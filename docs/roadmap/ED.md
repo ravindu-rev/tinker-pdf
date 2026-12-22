@@ -431,7 +431,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-27.7 | test | A fuzz target encoding arbitrary bitmaps and decoding them, the encoder's speed row and its fingerprint. | `fuzz/fuzz_targets/jbig2_encode.rs` (new), `fuzz/Cargo.toml`, `fuzz/README.md`, `crates/tinker-pdf/benches/encode.rs`, `crates/tinker-pdf/tests/determinism.rs` | The target asserts decode equals input and runs clean in the fuzz check; the speed row is in the benchmark set; the fingerprint holds on every K-07 target. | ED-27.6, MS-04.8, K-07 |
+| ED-27.7b | measure | The encoder's two local runs: a session of its fuzz target, `jbig2_encode`, as `docs/verification.md` gives one, under its row of `fuzz/limits.tsv`; and the wall-clock figure of its speed row, `encode/JBIG2 symbols of the 1240x1755 scan`, taken in the timing phase on the named machine with nothing else running (ruling 15) by MS-04.10's fifteen runs, and committed as ruling 16 says. *Note:* The target landed type-checked and audited, its seeds replayed on stable; the operation landed unmeasured, one call an iteration, sized by a look at one call. It is not in tier P's table and sits at a floor of 1 against the planning baseline's coding of the same scan as one generic region, since that revision writes no symbols: a target, or a floor under 1, is the owner's (H-77, H-78); one outside MS-04's window on a run is sized again before its figure is committed. | `crates/tinker-pdf/benches/baseline.json` | The session finds nothing, recorded here; the figure is committed and `cargo xtask baseline` holds it. | MS-04.10, MS-11 |
 
 ## ED-28 — JPEG encoder breadth
 

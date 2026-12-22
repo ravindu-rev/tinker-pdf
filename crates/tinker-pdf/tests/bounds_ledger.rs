@@ -945,6 +945,7 @@ const FUZZ_GEN_CSS: &str = include_str!("../../../fuzz/src/css.rs");
 const FUZZ_GEN_DOCUMENT: &str = include_str!("../../../fuzz/src/document.rs");
 const FUZZ_GEN_EDITS: &str = include_str!("../../../fuzz/src/edits.rs");
 const FUZZ_GEN_GLYF: &str = include_str!("../../../fuzz/src/glyf.rs");
+const FUZZ_GEN_JBIG2_ENCODE: &str = include_str!("../../../fuzz/src/jbig2_encode.rs");
 const FUZZ_GEN_JPX: &str = include_str!("../../../fuzz/src/jpx.rs");
 const FUZZ_GEN_MARKUP: &str = include_str!("../../../fuzz/src/markup.rs");
 const FUZZ_GEN_OBJECTS: &str = include_str!("../../../fuzz/src/objects.rs");
@@ -5184,6 +5185,50 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                 ),
             ],
             vec![(FUZZ_JBIG2, "let ceiling = 1 << 16;")],
+        ),
+        written(
+            "jbig2_encode",
+            vec![
+                buffer(
+                    Value(1 << 13),
+                    1,
+                    8,
+                    "the page, a bit a pixel: drawn, laid over, packed for the encoder, what \
+                     no symbol covers, coded, wrapped in its segments and read back",
+                ),
+                buffer(
+                    Value(1 << 16),
+                    16,
+                    2,
+                    "template 0's contexts: how often the page decided a 0 and a 1 in each, and \
+                     what each costs in it",
+                ),
+                buffer(
+                    Value(1 << 15),
+                    128,
+                    1,
+                    "the page's runs, a pixel in two at most: each run with what it is joined \
+                     to, the component it is of, that component and its place among the shapes \
+                     (estimate)",
+                ),
+                buffer(
+                    Value(1 << 10),
+                    128,
+                    1,
+                    "the places the letters stand in, as the input has them, as instances and as \
+                     the text region orders them (estimate)",
+                ),
+            ],
+            vec![
+                (
+                    FUZZ_GEN_JBIG2_ENCODE,
+                    "pub const MAX_PAGE: usize = 1 << 13;",
+                ),
+                (
+                    FUZZ_GEN_JBIG2_ENCODE,
+                    "pub const MAX_PLACES: usize = 1 << 10;",
+                ),
+            ],
         ),
         written(
             "jpeg",

@@ -243,6 +243,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "jpeg_encoding_is_stable_across_targets",
     },
+    // The segments the JBIG2 encoder writes a page of print as, one region and
+    // symbols (ED-27.7).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "jbig2_encoding_is_stable_across_targets",
+    },
     // The samples a save resamples a picture to by each of its filters
     // (ED-25.4).
     Fingerprint {

@@ -11438,6 +11438,136 @@ fn jpeg_encoding_is_stable_across_targets() {
     );
 }
 
+// ---- the JBIG2 encoder (ED-27.7) ---------------------------------------------------
+
+/// What `jbig2_encoding_is_stable_across_targets` hashes: the globals and the
+/// page `tinker_pdf_filters::jbig2_page` writes [`jbig2_print`] as, by the name
+/// of the coding, recorded from the first target it runs on, which prints the
+/// lines to paste, and held on every other.
+const JBIG2_ENCODINGS: [(&str, &str); 2] = [
+    (
+        "one region",
+        "ac10b6224d228523b2a4f185fc7889efbabfdc760829811fddab75d3d63a26a7",
+    ),
+    (
+        "symbols",
+        "1fd096b2734ea57de28361fc94281d90d336b692c59c4cbfc497e46df63c6964",
+    ),
+];
+
+/// The size of [`jbig2_print`], whose rows end inside a byte.
+const JBIG2_PRINT: (u32, u32) = (403, 300);
+
+/// A page with something for every part of the encoder, 1 for black: sixteen
+/// letters in no order along lines, each a stem with a stroke of its own length
+/// beside every row, so that each is one component and few are alike; a rule
+/// through two of the lines; hatching, whose long lines are one shape that costs
+/// a decoder too much to be a symbol; and dust.
+fn jbig2_print() -> Vec<u8> {
+    let (width, height) = JBIG2_PRINT;
+    let mut state = 0x2545_F491u32;
+    let mut next = |bound: u32| {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        (state >> 8) % bound
+    };
+    let letters: Vec<Vec<u32>> = (0..16)
+        .map(|letter| (0..8 + letter % 5).map(|_| next(9)).collect())
+        .collect();
+    let mut black = Vec::new();
+    for top in (4..180).step_by(17) {
+        let mut left = 5;
+        while left + 9 < width {
+            for (row, &reach) in letters[next(16) as usize].iter().enumerate() {
+                black.extend((left..=left + reach).map(|x| (x, top + row as u32)));
+            }
+            left += 11 + next(3);
+        }
+    }
+    black.extend((0..width / 2).flat_map(|x| [(x, 43), (x, 94)]));
+    black.extend(
+        (200..height)
+            .flat_map(|y| (0..width).map(move |x| (x, y)))
+            .filter(|(x, y)| (x + y) % 3 == 0),
+    );
+    black.extend((0..60).map(|_| (next(width), next(height))));
+
+    let stride = width.div_ceil(8) as usize;
+    let mut page = vec![0; stride * height as usize];
+    for (x, y) in black {
+        page[y as usize * stride + x as usize / 8] |= 0x80 >> (x % 8);
+    }
+    page
+}
+
+/// **The JBIG2 encoder writes the same bytes on every target** (ED-27.7, K-07):
+/// what `jbig2_page` writes [`jbig2_print`] as, by each coding, hashed to its
+/// committed value. Which shapes are symbols is weighed in 256ths of a bit by an
+/// integer logarithm, and the coder's state is integers, and nothing holds the
+/// filters crate to that but this, so a width assumption, or an order a target
+/// gives two equal weights, is another hash. Before it hashes, it holds each to
+/// decode to the page, and the symbols to be fewer bytes than the one region, so
+/// an encoder that stops writing the page, or finding its letters, fails rather
+/// than becomes the pin.
+#[test]
+fn jbig2_encoding_is_stable_across_targets() {
+    use tinker_pdf_filters::{jbig2_decode, Jbig2PageCoding, Jbig2Params, Jbig2Raster};
+    let (width, height) = JBIG2_PRINT;
+    let print = jbig2_print();
+    let raster = Jbig2Raster {
+        width,
+        height,
+        stride: print.len() / height as usize,
+        data: &print,
+    };
+    let mut moved = String::new();
+    let mut last = usize::MAX;
+    for (coding, (name, pinned)) in [
+        Jbig2PageCoding::Generic,
+        Jbig2PageCoding::Symbols { overhead: 0 },
+    ]
+    .into_iter()
+    .zip(JBIG2_ENCODINGS)
+    {
+        let written = tinker_pdf_filters::jbig2_page(&raster, coding).expect("the print encodes");
+        let params = Jbig2Params {
+            globals: &written.globals,
+            width,
+            height,
+            work_ceiling: Some(u64::from(width) * u64::from(height)),
+        };
+        let mut warnings = Vec::new();
+        let page = jbig2_decode(&written.stream, &params, print.len(), &mut warnings);
+        assert!(warnings.is_empty(), "{name}: {warnings:?}");
+        assert!(
+            page.is_ok_and(|page| page == print),
+            "{name}: the page decodes to something else"
+        );
+        let bytes = [written.globals, written.stream].concat();
+        assert!(
+            bytes.len() < last,
+            "{name}: {} bytes, against {last}",
+            bytes.len()
+        );
+        last = bytes.len();
+
+        let hash = sha(&bytes);
+        if hash != pinned {
+            moved.push_str(&format!("    (\"{name}\", \"{hash}\"),\n"));
+        }
+    }
+    assert!(
+        moved.is_empty(),
+        "the JBIG2 encoder's output is not what it was. If two targets disagree, \
+         this is a determinism bug -- find the arithmetic that is not \
+         target-stable, do not update the pin. If the encoder writes something \
+         else on purpose, `tinker-pdf-filters`' `jbig2/encode_symbols.rs` and \
+         `tests/jbig2_annex_h.rs` hold what it writes now; then paste into \
+         `JBIG2_ENCODINGS`:\n\n{moved}"
+    );
+}
+
 // ---- resampling (ED-25.4) ------------------------------------------------------
 
 /// What `image_resampling_is_stable_across_targets` hashes: the samples a save

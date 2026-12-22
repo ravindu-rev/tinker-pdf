@@ -318,6 +318,63 @@ fn progressive_jpeg_round_trip(photo: &[u8], size: (u32, u32)) {
     assert!(progressive.len() <= baseline.len(), "in no more bytes");
 }
 
+/// A scan as JBIG2, its rows 1 for black as T.88 codes them: the shapes it
+/// repeats, for a reader's globals, and the page that places them.
+#[cfg(not(tinker_planning_baseline))]
+fn jbig2_symbols(black: &[u8], (width, height): (u32, u32)) -> (Vec<u8>, Vec<u8>) {
+    let scan = tinker_pdf_filters::Jbig2Raster {
+        width,
+        height,
+        stride: width.div_ceil(8) as usize,
+        data: black,
+    };
+    let coding = tinker_pdf_filters::Jbig2PageCoding::Symbols { overhead: 0 };
+    let page = tinker_pdf_filters::jbig2_page(&scan, coding).expect("the scan encodes");
+    (page.globals, page.stream)
+}
+
+/// The planning baseline writes no symbols: its arm codes the scan as one
+/// generic region, which is where the search for them starts.
+#[cfg(tinker_planning_baseline)]
+fn jbig2_symbols(black: &[u8], (width, height): (u32, u32)) -> (Vec<u8>, Vec<u8>) {
+    let scan = tinker_pdf_filters::Jbig2GenericSource {
+        width,
+        height,
+        template: 0,
+        tpgdon: true,
+        at: [(3, -1), (-3, -1), (2, -2), (-2, -2)],
+        stride: width.div_ceil(8) as usize,
+        data: black,
+    };
+    let region = tinker_pdf_filters::jbig2_generic_region_segment(&scan, 0, 0, 0);
+    (Vec::new(), region.expect("the scan encodes"))
+}
+
+/// The scan is coded as symbols, and decodes to itself under the least work a
+/// reader of it allows.
+#[cfg(not(tinker_planning_baseline))]
+fn jbig2_symbols_round_trip(black: &[u8], (width, height): (u32, u32)) {
+    let (globals, stream) = jbig2_symbols(black, (width, height));
+    assert!(!globals.is_empty(), "the scan repeats its letters");
+    let params = tinker_pdf_filters::Jbig2Params {
+        globals: &globals,
+        width,
+        height,
+        work_ceiling: Some(u64::from(width) * u64::from(height)),
+    };
+    let mut warnings = Vec::new();
+    let page = tinker_pdf_filters::jbig2_decode(&stream, &params, black.len(), &mut warnings);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert!(
+        page.is_ok_and(|page| page == black),
+        "JBIG2 gives the scan back"
+    );
+}
+
+/// The region the planning baseline writes is one the decode group checks.
+#[cfg(tinker_planning_baseline)]
+fn jbig2_symbols_round_trip(_black: &[u8], _size: (u32, u32)) {}
+
 fn encode(c: &mut Criterion) {
     // A render's bitmap, which crosses a paired run as its pixels.
     let text = LazyCell::new(|| {
@@ -356,6 +413,12 @@ fn encode(c: &mut Criterion) {
         inputs::store().bytes("photo-1240x1754.rgb", || {
             inputs::photo(photo_size.0, photo_size.1, 0)
         })
+    });
+    let scan = LazyCell::new(|| {
+        let (width, height, white) =
+            inputs::store().scan("scan-150.bits", || inputs::scan_at(150.0));
+        let black: Vec<u8> = white.iter().map(|byte| !byte).collect();
+        (black, (width, height))
     });
 
     let mut group = Group::new(c, "encode");
@@ -416,6 +479,12 @@ fn encode(c: &mut Criterion) {
         progressive_jpeg_round_trip(&photo, photo_size);
         op.per(area(photo_size));
         op.iter(|| black_box(progressive_jpeg(&photo, photo_size)));
+    });
+    group.operation("JBIG2 symbols of the 1240x1755 scan", |op| {
+        let (black, size) = &*scan;
+        jbig2_symbols_round_trip(black, *size);
+        op.per(area(*size));
+        op.iter(|| black_box(jbig2_symbols(black, *size)));
     });
 
     // FT-29.10: a page's images handed back as files, each decoded for the

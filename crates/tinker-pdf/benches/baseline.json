@@ -587,6 +587,8 @@
           "per_iteration": 135780, "calls": 1, "gate": { "floor": 1 } },
         { "name": "progressive JPEG of the 1240x1754 photo", "unit": "pixels",
           "per_iteration": 2174960, "calls": 1, "gate": { "floor": 1 } },
+        { "name": "JBIG2 symbols of the 1240x1755 scan", "unit": "pixels",
+          "per_iteration": 2176200, "calls": 1, "gate": { "floor": 1 } },
         { "name": "write a page's images as files", "unit": "pages",
           "per_iteration": 1, "calls": 1, "gate": { "floor": 1 } }
       ]
@@ -982,6 +984,7 @@
         "encode/reversible JPEG 2000 of the 310x438 photo",
         "encode/irreversible JPEG 2000 of the 310x438 photo",
         "encode/progressive JPEG of the 1240x1754 photo",
+        "encode/JBIG2 symbols of the 1240x1755 scan",
         "encode/write a page's images as files",
         "decode/inflate page-like data",
         "decode/inflate near-incompressible data",

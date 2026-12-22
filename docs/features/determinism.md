@@ -739,6 +739,18 @@ decode to its baseline twin's samples, in fewer bytes where it has no restart
 interval, and the twin to its picture. One table serves both builds, and
 nothing is read at run time.
 
+**The JBIG2 encoder is pinned by its bytes.**
+`jbig2_encoding_is_stable_across_targets` writes a generated page of print
+through `tinker_pdf_filters::jbig2_page` ([filters](filters.md)) as one generic
+region and as symbols — sixteen letters along lines, a rule through some of
+them, hatching whose lines cost a decoder too much to be symbols, and dust —
+and holds the SHA-256 of the globals and the page's own segments to a committed
+value (`JBIG2_ENCODINGS`). The weights that make a shape a symbol are integers,
+and so is the coder's state. Before it hashes, the test holds each coding to
+decode to the page under the least work a reader allows, and the symbols to
+take fewer bytes than the one region. One table serves both builds, and nothing
+is read at run time.
+
 **A save's resampling is pinned by its samples.**
 `image_resampling_is_stable_across_targets` saves a page that draws a generated
 RGB picture turned, so that its resolution is a square root, at a resolution no

@@ -614,10 +614,12 @@ region may hold instances is a dither and not print, and is coded as one region
 without looking for symbols, which bounds what the search holds.
 
 **What adjudicates it.** Every output is decoded by this crate's decoder and
-compared with its input. That says nothing is lost and not that the coding is
-T.88's, which H.1 says: its arithmetic dictionaries and its arithmetic text
-region without refinement, encoded again from what they decode to, are its
-bytes.
+compared with its input: generated print in `encode_symbols.rs`' tests, and
+whatever page an input draws in the fuzz target `jbig2_encode`, which runs each
+of the segments at the input's own parameters as well. That says nothing is lost
+and not that the coding is T.88's, which H.1 says: its arithmetic dictionaries
+and its arithmetic text region without refinement, encoded again from what they
+decode to, are its bytes.
 
 | Segment | What it decodes to | The parameters it is encoded again under |
 | --- | --- | --- |
@@ -686,7 +688,7 @@ The encoder lands a step at a time:
 | ED-27.4 | `jbig2_text_region_segment` | `jbig2_annex_h.rs`: `h1s_text_region_re_encodes_byte_for_byte`; `encode_symbols.rs`: `a_generated_text_region_decodes_to_its_placements` |
 | ED-27.5 | `jbig2_page` | `encode_symbols.rs`: `a_scan_of_repeated_glyphs_decodes_to_itself`, `a_page_symbols_do_not_shorten_is_one_region`, `a_hatched_page_is_inside_the_decoders_budget` |
 | ED-27.6 | `BilevelCodec::Jbig2Symbols` | `crates/tinker-pdf/tests/image_recode.rs`: `bilevel_images_symbol_code` |
-| ED-27.7 | The fuzz target `jbig2_encode`, which holds a decode of every output to its input; a speed operation in the encode group; a fingerprint | `cargo xtask fuzz`; `crates/tinker-pdf/tests/determinism.rs`: `jbig2_encoding_is_stable_across_targets` |
+| ED-27.7 | The fuzz target `jbig2_encode`, which holds a decode of every output to its input; a speed operation in the encode group; a fingerprint | `crates/tinker-pdf-filters/tests/jbig2_encode_seeds.rs`: `the_jbig2_encode_seeds_come_to_what_they_were_written_for`; `crates/tinker-pdf/tests/determinism.rs`: `jbig2_encoding_is_stable_across_targets` |
 
 The rest of T.88 lands a step at a time, each held by unit tests in `jbig2.rs`:
 

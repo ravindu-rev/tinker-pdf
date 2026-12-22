@@ -97,6 +97,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "jbig2_encode"
+path = "fuzz_targets/jbig2_encode.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "jpx"
 path = "fuzz_targets/jpx.rs"
 test = false

@@ -243,25 +243,32 @@ family.
 
 `cff_charstrings`, `content_stream`, `cos_syntax`, `crypt`, `crypt_ciphers`,
 `css_structured`, `form_script`, `glyf_outlines`, `html_structured`,
-`jpx_codestream`, `layout`, `render_page`, `render_rewrite`, `render_tile`,
-`signatures`, `truetype_hinting` and `xml_structured` are structured generators: the body is
-carved into fields rather than parsed as a format, so every seed reaches the
-code by construction and there is no reachability question of this shape to
-ask. The seeds of `cff_charstrings`, `content_stream`, `cos_syntax`,
-`css_structured`, `glyf_outlines`, `html_structured`, `jpx_codestream`,
-`render_rewrite`, `render_tile` and `xml_structured` are choice sequences
-their
-generators' `write_the_fuzz_seeds` write, each named for the feature it
-reaches ([design/structured-fuzzing.md](design/structured-fuzzing.md)). The seeds of
+`jbig2_encode`, `jpx_codestream`, `layout`, `render_page`, `render_rewrite`,
+`render_tile`, `signatures`, `truetype_hinting` and `xml_structured` are
+structured generators: the body is carved into fields rather than parsed as a
+format, so every seed reaches the code by construction and there is no
+reachability question of this shape to ask. The seeds of `cff_charstrings`,
+`content_stream`, `cos_syntax`, `css_structured`, `glyf_outlines`,
+`html_structured`, `jpx_codestream`, `render_rewrite`, `render_tile` and
+`xml_structured` are choice sequences their generators' `write_the_fuzz_seeds`
+write, each named for the feature it reaches
+([design/structured-fuzzing.md](design/structured-fuzzing.md)). The seeds of
 `truetype_hinting` are its fields encoded, written by
-`crates/tinker-pdf-font/tests/fuzz_seeds.rs`'s `write_the_truetype_hinting_seeds`, one
-for each instruction family and runs past the step budget, the call depth and the
-stack's bound, and
-`the_truetype_hinting_seeds_reach_the_interpreter` replays each to the answer it was
-written for, its prefixes and its single-byte inversions too. `command_stream`,
-`cos_document`, `cos_object`, `content_tokenizer`, `content_objects`,
-`page_objects`, `icc_profile` and `zip_archive` are covered by the signature check
-above or have no gate to fail at.
+`crates/tinker-pdf-font/tests/fuzz_seeds.rs`'s
+`write_the_truetype_hinting_seeds`, one for each instruction family and runs
+past the step budget, the call depth and the stack's bound, and
+`the_truetype_hinting_seeds_reach_the_interpreter` replays each to the answer
+it was written for, its prefixes and its single-byte inversions too.
+`jbig2_encode`'s are its fields encoded too, written by
+`crates/tinker-pdf-filters/tests/jbig2_encode_seeds.rs`: pages the encoder
+codes as symbols and as one region, print that saves less than a second stream
+costs, hatching no decoder would draw as symbols, letters over every edge, each
+template, and an adaptive pixel outside its field. The same file replays each
+to what it was written for, and some of its prefixes and single-byte
+inversions. `command_stream`, `cos_document`, `cos_object`,
+`content_tokenizer`, `content_objects`, `page_objects`, `icc_profile` and
+`zip_archive` are covered by the signature check above or have no gate to fail
+at.
 
 Two seeds look wrong and are not: `shape/gdef-every-structure` and
 `shape_text/bidi-brackets` carry no readable face, and both targets have a
@@ -1414,6 +1421,14 @@ its runs to decode to the samples of the baseline JPEG of the same picture. The
 planning baseline writes no progressive JPEG, so its arm writes that baseline
 one, and a floor of 1 is the operation's only gate. No run has timed it, so the
 named machine's entry names it unmeasured.
+
+Its JBIG2 operation codes the text page, scanned at 150 dpi and one bit a pixel,
+as its letters, where they stand and what is left
+([design](design/jbig2-symbol-text.md)), held before its runs to decode to the
+scan under the least work a reader allows it. The planning baseline writes no
+symbols, so its arm codes the scan as one generic region, and a floor of 1 is
+the operation's only gate. No run has timed it, so the named machine's entry
+names it unmeasured.
 
 **An operation is defined when criterion first runs it.** The harness runs an
 operation's definition — what it builds and checks, its routine — the first

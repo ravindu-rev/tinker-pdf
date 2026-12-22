@@ -1861,8 +1861,12 @@ wants the reason to survive it.
   `tiff` reaches other decoders through one parser, because a two-byte
   `Compression` field is what chooses between them; some of its committed
   seeds are written by an `#[ignore]`d test in this crate so those seeds and
-  the fixtures cannot drift.
+  the fixtures cannot drift. `jbig2_encode` drives the JBIG2 encoder over pages
+  its input draws and holds every output to decode to its page;
+  [`jbig2_encode_seeds.rs`](../../crates/tinker-pdf-filters/tests/jbig2_encode_seeds.rs)
+  writes its seeds and replays them on stable.
 - Downstream: the `image`, `jbig2` and `jpx` render fingerprints in
   `crates/tinker-pdf/tests/determinism.rs` pin decoded pixels bit-for-bit
-  across targets ([determinism](determinism.md)). See
+  across targets, and those of the Brotli, JPEG, JPEG 2000 and JBIG2 encoders
+  the bytes they write ([determinism](determinism.md)). See
   [verification](../verification.md) for the full harness.

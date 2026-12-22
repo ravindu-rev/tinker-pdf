@@ -15,6 +15,7 @@ Policy: [`docs/verification.md`](../docs/verification.md). Among them:
 | `jpeg` | Baseline JPEG: Huffman tables, restarts, sampling factors |
 | `ccitt` | G3 and G4; the first two input bytes choose the parameters |
 | `jbig2` | T.88 segment headers, the MQ coder and generic regions; the first byte splits the body between `/JBIG2Globals` and the image's own stream |
+| `jbig2_encode` | The JBIG2 encoder: an input carved into fields (`src/jbig2_encode.rs`) — a page's size, a few letters and where they stand, the pixels turned over on top of them, and the template, prediction, adaptive pixels, strips, offset and start a caller may choose — coded whole by `jbig2_page` both ways, as a generic region, and as a symbol dictionary and the text region that draws it. **Structure-aware**: any bytes are a page, and one that repeats its shapes; every output decodes to exactly the pixels it was coded from, with no warning and inside the least work a reader allows, symbols are kept only where they are shorter by more than a second stream costs, and the one refusal comes only for an adaptive pixel outside T.88's field |
 | `jpx` | T.800: the JP2 box walk and the Annex A codestream, then tier-2 and tier-1; the first byte chooses the ceiling and whether the body is wrapped in JP2 boxes |
 | `jpx_codestream` | Codestreams a generator writes (`src/jpx.rs`) from T.800's Annexes A to D: SIZ, COD, COC, QCD, QCC and POC that agree with one another, in the main header and in tile-part headers; up to nine tiles cut into tile-parts and interleaved; packets in all five progression orders and over POC volumes, their headers in the bit stream, in PPT or in PPM, with B.10's tag trees, pass counts, `Lblock` and lengths; code-block data that is the input's own bytes or Annex D's coding of generated coefficients through every Table A.19 style. One field may be broken to a value the standard rules out. **Structure-aware**: a codestream written whole must decode to the width, height and component count it was written with, and one with a field broken must decode to them too or be refused by a name of that field |
 | `zip_archive` | A ZIP by both of its routes — the central directory and the local-header scan — with the first byte choosing the four bounds, deliberately away from the shipped defaults so the caps stay reachable inside an iteration |
@@ -135,12 +136,13 @@ feature it reaches; a change to what a generator reads first runs the writer
 again. [`docs/design/structured-fuzzing.md`](../docs/design/structured-fuzzing.md)
 is the design.
 
-`truetype_hinting` reads its input as fields rather than choices:
-`src/hinting.rs` holds the reader, the face it builds and the target's run,
-and reads nothing but `std` and `tinker_pdf_font`, so
+`truetype_hinting` and `jbig2_encode` read their input as fields rather than
+choices. `src/hinting.rs` holds the first's reader, the face it builds and the
+target's run, and reads nothing but `std` and `tinker_pdf_font`, so
 `crates/tinker-pdf-font/tests/fuzz_seeds.rs` includes it by path, writes the
 seeds with its encoder and replays them on stable through the run the target
-makes.
+makes. `src/jbig2_encode.rs` is the second's, over `tinker_pdf_filters`, and
+`crates/tinker-pdf-filters/tests/jbig2_encode_seeds.rs` does the same with it.
 
 ## What runs without nightly
 
@@ -177,6 +179,7 @@ account for:
 | `cos_object` | Hand-written 7.3 objects: dictionary, stream, nested array, every number form, two unterminated |
 | `cos_syntax` | Choice sequences, written by `cargo test --release --manifest-path fuzz/Cargo.toml --lib write_the_fuzz_seeds -- --ignored`: each is the first input of a fixed pseudo-random sequence whose file has the feature it is named for, cut to the bytes the generator read — one table, one cross-reference stream, an object stream plain and compressed, rows under the Up predictor, four sections, a number freed and used again, a lying `/Length` direct and indirect, every kind of value, nesting to the cap — and `plain`, the empty input, which reads as zeros throughout and so is the plainest file the generator writes |
 | `inflate` | Our own `zlib_compress` output, including an empty stream and an incompressible one |
+| `jbig2_encode` | Inputs `src/jbig2_encode.rs` encodes, written by `cargo test -p tinker-pdf-filters --test jbig2_encode_seeds -- --ignored`, each named for what its page holds: print, on a small page and the largest, ruled and soiled, and where it saves less than a second stream costs; hatching over print, whose lines no decoder would draw as symbols; noise and solid black, their padding bits set; letters over every edge and as far off the page as an input can put them; each template with prediction and nominal adaptive pixels, and without it and with pixels of its own; an adaptive pixel outside the field; and `empty`. `jbig2_encode_seeds.rs` replays them on stable, each to what it was written for, with prefixes and single-byte inversions of each |
 | `jpeg` | `jpeg.rs`'s `tiny_gray`, `sequential_block` and both progressive fixtures |
 | `jpx` | Codestreams `opj_compress` made from *our own* 32 x 32 images — LRCP through CPRL, a boxed JP2, RGB with the RCT and with the ICT, a lossy 9/7 at a rate and truncated, two layers, explicit precincts, tiles with SOP and EPH, a subsampled component and segmentation symbols — plus hand-built ones the writer in `jpx/tests/writer.rs` emits, including 16-bit signed samples, a `pclr` palette and a `cdef` opacity channel that `opj_compress` cannot write at all, and an RGN a conformant encoder will not produce. A tool's output on our input is ours to commit; ISO/IEC 15444-4's conformance codestreams stay out, and no part of openjpeg is vendored, linked or invoked (ruling 13). Each seed carries the target's control byte in front. `narrow-precision-crash` is the one a *run* produced: a six-bit codestream, which holds `JpxImage` to its contract of a `precision` of 8 or 16 |
 | `jpx_codestream` | Choice sequences, written by `cargo test --release --manifest-path fuzz/Cargo.toml --lib write_the_fuzz_seeds -- --ignored` as `cos_syntax`'s are, each named for what its codestream holds — each of the five progression orders, POC volumes in the main header and a tile's, interleaved tile-parts with `TNsot` unstated, tile-level COD, COC, QCD and QCC, subsampled components, the RCT and the ICT, SOP and EPH, the bypass with each pass terminated, raw bypass passes, `RESET`, `VERTICALLY_CAUSAL` and `PREDICTABLE`, segmentation symbols, packet headers in PPM and in PPT, a last `Psot` of zero, 16-bit signed samples, and a field broken in SIZ, in COD and in an SOT — and `plain`, the empty input |

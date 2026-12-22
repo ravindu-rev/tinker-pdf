@@ -250,6 +250,11 @@ const UNSIGNED: &[(&str, &str)] = &[
     ("inflate", "a raw DEFLATE stream begins with a bit field"),
     ("jbig2", "an embedded JBIG2 stream has no file header"),
     (
+        "jbig2_encode",
+        "a structured generator: the body is carved into a page's size, its letters, where \
+         they stand and the pixels over them",
+    ),
+    (
         "jpx_codestream",
         "a structured generator: the body chooses a codestream's markers, packets and code-block data",
     ),
