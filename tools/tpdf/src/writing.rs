@@ -810,7 +810,11 @@ fn font_lines(outcome: &SubsetOutcome) -> Vec<String> {
 
 /// `--out`, which every command here needs: a file, or for `split` a
 /// directory.
-fn needs_out<'a>(options: &'a Options, command: &str, what: &str) -> Result<&'a str, String> {
+pub(crate) fn needs_out<'a>(
+    options: &'a Options,
+    command: &str,
+    what: &str,
+) -> Result<&'a str, String> {
     options
         .out
         .as_deref()
@@ -821,7 +825,7 @@ fn needs_out<'a>(options: &'a Options, command: &str, what: &str) -> Result<&'a 
 ///
 /// More than one is refused rather than looped over, as the reading commands
 /// do: they would all be written to the one `--out`, each over the last.
-fn only_input<'a>(options: &'a Options, command: &str) -> Result<&'a str, String> {
+pub(crate) fn only_input<'a>(options: &'a Options, command: &str) -> Result<&'a str, String> {
     match options.files.as_slice() {
         [path] => Ok(path.as_str()),
         files => Err(format!(
@@ -899,10 +903,13 @@ fn takes(options: &Options, command: &str, own: &[&str]) -> Result<(), String> {
     takes_only(options, command, &[&SAVE_FLAGS, own].concat())
 }
 
-/// [`takes`], for a command whose flags are `known` and no others.
-fn takes_only(options: &Options, command: &str, known: &[&str]) -> Result<(), String> {
-    let mut given = options.given.iter();
-    let Some(flag) = given.find(|flag| !known.contains(&flag.as_str())) else {
+/// Refuses a flag that is not one of `taken`, which are all `command` takes.
+pub(crate) fn takes_only(options: &Options, command: &str, taken: &[&str]) -> Result<(), String> {
+    let Some(flag) = options
+        .given
+        .iter()
+        .find(|flag| !taken.contains(&flag.as_str()))
+    else {
         return Ok(());
     };
     let hint = match flag.as_str() {
@@ -922,7 +929,7 @@ fn takes_only(options: &Options, command: &str, known: &[&str]) -> Result<(), St
 /// opens nothing, and the likeliest reading of `encrypt clear.pdf --password
 /// P` is a person who took it for the new file's password and would get a
 /// file anybody opens.
-fn open_input(path: &str, options: &Options) -> Result<Document, String> {
+pub(crate) fn open_input(path: &str, options: &Options) -> Result<Document, String> {
     let (doc, _) = open(
         path,
         Reads::Whole,
@@ -1008,11 +1015,11 @@ fn stem(path: &str) -> String {
 }
 
 /// `count` pages, from a page count or a list's length.
-fn pages(count: impl TryInto<usize>) -> String {
+pub(crate) fn pages(count: impl TryInto<usize>) -> String {
     plural(count.try_into().unwrap_or(usize::MAX), "page", "pages")
 }
 
-fn plural(count: usize, one: &str, many: &str) -> String {
+pub(crate) fn plural(count: usize, one: &str, many: &str) -> String {
     format!("{count} {}", if count == 1 { one } else { many })
 }
 

@@ -148,6 +148,11 @@ pub struct DocumentEditor {
     /// worked out from the state rolled back is not to be taken for the
     /// state rolled back to.
     revision: u64,
+    /// How many bytes of the file follow the revision this editor was opened
+    /// over by [`CosDocument::roll_back`], and `None` where it was not. That
+    /// they are left out is a change no edit made, and one an update has
+    /// written once it writes the document's bytes.
+    left_out: Option<u64>,
 }
 
 /// The next revision any editor's change makes: one count for them all, so
@@ -157,8 +162,9 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 /// Everything a rollback restores: an editor's state, taken as a value.
 ///
 /// Exhaustive by construction: [`DocumentEditor`] holds these eight fields and
-/// three more -- the `Arc<CosDocument>` it overlays, which is immutable and
-/// therefore has nothing to restore; the tally
+/// four more -- the `Arc<CosDocument>` it overlays, which is immutable and
+/// therefore has nothing to restore; how much of the file that document leaves
+/// out, which is as fixed as it is; the tally
 /// [`DocumentEditor::count_work`] starts, which a rollback keeps because the
 /// work it counted was done; and the revision, which a rollback advances as any
 /// change does. A field added to the editor without being added
@@ -229,6 +235,16 @@ impl DocumentEditor {
             grafted: HashMap::new(),
             work: None,
             revision: 0,
+            left_out: None,
+        }
+    }
+
+    /// Begins editing `doc`, an earlier revision of a file `left_out` bytes
+    /// longer ([`CosDocument::roll_back`]).
+    pub(crate) fn rolled_back(doc: Arc<CosDocument>, left_out: u64) -> DocumentEditor {
+        DocumentEditor {
+            left_out: Some(left_out),
+            ..DocumentEditor::new(doc)
         }
     }
 
@@ -365,9 +381,15 @@ impl DocumentEditor {
         self.overlay.contains_key(&r.num) || self.deleted.contains(&r.num)
     }
 
-    /// Whether anything has been changed.
+    /// Whether anything has been changed: something edited, or what a roll
+    /// back left out ([`CosDocument::roll_back`]).
     #[must_use]
     pub fn is_dirty(&self) -> bool {
+        self.is_edited() || self.left_out.is_some_and(|bytes| bytes > 0)
+    }
+
+    /// Whether anything has been edited since the editor was opened.
+    fn is_edited(&self) -> bool {
         !self.overlay.is_empty()
             || !self.deleted.is_empty()
             || self.page_order.is_some()

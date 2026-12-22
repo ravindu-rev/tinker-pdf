@@ -13,6 +13,7 @@ use std::sync::Arc;
 
 use crate::compare::{present, ByNumber, Difference};
 use crate::doc::{CosDocument, OpenError};
+use crate::edit::DocumentEditor;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{ObjRef, Object};
@@ -215,6 +216,26 @@ impl CosDocument {
         Ok(revision)
     }
 
+    /// The document rolled back to revision `number`: an editor over what
+    /// [`CosDocument::at_revision`] opens, with every later save undone.
+    ///
+    /// What those saves appended is left out, and that is the change the editor
+    /// begins with. An incremental save with nothing edited writes
+    /// [`CosDocument::revision_bytes`] and not a byte more, so a signature over
+    /// the whole of that revision covers the whole of the file again; and what
+    /// is edited is appended to them, as though no later save had been made.
+    ///
+    /// # Errors
+    /// Those of [`CosDocument::at_revision`]. A streamed document is fetched
+    /// whole, since the bytes are what a save writes.
+    pub fn roll_back(&self, number: u32) -> Result<DocumentEditor, RevisionError> {
+        let end = self.revision_end(number)?;
+        self.in_hand()?;
+        let left_out = self.buffer.len().saturating_sub(end);
+        let revision = Arc::new(self.at_revision(number)?);
+        Ok(DocumentEditor::rolled_back(revision, left_out))
+    }
+
     /// What changed from revision `from` to revision `to`, by value: every
     /// object one has and the other has not, and every one whose value is not
     /// the same in both.
@@ -248,8 +269,7 @@ impl CosDocument {
             return Ok(changes);
         }
         // Read from bytes in hand, no object of either is null for a miss.
-        self.fetched_whole()
-            .map_err(RevisionError::SourceUnavailable)?;
+        self.in_hand()?;
         let opened = |number, end| match end == self.buffer.len() && !self.is_streamed() {
             true => Ok(None),
             false => self.at_revision(number).map(Some),
@@ -293,6 +313,15 @@ impl CosDocument {
         changes.trailer = compared.trailers(&OF_THE_SAVE);
         changes.exact = compared.exact();
         Ok(changes)
+    }
+
+    /// Fetches the bytes of a streamed document whole.
+    fn in_hand(&self) -> Result<(), RevisionError> {
+        if self.is_streamed() {
+            self.fetched_whole()
+                .map_err(RevisionError::SourceUnavailable)?;
+        }
+        Ok(())
     }
 
     /// What object `r` is to a comparison of revisions.

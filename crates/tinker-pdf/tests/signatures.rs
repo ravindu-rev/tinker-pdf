@@ -251,12 +251,13 @@ fn a_signature_survived_by_an_incremental_update_covers_a_revision() {
     let document = Document::open(original.clone()).expect("the fixture opens");
     assert_eq!(document.signatures()[0].coverage, Coverage::WholeFile);
 
-    let mut editor = document.editor();
-    assert!(editor.rotate_page(0, 90), "the page rotates");
-    let updated = editor.save(&tinker_pdf::WriteOptions {
+    let update = tinker_pdf::WriteOptions {
         mode: tinker_pdf::WriteMode::Incremental,
         ..Default::default()
-    });
+    };
+    let mut editor = document.editor();
+    assert!(editor.rotate_page(0, 90), "the page rotates");
+    let updated = editor.save(&update);
     written_support::rewritten(
         "a signature survived by an incremental update covers a revision",
         &original,
@@ -281,6 +282,14 @@ fn a_signature_survived_by_an_incremental_update_covers_a_revision() {
         !signatures[0].covers_whole_file(),
         "what it does not cover is the update"
     );
+
+    // Rolled back to the revision it covers and saved, it covers the whole of
+    // the file again.
+    let editor = after.roll_back(1).expect("the first save opens");
+    let back = editor.save(&update);
+    assert!(back == original, "the update is gone");
+    let back = Document::open(back).expect("it opens");
+    assert_eq!(back.signatures()[0].coverage, Coverage::WholeFile);
 }
 
 /// A signature over the front of a file laid out in two sections, as Annex F

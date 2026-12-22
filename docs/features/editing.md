@@ -184,6 +184,22 @@ ascending). The editor must be the document's own, `Document::editor()` or one
 over the handle it shares; it is left as it was, and an editor over the
 reopened document makes the next update ([writing](writing.md)).
 
+**Rolled back to a revision.** `Document::roll_back(n)` is an editor over the
+document as revision n left it ([opening](opening.md) says what a revision is),
+with every later save undone. What those saves appended is left out, which is
+the change it begins with: it is dirty from the start where they left anything,
+and an incremental save with nothing edited writes the revision's own bytes and
+not one more, where an editor over any other document appends a section that
+changes nothing. An edit is appended to those bytes, as though no later save had
+been made (`a_rolled_back_save_equals_its_revisions_prefix`), and sealed as
+the file is (`a_rolled_back_document_is_edited_under_its_own_encryption`). So a
+signature over the whole of that revision covers the whole of the file again
+(`a_signature_survived_by_an_incremental_update_covers_a_revision`). The bytes
+are the file's even where it had to be repaired to read, until something is
+edited (`a_repaired_document_rolls_back_to_the_bytes_it_has`), and a streamed
+document's are fetched when it is rolled back and not when it is saved
+(`a_revision_whose_bytes_are_missing_says_which`).
+
 **Page surgery** (7.7.3). `delete_page`, `move_page`, `rotate_page` (any
 multiple of 90, stored as `/Rotate` and added to the turn the page has, its
 own or the page tree's; any other turn is refused and changes nothing —
@@ -1871,6 +1887,15 @@ authority (`SaveRefusal::OwnerAuthorityNeeded`, `check_decrypt`;
 binding, which save without asking, rewrite an encrypted input decrypted;
 whether the save doors refuse is [ROADMAP](../ROADMAP.md) H-10.
 
+`tpdf revisions` (`tools/tpdf/src/revisions.rs`) lists a file's revisions with
+the length each left the file at, `--diff M,N` lists what changed from one to
+another — an object added or removed, and each place in one that changed, by
+its path, with what stood there and what does — and `--extract N` and
+`--roll-back N` write a revision out, the first its bytes and the second the
+document rolled back to it. Neither is a rewrite: what they write is the file's
+own bytes, so they take no policy, and an encrypted input needs no more than the
+password that opens it.
+
 ## Refused by name
 
 | What | How it shows | Why | See |
@@ -1929,6 +1954,12 @@ whether the save doors refuse is [ROADMAP](../ROADMAP.md) H-10.
 
 ## Verified
 
+- `crates/tinker-pdf-cos/tests/revisions.rs` — a document rolled back to each
+  revision of files saved one to three times, over seven layouts of the first
+  save, is that revision's bytes, rewrites as a fresh open of them does and
+  takes an edit as it would; and `tools/tpdf/src/revisions.rs` runs the command
+  over the committed fixtures, one of them encrypted, saved again: what it lists,
+  each line of a comparison both ways, and the file each revision is written to.
 - `crates/tinker-pdf/tests/incremental_reopen.rs` — an edit appended through
   `write::append` reads, page for page, as a fresh open of the file and its
   update ([writing](writing.md) gives the cases); `edit/tests.rs`'s

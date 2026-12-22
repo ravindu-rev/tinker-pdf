@@ -269,11 +269,17 @@ impl DocumentEditor {
     /// bytes untouched — the only way to modify a signed document without
     /// breaking the signature over it.
     ///
+    /// Where nothing was edited it appends a section that changes nothing, but
+    /// for a document rolled back to a revision ([`CosDocument::roll_back`]),
+    /// whose own bytes are what there is to save.
+    ///
     /// It writes what it is asked to: [`DocumentEditor::check_save`] is the
     /// question of whether that undoes an encryption.
     ///
     /// On an editor asked to count, the streams the serializer decodes count
     /// into its tally.
+    ///
+    /// [`CosDocument::roll_back`]: crate::CosDocument::roll_back
     #[must_use]
     pub fn save(&self, options: &WriteOptions) -> Vec<u8> {
         self.save_counted(options, self.work.as_deref())
@@ -307,6 +313,9 @@ impl DocumentEditor {
     /// [`CosDocument::open_appended`]: crate::CosDocument::open_appended
     #[must_use]
     pub fn save_update(&self, options: &WriteOptions) -> Vec<u8> {
+        if self.is_as_rolled_back() {
+            return Vec::new();
+        }
         let parts = self.update_parts();
         let key = self.doc.file_key();
         let cipher = key.as_ref().map(|key| write::InheritedCipher { key });
@@ -338,7 +347,17 @@ impl DocumentEditor {
     /// free head, which its table also states, is not one.
     #[must_use]
     pub fn changed_numbers(&self) -> Vec<u32> {
+        if self.is_as_rolled_back() {
+            return Vec::new();
+        }
         self.update_parts().set.numbers()
+    }
+
+    /// Whether an update of this editor is its document's bytes and nothing
+    /// after them: it was rolled back to a revision, and nothing has been
+    /// edited since.
+    fn is_as_rolled_back(&self) -> bool {
+        self.left_out.is_some() && !self.is_edited()
     }
 
     /// Saves the edits as a document **sealed to recipients** rather than to
@@ -388,6 +407,7 @@ impl DocumentEditor {
         // modes: an `/Info` created here is named by it or by nothing.
         let trailer = self.merged_trailer();
         match options.mode {
+            WriteMode::Incremental if self.is_as_rolled_back() => self.doc.bytes().to_vec(),
             WriteMode::Incremental => {
                 // With every entry removed here written as null, so an earlier
                 // revision's trailer does not bring it back; over a document

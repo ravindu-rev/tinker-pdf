@@ -307,7 +307,7 @@ API and by layout, each held to the strict validator (K-03).
 | --- | --- | --- | --- | --- | --- |
 | ED-22.1 | build | A word-level diff of two documents' extracted text, in reading order, with insert, delete and replace classes and each change's quads on both sides. | `crates/tinker-pdf/src/compare.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/compare_text.rs` (new) | `compare_text.rs` (new) `known_edits_are_found`: generated pairs with known inserts, deletes and replaces yield exactly those edits. | — |
 | ED-22.2 | build | Move and format classes: a block found deleted in one place and inserted in another reported as a move; the same words in another font, size or colour reported as a format change. | `crates/tinker-pdf/src/compare.rs` (new), `crates/tinker-pdf/tests/compare_text.rs` (new) | `moves_and_format_changes_are_classed`: generated pairs with known moves and format changes yield exactly those. | ED-22.1 |
-| ED-22.3 | build | Revisions as inputs (ED-31's revision N against the current), the report as JSON and text, and the changes written as annotations. | `crates/tinker-pdf/src/compare.rs` (new), `crates/tinker-pdf/tests/compare_text.rs` (new) | `reports_and_annotations`: the report re-reads to the edits; the annotated output marks each change's quads and validates strictly. | ED-22.2, ED-31 |
+| ED-22.3 | build | Revisions as inputs (`Document::at_revision`'s revision N against the current), the report as JSON and text, and the changes written as annotations. | `crates/tinker-pdf/src/compare.rs` (new), `crates/tinker-pdf/tests/compare_text.rs` (new) | `reports_and_annotations`: the report re-reads to the edits; the annotated output marks each change's quads and validates strictly. | ED-22.2 |
 | ED-22.4 | build | `tpdf compare --text` and a fingerprint of one report. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/content-and-text.md` | `tpdf compare --text` runs over `testdata/` fixture pairs to the facade's report; the fingerprint holds on every K-07 target. | ED-22.3, K-07 |
 
 ## ED-23 — Document comparison, visual
@@ -405,18 +405,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-29.2 | build | Inspection and snapshots: the journal listed with each entry's name and the objects it touched, and a snapshot save that keeps the journal. | `crates/tinker-pdf-cos/src/edit/journal.rs` (new), `crates/tinker-pdf-cos/tests/journal.rs` (new) | `the_journal_is_inspected_and_snapshots_keep_it`: listing names every operation in order; after a snapshot save, undo still reaches the first state. | ED-29.1 |
 | ED-29.3 | build | The journal saved beside the file with the identity of the bytes it belongs to, and reloaded only when they match. | `crates/tinker-pdf-cos/src/edit/journal.rs` (new), `crates/tinker-pdf-cos/tests/journal.rs` (new) | `a_journal_round_trips`: a saved journal reloads and undoes as before; against any other bytes it is refused by a typed error. | ED-29.2 |
 | ED-29.4 | test | A property test of random operation sequences: every sequence undone to its start saves byte-identically to the original. | `crates/tinker-pdf-cos/tests/journal.rs` (new) | `random_sequences_undo_to_the_original` runs a fixed number of proptest cases and finds no failure. | ED-29.3 |
-
-## ED-31 — Revisions
-
-**Revisions**: count incremental revisions with byte ranges, open as of revision N, extract revision N, diff two revisions by value, roll back
-
-**Exit criterion.** fixtures with known revisions; extracted revision N is byte-equal to its prefix; the value diff lists exactly the changed objects
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-31.4 | build | Roll back to revision N, and `tpdf revisions` to list, extract, diff and roll back. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `docs/features/editing.md` | A rolled-back save equals revision N's prefix; CLI tests run each subcommand over the revision fixtures. | — |
 
 ## ED-32 — Check and repair on demand
 

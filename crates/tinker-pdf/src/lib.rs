@@ -3397,6 +3397,42 @@ impl Document {
         Ok(self.with_inner(self.inner.at_revision(number)?))
     }
 
+    /// The document rolled back to revision `number`: an editor over it as that
+    /// revision left it, with every later save undone.
+    ///
+    /// What those saves appended is left out, and that is the change the editor
+    /// begins with. An incremental save with nothing edited writes
+    /// [`Document::revision_bytes`] and not a byte more, so a signature over
+    /// the whole of that revision covers the whole of the file again; and what
+    /// is edited is appended to them, as though no later save had been made. A
+    /// rewrite, or a save that cuts the embedded fonts down
+    /// ([`FontPolicy::Subset`]), writes more than that.
+    ///
+    /// ```
+    /// use tinker_pdf::{Document, DocumentBuilder, WriteMode, WriteOptions};
+    ///
+    /// let update = WriteOptions {
+    ///     mode: WriteMode::Incremental,
+    ///     ..WriteOptions::default()
+    /// };
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 100.0, |_| {});
+    /// let first = builder.finish();
+    /// let mut editor = Document::open(first.clone())?.editor();
+    /// editor.rotate_page(0, 90);
+    /// let turned = Document::open(editor.save(&update))?;
+    ///
+    /// assert_eq!(turned.roll_back(1)?.save(&update), first);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    /// Those of [`Document::at_revision`]. A streamed document is fetched
+    /// whole, since the bytes are what a save writes.
+    pub fn roll_back(&self, number: u32) -> Result<DocumentEditor, RevisionError> {
+        self.inner.roll_back(number)
+    }
+
     /// What changed from revision `from` to revision `to`, by value: every
     /// object one has and the other has not, and every one whose value is not
     /// the same in both, with where in it they part.

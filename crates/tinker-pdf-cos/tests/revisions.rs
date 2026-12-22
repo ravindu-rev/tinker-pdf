@@ -50,14 +50,18 @@ fn opened(bytes: &[u8]) -> Arc<CosDocument> {
     Arc::new(CosDocument::open(bytes.to_vec()).expect("it opens"))
 }
 
+fn incremental() -> WriteOptions {
+    WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    }
+}
+
 /// `bytes` saved once more, under a new title.
 fn updated(bytes: &[u8]) -> Vec<u8> {
     let mut editor = DocumentEditor::new(opened(bytes));
     let _ = editor.set_title(&format!("Saved over {} bytes", bytes.len()));
-    let saved = editor.save(&WriteOptions {
-        mode: WriteMode::Incremental,
-        ..WriteOptions::default()
-    });
+    let saved = editor.save(&incremental());
     assert!(saved.starts_with(bytes), "an update appends");
     if found(bytes, b"/Linearized").is_none() {
         written_support::rewritten("an update", bytes, &saved);
@@ -89,7 +93,8 @@ fn ranges(doc: &CosDocument) -> Vec<Range<u64>> {
         let none = RevisionError::NoSuchRevision;
         assert_eq!(doc.revision_range(number), Err(none.clone()));
         assert_eq!(doc.revision_bytes(number), Err(none.clone()));
-        assert_eq!(doc.at_revision(number).err(), Some(none));
+        assert_eq!(doc.at_revision(number).err(), Some(none.clone()));
+        assert_eq!(doc.roll_back(number).err(), Some(none));
     }
     ranges
 }
@@ -211,6 +216,7 @@ fn a_revision_of_no_objects_does_not_open() {
     assert_eq!(doc.revision_bytes(1), Ok(&file.bytes[..ends]));
     assert_eq!(doc.revision_bytes(2), Ok(&file.bytes[..]));
     assert_eq!(doc.at_revision(1).err(), Some(RevisionError::NoObjects));
+    assert_eq!(doc.roll_back(1).err(), Some(RevisionError::NoObjects));
 }
 
 /// `bytes` saved under the password `open`.
@@ -248,10 +254,7 @@ fn a_revision_is_as_unlocked_as_the_document() {
     let locked = |bytes: &[u8]| CosDocument::open(bytes.to_vec()).expect("it opens");
     let mut editor = DocumentEditor::new(unlocked(&first));
     let _ = editor.set_title("After");
-    let second = editor.save(&WriteOptions {
-        mode: WriteMode::Incremental,
-        ..WriteOptions::default()
-    });
+    let second = editor.save(&incremental());
     let key = Key::Password("open");
     let bytes = second.clone();
     written_support::authored("its update", Locked { bytes, key });
@@ -354,8 +357,17 @@ fn a_revision_whose_bytes_are_missing_says_which() {
         doc.at_revision(1),
         Err(RevisionError::SourceUnavailable(_))
     ));
+    // A save writes the bytes, so a roll back wants them all.
+    *source.bytes.lock().expect("not poisoned") = middle..middle + 1;
+    assert!(matches!(
+        doc.roll_back(1),
+        Err(RevisionError::SourceUnavailable(miss)) if miss.needed.contains(&middle)
+    ));
     *source.bytes.lock().expect("not poisoned") = 0..0;
     assert_eq!(doc.revision_bytes(1), Ok(&first[..]));
+    let editor = doc.roll_back(1).expect("it is all there");
+    *source.bytes.lock().expect("not poisoned") = 0..u64::MAX;
+    assert!(editor.save(&incremental()) == first, "and stays in hand");
 }
 
 /// A linearized file opened from its head is one revision, which ends with its
@@ -567,6 +579,113 @@ fn a_chain_that_breaks_ends_the_count() {
     assert_eq!(ranges(&doc), between(&[lost.len()]));
 }
 
+// ---- rolled back ----------------------------------------------------------------
+
+/// **A document rolled back to a revision and saved is that revision's bytes**,
+/// for every save of every layout, and one edited since is the update that
+/// revision would have had: what came after is gone, and the file goes on from
+/// there as though no later save had been made.
+#[test]
+fn a_rolled_back_save_equals_its_revisions_prefix() {
+    let rewrite = WriteOptions {
+        mode: WriteMode::Rewrite,
+        ..WriteOptions::default()
+    };
+    for (what, first) in [
+        ("classic tables", built(2, false)),
+        ("cross-reference streams", built(2, true)),
+        ("a linearized file", linearized()),
+        ("two sections", two_sections()),
+        ("a hybrid", hybrid()),
+        ("no line after its marker", ending("")),
+        ("bytes after its line", ending("\nleft by a mail gateway")),
+    ] {
+        let mut last = first;
+        for saves in 1..=3 {
+            let doc = opened(&last);
+            assert_eq!(doc.revision_count(), saves, "{what}");
+            for number in 1..=saves {
+                let what = format!("{what}, revision {number} of {saves}");
+                let prefix = doc.revision_bytes(number).expect("it is there");
+                let mut editor = doc.roll_back(number).expect("it opens");
+                assert_eq!(editor.is_dirty(), prefix.len() < last.len(), "{what}");
+                let as_it_was = |editor: &DocumentEditor| {
+                    assert!(editor.save(&incremental()) == prefix, "{what}");
+                    assert!(editor.save_update(&incremental()).is_empty(), "{what}");
+                    assert_eq!(editor.changed_numbers(), [], "{what}");
+                };
+                as_it_was(&editor);
+                let again = DocumentEditor::new(opened(prefix)).save(&rewrite);
+                written_support::rewritten(&what, prefix, &again);
+                assert!(editor.save(&rewrite) == again, "{what}: rewritten");
+
+                let before = editor.checkpoint();
+                let _ = editor.set_title(&format!("Saved over {} bytes", prefix.len()));
+                let saved = editor.save(&incremental());
+                assert!(saved == updated(prefix), "{what}: edited since");
+                let update = editor.save_update(&incremental());
+                assert!(saved == [prefix, &update].concat(), "{what}: its update");
+                editor.restore(&before);
+                as_it_was(&editor);
+            }
+            last = updated(&last);
+        }
+    }
+}
+
+/// A document the repair scanner rebuilt is one revision, its bytes as they
+/// are: rolled back to it and saved, it is not repaired unless it is edited.
+#[test]
+fn a_repaired_document_rolls_back_to_the_bytes_it_has() {
+    let mut lost = updated(&built(1, false));
+    while let Some(at) = found(&lost, b"startxref") {
+        lost[at] = b'S';
+    }
+    let doc = opened(&lost);
+    assert_eq!(doc.ladder_level(), LadderLevel::Rescan);
+    let mut editor = doc.roll_back(1).expect("it opens");
+    assert!(!editor.is_dirty() && editor.save(&incremental()) == lost);
+    let _ = editor.set_title("Repaired");
+    let saved = editor.save(&incremental());
+    let repaired = written_support::rewritten("a rebuilt file, edited", &lost, &saved);
+    assert_eq!(repaired.ladder_level(), LadderLevel::Trust);
+    assert_eq!(pages::collect(&repaired).len(), 1);
+}
+
+/// What a rolled back document of an encrypted file is edited to is sealed as
+/// that file is, and what came after is not in it at all.
+#[test]
+fn a_rolled_back_document_is_edited_under_its_own_encryption() {
+    let first = locked_with_open(&built(1, false));
+    let titled = |mut editor: DocumentEditor, title: &str| {
+        let _ = editor.set_title(title);
+        assert_eq!(editor.check_save(&incremental()), Ok(()));
+        let bytes = editor.save(&incremental());
+        let key = Key::Password("open");
+        let locked = Locked {
+            bytes: bytes.clone(),
+            key,
+        };
+        written_support::authored(title, locked);
+        bytes
+    };
+    let second = titled(DocumentEditor::new(unlocked(&first)), "Taken back");
+    let doc = unlocked(&second);
+    let editor = doc.roll_back(1).expect("it opens");
+    assert!(editor.save(&incremental()) == first);
+    let other = titled(editor, "Put instead");
+    assert!(other.starts_with(&first) && found(&other, b"Put instead").is_none());
+    let changes = unlocked(&other).revision_changes(1, 2);
+    let changes = changes.expect("both are open");
+    assert_eq!(
+        listed(&changes),
+        listed(&doc.revision_changes(1, 2).expect("open"))
+    );
+    // The file's own bytes need no password.
+    let locked = opened(&second);
+    assert!(locked.roll_back(1).expect("it opens").save(&incremental()) == first);
+}
+
 // ---- what changed ---------------------------------------------------------------
 
 /// A file of `objects`, numbered from one, the first the catalog, with `more`
@@ -639,10 +758,7 @@ fn updated_by_editor(doc: &Arc<CosDocument>, edits: &[(u32, Option<&str>)]) -> V
             }
         }
     }
-    editor.save(&WriteOptions {
-        mode: WriteMode::Incremental,
-        ..WriteOptions::default()
-    })
+    editor.save(&incremental())
 }
 
 /// What `changes` lists, a line an object: its number, what became of it, and

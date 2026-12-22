@@ -232,7 +232,8 @@ streamed, from no byte past its end
 document's own, fetch the document whole; a document reopened over updates
 shares the segments a revision is made of
 (`opening_over_two_segments_copies_neither`); and one opened from a buffer opens
-a revision over a copy of its bytes.
+a revision over a copy of its bytes. `roll_back(n)` is an editor over the same
+document, whose save undoes every later revision ([editing](editing.md)).
 
 *What changed between two.* `revision_changes(from, to)` lists the objects one
 revision has and the other has not, and those whose values are not the same in
@@ -431,7 +432,7 @@ was appended to stays charged where it is held.
 
 On `CosDocument`: `get`, `resolve`, `trailer`,
 `revisions`, `revision_count`, `revision_range`, `revision_bytes`, `revision_changes`,
-`at_revision`, `xref`, and the tiers `stream_raw_encrypted` / `stream_raw` /
+`at_revision`, `roll_back`, `xref`, and the tiers `stream_raw_encrypted` / `stream_raw` /
 `stream_decoded` (plus `stream_image_input`, decoded up to but not through an
 image codec, and `stream_decoded_unrecorded`, `stream_decoded`'s bytes with
 what its filters and the recovery of its extent tolerate dropped rather

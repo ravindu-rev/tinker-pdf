@@ -120,11 +120,11 @@ reconstruction — each a typed report before it is a removal.
 
 **Exit criterion.** a fixture planting each kind is reported, and is clean after removal (text and raw-stream search)
 
-**Doc:** — · **Depends on:** RC-17, ED-31
+**Doc:** — · **Depends on:** RC-17
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| SE-09.1 | build | The audit's document-level report: private `/Info`, XMP and `/PieceInfo` data, attachments, comments, fields, outlines, links, actions and scripts, search indexes, thumbnails, unreferenced objects and earlier revisions (ED-31). | `crates/tinker-pdf/src/audit.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/hidden_information.rs` (new) | `hidden_information.rs` (new): a fixture planting each kind reports it. | ED-31 |
+| SE-09.1 | build | The audit's document-level report: private `/Info`, XMP and `/PieceInfo` data, attachments, comments, fields, outlines, links, actions and scripts, search indexes, thumbnails, unreferenced objects and earlier revisions (`Document::revision_count`). | `crates/tinker-pdf/src/audit.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/hidden_information.rs` (new) | `hidden_information.rs` (new): a fixture planting each kind reports it. | — |
 | SE-09.2 | build | Hidden text and content detected: invisible text not over an image, text covered by opaque objects, white on white, outside the crop box, microscopic, hidden layers, and content outside the boxes, through RC-17's analysis. | `crates/tinker-pdf/src/audit.rs` (new), `crates/tinker-pdf/tests/hidden_information.rs` (new) | A fixture per kind reports exactly the planted text; an OCR layer over its scan is not reported. | SE-09.1, RC-17.3, RC-17.4, RC-17.5 |
 | SE-09.3 | build | Removal of each reported kind, through the redaction, trim and sanitise paths. | `crates/tinker-pdf/src/audit.rs` (new), `crates/tinker-pdf/tests/hidden_information.rs` (new), `docs/features/editing.md` | After removal each fixture is clean by text search and by raw-stream search. | SE-09.2, ED-36f, ED-07 |
 

@@ -74,8 +74,10 @@ about itself, and is copied through.
 byte — asserted by tests, not assumed — with the appended section opening
 on its own newline (7.5.6). Only the changed objects are written, followed
 by a classic cross-reference section covering exactly them, so the table
-stays small. `/Prev` names the previous cross-reference *section's* offset
-(7.5.5 Table 15). A document the repair scanner rebuilt has no section that
+stays small. An update of nothing is a section that changes nothing, but for
+one of a document rolled back to a revision, which is the revision's bytes
+([editing](editing.md)). `/Prev` names the previous cross-reference *section's*
+offset (7.5.5 Table 15). A document the repair scanner rebuilt has no section that
 states its objects — its objects are where the scan found them, and the
 tables it was opened over, if any, were discarded — so the editor's update
 of one is the file's only table (7.5.4): it names no `/Prev`, rather than a

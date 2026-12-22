@@ -19,6 +19,7 @@ mod barcode;
 mod doubled_peak;
 mod grep;
 mod images;
+mod revisions;
 mod source;
 mod writing;
 
@@ -70,6 +71,9 @@ usage:
                           [--password P]
   tpdf outline <file.pdf> [--password P]
   tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
+  tpdf revisions <file.pdf>... [--diff M,N] [--password P]
+  tpdf revisions <file.pdf> --extract N | --roll-back N --out FILE
+                          [--password P]
   tpdf check   <file.pdf>... [--strict] [--pdfa] [--pdfua] [--pdfx]
   tpdf grep    <needle> <file.pdf>... [--case-sensitive] [--whole-word]
                           [--ignore-diacritics] [--keep-lines] [--keep-paragraphs]
@@ -126,6 +130,12 @@ options:
   --pages LIST pages and ranges, 1-based: `1-3,5`, acted on in that order
   --object N   one object, by number; the default is a summary of all
   --stream     with --object, write that object's stream data to stdout
+  --diff M,N   with revisions, what changed from revision M to revision N; or
+               N alone, from the one before it
+  --extract N  with revisions, write the file as revision N left it to --out
+  --roll-back N
+               with revisions, write the file with every revision after N
+               undone to --out
   --raw        with --stream, before the filters rather than after; with
                --layout, each line's text in the content stream's order
   --dpi D      resolution for render (default 150)
@@ -480,6 +490,18 @@ object — an object the table says lives in an object stream and an object
 found by the repair scanner read the same afterwards, and the difference
 is usually the bug.
 
+`revisions` lists the revisions a file holds, numbered from 1, each with the
+length it left the file at. An incremental save appends what it changed, so
+the file still begins with all it was before. `--diff M,N` lists the objects
+added, removed and changed from one to the other, compared by what they say
+and not by how they are written, and under a path like `4 0 R/MediaBox/2` what
+stood there and what does now. `--extract N` writes the file's own bytes as
+revision N left them, and `--roll-back N` the file with every later one
+undone, which are the same bytes where they open as a document, and refused
+where they do not. Neither makes a new document, as the writing commands do:
+a signature over all of that revision is again one over all of the file, and
+an encrypted file stays as encrypted as it was.
+
 `images` lists every image each page draws — once however often it is drawn,
 with how many times — and its geometry, depth, component count, the codec
 that produced its samples and the colour space they are in. Where any of its
@@ -610,6 +632,7 @@ fn main() -> ExitCode {
         "images" => run(&options, images::images),
         "outline" => run(&options, outline),
         "objects" => run_whole(&options, objects),
+        "revisions" => revisions::revisions(&options),
         "check" => check(&options),
         "probe" => probe(&options),
         "create" => writing::print(&options, writing::create(&options)),
@@ -818,6 +841,13 @@ struct Options {
     /// against the flags it takes, so one it would ignore is refused instead
     /// (`writing::takes`).
     given: Vec<String>,
+    /// `--extract N`, for `revisions`: the one written out, from 1.
+    extract: Option<u32>,
+    /// `--diff M,N`, for `revisions`: the two compared, from 1.
+    diff: Option<(u32, u32)>,
+    /// `--roll-back N`, for `revisions`: the one every later one is undone to,
+    /// from 1.
+    roll_back: Option<u32>,
 }
 
 /// `--pages 1-3,5` as inclusive 0-based ranges, in the order given.
@@ -858,6 +888,18 @@ fn given_resolution(flag: &str, raw: &str) -> Result<f64, String> {
         return Err(format!("`{flag} {raw}` is not a resolution"));
     }
     Ok(ppi)
+}
+
+/// A revision's number, for `flag`: from 1, the file as it was first written.
+fn revision(flag: &str, raw: &str) -> Result<u32, String> {
+    let number: u32 = raw
+        .trim()
+        .parse()
+        .map_err(|_| format!("`{flag} {raw}` is not a revision's number"))?;
+    match number {
+        0 => Err("revisions are numbered from 1".to_string()),
+        number => Ok(number),
+    }
 }
 
 impl Options {
@@ -948,6 +990,9 @@ impl Options {
             furniture: writing::Furniture::default(),
             as_files: false,
             given: Vec::new(),
+            extract: None,
+            diff: None,
+            roll_back: None,
         };
 
         let mut index = 0;
@@ -1277,6 +1322,24 @@ impl Options {
                             names.join(", ")
                         )
                     })?);
+                }
+                "--extract" => options.extract = Some(revision(arg, &value()?)?),
+                "--roll-back" => options.roll_back = Some(revision(arg, &value()?)?),
+                // One alone is what that revision changed, from the one
+                // before it.
+                "--diff" => {
+                    let raw = value()?;
+                    options.diff = Some(match raw.split_once(',') {
+                        Some((from, to)) => (revision(arg, from)?, revision(arg, to)?),
+                        None => {
+                            let to = revision(arg, &raw)?;
+                            let from = to.checked_sub(1).filter(|from| *from > 0);
+                            let from = from.ok_or_else(|| {
+                                "`--diff 1`: no revision comes before the first".to_string()
+                            })?;
+                            (from, to)
+                        }
+                    });
                 }
                 "--jpeg-tables" => options.jpeg_tables = Some(value()?),
                 "--jpeg-subsampled" => options.jpeg_subsampled = true,
