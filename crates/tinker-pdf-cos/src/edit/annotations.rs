@@ -1,14 +1,32 @@
 //! Adding annotations to a page and flattening them into its content, and
 //! the regions a page's links already make live.
 
+use std::collections::BTreeMap;
+
 use super::{without, DocumentEditor};
-use crate::appearance::Appearance;
+use crate::appearance::{Appearance, Drawn};
 use crate::dest::{no_border, uri_action};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::on_page;
 use crate::pages::{self, Rect};
 use crate::resolve::Resolve;
+use crate::write::Written;
+
+/// Points the references of `object` to a key of `own` at what it is now.
+fn redirect(object: &mut Object, own: &BTreeMap<ObjRef, ObjRef>) {
+    match object {
+        Object::Ref(r) => *r = own.get(r).copied().unwrap_or(*r),
+        Object::Array(items) => items.iter_mut().for_each(|item| redirect(item, own)),
+        Object::Dict(dict) => redirect_all(dict, own),
+        _ => {}
+    }
+}
+
+/// [`redirect`] for every value of `dict`.
+fn redirect_all(dict: &mut Dict, own: &BTreeMap<ObjRef, ObjRef>) {
+    dict.values_mut().for_each(|value| redirect(value, own));
+}
 
 impl DocumentEditor {
     /// Draws a page's annotations into its content and removes them (12.5.5).
@@ -120,9 +138,32 @@ impl DocumentEditor {
             return None;
         }
         let window = crate::appearance::synthesize_in(self, dict)?;
-        let form = self.allocate();
-        self.put_stream(form, window);
-        Some(form)
+        Some(self.add_drawn(window))
+    }
+
+    /// Writes a form XObject [`crate::appearance`] drew, with the objects it brings
+    /// with it, and returns it.
+    pub fn add_drawn(&mut self, drawn: Drawn) -> ObjRef {
+        let Drawn { mut form, objects } = drawn;
+        let own: BTreeMap<ObjRef, ObjRef> = objects
+            .iter()
+            .map(|(before, _)| (*before, self.allocate()))
+            .collect();
+        for (before, mut object) in objects {
+            match &mut object {
+                Written::Object(object) => redirect(object, &own),
+                Written::Stream(stream) => redirect_all(&mut stream.dict, &own),
+            }
+            let after = own.get(&before).copied().unwrap_or(before);
+            match object {
+                Written::Object(object) => self.put(after, object),
+                Written::Stream(stream) => self.put_stream(after, stream),
+            }
+        }
+        redirect_all(&mut form.dict, &own);
+        let written = self.allocate();
+        self.put_stream(written, form);
+        written
     }
 
     /// Adds a rubber stamp that is an image (12.5.6.12): `image` is an image
@@ -182,10 +223,9 @@ impl DocumentEditor {
         let (reference, mut dict) = self.page_dict(page)?;
         if let Some(Appearance { normal, rollover }) = look {
             let mut states = Dict::new();
-            for (key, stream) in [(b"N", Some(normal)), (b"R", rollover)] {
-                if let Some(stream) = stream {
-                    let form = self.allocate();
-                    self.put_stream(form, stream);
+            for (key, drawn) in [(b"N", Some(normal)), (b"R", rollover)] {
+                if let Some(drawn) = drawn {
+                    let form = self.add_drawn(drawn);
                     states.insert(self.intern(key), Object::Ref(form));
                 }
             }

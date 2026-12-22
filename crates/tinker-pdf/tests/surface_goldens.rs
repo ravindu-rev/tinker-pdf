@@ -490,9 +490,7 @@ fn window_looks() -> Bitmap {
             let dict = unlooked(editor, FIRST_OBJECT + num);
             let overlay = redaction_overlay(editor, &dict, Rect { x0, y0, x1, y1 })
                 .expect("it leaves an overlay");
-            let form = editor.allocate();
-            editor.put_stream(form, overlay);
-            left.push(form);
+            left.push(editor.add_drawn(overlay));
         }
         for form in left {
             editor

@@ -60,10 +60,12 @@
 //!   names the symbols and not their outlines.
 //! - `Ink` (12.5.6.13): each of `/InkList`'s paths, stroked with round caps
 //!   and joins.
-//! - `FreeText` (12.5.6.6), when its `/DA` names a simple font the form's
-//!   `/DR` holds and that font's encoding has a byte for every character of
-//!   `/Contents`: the box, its border, `/Contents` laid out in it, and the
-//!   callout.
+//! - `FreeText` (12.5.6.6): the box, its border, `/Contents` laid out in it,
+//!   and the callout.
+//!
+//! Text is in the font its `/DA` names, and what that does not draw in the
+//! next that does (`typeface`); where nothing draws some of it the look is
+//! declined.
 //!
 //! Each carries 12.5.6.2's `/CA` in the graphics state it selects, and each
 //! stroked border or line its `/BS` (or `/Border`) dash. The border of a box — a
@@ -90,18 +92,20 @@ use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
-use crate::write::StreamData;
+use crate::write::{StreamData, Written};
 
 mod border;
 mod caption;
 mod caret;
 mod cloud;
 mod entries;
+mod faces;
 mod free_text;
 mod icons;
 mod lettering;
 mod line;
 mod markup;
+mod own;
 mod paint;
 mod popup;
 mod poster;
@@ -110,15 +114,18 @@ mod redact;
 mod shapes;
 mod stamp;
 mod text;
+mod typeface;
 mod watermark;
 mod widget;
 
 #[cfg(test)]
 mod tests;
 
+pub use own::{StandIn, StandInAsked, StandIns};
 pub(crate) use widget::{button, signature, ButtonStyle};
 
 use entries::{drawable, opacity_of, rect_of};
+use own::Objects;
 
 /// The subtypes whose appearance their dictionary does not determine and no
 /// design can state (12.5.6, and ISO 32000-2's additions), which [`synthesize`]
@@ -151,6 +158,22 @@ struct Look {
     /// The resources the content names, each under its category's key
     /// (7.8.3), in the order they were named.
     resources: Vec<(&'static [u8], Vec<u8>, Object)>,
+    /// The indirect objects of its own those resources refer to.
+    objects: Objects,
+}
+
+/// A form XObject this module drew, and the indirect objects it brings with it: the
+/// fonts its text needs and no file has.
+///
+/// Those objects are numbered from the first number the view it was drawn over does
+/// not use, which says which of the form's references are to them and nothing more:
+/// [`crate::edit::DocumentEditor::add_drawn`] writes them under numbers of its own.
+#[derive(Clone, Debug)]
+pub struct Drawn {
+    /// The form, complete.
+    pub form: StreamData,
+    /// Its own objects, each with the number its references name it by.
+    pub objects: Vec<(ObjRef, Written)>,
 }
 
 impl Look {
@@ -163,7 +186,7 @@ impl Look {
     /// The form XObject this draws, whose `/BBox` is the annotation's `/Rect`
     /// and whose `/Matrix` is the identity. `opacity` is 12.5.6.2's, for what
     /// is stroked and for what is filled.
-    fn form(mut self, doc: &dyn Resolve, rect: Rect, opacity: Option<(f64, f64)>) -> StreamData {
+    fn form(mut self, doc: &dyn Resolve, rect: Rect, opacity: Option<(f64, f64)>) -> Drawn {
         // The opacity is the one graphics state this appearance selects. A
         // highlight already selects it for its blend mode, so the opacity
         // joins that state rather than adding a second.
@@ -221,9 +244,12 @@ impl Look {
         }
         dict.insert(Name::RESOURCES, Object::Dict(resources));
 
-        StreamData {
-            dict,
-            data: self.out,
+        Drawn {
+            form: StreamData {
+                dict,
+                data: self.out,
+            },
+            objects: self.objects.made,
         }
     }
 }
@@ -231,10 +257,10 @@ impl Look {
 /// What an annotation's appearance dictionary holds (12.5.5 Table 168).
 pub(crate) struct Appearance {
     /// `/N`, the normal appearance.
-    pub(crate) normal: StreamData,
+    pub(crate) normal: Drawn,
     /// `/R`, shown while the pointer is over the annotation, where it is not
     /// the normal one.
-    pub(crate) rollover: Option<StreamData>,
+    pub(crate) rollover: Option<Drawn>,
 }
 
 /// The appearances an annotation with no `/AP` is given, or `None` when it is
@@ -259,11 +285,11 @@ pub(crate) fn appearance_of(doc: &dyn Resolve, annotation: &Dict) -> Option<Appe
 /// what it looks like ([`UNDETERMINED_SUBTYPES`], and a subtype 12.5.6 does
 /// not name), or when an entry it reads is malformed.
 ///
-/// The returned stream is a complete Form XObject, ready to be written as the
+/// The returned form is a complete Form XObject, ready to be written as the
 /// annotation's `/AP` `/N`. A pop-up's is its window, which is for whoever
 /// shows one open: 12.5.6.14 has a pop-up have no `/AP`.
 #[must_use]
-pub fn synthesize(doc: &CosDocument, annotation: &Dict) -> Option<StreamData> {
+pub fn synthesize(doc: &CosDocument, annotation: &Dict) -> Option<Drawn> {
     synthesize_in(doc, annotation)
 }
 
@@ -277,7 +303,7 @@ fn subtype_of(doc: &dyn Resolve, annotation: &Dict) -> Option<std::sync::Arc<[u8
 /// [`synthesize`] through a view of the document: what the dictionary refers
 /// to, and the form whose `/DR` its text names a font in, are read as an
 /// editor has them rather than as the file was opened.
-pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<StreamData> {
+pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Drawn> {
     let rect = rect_of(doc, annotation)?;
     let subtype = subtype_of(doc, annotation)?;
 
@@ -299,10 +325,7 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Stre
         b"PolyLine" => line::polygon(doc, annotation, rect, out, false)?,
         b"Ink" => line::ink(doc, annotation, out)?,
         b"Caret" => caret::caret(doc, annotation, rect, out)?,
-        b"FreeText" => {
-            let (name, font) = free_text::free_text(doc, annotation, rect, out)?;
-            look.resource(b"Font", &name, font);
-        }
+        b"FreeText" => free_text::free_text(doc, annotation, rect, &mut look)?,
         b"Watermark" => watermark::watermark(doc, annotation, rect, &mut look)?,
         b"Movie" => poster::movie(doc, annotation, rect, &mut look)?,
         b"Screen" => poster::screen(doc, annotation, rect, &mut look)?,
@@ -347,7 +370,7 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Stre
 /// `None` where the entries leave the regions bare, where one is malformed, and
 /// where `rect` encloses nothing or a corner of it is not a finite number.
 #[must_use]
-pub fn redaction_overlay(doc: &dyn Resolve, redaction: &Dict, rect: Rect) -> Option<StreamData> {
+pub fn redaction_overlay(doc: &dyn Resolve, redaction: &Dict, rect: Rect) -> Option<Drawn> {
     let rect = drawable(rect)?;
     Some(redact::overlay(doc, redaction, rect)?.form(doc, rect, None))
 }
@@ -357,11 +380,7 @@ pub fn redaction_overlay(doc: &dyn Resolve, redaction: &Dict, rect: Rect) -> Opt
 /// so whoever adds the stamp hands it over.
 ///
 /// `None` when `image` is not an image XObject or an entry read is malformed.
-pub(crate) fn image_stamp(
-    doc: &dyn Resolve,
-    annotation: &Dict,
-    image: ObjRef,
-) -> Option<StreamData> {
+pub(crate) fn image_stamp(doc: &dyn Resolve, annotation: &Dict, image: ObjRef) -> Option<Drawn> {
     let rect = rect_of(doc, annotation)?;
     let mut look = Look::default();
     stamp::image(doc, annotation, rect, image, &mut look)?;

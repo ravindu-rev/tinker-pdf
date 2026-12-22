@@ -2003,7 +2003,7 @@ fn at_instance(program: &[u8], instance: &Instance) -> Option<Vec<u8>> {
 /// for `glyf` in and does not find. The metrics differ too — a TrueType
 /// measures in `unitsPerEm`, a CFF in whatever its `FontMatrix` says, and the
 /// two are only the same number when that matrix is the usual 1/1000.
-enum FontProgram<'a> {
+pub(crate) enum FontProgram<'a> {
     /// An sfnt carrying `glyf`: `/FontFile2`.
     TrueType(tinker_pdf_font::Sfnt<'a>),
     /// An sfnt whose outlines are in `CFF `: `/FontFile3`, `/Subtype
@@ -2015,7 +2015,7 @@ enum FontProgram<'a> {
 
 impl<'a> FontProgram<'a> {
     /// Reads whichever of the three it is, or `None` for bytes that are none.
-    fn parse(program: &'a [u8]) -> Option<FontProgram<'a>> {
+    pub(crate) fn parse(program: &'a [u8]) -> Option<FontProgram<'a>> {
         if let Some(sfnt) = tinker_pdf_font::Sfnt::parse(program) {
             // 0x676C7966 `glyf`, 0x43464620 `CFF `.
             if sfnt.table(0x676C_7966).is_some() {
@@ -2053,7 +2053,7 @@ impl<'a> FontProgram<'a> {
     /// can reach — writing its CID would draw the other glyph — and the font
     /// is refused whole rather than drawing some of its glyphs as their
     /// neighbours.
-    fn codes(&self) -> Option<Codes> {
+    pub(crate) fn codes(&self) -> Option<Codes> {
         let Some(cff) = self.cid_keyed() else {
             return Some(Codes::default());
         };
@@ -2073,7 +2073,7 @@ impl<'a> FontProgram<'a> {
 
     /// The glyph a code selects: [`FontProgram::codes`] read backwards, and
     /// `.notdef` for a CID the charset does not carry.
-    fn glyph_for_code(&self, code: u16) -> u16 {
+    pub(crate) fn glyph_for_code(&self, code: u16) -> u16 {
         match self.cid_keyed() {
             Some(cff) => cff.gid_for_cid(u32::from(code)).unwrap_or(0),
             None => code,
@@ -2091,7 +2091,7 @@ impl<'a> FontProgram<'a> {
 
     /// One glyph's advance, in the thousandths of a text space unit `/Widths`
     /// and `/W` are stated in.
-    fn width(&self, glyph: u16) -> Option<f64> {
+    pub(crate) fn width(&self, glyph: u16) -> Option<f64> {
         match self {
             FontProgram::TrueType(sfnt) | FontProgram::OpenType(sfnt, _) => {
                 let units = f64::from(sfnt.units_per_em.max(1));
@@ -2112,7 +2112,7 @@ impl<'a> FontProgram<'a> {
     }
 
     /// The glyph a character selects, through whatever the program offers.
-    fn glyph_for_char(&self, c: char) -> Option<u16> {
+    pub(crate) fn glyph_for_char(&self, c: char) -> Option<u16> {
         match self {
             FontProgram::TrueType(sfnt) | FontProgram::OpenType(sfnt, _) => sfnt.glyph_for_char(c),
             // A bare CFF has no `cmap`; the charset names its glyphs, and its
@@ -2129,7 +2129,7 @@ impl<'a> FontProgram<'a> {
 
     /// The descriptor key that carries the program, and the `/Subtype` its
     /// stream needs (9.9 Table 126). `/FontFile2` takes `/Length1` instead.
-    fn file_entry(&self, cid: bool) -> (&'static [u8], Option<&'static [u8]>) {
+    pub(crate) fn file_entry(&self, cid: bool) -> (&'static [u8], Option<&'static [u8]>) {
         match self {
             FontProgram::TrueType(_) => (b"FontFile2", None),
             FontProgram::OpenType(_, _) => (b"FontFile3", Some(b"OpenType")),
@@ -2161,7 +2161,7 @@ impl<'a> FontProgram<'a> {
     /// `OpenType/CFF` face went out as a CIDFontType2 with `/CIDToGIDMap
     /// /Identity` — the pairing Table 126 rules out, and one whose `glyf`
     /// a reader goes looking for and does not find.
-    fn descendant_subtype(&self) -> &'static [u8] {
+    pub(crate) fn descendant_subtype(&self) -> &'static [u8] {
         match self {
             FontProgram::TrueType(_) => b"CIDFontType2",
             FontProgram::OpenType(_, _) | FontProgram::Bare(_) => b"CIDFontType0",
@@ -2292,7 +2292,7 @@ fn written_width(width: f64, text: bool) -> f64 {
 /// ([`Composite`]): [`PageBuilder::glyphs`] has no handle on the program and
 /// needs none.
 #[derive(Clone, Debug, Default)]
-struct Codes {
+pub(crate) struct Codes {
     /// Glyph index to CID, for a CID-keyed CFF; `None` for the identity.
     cids: Option<Arc<[u16]>>,
 }
@@ -2304,7 +2304,7 @@ impl Codes {
     /// have, and its code is CID 0 — `.notdef`, which is what an index past a
     /// TrueType font's last glyph draws too — rather than its own number,
     /// which the charset may give to a glyph that exists.
-    fn code(&self, glyph: u16) -> u16 {
+    pub(crate) fn code(&self, glyph: u16) -> u16 {
         match &self.cids {
             Some(cids) => cids.get(usize::from(glyph)).copied().unwrap_or(0),
             None => glyph,
@@ -2428,7 +2428,10 @@ impl core::fmt::Display for EmbeddedWhole {
 /// twelve of the fetched corpora's four hundred and forty-one CFF faces are
 /// already subsets a producer cut, and rebuilding one of those costs more
 /// bytes than it saves.
-fn subset_smaller_than(program: &[u8], glyphs: &BTreeSet<u16>) -> Result<Vec<u8>, SubsetRefusal> {
+pub(crate) fn subset_smaller_than(
+    program: &[u8],
+    glyphs: &BTreeSet<u16>,
+) -> Result<Vec<u8>, SubsetRefusal> {
     let reduced =
         tinker_pdf_font::subset(program, glyphs).ok_or(SubsetRefusal::ProgramNotRebuildable)?;
     if reduced.len() >= program.len() {
@@ -2454,7 +2457,7 @@ fn subset_smaller_than(program: &[u8], glyphs: &BTreeSet<u16>) -> Result<Vec<u8>
 /// `None` when nothing has any text, because 9.10.3's grammar has no
 /// zero-entry section and a CMap that maps nothing is worse than no CMap: a
 /// reader that finds one stops looking for another answer.
-fn to_unicode_cmap(mapping: &BTreeMap<u16, String>) -> Option<Vec<u8>> {
+pub(crate) fn to_unicode_cmap(mapping: &BTreeMap<u16, String>) -> Option<Vec<u8>> {
     to_unicode_cmap_in(mapping, 2)
 }
 
@@ -15391,6 +15394,41 @@ mod graphics_tests {
             "\n1 beginbfchar\n<0064> <0061>\n",
         ] {
             assert!(cmap.contains(section), "{section:?} in {cmap}");
+        }
+    }
+
+    /// The codes of a font under a registered CMap are its codespaces':
+    /// UTF-16BE's one unit or two, Shift-JIS's one byte or two.
+    #[test]
+    fn a_to_unicode_cmap_states_the_codespaces_of_the_fonts_codes() {
+        for (name, mapping, codespaces, codes) in [
+            (
+                b"UniGB-UTF16-H".as_slice(),
+                [(0x4E2D, 2, "\u{4E2D}"), (0xD840_DC0B, 4, "\u{2000B}")].as_slice(),
+                "<0000> <D7FF>\n<E000> <FFFF>\n<D800DC00> <DBFFDFFF>\n",
+                "2 beginbfchar\n<4E2D> <4E2D>\n<D840DC0B> <D840DC0B>\nendbfchar\n",
+            ),
+            (
+                b"90ms-RKSJ-H",
+                &[(0x41, 1, "A"), (0x93FA, 2, "\u{65E5}"), (0x967B, 2, "")],
+                "<00> <80>\n",
+                "2 beginbfchar\n<41> <0041>\n<93FA> <65E5>\nendbfchar\n",
+            ),
+        ] {
+            let of = tinker_pdf_font::cmap::CMap::predefined(name).expect("registered");
+            let cmap = to_unicode_cmap_over(&of.codespaces(), mapping.iter().copied());
+            let cmap = cmap.expect("a CMap");
+            let text = String::from_utf8_lossy(&cmap);
+            assert!(text.contains(codespaces), "{codespaces} in {text}");
+            assert!(text.contains(codes), "{codes} in {text}");
+
+            let read = tinker_pdf_font::cmap::parse(&cmap);
+            for &(code, bytes, says) in mapping {
+                let shown = &u32::to_be_bytes(code)[4 - usize::from(bytes)..];
+                assert_eq!(read.decode_codes(shown), [(code, bytes)]);
+                let says = Some(says.to_owned()).filter(|says| !says.is_empty());
+                assert_eq!(read.to_unicode_string(code), says);
+            }
         }
     }
 

@@ -8,6 +8,7 @@ use crate::resolve::Resolve;
 use super::entries::{color_or, text_in};
 use super::paint::op;
 use super::text::{block_of, height_of, style_of, Quadding, Setting};
+use super::typeface::Text;
 use super::Look;
 
 /// The ink of a watermark without a `/C`: a light grey.
@@ -28,16 +29,17 @@ pub(super) fn watermark(
     let ink = color_or(doc, annotation, INK).ok()??;
     let text = text_in(doc, annotation, b"Contents").ok()??;
     let face = style_of(doc, annotation)?.face;
-    if !face.draws(&text) {
-        return None;
-    }
-    let lines = block_of(&text);
+    let lines: Vec<Text> = block_of(&text)
+        .into_iter()
+        .map(|line| face.text(line))
+        .collect::<Option<_>>()?;
 
     // The lines' rectangle at a size of one, and the diagonal's direction.
     let (wide, high) = (
         lines
             .iter()
-            .map(|line| face.width_at(line, 1.0))
+            .filter_map(|line| face.line(line, 1.0))
+            .map(|line| line.length)
             .fold(0.0, f64::max),
         height_of(lines.len()),
     );
@@ -67,15 +69,14 @@ pub(super) fn watermark(
         y1: up,
     };
     setting.write(out, block, |each| {
-        for line in &lines {
-            if !each(line) {
+        for line in lines.iter().filter_map(|line| face.line(line, size)) {
+            if !each(&line) {
                 break;
             }
         }
     });
     out.extend_from_slice(b"Q\n");
-    look.resource(b"Font", &face.name, face.resource);
-    Some(())
+    face.finish(look)
 }
 
 #[cfg(test)]
@@ -129,7 +130,7 @@ mod tests {
             "/Contents /DRAFT",
             "/Contents (DRAFT) /C []",
             "/Contents (DRAFT) /C [1 0]",
-            "/Contents <FEFF4E2D>",
+            "/Contents <FEFF0100>",
         ] {
             assert_eq!(shown(entries), None, "{entries} draws nothing");
         }

@@ -1,7 +1,7 @@
-//! Text in an appearance: the font a `/DA` names, the bytes that font draws
-//! each character with, the lines a box breaks it into, and writing them.
+//! Text in an appearance: what a `/DA` says, the lines a box breaks text into, and
+//! writing them. The fonts it is set in are `typeface`'s.
 
-use std::collections::HashMap;
+use std::ops::Range;
 
 use crate::object::{Dict, Object};
 use crate::pages::Rect;
@@ -12,6 +12,7 @@ use tinker_pdf_unicode::unicode::{line_break_class, Class};
 
 use super::entries::{sane, Malformed};
 use super::paint::op;
+use super::typeface::{form_font, Line, Typeface};
 
 /// How far below the top of a box its first baseline is, in sizes.
 pub(super) const RISE: f64 = 0.85;
@@ -159,98 +160,9 @@ pub(super) fn default_appearance(da: &[u8]) -> Option<DefaultAppearance> {
     })
 }
 
-/// A font an appearance's text is set in: the resource its content names, the
-/// font as read, and the byte each character is written as.
-pub(super) struct Typeface {
-    /// The name the content selects the font by.
-    pub(super) name: Vec<u8>,
-    /// The font as the appearance's own `/Resources` carry it: as `/DR` holds
-    /// it, a reference or a dictionary written inline, or a dictionary of this
-    /// module's.
-    pub(super) resource: Object,
-    font: crate::font::Font,
-    pub(super) codes: HashMap<char, u8>,
-}
-
-impl Typeface {
-    fn new(name: &[u8], resource: Object, font: crate::font::Font) -> Self {
-        Self {
-            name: name.to_vec(),
-            resource,
-            codes: codes_of(&font),
-            font,
-        }
-    }
-
-    /// The font `name` is in the interactive form's `/DR` (12.7.3.3).
-    ///
-    /// Only a simple font with a byte per glyph — Type 1 or TrueType — is
-    /// taken, because a character is written here as one byte, the way a
-    /// field's value is (`fill::escape`); a composite or Type 3 font is
-    /// refused.
-    pub(super) fn of_form(doc: &dyn Resolve, name: &[u8]) -> Option<Self> {
-        let resource = form_font(doc, name)?;
-        let dict = doc.resolve(&resource).as_dict()?.clone();
-        let font = crate::font::read_in(doc, &dict);
-        let simple = matches!(
-            font.kind(),
-            crate::font::FontKind::Type1 | crate::font::FontKind::TrueType
-        );
-        simple.then(|| Self::new(name, resource, font))
-    }
-
-    /// Helvetica in WinAnsiEncoding, one of the fourteen fonts a reader has
-    /// (9.6.2.2), as a dictionary of the appearance's own.
-    fn helvetica(doc: &dyn Resolve) -> Self {
-        let mut dict = Dict::new();
-        for (key, value) in [
-            (b"Type".as_slice(), b"Font".as_slice()),
-            (b"Subtype", b"Type1"),
-            (b"BaseFont", b"Helvetica"),
-            (b"Encoding", b"WinAnsiEncoding"),
-        ] {
-            dict.insert(doc.intern(key), Object::Name(doc.intern(value)));
-        }
-        let font = crate::font::read_in(doc, &dict);
-        Self::new(b"Helv", Object::Dict(dict), font)
-    }
-
-    /// Whether the font has a byte for every character of `text` that is drawn:
-    /// a line break is not.
-    pub(super) fn draws(&self, text: &str) -> bool {
-        text.chars()
-            .all(|c| is_line_break(c) || self.codes.contains_key(&c))
-    }
-
-    /// How wide each character is at `size`, by the width of the byte it is
-    /// written as.
-    pub(super) fn advance_at(&self, size: f64) -> impl Fn(char) -> f64 + '_ {
-        move |c| {
-            self.codes.get(&c).map_or(0.0, |code| {
-                self.font.width_of(u32::from(*code)).0 * size / 1000.0
-            })
-        }
-    }
-
-    /// How wide `line` is at `size`.
-    pub(super) fn width_at(&self, line: &str, size: f64) -> f64 {
-        line.chars().map(self.advance_at(size)).sum()
-    }
-}
-
-/// The entry `name` has in the interactive form's `/DR` `/Font`, as it stands
-/// there: a reference, or a dictionary written inline.
-fn form_font(doc: &dyn Resolve, name: &[u8]) -> Option<Object> {
-    let form = crate::form::acro_form_in(doc)?;
-    let resources = doc.resolve_key(&form, doc.intern(b"DR"));
-    let fonts = doc.resolve_key(resources.as_dict()?, doc.intern(b"Font"));
-    let entry = fonts.as_dict()?.get(doc.intern(name))?.clone();
-    Some(entry)
-}
-
 /// What a look's text is set in (`docs/design/annotation-looks.md`, Text).
-pub(super) struct Style {
-    pub(super) face: Typeface,
+pub(super) struct Style<'d> {
+    pub(super) face: Typeface<'d>,
     /// The size the annotation's `/DA` sets, zero where it leaves one to be
     /// chosen and where there is none.
     pub(super) size: f64,
@@ -260,12 +172,11 @@ pub(super) struct Style {
 
 /// The style of a look's text: `annotation`'s `/DA`, or the face alone of the
 /// interactive form's own where it has none (12.7.2), and Helvetica where
-/// neither names a font the form's `/DR` holds. The form's size and colour are
-/// for its fields, whose boxes and grounds the look does not have.
+/// neither names a font. The form's size and colour are for its fields, whose
+/// boxes and grounds the look does not have.
 ///
-/// `None` for a `/DA` of the annotation's that is not one ([`Malformed`]), and
-/// for a font [`Typeface::of_form`] refuses.
-pub(super) fn style_of(doc: &dyn Resolve, annotation: &Dict) -> Option<Style> {
+/// `None` for a `/DA` of the annotation's that is not one ([`Malformed`]).
+pub(super) fn style_of<'d>(doc: &'d dyn Resolve, annotation: &Dict) -> Option<Style<'d>> {
     let key = doc.intern(b"DA");
     let own = doc.resolve_key(annotation, key);
     let own = if own.is_null() {
@@ -275,19 +186,16 @@ pub(super) fn style_of(doc: &dyn Resolve, annotation: &Dict) -> Option<Style> {
     };
     let named = match &own {
         Some(da) => Some(da.font.clone()),
-        // One of the form's that does not read is not the annotation's to be
-        // judged by: it names nothing.
+        // One of the form's that does not read, or names a font its `/DR` does
+        // not hold, is not the annotation's to be judged by: it names nothing.
         None => crate::form::acro_form_in(doc)
             .and_then(|form| doc.resolve_key(&form, key).as_string().cloned())
             .and_then(|da| default_appearance(&da.bytes))
-            .map(|da| da.font),
-    };
-    let face = match named.filter(|name| form_font(doc, name).is_some()) {
-        Some(name) => Typeface::of_form(doc, &name)?,
-        None => Typeface::helvetica(doc),
+            .map(|da| da.font)
+            .filter(|name| form_font(doc, name).is_some()),
     };
     Some(Style {
-        face,
+        face: Typeface::of(doc, named.as_deref(), annotation),
         size: own.as_ref().map_or(0.0, |da| da.size),
         color: own.map(|da| da.color),
     })
@@ -314,71 +222,97 @@ impl Quadding {
     }
 }
 
-/// Lines of text in one face, at one size and in one colour, against one side
-/// of their box.
-pub(super) struct Setting<'f> {
-    pub(super) face: &'f Typeface,
+/// Lines of text at one size and in one colour, against one side of their box.
+pub(super) struct Setting<'f, 'd> {
+    pub(super) face: &'f Typeface<'d>,
     pub(super) size: f64,
     pub(super) color: [f64; 3],
     pub(super) quadding: Quadding,
 }
 
-impl Setting<'_> {
+impl Setting<'_, '_> {
     /// Writes a text object of the lines `lines` hands over, each below the
     /// last from the top of `frame`: the first baseline [`RISE`] of the size
-    /// down, and each [`LEADING`] of it below the one before.
+    /// down, and each [`LEADING`] of it below the one before. In columns
+    /// ([`Typeface::columns`]) each is left of the last from the right of
+    /// `frame`, [`LEADING`] of the size wide, its middle down its own middle, and
+    /// the quadding is down it.
     ///
-    /// A line that begins below `frame` is not written, and no more are asked
-    /// for, so none of what follows is laid out; and an appearance longer than
+    /// A line that begins past the end of `frame` is not written, and no more are
+    /// asked for, so none of what follows is laid out; and an appearance longer than
     /// any stream this crate decodes is not one its own reader could draw
     /// (`MAX_DECODED_STREAM`).
     pub(super) fn write(
         &self,
         out: &mut Vec<u8>,
         frame: Rect,
-        lines: impl FnOnce(&mut dyn FnMut(&str) -> bool),
+        lines: impl FnOnce(&mut dyn FnMut(&Line<'_>) -> bool),
     ) {
         let size = self.size;
-        out.extend_from_slice(b"BT\n");
-        // Escaped as the resource key is (7.3.5), so the two still name one
-        // font when the name holds a delimiter.
-        crate::write::write_name(out, &self.face.name);
-        out.push(b' ');
-        op(out, &[size], b"Tf");
-        op(out, &self.color, b"rg");
-        // The leading is said once, and each line after the first moves by
-        // it (`T*`) and by how far its start is from the last one's — so a
-        // line costs its text and at most one more number, rather than the
-        // whole matrix again.
         let leading = size * LEADING;
-        op(out, &[leading], b"TL");
+        let columns = self.face.columns();
+        let mut selected = Vec::new();
+        let begin = |out: &mut Vec<u8>, line: Option<&Line<'_>>, selected: &mut Vec<u8>| {
+            out.extend_from_slice(b"BT\n");
+            self.face.begin(out, line, size, selected);
+            op(out, &self.color, b"rg");
+            // The leading is said once, and each line after the first moves by
+            // it (`T*`) and by how far its start is from the last one's — so a
+            // line costs its text and at most one more number, rather than the
+            // whole matrix again.
+            if !columns {
+                op(out, &[leading], b"TL");
+            }
+        };
         let mut index = 0usize;
         let mut previous: Option<f64> = None;
-        lines(&mut |line: &str| {
-            let y = frame.y1 - size * RISE - index as f64 * leading;
-            if y + size < frame.y0 || out.len() > crate::limits::MAX_DECODED_STREAM {
+        lines(&mut |line: &Line<'_>| {
+            let across = index as f64 * leading;
+            let (room, past) = if columns {
+                (frame.y1 - frame.y0, frame.x1 - across < frame.x0)
+            } else {
+                let y = frame.y1 - size * RISE - across;
+                (frame.x1 - frame.x0, y + size < frame.y0)
+            };
+            if past || out.len() > crate::limits::MAX_DECODED_STREAM {
                 return false;
             }
-            let room = frame.x1 - frame.x0;
-            let width = self.face.width_at(line, size);
-            let x = match self.quadding {
-                Quadding::Centred => frame.x0 + (room - width) / 2.0,
-                Quadding::Right => frame.x1 - width,
-                Quadding::Left => frame.x0,
-            };
-            match previous {
-                None => op(out, &[1.0, 0.0, 0.0, 1.0, x, y], b"Tm"),
-                Some(last) if (x - last).abs() < 1e-9 => out.extend_from_slice(b"T*\n"),
-                Some(last) => {
-                    op(out, &[x - last, 0.0], b"Td");
-                    out.extend_from_slice(b"T*\n");
-                }
+            if index == 0 {
+                begin(out, Some(line), &mut selected);
             }
-            previous = Some(x);
             index += 1;
-            shown_string(out, line, &self.face.codes);
+            let along = match self.quadding {
+                Quadding::Centred => (room - line.length) / 2.0,
+                Quadding::Right => room - line.length,
+                Quadding::Left => 0.0,
+            };
+            let mut top = (0.0, 0.0);
+            if columns {
+                top = (frame.x1 - across - leading / 2.0, frame.y1 - along);
+            } else {
+                let y = frame.y1 - size * RISE - across;
+                let x = match self.quadding {
+                    // The right less the line, not the left and what is left over:
+                    // the two differ in the last digit.
+                    Quadding::Right => frame.x1 - line.length,
+                    _ => frame.x0 + along,
+                };
+                match previous {
+                    None => op(out, &[1.0, 0.0, 0.0, 1.0, x, y], b"Tm"),
+                    Some(last) if (x - last).abs() < 1e-9 => out.extend_from_slice(b"T*\n"),
+                    Some(last) => {
+                        op(out, &[x - last, 0.0], b"Td");
+                        out.extend_from_slice(b"T*\n");
+                    }
+                }
+                previous = Some(x);
+            }
+            self.face.show(out, line, size, top, &mut selected);
             true
         });
+        if index == 0 {
+            begin(out, None, &mut selected);
+        }
         out.extend_from_slice(b"ET\n");
     }
 }
@@ -393,7 +327,7 @@ impl Setting<'_> {
 pub(super) fn size_for(
     asked: f64,
     height: f64,
-    lines: impl Fn(f64, &mut dyn FnMut(&str) -> bool),
+    lines: impl Fn(f64, &mut dyn FnMut(&Line<'_>) -> bool),
 ) -> f64 {
     if asked > 0.0 {
         return asked;
@@ -435,14 +369,34 @@ pub(super) fn block_of(text: &str) -> Vec<&str> {
     lines
 }
 
-/// Breaks text into the lines a box `width` wide holds (12.7.3.3's multiline
-/// layout), handing each to `each` in order until it returns `false`.
+/// How far the characters of a paragraph take the line they are on.
+pub(super) trait Measure {
+    /// How far `c`, at byte `at` of the paragraph, does.
+    fn advance(&mut self, at: usize, c: char) -> f64;
+
+    /// How long a line of its own `line` is, where that can be more than its
+    /// characters say: a letter joined to the next in the paragraph is not joined to
+    /// it from the end of a line.
+    fn length(&mut self, _line: Range<usize>) -> Option<f64> {
+        None
+    }
+}
+
+impl<F: FnMut(usize, char) -> f64> Measure for F {
+    fn advance(&mut self, at: usize, c: char) -> f64 {
+        self(at, c)
+    }
+}
+
+/// How many times a line longer than its characters say is broken sooner.
+const SOONER: usize = 8;
+
+/// Breaks `paragraph` into the lines a box `width` wide holds (12.7.3.3's multiline
+/// layout), handing the bytes of each to `each` in order until it returns `false`, and
+/// says whether it never did.
 ///
-/// A line ends where UAX #14 says one must — at each mandatory break the text
-/// holds, a line feed, a carriage return and the line feed after it, a next
-/// line, a line or paragraph separator, a vertical tab or a form feed
-/// ([`is_line_break`]) — and otherwise at the last opportunity it allows that
-/// fits: after a space, after a hyphen, between two ideographs, by the
+/// A line ends at the last opportunity UAX #14 allows that fits: after a space,
+/// after a hyphen, between two ideographs, by the
 /// untailored algorithm ([`Tailoring::UAX14`]), since an annotation has no
 /// `line-break` to tailor it by. A word wider than the box is broken where
 /// no opportunity is, between two of its typographic character units
@@ -450,7 +404,7 @@ pub(super) fn block_of(text: &str) -> Vec<&str> {
 /// as fit and at least one; and an opportunity inside a unit is no break at
 /// all. So a letter keeps its marks, a Hangul syllable its jamo, an emoji its
 /// modifier and the rest of its ZWJ sequence, and a flag both its halves,
-/// however narrow the box. `advance` is a character's width at the size
+/// however narrow the box. `measure` says how wide each is at the size
 /// being laid out.
 ///
 /// The spaces a line is broken at are not part of either line, so a line set
@@ -464,26 +418,45 @@ pub(super) fn block_of(text: &str) -> Vec<&str> {
 /// and its units are walked from its own start, so the text read is about the
 /// text the lines took.
 pub(super) fn wrap(
-    text: &str,
-    advance: impl Fn(char) -> f64,
+    paragraph: &str,
+    measure: &mut dyn Measure,
     width: f64,
-    mut each: impl FnMut(&str) -> bool,
-) {
-    for paragraph in paragraphs(text) {
-        let mut breaks = Opportunities::new(paragraph);
-        let mut start = 0usize;
-        loop {
-            let end = line_end(paragraph, start, &advance, width, &mut breaks);
-            let line = paragraph.get(start..end).unwrap_or("");
-            if !each(line.trim_end_matches(' ')) {
-                return;
-            }
-            if end >= paragraph.len() {
+    each: &mut dyn FnMut(Range<usize>) -> bool,
+) -> bool {
+    let mut breaks = Opportunities::new(paragraph);
+    let mut start = 0usize;
+    loop {
+        let mut end = line_end(paragraph, start, measure, width, &mut breaks);
+        for _ in 0..SOONER {
+            let line = start..start + shown(paragraph, start, end);
+            let over = measure.length(line.clone()).unwrap_or(0.0) - width;
+            if over <= width.abs() * 1e-9 {
                 break;
             }
-            start = end;
+            let characters = paragraph.get(line).unwrap_or("").char_indices();
+            let said: f64 = characters
+                .map(|(at, c)| measure.advance(start + at, c))
+                .sum();
+            let sooner = line_end(paragraph, start, measure, said - over, &mut breaks);
+            if sooner >= end {
+                break;
+            }
+            end = sooner;
         }
+        if !each(start..start + shown(paragraph, start, end)) {
+            return false;
+        }
+        if end >= paragraph.len() {
+            return true;
+        }
+        start = end;
     }
+}
+
+/// How much of the line from `start` to `end` is shown: all but the spaces it ends in.
+fn shown(paragraph: &str, start: usize, end: usize) -> usize {
+    let line = paragraph.get(start..end).unwrap_or("");
+    line.trim_end_matches(' ').len()
 }
 
 /// Whether `c` is a mandatory line break, UAX #14's `BK`, `CR`, `LF` or `NL`
@@ -532,7 +505,7 @@ pub(super) fn paragraphs(text: &str) -> impl Iterator<Item = &str> {
 pub(super) fn line_end(
     paragraph: &str,
     start: usize,
-    advance: &impl Fn(char) -> f64,
+    measure: &mut dyn Measure,
     width: f64,
     breaks: &mut Opportunities<'_>,
 ) -> usize {
@@ -540,7 +513,7 @@ pub(super) fn line_end(
     let mut used = 0.0;
     let mut over = None;
     for (offset, c) in rest.char_indices() {
-        used += advance(c);
+        used += measure.advance(start + offset, c);
         if c != ' ' && used > width {
             over = Some(start + offset);
             break;
@@ -621,39 +594,4 @@ impl<'t> Opportunities<'t> {
             self.read = next;
         }
     }
-}
-
-/// The byte a simple font draws each character with (9.6.6): the lowest code
-/// whose glyph its encoding — and its `/ToUnicode`, where it has one — says
-/// is that character ([`crate::font::Font::char_drawn_by`]). Empty for a
-/// symbolic font.
-fn codes_of(font: &crate::font::Font) -> HashMap<char, u8> {
-    let mut codes = HashMap::new();
-    for code in (0..=255u8).rev() {
-        if let Some(c) = font.char_drawn_by(code) {
-            codes.insert(c, code);
-        }
-    }
-    codes
-}
-
-/// Writes `line` as a literal string (7.3.4.2) of the bytes `codes` gives
-/// its characters, and shows it. Every character has one: a text its face does
-/// not draw ([`Typeface::draws`]) declines the annotation before anything is
-/// drawn.
-fn shown_string(out: &mut Vec<u8>, line: &str, codes: &HashMap<char, u8>) {
-    out.push(b'(');
-    for code in line.chars().filter_map(|c| codes.get(&c)) {
-        match code {
-            b'(' | b')' | b'\\' => {
-                out.push(b'\\');
-                out.push(*code);
-            }
-            // A bare carriage return in a literal string is read back as a
-            // line feed.
-            b'\r' => out.extend_from_slice(b"\\r"),
-            _ => out.push(*code),
-        }
-    }
-    out.extend_from_slice(b") Tj\n");
 }

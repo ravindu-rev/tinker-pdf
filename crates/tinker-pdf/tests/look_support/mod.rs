@@ -13,10 +13,8 @@
     reason = "shared by several test binaries; each uses a different subset"
 )]
 
-use std::sync::Arc;
-
 use tinker_pdf::{Bitmap, Document, RenderOptions};
-use tinker_pdf_cos::{CosDocument, Dict, DocumentEditor, ObjRef, WriteMode, WriteOptions};
+use tinker_pdf_cos::{Dict, DocumentEditor, ObjRef, WriteMode, WriteOptions};
 
 use crate::render_support::curvy_font;
 use crate::written_support;
@@ -27,7 +25,7 @@ pub const FIRST_OBJECT: u32 = 7;
 /// A file of `bodies` as objects 1 onwards, object 1 its catalog, with a
 /// cross-reference table.
 pub fn pdf_file(bodies: &[Vec<u8>]) -> Vec<u8> {
-    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut out = b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec();
     let mut offsets = Vec::new();
     for (index, body) in bodies.iter().enumerate() {
         offsets.push(out.len());
@@ -84,10 +82,15 @@ pub fn curvy_objects() -> Vec<Vec<u8>> {
 /// three objects, and `objects` from [`FIRST_OBJECT`] on, on no page's
 /// `/Annots`.
 pub fn page_file(size: (f64, f64), form: &str, objects: &[Vec<u8>]) -> Vec<u8> {
+    form_file(size, "", form, objects)
+}
+
+/// [`page_file`] whose form's `/DR` holds `fonts` beside the test's face.
+pub fn form_file(size: (f64, f64), fonts: &str, form: &str, objects: &[Vec<u8>]) -> Vec<u8> {
     let mut bodies: Vec<Vec<u8>> = vec![
         format!(
             "<< /Type /Catalog /Pages 2 0 R \
-             /AcroForm << /Fields [] /DR << /Font << /Cv 4 0 R >> >> {form} >> >>"
+             /AcroForm << /Fields [] /DR << /Font << /Cv 4 0 R {fonts} >> >> {form} >> >>"
         )
         .into_bytes(),
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
@@ -102,17 +105,17 @@ pub fn page_file(size: (f64, f64), form: &str, objects: &[Vec<u8>]) -> Vec<u8> {
     pdf_file(&bodies)
 }
 
-/// `file` with `edit` made to it: saved, held as a save of its input is
-/// (`written_support::rewritten`), and opened again.
+/// `file` with `edit` made to it through the facade's editor: saved, held as a save of
+/// its input is (`written_support::rewritten`), and opened again.
 pub fn edited(label: &str, file: Vec<u8>, edit: impl FnOnce(&mut DocumentEditor)) -> Document {
-    let doc = Arc::new(CosDocument::open(file).expect("the fixture opens"));
-    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let document = Document::open(file).expect("the fixture opens");
+    let mut editor = document.editor();
     edit(&mut editor);
     let saved = editor.save(&WriteOptions {
         mode: WriteMode::Rewrite,
         ..WriteOptions::default()
     });
-    written_support::rewritten(label, doc.bytes(), &saved);
+    written_support::rewritten(label, document.cos().bytes(), &saved);
     Document::open(saved).expect("the saved file opens")
 }
 

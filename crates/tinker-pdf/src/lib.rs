@@ -111,6 +111,7 @@ pub mod signature;
 mod soft_proof;
 mod sort;
 mod stamps;
+mod stand_ins;
 pub mod standalone;
 mod stats;
 pub mod structure;
@@ -520,6 +521,11 @@ pub use tinker_pdf_color::icc::{IccError, ProofDisplay, ProofError};
 /// The render controls' classes (`docs/design/render-controls.md`):
 /// [`RenderOptions::cull`] and [`RenderOptions::black`].
 pub use tinker_pdf_content::{Black, Cull};
+/// Faces for the text of the appearances an editor draws, for the characters no font
+/// of the document's and no standard one has: what [`DocumentEditor::set_stand_ins`]
+/// takes, what it is asked and what it answers with. [`Document::editor`]'s editors
+/// have the build's own.
+pub use tinker_pdf_cos::appearance::{StandIn, StandInAsked, StandIns};
 /// Why [`write::append`]'s reopen read the whole document again rather than
 /// its update alone ([`Appended::full_open`]).
 pub use tinker_pdf_cos::FullOpen;
@@ -4042,9 +4048,15 @@ impl Document {
     /// this facade could read it and never save it — including a document
     /// synthesised from a comic archive, which is the one thing gap 29 wanted a
     /// third party to be able to check.
+    ///
+    /// The text of an appearance it draws is in a face this build carries where no
+    /// font of the document's and no standard one has a character for it, embedded
+    /// with the appearance; [`DocumentEditor::set_stand_ins`] gives it others.
     #[must_use]
     pub fn editor(&self) -> DocumentEditor {
-        DocumentEditor::new(self.inner.clone())
+        let mut editor = DocumentEditor::new(self.inner.clone());
+        editor.set_stand_ins(Arc::new(stand_ins::BuildFaces));
+        editor
     }
 
     /// A map for copying this document's objects and pages into another's

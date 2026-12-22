@@ -1480,15 +1480,15 @@ and round caps and joins, the shape a pen leaves; a path of one point is a
 dot, and the paths are never joined to each other. A path written as a
 reference is drawn once however often the list names it, so a small file
 cannot ask for one large array many times over. A **`FreeText`** (12.5.6.6)
-is drawn when its `/DA` names a font the interactive form's `/DR` holds as a
-simple font — Type 1 or TrueType, a byte a glyph, and not symbolic — and
-every character of `/Contents` is one that font's encoding (9.6.6) has a
-byte for: each is written as the lowest byte the encoding — `/BaseEncoding`
-and `/Differences`, StandardEncoding when the font names none — gives that
-character, and that `/ToUnicode`, where it maps the byte, agrees with, and
-measured by that byte's width. So `é` is 0xE9 in a WinAnsi font and refuses
-the annotation in a StandardEncoding one, which has no `é`, and a straight
-quote is 0xA9 there, where 0x27 is a right quote. Its box
+is `/Contents` in the font its `/DA` names, of any kind, and what that font
+does not draw in the next that does (the design's
+[Text](../design/annotation-looks.md#text)): a composite font shaped through its
+program, a simple one by the byte its encoding (9.6.6) gives a character — the
+lowest, by `/BaseEncoding` and `/Differences`, StandardEncoding when the font
+names none, that `/ToUnicode`, where it maps the byte, agrees with. So `é` is 0xE9
+in a WinAnsi font, and in a StandardEncoding one, which has no `é`, is the nearest
+standard face's; and a straight quote is 0xA9 there, where 0x27 is a right quote.
+Text nothing at hand draws leaves the annotation without an appearance. Its box
 is `/Rect` less `/RD`, filled with `/C` (12.5.2's "background of the
 annotation's icon", which a free text annotation's box is) and bordered at
 the `/BS` width and dash in the text's colour, since ISO 32000-1 names no
@@ -1595,7 +1595,9 @@ stated in [annotation-looks](../design/annotation-looks.md):
   region is full under `/Repeat`. A redaction whose entries leave its regions
   bare has no `/R`. `appearance::redaction_overlay(doc, redaction, rect)` draws
   the overlay for a rectangle and any dictionary with a redaction's entries,
-  whether or not a page has the annotation. Marking is not removing: the
+  whether or not a page has the annotation, and hands it back as a `Drawn`: the
+  form, and the objects it brings with it, such as a font it embeds, which
+  `DocumentEditor::add_drawn` adds to a document. Marking is not removing: the
   content goes by `redact::apply` (below).
 - **Posters** — what stands where a medium would play, on a ground of `/C`, or a
   dark slate, with a black border at `/BS`'s or `/Border`'s width, and a mark in
@@ -1632,8 +1634,8 @@ stated in [annotation-looks](../design/annotation-looks.md):
   whatever `/CP` says; `/CO` moves them along the line and across it. They are in
   the annotation's `/DA`'s size and colour where it has one, and nine units high
   in the line's colour where it has none. `/Rect` holds what is shown of a caption
-  as it does of an ending: one drawn past it is cut there. A caption whose face
-  has no character for some of it is left out and the line is drawn whole.
+  as it does of an ending: one drawn past it is cut there. A caption with text
+  nothing at hand draws is left out and the line is drawn whole.
 - **A caret's paragraph symbol** (12.5.6.11 Table 180's `/Sy /P`): a ¶ drawn as a
   path, in the caret's colour, standing at half the height of the caret's box in
   the quarter to the right of its spike.
@@ -1644,11 +1646,21 @@ stated in [annotation-looks](../design/annotation-looks.md):
   own, whose words are lettered in that colorant.
 
 A window, a watermark, an overlay and a caption are text in a font, which 12.5.6
-gives only the overlay a `/DA` to name: the annotation's `/DA` where it has one, the face
-the form's `/DA` names where it has none, and Helvetica in WinAnsiEncoding, in
-the appearance's own resources, where neither names a font the form's `/DR`
-holds. Text that face has no byte for is refused as a free text annotation's is
-(below).
+gives only the overlay a `/DA` to name: the annotation's `/DA` where it has one,
+the face the form's `/DA` names where it has none, and Helvetica where neither
+names one. What that font does not draw is in the next that does, as a free text
+annotation's is.
+
+**Faces of the caller's.** `DocumentEditor::set_stand_ins(faces)` gives an editor
+faces for the text of the appearances it draws: a `StandIns` is asked for the
+characters nothing of the document's and no standard text face draws, with the text
+they are in, its language, and how the font asked for is cut (`StandInAsked`), and
+answers with a program and its name (`StandIn`), whose drawn glyphs are embedded
+with the appearance. An editor from `Document::editor()` has the faces the build
+carries — in a `bundled-fonts` build the three text families and the regions', and
+with `fallback-*` the scripts' and the symbols' — and one made without them, or
+given none, has the fonts a reader has and no more. A face a `FontProvider` lends a
+render is not embedded: nothing says a file may carry it.
 
 **Redaction.** The whole point is that the content is *gone*, not covered —
 a black rectangle over text leaves the text in the stream for any extractor
@@ -1988,7 +2000,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `stamp_marked()`, `page_forms()`, `restamp()`, `unstamp()`,
 `delete_unreached()`, `page_contents()`, `page_resources()`,
 `name_resource()`, `page_box()`, `flatten_annotations()`,
-`add_annotation()`, `add_image_stamp()`, `add_popup_window()`, `add_uri_link()`,
+`add_annotation()`, `add_image_stamp()`, `add_popup_window()`, `add_drawn()`,
+`set_stand_ins()`, `add_uri_link()`,
 `link_regions()`,
 `add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
 `set_art_box()`,
@@ -2293,7 +2306,8 @@ password that opens it.
 | Cutting a **soft mask's group** through a copy | the group is measured at its `gs`, as a form placement (`a_soft_mask_group_is_measured_where_its_gs_places_it`), and cut in its own stream, in place; `RepeatedForm` names it when that is wider than asked — a second placement, or another page that sets the same state (`a_mask_group_another_page_draws_is_cut_in_place_and_named`). A group a **Type 3 glyph's procedure** sets is measured at each use, and a use whose group draws under a rectangle is removed, but the group is **not cut**: what it showed there stays in the file, and `PatternOrMask` names the state (`a_glyph_whose_procedure_masks_text_under_a_rectangle_is_removed`) — whatever removed the use: the glyph's own box (`a_covered_glyph_whose_procedure_masks_text_under_a_rectangle_names_the_group`), text the procedure shows itself (`a_procedure_whose_own_text_removed_the_use_still_names_its_group`), or the group, in either scope a font with `/Resources` of its own is read in (`a_group_the_fonts_own_resources_bind_is_measured_when_the_first_reading_removed_the_use`). The measurement shares the use's budget of `MAX_PLACEMENTS` streams, and what that budget cuts short is said rather than absorbed: a group whose measurement it cut short, or that it left nothing to measure with, is named `PatternOrMask` too (`a_group_after_a_naming_that_spent_the_budget_is_named`), and a group set inside a form or a glyph's procedure is reached whatever comes before it (`what_a_form_or_a_glyph_drawn_after_the_answer_paints_with_is_named`) | a copy would need a copied graphics state under a fresh name and the `gs` pointed at it, for a state a stream nearly always sets once; over-removal is this module's direction, and it is named. A procedure's group is the procedure's: every use of the glyph draws it, and the procedure is not rewritten (the Type 3 row below) | 11.6.5 |
 | Measuring more than `MAX_PLACEMENTS` distinct placements of one form | the count in `RepeatedForm` saturates at the cap, which is how a caller tells "too much went" from "something may have survived" (`a_form_placed_more_times_than_the_cap_saturates_its_count`) | a form that invokes itself under a matrix that moves each round makes a fresh placement every time; a count bounds it, where a tolerance on matrices would have to be loose enough to call two real placements one | ruling 1 |
 | Following more than 4 096 `Do`s of one content stream | the ones past the bound are written back as they were and never resolved — an image they draw is tested against no rectangle, a form not entered — and `RedactionWarning::TooManyXObjects` counts them (`a_stream_of_more_xobjects_than_the_walk_follows_is_reported`) | the walk holds a use per `Do`, and a content stream may be 128 MiB of six-byte `/a Do`s; a page of more than four thousand XObject placements — a map, a tiled scan — has to be told it was not measured whole | ruling 1 |
-| A free text annotation whose `/DA` names no font the form's `/DR` holds; and a free text annotation, a pop-up's window, a watermark, a redaction's overlay or a line's caption whose font the `/DR` holds as a composite, Type 3 or symbolic one, whose text has a character that font's encoding gives no byte, or whose `/DA` does not lex cleanly | no appearance is synthesised, or for a caption the line's is without it, and the annotation renders only if it carries its own (`a_free_text_without_a_font_to_write_it_in_is_refused`, `a_free_text_is_written_in_the_bytes_its_fonts_encoding_gives`, `a_default_appearance_is_lexed_as_a_content_stream`) | the text is written a byte a glyph, each the byte the font's encoding draws that character with, and a font that is not there, a font addressed by multi-byte codes, a symbolic font's own glyphs or a character the encoding has no byte for would make a box of wrong text or question marks: this module draws none rather than a wrong one. A composite `/DA` font is what `fill.rs`'s shaped path writes for fields, and a free text annotation does not take one. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-03; for a missing font, a symbolic one and a character the encoding has no byte for, a substitute font is the alternative | 12.5.6.6, 12.7.3.3 |
+| The text of a free text annotation, a pop-up's window, a watermark, a redaction's overlay or a line's caption that holds something no font at hand draws: a letter neither the document's font nor a standard one has — Cyrillic, an `Ā` — or letters that join, stack or are drawn out of their order, as Arabic's and the Indic scripts' are, where none of the document's fonts embeds a program that draws them; each in a build that carries no face for them and an editor that was given none | no appearance is synthesised, or for a caption the line's is without it, and the annotation renders only if it carries its own (`what_nothing_draws_has_no_appearance`, `letters_nothing_can_shape_are_not_drawn`) | the only fonts a file can leave to its reader are the standard fourteen and the registered collections', and a box of wrong letters or question marks is a wrong appearance: this module draws none rather than one. Permanent for a build without a face; `DocumentEditor::set_stand_ins` gives an editor one | 9.6.2.2, 9.7.3, 12.5.6.6 |
+| An appearance whose text's `/DA` does not lex cleanly, or names no font | none, and for a caption the line's is without it (`a_default_appearance_is_lexed_as_a_content_stream`, `a_free_text_without_its_font_is_in_a_standard_one`) | what such a string names is a guess, and a free text annotation's `/DA` is required. Permanent | 12.5.6.6, 12.7.3.3 |
 | A free text annotation's rich text (`/RC`), a line caption's, a default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
 | An appearance for a `Widget` or a `TrapNet` annotation that has none | `add_annotation` inserts the dictionary and synthesises no `/AP`, so the annotation renders only if it carries its own (`the_subtypes_no_dictionary_determines_are_declined`; `every_subtype_of_12_5_6_is_drawn_or_declined` fails if a subtype is neither drawn nor named in `appearance::UNDETERMINED_SUBTYPES`) | a widget's look is its field's, which the form filler builds from the value (`fill.rs`, 12.7) and the annotation alone does not say; a trap network's appearance is its traps (14.11.6.2), worked out from the colours that meet on the page and the inks they print in and printed over everything, so a picture put in their place is ink on the sheet. Permanent, for both; making the traps is [ROADMAP](../ROADMAP.md) FO-24 | 12.5.6.19, 12.5.6.21 |
 | An appearance for a `Stamp` that has none, where its `/IT` is `StampImage` or `StampSnapshot`, or its `/Name` holds a character that is not printable ASCII or more than 127 bytes | `add_annotation` inserts the dictionary and synthesises no `/AP` (`a_stamp_says_its_name_or_is_not_drawn`); an image stamp's image goes to `add_image_stamp` | the dictionary of a stamp that is a picture does not say which picture, and a name past ASCII has no letterform in the design. Permanent | 12.5.6.12, Annex C |
@@ -2537,6 +2551,15 @@ password that opens it.
   line and past its end, and one there is no room for; and
   `the_carets_paragraph_symbol_is_drawn` does the same for a caret and the ¶ in a
   quarter of its box.
+- `crates/tinker-pdf/tests/free_text.rs` — free text in every font its `/DA` can
+  ask for: `free_text_in_every_font_case_draws` has every pixel of the page be
+  where the fonts' stated advances put the glyphs' boxes, and the annotation read
+  as it was written, for a composite font with and without a `/ToUnicode`, a
+  CID-keyed CFF, a registered collection's font, a TrueType, a CFF and a Type 1 font
+  with a glyph their encoding has no byte for, a glyph an embedded font lacks,
+  Hebrew, a letter and its mark, a symbolic font, a Type 3 font, and fonts the `/DR`
+  lacks; its neighbours do the same for joined letters, a column, and characters
+  only Symbol, ZapfDingbats or a region's font has.
 - `crates/tinker-pdf/tests/appearance_synthesis.rs` — one fixture per
   subtype, its annotation written as PDF text with no `/AP`: added through
   the editor, saved, reopened through the facade and rendered, and the page

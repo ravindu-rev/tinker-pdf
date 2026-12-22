@@ -10,6 +10,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::DocumentEditor;
+use crate::appearance::StandIns;
 use crate::compare::Stored;
 use crate::doc::{CosDocument, CosError};
 use crate::name::Name;
@@ -49,6 +50,14 @@ impl Resolve for DocumentEditor {
 
     fn stream_decoded(&self, r: ObjRef) -> Result<Vec<u8>, CosError> {
         self.stream_bytes(r).ok_or(CosError::NotAStream(r))
+    }
+
+    fn unused_number(&self) -> u32 {
+        self.next
+    }
+
+    fn stand_ins(&self) -> Option<&dyn StandIns> {
+        self.stand_ins.as_deref()
     }
 }
 

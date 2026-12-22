@@ -681,20 +681,30 @@ fn cjk_region(request: &FontRequest) -> Option<tinker_pdf_font::bundled::Region>
 /// `family_for` declines it: a symbolic font, by its flag or its name.
 #[cfg(feature = "bundled-fonts")]
 fn latin_face(request: &FontRequest) -> Option<Arc<Vec<u8>>> {
-    use tinker_pdf_font::bundled::{face, family_for, Family};
-
-    let family = family_for(
+    let family = tinker_pdf_font::bundled::family_for(
         &request.base_font,
         request.serif,
         request.fixed_pitch,
         request.symbolic,
     )?;
+    liberation(family, request.bold, request.italic)
+}
+
+/// The Liberation face of `family` that is cut so.
+#[cfg(feature = "bundled-fonts")]
+pub(crate) fn liberation(
+    family: tinker_pdf_font::bundled::Family,
+    bold: bool,
+    italic: bool,
+) -> Option<Arc<Vec<u8>>> {
+    use tinker_pdf_font::bundled::{face, Family};
+
     let index = match family {
         Family::Sans => 0,
         Family::Serif => 4,
         Family::Mono => 8,
-    } + usize::from(request.bold)
-        + (usize::from(request.italic) << 1);
+    } + usize::from(bold)
+        + (usize::from(italic) << 1);
 
     // One heap copy per face that is actually asked for, kept forever.
     // The trait hands back an `Arc<Vec<u8>>` and the faces are
@@ -704,7 +714,7 @@ fn latin_face(request: &FontRequest) -> Option<Arc<Vec<u8>>> {
         [const { std::sync::OnceLock::new() }; 12];
     let slot = FACES.get(index)?;
     Some(Arc::clone(slot.get_or_init(|| {
-        Arc::new(face(family, request.bold, request.italic).to_vec())
+        Arc::new(face(family, bold, italic).to_vec())
     })))
 }
 

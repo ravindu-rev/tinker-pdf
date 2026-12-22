@@ -147,7 +147,7 @@ mod tests {
 
         let doc = form_doc("", &[]);
         let dict = parsed(&doc, "<< /Subtype /PrinterMark /Rect [0 0 9 9] >>");
-        let form = synthesize(&doc, &dict).expect("drawn");
+        let form = synthesize(&doc, &dict).expect("drawn").form;
         let mut written = Vec::new();
         let resources = form
             .dict

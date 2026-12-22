@@ -14,8 +14,8 @@ use std::collections::HashMap;
 
 use tinker_pdf_font::{Cff, Sfnt};
 use tinker_pdf_shape::bidi::{reorder, BaseDirection, Paragraph};
-use tinker_pdf_shape::shape::{itemize, Run, Shaper, VRT2};
-use tinker_pdf_shape::{Orientation, Plans, ShapedGlyph, Tag};
+use tinker_pdf_shape::shape::{itemize, Run, ShapedRun, Shaper, VRT2};
+use tinker_pdf_shape::{ColumnMetrics, Orientation, Plans, ShapedGlyph, Tag};
 
 use crate::build::{close_array, number};
 use crate::doc::CosDocument;
@@ -245,7 +245,10 @@ pub(crate) fn escape(out: &mut Vec<u8>, text: &str, unwritable: &mut Vec<char>) 
 /// Still refused, by the single-byte path and a warning per character: a
 /// simple font that is not TrueType or is symbolic, a vertical CMap over a
 /// CFF, a CFF font with no `/ToUnicode`, and a vertical comb field.
-struct Shapeable {
+///
+/// The text of an annotation's appearance shapes against the same fonts
+/// (`crate::appearance`), a run at a time where it is set in several.
+pub(crate) struct Shapeable {
     /// The embedded program, decoded once per appearance rather than once per
     /// line: a multiline field would otherwise inflate a megabyte per row.
     program: Vec<u8>,
@@ -272,7 +275,7 @@ enum Path {
 
 /// Whether a field's value can be shaped against its `/DA` font, and where it
 /// cannot, whether that is worth saying out loud.
-enum Shaping {
+pub(crate) enum Shaping {
     /// It can, against this program.
     Yes(Shapeable),
     /// It cannot, and the single-byte path is the right answer for this font
@@ -296,11 +299,11 @@ enum Shaping {
 /// One glyph of a shaped line, in the thousandths of an em [`width_of`]
 /// answers in.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Placed {
+pub(crate) struct Placed {
     /// The character code to write. Under `/Identity-H` this is the CID;
     /// under any other CMap it is whatever code maps to it (9.7.5.2); in a
     /// simple font it is the byte.
-    code: u32,
+    pub(crate) code: u32,
     /// How many bytes the code occupies, from the CMap's codespace ranges
     /// (9.7.6.2), or one in a simple font.
     ///
@@ -308,29 +311,37 @@ struct Placed {
     /// widths: `90ms-RKSJ-H` takes one byte for ASCII and two for kanji, and
     /// writing `<0041>` where `<41>` was meant mis-splits every code after
     /// it.
-    bytes: u8,
+    pub(crate) bytes: u8,
     /// Where the glyph's origin sits along the line — rightwards along a
     /// baseline, downwards along a column — from the line's start.
-    x: f64,
+    pub(crate) x: f64,
     /// Its origin off the line: off the baseline, 9.4.3's `Ts`, along a
     /// baseline, and across the column, rightwards, which the text matrix
     /// carries, in a column.
-    rise: f64,
+    pub(crate) rise: f64,
+    /// How far on it takes the line, which is not the width a reader gives its
+    /// code where the face's layout tables moved what follows it.
+    pub(crate) advance: f64,
+    /// The byte of the text its cluster begins at, which is what it stands
+    /// for.
+    pub(crate) cluster: usize,
 }
 
-/// What one line of a field's value shapes to.
-struct ShapedLine {
+/// What one line of a field's value shapes to, or one run of an
+/// appearance's.
+#[derive(Default)]
+pub(crate) struct ShapedLine {
     /// The glyphs, in the order they are **drawn** — left to right, whichever
     /// way the text reads, or top to bottom in a column.
-    glyphs: Vec<Placed>,
+    pub(crate) glyphs: Vec<Placed>,
     /// The line's whole advance, in thousandths of an em, which is what
     /// quadding and auto-sizing measure with: its width along a baseline, or
     /// its length down a column.
-    advance: f64,
+    pub(crate) advance: f64,
     /// Characters the face has no glyph for, or that the font's own
     /// `/CIDToGIDMap` cannot address. Each becomes a warning naming the field
     /// (ruling 10).
-    unwritable: Vec<char>,
+    pub(crate) unwritable: Vec<char>,
 }
 
 /// What a column turns on over the shaper's vertical plan: `vrt2`, so the
@@ -341,7 +352,7 @@ const COLUMN_SETTINGS: &[(Tag, u32)] = &[(VRT2, 1)];
 impl Shapeable {
     /// The font behind a `/DA`, if one of [`Path`]'s conditions holds, and
     /// the typed reason where one fails for a reason this build owns.
-    fn of<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &Font) -> Shaping {
+    pub(crate) fn of<R: Resolve + ?Sized>(doc: &R, dict: &Dict, font: &Font) -> Shaping {
         match font.kind() {
             FontKind::Type0 => {}
             FontKind::TrueType => return Self::simple(doc, font),
@@ -432,8 +443,36 @@ impl Shapeable {
     }
 
     /// Whether this font writes a column rather than a line.
-    fn vertical(&self) -> bool {
+    pub(crate) fn vertical(&self) -> bool {
         matches!(self.path, Path::Vertical)
+    }
+
+    /// The font's program where it is an sfnt the shaper reads as it stands,
+    /// and `None` for a bare CFF, which is wrapped line by line.
+    pub(crate) fn sfnt(&self) -> Option<Sfnt<'_>> {
+        match self.path {
+            Path::Cff => None,
+            _ => Sfnt::parse(&self.program),
+        }
+    }
+
+    /// The plans every line of this font shapes through.
+    pub(crate) fn plans(&self) -> &Plans {
+        &self.plans
+    }
+
+    /// The code that draws `glyph` and its width in bytes, read back through
+    /// the font. `None` for `.notdef` and for a glyph no code of the font
+    /// reaches; and for every glyph of a bare CFF, whose way back is its
+    /// wrapper's.
+    pub(crate) fn code_for(&self, font: &Font, glyph: u16) -> Option<(u32, u8)> {
+        match &self.path {
+            Path::Composite | Path::Vertical if glyph != 0 => {
+                font.code_for_cid(font.cid_for_gid(glyph)?)
+            }
+            Path::Simple(codes) => codes.get(&glyph).map(|code| (u32::from(*code), 1)),
+            _ => None,
+        }
     }
 
     /// Shapes one line and places every glyph, in drawing order, at `size`
@@ -445,26 +484,14 @@ impl Shapeable {
     /// should — only ever a simple font's line that needs a glyph no byte
     /// reaches. A line with no glyphs at all comes back empty rather than as
     /// `None`: an empty field value is not a failure.
-    fn line(&self, font: &Font, text: &str, size: Option<f64>) -> Option<ShapedLine> {
-        match &self.path {
-            Path::Cff => Some(self.cff_line(font, text, size)),
-            Path::Composite | Path::Vertical => {
-                let face = Sfnt::parse(&self.program)?;
-                Some(self.place(font, &face, text, size, |glyph| {
-                    if glyph == 0 {
-                        return None;
-                    }
-                    font.code_for_cid(font.cid_for_gid(glyph)?)
-                }))
-            }
-            Path::Simple(codes) => {
-                let face = Sfnt::parse(&self.program)?;
-                let line = self.place(font, &face, text, size, |glyph| {
-                    codes.get(&glyph).map(|code| (u32::from(*code), 1))
-                });
-                line.unwritable.is_empty().then_some(line)
-            }
+    pub(crate) fn line(&self, font: &Font, text: &str, size: Option<f64>) -> Option<ShapedLine> {
+        if matches!(self.path, Path::Cff) {
+            return Some(self.cff_line(font, text, size));
         }
+        let face = Sfnt::parse(&self.program)?;
+        let line = self.place(font, &face, text, size, |glyph| self.code_for(font, glyph));
+        let whole = line.unwritable.is_empty() || !matches!(self.path, Path::Simple(_));
+        whole.then_some(line)
     }
 
     /// One line through a face, with `code_for` the way back from a glyph.
@@ -495,24 +522,9 @@ impl Shapeable {
         size: Option<f64>,
         code_for: impl Fn(u16) -> Option<(u32, u8)>,
     ) -> ShapedLine {
-        let mut out = ShapedLine {
-            glyphs: Vec::new(),
-            advance: 0.0,
-            unwritable: Vec::new(),
-        };
-        let upem = f64::from(face.units_per_em.max(1));
-        let scale = |units: i32| f64::from(units) * 1000.0 / upem;
+        let mut out = ShapedLine::default();
         let column = self.vertical();
-        let shaper = if column {
-            Shaper::new(face).with_settings(COLUMN_SETTINGS)
-        } else {
-            Shaper::new(face)
-        }
-        .with_plans(&self.plans);
-        let shaper = match size.and_then(fixed_points) {
-            Some(points) => shaper.with_size(points),
-            None => shaper,
-        };
+        let shaper = shaper(face, &self.plans, column, size);
         let direction = if column {
             BaseDirection::LeftToRight
         } else {
@@ -544,69 +556,12 @@ impl Shapeable {
             reorder(&levels)
         };
 
-        let mut pen = 0.0f64;
         for index in order {
-            let Some(run) = shaped.get(index) else {
-                continue;
-            };
-            let glyphs: Vec<ShapedGlyph> = if column || run.direction().is_forward() {
-                run.glyphs().to_vec()
-            } else {
-                run.glyphs().iter().rev().copied().collect()
-            };
-            for glyph in glyphs {
-                match code_for(glyph.glyph) {
-                    Some((code, bytes)) => {
-                        let (x, rise, advance) = if let Some(own) = &own {
-                            // 9.7.4.3: `w1` is negative for text running
-                            // down, and the column's length is its sum. What
-                            // `GPOS` did is measured from the metrics the
-                            // shaper gave the glyph: a placement up the
-                            // column and across it, and a longer or shorter
-                            // advance height, each written over `/W2`.
-                            let (_, _, w1) = font.vertical_metrics(font.cid_of(code));
-                            let metrics = own.of(glyph.glyph);
-                            let up = glyph.y_offset.saturating_add(metrics.origin_y);
-                            let across = glyph.x_offset.saturating_add(metrics.origin_x);
-                            let longer = glyph
-                                .y_advance
-                                .saturating_neg()
-                                .saturating_sub(metrics.advance);
-                            (pen - scale(up), scale(across), scale(longer) - w1)
-                        } else {
-                            (
-                                pen + scale(glyph.x_offset),
-                                scale(glyph.y_offset),
-                                scale(glyph.x_advance),
-                            )
-                        };
-                        out.glyphs.push(Placed {
-                            code,
-                            bytes,
-                            x,
-                            rise,
-                        });
-                        pen += advance;
-                    }
-                    None => {
-                        // The cluster is a byte offset into the text this run
-                        // was shaped from, which is the line, so the
-                        // character the reader typed is recoverable and is
-                        // what the warning names.
-                        let at = usize::try_from(glyph.cluster).unwrap_or(0);
-                        if let Some(c) = text.get(at..).and_then(|rest| rest.chars().next()) {
-                            if !out.unwritable.contains(&c) {
-                                out.unwritable.push(c);
-                            }
-                        }
-                        if !column {
-                            pen += scale(glyph.x_advance);
-                        }
-                    }
-                }
+            if let Some(run) = shaped.get(index) {
+                let own = own.as_ref().map(|metrics| (metrics, font));
+                place_run(text, run, own, &code_for, &mut out);
             }
         }
-        out.advance = pen;
         out
     }
 
@@ -673,6 +628,98 @@ impl Shapeable {
             let cid = *cids.get(usize::from(glyph)).filter(|_| glyph != 0)?;
             font.code_for_cid(cid)
         })
+    }
+}
+
+/// A shaper over `face` for a baseline or, where `column`, for the column a
+/// vertical font writes, sharing `plans`, at `size` points where there is one.
+pub(crate) fn shaper<'s>(
+    face: &'s Sfnt<'s>,
+    plans: &'s Plans,
+    column: bool,
+    size: Option<f64>,
+) -> Shaper<'s> {
+    let shaper = if column {
+        Shaper::new(face).with_settings(COLUMN_SETTINGS)
+    } else {
+        Shaper::new(face)
+    }
+    .with_plans(plans);
+    match size.and_then(fixed_points) {
+        Some(points) => shaper.with_size(points),
+        None => shaper,
+    }
+}
+
+/// Adds the glyphs of `run`, a run of `text` as it was shaped, to the end of
+/// `line` in the order they are drawn, each as the code `code_for` reads it
+/// back to; one it reads back to none is named in `line`'s `unwritable`, and
+/// its room along a baseline is left.
+///
+/// `column` is what the shaper gave each glyph of a column before `GPOS` ran,
+/// and the font whose own metrics a reader sets it by.
+pub(crate) fn place_run(
+    text: &str,
+    run: &ShapedRun,
+    column: Option<(&ColumnMetrics<'_>, &Font)>,
+    code_for: impl Fn(u16) -> Option<(u32, u8)>,
+    line: &mut ShapedLine,
+) {
+    let upem = f64::from(run.units_per_em().max(1));
+    let scale = |units: i32| f64::from(units) * 1000.0 / upem;
+    let glyphs: Vec<ShapedGlyph> = if column.is_some() || run.direction().is_forward() {
+        run.glyphs().to_vec()
+    } else {
+        run.glyphs().iter().rev().copied().collect()
+    };
+    for glyph in glyphs {
+        let cluster = usize::try_from(glyph.cluster).unwrap_or(0);
+        let Some((code, bytes)) = code_for(glyph.glyph) else {
+            // The cluster is a byte offset into the text the run was shaped
+            // from, so the character the reader typed is recoverable and is
+            // what the warning names.
+            if let Some(c) = text.get(cluster..).and_then(|rest| rest.chars().next()) {
+                if !line.unwritable.contains(&c) {
+                    line.unwritable.push(c);
+                }
+            }
+            if column.is_none() {
+                line.advance += scale(glyph.x_advance);
+            }
+            continue;
+        };
+        let pen = line.advance;
+        let (x, rise, advance) = if let Some((own, font)) = column {
+            // 9.7.4.3: `w1` is negative for text running down, and the
+            // column's length is its sum. What `GPOS` did is measured from
+            // the metrics the shaper gave the glyph: a placement up the
+            // column and across it, and a longer or shorter advance height,
+            // each written over `/W2`.
+            let (_, _, w1) = font.vertical_metrics(font.cid_of(code));
+            let metrics = own.of(glyph.glyph);
+            let up = glyph.y_offset.saturating_add(metrics.origin_y);
+            let across = glyph.x_offset.saturating_add(metrics.origin_x);
+            let longer = glyph
+                .y_advance
+                .saturating_neg()
+                .saturating_sub(metrics.advance);
+            (pen - scale(up), scale(across), scale(longer) - w1)
+        } else {
+            (
+                pen + scale(glyph.x_offset),
+                scale(glyph.y_offset),
+                scale(glyph.x_advance),
+            )
+        };
+        line.glyphs.push(Placed {
+            code,
+            bytes,
+            x,
+            rise,
+            advance,
+            cluster,
+        });
+        line.advance += advance;
     }
 }
 
@@ -766,14 +813,54 @@ fn wrap_for_shaping(map: &[(char, u16, u16)]) -> Vec<u8> {
 /// size.
 fn write_shaped(out: &mut Vec<u8>, font: &Font, line: &ShapedLine, x: f64, y: f64, size: f64) {
     out.extend_from_slice(format!("1 0 0 1 {x:.2} {y:.2} Tm\n").as_bytes());
-    let mut pen = 0.0f64;
-    let mut rise = 0.0f64;
+    let mut pen = Pen::default();
+    write_glyphs(
+        out,
+        |code| font.width_of(code).0,
+        &line.glyphs,
+        size,
+        &mut pen,
+    );
+    pen.settle(out);
+}
+
+/// Where a reader's pen is along a line, in thousandths of an em from its
+/// start, and how far off the baseline the text rise holds it.
+#[derive(Default)]
+pub(crate) struct Pen {
+    pub(crate) x: f64,
+    pub(crate) rise: f64,
+}
+
+impl Pen {
+    /// Puts the pen back on the baseline. `Ts` is graphics state and outlives
+    /// the text object, so a run that left one set would tilt whatever a
+    /// viewer drew next.
+    pub(crate) fn settle(&mut self, out: &mut Vec<u8>) {
+        if self.rise != 0.0 {
+            out.extend_from_slice(b"0 Ts\n");
+            self.rise = 0.0;
+        }
+    }
+}
+
+/// Writes `glyphs` from where `pen` is, in the font already selected at
+/// `size`, whose codes a reader advances by `width_of`: the text operators
+/// alone, so a line set in several fonts is each font's glyphs in turn.
+pub(crate) fn write_glyphs(
+    out: &mut Vec<u8>,
+    width_of: impl Fn(u32) -> f64,
+    glyphs: &[Placed],
+    size: f64,
+    pen: &mut Pen,
+) {
     let mut open = false;
-    for placed in &line.glyphs {
-        if placed.rise != rise {
+    for placed in glyphs {
+        if placed.rise != pen.rise {
             close_array(out, &mut open);
-            rise = placed.rise;
-            out.extend_from_slice(format!("{} Ts\n", number(rise / 1000.0 * size)).as_bytes());
+            pen.rise = placed.rise;
+            let rise = number(pen.rise / 1000.0 * size);
+            out.extend_from_slice(format!("{rise} Ts\n").as_bytes());
         }
         if !open {
             out.push(b'[');
@@ -782,7 +869,7 @@ fn write_shaped(out: &mut Vec<u8>, font: &Font, line: &ShapedLine, x: f64, y: f6
         // 9.4.3: a `TJ` number moves the pen **backwards** by that many
         // thousandths of a text space unit. Both sides here are already in
         // thousandths of an em, so the number is the gap outright.
-        let adjust = pen - placed.x;
+        let adjust = pen.x - placed.x;
         if number(adjust) != "0" {
             if out.last() == Some(&b'>') {
                 out.push(b' ');
@@ -791,14 +878,9 @@ fn write_shaped(out: &mut Vec<u8>, font: &Font, line: &ShapedLine, x: f64, y: f6
             out.push(b' ');
         }
         write_code(out, placed);
-        pen = placed.x + font.width_of(placed.code).0;
+        pen.x = placed.x + width_of(placed.code);
     }
     close_array(out, &mut open);
-    if rise != 0.0 {
-        // `Ts` is graphics state and outlives the text object, so a run that
-        // left one set would tilt whatever a viewer drew next.
-        out.extend_from_slice(b"0 Ts\n");
-    }
 }
 
 /// Writes one shaped column at `(x, y)`, the pen's start at the top, in a
@@ -814,14 +896,21 @@ fn write_shaped(out: &mut Vec<u8>, font: &Font, line: &ShapedLine, x: f64, y: f6
 /// it is a new text matrix, moved across by the placement and down to where
 /// the pen stands, the pen carrying on from it. A column whose glyphs `GPOS`
 /// never moved is one `TJ` of codes, with no number and no second matrix.
-fn write_column(out: &mut Vec<u8>, font: &Font, line: &ShapedLine, x: f64, y: f64, size: f64) {
+pub(crate) fn write_column(
+    out: &mut Vec<u8>,
+    font: &Font,
+    glyphs: &[Placed],
+    x: f64,
+    y: f64,
+    size: f64,
+) {
     out.extend_from_slice(format!("1 0 0 1 {x:.2} {y:.2} Tm\n").as_bytes());
     // The reader's pen, and the matrix's offset across the column, both in
     // thousandths of an em from the column's top.
     let mut pen = 0.0f64;
     let mut across = 0.0f64;
     let mut open = false;
-    for placed in &line.glyphs {
+    for placed in glyphs {
         if placed.rise != across {
             close_array(out, &mut open);
             across = placed.rise;
@@ -1147,7 +1236,7 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
                 _ => h - PAD,
             }
             .min(h - PAD);
-            write_column(&mut content, font, line, x, top, size);
+            write_column(&mut content, font, &line.glyphs, x, top, size);
         }
         content.extend_from_slice(b"ET\nQ\nEMC\n");
         report(doc.document(), field, &refusals, &unwritable);

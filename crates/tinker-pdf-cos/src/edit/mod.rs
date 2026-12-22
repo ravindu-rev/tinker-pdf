@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
+use crate::appearance::StandIns;
 use crate::doc::{CosDocument, CosError};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
@@ -153,6 +154,10 @@ pub struct DocumentEditor {
     /// they are left out is a change no edit made, and one an update has
     /// written once it writes the document's bytes.
     left_out: Option<u64>,
+    /// The faces an annotation's text is drawn in where no font of the document's has
+    /// a glyph for it ([`DocumentEditor::set_stand_ins`]). Not an edit, so a rollback
+    /// keeps it.
+    stand_ins: Option<Arc<dyn StandIns>>,
 }
 
 /// The next revision any editor's change makes: one count for them all, so
@@ -162,12 +167,13 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 /// Everything a rollback restores: an editor's state, taken as a value.
 ///
 /// Exhaustive by construction: [`DocumentEditor`] holds these eight fields and
-/// four more -- the `Arc<CosDocument>` it overlays, which is immutable and
+/// five more -- the `Arc<CosDocument>` it overlays, which is immutable and
 /// therefore has nothing to restore; how much of the file that document leaves
 /// out, which is as fixed as it is; the tally
 /// [`DocumentEditor::count_work`] starts, which a rollback keeps because the
-/// work it counted was done; and the revision, which a rollback advances as any
-/// change does. A field added to the editor without being added
+/// work it counted was done; the revision, which a rollback advances as any
+/// change does; and the faces [`DocumentEditor::set_stand_ins`] gave it, which
+/// are no edit. A field added to the editor without being added
 /// here is a silent hole in every transaction, which is why the two
 /// declarations sit next to each other.
 ///
@@ -236,6 +242,7 @@ impl DocumentEditor {
             work: None,
             revision: 0,
             left_out: None,
+            stand_ins: None,
         }
     }
 
@@ -263,6 +270,14 @@ impl DocumentEditor {
     /// Notes that what this editor holds is about to be other than it was.
     fn changes(&mut self) {
         self.revision = REVISIONS.fetch_add(1, Ordering::Relaxed);
+    }
+
+    /// Gives this editor faces for the text of an annotation it draws that no font of
+    /// the document's, and none of the fourteen every reader has, holds a glyph for:
+    /// what is drawn in one is embedded with it, cut down to its glyphs. Without them
+    /// such an annotation is left with no appearance.
+    pub fn set_stand_ins(&mut self, faces: Arc<dyn StandIns>) {
+        self.stand_ins = Some(faces);
     }
 
     /// Counts the work done over this editor from now until it is dropped,

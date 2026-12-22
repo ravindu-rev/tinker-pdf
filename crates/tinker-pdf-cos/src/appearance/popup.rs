@@ -13,7 +13,8 @@ use crate::text_string::parse_date;
 use super::entries::{color_or, name_of, text_in};
 use super::icons::NOTE;
 use super::paint::{boxed, contrast, inset, op};
-use super::text::{paragraphs, style_of, wrap, Quadding, Setting, CAPITAL, RISE};
+use super::text::{paragraphs, style_of, Quadding, Setting, CAPITAL, RISE};
+use super::typeface::Text;
 use super::Look;
 
 /// How high the title bar is, in units of user space, where the window is
@@ -39,9 +40,8 @@ pub(super) fn window(doc: &dyn Resolve, popup: &Dict, rect: Rect, look: &mut Loo
     let (contents, date) = (text(b"Contents").ok()?, shown_date(&modified));
     let ground = color_or(doc, note, NOTE).ok()?.unwrap_or([1.0; 3]);
     let face = style_of(doc, popup)?.face;
-    if ![&title, &date, &contents].iter().all(|t| face.draws(t)) {
-        return None;
-    }
+    let one = |text: &str| face.text(paragraphs(text).next().unwrap_or(""));
+    let (title, date, note) = (one(&title)?, one(&date)?, face.text(&contents)?);
 
     let bar = BAR.min((rect.y1 - rect.y0) / 3.0);
     let foot = rect.y1 - bar;
@@ -69,34 +69,33 @@ pub(super) fn window(doc: &dyn Resolve, popup: &Dict, rect: Rect, look: &mut Loo
         x1: rect.x1 - MARGIN,
         y1: baseline + RISE * size,
     };
-    let title = paragraphs(&title).next().unwrap_or("");
-    let date = paragraphs(&date).next().unwrap_or("");
-    let (titled, dated) = (face.width_at(title, size), face.width_at(date, size));
-    let both = if title.is_empty() {
-        dated
-    } else {
+    let long = |text: &Text| face.line(text, size).map_or(0.0, |line| line.length);
+    let (titled, dated) = (long(&title), long(&date));
+    let both = if titled > 0.0 {
         titled + size + dated
+    } else {
+        dated
     };
     if line.x1 > line.x0 {
         out.extend_from_slice(b"q\n");
         boxed(out, line);
         out.extend_from_slice(b"W n\n");
-        let mut write = |text: &str, quadding: Quadding| {
+        let mut write = |text: &Text, quadding: Quadding| {
             let setting = Setting {
                 face: &face,
                 size,
                 color: contrast(Some(ground)),
                 quadding,
             };
-            if !text.is_empty() {
+            if let Some(shown) = face.line(text, size).filter(|shown| !shown.text.is_empty()) {
                 setting.write(out, line, |each| {
-                    each(text);
+                    each(&shown);
                 });
             }
         };
-        write(title, Quadding::Left);
+        write(&title, Quadding::Left);
         if both <= line.x1 - line.x0 {
-            write(date, Quadding::Right);
+            write(&date, Quadding::Right);
         }
         out.extend_from_slice(b"Q\n");
     }
@@ -122,12 +121,11 @@ pub(super) fn window(doc: &dyn Resolve, popup: &Dict, rect: Rect, look: &mut Loo
         boxed(out, sheet);
         out.extend_from_slice(b"W n\n");
         setting.write(out, frame, |each| {
-            wrap(&contents, face.advance_at(TEXT), frame.x1 - frame.x0, each);
+            face.wrap(&note, TEXT, frame.x1 - frame.x0, each);
         });
         out.extend_from_slice(b"Q\n");
     }
-    look.resource(b"Font", &face.name, face.resource);
-    Some(())
+    face.finish(look)
 }
 
 /// The markup annotation a pop-up belongs to, its `/Parent` (Table 183), whose
@@ -257,7 +255,7 @@ mod tests {
             "/M 5",
             "/Contents [(text)]",
             "/C [1 0]",
-            "/Contents <FEFF4E2D>",
+            "/Contents <FEFF0100>",
         ] {
             assert_eq!(shown(200, entries), None, "{entries} is no window");
         }

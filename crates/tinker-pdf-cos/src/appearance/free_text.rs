@@ -1,6 +1,6 @@
 //! A free text annotation (12.5.6.6): its box, its text and its callout.
 
-use crate::object::{Dict, Object};
+use crate::object::Dict;
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 
@@ -9,7 +9,9 @@ use super::cloud::Cloud;
 use super::entries::{color_of, drawn_rect, name_of, numbers_of, points_of, Entry, Malformed};
 use super::line::{ending, leaving, Ending};
 use super::paint::{boxed, op, set_up, Paint, Point};
-use super::text::{default_appearance, has_words, size_for, wrap, Quadding, Setting, Typeface};
+use super::text::{default_appearance, has_words, size_for, Quadding, Setting};
+use super::typeface::{Line, Typeface};
+use super::Look;
 
 /// A free text annotation (12.5.6.6): its box — `/Rect` less `/RD` —
 /// filled with `/C`, bordered as `/BS` or `/Border` says, in a cloud where
@@ -27,24 +29,22 @@ use super::text::{default_appearance, has_words, size_for, wrap, Quadding, Setti
 /// line below the top, lines 1.15 apart, clipped to the box; a `/DA` size of
 /// zero takes the largest whole size up to twelve at which every line fits.
 ///
-/// Each character is written as the byte the font's own encoding draws it
-/// with (9.6.6), and measured by that byte's width.
+/// It is in the font its `/DA` names, and what that does not draw is in the next
+/// font that does ([`Typeface`]); in a font that writes columns, it is set in
+/// columns from the right.
 ///
-/// Returns the font resource the text needs, under its `/DA` name. `None`
-/// — no appearance at all — when the `/DA` names no font the form's `/DR`
-/// holds as a simple font, or `/Contents` has a character that font's
-/// encoding gives no byte — a symbolic font gives none — since a box showing
-/// other glyphs, or question marks, is a wrong appearance and this module
-/// would rather draw none.
+/// `None` — no appearance at all — when the `/DA` does not lex or names no font,
+/// and when `/Contents` has something no font at hand draws, since a box showing
+/// other glyphs, or question marks, is a wrong appearance and this module would
+/// rather draw none.
 pub(super) fn free_text(
     doc: &dyn Resolve,
     annotation: &Dict,
     rect: Rect,
-    out: &mut Vec<u8>,
-) -> Option<(Vec<u8>, Object)> {
+    look: &mut Look,
+) -> Option<()> {
     let da = doc.resolve_key(annotation, doc.intern(b"DA"));
     let da = default_appearance(&da.as_string()?.bytes)?;
-    let face = Typeface::of_form(doc, &da.font)?;
     let contents = match doc
         .resolve_key(annotation, doc.intern(b"Contents"))
         .as_string()
@@ -52,9 +52,8 @@ pub(super) fn free_text(
         Some(string) => crate::decode_text_string(&string.bytes),
         None => String::new(),
     };
-    if !face.draws(&contents) {
-        return None;
-    }
+    let face = Typeface::of(doc, Some(&da.font), annotation).in_columns(&contents);
+    let text = face.text(&contents)?;
 
     // Every entry is read before anything is drawn, and one that is
     // malformed declines the whole appearance (`Malformed`).
@@ -68,6 +67,7 @@ pub(super) fn free_text(
         width: border.width,
     };
     let interior = color_of(doc, annotation, b"IC").ok()?;
+    let out = &mut look.out;
     let bordered = Paint {
         fill: None,
         ..paint
@@ -110,12 +110,18 @@ pub(super) fn free_text(
     // With nothing to show, or with no room inside the border, nothing is laid
     // out at all.
     if has_words(&contents) && width > 0.0 && height > 0.0 {
-        let lines = |size: f64, each: &mut dyn FnMut(&str) -> bool| {
-            wrap(&contents, face.advance_at(size), width, each);
+        // A line's room, and how much there is for all of them.
+        let (room, across) = if face.columns() {
+            (height, width)
+        } else {
+            (width, height)
+        };
+        let lines = |size: f64, each: &mut dyn FnMut(&Line<'_>) -> bool| {
+            face.wrap(&text, size, room, each);
         };
         let setting = Setting {
             face: &face,
-            size: size_for(da.size, height, lines),
+            size: size_for(da.size, across, lines),
             color: da.color,
             quadding,
         };
@@ -125,7 +131,7 @@ pub(super) fn free_text(
         setting.write(out, inner, |each| lines(setting.size, each));
         out.extend_from_slice(b"Q\n");
     }
-    Some((face.name, face.resource))
+    face.finish(look)
 }
 
 /// A free text callout (12.5.6.6 Table 174 `/CL`): two or three points from

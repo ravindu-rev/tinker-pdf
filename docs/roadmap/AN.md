@@ -30,7 +30,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-03.1 | build | Free text in a composite `/DA` font, a font `/DR` lacks, a symbolic font, or an encoding with no byte for a character, shaped and drawn through `fill.rs`'s composite path as a field's value is. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf-cos/src/fill.rs`, `crates/tinker-pdf/tests/free_text.rs` (new), `docs/features/editing.md` | `free_text.rs` (new) `free_text_in_every_font_case_draws`: each case gets an `/AP` whose text renders where its layout puts it and extracts as written, in both builds. | — |
 | AN-03.2 | build | Callout lines (`/CL` with `/LE`), quadding (`/Q`) and the typewriter intent. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/free_text.rs` (new) | `callouts_quadding_and_typewriter`: the callout's geometry and line ending, each quadding's text position, and the typewriter's bare look equal what the test computes. | AN-03.1 |
 
 ## AN-06 — Annotation editing, complete

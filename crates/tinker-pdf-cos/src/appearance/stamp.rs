@@ -190,7 +190,7 @@ mod tests {
                 &doc,
                 &format!("<< /Subtype /Stamp /Rect [100 200 260 250] {entries} >>"),
             );
-            image_stamp(&doc, &annotation, image(num))
+            image_stamp(&doc, &annotation, image(num)).map(|drawn| drawn.form)
         };
         let first = 4;
         let look = drawn("", first).expect("an image draws");

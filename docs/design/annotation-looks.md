@@ -90,16 +90,76 @@ than Annex C's 127 bytes has no lettering, and what would show it is not drawn.
 
 ## Text
 
-Text a person wrote is set in the font the annotation's `/DA` names from the
-interactive form's `/DR`, at the size and in the colour it says where the look
-states none of its own. An annotation with no `/DA` is set in the face the
-form's own `/DA` names (12.7.2), which is the document's choice for text its
+Text a person wrote asks for one font: the one the annotation's `/DA` names from
+the interactive form's `/DR`, at the size and in the colour it says where the look
+states none of its own. An annotation with no `/DA` asks for the face the form's
+own `/DA` names (12.7.2), which is the document's choice for text its
 dictionaries do not style; that one's size and colour are for the form's fields,
-and are not taken. A name the `/DR` does not hold, and no name at all, is
-Helvetica in WinAnsiEncoding, one of the fourteen fonts a reader has (9.6.2.2),
-carried in the appearance's own resources. Lines are broken as a free text
-annotation's are, by UAX #14 and #29, are 1.15 of the size apart, and their
-first baseline is 0.85 of the size below the top.
+and are not taken. A name the `/DR` does not hold is the standard font it names
+(9.6.2.2), in full or by the short name forms give it (`TiRo`, `CoBO`, `ZaDb`),
+or the one nearest to what the name says; and no name at all is Helvetica.
+
+**Which font draws it.** The words are seldom all in one font's reach, so each
+piece of them that is drawn as one thing — a word whose letters join or make
+conjuncts, and otherwise an extended grapheme cluster (UAX #29) — is in the first
+of these that draws it:
+
+1. **The font asked for.** A composite font is shaped through the program it
+   embeds, and where that cannot be, by its codes: the ones its `/ToUnicode` reads
+   as the character, and those its registered collection gives it (9.7.3). A simple
+   font draws what its encoding has a byte for and a Type 3 font what it has a
+   procedure for, as far as the program has the glyph. A symbolic font's codes are
+   its own glyphs', so what is typed in one is its codes.
+2. **The program it embeds**, through a composite font of the appearance's own, for
+   a glyph none of its codes reach.
+3. **The standard text face nearest to it**: serif, sans or fixed-pitch, bold and
+   italic by its name, or by its descriptor's `/Flags` where the name says nothing;
+   and that face again for the thirteen characters of the standard Latin set
+   (Annex D.2) WinAnsiEncoding has no code for.
+4. **A face the editor was given**, embedded, cut down to what is drawn. The
+   facade's editor has the ones its build carries: a text face near to the font
+   asked for, then what the fallback lookup finds ([fallback-faces.md](fallback-faces.md)).
+5. **Symbol**, then **ZapfDingbats**.
+6. **A font of a registered collection**, named and not embedded, for the
+   characters that are an em wide in every one: ideographs, kana, Hangul. Which
+   region's is the font asked for's collection, else the text's language, else what
+   its other characters say, else mainland China's.
+
+So the only fonts left to a reader are the ones it can be relied on to have: the
+standard fourteen, and those of the registered collections. The rest are the
+document's own or come with the appearance. Text none of the six draws is not
+drawn, and neither is the look that shows it: never `.notdef`, a question mark or
+some other font's letter. Where letters join, stack or stand before the letter they
+follow, only a font with a program says how, so in one without they are among what
+it does not draw.
+
+**Characters drawn as others.** A letter and its marks are the one letter they are
+equivalent to where the font has that, and otherwise each mark over the middle of
+the letter; jamo are the syllable they spell. A space of a stated width (the Unicode
+Standard's Table 6-2) is a space and the rest of its width; a no-break hyphen is a
+hyphen; the Greek letters Delta, Omega and mu are the increment, the ohm and the
+micro sign, whose glyphs a font names the same, and those signs the letters; and
+what draws nothing, a joiner or a directional mark, asks nothing of a font. A soft
+hyphen is a hyphen where a line is broken at it and nothing where it is not
+(UAX #14, §5.4).
+
+**Lines** are broken by UAX #14, between #29's clusters where a word is wider than
+the box, are 1.15 of the size apart, and have their first baseline 0.85 of the size
+below the top. Each is measured as it is drawn on a line of its own, joined and
+kerned, and ordered by UAX #9: from the right where it reads from the right, the
+white space at its end at its paragraph's end. A free text annotation in a font that
+writes columns (9.7.4.3), where that font draws all of it, is set in columns from
+the right instead, each as wide as a line is high.
+
+**What it reads as.** Its codes read back as the text. A font of the appearance's
+own, and one of a registered collection, says in a `/ToUnicode` what each code it
+draws stands for. A composite font of the document's may say nothing of one — it has
+no `/ToUnicode`, or one that leaves out the glyphs letters join into — and the
+appearance then names a font of its own, which is that one but for a `/ToUnicode`
+that does. Where a reader taking the codes in the order they are drawn would have
+something other than the line — it reads from the right, it holds a soft hyphen, a
+character is drawn as another — the line is marked content whose `/ActualText` is
+the line (14.9.4).
 
 ## Rubber stamps
 

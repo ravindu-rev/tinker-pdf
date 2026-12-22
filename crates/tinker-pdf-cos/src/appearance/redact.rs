@@ -9,7 +9,7 @@ use crate::resolve::Resolve;
 use super::entries::{color_of, color_or, flag_in, quads_of, text_in, Malformed};
 use super::markup::{quad_frame, QuadFrame};
 use super::paint::{contrast, op, Point};
-use super::text::{has_words, size_for, style_of, wrap, Quadding, Setting, LEADING};
+use super::text::{has_words, size_for, style_of, Quadding, Setting, LEADING};
 use super::Look;
 
 /// The ink of a mark without a `/C`: a red.
@@ -132,9 +132,8 @@ pub(super) fn overlay(doc: &dyn Resolve, redaction: &Dict, rect: Rect) -> Option
     }
     if has_words(&text) {
         let style = style_of(doc, redaction)?;
-        if !style.face.draws(&text) {
-            return None;
-        }
+        let face = &style.face;
+        let once = face.text(&text)?;
         let color = style.color.unwrap_or_else(|| contrast(fill));
         let mut left = MOST;
         for region in &regions {
@@ -145,30 +144,34 @@ pub(super) fn overlay(doc: &dyn Resolve, redaction: &Dict, rect: Rect) -> Option
                 length,
                 height,
             } = region.frame.upright();
-            let advance = |size: f64| style.face.advance_at(size);
             let setting = Setting {
-                face: &style.face,
+                face,
                 size: size_for(style.size, height, |size, each| {
-                    wrap(&text, advance(size), length, each);
+                    face.wrap(&once, size, length, each);
                 }),
                 color,
                 quadding,
             };
-            let content = if repeated {
-                filling(&text, left, |content| {
+            let again = if repeated {
+                let content = filling(&text, left, |content| {
                     let mut lines = 0usize;
                     let mut full = false;
-                    wrap(content, advance(setting.size), length, |_| {
+                    let Some(content) = face.text(content) else {
+                        return true;
+                    };
+                    face.wrap(&content, setting.size, length, &mut |_| {
                         // A line that begins below the region.
                         full = lines as f64 * LEADING * setting.size > height + setting.size;
                         lines += 1;
                         !full
                     });
                     full
-                })
+                });
+                Some(face.text(&content)?)
             } else {
-                text.clone()
+                None
             };
+            let content = again.as_ref().unwrap_or(&once);
             let out = &mut look.out;
             out.extend_from_slice(b"q\n");
             region.trace(out);
@@ -185,8 +188,8 @@ pub(super) fn overlay(doc: &dyn Resolve, redaction: &Dict, rect: Rect) -> Option
                 y1: height,
             };
             setting.write(out, frame, |each| {
-                wrap(&content, advance(setting.size), length, |line| {
-                    let characters = line.chars().count().max(1);
+                face.wrap(content, setting.size, length, &mut |line| {
+                    let characters = line.text.chars().count().max(1);
                     if characters > left {
                         left = 0;
                         return false;
@@ -200,7 +203,7 @@ pub(super) fn overlay(doc: &dyn Resolve, redaction: &Dict, rect: Rect) -> Option
                 break;
             }
         }
-        look.resource(b"Font", &style.face.name, style.face.resource);
+        face.finish(&mut look)?;
     }
     (!look.out.is_empty()).then_some(look)
 }
@@ -272,7 +275,7 @@ mod tests {
 
     fn left(doc: &CosDocument, entries: &str) -> Option<String> {
         redaction_overlay(doc, &parsed(doc, &format!("<< {entries} >>")), RECT)
-            .map(|stream| String::from_utf8_lossy(&stream.data).into_owned())
+            .map(|drawn| String::from_utf8_lossy(&drawn.form.data).into_owned())
     }
 
     /// The mark outlines and crosses each region, and fills none: all of
@@ -341,7 +344,7 @@ mod tests {
             "/IC [0] /Repeat 1",
             "/IC [0] /Q 3",
             "/IC [0] /OverlayText (gone) /DA (/Helv x Tf)",
-            "/IC [0] /OverlayText <FEFF4E2D>",
+            "/IC [0] /OverlayText <FEFF0100>",
         ] {
             assert_eq!(left(&doc, entries), None, "{entries} leaves nothing");
         }
@@ -400,7 +403,9 @@ mod tests {
         );
         let entries = "/IC [0] /OverlayText (gone) /Repeat 7";
         let dict = parsed(&doc, &format!("<< /RO 4 0 R {entries} >>"));
-        let form = redaction_overlay(&doc, &dict, RECT).expect("an overlay");
+        let form = redaction_overlay(&doc, &dict, RECT)
+            .expect("an overlay")
+            .form;
         assert_eq!(form.data, b"q\n1 0 0 1 10 20 cm\n/RO Do\nQ\n");
         let named = form
             .dict
@@ -438,8 +443,8 @@ mod tests {
             "<< /Subtype /Redact /Rect [10 20 110 60] /IC [0] /CA 0.5 >>",
         );
         let mark = synthesize(&doc, &dict).expect("a mark");
-        assert!(mark.data.starts_with(b"/GS0 gs\n"));
+        assert!(mark.form.data.starts_with(b"/GS0 gs\n"));
         let left = redaction_overlay(&doc, &dict, RECT).expect("an overlay");
-        assert!(left.data.starts_with(b"0 0 0 rg\n"));
+        assert!(left.form.data.starts_with(b"0 0 0 rg\n"));
     }
 }

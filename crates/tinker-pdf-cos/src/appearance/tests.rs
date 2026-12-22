@@ -1,9 +1,10 @@
 use super::paint::number;
-use super::text::{default_appearance, line_end, style_of, wrap, Opportunities, Typeface};
+use std::ops::Range;
+
+use super::text::{default_appearance, line_end, paragraphs, wrap, Measure, Opportunities};
 use super::*;
 use crate::build::DocumentBuilder;
 use crate::edit::annot::{self, Color};
-use crate::object::ObjRef;
 
 fn doc() -> CosDocument {
     let mut builder = DocumentBuilder::new();
@@ -13,6 +14,13 @@ fn doc() -> CosDocument {
 
 fn text_of(stream: &StreamData) -> String {
     String::from_utf8_lossy(&stream.data).into_owned()
+}
+
+/// The form [`synthesize`] draws `annotation` with, which brings nothing with it.
+fn form_of(doc: &CosDocument, annotation: &Dict) -> Option<StreamData> {
+    let drawn = synthesize(doc, annotation)?;
+    assert!(drawn.objects.is_empty(), "{} objects", drawn.objects.len());
+    Some(drawn.form)
 }
 
 const RED: Color = Color {
@@ -35,7 +43,7 @@ fn a_highlight_multiplies_so_the_text_shows_through() {
     let doc = doc();
     let quad = [10.0, 60.0, 110.0, 60.0, 10.0, 20.0, 110.0, 20.0];
     let dict = annot::highlight(&doc, &[quad], RED);
-    let stream = synthesize(&doc, &dict).expect("a highlight has an appearance");
+    let stream = form_of(&doc, &dict).expect("a highlight has an appearance");
 
     let content = text_of(&stream);
     assert!(content.contains("/GS0 gs"), "the blend state is selected");
@@ -63,7 +71,7 @@ fn a_highlight_quad_is_not_drawn_bow_tied() {
     let doc = doc();
     let quad = [10.0, 60.0, 110.0, 60.0, 10.0, 20.0, 110.0, 20.0];
     let dict = annot::highlight(&doc, &[quad], RED);
-    let content = text_of(&synthesize(&doc, &dict).expect("an appearance"));
+    let content = text_of(&form_of(&doc, &dict).expect("an appearance"));
 
     // Upper-left, upper-right, lower-right, lower-left: the second point
     // shares the first's y, and the third shares the fourth's.
@@ -123,7 +131,7 @@ fn a_quad_is_read_in_the_standards_order_too() {
 fn a_form_maps_onto_its_rectangle_without_a_transform() {
     let doc = doc();
     let dict = annot::square(&doc, rect(), RED, 2.0);
-    let stream = synthesize(&doc, &dict).expect("an appearance");
+    let stream = form_of(&doc, &dict).expect("an appearance");
 
     let bbox = stream
         .dict
@@ -150,7 +158,7 @@ fn a_form_maps_onto_its_rectangle_without_a_transform() {
 fn a_border_is_inset_by_half_its_width() {
     let doc = doc();
     let dict = annot::square(&doc, rect(), RED, 4.0);
-    let content = text_of(&synthesize(&doc, &dict).expect("an appearance"));
+    let content = text_of(&form_of(&doc, &dict).expect("an appearance"));
     assert!(
         content.contains("12 22 96 36 re"),
         "inset by two on every side, got: {content}"
@@ -163,7 +171,7 @@ fn a_square_with_no_colour_at_all_has_no_appearance() {
     let mut dict = annot::square(&doc, rect(), RED, 1.0);
     dict.insert(doc.intern(b"C"), Object::Array(Vec::new()));
     assert!(
-        synthesize(&doc, &dict).is_none(),
+        form_of(&doc, &dict).is_none(),
         "an empty /C means transparent, and nothing to draw"
     );
 }
@@ -173,14 +181,14 @@ fn a_link_gets_no_appearance() {
     let doc = doc();
     let page = crate::pages::collect(&doc)[0].reference;
     let dict = annot::link(&doc, rect(), page);
-    assert!(synthesize(&doc, &dict).is_none());
+    assert!(form_of(&doc, &dict).is_none());
 }
 
 #[test]
 fn a_sticky_note_draws_something() {
     let doc = doc();
     let dict = annot::text_note(&doc, rect(), "hello", true);
-    let content = text_of(&synthesize(&doc, &dict).expect("an appearance"));
+    let content = text_of(&form_of(&doc, &dict).expect("an appearance"));
     assert!(content.contains(" re"), "a note body");
     assert!(content.contains("B\n"), "filled and stroked");
 }
@@ -195,7 +203,7 @@ fn a_degenerate_rectangle_has_no_appearance() {
         y1: 20.0,
     };
     let dict = annot::square(&doc, flat, RED, 1.0);
-    assert!(synthesize(&doc, &dict).is_none());
+    assert!(form_of(&doc, &dict).is_none());
 }
 
 #[test]
@@ -208,7 +216,7 @@ fn an_unknown_subtype_is_left_alone() {
         Object::Name(doc.intern(b"Trapezium")),
     );
     assert!(
-        synthesize(&doc, &dict).is_none(),
+        form_of(&doc, &dict).is_none(),
         "better no appearance than a wrong one"
     );
 }
@@ -219,7 +227,7 @@ fn cmyk_and_grey_colours_are_converted() {
     let mut dict = annot::square(&doc, rect(), RED, 1.0);
 
     dict.insert(doc.intern(b"C"), Object::Array(vec![Object::Real(0.5)]));
-    let grey = text_of(&synthesize(&doc, &dict).expect("an appearance"));
+    let grey = text_of(&form_of(&doc, &dict).expect("an appearance"));
     assert!(grey.contains("0.5 0.5 0.5 RG"), "grey replicates");
 
     dict.insert(
@@ -231,7 +239,7 @@ fn cmyk_and_grey_colours_are_converted() {
             Object::Real(0.0),
         ]),
     );
-    let cmyk = text_of(&synthesize(&doc, &dict).expect("an appearance"));
+    let cmyk = text_of(&form_of(&doc, &dict).expect("an appearance"));
     assert!(cmyk.contains("1 0 0 RG"), "cmyk red, got: {cmyk}");
 }
 
@@ -346,7 +354,7 @@ fn the_seven_first_subtypes_are_drawn_exactly_as_they_were() {
     ];
     for (subtype, dict, expected) in cases {
         assert_eq!(
-            written(&doc, synthesize(&doc, &dict)),
+            written(&doc, form_of(&doc, &dict)),
             expected,
             "/{subtype}'s appearance moved"
         );
@@ -403,7 +411,7 @@ pub(super) fn parsed(doc: &CosDocument, text: &str) -> Dict {
 }
 
 pub(super) fn content_of(doc: &CosDocument, text: &str) -> Option<String> {
-    synthesize(doc, &parsed(doc, text)).map(|stream| text_of(&stream))
+    form_of(doc, &parsed(doc, text)).map(|stream| text_of(&stream))
 }
 
 #[test]
@@ -735,7 +743,7 @@ fn a_dash_is_drawn_and_one_that_paints_nothing_is_not() {
 fn opacity_is_one_graphics_state() {
     let doc = doc();
     let state = |text: &str| -> (String, Dict) {
-        let stream = synthesize(&doc, &parsed(&doc, text)).expect("an appearance");
+        let stream = form_of(&doc, &parsed(&doc, text)).expect("an appearance");
         let resources = stream
             .dict
             .get_dict(doc.intern(b"Resources"))
@@ -767,7 +775,7 @@ fn opacity_is_one_graphics_state() {
     );
     assert_eq!(number(&gs, b"CA"), Some(0.5));
 
-    let opaque = synthesize(
+    let opaque = form_of(
         &doc,
         &parsed(
             &doc,
@@ -1218,7 +1226,7 @@ fn a_free_text_is_written_in_its_da_font_inside_its_box() {
         "<< /Subtype /FreeText /Rect [10 10 110 60] /DA (/Helv 10 Tf 0 0 1 rg) \
          /Contents (Hello world) /BS << /W 1 >> >>",
     );
-    let stream = synthesize(&doc, &annotation).expect("an appearance");
+    let stream = form_of(&doc, &annotation).expect("an appearance");
     assert_eq!(
         text_of(&stream),
         "0 0 1 RG\n1 w\n10.5 10.5 99 49 re\nS\n\
@@ -1317,49 +1325,147 @@ fn a_free_text_callout_is_drawn_only_for_that_intent() {
     assert!(!content("/IT /FreeTextTypeWriter").contains("10 10 m"));
 }
 
-/// No appearance at all, rather than a wrong one: a font `/DR` does not
-/// hold, or holds as composite, a `/DA` with no font, and a character a
-/// byte cannot address.
+/// The codes a line shows in one font, by the name the font is selected by.
+pub(super) type InFont = (String, Vec<u8>);
+
+/// The text object of `content`: each of its lines, and in each the codes it draws
+/// in each font.
+pub(super) fn lines_in(content: &[u8]) -> Vec<Vec<InFont>> {
+    use crate::lexer::{Lexer, TokenKind};
+    let mut sink = crate::warn::WarningSink::new();
+    let mut lexer = Lexer::new(content);
+    let mut lines: Vec<Vec<InFont>> = Vec::new();
+    let (mut name, mut font, mut codes) = (Vec::new(), String::new(), Vec::new());
+    loop {
+        let token = lexer.next_token(&mut sink);
+        match token.kind {
+            TokenKind::Eof => return lines,
+            TokenKind::Name(read) => name = read,
+            TokenKind::String(string) => codes.extend_from_slice(&string.bytes),
+            TokenKind::Unknown => match &content[token.start as usize..token.end as usize] {
+                b"Tf" => font = String::from_utf8_lossy(&name).into_owned(),
+                b"Tm" | b"T*" => lines.push(Vec::new()),
+                b"Tj" | b"TJ" => {
+                    let line = lines.last_mut().expect("a line begun");
+                    match line.last_mut() {
+                        Some((last, shown)) if *last == font => shown.append(&mut codes),
+                        _ => line.push((font.clone(), std::mem::take(&mut codes))),
+                    }
+                }
+                _ => codes.clear(),
+            },
+            _ => {}
+        }
+    }
+}
+
+/// The font `form` selects by `name`: its dictionary.
+pub(super) fn font_in(doc: &CosDocument, form: &StreamData, name: &str) -> Dict {
+    let fonts = form
+        .dict
+        .get_dict(Name::RESOURCES)
+        .and_then(|resources| resources.get_dict(doc.intern(b"Font")))
+        .expect("its fonts");
+    let entry = fonts.get(doc.intern(name.as_bytes())).expect("the font");
+    let font = doc.resolve(entry).as_dict().cloned();
+    font.expect("a dictionary")
+}
+
+/// The name `dict` has under `key`.
+pub(super) fn name_in(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Option<String> {
+    let name = doc.name_bytes(dict.get_name(doc.intern(key))?)?;
+    Some(String::from_utf8_lossy(&name).into_owned())
+}
+
+/// A free text whose `/DA` names a font `/DR` does not hold is in the standard font
+/// that name is, as far as a name says, and one whose font does not read is in the
+/// standard text face nearest to it. A `/DA` with no font, one that is absent and a
+/// character nothing draws have no appearance at all, rather than a wrong one.
 #[test]
-fn a_free_text_without_a_font_to_write_it_in_is_refused() {
+fn a_free_text_without_its_font_is_in_a_standard_one() {
     let form = form_doc(
         "/Helv 4 0 R /Cmp 5 0 R",
         &[
             HELVETICA,
-            "<< /Type /Font /Subtype /Type0 /BaseFont /Cmp /Encoding /Identity-H \
-             /DescendantFonts [] >>",
+            "<< /Type /Font /Subtype /Type0 /BaseFont /ABCDEF+Garamond-Bold \
+             /Encoding /Identity-H /DescendantFonts [] >>",
         ],
     );
-    let content = |rest: &str| {
-        content_of(
-            &form,
-            &format!("<< /Subtype /FreeText /Rect [10 10 110 60] /C [1 1 0] {rest} >>"),
+    let annotation = |doc: &CosDocument, rest: &str| {
+        form_of(
+            doc,
+            &parsed(
+                doc,
+                &format!("<< /Subtype /FreeText /Rect [10 10 110 60] /C [1 1 0] {rest} >>"),
+            ),
         )
     };
-    assert!(content("/DA (/Helv 10 Tf 0 g) /Contents (fine)").is_some());
+    // The font the /DA names, the name it is drawn under and the font that is.
+    for (named, under, base_font) in [
+        ("Times", "Times", "Times-Roman"),
+        ("TiBo", "TiBo", "Times-Bold"),
+        (
+            "TimesNewRomanPS-BoldItalicMT",
+            "TimesNewRomanPS-BoldItalicMT",
+            "Times-BoldItalic",
+        ),
+        ("CoOb", "CoOb", "Courier-Oblique"),
+        ("Arial,Bold", "Arial,Bold", "Helvetica-Bold"),
+        ("F7", "F7", "Helvetica"),
+        ("Cmp", "T1", "Times-Bold"),
+    ] {
+        let drawn = annotation(&form, &format!("/DA (/{named} 10 Tf 0 g) /Contents (fine)"));
+        let drawn = drawn.unwrap_or_else(|| panic!("{named} is drawn"));
+        assert_eq!(
+            lines_in(&drawn.data),
+            [[(under.to_owned(), b"fine".to_vec())]],
+            "{named}"
+        );
+        let font = font_in(&form, &drawn, under);
+        assert_eq!(
+            name_in(&form, &font, b"BaseFont").as_deref(),
+            Some(base_font)
+        );
+        assert_eq!(
+            name_in(&form, &font, b"Encoding").as_deref(),
+            Some("WinAnsiEncoding")
+        );
+    }
+    // What is typed in Symbol is its codes, and what it has none for is in Helvetica.
+    let symbols = annotation(&form, "/DA (/Symb 10 Tf 0 g) /Contents (ab\\205)").expect("drawn");
+    let symbol = ("Symb".to_owned(), b"ab".to_vec());
+    assert_eq!(
+        lines_in(&symbols.data),
+        [[symbol, ("T2".to_owned(), b"\x96".to_vec())]]
+    );
+    let font = font_in(&form, &symbols, "Symb");
+    assert_eq!(
+        name_in(&form, &font, b"BaseFont").as_deref(),
+        Some("Symbol")
+    );
+    assert_eq!(font.get(form.intern(b"Encoding")), None);
+
     for refused in [
-        "/DA (/Times 10 Tf 0 g) /Contents (fine)",
-        "/DA (/Cmp 10 Tf 0 g) /Contents (fine)",
         "/DA (0 g) /Contents (fine)",
         "/Contents (fine)",
         "/DA (/Helv 10 Tf 0 g) /Contents <FEFF0100>",
     ] {
-        assert_eq!(content(refused), None, "{refused}");
+        assert!(annotation(&form, refused).is_none(), "{refused}");
     }
-    assert!(
-        content_of(
-            &doc(),
-            "<< /Subtype /FreeText /Rect [10 10 110 60] /DA (/Helv 10 Tf 0 g) >>"
-        )
-        .is_none(),
+    let bare = doc();
+    let drawn = annotation(&bare, "/DA (/Helv 10 Tf 0 g) /Contents (fine)").expect("drawn");
+    let font = font_in(&bare, &drawn, "Helv");
+    assert_eq!(
+        name_in(&bare, &font, b"BaseFont").as_deref(),
+        Some("Helvetica"),
         "a file with no form has no /DR"
     );
 }
 
-/// The bytes a free text annotation shows its first line with, in the
-/// form's `/DR` font named `font`.
-fn shown(form: &CosDocument, font: &str, contents: &str) -> Option<Vec<u8>> {
-    let stream = synthesize(
+/// What a free text annotation shows its first line with: the codes it draws in
+/// each font, the form's `/DR` font named `font` the one its `/DA` asks for.
+fn shown(form: &CosDocument, font: &str, contents: &str) -> Vec<(String, Vec<u8>)> {
+    let drawn = form_of(
         form,
         &parsed(
             form,
@@ -1368,25 +1474,23 @@ fn shown(form: &CosDocument, font: &str, contents: &str) -> Option<Vec<u8>> {
                  /DA (/{font} 10 Tf 0 g) /Contents {contents} >>"
             ),
         ),
-    )?;
-    let data = stream.data;
-    let start = data.windows(4).position(|w| w == b"Tm\n(")? + 4;
-    let end = data.windows(5).position(|w| w == b") Tj\n")?;
-    data.get(start..end).map(<[u8]>::to_vec)
+    );
+    lines_in(&drawn.expect("an appearance").data).swap_remove(0)
 }
 
 /// 9.6.6: a simple font's byte draws the glyph its encoding gives it, so
 /// a character is written as the byte the font's own encoding has for
-/// it — and, where the font has none, the annotation gets no appearance
-/// rather than one showing other glyphs. WinAnsi has `é` at 0xE9 where
+/// it — and, where the font has none, in the standard face nearest to it
+/// rather than as another glyph. WinAnsi has `é` at 0xE9 where
 /// StandardEncoding has `Ø` and no `é` at all; StandardEncoding's 0x27
 /// is a right quote, and its straight one is 0xA9; `/Differences` that
-/// move `B` and `C` down to 65 and 66 leave nothing drawing `A`; and a
-/// symbolic font's codes are its own glyphs, not characters.
+/// move `B` and `C` down to 65 and 66 leave nothing drawing `A`. A symbolic
+/// font's codes are its own glyphs, so what is typed in one is that code, where the
+/// font has a glyph for it: a standard one, or one its `/Widths` give room.
 #[test]
 fn a_free_text_is_written_in_the_bytes_its_fonts_encoding_gives() {
     let form = form_doc(
-        "/Helv 4 0 R /Std 5 0 R /Dif 6 0 R /Sym 7 0 R /Flag 8 0 R",
+        "/Helv 4 0 R /Std 5 0 R /Dif 6 0 R /Sym 7 0 R /Flag 8 0 R /Wide 10 0 R",
         &[
             HELVETICA,
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
@@ -1396,27 +1500,55 @@ fn a_free_text_is_written_in_the_bytes_its_fonts_encoding_gives() {
             "<< /Type /Font /Subtype /TrueType /BaseFont /Arial \
              /Encoding /WinAnsiEncoding /FontDescriptor 9 0 R >>",
             "<< /Type /FontDescriptor /FontName /Arial /Flags 4 >>",
+            "<< /Type /Font /Subtype /TrueType /BaseFont /Marks /FirstChar 97 \
+             /LastChar 99 /Widths [500 0 700] /FontDescriptor 11 0 R >>",
+            "<< /Type /FontDescriptor /FontName /Marks /Flags 4 >>",
         ],
     );
-    assert_eq!(
-        shown(&form, "Helv", "(caf\\351)").as_deref(),
-        Some(&b"caf\xE9"[..])
-    );
-    assert_eq!(shown(&form, "Std", "(caf\\351)"), None, "no é to draw");
-    assert_eq!(
-        shown(&form, "Std", "(it's)").as_deref(),
-        Some(&b"it\xA9s"[..])
-    );
-    assert_eq!(shown(&form, "Dif", "(AB)"), None, "nothing draws A");
-    assert_eq!(shown(&form, "Dif", "(BC)").as_deref(), Some(&b"AB"[..]));
-    assert_eq!(shown(&form, "Sym", "(abc)"), None, "a symbolic face");
-    assert_eq!(shown(&form, "Flag", "(abc)"), None, "a symbolic flag");
-    // 0x90 in PDFDocEncoding is a right quote, above a byte as a
-    // character and in WinAnsi at 0x92.
-    assert_eq!(
-        shown(&form, "Helv", "(it\\220s)").as_deref(),
-        Some(&b"it\x92s"[..])
-    );
+    type Drawn<'a> = (&'a str, &'a [u8]);
+    // (the font asked for, the text, what draws it)
+    let cases: [(&str, &str, &[Drawn<'_>]); 10] = [
+        ("Helv", "(caf\\351)", &[("Helv", b"caf\xE9")]),
+        ("Std", "(caf\\351)", &[("Std", b"caf"), ("T2", b"\xE9")]),
+        ("Std", "(it's)", &[("Std", b"it\xA9s")]),
+        ("Dif", "(AB)", &[("T2", b"A"), ("Dif", b"A")]),
+        ("Dif", "(BC)", &[("Dif", b"AB")]),
+        ("Sym", "(abc)", &[("Sym", b"abc")]),
+        ("Sym", "<FEFF03B1>", &[("Sym", b"a")]),
+        ("Flag", "(abc)", &[("Flag", b"abc")]),
+        (
+            "Wide",
+            "(abc)",
+            &[("Wide", b"a"), ("T2", b"b"), ("Wide", b"c")],
+        ),
+        // 0x90 in PDFDocEncoding is a right quote, above a byte as a
+        // character and in WinAnsi at 0x92.
+        ("Helv", "(it\\220s)", &[("Helv", b"it\x92s")]),
+    ];
+    for (font, contents, want) in cases {
+        let want: Vec<(String, Vec<u8>)> = want
+            .iter()
+            .map(|(font, codes)| ((*font).to_owned(), codes.to_vec()))
+            .collect();
+        assert_eq!(shown(&form, font, contents), want, "/{font} {contents}");
+    }
+}
+
+/// The lines [`wrap`] makes of the paragraphs of `text` in a box `width` wide, each
+/// character as wide as `advance` says, until there are `take`.
+fn lines_of(text: &str, advance: impl Fn(char) -> f64, width: f64, take: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    let mut measure = |_: usize, c: char| advance(c);
+    for paragraph in paragraphs(text) {
+        let more = wrap(paragraph, &mut measure, width, &mut |line| {
+            lines.push(paragraph[line].to_owned());
+            lines.len() < take
+        });
+        if !more {
+            break;
+        }
+    }
+    lines
 }
 
 /// `wrap` hands its lines over one at a time and stops when told to: a
@@ -1426,34 +1558,55 @@ fn a_free_text_is_written_in_the_bytes_its_fonts_encoding_gives() {
 #[test]
 fn wrapping_stops_when_the_caller_does_and_drops_the_spaces_it_breaks_at() {
     let lines = |text: &str, width: f64, take: usize| {
-        let mut lines = Vec::new();
-        wrap(
-            text,
-            |c| if c == ' ' { 2.0 } else { 5.0 },
-            width,
-            |line| {
-                lines.push(line.to_owned());
-                lines.len() < take
-            },
-        );
-        lines
+        lines_of(text, |c| if c == ' ' { 2.0 } else { 5.0 }, width, take)
     };
     let long = "M".repeat(1_000_000);
     assert_eq!(lines(&long, 0.5, 3), ["M", "M", "M"]);
-    let mut count = 0usize;
-    wrap(
-        &long,
-        |_| 5.0,
-        0.5,
-        |_| {
-            count += 1;
-            true
-        },
-    );
-    assert_eq!(count, 1_000_000);
+    assert_eq!(lines(&long, 0.5, usize::MAX).len(), 1_000_000);
     assert_eq!(lines("Hello  world", 30.0, 9), ["Hello", "world"]);
     assert_eq!(lines("Hello   world ", 100.0, 9), ["Hello   world"]);
     assert_eq!(lines("ab\n\ncd", 100.0, 9), ["ab", "", "cd"]);
+}
+
+/// A line is broken sooner where, on a line of its own, it is longer than its
+/// characters say in their paragraph: here every line but the last by two for the
+/// letter it ends in, which is not joined to the next.
+#[test]
+fn a_line_longer_than_its_characters_say_is_broken_sooner() {
+    struct Joined<'t>(&'t str);
+    impl Measure for Joined<'_> {
+        fn advance(&mut self, _at: usize, c: char) -> f64 {
+            if c == ' ' {
+                1.0
+            } else {
+                3.0
+            }
+        }
+        fn length(&mut self, line: Range<usize>) -> Option<f64> {
+            let more = if line.end < self.0.len() { 2.0 } else { 0.0 };
+            Some(
+                line.map(|at| self.advance(at, char::from(self.0.as_bytes()[at])))
+                    .sum::<f64>()
+                    + more,
+            )
+        }
+    }
+    let lines = |text: &str, width: f64| {
+        let mut lines = Vec::new();
+        wrap(text, &mut Joined(text), width, &mut |line| {
+            lines.push(text[line].to_owned());
+            true
+        });
+        lines
+    };
+    // Three letters are nine wide, and eleven at a line's end.
+    assert_eq!(lines("abcdefgh", 11.0), ["abc", "def", "gh"]);
+    assert_eq!(lines("abcdefgh", 10.0), ["ab", "cd", "ef", "gh"]);
+    // Two words are thirteen wide and fifteen at a line's end.
+    assert_eq!(lines("ab cd ef", 15.0), ["ab cd", "ef"]);
+    assert_eq!(lines("ab cd ef", 14.0), ["ab", "cd ef"]);
+    // A letter that is too long alone is a line all the same.
+    assert_eq!(lines("abc", 4.0), ["a", "b", "c"]);
 }
 
 /// One kind of typographic character unit each, as UAX #29 and its one
@@ -1476,17 +1629,7 @@ const UNITS: [&str; 10] = [
 
 /// Every line `wrap` makes of `text` at `width`, five units a character.
 fn wrapped(text: &str, width: f64) -> Vec<String> {
-    let mut lines = Vec::new();
-    wrap(
-        text,
-        |_| 5.0,
-        width,
-        |line| {
-            lines.push(line.to_owned());
-            true
-        },
-    );
-    lines
+    lines_of(text, |_| 5.0, width, usize::MAX)
 }
 
 /// **A word wider than the box breaks between its units, never inside
@@ -1554,77 +1697,73 @@ fn marks_form() -> CosDocument {
     )
 }
 
-/// The bytes of each line a free text annotation in [`marks_form`]'s
-/// `/Mk` at ten points shows, in order: `/Contents` is `contents` as a
-/// UTF-16 text string, in a box whose inside is `inside` units wide.
-fn free_text_lines(form: &CosDocument, contents: &str, inside: f64) -> Vec<Vec<u8>> {
+/// What each line a free text annotation in [`marks_form`]'s `/Mk` at ten
+/// points shows, in order, as fonts and codes: `/Contents` is `contents` as
+/// a UTF-16 text string, in a box whose inside is `inside` units wide.
+fn free_text_lines(form: &CosDocument, contents: &str, inside: f64) -> Option<Vec<Vec<InFont>>> {
     let hex: String = contents
         .encode_utf16()
         .map(|unit| format!("{unit:04X}"))
         .collect();
-    let stream = synthesize(
+    let annotation = parsed(
         form,
-        &parsed(
-            form,
-            &format!(
-                "<< /Subtype /FreeText /Rect [10 10 {} 300] /BS << /W 0 >> \
-                 /DA (/Mk 10 Tf 0 g) /Contents <FEFF{hex}> >>",
-                10.0 + inside + 4.0
-            ),
+        &format!(
+            "<< /Subtype /FreeText /Rect [10 10 {} 300] /BS << /W 0 >> \
+             /DA (/Mk 10 Tf 0 g) /Contents <FEFF{hex}> >>",
+            10.0 + inside + 4.0
         ),
-    )
-    .expect("an appearance");
-    let mut lines = Vec::new();
-    let mut rest = &stream.data[..];
-    while let Some(end) = rest.windows(5).position(|w| w == b") Tj\n") {
-        let start = rest[..end]
-            .iter()
-            .rposition(|b| *b == b'(')
-            .expect("a string")
-            + 1;
-        lines.push(rest[start..end].to_vec());
-        rest = &rest[end + 5..];
-    }
-    lines
+    );
+    Some(lines_in(&synthesize(form, &annotation)?.form.data))
 }
 
 /// **A free text annotation breaks its lines between units and where
 /// UAX #14 allows**, as [`wrap`] does: three of each kind of unit in a
 /// box one ten-point character wide show three lines of one whole unit
-/// each, in the bytes the font draws them with; a plain word is broken
-/// into as many letters as fit; `well-known` breaks after its hyphen; and
-/// a line separator, which the encoding has no byte for, ends a line and
-/// is not drawn.
+/// each, in the bytes the font draws them with, a joiner drawn as nothing; a
+/// plain word is broken into as many letters as fit; `well-known` breaks after its
+/// hyphen; and a line separator, which the encoding has no byte for, ends a line and
+/// is not drawn. Jamo are drawn as the syllable they spell, which `/Mk` has no code
+/// for and a font of a Korean collection has; and a unit only shaping draws — a vowel
+/// sign before its consonant, a conjunct — has no program here, and is not drawn.
 #[test]
 fn a_free_text_breaks_between_units_and_where_uax14_allows() {
     let form = marks_form();
-    let codes = Typeface::of_form(&form, b"Mk")
-        .expect("the form's font")
-        .codes;
-    let bytes = |text: &str| -> Vec<u8> {
-        text.chars()
-            .map(|c| *codes.get(&c).expect("the font draws it"))
-            .collect()
-    };
-    for unit in UNITS {
+    let in_font = |font: &str, codes: &[u8]| vec![(font.to_owned(), codes.to_vec())];
+    // The unit, and the codes its characters have in /Mk.
+    let drawn: [(&str, Option<&[u8]>); 9] = [
+        (UNITS[0], Some(b"e\x80")),
+        (UNITS[1], None),
+        (UNITS[2], Some(b"a\x89")),
+        (UNITS[3], Some(b"a")),
+        (UNITS[5], None),
+        (UNITS[6], Some(b"\x8E\x8F")),
+        (UNITS[7], Some(b"\x87\x88")),
+        (UNITS[8], Some(b"\x85\x86")),
+        (UNITS[9], Some(b"\x90\x91")),
+    ];
+    for (unit, codes) in drawn {
         assert_eq!(
             free_text_lines(&form, &unit.repeat(3), 7.0),
-            vec![bytes(unit); 3],
+            codes.map(|codes| vec![in_font("Mk", codes); 3]),
             "{unit:?}"
         );
     }
-    assert_eq!(
-        free_text_lines(&form, "abcdefgh", 15.0),
-        [bytes("abc"), bytes("def"), bytes("gh")]
-    );
-    assert_eq!(
-        free_text_lines(&form, "well-known", 25.0),
-        [bytes("well-"), bytes("known")]
-    );
-    assert_eq!(
-        free_text_lines(&form, "ab\u{2028}cd", 100.0),
-        [bytes("ab"), bytes("cd")]
-    );
+    let syllables = free_text_lines(&form, &UNITS[4].repeat(3), 7.0).expect("syllables");
+    let korean = &syllables[0][0].0;
+    assert_eq!(syllables, vec![in_font(korean, b"\xAC\x01"); 3]);
+    assert_ne!(korean, "Mk");
+    for (text, inside, want) in [
+        ("abcdefgh", 15.0, vec!["abc", "def", "gh"]),
+        ("well-known", 25.0, vec!["well-", "known"]),
+        ("ab\u{2028}cd", 100.0, vec!["ab", "cd"]),
+    ] {
+        let want = want.into_iter().map(|line| in_font("Mk", line.as_bytes()));
+        assert_eq!(
+            free_text_lines(&form, text, inside),
+            Some(want.collect()),
+            "{text:?}"
+        );
+    }
 }
 
 /// **Each line reads only as far as it reaches**: a paragraph of a
@@ -1636,9 +1775,10 @@ fn a_long_paragraph_is_read_only_as_far_as_its_lines() {
     let long = "word ".repeat(1_000_000);
     let mut lines = Vec::new();
     let mut breaks = Opportunities::new(&long);
+    let mut measure = |_: usize, _: char| 5.0;
     let mut start = 0;
     while lines.len() < 3 {
-        let end = line_end(&long, start, &|_| 5.0, 52.0, &mut breaks);
+        let end = line_end(&long, start, &mut measure, 52.0, &mut breaks);
         lines.push(long[start..end].trim_end_matches(' ').to_owned());
         start = end;
     }
@@ -1689,7 +1829,7 @@ fn a_default_appearance_is_lexed_as_a_content_stream() {
             ),
         )
     };
-    let stream = synthesize(&form, &annotation("/F#281 10 Tf 0 g")).expect("an appearance");
+    let stream = form_of(&form, &annotation("/F#281 10 Tf 0 g")).expect("an appearance");
     assert!(
         text_of(&stream).contains("BT\n/F#281 10 Tf\n"),
         "{}",
@@ -1707,62 +1847,68 @@ fn a_default_appearance_is_lexed_as_a_content_stream() {
         "/Helv 10 Tf 0 g \\)",
         "/Helv 10 Tf 400000000000000000000000000000000000000.0 g",
     ] {
-        assert!(synthesize(&form, &annotation(unread)).is_none(), "{unread}");
+        assert!(form_of(&form, &annotation(unread)).is_none(), "{unread}");
     }
 }
 
 /// What sets a look's text (`docs/design/annotation-looks.md`, Text): the
 /// annotation's `/DA`, or the face of the form's where it has none, and
-/// Helvetica where neither names a font the form has; a composite font, and a
-/// `/DA` that is not one, set nothing.
+/// Helvetica where neither names a font; a font the form has not is the standard one
+/// it is named for, and a `/DA` that is not one sets nothing.
 #[test]
 fn a_looks_text_is_set_by_its_da_or_in_the_forms_face() {
     let fonts = [HELVETICA, "<< /Type /Font /Subtype /Type0 >>"];
     let plain = form_doc("/F1 4 0 R /F2 5 0 R", &fonts);
     let saying = form_doc_saying("/DA (/F1 7 Tf 0 0 1 rg)", "/F1 4 0 R", &fonts);
     let broken = form_doc_saying("/DA (nothing)", "/F1 4 0 R", &fonts);
-    // (the document, the annotation's entries, the font, its size and colour)
+    let lacking = form_doc_saying("/DA (/Cour 7 Tf)", "/F1 4 0 R", &fonts);
+    // A caption is as large as nine and in its line's colour where nothing says so.
+    // (the document, the annotation's entries, how its caption's text begins)
     let cases = [
         (
             &plain,
             "/DA (/F1 9 Tf 1 0 0 rg)",
-            Some((&b"F1"[..], 9.0, Some([1.0, 0.0, 0.0]))),
+            Some("/F1 9 Tf\n1 0 0 rg\n"),
         ),
-        (&plain, "", Some((b"Helv", 0.0, None))),
-        // What it says of a font the form has not still says how large and in
-        // what colour.
+        (&plain, "", Some("/Helv 9 Tf\n0 1 0 rg\n")),
+        // A font the form has not still says how large and in what colour.
         (
             &plain,
             "/DA (/Arial 14 Tf 0.5 g)",
-            Some((b"Helv", 14.0, Some([0.5; 3]))),
+            Some("/Arial 14 Tf\n0.5 0.5 0.5 rg\n"),
         ),
         // The form's size and colour are for its fields.
-        (&saying, "", Some((b"F1", 0.0, None))),
-        (
-            &saying,
-            "/DA (/F1 9 Tf)",
-            Some((b"F1", 9.0, Some([0.0; 3]))),
-        ),
-        (&broken, "", Some((b"Helv", 0.0, None))),
-        (&plain, "/DA (/F2 9 Tf)", None),
+        (&saying, "", Some("/F1 9 Tf\n0 1 0 rg\n")),
+        (&saying, "/DA (/F1 8 Tf)", Some("/F1 8 Tf\n0 0 0 rg\n")),
+        (&broken, "", Some("/Helv 9 Tf\n0 1 0 rg\n")),
+        (&lacking, "", Some("/Helv 9 Tf\n0 1 0 rg\n")),
+        (&plain, "/DA (/F2 8 Tf)", Some("/T1 8 Tf\n0 0 0 rg\n")),
         (&plain, "/DA (nothing)", None),
         (&plain, "/DA /F1", None),
     ];
+    let caption = |doc: &CosDocument, entries: &str| {
+        content_of(
+            doc,
+            &format!(
+                "<< /Subtype /Line /Rect [0 0 200 40] /L [10 10 190 10] /C [0 1 0] \
+                 /Cap true /Contents (caf\\351 \\204 \\2405) {entries} >>"
+            ),
+        )
+        .expect("the line itself")
+    };
     for (doc, entries, want) in cases {
-        let style = style_of(doc, &parsed(doc, &format!("<< {entries} >>")));
-        let got = style
-            .as_ref()
-            .map(|style| (style.face.name.as_slice(), style.size, style.color));
-        assert_eq!(got, want, "{entries}");
+        let content = caption(doc, entries);
+        let begun = content.split_once("BT\n").map(|(_, text)| text);
+        match want {
+            Some(want) => {
+                let begun = begun.unwrap_or_else(|| panic!("{entries} has a caption"));
+                assert!(begun.starts_with(want), "{entries}: {begun}");
+            }
+            None => assert_eq!(begun, None, "{entries}"),
+        }
     }
-
     // The font of its own is one a reader has, and says how it is encoded.
-    let face = style_of(&plain, &Dict::new()).expect("a style").face;
-    let dict = face.resource.as_dict().expect("written inline");
-    let name = |key: &[u8]| dict.get_name(plain.intern(key));
-    assert_eq!(name(b"BaseFont"), Some(plain.intern(b"Helvetica")));
-    assert_eq!(name(b"Encoding"), Some(plain.intern(b"WinAnsiEncoding")));
-    assert!(face.draws("caf\u{e9} \u{2014} \u{20ac}5\n") && !face.draws("\u{3a9}"));
+    assert!(caption(&plain, "").contains("(caf\u{fffd} \u{fffd} \u{fffd}5) Tj\n"));
 }
 
 /// One dictionary carrying every geometric entry 12.5.6 reads, for the
@@ -2093,13 +2239,13 @@ fn synthesis_never_panics_whatever_the_numbers() {
         }
 
         let most = if cloudy { 4 << 20 } else { 64 << 10 };
-        let look = synthesize(doc, &dict).map(|stream| (stream, most));
+        let look = synthesize(doc, &dict).map(|drawn| (drawn.form, most));
         // A repeated overlay is as long as its region has room for, up to the
         // characters `redact.rs` stops at.
         let left = rect_of(doc, &dict)
             .filter(|_| SUBTYPES[which] == b"Redact")
             .and_then(|rect| redaction_overlay(doc, &dict, rect))
-            .map(|stream| (stream, 8 << 20));
+            .map(|drawn| (drawn.form, 8 << 20));
         for (stream, most) in look.into_iter().chain(left) {
             let text = String::from_utf8_lossy(&stream.data);
             prop_assert!(!text.contains("NaN") && !text.contains("inf"), "{text}");

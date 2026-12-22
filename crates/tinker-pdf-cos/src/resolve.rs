@@ -6,6 +6,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
+use crate::appearance::StandIns;
 use crate::doc::{CosDocument, CosError};
 use crate::flight::{Filled, Flights};
 use crate::limits;
@@ -93,6 +94,18 @@ pub trait Resolve {
     /// Records a warning against the document (ruling 10).
     fn warn(&self, kind: WarningKind) {
         self.document().warn(kind);
+    }
+
+    /// The first object number nothing uses, from which what is drawn over this
+    /// view numbers the objects it brings with it ([`crate::appearance::Drawn`]).
+    fn unused_number(&self) -> u32 {
+        self.document().max_object_number().saturating_add(1)
+    }
+
+    /// The faces this view has for text that no font of its document's draws, or
+    /// `None` for a view that has none.
+    fn stand_ins(&self) -> Option<&dyn StandIns> {
+        None
     }
 }
 
@@ -202,6 +215,14 @@ impl<R: Resolve + ?Sized> Resolve for Counting<'_, R> {
 
     fn warn(&self, kind: WarningKind) {
         self.inner.warn(kind);
+    }
+
+    fn unused_number(&self) -> u32 {
+        self.inner.unused_number()
+    }
+
+    fn stand_ins(&self) -> Option<&dyn StandIns> {
+        self.inner.stand_ins()
     }
 }
 
@@ -347,6 +368,14 @@ impl<R: Resolve + ?Sized> Resolve for Cached<'_, R> {
 
     fn warn(&self, kind: WarningKind) {
         self.inner.warn(kind);
+    }
+
+    fn unused_number(&self) -> u32 {
+        self.inner.unused_number()
+    }
+
+    fn stand_ins(&self) -> Option<&dyn StandIns> {
+        self.inner.stand_ins()
     }
 }
 

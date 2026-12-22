@@ -7,7 +7,8 @@ use crate::resolve::Resolve;
 
 use super::entries::{flag_in, name_of, numbers_of, text_in, Entry, Malformed};
 use super::paint::{op, Point};
-use super::text::{block_of, style_of, Quadding, Setting, Typeface, CAPITAL, FALL, LEADING, RISE};
+use super::text::{block_of, style_of, Quadding, Setting, CAPITAL, FALL, LEADING, RISE};
+use super::typeface::{Text, Typeface};
 use super::Look;
 
 /// The size of a caption whose line has no `/DA` that says one.
@@ -21,12 +22,12 @@ const CLEAR: f64 = 0.25;
 const UPRIGHT: f64 = 1e-3;
 
 /// A caption, read.
-pub(super) struct Caption {
-    face: Typeface,
+pub(super) struct Caption<'d> {
+    face: Typeface<'d>,
     size: f64,
     color: [f64; 3],
     /// Its lines, each centred over the one below.
-    lines: Vec<String>,
+    lines: Vec<Text>,
     /// `/CP /Top`.
     on_top: bool,
     /// `/CO`: how far it is moved, to the right and up as it reads.
@@ -34,8 +35,8 @@ pub(super) struct Caption {
 }
 
 /// A caption where its line has it.
-pub(super) struct Placed<'c> {
-    caption: &'c Caption,
+pub(super) struct Placed<'c, 'd> {
+    caption: &'c Caption<'d>,
     /// The point of the line its middle is over, and the unit vector it reads
     /// along.
     origin: Point,
@@ -47,7 +48,7 @@ pub(super) struct Placed<'c> {
     pub(super) gap: Option<(f64, f64)>,
 }
 
-impl Caption {
+impl<'d> Caption<'d> {
     /// The caption `/Cap` asks for, in the colour its `/DA` says or in `ink`, the
     /// line's.
     ///
@@ -56,7 +57,11 @@ impl Caption {
     /// no character for one of them. [`Malformed`]: a `/Cap` that is not a
     /// boolean, and under one that is true, a `/CP` Table 175 does not name and a
     /// `/CO` that is not two finite numbers.
-    pub(super) fn of(doc: &dyn Resolve, annotation: &Dict, ink: Option<[f64; 3]>) -> Entry<Self> {
+    pub(super) fn of(
+        doc: &'d dyn Resolve,
+        annotation: &Dict,
+        ink: Option<[f64; 3]>,
+    ) -> Entry<Self> {
         if !flag_in(doc, annotation, b"Cap")? {
             return Ok(None);
         }
@@ -71,9 +76,15 @@ impl Caption {
             Some(_) => return Err(Malformed),
         };
         let text = text_in(doc, annotation, b"Contents")?.unwrap_or_default();
-        let lines: Vec<String> = block_of(&text).into_iter().map(str::to_owned).collect();
-        let style = style_of(doc, annotation).filter(|style| style.face.draws(&text));
-        let (Some(style), false) = (style, lines.is_empty()) else {
+        let lines = block_of(&text);
+        let Some(style) = style_of(doc, annotation).filter(|_| !lines.is_empty()) else {
+            return Ok(None);
+        };
+        let lines: Option<Vec<Text>> = lines
+            .into_iter()
+            .map(|line| style.face.text(line))
+            .collect();
+        let Some(lines) = lines else {
             return Ok(None);
         };
         Ok(style.color.or(ink).map(|color| Self {
@@ -97,12 +108,13 @@ impl Caption {
         length: f64,
         width: f64,
         ends: f64,
-    ) -> Placed<'_> {
+    ) -> Placed<'_, 'd> {
         let size = self.size;
         let wide = self
             .lines
             .iter()
-            .map(|line| self.face.width_at(line, size))
+            .filter_map(|line| self.face.line(line, size))
+            .map(|line| line.length)
             .fold(0.0, f64::max);
         let clear = CLEAR * size;
         let on_top = self.on_top || wide + 2.0 * clear >= length - ends;
@@ -141,9 +153,11 @@ impl Caption {
     }
 }
 
-impl Placed<'_> {
+impl Placed<'_, '_> {
     /// Writes the caption, turned with its line.
-    pub(super) fn write(&self, look: &mut Look) {
+    ///
+    /// `None` where some of it is joined into a glyph that no font of its text's draws.
+    pub(super) fn write(&self, look: &mut Look) -> Option<()> {
         let caption = self.caption;
         let (cos, sin) = self.reading;
         let out = &mut look.out;
@@ -160,14 +174,15 @@ impl Placed<'_> {
             quadding: Quadding::Centred,
         };
         setting.write(out, self.frame, |each| {
-            for line in &caption.lines {
-                if !each(line) {
+            let lines = caption.lines.iter();
+            for line in lines.filter_map(|line| caption.face.line(line, caption.size)) {
+                if !each(&line) {
                     break;
                 }
             }
         });
         out.extend_from_slice(b"Q\n");
-        look.resource(b"Font", &caption.face.name, caption.face.resource.clone());
+        caption.face.finish(look)
     }
 }
 
@@ -359,7 +374,7 @@ mod tests {
             "/Cap true /Contents ( \\n )",
             // A character the face has none for, and a font the form has not as one
             // this writes in.
-            "/Cap true /Contents <FEFF4E2D>",
+            "/Cap true /Contents <FEFF0100>",
         ] {
             assert_eq!(
                 line(&format!("/L [10 30 110 30] {none}")).as_ref(),

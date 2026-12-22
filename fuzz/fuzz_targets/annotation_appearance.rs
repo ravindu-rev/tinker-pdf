@@ -141,7 +141,7 @@ fuzz_target!(|data: &[u8]| {
             synthesize_appearance(doc, &annotation),
             redaction_overlay(doc, &annotation, rect),
         ];
-        for stream in drawn.into_iter().flatten() {
+        for stream in drawn.into_iter().flatten().map(|drawn| drawn.form) {
             // A number is at most 309 digits, and an input byte buys a bounded
             // number of them; a stream past this grew with a value, not a length.
             let bound = MAX_DECODED_STREAM + 4096 + 4096 * data.len();
