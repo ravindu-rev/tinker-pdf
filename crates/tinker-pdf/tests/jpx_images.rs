@@ -7,7 +7,8 @@
 //! every defect the last four milestones found -- including one that halved
 //! every coefficient and looked exactly like a decode.
 
-use tinker_pdf::{Document, RenderOptions};
+use tinker_pdf::{Document, PixelFormat, RenderOptions};
+use tinker_pdf_filters::{jpx_encode, JpxOptions, JpxSource};
 
 /// A minimal one-page document wrapping a JPX codestream as an image XObject.
 fn page_with_jpx(codestream: &[u8], extra: &str) -> Vec<u8> {
@@ -401,6 +402,195 @@ fn a_jpx_image_whose_space_cannot_hold_its_samples_keeps_its_own_colour() {
         }],
         "and the refusal named"
     );
+}
+
+/// `samples`, 32 by 16 pixels of `components` values of `precision` bits, as a
+/// lossless bare codestream, which says nothing of what they mean.
+fn coded(samples: &[u8], components: u16, precision: u8) -> Vec<u8> {
+    let bytes = usize::from(precision.div_ceil(8));
+    jpx_encode(
+        &JpxSource {
+            width: 32,
+            height: 16,
+            components,
+            precision,
+            signed: false,
+            colour: tinker_pdf_filters::JpxColour::Unstated,
+            stride: 32 * usize::from(components) * bytes,
+            data: samples,
+        },
+        &JpxOptions::default(),
+    )
+    .expect("a codestream")
+}
+
+/// `count` bytes with no pattern to them: pairs whose low byte decides which
+/// way sixteen bits round to eight, and inks that pass one with their black.
+fn scattered(count: usize) -> Vec<u8> {
+    (0..count as u32)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 23) as u8)
+        .collect()
+}
+
+/// One page drawing `/Im0`, an image of `keys` over `data`, across 32 by 16
+/// points under an undercolour removal and a black generation of its own, and
+/// its `/SMask` object 7 where `mask` holds one's keys and samples.
+fn page_under_state(keys: &str, data: &[u8], mask: Option<(&str, &[u8])>) -> Vec<u8> {
+    let image = |number: u32, keys: &str, data: &[u8]| {
+        let mut out = format!(
+            "{number} 0 obj\n<< /Type /XObject /Subtype /Image {keys} /Length {} >>\nstream\n",
+            data.len()
+        )
+        .into_bytes();
+        out.extend_from_slice(data);
+        out.extend_from_slice(b"\nendstream\nendobj\n");
+        out
+    };
+    let mut file = b"%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 32 16] /Contents 4 0 R\n\
+   /Resources << /XObject << /Im0 5 0 R >> /ExtGState << /G << /BG 6 0 R /UCR 6 0 R >> >> >> >>\n\
+endobj\n\
+4 0 obj\n<< /Length 34 >>\nstream\n/G gs q 32 0 0 16 0 0 cm /Im0 Do Q\nendstream\nendobj\n\
+6 0 obj\n<< /FunctionType 2 /Domain [0 1] /C0 [0] /C1 [0.5] /N 1 >>\nendobj\n"
+        .to_vec();
+    file.extend(image(5, keys, data));
+    if let Some((keys, data)) = mask {
+        file.extend(image(7, keys, data));
+    }
+    file.extend_from_slice(b"trailer\n<< /Size 8 /Root 1 0 R >>\n%%EOF\n");
+    file
+}
+
+fn render_as(pdf: &[u8], format: PixelFormat) -> tinker_pdf::Bitmap {
+    let bitmap = Document::open(pdf.to_vec())
+        .expect("it opens")
+        .page(0)
+        .expect("a page")
+        .render(&RenderOptions {
+            format,
+            ..RenderOptions::default()
+        });
+    assert!(bitmap.warnings.is_empty(), "{:?}", bitmap.warnings);
+    bitmap
+}
+
+/// **A codestream's samples draw as the same samples written as a stream do**,
+/// in each device space a codestream's components fill, on a page of light and
+/// one of ink: where the dictionary names the space, by every rule the space is
+/// read by, the page's undercolour removal among them; and where it names none,
+/// by the light alone, the codestream's own colour being no device space the
+/// page's state is about. A sixteen-bit CMYK codestream is read at its own
+/// precision, and a sixteen-bit grey or RGB one, whose samples are its colour,
+/// is its high bytes on a page of eight bits and its samples whole on a page of
+/// sixteen.
+#[test]
+fn a_jpx_image_in_a_device_space_draws_as_its_samples_do() {
+    for (components, space) in [(1u16, "/DeviceGray"), (3, "/DeviceRGB"), (4, "/DeviceCMYK")] {
+        for precision in [8u8, 16] {
+            let samples = scattered(32 * 16 * usize::from(components) * usize::from(precision / 8));
+            let codestream = coded(&samples, components, precision);
+            let size = "/Width 32 /Height 16";
+            let page = |keys: &str, data: &[u8]| {
+                page_under_state(&format!("{size} /ColorSpace {space} {keys}"), data, None)
+            };
+            let kept_whole = precision == 16 && components != 4;
+            let twin = if kept_whole {
+                let high: Vec<u8> = samples.iter().step_by(2).copied().collect();
+                page("/BitsPerComponent 8", &high)
+            } else {
+                page(&format!("/BitsPerComponent {precision}"), &samples)
+            };
+            let stated = page("/Filter /JPXDecode", &codestream);
+            let unstated =
+                page_under_state(&format!("{size} /Filter /JPXDecode"), &codestream, None);
+            for format in [PixelFormat::Rgb8, PixelFormat::Rgb16, PixelFormat::CmykA8] {
+                let what = format!("{space} at {precision} bits, a page of {format:?}");
+                let want = if kept_whole && format == PixelFormat::Rgb16 {
+                    // The samples themselves, a grey in each channel.
+                    let per = usize::from(components);
+                    let pixels = samples.chunks(2 * per);
+                    pixels.flat_map(|pixel| pixel.repeat(3 / per)).collect()
+                } else {
+                    render_as(&twin, format).data
+                };
+                assert!(
+                    render_as(&stated, format).data == want,
+                    "{what}: the space named"
+                );
+                if format != PixelFormat::CmykA8 {
+                    assert!(
+                        render_as(&unstated, format).data == want,
+                        "{what}: no space named"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// **A codestream's own opacity masks it as the same samples in an `/SMask`
+/// image do** (`/SMaskInData 1`, Table 89), at eight bits and at sixteen — where
+/// the grey beside it keeps its high byte.
+#[test]
+fn a_codestreams_opacity_masks_as_a_soft_mask_image_does() {
+    let jp2_box = |name: &[u8; 4], body: &[u8]| {
+        let mut out = (body.len() as u32 + 8).to_be_bytes().to_vec();
+        out.extend_from_slice(name);
+        out.extend_from_slice(body);
+        out
+    };
+    for precision in [8u8, 16] {
+        let width = usize::from(precision / 8);
+        let samples = scattered(32 * 16 * 2 * width);
+        // A grey and an opacity a pixel, which `cdef` tells apart (T.800
+        // I.5.3.6).
+        let mut ihdr = [16u32.to_be_bytes(), 32u32.to_be_bytes()].concat();
+        ihdr.extend_from_slice(&[0, 2, precision - 1, 7, 0, 0]);
+        let mut header = jp2_box(b"ihdr", &ihdr);
+        header.extend(jp2_box(b"colr", &[1, 0, 0, 0, 0, 0, 17])); // EnumCS 17, greyscale
+        header.extend(jp2_box(
+            b"cdef",
+            &[0, 2, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0],
+        ));
+        let mut file = vec![0, 0, 0, 12, b'j', b'P', b' ', b' ', 0x0D, 0x0A, 0x87, 0x0A];
+        file.extend(jp2_box(b"ftyp", b"jp2 \0\0\0\0jp2 "));
+        file.extend(jp2_box(b"jp2h", &header));
+        file.extend(jp2_box(b"jp2c", &coded(&samples, 2, precision)));
+
+        let half = |second: usize| -> Vec<u8> {
+            let pixels = samples.chunks(2 * width);
+            pixels
+                .flat_map(|pixel| pixel[second * width..][..width].to_vec())
+                .collect()
+        };
+        let size = "/Width 32 /Height 16 /ColorSpace /DeviceGray /BitsPerComponent";
+        let grey: Vec<u8> = half(0).iter().step_by(width).copied().collect();
+        let twin = page_under_state(
+            &format!("{size} 8 /SMask 7 0 R"),
+            &grey,
+            Some((&format!("{size} {precision}"), &half(1))),
+        );
+        let own = page_under_state(
+            "/Width 32 /Height 16 /ColorSpace /DeviceGray /Filter /JPXDecode /SMaskInData 1",
+            &file,
+            None,
+        );
+        assert!(
+            render_as(&own, PixelFormat::Rgb8).data == render_as(&twin, PixelFormat::Rgb8).data,
+            "{precision} bits"
+        );
+        let ignored = page_under_state(
+            "/Width 32 /Height 16 /ColorSpace /DeviceGray /Filter /JPXDecode",
+            &file,
+            None,
+        );
+        assert!(
+            render_as(&ignored, PixelFormat::Rgb8).data != render_as(&own, PixelFormat::Rgb8).data,
+            "{precision} bits: the opacity shows"
+        );
+    }
 }
 
 // ---- The levels a page asks for (P-10.8) -------------------------------------

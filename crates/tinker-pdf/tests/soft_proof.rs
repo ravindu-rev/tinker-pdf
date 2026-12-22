@@ -502,6 +502,81 @@ fn alike(page: &tinker_pdf::Page, proof: &SoftProof, drawn: &Bitmap) {
     );
 }
 
+/// **A codestream in a device space its dictionary names is proofed as the
+/// same samples in a stream are**: its own components on the device of its
+/// family, a grey's the black ink alone on a CMYK one, and through the device
+/// leg on every other. One whose dictionary names none selects no device
+/// space: it is read as sRGB and reaches either device through the device leg,
+/// but that four components are a CMYK device's own ink.
+#[test]
+fn a_codestream_is_proofed_in_the_space_its_dictionary_names() {
+    let proof = |profile: &[u8]| SoftProof::new(profile, ProofDisplay::Relative).expect("a proof");
+    let table = TableProof { paper: false };
+    let matrix = MatrixProof::new();
+    let proofs: [(SoftProof, &dyn Model); 2] = [
+        (proof(&rgb_profile()), &matrix),
+        (proof(&cmyk_proof_profile()), &table),
+    ];
+    let [c, m, y, k] = CMYK_BYTES.map(|v| 1.0 - f64::from(v) / 255.0);
+    let cmyk_light = [c, m, y].map(|ink| (ink * k * 255.0).round() as u8);
+    for (space, sample, light) in [
+        ("/DeviceGray", &[140u8][..], [140; 3]),
+        ("/DeviceRGB", &[51, 153, 102], [51, 153, 102]),
+        ("/DeviceCMYK", &CMYK_BYTES, cmyk_light),
+    ] {
+        let codestream = tinker_pdf_filters::jpx_encode(
+            &tinker_pdf_filters::JpxSource {
+                width: 1,
+                height: 1,
+                components: sample.len() as u16,
+                precision: 8,
+                signed: false,
+                colour: tinker_pdf_filters::JpxColour::Unstated,
+                stride: sample.len(),
+                data: sample,
+            },
+            &tinker_pdf_filters::JpxOptions::default(),
+        )
+        .expect("a codestream");
+        let image = |keys: &str, data: &[u8]| {
+            stream(
+                &format!("/Type /XObject /Subtype /Image /Width 1 /Height 1 {keys}"),
+                data,
+            )
+        };
+        let page = first(pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 20] /Contents 4 0 R \
+              /Resources << /XObject << /Plain 5 0 R /Stated 6 0 R /Own 7 0 R >> >> >>"
+                .to_vec(),
+            stream(
+                "",
+                b"q 20 0 0 20 0 0 cm /Plain Do Q q 20 0 0 20 20 0 cm /Stated Do Q \
+                  q 20 0 0 20 40 0 cm /Own Do Q",
+            ),
+            image(&format!("/ColorSpace {space} /BitsPerComponent 8"), sample),
+            image(
+                &format!("/ColorSpace {space} /Filter /JPXDecode"),
+                &codestream,
+            ),
+            image("/Filter /JPXDecode", &codestream),
+        ]));
+        for (proof, model) in &proofs {
+            let what = format!("{space} on a device of {}", proof.channels());
+            let drawn = page.render(&through(proof));
+            let [plain, stated, unstated] = [10, 30, 50].map(|x| pixel(&drawn, x, 10));
+            assert_eq!(stated, plain, "{what}, the space named");
+            let expected = if sample.len() == 4 && proof.channels() == 4 {
+                own(*model, sample)
+            } else {
+                through_device(*model, srgb_xyz(light))
+            };
+            holds(unstated, &expected, &format!("{what}, no space named"));
+        }
+    }
+}
+
 /// **A profile that makes no proof is refused when the proof is built**
 /// (ruling 2): bytes that are no profile, and an input profile carrying no
 /// output direction, each by its reason.

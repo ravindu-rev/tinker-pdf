@@ -303,11 +303,12 @@ asked of it as a remapped device space is — in the intent in force: on a grey
 or RGB proof as the light the page composites in, on a CMYK proof as its ink,
 which the interpreter asks again when the intent changes. Images decode to
 the device's values sample by sample, from each sample's own components
-through the converter's general arm and its memo; a codestream's own colour
-is read as sRGB first. Shadings and meshes take each colour they evaluate
-through the proof in the renderer. The page composites on a grey or RGB
-proof in `Gray8`/`GrayA8` or `Rgb8`/`Rgba8`, and on a CMYK proof on the four
-process plates of a plan with no spots: a DeviceCMYK colour, image and
+through the converter's general arm and its memo; a JPEG 2000 codestream whose
+dictionary names no space is read as sRGB first and taken through the device
+leg, its four components a CMYK device's ink. Shadings and meshes take each
+colour they evaluate through the proof in the renderer. The page composites on
+a grey or RGB proof in `Gray8`/`GrayA8` or `Rgb8`/`Rgba8`, and on a CMYK proof
+on the four process plates of a plan with no spots: a DeviceCMYK colour, image and
 shading its own components there, a colorant the plan has a plate for —
 `Cyan`, `Magenta`, `Yellow` or `Black` — on it, and every other colour,
 sample and colour of a sweep the device's inks, a colour reverting through
@@ -732,19 +733,24 @@ dictionary names (8.9.5) — a codestream's own colour specification gives way
 to it (7.4.9) — and their samples are read through the space as a sampled
 image's are, so the same samples written as a stream in the same space draw
 the same bytes. A JPEG's samples take `/Decode` first; a codestream's take
-none (8.9.5.4), at its own precision, eight bits or sixteen. With no space
-named, or with the device space of the samples' own count named, the image
-is drawn in the codec's own colour: one component grey, three RGB, four
-CMYK, a codestream's colour specification read for nothing more. A space of
-another number of components than the samples cannot hold them; it is
-refused and named, and the codec's own colour drawn (the refusal table).
+none (8.9.5.4), at its own precision, eight bits or sixteen — but that a
+sixteen-bit DeviceGray or DeviceRGB sample, which is its colour, keeps its high
+byte at eight bits, so that a page of sixteen gives it back whole. With no
+space named, the image is drawn in the codec's own colour: one component grey,
+three RGB, four CMYK, a codestream's colour specification read for nothing more.
+A codestream's own colour has the light of the device space of its count without
+being that space, so what a page sets for its device colours — undercolour
+removal, a default space — passes it by. A space of another number of components
+than the samples cannot hold them; it is refused and named, and the codec's own
+colour drawn (the refusal table).
 `images.rs` and `jpx_images.rs` hold each to its twin
 (`a_jpeg_draws_in_the_space_its_dictionary_names`,
 `a_jpx_image_draws_in_the_space_its_dictionary_names` and their inline
-twins). **A JPEG's samples** are its components with the luminance transform
-undone where there is one: the stream's Adobe marker says, then
-`/DecodeParms`' `/ColorTransform`, then the count, three components being
-YCbCr and four not (Table 13). A CMYK sample is ink as it is coded, whatever
+twins, and `a_jpx_image_in_a_device_space_draws_as_its_samples_do` at both
+depths on pages of light and of ink). **A JPEG's samples** are its components
+with the luminance transform undone where there is one: the stream's Adobe
+marker says, then `/DecodeParms`' `/ColorTransform`, then the count, three
+components being YCbCr and four not (Table 13). A CMYK sample is ink as it is coded, whatever
 marker stands before it, and `/Decode` is what turns it over; `jpeg_colour.rs`
 holds each marker and entry, and the reversal, a partial one and a range in
 each device colour, to the same samples as a plain stream, at eight bits and
@@ -997,10 +1003,10 @@ draws (`ImageSource::wide`):
 - an image of `/BitsPerComponent 16`, each pixel's components read through
   `/Decode` as the sample loop reads them and converted by
   `ColorSpace::to_rgb16_in`, held to the byte its 8-bit read gives;
-- a JPEG 2000 codestream above eight bits, at its own precision: in its own
-  colour, or a device space of its components, held to the high byte an
-  8-bit render keeps; in any other space, through that space as a stream's
-  samples are;
+- a JPEG 2000 codestream above eight bits, at its own precision: in DeviceGray
+  or DeviceRGB, its own colour's or its dictionary's, the samples themselves,
+  whose high byte is what an 8-bit render keeps; in any other space, DeviceCMYK
+  among them, through that space as a stream's samples are;
 - a JPEG frame of twelve bits decoded at full size, decoded again whole at
   its own precision (`jpeg_decode_wide`): each sample read over 4 095 in the
   space its strips were drawn in, under `/Decode`, or in its own colour's
@@ -1327,7 +1333,8 @@ from the raw values the light's sample loop reads, worked out once for each
 distinct sample up to 4 096 of them, for a stored or inline image of the
 sample loop, a JPEG (a CMYK one drawn in its own colour as DeviceCMYK) and a
 JPEG 2000 codestream (its components taken out of a premultiplied opacity as
-its light is). A decode for plates is the draw's own, at the size the draw
+its light is, and one in its own grey or RGB on a CMYK proof as the inks its
+light is there). A decode for plates is the draw's own, at the size the draw
 asks: the scope's and the document's caches keep light. The renderer samples
 the tints plate by plate through `draw_plate_image`, and holds abutting ones in
 a run of plate images (`Fragments::with_channels`) as it holds light, a draw

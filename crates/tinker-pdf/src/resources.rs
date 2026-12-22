@@ -4,6 +4,7 @@
 //! renderer — exist so those crates never see a PDF dictionary. This is where
 //! the dictionaries actually get read.
 
+use std::borrow::Cow;
 use std::cell::Cell;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
@@ -3052,6 +3053,7 @@ impl JpegSink for JpegInto<'_, '_> {
         self.space = self
             .resources
             .codec_space(self.named.take(), components, self.name)
+            .filter(|space| *space != jpeg_space(layout.color))
             .or(own)
             .map(|space| {
                 let converter =
@@ -9839,10 +9841,9 @@ impl PageResources {
     /// (7.4.9) — or `None` for the codec's own colour.
     ///
     /// The codec's own colour stands where the dictionary names no space this
-    /// reads, and where it names the device space of the samples' own count,
-    /// which is the space the codec's own conversion draws. A space of
-    /// another count cannot hold the samples: it is refused and named under
-    /// the image's own name, and the codec's own colour drawn (ruling 10).
+    /// reads. A space of another count cannot hold the samples: it is refused
+    /// and named under the image's own name, and the codec's own colour drawn
+    /// (ruling 10).
     fn codec_space(
         &self,
         named: Option<ColorSpace>,
@@ -9857,11 +9858,7 @@ impl PageResources {
             ));
             return None;
         }
-        let own = matches!(
-            space,
-            ColorSpace::DeviceGray | ColorSpace::DeviceRgb | ColorSpace::DeviceCmyk
-        );
-        (!own).then_some(space)
+        Some(space)
     }
 
     /// The `/ColorTransform` a `/DCTDecode` image's `/DecodeParms` states
@@ -10203,38 +10200,48 @@ impl PageResources {
 
         let count = (image.width as usize) * (image.height as usize);
         let drawn = self.codec_space(named, usize::from(image.components), name);
-        // A codestream's own colour is no PDF device space.
+        // A codestream's own colour is no PDF device space, though its light is
+        // the one that space gives: by how many components it has, its colour
+        // specification read for nothing more (7.4.9).
         let family = drawn.as_ref().map_or(
             tinker_pdf_content::ColorFamily::Other,
             tinker_pdf_render::color_family,
         );
-        let mut rgb = match &drawn {
-            // 8.9.5.4 ignores `/Decode`, so none is applied, and a sixteen-bit
-            // codestream is read at its own precision.
-            Some(space) => {
-                let bits = if image.precision > 8 { 16 } else { 8 };
-                samples_in_space(
-                    space,
-                    &image.samples,
-                    count,
-                    bits,
-                    &[],
-                    conversion,
-                    proof,
-                    self.op.work.as_deref(),
-                )
-            }
-            // A codestream's own colour is read as sRGB, as the screen reads
-            // it, and through a soft proof taken to the proof device from
-            // that light.
-            None => {
-                let mut rgb = Self::jpx_own_colour(&image, count)?;
-                if let Some(proof) = proof {
-                    proofed_light(&mut rgb, proof, conversion.intent);
-                }
-                rgb
-            }
+        let space = match (&drawn, image.components) {
+            (Some(space), _) => space.clone(),
+            (None, 1) => ColorSpace::DeviceGray,
+            (None, 3) => ColorSpace::DeviceRgb,
+            (None, 4) => ColorSpace::DeviceCmyk,
+            (None, other) => return Err(format!("JPXDecode with {other} components")),
         };
+        // A sixteen-bit codestream is read at its own precision, but in
+        // DeviceGray and DeviceRGB, where a sample is its colour: a byte of it
+        // is its high one, which leaves a page of sixteen bits the whole of it
+        // (`docs/design/sixteen-bit.md`, "Images and image runs").
+        let (samples, bits): (Cow<'_, [u8]>, u32) = match (image.precision > 8, &space) {
+            (true, ColorSpace::DeviceGray | ColorSpace::DeviceRgb) => {
+                let pairs = image.samples.chunks_exact(2);
+                (Cow::Owned(pairs.map(|pair| pair[0]).collect()), 8)
+            }
+            (true, _) => (Cow::Borrowed(&image.samples), 16),
+            (false, _) => (Cow::Borrowed(&image.samples), 8),
+        };
+        // 8.9.5.4 ignores `/Decode`, so none is applied.
+        let mut rgb = samples_in_space(
+            &space,
+            &samples,
+            count,
+            bits,
+            &[],
+            conversion,
+            proof.filter(|_| drawn.is_some()),
+            self.op.work.as_deref(),
+        );
+        // A codestream's own colour is read as sRGB, as the screen reads it,
+        // and through a soft proof taken to the proof device from that light.
+        if let (None, Some(proof)) = (&drawn, proof) {
+            proofed_light(&mut rgb, proof, conversion.intent);
+        }
 
         // `/SMaskInData` (Table 89): 0 means ignore any opacity the codestream
         // carries, 1 means it is present and unpremultiplied, 2 means present and
@@ -10244,15 +10251,16 @@ impl PageResources {
         let alpha = match (smask_in_data, image.opacity.as_ref()) {
             (0, _) | (_, None) => Vec::new(),
             (_, Some(opacity)) => {
-                let mut alpha = Vec::with_capacity(count);
-                for i in 0..count {
-                    let a = if image.precision > 8 {
-                        opacity.samples.get(i * 2).copied().unwrap_or(255)
-                    } else {
-                        opacity.samples.get(i).copied().unwrap_or(255)
-                    };
-                    alpha.push(a);
-                }
+                let mut alpha: Vec<u8> = if image.precision > 8 {
+                    // Rounded to the byte nearest `v / 257`, as an `/SMask`
+                    // image's sixteen bits are.
+                    let pairs = opacity.samples.chunks_exact(2).take(count);
+                    let wide = pairs.map(|pair| u32::from(u16::from_be_bytes([pair[0], pair[1]])));
+                    wide.map(|value| byte_of((value + 128) / 257)).collect()
+                } else {
+                    opacity.samples.iter().copied().take(count).collect()
+                };
+                alpha.resize(count, 255);
                 // 2 says the colour is already multiplied by the opacity, so it
                 // has to be divided back out before the renderer multiplies it
                 // again. Skipping this darkens every transparent edge, which
@@ -10279,53 +10287,60 @@ impl PageResources {
         };
 
         // For plates, each sample's tints beside its light (RC-04.12), read in
-        // the space it is drawn in, or a four-component codestream's own ink:
-        // its raw components, taken out of a premultiplied opacity as its
-        // light is.
+        // the space it is drawn in — a four-component codestream's own ink
+        // among them: its raw components, taken out of a premultiplied opacity
+        // as its light is. A codestream's own grey or RGB selects no device
+        // space and is left to its light, but on a CMYK proof, whose light it
+        // is already: its inks there are the device leg's of that sRGB.
         let premultiplied = smask_in_data == 2
             || image
                 .opacity
                 .as_ref()
                 .is_some_and(|opacity| opacity.premultiplied);
-        let tinted = match (&drawn, image.components) {
-            (Some(space), _) => Some(space.clone()),
-            (None, 4) => Some(ColorSpace::DeviceCmyk),
-            (None, _) => None,
+        let inked = if drawn.is_some() || image.components == 4 {
+            Some((&space, 1))
+        } else if proof.is_some_and(|proof| proof.channels() == 4) {
+            Some((
+                &ColorSpace::DeviceRgb,
+                if image.components == 1 { 3 } else { 1 },
+            ))
+        } else {
+            None
         };
-        let plates = match (plates, tinted) {
-            (Some(plan), Some(space)) => {
-                match ImagePlating::drawn(&space, plan, proof, conversion.intent) {
+        let plates = match plates.zip(inked) {
+            Some((plan, (space, repeated))) => {
+                match ImagePlating::drawn(space, plan, proof, conversion.intent) {
                     Some(ImagePlating::Nothing) => Some(ImagePlates::Nothing),
                     Some(ImagePlating::Tints(mut tints)) => {
                         let per = usize::from(image.components);
-                        let wide = image.precision > 8;
-                        let (bits, max) = if wide { (16, 65535) } else { (8, 255) };
+                        let wide = bits > 8;
+                        let max = if wide { 65535 } else { 255 };
                         let mut out = Vec::with_capacity(count.saturating_mul(tints.channels()));
-                        let mut values = Vec::with_capacity(per);
+                        let mut values = Vec::with_capacity(per * repeated);
                         for i in 0..count {
                             let a = alpha.get(i).copied().map_or(255, u32::from);
                             values.clear();
                             for c in 0..per {
                                 let at = i * per + c;
                                 let raw = if wide {
-                                    let hi = image.samples.get(at * 2).copied().unwrap_or(0);
-                                    let lo = image.samples.get(at * 2 + 1).copied().unwrap_or(0);
+                                    let hi = samples.get(at * 2).copied().unwrap_or(0);
+                                    let lo = samples.get(at * 2 + 1).copied().unwrap_or(0);
                                     u32::from(u16::from_be_bytes([hi, lo]))
                                 } else {
-                                    u32::from(image.samples.get(at).copied().unwrap_or(0))
+                                    u32::from(samples.get(at).copied().unwrap_or(0))
                                 };
                                 let value = if premultiplied && a != 0 && a != 255 {
                                     (raw * 255 / a).min(max)
                                 } else {
                                     raw
                                 };
-                                values.push(value);
+                                values.extend(std::iter::repeat_n(value, repeated));
                             }
                             let light = match rgb.get(i * 3..i * 3 + 3) {
                                 Some(&[r, g, b]) => (r, g, b),
                                 _ => (255, 255, 255),
                             };
-                            tints.push(&space, &[], &values, bits, light, &mut out);
+                            tints.push(space, &[], &values, bits, light, &mut out);
                         }
                         Some(ImagePlates::Tints {
                             channels: tints.channels(),
@@ -10336,29 +10351,29 @@ impl PageResources {
                     None => None,
                 }
             }
-            _ => None,
+            None => None,
         };
 
         // For a 16-bit canvas, a codestream above eight bits at its own
-        // precision, held to the bytes above; a premultiplied opacity's are
-        // divided out of the bytes, and a proof's are the device's, so those
-        // keep their bytes widened.
+        // precision, held to the bytes above — or, where those are its samples'
+        // high bytes, its samples; a premultiplied opacity's are divided out of
+        // the bytes, and a proof's are the device's, so those keep their bytes
+        // widened.
+        let per = usize::from(image.components);
         let wide = sixteen.then(|| DecodedWide {
-            rgb: if image.precision > 8 && proof.is_none() && !premultiplied {
-                match &drawn {
-                    Some(space) => light16(
-                        space,
-                        &image.samples,
-                        count,
-                        usize::from(image.components),
-                        &[],
-                        conversion,
-                        &rgb,
-                    ),
-                    None => Self::jpx_own_colour16(&image, count, &rgb),
-                }
-            } else {
+            rgb: if image.precision <= 8 || proof.is_some() || premultiplied {
                 Vec::new()
+            } else if bits == 8 {
+                let sample = |at: usize| match image.samples.get(at * 2..at * 2 + 2) {
+                    Some(&[high, low]) => u16::from_be_bytes([high, low]),
+                    _ => 0,
+                };
+                let pixels = (0..count).map(|i| i * per);
+                pixels
+                    .flat_map(|at| [0, 1, 2].map(|c| sample(at + c.min(per - 1))))
+                    .collect()
+            } else {
+                light16(&space, &image.samples, count, per, &[], conversion, &rgb)
             },
         });
         // `/SMaskInData`'s opacity is the only alpha a codestream brings.
@@ -10379,99 +10394,6 @@ impl PageResources {
             plates,
         };
         Ok((decoded, frame.map(Frame::Jpx)))
-    }
-
-    /// [`Self::jpx_own_colour`] at sixteen bits, for a codestream above eight
-    /// bits: each sample at its own precision, CMYK by the same relation,
-    /// each channel held to the byte `rgb`, the high bytes' read, gives
-    /// (`docs/design/sixteen-bit.md`, "Images and image runs").
-    fn jpx_own_colour16(
-        image: &tinker_pdf_filters::JpxImage,
-        count: usize,
-        rgb: &[u8],
-    ) -> Vec<u16> {
-        let per = usize::from(image.components);
-        let sample = |i: usize, channel: usize| -> f64 {
-            let at = (i * per + channel) * 2;
-            match image.samples.get(at..at + 2) {
-                Some(&[high, low]) => f64::from(u16::from_be_bytes([high, low])),
-                _ => 0.0,
-            }
-        };
-        let mut out = Vec::with_capacity(count.saturating_mul(3));
-        for i in 0..count {
-            let light = match image.components {
-                1 => [sample(i, 0); 3],
-                3 => [sample(i, 0), sample(i, 1), sample(i, 2)],
-                4 => {
-                    let k = sample(i, 3) / 65_535.0;
-                    let to = |v: f64| (1.0 - (v / 65_535.0 + k).min(1.0)) * 65_535.0;
-                    [to(sample(i, 0)), to(sample(i, 1)), to(sample(i, 2))]
-                }
-                _ => [0.0; 3],
-            };
-            for (channel, value) in light.into_iter().enumerate() {
-                let byte = rgb.get(i * 3 + channel).copied().unwrap_or(0);
-                #[allow(clippy::cast_possible_truncation, reason = "clamped to 0..=65535")]
-                #[allow(clippy::cast_sign_loss, reason = "clamped to 0..=65535")]
-                let wide = value.round().clamp(0.0, 65_535.0) as u16;
-                out.push(held_wide(wide, byte));
-            }
-        }
-        out
-    }
-
-    /// A JPEG 2000 image's samples in the codestream's own colour, by how
-    /// many components it has: one is grey, three RGB and four CMYK, the
-    /// codestream's colour specification read for nothing more (7.4.9).
-    fn jpx_own_colour(
-        image: &tinker_pdf_filters::JpxImage,
-        count: usize,
-    ) -> Result<Vec<u8>, String> {
-        let mut rgb = Vec::with_capacity(count * 3);
-
-        // 16-bit samples arrive big-endian; the renderer wants eight, and taking
-        // the high byte is a truncation the clause permits rather than a rounding
-        // decision worth inventing.
-        let sample = |i: usize, channel: usize| -> u8 {
-            let per = usize::from(image.components);
-            let at = i * per + channel;
-            if image.precision > 8 {
-                image.samples.get(at * 2).copied().unwrap_or(0)
-            } else {
-                image.samples.get(at).copied().unwrap_or(0)
-            }
-        };
-
-        for i in 0..count {
-            match image.components {
-                1 => {
-                    let g = sample(i, 0);
-                    rgb.extend_from_slice(&[g, g, g]);
-                }
-                3 => rgb.extend_from_slice(&[sample(i, 0), sample(i, 1), sample(i, 2)]),
-                4 => {
-                    // CMYK, and the conversion is the naive one the colour crate
-                    // uses elsewhere rather than a second opinion about ink.
-                    let (c, m, y, k) = (
-                        f64::from(sample(i, 0)) / 255.0,
-                        f64::from(sample(i, 1)) / 255.0,
-                        f64::from(sample(i, 2)) / 255.0,
-                        f64::from(sample(i, 3)) / 255.0,
-                    );
-                    let to = |v: f64| {
-                        #[allow(clippy::cast_possible_truncation, reason = "clamped to 0..=255")]
-                        #[allow(clippy::cast_sign_loss, reason = "clamped to 0..=255")]
-                        {
-                            ((1.0 - (v + k).min(1.0)) * 255.0).clamp(0.0, 255.0) as u8
-                        }
-                    };
-                    rgb.extend_from_slice(&[to(c), to(m), to(y)]);
-                }
-                other => return Err(format!("JPXDecode with {other} components")),
-            }
-        }
-        Ok(rgb)
     }
 
     /// The final filter a stream dictionary names (7.4), which decides how
