@@ -1168,6 +1168,21 @@ fn jpx_costs_work_linear_in_its_tiles() {
     holds_the_law("JPX tiles", at(10, 10), at(20, 20));
 }
 
+/// T.800 A.5.1 allows 65 535 tiles, and a codestream of that many is a couple
+/// of megabytes. A tile's parts are found through an index and never by a walk
+/// of every part, which no step counts: were they, this test would take the
+/// square of the tiles, minutes where it takes seconds.
+#[test]
+fn a_jpx_of_as_many_tiles_as_the_format_allows_decodes() {
+    let stream = jpx_tiles(255, 257);
+    let mut warnings = Vec::new();
+    let image = jpx_decode(&stream, &ROOM, &mut warnings).expect("the codestream decodes");
+    assert_eq!(warnings, Vec::new());
+    assert_eq!((image.width, image.height), (510, 514));
+    assert!(!image.truncated);
+    assert!(image.samples.iter().all(|&s| s == 129));
+}
+
 // ---------------------------------------------------------------------------
 // WebP: lossless and lossy.
 // ---------------------------------------------------------------------------

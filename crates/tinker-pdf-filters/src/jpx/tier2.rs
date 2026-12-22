@@ -954,7 +954,7 @@ fn read_tile_packets(
     // B.9: the packets of a tile run across its tile-parts as one sequence,
     // so the parts are joined before anything is read out of them.
     let mut data = Vec::new();
-    for part in stream.tile_parts.iter().filter(|p| p.tile == tile.index) {
+    for (_, part) in stream.parts_of(tile.index) {
         data.extend_from_slice(part.data);
     }
 

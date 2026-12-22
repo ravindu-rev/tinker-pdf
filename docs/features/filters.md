@@ -357,6 +357,11 @@ coefficients into a plausible image — so everything not implemented is refused
 by name, and two integrity checks (packet lengths, the D.5 segmentation
 symbol) catch a mis-parse before any pixel exists.
 
+A tile finds its tile-parts through an index of them, and a component its COC,
+QCC and RGN among a tile-part's by their order, so a codestream of the 65 535
+tiles A.5.1 allows, or one whose every tile overrides every one of thousands of
+components, costs its tiles and never their square.
+
 **Tier-1 forms a context from one word.** A code-block's state is a `u64`
 word to each column of each four-row stripe: σ over a window three columns
 wide and six rows tall around the column's four coefficients, the signs D.3
@@ -1382,7 +1387,8 @@ wants the reason to survive it.
   repeating the interval `tests/complexity/arithmetic.rs` commits, which
   `jpeg.rs`'s unit test holds to the QM encoder that wrote it; the tiles of a
   JPEG 2000 codestream written from T.800 Annexes A and B around a code-block
-  the MQ encoder codes; the pixels of a lossless WebP and the macroblocks of a
+  the MQ encoder codes, and one of as many tiles as the format allows; the
+  pixels of a lossless WebP and the macroblocks of a
   lossy one, written from RFC 9649 and RFC 6386; and three pairs of the
   committed lossless JPEG XR pictures whose areas are four times one another.
   Each decode gives back what was written, alike through the uncounted door,

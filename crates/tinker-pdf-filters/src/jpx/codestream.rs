@@ -671,11 +671,14 @@ pub(crate) struct TilePart<'a> {
     /// The tile-part header's COD, if it carried one. A.6.1 permits it only
     /// in the first tile-part of a tile.
     pub(crate) cod: Option<Cod>,
+    /// The tile-part header's COC segments, one a component and in component
+    /// order, as [`by_component`] leaves them for [`of_component`].
     pub(crate) coc: Vec<(u16, CodingStyle)>,
     pub(crate) qcd: Option<Quant>,
+    /// Its QCC segments, kept as its COCs are.
     pub(crate) qcc: Vec<(u16, Quant)>,
-    /// The tile-part header's RGN segments, by component. A.6.3 permits one
-    /// per component and only in the first tile-part of a tile.
+    /// Its RGN segments, kept as its COCs are. A.6.3 permits one per
+    /// component and only in the first tile-part of a tile.
     pub(crate) rgn: Vec<(u16, Roi)>,
     /// A.7.5: this tile-part header's PPT segments as `(Zppt, Ippt)`, in the
     /// order they appeared. Empty unless the header carried one.
@@ -698,6 +701,84 @@ pub(crate) struct TilePart<'a> {
     pub(crate) poc: Option<Vec<Poc>>,
     /// Everything between SOD and the end of the tile-part: the packets.
     pub(crate) data: &'a [u8],
+}
+
+/// Puts one tile-part header's overrides of one marker in component order,
+/// one a component, the first of two for one standing.
+///
+/// T.800 allows 16 384 components, and every tile of a small codestream may
+/// override every one of them: a decode asks each component of each tile for
+/// its style, its quantisation and its region of interest, so the lists are
+/// searched and never walked ([`of_component`]).
+fn by_component<T>(overrides: &mut Vec<(u16, T)>) {
+    crate::sort::by_key(overrides, |(component, _)| *component);
+    overrides.dedup_by_key(|(component, _)| *component);
+}
+
+/// The override [`by_component`]'s list holds for component `c`, if any.
+fn of_component<T>(overrides: &[(u16, T)], c: usize) -> Option<&T> {
+    let c = u16::try_from(c).ok()?;
+    let at = overrides
+        .binary_search_by_key(&c, |(component, _)| *component)
+        .ok()?;
+    overrides.get(at).map(|(_, held)| held)
+}
+
+/// Where each tile's parts stand in [`Codestream::tile_parts`], found once.
+///
+/// T.800 allows 65 535 tiles, and a codestream of that many is small: one a
+/// few samples each. A tile is asked for its parts several times in a decode —
+/// its data, its first header, its packed headers, its progression — so a
+/// walk of every part for each question would cost the square of the tiles.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct PartIndex {
+    /// Places in `tile_parts`, tile by tile, each tile's in stream order.
+    places: Vec<usize>,
+    /// Tile `t`'s run of `places` is `starts[t]..starts[t + 1]`: one longer
+    /// than the tiles, or empty where there are no parts.
+    starts: Vec<usize>,
+}
+
+impl PartIndex {
+    /// The places of `parts` by tile, over a grid of `tiles`. A part of a tile
+    /// outside the grid, which [`check_tile_parts`] refuses, is no tile's.
+    fn of(parts: &[TilePart<'_>], tiles: usize) -> PartIndex {
+        let mut starts = vec![0usize; tiles.saturating_add(1)];
+        for part in parts {
+            if let Some(count) = starts.get_mut(usize::from(part.tile) + 1) {
+                *count += 1;
+            }
+        }
+        let mut sum = 0usize;
+        for start in &mut starts {
+            sum += *start;
+            *start = sum;
+        }
+        let mut next = starts.clone();
+        let mut places = vec![0usize; sum];
+        for (place, part) in parts.iter().enumerate() {
+            let tile = usize::from(part.tile);
+            if tile >= tiles {
+                continue;
+            }
+            if let Some(at) = next.get_mut(tile) {
+                if let Some(slot) = places.get_mut(*at) {
+                    *slot = place;
+                }
+                *at += 1;
+            }
+        }
+        PartIndex { places, starts }
+    }
+
+    /// The places of tile `tile`'s parts, in stream order.
+    fn of_tile(&self, tile: u16) -> &[usize] {
+        let tile = usize::from(tile);
+        match (self.starts.get(tile), self.starts.get(tile + 1)) {
+            (Some(&from), Some(&to)) => self.places.get(from..to).unwrap_or(&[]),
+            _ => &[],
+        }
+    }
 }
 
 /// T.800 A.7.4: the main header's packed packet headers, joined.
@@ -772,6 +853,8 @@ pub(crate) struct Codestream<'a> {
     /// tiles."
     pub(crate) poc: Option<Vec<Poc>>,
     pub(crate) tile_parts: Vec<TilePart<'a>>,
+    /// Each tile's parts among `tile_parts`, which [`Self::parts_of`] reads.
+    pub(crate) part_index: PartIndex,
     /// A.7.4's packed packet headers, when the main header carried PPM.
     ///
     /// `Some` here and a non-empty [`TilePart::ppt`] anywhere cannot both
@@ -782,7 +865,17 @@ pub(crate) struct Codestream<'a> {
     pub(crate) registration: Option<Vec<Registration>>,
 }
 
-impl Codestream<'_> {
+impl<'a> Codestream<'a> {
+    /// Tile `tile`'s parts in stream order — `TPsot` order, since
+    /// [`check_tile_parts`] refuses any other — each with its place among the
+    /// codestream's.
+    pub(crate) fn parts_of(&self, tile: u16) -> impl Iterator<Item = (usize, &TilePart<'a>)> {
+        self.part_index
+            .of_tile(tile)
+            .iter()
+            .filter_map(|&place| Some((place, self.tile_parts.get(place)?)))
+    }
+
     /// The coding style in force for component `c` of tile `t`.
     ///
     /// A.6.2's precedence, which is four deep and is the thing a decoder gets
@@ -792,7 +885,7 @@ impl Codestream<'_> {
     /// decomposition depth — a picture, not an error.
     pub(crate) fn style_for(&self, tile: u16, c: usize) -> &CodingStyle {
         if let Some(part) = self.first_part(tile) {
-            if let Some((_, style)) = part.coc.iter().find(|(i, _)| usize::from(*i) == c) {
+            if let Some(style) = of_component(&part.coc, c) {
                 return style;
             }
             if let Some(cod) = &part.cod {
@@ -810,11 +903,9 @@ impl Codestream<'_> {
     /// levels a decode can drop, before a palette has its say
     /// (`JpxImage::levels`).
     ///
-    /// Each tile's first part is found once, in stream order as
-    /// [`Self::first_part`] finds it, so the walk costs the parts and the
-    /// first parts times the components rather than the tiles times the
-    /// parts; every tile no first part covers takes the main header's
-    /// styles, as `style_for` gives them it.
+    /// The walk is over the parts, so it costs them and the first parts times
+    /// the components; every tile no first part covers takes the main
+    /// header's styles, as `style_for` gives them it.
     pub(crate) fn fewest_levels(&self) -> u8 {
         let components = self.siz.components.len();
         let main = |c: usize| match self.coc.get(c) {
@@ -835,11 +926,8 @@ impl Codestream<'_> {
             *seen = true;
             firsts += 1;
             for c in 0..components {
-                let levels = part
-                    .coc
-                    .iter()
-                    .find(|(i, _)| usize::from(*i) == c)
-                    .map(|(_, style)| style.levels)
+                let levels = of_component(&part.coc, c)
+                    .map(|style| style.levels)
                     .or_else(|| part.cod.as_ref().map(|cod| cod.style.levels))
                     .unwrap_or_else(|| main(c));
                 fewest = fewest.min(levels);
@@ -873,7 +961,7 @@ impl Codestream<'_> {
     #[allow(dead_code, reason = "dequantisation, milestone 4")]
     pub(crate) fn quant_for(&self, tile: u16, c: usize) -> &Quant {
         if let Some(part) = self.first_part(tile) {
-            if let Some((_, q)) = part.qcc.iter().find(|(i, _)| usize::from(*i) == c) {
+            if let Some(q) = of_component(&part.qcc, c) {
                 return q;
             }
             if let Some(q) = &part.qcd {
@@ -903,7 +991,7 @@ impl Codestream<'_> {
     /// added them, would be inventing an arithmetic the clause does not have.
     pub(crate) fn roi_for(&self, tile: u16, c: usize) -> Option<Roi> {
         if let Some(part) = self.first_part(tile) {
-            if let Some((_, roi)) = part.rgn.iter().find(|(i, _)| usize::from(*i) == c) {
+            if let Some(roi) = of_component(&part.rgn, c) {
                 return Some(*roi);
             }
         }
@@ -937,7 +1025,7 @@ impl Codestream<'_> {
     /// concatenating in that order is "in order" as B.12.3 requires.
     pub(crate) fn progression_volumes(&self, tile: u16) -> Option<Vec<Poc>> {
         let mut own: Vec<Poc> = Vec::new();
-        for part in self.tile_parts.iter().filter(|p| p.tile == tile) {
+        for (_, part) in self.parts_of(tile) {
             if let Some(poc) = &part.poc {
                 own.extend_from_slice(poc);
             }
@@ -948,10 +1036,10 @@ impl Codestream<'_> {
         self.poc.clone()
     }
 
-    fn first_part(&self, tile: u16) -> Option<&TilePart<'_>> {
-        self.tile_parts
-            .iter()
-            .find(|p| p.tile == tile && p.index == 0)
+    fn first_part(&self, tile: u16) -> Option<&TilePart<'a>> {
+        self.parts_of(tile)
+            .map(|(_, part)| part)
+            .find(|part| part.index == 0)
     }
 
     /// One tile's packed packet headers (A.7.4, A.7.5), or `None` when this
@@ -974,12 +1062,7 @@ impl Codestream<'_> {
     pub(crate) fn packed_headers(&self, tile: u16) -> Result<Option<Packed>, Refusal> {
         if let Some(ppm) = &self.ppm {
             let mut out = Packed::default();
-            for (k, _) in self
-                .tile_parts
-                .iter()
-                .enumerate()
-                .filter(|(_, p)| p.tile == tile)
-            {
+            for (k, _) in self.parts_of(tile) {
                 // `runs` is a prefix sum one longer than the tile-part count,
                 // built in `parse`, so both indices exist for every `k` that
                 // indexes `tile_parts`.
@@ -1004,7 +1087,7 @@ impl Codestream<'_> {
         // stream runs across its parts in TPsot order, and `check_tile_parts`
         // has already refused parts that arrive out of that order.
         let mut out = Packed::default();
-        for part in self.tile_parts.iter().filter(|p| p.tile == tile) {
+        for (_, part) in self.parts_of(tile) {
             let mut segments: Vec<(u8, &[u8])> = part.ppt.clone();
             // A.7.5: "concatenated, in the order of increasing Zppt". A
             // repeated index is refused in `tile_part`, so the order is total
@@ -1265,7 +1348,8 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream<'_>, Refusal> {
         return Err(Refusal::Structure("a codestream with no QCD marker"));
     };
     let short_tiles = check_tile_parts(&siz, &tile_parts)?;
-    check_tile_pocs(&tile_parts)?;
+    check_tile_pocs(&tile_parts, short_tiles.len())?;
+    let part_index = PartIndex::of(&tile_parts, short_tiles.len());
     let ppm = join_ppm(ppm_segments, tile_parts.len())?;
 
     Ok(Codestream {
@@ -1278,6 +1362,7 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream<'_>, Refusal> {
         rgn,
         poc,
         tile_parts,
+        part_index,
         ppm,
         registration,
     })
@@ -1304,22 +1389,18 @@ pub(crate) fn parse(data: &[u8]) -> Result<Codestream<'_>, Refusal> {
 /// conforming codestream the two agree; for one that violates only the
 /// unchecked sentence, the volumes are still taken in `TPsot` order and the
 /// exact-consumption check in tier-2 is what catches the disagreement.
-fn check_tile_pocs(parts: &[TilePart<'_>]) -> Result<(), Refusal> {
-    let mut first_had: Vec<(u16, bool)> = Vec::new();
+///
+/// Run after [`check_tile_parts`], so each of the grid's `tiles` has its parts
+/// in `TPsot` order and its first header is met before the others.
+fn check_tile_pocs(parts: &[TilePart<'_>], tiles: usize) -> Result<(), Refusal> {
+    let mut opened = vec![false; tiles];
     for part in parts {
-        if part.index == 0 {
-            first_had.push((part.tile, part.poc.is_some()));
-        }
-    }
-    for part in parts {
-        if part.poc.is_none() {
+        let Some(opened) = opened.get_mut(usize::from(part.tile)) else {
             continue;
-        }
-        let opened = first_had
-            .iter()
-            .find(|(t, _)| *t == part.tile)
-            .is_some_and(|(_, had)| *had);
-        if !opened {
+        };
+        if part.index == 0 {
+            *opened = part.poc.is_some();
+        } else if part.poc.is_some() && !*opened {
             return Err(Refusal::Structure(
                 "a tile-part POC with none in the tile's first tile-part header",
             ));
@@ -1837,9 +1918,6 @@ fn tile_part<'a>(
                 if usize::from(index) >= siz.components.len() {
                     return Err(Refusal::Structure("RGN names a component SIZ did not"));
                 }
-                if part.rgn.iter().any(|(i, _)| *i == index) {
-                    return Err(Refusal::Structure("two RGN markers for one component"));
-                }
                 part.rgn.push((index, roi));
             }
             marker::COD | marker::QCD | marker::COC | marker::QCC | marker::RGN => {
@@ -1898,6 +1976,14 @@ fn tile_part<'a>(
             }
             _ => return Err(refuse_marker(code)),
         }
+    }
+
+    by_component(&mut part.coc);
+    by_component(&mut part.qcc);
+    let regions = part.rgn.len();
+    by_component(&mut part.rgn);
+    if part.rgn.len() != regions {
+        return Err(Refusal::Structure("two RGN markers for one component"));
     }
 
     // A.4.2: Psot is the whole tile-part from the first byte of SOT to the

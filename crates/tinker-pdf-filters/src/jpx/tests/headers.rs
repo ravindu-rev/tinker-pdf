@@ -1371,6 +1371,93 @@ fn a_coc_or_qcc_naming_a_component_siz_did_not_is_refused() {
     );
 }
 
+/// **A tile-part's overrides are each component's own, in whatever order the
+/// header gives them.** Tile 1's first header overrides components 2 and 0, in
+/// that order, and component 1 takes the main header's; a second COC for
+/// component 2, which A.6.2 does not allow, leaves the first standing. Tile 0
+/// overrides nothing and takes the main header's throughout.
+#[test]
+fn a_tile_parts_overrides_are_found_by_component() {
+    let spec = Spec {
+        xsiz: 8,
+        ysiz: 4,
+        xtsiz: 4,
+        ytsiz: 4,
+        components: vec![(8, false, 1, 1); 3],
+        levels: 5,
+        ..Spec::default()
+    };
+    let coc =
+        |component: u8, levels: u8| segment(marker::COC, &[component, 0x00, levels, 4, 4, 0, 1]);
+    let qcc = |component: u8, guard_bits: u8| {
+        let mut body = vec![component, (guard_bits << 5) | 2];
+        for _ in 0..16 {
+            body.extend_from_slice(&(9u16 << 11).to_be_bytes());
+        }
+        segment(marker::QCC, &body)
+    };
+    let mut own = Vec::new();
+    for part in [
+        coc(2, 3),
+        qcc(2, 5),
+        rgn(2, 0, 7),
+        coc(2, 1),
+        coc(0, 4),
+        qcc(0, 6),
+        rgn(0, 0, 9),
+    ] {
+        own.extend_from_slice(&part);
+    }
+    let mut bytes = spec.main_header();
+    bytes.extend_from_slice(&tile_part(0, 0, 1, &[], &[]));
+    bytes.extend_from_slice(&tile_part(1, 0, 1, &own, &[]));
+    bytes.extend_from_slice(&marker::EOC.to_be_bytes());
+    let stream = parse(&bytes).expect("valid");
+    let read = |tile: u16| -> Vec<(u8, u8, Option<u8>)> {
+        (0..3)
+            .map(|c| {
+                (
+                    stream.style_for(tile, c).levels,
+                    stream.quant_for(tile, c).guard_bits,
+                    stream.roi_for(tile, c).map(|roi| roi.shift),
+                )
+            })
+            .collect()
+    };
+    let main = (5, stream.qcd.guard_bits, None);
+    assert_eq!(read(0), [main; 3]);
+    assert_eq!(read(1), [(4, 6, Some(9)), main, (3, 5, Some(7))]);
+    assert_eq!(stream.fewest_levels(), 3);
+}
+
+/// Two tiles' parts, each after the other's: a tile's are found among all of
+/// them, in stream order and with their places, and a tile the grid does not
+/// hold has none.
+#[test]
+fn a_tiles_parts_are_found_among_the_others() {
+    let spec = Spec {
+        xtsiz: 2,
+        ..Spec::default()
+    };
+    let mut bytes = spec.main_header();
+    for (tile, index) in [(1, 0), (0, 0), (1, 1), (1, 2), (0, 1)] {
+        let parts = if tile == 0 { 2 } else { 3 };
+        bytes.extend_from_slice(&tile_part(tile, index, parts, &[], &[tile as u8, index]));
+    }
+    bytes.extend_from_slice(&marker::EOC.to_be_bytes());
+    let stream = parse(&bytes).expect("valid");
+    let of = |tile: u16| -> Vec<(usize, Vec<u8>)> {
+        stream
+            .parts_of(tile)
+            .map(|(place, part)| (place, part.data.to_vec()))
+            .collect()
+    };
+    assert_eq!(of(0), [(1, vec![0, 0]), (4, vec![0, 1])]);
+    assert_eq!(of(1), [(0, vec![1, 0]), (2, vec![1, 1]), (3, vec![1, 2])]);
+    assert_eq!(of(2), []);
+    assert_eq!(of(u16::MAX), []);
+}
+
 // --- SIZ, SOT and the rest ----------------------------------------------
 
 /// Non-goal: component precision above 16 bits is refused, not truncated.

@@ -37,7 +37,7 @@
 //! [`MAX_JPX_CODE_BLOCKS`], because it is the caller's parameter.
 
 use super::codestream::{
-    marker, Cod, Codestream, CodingStyle, Component, Progression, Quant, QuantStyle, Siz,
+    marker, Cod, Codestream, CodingStyle, Component, PartIndex, Progression, Quant, QuantStyle, Siz,
 };
 use super::colour::forward_mct;
 use super::rate::{self, Candidate};
@@ -680,6 +680,7 @@ impl Plan {
             rgn: vec![None; components],
             poc: None,
             tile_parts: Vec::new(),
+            part_index: PartIndex::default(),
             ppm: None,
             registration: None,
         };
