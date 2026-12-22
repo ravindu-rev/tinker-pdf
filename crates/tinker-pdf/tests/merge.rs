@@ -11,9 +11,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tinker_pdf::{
-    ByteSource, Destination, Document, DocumentEditor, Merge, MergeError, MergeOptions,
-    MergeWarning, MergeWarningKind, Merged, NameKind, ObjRef, OutlineItem, Renaming, SliceSource,
-    SourceMiss, WriteMode, WriteOptions, CHUNK_SIZE,
+    ByteSource, Destination, Document, DocumentEditor, FieldKind, Merge, MergeError, MergeOptions,
+    MergeWarning, MergeWarningKind, Merged, NameKind, ObjRef, OutlineItem, Renaming, RenderOptions,
+    SliceSource, SourceMiss, WriteMode, WriteOptions, CHUNK_SIZE,
 };
 use tinker_pdf_cos::{limits, trees, Dict, Object, Resolve, Resolver, StreamData};
 
@@ -1164,4 +1164,925 @@ fn what_objects_share_is_written_out_up_to_a_bound() {
     let (_, warnings) = into(&urls(1, 100), &urls(10_000, 200));
     let joined = limits::MAX_TREE_ENTRIES / 10_000;
     assert_eq!(dropped(&warnings), (2_000 - joined) * 10_000);
+}
+
+// ---- forms ------------------------------------------------------------------
+
+/// A page `width` points wide with a form: `form` is what its dictionary has,
+/// which is object `4 0 R`, and `annots` the page's annotations, `5 0 R` and on,
+/// a field and its widget in one where they are one. `more` follows them.
+fn formed(width: u32, form: &str, annots: &[&str], more: &[&str]) -> Vec<u8> {
+    let listed = (5..).take(annots.len()).map(|num| format!("{num} 0 R "));
+    let listed = listed.collect::<String>();
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 100] /Resources << >> \
+         /Annots [{listed}] >>"
+    );
+    let form = format!("<< {form} >>");
+    let annots = annots.iter().map(|entries| {
+        let entries = entries.trim();
+        format!("<< /Type /Annot /P 3 0 R /F 4 {entries} >>")
+    });
+    let annots: Vec<String> = annots.collect();
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R /AcroForm 4 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        &page,
+        &form,
+    ];
+    objects.extend(annots.iter().map(String::as_str));
+    objects.extend(more);
+    file(&objects)
+}
+
+/// A text field that is its own widget, `line` lines up the page.
+fn text_field(name: &str, line: u32, entries: &str) -> String {
+    let (low, high) = (line * 18 + 2, line * 18 + 18);
+    format!("/Subtype /Widget /FT /Tx /T ({name}) /Rect [5 {low} 95 {high}] {entries}")
+}
+
+/// What has a field be the sum of the fields `of`.
+fn sums(of: &str) -> String {
+    let script = format!("AFSimple_Calculate\\(\"SUM\", \"{of}\"\\);");
+    format!("/AA << /C << /S /JavaScript /JS ({script}) >> >>")
+}
+
+/// What `doc` has at `path` in the field called `name`.
+fn in_field(doc: &Document, name: &str, path: &str) -> Option<Object> {
+    let editor = doc.editor();
+    let fields = editor.fields();
+    let field = fields.iter().find(|field| field.name == name);
+    let field = field.unwrap_or_else(|| panic!("no field {name:?}"));
+    let path = format!("{} 0 R{path}", field.reference.num);
+    editor.object_at(&path).ok()
+}
+
+/// The names of the fields of `doc`, in order.
+fn field_names(doc: &Document) -> Vec<String> {
+    let fields = doc.editor().fields().into_iter();
+    fields.map(|field| field.name).collect()
+}
+
+/// What a merge says it renamed and what it warns of, as text.
+fn told(merged: &Merged) -> (Vec<String>, Vec<String>) {
+    let renamed = merged.renamed.iter().map(ToString::to_string).collect();
+    let warnings = merged.warnings.iter();
+    let warnings = warnings.map(|warning| format!("{}: {}", warning.document, warning.kind));
+    (renamed, warnings.collect())
+}
+
+/// **A merged document of two forms fills both**: every field by the name it has
+/// here, the fields that are worked out from others in the order each form has
+/// them, and what a filled field draws is what it draws in its own document, in
+/// the font its own form has under the name the other has for another.
+#[test]
+fn two_forms_merge_and_fill() {
+    // The fields are listed in another order than they are worked out in, and the
+    // font each form calls /F has a width of its own, which places the text.
+    let form = |width: u32, names: [&str; 5], says: &str, font: (&str, u32)| {
+        let [name, one, two, sum, double] = names;
+        let fields = [
+            text_field(name, 0, ""),
+            text_field(double, 1, &sums(&format!("{sum},{sum}"))),
+            text_field(sum, 2, &sums(&format!("{one},{two}"))),
+            text_field(one, 3, ""),
+            text_field(two, 4, "/Q 1 /DA (/F 7 Tf 0 0 1 rg)"),
+        ];
+        let form = format!(
+            "/Fields [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R] /CO [7 0 R 6 0 R] \
+             /DR << /Font << /F 10 0 R >> >> {says}"
+        );
+        let widths = format!("{} ", font.1).repeat(95);
+        let font = format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /{} /FirstChar 32 /LastChar 126 \
+             /Widths [{widths}] >>",
+            font.0
+        );
+        formed(
+            width,
+            &form,
+            &fields.each_ref().map(String::as_str),
+            &[&font],
+        )
+    };
+    let names = ["name", "a", "b", "total", "twice"];
+    let first = form(100, names, "/DA (/F 10 Tf 0 g)", ("Courier", 600));
+    let of_second = ["name", "p", "q", "sum", "double"];
+    let says = "/DA (/F 12 Tf 1 0 0 rg) /Q 2";
+    let second = form(200, of_second, says, ("Helvetica", 900));
+
+    let fill = |editor: &mut DocumentEditor, names: &[&str; 5], values: [&str; 3]| {
+        for (name, value) in names.iter().zip(values) {
+            assert_eq!(editor.fill_field(name, value), Ok(Vec::new()), "{name}");
+        }
+    };
+    let work_out = |editor: &mut DocumentEditor| {
+        let worked_out = editor.recalculate().expect("the scripts run");
+        let (names, values): (Vec<_>, Vec<_>) = worked_out.changed.into_iter().unzip();
+        (names, values)
+    };
+    // Each filled in its own document, which is what it is to be here.
+    let (ours, theirs) = (["Ann", "1", "2"], ["Bob", "10", "20"]);
+    let alone = |bytes: &[u8], names, values| {
+        let mut editor = opened(bytes).editor();
+        fill(&mut editor, names, values);
+        work_out(&mut editor);
+        let mut docs = saves("alone", bytes, &editor);
+        docs.remove(0).1
+    };
+    let (ours_alone, theirs_alone) = (
+        alone(&first, &names, ours),
+        alone(&second, &of_second, theirs),
+    );
+    let drawn = |doc: &Document, name: &str| {
+        let widget = in_field(doc, name, "").expect("the field");
+        let widget = widget.as_dict().expect("a dictionary");
+        let cos = doc.cos();
+        let drawn = cos.resolve_key(widget, cos.intern(b"AP"));
+        let drawn = drawn.as_dict().and_then(|ap| ap.get_ref(cos.intern(b"N")));
+        let drawn = drawn.unwrap_or_else(|| panic!("{name} draws nothing"));
+        let content = cos.stream_decoded(drawn).expect("what it draws");
+        String::from_utf8(content).expect("the fixture is ASCII")
+    };
+
+    let source = opened(&second);
+    let (merged, docs) = joined("forms", &first, &[(&source, "")], Renaming::Numbered);
+    let renamed = [
+        "field \"name\" is \"name_2\"",
+        "/Font resource \"F\" is \"F_2\"",
+    ];
+    assert_eq!(
+        told(&merged),
+        (renamed.map(String::from).to_vec(), Vec::new())
+    );
+    for (mode, doc) in docs {
+        let what = format!("{mode:?}");
+        let mut editor = doc.editor();
+        let here = ["name_2", "p", "q", "sum", "double"];
+        fill(&mut editor, &names, ours);
+        fill(&mut editor, &here, theirs);
+        let worked_out = work_out(&mut editor);
+        let order = ["total", "twice", "sum", "double"].map(String::from);
+        let sums = ["3", "6", "30", "60"].map(String::from);
+        assert_eq!(worked_out, (order.to_vec(), sums.to_vec()), "{what}");
+
+        let bytes = doc.cos().bytes().to_vec();
+        for (_, filled) in saves(&format!("filled, {what}"), &bytes, &editor) {
+            let all = [&names[..], &here].concat();
+            for (at, field) in filled.editor().fields().iter().enumerate() {
+                let order = [0, 4, 3, 1, 2];
+                assert_eq!(field.name, all[at / 5 * 5 + order[at % 5]], "{what}");
+            }
+            for (ours, name) in names.iter().zip(&here) {
+                assert_eq!(drawn(&filled, ours), drawn(&ours_alone, ours), "{what}");
+                let there = of_second[here.iter().position(|n| n == name).expect("one")];
+                let there = drawn(&theirs_alone, there).replace("/F ", "/F_2 ");
+                assert_eq!(drawn(&filled, name), there, "{what}: {name}");
+            }
+            for (at, alone) in [&ours_alone, &theirs_alone].into_iter().enumerate() {
+                let options = RenderOptions::default();
+                let page = filled.page(at as u32).expect("a page").render(&options);
+                let alone = alone.page(0).expect("a page").render(&options);
+                assert!(page.data == alone.data, "{what}: page {at}");
+            }
+        }
+    }
+}
+
+/// A form whose buttons hide, send and reset its fields and whose signature
+/// locks one, saying them by their names, in a list and behind a reference, one
+/// by its place in another field and one by a reference; and of three such forms
+/// each says the one field that only it has, and those only the others do.
+fn asking(width: u32) -> Vec<u8> {
+    let button = |name: &str, line: u32, action: &str| {
+        let (low, high) = (line * 9, line * 9 + 9);
+        format!(
+            "/Subtype /Widget /FT /Btn /Ff 65536 /T ({name}) /TU ({name} of {width}) \
+             /Rect [5 {low} 95 {high}] /A << {action} >>"
+        )
+    };
+    let field = |name: &str, line: u32, entries: &str| {
+        text_field(name, line, &format!("/TU ({name} of {width}) {entries}"))
+    };
+    let annots = [
+        field("leaf", 0, "/Parent 14 0 R"),
+        // In a field without a name, its own in UTF-16.
+        format!(
+            "/Subtype /Widget /FT /Tx /T <FEFF03B1> /TU (alpha of {width}) /Rect [5 20 95 38] \
+             /Parent 15 0 R"
+        ),
+        field(&format!("only {width}"), 2, ""),
+        button("hides", 6, "/S /Hide /T (top.leaf)"),
+        button(
+            "hides many",
+            7,
+            "/S /Hide /T [<FEFF03B1> 5 0 R (only 100) (only 200) (only 300) 17 0 R] \
+             /Next << /S /SubmitForm /F (http://example.org) /Fields [(top) 6 0 R] >>",
+        ),
+        button("resets", 8, "/S /ResetForm /Fields 16 0 R"),
+        format!(
+            "/Subtype /Widget /FT /Sig /T (signs) /TU (signs of {width}) /Rect [5 81 95 90] \
+             /Lock << /Type /SigFieldLock /Action /Include /Fields [(top.leaf)] >>"
+        ),
+        "/Subtype /Text /Rect [90 90 99 99] /Contents (no field) /T (top)".to_string(),
+        "/Subtype /Widget /Rect [0 0 0 0] /Parent 14 0 R".to_string(),
+    ];
+    formed(
+        width,
+        "/Fields [14 0 R 15 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R]",
+        &annots.each_ref().map(String::as_str),
+        &[
+            "<< /T (top) /Kids [5 0 R 13 0 R] >>",
+            "<< /Kids [6 0 R] >>",
+            "[(hides) 17 0 R (top.leaf)]",
+            "(resets)",
+        ],
+    )
+}
+
+/// What the actions and the locks on page `index` of `doc` say of fields: for
+/// each name, and each reference, the tooltips of the fields it is of.
+fn asked_on(doc: &Document, index: usize) -> Vec<Vec<String>> {
+    let cos = doc.cos();
+    let entry = |dict: &Dict, key: &str| {
+        let value = cos.resolve_key(dict, cos.intern(key.as_bytes()));
+        value.as_ref().clone()
+    };
+    let tooltip = |r: ObjRef| {
+        let field = cos.get(r).expect("a field");
+        let tooltip = entry(field.as_dict().expect("a field"), "TU");
+        let tooltip = tooltip.as_string().expect("each says whose it is");
+        String::from_utf8(tooltip.bytes.clone()).expect("in ASCII")
+    };
+    let fields = doc.editor().fields();
+    let called = |value: &Object| -> Vec<String> {
+        if let Object::Ref(r) = value {
+            if cos.resolve(value).as_dict().is_some() {
+                return vec![tooltip(*r)];
+            }
+        }
+        let name = cos.resolve(value);
+        let name = tinker_pdf_cos::decode_text_string(&name.as_string().expect("a name").bytes);
+        let of = |field: &str| field == name || field.starts_with(&format!("{name}."));
+        let found = fields.iter().filter(|field| of(&field.name));
+        found.map(|field| tooltip(field.reference)).collect()
+    };
+
+    let page = tinker_pdf_cos::pages::collect(cos)[index].reference;
+    let page = cos.get(page).expect("the page");
+    let annots = entry(page.as_dict().expect("a page"), "Annots");
+    let mut said = Vec::new();
+    for annot in annots.as_array().expect("its annotations") {
+        let annot = cos.resolve(annot);
+        let annot = annot.as_dict().expect("one").clone();
+        let mut open = vec![entry(&annot, "A"), entry(&annot, "Lock")];
+        while let Some(value) = open.pop() {
+            let Some(dict) = value.as_dict() else {
+                continue;
+            };
+            for key in ["T", "Fields"] {
+                match entry(dict, key) {
+                    Object::Array(items) => said.extend(items.iter().map(called)),
+                    Object::Null => {}
+                    name => said.push(called(&name)),
+                }
+            }
+            open.push(entry(dict, "Next"));
+        }
+    }
+    said
+}
+
+/// **What says a field says its own document's**: an action's names and a
+/// lock's, however they are written, are those the fields have here, and a name
+/// its own document has no field of is not another document's.
+#[test]
+fn what_says_a_field_says_its_own_documents() {
+    let bytes = [100, 200, 300].map(asking);
+    let [first, second, third] = [0, 1, 2].map(|at| opened(&bytes[at]));
+    let of = |names: &[&str], width: u32| -> Vec<String> {
+        names
+            .iter()
+            .map(|name| format!("{name} of {width}"))
+            .collect()
+    };
+    // What the fixture says, so that what follows compares something.
+    let expected = [
+        of(&["leaf"], 200),
+        of(&["alpha"], 200),
+        of(&["leaf"], 200),
+        Vec::new(),
+        of(&["only 200"], 200),
+        Vec::new(),
+        of(&["resets"], 200),
+        of(&["leaf"], 200),
+        of(&["alpha"], 200),
+        of(&["hides"], 200),
+        of(&["resets"], 200),
+        of(&["leaf"], 200),
+        of(&["leaf"], 200),
+    ];
+    assert_eq!(asked_on(&second, 0), expected);
+
+    let own = [
+        "top.leaf",
+        "\u{3b1}",
+        "only",
+        "hides",
+        "hides many",
+        "resets",
+        "signs",
+    ];
+    let ways = [
+        (
+            Renaming::Numbered,
+            ["_2", "_3"].map(|n| (String::new(), n.to_string())),
+        ),
+        // A full stop in a document's name is no field's in another.
+        (
+            Renaming::Named,
+            ["b_1_", "b_2_"].map(|n| (n.to_string(), String::new())),
+        ),
+    ];
+    for (renaming, called) in ways {
+        let sources = [(&second, "b.1"), (&third, "b.2")];
+        let (merged, docs) = joined("asking", &bytes[0], &sources, renaming);
+        assert_eq!(merged.warnings, []);
+        let kinds = merged.renamed.iter().map(|renamed| &renamed.kind);
+        assert!(kinds.clone().all(|kind| *kind == NameKind::Field));
+        // The one that only it has too: the others say it, and mean nothing.
+        assert_eq!(kinds.count(), 2 * own.len());
+
+        let mut names = Vec::new();
+        let nothing = (String::new(), String::new());
+        for ((front, back), width) in [&nothing, &called[0], &called[1]].into_iter().zip(1..) {
+            names.extend(own.iter().map(|name| match *name {
+                // Taken by nothing but what says it.
+                "only" if !back.is_empty() => format!("only {width}00_2"),
+                "only" => format!("{front}only {width}00"),
+                "top.leaf" => format!("{front}top{back}.leaf"),
+                name => format!("{front}{name}{back}"),
+            }));
+        }
+        for (mode, doc) in docs {
+            assert_eq!(field_names(&doc), names, "{mode:?}");
+            for (page, source) in [&first, &second, &third].into_iter().enumerate() {
+                assert_eq!(
+                    asked_on(&doc, page),
+                    asked_on(source, 0),
+                    "{mode:?}: {page}"
+                );
+            }
+            // What an annotation that is no field has as /T is no field's name.
+            let note = doc.editor().entry_at("/Root/Pages/Kids/1/Annots/7/T");
+            let note = note.expect("the note's title");
+            assert_eq!(
+                note.as_string().map(|title| &title.bytes[..]),
+                Some(&b"top"[..])
+            );
+        }
+    }
+}
+
+/// What a form says for its fields, they say where the joined form says another:
+/// each that says none, in the default resources' names here. A document without
+/// a form has the source's.
+#[test]
+fn what_a_form_says_for_its_fields_they_say() {
+    let form = |width: u32, says: &str| {
+        let fields = [
+            text_field("plain", 0, ""),
+            text_field("own", 1, "/DA (/F 7 Tf) /Q 2"),
+            text_field("in", 2, "/Parent 8 0 R"),
+        ];
+        let form = format!("/Fields [5 0 R 6 0 R 8 0 R] /DR << /Font << /F 9 0 R >> >> {says}");
+        let font = format!("<< /Type /Font /Subtype /Type1 /BaseFont /Of{width} >>");
+        let fields = fields.each_ref().map(String::as_str);
+        formed(
+            width,
+            &form,
+            &fields,
+            &["<< /T (group) /Kids [7 0 R] >>", &font],
+        )
+    };
+    let first = form(100, "/DA (/F 10 Tf 0 g)");
+    let second = form(200, "/DA (/F 12 Tf 1 0 0 rg) /Q 1");
+    let third = form(300, "/DA (/F 10 Tf 0 g) /Q 0");
+    let (second, third) = (opened(&second), opened(&third));
+
+    let says = |doc: &Document, name: &str| {
+        let fields = doc.editor().fields();
+        let field = fields.iter().find(|field| field.name == name);
+        let field = field.unwrap_or_else(|| panic!("no {name}"));
+        let da = field.default_appearance.clone().expect("one");
+        let quadding = tinker_pdf_cos::fill::quadding(doc.cos(), field);
+        (String::from_utf8(da).expect("ASCII"), quadding)
+    };
+    let all = |doc: &Document, back: &str| {
+        let names = ["plain", "own", "group"];
+        let names = names.map(|name| match name {
+            "group" => format!("group{back}.in"),
+            name => format!("{name}{back}"),
+        });
+        names.map(|name| says(doc, &name))
+    };
+    let expected = |plain: &str, quadding: i64, font: &str| {
+        let plain = (format!("/{font} {plain}"), quadding);
+        [plain.clone(), (format!("/{font} 7 Tf"), 2), plain]
+    };
+    let sources = [(&second, ""), (&third, "")];
+    let (_, docs) = joined("says", &first, &sources, Renaming::Numbered);
+    for (mode, doc) in docs {
+        assert_eq!(all(&doc, ""), expected("10 Tf 0 g", 0, "F"), "{mode:?}");
+        let theirs = expected("12 Tf 1 0 0 rg", 1, "F_2");
+        assert_eq!(all(&doc, "_2"), theirs, "{mode:?}");
+        assert_eq!(all(&doc, "_3"), expected("10 Tf 0 g", 0, "F_3"), "{mode:?}");
+        // One that is in another says it there, and what is said is not said over.
+        assert_eq!(in_field(&doc, "group_2.in", "/DA"), None, "{mode:?}");
+        assert_eq!(in_field(&doc, "plain_3", "/Q"), None, "{mode:?}");
+    }
+
+    // The first source's form is the document's, and the next one's joins it.
+    let (merged, docs) = joined("none", &linked(100), &sources, Renaming::Numbered);
+    assert_eq!(merged.warnings, []);
+    for (mode, doc) in docs {
+        assert_eq!(
+            all(&doc, ""),
+            expected("12 Tf 1 0 0 rg", 1, "F"),
+            "{mode:?}"
+        );
+        assert_eq!(in_field(&doc, "plain", "/DA"), None, "{mode:?}");
+        assert_eq!(all(&doc, "_2"), expected("10 Tf 0 g", 0, "F_2"), "{mode:?}");
+    }
+}
+
+/// The default resources of both documents are there, category by category, the
+/// same thing under one name once; and a default appearance names by each what
+/// its own document has under it, or, where that is nothing, what it named: no
+/// other document's, but for the name every reader knows a standard font by.
+#[test]
+fn default_resources_join_and_default_appearances_name_their_own() {
+    let form = |width: u32, resources: &str, says: &[&str]| {
+        let annots: Vec<String> = says
+            .iter()
+            .map(|da| format!("/Subtype /FreeText /Rect [5 5 95 95] /Contents (Hi) /DA ({da})"))
+            .collect();
+        let annots: Vec<&str> = annots.iter().map(String::as_str).collect();
+        formed(width, &format!("/Fields [] {resources}"), &annots, &[])
+    };
+    let font = |base: &str| format!("<< /Type /Font /Subtype /Type1 /BaseFont /{base} >>");
+    let resources = |of: u32, more: &str| {
+        format!(
+            "/DR << /Font << /F {} /Same {} {more} >> /ExtGState << /F << /LW {of} >> >> \
+             /ColorSpace << /F [/CalGray << /WhitePoint [1 1 1] /Gamma {of} >>] >> \
+             /Pattern << /F << /PatternType 2 /Shading << /ShadingType 2 /ColorSpace \
+             /DeviceGray /Coords [0 0 {of} 0] /Function << /FunctionType 2 /Domain [0 1] \
+             /N 1 >> >> >> >> /ProcSet [/PDF /Of{of}] /Vendor << /F {of} >> /Odd {of} >>",
+            font(&format!("Of{of}")),
+            font("Same")
+        )
+    };
+    let says = [
+        "/F gs /F cs 0.5 scn /F CS /F SCN /F 9 Tf",
+        "/DeviceRGB cs 1 0 0 sc /Same 9 Tf % /F gs",
+        "/Pattern cs /F scn/F 9 Tf",
+        "/Helv 9 Tf",
+        "/ZaDb 9 Tf",
+        "/Lost 9 Tf",
+        "F 9 Tf /F",
+    ];
+    let usual = format!("/Helv {}", font("Helvetica"));
+    let known = format!(
+        "{usual} /ZaDb {} /Lost {}",
+        font("Other"),
+        font("Helvetica")
+    );
+    let first = form(100, &resources(100, &known), &says);
+    let second = opened(&form(200, &resources(200, ""), &says));
+    let third = opened(&form(300, &resources(300, &usual), &says));
+    let (merged, docs) = joined(
+        "resources",
+        &first,
+        &[(&second, ""), (&third, "")],
+        Renaming::Numbered,
+    );
+    let (renamed, warnings) = told(&merged);
+    let kinds = ["Font", "ExtGState", "ColorSpace", "Pattern", "Vendor"];
+    let expected = [2, 3]
+        .iter()
+        .flat_map(|at| kinds.map(|kind| format!("/{kind} resource \"F\" is \"F_{at}\"")));
+    assert_eq!(renamed, expected.collect::<Vec<_>>());
+    let odd = "/AcroForm/DR/Odd is not the same in both, and was left out";
+    assert_eq!(warnings, [format!("1: {odd}"), format!("2: {odd}")]);
+
+    for (mode, doc) in docs {
+        let editor = doc.editor();
+        let at = |path: &str| {
+            let there = editor.object_at(&format!("/Root/AcroForm/DR/{path}"));
+            there.unwrap_or_else(|_| panic!("{mode:?}: {path} is there"))
+        };
+        let keys = |path: &str| {
+            let dict = at(path);
+            let dict = dict.as_dict().expect("a dictionary").clone();
+            let names = dict.iter().map(|(key, _)| editor.name_bytes(*key));
+            let names = names.map(|name| String::from_utf8(name.expect("one").to_vec()));
+            names.collect::<Result<Vec<_>, _>>().expect("in ASCII")
+        };
+        assert_eq!(
+            keys("Font"),
+            ["F", "Same", "Helv", "ZaDb", "Lost", "F_2", "F_3"],
+            "{mode:?}"
+        );
+        for kind in &kinds[1..] {
+            assert_eq!(keys(kind), ["F", "F_2", "F_3"], "{mode:?}: {kind}");
+        }
+        for (name, of) in [("F", 100), ("F_2", 200), ("F_3", 300)] {
+            assert_eq!(at(&format!("ExtGState/{name}/LW")), Object::Int(of));
+            assert_eq!(at(&format!("ColorSpace/{name}/1/Gamma")), Object::Int(of));
+            assert_eq!(at(&format!("Vendor/{name}")), Object::Int(of));
+        }
+        assert_eq!(at("ProcSet").as_array().map(<[Object]>::len), Some(4));
+        assert_eq!(at("Odd"), Object::Int(100));
+
+        for (page, f) in ["F", "F_2", "F_3"].iter().enumerate() {
+            // What is lost in its own document is so here.
+            let lost = f.trim_start_matches('F');
+            let expected = [
+                format!("/{f} gs /{f} cs 0.5 scn /{f} CS /{f} SCN /{f} 9 Tf"),
+                says[1].to_string(),
+                format!("/Pattern cs /{f} scn/{f} 9 Tf"),
+                "/Helv 9 Tf".to_string(),
+                format!("/ZaDb{lost} 9 Tf"),
+                format!("/Lost{lost} 9 Tf"),
+                says[6].to_string(),
+            ];
+            for (annot, expected) in expected.iter().enumerate() {
+                let da = format!("/Root/Pages/Kids/{page}/Annots/{annot}/DA");
+                let da = editor.entry_at(&da).expect("it says one");
+                let da = da
+                    .as_string()
+                    .map(|da| String::from_utf8_lossy(&da.bytes).into_owned());
+                assert_eq!(da.as_ref(), Some(expected), "{mode:?}: {page}");
+            }
+        }
+    }
+
+    // One the document says and has nothing under is what the source has there,
+    // where that is what every reader takes the name for, and nothing else.
+    let bare = form(100, "", &["/Helv 9 Tf", "/F 9 Tf"]);
+    let (merged, docs) = joined("bare", &bare, &[(&third, "")], Renaming::Numbered);
+    assert_eq!(told(&merged).0, ["/Font resource \"F\" is \"F_2\""]);
+    for (mode, doc) in docs {
+        let there = |name: &str| {
+            let path = format!("/Root/AcroForm/DR/Font/{name}");
+            doc.editor().object_at(&path).is_ok()
+        };
+        let there = ["Helv", "F", "F_2"].map(there);
+        assert_eq!(there, [true, false, true], "{mode:?}");
+    }
+}
+
+/// What a source's form has that the joined one cannot is told of: the
+/// signatures of its own bytes, an XFA form, and an entry the other has another
+/// of. The rest is in the form.
+#[test]
+fn what_a_form_leaves_behind_is_told_of() {
+    let signature = "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached \
+                     /ByteRange [0 1 2 3] /Contents <00> >>";
+    let form = |width: u32, says: &str| {
+        let sign = |name: &str, line: u32, entries: &str| {
+            format!(
+                "/Subtype /Widget /FT /Sig /T ({name}) /Rect [5 {} 95 {}] {entries}",
+                line * 18,
+                line * 18 + 18
+            )
+        };
+        let fields = [
+            sign("signed", 0, "/V 11 0 R"),
+            sign("unsigned", 1, ""),
+            // Its value is in the field it is in.
+            "/Subtype /Widget /T (deep) /Rect [5 36 95 54] /Parent 9 0 R".to_string(),
+            text_field("text", 3, "/V (kept)"),
+        ];
+        let form = format!("/Fields [5 0 R 6 0 R 9 0 R 8 0 R] {says}");
+        let within = format!("<< /T (in) /FT /Sig /V {signature} /Kids [10 0 R] >>");
+        let fields = fields.each_ref().map(String::as_str);
+        let more = [
+            &within,
+            "<< /T (between) /Parent 9 0 R /Kids [7 0 R] >>",
+            signature,
+        ];
+        formed(width, &form, &fields, &more)
+    };
+    let xfa = "/XFA [(template) (x)]";
+    let first = form(100, &format!("/SigFlags 2 /Own (ours) /Both (ours) {xfa}"));
+    let says = format!("/SigFlags 3 /NeedAppearances true /Both (theirs) /Theirs (new) {xfa}");
+    let second = opened(&form(200, &says));
+    let sources = [(&second, "again"), (&second, "twice")];
+    let (merged, docs) = joined("behind", &first, &sources, Renaming::Named);
+    let signature = |document: usize, field: &str| {
+        let field = field.to_string();
+        let kind = MergeWarningKind::SignatureDropped { field };
+        MergeWarning { document, kind }
+    };
+    let both = MergeWarningKind::NotCarried {
+        entry: "AcroForm/Both".to_string(),
+    };
+    let xfa = MergeWarningKind::XfaNotJoined;
+    let warning = |document, kind: &MergeWarningKind| MergeWarning {
+        document,
+        kind: kind.clone(),
+    };
+    let expected = [
+        signature(1, "signed"),
+        signature(1, "in.between.deep"),
+        warning(1, &both),
+        warning(1, &xfa),
+        warning(0, &xfa),
+        signature(2, "signed"),
+        signature(2, "in.between.deep"),
+        warning(2, &both),
+        warning(2, &xfa),
+    ];
+    assert_eq!(merged.warnings, expected);
+    for (mode, doc) in docs {
+        let signed = |name: &str| {
+            let fields = doc.editor().fields();
+            let field = fields.iter().find(|field| field.name == name);
+            let field = field.unwrap_or_else(|| panic!("no {name}"));
+            assert_eq!(field.kind, FieldKind::Signature);
+            let editor = doc.editor();
+            let mut at = Some(field.reference);
+            while let Some(r) = at {
+                let object = Resolve::get(&editor, r).expect("a field");
+                let dict = object.as_dict().expect("a field");
+                if dict.contains_key(editor.intern(b"V")) {
+                    return true;
+                }
+                at = dict.get_ref(editor.intern(b"Parent"));
+            }
+            false
+        };
+        for (name, is_signed) in [
+            ("signed", true),
+            ("in.between.deep", true),
+            ("again_signed", false),
+            ("again_in.between.deep", false),
+            ("twice_unsigned", false),
+        ] {
+            assert_eq!(signed(name), is_signed, "{mode:?}: {name}");
+        }
+        let text = in_field(&doc, "twice_text", "/V");
+        let text = text.as_ref().and_then(Object::as_string);
+        assert_eq!(
+            text.map(|text| &text.bytes[..]),
+            Some(&b"kept"[..]),
+            "{mode:?}"
+        );
+        let says = |key: &str| {
+            doc.editor()
+                .object_at(&format!("/Root/AcroForm/{key}"))
+                .ok()
+        };
+        assert_eq!(says("SigFlags"), Some(Object::Int(3)), "{mode:?}");
+        assert_eq!(
+            says("NeedAppearances"),
+            Some(Object::Bool(true)),
+            "{mode:?}"
+        );
+        let text = |key: &str| {
+            let says = says(key);
+            let text = says.as_ref().and_then(Object::as_string);
+            text.map(|text| String::from_utf8_lossy(&text.bytes).into_owned())
+        };
+        let entries = ["Own", "Both", "Theirs"].map(text);
+        let expected = ["ours", "ours", "new"].map(|text| Some(text.to_string()));
+        assert_eq!(entries, expected, "{mode:?}");
+        assert!(says("XFA").is_some(), "{mode:?}");
+    }
+
+    // A source without any adds no form.
+    let plain = opened(&linked(200));
+    let (_, docs) = joined("none", &linked(100), &[(&plain, "")], Renaming::Numbered);
+    for (mode, doc) in docs {
+        assert!(doc.editor().entry_at("/Root/AcroForm").is_err(), "{mode:?}");
+    }
+}
+
+/// **Scripts are not edited, and one that says a renamed name is told of**, once
+/// a name with how many do: in a field, in an annotation, in the catalog, in a
+/// stream, in one the document has alike.
+#[test]
+fn scripts_that_say_a_renamed_name_are_told_of() {
+    let form = |width: u32, own: &str| {
+        let script = "getField\\('top.leaf'\\).value + event.value; // 'plain'";
+        let calls = "f\\(\"plain, other\", 'plain', /'other'/\\);";
+        let calls = format!("/AA << /C << /S /JavaScript /JS ({calls}) >> >>");
+        let leaves = format!("/A << /S /JavaScript /JS ({script}) >>");
+        let annots = [
+            text_field("plain", 0, &calls),
+            text_field("leaf", 1, "/Parent 9 0 R"),
+            text_field("other", 2, "/AA << /K << /S /JavaScript /JS 10 0 R >> >>"),
+            format!("/Subtype /Link /Rect [0 90 9 99] {leaves}"),
+        ];
+        let data = "getDest(\"place\"); getField(\"top.\" + 'plain');";
+        let stream = format!("<< /Length {} >>\nstream\n{data}\nendstream", data.len());
+        let bytes = formed(
+            width,
+            "/Fields [5 0 R 9 0 R 7 0 R]",
+            &annots.each_ref().map(String::as_str),
+            &["<< /T (top) /Kids [6 0 R] >>", &stream],
+        );
+        // What every document opens with, and what only this one does.
+        let mut editor = opened(&bytes).editor();
+        let page = Object::Ref(editor.page_refs()[0]);
+        let fit = Object::Name(editor.intern(b"Fit"));
+        for (path, value) in [
+            ("/Root/Names", "<< >>"),
+            ("/Root/Names/JavaScript", "<< >>"),
+        ] {
+            let empty = editor.set_entry(path, Object::Dict(Dict::new()));
+            assert!(empty.is_ok(), "{path} {value}");
+        }
+        let script = |editor: &DocumentEditor, script: &str| {
+            let mut action = Dict::new();
+            let kind = Object::Name(editor.intern(b"JavaScript"));
+            action.insert(editor.intern(b"S"), kind);
+            let script = tinker_pdf_cos::PdfString::literal(script.as_bytes().to_vec());
+            action.insert(editor.intern(b"JS"), Object::String(script));
+            Object::Dict(action)
+        };
+        let all = script(&editor, "function f() { return getField('other'); }");
+        let own = script(&editor, own);
+        let name = |name: &[u8]| Object::String(tinker_pdf_cos::PdfString::literal(name.to_vec()));
+        let names = vec![name(b"all"), all, name(b"own"), own];
+        let set = editor.set_entry("/Root/Names/JavaScript/Names", Object::Array(names));
+        assert!(set.is_ok());
+        let mut dests = Dict::new();
+        dests.insert(editor.intern(b"place"), Object::Array(vec![page, fit]));
+        let set = editor.set_entry("/Root/Dests", Object::Dict(dests));
+        assert!(set.is_ok());
+        saved(&editor, WriteMode::Rewrite)
+    };
+    let first = form(100, "0");
+    let second = opened(&form(200, "run('own', \"Total: plain.\", 'x,top')"));
+    let (merged, docs) = joined("scripts", &first, &[(&second, "")], Renaming::Numbered);
+    let said = |kind: NameKind, name: &str, scripts: usize| {
+        let name = name.to_string();
+        MergeWarning {
+            document: 1,
+            kind: MergeWarningKind::ScriptNames {
+                kind,
+                name,
+                scripts,
+            },
+        }
+    };
+    let expected = [
+        said(NameKind::Destination, "place", 1),
+        said(NameKind::Script, "own", 1),
+        said(NameKind::Field, "plain", 2),
+        said(NameKind::Field, "top", 3),
+        said(NameKind::Field, "other", 2),
+    ];
+    assert_eq!(merged.warnings, expected);
+    for (mode, doc) in docs {
+        let script = in_field(&doc, "plain_2", "/AA/C/JS");
+        let script = script.as_ref().and_then(Object::as_string);
+        let script = script.map(|script| String::from_utf8_lossy(&script.bytes).into_owned());
+        let expected = "f(\"plain, other\", 'plain', /'other'/);";
+        assert_eq!(script.as_deref(), Some(expected), "{mode:?}");
+    }
+
+    // Nothing is told of where nothing was renamed.
+    let plain = linked(100);
+    let (merged, _) = joined("alone", &plain, &[(&second, "")], Renaming::Numbered);
+    assert_eq!(merged.warnings, []);
+}
+
+/// What many fields share, a name of a megabyte, the field they are in, a list
+/// of the fields an action resets, is read for each of them up to a bound, and
+/// what is past it is told of. The fields are there all the same.
+#[test]
+fn what_fields_share_is_read_up_to_a_bound() {
+    const FIELDS: usize = 200;
+    let long = "x".repeat(1 << 20);
+    let form = |width: u32, field: &str, root: &str, shared: &str| {
+        let annots = vec![field; FIELDS];
+        let nums = (5..5 + FIELDS).map(|num| format!("{num} 0 R "));
+        let nums = nums.collect::<String>();
+        let root = root.replace("FIELDS", &nums);
+        let [root_at, shared_at] = [5 + FIELDS, 6 + FIELDS];
+        let fields = match root.is_empty() {
+            true => nums,
+            false => format!("{root_at} 0 R"),
+        };
+        let field = field.replace("SHARED", &format!("{shared_at} 0 R"));
+        let field = field.replace("ROOT", &format!("{root_at} 0 R"));
+        let annots: Vec<&str> = annots.iter().map(|_| field.as_str()).collect();
+        let root = if root.is_empty() { "null" } else { &root };
+        formed(
+            width,
+            &format!("/Fields [{fields}]"),
+            &annots,
+            &[root, shared],
+        )
+    };
+    let widget = "/Subtype /Widget /Rect [0 0 9 9]";
+    let button = format!("{widget} /FT /Btn /Ff 65536 /T (a)");
+    let names = format!("[{}]", "(a) ".repeat(1 << 16));
+    let shapes = [
+        (
+            format!("{widget} /FT /Tx /T SHARED"),
+            "",
+            format!("({long})"),
+        ),
+        (
+            format!("{widget} /FT /Sig /T (a) /V << >> /Parent ROOT"),
+            &*format!("<< /T ({long}) /Kids [FIELDS] >>"),
+            "null".to_string(),
+        ),
+        (
+            format!("{button} /A << /S /ResetForm /Fields SHARED >>"),
+            "",
+            names,
+        ),
+        (
+            format!("{widget} /FT /Tx /T (a) /DA SHARED"),
+            "",
+            format!("(/F 9 Tf % {long})"),
+        ),
+    ];
+    for (field, root, shared) in &shapes {
+        let bytes = form(200, field, root, shared);
+        let first = form(100, &field.replace("SHARED", "(a)"), "", "null");
+        let mut editor = opened(&first).editor();
+        let mut merge = Merge::new(&mut editor, MergeOptions::default());
+        merge.append(&opened(&bytes), "").expect("it is put in");
+        let merged = merge.finish();
+        let cut = |warning: &&MergeWarning| warning.kind == MergeWarningKind::NotAllRewritten;
+        let cut = merged.warnings.iter().filter(cut).count();
+        assert_eq!(cut, 1, "{field}");
+        let names = merged.warnings.iter().map(|warning| match &warning.kind {
+            MergeWarningKind::SignatureDropped { field } => field.len(),
+            _ => 0,
+        });
+        assert!(names.sum::<usize>() < 64 << 20, "{field}");
+        let listed = editor
+            .object_at("/Root/AcroForm/Fields")
+            .expect("its fields");
+        let listed = listed.as_array().map(<[Object]>::len);
+        let added = if root.is_empty() { FIELDS } else { 1 };
+        assert_eq!(listed, Some(FIELDS + added), "{field}");
+    }
+}
+
+/// The fields, their order and the default resources can each be an object that
+/// is something else as well, a page's annotations and its resources, and that
+/// stays what it is; one that was the form's alone is gone with it.
+#[test]
+fn what_else_a_part_of_the_form_is_stays_as_it_is() {
+    let form = |width: u32, annots: &str| {
+        file(&[
+            "<< /Type /Catalog /Pages 2 0 R \
+             /AcroForm << /Fields 5 0 R /CO 5 0 R /DR 6 0 R >> >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            &format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 100] /Resources 6 0 R \
+                 /Annots {annots} >>"
+            ),
+            &format!("<< /Type /Annot {} >>", text_field("one", 0, "")),
+            "[4 0 R]",
+            &format!("<< /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Of{width} >> >> >>"),
+        ])
+    };
+    for annots in ["5 0 R", "[4 0 R]"] {
+        let first = form(100, annots);
+        let source = opened(&form(200, annots));
+        let mut editor = opened(&first).editor();
+        let mut merge = Merge::new(&mut editor, MergeOptions::default());
+        merge.append(&source, "").expect("it is put in");
+        merge.finish();
+        let list = editor.get(ObjRef::new(5, 0)).unwrap_or(Object::Null);
+        assert_eq!(list.as_array().is_some(), annots == "5 0 R", "{annots}");
+        for (mode, doc) in saves(annots, &first, &editor) {
+            let editor = doc.editor();
+            let count = |path: &str| {
+                let there = editor.object_at(path).expect("it is there");
+                let list = there.as_array().map(<[Object]>::len);
+                list.or(there.as_dict().map(Dict::len))
+            };
+            for (path, expected) in [
+                ("/Root/AcroForm/Fields", 2),
+                ("/Root/AcroForm/CO", 2),
+                ("/Root/AcroForm/DR/Font", 2),
+                ("/Root/Pages/Kids/0/Annots", 1),
+                ("/Root/Pages/Kids/0/Resources/Font", 1),
+                ("/Root/Pages/Kids/1/Annots", 1),
+                ("/Root/Pages/Kids/1/Resources/Font", 1),
+            ] {
+                assert_eq!(count(path), Some(expected), "{annots}, {mode:?}: {path}");
+            }
+        }
+    }
 }

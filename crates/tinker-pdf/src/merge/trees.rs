@@ -18,7 +18,7 @@ use tinker_pdf_cos::{
 
 use super::alike::Alike;
 use super::copying::Copying;
-use super::names::{Call, Entries, NameKind, Names, Renaming, Sayings, Spelled, Table};
+use super::names::{Call, Entries, Held, NameKind, Names, Renaming, Sayings, Spelled, Table};
 use super::report::{MergeWarningKind, Report};
 use super::rewrite::{Called, Rewriting};
 
@@ -109,7 +109,7 @@ fn rendition_under<'v, R: Resolve + ?Sized>(
 }
 
 /// `dict`'s entries, each by its key's bytes.
-fn keyed<'d, R: Resolve + ?Sized>(
+pub(super) fn keyed<'d, R: Resolve + ?Sized>(
     view: &'d R,
     dict: Option<&'d Dict>,
 ) -> impl Iterator<Item = (Vec<u8>, Object)> + 'd {
@@ -167,28 +167,13 @@ pub(super) struct Brought {
     sets: Vec<(Vec<u8>, Vec<Object>)>,
     /// What is under a key that no table lists and is no tree.
     whole: Entries,
+    /// The scripts that are here already.
+    scripts: Vec<Object>,
 }
 
-/// What the joined document has under one key of its name dictionary.
-enum Held {
-    Tree {
-        names: Names,
-        table: Table,
-    },
-    /// Something that is no tree, with whether it is a source's.
-    Whole {
-        value: Object,
-        new: bool,
-    },
-}
-
-impl Held {
-    fn tree(entries: Entries) -> Held {
-        let table = Table::of(entries, limits::MAX_TREE_ENTRIES);
-        let mut names = Names::default();
-        table.name(&mut names);
-        Held::Tree { names, table }
-    }
+/// A tree of `entries`, the document's.
+fn tree(entries: Entries) -> Held {
+    Held::named(entries, limits::MAX_TREE_ENTRIES)
 }
 
 /// The names of the joined document's catalog.
@@ -209,14 +194,14 @@ impl NameTrees {
         let catalog = editor.catalog().unwrap_or_default();
         let names = editor.resolve_key(&catalog, editor.intern(b"Names"));
         let mut dests = Vec::new();
-        let mut held = BTreeMap::from([(FILES.to_vec(), Held::tree(Vec::new()))]);
+        let mut held = BTreeMap::from([(FILES.to_vec(), tree(Vec::new()))]);
         for (key, value) in keyed(editor, names.as_dict()) {
             if key == b"Dests" {
                 dests = trees::name_tree_of(editor, &value);
             } else if !editor.resolve(&value).is_null() {
                 let (.., listed) = kept_as(&key);
                 let value = match listed || is_tree(editor, &value) {
-                    true => Held::tree(trees::name_tree_of(editor, &value)),
+                    true => tree(trees::name_tree_of(editor, &value)),
                     false => Held::Whole { value, new: false },
                 };
                 held.insert(key, value);
@@ -238,7 +223,7 @@ impl NameTrees {
     /// The names of the embedded files.
     fn files(&mut self) -> Option<&mut Names> {
         match self.held.get_mut(FILES)? {
-            Held::Tree { names, .. } => Some(names),
+            Held::Named { names, .. } => Some(names),
             Held::Whole { .. } => None,
         }
     }
@@ -248,10 +233,8 @@ impl NameTrees {
     pub(super) fn own(&mut self) -> Called {
         Called {
             dests: Sayings::own(std::mem::take(&mut self.dests)),
-            dests_by_string: false,
             files: Sayings::own(self.files().map(std::mem::take).unwrap_or_default()),
-            renditions: HashMap::new(),
-            templates: HashMap::new(),
+            ..Called::default()
         }
     }
 
@@ -306,11 +289,11 @@ impl NameTrees {
         let (mut renditions, mut templates) = (HashMap::new(), HashMap::new());
         for (key, value) in &source.trees {
             let (kind, clash, listed) = kept_as(key);
-            let tree = listed || is_tree(source.doc, value);
+            let is_tree = listed || is_tree(source.doc, value);
             let held = match self.held.get_mut(key) {
                 Some(held) => held,
-                None if tree => {
-                    let nothing = || Held::tree(Vec::new());
+                None if is_tree => {
+                    let nothing = || tree(Vec::new());
                     self.held.entry(key.clone()).or_insert_with(nothing)
                 }
                 None => {
@@ -319,7 +302,7 @@ impl NameTrees {
                 }
             };
             let (names, table) = match held {
-                Held::Tree { names, table } if tree => (names, table),
+                Held::Named { names, table } if is_tree => (names, table),
                 Held::Whole { value: ours, .. } if alike.are(ours, value) => continue,
                 _ => {
                     let entry = format!("Names/{}", String::from_utf8_lossy(key));
@@ -353,6 +336,8 @@ impl NameTrees {
                 report.called(&kind, name, &called);
                 if !is_here {
                     new.push((called.clone(), value.clone()));
+                } else if kind == NameKind::Script {
+                    brought.scripts.push(value.clone());
                 } else if clash == Clash::Joins {
                     let ours = table.get(name).unwrap_or(&Object::Null);
                     let read = alike.editor.resolve(ours);
@@ -414,6 +399,7 @@ impl NameTrees {
             files: Sayings::of(files, call(Spelled::Text), names),
             renditions,
             templates,
+            ..Called::default()
         };
         (called, brought)
     }
@@ -445,7 +431,7 @@ impl NameTrees {
         spent(NameKind::Destination, dropped);
 
         for (key, entries) in brought.trees {
-            let Some(Held::Tree { table, .. }) = self.held.get_mut(&key) else {
+            let Some(Held::Named { table, .. }) = self.held.get_mut(&key) else {
                 continue;
             };
             let mut dropped = 0;
@@ -460,7 +446,7 @@ impl NameTrees {
         }
         let mut dropped = 0;
         for (url, sets) in brought.sets {
-            let Some(Held::Tree { table, .. }) = self.held.get_mut(&b"URLS"[..]) else {
+            let Some(Held::Named { table, .. }) = self.held.get_mut(&b"URLS"[..]) else {
                 continue;
             };
             // The array is written for each URL there is one of.
@@ -480,6 +466,9 @@ impl NameTrees {
         for (key, value) in brought.whole {
             let value = copying.value(&value);
             self.held.insert(key, Held::Whole { value, new: true });
+        }
+        for script in brought.scripts {
+            copying.read_script(&script);
         }
     }
 
@@ -505,7 +494,7 @@ impl NameTrees {
         for (key, held) in self.held {
             let key = editor.intern(&key);
             match held {
-                Held::Tree { table, .. } => trees.push((key, table)),
+                Held::Named { table, .. } => trees.push((key, table)),
                 Held::Whole { value, new: true } => new.push((key, value)),
                 Held::Whole { .. } => {}
             }

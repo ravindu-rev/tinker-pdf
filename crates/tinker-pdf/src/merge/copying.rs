@@ -33,7 +33,7 @@ impl<'c> Copying<'c> {
                 if let Some(r) = r.filter(|_| rewriting.counts_pages(source, object)) {
                     met.lock().unwrap_or_else(PoisonError::into_inner).push(r);
                 }
-                rewriting.object(source, object)
+                rewriting.object(source, r, object)
             })
         });
         Copying {
@@ -81,6 +81,13 @@ impl<'c> Copying<'c> {
     pub(super) fn named(&mut self, value: &Object) -> Object {
         let there = self.rewriting.named(self.map.source(), value);
         self.value(there.as_ref().unwrap_or(value))
+    }
+
+    /// Reads the scripts of `action`, one of the source's that is not copied
+    /// since it is here already.
+    pub(super) fn read_script(&self, action: &Object) {
+        let scripts = &self.rewriting.called.scripts;
+        scripts.read_action(self.map.source(), action);
     }
 
     /// Ends it, and returns the copies that say a page by a number.

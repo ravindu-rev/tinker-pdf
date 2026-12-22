@@ -66,6 +66,9 @@
 
 use crate::limits;
 
+mod literals;
+pub use literals::literals;
+
 /// Why a script would not run.
 ///
 /// Every variant means the script produced **no** value: a caller that gets

@@ -17,40 +17,54 @@
 //!   and of no other's.
 //! - A page says the template it was made from by the template's name (12.7.6),
 //!   and a rendition says its own for scripts to find it by (Table 266).
+//! - A default appearance says the font, the colour space, the pattern and the
+//!   graphics state it draws with by their names in the form's default
+//!   resources (12.7.3.3).
+//! - An action that hides, sends or resets fields, and what locks them once a
+//!   field is signed, say them by their names (12.6.4.10, 12.7.5, 12.7.4.5).
 
 use std::cell::Cell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use tinker_pdf_cos::{decode_text_string, limits, Dict, Name, ObjRef, Object, PdfString, Resolve};
 
+use super::forms;
 use super::names::Sayings;
+use super::room::Room;
+use super::scripts::Scripts;
 
 /// The names read here, in one document's table.
 struct Keys {
+    action: Name,
     d: Name,
+    da: Name,
     dest: Name,
     /// The child of a file, in a target, and the parent: `/C` and `/P`.
     child: Name,
     f: Name,
+    fields: Name,
     go_to: Name,
     go_to_e: Name,
+    hide: Name,
+    js: Name,
     mr: Name,
     n: Name,
     open_action: Name,
     p: Name,
     r: Name,
+    reset_form: Name,
     s: Name,
     sr: Name,
     struct_parent: Name,
     struct_parents: Name,
+    submit_form: Name,
     t: Name,
     template: Name,
 }
 
 /// What a document's names are called in the joined one.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(super) struct Called {
     pub(super) dests: Sayings,
     /// Whether the destinations it names by name objects are ones a string
@@ -62,6 +76,10 @@ pub(super) struct Called {
     pub(super) renditions: HashMap<String, Vec<u8>>,
     /// Those of its templates and named pages, as a name object says each.
     pub(super) templates: HashMap<Vec<u8>, Vec<u8>>,
+    /// Those of its form, and what its fields say here.
+    pub(super) form: forms::Called,
+    /// Its scripts, which are read for the names they say.
+    pub(super) scripts: Scripts,
 }
 
 /// What becomes of an entry of a dictionary.
@@ -84,53 +102,6 @@ pub(super) struct Rewriting {
     pages: Arc<[ObjRef]>,
     pub(super) called: Called,
     room: Room,
-}
-
-/// What may still be written of a document's values that say something else
-/// here (`limits::MAX_MERGED_REWRITTEN`), in bytes, and none is left once a
-/// value was past it.
-pub(super) struct Room(AtomicU64);
-
-impl Room {
-    /// For documents of `bytes` in all.
-    pub(super) fn of(bytes: u64) -> Room {
-        let most = bytes.saturating_mul(16);
-        Room(AtomicU64::new(
-            most.saturating_add(limits::MAX_MERGED_REWRITTEN),
-        ))
-    }
-
-    fn is_spent(&self) -> bool {
-        self.0.load(Ordering::Relaxed) == 0
-    }
-
-    /// Whether `value` can be written.
-    fn take(&self, value: &Object) -> bool {
-        let left = self.0.load(Ordering::Relaxed);
-        let left = left.saturating_sub(weight(value, 0));
-        self.0.store(left, Ordering::Relaxed);
-        left > 0
-    }
-}
-
-/// About how many bytes `value` is.
-fn weight(value: &Object, depth: u32) -> u64 {
-    if depth > limits::MAX_NEST_DEPTH {
-        return 0;
-    }
-    let within = |values: &mut dyn Iterator<Item = &Object>| {
-        values.fold(0_u64, |sum, value| {
-            sum.saturating_add(weight(value, depth + 1))
-        })
-    };
-    let of_it = match value {
-        Object::String(string) => string.bytes.len() as u64,
-        Object::Array(items) => within(&mut items.iter()),
-        value => value
-            .as_dict()
-            .map_or(0, |dict| within(&mut dict.iter().map(|(_, value)| value))),
-    };
-    of_it.saturating_add(16)
 }
 
 /// The way a go-to-embedded action goes from the document it is in to the file
@@ -172,21 +143,28 @@ impl Rewriting {
         let name = |bytes: &[u8]| view.intern(bytes);
         Rewriting {
             keys: Keys {
+                action: name(b"Action"),
                 d: name(b"D"),
+                da: name(b"DA"),
                 dest: name(b"Dest"),
                 child: name(b"C"),
                 f: name(b"F"),
+                fields: name(b"Fields"),
                 go_to: name(b"GoTo"),
                 go_to_e: name(b"GoToE"),
+                hide: name(b"Hide"),
+                js: name(b"JS"),
                 mr: name(b"MR"),
                 n: name(b"N"),
                 open_action: name(b"OpenAction"),
                 p: name(b"P"),
                 r: name(b"R"),
+                reset_form: name(b"ResetForm"),
                 s: name(b"S"),
                 sr: name(b"SR"),
                 struct_parent: name(b"StructParent"),
                 struct_parents: name(b"StructParents"),
+                submit_form: name(b"SubmitForm"),
                 t: name(b"T"),
                 template: name(b"TemplateInstantiated"),
             },
@@ -208,13 +186,22 @@ impl Rewriting {
         self.room.take(value)
     }
 
-    /// `object` as the joined document is to have it; `None` where that is as it
-    /// stands. A stream is answered for by its dictionary.
-    pub(super) fn object<R: Resolve + ?Sized>(&self, view: &R, object: &Object) -> Option<Object> {
+    /// `object`, which is `r` there where it is not written in another, as the
+    /// joined document is to have it; `None` where that is as it stands. A stream
+    /// is answered for by its dictionary.
+    pub(super) fn object<R: Resolve + ?Sized>(
+        &self,
+        view: &R,
+        r: Option<ObjRef>,
+        object: &Object,
+    ) -> Option<Object> {
         let keys = &self.keys;
-        rewritten(object, 0, &|dict, key, value| {
+        let new = rewritten(object, 0, &|dict, key, value| {
             if !self.own && (key == keys.struct_parent || key == keys.struct_parents) {
                 return Entry::Goes;
+            }
+            if key == keys.js {
+                self.called.scripts.read(view, value);
             }
             if self.is_cut() {
                 return Entry::Stays;
@@ -222,7 +209,16 @@ impl Rewriting {
             let new = self.entry(view, dict, key, value);
             let new = new.filter(|new| self.room.take(new));
             new.map_or(Entry::Stays, Entry::Is)
-        })
+        });
+        // What a field is told to say is what is said here already.
+        let said = new.as_ref().unwrap_or(object);
+        let told = r.and_then(|r| self.called.form.told(view, r, said, &self.room));
+        told.or(new)
+    }
+
+    /// `value` as `view` has it, read as [`Room::read`] does.
+    fn read<R: Resolve + ?Sized>(&self, view: &R, value: &Object) -> Arc<Object> {
+        self.room.read(view, Some(value))
     }
 
     /// What `key` of `dict`, which is `value`, is to say here where that is not
@@ -249,6 +245,23 @@ impl Rewriting {
         }
         if key == keys.n && (self.does(view, dict, keys.mr) || self.does(view, dict, keys.sr)) {
             return self.rendition(view, value);
+        }
+        if key == keys.da {
+            return self.called.form.appearance(&self.read(view, value));
+        }
+        let says_fields = match key {
+            _ if key == keys.t => self.does(view, dict, keys.hide),
+            _ if key == keys.fields => {
+                let kind = view.resolve_key(dict, keys.s).as_name();
+                kind.is_some_and(|kind| kind == keys.submit_form || kind == keys.reset_form)
+                    || view.resolve_key(dict, keys.action).as_name().is_some()
+            }
+            _ => false,
+        };
+        if says_fields {
+            let said = self.read(view, value);
+            let form = &self.called.form;
+            return form.said(&said, &|item| self.read(view, item));
         }
         None
     }
@@ -313,7 +326,7 @@ impl Rewriting {
     /// says a number no page has says none; and one that is a name, as the name
     /// is called here.
     fn destination<R: Resolve + ?Sized>(&self, view: &R, value: &Object) -> Option<Object> {
-        let read = view.resolve(value);
+        let read = self.read(view, value);
         let Some(items) = read.as_array() else {
             return self.destination_named(view, &read);
         };
@@ -346,7 +359,7 @@ impl Rewriting {
 
     /// The template a page says it was made from, as it is called here.
     fn template<R: Resolve + ?Sized>(&self, view: &R, value: &Object) -> Option<Object> {
-        let name = view.resolve(value).as_name()?;
+        let name = self.read(view, value).as_name()?;
         let new = self.called.templates.get(&*view.name_bytes(name)?)?;
         Some(Object::Name(view.intern(new)))
     }
@@ -354,7 +367,7 @@ impl Rewriting {
     /// What a rendition says it is called, where it is one that is called
     /// something else here.
     fn rendition<R: Resolve + ?Sized>(&self, view: &R, value: &Object) -> Option<Object> {
-        let name = view.resolve(value);
+        let name = self.read(view, value);
         let name = name.as_string()?;
         let renditions = &self.called.renditions;
         let new = renditions.get(&decode_text_string(&name.bytes))?;
@@ -375,7 +388,7 @@ impl Rewriting {
         // How many files down from the document it is, once and for as long as
         // it has not left it upwards.
         let mut down = Some(0_u32);
-        let mut next = view.resolve(dict.get(keys.t)?);
+        let mut next = self.read(view, dict.get(keys.t)?);
         while let Some(target) = next.as_dict() {
             // One that comes round to itself ends nowhere.
             if targets.len() >= limits::MAX_RESOLVE_DEPTH as usize {
@@ -389,7 +402,7 @@ impl Rewriting {
                 Some(relation) if relation == keys.p => down.checked_sub(1),
                 _ => None,
             });
-            let further = view.resolve_key(target, keys.t);
+            let further = self.room.read(view, target.get(keys.t));
             targets.push((std::mem::replace(&mut next, further), here));
         }
         Some(Way {
@@ -419,7 +432,7 @@ impl Rewriting {
             Some(now.map_or(0, |now| now(number)))
         };
         if key == keys.d {
-            let read = view.resolve(dict.get(key).filter(|_| way.back)?);
+            let read = self.read(view, dict.get(key).filter(|_| way.back)?);
             let Some(items) = read.as_array() else {
                 let value = self.destination_named(view, &read)?;
                 return Some(Said {
@@ -444,11 +457,11 @@ impl Rewriting {
         for (target, here) in &way.targets {
             let mut said = Vec::new();
             if let Some(target) = target.as_dict().filter(|_| *here) {
-                let file = view.resolve_key(target, keys.n);
+                let file = self.room.read(view, target.get(keys.n));
                 let file = file.as_string();
                 let file = file.and_then(|name| renamed(name, &self.called.files));
                 said.extend(file.map(|file| (keys.n, file)));
-                let page = view.resolve_key(target, keys.p);
+                let page = self.room.read(view, target.get(keys.p));
                 let number = numbered(&page).map(Object::Int);
                 counts |= number.is_some();
                 let page = number.or_else(|| self.destination_named(view, &page));

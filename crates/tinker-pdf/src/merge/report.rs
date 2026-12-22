@@ -47,6 +47,34 @@ pub enum MergeWarningKind {
         /// catalog itself: `Names/Vendor`.
         entry: String,
     },
+    /// The value of a signature field was left out: a signature signs the bytes
+    /// of its own file (12.8.1), and says nothing of another. What the field
+    /// draws stays.
+    SignatureDropped {
+        /// The field, by the name it had in its own document (12.7.3.2).
+        field: String,
+    },
+    /// The document has an XFA form (12.7.8), which knows only the pages and the
+    /// fields of its own document. That of a document put in was left out; that
+    /// of the one they were put into stays, and knows none of the fields added.
+    XfaNotJoined,
+    /// Scripts of the document say a name that is another here, and go on saying
+    /// the old one, which may be another document's: a script is not edited.
+    ScriptNames {
+        /// What it is a name of.
+        kind: NameKind,
+        /// The name in its own document.
+        name: String,
+        /// How many of the document's scripts say it: as a string that is the
+        /// name, or, a field's, with commas around it or a full stop after.
+        scripts: usize,
+    },
+    /// Scripts that were not read for the names they say, being past the bytes of
+    /// them that are (`limits::MAX_SCRIPT_TOTAL`).
+    ScriptsUnread {
+        /// How many.
+        count: usize,
+    },
     /// What the document's objects say of a page by its number, or of something
     /// by a name, came to more than is written out for each of those that share
     /// one saying of it (`limits::MAX_MERGED_REWRITTEN`). What was past that says
@@ -65,6 +93,29 @@ impl fmt::Display for MergeWarningKind {
             }
             MergeWarningKind::NotCarried { entry } => {
                 write!(f, "/{entry} is not the same in both, and was left out")
+            }
+            MergeWarningKind::SignatureDropped { field } => {
+                write!(
+                    f,
+                    "the signature in {field:?} is of its own file, and was left out"
+                )
+            }
+            MergeWarningKind::XfaNotJoined => {
+                f.write_str("its XFA form is of its own fields alone, and is not joined")
+            }
+            MergeWarningKind::ScriptNames {
+                kind,
+                name,
+                scripts,
+            } => write!(
+                f,
+                "{scripts} of its scripts say {kind} {name:?}, which is another here"
+            ),
+            MergeWarningKind::ScriptsUnread { count } => {
+                write!(
+                    f,
+                    "{count} of its scripts were not read for the names they say"
+                )
             }
             MergeWarningKind::NotAllRewritten => f.write_str(
                 "more says a page or a name than is written out here, and says what it said",

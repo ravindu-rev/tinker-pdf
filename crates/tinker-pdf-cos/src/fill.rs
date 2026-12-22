@@ -74,6 +74,62 @@ fn operators(da: &[u8]) -> (Vec<u8>, f64, Vec<u8>) {
     (font, size, joined)
 }
 
+/// `da`, a default appearance (12.7.3.3), with each default resource it names
+/// as `called` calls it, which is given the resource's category and its name
+/// and answers where that is another name. Every other byte stays; `None` where
+/// all of them do.
+///
+/// What an operator names is the last name before it (8.4.4, 8.6.8, 9.3.1), and
+/// a colour space that is a device's, or `/Pattern`, is no resource's name.
+#[must_use]
+pub fn appearance_naming(
+    da: &[u8],
+    called: impl Fn(&[u8], &[u8]) -> Option<Vec<u8>>,
+) -> Option<Vec<u8>> {
+    const SPACES: [&[u8]; 4] = [b"DeviceCMYK", b"DeviceGray", b"DeviceRGB", b"Pattern"];
+    let mut lexer = Lexer::new(da);
+    let mut sink = WarningSink::new();
+    let mut named: Option<(usize, usize, Vec<u8>)> = None;
+    let mut out = Vec::new();
+    let mut kept = 0;
+    loop {
+        let token = lexer.next_token(&mut sink);
+        let (start, end) = (token.start as usize, token.end as usize);
+        let operator = match token.kind {
+            TokenKind::Eof => break,
+            TokenKind::Name(name) => {
+                named = Some((start, end, name));
+                continue;
+            }
+            TokenKind::Keyword(_) | TokenKind::Unknown => da.get(start..end),
+            // Another operand, such as the size a font is set at.
+            _ => continue,
+        };
+        let category: Option<&[u8]> = match operator {
+            Some(b"Tf") => Some(b"Font"),
+            Some(b"gs") => Some(b"ExtGState"),
+            Some(b"cs" | b"CS") => Some(b"ColorSpace"),
+            Some(b"scn" | b"SCN") => Some(b"Pattern"),
+            _ => None,
+        };
+        let Some(((start, end, name), category)) = named.take().zip(category) else {
+            continue;
+        };
+        if category == b"ColorSpace" && SPACES.contains(&&name[..]) {
+            continue;
+        }
+        if let Some(new) = called(category, &name) {
+            out.extend_from_slice(da.get(kept..start).unwrap_or_default());
+            write_name(&mut out, &new);
+            kept = end;
+        }
+    }
+    (kept > 0).then(|| {
+        out.extend_from_slice(da.get(kept..).unwrap_or_default());
+        out
+    })
+}
+
 /// The name `token` spells, with the bytes its escapes stand for (7.3.5): the
 /// font dictionary a `/DA` names one of has its keys by those.
 fn name_in(token: &[u8]) -> Vec<u8> {
@@ -1373,6 +1429,41 @@ trailer\n<< /Size 3 /Root 1 0 R >>\n%%EOF\n";
 
     /// 7.3.5: the name in the string is the key its dictionary has, whatever
     /// of it is escaped, and it is escaped again where it is written.
+    /// Each operand that names a default resource is what it is called, and
+    /// nothing else is touched: not a byte between them, not a name that is no
+    /// operand of the operator, not one of a device's colour space.
+    #[test]
+    fn a_default_appearance_names_what_its_resources_are_called() {
+        let called = |category: &[u8], name: &[u8]| {
+            let category = category.first()?.to_ascii_lowercase();
+            (name == b"F").then(|| vec![category, b'#'])
+        };
+        let naming = |da: &[u8]| {
+            let new = appearance_naming(da, called);
+            new.map(|da| String::from_utf8(da).expect("ASCII"))
+        };
+        let da = b"0 g/F  9.50 Tf%/F gs\n/F gs /F cs /F CS .5 /F scn /F SCN(/F)Tj";
+        let expected = "0 g/f#23  9.50 Tf%/F gs\n/e#23 gs /c#23 cs /c#23 CS .5 /p#23 scn /p#23 \
+                        SCN(/F)Tj";
+        assert_eq!(naming(da).as_deref(), Some(expected));
+        assert_eq!(naming(b"/#46 9 Tf").as_deref(), Some("/f#23 9 Tf"));
+        for da in [
+            &b""[..],
+            b"/G 9 Tf",
+            b"/F 9",
+            b"/F MP /Tag 9 Tf",
+            b"/F ri 9 Tf",
+            b"/F",
+        ] {
+            assert_eq!(naming(da), None, "{da:?}");
+        }
+        let every = |_: &[u8], _: &[u8]| Some(b"X".to_vec());
+        for space in ["DeviceGray", "DeviceRGB", "DeviceCMYK", "Pattern"] {
+            let da = format!("/{space} cs");
+            assert_eq!(appearance_naming(da.as_bytes(), every), None, "{space}");
+        }
+    }
+
     #[test]
     fn a_font_name_is_read_and_written_with_its_escapes() {
         let da = b"/F#c3#a9 12 Tf";

@@ -99,6 +99,8 @@ the function knows dictionaries by the entries the standard gives them:
 | `/N` of a rendition, which is its name in the tree (Table 266) | the renamed rendition's new name |
 | `/DA` | the operand of `Tf`, `gs`, `cs`, `CS`, `scn` and `SCN` as the joined default resources call it |
 | `/T` of a hide action, `/Fields` of a submit or a reset action and of a signature field's lock | the renamed field's new name, a child's with it |
+| `/T` of the first field that has one, on the way down from each the form lists | the field's new name |
+| `/DA` and `/Q` of a field the form lists that has none | what the source's form says for it, where the joined form says something else |
 | `/V` of a signature field | left out |
 | a structure element's `/S`, `/C`, `/ID`; `/Headers` of a table attribute | as the joined tree calls them |
 | `/DPart` of a page | left out |
@@ -135,7 +137,9 @@ resources, structure types, classes and identifiers.
   with the first share one new name.
 - **The bytes are kept** with the addition written in their own encoding: a name
   that is a UTF-16BE text string has it in UTF-16BE. A full stop in a source's
-  name is written `_` in a field's, where it would say a child (12.7.3.2).
+  name is written `_` in a field's, where it would say a child (12.7.3.2), and a
+  name object that its source's name would make longer than one can be (127
+  bytes, Table C.1) is numbered.
 - **Everything of the source that says the name says the new one**: by the table
   above, and nothing else does. `Merged::renamed` lists each, with what it is a
   name of and whose: documents are numbered as they are put in, from one, and
@@ -143,7 +147,9 @@ resources, structure types, classes and identifiers.
 - **A name that names nothing goes on naming nothing.** One that a source says
   and has nothing under is renamed where the document has something of that name,
   and one that the document says and has nothing under is not given to a source's
-  thing.
+  thing. A standard font under the name every form has for it, `/Helv` or
+  `/ZaDb`, is what a reader takes the name for where nothing has it, so such a
+  font neither takes another document's name nor loses its own.
 
 A name is compared by its bytes, which is how a tree is searched (7.9.6), and a
 field's as the text it is.
@@ -187,14 +193,17 @@ The source's root fields follow the document's in `/Fields`; every widget they
 have is on a page already copied, so a field and its widget are the objects the
 page shows.
 
-- **A field is renamed at its root**, by the first name on the way down, which is
-  what tells every field under it apart from the other document's. Two root
-  fields of one name are one field to a reader (12.7.3.2) and are renamed alike.
+- **A field is renamed at its root**, by the first part of its name, the text
+  before the first full stop, where the first field with a name on the way down
+  says it: that is what tells every field under it apart from the other
+  document's. Two root fields of one name are one field to a reader (12.7.3.2)
+  and are renamed alike.
 - **`/DR`** has the document's resources and the source's, category by category,
-  under the policy.
+  under the policy. The procedure sets are one list of both.
 - **What the source's form said for its fields is said on them.** A form's `/DA`
   and `/Q` hold for each field that has none (12.7.2), and a joined form has
   one of each, so where the source's differ they are written on its root fields.
+  A source whose form has no `/DA` has none written: its fields drew without one.
 - **`/CO`** is the document's order and then the source's.
 - **`/NeedAppearances`** and `/SigFlags`' first bit are set where either sets
   them. The second, which asks for updates only, is about a signature and stays
@@ -204,11 +213,20 @@ page shows.
 - **`/XFA`** describes one document's pages and fields. A source's is not
   carried, and the document's stays although it knows none of the fields added:
   either is reported.
-- **A script that names a renamed field** is reported once a field,
-  `MergeWarningKind::ScriptNamesField`, with how many scripts do. A script names a
-  field where one of its string literals is the field's name, alone, in a list
+- **A script that says a renamed name** is reported once a name,
+  `MergeWarningKind::ScriptNames`, with how many scripts do. A script says a field
+  where one of its string literals is the field's name, alone, in a list
   separated by commas, or before a full stop, so that a field called `a` is not
-  found in every script with that letter.
+  found in every script with that letter; and anything else, a destination, a
+  file, a template, where a literal is its name. A resource is not looked for.
+  Scripts are searched wherever the source has one, each once, and only where a
+  name of the source is another here.
+- **Any other entry of the form** is the document's, and a source's that is not
+  the same is `NotCarried`, as `AcroForm/` and its key.
+
+What is joined is written in the form's own dictionary: an array of fields or a
+dictionary of resources that is an object may be something else as well, a page's
+annotations or its resources, which it stays.
 
 Where the document has no form, the source's is the form.
 
@@ -313,9 +331,10 @@ state their own.
 | `limits::MAX_TREE_ENTRIES` entries of one joined tree, which is what a reader reads | the entries past it are left out, `MergeWarningKind::EntriesDropped`; a tree of the document's that was read to it is left as it is |
 | `limits::MAX_DICT_ENTRIES` entries of the catalog's `/Dests` | in the name tree |
 | `limits::MAX_MERGED_COMPARED` bytes compared, and sixteen for each byte of the documents, to tell what two have under one name, or in one list, for one thing | taken for two things |
-| `limits::MAX_MERGED_REWRITTEN` bytes, and sixteen for each byte of a document, of what its objects say that is something else here: a value that many of them share is written in each, since what one says as a destination another may say as a title | says what it said, `MergeWarningKind::NotAllRewritten` |
+| `limits::MAX_MERGED_REWRITTEN` bytes, and sixteen for each byte of a document, of what its objects say that is something else here: a value that many of them share is read for each, and written in each, since what one says as a destination another may say as a title | says what it said, `MergeWarningKind::NotAllRewritten` |
 | `MAX_LISTED_GROUPS` groups listed by the alternates of all documents | above |
-| `limits::MAX_SCRIPT_TOTAL` bytes of one source's scripts searched for a renamed field | `MergeWarningKind::ScriptsUnread` |
+| `limits::MAX_SCRIPT_TOTAL` bytes of one source's scripts searched for a renamed name | not searched, `MergeWarningKind::ScriptsUnread` |
+| `limits::MAX_ARRAY_LEN` fields the joined form lists, and `limits::MAX_DICT_ENTRIES` default resources of one category | left out, `MergeWarningKind::EntriesDropped` |
 
 Every walk of a source keeps its place in a list and visits an object once, so a
 cycle ends and depth costs no stack.
@@ -362,4 +381,5 @@ cycle ends and depth costs no stack.
 | A renamed name is said somewhere the table does not list | the entries the standard gives a name are the table; a script is searched and reported; anything private to a producer (`/PieceInfo`) is not read by any other |
 | A hostile source makes a joined structure large | every bound above is on what is written, and what a map copies is what the source holds |
 | Two documents' scripts share one global scope | a function both define is the later one's, which no renaming mends; the scripts are kept under their names, once where they are the same |
+| A script asks for a field its own document has not, and finds the other's | a script is not edited, and its strings are not all names: only one that says a renamed name is reported |
 | A check passed by each source fails for the two | milestone 4's test runs every check the validator has over the joined document and compares it with each source's |

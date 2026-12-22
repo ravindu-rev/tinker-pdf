@@ -87,8 +87,9 @@ pub const MAX_MOVED_COMPARED: u64 = 256 << 20;
 pub const MAX_MERGED_COMPARED: u64 = 256 << 20;
 
 /// How many bytes of one document's values a merge writes otherwise than the
-/// document has them, and sixteen more for each byte of the document: a renamed
-/// destination, a page by its new number.
+/// document has them, and reads for each of the objects that share one, and
+/// sixteen more for each byte of the document: a renamed destination, a page by
+/// its new number, the fields an action resets.
 ///
 /// Such a value is written in each object that says it, and in place, since what
 /// one object names as a destination another may name as a title. So a value of a

@@ -13,10 +13,13 @@
 
 mod alike;
 mod copying;
+mod forms;
 mod joined;
 mod names;
 mod report;
 mod rewrite;
+mod room;
+mod scripts;
 mod trees;
 
 use std::fmt;

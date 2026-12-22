@@ -310,8 +310,14 @@ impl DocumentEditor {
                 if live.contains(&node.num) {
                     continue;
                 }
-                let Some(Object::Dict(dict)) = self.get(node) else {
-                    continue;
+                let dict = match self.get(node) {
+                    Some(Object::Dict(dict)) => dict,
+                    // A list, whose entries are what it is a list of.
+                    Some(Object::Array(_)) if root => {
+                        self.delete(node);
+                        continue;
+                    }
+                    _ => continue,
                 };
                 // The root is the structure's because the catalog said so; an
                 // outline's may say `/Type /Outlines`.

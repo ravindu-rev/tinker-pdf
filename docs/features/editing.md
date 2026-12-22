@@ -305,8 +305,38 @@ template it was made from; a rendition its own
 (`name_trees_merge_and_rename`, `links_land_on_the_right_pages`). A name that
 names nothing in its own document names nothing in the joined one, whichever
 document has something under it (`a_name_that_names_nothing_is_not_anothers`).
-Scripts are not edited: one that says a renamed name says the old one. They run
-in the order of their names, a renamed one in its new name's place.
+A document's scripts run in the order of their names, a renamed one in its new
+name's place.
+
+A source's form is joined to the document's (12.7), or is the form where the
+document has none. Its fields follow the document's, and the order they are
+worked out in follows the document's order, so that `fill_field` and
+`recalculate` do for both what they do for each
+(`two_forms_merge_and_fill`). A field is renamed by the first part of its name,
+`total.net` to `total_2.net`, because two fields of one name are one field to a
+reader, and what says it follows: a hide, a submit and a reset action, and what a
+signature locks (`what_says_a_field_says_its_own_documents`). The default
+resources of both are there, and a default appearance, a field's or a free text
+annotation's, says the font, the colour space, the pattern and the graphics state
+it draws with as they are called there
+(`default_resources_join_and_default_appearances_name_their_own`). What a
+source's form says for every field that says none, its `/DA` and its `/Q`, those
+fields say where the joined form says something else
+(`what_a_form_says_for_its_fields_they_say`). A signature field arrives without
+its signature, which is of its own file's bytes, `SignatureDropped`; an XFA form,
+which knows its own document's fields alone, does not come, and the document's
+own knows none of those added, `XfaNotJoined`; and an entry of the form that the
+document has another of is `NotCarried`
+(`what_a_form_leaves_behind_is_told_of`).
+
+**Scripts are not edited.** One that finds a field, a destination or a file by
+its name goes on asking for the old name, which may be the document's, and
+`ScriptNames` tells which renamed names a source's scripts say and how many do:
+those that have one among their string literals, a field's also in a list with
+commas or with a child's after it
+(`scripts_that_say_a_renamed_name_are_told_of`). A total that a script works out
+from fields it names is the total of the wrong ones once they are renamed, and
+the warning is what says so.
 
 `Merged` lists every name that is another, `Renamed`, with what it is a name of
 and whose, and what the joined document has not, `MergeWarning`. A tree has as
@@ -319,10 +349,11 @@ source's past them go to the name tree, said by strings
 name dictionary that is no tree and not the same in both is the document's, and
 the source's is `NotCarried`. What says something else here is written where it
 is said, in every object that shares one saying of it, since what one object
-says as a destination another may say as a title; how much of that is written is
-bounded (`limits::MAX_MERGED_REWRITTEN`, and more for a larger document), and
-what is past it says what it said, `NotAllRewritten`
-(`what_objects_share_is_written_out_up_to_a_bound`).
+says as a destination another may say as a title; how much of that is read and
+written is bounded (`limits::MAX_MERGED_REWRITTEN`, and more for a larger
+document), and what is past it says what it said, `NotAllRewritten`
+(`what_objects_share_is_written_out_up_to_a_bound`,
+`what_fields_share_is_read_up_to_a_bound`).
 
 A merge dropped before `finish` leaves the editor as it was
 (`a_merge_not_finished_is_undone`), and what keeps a document from being put in
@@ -2009,7 +2040,7 @@ password that opens it.
 | Subsetting a program a `/FontDescriptor` embeds that **no font dictionary names** | whole face, `NoFontNamesIt` (`a_program_no_font_dictionary_names_is_left_whole_and_reported`) | there is no font, so no encoding and no glyph usage — nothing to subset it against. It is *reported* because a `Rewrite` keeps unreferenced objects unless `garbage_collect` asks otherwise, so every outline is still in the output | 9.8.1 |
 | Running the subsetter automatically from `DocumentEditor::save` | it cannot: `save` takes `&self` and the pass rewrites the editor, and `WriteOptions` is a crate below the interpreter that drives the walk. That door writes every program through as it arrived and does not offer to do otherwise | a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts`, which **defaults to subsetting** | [writing](writing.md) |
 | Dropping every reference to a page `keep_pages` or `delete_page` removed | the page leaves the page tree and nothing else: an outline item, a named destination, a link, the structure tree or `/OpenAction` that names it still does, so a rewrite keeps the page and its content outside the tree, and `garbage_collect` keeps them too, because they are reached — page 6 of `outline-3level.pdf` kept alone still carries the four pages its outline names (`tools/tpdf/src/writing.rs`'s `a_page_the_outline_names_stays_in_a_piece_that_dropped_it`) | which references to null and which entries to drop — an outline item, a link annotation, a structure element — is a sweep over every object the editor has with a decision per kind, and none is made. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-34. A document cut down with `keep_pages` is not a redaction | 7.7.3, 12.3 |
-| Merging what a source's catalog holds of its pages beside what it names: its form, its structure, its outline and page labels, its layers and output intents | `Merge` copies the source's pages with what they reach and what the catalog names, and leaves these behind: a widget is on its page and in no form | **not permanent**: [ROADMAP](../ROADMAP.md) ED-13 | [design](../design/merge.md) |
+| Merging what a source's catalog holds of its pages beside what it names and its form: its structure, its outline and page labels, its layers and output intents | `Merge` copies the source's pages with what they reach, what the catalog names and the form, and leaves these behind | **not permanent**: [ROADMAP](../ROADMAP.md) ED-13 | [design](../design/merge.md) |
 | Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
 | Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |
