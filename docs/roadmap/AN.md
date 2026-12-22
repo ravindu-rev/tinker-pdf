@@ -33,18 +33,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-03.1 | build | Free text in a composite `/DA` font, a font `/DR` lacks, a symbolic font, or an encoding with no byte for a character, shaped and drawn through `fill.rs`'s composite path as a field's value is. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf-cos/src/fill.rs`, `crates/tinker-pdf/tests/free_text.rs` (new), `docs/features/editing.md` | `free_text.rs` (new) `free_text_in_every_font_case_draws`: each case gets an `/AP` whose text renders where its layout puts it and extracts as written, in both builds. | — |
 | AN-03.2 | build | Callout lines (`/CL` with `/LE`), quadding (`/Q`) and the typewriter intent. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/free_text.rs` (new) | `callouts_quadding_and_typewriter`: the callout's geometry and line ending, each quadding's text position, and the typewriter's bare look equal what the test computes. | AN-03.1 |
 
-## AN-04 — Border effects and styles
-
-**Border effects and styles**: cloudy `/BE` with intensity, beveled, inset and underline `/BS`, every dash pattern, a `/Border`'s corner radii
-
-**Exit criterion.** the cloud's arc geometry and the bevel shading computed in the test; reviewed goldens for the invented looks (H-66); or the owner's ruling that they are refused
-
-**Doc:** — · **Depends on:** H-12
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-04.2 | build | Beveled, inset and underline `/BS` styles, every dash pattern, and a `/Border`'s corner radii. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/annotation_borders.rs` (new), `docs/features/editing.md` | `border_styles_draw_their_geometry`: the bevel's shading, the inset's, the underline, each dash and the rounded corners equal what the test computes; goldens awaiting H-66; the refusal rows go. | AN-04.1 |
-
 ## AN-05 — Line captions and leaders; a caret's paragraph symbol
 
 **Line captions and leaders; a caret's paragraph symbol**

@@ -1957,7 +1957,8 @@ fn synthesis_never_panics_whatever_the_numbers() {
         };
         let mut style = Dict::new();
         style.insert(doc.intern(b"W"), real(5));
-        style.insert(doc.intern(b"S"), name(b"D"));
+        const STYLES: [&[u8]; 4] = [b"D", b"B", b"I", b"U"];
+        style.insert(doc.intern(b"S"), name(STYLES[take % 4]));
         style.insert(doc.intern(b"D"), array(6, take));
         let mut dict = Dict::new();
         dict.insert(doc.intern(b"Subtype"), name(SUBTYPES[which]));
@@ -1973,7 +1974,13 @@ fn synthesis_never_panics_whatever_the_numbers() {
             doc.intern(b"InkList"),
             Object::Array(vec![array(0, take), array(take, values.len())]),
         );
-        dict.insert(doc.intern(b"BS"), Object::Dict(style));
+        // A border the older way, with radii to its corners.
+        if take % 5 == 2 {
+            let border = vec![real(13), real(14), real(5), array(6, take)];
+            dict.insert(doc.intern(b"Border"), Object::Array(border));
+        } else {
+            dict.insert(doc.intern(b"BS"), Object::Dict(style));
+        }
         for (key, index) in [
             (&b"LL"[..], 7),
             (b"LLE", 8),

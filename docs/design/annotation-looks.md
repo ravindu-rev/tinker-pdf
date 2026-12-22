@@ -1,8 +1,8 @@
 # The looks of annotations
 
-*For [ROADMAP](../ROADMAP.md) rows AN-04 and AN-05.* ISO 32000 says what most
-markup annotations look like by saying what is in them: a line is its two
-points, a highlight its quadrilaterals. For the rest it names a picture and
+*For [ROADMAP](../ROADMAP.md) row AN-05.* ISO 32000 says what most markup
+annotations look like by saying what is in them: a line is its two points, a
+highlight its quadrilaterals. For the rest it names a picture and
 draws none — a stamp is "Approved", a file is attached with a "PushPin", a
 border "shall appear cloudy". This document draws them. Each look below is this
 repository's own: stated here in its own words and its own geometry, built from
@@ -341,16 +341,24 @@ second band of the same width: above and to the left in the light shade, below
 and to the right in the dark one, the two meeting on the corners' diagonals; an
 inset swaps them. The light shade is the interior half way to white and the dark
 half way to black, the interior being the fill, or white where there is none.
-On an ellipse the bands meet where it is at forty-five degrees. A style of a
-rectangle is a rectangle's: a line, an ink path, a polygon and a polyline have
-none, and take only the width and the dash their tables read from `/BS`.
+On an ellipse the bands meet where it is at forty-five degrees. A border of no
+colour or no width has no bands.
 
 **Underline** (`/U`) is one line along the bottom of the box, its middle half
-the width above it, in place of the border.
+the width above it, in place of the border; what the shape is filled with goes
+to the box's edges.
 
-**Rounded corners.** A `/Border` whose first two numbers are not zero rounds a
-box's corners by quarters of an ellipse of those radii (12.5.2), each no more
-than half the side it is on.
+**Rounded corners.** A `/Border` whose first two numbers are both more than zero
+rounds a box's corners by quarters of an ellipse of those radii (12.5.2), each no
+more than half the side it is on, on the line the border is centred on. A `/BS`
+stands in for a `/Border` (12.5.4) and names no radii, so a box with one has
+square corners.
+
+A style and a corner are a box's: a square's, a text box's, a poster's, and a
+circle's but for the corners. A line, an ink path, a polygon and a polyline have
+none, and take only the width and the dash their tables read from `/BS`; so does
+a cloud. What is in a box — a text box's text, a poster's picture — is inside the
+band, and inside the box whose corners are on a rounded one's arcs.
 
 ## A line's caption
 

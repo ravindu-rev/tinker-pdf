@@ -4,17 +4,16 @@ use crate::object::{Dict, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 
+use super::border::Border;
 use super::cloud::Cloud;
-use super::entries::{
-    border_width, color_of, drawn_rect, name_of, numbers_of, points_of, Entry, Malformed,
-};
+use super::entries::{color_of, drawn_rect, name_of, numbers_of, points_of, Entry, Malformed};
 use super::line::{ending, leaving, Ending};
-use super::paint::{boxed, inset, op, set_up, Paint, Point};
+use super::paint::{boxed, op, set_up, Paint, Point};
 use super::text::{default_appearance, has_words, size_for, wrap, Quadding, Setting, Typeface};
 
 /// A free text annotation (12.5.6.6): its box — `/Rect` less `/RD` —
-/// filled with `/C`, bordered at the `/BS` width and dash, in a cloud where
-/// `/BE` says so, `/Contents`
+/// filled with `/C`, bordered as `/BS` or `/Border` says, in a cloud where
+/// `/BE` does, `/Contents`
 /// written inside it in the `/DA` font, size and colour, aligned by `/Q`,
 /// and, for `/IT /FreeTextCallout`, the `/CL` callout line with its `/LE`
 /// ending at the point it calls out.
@@ -23,7 +22,8 @@ use super::text::{default_appearance, has_words, size_for, wrap, Quadding, Setti
 /// stroked in the text's colour, `/C` being 12.5.2's "background of the
 /// annotation's icon" — which a free text annotation's box is — and an
 /// absent `/C` leaves the box unfilled. The text is laid out as a multiline
-/// field's is: two units in from the border, the first baseline 0.85 of a
+/// field's is: two units in from the border, inside its band and clear of its
+/// rounded corners where it has them, the first baseline 0.85 of a
 /// line below the top, lines 1.15 apart, clipped to the box; a `/DA` size of
 /// zero takes the largest whole size up to twelve at which every line fits.
 ///
@@ -61,10 +61,11 @@ pub(super) fn free_text(
     let around = drawn_rect(doc, annotation, rect).ok()?;
     let quadding = Quadding::of(doc, annotation).ok()?;
     let callout = callout_of(doc, annotation).ok()?;
+    let border = Border::of(doc, annotation).ok()?;
     let paint = Paint {
         stroke: Some(da.color),
         fill: color_of(doc, annotation, b"C").ok()?,
-        width: border_width(doc, annotation).ok()?,
+        width: border.width,
     };
     let interior = color_of(doc, annotation, b"IC").ok()?;
     let bordered = Paint {
@@ -72,7 +73,7 @@ pub(super) fn free_text(
         ..paint
     };
     // The box the text goes in: a cloud's is where its scallops are centred.
-    let (around, dashed) = match Cloud::of(doc, annotation, rect, paint.width).ok()? {
+    let (border, around, dashed) = match Cloud::of(doc, annotation, rect, paint.width).ok()? {
         Some(cloud) => {
             let dashed = set_up(doc, annotation, &paint, out)?;
             let mut path = Vec::new();
@@ -81,20 +82,17 @@ pub(super) fn free_text(
                 out.extend_from_slice(&path);
                 out.extend_from_slice(operator);
             }
-            (around, dashed)
+            (border.of_a_cloud(), around, dashed)
         }
         None => {
             if let Some(fill) = paint.fill {
                 op(out, &fill, b"rg");
-                boxed(out, around);
+                border.ground(out, around);
                 out.extend_from_slice(b"f\n");
             }
             let dashed = set_up(doc, annotation, &bordered, out)?;
-            if paint.strokes() {
-                boxed(out, inset(around, paint.width / 2.0));
-                out.extend_from_slice(b"S\n");
-            }
-            (around, dashed)
+            border.draw(out, around, paint.fill);
+            (border, around, dashed)
         }
     };
     if paint.strokes() {
@@ -107,7 +105,7 @@ pub(super) fn free_text(
         }
     }
 
-    let inner = inset(around, paint.width + 2.0);
+    let inner = border.inside(around, 2.0);
     let (width, height) = (inner.x1 - inner.x0, inner.y1 - inner.y0);
     // With nothing to show, or with no room inside the border, nothing is laid
     // out at all.

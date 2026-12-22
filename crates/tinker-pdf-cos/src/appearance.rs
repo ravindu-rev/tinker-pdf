@@ -48,8 +48,7 @@
 //!   `All` colorant or in process colours.
 //! - `Projection` (ISO 32000-2 12.5.6.24), a stated look: its icon.
 //! - `Line` (12.5.6.7): `/L`, Table 176's endings, Figure 60's leader lines.
-//! - `Square` and `Circle` (12.5.6.8) read `/RD` too, and draw their border
-//!   dashed when `/BS` says so.
+//! - `Square` and `Circle` (12.5.6.8) read `/RD` too.
 //! - `Polygon` and `PolyLine` (12.5.6.9): `/Vertices`, closed and filled for
 //!   a polygon, open with a line's endings for a polyline.
 //! - `Squiggly` (12.5.6.10), the fourth text markup: a zigzag in each quad's
@@ -64,9 +63,12 @@
 //!   callout.
 //!
 //! Each carries 12.5.6.2's `/CA` in the graphics state it selects, and each
-//! stroked border or line its `/BS` (or `/Border`) dash. The border of a
-//! `Square`, a `Circle`, a `Polygon` and a `FreeText` box is a cloud where its
-//! `/BE` says so (12.5.4 Table 167), a stated look.
+//! stroked border or line its `/BS` (or `/Border`) dash. The border of a box — a
+//! `Square`, a `Circle`, a `FreeText`, a poster — is beveled, inset or an
+//! underline where `/BS` says so (Table 166), stated looks, and has the corners
+//! `/Border` rounds. The border of a `Square`, a `Circle`, a `Polygon` and a
+//! `FreeText` box is a cloud where its `/BE` says so (12.5.4 Table 167), a stated
+//! look.
 //!
 //! An entry is read only when it is what its table says it is. One that is
 //! present and is not — a coordinate array holding something other than
@@ -87,6 +89,7 @@ use crate::pages::Rect;
 use crate::resolve::Resolve;
 use crate::write::StreamData;
 
+mod border;
 mod caret;
 mod cloud;
 mod entries;

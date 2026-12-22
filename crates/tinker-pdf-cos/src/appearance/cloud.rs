@@ -514,7 +514,7 @@ fn write(out: &mut Vec<u8>, centres: &[Point], radius: f64) {
         let (fx, fy) = first.from;
         op(out, &[x + radius * fx, y + radius * fy], b"m");
         for (centre, part) in ring {
-            arc(out, centre, radius, part.from, part.to);
+            arc(out, centre, (radius, radius), part.from, part.to);
         }
         out.extend_from_slice(b"h\n");
     }
@@ -641,7 +641,7 @@ mod tests {
                 let (from, to) = (directions[from], directions[(from + turned) % 32]);
                 let mut out = Vec::new();
                 op(&mut out, &[1000.0 * from.0, 1000.0 * from.1], b"m");
-                arc(&mut out, (0.0, 0.0), 1000.0, from, to);
+                arc(&mut out, (0.0, 0.0), (1000.0, 1000.0), from, to);
                 out.extend_from_slice(b"h\n");
                 let ring = cubics(&out).remove(0);
                 let most = turned.div_ceil(8).next_power_of_two();

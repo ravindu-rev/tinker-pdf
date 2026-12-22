@@ -8,12 +8,13 @@ use crate::object::{Dict, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 
+use super::border::Border;
 use super::entries::{
-    border_width, color_at, color_or, dict_in, flag_in, items_in, name_of, numbers_of, sane,
-    text_in, Entry, Malformed,
+    color_at, color_or, dict_in, flag_in, items_in, name_of, numbers_of, sane, text_in, Entry,
+    Malformed,
 };
 use super::icons::{cube, play, speaker, Picture, UNITS};
-use super::paint::{boxed, contrast, inset, op, set_up, Paint};
+use super::paint::{boxed, contrast, op, set_up, Paint};
 use super::stamp::size_of;
 use super::Look;
 
@@ -113,8 +114,8 @@ impl Turned {
 }
 
 /// Fills each of `grounds`, those that have a colour, draws a border of `edge`
-/// just inside `rect`, at the width and the dash the annotation gives, and
-/// returns what is inside the border.
+/// just inside `rect`, as the annotation's `/BS` or `/Border` says, and returns
+/// what is inside the border.
 fn framed(
     doc: &dyn Resolve,
     annotation: &Dict,
@@ -123,27 +124,33 @@ fn framed(
     edge: Option<[f64; 3]>,
     out: &mut Vec<u8>,
 ) -> Option<Rect> {
+    let border = Border::of(doc, annotation).ok()?;
+    let mut interior = None;
     for &(around, ground) in grounds {
         if let Some(ground) = ground {
             op(out, &ground, b"rg");
-            boxed(out, around);
+            if around == rect {
+                border.ground(out, around);
+                interior = Some(ground);
+            } else {
+                boxed(out, around);
+            }
             out.extend_from_slice(b"f\n");
         }
     }
     let paint = Paint {
         stroke: edge,
         fill: None,
-        width: border_width(doc, annotation).ok()?,
+        width: border.width,
     };
     out.extend_from_slice(b"q\n");
     set_up(doc, annotation, &paint, out)?;
     if paint.strokes() {
-        boxed(out, inset(rect, paint.width / 2.0));
-        out.extend_from_slice(b"S\n");
+        border.draw(out, rect, interior);
     }
     out.extend_from_slice(b"Q\n");
     Some(if paint.strokes() {
-        inset(rect, paint.width)
+        border.inside(rect, 0.0)
     } else {
         rect
     })

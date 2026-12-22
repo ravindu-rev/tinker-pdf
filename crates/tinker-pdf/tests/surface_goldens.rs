@@ -141,6 +141,15 @@ const SURFACES: &[Surface] = &[
         },
     },
     Surface {
+        name: "border-looks",
+        clause: "ISO 32000-2 12.5.2, 12.5.4 Table 168; annotation-looks.md, Borders",
+        golden: Kind::Raster {
+            draw: border_looks,
+            // About half of what the page paints, 12 305 pixels.
+            least_ink: 6100,
+        },
+    },
+    Surface {
         name: "visible-signature",
         clause: "ISO 32000-1 12.7.4.5, 12.5.5",
         golden: Kind::Raster {
@@ -233,6 +242,7 @@ const UNREVIEWED: &[&str] = &[
     "window-looks",
     "poster-looks",
     "cloud-looks",
+    "border-looks",
     "visible-signature",
     "epub-page",
     "html-page",
@@ -576,6 +586,57 @@ fn cloud_looks() -> Bitmap {
     .map(|entries| format!("<< /Type /Annot {entries} >>"));
     let name = "cloud looks";
     drawn(name, &annotated(name, (160.0, 110.0), &[], &annotations))
+}
+
+/// Borders by their style. The first row: a beveled box, an inset one and an
+/// underlined one. The second: a beveled circle, an inset one and a box with
+/// rounded corners. The third: a beveled text box, a dashed one with rounded
+/// corners and an inset poster.
+fn border_looks() -> Bitmap {
+    let place = |column: u32, row: u32| {
+        let (x, y) = (3 + 49 * column, 75 - 36 * row);
+        format!("/Rect [{x} {y} {} {}]", x + 45, y + 32)
+    };
+    let shape = "/C [0.15 0.2 0.35] /IC [0.55 0.75 0.9]";
+    let text = "/DA (/Cv 8 Tf 0.1 0.3 0.5 rg) /C [0.9 0.95 1] /Contents (Edge) /Q 1";
+    let annotations = [
+        format!(
+            "/Subtype /Square {} {shape} /BS << /W 3 /S /B >>",
+            place(0, 0)
+        ),
+        format!(
+            "/Subtype /Square {} {shape} /BS << /W 3 /S /I >>",
+            place(1, 0)
+        ),
+        format!(
+            "/Subtype /Square {} {shape} /BS << /W 3 /S /U >>",
+            place(2, 0)
+        ),
+        format!(
+            "/Subtype /Circle {} {shape} /BS << /W 3 /S /B >>",
+            place(0, 1)
+        ),
+        format!(
+            "/Subtype /Circle {} {shape} /BS << /W 3 /S /I >>",
+            place(1, 1)
+        ),
+        format!("/Subtype /Square {} {shape} /Border [14 8 2]", place(2, 1)),
+        format!(
+            "/Subtype /FreeText {} {text} /BS << /W 2 /S /B >>",
+            place(0, 2)
+        ),
+        format!(
+            "/Subtype /FreeText {} {text} /Border [8 8 2 [6 3 2 3]]",
+            place(1, 2)
+        ),
+        format!(
+            "/Subtype /Movie {} /C [0.8 0.8 0.75] /BS << /W 2 /S /I >>",
+            place(2, 2)
+        ),
+    ]
+    .map(|entries| format!("<< /Type /Annot {entries} >>"));
+    let name = "border looks";
+    drawn(name, &annotated(name, (149.0, 110.0), &[], &annotations))
 }
 
 /// [`surface_support::visible_signature`]'s page, rendered with its widget.

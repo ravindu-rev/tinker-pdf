@@ -55,10 +55,15 @@ pub(super) fn dash(out: &mut Vec<u8>, pattern: &[f64], phase: f64) {
 /// and would be clipped away by the `/BBox`. Insetting by half the width keeps
 /// the whole border visible.
 pub(super) fn inset(rect: Rect, by: f64) -> Rect {
-    let by = by.max(0.0);
+    inset_by(rect, (by, by))
+}
+
+/// `rect` with its sides moved in, the upright ones by `by`'s first number and
+/// the level ones by its second.
+pub(super) fn inset_by(rect: Rect, by: (f64, f64)) -> Rect {
     // Never inset past the point where the rectangle turns inside out.
-    let x = by.min((rect.x1 - rect.x0) / 2.0).max(0.0);
-    let y = by.min((rect.y1 - rect.y0) / 2.0).max(0.0);
+    let x = by.0.min((rect.x1 - rect.x0) / 2.0).max(0.0);
+    let y = by.1.min((rect.y1 - rect.y0) / 2.0).max(0.0);
     Rect {
         x0: rect.x0 + x,
         y0: rect.y0 + y,
@@ -79,6 +84,10 @@ pub(super) fn unit(dx: f64, dy: f64) -> Option<Point> {
 /// its control points stand. Written out, so that a curve calls no
 /// transcendental function (ruling 4).
 pub(super) const QUARTER: f64 = 0.552_284_749_83;
+
+/// The square root of a half: how far across and up a circle is at forty-five
+/// degrees, in radii.
+pub(super) const ROOT_HALF: f64 = std::f64::consts::FRAC_1_SQRT_2;
 
 /// A circle as four cubics.
 pub(super) fn circle(out: &mut Vec<u8>, cx: f64, cy: f64, r: f64) {
@@ -107,13 +116,14 @@ pub(super) fn halfway(from: Point, to: Point) -> Point {
 /// direction `to`, counter-clockwise and both unit vectors — all the way round
 /// where they are the same — for a path that stands at its start: cubics that
 /// each turn no more than a little over a quarter of the way, and are within a
-/// thousandth of the radius of the circle.
-pub(super) fn arc(out: &mut Vec<u8>, centre: Point, radius: f64, from: Point, to: Point) {
+/// thousandth of the radius of the circle. `radii` are how far the circle is
+/// stretched across and up, the same for a circle that is one.
+pub(super) fn arc(out: &mut Vec<u8>, centre: Point, radii: (f64, f64), from: Point, to: Point) {
     let (cos, sin) = (from.0 * to.0 + from.1 * to.1, from.0 * to.1 - from.1 * to.0);
     if sin <= 0.0 || cos < -0.2 {
         let middle = halfway(from, to);
-        arc(out, centre, radius, from, middle);
-        arc(out, centre, radius, middle, to);
+        arc(out, centre, radii, from, middle);
+        arc(out, centre, radii, middle, to);
         return;
     }
     // How far along each tangent, in radii, the control points stand: four
@@ -126,8 +136,8 @@ pub(super) fn arc(out: &mut Vec<u8>, centre: Point, radius: f64, from: Point, to
     let k = 4.0 / 3.0 * half_sin / (1.0 + half_cos);
     let at = |(x, y): Point, along: f64| {
         (
-            centre.0 + radius * (x - along * y),
-            centre.1 + radius * (y + along * x),
+            centre.0 + radii.0 * (x - along * y),
+            centre.1 + radii.1 * (y + along * x),
         )
     };
     let (leave, arrive, end) = (at(from, k), at(to, -k), at(to, 0.0));

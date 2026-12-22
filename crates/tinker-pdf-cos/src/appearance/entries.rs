@@ -237,27 +237,51 @@ pub(super) fn border_width(doc: &dyn Resolve, dict: &Dict) -> Result<f64, Malfor
     }
 }
 
+/// The style of a border (12.5.4 Table 166's `/BS /S`): `S`, `D`, `B`, `I` or
+/// `U`, `None` where there is no such entry. [`Malformed`]: a `/BS` that is not a
+/// dictionary, and a name the table does not list.
+pub(super) fn style_name(doc: &dyn Resolve, dict: &Dict) -> Entry<Vec<u8>> {
+    let Some(style) = dict_in(doc, dict, b"BS")? else {
+        return Ok(None);
+    };
+    match name_of(doc, &style, b"S")? {
+        Some(name) if !matches!(name.as_slice(), b"S" | b"D" | b"B" | b"I" | b"U") => {
+            Err(Malformed)
+        }
+        name => Ok(name),
+    }
+}
+
+/// The radii of a border's corners, across and up, the first two numbers of
+/// `/Border` (12.5.2 Table 164): zero, a square corner, where there is no
+/// `/Border`, and where a `/BS` stands in for it (12.5.4), which has none.
+pub(super) fn corner_radii(doc: &dyn Resolve, dict: &Dict) -> Result<(f64, f64), Malformed> {
+    let border = doc.resolve_key(dict, doc.intern(b"Border"));
+    if border.is_null() || !doc.resolve_key(dict, doc.intern(b"BS")).is_null() {
+        return Ok((0.0, 0.0));
+    }
+    let head = border.as_array().and_then(|items| items.get(..2));
+    match numbers_in(doc, &Object::Array(head.ok_or(Malformed)?.to_vec()))?.as_slice() {
+        &[across, up] => Ok((across, up)),
+        _ => Err(Malformed),
+    }
+}
+
 /// The dash pattern a border is drawn with (12.5.4 Table 166): `/BS /D` when
 /// `/BS /S` is `/D`, defaulting to `[3]`; otherwise the legacy `/Border`'s
 /// optional fourth element. `Ok(None)` is a solid line, and so is an empty
 /// pattern, as 8.4.3.6's `[] 0 d` is.
 ///
-/// [`Malformed`]: a `/BS` that is not a dictionary, a `/BS /S` that is not one
-/// of Table 166's five names, a `/Border` that is not an array, and a pattern
-/// 8.4.3.6 refuses — an element that is not a finite number, a negative one,
-/// or every one zero, which a viewer handed `[0 0] 0 d` draws as nothing at
-/// all. `/S /B`, `/I` and `/U` — beveled, inset and underline — are drawn
-/// solid, a refusal the feature doc's table names.
+/// [`Malformed`]: what [`style_name`] refuses, a `/Border` that is not an array,
+/// and a pattern 8.4.3.6 refuses — an element that is not a finite number, a
+/// negative one, or every one zero, which a viewer handed `[0 0] 0 d` draws as
+/// nothing at all.
 pub(super) fn dash_of(doc: &dyn Resolve, dict: &Dict) -> Entry<Vec<f64>> {
-    let style = doc.resolve_key(dict, doc.intern(b"BS"));
-    let pattern = if !style.is_null() {
-        let style = style.as_dict().ok_or(Malformed)?;
-        match name_of(doc, style, b"S")?.as_deref() {
-            None | Some(b"S" | b"B" | b"I" | b"U") => return Ok(None),
-            Some(b"D") => {}
-            Some(_) => return Err(Malformed),
+    let pattern = if let Some(style) = dict_in(doc, dict, b"BS")? {
+        if style_name(doc, dict)?.as_deref() != Some(b"D") {
+            return Ok(None);
         }
-        numbers_of(doc, style, b"D")?.unwrap_or_else(|| vec![3.0])
+        numbers_of(doc, &style, b"D")?.unwrap_or_else(|| vec![3.0])
     } else {
         let border = doc.resolve_key(dict, doc.intern(b"Border"));
         if border.is_null() {
