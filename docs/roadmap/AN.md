@@ -30,7 +30,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-02.4 | build | `Popup`, `Redact` overlays and `Watermark`. *Note:* Only the subtypes H-12 rules drawn. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/annotation_appearances.rs` | `popups_redact_overlays_and_watermarks_are_drawn`: each gets an `/AP` from its dictionary's entries as fixtures hold; goldens awaiting H-66. | AN-02.1, K-08.2 |
 | AN-02.5 | build | Posters for `Screen`, `Movie`, `3D` and `RichMedia`, and `PrinterMark`, `TrapNet` and `Projection`. *Note:* Only the subtypes H-12 rules drawn. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/annotation_appearances.rs` | `posters_and_print_marks_are_drawn`: each gets an `/AP` as fixtures hold; goldens awaiting H-66. | AN-02.1, K-08.2 |
 
 ## AN-03 — Free text completeness

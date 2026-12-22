@@ -34,6 +34,13 @@
 //!   stated looks: the icon `/Name` names, its body in `/C`.
 //! - `Stamp` (12.5.6.12), a stated look: `/Name`'s words lettered in a frame,
 //!   in `/C`.
+//! - `Popup` (12.5.6.14), a stated look: the window its parent's note is shown
+//!   in. It is no annotation's `/AP`, which the clause forbids a pop-up
+//!   ([`appearance_of`]).
+//! - `Watermark` (12.5.6.22), a stated look: `/Contents` along the diagonal.
+//! - `Redact` (12.5.6.23), stated looks: the mark, and as its rollover
+//!   appearance the overlay that is left once the redaction is applied
+//!   ([`redaction_overlay`]).
 //! - `Line` (12.5.6.7): `/L`, Table 176's endings, Figure 60's leader lines.
 //! - `Square` and `Circle` (12.5.6.8) read `/RD` too, and draw their border
 //!   dashed when `/BS` says so.
@@ -80,9 +87,12 @@ mod lettering;
 mod line;
 mod markup;
 mod paint;
+mod popup;
+mod redact;
 mod shapes;
 mod stamp;
 mod text;
+mod watermark;
 mod widget;
 
 #[cfg(test)]
@@ -90,7 +100,7 @@ mod tests;
 
 pub(crate) use widget::{button, signature, ButtonStyle};
 
-use entries::{opacity_of, rect_of};
+use entries::{drawable, opacity_of, rect_of};
 
 /// The subtypes whose appearance their dictionary does not determine
 /// (12.5.6, and ISO 32000-2's additions), which [`synthesize`] declines as it
@@ -119,24 +129,17 @@ use entries::{opacity_of, rect_of};
 /// - `Movie` (12.5.6.17), `Screen` (12.5.6.18), `3D` (13.6.2) and
 ///   `RichMedia` (ISO 32000-2 13.7.2): the medium's own frame, poster or
 ///   view.
-/// - `Popup` (12.5.6.14): the viewer's window for its parent's text.
-/// - `PrinterMark` (12.5.6.20) and `Watermark` (12.5.6.22): a mark and a
-///   placement that exist only as the `/AP` their producer wrote.
-/// - `Redact` (12.5.6.23): its entries say what replaces the content once
-///   the redaction is applied — `/IC`, `/RO`, `/OverlayText` — and not what
-///   the mark looks like before.
+/// - `PrinterMark` (12.5.6.20): a mark that exists only as the `/AP` its
+///   producer wrote.
 /// - `Projection` (ISO 32000-2 12.5.6.24), which adds no entry at all.
 pub const UNDETERMINED_SUBTYPES: &[&str] = &[
     "Movie",
     "Screen",
     "3D",
     "RichMedia",
-    "Popup",
     "Widget",
     "PrinterMark",
     "TrapNet",
-    "Watermark",
-    "Redact",
     "Projection",
 ];
 
@@ -227,6 +230,31 @@ impl Look {
     }
 }
 
+/// What an annotation's appearance dictionary holds (12.5.5 Table 168).
+pub(crate) struct Appearance {
+    /// `/N`, the normal appearance.
+    pub(crate) normal: StreamData,
+    /// `/R`, shown while the pointer is over the annotation, where it is not
+    /// the normal one.
+    pub(crate) rollover: Option<StreamData>,
+}
+
+/// The appearances an annotation with no `/AP` is given, or `None` when it is
+/// given none: a subtype [`synthesize`] declines, an entry that is malformed,
+/// and a pop-up, which "shall have no appearance stream" (12.5.6.14).
+pub(crate) fn appearance_of(doc: &dyn Resolve, annotation: &Dict) -> Option<Appearance> {
+    let subtype = subtype_of(doc, annotation)?;
+    if subtype.as_ref() == b"Popup" {
+        return None;
+    }
+    let normal = synthesize_in(doc, annotation)?;
+    let rollover = match subtype.as_ref() {
+        b"Redact" => redaction_overlay(doc, annotation, rect_of(doc, annotation)?),
+        _ => None,
+    };
+    Some(Appearance { normal, rollover })
+}
+
 /// Builds the appearance for an annotation, or `None` when its type needs
 /// none — a link with no border draws nothing, and inventing something for it
 /// would be worse than leaving it alone — when its dictionary does not say
@@ -234,10 +262,18 @@ impl Look {
 /// not name), or when an entry it reads is malformed.
 ///
 /// The returned stream is a complete Form XObject, ready to be written as the
-/// annotation's `/AP` `/N`.
+/// annotation's `/AP` `/N`. A pop-up's is its window, which is for whoever
+/// shows one open: 12.5.6.14 has a pop-up have no `/AP`.
 #[must_use]
 pub fn synthesize(doc: &CosDocument, annotation: &Dict) -> Option<StreamData> {
     synthesize_in(doc, annotation)
+}
+
+/// An annotation's `/Subtype`, as a name written directly.
+fn subtype_of(doc: &dyn Resolve, annotation: &Dict) -> Option<std::sync::Arc<[u8]>> {
+    annotation
+        .get_name(doc.intern(b"Subtype"))
+        .and_then(|name| doc.name_bytes(name))
 }
 
 /// [`synthesize`] through a view of the document: what the dictionary refers
@@ -245,9 +281,7 @@ pub fn synthesize(doc: &CosDocument, annotation: &Dict) -> Option<StreamData> {
 /// editor has them rather than as the file was opened.
 pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<StreamData> {
     let rect = rect_of(doc, annotation)?;
-    let subtype = annotation
-        .get_name(doc.intern(b"Subtype"))
-        .and_then(|name| doc.name_bytes(name))?;
+    let subtype = subtype_of(doc, annotation)?;
 
     let mut look = Look::default();
     let out = &mut look.out;
@@ -271,6 +305,14 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Stre
             let (name, font) = free_text::free_text(doc, annotation, rect, out)?;
             look.resource(b"Font", &name, font);
         }
+        b"Watermark" => watermark::watermark(doc, annotation, rect, &mut look)?,
+        b"Redact" => redact::mark(doc, annotation, rect, out)?,
+        // Table 170: an annotation's opacity is not its pop-up window's, so
+        // the window reads none.
+        b"Popup" => {
+            popup::window(doc, annotation, rect, &mut look)?;
+            return Some(look.form(doc, rect, None));
+        }
         // 12.5.6.5: a link's appearance is its border, and the convention is
         // not to have one. Drawing a box nobody asked for is worse than
         // drawing nothing.
@@ -285,6 +327,25 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Stre
     }
     let opacity = opacity_of(doc, annotation).ok()?;
     Some(look.form(doc, rect, opacity))
+}
+
+/// What stands in the place of a redaction's content once it is gone
+/// (12.5.6.23), as a form XObject whose `/BBox` is `rect` and whose `/Matrix`
+/// is the identity: drawn on the page as it is, it lands on `rect`.
+///
+/// `redaction` is a redaction annotation's dictionary, or any with a
+/// redaction's entries: `/RO`, the form drawn with its origin at the lower left
+/// of `rect`, or else `/IC`, the regions' fill, and `/OverlayText` over it, set
+/// by `/DA`, `/Q` and `/Repeat`. The regions are its `/QuadPoints`, or all of
+/// `rect` where it has none. An annotation's own opacity is not read: what is
+/// left once a redaction is applied is the page's.
+///
+/// `None` where the entries leave the regions bare, where one is malformed, and
+/// where `rect` encloses nothing or a corner of it is not a finite number.
+#[must_use]
+pub fn redaction_overlay(doc: &dyn Resolve, redaction: &Dict, rect: Rect) -> Option<StreamData> {
+    let rect = drawable(rect)?;
+    Some(redact::overlay(doc, redaction, rect)?.form(doc, rect, None))
 }
 
 /// The appearance of a rubber stamp that is the image XObject `image` (ISO

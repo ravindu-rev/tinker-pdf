@@ -18,12 +18,14 @@
 //! picture and draws none: each is held to the geometry that document gives,
 //! computed again here from its numbers and the dictionary's entries.
 
-use tinker_pdf::{Document, ImageData, RenderOptions, RenderWarning, Usage};
+use tinker_pdf::{Document, ImageData, RenderOptions, RenderWarning, StampPlacement, Usage};
 
 mod look_support;
 mod render_support;
 mod written_support;
-use look_support::{between, bytes, edited, near, page_file, unlooked, Look, FIRST_OBJECT, WHITE};
+use look_support::{
+    between, bytes, edited, near, page_file, stream_object, unlooked, Look, FIRST_OBJECT, WHITE,
+};
 use render_support::{placed_page, PLACED_FIT, PLACED_RECT};
 
 fn render(bytes: Vec<u8>) -> tinker_pdf::Bitmap {
@@ -830,4 +832,510 @@ fn icons_are_drawn() {
         [127; 3],
         1
     ));
+}
+
+/// How far each character of the tests' face moves the pen, and a space, in
+/// ems (`render_support::curvy_font`).
+const ADVANCE: f64 = 0.64;
+const SPACE: f64 = 0.32;
+/// The box of its `A` from the pen, in ems: a wedge standing on the baseline,
+/// solid towards its lower left.
+const WEDGE: (f64, f64) = (0.56, 0.70);
+
+/// The box a run of `count` `A`s inks, set at `size` with its pen at `x` on
+/// `baseline`.
+fn run_of(count: usize, size: f64, x: f64, baseline: f64) -> [f64; 4] {
+    let last = (count - 1) as f64 * ADVANCE + WEDGE.0;
+    [x, baseline, x + last * size, baseline + WEDGE.1 * size]
+}
+
+/// Asserts that two boxes are the same to a pixel and what an edge laid on a
+/// pixel's own may spill.
+fn same_box(got: Option<[f64; 4]>, want: [f64; 4], what: &str) {
+    let got = got.unwrap_or_else(|| panic!("{what}: nothing is drawn"));
+    let close = got
+        .iter()
+        .zip(want)
+        .all(|(got, want)| (got - want).abs() <= 1.5 / Look::SCALE);
+    assert!(close, "{what}: drawn in {got:?}, and it is {want:?}");
+}
+
+/// The page these tests of windows, marks and watermarks draw on.
+const SHEET: (f64, f64) = (240.0, 140.0);
+/// Its form's `/DA`, which names the tests' face, and a size and a colour for
+/// the form's fields that no look takes.
+const FORM_DA: &str = "/DA (/Cv 20 Tf 1 0 0 rg)";
+
+/// The window of a pop-up in `rect` over a note with the entries `note`, on a
+/// page whose form's `/DA` names the tests' face. The pop-up itself must be
+/// given no appearance: 12.5.6.14 has it "have no appearance stream".
+fn window(rect: [f64; 4], popup: &str, note: &str) -> Look {
+    let [x0, y0, x1, y1] = rect;
+    let objects = [
+        format!("<< /Type /Annot /Subtype /Text /Rect [0 0 20 20] {note} >>").into_bytes(),
+        format!(
+            "<< /Type /Annot /Subtype /Popup /Rect [{x0} {y0} {x1} {y1}] \
+             /Parent {FIRST_OBJECT} 0 R {popup} >>"
+        )
+        .into_bytes(),
+    ];
+    let file = page_file(SHEET, FORM_DA, &objects);
+    let document = edited("a pop-up's window", file, |editor| {
+        let popup = unlooked(editor, FIRST_OBJECT + 1);
+        let popup = editor.add_annotation(0, popup).expect("it is added");
+        let window = editor.add_popup_window(popup).expect("it has a window");
+        editor
+            .stamp(0, window, StampPlacement::Over)
+            .expect("the window is on the page");
+    });
+    let annotations = document.page(0).expect("the page").annotations();
+    assert!(annotations.iter().all(|a| !a.has_appearance), "{note}");
+    let look = Look::stamped(&document);
+    assert_eq!(look.bbox, rect, "the window is sized by /Rect");
+    look
+}
+
+/// What a redaction with the entries `entries` leaves, on a page of its own:
+/// the rollover appearance it was given, stamped where the annotation is, with
+/// the annotation itself hidden (`/F` 2).
+fn left_by(rect: [f64; 4], objects: &[Vec<u8>], entries: &str) -> Look {
+    let [x0, y0, x1, y1] = rect;
+    let mut objects = objects.to_vec();
+    objects.push(
+        format!("<< /Type /Annot /Subtype /Redact /F 2 /Rect [{x0} {y0} {x1} {y1}] {entries} >>")
+            .into_bytes(),
+    );
+    let redaction = FIRST_OBJECT + objects.len() as u32 - 1;
+    let document = edited(
+        "what a redaction leaves",
+        page_file(SHEET, FORM_DA, &objects),
+        |editor| {
+            let dict = unlooked(editor, redaction);
+            let added = editor.add_annotation(0, dict).expect("it is added");
+            let overlay = editor
+                .get(added)
+                .and_then(|o| o.as_dict().cloned())
+                .and_then(|d| d.get_dict(editor.intern(b"AP")).cloned())
+                .and_then(|ap| ap.get_ref(editor.intern(b"R")))
+                .expect("its rollover appearance");
+            editor
+                .stamp(0, overlay, StampPlacement::Over)
+                .expect("the overlay is on the page");
+        },
+    );
+    let look = Look::stamped(&document);
+    assert_eq!(look.bbox, rect, "{entries}: it is sized by /Rect");
+    look
+}
+
+/// **A pop-up's window, a redaction and a watermark** (12.5.6.14, .23 and .22,
+/// the design's sections of those names), each drawn from its dictionary's
+/// entries: the window from its parent's `/T`, `/M`, `/Contents` and `/C`; the
+/// redaction's mark from its regions and `/C`, and the overlay it leaves from
+/// `/IC`, `/OverlayText`, `/DA`, `/Q` and `/Repeat`, or from `/RO`; the
+/// watermark from its `/Contents`, `/C` and `/Rect`.
+#[test]
+fn popups_redact_overlays_and_watermarks_are_drawn() {
+    a_popup_is_a_window();
+    a_redaction_is_marked();
+    a_redaction_leaves_its_overlay();
+    a_watermark_lies_along_the_diagonal();
+}
+
+fn a_popup_is_a_window() {
+    let words = |count: usize| vec!["AAAA"; count].join(" ");
+    // (the window, its /C, the bar's colour, the colour that shows on it)
+    let cases = [
+        ([20.0, 20.0, 200.0, 130.0], "", [1.0, 0.82, 0.0], [0.0; 3]),
+        (
+            [5.0, 30.0, 215.0, 90.0],
+            "/C [0.2 0.4 0.8]",
+            [0.2, 0.4, 0.8],
+            [1.0; 3],
+        ),
+        ([30.0, 10.0, 230.0, 40.0], "/C []", [1.0; 3], [0.0; 3]),
+    ];
+    for (rect, colour, ground, shows) in cases {
+        let what = format!("a window in {rect:?} {colour}");
+        let note = format!(
+            "{colour} /T (AAA) /M (AAAA) /Contents ({}) /CA 0.3",
+            words(90)
+        );
+        let look = window(rect, "/T (No) /M (No) /C [1 0 0] /Contents (No)", &note);
+        let [x0, y0, x1, y1] = rect;
+        let bar = f64::min(16.0, (y1 - y0) / 3.0);
+        let foot = y1 - bar;
+        let (line, ground, shows) = (bytes(ground.map(|c| c / 2.0)), bytes(ground), bytes(shows));
+
+        // The frame, the line under the bar and the two grounds, at no
+        // annotation's opacity; and nothing outside.
+        let middle = (x0 + x1) / 2.0;
+        for (x, y, want) in [
+            (x0 + 0.5, y0 + 2.0, line),
+            (x1 - 0.5, foot + 3.0, line),
+            (middle, y0 + 0.5, line),
+            (middle, y1 - 0.5, line),
+            (middle, foot + 0.5, line),
+            (middle, y1 - 1.5, ground),
+            (middle, foot + 1.5, ground),
+            (middle, foot - 1.0, WHITE),
+            (x0 + 2.0, foot - 5.0, WHITE),
+            (x0 - 0.5, y1 - 5.0, WHITE),
+            (middle, y0 - 0.5, WHITE),
+            (middle, y1 + 0.5, WHITE),
+        ] {
+            assert!(near(look.at(x, y), want, 1), "{what}: ({x}, {y})");
+        }
+
+        // The title at the left of the bar and the date at its right, 0.6 of it
+        // high, their capitals in its middle.
+        let size = 0.6 * bar;
+        let baseline = foot + (bar - 0.72 * size) / 2.0;
+        let inside = [x0 + 1.5, foot + 1.5, middle, y1 - 1.5];
+        let title = run_of(3, size, x0 + 4.0, baseline);
+        same_box(look.drawn_in(inside, ground), title, &format!("{what}: /T"));
+        assert!(near(
+            look.at(title[0] + 0.2 * size, baseline + 0.2 * size),
+            shows,
+            1
+        ));
+        let date = run_of(4, size, x1 - 4.0 - 4.0 * ADVANCE * size, baseline);
+        let inside = [middle, inside[1], x1 - 1.5, inside[3]];
+        same_box(look.drawn_in(inside, ground), date, &format!("{what}: /M"));
+
+        // The note, nine high and black, broken where the window's width says,
+        // and cut at its foot.
+        let (word, gap) = (4.0 * ADVANCE * 9.0, SPACE * 9.0);
+        let room = x1 - x0 - 8.0;
+        let fit = ((room + gap) / (word + gap)).floor();
+        let wide = fit * word + (fit - 1.0) * gap;
+        let mut lines = 0;
+        loop {
+            let baseline = foot - 4.0 - 0.85 * 9.0 - 1.15 * 9.0 * f64::from(lines);
+            // One the window's foot cuts is not whole enough to measure.
+            if baseline < y0 + 1.5 {
+                break;
+            }
+            let below = (baseline - 1.0).max(y0 + 1.5);
+            let within = [x0 + 1.5, below, x1 - 1.5, baseline + 7.0];
+            let run = [
+                x0 + 4.0,
+                baseline,
+                x0 + 4.0 + wide - (ADVANCE - WEDGE.0) * 9.0,
+                baseline + WEDGE.1 * 9.0,
+            ];
+            let what = format!("{what}: line {lines}");
+            same_box(look.drawn_in(within, WHITE), run, &what);
+            assert!(
+                near(look.at(run[0] + 1.5, baseline + 1.5), [0; 3], 1),
+                "{what}"
+            );
+            lines += 1;
+        }
+        assert!(
+            (0..240).all(|x| look.at(f64::from(x), y0 - 0.5) == WHITE),
+            "{what}: the note is cut at the window"
+        );
+    }
+
+    // A date string is written out in its own zone, and one that has no room
+    // beside the title is left out.
+    let rect = [20.0, 20.0, 200.0, 130.0];
+    let dated = |modified: &str| window(rect, "", &format!("/T (AAA) /M ({modified})")).content;
+    assert_eq!(dated("D:20260131093015-08'00'"), dated("2026-01-31 09:30"));
+    assert_ne!(dated("D:20260131093015Z"), dated(""));
+    assert_eq!(dated(&"A".repeat(26)), dated(""), "there is no room for it");
+}
+
+fn a_redaction_is_marked() {
+    let marked = |rect: [f64; 4], entries: &str| {
+        let [x0, y0, x1, y1] = rect;
+        let text =
+            format!("<< /Type /Annot /Subtype /Redact /Rect [{x0} {y0} {x1} {y1}] {entries} >>");
+        let look = Look::alone(SHEET, &[], &text);
+        assert_eq!(look.bbox, rect, "{entries}: it is sized by /Rect");
+        look
+    };
+    // The corners of a region, the lower left of its text first and then
+    // counter-clockwise: all of /Rect; and quads, one of them turned.
+    let level = [(30.0, 80.0), (130.0, 80.0), (130.0, 100.0), (30.0, 100.0)];
+    let turned = [(60.0, 20.0), (100.0, 50.0), (88.0, 66.0), (48.0, 36.0)];
+    let whole = [(20.0, 10.0), (140.0, 10.0), (140.0, 110.0), (20.0, 110.0)];
+    let quad = |[ll, lr, ur, ul]: [(f64, f64); 4]| {
+        [ul, ur, ll, lr].map(|(x, y)| format!("{x} {y}")).join(" ")
+    };
+    let quads = format!("/QuadPoints [{} {}]", quad(level), quad(turned));
+    let cases = [
+        (String::new(), vec![whole], [0.85, 0.10, 0.10]),
+        (
+            format!("{quads} /C [0 0.3 0.8] /IC [0 0 0] /OverlayText (AAA)"),
+            vec![level, turned],
+            [0.0, 0.3, 0.8],
+        ),
+    ];
+    for (entries, regions, ink) in cases {
+        let look = marked([20.0, 10.0, 140.0, 110.0], &entries);
+        let ink = bytes(ink);
+        for corners in &regions {
+            let what = format!("{corners:?} {entries}");
+            let centre = corners
+                .iter()
+                .fold((0.0, 0.0), |at, c| (at.0 + c.0 / 4.0, at.1 + c.1 / 4.0));
+            // From the middle of each edge inwards: a unit of ink, and what is
+            // under the mark; and outwards, nothing.
+            for (from, to) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+                let middle = ((from.0 + to.0) / 2.0, (from.1 + to.1) / 2.0);
+                let (dx, dy) = (centre.0 - middle.0, centre.1 - middle.1);
+                let away = (dx * dx + dy * dy).sqrt();
+                let inwards =
+                    |by: f64| look.at(middle.0 + dx / away * by, middle.1 + dy / away * by);
+                assert!(near(inwards(0.5), ink, 2), "{what}: its edge");
+                assert_eq!(inwards(2.0), WHITE, "{what}: what is marked is read");
+                assert_eq!(inwards(-0.5), WHITE, "{what}: no wider than its region");
+            }
+            // Both diagonals, half as thick, and nothing between them.
+            for corner in corners {
+                for part in [0.25, 0.5, 0.75] {
+                    let at = (
+                        corner.0 + (centre.0 - corner.0) * part,
+                        corner.1 + (centre.1 - corner.1) * part,
+                    );
+                    assert_ne!(look.at(at.0, at.1), WHITE, "{what}: crossed at {at:?}");
+                }
+            }
+        }
+    }
+    let faint = marked([20.0, 10.0, 140.0, 110.0], "/C [0 0 1] /CA 0.5");
+    assert!(near(faint.at(20.5, 60.0), [127, 127, 255], 1), "/CA");
+}
+
+fn a_redaction_leaves_its_overlay() {
+    let rect = [20.0, 20.0, 120.0, 60.0];
+    let ground = bytes([0.1, 0.1, 0.3]);
+    let ink = bytes([1.0, 1.0, 0.0]);
+    // The fill is the region and nothing else, and /Q says where the text is.
+    for (quadding, offset) in [("", 0.0), ("/Q 1", 0.5), ("/Q 2", 1.0)] {
+        let look = left_by(
+            rect,
+            &[],
+            &format!(
+                "/IC [0.1 0.1 0.3] /OverlayText (AAA) /DA (/Cv 10 Tf 1 1 0 rg) {quadding} /CA 0.4"
+            ),
+        );
+        let what = format!("an overlay {quadding}");
+        same_box(look.drawn_in([0.0, 0.0, 240.0, 140.0], WHITE), rect, &what);
+        assert_eq!(
+            look.at(20.5, 20.5),
+            ground,
+            "{what} is as opaque as the page"
+        );
+        let x = 20.0 + offset * (100.0 - 3.0 * ADVANCE * 10.0);
+        let run = run_of(3, 10.0, x, 60.0 - 8.5);
+        same_box(look.drawn_in(rect, ground), run, &what);
+        assert!(near(look.at(run[0] + 1.5, run[1] + 1.5), ink, 1), "{what}");
+    }
+
+    // With no /DA of its own the text is in the form's face, as large as fits
+    // and in the colour that shows on the fill.
+    for (fill, ground, shows) in [
+        ("/IC [0.1 0.1 0.3]", [0.1, 0.1, 0.3], [1.0; 3]),
+        ("/IC [1 1 0]", [1.0, 1.0, 0.0], [0.0; 3]),
+        ("", [1.0; 3], [0.0; 3]),
+    ] {
+        let look = left_by(rect, &[], &format!("{fill} /OverlayText (AAA)"));
+        let run = run_of(3, 12.0, 20.0, 60.0 - 0.85 * 12.0);
+        let what = format!("an overlay {fill}");
+        same_box(look.drawn_in(rect, bytes(ground)), run, &what);
+        let shown = look.at(run[0] + 1.5, run[1] + 1.5);
+        assert!(near(shown, bytes(shows), 1), "{what}: {shown:?}");
+    }
+
+    // Each quad is a region of its own, its text along its own baseline.
+    let quads = "/QuadPoints [30 100 130 100 30 80 130 80 48 36 88 66 60 20 100 50]";
+    let look = left_by(
+        [20.0, 10.0, 140.0, 110.0],
+        &[],
+        &format!("{quads} /IC [0.1 0.1 0.3] /OverlayText (AAA) /DA (/Cv 10 Tf 1 1 0 rg)"),
+    );
+    for letter in 0..3 {
+        // A point of the letter, and one of the gap after it, in the region's
+        // frame: along its foot, and up.
+        let pen = ADVANCE * 10.0 * f64::from(letter);
+        for (along, up, want) in [(pen + 1.5, 1.5, ink), (pen + 6.0, 1.5, ground)] {
+            let level = look.at(30.0 + along, 80.0 + 20.0 - 8.5 + up);
+            assert!(near(level, want, 1), "letter {letter}: {level:?}");
+            let up = 20.0 - 8.5 + up;
+            let turned = look.at(60.0 + 0.8 * along - 0.6 * up, 20.0 + 0.6 * along + 0.8 * up);
+            assert!(near(turned, want, 1), "letter {letter}, turned: {turned:?}");
+        }
+    }
+    assert_eq!(look.at(30.0, 40.0), WHITE, "between its regions, the page");
+    assert_eq!(look.at(85.0, 30.0), WHITE, "between its regions, the page");
+
+    // Repeated: as many on a line as go, a space between, and lines until the
+    // region is full.
+    let look = left_by(
+        rect,
+        &[],
+        "/IC [0.1 0.1 0.3] /OverlayText (AA) /DA (/Cv 10 Tf 1 1 0 rg) /Repeat true",
+    );
+    let (word, gap) = (2.0 * ADVANCE * 10.0, SPACE * 10.0);
+    let fit = ((100.0 + gap) / (word + gap)).floor();
+    for line in 0..3 {
+        let baseline = 60.0 - 8.5 - 11.5 * f64::from(line);
+        let run = [
+            20.0,
+            baseline,
+            20.0 + fit * (word + gap) - gap - (ADVANCE - WEDGE.0) * 10.0,
+            baseline + WEDGE.1 * 10.0,
+        ];
+        let within = [20.0, baseline - 1.0, 120.0, baseline + 8.0];
+        same_box(look.drawn_in(within, ground), run, &format!("line {line}"));
+        for word_at in 0..fit as u32 {
+            let x = 20.0 + f64::from(word_at) * (word + gap);
+            assert!(near(look.at(x + 1.5, baseline + 1.5), ink, 1));
+            assert_eq!(look.at(x + word + 1.0, baseline + 1.5), ground);
+        }
+    }
+    // The fourth begins inside the region, and is cut where the region ends.
+    assert!(near(look.at(21.5, 20.5), ink, 1));
+    assert_eq!(look.at(21.5, 19.5), WHITE);
+
+    // No size is the largest whole one at which every line fits: over forty by
+    // twenty, two words go on one line at nine, and at ten want a second that
+    // there is no room for.
+    let look = left_by(
+        [20.0, 20.0, 60.0, 40.0],
+        &[],
+        "/OverlayText (AAA AAA) /DA (/Cv 0 Tf 0 0 1 rg)",
+    );
+    let run = [
+        20.0,
+        40.0 - 0.85 * 9.0,
+        20.0 + (6.0 * ADVANCE + SPACE - (ADVANCE - WEDGE.0)) * 9.0,
+        40.0 - 0.15 * 9.0 - (0.7 - WEDGE.1) * 9.0,
+    ];
+    same_box(
+        look.drawn_in([0.0, 0.0, 240.0, 140.0], WHITE),
+        run,
+        "at nine",
+    );
+
+    // /RO, its origin at the lower left of /Rect, before every other entry.
+    let form = stream_object(
+        "/Type /XObject /Subtype /Form /BBox [0 0 30 10]",
+        b"0 0.4 0.2 rg 0 0 60 10 re f",
+    );
+    let look = left_by(
+        rect,
+        &[form],
+        &format!("/RO {FIRST_OBJECT} 0 R /IC [0 0 0] /OverlayText (AAA)"),
+    );
+    let drawn = look.drawn_in([0.0, 0.0, 240.0, 140.0], WHITE);
+    same_box(drawn, [20.0, 20.0, 50.0, 30.0], "/RO");
+    assert_eq!(look.at(35.0, 25.0), bytes([0.0, 0.4, 0.2]));
+}
+
+fn a_watermark_lies_along_the_diagonal() {
+    let marked = |rect: [f64; 4], entries: &str| {
+        let [x0, y0, x1, y1] = rect;
+        let text = format!(
+            "<< /Type /Annot /Subtype /Watermark /Rect [{x0} {y0} {x1} {y1}] \
+             /DA (/Cv 5 Tf 0 1 0 rg) {entries} >>"
+        );
+        let look = Look::alone(SHEET, &[], &text);
+        assert_eq!(look.bbox, rect, "{entries}: it is sized by /Rect");
+        look
+    };
+    // (the rectangle, /Contents, how many letters each of its lines has)
+    let cases: [([f64; 4], &str, &[usize]); 3] = [
+        ([10.0, 10.0, 130.0, 100.0], "AAAA", &[4]),
+        ([20.0, 5.0, 70.0, 135.0], "\\n AAAAA", &[5]),
+        ([5.0, 40.0, 235.0, 120.0], "AA\\rAAAA\\nA", &[2, 4, 1]),
+    ];
+    for (rect, contents, lines) in cases {
+        let [x0, y0, x1, y1] = rect;
+        let look = marked(rect, &format!("/Contents ({contents})"));
+        let (width, height) = (x1 - x0, y1 - y0);
+        let diagonal = (width * width + height * height).sqrt();
+        let (cos, sin) = (width / diagonal, height / diagonal);
+        // The lines' rectangle, in sizes, and the size at which it goes in.
+        let longest = lines.iter().copied().max().unwrap_or(0) as f64;
+        let wide = longest * ADVANCE;
+        let high = 0.85 + 1.15 * (lines.len() as f64 - 1.0) + 0.25;
+        let size = (width / (wide * cos + high * sin)).min(height / (wide * sin + high * cos));
+        let at = |along: f64, down: f64| {
+            let (along, up) = ((along - wide / 2.0) * size, (high / 2.0 - down) * size);
+            (
+                (x0 + x1) / 2.0 + cos * along - sin * up,
+                (y0 + y1) / 2.0 + sin * along + cos * up,
+            )
+        };
+        let what = format!("{contents:?} in {rect:?}");
+        for along in [0.0, wide] {
+            for down in [0.0, high] {
+                let (x, y) = at(along, down);
+                assert!(
+                    x > x0 - 1e-6 && x < x1 + 1e-6 && y > y0 - 1e-6 && y < y1 + 1e-6,
+                    "{what}: the words' rectangle is inside /Rect"
+                );
+            }
+        }
+
+        let grey = bytes([0.75; 3]);
+        let mut bounds = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
+        for (index, &letters) in lines.iter().enumerate() {
+            let baseline = 0.85 + 1.15 * index as f64;
+            let start = (wide - letters as f64 * ADVANCE) / 2.0;
+            for letter in 0..letters {
+                let pen = start + letter as f64 * ADVANCE;
+                let inside = at(pen + 0.15, baseline - 0.15);
+                assert!(
+                    near(look.at(inside.0, inside.1), grey, 1),
+                    "{what}: a letter"
+                );
+                let under = at(pen + 0.15, baseline + 0.12);
+                assert_eq!(look.at(under.0, under.1), WHITE, "{what}: its foot");
+                // The wedge's outline: its foot, its back, and the curve from
+                // the one to the other by way of its upper right.
+                for step in 0..=16 {
+                    let t = f64::from(step) / 16.0;
+                    let (u, v) = (1.0 - t, t);
+                    let x = WEDGE.0 * (u * u + 2.0 * u * v);
+                    let y = WEDGE.1 * (v * v + 2.0 * u * v);
+                    for (x, y) in [(x, y), (0.0, y), (x, 0.0)] {
+                        let (x, y) = at(pen + x, baseline - y);
+                        bounds = [
+                            bounds[0].min(x),
+                            bounds[1].min(y),
+                            bounds[2].max(x),
+                            bounds[3].max(y),
+                        ];
+                    }
+                }
+            }
+        }
+        same_box(
+            look.drawn_in([0.0, 0.0, 240.0, 140.0], WHITE),
+            bounds,
+            &what,
+        );
+    }
+
+    // /C is its ink, /CA how strong it is, and /FixedPrint says where a printer
+    // puts it and not what it looks like.
+    let rect = [10.0, 10.0, 130.0, 100.0];
+    let look = marked(rect, "/Contents (A) /C [0 0 1] /CA 0.5");
+    assert!(look
+        .pixels(rect)
+        .iter()
+        .any(|(_, colour)| near(*colour, [127, 127, 255], 1)));
+    assert_eq!(
+        marked(rect, "/Contents (AAAA)").content,
+        marked(
+            rect,
+            "/Contents (AAAA) /FixedPrint << /Type /FixedPrint /H 0.5 /V 0.5 >>"
+        )
+        .content
+    );
 }

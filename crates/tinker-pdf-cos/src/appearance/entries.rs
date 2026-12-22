@@ -7,9 +7,19 @@ use crate::resolve::Resolve;
 
 use super::paint::Point;
 
+/// An annotation's `/Rect` (12.5.2), or `None` where nothing can be drawn in
+/// it ([`drawable`]).
 pub(super) fn rect_of(doc: &dyn Resolve, dict: &Dict) -> Option<Rect> {
     let value = doc.resolve_key(dict, doc.intern(b"Rect"));
-    let rect = value.as_array().and_then(Rect::from_array)?;
+    value
+        .as_array()
+        .and_then(Rect::from_array)
+        .and_then(drawable)
+}
+
+/// `rect`, where an appearance can be its size: it encloses something, and its
+/// corners are finite numbers within [`MAX_NUMBER`].
+pub(super) fn drawable(rect: Rect) -> Option<Rect> {
     let sane = [rect.x0, rect.y0, rect.x1, rect.y1].into_iter().all(sane);
     (sane && !rect.is_empty()).then_some(rect)
 }
@@ -100,6 +110,26 @@ pub(super) fn name_of(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Vec<u
         .and_then(|name| doc.name_bytes(name))
         .map(|name| Some(name.to_vec()))
         .ok_or(Malformed)
+}
+
+/// A text string entry (7.9.2.2), decoded: absent or null is `Ok(None)`, and
+/// anything but a string is [`Malformed`].
+pub(super) fn text_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<String> {
+    let value = doc.resolve_key(dict, doc.intern(key));
+    if value.is_null() {
+        return Ok(None);
+    }
+    let string = value.as_string().ok_or(Malformed)?;
+    Ok(Some(crate::decode_text_string(&string.bytes)))
+}
+
+/// A boolean entry, false when it is absent; [`Malformed`] for anything else.
+pub(super) fn flag_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Result<bool, Malformed> {
+    match *doc.resolve_key(dict, doc.intern(key)) {
+        Object::Null => Ok(false),
+        Object::Bool(value) => Ok(value),
+        _ => Err(Malformed),
+    }
 }
 
 /// An annotation colour entry (12.5.2 `/C`, and `/IC`): grey, RGB or CMYK,

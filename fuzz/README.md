@@ -9,7 +9,7 @@ Policy: [`docs/verification.md`](../docs/verification.md). Among them:
 | `cos_document` | The whole file parser: every rung of the leniency ladder, then the page tree and every stream |
 | `cos_object` | The object grammar of 7.3 alone, with no file around it |
 | `cos_syntax` | Whole files a generator writes from a model (`src/cos.rs`): every object type of 7.3, each token spelled one of the ways the clause allows, in one to four sections — tables, cross-reference streams and object streams, updates that redefine, free and reuse objects, `/Length` direct or indirect, honest or lying. **Structure-aware**: the input is read as choices, so a mutation changes a decision rather than breaking the syntax, and because the target knows what it wrote it asserts the reader read it back — every object as written, a clean file on `Trust` with no warning and no structure-tier defect, and a lying length recovered wherever 7.3.8.2 leaves it recoverable |
-| `annotation_appearance` | Appearance synthesis (12.5.5, 12.5.6) for one annotation dictionary parsed from the bytes, against a fixed form whose `/DR` holds four fonts so `/DA` reaches every free text branch: what is written must stay bounded by the input and lex with no leniency |
+| `annotation_appearance` | Appearance synthesis (12.5.5, 12.5.6) for one annotation dictionary parsed from the bytes, and the overlay a redaction with its entries leaves, against a fixed form whose `/DR` holds four fonts so `/DA` reaches every free text branch: what is written must stay bounded by the input and lex with no leniency |
 | `inflate` | Own inflate, including truncated and corrupt streams |
 | `lzw` | LZW with and without early change |
 | `jpeg` | Baseline JPEG: Huffman tables, restarts, sampling factors |
@@ -170,6 +170,7 @@ account for:
 
 | Target | Seeds come from |
 | --- | --- |
+| `annotation_appearance` | Hand-written annotation dictionaries, one or more of each subtype that is drawn |
 | `ascii_filters` | Hand-written hex, ASCII85 and RunLength streams, plus rows shaped for a PNG-Up predictor |
 | `ccitt` | `ccitt.rs`'s own `pack` fixtures, behind the two control bytes the target reads first |
 | `cff` | `cff.rs`'s own fixtures — the same bytes, built by the tests so the two cannot drift, and rewritten by `cargo test -p tinker-pdf-font write_the_fuzz_seeds -- --ignored`: a three-glyph program, a format 0 charset with an encoding supplement and a string INDEX name, the same font with a format 2 charset, and a CID-keyed font with `ROS`, an FDArray and a format 3 FDSelect |

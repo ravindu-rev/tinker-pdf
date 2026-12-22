@@ -25,7 +25,8 @@ use tinker_pdf::{
     Bitmap, Document, DocumentBuilder, ImageData, RenderOptions, RenderWarning, SvgOptions,
     SvgWarning, WordBoxOptions, WriteMode, WriteOptions,
 };
-use tinker_pdf_cos::{Dict, FormXObject, ObjRef, StampPlacement};
+use tinker_pdf_cos::appearance::redaction_overlay;
+use tinker_pdf_cos::{Dict, FormXObject, ObjRef, Rect, StampPlacement};
 
 mod cbz_support;
 mod golden_support;
@@ -108,6 +109,16 @@ const SURFACES: &[Surface] = &[
             draw: icon_looks,
             // About half of what the page paints, 8 447 pixels.
             least_ink: 4200,
+        },
+    },
+    Surface {
+        name: "window-looks",
+        clause: "ISO 32000-2 12.5.6.14, 12.5.6.22, 12.5.6.23; annotation-looks.md, \
+                 Pop-up windows, Watermarks, Redactions",
+        golden: Kind::Raster {
+            draw: window_looks,
+            // About half of what the page paints, 6 395 pixels.
+            least_ink: 3200,
         },
     },
     Surface {
@@ -200,6 +211,7 @@ const UNREVIEWED: &[&str] = &[
     "annotation-appearances",
     "stamp-looks",
     "icon-looks",
+    "window-looks",
     "visible-signature",
     "epub-page",
     "html-page",
@@ -395,6 +407,53 @@ fn icon_looks() -> Bitmap {
     }
     let name = "icon looks";
     drawn(name, &annotated(name, (182.0, 118.0), &[], &annotations))
+}
+
+/// A pop-up's window over the note it opens for; two marks for redaction, one
+/// of them turned; what two redactions leave, a line of text over the fill and
+/// a text repeated until its region is full; and two watermarks. A pop-up has
+/// no appearance of its own (12.5.6.14) and what a redaction leaves is the
+/// page's, so both are stamped on it.
+fn window_looks() -> Bitmap {
+    let objects = [
+        "<< /Type /Annot /Subtype /Text /Rect [0 0 9 9] /T (Ada) /M (D:20260131) \
+         /Contents (The sum of the last row is not the total) >>",
+        "<< /Type /Annot /Subtype /Popup /Rect [2 62 106 118] /Parent 7 0 R >>",
+        "<< /Subtype /Redact /Rect [2 34 62 58] /QuadPoints [2 58 62 58 2 47 62 47 \
+         2 45 42 45 2 34 42 34] /IC [0 0 0] /OverlayText (Gone) >>",
+        "<< /Subtype /Redact /Rect [66 34 122 58] /IC [0.85 0.85 0.9] /OverlayText (b 6) \
+         /Repeat true /DA (/Cv 8 Tf 0.6 0 0 rg) >>",
+        "<< /Type /Annot /Subtype /Redact /Rect [110 62 178 118] /QuadPoints [110 118 178 118 \
+         110 104 178 104 115 80 163 98 120 66 168 84] >>",
+        "<< /Type /Annot /Subtype /Watermark /Rect [126 2 178 60] /Contents (DRAFT) >>",
+        "<< /Type /Annot /Subtype /Watermark /Rect [2 2 122 31] /C [0.6 0.7 0.95] \
+         /Contents (Not for\\nprint) >>",
+    ]
+    .map(|text| text.as_bytes().to_vec());
+    let file = page_file((180.0, 120.0), "/DA (/Cv 9 Tf 0 g)", &objects);
+    let document = edited("window looks", file, |editor| {
+        let popup = ObjRef::new(FIRST_OBJECT + 1, 0);
+        let mut left = vec![editor.add_popup_window(popup).expect("it has a window")];
+        for (num, rect) in [(2, [2.0, 34.0, 62.0, 58.0]), (3, [66.0, 34.0, 122.0, 58.0])] {
+            let [x0, y0, x1, y1] = rect;
+            let dict = unlooked(editor, FIRST_OBJECT + num);
+            let overlay = redaction_overlay(editor, &dict, Rect { x0, y0, x1, y1 })
+                .expect("it leaves an overlay");
+            let form = editor.allocate();
+            editor.put_stream(form, overlay);
+            left.push(form);
+        }
+        for form in left {
+            editor
+                .stamp(0, form, StampPlacement::Over)
+                .expect("it is on the page");
+        }
+        for num in 4..7 {
+            let dict = unlooked(editor, FIRST_OBJECT + num);
+            editor.add_annotation(0, dict).expect("it is added");
+        }
+    });
+    drawn("window looks", &document)
 }
 
 /// [`surface_support::visible_signature`]'s page, rendered with its widget.

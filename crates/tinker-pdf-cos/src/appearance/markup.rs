@@ -82,12 +82,34 @@ pub(super) fn ruled(
 /// along its baseline to the lower-right corner, the unit vector up its
 /// side towards the upper-left corner, its length and its height. `None`
 /// for a quad with no baseline or no height.
+#[derive(Clone, Copy)]
 pub(super) struct QuadFrame {
     pub(super) origin: Point,
     pub(super) along: Point,
     pub(super) up: Point,
     pub(super) length: f64,
     pub(super) height: f64,
+}
+
+impl QuadFrame {
+    /// The frame to write text in: the same region, its height measured a
+    /// quarter turn counter-clockwise from its baseline, as a font's is. In a
+    /// quad whose upper corners are given below its lower ones the text stands
+    /// on the edge that is the foot, rather than hanging mirrored from it.
+    pub(super) fn upright(self) -> Self {
+        let up = (0.0 - self.along.1, self.along.0 + 0.0);
+        if up.0 * self.up.0 + up.1 * self.up.1 > 0.0 {
+            return self;
+        }
+        Self {
+            origin: (
+                self.origin.0 + self.up.0 * self.height,
+                self.origin.1 + self.up.1 * self.height,
+            ),
+            up,
+            ..self
+        }
+    }
 }
 
 pub(super) fn quad_frame(quad: &[f64; 8]) -> Option<QuadFrame> {

@@ -907,6 +907,108 @@ fn an_image_stamp_is_added_with_its_look() {
     assert!(editor.get(added).is_none_or(|o| o.is_null()));
 }
 
+/// The dictionary `text` is, read as `doc` reads one.
+fn dictionary(doc: &CosDocument, text: &str) -> Dict {
+    let mut sink = crate::warn::WarningSink::new();
+    crate::parse::parse_object_at(text.as_bytes(), 0, doc.names_table(), &mut sink)
+        .object
+        .as_dict()
+        .cloned()
+        .expect("a dictionary")
+}
+
+/// 12.5.6.14: a pop-up "shall have no appearance stream", so adding one gives
+/// it none, and its window is a form of its own that leaves it as it was.
+#[test]
+fn a_popups_window_is_a_form_and_not_an_appearance() {
+    let doc = document(1);
+    let mut editor = DocumentEditor::new(doc.clone());
+    let note = "<< /Type /Annot /Subtype /Text /Rect [0 0 9 9] /T (Ada) /Contents (Hm) >>";
+    let note = editor
+        .add_annotation(0, dictionary(&doc, note))
+        .expect("the note is added");
+    let popup = format!(
+        "<< /Type /Annot /Subtype /Popup /Rect [10 10 110 70] /Parent {} 0 R >>",
+        note.num
+    );
+    let popup = editor
+        .add_annotation(0, dictionary(&doc, &popup))
+        .expect("the pop-up is added");
+    let held = |editor: &DocumentEditor, r: ObjRef| {
+        let object = editor.get(r).expect("an object");
+        object.as_dict().cloned().expect("a dictionary")
+    };
+    let before = held(&editor, popup);
+    assert!(!before.contains_key(editor.intern(b"AP")));
+
+    let window = editor.add_popup_window(popup).expect("it has a window");
+    assert_eq!(held(&editor, popup), before, "the pop-up is as it was");
+    let bbox = held(&editor, window)
+        .get_array(editor.intern(b"BBox"))
+        .and_then(Rect::from_array);
+    assert_eq!(
+        bbox,
+        Some(Rect {
+            x0: 10.0,
+            y0: 10.0,
+            x1: 110.0,
+            y1: 70.0
+        })
+    );
+    let content = editor.stream_bytes(window).expect("its content");
+    for shown in [&b"(Ada) Tj"[..], b"(Hm) Tj"] {
+        assert!(content.windows(shown.len()).any(|w| w == shown));
+    }
+
+    let next = editor.next;
+    let page = editor.page_ref(0).expect("a page");
+    let bare = editor.allocate();
+    editor.put(
+        bare,
+        Object::Dict(dictionary(&doc, "<< /Subtype /Popup /Rect [1 1 1 9] >>")),
+    );
+    for other in [note, page, window, bare, ObjRef { num: 900, gen: 0 }] {
+        assert_eq!(editor.add_popup_window(other), None, "{other:?}");
+    }
+    assert_eq!(editor.next, next + 1, "a refused window writes nothing");
+}
+
+/// 12.5.6.23: a redaction's normal appearance is its mark and its rollover
+/// one what is left when it is applied, which one that leaves its region bare
+/// does not have.
+#[test]
+fn a_redaction_is_given_its_mark_and_its_overlay() {
+    let doc = document(1);
+    let mut editor = DocumentEditor::new(doc.clone());
+    let mut looks = |entries: &str| {
+        let text = format!("<< /Subtype /Redact /Rect [10 10 60 30] {entries} >>");
+        let added = editor
+            .add_annotation(0, dictionary(&doc, &text))
+            .expect("it is added");
+        let object = editor.get(added).expect("the annotation");
+        let states = object
+            .as_dict()
+            .and_then(|d| d.get_dict(editor.intern(b"AP")))
+            .cloned()
+            .expect("its appearances");
+        [b"N", b"R", b"D"].map(|key| {
+            let form = states.get_ref(editor.intern(key))?;
+            editor
+                .stream_bytes(form)
+                .map(|data| String::from_utf8_lossy(&data).into_owned())
+        })
+    };
+    let [mark, overlay, down] = looks("/IC [0 0 1]");
+    assert!(mark.is_some_and(|mark| mark.starts_with("0.85 0.1 0.1 RG\n")));
+    assert_eq!(
+        overlay.as_deref(),
+        Some("0 0 1 rg\n10 10 m\n60 10 l\n60 30 l\n10 30 l\nh\nf\n")
+    );
+    assert_eq!(down, None);
+    let [mark, overlay, _] = looks("");
+    assert!(mark.is_some() && overlay.is_none());
+}
+
 #[test]
 fn an_annotation_is_given_an_appearance_stream() {
     let doc = document(1);

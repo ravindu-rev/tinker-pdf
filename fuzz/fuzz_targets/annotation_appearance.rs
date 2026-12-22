@@ -11,7 +11,10 @@
 //! whose interactive form's `/DR` holds a WinAnsi Helvetica as `/Helv`, a
 //! StandardEncoding one as `/Std`, a `/Differences` font as `/Dif` and a
 //! composite font as `/Cmp`, so a seed's `/DA` reaches every branch of the
-//! free text path. An input that is not a dictionary is skipped.
+//! free text path. An input that is not a dictionary is skipped. The same
+//! dictionary is handed to `redaction_overlay` with its `/Rect`, or one of this
+//! target's where it has none, as a caller applying a redaction does: what is
+//! left under a repeated text is as long as the region has room for.
 //!
 //! # What this target checks
 //!
@@ -19,8 +22,9 @@
 //! written:
 //!
 //! - **It is bounded by the input.** A squiggly underline is a constant
-//!   number of operators per quad however long the quad, and a free text
-//!   annotation's layout stops at its box and at `MAX_DECODED_STREAM`; a
+//!   number of operators per quad however long the quad, a free text
+//!   annotation's layout stops at its box and at `MAX_DECODED_STREAM`, and a
+//!   repeated overlay at 65 536 characters; a
 //!   path drawn a vertex per tooth, or a layout that ran on below the box,
 //!   is output that grows with a number in the input rather than with the
 //!   input, and fails here.
@@ -39,9 +43,11 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
+use tinker_pdf_cos::appearance::redaction_overlay;
 use tinker_pdf_cos::limits::MAX_DECODED_STREAM;
 use tinker_pdf_cos::{
-    parse_object_at, synthesize_appearance, CosDocument, Lexer, Object, TokenKind, WarningSink,
+    parse_object_at, synthesize_appearance, CosDocument, Lexer, Object, Rect, TokenKind,
+    WarningSink,
 };
 
 /// The one-page form every input is synthesised against.
@@ -115,22 +121,35 @@ fuzz_target!(|data: &[u8]| {
         let Object::Dict(annotation) = parsed.object else {
             return;
         };
-        let Some(stream) = synthesize_appearance(doc, &annotation) else {
-            return;
-        };
-        // A number is at most 309 digits, and an input byte buys a bounded
-        // number of them; a stream past this grew with a value, not a length.
-        let bound = MAX_DECODED_STREAM + 4096 + 4096 * data.len();
-        assert!(
-            stream.data.len() <= bound,
-            "{} bytes of appearance from {} of input",
-            stream.data.len(),
-            data.len()
-        );
-        assert!(
-            lexes_cleanly(&stream.data),
-            "the appearance does not lex cleanly: {}",
-            String::from_utf8_lossy(&stream.data)
-        );
+        let rect = doc
+            .resolve_key(&annotation, doc.intern(b"Rect"))
+            .as_array()
+            .and_then(Rect::from_array)
+            .unwrap_or(Rect {
+                x0: 10.0,
+                y0: 10.0,
+                x1: 190.0,
+                y1: 90.0,
+            });
+        let drawn = [
+            synthesize_appearance(doc, &annotation),
+            redaction_overlay(doc, &annotation, rect),
+        ];
+        for stream in drawn.into_iter().flatten() {
+            // A number is at most 309 digits, and an input byte buys a bounded
+            // number of them; a stream past this grew with a value, not a length.
+            let bound = MAX_DECODED_STREAM + 4096 + 4096 * data.len();
+            assert!(
+                stream.data.len() <= bound,
+                "{} bytes of appearance from {} of input",
+                stream.data.len(),
+                data.len()
+            );
+            assert!(
+                lexes_cleanly(&stream.data),
+                "the appearance does not lex cleanly: {}",
+                String::from_utf8_lossy(&stream.data)
+            );
+        }
     });
 });

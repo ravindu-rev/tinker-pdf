@@ -1,13 +1,32 @@
 //! Text in an appearance: the font a `/DA` names, the bytes that font draws
-//! each character with, and the lines a box breaks it into.
+//! each character with, the lines a box breaks it into, and writing them.
 
-use crate::object::Object;
+use std::collections::HashMap;
+
+use crate::object::{Dict, Object};
+use crate::pages::Rect;
 use crate::resolve::Resolve;
 use tinker_pdf_unicode::grapheme::Units;
 use tinker_pdf_unicode::uax14::{self, Opportunity, Tailoring};
 use tinker_pdf_unicode::unicode::{line_break_class, Class};
 
-use super::entries::sane;
+use super::entries::{sane, Malformed};
+use super::paint::op;
+
+/// How far below the top of a box its first baseline is, in sizes.
+pub(super) const RISE: f64 = 0.85;
+/// How far one baseline is below the last, in sizes.
+pub(super) const LEADING: f64 = 1.15;
+/// How far below the last baseline a line's descenders reach, in sizes.
+const FALL: f64 = 0.25;
+/// How high a capital stands, in sizes: what centres one line in a bar.
+pub(super) const CAPITAL: f64 = 0.72;
+
+/// How high `count` lines set at a size of one are, from the top of the first
+/// to the foot of the last.
+pub(super) fn height_of(count: usize) -> f64 {
+    RISE + LEADING * (count as f64 - 1.0) + FALL
+}
 
 /// What a `/DA` string says (12.7.3.3): the font resource's name, its size
 /// (zero asks for one to be chosen), and the colour its `g`, `rg` or `k`
@@ -140,25 +159,265 @@ pub(super) fn default_appearance(da: &[u8]) -> Option<DefaultAppearance> {
     })
 }
 
-/// The font a `/DA` names, from the interactive form's `/DR` (12.7.3.3):
-/// the entry as `/DR` holds it — a reference, or a dictionary written
-/// inline — for the appearance's own `/Resources`, and the font as read.
-///
-/// Only a simple font with a byte per glyph — Type 1 or TrueType — is taken,
-/// because a character is written here as one byte, the way a field's value
-/// is (`fill::escape`); a composite or Type 3 font is refused.
-pub(super) fn form_font(doc: &dyn Resolve, name: &[u8]) -> Option<(Object, crate::font::Font)> {
+/// A font an appearance's text is set in: the resource its content names, the
+/// font as read, and the byte each character is written as.
+pub(super) struct Typeface {
+    /// The name the content selects the font by.
+    pub(super) name: Vec<u8>,
+    /// The font as the appearance's own `/Resources` carry it: as `/DR` holds
+    /// it, a reference or a dictionary written inline, or a dictionary of this
+    /// module's.
+    pub(super) resource: Object,
+    font: crate::font::Font,
+    pub(super) codes: HashMap<char, u8>,
+}
+
+impl Typeface {
+    fn new(name: &[u8], resource: Object, font: crate::font::Font) -> Self {
+        Self {
+            name: name.to_vec(),
+            resource,
+            codes: codes_of(&font),
+            font,
+        }
+    }
+
+    /// The font `name` is in the interactive form's `/DR` (12.7.3.3).
+    ///
+    /// Only a simple font with a byte per glyph — Type 1 or TrueType — is
+    /// taken, because a character is written here as one byte, the way a
+    /// field's value is (`fill::escape`); a composite or Type 3 font is
+    /// refused.
+    pub(super) fn of_form(doc: &dyn Resolve, name: &[u8]) -> Option<Self> {
+        let resource = form_font(doc, name)?;
+        let dict = doc.resolve(&resource).as_dict()?.clone();
+        let font = crate::font::read_in(doc, &dict);
+        let simple = matches!(
+            font.kind(),
+            crate::font::FontKind::Type1 | crate::font::FontKind::TrueType
+        );
+        simple.then(|| Self::new(name, resource, font))
+    }
+
+    /// Helvetica in WinAnsiEncoding, one of the fourteen fonts a reader has
+    /// (9.6.2.2), as a dictionary of the appearance's own.
+    fn helvetica(doc: &dyn Resolve) -> Self {
+        let mut dict = Dict::new();
+        for (key, value) in [
+            (b"Type".as_slice(), b"Font".as_slice()),
+            (b"Subtype", b"Type1"),
+            (b"BaseFont", b"Helvetica"),
+            (b"Encoding", b"WinAnsiEncoding"),
+        ] {
+            dict.insert(doc.intern(key), Object::Name(doc.intern(value)));
+        }
+        let font = crate::font::read_in(doc, &dict);
+        Self::new(b"Helv", Object::Dict(dict), font)
+    }
+
+    /// Whether the font has a byte for every character of `text` that is drawn:
+    /// a line break is not.
+    pub(super) fn draws(&self, text: &str) -> bool {
+        text.chars()
+            .all(|c| is_line_break(c) || self.codes.contains_key(&c))
+    }
+
+    /// How wide each character is at `size`, by the width of the byte it is
+    /// written as.
+    pub(super) fn advance_at(&self, size: f64) -> impl Fn(char) -> f64 + '_ {
+        move |c| {
+            self.codes.get(&c).map_or(0.0, |code| {
+                self.font.width_of(u32::from(*code)).0 * size / 1000.0
+            })
+        }
+    }
+
+    /// How wide `line` is at `size`.
+    pub(super) fn width_at(&self, line: &str, size: f64) -> f64 {
+        line.chars().map(self.advance_at(size)).sum()
+    }
+}
+
+/// The entry `name` has in the interactive form's `/DR` `/Font`, as it stands
+/// there: a reference, or a dictionary written inline.
+fn form_font(doc: &dyn Resolve, name: &[u8]) -> Option<Object> {
     let form = crate::form::acro_form_in(doc)?;
     let resources = doc.resolve_key(&form, doc.intern(b"DR"));
     let fonts = doc.resolve_key(resources.as_dict()?, doc.intern(b"Font"));
     let entry = fonts.as_dict()?.get(doc.intern(name))?.clone();
-    let dict = doc.resolve(&entry).as_dict()?.clone();
-    let font = crate::font::read_in(doc, &dict);
-    let simple = matches!(
-        font.kind(),
-        crate::font::FontKind::Type1 | crate::font::FontKind::TrueType
-    );
-    simple.then_some((entry, font))
+    Some(entry)
+}
+
+/// What a look's text is set in (`docs/design/annotation-looks.md`, Text).
+pub(super) struct Style {
+    pub(super) face: Typeface,
+    /// The size the annotation's `/DA` sets, zero where it leaves one to be
+    /// chosen and where there is none.
+    pub(super) size: f64,
+    /// The colour the annotation's `/DA` sets, or `None` where it has none.
+    pub(super) color: Option<[f64; 3]>,
+}
+
+/// The style of a look's text: `annotation`'s `/DA`, or the face alone of the
+/// interactive form's own where it has none (12.7.2), and Helvetica where
+/// neither names a font the form's `/DR` holds. The form's size and colour are
+/// for its fields, whose boxes and grounds the look does not have.
+///
+/// `None` for a `/DA` of the annotation's that is not one ([`Malformed`]), and
+/// for a font [`Typeface::of_form`] refuses.
+pub(super) fn style_of(doc: &dyn Resolve, annotation: &Dict) -> Option<Style> {
+    let key = doc.intern(b"DA");
+    let own = doc.resolve_key(annotation, key);
+    let own = if own.is_null() {
+        None
+    } else {
+        Some(default_appearance(&own.as_string()?.bytes)?)
+    };
+    let named = match &own {
+        Some(da) => Some(da.font.clone()),
+        // One of the form's that does not read is not the annotation's to be
+        // judged by: it names nothing.
+        None => crate::form::acro_form_in(doc)
+            .and_then(|form| doc.resolve_key(&form, key).as_string().cloned())
+            .and_then(|da| default_appearance(&da.bytes))
+            .map(|da| da.font),
+    };
+    let face = match named.filter(|name| form_font(doc, name).is_some()) {
+        Some(name) => Typeface::of_form(doc, &name)?,
+        None => Typeface::helvetica(doc),
+    };
+    Some(Style {
+        face,
+        size: own.as_ref().map_or(0.0, |da| da.size),
+        color: own.map(|da| da.color),
+    })
+}
+
+/// Which side of its box a line keeps to: 12.7.3.3's `/Q`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Quadding {
+    Left,
+    Centred,
+    Right,
+}
+
+impl Quadding {
+    /// An annotation's `/Q`, the left where it has none; [`Malformed`] for
+    /// anything but 0, 1 or 2.
+    pub(super) fn of(doc: &dyn Resolve, annotation: &Dict) -> Result<Self, Malformed> {
+        match doc.resolve_key(annotation, doc.intern(b"Q")).as_ref() {
+            Object::Null | Object::Int(0) => Ok(Self::Left),
+            Object::Int(1) => Ok(Self::Centred),
+            Object::Int(2) => Ok(Self::Right),
+            _ => Err(Malformed),
+        }
+    }
+}
+
+/// Lines of text in one face, at one size and in one colour, against one side
+/// of their box.
+pub(super) struct Setting<'f> {
+    pub(super) face: &'f Typeface,
+    pub(super) size: f64,
+    pub(super) color: [f64; 3],
+    pub(super) quadding: Quadding,
+}
+
+impl Setting<'_> {
+    /// Writes a text object of the lines `lines` hands over, each below the
+    /// last from the top of `frame`: the first baseline [`RISE`] of the size
+    /// down, and each [`LEADING`] of it below the one before.
+    ///
+    /// A line that begins below `frame` is not written, and no more are asked
+    /// for, so none of what follows is laid out; and an appearance longer than
+    /// any stream this crate decodes is not one its own reader could draw
+    /// (`MAX_DECODED_STREAM`).
+    pub(super) fn write(
+        &self,
+        out: &mut Vec<u8>,
+        frame: Rect,
+        lines: impl FnOnce(&mut dyn FnMut(&str) -> bool),
+    ) {
+        let size = self.size;
+        out.extend_from_slice(b"BT\n");
+        // Escaped as the resource key is (7.3.5), so the two still name one
+        // font when the name holds a delimiter.
+        crate::write::write_name(out, &self.face.name);
+        out.push(b' ');
+        op(out, &[size], b"Tf");
+        op(out, &self.color, b"rg");
+        // The leading is said once, and each line after the first moves by
+        // it (`T*`) and by how far its start is from the last one's — so a
+        // line costs its text and at most one more number, rather than the
+        // whole matrix again.
+        let leading = size * LEADING;
+        op(out, &[leading], b"TL");
+        let mut index = 0usize;
+        let mut previous: Option<f64> = None;
+        lines(&mut |line: &str| {
+            let y = frame.y1 - size * RISE - index as f64 * leading;
+            if y + size < frame.y0 || out.len() > crate::limits::MAX_DECODED_STREAM {
+                return false;
+            }
+            let room = frame.x1 - frame.x0;
+            let width = self.face.width_at(line, size);
+            let x = match self.quadding {
+                Quadding::Centred => frame.x0 + (room - width) / 2.0,
+                Quadding::Right => frame.x1 - width,
+                Quadding::Left => frame.x0,
+            };
+            match previous {
+                None => op(out, &[1.0, 0.0, 0.0, 1.0, x, y], b"Tm"),
+                Some(last) if (x - last).abs() < 1e-9 => out.extend_from_slice(b"T*\n"),
+                Some(last) => {
+                    op(out, &[x - last, 0.0], b"Td");
+                    out.extend_from_slice(b"T*\n");
+                }
+            }
+            previous = Some(x);
+            index += 1;
+            shown_string(out, line, &self.face.codes);
+            true
+        });
+        out.extend_from_slice(b"ET\n");
+    }
+}
+
+/// The size text is set at in a box `height` high: `asked`, or, where that is
+/// zero (12.7.3.3), the largest whole size from twelve down to four at which
+/// every line fits, and four where none does. `lines` hands over the lines a
+/// size breaks the text into.
+///
+/// Lines fit when the last one's descenders are inside the box; the count
+/// stops at the first line that is not.
+pub(super) fn size_for(
+    asked: f64,
+    height: f64,
+    lines: impl Fn(f64, &mut dyn FnMut(&str) -> bool),
+) -> f64 {
+    if asked > 0.0 {
+        return asked;
+    }
+    let fits = |size: f64| {
+        let (mut count, mut fits) = (0usize, true);
+        lines(size, &mut |_| {
+            count += 1;
+            fits = size * height_of(count) <= height;
+            fits
+        });
+        fits
+    };
+    (4..=12u8)
+        .rev()
+        .map(f64::from)
+        .find(|size| fits(*size))
+        .unwrap_or(4.0)
+}
+
+/// Whether `text` holds a character that is neither a space nor a line break:
+/// with none, no line of it shows anything.
+pub(super) fn has_words(text: &str) -> bool {
+    text.chars().any(|c| c != ' ' && !is_line_break(c))
 }
 
 /// Breaks text into the lines a box `width` wide holds (12.7.3.3's multiline
@@ -353,8 +612,8 @@ impl<'t> Opportunities<'t> {
 /// whose glyph its encoding — and its `/ToUnicode`, where it has one — says
 /// is that character ([`crate::font::Font::char_drawn_by`]). Empty for a
 /// symbolic font.
-pub(super) fn codes_of(font: &crate::font::Font) -> std::collections::HashMap<char, u8> {
-    let mut codes = std::collections::HashMap::new();
+fn codes_of(font: &crate::font::Font) -> HashMap<char, u8> {
+    let mut codes = HashMap::new();
     for code in (0..=255u8).rev() {
         if let Some(c) = font.char_drawn_by(code) {
             codes.insert(c, code);
@@ -364,13 +623,10 @@ pub(super) fn codes_of(font: &crate::font::Font) -> std::collections::HashMap<ch
 }
 
 /// Writes `line` as a literal string (7.3.4.2) of the bytes `codes` gives
-/// its characters, and shows it. Every character has one: [`free_text`]
-/// refuses the annotation before anything is drawn otherwise.
-pub(super) fn shown_string(
-    out: &mut Vec<u8>,
-    line: &str,
-    codes: &std::collections::HashMap<char, u8>,
-) {
+/// its characters, and shows it. Every character has one: a text its face does
+/// not draw ([`Typeface::draws`]) declines the annotation before anything is
+/// drawn.
+fn shown_string(out: &mut Vec<u8>, line: &str, codes: &HashMap<char, u8>) {
     out.push(b'(');
     for code in line.chars().filter_map(|c| codes.get(&c)) {
         match code {

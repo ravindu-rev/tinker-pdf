@@ -1406,7 +1406,8 @@ quadrilaterals inside its `/Rect`, and its `/Rect` otherwise.
 `appearance.rs` synthesises an appearance stream for it where it has none, so
 a viewer that draws only `/AP` (most of them) shows the annotation: most
 subtypes from what their dictionaries say, and `Text`, `FileAttachment`,
-`Sound`, `Caret` and `Stamp` from a look this repository states. What the standard
+`Sound`, `Caret`, `Stamp`, `Watermark` and `Redact` from a look this repository
+states. What the standard
 names and does not draw — an
 icon, a stamp, a poster, a cloudy border — is drawn from such a design (ruling
 23), each look written down in
@@ -1572,6 +1573,35 @@ stated in [annotation-looks](../design/annotation-looks.md):
   `DocumentBuilder::add_image` uses and with its refusals, and
   `add_image_stamp(page, annotation, image)` adds the stamp drawn from it, as
   large as fits `/Rect` in the image's proportions, over `/C` where there is one.
+- **`Popup`** (12.5.6.14): a window the size of `/Rect` with its parent's `/T`
+  and `/M` in a bar of its parent's `/C`, and its parent's `/Contents` under it,
+  or its own entries where it has no parent. The clause has a pop-up have no
+  appearance stream, so `add_annotation` gives it no `/AP`;
+  `add_popup_window(popup)` adds the window to the document as a form XObject,
+  which `stamp` puts on a page, and `appearance::synthesize` hands it back
+  without touching the document. A window reads no `/CA`, which Table 170 keeps
+  from it.
+- **`Watermark`** (12.5.6.22): its `/Contents`, a line for each of the text's
+  own, along the diagonal of `/Rect` and as large as goes inside it, in `/C` or
+  a light grey. `/FixedPrint` changes nothing in the appearance.
+- **`Redact`** (12.5.6.23): two appearances, one for each of a redaction's
+  lives. `/N` is the mark, each region — each of `/QuadPoints`, or `/Rect` —
+  outlined and crossed in `/C` or a red, and nothing filled, so what would be
+  removed is still there to read. `/R` is the overlay, what stands in its place
+  once it is removed: `/RO`, or each region filled with `/IC` and `/OverlayText`
+  set along it in `/DA`'s font, size and colour by `/Q`, over and over until the
+  region is full under `/Repeat`. A redaction whose entries leave its regions
+  bare has no `/R`. `appearance::redaction_overlay(doc, redaction, rect)` draws
+  the overlay for a rectangle and any dictionary with a redaction's entries,
+  whether or not a page has the annotation. Marking is not removing: the
+  content goes by `redact::apply` (below).
+
+A window, a watermark and an overlay are text in a font, which 12.5.6 gives only
+the overlay a `/DA` to name: the annotation's `/DA` where it has one, the face
+the form's `/DA` names where it has none, and Helvetica in WinAnsiEncoding, in
+the appearance's own resources, where neither names a font the form's `/DR`
+holds. Text that face has no byte for is refused as a free text annotation's is
+(below).
 
 **Redaction.** The whole point is that the content is *gone*, not covered —
 a black rectangle over text leaves the text in the stream for any extractor
@@ -1911,7 +1941,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `stamp_marked()`, `page_forms()`, `restamp()`, `unstamp()`,
 `delete_unreached()`, `page_contents()`, `page_resources()`,
 `name_resource()`, `page_box()`, `flatten_annotations()`,
-`add_annotation()`, `add_image_stamp()`, `add_uri_link()`, `link_regions()`,
+`add_annotation()`, `add_image_stamp()`, `add_popup_window()`, `add_uri_link()`,
+`link_regions()`,
 `add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
 `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
@@ -2215,11 +2246,11 @@ password that opens it.
 | Cutting a **soft mask's group** through a copy | the group is measured at its `gs`, as a form placement (`a_soft_mask_group_is_measured_where_its_gs_places_it`), and cut in its own stream, in place; `RepeatedForm` names it when that is wider than asked — a second placement, or another page that sets the same state (`a_mask_group_another_page_draws_is_cut_in_place_and_named`). A group a **Type 3 glyph's procedure** sets is measured at each use, and a use whose group draws under a rectangle is removed, but the group is **not cut**: what it showed there stays in the file, and `PatternOrMask` names the state (`a_glyph_whose_procedure_masks_text_under_a_rectangle_is_removed`) — whatever removed the use: the glyph's own box (`a_covered_glyph_whose_procedure_masks_text_under_a_rectangle_names_the_group`), text the procedure shows itself (`a_procedure_whose_own_text_removed_the_use_still_names_its_group`), or the group, in either scope a font with `/Resources` of its own is read in (`a_group_the_fonts_own_resources_bind_is_measured_when_the_first_reading_removed_the_use`). The measurement shares the use's budget of `MAX_PLACEMENTS` streams, and what that budget cuts short is said rather than absorbed: a group whose measurement it cut short, or that it left nothing to measure with, is named `PatternOrMask` too (`a_group_after_a_naming_that_spent_the_budget_is_named`), and a group set inside a form or a glyph's procedure is reached whatever comes before it (`what_a_form_or_a_glyph_drawn_after_the_answer_paints_with_is_named`) | a copy would need a copied graphics state under a fresh name and the `gs` pointed at it, for a state a stream nearly always sets once; over-removal is this module's direction, and it is named. A procedure's group is the procedure's: every use of the glyph draws it, and the procedure is not rewritten (the Type 3 row below) | 11.6.5 |
 | Measuring more than `MAX_PLACEMENTS` distinct placements of one form | the count in `RepeatedForm` saturates at the cap, which is how a caller tells "too much went" from "something may have survived" (`a_form_placed_more_times_than_the_cap_saturates_its_count`) | a form that invokes itself under a matrix that moves each round makes a fresh placement every time; a count bounds it, where a tolerance on matrices would have to be loose enough to call two real placements one | ruling 1 |
 | Following more than 4 096 `Do`s of one content stream | the ones past the bound are written back as they were and never resolved — an image they draw is tested against no rectangle, a form not entered — and `RedactionWarning::TooManyXObjects` counts them (`a_stream_of_more_xobjects_than_the_walk_follows_is_reported`) | the walk holds a use per `Do`, and a content stream may be 128 MiB of six-byte `/a Do`s; a page of more than four thousand XObject placements — a map, a tiled scan — has to be told it was not measured whole | ruling 1 |
-| A free text annotation whose `/DA` names no font the form's `/DR` holds, or one it holds as a composite, Type 3 or symbolic font, or whose `/Contents` has a character that font's encoding gives no byte, or whose `/DA` does not lex cleanly | no appearance is synthesised, and the annotation renders only if it carries its own (`a_free_text_without_a_font_to_write_it_in_is_refused`, `a_free_text_is_written_in_the_bytes_its_fonts_encoding_gives`, `a_default_appearance_is_lexed_as_a_content_stream`) | the text is written a byte a glyph, each the byte the font's encoding draws that character with, and a font that is not there, a font addressed by multi-byte codes, a symbolic font's own glyphs or a character the encoding has no byte for would make a box of wrong text or question marks: this module draws none rather than a wrong one. A composite `/DA` font is what `fill.rs`'s shaped path writes for fields, and a free text annotation does not take one. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-03; for a missing font, a symbolic one and a character the encoding has no byte for, a substitute font is the alternative | 12.5.6.6, 12.7.3.3 |
+| A free text annotation whose `/DA` names no font the form's `/DR` holds; and a free text annotation, a pop-up's window, a watermark or a redaction's overlay whose font the `/DR` holds as a composite, Type 3 or symbolic one, whose text has a character that font's encoding gives no byte, or whose `/DA` does not lex cleanly | no appearance is synthesised, and the annotation renders only if it carries its own (`a_free_text_without_a_font_to_write_it_in_is_refused`, `a_free_text_is_written_in_the_bytes_its_fonts_encoding_gives`, `a_default_appearance_is_lexed_as_a_content_stream`) | the text is written a byte a glyph, each the byte the font's encoding draws that character with, and a font that is not there, a font addressed by multi-byte codes, a symbolic font's own glyphs or a character the encoding has no byte for would make a box of wrong text or question marks: this module draws none rather than a wrong one. A composite `/DA` font is what `fill.rs`'s shaped path writes for fields, and a free text annotation does not take one. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-03; for a missing font, a symbolic one and a character the encoding has no byte for, a substitute font is the alternative | 12.5.6.6, 12.7.3.3 |
 | A free text annotation's rich text (`/RC`), default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
 | An appearance for a `Widget` or a `TrapNet` annotation that has none | `add_annotation` inserts the dictionary and synthesises no `/AP`, so the annotation renders only if it carries its own (`the_subtypes_no_dictionary_determines_are_declined`; `every_subtype_of_12_5_6_is_drawn_or_declined` fails if a subtype is neither drawn nor named in `appearance::UNDETERMINED_SUBTYPES`) | a widget's look is its field's, which the form filler builds from the value (`fill.rs`, 12.7) and the annotation alone does not say; a trap network's appearance is its traps (14.11.6.2), worked out from the colours that meet on the page and the inks they print in and printed over everything, so a picture put in their place is ink on the sheet. Permanent, for both; making the traps is [ROADMAP](../ROADMAP.md) FO-24 | 12.5.6.19, 12.5.6.21 |
 | An appearance for a `Stamp` that has none, where its `/IT` is `StampImage` or `StampSnapshot`, or its `/Name` holds a character that is not printable ASCII or more than 127 bytes | `add_annotation` inserts the dictionary and synthesises no `/AP` (`a_stamp_says_its_name_or_is_not_drawn`); an image stamp's image goes to `add_image_stamp` | the dictionary of a stamp that is a picture does not say which picture, and a name past ASCII has no letterform in the design. Permanent | 12.5.6.12, Annex C |
-| An appearance for a `Movie`, `Screen`, `3D`, `RichMedia`, `Popup`, `PrinterMark`, `Watermark`, `Redact` or `Projection` annotation that has none | as the row above | each look is stated in [annotation-looks](../design/annotation-looks.md) and not drawn. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-02 | 12.5.6 |
+| An appearance for a `Movie`, `Screen`, `3D`, `RichMedia`, `PrinterMark` or `Projection` annotation that has none | `add_annotation` inserts the dictionary and synthesises no `/AP` | each look is stated in [annotation-looks](../design/annotation-looks.md) and not drawn. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-02 | 12.5.6 |
 | A distance, an area, an angle or a slope worked out through a measure, and the text its number formats make of one | none: the measure is handed back as the file states it, and the arithmetic is the caller's | **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-09 | 12.9 |
 | A place on a map whose coordinate system is stated by its EPSG code alone, by a definition with a projection the [design](../design/geospatial.md) does not list, or on a datum whose way to WGS 84 is a grid of differences | `GeoError::Code`, `Definition` or `NoTransformation` from the calls that need it; the system is handed back as the file states it, and what the file's own numbers answer is answered (`a_system_that_is_not_understood_says_so_and_answers_the_rest`) | the registry and the grids are data beside the document, under terms ruling 18 does not admit. Permanent | ISO 32000-2 12.10 |
 | Writing a measure of a subtype other than `/RL` and `/GEO` | `MeasureError::Invalid` with `Subtype`, nothing written; one the file has stays as it stands | a dictionary this engine cannot say the meaning of is one it cannot write | 12.9 |
@@ -2433,7 +2464,11 @@ password that opens it.
   the dictionary's entries: `stamps_are_drawn` holds each standard name's frame,
   ink and words, and an image stamp's image and ground; `icons_are_drawn` each
   icon of three tables, its body, its outline and its marks, in squares and in
-  rectangles wider and higher, under a light, a dark, an empty and no `/C`.
+  rectangles wider and higher, under a light, a dark, an empty and no `/C`; and
+  `popups_redact_overlays_and_watermarks_are_drawn` a window's frame, bar, title,
+  date and lines, a mark's outline and diagonals on level and turned regions, an
+  overlay's fill and its text under each `/Q`, repeated, at a chosen size and
+  from `/RO`, and a watermark's every letter along the diagonal.
 - `crates/tinker-pdf/tests/appearance_synthesis.rs` — one fixture per
   subtype, its annotation written as PDF text with no `/AP`: added through
   the editor, saved, reopened through the facade and rendered, and the page
@@ -2470,7 +2505,8 @@ password that opens it.
   listed unreviewed until a person reads it against 12.5.5 and 12.5.6. A page of
   each family of looks is a golden beside it, to be read against the design:
   `stamp-looks`, the fourteen standard stamps and an image stamp; `icon-looks`,
-  the thirteen icons in two colours. `appearance.rs`'s own tests pin `Highlight`, `Underline`, `StrikeOut`,
+  the thirteen icons in two colours; `window-looks`, a pop-up's window, a
+  redaction's marks and overlays and two watermarks. `appearance.rs`'s own tests pin `Highlight`, `Underline`, `StrikeOut`,
   `Square`, `Circle`, `Text` and `Link` byte for byte and
   each ending's path, decline every subtype whose appearance no dictionary
   determines and every dictionary with a malformed entry, fail if a subtype
@@ -2480,10 +2516,10 @@ password that opens it.
   write read back by the crate's own lexer with no leniency
   (`synthesis_never_panics_whatever_the_numbers`). A whole number past a
   32-bit integer is written as a real, which a reader takes whole. The fuzz
-  target `annotation_appearance` drives the same synthesis from arbitrary
-  bytes parsed as one dictionary, against a form whose `/DR` holds four
-  fonts, and asserts the same two properties: output bounded by the input,
-  and lexing clean.
+  target `annotation_appearance` drives the same synthesis, and
+  `redaction_overlay`, from arbitrary bytes parsed as one dictionary, against a
+  form whose `/DR` holds four fonts, and asserts the same two properties: output
+  bounded by the input, and lexing clean.
 - `crates/tinker-pdf/tests/editor_docops.rs` — the document operations, from
   outside the crate: each setter's output saved **incrementally and as a
   rewrite**, reopened through `Document::open`, read back through the public

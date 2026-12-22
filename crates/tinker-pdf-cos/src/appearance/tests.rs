@@ -1,5 +1,5 @@
 use super::paint::number;
-use super::text::{codes_of, default_appearance, form_font, line_end, wrap, Opportunities};
+use super::text::{default_appearance, line_end, style_of, wrap, Opportunities, Typeface};
 use super::*;
 use crate::build::DocumentBuilder;
 use crate::edit::annot::{self, Color};
@@ -1127,10 +1127,15 @@ fn an_ink_annotation_strokes_each_of_its_paths() {
 /// A one-page file whose interactive form's `/DR` holds `fonts`, with
 /// `objects` from object 4 on, all written as PDF text.
 pub(super) fn form_doc(fonts: &str, objects: &[&str]) -> CosDocument {
+    form_doc_saying("", fonts, objects)
+}
+
+/// [`form_doc`] whose form has the entries `entries` besides.
+pub(super) fn form_doc_saying(entries: &str, fonts: &str, objects: &[&str]) -> CosDocument {
     let mut bodies = vec![
         format!(
             "<< /Type /Catalog /Pages 2 0 R \
-             /AcroForm << /Fields [] /DR << /Font << {fonts} >> >> >> >>"
+             /AcroForm << /Fields [] /DR << /Font << {fonts} >> >> {entries} >> >>"
         ),
         "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_owned(),
         "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>".to_owned(),
@@ -1162,7 +1167,7 @@ pub(super) fn form_doc(fonts: &str, objects: &[&str]) -> CosDocument {
 const HELVETICA: &str = "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica \
                          /Encoding /WinAnsiEncoding >>";
 
-fn helvetica_form() -> CosDocument {
+pub(super) fn helvetica_form() -> CosDocument {
     form_doc("/Helv 4 0 R", &[HELVETICA])
 }
 
@@ -1589,11 +1594,9 @@ fn free_text_lines(form: &CosDocument, contents: &str, inside: f64) -> Vec<Vec<u
 #[test]
 fn a_free_text_breaks_between_units_and_where_uax14_allows() {
     let form = marks_form();
-    let codes = codes_of(
-        &form_font(&form, b"Mk")
-            .map(|(_, font)| font)
-            .expect("the form's font"),
-    );
+    let codes = Typeface::of_form(&form, b"Mk")
+        .expect("the form's font")
+        .codes;
     let bytes = |text: &str| -> Vec<u8> {
         text.chars()
             .map(|c| *codes.get(&c).expect("the font draws it"))
@@ -1704,6 +1707,60 @@ fn a_default_appearance_is_lexed_as_a_content_stream() {
     }
 }
 
+/// What sets a look's text (`docs/design/annotation-looks.md`, Text): the
+/// annotation's `/DA`, or the face of the form's where it has none, and
+/// Helvetica where neither names a font the form has; a composite font, and a
+/// `/DA` that is not one, set nothing.
+#[test]
+fn a_looks_text_is_set_by_its_da_or_in_the_forms_face() {
+    let fonts = [HELVETICA, "<< /Type /Font /Subtype /Type0 >>"];
+    let plain = form_doc("/F1 4 0 R /F2 5 0 R", &fonts);
+    let saying = form_doc_saying("/DA (/F1 7 Tf 0 0 1 rg)", "/F1 4 0 R", &fonts);
+    let broken = form_doc_saying("/DA (nothing)", "/F1 4 0 R", &fonts);
+    // (the document, the annotation's entries, the font, its size and colour)
+    let cases = [
+        (
+            &plain,
+            "/DA (/F1 9 Tf 1 0 0 rg)",
+            Some((&b"F1"[..], 9.0, Some([1.0, 0.0, 0.0]))),
+        ),
+        (&plain, "", Some((b"Helv", 0.0, None))),
+        // What it says of a font the form has not still says how large and in
+        // what colour.
+        (
+            &plain,
+            "/DA (/Arial 14 Tf 0.5 g)",
+            Some((b"Helv", 14.0, Some([0.5; 3]))),
+        ),
+        // The form's size and colour are for its fields.
+        (&saying, "", Some((b"F1", 0.0, None))),
+        (
+            &saying,
+            "/DA (/F1 9 Tf)",
+            Some((b"F1", 9.0, Some([0.0; 3]))),
+        ),
+        (&broken, "", Some((b"Helv", 0.0, None))),
+        (&plain, "/DA (/F2 9 Tf)", None),
+        (&plain, "/DA (nothing)", None),
+        (&plain, "/DA /F1", None),
+    ];
+    for (doc, entries, want) in cases {
+        let style = style_of(doc, &parsed(doc, &format!("<< {entries} >>")));
+        let got = style
+            .as_ref()
+            .map(|style| (style.face.name.as_slice(), style.size, style.color));
+        assert_eq!(got, want, "{entries}");
+    }
+
+    // The font of its own is one a reader has, and says how it is encoded.
+    let face = style_of(&plain, &Dict::new()).expect("a style").face;
+    let dict = face.resource.as_dict().expect("written inline");
+    let name = |key: &[u8]| dict.get_name(plain.intern(key));
+    assert_eq!(name(b"BaseFont"), Some(plain.intern(b"Helvetica")));
+    assert_eq!(name(b"Encoding"), Some(plain.intern(b"WinAnsiEncoding")));
+    assert!(face.draws("caf\u{e9} \u{2014} \u{20ac}5\n") && !face.draws("\u{3a9}"));
+}
+
 /// One dictionary carrying every geometric entry 12.5.6 reads, for the
 /// subtype given: whatever a subtype could draw from, it has.
 fn everything(subtype: &str) -> String {
@@ -1778,7 +1835,7 @@ fn every_subtype_of_12_5_6_is_drawn_or_declined() {
         );
         drawn += usize::from(!declined);
     }
-    assert_eq!(drawn, 16, "what is drawn, and Link draws none");
+    assert_eq!(drawn, 19, "what is drawn, and Link draws none");
     assert_eq!(ALL.len(), drawn + 1 + UNDETERMINED_SUBTYPES.len());
 }
 
@@ -1832,6 +1889,9 @@ fn synthesis_never_panics_whatever_the_numbers() {
         b"Stamp",
         b"FileAttachment",
         b"Sound",
+        b"Popup",
+        b"Watermark",
+        b"Redact",
         b"Trapezium",
     ];
     let number = prop_oneof![
@@ -1931,17 +1991,27 @@ fn synthesis_never_panics_whatever_the_numbers() {
             doc.intern(b"DA"),
             Object::String(crate::object::PdfString::literal(da)),
         );
-        dict.insert(
-            doc.intern(b"Contents"),
-            Object::String(crate::object::PdfString::literal(
-                b"MMM MMM\nMM M MMMMMMMMMMMM".to_vec(),
-            )),
-        );
+        for key in [&b"Contents"[..], b"OverlayText"] {
+            dict.insert(
+                doc.intern(key),
+                Object::String(crate::object::PdfString::literal(
+                    b"MMM MMM\nMM M MMMMMMMMMMMM".to_vec(),
+                )),
+            );
+        }
+        dict.insert(doc.intern(b"Repeat"), Object::Bool(take % 2 == 0));
 
-        if let Some(stream) = synthesize(doc, &dict) {
+        let look = synthesize(doc, &dict).map(|stream| (stream, 64 << 10));
+        // A repeated overlay is as long as its region has room for, up to the
+        // characters `redact.rs` stops at.
+        let left = rect_of(doc, &dict)
+            .filter(|_| SUBTYPES[which] == b"Redact")
+            .and_then(|rect| redaction_overlay(doc, &dict, rect))
+            .map(|stream| (stream, 8 << 20));
+        for (stream, most) in look.into_iter().chain(left) {
             let text = String::from_utf8_lossy(&stream.data);
             prop_assert!(!text.contains("NaN") && !text.contains("inf"), "{text}");
-            prop_assert!(stream.data.len() < 64 << 10, "{} bytes", stream.data.len());
+            prop_assert!(stream.data.len() < most, "{} bytes", stream.data.len());
             prop_assert!(lexes_cleanly(&stream.data), "{text}");
         }
         Ok(())

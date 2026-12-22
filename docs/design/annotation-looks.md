@@ -54,7 +54,8 @@ are black, as thick as a twentieth of the square's side, no thinner than 0.4 of
 a unit of user space and no thicker than 1.5.
 
 **The opacity.** `/CA`, and ISO 32000-2's `/ca` for what is filled, apply to
-every look as to every other appearance.
+every look as to every other appearance, but for a pop-up's window (Table 170)
+and a redaction's overlay, which is the page's.
 
 **Contrast.** Where a mark sits on a colour the dictionary gives, it is black
 on a light ground and white on a dark one. A ground is light when
@@ -91,14 +92,15 @@ than Annex C's 127 bytes has no lettering, and what would show it is not drawn.
 ## Text
 
 Text a person wrote is set in the font the annotation's `/DA` names from the
-interactive form's `/DR`. Where the annotation has no `/DA` it is the form's own
-`/DA` (12.7.2), which is the document's choice of a face for text its
-dictionaries do not style; and where that names none either it is Helvetica in
-WinAnsiEncoding, one of the fourteen fonts a reader has (9.6.2.2), carried in
-the appearance's own resources. A `/DA`'s size and colour count where the look
-states none of its own. Lines are broken as a free text annotation's are, by
-UAX #14 and #29, are 1.15 of the size apart, and their first baseline is 0.85
-of the size below the top.
+interactive form's `/DR`, at the size and in the colour it says where the look
+states none of its own. An annotation with no `/DA` is set in the face the
+form's own `/DA` names (12.7.2), which is the document's choice for text its
+dictionaries do not style; that one's size and colour are for the form's fields,
+and are not taken. A name the `/DR` does not hold, and no name at all, is
+Helvetica in WinAnsiEncoding, one of the fourteen fonts a reader has (9.6.2.2),
+carried in the appearance's own resources. Lines are broken as a free text
+annotation's are, by UAX #14 and #29, are 1.15 of the size apart, and their
+first baseline is 0.85 of the size below the top.
 
 ## Rubber stamps
 
@@ -187,47 +189,61 @@ sixteenths of its height wide, and its middle is the middle of that.
 
 12.5.6.14 has a pop-up show its parent's text in a window, and says it "shall
 have no appearance stream" of its own. So the window is a look with nowhere to
-be written: `synthesize` draws it, for a host that shows an open pop-up or a
-caller that prints one, and no `/AP` is ever added to the annotation.
+be written: `synthesize` draws it, `add_popup_window` puts it in a file as a form
+for whoever shows an open pop-up or prints one, and no `/AP` is ever added to
+the annotation.
 
 `/Rect` is the window. `/T`, `/M`, `/Contents` and `/C` are its parent's, which
-12.5.6.14 has override its own. The title bar runs along the top, sixteen units
-high or a third of the window where that is less, filled with `/C` — the note's
-yellow without one, white where it is empty — with the title at its left and the
-date at its right where both fit, each 0.6 of the bar high and in the colour that
-contrasts. A date is written as `2026-01-31 09:30`, in its own time zone, and an
-`/M` that is no date as it stands, which 12.5.2 has a reader show. The rest is white with the text in black,
-nine units high, four units in from every side, and cut where the window ends.
-One line, one unit thick, frames the window and underlines the bar, in the
-bar's colour at half its brightness.
+Table 183 has override its own, all four of them; a pop-up with no `/Parent`
+shows its own, and a pop-up is no pop-up's parent. The title bar runs along the
+top, sixteen units high or a third of the window where that is less, filled with
+`/C` — the note's yellow without one, white where it is empty — with the title
+at its left and the date at its right, each one line, 0.6 of the bar high, its
+capitals in the bar's middle, and in the colour that contrasts. The title is cut
+where the bar's text ends, four units in from the window's side; the date is left
+out where it, the title and a space as wide as the text is high do not go side
+by side. A date string (7.9.4) is written as `2026-01-31 09:30`, as far as it
+goes and in its own time zone, and any other `/M` as it stands, which 12.5.2 has
+a reader show. The rest is white with the text in black, nine units high, four
+units in from the sides and from the bar, and cut where the window ends. A line
+one unit thick frames the window and another is the lowest unit of the bar, both
+in the bar's colour at half its brightness.
 
 ## A redaction
 
-A redaction has two looks, because 12.5.6.23 gives it two lives.
+A redaction has two looks, because 12.5.6.23 gives it two lives. A region is
+each of `/QuadPoints`, or `/Rect` where there is none.
 
 **The mark** is its normal appearance: what a reviewer sees while the content is
-still there. Each region — each of `/QuadPoints`, or `/Rect` where there is none
-— is outlined in `/C`, a red (0.85, 0.10, 0.10) without one, one unit thick
-inside its edges, with both diagonals half a unit thick. Nothing is filled, so
-what would be removed can still be read.
+still there. Each region is outlined just inside its edges in `/C`, a red (0.85,
+0.10, 0.10) without one, a unit thick or a tenth of the region's shorter side
+where that is less, and crossed by both diagonals at half that. Nothing is
+filled, so what would be removed can still be read.
 
 **The overlay** is its rollover appearance, and what is left when the redaction
 is applied: `/RO`, its origin at the lower left of `/Rect`, where there is one;
 otherwise each region filled with `/IC` — left transparent without one — with
-`/OverlayText` over it in `/DA`'s font, size and colour, set along the region's
-own baseline, aligned by `/Q`, its first line at the top. A size of zero is the
-largest whole size from twelve down to four at which every line fits. Under
-`/Repeat` the text is written again after a space until it fills the line, and
-the lines until they fill the region.
+`/OverlayText` over it in `/DA`'s font, size and colour. A redaction with no
+`/DA` of its own has its text in the colour that contrasts with the fill. The
+text is set along the region's own baseline, the right way up whichever way the
+corners are given, aligned by `/Q`, its first line at the top, and cut where the
+region ends. A size of zero, which no `/DA` is too, is the largest whole size
+from twelve down to four at which every line fits. Under `/Repeat` the text is
+written again after a space until it fills the line, and the lines until they
+fill the region; its size is the one at which it fits once. No more than 65 536
+characters are written over all of the regions, a page of small print several
+times over, since how often a text goes into a region is a ratio of two numbers
+and not the size of anything in the file.
 
 ## A watermark
 
 `/Contents`, along the diagonal of `/Rect` from its lower left to its upper
 right, centred on its middle, in `/C` or a light grey (0.75) without one, an
-empty `/C` drawing nothing. The size is the largest at which the lines'
-rectangle, turned with them, lies inside `/Rect`. `/FixedPrint` says where a
-printer puts the annotation on its sheet and not what it looks like, so it
-changes nothing here. A watermark with no text has no look.
+empty `/C` drawing nothing. The lines are the text's own, centred on each other,
+the blank ones at its head and its foot left out. The size is the largest at
+which the lines' rectangle, turned with them, lies inside `/Rect`. `/FixedPrint`
+says where a printer puts the annotation on its sheet and not what it looks like,
+so it changes nothing here. A watermark with no text has no look.
 
 ## Posters
 

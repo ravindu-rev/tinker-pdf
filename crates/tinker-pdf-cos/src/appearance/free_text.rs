@@ -8,8 +8,8 @@ use super::entries::{
     border_width, color_of, drawn_rect, name_of, numbers_of, points_of, Entry, Malformed,
 };
 use super::line::{ending, leaving, Ending};
-use super::paint::{inset, op, set_up, Paint, Point};
-use super::text::{codes_of, default_appearance, form_font, is_line_break, shown_string, wrap};
+use super::paint::{boxed, inset, op, set_up, Paint, Point};
+use super::text::{default_appearance, has_words, size_for, wrap, Quadding, Setting, Typeface};
 
 /// A free text annotation (12.5.6.6): its box — `/Rect` less `/RD` —
 /// filled with `/C`, bordered at the `/BS` width and dash, `/Contents`
@@ -42,7 +42,7 @@ pub(super) fn free_text(
 ) -> Option<(Vec<u8>, Object)> {
     let da = doc.resolve_key(annotation, doc.intern(b"DA"));
     let da = default_appearance(&da.as_string()?.bytes)?;
-    let (resource, font) = form_font(doc, &da.font)?;
+    let face = Typeface::of_form(doc, &da.font)?;
     let contents = match doc
         .resolve_key(annotation, doc.intern(b"Contents"))
         .as_string()
@@ -50,23 +50,14 @@ pub(super) fn free_text(
         Some(string) => crate::decode_text_string(&string.bytes),
         None => String::new(),
     };
-    let codes = codes_of(&font);
-    if contents
-        .chars()
-        .any(|c| !is_line_break(c) && !codes.contains_key(&c))
-    {
+    if !face.draws(&contents) {
         return None;
     }
 
     // Every entry is read before anything is drawn, and one that is
     // malformed declines the whole appearance (`Malformed`).
-    let boxed = drawn_rect(doc, annotation, rect).ok()?;
-    let quadding = match doc.resolve_key(annotation, doc.intern(b"Q")).as_ref() {
-        Object::Null => 0,
-        // 12.7.3.3: left, centred, right.
-        Object::Int(q @ 0..=2) => *q,
-        _ => return None,
-    };
+    let around = drawn_rect(doc, annotation, rect).ok()?;
+    let quadding = Quadding::of(doc, annotation).ok()?;
     let callout = callout_of(doc, annotation).ok()?;
     let paint = Paint {
         stroke: Some(da.color),
@@ -76,11 +67,7 @@ pub(super) fn free_text(
     let interior = color_of(doc, annotation, b"IC").ok()?;
     if let Some(fill) = paint.fill {
         op(out, &fill, b"rg");
-        op(
-            out,
-            &[boxed.x0, boxed.y0, boxed.x1 - boxed.x0, boxed.y1 - boxed.y0],
-            b"re",
-        );
+        boxed(out, around);
         out.extend_from_slice(b"f\n");
     }
     let dashed = set_up(
@@ -93,17 +80,7 @@ pub(super) fn free_text(
         out,
     )?;
     if paint.strokes() {
-        let border = inset(boxed, paint.width / 2.0);
-        op(
-            out,
-            &[
-                border.x0,
-                border.y0,
-                border.x1 - border.x0,
-                border.y1 - border.y0,
-            ],
-            b"re",
-        );
+        boxed(out, inset(around, paint.width / 2.0));
         out.extend_from_slice(b"S\n");
         if let Some((points, kind)) = &callout {
             let ending_paint = Paint {
@@ -114,93 +91,27 @@ pub(super) fn free_text(
         }
     }
 
-    let inner = inset(boxed, paint.width + 2.0);
-    let (inner_w, inner_h) = (inner.x1 - inner.x0, inner.y1 - inner.y0);
-    // A line is not empty exactly when it holds a character that is neither
-    // a space nor a line break. With none, or with no room inside the
-    // border, nothing is laid out at all.
-    let has_text = contents.chars().any(|c| c != ' ' && !is_line_break(c));
-    if !has_text || inner_w <= 0.0 || inner_h <= 0.0 {
-        return Some((da.font, resource));
-    }
-    let width_at = |size: f64| {
-        let (codes, font) = (&codes, &font);
-        move |c: char| {
-            codes.get(&c).map_or(0.0, |code| {
-                font.width_of(u32::from(*code)).0 * size / 1000.0
-            })
-        }
-    };
-    // Lines fit when the last one's descender — a quarter of the size below
-    // its baseline — is inside the box; the count stops at the first line
-    // that is not.
-    let fits = |size: f64| {
-        let (mut count, mut fits) = (0usize, true);
-        wrap(&contents, width_at(size), inner_w, |_| {
-            count += 1;
-            fits = size * (0.85 + 1.15 * (count as f64 - 1.0) + 0.25) <= inner_h;
-            fits
-        });
-        fits
-    };
-    let size = if da.size > 0.0 {
-        da.size
-    } else {
-        (4..=12u8)
-            .rev()
-            .map(f64::from)
-            .find(|s| fits(*s))
-            .unwrap_or(4.0)
-    };
-
-    out.extend_from_slice(b"q\n");
-    op(out, &[inner.x0, inner.y0, inner_w, inner_h], b"re");
-    out.extend_from_slice(b"W n\nBT\n");
-    // Escaped as the resource key is (7.3.5), so the two still name one
-    // font when the name holds a delimiter.
-    crate::write::write_name(out, &da.font);
-    out.push(b' ');
-    op(out, &[size], b"Tf");
-    op(out, &da.color, b"rg");
-    // The leading is said once, and each line after the first moves by
-    // it (`T*`) and by how far its start is from the last one's — so a
-    // line costs its text and at most one more number, rather than the
-    // whole matrix again.
-    let leading = size * 1.15;
-    op(out, &[leading], b"TL");
-    let advance = width_at(size);
-    let mut index = 0usize;
-    let mut previous: Option<f64> = None;
-    wrap(&contents, advance, inner_w, |line| {
-        let y = inner.y1 - size * 0.85 - index as f64 * leading;
-        // A line wholly below the box is clipped away, and so is every
-        // one after it, so none of them is laid out; and an appearance
-        // longer than any stream this crate decodes is not one its own
-        // reader could draw (`MAX_DECODED_STREAM`).
-        if y + size < inner.y0 || out.len() > crate::limits::MAX_DECODED_STREAM {
-            return false;
-        }
-        let line_width: f64 = line.chars().map(&advance).sum();
-        let x = match quadding {
-            1 => inner.x0 + (inner_w - line_width) / 2.0,
-            2 => inner.x1 - line_width,
-            _ => inner.x0,
+    let inner = inset(around, paint.width + 2.0);
+    let (width, height) = (inner.x1 - inner.x0, inner.y1 - inner.y0);
+    // With nothing to show, or with no room inside the border, nothing is laid
+    // out at all.
+    if has_words(&contents) && width > 0.0 && height > 0.0 {
+        let lines = |size: f64, each: &mut dyn FnMut(&str) -> bool| {
+            wrap(&contents, face.advance_at(size), width, each);
         };
-        match previous {
-            None => op(out, &[1.0, 0.0, 0.0, 1.0, x, y], b"Tm"),
-            Some(last) if (x - last).abs() < 1e-9 => out.extend_from_slice(b"T*\n"),
-            Some(last) => {
-                op(out, &[x - last, 0.0], b"Td");
-                out.extend_from_slice(b"T*\n");
-            }
-        }
-        previous = Some(x);
-        index += 1;
-        shown_string(out, line, &codes);
-        true
-    });
-    out.extend_from_slice(b"ET\nQ\n");
-    Some((da.font, resource))
+        let setting = Setting {
+            face: &face,
+            size: size_for(da.size, height, lines),
+            color: da.color,
+            quadding,
+        };
+        out.extend_from_slice(b"q\n");
+        boxed(out, inner);
+        out.extend_from_slice(b"W n\n");
+        setting.write(out, inner, |each| lines(setting.size, each));
+        out.extend_from_slice(b"Q\n");
+    }
+    Some((face.name, face.resource))
 }
 
 /// A free text callout (12.5.6.6 Table 174 `/CL`): two or three points from

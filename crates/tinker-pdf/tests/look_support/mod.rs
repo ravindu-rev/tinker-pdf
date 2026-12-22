@@ -155,6 +155,17 @@ pub fn annotated(
     document
 }
 
+/// The dictionary of `document`'s one page, found through the tree: a rewrite
+/// may renumber.
+fn page_dict(document: &Document) -> Dict {
+    let cos = document.cos();
+    tinker_pdf_cos::pages::collect(cos)
+        .first()
+        .and_then(|p| cos.get(p.reference).ok())
+        .and_then(|o| o.as_dict().cloned())
+        .expect("the page dictionary")
+}
+
 /// The appearance a page's one annotation was given.
 pub struct Look {
     /// Its `/BBox`.
@@ -172,14 +183,8 @@ impl Look {
     /// The look of the last annotation of `document`'s one page.
     pub fn of(document: &Document) -> Self {
         let cos = document.cos();
-        // A rewrite may renumber, so the page is found through the tree.
-        let page = tinker_pdf_cos::pages::collect(cos)
-            .first()
-            .and_then(|p| cos.get(p.reference).ok())
-            .and_then(|o| o.as_dict().cloned())
-            .expect("the page dictionary");
         let annotation = cos
-            .resolve_key(&page, cos.intern(b"Annots"))
+            .resolve_key(&page_dict(document), cos.intern(b"Annots"))
             .as_array()
             .and_then(|annots| annots.last())
             .and_then(|r| cos.resolve(r).as_dict().cloned())
@@ -188,6 +193,24 @@ impl Look {
             .get_dict(cos.intern(b"AP"))
             .and_then(|ap| ap.get_ref(cos.intern(b"N")))
             .expect("it was given an appearance");
+        Self::of_form(document, form)
+    }
+
+    /// The look of the one form stamped on `document`'s one page: a pop-up's
+    /// window, or the overlay a redaction leaves.
+    pub fn stamped(document: &Document) -> Self {
+        let cos = document.cos();
+        let form = page_dict(document)
+            .get_dict(cos.intern(b"Resources"))
+            .and_then(|r| r.get_dict(cos.intern(b"XObject")))
+            .and_then(|x| x.get_ref(cos.intern(b"Stamp0")))
+            .expect("the page has a form stamped on it");
+        Self::of_form(document, form)
+    }
+
+    /// The form `form` of `document`, on its one page.
+    fn of_form(document: &Document, form: ObjRef) -> Self {
+        let cos = document.cos();
         let dict = cos
             .get(form)
             .ok()

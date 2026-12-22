@@ -2,13 +2,13 @@
 //! the regions a page's links already make live.
 
 use super::{without, DocumentEditor};
+use crate::appearance::Appearance;
 use crate::dest::{no_border, uri_action};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::on_page;
 use crate::pages::{self, Rect};
 use crate::resolve::Resolve;
-use crate::write::StreamData;
 
 impl DocumentEditor {
     /// Draws a page's annotations into its content and removes them (12.5.5).
@@ -83,14 +83,46 @@ impl DocumentEditor {
     /// `/AP` in keeps it untouched; [`crate::appearance::synthesize`] is what
     /// gets called otherwise, reading what the dictionary refers to as this
     /// editor has it, and the subtypes it declines are left bare.
+    ///
+    /// A redaction is given two: its mark, and as its rollover appearance the
+    /// overlay it leaves once it is applied. A pop-up is given none, which
+    /// 12.5.6.14 forbids it; [`DocumentEditor::add_popup_window`] draws its
+    /// window for whoever shows it open.
     pub fn add_annotation(&mut self, page: u32, annotation: Dict) -> Option<ObjRef> {
         self.page_dict(page)?;
         let look = if annotation.contains_key(self.intern(b"AP")) {
             None
         } else {
-            crate::appearance::synthesize_in(self, &annotation)
+            crate::appearance::appearance_of(self, &annotation)
         };
         self.append_annotation(page, annotation, look)
+    }
+
+    /// Writes the window of the pop-up annotation `popup` (12.5.6.14) as a form
+    /// XObject and returns it, for [`DocumentEditor::stamp`] or anything else
+    /// that draws one: the form's `/BBox` is the pop-up's `/Rect` and its
+    /// `/Matrix` the identity, so drawn on the page as it is it stands where the
+    /// annotation does.
+    ///
+    /// The window shows the note of the pop-up's parent — `/T`, `/M`,
+    /// `/Contents`, in `/C` — by the design `docs/design/annotation-looks.md`
+    /// states. 12.5.6.14 has a pop-up have no appearance stream, so
+    /// nothing is added to the annotation, which is not changed: this is for a
+    /// page that shows its notes open, on paper or in a copy.
+    ///
+    /// Returns `None`, changing nothing, for a `popup` that is not a pop-up
+    /// annotation, a `/Rect` that is not one, an entry of the note that is
+    /// malformed, and text the window's font has no character for.
+    pub fn add_popup_window(&mut self, popup: ObjRef) -> Option<ObjRef> {
+        let object = self.get(popup)?;
+        let dict = object.as_dict()?;
+        if dict.get_name(self.intern(b"Subtype")) != Some(self.intern(b"Popup")) {
+            return None;
+        }
+        let window = crate::appearance::synthesize_in(self, dict)?;
+        let form = self.allocate();
+        self.put_stream(form, window);
+        Some(form)
     }
 
     /// Adds a rubber stamp that is an image (12.5.6.12): `image` is an image
@@ -122,7 +154,11 @@ impl DocumentEditor {
         ] {
             annotation.insert(self.intern(key), Object::Name(self.intern(value)));
         }
-        let look = crate::appearance::image_stamp(self, &annotation, image)?;
+        let normal = crate::appearance::image_stamp(self, &annotation, image)?;
+        let look = Appearance {
+            normal,
+            rollover: None,
+        };
         self.append_annotation(page, annotation, Some(look))
     }
 
@@ -136,19 +172,23 @@ impl DocumentEditor {
     }
 
     /// Writes `annotation` as an object of its own at the end of the page's
-    /// `/Annots`, with `look`, where there is one, as its normal appearance.
+    /// `/Annots`, with `look`, where there is one, as its `/AP`.
     fn append_annotation(
         &mut self,
         page: u32,
         mut annotation: Dict,
-        look: Option<StreamData>,
+        look: Option<Appearance>,
     ) -> Option<ObjRef> {
         let (reference, mut dict) = self.page_dict(page)?;
-        if let Some(stream) = look {
-            let form = self.allocate();
-            self.put_stream(form, stream);
+        if let Some(Appearance { normal, rollover }) = look {
             let mut states = Dict::new();
-            states.insert(self.intern(b"N"), Object::Ref(form));
+            for (key, stream) in [(b"N", Some(normal)), (b"R", rollover)] {
+                if let Some(stream) = stream {
+                    let form = self.allocate();
+                    self.put_stream(form, stream);
+                    states.insert(self.intern(key), Object::Ref(form));
+                }
+            }
             annotation.insert(self.intern(b"AP"), Object::Dict(states));
         }
 
