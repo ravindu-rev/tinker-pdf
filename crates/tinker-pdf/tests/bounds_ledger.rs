@@ -1,5 +1,13 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
+//! *Amended, the splice that writes an edited page (ED-01.6).* **One more row,
+//! `MAX_REPLACED_BYTES`, what the replacements of one stream may write.** An
+//! edit puts back what it interrupts by the bytes that set it, as long as a
+//! producer made them, once for each object edited. Past the cap the splice is
+//! refused, `SpliceError::TooLarge`, and writes nothing. Its `fixtures` is the
+//! cap — the firing test writes the cap and one byte more — and its yardsticks
+//! are the drawing of each path edited once.
+//!
 //! *Amended, page objects (ED-01.5).* **One more row, `MAX_OBJECT_BYTES`**,
 //! output again, beside `MAX_DISPLAY_LIST_BYTES` and `MAX_VECTOR_BYTES`: a page
 //! read into the objects it draws holds each with its operators and its state,
@@ -718,7 +726,7 @@ use tinker_pdf_color::icc::{
     MAX_CLUT_ENTRIES, MAX_ICC_BYTES, MAX_ICC_TAGS, MAX_MPE_ELEMENTS, MAX_NAMED_COLOURS,
     MAX_SPECTRAL_STEPS,
 };
-use tinker_pdf_content::objects;
+use tinker_pdf_content::{objects, splice};
 use tinker_pdf_css::limits as css_limits;
 use tinker_pdf_filters::{
     MAX_BMP_SAMPLES, MAX_GIF_SAMPLES, MAX_JBIG2_SYMBOLS, MAX_JBIG2_SYMBOL_PAGE_MULTIPLE,
@@ -809,6 +817,7 @@ const RENDER_DISPLAY: &str = include_str!("../../tinker-pdf-render/src/display.r
 /// Page objects, which keep their cap and the test that fires it in the module
 /// that spends it.
 const CONTENT_OBJECTS: &str = include_str!("../../tinker-pdf-content/src/objects.rs");
+const CONTENT_SPLICE: &str = include_str!("../../tinker-pdf-content/src/splice.rs");
 const DISPLAY_LIST_TESTS: &str = include_str!("display_list.rs");
 const MARKDOWN: &str = include_str!("../src/markdown.rs");
 const MARKDOWN_TESTS: &str = include_str!("markdown.rs");
@@ -3585,8 +3594,35 @@ fn ledger() -> Vec<Bound> {
                 CONTENT_OBJECTS,
             ),
         },
+        Bound {
+            name: "MAX_REPLACED_BYTES",
+            cap: splice::MAX_REPLACED_BYTES as u128,
+            published: "64 MiB",
+            // The firing test writes the cap, which is an edit, and one byte
+            // more, which is refused.
+            fixtures: splice::MAX_REPLACED_BYTES as u128,
+            // One image moved.
+            comic: REPLACED_OBJECT,
+            // Gap 30's two thousand drawable elements, each recoloured.
+            document: 2_000 * REPLACED_OBJECT,
+            // 2 500 runs of a 6 x 9 page of text, each recoloured.
+            book: 2_500 * REPLACED_OBJECT,
+            // `0 0 1 1 re f`, thirteen bytes, is one object, and a colour put
+            // back after it is as long as its operator was written: half the
+            // stream for the colour, and half for the paths under it.
+            reachable: (tinker_pdf_cos::limits::MAX_DECODED_STREAM as u128 / 2)
+                * (tinker_pdf_cos::limits::MAX_DECODED_STREAM as u128 / 26),
+            reachable_because: "every path of half a `MAX_DECODED_STREAM` content stream \
+                                recoloured under a colour the other half of it sets",
+            declared_in: CONTENT_SPLICE,
+            fires_in: ("overlapping_replacements_are_refused", CONTENT_SPLICE),
+        },
     ]
 }
+
+/// What an edit writes for one object against `MAX_REPLACED_BYTES`: its own
+/// operators, what sets it apart, and what is put back after it.
+const REPLACED_OBJECT: u128 = 256;
 
 /// What an object costs against `MAX_OBJECT_BYTES` in a state of its own, its
 /// gap in another, `setters` operators having made the one and `segments`
@@ -3686,8 +3722,9 @@ fn segment_size() -> u128 {
 /// terms `MAX_EDIT_DISTANCE`; and the structured-text model's vector blocks
 /// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES`;
 /// and the tables written out add `MAX_TABLE_SLOTS`, and those inside one
-/// another `MAX_TABLE_DEPTH`; and page objects add `MAX_OBJECT_BYTES`. All
-/// **ninety-five** are here, and a bound added without a row fails this.
+/// another `MAX_TABLE_DEPTH`; and page objects add `MAX_OBJECT_BYTES`; and
+/// page objects add `MAX_OBJECT_BYTES` and `MAX_REPLACED_BYTES`. All **ninety-six** are
+/// here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -3789,6 +3826,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_TABLE_SLOTS",
             "MAX_TABLE_DEPTH",
             "MAX_OBJECT_BYTES",
+            "MAX_REPLACED_BYTES",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -3894,7 +3932,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 95, "the ledger is ninety-five rows");
+    assert_eq!(measured, 96, "the ledger is ninety-six rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -3926,7 +3964,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 95, "the ledger is ninety-five rows");
+    assert_eq!(ledger().len(), 96, "the ledger is ninety-six rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**

@@ -9,7 +9,8 @@
 //! encoding lacks by (`docs/design/layout-text.md`), selection between two
 //! points (`docs/design/selection.md`), and what an editor of a page's content
 //! works with (`docs/design/page-objects.md`): the objects a stream draws, each
-//! with its operators, and the token writer operators are written back through.
+//! with its operators, the token writer operators are written back through, and
+//! the splice that replaces some of a stream's spans and copies the rest.
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
@@ -29,6 +30,7 @@ pub mod replay;
 pub mod search;
 pub mod select;
 pub mod serialize;
+pub mod splice;
 pub mod state;
 pub mod text;
 pub mod tokenizer;

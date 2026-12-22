@@ -1169,6 +1169,20 @@ the cap an object is counted (`Objects::drawn` beside `Objects::kept`) and not
 kept, what came before it is whole, and the last gap is still the end of the
 page (`a_stream_past_the_cap_is_counted_and_not_kept`).
 
+**The splice.** `splice.rs` rebuilds a stream with some of its spans replaced:
+`splice(stream, replacements)` copies every byte outside them as it is,
+whatever it spells, and puts each `Replacement`'s bytes in place of its span,
+an empty span being an insertion
+(`a_replacement_changes_only_its_span`). It reads no token, so it is exact by
+construction; what is written in a replacement is the token writer's, or bytes
+copied from another span. No replacement, or none that differs from the bytes
+it stands for, gives the stream back borrowed, which is how an editor knows to
+write nothing (`no_replacement_returns_the_stream_unchanged`). Replacements that
+overlap, stand out of order or reach outside the stream have no one meaning and
+are refused, `SpliceError`, naming the first that does
+(`overlapping_replacements_are_refused`), as is a list that writes more than
+`MAX_REPLACED_BYTES` (64 MiB).
+
 **The recording device.** `tinker-pdf-content`'s `record.rs` carries a third
 `Device`, beside the text device here and the rasterising one in
 `tinker-pdf-render`: `RecordingDevice` keeps **every** call, in order, as a
