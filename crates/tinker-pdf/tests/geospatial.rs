@@ -2,8 +2,8 @@
 //! places a page's points show.
 
 use tinker_pdf::geo::{
-    AngularUnit, AreaUnit, CoordinateSystem, DisplayUnits, GeoMeasure, LinearUnit, PointAxis,
-    PointData, Registration, SystemKind,
+    AngularUnit, AreaUnit, CoordinateSystem, DisplayUnits, GeoError, GeoMeasure, LinearUnit,
+    PointAxis, PointData, Registration, SystemKind,
 };
 use tinker_pdf::measure::{
     add_viewport, set_measured, set_viewport, Fault, Measure, MeasureError, Measured, NumberFormat,
@@ -715,4 +715,192 @@ fn what_no_table_allows_of_a_map_is_refused_and_nothing_is_written() {
         assert_eq!(written, Err(MeasureError::Invalid { key, fault }));
     }
     assert!(!editor.is_dirty());
+}
+
+/// A map in degrees whose positions are the corners of its box, in the order
+/// upper left, lower left, lower right, upper right.
+fn corners(places: [[f64; 2]; 4]) -> GeoMeasure {
+    GeoMeasure::new(
+        CoordinateSystem::from_text(SystemKind::Geographic, GEOGRAPHIC),
+        places.to_vec(),
+        vec![[0.0, 1.0], [0.0, 0.0], [1.0, 0.0], [1.0, 1.0]],
+    )
+}
+
+#[track_caller]
+fn close(found: [f64; 2], expected: [f64; 2], within: f64) {
+    let off = [found[0] - expected[0], found[1] - expected[1]];
+    assert!(
+        off[0].abs() <= within && off[1].abs() <= within,
+        "{found:?}, not {expected:?}"
+    );
+}
+
+#[test]
+fn page_points_map_by_the_affine() {
+    // A map a tenth of a turn round its lower left corner: what the unit
+    // square's `(u, v)` shows, by the test's own arithmetic.
+    let shown = |u: f64, v: f64| {
+        [
+            51.0 - 0.0125 * u + 0.05 * v,
+            2.25 + 0.125 * u + 0.031_25 * v,
+        ]
+    };
+    let mut map = corners([
+        shown(0.0, 1.0),
+        shown(0.0, 0.0),
+        shown(1.0, 0.0),
+        shown(1.0, 1.0),
+    ]);
+    let doc = Document::open(atlas("1.7", "null", "null", "null")).expect("opens");
+    let mut editor = doc.editor();
+    let viewport = Viewport::new([10.0, 10.0, 110.0, 60.0]).with_measure(map.clone());
+    assert_eq!(set_viewport(&mut editor, 0, 0, &viewport), Ok(()));
+    let read = saved(&editor, WriteMode::Rewrite);
+    let viewport = read.page(0).expect("a page").viewport_at(50.0, 50.0);
+    let laid = viewport.expect("a viewport").georeference().expect("a map");
+    for (x, y) in [
+        (10.0, 10.0),
+        (110.0, 60.0),
+        (60.0, 35.0),
+        (35.0, 57.5),
+        (-90.0, 260.0),
+    ] {
+        let place = shown((x - 10.0) / 100.0, (y - 10.0) / 50.0);
+        close(laid.registered_at(x, y), place, 1e-13);
+        let point = laid.position_of_registered(place).expect("a point");
+        close(point, [x, y], 1e-10);
+    }
+
+    // The first corner of the box is where the unit square begins, whichever
+    // of the four it is.
+    for (bbox, u, v) in [
+        ([110.0, 60.0, 10.0, 10.0], 0.75, 0.9),
+        ([10.0, 60.0, 110.0, 10.0], 0.25, 0.9),
+        ([110.0, 10.0, 10.0, 60.0], 0.75, 0.1),
+    ] {
+        let laid = Viewport::new(bbox).with_measure(map.clone());
+        let laid = laid.georeference().expect("a map");
+        close(laid.registered_at(35.0, 15.0), shown(u, v), 1e-13);
+    }
+    // An image is drawn in the unit square.
+    let laid = map.georeference([0.0, 0.0, 1.0, 1.0]).expect("a map");
+    close(laid.registered_at(0.375, 0.625), shown(0.375, 0.625), 1e-13);
+
+    // The places of a projected system are its own, eastings and northings.
+    let metres = every_entry().georeference([10.0, 10.0, 110.0, 60.0]);
+    let metres = metres.expect("a map");
+    close(
+        metres.registered_at(110.0, 60.0),
+        [460_000.0, 5_655_000.0],
+        1e-8,
+    );
+    close(
+        metres.registered_at(60.0, 60.0),
+        [455_000.0, 5_655_000.25],
+        1e-8,
+    );
+
+    // Places that agree on no affine are missed by as little as one can: of
+    // the four corners of a square, one lifted by four, a plane rises two a
+    // side and misses each by one.
+    map = corners([[10.0, 0.0], [10.0, 0.0], [10.0, 8.0], [14.0, 8.0]]);
+    let laid = map.georeference([0.0, 0.0, 1.0, 1.0]).expect("a map");
+    for (point, latitude) in [
+        ([0.0, 0.0], 9.0),
+        ([1.0, 0.0], 11.0),
+        ([0.0, 1.0], 11.0),
+        ([1.0, 1.0], 13.0),
+    ] {
+        let [found, longitude] = laid.registered_at(point[0], point[1]);
+        close([found, longitude], [latitude, 8.0 * point[0]], 1e-12);
+    }
+
+    // The shorter of two lists that differ says which positions have places.
+    map.registration = Registration::Flat {
+        places: vec![[1.0, 2.0], [1.0, 3.0], [2.0, 2.0]],
+        positions: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0], [0.3, 0.9]],
+    };
+    let laid = map.georeference([0.0, 0.0, 1.0, 1.0]).expect("a map");
+    close(laid.registered_at(0.5, 0.5), [1.5, 2.5], 1e-15);
+}
+
+#[test]
+fn a_map_runs_on_over_the_antimeridian() {
+    let laid = |places| {
+        let viewport = Viewport::new([0.0, 0.0, 100.0, 100.0]).with_measure(corners(places));
+        viewport.georeference().expect("a map")
+    };
+    // Twenty degrees of the Pacific.
+    let pacific = laid([
+        [10.0, 170.0],
+        [-10.0, 170.0],
+        [-10.0, -170.0],
+        [10.0, -170.0],
+    ]);
+    close(pacific.registered_at(50.0, 50.0), [0.0, 180.0], 1e-12);
+    close(pacific.registered_at(75.0, 50.0), [0.0, 185.0], 1e-12);
+    for longitude in [-175.0, 185.0, 545.0] {
+        let point = pacific.position_of_registered([0.0, longitude]);
+        close(point.expect("a point"), [75.0, 50.0], 1e-11);
+    }
+    // The whole world, whose edges are one meridian: each is where it says.
+    let world = laid([
+        [90.0, -180.0],
+        [-90.0, -180.0],
+        [-90.0, 180.0],
+        [90.0, 180.0],
+    ]);
+    close(world.registered_at(50.0, 50.0), [0.0, 0.0], 1e-12);
+    for (longitude, x) in [(-180.0, 0.0), (180.0, 100.0), (190.0, 100.0 / 36.0)] {
+        let point = world.position_of_registered([0.0, longitude]);
+        close(point.expect("a point"), [x, 50.0], 1e-11);
+    }
+    // One that is printed the wrong way round is left as it says it is.
+    let mirrored = laid([[10.0, 20.0], [-10.0, 20.0], [-10.0, 10.0], [10.0, 10.0]]);
+    close(mirrored.registered_at(25.0, 50.0), [0.0, 17.5], 1e-12);
+}
+
+#[test]
+fn a_map_that_does_not_say_where_it_lies_is_refused() {
+    let unit = [0.0, 0.0, 1.0, 1.0];
+    let places = [[10.0, 0.0], [0.0, 0.0], [0.0, 10.0], [10.0, 10.0]];
+    let registered = |positions: Vec<[f64; 2]>| {
+        let mut map = corners(places);
+        map.registration = Registration::Flat {
+            places: places.to_vec(),
+            positions,
+        };
+        map.georeference(unit)
+    };
+    for positions in [
+        vec![],
+        vec![[0.0, 0.0], [1.0, 1.0]],
+        vec![[0.5, 0.5]; 4],
+        vec![[0.0, 0.0], [0.1, 0.3], [0.2, 0.6], [0.3, 0.9]],
+        vec![[0.0, 0.7], [0.1, 0.7], [0.2, 0.7]],
+    ] {
+        assert_eq!(registered(positions), Err(GeoError::Unregistered));
+    }
+    let map = corners(places);
+    for bbox in [
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 5.0, 1.0, 5.0],
+        [0.0, 0.0, f64::NAN, 1.0],
+        [0.0, 0.0, f64::INFINITY, 1.0],
+    ] {
+        assert_eq!(map.georeference(bbox), Err(GeoError::NoArea));
+    }
+    assert_eq!(site().georeference(unit), Err(GeoError::Scene));
+    let bare = Viewport::new(unit);
+    assert_eq!(bare.georeference(), Err(GeoError::NoMap));
+    let drawing = RectilinearMeasure::new("1:1", vec![], vec![], vec![]);
+    let drawing = bare.with_measure(drawing).georeference();
+    assert_eq!(drawing, Err(GeoError::NoMap));
+
+    // Places all on one line are shown somewhere, and what is off it nowhere.
+    let line = corners([[1.0, 1.0], [0.0, 0.0], [0.0, 0.0], [1.0, 1.0]]);
+    let line = line.georeference(unit).expect("a map");
+    close(line.registered_at(0.5, 0.25), [0.25, 0.25], 1e-12);
+    assert_eq!(line.position_of_registered([0.25, 0.25]), None);
 }

@@ -135,18 +135,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-09.2 | build | Distances, areas and perimeters of line, polyline, polygon and square annotations through the viewport's measure and its number-format chain. | `crates/tinker-pdf/src/measure.rs` (new), `crates/tinker-pdf/tests/measurement.rs` (new) | `a_known_scale_gives_known_lengths_and_areas`: a drawing at a known scale yields the known lengths, areas and perimeters, formatted as its number formats say. | AN-09.1 |
 | AN-09.3 | build | Dimension intents with captions: each dimension annotation's caption set to its formatted measurement. | `crates/tinker-pdf/src/measure.rs` (new), `crates/tinker-pdf/tests/measurement.rs` (new), `docs/features/editing.md` | `dimension_captions_show_their_measurement`: each intent's caption equals the formatted value the test computes and is drawn by AN-05's captions. | AN-09.2, AN-05.1, AN-05.2 |
 
-## AN-10a — Geospatial data read and written
-
-**Geospatial data read and written**: `/Measure /GEO`, `/GCS`, `/GPTS`, `/LPTS`, `/PCSM`, `/DCS`, `/PDU`, and 2.0's `/PtData`
-
-**Exit criterion.** fixtures round-trip every key; a page point maps to the registered point list by the dictionary's affine
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-10a.2 | build | A page point mapped to the registered point list by the dictionary's affine between the viewport, `/LPTS` and `/GPTS`. | `crates/tinker-pdf/src/geo.rs` (new), `crates/tinker-pdf/tests/geospatial.rs` (new) | `page_points_map_by_the_affine`: page points map to the registered points the test computes from the dictionary's affine. | AN-10a.1 |
-
 ## AN-10b — Geospatial projection arithmetic
 
 **Geospatial projection arithmetic**: page point to latitude and longitude through the stated coordinate system

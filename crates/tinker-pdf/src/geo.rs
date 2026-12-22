@@ -7,11 +7,14 @@
 //! places are in and the [`Registration`] that says which places known
 //! positions show. A [`PointData`] is a list of places of its own. Both are
 //! read and written with the object that holds them, by [`crate::measure`],
-//! and by the same rules.
+//! and by the same rules. [`Georeference`] says which place each point of a
+//! map shows.
 //!
 //! Sources: the approved errata to ISO 32000-2 (PDF Association), which quote
 //! Table 269's `/GPTS`, `/LPTS` and `/PCSM` and 12.10.3, and the Arlington
 //! PDF model, which gives the keys, types, names and versions of the rest.
+
+mod georeference;
 
 use std::mem::size_of;
 
@@ -23,6 +26,8 @@ use crate::copies::{followed, value, Copies};
 use crate::measure::{
     invalid, name_of, numbers, one_of, reals, restated, spelled, typed, Entry, Fault, MeasureError,
 };
+
+pub use georeference::{GeoError, Georeference};
 
 /// The version every entry here came with; the ones a 1.7 document may hold
 /// came first with [`EXTENSION`].
