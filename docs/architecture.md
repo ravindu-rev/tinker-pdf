@@ -53,6 +53,7 @@ tinker-pdf-crypto
 tinker-pdf-xml
 tinker-pdf-css
 tinker-pdf-unicode
+tinker-pdf-barcode
 tinker-pdf-color    → math
 tinker-pdf-raster   → math, color
 tinker-pdf-font     → filters, font-cjk-jp, font-cjk-cn, font-cjk-tw, font-cjk-kr,
@@ -68,7 +69,7 @@ tinker-pdf-svg      → xml, css, math
 tinker-pdf-cos      → filters, crypto, font, pki, shape, pool, unicode
 tinker-pdf-content  → cos, font, color, math
 tinker-pdf-render   → content, raster, font, color
-tinker-pdf          → every crate above but unicode and the face crates
+tinker-pdf          → every crate above but unicode, barcode and the face crates
 tinker-pdf-ffi      → tinker-pdf, sysfonts
 
 tools: pdfcmp, tpdf, sysfonts (each on the facade and nothing below it; tpdf on sysfonts too)
@@ -79,10 +80,11 @@ tools: pdfcmp, tpdf, sysfonts (each on the facade and nothing below it; tpdf on 
 `pool`, `font-cjk-jp`, `font-cjk-cn`, `font-cjk-tw`, `font-cjk-kr`,
 `unicode`, `font-fallback-scripts`, `font-fallback-scripts-limited`,
 `font-fallback-scripts-historic`, `font-fallback-emoji`,
-`font-fallback-math`, `font-fallback-music`, `font-fallback-symbols` — are
-bytes-in/values-out with zero PDF types (ruling 8 defines a leaf; the
-definition binds, not the list). `archive` is late rather than next to `zip`
-because the ordinals in `xtask`'s `ALLOWED` table are positions in this list.
+`font-fallback-math`, `font-fallback-music`, `font-fallback-symbols`,
+`barcode` — are bytes-in/values-out with zero PDF types (ruling 8 defines a
+leaf; the definition binds, not the list). `archive` is late rather than next
+to `zip` because the ordinals in `xtask`'s `ALLOWED` table are positions in
+this list.
 The four `font-cjk-*` crates are data, not code: each holds one region's CJK
 fallback face, Source Han Sans in WOFF2, as a `static`, and `font` alone
 reads them, behind `cjk-fonts`. They are four crates rather than files under
@@ -101,6 +103,9 @@ closures and plain values rather than bytes — the independent parts of one
 operation, run on threads the call starts in a `std::thread::scope` and
 joins, their results joined in index order
 ([design/parallelism.md](design/parallelism.md)) — and has no internal edge.
+`barcode` has none either: a caller's data in, the modules, clear space and
+text of a symbol out, all in whole numbers of a stated unit, so the pinned
+maths is not under it ([design/barcodes.md](design/barcodes.md)).
 `filters → pool` is the one edge into it from a leaf: a JPEG 2000 decode
 hands its code-blocks to an executor beside its request, the engine's pool or
 a caller's own threads, and the pool learns nothing of what it schedules.
@@ -229,6 +234,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-color` | colour spaces and functions | [rendering](features/rendering.md) | `icc_profile` |
 | `tinker-pdf-math` | pinned transcendentals, `no_std` | [determinism](features/determinism.md) | — |
 | `tinker-pdf-pool` | the engine's thread pool: `Parallelism`, `Executor`, index-ordered `map` and `waves`, serial on the caller where no thread starts | [design/parallelism.md](design/parallelism.md) | — (no untrusted input) |
+| `tinker-pdf-barcode` | barcode symbologies: the Reed-Solomon coding they share | [design/barcodes.md](design/barcodes.md) | — (no untrusted input) |
 | `tinker-pdf-zip` | ZIP reader | [cbz](features/cbz.md) | `zip_archive` |
 | `tinker-pdf-archive` | the containers that are not ZIP: tar, 7z, RAR | [cbz](features/cbz.md), [design/comic-archives.md](design/comic-archives.md) | `tar`, `sevenz`, `rar`, `bzip2`, `ppmd`, `zstd` |
 | `tinker-pdf-xml` | XML pull parser; WHATWG HTML tokenizer and tree builder; the Encoding Standard's single-byte decoders | [xps](features/xps.md), [opening](features/opening.md) | `xml`, `html` |

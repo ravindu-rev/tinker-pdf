@@ -597,6 +597,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tinker-pdf-barcode"
+version = "0.0.1"
+
+[[package]]
 name = "tinker-pdf-color"
 version = "0.0.1"
 dependencies = [

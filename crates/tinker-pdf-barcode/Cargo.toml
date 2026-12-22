@@ -1,0 +1,15 @@
+[package]
+name = "tinker-pdf-barcode"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "Barcode symbologies: data in, modules, clear space and human-readable text out, with the Reed-Solomon coding the two-dimensional symbologies share. No PDF types"
+
+# No dependencies, internal or otherwise: a symbol is integers in a stated
+# unit, so not even the pinned maths is under it, and what draws one is the
+# facade's. `docs/design/barcodes.md` has the design; `xtask`'s `ALLOWED`
+# table declares the crate with no edge.
+[dependencies]

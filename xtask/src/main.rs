@@ -976,6 +976,11 @@ const ALLOWED: &[(&str, &[&str])] = &[
     ("tinker-pdf-font-fallback-math", &[]),
     ("tinker-pdf-font-fallback-music", &[]),
     ("tinker-pdf-font-fallback-symbols", &[]),
+    // The twenty-eighth leaf, with nothing internal under it: the barcode
+    // symbologies (row ED-49, `docs/design/barcodes.md`). Data in and modules
+    // out, in whole numbers of a stated unit, so it takes no edge to the
+    // maths either; what draws a symbol is above it.
+    ("tinker-pdf-barcode", &[]),
     // The eighth leaf, and the first with nothing under it since `crypto`.
     ("tinker-pdf-xml", &[]),
     // The ninth, and the fourth crate here with no internal dependency at all.
