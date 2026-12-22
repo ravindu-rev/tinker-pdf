@@ -253,6 +253,26 @@ preferences and the production boxes — has a typed setter on
 step by the editor, and each setter says whether it left the other half
 standing (`MetadataSync`).
 
+**Developer extensions** (7.12). `Document::extensions()` reads the
+catalog's `/Extensions`: what the document says it uses beyond its version of
+the standard, in the file's order, each a `DeveloperExtension` — the
+registered prefix it is filed by, `/BaseVersion`, `/ExtensionLevel`, and PDF
+2.0's `/URL` and `/ExtensionRevision` — every field `None` where the
+dictionary says nothing usable. A prefix's value is one dictionary or, from
+2.0, an array of them, and an array gives an entry for each. 7.12.1 makes all
+of it direct objects: a dictionary or array written indirectly is followed,
+each once however often it is named, and a reference inside a developer
+extensions dictionary is not the entry the clause defines and reads as
+absent, so a listing copies no byte of the file twice and needs no budget.
+`DocumentBuilder::declare_extension` and `DocumentEditor::declare_extension`
+write through one writer (`tinker_pdf_cos::extensions`), which the security
+store's `/ESIC` entry goes through too ([signatures](signatures.md)): one
+already declared changes nothing, a second under a prefix makes the prefix's
+array in a document of 2.0 or later and is refused below it, where a prefix
+has one dictionary, and an extension of a version later than the document's
+is refused, as 7.12.3 has it. An extension of 2.0 or later is written with
+its `/Type`, which ISO's own technical specifications require of theirs.
+
 **Page labels.** The `/PageLabels` number tree (12.4.2) yields one label
 per page: all five styles of Table 159 plus the bare prefix, with the
 letter styles repeating — 27 is "AA", not spreadsheet base-26 — and roman
@@ -263,7 +283,7 @@ numerals capped so a hostile `/St` cannot emit a page of M's.
 Everything is on the facade `Document` and `Page`: `metadata()`,
 `pdf_version()`, `outline()`, `page_labels()`, `attachments()`,
 `xmp_metadata()`, `viewer_preferences()`, `output_intents()`,
-`associated_files()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
+`associated_files()`, `extensions()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
 `fonts()`, and `Page::media_box()`, `crop_box()`, `bleed_box()`,
 `trim_box()`, `art_box()`, `boundary(PageBoundary)`, `rotation()`, `size()`,
 `links()`, `annotations()`, `output_intents()`, `associated_files()`, and
@@ -273,7 +293,7 @@ types they hand back — `Metadata`, `Trapped`, `OutlineItem`, `Destination`,
 `ViewerPreferences`, `NonFullScreenPageMode`, `ReadingDirection`,
 `PrintScaling`, `Duplex`, `EnforcedPreference`, `PageBoundary`,
 `OptionalGroup`, `Annotation`, `AnnotationKind`, `AnnotationFlags`,
-`OutputIntent`, `AssociatedFile`, `FileRelationship` — are re-exported from the same crate. The writing side takes the same vocabulary: `Target` wraps a page
+`OutputIntent`, `AssociatedFile`, `FileRelationship`, `DeveloperExtension` — are re-exported from the same crate. The writing side takes the same vocabulary: `Target` wraps a page
 plus `DestKind`, a registered name or a URI for `PageBuilder::link` and
 `OutlineEntry`, so a write followed by a read is an equality, not a
 translation.

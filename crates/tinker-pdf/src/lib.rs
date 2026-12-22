@@ -521,13 +521,16 @@ pub use tinker_pdf_cos::FullOpen;
 /// `NewOutputIntent` is `PageBuilder::output_intent`'s argument, and
 /// `NewAssociatedFile` the argument of every `associate_file`; the
 /// `FileRelationship` it carries is the one `AssociatedFile` reads back.
+///
+/// `DeveloperExtension` is `DocumentBuilder::declare_extension`'s argument and
+/// the editor's, and what `Document::extensions` reads back.
 pub use tinker_pdf_cos::{
     is_language_tag, is_standard_namespace, ArchivalLevel, ArchivalPart, ArchivalProfile,
-    ArchivalRefusal, DocumentBuilder, DocumentEditor, EditCheckpoint, EmbeddedWhole, Encryption,
-    FileRelationship, FillError, FillRejection, ImageData, LayoutWritingMode, NamespaceId,
-    NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder, SkippedWidget, SubsetRefusal,
-    TableAttributes, TableScope, Tag, Target, WidgetDefect, WriteMode, WriteOptions,
-    MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
+    ArchivalRefusal, DeveloperExtension, DocumentBuilder, DocumentEditor, EditCheckpoint,
+    EmbeddedWhole, Encryption, FileRelationship, FillError, FillRejection, ImageData,
+    LayoutWritingMode, NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder,
+    SkippedWidget, SubsetRefusal, TableAttributes, TableScope, Tag, Target, WidgetDefect,
+    WriteMode, WriteOptions, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
 };
 /// Creating form fields (12.7.3), behind [`DocumentEditor::add_field`].
 ///
@@ -3376,6 +3379,20 @@ impl Document {
     #[must_use]
     pub fn viewer_preferences(&self) -> ViewerPreferences {
         tinker_pdf_cos::viewer_preferences(self.inner.as_ref())
+    }
+
+    /// Every developer extension the document declares: the catalog's
+    /// `/Extensions` (7.12), in the file's order.
+    ///
+    /// What a document says it uses beyond its version of the standard: the
+    /// developer's prefix, the version extended, the developer's number for
+    /// the extension, and since PDF 2.0 where it is documented and at which
+    /// revision — every field as the file states it, and `None` where it
+    /// states nothing usable. A prefix whose value is PDF 2.0's array gives
+    /// one entry for each dictionary in it. Empty when none is declared.
+    #[must_use]
+    pub fn extensions(&self) -> Vec<DeveloperExtension> {
+        tinker_pdf_cos::extensions(self.inner.as_ref())
     }
 
     /// Every font the document's pages can reach (9.5 to 9.9).

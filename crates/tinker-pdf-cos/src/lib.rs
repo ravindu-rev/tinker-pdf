@@ -52,6 +52,7 @@ pub(crate) mod dedup;
 pub mod dest;
 pub mod doc;
 pub mod edit;
+pub mod extensions;
 pub mod fill;
 pub mod flight;
 pub mod font;
@@ -132,6 +133,7 @@ pub use edit::{
     AttachError, DeletedObject, EmbeddedFile, EntryHolder, MetadataSync, PageLabelError,
     PageLabelRange, PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal,
 };
+pub use extensions::{extensions, DeveloperExtension};
 pub use fill::{text_appearance, TextLayout};
 pub use flight::{fill_open, Filled, Flights, OpenFill};
 // The pool's one knob, so a caller of this crate alone can ask the writer for

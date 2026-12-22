@@ -1,6 +1,7 @@
 //! Saving with a signature: the signature field, `/SigFlags`, certification.
 
 use super::DocumentEditor;
+use crate::extensions::DeveloperExtension;
 use crate::name::Name;
 use crate::object::PdfString;
 use crate::object::{Dict, ObjRef, Object};
@@ -296,45 +297,12 @@ impl DocumentEditor {
 
     /// The `/ESIC` developer extension a version 1.7 document declares a
     /// security store with (ISO 32000-1 7.12's `/Extensions`; ETSI EN 319
-    /// 142-1 names the prefix), added unless the document declares 2.0, where
-    /// the store is the standard's own, or already has one.
+    /// 142-1 names the prefix), added through the one extension writer
+    /// ([`DocumentEditor::declare_extension`]) unless the document declares
+    /// 2.0, where the store is the standard's own, or already has one.
     fn declare_esic(&mut self) {
-        if self.text_version() >= (2, 0) {
-            return;
-        }
-        let extensions_key = self.intern(b"Extensions");
-        let esic = self.intern(b"ESIC");
-        let mut declaration = Dict::new();
-        declaration.insert(
-            self.intern(b"BaseVersion"),
-            Object::Name(self.intern(b"1.7")),
-        );
-        declaration.insert(self.intern(b"ExtensionLevel"), Object::Int(5));
-        let current = self
-            .catalog()
-            .and_then(|catalog| catalog.get(extensions_key).cloned());
-        match current {
-            Some(Object::Ref(r)) => {
-                if let Some(Object::Dict(mut extensions)) = self.get(r) {
-                    if extensions.get(esic).is_none() {
-                        extensions.insert(esic, Object::Dict(declaration));
-                        self.put(r, Object::Dict(extensions));
-                    }
-                }
-            }
-            Some(Object::Dict(_)) | None => {
-                self.update_catalog(|catalog| {
-                    let mut extensions = match catalog.get(extensions_key) {
-                        Some(Object::Dict(dict)) => dict.clone(),
-                        _ => Dict::new(),
-                    };
-                    if extensions.get(esic).is_none() {
-                        extensions.insert(esic, Object::Dict(declaration));
-                    }
-                    catalog.insert(extensions_key, Object::Dict(extensions));
-                });
-            }
-            Some(_) => {}
+        if self.text_version() < (2, 0) {
+            self.declare_extension(&DeveloperExtension::new("ESIC", (1, 7), 5));
         }
     }
 

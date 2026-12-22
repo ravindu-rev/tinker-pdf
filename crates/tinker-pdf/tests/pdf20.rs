@@ -1,6 +1,6 @@
 //! ISO 32000-2's additions this engine reads and writes beyond the structure
 //! namespaces (`tagged_writer.rs`, `tagged_pdf.rs`): page-level output
-//! intents, and associated files.
+//! intents, associated files, and what 2.0 added to the developer extensions.
 //!
 //! The 2.0 text is not readable here (`docs/pdf20-deltas.md` says why), so
 //! each test is held to what a reachable source states — the PDF Association's
@@ -1316,4 +1316,205 @@ trailer\n<< /Size 9 /Root 1 0 R >>\n%%EOF\n",
     );
     assert!(marked.dropped > 0, "and the rest are counted, not listed");
     assert_eq!(marked.sequences.len() + marked.dropped, annotations);
+}
+
+// ---- developer extensions (7.12) -------------------------------------------
+
+use tinker_pdf::{DeveloperExtension, DocumentEditor, WriteOptions};
+
+/// ISO's own technical specifications under their one prefix, as the PDF
+/// Association's object model lists them: the number for a level, the ISO
+/// catalogue's page and the year of publication.
+fn hashes() -> DeveloperExtension {
+    DeveloperExtension::new("ISO_", (2, 0), 32_001)
+        .with_revision(":2022")
+        .with_url("https://www.iso.org/standard/45874.html")
+}
+
+fn curves() -> DeveloperExtension {
+    DeveloperExtension::new("ISO_", (2, 0), 32_002)
+        .with_revision(":2022")
+        .with_url("https://www.iso.org/standard/45875.html")
+}
+
+/// The one `/Extensions` value of `bytes`, as written.
+fn extensions_written(bytes: &[u8]) -> String {
+    let key = b"/Extensions <<";
+    let at: Vec<usize> = (0..bytes.len().saturating_sub(key.len()))
+        .filter(|at| bytes[*at..].starts_with(key))
+        .collect();
+    assert_eq!(at.len(), 1, "one /Extensions in the file");
+    let rest = &bytes[at[0]..];
+    let end = rest
+        .windows(7)
+        .position(|window| window == b"\nendobj")
+        .expect("the catalog ends");
+    String::from_utf8_lossy(&rest[..end]).into_owned()
+}
+
+/// Every shape an entry takes reads back as the declaration that wrote it: a
+/// 1.7 prefix with a version and a level, two prefixes side by side, a 2.0
+/// extension with its documentation, and one prefix holding several — PDF
+/// 2.0's array.
+#[test]
+fn each_shape_of_extension_entry_is_written_and_read_back() {
+    // 7.12.4's EXAMPLE 3: two developers, one extension each.
+    let adbe = DeveloperExtension::new("ADBE", (1, 7), 3);
+    let glgr = DeveloperExtension::new("GLGR", (1, 7), 1_002);
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(100.0, 100.0, |_| {});
+    assert!(builder.declare_extension(&adbe));
+    assert!(builder.declare_extension(&glgr));
+    let bytes = builder.finish();
+    assert_eq!(
+        extensions_written(&bytes),
+        "/Extensions <</ADBE <</BaseVersion /1.7/ExtensionLevel 3>>\
+         /GLGR <</BaseVersion /1.7/ExtensionLevel 1002>>>>>>"
+    );
+    let doc = authored("two developers' extensions of PDF 1.7", bytes);
+    assert_eq!(doc.extensions(), [adbe.clone(), glgr.clone()]);
+
+    // One extension of 2.0: the prefix's value is its dictionary, typed and
+    // documented, as the errata of ISO/TS 32007's 4.8 print one.
+    let mut builder = DocumentBuilder::with_version(2, 0);
+    builder.add_page(100.0, 100.0, |_| {});
+    assert!(builder.declare_extension(&hashes()));
+    let bytes = builder.finish();
+    assert_eq!(
+        extensions_written(&bytes),
+        "/Extensions <</ISO_ <</Type /DeveloperExtensions/BaseVersion /2.0\
+         /ExtensionLevel 32001/ExtensionRevision (:2022)\
+         /URL (https://www.iso.org/standard/45874.html)>>>>>>"
+    );
+    let doc = authored("one ISO extension of PDF 2.0", bytes);
+    assert_eq!(doc.extensions(), [hashes()]);
+
+    // Two under one prefix: the array form, each entry a direct dictionary,
+    // beside another developer's extension of the earlier version.
+    let mut builder = DocumentBuilder::with_version(2, 0);
+    builder.add_page(100.0, 100.0, |_| {});
+    for extension in [&hashes(), &adbe, &curves()] {
+        assert!(builder.declare_extension(extension));
+    }
+    assert!(
+        builder.declare_extension(&DeveloperExtension::new("ISO_", (2, 0), 32_001)),
+        "declared already, whatever documentation it is asked with"
+    );
+    let bytes = builder.finish();
+    let written = extensions_written(&bytes);
+    assert!(
+        written.starts_with("/Extensions <</ISO_ [<</Type /DeveloperExtensions"),
+        "{written}"
+    );
+    assert!(!written.contains(" R"), "no reference: {written}");
+    let doc = authored("two ISO extensions beside one of PDF 1.7", bytes);
+    assert_eq!(doc.extensions(), [hashes(), curves(), adbe]);
+}
+
+/// What a builder will not declare, and what it writes then: nothing.
+#[test]
+fn an_extension_the_document_cannot_declare_is_refused() {
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(100.0, 100.0, |_| {});
+    assert!(
+        !builder.declare_extension(&hashes()),
+        "7.12.3: a base version later than the document's"
+    );
+    assert!(!builder.declare_extension(&DeveloperExtension::new("", (1, 7), 1)));
+    assert!(
+        !builder.declare_extension(&DeveloperExtension::new("Type", (1, 7), 1)),
+        "the dictionary's own key is no prefix"
+    );
+    let mut unstated = DeveloperExtension::new("ADBE", (1, 7), 3);
+    unstated.level = None;
+    assert!(
+        !builder.declare_extension(&unstated),
+        "Table 50 requires it"
+    );
+    let mut unstated = DeveloperExtension::new("ADBE", (1, 7), 3);
+    unstated.base_version = None;
+    assert!(!builder.declare_extension(&unstated), "and requires it");
+    let bytes = builder.finish();
+    assert!(!bytes.windows(10).any(|window| window == b"Extensions"));
+    assert!(authored("no extension declared", bytes)
+        .extensions()
+        .is_empty());
+
+    // Below 2.0 a prefix has one dictionary: the first declared stands. And
+    // `/URL` and `/ExtensionRevision` are 2.0's entries.
+    let third = DeveloperExtension::new("ADBE", (1, 7), 3)
+        .with_url("https://example.com/adbe-3")
+        .with_revision("3");
+    let mut builder = DocumentBuilder::new();
+    builder.add_page(100.0, 100.0, |_| {});
+    assert!(builder.declare_extension(&third));
+    assert!(!builder.declare_extension(&DeveloperExtension::new("ADBE", (1, 7), 8)));
+    assert!(builder.declare_extension(&third), "and is declared still");
+    let doc = authored("one level of a PDF 1.7 prefix", builder.finish());
+    assert_eq!(
+        doc.extensions(),
+        [DeveloperExtension::new("ADBE", (1, 7), 3)]
+    );
+}
+
+/// The reader over what another producer may write: an `/Extensions` and a
+/// prefix's array that are objects of their own, one dictionary named twice,
+/// a version that is no version, entries of other types — and what 7.12.1
+/// puts out of the clause, a reference inside a developer extensions
+/// dictionary, read as absent.
+#[test]
+fn extensions_another_producer_wrote_are_read_as_written() {
+    let bytes = "%PDF-2.0\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Extensions 4 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n\
+4 0 obj\n<< /Type /Extensions /ISO_ 5 0 R\n\
+   /ADBE << /BaseVersion /1.7.1 /ExtensionLevel (3) >>\n\
+   /NONE 12 /LIST [ 7 << /BaseVersion /2.0 >> [ << >> ] ]\n\
+   /FULL << /BaseVersion /2.0 /ExtensionLevel 1 /URL 7 0 R\n\
+            /ExtensionRevision <FEFF00E90032> >> >>\nendobj\n\
+5 0 obj\n[ 6 0 R 6 0 R << /BaseVersion /2.0 /ExtensionLevel 32002 >> ]\nendobj\n\
+6 0 obj\n<< /Type /DeveloperExtensions /BaseVersion /2.0\n\
+   /ExtensionLevel 32001 >>\nendobj\n\
+7 0 obj\n(https://example.com/)\nendobj\n\
+trailer\n<< /Size 8 /Root 1 0 R >>\n%%EOF\n";
+    let doc = Document::open(bytes.as_bytes().to_vec()).expect("opens");
+    let mut adbe = DeveloperExtension::new("ADBE", (1, 7), 3);
+    adbe.base_version = None;
+    adbe.level = None;
+    let mut list = DeveloperExtension::new("LIST", (2, 0), 0);
+    list.level = None;
+    assert_eq!(
+        doc.extensions(),
+        [
+            DeveloperExtension::new("ISO_", (2, 0), 32_001),
+            DeveloperExtension::new("ISO_", (2, 0), 32_002),
+            adbe,
+            list,
+            DeveloperExtension::new("FULL", (2, 0), 1).with_revision("\u{e9}2"),
+        ],
+        "one dictionary named twice is one declaration"
+    );
+
+    // And the editor extends it where it stands, every entry it writes a
+    // direct one.
+    let mut editor: DocumentEditor = doc.editor();
+    assert!(editor.declare_extension(&hashes()), "declared already");
+    assert!(editor.save(&WriteOptions::default()).len() > 1);
+    let asked = DeveloperExtension::new("ISO_", (2, 0), 32_004);
+    let mut editor = doc.editor();
+    assert!(editor.declare_extension(&asked));
+    let edited = Document::open(editor.save(&WriteOptions::default())).expect("reopens");
+    let declared = edited.extensions();
+    assert_eq!(declared.len(), 6, "{declared:?}");
+    assert!(declared.contains(&asked));
+    let cos = edited.cos();
+    let catalog = cos.catalog().expect("a catalog");
+    let prefixes = cos.resolve_key(&catalog, cos.intern(b"Extensions"));
+    let iso = prefixes
+        .as_dict()
+        .and_then(|dict| dict.get_array(cos.intern(b"ISO_")))
+        .expect("the prefix's array, in the dictionary");
+    assert_eq!(iso.len(), 3, "the entry named twice is written once");
+    assert!(iso.iter().all(|entry| entry.as_dict().is_some()), "{iso:?}");
 }

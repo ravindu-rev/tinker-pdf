@@ -175,7 +175,8 @@ signature's `/ByteRange` and breaks none of them, and a later document
 timestamp covers it. A store already there is extended rather than replaced,
 and a stream whose bytes are already listed is not written twice. A document
 below 2.0 gains the `/ESIC` developer extension a 1.7 file declares the store
-with. `Document::security_store` reads one back — as references to its
+with, unless it has one ([document model](document-model.md), *Developer
+extensions*). `Document::security_store` reads one back — as references to its
 streams, by the attachments precedent, so listing a store costs nothing like
 decoding it — and names what it skipped: a member that is not a stream, an
 entry that is not an array, a `/VRI` or a `/DSS` that is not a dictionary, a

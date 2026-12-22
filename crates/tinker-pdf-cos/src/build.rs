@@ -12,6 +12,7 @@ use tinker_pdf_filters::CcittParams;
 use tinker_pdf_font::variation::Instance;
 
 use crate::dest::DestKind;
+use crate::extensions::DeveloperExtension;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::text_string::encode_text_string;
@@ -5549,6 +5550,9 @@ pub struct DocumentBuilder {
     /// The structure tree root's `/AF`. See
     /// [`DocumentBuilder::associate_file_with_structure`].
     structure_associated: Vec<NewAssociatedFile>,
+    /// The catalog's `/Extensions` (7.12), empty until something is declared.
+    /// See [`DocumentBuilder::declare_extension`].
+    extensions: Dict,
 }
 
 impl Default for DocumentBuilder {
@@ -5597,6 +5601,7 @@ impl DocumentBuilder {
             namespaces: Vec::new(),
             associated: Vec::new(),
             structure_associated: Vec::new(),
+            extensions: Dict::new(),
         }
     }
 
@@ -5704,6 +5709,34 @@ impl DocumentBuilder {
             builder: self.serial,
             index: u32::try_from(index).ok()?,
         })
+    }
+
+    /// Declares a developer extension in the catalog's `/Extensions` (7.12):
+    /// that the document uses something its version of the standard does not
+    /// define, by the prefix, version and level its developer registered.
+    ///
+    /// Returns whether the document declares it: true, adding nothing, where
+    /// it already did. A second extension under a prefix makes the prefix's
+    /// value an array in a document declaring 2.0 or later; below 2.0 a
+    /// prefix holds one, so the first stands and this returns false. False
+    /// too, declaring nothing, for an extension stating no base version or
+    /// level, one whose base version is later than the version the document
+    /// declares ([`DocumentBuilder::with_version`]), and a prefix that is
+    /// empty or `Type`.
+    ///
+    /// `/URL` and `/ExtensionRevision` are PDF 2.0 entries, written only in a
+    /// document declaring it.
+    pub fn declare_extension(&mut self, extension: &DeveloperExtension) -> bool {
+        let version = self.declared_version();
+        crate::extensions::declare(
+            &mut self.extensions,
+            extension,
+            version,
+            &self.names,
+            // Nothing this builder holds here is a reference: every entry is
+            // one it wrote, and 7.12.1 makes each a direct object.
+            &|object| std::sync::Arc::new(object.clone()),
+        )
     }
 
     /// Associates `file` with the document as a whole: the catalog's `/AF`
@@ -9958,6 +9991,13 @@ impl DocumentBuilder {
         if !associated.is_empty() {
             let af = self.write_associated_files(&associated);
             catalog.insert(self.names.intern(b"AF"), af);
+        }
+
+        // 7.12: the developer extensions, nested in the catalog whole, as
+        // 7.12.1 asks. Written only when something is declared.
+        let extensions = std::mem::take(&mut self.extensions);
+        if !extensions.is_empty() {
+            catalog.insert(self.names.intern(b"Extensions"), Object::Dict(extensions));
         }
 
         // 14.7.2: the structure tree, when any page tagged anything. One

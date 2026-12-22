@@ -18,8 +18,8 @@
 //! is held to SHA-1 of the stored `/Contents` written out a second way here.
 
 use tinker_pdf::{
-    Chain, Coverage, Date, Document, DocumentDigest, SecurityStoreWarning, SignatureCheck,
-    TrustAnchors, ValidationData, WriteMode, WriteOptions,
+    Chain, Coverage, Date, DeveloperExtension, Document, DocumentDigest, SecurityStoreWarning,
+    SignatureCheck, TrustAnchors, ValidationData, WriteMode, WriteOptions,
 };
 
 mod written_support;
@@ -174,6 +174,53 @@ fn a_version_1_7_document_declares_the_store_with_the_esic_extension() {
             .and_then(|o| o.as_int()),
         Some(5)
     );
+    // The entry the PAdES profile asks for and nothing beside it, byte for
+    // byte: a direct dictionary at the end of the catalog, with neither the
+    // `/Type` nor the documentation entries a PDF 2.0 extension carries.
+    let out = with_store();
+    let written = b"/Extensions <</ESIC <</BaseVersion /1.7/ExtensionLevel 5>>>>>>\nendobj";
+    assert_eq!(
+        out.windows(written.len())
+            .filter(|window| window == written)
+            .count(),
+        1,
+        "declared once, as it has always been written"
+    );
+    assert_eq!(
+        document.extensions(),
+        [DeveloperExtension::new("ESIC", (1, 7), 5)],
+        "and read back through the extension list"
+    );
+}
+
+/// A store extended a second time finds its declaration standing, and a
+/// document that declares another level of the prefix keeps the one it has:
+/// below PDF 2.0 a prefix holds one dictionary.
+#[test]
+fn a_declaration_already_there_is_left_as_it_is() {
+    let first = Document::open(with_store()).expect("reopens");
+    let mut data = ValidationData::new();
+    data.crls = vec![b"a second list".to_vec()];
+    let mut editor = first.editor();
+    assert!(editor.add_validation_data(&data));
+    let second = rewritten(
+        "BASE with a second round of validation data",
+        BASE,
+        editor.save(&incremental()),
+    );
+    assert_eq!(second.extensions(), first.extensions());
+
+    let base = Document::open(BASE.to_vec()).expect("opens");
+    let mut editor = base.editor();
+    let older = DeveloperExtension::new("ESIC", (1, 7), 2);
+    assert!(editor.declare_extension(&older));
+    assert!(editor.add_validation_data(&data));
+    let kept = rewritten(
+        "BASE declaring an earlier ETSI level",
+        BASE,
+        editor.save(&incremental()),
+    );
+    assert_eq!(kept.extensions(), [older], "the one standing stays");
 }
 
 #[test]
