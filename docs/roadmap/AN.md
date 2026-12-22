@@ -141,15 +141,15 @@ rows. Form JavaScript has its own tier, next.
 
 **Exit criterion.** the format specifications' sample structures parsed; exported meshes' vertex and face counts equal the stated ones
 
-**Doc:** `design/3d.md` (owed) · **Depends on:** —
+**Doc:** [design/3d.md](../design/3d.md) · **Depends on:** —
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-11a.1 | design | Create `docs/design/3d.md` for AN-11a, AN-11b and AN-11c: U3D and PRC parsing, the scene model (nodes, meshes, materials, lights, views), the software rasteriser, the scripting object model, and their milestones. | `docs/design/3d.md` (new) | The doc exists in the design-doc order, names this row's and AN-11b's and AN-11c's exit tests. | — |
 | AN-11a.2 | build | U3D blocks: the file header, block structure, declarations and modifier chains read into the scene model. | `crates/tinker-pdf-3d/src/u3d.rs` (new), `crates/tinker-pdf-3d/src/lib.rs` (new), `crates/tinker-pdf-3d/Cargo.toml` (new), `Cargo.toml`, `docs/architecture.md` | Unit tests: ECMA-363's sample structures parse to the declarations they state; the new leaf crate is in `docs/architecture.md`. | AN-11a.1 |
-| AN-11a.3 | build | U3D's continuous-level-of-detail meshes: the base mesh decompressed and resolution updates applied. | `crates/tinker-pdf-3d/src/u3d.rs` (new), `crates/tinker-pdf-3d/src/clod.rs` (new) | Unit tests: sample meshes decompress to their stated vertex and face counts at every resolution. | AN-11a.2 |
+| AN-11a.3 | build | U3D's continuous-level-of-detail meshes, point sets and line sets: the base decompressed and resolution updates applied. | `crates/tinker-pdf-3d/src/u3d.rs` (new), `crates/tinker-pdf-3d/src/clod.rs` (new) | Unit tests: sample meshes decompress to their stated vertex and face counts at every resolution. | AN-11a.2 |
 | AN-11a.4 | build | PRC: the file structure, compressed sections through the in-tree inflate, and tessellated entities into meshes. | `crates/tinker-pdf-3d/src/prc.rs` (new) | Unit tests: ISO 14739-1's sample structures parse; their meshes' vertex and face counts equal the stated ones. | AN-11a.2, H-102 |
-| AN-11a.5 | build | `/3DV` views read (camera, projection, render mode, lighting, cross-sections, node states), and models exported as meshes. | `crates/tinker-pdf/src/three_d.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/three_d.rs` (new), `docs/features/editing.md` | `three_d.rs` (new) `views_read_and_meshes_export`: views read as written; exported meshes' vertex and face counts equal the stated ones. | AN-11a.3, AN-11a.4 |
+| AN-11a.5a | build | `/3DV` views read (camera, projection, render mode, lighting, cross-sections, node states), and a U3D stream's models exported as meshes. | `crates/tinker-pdf/src/three_d.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/three_d.rs` (new), `docs/features/editing.md` | `three_d.rs` (new) `views_read_and_meshes_export`: views read as written; exported meshes' vertex and face counts equal the stated ones. | AN-11a.3 |
+| AN-11a.5b | build | A PRC stream's models exported as meshes, its nodes named as a view's node dictionaries name them. | `crates/tinker-pdf/src/three_d.rs` (new), `crates/tinker-pdf/tests/three_d.rs` (new), `docs/features/editing.md` | `a_prc_stream_hands_out_its_meshes`: vertex and face counts equal the ones the stream states, and a view's node dictionary finds its node by its identifier. | AN-11a.4, AN-11a.5a |
 
 ## AN-11b — 3D views drawn into the page
 
@@ -157,16 +157,16 @@ rows. Form JavaScript has its own tier, next.
 
 **Exit criterion.** analytic scenes (a cube under a stated camera) render to the projections computed in the test; determinism on four targets
 
-**Doc:** `design/3d.md` (owed) · **Depends on:** AN-11a
+**Doc:** [design/3d.md](../design/3d.md) · **Depends on:** AN-11a.5a
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | AN-11b.1 | design | Add the rasteriser's milestones to `docs/design/3d.md`: deterministic fixed-point or exactly specified float arithmetic, clipping, depth buffering, render modes, lighting schemes, cross-sections and node visibility. | `docs/design/3d.md` | The section names AN-11b.2 to AN-11b.6's exit tests. | AN-11a.1 |
-| AN-11b.2 | build | The pipeline: a view's camera, vertex transform, clipping and triangle rasterisation with a depth buffer. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: an analytic cube under a stated camera renders to the projection computed in the test. | AN-11b.1, AN-11a |
-| AN-11b.3 | build | Render modes: solid, wireframe, transparent, illustration and the rest 13.6.6 names. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: each mode's analytic scene renders as the test computes. | AN-11b.2 |
-| AN-11b.4 | build | Lighting schemes as 13.6.6 lists them. | `crates/tinker-pdf-3d/src/lighting.rs` (new) | Unit tests: each scheme's shading of an analytic scene equals the test's computation. | AN-11b.2 |
+| AN-11b.2 | build | The pipeline: a view's camera, vertex transform, clipping and triangle rasterisation with a depth buffer. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: an analytic cube under a stated camera renders to the projection computed in the test. | AN-11b.1, AN-11a.3 |
+| AN-11b.3 | build | Render modes: solid, wireframe, transparent, illustration and the rest 13.6.4.4 names. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: each mode's analytic scene renders as the test computes. | AN-11b.2 |
+| AN-11b.4 | build | Lighting schemes as 13.6.4.5 lists them. | `crates/tinker-pdf-3d/src/lighting.rs` (new) | Unit tests: each scheme's shading of an analytic scene equals the test's computation. | AN-11b.2 |
 | AN-11b.5 | build | Cross-sections and node visibility. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: a cut cube and a hidden node render as computed. | AN-11b.3 |
-| AN-11b.6 | build | A 3D annotation's view drawn into its rectangle when the page renders, and a determinism fingerprint of one. | `crates/tinker-pdf/src/three_d.rs` (new), `crates/tinker-pdf/tests/three_d.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `views_draw_into_the_page`: the page's pixels in the rectangle equal the scene's render; the fingerprint holds on every K-07 target. | AN-11b.4, AN-11b.5, K-07 |
+| AN-11b.6 | build | A 3D annotation's view drawn into its rectangle when the page renders, and a determinism fingerprint of one. | `crates/tinker-pdf/src/three_d.rs` (new), `crates/tinker-pdf/tests/three_d.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `views_draw_into_the_page`: the page's pixels in the rectangle equal the scene's render; the fingerprint holds on every K-07 target. | AN-11a.5a, AN-11b.4, AN-11b.5, K-07 |
 
 ## AN-11c — The 3D scripting API
 
@@ -174,7 +174,7 @@ rows. Form JavaScript has its own tier, next.
 
 **Exit criterion.** the object model's stated behaviours held to expectations a person wrote (H-70)
 
-**Doc:** `design/3d.md` (owed) · **Depends on:** AN-11b, FJ-11, H-70
+**Doc:** [design/3d.md](../design/3d.md) · **Depends on:** AN-11b, FJ-11, H-70
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
