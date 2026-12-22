@@ -102,6 +102,15 @@ const SURFACES: &[Surface] = &[
         },
     },
     Surface {
+        name: "icon-looks",
+        clause: "ISO 32000-2 12.5.6.4, 12.5.6.15, 12.5.6.16; annotation-looks.md, Icons",
+        golden: Kind::Raster {
+            draw: icon_looks,
+            // About half of what the page paints, 8 447 pixels.
+            least_ink: 4200,
+        },
+    },
+    Surface {
         name: "visible-signature",
         clause: "ISO 32000-1 12.7.4.5, 12.5.5",
         golden: Kind::Raster {
@@ -190,6 +199,7 @@ const SURFACES: &[Surface] = &[
 const UNREVIEWED: &[&str] = &[
     "annotation-appearances",
     "stamp-looks",
+    "icon-looks",
     "visible-signature",
     "epub-page",
     "html-page",
@@ -340,6 +350,51 @@ fn stamp_looks() -> Bitmap {
             .expect("the image stamp is added");
     });
     drawn("stamp looks", &document)
+}
+
+/// Every icon a table of 12.5.6 names, 24 points square: a text annotation's
+/// seven, and a file attachment's four with a sound's two, in the design's
+/// colours and again in a dark blue, on which their marks are white. The last
+/// place of the second row is an icon with nothing for a body.
+fn icon_looks() -> Bitmap {
+    const NAMES: [&[(&str, &str)]; 2] = [
+        &[
+            ("Text", "Note"),
+            ("Text", "Comment"),
+            ("Text", "Key"),
+            ("Text", "Help"),
+            ("Text", "NewParagraph"),
+            ("Text", "Paragraph"),
+            ("Text", "Insert"),
+        ],
+        &[
+            ("FileAttachment", "PushPin"),
+            ("FileAttachment", "Paperclip"),
+            ("FileAttachment", "Graph"),
+            ("FileAttachment", "Tag"),
+            ("Sound", "Speaker"),
+            ("Sound", "Mic"),
+        ],
+    ];
+    let icon = |subtype: &str, name: &str, colour: &str, column: usize, row: usize| {
+        let (x, y) = (1 + 26 * column, 91 - 29 * row);
+        format!(
+            "<< /Type /Annot /Subtype /{subtype} /Name /{name} {colour} \
+             /Rect [{x} {y} {} {}] >>",
+            x + 24,
+            y + 24
+        )
+    };
+    let mut annotations = vec![icon("Text", "Comment", "/C []", 6, 1)];
+    for (block, colour) in ["", "/C [0.1 0.25 0.5]"].into_iter().enumerate() {
+        for (row, names) in NAMES.iter().enumerate() {
+            for (column, (subtype, name)) in names.iter().enumerate() {
+                annotations.push(icon(subtype, name, colour, column, 2 * block + row));
+            }
+        }
+    }
+    let name = "icon looks";
+    drawn(name, &annotated(name, (182.0, 118.0), &[], &annotations))
 }
 
 /// [`surface_support::visible_signature`]'s page, rendered with its widget.

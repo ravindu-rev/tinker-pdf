@@ -91,6 +91,69 @@ pub(super) fn circle(out: &mut Vec<u8>, cx: f64, cy: f64, r: f64) {
     out.extend_from_slice(b"h\n");
 }
 
+/// One step of a path that is written down rather than worked out: a letter's
+/// strokes, an icon's outline.
+#[derive(Clone, Copy)]
+pub(super) enum Step {
+    /// A path starts here.
+    M(f64, f64),
+    /// A straight line here.
+    L(f64, f64),
+    /// A quarter of an ellipse here, leaving across the page and arriving
+    /// along its height.
+    H(f64, f64),
+    /// A quarter of an ellipse here, leaving along the page's height and
+    /// arriving across it.
+    V(f64, f64),
+    /// A cubic here, by way of two control points.
+    C([f64; 6]),
+    /// The path is closed.
+    Z,
+}
+
+/// Writes `steps` as path operators, their origin at `origin`.
+pub(super) fn trace(out: &mut Vec<u8>, steps: &[Step], origin: Point) {
+    let at = |x: f64, y: f64| (origin.0 + x, origin.1 + y);
+    let mut from = origin;
+    for step in steps {
+        from = match *step {
+            Step::M(x, y) => {
+                let to = at(x, y);
+                op(out, &[to.0, to.1], b"m");
+                to
+            }
+            Step::L(x, y) => {
+                let to = at(x, y);
+                op(out, &[to.0, to.1], b"l");
+                to
+            }
+            Step::H(x, y) => {
+                let to = at(x, y);
+                let leave = from.0 + (to.0 - from.0) * QUARTER;
+                let arrive = to.1 - (to.1 - from.1) * QUARTER;
+                op(out, &[leave, from.1, to.0, arrive, to.0, to.1], b"c");
+                to
+            }
+            Step::V(x, y) => {
+                let to = at(x, y);
+                let leave = from.1 + (to.1 - from.1) * QUARTER;
+                let arrive = to.0 - (to.0 - from.0) * QUARTER;
+                op(out, &[from.0, leave, arrive, to.1, to.0, to.1], b"c");
+                to
+            }
+            Step::C([ax, ay, bx, by, x, y]) => {
+                let (a, b, to) = (at(ax, ay), at(bx, by), at(x, y));
+                op(out, &[a.0, a.1, b.0, b.1, to.0, to.1], b"c");
+                to
+            }
+            Step::Z => {
+                out.extend_from_slice(b"h\n");
+                from
+            }
+        };
+    }
+}
+
 /// A rectangle's path.
 pub(super) fn boxed(out: &mut Vec<u8>, rect: Rect) {
     op(
@@ -122,6 +185,15 @@ pub(super) fn rounded(out: &mut Vec<u8>, rect: Rect, radii: (f64, f64)) {
     op(out, &[x0, y0 + ry], b"l");
     op(out, &[x0, y0 + ky, x0 + kx, y0, x0 + rx, y0], b"c");
     out.extend_from_slice(b"h\n");
+}
+
+/// The colour a mark shows in on `ground`: black on a light one and on none,
+/// white on a dark one, light being a luma of a half or more.
+pub(super) fn contrast(ground: Option<[f64; 3]>) -> [f64; 3] {
+    match ground {
+        Some([r, g, b]) if 0.299 * r + 0.587 * g + 0.114 * b < 0.5 => [1.0; 3],
+        _ => [0.0; 3],
+    }
 }
 
 /// How a line-like annotation is painted: its stroke, its interior and its

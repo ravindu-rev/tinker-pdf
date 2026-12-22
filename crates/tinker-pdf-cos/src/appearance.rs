@@ -29,9 +29,9 @@
 //!   (`the_seven_first_subtypes_are_drawn_exactly_as_they_were`, over the
 //!   editor's own constructors' dictionaries); with one of those entries it
 //!   is drawn as the entry says, and with a malformed one it is declined.
-//!   `Link`, the seventh, draws nothing. `Text` is a stated look: 12.5.6.4's
-//!   `/Name` names an icon the reader provides, and the sticky note drawn for
-//!   it is this repository's.
+//!   `Link`, the seventh, draws nothing.
+//! - `Text` (12.5.6.4), `FileAttachment` (12.5.6.15) and `Sound` (12.5.6.16),
+//!   stated looks: the icon `/Name` names, its body in `/C`.
 //! - `Stamp` (12.5.6.12), a stated look: `/Name`'s words lettered in a frame,
 //!   in `/C`.
 //! - `Line` (12.5.6.7): `/L`, Table 176's endings, Figure 60's leader lines.
@@ -116,8 +116,6 @@ use entries::{opacity_of, rect_of};
 /// `docs/design/annotation-looks.md`), and each leaves the list as it is
 /// drawn:
 ///
-/// - `FileAttachment` (12.5.6.15) and `Sound` (12.5.6.16): `/Name` names an
-///   icon — `PushPin`, `Speaker` — and 12.5.6 gives neither an outline.
 /// - `Movie` (12.5.6.17), `Screen` (12.5.6.18), `3D` (13.6.2) and
 ///   `RichMedia` (ISO 32000-2 13.7.2): the medium's own frame, poster or
 ///   view.
@@ -129,8 +127,6 @@ use entries::{opacity_of, rect_of};
 ///   the mark looks like before.
 /// - `Projection` (ISO 32000-2 12.5.6.24), which adds no entry at all.
 pub const UNDETERMINED_SUBTYPES: &[&str] = &[
-    "FileAttachment",
-    "Sound",
     "Movie",
     "Screen",
     "3D",
@@ -262,7 +258,9 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Stre
         b"Squiggly" => markup::squiggly(doc, annotation, out)?,
         b"Square" => shapes::square(doc, annotation, rect, out)?,
         b"Circle" => shapes::ellipse(doc, annotation, rect, out)?,
-        b"Text" => icons::note(doc, annotation, rect, out)?,
+        b"Text" => icons::text(doc, annotation, rect, out)?,
+        b"FileAttachment" => icons::attachment(doc, annotation, rect, out)?,
+        b"Sound" => icons::sound(doc, annotation, rect, out)?,
         b"Stamp" => stamp::stamp(doc, annotation, rect, out)?,
         b"Line" => line::line(doc, annotation, out)?,
         b"Polygon" => line::polygon(doc, annotation, out, true)?,

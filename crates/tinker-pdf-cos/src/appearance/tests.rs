@@ -1737,7 +1737,7 @@ fn every_subtype_of_12_5_6_is_drawn_or_declined() {
         );
         drawn += usize::from(!declined);
     }
-    assert_eq!(drawn, 14, "what is drawn, and Link draws none");
+    assert_eq!(drawn, 16, "what is drawn, and Link draws none");
     assert_eq!(ALL.len(), drawn + 1 + UNDETERMINED_SUBTYPES.len());
 }
 
@@ -1789,6 +1789,8 @@ fn synthesis_never_panics_whatever_the_numbers() {
         b"Ink",
         b"FreeText",
         b"Stamp",
+        b"FileAttachment",
+        b"Sound",
         b"Trapezium",
     ];
     let number = prop_oneof![
@@ -1869,15 +1871,15 @@ fn synthesis_never_panics_whatever_the_numbers() {
         // `take` runs to nine, and each of these is some look's.
         const NAMES: [&[u8]; 10] = [
             b"NotForPublicRelease",
-            b"A",
-            b"Approved",
+            b"Comment",
+            b"Paperclip",
             b"SB_A1",
-            b"Draft",
-            b"Sold",
+            b"Key",
+            b"Mic",
             b"@~|",
             b"\xff",
-            b"Q",
-            b"AsIs",
+            b"Tag",
+            b"Paragraph",
         ];
         dict.insert(doc.intern(b"Name"), name(NAMES[take]));
         dict.insert(doc.intern(b"Q"), Object::Int(take as i64 - 3));

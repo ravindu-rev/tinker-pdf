@@ -9,7 +9,7 @@
 
 use crate::pages::Rect;
 
-use super::paint::{op, QUARTER};
+use super::paint::{op, trace, Step};
 
 /// The height of a capital, from the middle of a stroke on the baseline to the
 /// middle of one on the cap line.
@@ -27,25 +27,8 @@ const LEADING: f64 = 9.0;
 /// small to read in any stamp.
 const LONGEST_NAME: usize = 127;
 
-/// One step of a letter's strokes, on the grid.
-#[derive(Clone, Copy)]
-enum Step {
-    /// A stroke starts here. One that goes nowhere is a dot, under round caps.
-    M(f64, f64),
-    /// A straight line here.
-    L(f64, f64),
-    /// A quarter of an ellipse here, leaving across the grid and arriving
-    /// along its height.
-    H(f64, f64),
-    /// A quarter of an ellipse here, leaving along the grid's height and
-    /// arriving across it.
-    V(f64, f64),
-    /// A cubic here, by way of two control points.
-    C([f64; 6]),
-}
-
 /// A letter: how far its first stroke's middle is from its last's, and its
-/// strokes.
+/// strokes. One that goes nowhere is a dot, under round caps.
 struct Letter {
     width: f64,
     strokes: &'static [Step],
@@ -342,7 +325,7 @@ pub(super) fn letter_lines(lines: &[&[Vec<u8>]], within: Rect, out: &mut Vec<u8>
         let mut x = -length(line) / 2.0;
         for word in line.iter() {
             for letter in word.iter().filter_map(|c| letter(*c)) {
-                strokes(&letter, x, baseline, out);
+                trace(out, letter.strokes, (x, baseline));
                 x += letter.width + LETTER_GAP;
             }
             x += WORD_GAP - LETTER_GAP;
@@ -352,47 +335,9 @@ pub(super) fn letter_lines(lines: &[&[Vec<u8>]], within: Rect, out: &mut Vec<u8>
     out.extend_from_slice(b"S\nQ\n");
 }
 
-/// A letter's strokes, its first at `x` and its foot on `baseline`.
-fn strokes(letter: &Letter, x: f64, baseline: f64, out: &mut Vec<u8>) {
-    let at = |px: f64, py: f64| (x + px, baseline + py);
-    let mut from = (x, baseline);
-    for step in letter.strokes {
-        from = match *step {
-            Step::M(px, py) => {
-                let to = at(px, py);
-                op(out, &[to.0, to.1], b"m");
-                to
-            }
-            Step::L(px, py) => {
-                let to = at(px, py);
-                op(out, &[to.0, to.1], b"l");
-                to
-            }
-            Step::H(px, py) => {
-                let to = at(px, py);
-                let leave = from.0 + (to.0 - from.0) * QUARTER;
-                let arrive = to.1 - (to.1 - from.1) * QUARTER;
-                op(out, &[leave, from.1, to.0, arrive, to.0, to.1], b"c");
-                to
-            }
-            Step::V(px, py) => {
-                let to = at(px, py);
-                let leave = from.1 + (to.1 - from.1) * QUARTER;
-                let arrive = to.0 - (to.0 - from.0) * QUARTER;
-                op(out, &[from.0, leave, arrive, to.1, to.0, to.1], b"c");
-                to
-            }
-            Step::C([ax, ay, bx, by, px, py]) => {
-                let (a, b, to) = (at(ax, ay), at(bx, by), at(px, py));
-                op(out, &[a.0, a.1, b.0, b.1, to.0, to.1], b"c");
-                to
-            }
-        };
-    }
-}
-
 #[cfg(test)]
 mod tests {
+    use super::super::paint::QUARTER;
     use super::*;
 
     /// A name's words, a space between them.
@@ -426,6 +371,7 @@ mod tests {
                     (x, y),
                 ),
                 Step::C([ax, ay, bx, by, x, y]) => ((ax, ay), (bx, by), (x, y)),
+                Step::Z => continue,
             };
             points.extend((1..=16).map(|i| {
                 let t = f64::from(i) / 16.0;

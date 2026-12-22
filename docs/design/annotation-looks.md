@@ -133,17 +133,18 @@ somewhere this file does not have, and none is drawn.
 
 ## Icons
 
-In the square, body in `/C`, outline black. Coordinates are in units from its
-lower left.
+In the square, body in `/C`, outline black with round joins and ends.
+Coordinates are in units from its lower left. A line or a mark on the body is as
+thick as the outline, and in the colour that contrasts with the body.
 
 **A text note** (Table 172), its body the yellow (1, 0.82, 0) without a `/C`:
 
 | `/Name` | Drawn |
 | --- | --- |
-| `Note` | a sheet as wide and high as `/Rect` allows, one unit of user space inside it, with two ruled lines at 0.35 and 0.6 of its height, a fifth of its width in from each side |
+| `Note` | a sheet as wide and high as `/Rect` allows, one unit of user space inside it, its outline a twentieth of its height, with two ruled lines at 0.35 and 0.6 of its height, a fifth of its width in from each side, all black whatever the body |
 | `Comment` | a speech balloon: a box from (2, 7) to (22, 21) with corners of radius 3, its tail from (11, 7) to (7, 2.5) to (7, 7), and two ruled lines, from 6 to 18 at 16 and from 6 to 14 at 12 |
 | `Key` | a key lying on its side: a bow of radius 5 at (7.5, 12) with a hole of radius 2, a blade from 12 to 22 between 11 and 13, and two teeth down to 8, from 16.5 to 18 and from 19.5 to 21 |
-| `Help` | a disc of radius 10 at the centre with a question mark: a hook from (8.5, 15.5) over (12, 19) to (15.5, 15.5) and down to (12, 9.5), and a dot at (12, 6) |
+| `Help` | a disc of radius 10 at the centre with a question mark two units thick: a hook from (8.5, 15.5) over (12, 19) to (15.5, 15.5), a cubic by (15.5, 12.9) and (12, 12.7) down to (12, 9.5), and a dot at (12, 6) |
 | `NewParagraph` | a sheet from (2, 2) to (22, 22) with the end of one paragraph — a line from 5 to 19 at 18.5 and one from 5 to 13 at 15 — an arrowhead from (5, 11.5) to (9, 9.5) to (5, 7.5), and the start of the next, from 11 to 19 at 9.5 and from 5 to 19 at 5 |
 | `Paragraph` | the same sheet with a [pilcrow](#the-pilcrow) 14 units high standing at 5, its middle at 12 |
 | `Insert` | an insertion mark: (12, 21), (22, 3), (16.5, 3), (12, 11.5), (7.5, 3), (2, 3) |
@@ -154,7 +155,7 @@ without a `/C`:
 | `/Name` | Drawn |
 | --- | --- |
 | `PushPin` | a pin standing on its point: a needle from (12, 9) to (12, 1.5), a collar from (5, 9) to (19, 11.5) and a cap from (6.5, 19) to (17.5, 22), their corners of radius 1, and between them a body from (9.5, 11.5) and (14.5, 11.5) to (15.5, 19) and (8.5, 19) |
-| `Paperclip` | one wire, 2.6 units thick in black with 1.2 in `/C` along its middle: from (14, 15.5) down to 8, round a half turn of radius 2.5 to (9, 8), up to 17, round a half turn of radius 4 to (17, 17), down to 7, round a half turn of radius 5.5 to (6, 7) and up to 15 |
+| `Paperclip` | one wire, 2.6 units thick in black with 1.2 in `/C` along its middle, or black through where `/C` is empty: from (14, 15.5) down to 8, round a half turn of radius 2.5 to (9, 8), up to 17, round a half turn of radius 4 to (17, 17), down to 7, round a half turn of radius 5.5 to (6, 7) and up to 15 |
 | `Graph` | three bars 4 units wide standing on 3, at 5.5, 10.5 and 15.5, to 8, 13 and 18, and their two axes, from (3, 21) down to (3, 3) and along to (21, 3) |
 | `Tag` | a luggage label: (2, 12), (8, 19), (22, 19), (22, 5), (8, 5), with a hole of radius 1.6 at (7.5, 12) and two ruled lines from 12 to 19 at 14 and at 10 |
 
@@ -176,11 +177,11 @@ draw is drawn as the entry's default: `Note`, `PushPin`, `Speaker`.
 
 ### The pilcrow
 
-A ¶ of height `h` stands on two stems, each `h`/16 wide, from its foot to its
-head: one `h`/8 left of its middle to that line, one from `h`/8 right of it. A
-bar `h`/16 thick joins their heads and runs a further `h`/16 past the right
-stem, and a filled bowl, a half disc of radius 7`h`/32, hangs from the head on
-the left stem's left side.
+A ¶ is drawn in sixteenths of its height from its lower left: two stems, from
+3.5 to 4.5 and from 7.5 to 8.5, as high as it is; a bar along their heads, from
+3.5 to 9.5 and a sixteenth thick; and a filled bowl on the left of the first, the
+left half of a disc of radius 3.5 about (3.5, 12.5). It is nine and a half
+sixteenths of its height wide, and its middle is the middle of that.
 
 ## A pop-up's window
 

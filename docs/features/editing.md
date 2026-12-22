@@ -1405,8 +1405,9 @@ quadrilaterals inside its `/Rect`, and its `/Rect` otherwise.
 `add_annotation` inserts a dictionary into a page's `/Annots`, and
 `appearance.rs` synthesises an appearance stream for it where it has none, so
 a viewer that draws only `/AP` (most of them) shows the annotation: most
-subtypes from what their dictionaries say, and `Text`, `Caret` and `Stamp` from
-a look this repository states. What the standard names and does not draw — an
+subtypes from what their dictionaries say, and `Text`, `FileAttachment`,
+`Sound`, `Caret` and `Stamp` from a look this repository states. What the standard
+names and does not draw — an
 icon, a stamp, a poster, a cloudy border — is drawn from such a design (ruling
 23), each look written down in
 [annotation-looks](../design/annotation-looks.md) before it is drawn, and each a
@@ -1547,6 +1548,14 @@ there, so a markup made for a view of its artwork (13.6.6) draws nothing either.
 **Annotation looks.** What each reads from its dictionary; the looks themselves are
 stated in [annotation-looks](../design/annotation-looks.md):
 
+- **Icons** — `Text` (12.5.6.4), `FileAttachment` (12.5.6.15) and `Sound`
+  (12.5.6.16): the one `/Name` names, of Table 172's seven, Table 184's four and
+  Table 185's two, and the entry's default — `Note`, `PushPin`, `Speaker` —
+  where it names none or one of a producer's own. Its body is `/C`: a yellow, a
+  steel blue or a green without one, and nothing where it is empty. It is drawn
+  in the largest square `/Rect` has room for, its outline black and its marks
+  in black or white, whichever shows on the body; the note fills `/Rect`
+  whatever its shape.
 - **`Stamp`** (12.5.6.12): the words of its `/Name`, lettered in capitals inside
   a double frame the size of `/Rect`, all in `/C` — a deep red without one, and
   no stamp for an empty one. The standard's fourteen names and any of a
@@ -2205,7 +2214,7 @@ password that opens it.
 | A free text annotation's rich text (`/RC`), default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
 | An appearance for a `Widget` or a `TrapNet` annotation that has none | `add_annotation` inserts the dictionary and synthesises no `/AP`, so the annotation renders only if it carries its own (`the_subtypes_no_dictionary_determines_are_declined`; `every_subtype_of_12_5_6_is_drawn_or_declined` fails if a subtype is neither drawn nor named in `appearance::UNDETERMINED_SUBTYPES`) | a widget's look is its field's, which the form filler builds from the value (`fill.rs`, 12.7) and the annotation alone does not say; a trap network's appearance is its traps (14.11.6.2), worked out from the colours that meet on the page and the inks they print in and printed over everything, so a picture put in their place is ink on the sheet. Permanent, for both; making the traps is [ROADMAP](../ROADMAP.md) FO-24 | 12.5.6.19, 12.5.6.21 |
 | An appearance for a `Stamp` that has none, where its `/IT` is `StampImage` or `StampSnapshot`, or its `/Name` holds a character that is not printable ASCII or more than 127 bytes | `add_annotation` inserts the dictionary and synthesises no `/AP` (`a_stamp_says_its_name_or_is_not_drawn`); an image stamp's image goes to `add_image_stamp` | the dictionary of a stamp that is a picture does not say which picture, and a name past ASCII has no letterform in the design. Permanent | 12.5.6.12, Annex C |
-| An appearance for a `FileAttachment`, `Sound`, `Movie`, `Screen`, `3D`, `RichMedia`, `Popup`, `PrinterMark`, `Watermark`, `Redact` or `Projection` annotation that has none | as the row above | each look is stated in [annotation-looks](../design/annotation-looks.md) and not drawn. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-02 | 12.5.6 |
+| An appearance for a `Movie`, `Screen`, `3D`, `RichMedia`, `Popup`, `PrinterMark`, `Watermark`, `Redact` or `Projection` annotation that has none | as the row above | each look is stated in [annotation-looks](../design/annotation-looks.md) and not drawn. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-02 | 12.5.6 |
 | A distance, an area, an angle or a slope worked out through a measure, and the text its number formats make of one | none: the measure is handed back as the file states it, and the arithmetic is the caller's | **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-09 | 12.9 |
 | A place on a map whose coordinate system is stated by its EPSG code alone, by a definition with a projection the [design](../design/geospatial.md) does not list, or on a datum whose way to WGS 84 is a grid of differences | `GeoError::Code`, `Definition` or `NoTransformation` from the calls that need it; the system is handed back as the file states it, and what the file's own numbers answer is answered (`a_system_that_is_not_understood_says_so_and_answers_the_rest`) | the registry and the grids are data beside the document, under terms ruling 18 does not admit. Permanent | ISO 32000-2 12.10 |
 | Writing a measure of a subtype other than `/RL` and `/GEO` | `MeasureError::Invalid` with `Subtype`, nothing written; one the file has stays as it stands | a dictionary this engine cannot say the meaning of is one it cannot write | 12.9 |
@@ -2417,7 +2426,9 @@ password that opens it.
   [annotation-looks](../design/annotation-looks.md) states, each read on the
   rendered page at the places the test computes from that document's numbers and
   the dictionary's entries: `stamps_are_drawn` holds each standard name's frame,
-  ink and words, and an image stamp's image and ground.
+  ink and words, and an image stamp's image and ground; `icons_are_drawn` each
+  icon of three tables, its body, its outline and its marks, in squares and in
+  rectangles wider and higher, under a light, a dark, an empty and no `/C`.
 - `crates/tinker-pdf/tests/appearance_synthesis.rs` — one fixture per
   subtype, its annotation written as PDF text with no `/AP`: added through
   the editor, saved, reopened through the facade and rendered, and the page
@@ -2451,9 +2462,10 @@ password that opens it.
   repository states: a line and a polyline with their endings, a square, a
   circle and a polygon, an ink path, the four text markups and a free text
   box in the `/DR`'s embedded face — held byte for byte in both builds and
-  listed unreviewed until a person reads it against 12.5.5 and 12.5.6; and
-  `stamp-looks`, the fourteen standard stamps and an image stamp, to be read
-  against the design. `appearance.rs`'s own tests pin `Highlight`, `Underline`, `StrikeOut`,
+  listed unreviewed until a person reads it against 12.5.5 and 12.5.6. A page of
+  each family of looks is a golden beside it, to be read against the design:
+  `stamp-looks`, the fourteen standard stamps and an image stamp; `icon-looks`,
+  the thirteen icons in two colours. `appearance.rs`'s own tests pin `Highlight`, `Underline`, `StrikeOut`,
   `Square`, `Circle`, `Text` and `Link` byte for byte and
   each ending's path, decline every subtype whose appearance no dictionary
   determines and every dictionary with a malformed entry, fail if a subtype

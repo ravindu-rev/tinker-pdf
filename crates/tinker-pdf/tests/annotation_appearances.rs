@@ -615,3 +615,219 @@ fn stamps_are_drawn() {
         assert!(near(look.at(x, y), want, 1), "at ({x}, {y})");
     }
 }
+
+/// What a point of a picture shows.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Shows {
+    /// The body, in `/C`; paper where that is empty.
+    Body,
+    /// The outline, in black.
+    Line,
+    /// A mark on the body, in black or white, whichever shows on `/C`.
+    Mark,
+    /// Nothing: the page.
+    Paper,
+}
+use Shows::{Body, Line, Mark, Paper};
+
+/// A picture: its annotation's subtype, its name, and what the design's
+/// numbers put at points of its square, in twenty-fourths of its side from its
+/// lower left.
+type Pictured = (&'static str, &'static str, &'static [(f64, f64, Shows)]);
+
+/// Each icon of Tables 172, 184 and 185 but the note.
+#[rustfmt::skip]
+const ICONS: [Pictured; 12] = [
+    ("Text", "Comment", &[
+        // The box from (2, 7) to (22, 21), its corners of radius 3, and its tail.
+        (2.0, 14.0, Line), (22.0, 14.0, Line), (12.0, 21.0, Line), (15.0, 7.0, Line),
+        (7.0, 4.7, Line), (9.0, 4.75, Line), (8.2, 5.6, Body), (2.3, 20.7, Paper),
+        (21.7, 7.3, Paper), (14.0, 4.5, Paper),
+        // Its two ruled lines, the second the shorter.
+        (12.0, 16.0, Mark), (10.0, 12.0, Mark), (17.0, 12.0, Body), (12.0, 19.0, Body),
+    ]),
+    ("Text", "Key", &[
+        // The bow and its hole, the blade, the teeth and the gap between them.
+        (7.5, 17.0, Line), (2.5, 12.0, Line), (7.5, 7.0, Line), (9.5, 12.0, Line),
+        (4.0, 12.0, Body), (7.5, 12.0, Paper), (22.0, 12.0, Line), (14.0, 13.0, Line),
+        (14.0, 11.0, Line), (14.0, 12.0, Body), (12.0, 12.0, Body), (17.25, 9.5, Body),
+        (17.25, 8.0, Line), (18.75, 9.5, Paper), (20.25, 9.5, Body), (15.0, 9.0, Paper),
+    ]),
+    ("Text", "Help", &[
+        (2.0, 12.0, Line), (12.0, 22.0, Line), (19.071, 4.929, Line), (3.0, 3.0, Paper),
+        (12.0, 19.0, Mark), (8.5, 15.5, Mark), (15.5, 15.5, Mark), (12.0, 9.5, Mark),
+        (12.0, 6.0, Mark), (12.0, 7.75, Body), (12.0, 16.0, Body), (5.0, 12.0, Body),
+    ]),
+    ("Text", "NewParagraph", &[
+        (2.0, 12.0, Line), (22.0, 12.0, Line), (12.0, 2.0, Line), (1.0, 12.0, Paper),
+        // The end of one paragraph, the arrowhead, the start of the next.
+        (17.0, 18.5, Mark), (9.0, 15.0, Mark), (17.0, 15.0, Body), (6.5, 9.5, Mark),
+        (9.8, 9.5, Body), (15.0, 9.5, Mark), (12.0, 5.0, Mark), (12.0, 12.5, Body),
+    ]),
+    ("Text", "Paragraph", &[
+        (2.0, 12.0, Line), (12.0, 22.0, Line), (23.0, 12.0, Paper),
+        // Seven eighths of a unit is a sixteenth of the pilcrow, whose lower
+        // left is at (7.84375, 5): its stems, its bar and its bowl.
+        (11.344, 8.0, Mark), (14.844, 8.0, Mark), (15.719, 18.5625, Mark), (9.375, 15.94, Mark),
+        (13.094, 10.0, Body), (9.375, 10.25, Body), (15.719, 16.0, Body),
+    ]),
+    ("Text", "Insert", &[
+        (17.0, 12.0, Line), (7.0, 12.0, Line), (9.75, 7.25, Line), (19.0, 3.0, Line),
+        (12.0, 16.0, Body), (5.8, 5.0, Body), (18.2, 5.0, Body), (12.0, 6.0, Paper),
+        (4.0, 12.0, Paper),
+    ]),
+    ("FileAttachment", "PushPin", &[
+        // The needle, the collar, the body and the cap.
+        (12.0, 5.0, Line), (10.0, 5.0, Paper), (5.0, 10.25, Line), (7.0, 10.25, Body),
+        (12.0, 9.0, Line), (12.0, 15.0, Body), (9.0, 15.25, Line), (15.0, 15.25, Line),
+        (7.5, 15.0, Paper), (12.0, 20.5, Body), (6.5, 20.5, Line), (12.0, 22.0, Line),
+        (12.0, 19.0, Line), (5.1, 20.5, Paper),
+    ]),
+    ("FileAttachment", "Paperclip", &[
+        // The wire, its colour along its middle and black at its edges.
+        (14.0, 12.0, Body), (14.95, 12.0, Line), (9.0, 12.0, Body), (8.05, 12.0, Line),
+        (17.0, 12.0, Body), (17.95, 12.0, Line), (6.0, 11.0, Body), (5.05, 11.0, Line),
+        (11.5, 5.5, Body), (13.0, 21.0, Body), (13.0, 21.95, Line), (11.5, 1.5, Body),
+        (11.5, 12.0, Paper), (4.0, 12.0, Paper), (19.0, 12.0, Paper),
+    ]),
+    ("FileAttachment", "Graph", &[
+        (3.0, 12.0, Line), (20.7, 3.0, Line), (7.5, 5.5, Body), (7.5, 8.0, Line),
+        (7.5, 10.0, Paper), (12.5, 9.0, Body), (12.5, 13.0, Line), (12.5, 15.0, Paper),
+        (17.5, 14.0, Body), (17.5, 18.0, Line), (17.5, 20.0, Paper), (10.0, 5.0, Paper),
+    ]),
+    ("FileAttachment", "Tag", &[
+        (22.0, 12.0, Line), (15.0, 19.0, Line), (15.0, 5.0, Line), (5.0, 15.5, Line),
+        (7.5, 12.0, Paper), (7.5, 13.6, Line), (4.5, 12.0, Body), (3.0, 18.0, Paper),
+        (15.0, 14.0, Mark), (15.0, 10.0, Mark), (15.0, 12.0, Body), (15.0, 17.0, Body),
+    ]),
+    ("Sound", "Speaker", &[
+        (2.0, 12.0, Line), (13.0, 16.0, Line), (10.0, 6.25, Line), (4.5, 12.0, Body),
+        (10.0, 12.0, Body), (4.5, 17.0, Paper), (15.0, 12.0, Paper), (17.0, 12.0, Line),
+        (19.0, 12.0, Paper), (21.0, 12.0, Line), (18.657, 17.657, Line), (15.0, 18.0, Paper),
+    ]),
+    ("Sound", "Mic", &[
+        (8.5, 16.0, Line), (15.5, 16.0, Line), (12.0, 22.0, Line), (12.0, 10.0, Line),
+        (12.0, 16.0, Body), (9.0, 21.5, Paper), (5.0, 13.0, Line), (19.0, 13.0, Line),
+        (12.0, 6.0, Line), (12.0, 8.0, Paper), (7.0506, 8.0506, Line), (12.0, 4.0, Line),
+        (8.5, 2.5, Line), (15.5, 2.5, Line), (6.5, 18.0, Paper),
+    ]),
+];
+
+/// **Icons** (12.5.6.4, .15 and .16, "Icons" of the design): each name Tables
+/// 172, 184 and 185 list gets an appearance whose body is its `/C`, or the
+/// design's colour for its subtype, or nothing where `/C` is empty; whose
+/// outline is black and whose marks show on the body; drawn in the largest
+/// square its `/Rect` has room for, at the points the design gives.
+#[test]
+fn icons_are_drawn() {
+    let steel = [0.55, 0.70, 0.86];
+    let defaults = [
+        ("Text", [1.0, 0.82, 0.0]),
+        ("FileAttachment", steel),
+        ("Sound", [0.62, 0.80, 0.62]),
+    ];
+    // Rectangles that have room for a square 48 on a side: one that is it, one
+    // wider and one higher.
+    let rects: [[f64; 4]; 3] = [
+        [20.0, 10.0, 68.0, 58.0],
+        [10.0, 20.0, 110.0, 68.0],
+        [30.0, 5.0, 78.0, 85.0],
+    ];
+    // (/C, the body it is, the colour its marks show in)
+    let colours = [
+        ("/C [0.9 0.9 0.5]", Some([0.9, 0.9, 0.5]), [0u8; 3]),
+        ("/C [0.1 0.2 0.4]", Some([0.1, 0.2, 0.4]), [255; 3]),
+        ("/C []", None, [0; 3]),
+    ];
+    let icon = |subtype: &str, rect: [f64; 4], entries: &str| {
+        let [x0, y0, x1, y1] = rect;
+        let text =
+            format!("<< /Type /Annot /Subtype /{subtype} /Rect [{x0} {y0} {x1} {y1}] {entries} >>");
+        let look = Look::alone((120.0, 90.0), &[], &text);
+        assert_eq!(look.bbox, rect, "{subtype} {entries}: it is sized by /Rect");
+        look
+    };
+
+    for (subtype, name, points) in ICONS {
+        let unlisted = defaults
+            .iter()
+            .find(|(of, _)| *of == subtype)
+            .map(|(_, colour)| ("", Some(*colour), [0; 3]))
+            .expect("a default for the subtype");
+        for (rect, (entry, body, mark)) in rects
+            .iter()
+            .cycle()
+            .zip(colours.into_iter().chain([unlisted]))
+        {
+            let look = icon(subtype, *rect, &format!("/Name /{name} {entry}"));
+            let [x0, y0, x1, y1] = *rect;
+            let square = [(x0 + x1) / 2.0 - 24.0, (y0 + y1) / 2.0 - 24.0];
+            let what = format!("{subtype} /{name} {entry} in {rect:?}");
+            for &(x, y, shows) in points {
+                let at = (square[0] + 2.0 * x, square[1] + 2.0 * y);
+                let want = match shows {
+                    Body => body.map_or(WHITE, bytes),
+                    Line => [0; 3],
+                    Mark => mark,
+                    Paper => WHITE,
+                };
+                // A wire with no colour of its own is black through.
+                let want = if name == "Paperclip" && shows == Body && body.is_none() {
+                    [0; 3]
+                } else {
+                    want
+                };
+                let got = look.at(at.0, at.1);
+                assert!(
+                    near(got, want, 2),
+                    "{what}: ({x}, {y}) is {got:?}, and {shows:?} is {want:?}"
+                );
+            }
+            let inked = look
+                .drawn_in([0.0, 0.0, 120.0, 90.0], WHITE)
+                .expect("it is drawn");
+            assert!(
+                inked[0] >= square[0]
+                    && inked[1] >= square[1]
+                    && inked[2] <= square[0] + 48.0
+                    && inked[3] <= square[1] + 48.0,
+                "{what} keeps to its square: {inked:?}"
+            );
+        }
+    }
+
+    // The note fills its rectangle, a unit in: its sheet, its two lines at
+    // 0.35 and 0.6 of its height and a fifth of its width in.
+    let look = icon(
+        "Text",
+        [10.0, 20.0, 110.0, 68.0],
+        "/Name /Note /C [0.9 0.9 0.5]",
+    );
+    let (yellow, black) = (bytes([0.9, 0.9, 0.5]), [0; 3]);
+    let at = |fx: f64, fy: f64| look.at(11.0 + 98.0 * fx, 21.0 + 46.0 * fy);
+    for (x, y, want) in [
+        (0.001, 0.5, black),
+        (0.5, 0.999, black),
+        (0.5, 0.35, black),
+        (0.5, 0.6, black),
+        (0.5, 0.48, yellow),
+        (0.15, 0.35, yellow),
+        (0.85, 0.6, yellow),
+    ] {
+        assert!(near(at(x, y), want, 2), "the note at ({x}, {y})");
+    }
+    assert_eq!(look.at(10.1, 44.0), WHITE, "the note is a unit in");
+
+    // Half as opaque: a body and an outline half their colour.
+    let faint = icon("Sound", rects[0], "/C [0 0 1] /CA 0.5");
+    assert!(near(
+        faint.at(20.0 + 2.0 * 10.0, 10.0 + 2.0 * 12.0),
+        [127, 127, 255],
+        1
+    ));
+    assert!(near(
+        faint.at(20.0 + 2.0 * 17.0, 10.0 + 2.0 * 12.0),
+        [127; 3],
+        1
+    ));
+}
