@@ -244,6 +244,51 @@ impl TextState {
             Matrix::translate(shift, 0.0).then(text)
         }
     }
+
+    /// The text matrix after a glyph shown by `code` from `text` (9.4.4), in
+    /// full:
+    ///
+    /// ```text
+    /// tx = ((w0 - Tj/1000) * Tfs + Tc + Tw) * Th
+    /// ty =  (w1 - Tj/1000) * Tfs + Tc + Tw
+    /// ```
+    ///
+    /// `advance` is `w0 * Tfs`, or for a run that writes `vertical`ly
+    /// `w1 * Tfs` ([`crate::Glyph::advance`]). Two differences, and both of them
+    /// matter. The displacement is `w1` and not `w0`: a downward number, already
+    /// signed, so it is added rather than subtracted, and an engine that negates
+    /// a negative runs the column upward. And `Th` does not appear in `ty` at
+    /// all: horizontal scaling scales horizontal motion, of which a vertical run
+    /// has none. Word spacing applies to code 32 only.
+    #[must_use]
+    pub fn advanced(&self, text: &Matrix, code: u32, advance: f64, vertical: bool) -> Matrix {
+        let word = if vertical { 0.0 } else { self.spaced(code) };
+        let along = advance + self.char_spacing + word;
+        if vertical {
+            Matrix::translate(0.0, along).then(text)
+        } else {
+            Matrix::translate(along * self.horizontal_scale, 0.0).then(text)
+        }
+    }
+
+    /// The text matrix after a Type 3 glyph shown by `code` from `text`, its
+    /// `/Widths` entry taken through the font matrix (9.6.5) to `advance`, before
+    /// `Tz`.
+    #[must_use]
+    pub fn advanced_by_procedure(&self, text: &Matrix, code: u32, advance: f64) -> Matrix {
+        let advance = advance * self.horizontal_scale;
+        let shift = advance + (self.char_spacing + self.spaced(code)) * self.horizontal_scale;
+        Matrix::translate(shift, 0.0).then(text)
+    }
+
+    /// 9.3.3: word spacing applies to code 32 and to nothing else.
+    fn spaced(&self, code: u32) -> f64 {
+        if code == 32 {
+            self.word_spacing
+        } else {
+            0.0
+        }
+    }
 }
 
 /// A colour, resolved to RGB by the time it reaches a device.
@@ -1029,6 +1074,42 @@ impl GraphicsState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// **A glyph moves the pen by 9.4.4's displacement**: its width and the
+    /// character spacing, and after code 32 the word spacing, all scaled
+    /// horizontally along a line; down a column its own displacement, unscaled;
+    /// and a procedure's width scaled as a line's is. Each in the text space of
+    /// the matrix the pen is.
+    #[test]
+    fn a_glyph_moves_the_pen_by_its_displacement() {
+        let text = TextState {
+            size: 10.0,
+            char_spacing: 0.5,
+            word_spacing: 2.0,
+            horizontal_scale: 0.5,
+            ..TextState::default()
+        };
+        // Twice as large, and turned a quarter.
+        let pen = Matrix {
+            a: 0.0,
+            b: 2.0,
+            c: -2.0,
+            d: 0.0,
+            e: 30.0,
+            f: 40.0,
+        };
+        let moved = |to: Matrix| {
+            assert_eq!((to.a, to.b, to.c, to.d), (pen.a, pen.b, pen.c, pen.d));
+            (to.e - pen.e, to.f - pen.f)
+        };
+        for (code, along) in [(65, 6.5), (32, 8.5)] {
+            let up = (0.0, 2.0 * 0.5 * along);
+            assert_eq!(moved(text.advanced(&pen, code, 6.0, false)), up);
+            assert_eq!(moved(text.advanced_by_procedure(&pen, code, 6.0)), up);
+            // -9 and the spacing, down a column that is itself turned.
+            assert_eq!(moved(text.advanced(&pen, code, -9.0, true)), (17.0, 0.0));
+        }
+    }
 
     /// **A DeviceCMYK colour knows which components are zero** (8.6.7): one
     /// of the file's components is zero exactly where it is 0 — `0.001` is

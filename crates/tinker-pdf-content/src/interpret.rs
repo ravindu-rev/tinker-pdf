@@ -4691,10 +4691,8 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
 
                 // The advance still comes from /Widths, which are in glyph
                 // space and so scale by the font matrix rather than by 1/1000.
-                let advance = width * font_matrix.a * ts.size * ts.horizontal_scale;
-                let shift =
-                    advance + (ts.char_spacing + word_spacing(code, &ts)) * ts.horizontal_scale;
-                self.text_matrix = Matrix::translate(shift, 0.0).then(&self.text_matrix);
+                let advance = width * font_matrix.a * ts.size;
+                self.text_matrix = ts.advanced_by_procedure(&self.text_matrix, code, advance);
                 self.set_text(false);
                 continue;
             }
@@ -4765,30 +4763,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 self.device.show_glyph(&glyph, &self.gs);
             }
 
-            // 9.4.4: word spacing applies to a single-byte code 32 only, which
-            // is why it must not be added for a two-byte CID font.
-            let word = if code == 32 && !vertical {
-                ts.word_spacing
-            } else {
-                0.0
-            };
-
-            // 9.4.4, in full:
-            //   tx = ((w0 - Tj/1000) * Tfs + Tc + Tw) * Th
-            //   ty =  (w1 - Tj/1000) * Tfs + Tc + Tw
-            // Two differences, and both of them matter. The displacement is w1
-            // and not w0 — a downward number, already signed, so it is added
-            // rather than subtracted and an engine that negates a negative
-            // runs the column upward. And Th does not appear in ty at all:
-            // horizontal scaling scales horizontal motion, of which a vertical
-            // run has none.
-            self.text_matrix = if vertical {
-                let ty = w1_y / 1000.0 * ts.size + ts.char_spacing + word;
-                Matrix::translate(0.0, ty).then(&self.text_matrix)
-            } else {
-                let tx = (across + ts.char_spacing + word) * ts.horizontal_scale;
-                Matrix::translate(tx, 0.0).then(&self.text_matrix)
-            };
+            self.text_matrix = ts.advanced(&self.text_matrix, code, glyph.advance, vertical);
             self.set_text(false);
         }
     }
@@ -4846,20 +4821,6 @@ fn components_to_rgb(components: &[f64]) -> Rgb {
             g: to_byte(at(1)),
             b: to_byte(at(2)),
         },
-    }
-}
-
-/// Finds the end of an inline image, returning how many bytes to skip.
-///
-/// 8.9.7 ends the data at `EI` surrounded by whitespace, and binary data can
-/// contain those bytes, so the match is only accepted when what follows looks
-/// like a content stream again.
-/// 9.4.4: word spacing applies to a single-byte code 32 and to nothing else.
-fn word_spacing(code: u32, ts: &crate::state::TextState) -> f64 {
-    if code == 32 {
-        ts.word_spacing
-    } else {
-        0.0
     }
 }
 
@@ -4935,6 +4896,10 @@ pub fn skip_inline_image(rest: &[u8]) -> usize {
 
 /// Where the inline image `rest` goes on with ends, past its `EI`; `None` where
 /// the stream ends inside it.
+///
+/// 8.9.7 ends the data at `EI` surrounded by whitespace, and binary data can
+/// contain those bytes, so the match is only accepted when what follows looks
+/// like a content stream again.
 pub(crate) fn inline_image_end(rest: &[u8]) -> Option<usize> {
     let mut i = 0usize;
     while i + 1 < rest.len() {

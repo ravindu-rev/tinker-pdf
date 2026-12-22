@@ -10,6 +10,7 @@ use tinker_pdf_content::{
 
 use super::carry::{Carry, Drawn};
 use super::codes::Lacks;
+use super::cuts::{cut, Cut};
 use super::parameters::{set_here, Parameter, Parameters};
 use super::remove::{displacement, spacings, write_displacement};
 use super::rewrite::{write_matrix, Rewrite};
@@ -37,11 +38,14 @@ pub(super) struct Words {
     pub(super) text: Option<String>,
     /// A font by its resource name, and a size, the run's own where `None`.
     pub(super) font: Option<(Vec<u8>, Option<f64>)>,
+    /// The glyphs something else is shown in place of, in their order, where the
+    /// rest stay as they are: asked for by itself.
+    pub(super) cuts: Vec<Cut>,
 }
 
 impl Words {
     pub(super) fn is_empty(&self) -> bool {
-        self.text.is_none() && self.font.is_none()
+        self.text.is_none() && self.font.is_none() && self.cuts.is_empty()
     }
 
     /// Whether the size asked for is one `Tf` admits.
@@ -88,6 +92,13 @@ pub(super) struct Shown {
     /// `Tf`, where the font or the size is another, and what shows its glyphs
     /// from where the first of them stands.
     operators: Vec<u8>,
+}
+
+impl Shown {
+    /// What `operators` show, `state` in force after them as before.
+    pub(super) fn of(state: GraphicsState, operators: Vec<u8>) -> Shown {
+        Shown { state, operators }
+    }
 }
 
 /// Draws a run as `change` has it, showing what `words` has it show.
@@ -231,7 +242,8 @@ fn show_in_place(
 }
 
 /// What a run is to show under `words`: its text in the codes of its font, or
-/// of the font asked for; or its own strings, where only their size is another.
+/// of the font asked for; its own strings, where only their size is another; or
+/// those with something else in the place of some of their glyphs.
 pub(super) fn reworded(
     rewrite: &Rewrite<'_>,
     edited: &Run<'_>,
@@ -249,6 +261,9 @@ pub(super) fn reworded(
     // A path drawn later begins at the point a procedure of it left.
     if drawn.is_some_and(|drawn| drawn.read_later) {
         return Err(rewrite.entangled(index));
+    }
+    if !words.cuts.is_empty() {
+        return cut(rewrite, edited, state, &words.cuts);
     }
     let resources = edited.resources;
     let mut state = state.graphics.clone();
@@ -285,26 +300,7 @@ pub(super) fn reworded(
             let shown: &[ShownGlyph] = if another { &[] } else { &own.glyphs };
             let seen = state.text.render_mode != TextRenderMode::Invisible;
             let codes = resources.encoded(text, shown, seen, name);
-            let codes = codes.map_err(|lacks| {
-                let object = object();
-                let names: &PageResources = resources;
-                let font = FontSource::font_name(names, name).map_or_else(
-                    || String::from_utf8_lossy(&fonts::shown(name)).into_owned(),
-                    |base| base.to_string(),
-                );
-                match lacks {
-                    Lacks::Code(character) => EditError::NoCode {
-                        object,
-                        character,
-                        font,
-                    },
-                    Lacks::Glyph(character) => EditError::NoGlyph {
-                        object,
-                        character,
-                        font,
-                    },
-                }
-            })?;
+            let codes = codes.map_err(|lacks| lacking(object(), lacks, resources, name))?;
             write_operation(&mut operators, &[Token::String(codes)], b"Tj");
         }
         None => {
@@ -320,6 +316,31 @@ pub(super) fn reworded(
     }
     operators.pop();
     Ok(Shown { state, operators })
+}
+
+/// What the font `name` of `resources` `lacks` for the text `object` is to show.
+pub(super) fn lacking(
+    object: ObjectId,
+    lacks: Lacks,
+    resources: &PageResources,
+    name: &[u8],
+) -> EditError {
+    let font = FontSource::font_name(resources, name).map_or_else(
+        || String::from_utf8_lossy(&fonts::shown(name)).into_owned(),
+        |base| base.to_string(),
+    );
+    match lacks {
+        Lacks::Code(character) => EditError::NoCode {
+            object,
+            character,
+            font,
+        },
+        Lacks::Glyph(character) => EditError::NoGlyph {
+            object,
+            character,
+            font,
+        },
+    }
 }
 
 /// The operators that put back what `change` and `words` change of the state the

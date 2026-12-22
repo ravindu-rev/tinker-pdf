@@ -8,6 +8,7 @@ use tinker_pdf_content::objects;
 use tinker_pdf_content::Matrix;
 
 use super::parameters::{set_here, Parameters};
+use super::sequence::Stated;
 use super::state::Change;
 use super::text::Words;
 use super::{Edit, EditError, Inserted, ObjectId, ObjectKind, PageObject, PageObjects};
@@ -24,6 +25,15 @@ pub(super) struct Plan<'e> {
     /// What is drawn in the gap before each object, and in the one past the
     /// last, in the order asked.
     pub(super) gaps: BTreeMap<usize, Vec<Placed<'e>>>,
+    /// The marked-content sequences that are to state another text, by their
+    /// places among its scopes.
+    pub(super) stated: BTreeMap<usize, Stated>,
+}
+
+impl Plan<'_> {
+    fn is_empty(&self) -> bool {
+        self.objects.is_empty() && self.gaps.is_empty() && self.stated.is_empty()
+    }
 }
 
 /// What an edit list asks of one object.
@@ -112,7 +122,7 @@ pub(super) fn plan<'e>(page: &PageObjects, edits: &'e [Edit]) -> Result<Plans<'e
             plan.settle(page, &stream, objects, above)?;
         }
     }
-    plans.retain(|_, plan| !plan.objects.is_empty() || !plan.gaps.is_empty());
+    plans.retain(|_, plan| !plan.is_empty());
     Ok(plans)
 }
 
@@ -218,6 +228,7 @@ impl Plan<'_> {
         let Plan {
             objects: wanted,
             gaps,
+            ..
         } = self;
         let named = |index: usize| ObjectId::within(stream, index);
         let read = page.source.drawn_by(stream);

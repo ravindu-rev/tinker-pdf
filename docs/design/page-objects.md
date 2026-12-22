@@ -29,6 +29,8 @@ those, which rewrites a stream operator by operator.
   shadings and forms with their children, in drawing order, with their state.
 - **Edits** (ED-01.9 to ED-01.15): remove; matrix, colour, blend and dash; text
   and font; insert and reorder; and all of them inside a form.
+- **Text found on a line** (ED-03.1): a text the page shows, across the runs that
+  show it, and another shown in its place.
 - The caps, the counted work, the fingerprint, the fuzz targets and the speed
   row.
 
@@ -38,7 +40,8 @@ those, which rewrites a stream operator by operator.
   keeps its place and its font's glyphs; a character the font cannot draw is
   refused. [ROADMAP](../ROADMAP.md) ED-02, whose `text-editing.md` builds on
   this document.
-- **Placeholders** found and aligned across runs: ED-03.
+- **A placeholder's value aligned or in another face**: ED-03. Finding one and
+  showing its value in the run's own font is here ("Text found on a line").
 - **Cleaning** a stream: ED-04, a filter as the design below has them.
 - **Another document's objects.** An object is copied between pages of one
   document; one from another needs its resources grafted, through a
@@ -375,6 +378,54 @@ copy's object number being the next the editor has to hand out.
 (8.10.1). A copy of it would name the form it copies, which is not itself, and
 draw it: it is edited in place or refused.
 
+### Text found on a line
+
+A placeholder is a text as the page reads, and a page shows a text by runs cut
+wherever its producer cut them. So what is looked through is not a run but a
+**stretch**: the glyphs of one stream drawn one after another along one baseline,
+whatever runs show them.
+
+- A glyph is on a baseline where it runs the same way and stands no more than half
+  an em off it, the bounds extraction has. `Ts` moves no baseline, so a superscript
+  is on the line it is raised from.
+- It takes the place in the stretch where it stands along the line, so runs drawn
+  out of order read in order. It has to be drawn clear of what stands there, into
+  the glyph either side by no more than half of either, as a kern or a tight spacing
+  has it: a line drawn twice for its weight is two stretches.
+- A mark takes no room, and goes with the letter that extraction gives it to: the one
+  drawn before it or after it, whichever it stands over or nearer to.
+
+**A stretch reads as extraction reads a line** (ruling 14): its glyphs as they stand,
+each with its marks, in the order UAX #9 reads the drawn line in. Glyphs in a
+sequence that states a text (14.9.4), the outermost of those one inside another, read
+one by one where they say as much themselves. Where they do not, the text is all of
+theirs together, and they can be replaced only together. The space between two that
+stand side by side is what lies between them past where the pen was left, so letters
+spaced by `Tc` have none, and it is white space from the gap on that extraction puts a
+space in.
+
+**What is found is cut out of every run that shows some of it.** The glyphs a run
+keeps are its own bytes, which are found by decoding its strings as the interpreter
+does and moving a pen along them; a run whose pen does not end where the
+interpreter's did, to the bit, is not looked through. A displacement then takes the
+pen to where the next glyph kept stood, by the numbers `Edit::Remove` finds, so no
+glyph that stays moves. The run that showed the first character read shows the value
+there, and one left with nothing to show is taken off.
+
+**A value is set by the codes of the run's font.** Its characters are put in the order
+they are drawn by the bidi algorithm, with a mirrored one where it turns them, and
+each is shown by its code as `Edit::Text` does. A code stands for a character, and
+not for the glyph a character has beside others, so a letter that joins the next, a
+jamo of a syllable, a virama and the signs drawn before their letter are refused
+where codes are all there is to go by. Where the codes in the order drawn do not read
+as the value, a span says it.
+
+**What states the text is written after it.** A sequence whose glyphs all stand in one
+stretch states what that reads as with the values in it. One that holds more, of two
+lines or of a form, has the placeholders found in it replaced in the text it states,
+in their order. One whose text does not hold them, or that a placeholder is only
+partly in, states nothing more, and nor does one inside another.
+
 ### Writing a page back
 
 The page's `/Contents` parts are decoded and joined with a line feed between, as
@@ -599,14 +650,21 @@ holds what knows a document:
   `carry.rs` and `parameters.rs` making a state again where an object goes,
   `codes.rs` spelling text in a font's codes, and `scope.rs` resolving and
   registering names;
+- `placeholders.rs`, the texts looked for and what each place found comes to, over
+  `stretch.rs`, which gathers and reads the glyphs of a line; `cuts.rs`, a run with
+  some of its glyphs taken out and a text in their place; `setting.rs`, a text in the
+  order it is drawn and the operators that show it; and `sequence.rs`, what a sequence
+  states;
 - `forms.rs`, the order the streams are worked out in and the choice between a
   form and a copy of it;
 - `write.rs`, what reaches the editor.
 
 `crates/tinker-pdf/src/content_filter.rs` is the filter over a document's streams,
 and writes a page back through `write.rs`. `crates/tinker-pdf/src/drawers.rs` is
-the scan of what draws each form, which redaction asks as well. The tests are `crates/tinker-pdf/tests/page_objects.rs`,
-the unit tests beside each module, and `crates/tinker-pdf/tests/fuzz_seeds.rs`.
+the scan of what draws each form, which redaction asks as well. The tests are
+`crates/tinker-pdf/tests/page_objects.rs` and
+`crates/tinker-pdf/tests/placeholders.rs`, the unit tests beside each module, and
+`crates/tinker-pdf/tests/fuzz_seeds.rs`.
 
 **One view a reader, and it is counted.** A save takes views of its own, so
 `DocumentEditor::view` counts nothing, and a `Reader` takes `view_counted`: the

@@ -13,7 +13,7 @@ use tinker_pdf_cos::pages::Contents;
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, StreamData};
 
 use super::forms::{rewritten, NewForm, Rewritten};
-use super::plan::plan;
+use super::plan::{plan, Plans};
 use super::read::Source;
 use super::{Applied, Edit, EditError, ObjectKind, PageObject, PageObjects};
 use crate::drawers::Drawers;
@@ -50,6 +50,17 @@ pub fn apply(
     page: &PageObjects,
     edits: &[Edit],
 ) -> Result<Applied, EditError> {
+    let (applied, ()) = applied(editor, page, |_| Ok((plan(page, edits)?, ())))?;
+    Ok(applied)
+}
+
+/// Applies what `planned` asks of the page `page` was read from, as the editor
+/// has it, and hands back what it found out on the way.
+pub(super) fn applied<'e, T>(
+    editor: &mut DocumentEditor,
+    page: &PageObjects,
+    planned: impl FnOnce(&DocumentEditor) -> Result<(Plans<'e>, T), EditError>,
+) -> Result<(Applied, T), EditError> {
     let source = &*page.source;
     if !Arc::ptr_eq(&editor.shared_document(), &source.shared.document) {
         return Err(EditError::OtherDocument);
@@ -58,12 +69,13 @@ pub fn apply(
     let mut counted = counted.lock().unwrap_or_else(PoisonError::into_inner);
     counted.settle(editor);
     unchanged(editor, page, &mut counted)?;
-    let plans = plan(page, edits)?;
+    let (plans, found) = planned(editor)?;
     if plans.is_empty() {
-        return Ok(Applied::default());
+        return Ok((Applied::default(), found));
     }
     let rewritten = rewritten(editor, page, &plans, &mut counted)?;
-    write(editor, source, rewritten, &mut counted)
+    let applied = write(editor, source, rewritten, &mut counted)?;
+    Ok((applied, found))
 }
 
 /// Refuses a page the editor no longer has, or whose content, or a form it

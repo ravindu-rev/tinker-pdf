@@ -1,0 +1,744 @@
+//! Text as it stands: the glyphs of one stream's runs gathered along each
+//! baseline in the order they are drawn, and what a stretch of them reads as
+//! (`docs/design/page-objects.md`, "Text found on a line").
+
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use tinker_pdf_content::objects::{ObjectKind, StreamObjects, TextRun};
+use tinker_pdf_content::{Matrix, TextState, Token};
+use tinker_pdf_cos::{Font, FontKind};
+use tinker_pdf_shape::bidi::{drawn_reading, BaseDirection};
+use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
+
+use super::carry::Stream;
+
+/// How a run writes one glyph it shows, and where the pen stands either side of
+/// it.
+#[derive(Clone, Debug)]
+pub(super) struct Written {
+    /// The string that holds its code, by its place among what the run shows
+    /// from its first string on ([`TextRun::shown`]).
+    pub(super) string: usize,
+    /// Its code in that string.
+    pub(super) bytes: Range<usize>,
+    /// The text matrix it is placed by.
+    pub(super) from: Matrix,
+    /// The text matrix it leaves, moved on by its spacing as well.
+    pub(super) to: Matrix,
+}
+
+/// How `run`, shown in `font` under `state`, writes each glyph it shows, in
+/// order; `None` where the interpreter has read its operands otherwise, or not
+/// all of them.
+pub(super) fn written(run: &TextRun, state: &TextState, font: &Font) -> Option<Vec<Written>> {
+    let procedures = font.kind() == FontKind::Type3;
+    let mut pen = run.placed;
+    let mut shown = run.glyphs.iter();
+    let mut out = Vec::with_capacity(run.glyphs.len());
+    for (string, operand) in run.shown().1.iter().enumerate() {
+        match operand {
+            Token::Number(number) => pen = state.adjusted(&pen, *number, run.vertical),
+            Token::String(bytes) => {
+                let mut at = 0;
+                for read in font.decode(bytes) {
+                    let glyph = shown.next().filter(|glyph| glyph.code == read.code)?;
+                    let end = at + usize::from(read.bytes);
+                    let to = match procedures {
+                        true => state.advanced_by_procedure(&pen, glyph.code, glyph.advance),
+                        false => state.advanced(&pen, glyph.code, glyph.advance, run.vertical),
+                    };
+                    out.push(Written {
+                        string,
+                        bytes: at..end,
+                        from: pen,
+                        to,
+                    });
+                    (pen, at) = (to, end);
+                }
+            }
+            _ => {}
+        }
+    }
+    // The pen says whether this is what the interpreter did.
+    let all = run.complete && shown.next().is_none() && pen == run.after.text;
+    all.then_some(out)
+}
+
+/// How far off a baseline a glyph still stands on it, in ems, as extraction has
+/// it: a figure raised or lowered is on the line it interrupts.
+const OFF_BASELINE: f64 = 0.5;
+
+/// The sine of the angle two baselines may turn from one another by.
+const TURNED: f64 = 0.01;
+
+/// The line a run is shown along, in the space of its stream.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Baseline {
+    /// Which way its text goes on, of length one.
+    pub(super) along: (f64, f64),
+    /// How far it stands from the origin, to the left of that.
+    pub(super) across: f64,
+    /// An em across it.
+    pub(super) tall: f64,
+    pub(super) vertical: bool,
+}
+
+impl Baseline {
+    /// The one a glyph placed by `text` under `ctm` stands on, and how long an
+    /// em is along it; `None` for one with no direction.
+    pub(super) fn of(
+        text: &Matrix,
+        ctm: &Matrix,
+        state: &TextState,
+        vertical: bool,
+    ) -> Option<(Baseline, f64)> {
+        let placed = text.then(ctm);
+        let across = placed.a.hypot(placed.b) * state.size * state.horizontal_scale;
+        let down = placed.c.hypot(placed.d) * state.size;
+        let ((x, y), em, tall) = match vertical {
+            // 9.4.4: a column goes down.
+            true => ((-placed.c, -placed.d), down, across),
+            false => ((placed.a, placed.b), across, down),
+        };
+        let length = x.hypot(y) * em.signum();
+        let along = (x / length, y / length);
+        let baseline = Baseline {
+            along,
+            across: along.0 * placed.f - along.1 * placed.e,
+            tall: tall.abs(),
+            vertical,
+        };
+        let numbers = [along.0, along.1, baseline.across, baseline.tall, em];
+        let sound = em != 0.0 && numbers.iter().all(|number| number.is_finite());
+        sound.then_some((baseline, em.abs()))
+    }
+
+    /// Where a point stands along it.
+    pub(super) fn at(&self, (x, y): (f64, f64)) -> f64 {
+        self.along.0 * x + self.along.1 * y
+    }
+
+    /// Whether what stands on `other` stands on this one too.
+    fn holds(&self, other: &Baseline) -> bool {
+        let ((x, y), (other_x, other_y)) = (self.along, other.along);
+        let turned = (x * other_y - y * other_x).abs() > TURNED || x * other_x + y * other_y < 0.0;
+        let off = (self.across - other.across).abs();
+        self.vertical == other.vertical
+            && !turned
+            && off <= OFF_BASELINE * self.tall.max(other.tall)
+    }
+}
+
+/// A glyph where it stands on its baseline.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Stood {
+    /// The run that shows it, by its place in the stream.
+    pub(super) run: usize,
+    /// Which of the run's glyphs it is.
+    pub(super) glyph: usize,
+    /// Where it begins along the baseline, and where it ends, the spacing after
+    /// it not counted.
+    pub(super) from: f64,
+    pub(super) to: f64,
+    /// Where it leaves the pen.
+    pen: f64,
+    /// An em of it along the baseline.
+    pub(super) em: f64,
+    /// Whether it is a mark, which is drawn over a letter and takes no room of
+    /// its own.
+    marks: bool,
+}
+
+impl Stood {
+    /// How far the middle of it is from standing over `other`.
+    fn off(&self, other: &Stood) -> f64 {
+        let middle = (self.from + self.to) / 2.0;
+        (other.from - middle).max(middle - other.to).max(0.0)
+    }
+}
+
+/// Glyphs drawn one after another along one baseline.
+#[derive(Clone, Debug)]
+pub(super) struct Stretch {
+    pub(super) baseline: Baseline,
+    /// In the order they stand, a letter's marks after it in the order drawn.
+    pub(super) glyphs: Vec<Stood>,
+    /// Which of them are marks of the letter before them.
+    rides: Vec<bool>,
+}
+
+/// A place along a baseline, to be put in order by.
+#[derive(Clone, Copy, Debug)]
+struct Along(f64);
+
+impl Ord for Along {
+    fn cmp(&self, other: &Along) -> Ordering {
+        self.0.total_cmp(&other.0)
+    }
+}
+
+impl PartialOrd for Along {
+    fn partial_cmp(&self, other: &Along) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl PartialEq for Along {
+    fn eq(&self, other: &Along) -> bool {
+        self.cmp(other) == Ordering::Equal
+    }
+}
+
+impl Eq for Along {}
+
+/// A stretch being gathered.
+struct Gathering {
+    baseline: Baseline,
+    /// In the order drawn.
+    glyphs: Vec<Stood>,
+    /// What those that take up room take, by where each begins: where it ends.
+    room: BTreeMap<Along, f64>,
+}
+
+impl Gathering {
+    fn begin(baseline: Baseline, glyph: Stood) -> Gathering {
+        let mut gathering = Gathering {
+            baseline,
+            glyphs: Vec::new(),
+            room: BTreeMap::new(),
+        };
+        gathering.take(glyph);
+        gathering
+    }
+
+    /// Takes in `glyph`, wherever along the baseline it stands; not where it is
+    /// drawn over what stands there, as a line drawn twice is.
+    fn take(&mut self, glyph: Stood) -> bool {
+        if !glyph.marks && glyph.to > glyph.from {
+            // Into the one beside it by no more than half of either, as a kern
+            // or a tight spacing has it.
+            let clear = |(from, to): (f64, f64), (next, end): (f64, f64)| {
+                to - next <= (to - from).min(end - next) / 2.0
+            };
+            let own = (glyph.from, glyph.to);
+            let other = |(from, to): (&Along, &f64)| (from.0, *to);
+            let before = self.room.range(..=Along(glyph.from)).next_back();
+            let after = self.room.range(Along(glyph.from)..).next();
+            if !before.is_none_or(|before| clear(other(before), own))
+                || !after.is_none_or(|after| clear(own, other(after)))
+            {
+                return false;
+            }
+            self.room.insert(Along(glyph.from), glyph.to);
+        }
+        self.glyphs.push(glyph);
+        true
+    }
+
+    fn end(self) -> Stretch {
+        let glyphs = self.glyphs;
+        // A mark is of the letter drawn before it or after it, whichever it
+        // stands over or nearer to, as extraction has it: which of the two it is
+        // written beside is the producer's habit.
+        let mut after: Vec<Option<usize>> = Vec::with_capacity(glyphs.len());
+        let mut next = None;
+        for (at, glyph) in glyphs.iter().enumerate().rev() {
+            after.push(next);
+            next = if glyph.marks { next } else { Some(at) };
+        }
+        after.reverse();
+        let mut before = None;
+        let mut order: Vec<(usize, usize)> = Vec::with_capacity(glyphs.len());
+        for (at, (glyph, after)) in glyphs.iter().zip(after).enumerate() {
+            let letter = match (before, after) {
+                _ if !glyph.marks => at,
+                (Some(before), Some(after)) => {
+                    let (first, second): (&Stood, &Stood) = (&glyphs[before], &glyphs[after]);
+                    let nearer = glyph.off(second) < glyph.off(first);
+                    if nearer {
+                        after
+                    } else {
+                        before
+                    }
+                }
+                (one, other) => one.or(other).unwrap_or(at),
+            };
+            before = if glyph.marks { before } else { Some(at) };
+            order.push((letter, at));
+        }
+        crate::sort::by_key(&mut order, |(letter, at)| {
+            (Along(glyphs[*letter].from), *letter, at != letter, *at)
+        });
+        Stretch {
+            baseline: self.baseline,
+            glyphs: order.iter().map(|(_, at)| glyphs[*at]).collect(),
+            rides: order.iter().map(|(letter, at)| letter != at).collect(),
+        }
+    }
+}
+
+/// Every stretch of the runs `stream` shows, in the order drawn. A run whose
+/// font it does not have, or whose operands were not all read, is in none.
+pub(super) fn stretches(stream: &Stream<'_>) -> Vec<Stretch> {
+    let mut out = Vec::new();
+    let mut open: Option<Gathering> = None;
+    for (index, object) in stream.read.objects.iter().enumerate() {
+        let ObjectKind::Text(run) = &object.kind else {
+            continue;
+        };
+        for (baseline, glyph) in standing(stream, index, run).unwrap_or_default() {
+            let goes_on = open
+                .as_mut()
+                .is_some_and(|open| open.baseline.holds(&baseline) && open.take(glyph));
+            if !goes_on {
+                let ended = open.replace(Gathering::begin(baseline, glyph));
+                out.extend(ended.map(Gathering::end));
+            }
+        }
+    }
+    out.extend(open.map(Gathering::end));
+    out
+}
+
+/// The glyphs of `run`, the object at `index` of `stream`, each where it stands
+/// and on what.
+pub(super) fn standing(
+    stream: &Stream<'_>,
+    index: usize,
+    run: &TextRun,
+) -> Option<Vec<(Baseline, Stood)>> {
+    let drawn = &stream.read.objects.get(index)?.state;
+    let state = &drawn.graphics.text;
+    let (font, _) = stream.names.named_font(state.font.as_deref()?)?;
+    let written = written(run, state, &font)?;
+    let mut out = Vec::with_capacity(written.len());
+    for (glyph, (written, shown)) in written.iter().zip(&run.glyphs).enumerate() {
+        let (baseline, em) = Baseline::of(&written.from, &drawn.matrix, state, run.vertical)?;
+        let at = |text: &Matrix| {
+            let placed = text.then(&drawn.matrix);
+            baseline.at((placed.e, placed.f))
+        };
+        let from = at(&written.from);
+        // 9.7.4.3: a column's displacement is down, and so below nothing.
+        let ems = shown.advance / state.size * if run.vertical { -1.0 } else { 1.0 };
+        let stood = Stood {
+            run: index,
+            glyph,
+            from,
+            to: from + ems * em,
+            pen: at(&written.to),
+            em,
+            marks: shown.text.chars().next().is_some_and(marks),
+        };
+        let sound = [stood.from, stood.to, stood.pen];
+        if !sound.iter().all(|number| number.is_finite()) {
+            return None;
+        }
+        out.push((baseline, stood));
+    }
+    Some(out)
+}
+
+/// The marked-content sequences of a stream whose replacement text a reader
+/// takes for what is drawn in them (14.9.4): of those one inside another, the
+/// outermost.
+pub(super) struct Stating<'s> {
+    read: &'s StreamObjects,
+    /// The one each scope stands in, itself or one around it.
+    of: Vec<Option<usize>>,
+    /// The first run of each, and how many glyphs all of them show.
+    shown: BTreeMap<usize, (usize, usize)>,
+}
+
+impl<'s> Stating<'s> {
+    pub(super) fn of(read: &'s StreamObjects) -> Stating<'s> {
+        let mut of: Vec<Option<usize>> = Vec::with_capacity(read.scopes.len());
+        for (index, scope) in read.scopes.iter().enumerate() {
+            // A scope opens after the one around it.
+            let around = scope.around.and_then(|around| of.get(around).copied());
+            let props = scope.props.as_ref();
+            let states = props.is_some_and(|props| props.actual_text.is_some());
+            of.push(around.flatten().or(states.then_some(index)));
+        }
+        let mut stating = Stating {
+            read,
+            of,
+            shown: BTreeMap::new(),
+        };
+        for (index, object) in read.objects.iter().enumerate() {
+            if let (ObjectKind::Text(run), Some(scope)) = (&object.kind, stating.around(index)) {
+                stating.shown.entry(scope).or_insert((index, 0)).1 += run.glyphs.len();
+            }
+        }
+        stating
+    }
+
+    /// The one the object at `index` stands in.
+    pub(super) fn around(&self, index: usize) -> Option<usize> {
+        let scope = self.read.objects.get(index)?.scope?;
+        self.of.get(scope).copied().flatten()
+    }
+
+    /// The first run of `scope`, how many glyphs its runs show, and what it
+    /// states.
+    pub(super) fn holds(&self, scope: usize) -> Option<(usize, usize, &'s str)> {
+        let (first, glyphs) = *self.shown.get(&scope)?;
+        Some((first, glyphs, self.text(scope)?))
+    }
+
+    /// What `scope` states.
+    pub(super) fn text(&self, scope: usize) -> Option<&'s str> {
+        let props = self.read.scopes.get(scope)?.props.as_ref()?;
+        props.actual_text.as_deref()
+    }
+}
+
+/// A character of a stretch, or as many as are drawn as one.
+#[derive(Clone, Debug)]
+pub(super) struct Unit {
+    /// Its glyphs, by their places in the stretch.
+    pub(super) glyphs: Range<usize>,
+    /// What it reads as.
+    pub(super) text: String,
+    /// The space between it and what reads before it, in ems, past where the pen
+    /// was left: none where the two do not stand side by side.
+    pub(super) gap: f64,
+    /// The sequence whose replacement text says so, by its index in the stream's
+    /// scopes.
+    pub(super) stated: Option<usize>,
+}
+
+/// What a stretch reads as.
+#[derive(Clone, Debug)]
+pub(super) struct Reading {
+    /// In the order they read.
+    pub(super) units: Vec<Unit>,
+    /// Which way its paragraph goes.
+    pub(super) direction: BaseDirection,
+}
+
+impl Stretch {
+    /// What the stretch reads as, `stating` the sequences of its stream that
+    /// state a text.
+    pub(super) fn reading(&self, stating: &Stating<'_>) -> Reading {
+        let mut units: Vec<Unit> = Vec::new();
+        let mut at = 0;
+        while let Some(first) = self.glyphs.get(at) {
+            let stated = stating.around(first.run);
+            let other = |glyph: &Stood| stating.around(glyph.run) != stated;
+            let end = self.glyphs[at..].iter().position(other);
+            let end = end.map_or(self.glyphs.len(), |length| at + length);
+            let mut drawn = self.drawn(stating.read, at..end, stated);
+            if let Some((_, glyphs, text)) = stated.and_then(|scope| stating.holds(scope)) {
+                // One text for all its glyphs, unless theirs come to it.
+                let order = self.order(&drawn).0;
+                let own: String = order.iter().map(|at| &*drawn[*at].text).collect();
+                if own != text && glyphs == end - at {
+                    drawn = vec![Unit {
+                        glyphs: at..end,
+                        text: text.to_owned(),
+                        gap: 0.0,
+                        stated,
+                    }];
+                }
+            }
+            units.append(&mut drawn);
+            at = end;
+        }
+        let (order, direction) = self.order(&units);
+        let mut before: Option<usize> = None;
+        let mut read: Vec<Unit> = Vec::with_capacity(units.len());
+        for place in order {
+            let mut unit = units[place].clone();
+            if let Some(before) = before.filter(|before| before.abs_diff(place) == 1) {
+                unit.gap = self.gap(&units[before.min(place)], &units[before.max(place)]);
+            }
+            read.push(unit);
+            before = Some(place);
+        }
+        Reading {
+            units: read,
+            direction,
+        }
+    }
+
+    /// The glyphs at `places` as units in the sequence `stated`, in the order
+    /// they stand: each by itself, and a mark with its letter.
+    fn drawn(
+        &self,
+        read: &StreamObjects,
+        places: Range<usize>,
+        stated: Option<usize>,
+    ) -> Vec<Unit> {
+        let mut units: Vec<Unit> = Vec::new();
+        for place in places {
+            let glyph = &self.glyphs[place];
+            let text = match read.objects.get(glyph.run).map(|object| &object.kind) {
+                Some(ObjectKind::Text(run)) => {
+                    run.glyphs.get(glyph.glyph).map(|glyph| &*glyph.text)
+                }
+                _ => None,
+            };
+            let text = text.unwrap_or_default();
+            match units.last_mut().filter(|_| self.rides[place]) {
+                Some(unit) => {
+                    unit.glyphs.end = place + 1;
+                    unit.text.push_str(text);
+                }
+                None => units.push(Unit {
+                    glyphs: place..place + 1,
+                    text: text.to_owned(),
+                    gap: 0.0,
+                    stated,
+                }),
+            }
+        }
+        units
+    }
+
+    /// The order `units`, as they stand, read in, and the direction of the
+    /// paragraph they are read as.
+    fn order(&self, units: &[Unit]) -> (Vec<usize>, BaseDirection) {
+        let mut characters = units.iter().flat_map(|unit| unit.text.chars());
+        let turns = characters.any(|c| {
+            use BidiClass as B;
+            matches!(
+                bidi_class(c),
+                B::R | B::AL | B::AN | B::RLE | B::RLO | B::RLI
+            )
+        });
+        if !turns || self.baseline.vertical {
+            return ((0..units.len()).collect(), BaseDirection::LeftToRight);
+        }
+        let texts: Vec<&str> = units.iter().map(|unit| &*unit.text).collect();
+        let reading = drawn_reading(&texts);
+        (reading.order, reading.direction)
+    }
+
+    /// The space between two units that stand side by side, in ems.
+    fn gap(&self, before: &Unit, after: &Unit) -> f64 {
+        let of = |unit: &Unit| self.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
+        let ends = of(before).iter().map(|glyph| glyph.pen.max(glyph.to));
+        let end = ends.fold(f64::NEG_INFINITY, f64::max);
+        let begins = of(after).iter().map(|glyph| glyph.from);
+        let begin = begins.fold(f64::INFINITY, f64::min);
+        let ems = of(before).iter().chain(of(after)).map(|glyph| glyph.em);
+        let em = ems.fold(0.0, f64::max);
+        (begin - end) / em
+    }
+}
+
+/// Whether a character is drawn over the one before it.
+fn marks(character: char) -> bool {
+    bidi_class(character) == BidiClass::NSM
+}
+
+#[cfg(test)]
+mod tests {
+    use std::rc::Rc;
+
+    use super::super::scope::ReadScope;
+    use super::super::PageObjects;
+    use super::*;
+    use crate::subset::tests_support::written_support::authored;
+    use crate::DocumentBuilder;
+
+    /// Page 0 of a document that draws `drawn`, `/F1` Helvetica, whose widths a
+    /// reader has with no program (9.6.2.2), and `/F2` two Hebrew letters, alef
+    /// and bet by the codes `a` and `b`, 0.6 of an em wide, with three points of
+    /// no width by `c`, `d` and `e`.
+    fn page(drawn: &str) -> PageObjects {
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_base_font(b"F1", b"Helvetica"));
+        let names = ["uni05D0", "uni05D1", "uni05B8", "uni05BC", "uni05C1"];
+        let widths = [600, 600, 0, 0, 0];
+        assert!(builder.add_named_font(b"F2", b"Helvetica", b'a', &names, &widths));
+        builder.add_page(600.0, 600.0, |page| page.raw(drawn.as_bytes()));
+        let document = authored(drawn, builder.finish());
+        super::super::read(&document.editor(), 0).expect("the page reads")
+    }
+
+    fn content(page: &PageObjects) -> Stream<'_> {
+        let names = ReadScope::of_page(&page.source, None);
+        Stream::of_page(&page.source, Rc::new(names))
+    }
+
+    /// What each stretch of `drawn` reads as, a space where one stands or a
+    /// reader sees one.
+    fn reads(drawn: &str) -> Vec<String> {
+        let page = page(drawn);
+        let content = content(&page);
+        let stating = Stating::of(content.read);
+        let says = |stretch: &Stretch| {
+            let mut out = String::new();
+            for unit in stretch.reading(&stating).units {
+                if unit.gap > 0.15 {
+                    out.push(' ');
+                }
+                out.push_str(&unit.text);
+            }
+            out
+        };
+        stretches(&content).iter().map(says).collect()
+    }
+
+    /// **Every glyph is written where the interpreter shows it**: whatever
+    /// operator shows it and whatever moves the pen, each is the code the string
+    /// has at the bytes given, placed where the interpreter placed it, and the pen
+    /// ends where it did.
+    #[test]
+    fn a_glyph_is_written_where_it_is_shown() {
+        let states = [
+            "",
+            "0.3 Tc 1.7 Tw",
+            "137 Tz 2 Tc -3 Tw 4 Ts",
+            "0.6 0.8 -0.8 0.6 100 100 Tm 91 Tz 0.1 Tc",
+        ];
+        let shows = [
+            "(a b) Tj",
+            "[-70 (a ) 33.3 -12 (b) (c d) 41] TJ",
+            "(a b) '",
+            "0.9 0.4 (a b) \"",
+        ];
+        let mut checked = 0;
+        for state in states {
+            for show in shows {
+                let page = page(&format!("BT /F1 13 Tf 14 TL {state} {show} (on) Tj ET"));
+                let content = content(&page);
+                for object in &content.read.objects {
+                    let ObjectKind::Text(run) = &object.kind else {
+                        panic!("only text is drawn");
+                    };
+                    let text = &object.state.graphics.text;
+                    let (font, _) = content.names.named_font(b"F1").expect("the font");
+                    let written = written(run, text, &font).expect("it is read as shown");
+                    assert_eq!(written.len(), run.glyphs.len(), "{state} {show}");
+                    for (written, glyph) in written.iter().zip(&run.glyphs) {
+                        let Token::String(bytes) = &run.shown().1[written.string] else {
+                            panic!("a glyph is shown by a string");
+                        };
+                        assert_eq!(bytes[written.bytes.clone()], [glyph.code as u8]);
+                        // 9.4.4: the glyph's own transform is the pen's.
+                        let pen = written.from.then(&object.state.matrix);
+                        let placed = &glyph.transform;
+                        let rise = text.rise;
+                        let at = (pen.c * rise + pen.e, pen.d * rise + pen.f);
+                        assert!((placed.e - at.0).abs() < 1e-9 && (placed.f - at.1).abs() < 1e-9);
+                        checked += 1;
+                    }
+                }
+            }
+        }
+        // `on` after each of them.
+        assert_eq!(checked, 4 * (3 + 6 + 3 + 3 + 4 * 2));
+    }
+
+    /// Text goes on along its baseline whatever runs show it, wherever each
+    /// begins and however far apart they stand, and is another stretch on
+    /// another line, turned, or drawn again over itself.
+    #[test]
+    fn a_stretch_is_what_stands_on_one_baseline() {
+        let line = |x: f64, y: f64, text: &str| format!("BT /F1 10 Tf {x} {y} Td ({text}) Tj ET ");
+        assert_eq!(
+            reads("BT /F1 10 Tf 20 50 Td (One ) Tj 1.2 0 0 1.2 41.68 50 Tm (two) Tj ET"),
+            ["One two"]
+        );
+        // The second before the first, as a page drawn out of order has it, and
+        // one between two that are there.
+        let drawn = |places: &[(f64, &str)]| -> String {
+            places
+                .iter()
+                .map(|(x, text)| line(*x, 50.0, text))
+                .collect()
+        };
+        assert_eq!(reads(&drawn(&[(90.0, "two"), (20.0, "one")])), ["one two"]);
+        assert_eq!(
+            reads(&drawn(&[
+                (20.0, "one"),
+                (160.0, "three"),
+                (90.0, "two"),
+                (230.0, "four")
+            ])),
+            ["one two three four"]
+        );
+        assert_eq!(
+            reads(&[line(20.0, 50.0, "a"), line(20.0, 20.0, "b")].concat()),
+            ["a", "b"]
+        );
+        // A superscript is on the line it is raised from.
+        assert_eq!(
+            reads("BT /F1 10 Tf 20 50 Td (x) Tj 4 Ts /F1 6 Tf (2) Tj ET"),
+            ["x2"]
+        );
+        let twice = [line(20.0, 50.0, "bold"), line(20.2, 50.0, "bold")].concat();
+        assert_eq!(reads(&twice), ["bold", "bold"]);
+        let turned = "BT /F1 10 Tf 20 50 Td (a) Tj 0 1 -1 0 30 50 Tm (up) Tj ET";
+        assert_eq!(reads(turned), ["a", "up"]);
+        // Overlapping by a kern, or by a tight spacing, it goes on.
+        assert_eq!(
+            reads("BT /F1 10 Tf -2 Tc 20 50 Td [(AV) 90 (A)] TJ ET"),
+            ["AVA"]
+        );
+    }
+
+    /// A mark is read after the letter it stands over, whichever of them is drawn
+    /// first and whichever way the line is drawn, and takes no room of its own.
+    #[test]
+    fn a_mark_is_read_after_its_letter() {
+        // Alef with a point, bet with two, as they read; drawn from the left, bet
+        // first: each point before its letter, after it, and the letters from the
+        // right.
+        let word = "\u{5D0}\u{5B8}\u{5D1}\u{5BC}\u{5C1}";
+        let shows = [
+            "[-300 (d) 100 (e) 200 (b) -300 (c) 300 (a)] TJ",
+            "[(b) 300 (de) -300 (a) 300 (c)] TJ",
+            "[-600 (a) 300 (c) 900 (b) 300 (de)] TJ",
+        ];
+        for show in shows {
+            assert_eq!(
+                reads(&format!("BT /F2 10 Tf 20 50 Td {show} ET")),
+                [word],
+                "{show}"
+            );
+        }
+    }
+
+    /// What a sequence states is one unit of all that is shown in it, and its
+    /// glyphs are their own where they say the same.
+    #[test]
+    fn a_stated_text_is_one_unit() {
+        let units = |drawn: &str| -> Vec<(String, usize, bool)> {
+            let page = page(drawn);
+            let content = content(&page);
+            let [stretch] = &stretches(&content)[..] else {
+                panic!("one line");
+            };
+            let units = stretch
+                .reading(&Stating::of(content.read))
+                .units
+                .into_iter();
+            units
+                .map(|unit| (unit.text, unit.glyphs.len(), unit.stated.is_some()))
+                .collect()
+        };
+        let one = |text: &str, stated| (text.to_string(), 1, stated);
+        assert_eq!(
+            units("BT /F1 10 Tf 20 50 Td (a) Tj /Span <</ActualText (fi)>> BDC (xyz) Tj EMC ET"),
+            [one("a", false), ("fi".to_string(), 3, true)]
+        );
+        assert_eq!(
+            units("BT /F1 10 Tf 20 50 Td /Span <</ActualText (ab)>> BDC (a) Tj (b) Tj EMC ET"),
+            [one("a", true), one("b", true)]
+        );
+        // The outermost says.
+        assert_eq!(
+            units(
+                "BT /F1 10 Tf 20 50 Td /Span <</ActualText (one)>> BDC (a) Tj \
+                 /Span <</ActualText (two)>> BDC (b) Tj EMC EMC ET"
+            ),
+            [("one".to_string(), 2, true)]
+        );
+    }
+}

@@ -49,8 +49,7 @@ impl<'s> ReadScope<'s> {
         }
     }
 
-    /// `text` as a string of the font `name`, as [`Codes::encoded`] writes one:
-    /// a font is read backwards once, however many runs are shown in it.
+    /// `text` as a string of the font `name`, as [`Codes::encoded`] writes one.
     pub(super) fn encoded(
         &self,
         text: &str,
@@ -58,16 +57,24 @@ impl<'s> ReadScope<'s> {
         seen: bool,
         name: &[u8],
     ) -> Result<Vec<u8>, Lacks> {
+        let encoded = |codes: &Codes| codes.encoded(text, own, seen, name, self);
+        let first = text.chars().next().unwrap_or_default();
+        self.codes(name, encoded).ok_or(Lacks::Code(first))?
+    }
+
+    /// What `of` makes of the codes of the font `name`; `None` where there is no
+    /// such font. A font is read backwards once, however many runs are shown in
+    /// it.
+    pub(super) fn codes<T>(&self, name: &[u8], of: impl FnOnce(&Codes) -> T) -> Option<T> {
         let mut read = self.codes.borrow_mut();
         let codes = match read.entry(name.to_vec()) {
             Entry::Occupied(codes) => codes.into_mut(),
             Entry::Vacant(place) => {
-                let first = text.chars().next().unwrap_or_default();
-                let (font, _) = self.named_font(name).ok_or(Lacks::Code(first))?;
+                let (font, _) = self.named_font(name)?;
                 place.insert(Codes::of(font))
             }
         };
-        codes.encoded(text, own, seen, name, self)
+        Some(of(codes))
     }
 }
 

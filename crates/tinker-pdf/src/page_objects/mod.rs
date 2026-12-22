@@ -19,15 +19,20 @@
 
 mod carry;
 mod codes;
+mod cuts;
 mod forms;
 mod insert;
 mod parameters;
+mod placeholders;
 mod plan;
 mod read;
 mod remove;
 mod rewrite;
 pub(crate) mod scope;
+mod sequence;
+mod setting;
 mod state;
+mod stretch;
 mod text;
 pub(crate) mod write;
 
@@ -37,6 +42,7 @@ use tinker_pdf_content::MarkedProps;
 use tinker_pdf_cos::{FontKind, ObjRef, OpenError};
 
 pub use insert::ObjectCopy;
+pub use placeholders::{replace_placeholders, Placeholder, PlaceholderPlace, Replaced};
 pub use read::{read, PageObjects, Reader};
 /// How a run's glyphs are painted (9.3.6): re-exported so a caller can name
 /// what it is handed (ruling 11).

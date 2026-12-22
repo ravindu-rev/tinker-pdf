@@ -120,23 +120,7 @@ pub(super) fn displacement(
             .fold(*from, |at, number| text.adjusted(&at, *number, vertical));
         at == *to
     };
-    // The number whose displacement goes from one place nearest the other.
-    let number = |at: &Matrix| -> Option<f64> {
-        let (across, up) = if vertical { (at.c, at.d) } else { (at.a, at.b) };
-        let along = if across.abs() >= up.abs() {
-            (to.e - at.e) / across
-        } else {
-            (to.f - at.f) / up
-        };
-        let em = if vertical {
-            text.size
-        } else {
-            text.size * text.horizontal_scale
-        };
-        let number = -along * 1000.0 / em;
-        number.is_finite().then_some(number)
-    };
-    let nearest = number(from)?;
+    let nearest = number_to(text, from, to, vertical)?;
     let rounded = (nearest * 1000.0).round() / 1000.0;
     for first in [rounded, nearest] {
         if lands(&[first]) {
@@ -149,10 +133,43 @@ pub(super) fn displacement(
     }
     [rounded, nearest].into_iter().find_map(|first| {
         let near = text.adjusted(from, first, vertical);
-        neighbours(number(&near)?)
+        neighbours(number_to(text, &near, to, vertical)?)
             .find(|second| lands(&[first, *second]))
             .map(|second| vec![first, second])
     })
+}
+
+/// The number of a `TJ` array whose displacement goes from `from` nearest `to`;
+/// `None` in a font of no size, or along no baseline.
+fn number_to(text: &TextState, from: &Matrix, to: &Matrix, vertical: bool) -> Option<f64> {
+    let (across, up) = if vertical {
+        (from.c, from.d)
+    } else {
+        (from.a, from.b)
+    };
+    let along = if across.abs() >= up.abs() {
+        (to.e - from.e) / across
+    } else {
+        (to.f - from.f) / up
+    };
+    let em = if vertical {
+        text.size
+    } else {
+        text.size * text.horizontal_scale
+    };
+    let number = -along * 1000.0 / em;
+    number.is_finite().then_some(number)
+}
+
+/// The numbers of a `TJ` array that take the pen from `from` to `to`, both on
+/// one baseline: there to the bit where any do ([`displacement`]), and as near as
+/// one comes where, along a baseline that is turned, none does.
+pub(super) fn numbers_to(text: &TextState, from: &Matrix, to: &Matrix, vertical: bool) -> Vec<f64> {
+    if from == to {
+        return Vec::new();
+    }
+    let exact = displacement(text, from, to, vertical);
+    exact.unwrap_or_else(|| number_to(text, from, to, vertical).into_iter().collect())
 }
 
 /// `value` and the numbers next to it, nearest first.

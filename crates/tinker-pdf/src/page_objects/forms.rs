@@ -25,6 +25,7 @@ use super::plan::{above, drawn_by, Placed, Plan, Plans, Wanted};
 use super::read::{reference, Source};
 use super::rewrite::{Inside, Rewrite};
 use super::scope::{ReadScope, Resources, Scope};
+use super::sequence::restate;
 use super::write::{refused, stream_dict, Counted};
 use super::{
     remove, state, text, EditError, Inserted, ObjectId, ObjectKind, PageObject, PageObjects,
@@ -322,6 +323,9 @@ impl<'w> Work<'w> {
                 Some(run) => text::change(&mut rewrite, &run, change, words, editor, scope)?,
                 None => state::change(&mut rewrite, index, change, editor, scope)?,
             }
+        }
+        for (&sequence, stated) in &plan.stated {
+            restate(&mut rewrite, sequence, stated, editor, scope)?;
         }
         // A form the list asks nothing else of is drawn where it was.
         let stays = rewrite.inside.iter().filter_map(|(index, inside)| {

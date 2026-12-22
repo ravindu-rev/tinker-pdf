@@ -634,7 +634,10 @@ fn claims_of(placed: &[Placed]) -> Vec<String> {
 /// `reads` says: `None` where every character reads as typed, and otherwise
 /// each span's glyphs and the text it states — a character that reads
 /// otherwise its text, a stretch of inserted glyphs outside one nothing.
-fn spans_read(placed: &[Placed], reads: &[String]) -> Option<Vec<(Range<usize>, String)>> {
+pub(crate) fn spans_read(
+    placed: &[Placed],
+    reads: &[String],
+) -> Option<Vec<(Range<usize>, String)>> {
     let characters = Characters::of(placed, reads);
     if (0..placed.len()).all(|at| characters.stated(at).is_none()) {
         return None;
