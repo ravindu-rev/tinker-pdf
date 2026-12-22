@@ -22,8 +22,8 @@ use std::collections::{BTreeSet, HashMap};
 use tinker_pdf_cos::outline;
 use tinker_pdf_cos::pages;
 use tinker_pdf_cos::{
-    ArchivalRefusal, Dict, DocumentBuilder, DocumentEditor, Object, OpenError, PageBuilder,
-    StampPlacement,
+    ArchivalRefusal, CosDocument, Dict, DocumentBuilder, DocumentEditor, Object, OpenError,
+    PageBuilder, StampPlacement,
 };
 
 pub use crate::marks::RecordedStyle;
@@ -36,8 +36,41 @@ mod tokens;
 use tokens::Template;
 pub use tokens::{BatesCounter, PageSet, Parity, TokenError, TokenProblem, Tokens};
 
-/// What a set of headers and footers says it is.
-const KIND: &[u8] = b"HeaderFooter";
+/// What a set of headers and footers was put there as, which is what its
+/// record says it is and what finds it again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Family {
+    /// By [`HeaderFooter::add`].
+    HeaderFooter,
+    /// By [`crate::bates::BatesNumbering::number`].
+    Bates,
+}
+
+impl Family {
+    fn kind(self) -> &'static [u8] {
+        match self {
+            Family::HeaderFooter => b"HeaderFooter",
+            Family::Bates => b"Bates",
+        }
+    }
+
+    /// Those the pages of `editor`'s document have, in the order of the first
+    /// pages they are on.
+    pub(crate) fn recorded(self, editor: &DocumentEditor) -> Vec<RecordedHeaderFooter> {
+        let sets = marks::sets(editor, self.kind()).into_iter();
+        let read = sets.map(|set| {
+            let said = Said::of(editor, &set.made);
+            RecordedHeaderFooter {
+                settings: HeaderFooter::of(&said),
+                style: said.style(),
+                pages: set.pages(),
+                family: self,
+                set,
+            }
+        });
+        read.collect()
+    }
+}
 
 /// The texts of a header or a footer, which stand on one line: one at the left
 /// side of the page, one in its middle and one at its right side. An empty one
@@ -114,6 +147,8 @@ pub enum PaginationError {
         /// Which it is, and what is wrong with it.
         error: TokenError,
     },
+    /// None of the texts of a Bates numbering has the token `{bates}`.
+    NoNumber,
     /// The style's size or its leading is none text can be set with, or a
     /// document cannot embed one of its fonts.
     Style,
@@ -130,6 +165,9 @@ impl core::fmt::Display for PaginationError {
     fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
         match self {
             PaginationError::Token { text, error } => write!(f, "in \"{text}\": {error}"),
+            PaginationError::NoNumber => {
+                f.write_str("none of the texts has a `{bates}` for the page's number")
+            }
             PaginationError::Style => {
                 f.write_str("the style's size, or one of its fonts, cannot be drawn in")
             }
@@ -151,7 +189,8 @@ impl core::fmt::Display for PaginationError {
 impl std::error::Error for PaginationError {}
 
 /// Headers and footers a document's pages have, as they were put there:
-/// [`HeaderFooter::recorded`].
+/// [`HeaderFooter::recorded`], and for Bates numbers
+/// [`crate::bates::BatesNumbering::recorded`].
 #[derive(Clone, Debug)]
 #[non_exhaustive]
 pub struct RecordedHeaderFooter {
@@ -161,6 +200,7 @@ pub struct RecordedHeaderFooter {
     pub style: RecordedStyle,
     /// The pages that have them, by their places when this was read.
     pub pages: Vec<u32>,
+    family: Family,
     set: Set,
 }
 
@@ -198,7 +238,17 @@ impl HeaderFooter {
         editor: &mut DocumentEditor,
         style: &TextStyle,
     ) -> Result<Paginated, PaginationError> {
-        editor.transaction(|editor| lay(editor, self, style, None))
+        self.put(editor, style, Family::HeaderFooter)
+    }
+
+    /// The same for either family.
+    pub(crate) fn put(
+        &self,
+        editor: &mut DocumentEditor,
+        style: &TextStyle,
+        family: Family,
+    ) -> Result<Paginated, PaginationError> {
+        editor.transaction(|editor| lay(editor, self, style, family, None))
     }
 
     /// The headers and footers [`HeaderFooter::add`] has put on the pages of
@@ -206,23 +256,25 @@ impl HeaderFooter {
     /// did, in the order of the first pages they are on.
     #[must_use]
     pub fn recorded(editor: &DocumentEditor) -> Vec<RecordedHeaderFooter> {
-        let sets = marks::sets(editor, KIND).into_iter();
-        let read = sets.map(|set| {
-            let said = Said::of(editor, &set.made);
-            RecordedHeaderFooter {
-                settings: HeaderFooter::of(&said),
-                style: said.style(),
-                pages: set.pages(),
-                set,
-            }
-        });
-        read.collect()
+        Family::HeaderFooter.recorded(editor)
+    }
+
+    /// Whether any of the texts has the token `{bates}`, of those that are
+    /// texts of tokens at all.
+    pub(crate) fn counts(&self) -> bool {
+        let texts = self.bands().into_iter().flat_map(|(_, band)| band.texts());
+        let read = texts.map(|text| Template::new(text, &self.tokens));
+        read.into_iter().any(|read| match read {
+            Ok(template) => template.counts(),
+            // What is wrong with it is said where it is set.
+            Err(_) => true,
+        })
     }
 
     /// What the dictionary of a set says of itself.
-    fn made(&self, editor: &DocumentEditor, style: &TextStyle) -> Dict {
+    fn made(&self, editor: &DocumentEditor, style: &TextStyle, family: Family) -> Dict {
         let mut made = Entries::new(editor);
-        made.name(b"Kind", KIND);
+        made.name(b"Kind", family.kind());
         for (edge, band) in self.bands() {
             if !band.is_empty() {
                 made.texts(edge.name(), band.texts());
@@ -276,7 +328,7 @@ impl RecordedHeaderFooter {
         with: &HeaderFooter,
         style: &TextStyle,
     ) -> Result<Paginated, PaginationError> {
-        editor.transaction(|editor| lay(editor, with, style, Some(&self.set)))
+        editor.transaction(|editor| lay(editor, with, style, self.family, Some(&self.set)))
     }
 
     /// Takes them off the pages, which are then what they were without them.
@@ -327,17 +379,20 @@ struct Piece {
     /// The place of the page.
     index: u32,
     edge: Edge,
+    /// What kind of pagination artifact it is.
+    subtype: &'static [u8],
     /// The box its lines are in, in the page's own space: its left, bottom,
     /// right and top.
     bounds: [f64; 4],
 }
 
-/// Sets `settings` on the pages of `editor`'s document, in the place of `had`,
-/// an older set.
+/// Sets `settings` on the pages of `editor`'s document as a set of `family`,
+/// in the place of `had`, an older one.
 fn lay(
     editor: &mut DocumentEditor,
     settings: &HeaderFooter,
     style: &TextStyle,
+    family: Family,
     had: Option<&Set>,
 ) -> Result<Paginated, PaginationError> {
     let sizes = [style.size, style.leading.unwrap_or(style.size)];
@@ -352,6 +407,13 @@ fn lay(
         }
     }
     let mut stamps = Stamps::new(editor).map_err(PaginationError::Unreadable)?;
+    // PDF 2.0 has a kind of artifact for Bates numbers (ISO 32000-2,
+    // 14.8.2.2.2), which are an ordinary header or footer before it.
+    let later = major_version(stamps.view()) >= 2;
+    let numbered = bands
+        .iter()
+        .filter(|(_, texts)| later && texts.iter().any(Template::counts));
+    let numbered: Vec<Edge> = numbered.map(|(edge, _)| *edge).collect();
     let count = pages::count(stamps.view());
     let labels = outline::page_labels(stamps.view(), count);
 
@@ -386,6 +448,10 @@ fn lay(
             pieces.push(Piece {
                 index,
                 edge,
+                subtype: match numbered.contains(&edge) {
+                    true => b"Bates",
+                    false => edge.name(),
+                },
                 bounds: turned(row.bounds(), as_shown(&page)),
             });
         }
@@ -420,7 +486,7 @@ fn lay(
     };
     let mut gone = stamps.lay(editor, how).ok_or(PaginationError::Page)?;
     if !pieces.is_empty() {
-        let made = settings.made(editor, style);
+        let made = settings.made(editor, style, family);
         editor.put(set, Object::Dict(made));
     }
     gone.extend(marks::lift(editor, &rest));
@@ -621,12 +687,20 @@ impl Piece {
     fn artifact(&self, editor: &DocumentEditor) -> Dict {
         let mut list = Entries::new(editor);
         list.name(b"Type", b"Pagination");
-        list.name(b"Subtype", self.edge.name());
+        list.name(b"Subtype", self.subtype);
         let edge = Object::Name(editor.intern(self.edge.attached()));
         list.put(b"Attached", Object::Array(vec![edge]));
         list.numbers(b"BBox", &self.bounds);
         list.dict
     }
+}
+
+/// The number before the point in the version `document` says it is.
+fn major_version(document: &CosDocument) -> u32 {
+    let version = outline::version_string(document);
+    let digits = version.trim_start_matches(|c: char| !c.is_ascii_digit());
+    let major = digits.split('.').next().unwrap_or_default();
+    major.parse().unwrap_or_default()
 }
 
 /// `bounds` through `matrix`, which turns by right angles.

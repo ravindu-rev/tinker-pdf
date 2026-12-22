@@ -804,6 +804,31 @@ A token that stands for nothing, a size nothing can be set at, and what the
 archival part of a document that claims to be PDF/A refuses are each a
 `PaginationError`, and nothing is changed.
 
+**Bates numbers.** Documents that are handed over together have a number on
+every page that no other page of any of them has. `bates::BatesNumbering` has a
+`BatesCounter` — what stands before the digits and after them, how many digits
+there are at the least, and the number the next page gets — and the
+`HeaderFooter` the number stands in, at its token `{bates}`: at the right side
+of the foot of every page unless that is changed, and beside whatever other
+texts are to stand there. `number(&mut editor, &style)` numbers one document
+and leaves the counter at the number after its last, so documents numbered one
+after another have numbers that run on. Its `BatesRange` is what there is to
+say of the document: the numbers, the first and the last of them as they stand
+on their pages, and the `Paginated` of the texts.
+
+- **A page without room** for its number keeps it: no other page gets it, and
+  `without_room` names the page that does not bear it.
+- **What cannot be numbered** is left as it was, and so is the counter. Texts
+  none of which has a `{bates}` are `PaginationError::NoNumber`.
+- **They are told apart from headers and footers**, as which they are drawn,
+  recorded, changed and taken off: `BatesNumbering::recorded(&editor)` finds
+  the numbers and `HeaderFooter::recorded` does not, nor the other way about,
+  so either goes without the other. In a document of PDF 2.0 the header or the
+  footer that has the number is an artifact of `/Subtype` `/Bates`
+  (ISO 32000-2, 14.8.2.2.2).
+- **A document numbered twice** has both numbers, one over the other: the
+  older ones are to be taken off first.
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted
@@ -1510,6 +1535,23 @@ for set in HeaderFooter::recorded(&editor) {
 }
 ```
 
+`bates::BatesNumbering` (`new`, `number`, `recorded`) with its public fields and
+`bates::BatesRange` number the pages of a set of documents:
+
+```rust
+use tinker_pdf::bates::BatesNumbering;
+use tinker_pdf::pagination::BatesCounter;
+
+let counter = BatesCounter { prefix: "ACME".to_string(), ..BatesCounter::default() };
+let mut numbering = BatesNumbering::new(counter, today);
+for document in &documents {
+    let mut editor = document.editor();
+    let range = numbering.number(&mut editor, &TextStyle::new(&font, 9.0))?;
+    println!("{} to {}", range.first, range.last);
+    // Save the editor's document.
+}
+```
+
 `redact::{Redaction, RedactionReport, RedactionWarning, apply}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` returns `Option<RedactionReport>`, `None` for a page that does not
@@ -1783,6 +1825,12 @@ encrypted input decrypted; whether the save doors refuse is
   records are kept; and a document that conforms to PDF/A still does.
   `crates/tinker-pdf/src/marks.rs`'s tests hold what is read as a record to
   being one.
+- `crates/tinker-pdf/tests/bates.rs` — the numbers of three documents run on
+  from each to the next, each page bears its own and the report of each
+  document is what its first and its last bear
+  (`numbers_run_on_across_files`); a page without room leaves a gap that is
+  named; a document that cannot be numbered leaves the counter where it was;
+  and numbers and headers are found, changed and taken off apart.
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,

@@ -249,7 +249,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-14.1 | build | Bates numbering over an ordered set of documents through ED-15's tokens: prefix, suffix, digits and placement, numbers continuous across files, a range report per file, written as removable artifacts. | `crates/tinker-pdf/src/bates.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/bates.rs` (new), `docs/features/editing.md` | `bates.rs` (new) `numbers_run_on_across_files`: numbers are continuous across three generated files and the report matches each file's first and last. | ED-15.3 |
 | ED-14.2 | build | Removal, `tpdf bates` and a fingerprint of one numbered page. | `crates/tinker-pdf/src/bates.rs` (new), `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/bates.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `removal_restores_the_render`: removing the numbers renders byte-identically to the original; `tpdf bates` runs over `testdata/` fixtures; the fingerprint holds on every K-07 target. | ED-14.1, K-07 |
 
 ## ED-16 — Watermarks and backgrounds that can be updated or removed

@@ -366,6 +366,11 @@ impl Template {
         Ok(Template { parts })
     }
 
+    /// Whether it has the page's Bates number in it.
+    pub(super) fn counts(&self) -> bool {
+        self.parts.iter().any(|part| matches!(part, Part::Bates))
+    }
+
     /// The text on the page at `index` ([`Tokens::expand`]).
     pub(crate) fn fill(
         &self,
