@@ -55,8 +55,10 @@ placeholder-plus-warning contract of rulings 2 and 10 in
   one datastream ended by T.6's EOFB, and 6.2.6 byte aligns after it, so
   without the alignment the second plane would start one bit late.
 - **Colour palette segments** (type 54) and the T.88 amendment features
-  (EXTTEMPLATE, colour extension). A colour palette segment refuses by name
-  (`UnhandledSegmentType`). [ROADMAP](../ROADMAP.md) row FI-16.
+  (EXTTEMPLATE, colour extension). A colour palette segment and a region at the
+  extended template refuse by name (`UnhandledSegmentType`, `ExtendedTemplate`),
+  and a coloured region is drawn as its shape and named (`ColourExtension`).
+  [ROADMAP](../ROADMAP.md) row FI-16.
 - **The random-access file organisation** (Annex D.1), refused in `segments()`
   as `RandomAccessOrganisation`. [ROADMAP](../ROADMAP.md) row FI-16.
 - **Encoding a symbol dictionary, text region or refinement.** Only the generic
@@ -115,7 +117,7 @@ maps each onto the closed `Warning` set:
 
 | Warning | What it covers |
 | --- | --- |
-| `Jbig2SegmentSkipped` | A segment this build does not decode (the colour palette, the random-access organisation, an unknown data length it cannot resolve), data that is not what it claims to be, or a callee's refusal |
+| `Jbig2SegmentSkipped` | A segment this build does not decode (the colour palette, a region at the extended template, the random-access organisation, an unknown data length it cannot resolve), a coloured region's colours, data that is not what it claims to be, or a callee's refusal |
 | `Jbig2VariantSkipped` | A reference that does not resolve — a missing or wrong-shaped retained context, a custom table the segment does not refer to, a text region whose dictionary is absent or refused — and a reserved table selector or refinement with no refinement tables |
 | `Jbig2SymbolLimitHit` | A cap, or symbol data that contradicts itself or its header |
 | `Jbig2RegionTooLarge` | A region or page above the caller's output ceiling |

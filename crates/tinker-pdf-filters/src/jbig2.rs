@@ -333,6 +333,18 @@ pub enum Jbig2Refusal {
     /// number is carried, because a halftone region and a colour palette are
     /// different sentences to show a human.
     UnhandledSegmentType(u8),
+    /// Amendment 2's EXTTEMPLATE (7.4.6.2, bit 4): a generic region at template
+    /// 0 with twelve adaptive pixels where 7.4.6.3 gives four. This build has
+    /// no template that reads them, and the four it has would read the coded
+    /// data from sixteen bytes too early, so the region is refused rather than
+    /// drawn as noise.
+    ExtendedTemplate,
+    /// Amendment 3's COLEXTFLAG (7.4.1.5, bit 3): a region drawn in a colour
+    /// of a palette. One bit a pixel cannot say which, so the region is drawn
+    /// as its shape — what it paints is black, and what the amendment calls
+    /// transparent leaves the page as it was — and this says its colours are
+    /// gone.
+    ColourExtension,
     /// 7.4.8: the page information segment's size disagrees with the size the
     /// caller asked for. Recorded rather than repaired — the region segments
     /// carry their own placement — and also what a stream pasted in from
@@ -495,6 +507,8 @@ impl Jbig2Refusal {
             Self::RandomAccessOrganisation
             | Self::UnknownDataLength
             | Self::UnhandledSegmentType(_)
+            | Self::ExtendedTemplate
+            | Self::ColourExtension
             | Self::PageSizeDisagrees
             | Self::CollectiveBitmapNotMmr
             | Self::GenericRegionNotMmr
@@ -729,8 +743,9 @@ fn read_segment<'a>(
 ///
 /// The search starts *after* the adaptive pixels rather than at the top of the
 /// segment, because a nominal AT pair of `(-1, -2)` is the bytes `FF FE` and a
-/// template-0 region carries four of them: beginning at zero would find a
-/// terminator inside the header of a perfectly ordinary region.
+/// template-0 region carries four of them, or Amendment 2's twelve: beginning
+/// at zero would find a terminator inside the header of a perfectly ordinary
+/// region.
 ///
 /// Returns the whole segment's length, including the row count, so the caller
 /// can hand the slice on unchanged.
@@ -741,7 +756,11 @@ fn unknown_length_extent(data: &[u8]) -> Option<usize> {
     let template = (flags >> 1) & 0x03;
     let mut at = 18;
     if !mmr {
-        at += if template == 0 { 8 } else { 2 };
+        at += match template {
+            0 if extended_template(flags) => 24,
+            0 => 8,
+            _ => 2,
+        };
     }
     let terminator: [u8; 2] = if mmr { [0x00, 0x00] } else { [0xFF, 0xAC] };
     let mut cursor = at;
@@ -3450,7 +3469,14 @@ fn text_region(
     let log_strips = u32::from((flags >> 2) & 0x0003);
     let corner = ((flags >> 4) & 0x0003) as u8;
     let transposed = flags & 0x0040 != 0;
-    let comb_op = ((flags >> 7) & 0x0003) as u8;
+    // Amendment 3 makes a coloured region's operator REPLACE, which the field's
+    // two bits cannot spell, over symbols whose background is transparent:
+    // [`RegionInfo::op`]'s OR, one symbol over the last.
+    let comb_op = if info.coloured {
+        0
+    } else {
+        ((flags >> 7) & 0x0003) as u8
+    };
     let default_pixel = flags & 0x0200 != 0;
     // Bits 10 to 14 are a signed five-bit field.
     let ds_offset = {
@@ -3565,6 +3591,9 @@ fn text_region(
     if !work.settle(&mut coder) {
         note(warnings, Jbig2Refusal::WorkCap);
         return None;
+    }
+    if info.coloured {
+        note(warnings, Jbig2Refusal::ColourExtension);
     }
 
     Some((info, region))
@@ -4319,19 +4348,36 @@ struct RegionInfo {
     x: u32,
     y: u32,
     /// 7.4.1.5, the low three bits of the flags: OR, AND, XOR, XNOR, REPLACE.
+    ///
+    /// OR for a coloured region, whose operator is REPLACE with a background
+    /// Amendment 3 makes transparent: only what the region paints replaces
+    /// anything, and on a one-bit page that is black.
     op: u8,
+    /// Amendment 3's COLEXTFLAG, bit 3 of the same flags.
+    coloured: bool,
 }
 
 impl RegionInfo {
     fn read(reader: &mut Reader<'_>) -> Option<RegionInfo> {
+        let (width, height) = (reader.u32()?, reader.u32()?);
+        let (x, y) = (reader.u32()?, reader.u32()?);
+        let flags = reader.u8()?;
+        let coloured = flags & 0x08 != 0;
         Some(RegionInfo {
-            width: reader.u32()?,
-            height: reader.u32()?,
-            x: reader.u32()?,
-            y: reader.u32()?,
-            op: reader.u8()? & 0x07,
+            width,
+            height,
+            x,
+            y,
+            op: if coloured { 0 } else { flags & 0x07 },
+            coloured,
         })
     }
+}
+
+/// Amendment 2's EXTTEMPLATE: bit 4 of 7.4.6.2's generic region flags, which
+/// means something only at template 0 on the arithmetic road.
+const fn extended_template(flags: u8) -> bool {
+    flags & 0x17 == 0x10
 }
 
 /// The nominal AT pixel positions of T.88 6.2.5.3, per template.
@@ -5304,6 +5350,10 @@ fn generic_region(
     let mmr = flags & 0x01 != 0;
     let template = (flags >> 1) & 0x03;
     let tpgdon = flags & 0x08 != 0;
+    if extended_template(flags) {
+        note(warnings, Jbig2Refusal::ExtendedTemplate);
+        return None;
+    }
 
     // 7.4.6.3: the AT pixels are in the segment whenever it is not MMR —
     // four pairs for template 0, one for the others. Reading the wrong number
@@ -5355,6 +5405,9 @@ fn generic_region(
         }
     } else {
         decode_arithmetic(reader.rest(), template, tpgdon, &at, None, &mut bitmap);
+    }
+    if info.coloured {
+        note(warnings, Jbig2Refusal::ColourExtension);
     }
     Some((info, bitmap))
 }
@@ -9469,6 +9522,146 @@ mod tests {
         let mut warnings = Vec::new();
         assert!(segments(&stream, &mut warnings).is_empty());
         assert_eq!(warnings, vec![Jbig2Refusal::UnknownDataLength]);
+    }
+
+    /// The data of a generic region segment coding `source` at (`x`, `y`) with
+    /// REPLACE, for the tests that rewrite its flags.
+    fn replacing(source: &Bitmap, x: u32, y: u32) -> Vec<u8> {
+        generic_region_segment(
+            &Jbig2GenericSource {
+                width: source.width,
+                height: source.height,
+                template: 0,
+                tpgdon: false,
+                at: [(3, -1), (-3, -1), (2, -2), (-2, -2)],
+                stride: source.stride,
+                data: &source.bits,
+            },
+            x,
+            y,
+            4,
+        )
+        .expect("the region encodes")
+    }
+
+    /// [`decode_attributed`] of a page of one segment stream, as rows.
+    fn rows_of(stream: &[u8], (width, height): (u32, u32)) -> (Vec<String>, Vec<Jbig2Refusal>) {
+        let mut refusals = Vec::new();
+        let params = Jbig2Params {
+            globals: &[],
+            width,
+            height,
+            work_ceiling: None,
+        };
+        let page = decode_attributed(stream, &params, 1 << 20, &mut refusals)
+            .unwrap_or_else(|error| panic!("{error:?}: {refusals:?}"));
+        (picture(&page, width, height), refusals)
+    }
+
+    /// **Amendment 2's extended template is refused by name, and the region
+    /// after it still draws**: its twelve adaptive pixels are twenty-four bytes
+    /// where template 0 has eight, so the coded data read after eight would be
+    /// noise on the page. At an unknown data length (7.2.7) the region's end is
+    /// looked for past all twenty-four, one pair of which here is the row
+    /// terminator's two bytes.
+    #[test]
+    fn an_extended_template_is_refused_and_the_next_region_draws() {
+        let plain = bitmap_from(&["#.#.", ".##.", "#..#"]);
+        for unknown_length in [false, true] {
+            // The plain region's segment, with sixteen more adaptive bytes and
+            // bit 4 set: 7.4.6.2 and 7.4.6.3 as the amendment writes them.
+            let mut extended = replacing(&plain, 0, 0);
+            extended[17] |= 0x10;
+            let pairs: [i8; 16] = [1, -2, 2, -1, -3, 0, -1, -84, 2, -2, 3, -1, -2, -2, -3, -1];
+            let more = pairs.map(|value| value as u8);
+            assert_eq!(more[6..8], [0xFF, 0xAC], "the pair that ends a region");
+            extended.splice(26..26, more);
+            if unknown_length {
+                extended.extend_from_slice(&3u32.to_be_bytes());
+            }
+            let mut stream = header(0, kind::PAGE_INFORMATION, 1, &page_info(8, 3, 0));
+            let mut region = header(1, kind::IMMEDIATE_GENERIC_REGION, 1, &extended);
+            if unknown_length {
+                region[7..11].copy_from_slice(&u32::MAX.to_be_bytes());
+            }
+            stream.extend(region);
+            stream.extend(header(
+                2,
+                kind::IMMEDIATE_GENERIC_REGION,
+                1,
+                &replacing(&plain, 4, 0),
+            ));
+
+            let (page, refusals) = rows_of(&stream, (8, 3));
+            assert_eq!(page, ["....#.#.", ".....##.", "....#..#"]);
+            assert_eq!(refusals, [Jbig2Refusal::ExtendedTemplate]);
+        }
+        assert!(!Jbig2Refusal::ExtendedTemplate.is_malformed());
+    }
+
+    /// **A coloured region (Amendment 3) is drawn as its shape and named.** Its
+    /// operator is REPLACE and its background transparent, so what lies under
+    /// the pixels it does not paint stays: a plain region that replaces wipes
+    /// them. A text region's own operator is REPLACE too, which its flags' two
+    /// bits cannot spell, so whatever they hold a symbol paints over the last.
+    #[test]
+    fn a_coloured_region_is_drawn_as_its_shape_and_named() {
+        let page = header(0, kind::PAGE_INFORMATION, 1, &page_info(4, 3, 0));
+        let under = header(
+            1,
+            kind::IMMEDIATE_GENERIC_REGION,
+            1,
+            &replacing(&bitmap_from(&["####", "....", "...."]), 0, 0),
+        );
+        let over = bitmap_from(&["#...", ".##.", "...#"]);
+        for (coloured, expected) in [
+            (false, ["#...", ".##.", "...#"]),
+            (true, ["####", ".##.", "...#"]),
+        ] {
+            let mut region = replacing(&over, 0, 0);
+            if coloured {
+                region[16] |= 0x08;
+                // 6.2.7's GBFGCOLID, the palette's fifth colour, ends the data.
+                region.extend_from_slice(&4u32.to_be_bytes());
+            }
+            let mut stream = [page.clone(), under.clone()].concat();
+            stream.extend(header(2, kind::IMMEDIATE_GENERIC_REGION, 1, &region));
+            let (rows, refusals) = rows_of(&stream, (4, 3));
+            assert_eq!(rows, expected);
+            let named: &[Jbig2Refusal] = if coloured {
+                &[Jbig2Refusal::ColourExtension]
+            } else {
+                &[]
+            };
+            assert_eq!(refusals, named);
+        }
+
+        // One symbol placed twice, a column apart, over the black row; the
+        // colour section (6.4.12) is one run of the palette's fifth colour, and
+        // its length.
+        let dictionary = symbol_dictionary_data(&[&[&["##", "#."]]], 0);
+        let placed = |gap: Option<i32>| Instance { id: 0, gap, t: 0 };
+        let strips = [(0, vec![placed(None), placed(Some(0))])];
+        for operator in 0..4u16 {
+            let mut region = text_region_segment(4, 2, corner::TOPLEFT, 1, 1, &[0], &strips);
+            region[16] = 0x08 | 4;
+            let flags = u16::from_be_bytes([region[17], region[18]]) | operator << 7;
+            region[17..19].copy_from_slice(&flags.to_be_bytes());
+            region.extend_from_slice(&[1, 1, 0, 0, 0, 2, 2, 4, 0, 0, 0, 12]);
+            let mut stream = [page.clone(), under.clone()].concat();
+            stream.extend(header(2, kind::SYMBOL_DICTIONARY, 1, &dictionary));
+            stream.extend(header_referring(
+                3,
+                kind::IMMEDIATE_TEXT_REGION,
+                1,
+                &[2],
+                &region,
+            ));
+            let (rows, refusals) = rows_of(&stream, (4, 3));
+            assert_eq!(rows, ["####", "##..", "...."], "operator {operator}");
+            assert_eq!(refusals, [Jbig2Refusal::ColourExtension]);
+        }
+        assert!(!Jbig2Refusal::ColourExtension.is_malformed());
     }
 
     /// A file whose only dictionary is too short to read refuses, and says so,

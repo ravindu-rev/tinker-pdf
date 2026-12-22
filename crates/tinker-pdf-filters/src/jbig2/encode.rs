@@ -334,6 +334,7 @@ pub fn generic_region_segment(
         x,
         y,
         op: op & 0x07,
+        coloured: false,
     };
     let mut out = Vec::with_capacity(coded.len() + 26);
     // 7.4.1, big-endian throughout — which is the one thing about this header
