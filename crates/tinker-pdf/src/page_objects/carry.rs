@@ -36,6 +36,7 @@ use super::state::{carrying, write_dash};
 use super::text::{begins, shown_from};
 use super::{EditError, ObjectId, Tie};
 use crate::resources::PageResources;
+use crate::stats::Work;
 use crate::vector::PathSegment;
 use crate::{fonts, DocumentEditor};
 
@@ -334,6 +335,8 @@ enum Initial {
 /// long as this is.
 #[derive(Default)]
 pub(super) struct Known {
+    /// The editor's tally, when it is counting.
+    work: Option<Arc<Work>>,
     facts: RefCell<HashMap<*const StreamObjects, Rc<Facts>>>,
     links: RefCell<HashMap<*const StreamObjects, Rc<Links>>>,
     /// The runs of each text object of a stream, by both's places in it.
@@ -369,6 +372,19 @@ pub(super) struct Written {
 }
 
 impl Known {
+    /// Nothing yet, for an edit list made to what `editor` has.
+    pub(super) fn of(editor: &DocumentEditor) -> Known {
+        Known {
+            work: editor.work().cloned(),
+            ..Known::default()
+        }
+    }
+
+    /// What reading anything again counts into.
+    pub(super) fn work(&self) -> Option<&Arc<Work>> {
+        self.work.as_ref()
+    }
+
     pub(super) fn facts(&self, read: &StreamObjects) -> Rc<Facts> {
         let mut facts = self.facts.borrow_mut();
         let of = facts.entry(std::ptr::from_ref(read));
@@ -379,7 +395,7 @@ impl Known {
     pub(super) fn names<'s>(&self, source: &'s Source) -> Rc<ReadScope<'s>> {
         let mut pages = self.pages.borrow_mut();
         let of = pages.entry(std::ptr::from_ref(source));
-        let of = of.or_insert_with(|| scope_of(&source.shared, &source.page));
+        let of = of.or_insert_with(|| scope_of(&source.shared, &source.page, self.work()));
         Rc::new(ReadScope::of_form(Arc::clone(of)))
     }
 
@@ -433,7 +449,8 @@ impl Known {
             return Ok(Rc::clone(written));
         }
         let names: &Arc<PageResources> = &stream.names;
-        let whole = whole::read(content, stream.read.frame, &**names)?;
+        let work = self.work.as_deref();
+        let whole = whole::read(content, stream.read.frame, &**names, work)?;
         // The state before the first of them, none of which a stream set.
         let first = whole.objects.page.gaps.first();
         let begin = Arc::clone(&first.ok_or(NotWhole { at: 0 })?.state);
@@ -803,7 +820,8 @@ impl<'c, 's> Carry<'c, 's> {
         let mut content = Vec::new();
         write_operation(&mut content, &set.operands, &set.operator);
         let start = (Matrix::IDENTITY, Matrix::IDENTITY);
-        state_after(&content, &self.now, start, names).0
+        let work = self.known.work.as_deref();
+        state_after(&content, &self.now, start, names, work).0
     }
 
     /// Has what `drawn` is drawn in, as far as `shows` says it matters, be in
@@ -1036,7 +1054,8 @@ impl<'c, 's> Carry<'c, 's> {
             let names: &PageResources = &stream.names;
             if FontSource::device_defaults(names).gray {
                 let start = (Matrix::IDENTITY, Matrix::IDENTITY);
-                let (then, _) = state_after(&own, &self.now, start, names);
+                let work = self.known.work.as_deref();
+                let (then, _) = state_after(&own, &self.now, start, names, work);
                 let [is, was] = [&then, want].map(|state| Colour::of(state, stroke));
                 if is.wide != was.wide || (back && is != was) {
                     return Err(self.tied(Tie::InitialState));

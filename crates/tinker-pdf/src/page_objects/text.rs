@@ -208,7 +208,8 @@ fn show_in_place(
     }
     let fonts: &PageResources = edited.resources;
     let from = (run.placed, run.after.line);
-    let (_, (pen, _)) = state_after(&shown.operators, &shown.state, from, fonts);
+    let work = rewrite.known.work().map(|work| &**work);
+    let (_, (pen, _)) = state_after(&shown.operators, &shown.state, from, fonts, work);
     if pen == run.after.text {
         return Ok(());
     }

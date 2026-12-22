@@ -540,6 +540,59 @@ fn appended_content_keeps_what_an_indirect_array_draws() {
     assert!(editor.page_contents(gone).is_empty());
 }
 
+/// A page's resources are its own, or those of the nearest node above it that
+/// has any (7.7.3.4), as the editor has every node on the way: one it put,
+/// one it deleted, and a tree that goes round in a ring, which ends.
+#[test]
+fn a_pages_resources_are_the_nearest_nodes_that_has_any() {
+    let mut editor = DocumentEditor::new(document(1));
+    let page = editor.page_ref(0).expect("the page");
+    let nodes = [editor.allocate(), editor.allocate()];
+    let shared = editor.allocate();
+    let saying = |editor: &DocumentEditor, says: i64| {
+        let mut resources = Dict::new();
+        resources.insert(editor.intern(b"Says"), Object::Int(says));
+        Object::Dict(resources)
+    };
+    let node = |resources: Option<Object>, parent: Option<ObjRef>| {
+        let mut dict = Dict::new();
+        if let Some(resources) = resources {
+            dict.insert(Name::RESOURCES, resources);
+        }
+        if let Some(parent) = parent {
+            dict.insert(Name::PARENT, Object::Ref(parent));
+        }
+        Object::Dict(dict)
+    };
+    let says = |editor: &DocumentEditor| {
+        let resources = editor.page_resources(page).expect("a dictionary");
+        resources.get_int(editor.intern(b"Says"))
+    };
+
+    editor.put(page, node(None, Some(nodes[0])));
+    editor.put(nodes[0], node(None, Some(nodes[1])));
+    editor.put(shared, saying(&editor, 2));
+    editor.put(nodes[1], node(Some(Object::Ref(shared)), None));
+    assert_eq!(says(&editor), Some(2), "past one that has none");
+    editor.put(nodes[0], node(Some(saying(&editor, 1)), Some(nodes[1])));
+    assert_eq!(says(&editor), Some(1), "the nearer");
+    editor.put(page, node(Some(saying(&editor, 0)), Some(nodes[0])));
+    assert_eq!(says(&editor), Some(0), "its own");
+    // One that is there and says nothing is what there is.
+    editor.put(page, node(Some(Object::Null), Some(nodes[0])));
+    assert_eq!(says(&editor), None);
+
+    editor.put(page, node(None, Some(nodes[0])));
+    editor.delete(nodes[0]);
+    assert_eq!(says(&editor), None, "nothing is above a deleted node");
+    editor.put(nodes[0], node(None, Some(page)));
+    assert_eq!(says(&editor), None, "a ring");
+    assert_eq!(editor.page_resources(shared), Some(Dict::new()), "no page");
+    let number = editor.allocate();
+    editor.put(number, Object::Int(1));
+    assert_eq!(editor.page_resources(number), None);
+}
+
 /// An editor's revision is new after every change to what it holds and after a
 /// rollback, the same while nothing changes, and never another editor's.
 #[test]

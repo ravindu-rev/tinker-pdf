@@ -433,6 +433,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/text_index.rs",
         test: "building_the_index_is_counted_linear",
     },
+    // ED-01.16's guard, in MS-01's suite: every page read into objects, two of
+    // each edited and the document saved, at A2's sizes and within its 4.4.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/page_objects.rs",
+        test: "editing_every_page_is_linear",
+    },
     // FT-22.4's guard, in MS-01's suite: an error-tolerant term's walk enters
     // no more dictionary prefixes than lie within its distance of a prefix of
     // the term.

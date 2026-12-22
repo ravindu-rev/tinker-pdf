@@ -60,7 +60,7 @@ pub(super) fn rewritten(
     plans: &Plans<'_>,
     counted: &mut Counted,
 ) -> Result<Rewritten, EditError> {
-    let known = Known::default();
+    let known = Known::of(editor);
     let chains = chains(&page.source, plans, &known)?;
     let mut work = Work {
         editor,
@@ -100,7 +100,7 @@ fn chains<'s>(
     plans: &Plans<'_>,
     known: &Known,
 ) -> Result<Chains<'s>, EditError> {
-    let names = Rc::new(ReadScope::of_page(source));
+    let names = Rc::new(ReadScope::of_page(source, known.work()));
     let mut chains = Chains::new();
     chains.insert(Vec::new(), vec![Stream::of_page(source, names)]);
     for path in plans.keys() {

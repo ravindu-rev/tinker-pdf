@@ -587,6 +587,19 @@ as each edit leaves it (`a_form_shared_by_pages_is_the_last_ones_own`), and read
 again only where the editor was changed by something else
 (`DocumentEditor::revision`, a number no two states of any editor share).
 
+**Editing a document is linear in its pages**, with one `Reader` for all of them:
+a view is as much work as the edits made before it, so one taken for every page is
+quadratic. An editor asked to count (`DocumentEditor::count_work`) counts the view,
+each page read from it and each edit made to that — the streams decoded, the tokens
+and operators read, the walks of the page tree — in one tally with the save after
+them, which hands it back (`SaveOptions::stats`, [writing](writing.md)), and writes
+the bytes it would have (`a_counted_edit_writes_what_an_uncounted_one_does`).
+`editing_every_page_is_linear` holds that tally at 4 000 pages to 4.4 times what it
+is at 1 000, the bound of the guard suite's A2
+([performance](../design/performance.md)), with an object of each page removed and
+another recoloured, on the pages themselves and in a form of each page's own and one
+they all draw.
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted

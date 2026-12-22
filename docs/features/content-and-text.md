@@ -1463,7 +1463,10 @@ is `interpret` adding what the run read to MS-01's tally:
 `operators_run`, every operator run, `BI` among them, in the stream and in
 every form, soft mask's group and Type 3 glyph procedure it runs. They are
 the interpreter's own integers, added to the tally once when the run ends, so
-the device hears exactly what `interpret` makes it hear. The facade's doors
+the device hears exactly what `interpret` makes it hear. What runs operators on
+from a state, `interpret_from`, `state_after` and `whole::read`, counts the same
+into a tally it is handed. The facade counts them where page objects are read and
+edited on an editor asked to count ([editing](editing.md)); its other doors
 interpret uncounted, so neither counter appears in what they hand out.
 
 **Counted work.** `Page::text_counted(&TextOptions)` returns what

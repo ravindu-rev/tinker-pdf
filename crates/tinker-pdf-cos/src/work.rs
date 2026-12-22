@@ -288,9 +288,10 @@ pub struct Stats {
     /// re-read — is two.
     ///
     /// Counted by this crate's parse path, into the context every parse is
-    /// handed, and handed out by the two counted doors,
-    /// [`crate::CosDocument::open_counted`] and
-    /// [`crate::CosDocument::get_counted`].
+    /// handed, and handed out by the counted doors,
+    /// [`crate::CosDocument::open_counted`],
+    /// [`crate::CosDocument::reopen_counted`], [`crate::CosDocument::get_counted`]
+    /// and [`crate::DocumentEditor::view_counted`].
     pub tokens_lexed: u64,
     /// Cross-reference entries read: each row of a table's subsections and
     /// each row of a cross-reference stream, on every section of the `/Prev`
@@ -314,7 +315,9 @@ pub struct Stats {
     /// mask's group and Type 3 glyph procedure that stream runs.
     ///
     /// Counted by `tinker-pdf-content`'s interpreter, in its own state, and
-    /// added to the tally once a run by `interpret_counted`.
+    /// added to the tally once a run by `interpret_counted` and by what runs
+    /// operators on from a state. The facade adds each token it reads of a
+    /// stream to tell what else that stream draws.
     pub content_tokens_read: u64,
     /// Operators the content interpreter ran, nested content included, an
     /// inline image's `BI` among them.

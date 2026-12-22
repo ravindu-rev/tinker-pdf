@@ -54,14 +54,14 @@ pub fn apply(
     if !Arc::ptr_eq(&editor.shared_document(), &source.shared.document) {
         return Err(EditError::OtherDocument);
     }
-    unchanged(editor, page)?;
+    let counted = &source.shared.uses.0;
+    let mut counted = counted.lock().unwrap_or_else(PoisonError::into_inner);
+    counted.settle(editor);
+    unchanged(editor, page, &mut counted)?;
     let plans = plan(page, edits)?;
     if plans.is_empty() {
         return Ok(Applied::default());
     }
-    let counted = &source.shared.uses.0;
-    let mut counted = counted.lock().unwrap_or_else(PoisonError::into_inner);
-    counted.settle(editor);
     let rewritten = rewritten(editor, page, &plans, &mut counted)?;
     write(editor, source, rewritten, &mut counted)
 }
@@ -69,7 +69,11 @@ pub fn apply(
 /// Refuses a page the editor no longer has, or whose content, or a form it
 /// draws, is not what was read: an edit made from an old reading would undo what
 /// has happened since.
-fn unchanged(editor: &DocumentEditor, read: &PageObjects) -> Result<(), EditError> {
+fn unchanged(
+    editor: &DocumentEditor,
+    read: &PageObjects,
+    counted: &mut Counted,
+) -> Result<(), EditError> {
     let source = &*read.source;
     if source.shared.is_current(editor) {
         return Ok(());
@@ -77,7 +81,7 @@ fn unchanged(editor: &DocumentEditor, read: &PageObjects) -> Result<(), EditErro
     let page = source.page.reference;
     // Where it was, unless a page before it has come, gone or moved.
     let there = editor.page_ref(source.page.index) == Some(page);
-    if !there && !editor.page_refs().contains(&page) {
+    if !there && !counted.pages(editor).contains(&page) {
         return Err(EditError::PageGone);
     }
     let streams = editor.page_contents(page);
@@ -132,6 +136,8 @@ pub(super) struct Uses(Mutex<Counted>);
 #[derive(Default)]
 pub(super) struct Counted {
     revision: u64,
+    /// Every page there is.
+    pages: Option<HashSet<ObjRef>>,
     /// How often the pages' `/Contents` name each stream.
     named: Option<HashMap<u32, usize>>,
     /// What draws each form.
@@ -148,6 +154,11 @@ impl Counted {
                 ..Counted::default()
             };
         }
+    }
+
+    fn pages(&mut self, editor: &DocumentEditor) -> &HashSet<ObjRef> {
+        let pages = || editor.page_refs().into_iter().collect();
+        self.pages.get_or_insert_with(pages)
     }
 
     pub(super) fn named(&mut self, editor: &DocumentEditor) -> &mut HashMap<u32, usize> {

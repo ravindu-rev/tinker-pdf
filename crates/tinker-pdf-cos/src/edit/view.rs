@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::DocumentEditor;
 use crate::doc::{CosDocument, OpenError};
+use crate::work::Work;
 use crate::write::{WriteMode, WriteOptions};
 
 impl DocumentEditor {
@@ -53,6 +54,21 @@ impl DocumentEditor {
     /// [`OpenError::SourceUnavailable`] for a streamed document whose bytes
     /// cannot all be fetched.
     pub fn view(&self) -> Result<Arc<CosDocument>, OpenError> {
+        self.view_with(None)
+    }
+
+    /// [`DocumentEditor::view`], counting what reading the section parsed into
+    /// `work`, as [`CosDocument::reopen_counted`] does. An untouched editor's
+    /// view reads nothing and counts nothing.
+    ///
+    /// # Errors
+    ///
+    /// As [`DocumentEditor::view`].
+    pub fn view_counted(&self, work: &Work) -> Result<Arc<CosDocument>, OpenError> {
+        self.view_with(Some(work))
+    }
+
+    fn view_with(&self, work: Option<&Work>) -> Result<Arc<CosDocument>, OpenError> {
         if !self.is_dirty() {
             return Ok(Arc::clone(&self.doc));
         }
@@ -60,7 +76,10 @@ impl DocumentEditor {
             mode: WriteMode::Incremental,
             ..WriteOptions::default()
         });
-        let reopened = CosDocument::reopen(&self.doc, update)?;
+        let reopened = match work {
+            Some(work) => CosDocument::reopen_counted(&self.doc, update, work)?,
+            None => CosDocument::reopen(&self.doc, update)?,
+        };
         Ok(Arc::new(reopened.document))
     }
 }

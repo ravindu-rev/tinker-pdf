@@ -12,9 +12,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    pages, CosDocument, DocumentBuilder, DocumentEditor, Name, ObjRef, Object, PdfString,
-    StreamData,
+    pages, CosDocument, DocumentBuilder, DocumentEditor, Name, ObjRef, Object, PdfString, Stats,
+    StreamData, Work, WriteMode, WriteOptions,
 };
+
+/// What an update section is written by.
+fn update() -> WriteOptions {
+    WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    }
+}
 
 fn one_page() -> Arc<CosDocument> {
     let mut builder = DocumentBuilder::new();
@@ -113,6 +121,29 @@ fn an_allocated_form_resolves_through_the_page_that_names_it() {
     assert_eq!(pages::count(&view), pages::count(&doc));
     let original = pages::content_bytes(&doc, &pages::collect(&doc)[0]);
     assert_eq!(pages::content_bytes(&view, page), original);
+}
+
+/// A counted view is the view, and counts what reopening the edits read: what a
+/// reopen of the same section counts. An untouched editor's reads nothing.
+#[test]
+fn a_view_counts_what_it_reads() {
+    let doc = one_page();
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let work = Work::new();
+    let view = editor.view_counted(&work).expect("the view opens");
+    assert!(Arc::ptr_eq(&view, &doc));
+    assert_eq!(work.stats(), Stats::default());
+
+    let form = add_form(&mut editor, b"0 0 1 rg 0 0 10 10 re f");
+    let view = editor.view_counted(&work).expect("the view opens");
+    let plain = editor.view().expect("the view opens");
+    assert_eq!(view.bytes(), plain.bytes());
+    assert_eq!(view.stream_decoded(form), plain.stream_decoded(form));
+    let reopen = Work::new();
+    CosDocument::reopen_counted(&doc, editor.save_update(&update()), &reopen).expect("it reopens");
+    let read = reopen.stats();
+    assert!(read.tokens_lexed > 0 && read.xref_entries_read > 0);
+    assert_eq!(work.stats(), read);
 }
 
 /// A view is a snapshot, and an untouched editor's view is its document.

@@ -226,7 +226,7 @@ already carries it.
 | `xref_entries_read` | a row of a classic table's subsection or of a cross-reference stream, on every section of the `/Prev` chain | the same | built |
 | `objects_parsed` | an indirect object parsed, from the file, a window, the repair scan or an object stream | the same | built |
 | `bytes_scanned` | a byte the repair scan's keyword searches looked through, a step rather than a quantity | the same, from the searches' own count, which the repair pass's unit test reads too | built |
-| `content_tokens_read` | a token the content interpreter took from its tokenizer, nested content included | `tinker-pdf-content`'s interpreter, in its own state, added once a run by `interpret_counted` | built |
+| `content_tokens_read` | a token the content interpreter took from its tokenizer, nested content included, and one read of a stream to tell what else it draws | `tinker-pdf-content`'s interpreter, in its own state, added once a run by `interpret_counted` and by what runs operators on from a state (`interpret_from`, `state_after`, `whole::read`); and the facade's reading of what draws a document's streams (`drawers.rs`) | built |
 | `operators_run` | an operator the content interpreter ran, nested content included | the same | built |
 | `shading_functions_evaluated` | a shading's function evaluated for a colour: once a table entry where a sweep reads it through a colour table, once a colour asked of it otherwise | the renderer | built |
 | `image_colours_converted` | a colour an image's converter asked of its space's conversion (`ColorSpace::to_rgb`): a table entry filled, or a pixel no copy, table, row path or remembered colour answered (P-22.6, `docs/design/icc.md`'s "The per-image converter") | the facade's sample loops: a stream's, an inline image's, a JPEG's strips and a JPEG 2000 image's samples | built |
@@ -280,7 +280,7 @@ can refuse, and a tally is only added to.
 | The renderer | its own plain counts, handed back by `finish_counted`, `finish`'s sibling, and added by the door | built |
 | Text and image extraction | as a render: the content decode and the `PageResources` the door builds (`lib.rs:2533-2540`, `crates/tinker-pdf/src/images.rs:328-339`) | built |
 | Validation | `pdfa::validate`, `pdfua::validate` and `pdfx::validate` take it, so their page walks (`crates/tinker-pdf/src/pdfa/content.rs:90`) and their decodes count | built |
-| An editor | `DocumentEditor` holds it from `count_work` until it is dropped. Its own page and object operations count into it in cos — `page_refs`'s walk (`crates/tinker-pdf-cos/src/edit/page_ops.rs:16-24`), `import_page`'s `pages::collect(source)` (`:185`), its overlay's decodes (`edit/overlay.rs:48`) — and the facade's passes over it count into it too: a save's image and font passes (`crates/tinker-pdf/src/write.rs:337`; `subset::collect` builds a scope a page), a redaction. A rolled-back transaction keeps its counts: the work was done | built |
+| An editor | `DocumentEditor` holds it from `count_work` until it is dropped. Its own page and object operations count into it in cos — `page_refs`'s walk (`crates/tinker-pdf-cos/src/edit/page_ops.rs:16-24`), `import_page`'s `pages::collect(source)` (`:185`), its overlay's decodes (`edit/overlay.rs:48`) — and the facade's passes over it count into it too: a save's image and font passes (`crates/tinker-pdf/src/write.rs:337`; `subset::collect` builds a scope a page), a redaction, and page objects — the view a `Reader` takes, the pages read from it and the edits made to them (`docs/design/page-objects.md`). A rolled-back transaction keeps its counts: the work was done | built |
 | A save | the editor's tally if it is counting, and one of the save's own if not; the serializer counts into whichever the save carries | built |
 | A stream decode | `CosDocument::stream_decoded` and `stream_image_input` have siblings that take `Option<&Work>`, `stream_decoded_counted` and `stream_image_input_counted`, and the uncounted ones delegate with `None`, so no caller outside an operation changes; `pages::content_bytes_counted` and `xmp_metadata_counted` are the content's and the catalog packet's. `Counting` is the counting view — a `Resolve` over any `Resolve` and a `&Work`, whose `stream_decoded` runs the inner one's and counts it — so code written against the trait counts when handed the view, as a font's CMap reads are (`font::read_in`; `read_cmap`), through the `Cached` view over it that decodes each once an operation (P-03). An editor counts its own: `stream_bytes` into its tally, `stream_bytes_counted` into the one a pass carries, and the serializer's deduplication into the save's through `save_counted`. A stream the editor holds unfiltered runs no chain and counts nothing; what a document decodes for itself, once — object streams, cross-reference streams, hint tables — is no operation's | built |
 
@@ -465,11 +465,12 @@ MS-01.8 runs the suite where ruling 4's measured targets run.
   `--no-default-features` and `--features bundled-fonts` builds.
 - **The `wasm32-wasip1` run** is local proof: `cargo test -p tinker-pdf --test
   guards --test guard_allocations --test producer_work --target
-  wasm32-wasip1`, with wasmtime as the runner, in the default build.
+  wasm32-wasip1`, and `--test page_objects editing_every_page_is_linear` by
+  itself, with wasmtime as the runner, in the default build.
 - **A guard in a file of its own** — A7's two, in `images.rs` and
-  `jpx_images.rs`, and P-18's producers', in `producer_work.rs` — runs in
-  CI's tests as every integration test does, and joins the `wasm32-wasip1`
-  run's command in its row's commit.
+  `jpx_images.rs`, P-18's producers', in `producer_work.rs`, and page objects',
+  in `page_objects.rs` — runs in CI's tests as every integration test does, and
+  joins the `wasm32-wasip1` run's command in its row's commit.
 - **The pinned counts** join K-07's determinism roster
   (`xtask/src/determinism.rs`, which K-07.1 creates), so `cargo xtask check`
   fails when one of them is ignored or gone.
@@ -511,6 +512,7 @@ lands in the step named, in
 | A2 | validation | `a2_validation_is_linear_in_pages` | P-01, P-01.3, landed |
 | A2 | a 1 000-chapter book against 100 chapters, beyond the exit's nine | `a2_a_thousand_chapter_book_costs_at_most_eleven_times_a_hundred` | P-18, P-18.5, entered landed |
 | A2 | the text index: work over 4n one-page documents of words of their own ≤ 4.4 × work over n | `building_the_index_is_counted_linear`, in `crates/tinker-pdf/tests/text_index.rs` | FT-22, FT-22.2, entered landed |
+| A2 | page objects: every page read, an object of it removed and another recoloured, on the page and in its forms, and one save: work(4 000 pages) ≤ 4.4 × work(1 000) | `editing_every_page_is_linear`, in `crates/tinker-pdf/tests/page_objects.rs` | ED-01, ED-01.16, entered landed |
 | A1 | the text index's fuzzy walk: dictionary prefixes entered ≤ those within the distance of a prefix of the term | `the_fuzzy_walk_enters_only_prefixes_it_can_accept`, in `crates/tinker-pdf/tests/text_index.rs` | FT-22, FT-22.4, entered landed |
 | A3 | font dictionaries resolved per page ≤ distinct `/Font` entries used | `a3_fonts_resolved_per_page_are_at_most_the_fonts_it_uses` | P-02, P-02.3, landed |
 | A4 | glyph masks rasterised ≤ distinct (font, glyph, scale, phase) keys, hit ratio ≥ 98 % on a 5 600-glyph page | `a4_glyph_masks_rasterised_are_at_most_their_distinct_keys` | P-06, P-06.3 |
@@ -4340,7 +4342,7 @@ each row is a test of the base or of the section the reopen has just read.
 
 `view` is the reopen of the editor's document over `save_update`'s section,
 `full_open` dropped: an untouched editor still answers with its document, and
-a view is still a snapshot.
+a view is still a snapshot. `view_counted` hands out the reopen's counts.
 
 #### The facade's call
 

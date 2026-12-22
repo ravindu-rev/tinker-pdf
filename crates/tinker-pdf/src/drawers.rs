@@ -29,6 +29,7 @@ use tinker_pdf_content::{named_resource, Token, Tokenizer};
 use tinker_pdf_cos::{limits, Dict, Name, ObjRef, Object, Resolve};
 
 use crate::redact::appearances_on;
+use crate::stats::Counter;
 use crate::DocumentEditor;
 
 /// How much one reading of a document may read again: a name looked up in one
@@ -339,7 +340,7 @@ impl Reading<'_> {
                     drawn.extend(shown.map(|shown| (shown, Way::Appearance)));
                 }
                 Wanted {
-                    names: Arc::new(names_in(&self.content(*page))),
+                    names: Arc::new(names_in(&self.content(*page), self.editor)),
                     scope,
                     glyphs: false,
                     again: false,
@@ -351,7 +352,8 @@ impl Reading<'_> {
                     again: read.is_some(),
                     names: read.unwrap_or_else(|| {
                         let content = self.editor.stream_bytes(*stream);
-                        let names = Arc::new(names_in(&content.unwrap_or_default()));
+                        let names = names_in(&content.unwrap_or_default(), self.editor);
+                        let names = Arc::new(names);
                         kept.streams.insert(*stream, Arc::clone(&names));
                         names
                     }),
@@ -451,7 +453,7 @@ impl Reading<'_> {
             for (_, procedure) in procedures.as_dict().into_iter().flat_map(Dict::iter) {
                 let content = procedure.as_objref();
                 let content = content.and_then(|r| self.editor.stream_bytes(r));
-                names.extend(names_in(&content.unwrap_or_default()));
+                names.extend(names_in(&content.unwrap_or_default(), self.editor));
             }
             let names = Arc::new(names);
             kept.fonts.insert(id, Arc::clone(&names));
@@ -597,13 +599,16 @@ impl Reading<'_> {
     }
 }
 
-/// The names in `content` that may have it draw another stream.
-fn names_in(content: &[u8]) -> Names {
+/// The names in `content` that may have it draw another stream, its tokens
+/// counted into the tally of `editor` when it is counting.
+fn names_in(content: &[u8], editor: &DocumentEditor) -> Names {
     let mut names = Names::new();
     let mut tokens = Tokenizer::new(content);
+    let mut read = 0;
     // The last two operands: a resource is named by one of them.
     let mut operands: Vec<Token> = Vec::with_capacity(2);
     while let Some(token) = tokens.next_token() {
+        read += 1;
         let Token::Operator(operator) = &token else {
             if operands.len() == 2 {
                 operands.remove(0);
@@ -624,6 +629,9 @@ fn names_in(content: &[u8]) -> Names {
             }
         }
         operands.clear();
+    }
+    if let Some(work) = editor.work() {
+        work.add(Counter::ContentTokensRead, read);
     }
     names
 }

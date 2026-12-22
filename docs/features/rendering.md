@@ -2925,12 +2925,16 @@ reading-order inference interprets, which no render does
 `xref_entries_read`, `objects_parsed` and `bytes_scanned`, the COS parser's
 steps — each token its lexer produced, each cross-reference row read, each
 indirect object parsed and each byte the repair scan's searches looked
-through — which only `CosDocument::open_counted` and
-`CosDocument::get_counted` count ([opening](opening.md));
+through — which only `CosDocument::open_counted`, `CosDocument::reopen_counted`
+and `CosDocument::get_counted` count ([opening](opening.md)), and
+`DocumentEditor::view_counted`, the view page objects are read from
+([editing](editing.md));
 `content_tokens_read` and `operators_run`, each token the content interpreter
 took and each operator it ran, nested content included, which only
-`tinker_pdf_content::interpret_counted` counts
-([content and text](content-and-text.md)); `text_forms_built`, each page's
+`tinker_pdf_content::interpret_counted` and its siblings count
+([content and text](content-and-text.md)), and page objects through them, with
+the tokens a reading of what draws a document's streams took
+([editing](editing.md)); `text_forms_built`, each page's
 text a search folded in one of its four folds, `word_boundaries_computed`,
 each such form's word boundaries computed for a whole-word search, and
 `search_steps`, each step of a search's matcher and of its mapping back to

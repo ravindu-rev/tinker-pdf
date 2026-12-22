@@ -224,6 +224,18 @@ const ROSTER: &[Guard] = &[
         )
     },
     Guard {
+        file: "page_objects.rs",
+        state: State::Landed,
+        ..owed(
+            "A2",
+            "page objects: reading every page of 4 000 once, removing an object of each and \
+             recolouring another, and one save, at most 4.4 x work over 1 000",
+            "editing_every_page_is_linear",
+            "ED-01",
+            "ED-01.16",
+        )
+    },
+    Guard {
         file: "text_index.rs",
         state: State::Landed,
         ..owed(
@@ -411,6 +423,7 @@ const SOURCES: &[(&str, &str)] = &[
     ("guard_allocations.rs", include_str!("guard_allocations.rs")),
     ("images.rs", include_str!("images.rs")),
     ("jpx_images.rs", include_str!("jpx_images.rs")),
+    ("page_objects.rs", include_str!("page_objects.rs")),
     ("text_index.rs", include_str!("text_index.rs")),
 ];
 

@@ -240,8 +240,9 @@ impl DocumentEditor {
     /// page order, read until an edit first changes it, and an import's walk
     /// of its source — the streams it decodes ([`DocumentEditor::stream_bytes`]
     /// and the serializer's deduplication), and what the passes the facade
-    /// runs over it count, a save's image and font passes; a save asked for
-    /// its stats hands it back whole.
+    /// runs over it count, a save's image and font passes and its pages read
+    /// into objects and edited; a save asked for its stats hands it back
+    /// whole.
     ///
     /// For an operation made of several calls on one editor, a merge's
     /// imports and its save: called before the first, the save reports

@@ -14,6 +14,7 @@ use super::codes::{Codes, Lacks};
 use super::read::{scope_of, Source};
 use super::ShownGlyph;
 use crate::resources::PageResources;
+use crate::stats::Work;
 use crate::{BlendMode, DocumentEditor};
 
 /// The resources a stream was read with, and what was worked out of them once
@@ -26,16 +27,17 @@ pub(super) struct ReadScope<'s> {
 
 enum Names<'s> {
     /// A page's, built where an edit first asks them something: of a font or of
-    /// a colour space, which most ask nothing of.
-    Page(&'s Source, OnceCell<Arc<PageResources>>),
+    /// a colour space, which most ask nothing of. What they read counts into the
+    /// tally beside it.
+    Page(&'s Source, Option<Arc<Work>>, OnceCell<Arc<PageResources>>),
     /// A form's own.
     Form(Arc<PageResources>),
 }
 
 impl<'s> ReadScope<'s> {
-    pub(super) fn of_page(source: &'s Source) -> ReadScope<'s> {
+    pub(super) fn of_page(source: &'s Source, work: Option<&Arc<Work>>) -> ReadScope<'s> {
         ReadScope {
-            names: Names::Page(source, OnceCell::new()),
+            names: Names::Page(source, work.cloned(), OnceCell::new()),
             codes: RefCell::default(),
         }
     }
@@ -74,8 +76,8 @@ impl Deref for ReadScope<'_> {
 
     fn deref(&self) -> &Arc<PageResources> {
         match &self.names {
-            Names::Page(source, built) => {
-                built.get_or_init(|| scope_of(&source.shared, &source.page))
+            Names::Page(source, work, built) => {
+                built.get_or_init(|| scope_of(&source.shared, &source.page, work.as_ref()))
             }
             Names::Form(names) => names,
         }

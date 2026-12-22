@@ -10,8 +10,10 @@
 
 use std::collections::BTreeSet;
 
+use tinker_pdf_cos::Work;
+
 use crate::device::{Device, Operation};
-use crate::interpret::{interpret, FontSource};
+use crate::interpret::{interpret, interpret_counted, FontSource};
 use crate::names::named_by;
 use crate::objects::{ObjectDevice, Objects};
 use crate::state::{GraphicsState, Matrix};
@@ -41,6 +43,8 @@ pub struct NotWhole {
 }
 
 /// Reads `content` as whole objects, drawn under `frame` over what `fonts` has.
+/// It is run twice, which counts into `work`, where there is one, as
+/// [`interpret_counted`] counts a run.
 ///
 /// ```
 /// use tinker_pdf_content::{whole, FontSource, Matrix};
@@ -55,7 +59,7 @@ pub struct NotWhole {
 ///     }
 /// }
 ///
-/// let read = |content: &[u8]| whole::read(content, Matrix::IDENTITY, &NoFonts);
+/// let read = |content: &[u8]| whole::read(content, Matrix::IDENTITY, &NoFonts, None);
 /// let drawn = read(b"q 1 0 0 rg 0 0 5 5 re f Q").map(|whole| whole.objects.drawn);
 /// assert_eq!(drawn, Ok(1));
 /// // The `q` would save what follows, and the path take in its operators.
@@ -66,14 +70,19 @@ pub struct NotWhole {
 /// # Errors
 ///
 /// [`NotWhole`], and where.
-pub fn read<F: FontSource>(content: &[u8], frame: Matrix, fonts: &F) -> Result<Whole, NotWhole> {
+pub fn read<F: FontSource>(
+    content: &[u8],
+    frame: Matrix,
+    fonts: &F,
+    work: Option<&Work>,
+) -> Result<Whole, NotWhole> {
     let mut grammar = Grammar::default();
-    interpret(content, frame, &mut grammar, fonts);
+    run(content, frame, &mut grammar, fonts, work);
     if let Some(at) = grammar.broken {
         return Err(NotWhole { at });
     }
     let mut device = ObjectDevice::new();
-    interpret(content, frame, &mut device, fonts);
+    run(content, frame, &mut device, fonts, work);
     let objects = device.finish();
     if objects.drawn == 0 {
         let at = content.len();
@@ -85,6 +94,19 @@ pub fn read<F: FontSource>(content: &[u8], frame: Matrix, fonts: &F) -> Result<W
         text: grammar.text,
         names: grammar.names,
     })
+}
+
+fn run<D: Device, F: FontSource>(
+    content: &[u8],
+    frame: Matrix,
+    device: &mut D,
+    fonts: &F,
+    work: Option<&Work>,
+) {
+    match work {
+        Some(work) => interpret_counted(content, frame, device, fonts, work),
+        None => interpret(content, frame, device, fonts),
+    }
 }
 
 /// Table 51's categories of operator, as far as they say where one stands.
@@ -361,7 +383,7 @@ mod tests {
     }
 
     fn check(content: &str) -> Result<Whole, usize> {
-        read(content.as_bytes(), Matrix::IDENTITY, &NoFonts).map_err(|broken| broken.at)
+        read(content.as_bytes(), Matrix::IDENTITY, &NoFonts, None).map_err(|broken| broken.at)
     }
 
     /// What every kind of object is written with reads as whole, and says how

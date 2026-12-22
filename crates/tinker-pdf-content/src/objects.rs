@@ -2625,7 +2625,7 @@ mod tests {
             let run = run(object);
             let operator = &content[run.span.clone()];
             let before = (run.before.text, run.before.line);
-            let (_, after) = state_after(operator, &object.state.graphics, before, &Source);
+            let (_, after) = state_after(operator, &object.state.graphics, before, &Source, None);
             assert_eq!(after, (run.after.text, run.after.line), "{:?}", run.text);
             quoted += usize::from(run.show != Show::Tj && run.show != Show::TJ);
         }

@@ -32,6 +32,11 @@ pub(super) type Area = (f64, f64, f64, f64);
 /// here, and never for a page, so reading every page of a document is linear
 /// in its pages. An edit made after it is not in it, and a page read from it
 /// says what the page was.
+///
+/// Of an editor asked to count ([`DocumentEditor::count_work`]) the view, what
+/// is read from it, every edit made to that ([`apply`](super::apply)) and the
+/// save after them count into one tally, which the save hands back
+/// ([`crate::write::SaveOptions::stats`]).
 #[derive(Clone)]
 pub struct Reader {
     shared: Arc<Shared>,
@@ -70,7 +75,7 @@ impl Shared {
         if self.is_current(editor) || self.is_untouched(editor, stream) {
             return true;
         }
-        let work = self.work.as_deref();
+        let work = editor.work().map(|work| &**work);
         let was = self.view.stream_decoded_counted(stream, work).ok();
         editor.stream_bytes(stream) == was
     }
@@ -153,7 +158,11 @@ impl Reader {
     /// [`ReadError::Unreadable`] where its document does not read back with
     /// its edits.
     pub fn new(editor: &DocumentEditor) -> Result<Reader, ReadError> {
-        let view = editor.view().map_err(ReadError::Unreadable)?;
+        let view = match editor.work() {
+            Some(work) => editor.view_counted(work),
+            None => editor.view(),
+        }
+        .map_err(ReadError::Unreadable)?;
         Ok(Reader {
             shared: Arc::new(Shared {
                 document: editor.shared_document(),
@@ -201,7 +210,7 @@ impl Reader {
     fn objects(&self, page: cos_pages::Page) -> PageObjects {
         let Shared { view, work, .. } = &*self.shared;
         let content = cos_pages::joined_contents(view, &page, work.as_deref());
-        let resources = scope_of(&self.shared, &page);
+        let resources = scope_of(&self.shared, &page, work.as_ref());
         let mut device = ObjectDevice::new();
         match work {
             Some(work) => interpret_counted(
@@ -253,9 +262,13 @@ impl fmt::Debug for Reader {
 }
 
 /// The resources `page`'s content resolves its names in, as a render of it
-/// does.
-pub(super) fn scope_of(shared: &Shared, page: &cos_pages::Page) -> Arc<PageResources> {
-    let operation = Operation::new(shared.work.clone()).reporting_no_glyphs();
+/// does, what it reads of them counted into `work` where there is one.
+pub(super) fn scope_of(
+    shared: &Shared,
+    page: &cos_pages::Page,
+    work: Option<&Arc<Work>>,
+) -> Arc<PageResources> {
+    let operation = Operation::new(work.cloned()).reporting_no_glyphs();
     Arc::new(PageResources::new_in(&shared.view, page, None, operation))
 }
 

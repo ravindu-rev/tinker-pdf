@@ -51,6 +51,30 @@ impl Resolve for DocumentEditor {
 }
 
 impl DocumentEditor {
+    /// What `read` makes of the dictionary at `r` as this editor has it, with
+    /// nothing of it copied: the node of a flat page tree names every page there
+    /// is, and each page asks it something.
+    ///
+    /// `None` where no dictionary is there.
+    pub(super) fn reading<T>(&self, r: ObjRef, read: impl FnOnce(&Dict) -> T) -> Option<T> {
+        if self.deleted.contains(&r.num) {
+            return None;
+        }
+        let own;
+        let object = match self.overlay.get(&r.num) {
+            Some(Written::Object(object)) => object,
+            Some(Written::Stream(stream)) => return Some(read(&stream.dict)),
+            None => {
+                own = self.doc.get(r).ok()?;
+                &*own
+            }
+        };
+        match object {
+            Object::Dict(dict) => Some(read(dict)),
+            _ => None,
+        }
+    }
+
     /// The catalog's reference: the trailer's `/Root` (7.5.5).
     fn root(&self) -> Option<ObjRef> {
         Resolve::trailer(self).get_ref(Name::ROOT)

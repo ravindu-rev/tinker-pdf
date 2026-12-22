@@ -1527,21 +1527,21 @@ pub fn interpret_counted<D: Device, F: FontSource>(
     fonts: &F,
     work: &Work,
 ) {
-    let steps = interpret_steps(content, initial, device, fonts, 0);
-    work.add(Counter::ContentTokensRead, steps.tokens);
-    work.add(Counter::OperatorsRun, steps.operators);
+    interpret_steps(content, initial, device, fonts, 0).count_into(work);
 }
 
 /// [`interpret`] for operators that go on from others: begun in `state`, with
 /// the text matrix and the line matrix (9.4.2) at `place`. Hands back the state
 /// they leave and where they leave the two, a `q` of theirs with no `Q` still
-/// open.
+/// open. What the run read counts into `work`, where there is one, as
+/// [`interpret_counted`] counts it.
 pub fn interpret_from<D: Device, F: FontSource>(
     content: &[u8],
     state: &GraphicsState,
     place: (Matrix, Matrix),
     device: &mut D,
     fonts: &F,
+    work: Option<&Work>,
 ) -> (GraphicsState, (Matrix, Matrix)) {
     let mut interp = Interpreter::new(device, fonts, state.ctm, content.len());
     interp.gs = state.clone();
@@ -1550,6 +1550,9 @@ pub fn interpret_from<D: Device, F: FontSource>(
     let left = interp.gs.clone();
     interp.close_open_marked_content();
     interp.close_open_saves();
+    if let Some(work) = work {
+        interp.steps.count_into(work);
+    }
     (left, (interp.text_matrix, interp.line_matrix))
 }
 
@@ -1562,10 +1565,11 @@ pub fn state_after<F: FontSource>(
     state: &GraphicsState,
     place: (Matrix, Matrix),
     fonts: &F,
+    work: Option<&Work>,
 ) -> (GraphicsState, (Matrix, Matrix)) {
     struct Nowhere;
     impl Device for Nowhere {}
-    interpret_from(content, state, place, &mut Nowhere, fonts)
+    interpret_from(content, state, place, &mut Nowhere, fonts, work)
 }
 
 /// What one interpretation read.
@@ -1573,6 +1577,13 @@ pub fn state_after<F: FontSource>(
 struct Steps {
     tokens: u64,
     operators: u64,
+}
+
+impl Steps {
+    fn count_into(self, work: &Work) {
+        work.add(Counter::ContentTokensRead, self.tokens);
+        work.add(Counter::OperatorsRun, self.operators);
+    }
 }
 
 /// The interpretation itself, over the device as a trait object, so that the
@@ -5946,7 +5957,11 @@ mod tests {
         let place = (Matrix::translate(30.0, 40.0), Matrix::translate(20.0, 40.0));
         let content = b"/Note BMC q 5 w (AB) Tj";
         let mut device = RecordingDevice::new();
-        let (after, (pen, line)) = interpret_from(content, &state, place, &mut device, &Simple);
+        let work = Work::new();
+        let (after, (pen, line)) =
+            interpret_from(content, &state, place, &mut device, &Simple, Some(&work));
+        let counted = work.stats();
+        assert_eq!((counted.content_tokens_read, counted.operators_run), (7, 4));
         let shown: Vec<f64> = device.glyphs().map(|glyph| glyph.transform.e).collect();
         assert_eq!(shown, [60.0, 70.0], "from the pen, under the matrix");
         assert_eq!((pen.e, line.e), (40.0, 20.0));
@@ -5956,7 +5971,7 @@ mod tests {
             assert_eq!(device.count(end), 1, "{end:?}");
         }
         assert_eq!(
-            state_after(content, &state, place, &Simple),
+            state_after(content, &state, place, &Simple, None),
             (after, (pen, line))
         );
     }

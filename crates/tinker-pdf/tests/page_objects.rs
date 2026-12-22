@@ -7,17 +7,19 @@ use tinker_pdf::page_objects::{
     self, Applied, ClipShape, Edit, EditError, FillRule, Inserted, ObjectColor, ObjectCopy,
     ObjectId, ObjectKind, PageObject, PageObjects, ReadError, Reader, TextRun, Tie,
 };
+use tinker_pdf::write::{self, SaveOptions};
 use tinker_pdf::{
     Bitmap, BlendMode, CieSpace, DeviceSpace, Document, DocumentBuilder, DocumentEditor, ExtGState,
     FontKind, FormXObject, Function, Glyph, ImageData, ImagePath, LineCap, MaskKind, ObjRef,
-    Object, Quad, RenderOptions, Shading, StateMask, TilingPattern, TilingType, TransparencyGroup,
-    WriteMode, WriteOptions,
+    Object, Quad, RenderOptions, Shading, StateMask, Stats, TilingPattern, TilingType,
+    TransparencyGroup, WriteMode, WriteOptions,
 };
 use tinker_pdf_content::interpret::skip_inline_image;
 use tinker_pdf_content::{Token, Tokenizer, MAX_FORM_DEPTH};
 use tinker_pdf_cos::{Dict, Resolve, StreamData};
 
 mod content_grammar_support;
+mod guard_support;
 mod render_support;
 use render_support::{curvy_font, same_picture};
 mod written_support;
@@ -5159,4 +5161,160 @@ fn copies_of_a_form_past_what_a_list_may_write_are_refused() {
     let applied = page_objects::apply(&mut editor, &page, &every[..5]);
     // Five copies: the sixth placement still draws the form.
     assert_eq!(applied.expect("it applies").written.len(), 5 + 2);
+}
+
+/// A document of `count` pages in one flat tree, each drawing `page` from a
+/// stream of its own, then `/Own`, a form nothing else draws, and `/Shared`,
+/// one every page does; both draw `form`.
+fn many(count: usize, page: &[&str], form: &[&str]) -> Vec<u8> {
+    // 1 the catalog, 2 the page tree, 3 to 5 the face, 6 the form they share,
+    // then each page, its content and its form from 7.
+    let form = guard_support::stream(
+        "/Type /XObject /Subtype /Form /BBox [0 0 300 300]\n\
+         /Resources << /Font << /F0 3 0 R >> >>",
+        form.join("\n").as_bytes(),
+    );
+    let kids = (0..count).map(|at| format!("{} 0 R ", 7 + 3 * at));
+    let mut objects = vec![
+        guard_support::object("<< /Type /Catalog /Pages 2 0 R >>"),
+        guard_support::object(&format!(
+            "<< /Type /Pages /Count {count} /MediaBox [0 0 300 300] /Kids [{}] >>",
+            kids.collect::<String>()
+        )),
+    ];
+    objects.extend(guard_support::face(3));
+    objects.push(form.clone());
+    let placed = "q 0.5 0 0 0.5 140 0 cm /Own Do Q q 0.3 0 0 0.3 200 200 cm /Shared Do Q";
+    let drawn = [page, &[placed]].concat().join("\n");
+    for at in 0..count {
+        let content = 8 + 3 * at;
+        objects.push(guard_support::object(&format!(
+            "<< /Type /Page /Parent 2 0 R /Contents {content} 0 R /Resources <<\n\
+             /Font << /F0 3 0 R >> /XObject << /Own {} 0 R /Shared 6 0 R >> >> >>",
+            content + 1
+        )));
+        objects.push(guard_support::stream("", drawn.as_bytes()));
+        objects.push(form.clone());
+    }
+    guard_support::pdf(&objects)
+}
+
+/// **Editing every page of a document is linear in its pages** (guard A2's
+/// sizes and bound, `docs/design/performance.md`): one reading of the editor,
+/// each page read from it, an object removed from it and another recoloured,
+/// and one save count at most 4.4 times at 4 000 pages what they do at 1 000.
+/// So do the same edits of what its forms draw, one form it alone draws and one
+/// every page does. The tally is the one the save hands back, with the view,
+/// every page's reading and every edit in it.
+#[test]
+fn editing_every_page_is_linear() {
+    const BOUND: f64 = 1.1 * 4.0;
+    let its_own = vec![
+        Edit::Fill {
+            object: 0.into(),
+            color: ObjectColor::Rgb([0.0, 0.6, 0.0]),
+        },
+        Edit::Remove { object: 1.into() },
+    ];
+    let of_its_forms = [changed_in(&3.into()), changed_in(&4.into())].concat();
+    for (label, edits, built) in [
+        ("its own", its_own, many(1, &CHANGED, &HELD)),
+        ("its forms'", of_its_forms, many(1, &HELD, &CHANGED)),
+    ] {
+        let built = open(&built);
+        let [small, large] = guard_support::A2_PAGES.map(|count| {
+            let input = many(count, &HELD, &HELD);
+            let mut editor = open(&input).editor();
+            editor.count_work();
+            let reader = Reader::new(&editor).expect("a view");
+            for index in 0..reader.page_count() {
+                let page = reader.page(index).expect("the page reads");
+                let applied = page_objects::apply(&mut editor, &page, &edits);
+                applied.unwrap_or_else(|refused| panic!("{label}, page {index}: {refused}"));
+            }
+            let options = SaveOptions {
+                stats: true,
+                ..SaveOptions::default()
+            };
+            let saved = write::save(&mut editor, &options);
+            let handed = Handed::from(saved.bytes).with_copies(editor.copies());
+            let document = written_support::rewritten(label, &input, handed);
+            let pages = document.page_count();
+            assert_eq!(pages as usize, count);
+            for index in [0, pages / 2, pages - 1] {
+                same_page(label, &document, index, &built, 0);
+            }
+            saved.stats.expect("asked for")
+        });
+        let ratio = large.work() as f64 / small.work() as f64;
+        let each = |of: fn(&Stats) -> u64| of(&large) as f64 / of(&small).max(1) as f64;
+        let counters = format!(
+            "page walks {:.2}, nodes {:.2}, entries {:.2}, streams {:.2}, rows {:.2}, \
+             tokens {:.2}, operators {:.2}",
+            each(|stats| stats.page_walks),
+            each(|stats| stats.page_nodes_visited),
+            each(|stats| stats.page_entries_copied),
+            each(|stats| stats.streams_decoded),
+            each(|stats| stats.xref_entries_read),
+            each(|stats| stats.content_tokens_read),
+            each(|stats| stats.operators_run),
+        );
+        assert!(
+            ratio <= BOUND,
+            "{label}: work {} at {} pages against {} at {}, {ratio:.2}x, over {BOUND}; {counters}",
+            large.work(),
+            guard_support::A2_PAGES[1],
+            small.work(),
+            guard_support::A2_PAGES[0]
+        );
+        println!("guard-a2-objects: RAN {label} {ratio:.2}x within {BOUND}; {counters}");
+    }
+}
+
+/// Counting changes nothing an edit writes: an editor that counts makes the
+/// document one that does not makes. And what is counted is the editor's, not
+/// the reading's: edits made to what was read before it was asked to count are
+/// counted all the same, the streams they read again and the operators they run
+/// again among them.
+#[test]
+fn a_counted_edit_writes_what_an_uncounted_one_does() {
+    let input = many(2, &HELD, &HELD);
+    let edits = [
+        vec![
+            Edit::Text {
+                object: 1.into(),
+                text: "Counted".to_string(),
+            },
+            written(2, "0 1 0 rg 9 9 9 9 re f"),
+        ],
+        changed_in(&3.into()).to_vec(),
+        changed_in(&4.into()).to_vec(),
+    ]
+    .concat();
+    let made = |before: bool, after: bool| {
+        let mut editor = open(&input).editor();
+        if before {
+            editor.count_work();
+        }
+        let page = page_objects::read(&editor, 0).expect("the page reads");
+        let count = |editor: &DocumentEditor| editor.work().map(|work| work.stats());
+        let read = count(&editor);
+        if after {
+            editor.count_work();
+        }
+        page_objects::apply(&mut editor, &page, &edits).expect("it applies");
+        let work = count(&editor).unwrap_or_default();
+        let saved = editor.save(&WriteOptions::default());
+        let handed = Handed::from(&saved).with_copies(editor.copies());
+        written_support::rewritten("a counted edit", &input, handed);
+        (saved, read.unwrap_or_default(), work)
+    };
+    let (uncounted, _, nothing) = made(false, false);
+    assert_eq!(nothing, Stats::default());
+    let (counted, read, all) = made(true, true);
+    let (late, _, edit) = made(false, true);
+    assert!(counted == uncounted && late == uncounted, "the same bytes");
+    assert_eq!(read.work() + edit.work(), all.work());
+    assert!(edit.content_tokens_read > 0 && edit.operators_run > 0);
+    assert!(edit.streams_decoded > 0 && edit.page_walks > 0);
 }

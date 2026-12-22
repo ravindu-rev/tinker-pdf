@@ -271,7 +271,8 @@ pub(super) fn taken(content: &[u8], state: &GraphicsState, names: &Arc<PageResou
     };
     let begun = taking.begun.clone();
     let place = (Matrix::IDENTITY, Matrix::IDENTITY);
-    interpret_from(content, &begun, place, &mut taking, &**names);
+    let work = names.work().map(|work| &**work);
+    interpret_from(content, &begun, place, &mut taking, &**names, work);
     taking.taken
 }
 
@@ -613,7 +614,7 @@ mod tests {
         let page = Reader::new(&DocumentEditor::new(Arc::new(document)))
             .and_then(|reader| reader.page(0))
             .expect("the page reads");
-        scope_of(&page.source.shared, &page.source.page)
+        scope_of(&page.source.shared, &page.source.page, None)
     }
 
     /// **What content is drawn by is what nothing in it sets first**: each case

@@ -886,7 +886,8 @@ of its case (`justified_shaping_is_stable_across_targets`); and the
 guard suite's
 roster of guards and the work counts it pins (`guards.rs`), which CI's tests
 run in each build they test and the local `wasm32-wasip1` run under wasmtime,
-beside `guard_allocations.rs`; the colours an image's converter asks of its
+beside `guard_allocations.rs`; the work of editing every page of a document
+(`page_objects.rs`); the colours an image's converter asks of its
 space's conversion and what it allocates for them (`image_conversion.rs`);
 the transforms a document builds over the profiles it embeds
 (`icc_cache.rs`) and the cells its fills rasterise (`pattern_cache.rs`);
