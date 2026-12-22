@@ -1,0 +1,914 @@
+//! The elements of a formula's Presentation MathML, written as markup, and the
+//! canonical form two pieces of markup are compared in
+//! (`docs/design/math-extraction.md`, "The canonical form").
+
+use tinker_pdf_layout::math::letters::{self, Variant};
+use tinker_pdf_layout::math::operators::{axis, entry, lookup, Form};
+use tinker_pdf_layout::math::{boolean, is_invisible_operator, MathLength};
+use tinker_pdf_layout::metrics::StretchAxis;
+use tinker_pdf_xml::{Doctype, Event, Limits, Source};
+
+use super::MAX_MATH_DEPTH;
+use crate::form_data::{escape_xml, xml_char};
+
+/// One element of a formula's Presentation MathML: a token, which holds text,
+/// or one that holds others.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct MathElement {
+    /// Its name in the MathML namespace: `mrow`, `mi`.
+    pub name: String,
+    /// Its attributes, each with its value.
+    pub attributes: Vec<(String, String)>,
+    /// What a token says; empty for any other element.
+    pub text: String,
+    /// What it holds; empty for a token.
+    pub children: Vec<MathElement>,
+}
+
+impl MathElement {
+    /// A token.
+    pub(super) fn token(name: &str, text: impl Into<String>) -> MathElement {
+        MathElement {
+            name: name.to_owned(),
+            text: text.into(),
+            ..MathElement::default()
+        }
+    }
+
+    /// An element that holds `children`.
+    pub(super) fn holding(name: &str, children: Vec<MathElement>) -> MathElement {
+        MathElement {
+            name: name.to_owned(),
+            children,
+            ..MathElement::default()
+        }
+    }
+
+    pub(super) fn with(mut self, attribute: &str, value: &str) -> MathElement {
+        self.attributes
+            .push((attribute.to_owned(), value.to_owned()));
+        self
+    }
+
+    /// The value of the attribute `name`, where it is stated.
+    fn attribute(&self, name: &str) -> Option<&str> {
+        self.attributes
+            .iter()
+            .find(|(known, _)| known == name)
+            .map(|(_, value)| value.as_str())
+    }
+
+    /// Whether it says that the formula it is stands on lines of its own.
+    pub(super) fn is_displayed(&self) -> bool {
+        self.attribute("display")
+            .is_some_and(|display| display.trim().eq_ignore_ascii_case("block"))
+    }
+
+    /// Its markup, with the declaration of its namespace where `declared`.
+    pub(super) fn write(&self, declared: bool, out: &mut String) {
+        out.push('<');
+        out.push_str(&self.name);
+        let mut attribute = |name: &str, value: &str| {
+            out.push(' ');
+            out.push_str(name);
+            out.push_str("=\"");
+            escape_xml(out, &carried(value), true);
+            out.push('"');
+        };
+        if declared {
+            attribute("xmlns", crate::MATHML_NAMESPACE);
+        }
+        for (name, value) in &self.attributes {
+            attribute(name, value);
+        }
+        if self.text.is_empty() && self.children.is_empty() {
+            out.push_str("/>");
+            return;
+        }
+        out.push('>');
+        escape_xml(out, &carried(&self.text), false);
+        for child in &self.children {
+            child.write(false, out);
+        }
+        out.push_str("</");
+        out.push_str(&self.name);
+        out.push('>');
+    }
+}
+
+/// The characters of `text` that XML can carry.
+fn carried(text: &str) -> String {
+    text.chars().filter(|c| xml_char(*c)).collect()
+}
+
+/// Whether an element of this name holds text that is drawn, and no other
+/// element (MathML Core 3.2).
+pub(super) fn is_token(name: &str) -> bool {
+    matches!(name, "mi" | "mn" | "mo" | "mtext" | "ms")
+}
+
+/// An element with how deep it nests, itself counted.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Nested {
+    pub(super) element: MathElement,
+    pub(super) depth: usize,
+}
+
+impl Nested {
+    /// `element` round what nests `inside` deep, or, where that is past
+    /// [`MAX_MATH_DEPTH`], its tokens side by side; and then `deep` says so.
+    pub(super) fn round(element: MathElement, inside: usize, deep: &mut bool) -> Nested {
+        // The formula's own element stands round it.
+        if inside + 1 < MAX_MATH_DEPTH {
+            return Nested {
+                element,
+                depth: inside + 1,
+            };
+        }
+        *deep = true;
+        let mut tokens = Vec::new();
+        let mut left = vec![element];
+        while let Some(mut next) = left.pop() {
+            if is_token(&next.name) {
+                tokens.push(next);
+            } else {
+                next.children.reverse();
+                left.append(&mut next.children);
+            }
+        }
+        Nested {
+            element: MathElement::holding("mrow", tokens),
+            depth: 2,
+        }
+    }
+}
+
+/// `mathml`, one element of MathML and what it holds, in the form in which two
+/// formulas that are drawn alike read alike; `None` where it is no well-formed
+/// XML, or nests deeper than [`MAX_MATH_DEPTH`].
+///
+/// What the form leaves out is what a page does not say:
+///
+/// - **grouping**: an `mrow` inside a row is its children, one of a single
+///   child is that child, and `mstyle`, `mpadded`, `maction` and `semantics` are
+///   what they show;
+/// - **what draws nothing**: `mspace`, `mphantom`, annotations, the invisible
+///   operators, an empty script, and the white space between elements and round
+///   a token's text;
+/// - **spelling**: an `mfenced` is the row of its fences and what they enclose;
+///   scripts set one after another on one base are one `mmultiscripts`, those
+///   at one height with nothing between them at the other one script, and a
+///   single pair of them after it an `msub`, an `msup` or an `msubsup`; limits
+///   that MathML moves beside their operator, where the formula is not
+///   displayed, are the scripts they are drawn as; `-` in an `mo` is the minus
+///   it is drawn as; a letter styled by `mathvariant` is the character that is
+///   that style; and one in the italic a lone letter is drawn in is the plain
+///   letter;
+/// - **attributes**, but for `display="block"`, `linethickness` where it is
+///   nothing, `accent` and `accentunder` where they are true,
+///   `mathvariant="normal"` on a lone letter that would be drawn italic, and
+///   `stretchy` where it says other than the operator dictionary does of the
+///   operator where it stands and that shows: where what a delimiter encloses,
+///   or the row another operator stands in, is taller than tokens and their
+///   scripts are.
+#[must_use]
+pub fn canonical(mathml: &str) -> Option<String> {
+    let outside = Standing {
+        form: Form::Infix,
+        displayed: false,
+    };
+    let mut out = String::new();
+    single(parse(mathml)?, outside).write(false, &mut out);
+    Some(out)
+}
+
+/// The element `mathml` is and everything in it.
+fn parse(mathml: &str) -> Option<MathElement> {
+    let source = Source::new(mathml.as_bytes()).ok()?;
+    let limits = Limits {
+        max_depth: MAX_MATH_DEPTH,
+        ..Limits::DEFAULT
+    };
+    let mut open: Vec<MathElement> = Vec::new();
+    let mut root = None;
+    for event in source.reader_with(&limits, Doctype::Refuse) {
+        match event.ok()? {
+            Event::Start(element) => open.push(MathElement {
+                name: element.local().to_owned(),
+                attributes: element
+                    .attributes()
+                    .iter()
+                    .filter(|attribute| attribute.namespace().is_none())
+                    .map(|attribute| (attribute.local().to_owned(), attribute.value().to_owned()))
+                    .collect(),
+                ..MathElement::default()
+            }),
+            // An element of another language in a token is the token's text.
+            Event::Text(text) | Event::Cdata(text) => {
+                let token = open.iter_mut().rev().find(|open| is_token(&open.name));
+                if let Some(token) = token {
+                    token.text.push_str(&text);
+                }
+            }
+            Event::End(_) => {
+                let done = open.pop()?;
+                match open.last_mut() {
+                    Some(parent) => parent.children.push(done),
+                    None => root = Some(done),
+                }
+            }
+            Event::Comment(_) | Event::Instruction { .. } => {}
+        }
+    }
+    root
+}
+
+/// What an element is told by where it stands.
+#[derive(Clone, Copy, Debug)]
+struct Standing {
+    /// The form of the operator it is, or is made on (MathML Core 3.2.4.2).
+    form: Form,
+    /// Whether the formula is displayed there (MathML Core 2.1.7).
+    displayed: bool,
+}
+
+impl Standing {
+    /// Where child `index` of the element `name` stands, that itself stands
+    /// here (MathML Core, appendix A).
+    fn inside(self, name: &str, index: usize) -> Standing {
+        let scripts = is_scripted(name);
+        Standing {
+            form: match index {
+                0 if scripts || name == "mfrac" => self.form,
+                _ if scripts => Form::Postfix,
+                _ => Form::Infix,
+            },
+            displayed: self.displayed
+                && match name {
+                    "mfrac" => false,
+                    "mroot" => index == 0,
+                    _ => !scripts || index == 0,
+                },
+        }
+    }
+}
+
+/// Whether the element `name` sets what follows its first child as scripts or
+/// limits of it.
+fn is_scripted(name: &str) -> bool {
+    matches!(
+        name,
+        "msub" | "msup" | "msubsup" | "munder" | "mover" | "munderover" | "mmultiscripts"
+    )
+}
+
+/// How many children the element `name` is defined for; one with any other
+/// number is laid out as a row (MathML Core 3.1.5.1).
+fn arity(name: &str) -> Option<usize> {
+    match name {
+        "mfrac" | "mroot" | "msub" | "msup" | "munder" | "mover" => Some(2),
+        "msubsup" | "munderover" => Some(3),
+        _ => None,
+    }
+}
+
+/// What `element` amounts to in the row it stands in: nothing, itself, or what
+/// it groups.
+fn reduce(mut element: MathElement, at: Standing) -> Vec<MathElement> {
+    let children = std::mem::take(&mut element.children);
+    let is_true = |name: &str| boolean(element.attribute(name)) == Some(true);
+    let display = element.is_displayed();
+    let displayed = match element.name.as_str() {
+        "math" => display,
+        "mtable" => false,
+        _ => at.displayed,
+    };
+    let at = Standing {
+        displayed: boolean(element.attribute("displaystyle")).unwrap_or(displayed),
+        ..at
+    };
+    let name = element.name.as_str();
+    if arity(name).is_some_and(|count| count != children.len()) {
+        return row(children, at);
+    }
+    match name {
+        "mrow" | "mstyle" | "mpadded" => row(children, at),
+        "semantics" | "maction" => {
+            let shown = children.into_iter().next();
+            shown.map_or_else(Vec::new, |shown| reduce(shown, at))
+        }
+        "mspace" | "mphantom" | "annotation" | "annotation-xml" | "maligngroup" | "malignmark" => {
+            Vec::new()
+        }
+        "mfenced" => row(fenced(&element, children), at),
+        name if is_token(name) => token(&element, at.form).into_iter().collect(),
+        "math" | "msqrt" | "mtd" | "menclose" | "merror" => {
+            let inside = Standing {
+                form: Form::Infix,
+                ..at
+            };
+            let whole = MathElement::holding(name, row(children, inside));
+            vec![if name == "math" && display {
+                whole.with("display", "block")
+            } else {
+                whole
+            }]
+        }
+        "msub" | "msup" | "msubsup" | "munder" | "mover" | "munderover" => {
+            let moved = !at.displayed && children.first().is_some_and(|base| moves(base, at.form));
+            let mut parts = children.into_iter().enumerate();
+            let base = parts.next().map(|(_, base)| single(base, at));
+            let base = base.unwrap_or_else(|| MathElement::holding("mrow", Vec::new()));
+            let mut slot = || {
+                let (index, script) = parts.next()?;
+                Some(single(script, at.inside(name, index))).filter(|script| !is_empty(script))
+            };
+            let low = if matches!(name, "msup" | "mover") {
+                None
+            } else {
+                slot()
+            };
+            let high = slot();
+            if name.starts_with("ms") || moved {
+                return vec![hung(base, vec![(low, high)], Vec::new())];
+            }
+            let accent = high.is_some() && is_true("accent");
+            let accent_under = low.is_some() && is_true("accentunder");
+            let mut whole = limited(base, low, high);
+            for (name, stated) in [("accent", accent), ("accentunder", accent_under)] {
+                if stated {
+                    whole = whole.with(name, "true");
+                }
+            }
+            vec![whole]
+        }
+        "mmultiscripts" => {
+            let count = children.len();
+            let divide = children
+                .iter()
+                .position(|child| child.name == "mprescripts");
+            let divide = divide.unwrap_or(count);
+            // A base, and its scripts two by two on each side.
+            if divide % 2 == 0 || (divide < count && (count - divide) % 2 == 0) {
+                return row(children, at);
+            }
+            let mut after = children;
+            let mut before = after.split_off(divide);
+            let scripts = after.split_off(1);
+            let base = after.pop().map(|base| single(base, at));
+            let base = base.unwrap_or_else(|| MathElement::holding("mrow", Vec::new()));
+            let pairs = |scripts: Vec<MathElement>| {
+                let scripts = scripts.into_iter().map(|script| {
+                    let script = single(script, at.inside(name, 1));
+                    Some(script).filter(|script| !is_empty(script))
+                });
+                paired(scripts)
+            };
+            let prescripts = before.split_off(before.len().min(1));
+            vec![hung(base, pairs(scripts), pairs(prescripts))]
+        }
+        _ => {
+            let bare = name == "mfrac"
+                && element
+                    .attribute("linethickness")
+                    .and_then(MathLength::read)
+                    .is_some_and(|thickness| thickness.resolve(1.0, 1.0) == 0.0);
+            let children = children.into_iter().enumerate();
+            let children = children
+                .map(|(index, child)| single(child, at.inside(name, index)))
+                .collect();
+            let whole = MathElement::holding(name, children);
+            vec![if bare {
+                whole.with("linethickness", "0")
+            } else {
+                whole
+            }]
+        }
+    }
+}
+
+/// Scripts, each `None` where its place is empty, two by two: a subscript and
+/// the superscript over it. What stands at one height one after another, with
+/// nothing at the other, is one row.
+fn paired(mut scripts: impl Iterator<Item = Option<MathElement>>) -> Vec<Pair> {
+    let mut pairs: Vec<Pair> = Vec::new();
+    while let Some(sub) = scripts.next() {
+        match (pairs.last_mut(), sub, scripts.next().flatten()) {
+            (_, None, None) => {}
+            (Some((Some(row), None)), Some(next), None)
+            | (Some((None, Some(row))), None, Some(next)) => append(row, next),
+            (_, sub, sup) => pairs.push((sub, sup)),
+        }
+    }
+    pairs
+}
+
+/// Puts `next`, in the canonical form, after what `row` is.
+fn append(row: &mut MathElement, next: MathElement) {
+    if row.name != "mrow" {
+        let first = std::mem::take(row);
+        *row = MathElement::holding("mrow", vec![first]);
+    }
+    if next.name == "mrow" {
+        row.children.extend(next.children);
+    } else {
+        row.children.push(next);
+    }
+}
+
+/// `element` where one is wanted: what it amounts to, in an `mrow` where that
+/// is nothing or several.
+fn single(element: MathElement, at: Standing) -> MathElement {
+    let mut found = reduce(element, at);
+    match found.pop() {
+        Some(only) if found.is_empty() => only,
+        last => {
+            found.extend(last);
+            MathElement::holding("mrow", found)
+        }
+    }
+}
+
+/// The elements side by side in a row that stands at `at`, each operator in
+/// the form its place gives it (MathML Core 3.2.4.2): the first of several is
+/// before what it is of, the last after it, and any other between its two
+/// sides, space not counted. A row of one is what that one is where the row
+/// stands.
+fn row(children: Vec<MathElement>, at: Standing) -> Vec<MathElement> {
+    let solid = |child: &MathElement| !is_space_like(child);
+    let first = children.iter().position(solid);
+    let last = children.iter().rposition(solid);
+    let children = children.into_iter().enumerate();
+    let mut row: Vec<MathElement> = children
+        .flat_map(|(index, child)| {
+            let form = if first == last {
+                at.form
+            } else if first == Some(index) {
+                Form::Prefix
+            } else if last == Some(index) {
+                Form::Postfix
+            } else {
+                Form::Infix
+            };
+            reduce(child, Standing { form, ..at })
+        })
+        .collect();
+    let idle = idle(&row);
+    for at in idle {
+        row[at].attributes.retain(|(name, _)| name != "stretchy");
+    }
+    row
+}
+
+/// The operators of a row that would be drawn alike whatever they state of
+/// stretching: a delimiter where nothing it encloses is taller than a line,
+/// any other operator where nothing in the row is, and one that stretches along
+/// the line, which a row asks of nothing.
+fn idle(row: &[MathElement]) -> Vec<usize> {
+    if !row
+        .iter()
+        .any(|element| element.attribute("stretchy").is_some())
+    {
+        return Vec::new();
+    }
+    // How many of those before each are taller than a line.
+    let mut tall = vec![0_usize];
+    for element in row {
+        tall.push(tall.last().copied().unwrap_or(0) + usize::from(is_tall(element)));
+    }
+    let level = tall.last() == Some(&0);
+    let mut idle = Vec::new();
+    let mut open: Vec<usize> = Vec::new();
+    for (at, element) in row.iter().enumerate() {
+        let Some(stated) = element.attribute("stretchy") else {
+            continue;
+        };
+        let fence = |form| entry(&element.text, form).is_some_and(|entry| entry.fence);
+        let along = element.text.chars().all(|c| axis(c) == StretchAxis::Inline);
+        let partner = open.last().copied().filter(|partner| {
+            fence(Form::Postfix) && (!fence(Form::Prefix) || row[*partner].text == element.text)
+        });
+        match partner.filter(|_| stated == "false") {
+            Some(partner) => {
+                open.pop();
+                if tall[partner + 1] == tall[at] {
+                    idle.extend([partner, at]);
+                }
+            }
+            None if level || along => idle.push(at),
+            None if stated == "false" && fence(Form::Prefix) => open.push(at),
+            None => {}
+        }
+    }
+    idle
+}
+
+/// Whether what an element holds is drawn taller than a line of tokens and
+/// their scripts.
+fn is_tall(element: &MathElement) -> bool {
+    match element.name.as_str() {
+        "msub" | "msup" | "msubsup" | "mmultiscripts" => {
+            element.children.first().is_some_and(is_tall)
+        }
+        "mrow" => element.children.iter().any(is_tall),
+        name => !is_token(name),
+    }
+}
+
+/// Whether an element is space to the operators beside it (MathML Core
+/// 3.2.5.1).
+fn is_space_like(element: &MathElement) -> bool {
+    match element.name.as_str() {
+        "mtext" | "mspace" | "maligngroup" | "malignmark" => true,
+        "mrow" | "mstyle" | "mpadded" | "mphantom" | "merror" => {
+            element.children.iter().all(is_space_like)
+        }
+        _ => false,
+    }
+}
+
+/// Whether an element is a place for a script with none in it.
+fn is_empty(element: &MathElement) -> bool {
+    matches!(element.name.as_str(), "none" | "mrow") && element.children.is_empty()
+}
+
+/// Whether limits on `base` are set as scripts where the formula is not
+/// displayed: whether the operator it is, or is made on, says so (MathML Core
+/// 3.4.4).
+fn moves(base: &MathElement, form: Form) -> bool {
+    let first = || base.children.first();
+    let on = match base.name.as_str() {
+        "mo" => {
+            let stated = base.attribute("form").and_then(Form::from_name);
+            let text = base.text.trim();
+            let entry = lookup(text, stated.unwrap_or(form), stated.is_some());
+            return boolean(base.attribute("movablelimits")).unwrap_or(entry.movablelimits);
+        }
+        "mrow" | "mstyle" | "mpadded" | "mphantom" | "merror" => {
+            let mut solid = base.children.iter().filter(|child| !is_space_like(child));
+            solid.next().filter(|_| solid.next().is_none())
+        }
+        "mfrac" | "semantics" | "maction" => first(),
+        name if is_scripted(name) => first(),
+        _ => None,
+    };
+    on.is_some_and(|on| moves(on, form))
+}
+
+/// A token as it is drawn; `None` where that is nothing.
+fn token(element: &MathElement, form: Form) -> Option<MathElement> {
+    let words: Vec<&str> = element.text.split_whitespace().collect();
+    let text = words.join(" ");
+    if text.is_empty() {
+        return None;
+    }
+    let variant = element.attribute("mathvariant").map(str::trim);
+    let text = match variant.and_then(Variant::from_name) {
+        Some(variant) => variant.of(&text),
+        None => text,
+    };
+    let name = element.name.as_str();
+    Some(match name {
+        "mi" => {
+            let normal = variant.is_some_and(|name| name.eq_ignore_ascii_case("normal"));
+            let token = MathElement::token(name, plain(&text));
+            if normal && letters::automatic(&text).is_some() {
+                token.with("mathvariant", "normal")
+            } else {
+                token
+            }
+        }
+        "mo" if text.chars().all(is_invisible_operator) => return None,
+        "mo" => {
+            let text = if text == "-" { "\u{2212}" } else { &text };
+            let stated = element.attribute("form").and_then(Form::from_name);
+            let entry = lookup(text, stated.unwrap_or(form), stated.is_some());
+            let stretchy = boolean(element.attribute("stretchy")).unwrap_or(entry.stretchy);
+            let token = MathElement::token(name, text);
+            if stretchy == entry.stretchy {
+                token
+            } else {
+                token.with("stretchy", if stretchy { "true" } else { "false" })
+            }
+        }
+        name => MathElement::token(name, text),
+    })
+}
+
+/// The text of an identifier: a lone letter in the italic it is drawn in for
+/// being alone as the plain letter, and any other as it is.
+pub(super) fn plain(text: &str) -> String {
+    let mut chars = text.chars();
+    match (chars.next().and_then(letters::plain), chars.next()) {
+        (Some((plain, Variant::Italic)), None) => plain.to_string(),
+        _ => text.to_owned(),
+    }
+}
+
+/// The row an `mfenced` is a way of writing (MathML 3 3.3.8.3): its fences
+/// round what it holds, and a separator between each two, the last of them
+/// again where there are more.
+fn fenced(element: &MathElement, children: Vec<MathElement>) -> Vec<MathElement> {
+    let stated = |name: &str, default: &str| -> Vec<char> {
+        let value = element.attribute(name).unwrap_or(default);
+        value.chars().filter(|c| !c.is_whitespace()).collect()
+    };
+    let fence = |name: &str, default: &str, form: &str| {
+        let text: String = stated(name, default).into_iter().collect();
+        MathElement::token("mo", text)
+            .with("form", form)
+            .with("stretchy", "true")
+    };
+    let separators = stated("separators", ",");
+    let mut out = vec![fence("open", "(", "prefix")];
+    for (index, child) in children.into_iter().enumerate() {
+        let separator = index
+            .checked_sub(1)
+            .and_then(|before| separators.get(before).or(separators.last()));
+        if let Some(separator) = separator {
+            out.push(MathElement::token("mo", *separator).with("form", "infix"));
+        }
+        out.push(child);
+    }
+    out.push(fence("close", ")", "postfix"));
+    out
+}
+
+/// A subscript and the superscript over it.
+pub(super) type Pair = (Option<MathElement>, Option<MathElement>);
+
+/// `base` with the pairs of scripts `after` it and `before` it, each side from
+/// the start of the line.
+pub(super) fn scripted(base: MathElement, mut after: Vec<Pair>, before: Vec<Pair>) -> MathElement {
+    after.retain(|(sub, sup)| sub.is_some() || sup.is_some());
+    if before.is_empty() && after.len() < 2 {
+        return match after.pop() {
+            Some((Some(sub), Some(sup))) => MathElement::holding("msubsup", vec![base, sub, sup]),
+            Some((Some(sub), None)) => MathElement::holding("msub", vec![base, sub]),
+            Some((None, Some(sup))) => MathElement::holding("msup", vec![base, sup]),
+            _ => base,
+        };
+    }
+    let divide = (!before.is_empty()).then(|| MathElement::holding("mprescripts", Vec::new()));
+    let slots = |pairs: Vec<Pair>| {
+        let slot =
+            |script: Option<MathElement>| script.unwrap_or_else(|| MathElement::token("none", ""));
+        pairs
+            .into_iter()
+            .flat_map(move |(sub, sup)| [slot(sub), slot(sup)])
+    };
+    let children = std::iter::once(base)
+        .chain(slots(after))
+        .chain(divide)
+        .chain(slots(before));
+    MathElement::holding("mmultiscripts", children.collect())
+}
+
+/// `base`, in the canonical form, with more pairs of scripts round those it has
+/// of its own.
+fn hung(mut base: MathElement, after: Vec<Pair>, before: Vec<Pair>) -> MathElement {
+    let own = base.name.clone();
+    if !matches!(own.as_str(), "msub" | "msup" | "msubsup" | "mmultiscripts") {
+        return scripted(base, after, before);
+    }
+    let mut children = std::mem::take(&mut base.children).into_iter();
+    let Some(base) = children.next() else {
+        return scripted(base, after, before);
+    };
+    let (mut inside, mut ahead) = (Vec::new(), Vec::new());
+    match own.as_str() {
+        "msub" => inside.push((children.next(), None)),
+        "msup" => inside.push((None, children.next())),
+        _ => {
+            let mut divided = false;
+            while let Some(sub) = children.next() {
+                if sub.name == "mprescripts" {
+                    divided = true;
+                    continue;
+                }
+                let filled =
+                    |script: Option<MathElement>| script.filter(|script| !is_empty(script));
+                let pair = (filled(Some(sub)), filled(children.next()));
+                if divided { &mut ahead } else { &mut inside }.push(pair);
+            }
+        }
+    }
+    inside.extend(after);
+    let mut outside = before;
+    outside.extend(ahead);
+    scripted(base, inside, outside)
+}
+
+/// `base` with what stands under it and over it.
+pub(super) fn limited(
+    base: MathElement,
+    under: Option<MathElement>,
+    over: Option<MathElement>,
+) -> MathElement {
+    match (under, over) {
+        (Some(under), Some(over)) => MathElement::holding("munderover", vec![base, under, over]),
+        (Some(under), None) => MathElement::holding("munder", vec![base, under]),
+        (None, Some(over)) => MathElement::holding("mover", vec![base, over]),
+        (None, None) => base,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The canonical form of a `math` element that holds `inside`, and of a
+    /// displayed one, without the element.
+    fn reduced(inside: &str) -> [String; 2] {
+        [
+            ("<math>", ""),
+            ("<math display=\"block\">", " display=\"block\""),
+        ]
+        .map(|(start, attribute)| {
+            let form = canonical(&format!("{start}{inside}</math>")).expect("well formed");
+            let whole = form
+                .strip_prefix(&format!("<math{attribute}>"))
+                .and_then(|rest| rest.strip_suffix("</math>"));
+            whole.unwrap_or_else(|| panic!("{form}")).to_owned()
+        })
+    }
+
+    /// Two ways to write what is drawn alike have one form.
+    #[test]
+    fn what_is_drawn_alike_reads_alike() {
+        for (written, form) in [
+            // Grouping, and what draws nothing.
+            (
+                "<mrow> <mi> x </mi><mrow><mo>+</mo><mstyle><mn>1</mn></mstyle></mrow></mrow>",
+                "<mi>x</mi><mo>+</mo><mn>1</mn>",
+            ),
+            (
+                "<msup><mrow><mi>x</mi></mrow><mn>2</mn></msup><mspace width=\"1em\"/>\
+                 <mphantom><mi>y</mi></mphantom><mi>f</mi><mo>&#x2061;</mo>",
+                "<msup><mi>x</mi><mn>2</mn></msup><mi>f</mi>",
+            ),
+            (
+                "<semantics><mi>x</mi><annotation encoding=\"t\">y</annotation></semantics>",
+                "<mi>x</mi>",
+            ),
+            // An element with too many children, or too few, is a row.
+            ("<msup><mi>x</mi></msup><mfrac><mi>a</mi></mfrac>", "<mi>x</mi><mi>a</mi>"),
+            // Characters.
+            ("<mo>-</mo><mn>1</mn>", "<mo>\u{2212}</mo><mn>1</mn>"),
+            (
+                "<mi mathvariant=\"bold\">x</mi><mi>\u{1D465}</mi><mi mathvariant=\"normal\">x</mi>\
+                 <mi mathvariant=\"normal\">sin</mi><mi mathvariant=\"double-struck\">R</mi>",
+                "<mi>\u{1D431}</mi><mi>x</mi><mi mathvariant=\"normal\">x</mi><mi>sin</mi>\
+                 <mi>\u{211D}</mi>",
+            ),
+            // Scripts on scripts are scripts on one base.
+            (
+                "<msub><msup><mi>x</mi><mn>2</mn></msup><mi>i</mi></msub>",
+                "<mmultiscripts><mi>x</mi><none/><mn>2</mn><mi>i</mi><none/></mmultiscripts>",
+            ),
+            (
+                "<mmultiscripts><mi>x</mi><mi>i</mi><none/><mi>j</mi><none/></mmultiscripts>",
+                "<msub><mi>x</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub>",
+            ),
+            (
+                "<mmultiscripts><mi>x</mi><mi>i</mi><none/><none/><mi>j</mi><mi>k</mi><none/>\
+                 </mmultiscripts>",
+                "<mmultiscripts><mi>x</mi><mi>i</mi><none/><none/><mi>j</mi><mi>k</mi><none/>\
+                 </mmultiscripts>",
+            ),
+            (
+                "<msup><mmultiscripts><mi>x</mi><mprescripts/><mi>a</mi><none/></mmultiscripts>\
+                 <mi>b</mi></msup><msubsup><mi>y</mi><mrow/><mn>2</mn></msubsup>",
+                "<mmultiscripts><mi>x</mi><none/><mi>b</mi><mprescripts/><mi>a</mi><none/>\
+                 </mmultiscripts><msup><mi>y</mi><mn>2</mn></msup>",
+            ),
+            // Fences, and what they say of stretching where it does not show.
+            (
+                "<mfenced open=\"[\" close=\")\" separators=\";,\"><mi>a</mi><mi>b</mi><mi>c</mi>\
+                 <mi>d</mi></mfenced>",
+                "<mo>[</mo><mi>a</mi><mo>;</mo><mi>b</mi><mo>,</mo><mi>c</mi><mo>,</mo>\
+                 <mi>d</mi><mo>)</mo>",
+            ),
+            (
+                "<mo stretchy=\"false\">(</mo><msup><mi>a</mi><mn>2</mn></msup>\
+                 <mo stretchy=\"false\">)</mo><mo stretchy=\"false\">\u{2192}</mo><mi>b</mi>",
+                "<mo>(</mo><msup><mi>a</mi><mn>2</mn></msup><mo>)</mo><mo>\u{2192}</mo><mi>b</mi>",
+            ),
+            (
+                "<mo stretchy=\"false\">(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac>\
+                 <mo stretchy=\"false\">)</mo><mo stretchy=\"false\">[</mo><mi>c</mi>\
+                 <mo stretchy=\"false\">]</mo>",
+                "<mo stretchy=\"false\">(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac>\
+                 <mo stretchy=\"false\">)</mo><mo>[</mo><mi>c</mi><mo>]</mo>",
+            ),
+            // What does show.
+            (
+                "<mfrac linethickness=\"0px\"><mi>n</mi><mi>k</mi></mfrac>\
+                 <mfrac linethickness=\"2px\"><mi>a</mi><mi>b</mi></mfrac>",
+                "<mfrac linethickness=\"0\"><mi>n</mi><mi>k</mi></mfrac>\
+                 <mfrac><mi>a</mi><mi>b</mi></mfrac>",
+            ),
+            (
+                "<mover accent=\"true\"><mi>v</mi><mo>\u{2192}</mo></mover>\
+                 <munder accentunder=\"false\"><mi>w</mi><mo>\u{2192}</mo></munder>",
+                "<mover accent=\"true\"><mi>v</mi><mo>\u{2192}</mo></mover>\
+                 <munder><mi>w</mi><mo>\u{2192}</mo></munder>",
+            ),
+        ] {
+            let [inline, displayed] = reduced(written);
+            assert_eq!(inline, form);
+            assert_eq!(displayed, form);
+            // The form is its own.
+            assert_eq!(reduced(form)[0], form);
+        }
+    }
+
+    /// Limits on an operator that moves them are its scripts where the formula
+    /// is not displayed, and in a fraction or a script of one that is.
+    #[test]
+    fn limits_that_move_are_scripts() {
+        let sum = "<munderover><mo>\u{2211}</mo><mi>i</mi><mi>n</mi></munderover>";
+        let scripts = "<msubsup><mo>\u{2211}</mo><mi>i</mi><mi>n</mi></msubsup>";
+        assert_eq!(reduced(sum), [scripts, sum]);
+        let within = |sum: &str| format!("<mfrac>{sum}<msup><mi>x</mi>{sum}</msup></mfrac>");
+        assert_eq!(reduced(&within(sum)), [within(scripts), within(scripts)]);
+        let stated = |style: &str, sum: &str| {
+            format!("<mstyle displaystyle=\"{style}\">{sum}</mstyle><mi>x</mi>")
+        };
+        let read = |sum: &str| format!("{sum}<mi>x</mi>");
+        assert_eq!(reduced(&stated("true", sum)), [read(sum), read(sum)]);
+        assert_eq!(
+            reduced(&stated("false", sum)),
+            [read(scripts), read(scripts)]
+        );
+        // `max` holds its own, and so does an operator told to.
+        for held in [
+            "<munder><mi>max</mi><mi>i</mi></munder>",
+            "<munder><mo>\u{222B}</mo><mi>i</mi></munder>",
+        ] {
+            assert_eq!(reduced(held), [held, held]);
+        }
+        let told = "<munder><mo movablelimits=\"false\">\u{2211}</mo><mi>i</mi></munder>";
+        let read = "<munder><mo>\u{2211}</mo><mi>i</mi></munder>";
+        assert_eq!(reduced(told), [read, read]);
+    }
+
+    /// Markup that is none, and markup deeper than is read, has no form.
+    #[test]
+    fn what_cannot_be_read_has_no_form() {
+        for markup in ["", "x", "<math>", "<math><mi>x</math>", "<math/><math/>"] {
+            assert_eq!(canonical(markup), None, "{markup}");
+        }
+        let nested = |rows: usize| {
+            let (start, end) = ("<msqrt>".repeat(rows), "</msqrt>".repeat(rows));
+            format!("<math>{start}<mi>x</mi>{end}</math>")
+        };
+        let deepest = nested(MAX_MATH_DEPTH - 2);
+        assert_eq!(canonical(&deepest), Some(deepest));
+        assert_eq!(canonical(&nested(MAX_MATH_DEPTH - 1)), None);
+    }
+
+    /// What would nest past the cap is its tokens, side by side.
+    #[test]
+    fn past_the_cap_an_element_is_its_tokens() {
+        let mut deep = false;
+        let mut nested = Nested {
+            element: MathElement::token("mi", "x"),
+            depth: 1,
+        };
+        let round = |nested: Nested, deep: &mut bool| {
+            let sibling = MathElement::token("mo", "+");
+            let whole = MathElement::holding("msqrt", vec![sibling, nested.element]);
+            Nested::round(whole, nested.depth, deep)
+        };
+        for depth in 2..MAX_MATH_DEPTH {
+            nested = round(nested, &mut deep);
+            assert_eq!((nested.depth, deep), (depth, false));
+        }
+        nested = round(nested, &mut deep);
+        assert_eq!((nested.depth, deep), (2, true));
+        assert_eq!(nested.element.name, "mrow");
+        assert_eq!(nested.element.children.len(), MAX_MATH_DEPTH);
+        let last = nested
+            .element
+            .children
+            .last()
+            .map(|last| last.text.as_str());
+        assert_eq!(last, Some("x"));
+    }
+
+    /// What XML cannot carry is left out of what is written, and what it
+    /// escapes is escaped.
+    #[test]
+    fn markup_is_written_as_xml_carries_it() {
+        let token = MathElement::token("mo", "a\u{0}<&\u{FFFF}").with("title", "\"<\u{8}");
+        let mut out = String::new();
+        MathElement::holding("math", vec![token, MathElement::token("none", "")])
+            .write(true, &mut out);
+        assert_eq!(
+            out,
+            "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">\
+             <mo title=\"&quot;&lt;\">a&lt;&amp;</mo><none/></math>"
+        );
+    }
+}

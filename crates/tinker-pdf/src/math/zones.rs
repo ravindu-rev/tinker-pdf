@@ -5,7 +5,8 @@
 //! is a relation between two units, or between a bar and the units beside it,
 //! stated in ems of the larger, and a zone is what the relations join that
 //! holds a seed: a character only mathematics is written with. A word is no
-//! part of one, unless a tall fence encloses it.
+//! part of one, unless a tall fence encloses it or it hangs on something as a
+//! script.
 //!
 //! The units are kept in cells of the page a seed's em wide, so a unit is
 //! compared with its neighbours alone and a page costs its glyphs. A page
@@ -31,21 +32,32 @@ const SMALLEST: f64 = 0.3;
 
 /// The widest space between an operator and an operand, in ems: a relation is
 /// spaced by five eighteenths, and a word space may stand beside it.
-const BY_OPERATOR: f64 = 0.55;
+pub(super) const BY_OPERATOR: f64 = 0.55;
 
 /// The widest between two operators, each with its own.
 const BETWEEN_OPERATORS: f64 = 0.6;
 
 /// The widest space between two operands with nothing between them, in ems: a
 /// thin space is a sixth, and a word space a quarter.
-const BY_OPERAND: f64 = 0.2;
+pub(super) const BY_OPERAND: f64 = 0.2;
 
 /// How far right of its base a script may start, in ems of the base.
-const AFTER_BASE: f64 = 0.34;
+pub(super) const AFTER_BASE: f64 = 0.34;
+
+/// How far over or under all of its base a script may stand for what hangs on
+/// it, in ems of the base.
+const BEYOND: f64 = 0.8;
+
+/// How far from the end of one index the next at the other height starts at
+/// most, in ems of their own.
+const STAGGERED: f64 = 0.25;
+
+/// The widest space between two words of one script, in ems.
+const WORD_SPACE: f64 = 0.4;
 
 /// How far apart two units' baselines may be and both be on one row, in ems,
 /// and how far a fraction's bar may be from the axis.
-const ON_BASELINE: f64 = 0.07;
+pub(super) const ON_BASELINE: f64 = 0.07;
 const ON_AXIS: f64 = 0.12;
 
 /// The furthest a fraction's numerator or denominator stands from its bar, in
@@ -76,7 +88,12 @@ const MAX_CELLS: i64 = 4096;
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Found {
     pub(super) units: Vec<usize>,
+    /// How each of the units stands, where the zone is not past the cap.
+    pub(super) places: Vec<Place>,
     pub(super) bars: Vec<usize>,
+    /// Whether something in it stands over or under something else, as a limit
+    /// or an accent does.
+    pub(super) stacked: bool,
     /// Whether it stands alone on its lines.
     pub(super) display: bool,
     /// Whether it is past the cap, and so not read.
@@ -96,29 +113,29 @@ pub(super) fn find(sheet: &Sheet) -> Vec<Found> {
 }
 
 /// Where a unit, or a fraction by its bar, stands on its row.
-#[derive(Clone, Copy, Debug)]
-struct Place {
-    kind: Kind,
-    from: f64,
-    to: f64,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Place {
+    pub(super) kind: Kind,
+    pub(super) from: f64,
+    pub(super) to: f64,
     /// The smallest and the largest size its row may be set at: its own; for
     /// a fraction, whose parts may be set a size down, up to twice theirs; and
     /// for what grows, which may be drawn by setting it larger or by stacking
     /// parts of any size, from that of what it stands beside to its height.
-    sizes: (f64, f64),
+    pub(super) sizes: (f64, f64),
     /// Its baseline; `None` for a fraction, which stands on the axis.
-    baseline: Option<f64>,
+    pub(super) baseline: Option<f64>,
     /// Where its mathematical axis is.
-    axis: f64,
+    pub(super) axis: f64,
     /// The foot and the top of its ink.
     span: (f64, f64),
     /// Whether it grows to the height of what it stands beside: a delimiter, a
     /// radical sign, a large operator. Its origin is then where its outline
     /// puts it.
-    grows: bool,
+    pub(super) grows: bool,
     /// Whether it is a radical sign, whose foot and top are those of what is
     /// under its bar and so may stand anywhere about the axis.
-    radical: bool,
+    pub(super) radical: bool,
     /// Whether it is of what follows it alone, as a sum or a quantifier is:
     /// an operand before it is a factor and not its other side.
     leads: bool,
@@ -126,7 +143,7 @@ struct Place {
 
 impl Place {
     /// `beside` is the size of what the unit stands beside.
-    fn of(sheet: &Sheet, unit: &Unit, beside: f64) -> Place {
+    pub(super) fn of(sheet: &Sheet, unit: &Unit, beside: f64) -> Place {
         let grows = grows(unit);
         Place {
             kind: unit.kind,
@@ -180,20 +197,40 @@ impl Place {
     }
 
     /// The em its scripts and limits are placed in.
-    fn em(&self) -> f64 {
+    pub(super) fn em(&self) -> f64 {
         self.sizes.1.min(1.5 * self.sizes.0)
+    }
+
+    /// The baseline of its row: its own, or, for what has none or one its outline
+    /// puts elsewhere, `rise` ems under its axis.
+    pub(super) fn line(&self, rise: f64) -> f64 {
+        match self.baseline {
+            Some(baseline) if !self.grows => baseline,
+            _ => self.axis - rise * self.sizes.0,
+        }
+    }
+
+    /// Its foot and its top for what hangs on it: those of a letter at least,
+    /// and a superscript stands on the top of what is tall where its face does
+    /// not have it lower.
+    pub(super) fn height(&self, rise: f64) -> (f64, f64) {
+        let (em, line) = (self.em(), self.line(rise));
+        (
+            self.span.0.min(line - 0.2 * em),
+            (self.span.1 + 0.15 * self.sizes.0).max(line + 0.8 * em),
+        )
     }
 
     /// Whether what is `size` large may be its script: smaller than its row,
     /// and as large as the parts of a fraction a delimiter encloses, which are
     /// a script's size themselves.
-    fn takes(&self, size: f64) -> bool {
+    pub(super) fn takes(&self, size: f64) -> bool {
         let largest = if self.kind.is_fence() { 1.05 } else { SCRIPT };
         size <= largest * self.sizes.0 && size >= SMALLEST * self.sizes.0
     }
 
     /// Whether it is drawn larger than the row it stands on would have it.
-    fn is_tall(&self) -> bool {
+    pub(super) fn is_tall(&self) -> bool {
         self.grows && self.sizes.1 > TALL * self.sizes.0
     }
 
@@ -209,9 +246,16 @@ impl Place {
 
     /// Whether the two stand on one row: on one baseline at one size, or the
     /// one what grows, centred on the other's axis.
-    fn is_on_row(&self, other: &Place) -> bool {
+    pub(super) fn is_on_row(&self, other: &Place) -> bool {
         let size = self.row_size(other);
-        if self.sizes.1.min(other.sizes.1) < SCRIPT * size {
+        // A delimiter is no smaller than its row, and says how large that is.
+        let fits = |fence: &Place, other: &Place| {
+            !(fence.kind.is_fence() || fence.radical) || other.sizes.1 >= SCRIPT * fence.sizes.0
+        };
+        if self.sizes.1.min(other.sizes.1) < SCRIPT * size
+            || !fits(self, other)
+            || !fits(other, self)
+        {
             return false;
         }
         let level = match (self.baseline, other.baseline) {
@@ -233,6 +277,58 @@ impl Place {
             }
     }
 
+    /// Whether the smaller `s` hangs on it as a script: beside it, on either
+    /// side, raised or lowered. A script stands as near what follows it, so this
+    /// joins it to that too.
+    fn holds(&self, s: &Place, rise: f64) -> bool {
+        self.is_against(s) && self.reach(s, rise) == Some(Reach::Within)
+    }
+
+    /// How far the smaller `s` is raised or lowered from its row; `None` where
+    /// that is on the row, too far from it, or no script by its size.
+    fn reach(&self, s: &Place, rise: f64) -> Option<Reach> {
+        let em = self.em();
+        let line = s.line(rise);
+        if !self.takes(s.sizes.0) || (!self.is_tall() && (line - self.line(rise)).abs() < 0.08 * em)
+        {
+            return None;
+        }
+        let (foot, top) = self.height(rise);
+        let over = (line - top).max(foot - (line + 0.45 * s.sizes.0));
+        if over <= 0.0 {
+            Some(Reach::Within)
+        } else {
+            (over <= BEYOND * em).then_some(Reach::Beyond)
+        }
+    }
+
+    /// Whether the box of all that `s` holds, `whole`, reaches it from where `s`
+    /// is raised or lowered to.
+    fn meets(&self, s: &Place, whole: Rect, rise: f64) -> bool {
+        let (foot, top) = self.height(rise);
+        if s.line(rise) > self.line(rise) {
+            whole.y0 <= top
+        } else {
+            whole.y1 >= foot
+        }
+    }
+
+    /// Whether `s` stands against it, as near as a script does.
+    fn is_against(&self, s: &Place) -> bool {
+        let em = self.em();
+        if s.middle() > self.middle() {
+            let gap = s.from - self.to;
+            self.kind != Kind::Open && gap >= -tuck(self) * em && gap <= AFTER_BASE * em
+        } else if self.kind == Kind::Close {
+            false
+        } else {
+            let gap = self.from - s.to;
+            let operand = self.kind.is_operand() || matches!(self.kind, Kind::Open | Kind::Either);
+            let widest = if operand { BY_OPERAND } else { BY_OPERATOR };
+            gap >= -0.25 * em && gap <= widest * em
+        }
+    }
+
     /// Whether `next`, on this one's row and `gap` after it, is of the same
     /// formula.
     fn is_beside(&self, next: &Place, gap: f64) -> bool {
@@ -251,45 +347,81 @@ impl Place {
     }
 }
 
+/// How far from its base's row what is raised or lowered stands.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Reach {
+    /// Beside the base.
+    Within,
+    /// Over all of it, or under.
+    Beyond,
+}
+
 /// How the units stand by one another, found before what is stacked is told
 /// from the lines of text it stands between.
 #[derive(Default)]
 struct Near {
     /// Whether each unit stands beside an operand or a fence on its row.
     level: Vec<bool>,
+    /// The units that stand beside one another on a row.
+    rows: Sets,
     /// What each unit is a script of.
     scripts: BTreeMap<usize, Vec<usize>>,
     /// Each unit that stands over or under another, with that one.
     stacked: Vec<(usize, usize)>,
+    /// Each unit that stands beside another as its script does, over or under
+    /// all of it, with that one.
+    beyond: Vec<(usize, usize)>,
+    /// Each unit that another as large stands after, raised or lowered from
+    /// it, with that one.
+    staggered: Vec<(usize, usize)>,
 }
 
-/// The page asked for more comparisons than its glyphs account for.
-struct Overrun;
+/// The page, or a formula of it, asked for more comparisons than its glyphs
+/// account for.
+#[derive(Debug)]
+pub(super) struct Overrun;
 
-/// Sets of units and bars, each with the box of all it holds.
-struct Groups {
-    parent: Vec<usize>,
-    boxes: Vec<Rect>,
-}
+/// Things that are joined to one another, each by the first it is joined to.
+#[derive(Default)]
+struct Sets(Vec<usize>);
 
-impl Groups {
+impl Sets {
     fn root(&mut self, mut at: usize) -> usize {
-        while self.parent[at] != at {
-            self.parent[at] = self.parent[self.parent[at]];
-            at = self.parent[at];
+        while self.0[at] != at {
+            self.0[at] = self.0[self.0[at]];
+            at = self.0[at];
         }
         at
     }
 
-    /// Joins the sets `a` and `b` are in; whether they were two.
-    fn join(&mut self, a: usize, b: usize) -> bool {
+    /// Joins the sets `a` and `b` are in; the roots they had, the one they have
+    /// now first, where they were two.
+    fn join(&mut self, a: usize, b: usize) -> Option<(usize, usize)> {
         let (a, b) = (self.root(a), self.root(b));
         let (first, second) = (a.min(b), a.max(b));
-        if first != second {
-            self.parent[second] = first;
+        self.0[second] = first;
+        (first != second).then_some((first, second))
+    }
+}
+
+/// Sets of units and bars, each with the box of all it holds.
+struct Groups {
+    sets: Sets,
+    boxes: Vec<Rect>,
+}
+
+impl Groups {
+    fn root(&mut self, at: usize) -> usize {
+        self.sets.root(at)
+    }
+
+    /// Joins the sets `a` and `b` are in; whether they were two.
+    fn join(&mut self, a: usize, b: usize) -> bool {
+        let joined = self.sets.join(a, b);
+        if let Some((first, second)) = joined {
             self.boxes[first] = self.boxes[first].union(self.boxes[second]);
         }
-        first != second
+        joined.is_some()
     }
 
     fn rect(&mut self, at: usize) -> Rect {
@@ -335,6 +467,8 @@ struct Zones<'a> {
     /// Whether each bar is part of a frame or of a ruled table, and so the
     /// edge of what stands beside it.
     ruled: Vec<bool>,
+    /// Whether each unit hangs over or under another.
+    stacked: Vec<bool>,
     /// The rules across the line that such a bar meets, by their places in
     /// [`Sheet::posts`].
     posts: Index,
@@ -377,10 +511,11 @@ impl<'a> Zones<'a> {
         Zones {
             sheet,
             groups: Groups {
-                parent: (0..count).collect(),
+                sets: Sets((0..count).collect()),
                 boxes,
             },
             ruled: vec![false; sheet.bars.len()],
+            stacked: vec![false; sheet.units.len()],
             posts: index(),
             places: vec![None; count],
             units,
@@ -429,6 +564,7 @@ impl<'a> Zones<'a> {
         }
         let mut near = Near {
             level: vec![false; self.sheet.units.len()],
+            rows: Sets((0..self.sheet.units.len()).collect()),
             ..Near::default()
         };
         for at in 0..self.sheet.units.len() {
@@ -436,10 +572,15 @@ impl<'a> Zones<'a> {
                 self.join_neighbours(at, &place, &mut near)?;
             }
         }
-        self.join_stacked(near)?;
+        self.join_staggered(&mut near)?;
+        self.join_beyond(&mut near)?;
+        self.join_parted(&mut near)?;
+        self.join_beyond(&mut near)?;
+        self.join_stacked(&mut near)?;
         self.join_radicals()?;
         self.join_bars()?;
         self.join_fences()?;
+        self.join_beyond(&mut near)?;
         // A script or a limit stands between two units of a row, so the space
         // between them is the space between all that hangs on the one and all
         // that hangs on the other.
@@ -447,8 +588,10 @@ impl<'a> Zones<'a> {
         Ok(())
     }
 
-    /// The size of what the delimiter or the radical sign at `at` encloses;
-    /// its own where that is nothing.
+    /// The size of the row the delimiter or the radical sign at `at` stands on:
+    /// that of what stands on its axis within its height, its own before any
+    /// other; or, where nothing does, as round a fraction, its own if something
+    /// else there has it, and the largest there is if not.
     fn size_beside(&mut self, at: usize) -> Result<f64, Overrun> {
         let unit = &self.sheet.units[at];
         let reach = |inside: bool| if inside { height(unit) } else { 0.0 };
@@ -457,7 +600,8 @@ impl<'a> Zones<'a> {
             x1: unit.to + reach(unit.kind != Kind::Close),
             ..unit.ink
         };
-        let mut found: f64 = 0.0;
+        let (mut level, mut largest): (f64, f64) = (0.0, 0.0);
+        let (mut own_level, mut own) = (false, false);
         for other in self.units_near(around)? {
             let next = &self.sheet.units[other];
             if !grows(next)
@@ -465,13 +609,19 @@ impl<'a> Zones<'a> {
                 && next.from < around.x1
                 && (unit.ink.y0..=unit.ink.y1).contains(&next.ink.mid_y())
             {
-                found = found.max(next.size);
+                let same = (next.size - unit.size).abs() <= 0.02 * unit.size;
+                own |= same;
+                largest = largest.max(next.size);
+                if (axis(self.sheet, next) - unit.ink.mid_y()).abs() <= ON_AXIS * next.size {
+                    own_level |= same;
+                    level = level.max(next.size);
+                }
             }
         }
-        Ok(if found > 0.0 {
-            found.min(height(unit))
-        } else {
+        Ok(if own_level || (level == 0.0 && (own || largest == 0.0)) {
             unit.size
+        } else {
+            (if level > 0.0 { level } else { largest }).min(height(unit))
         })
     }
 
@@ -492,40 +642,221 @@ impl<'a> Zones<'a> {
             y1: unit.ink.y1.max(unit.baseline + 0.8 * em) + BY_OPERATOR * em,
         };
         for other in self.units_near(around)? {
-            let Some(next) = self.places[other].filter(|_| other != at) else {
-                continue;
-            };
             let small = &self.sheet.units[other];
-            if self.walled(unit.ink, small.ink)? {
+            if other == at || self.walled(unit.ink, small.ink)? {
                 continue;
             }
+            let Some(next) = self.places[other] else {
+                let word = Place::of(self.sheet, small, small.size);
+                if (unit.kind.is_operand() || unit.kind == Kind::Close)
+                    && word.from > place.from
+                    && place.holds(&word, self.sheet.axis)
+                    && !place.is_on_row(&word)
+                {
+                    self.join_words(at, other)?;
+                }
+                continue;
+            };
             if next.middle() > place.middle()
                 && place.is_on_row(&next)
                 && place.is_beside(&next, next.from - place.to)
             {
                 near.level[at] |= next.kind.is_operand() || next.kind.is_fence();
                 near.level[other] |= place.kind.is_operand() || place.kind.is_fence();
+                near.rows.join(at, other);
                 self.groups.join(at, other);
             }
-            if is_script(small, unit, place) {
-                near.scripts.entry(other).or_default().push(at);
-                self.groups.join(at, other);
-            } else if is_limit(small, unit, place) || is_accent(small, unit) {
+            if is_staggered(unit, small) {
+                near.staggered.push((at, other));
+            }
+            let stacked = is_limit(small, unit, place) || is_accent(small, unit);
+            let script = place.reach(&next, self.sheet.axis);
+            let script = script.filter(|_| place.is_against(&next));
+            match script {
+                Some(Reach::Within) => {
+                    near.scripts.entry(other).or_default().push(at);
+                    self.groups.join(at, other);
+                }
+                Some(Reach::Beyond) => near.beyond.push((other, at)),
+                None => {}
+            }
+            // What starts where it ends, or ends where it starts, is beside it.
+            let along = (unit.from..=unit.to).contains(&small.ink.mid_x());
+            if stacked && (script.is_none() || along) {
                 near.stacked.push((other, at));
             }
         }
         Ok(())
     }
 
+    /// The word `word`, which hangs on the unit `base` as a script, with those
+    /// after it there. They have no place of their own on a row, so that no
+    /// formula goes on through them.
+    fn join_words(&mut self, base: usize, word: usize) -> Result<(), Overrun> {
+        let mut last = Some(word);
+        while let Some(at) = last.filter(|at| self.groups.join(base, *at)) {
+            let unit = &self.sheet.units[at];
+            let after = Rect {
+                x0: unit.to,
+                y0: unit.baseline,
+                x1: unit.to + WORD_SPACE * unit.size,
+                y1: unit.baseline + 0.5 * unit.size,
+            };
+            let goes_on = |next: &Unit| {
+                next.from > unit.from
+                    && (-0.1 * unit.size..=WORD_SPACE * unit.size).contains(&(next.from - unit.to))
+                    && (next.baseline - unit.baseline).abs() <= ON_BASELINE * unit.size
+                    && (next.size - unit.size).abs() <= 0.02 * unit.size
+            };
+            last = self
+                .units_near(after)?
+                .into_iter()
+                .filter(|next| goes_on(&self.sheet.units[*next]))
+                .min_by(|a, b| {
+                    let from = |at: &usize| self.sheet.units[*at].from;
+                    from(a).total_cmp(&from(b))
+                });
+        }
+        Ok(())
+    }
+
+    /// The indices that stand after one of another base's, raised where that
+    /// is lowered or lowered where it is raised, as a tensor's do: each hangs
+    /// on what the one before it does.
+    fn join_staggered(&mut self, near: &mut Near) -> Result<(), Overrun> {
+        let sheet = self.sheet;
+        crate::sort::by(&mut near.staggered, |a, b| {
+            let from = |(_, at): &(usize, usize)| sheet.units[*at].from;
+            from(a).total_cmp(&from(b))
+        });
+        for (before, at) in &near.staggered {
+            let bases = near.scripts.get(before).cloned().unwrap_or_default();
+            self.spend(bases.len())?;
+            for base in bases {
+                let places = self.places[base].zip(self.places[*at]);
+                let holds = places.is_some_and(|(on, next)| {
+                    next.from >= on.to && on.reach(&next, sheet.axis) == Some(Reach::Within)
+                });
+                if holds && self.groups.join(base, *at) {
+                    near.scripts.entry(*at).or_default().push(base);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The units that stand beside others as their scripts do, over or under
+    /// all of them, where what hangs on one of them reaches back. That may be
+    /// another of them.
+    fn join_beyond(&mut self, near: &mut Near) -> Result<(), Overrun> {
+        let mut left = usize::MAX;
+        while near.beyond.len() < left {
+            left = near.beyond.len();
+            self.spend(left)?;
+            near.beyond.retain(|(at, base)| {
+                let whole = self.groups.rect(*at);
+                let places = self.places[*at].zip(self.places[*base]);
+                let reaches =
+                    places.is_some_and(|(place, on)| on.meets(&place, whole, self.sheet.axis));
+                if reaches {
+                    self.groups.join(*at, *base);
+                    near.scripts.entry(*at).or_default().push(*base);
+                }
+                !reaches
+            });
+        }
+        Ok(())
+    }
+
+    /// The rows that are scripts of something, where what hangs on one stands
+    /// between the two: the superscript before the first letter of a subscript.
+    fn join_parted(&mut self, near: &mut Near) -> Result<(), Overrun> {
+        let sheet = self.sheet;
+        let mut rows: BTreeMap<usize, Vec<(usize, Place)>> = BTreeMap::new();
+        for at in 0..sheet.units.len() {
+            if let Some(place) = self.places[at] {
+                let row = rows.entry(near.rows.root(at)).or_default();
+                row.push((at, place));
+            }
+        }
+        let size = |row: &[(usize, Place)]| {
+            let sizes = row.iter().map(|(_, place)| place.sizes.0);
+            sizes.fold(0.0, f64::max)
+        };
+        let mut order: Vec<(f64, usize)> =
+            rows.iter().map(|(root, row)| (size(row), *root)).collect();
+        crate::sort::by(&mut order, |a, b| a.0.total_cmp(&b.0));
+        // The box of each row with all that hangs on it: what does is smaller.
+        let mut wholes: BTreeMap<usize, Rect> = BTreeMap::new();
+        for (size, root) in order {
+            let row = &rows[&root];
+            let own = row
+                .iter()
+                .fold(Rect::EMPTY, |own, (_, place)| own.union(place.extent()));
+            let whole = wholes.get(&root).map_or(own, |hung| own.union(*hung));
+            let first = row.iter().min_by(|a, b| a.1.from.total_cmp(&b.1.from));
+            let last = row.iter().max_by(|a, b| a.1.to.total_cmp(&b.1.to));
+            for (end, starts) in [(first, true), (last, false)] {
+                let Some((at, mut stands)) = end.copied() else {
+                    continue;
+                };
+                let edge = if starts { whole.x0 } else { whole.x1 };
+                let nearer = std::mem::replace(
+                    if starts {
+                        &mut stands.from
+                    } else {
+                        &mut stands.to
+                    },
+                    edge,
+                );
+                if (nearer - edge).abs() <= 0.1 * size {
+                    continue;
+                }
+                let around = Rect {
+                    x0: edge - size,
+                    x1: edge + size,
+                    ..whole
+                };
+                for other in self.units_near(around)? {
+                    let Some(base) = self.places[other] else {
+                        continue;
+                    };
+                    let holds = (base.middle() < stands.middle()) == starts
+                        && base.is_against(&stands)
+                        && base.reach(&stands, sheet.axis).is_some()
+                        && base.meets(&stands, whole, sheet.axis);
+                    if holds && !self.walled(base.extent(), stands.extent())? {
+                        near.scripts.entry(at).or_default().push(other);
+                        self.groups.join(at, other);
+                    }
+                }
+            }
+            for (at, _) in row {
+                for base in near.scripts.get(at).into_iter().flatten() {
+                    let hung = wholes.entry(near.rows.root(*base)).or_insert(Rect::EMPTY);
+                    *hung = hung.union(whole);
+                }
+            }
+        }
+        Ok(())
+    }
+
     /// What stands over or under a unit as its limit or its accent. Lines of
-    /// text stand over one another as well: what is a script on the one line
-    /// is no limit of the other, nor is what a fraction there divides, and an
-    /// arrow between two operands of the one is not drawn over the other.
-    fn join_stacked(&mut self, near: Near) -> Result<(), Overrun> {
-        for (at, base) in near.stacked {
+    /// text stand over one another as well: what is a script on the one line,
+    /// or stands on the row of one, is no limit of the other, nor is what a
+    /// fraction there divides, and an arrow between two operands of the one is
+    /// not drawn over the other.
+    fn join_stacked(&mut self, near: &mut Near) -> Result<(), Overrun> {
+        let mut scripts: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (at, bases) in &near.scripts {
+            let row = scripts.entry(near.rows.root(*at)).or_default();
+            row.extend_from_slice(bases);
+        }
+        for (at, base) in std::mem::take(&mut near.stacked) {
             let (unit, on) = (&self.sheet.units[at], &self.sheet.units[base]);
             let on_line = near.level[at] && entry(&unit.text, Form::Infix).is_some();
-            let bases = near.scripts.get(&at).map_or(&[][..], Vec::as_slice);
+            let bases = scripts.get(&near.rows.root(at));
+            let bases = bases.map_or(&[][..], Vec::as_slice);
             self.spend(bases.len())?;
             let place = self.places[base];
             let elsewhere = bases.iter().any(|other| {
@@ -537,6 +868,7 @@ impl<'a> Zones<'a> {
                 continue;
             }
             self.groups.join(base, at);
+            self.stacked[at] = true;
         }
         Ok(())
     }
@@ -992,6 +1324,7 @@ impl<'a> Zones<'a> {
     /// Joins the sets that stand beside each other on a row, the space
     /// between them measured from all that each holds; whether any were.
     fn join_rows(&mut self) -> Result<bool, Overrun> {
+        self.spend(self.places.len())?;
         let mut sets: BTreeMap<usize, Vec<Place>> = BTreeMap::new();
         let mut homes: Vec<usize> = Vec::with_capacity(self.places.len());
         for at in 0..self.places.len() {
@@ -1055,7 +1388,7 @@ impl<'a> Zones<'a> {
     /// The sets that are formulas, in the order the page reads them.
     fn take(&mut self) -> Vec<Found> {
         let mut sets: BTreeMap<usize, Found> = BTreeMap::new();
-        for at in 0..self.groups.parent.len() {
+        for at in 0..self.groups.boxes.len() {
             let set = sets.entry(self.groups.root(at)).or_default();
             match at.checked_sub(self.sheet.units.len()) {
                 Some(bar) => set.bars.push(bar),
@@ -1078,6 +1411,15 @@ impl<'a> Zones<'a> {
                 if !self.is_formula(&set.units) {
                     continue;
                 }
+            }
+            set.stacked = set.units.iter().any(|at| self.stacked[*at]);
+            if !set.refused {
+                let placed = set.units.iter().map(|at| {
+                    let unit = &self.sheet.units[*at];
+                    // A word between two fences has no place of its own.
+                    self.places[*at].unwrap_or_else(|| Place::of(self.sheet, unit, unit.size))
+                });
+                set.places = placed.collect();
             }
             found.push(set);
         }
@@ -1181,7 +1523,7 @@ impl<'a> Zones<'a> {
             .filter_map(of)
             .any(|(base, on)| {
                 !on.is_on_row(&place)
-                    && (is_script(unit, base, &on)
+                    && (on.holds(&place, sheet.axis)
                         || is_limit(unit, base, &on)
                         || is_accent(unit, base))
             });
@@ -1303,7 +1645,7 @@ fn axis(sheet: &Sheet, unit: &Unit) -> f64 {
 
 /// How far into its base a script may start, in ems: an operator such as an
 /// integral leans over its lower limit.
-fn tuck(base: &Place) -> f64 {
+pub(super) fn tuck(base: &Place) -> f64 {
     if base.kind == Kind::Operator || base.is_tall() {
         0.6
     } else {
@@ -1311,41 +1653,20 @@ fn tuck(base: &Place) -> f64 {
     }
 }
 
-/// Whether the smaller `s` hangs on `base`, which stands at `place`, as a
-/// script: beside it, on either side, raised or lowered. A script stands as
-/// near what follows it, so this joins it to that too.
-fn is_script(s: &Unit, base: &Unit, place: &Place) -> bool {
-    let em = place.em();
-    if !place.takes(s.size) {
-        return false;
-    }
-    if !place.is_tall() && (s.baseline - base.baseline).abs() < 0.08 * em {
-        return false;
-    }
-    let bottom = base.ink.y0.min(base.baseline - 0.2 * em);
-    let top = base.ink.y1.max(base.baseline + 0.8 * em);
-    if s.baseline > top || s.baseline + 0.45 * s.size < bottom {
-        return false;
-    }
-    if s.from + s.to > base.from + base.to {
-        let gap = s.from - base.to;
-        base.kind != Kind::Open && gap >= -tuck(place) * em && gap <= AFTER_BASE * em
-    } else if base.kind == Kind::Close {
-        false
-    } else {
-        let gap = base.from - s.to;
-        let widest = if base.kind.is_operand() || matches!(base.kind, Kind::Open | Kind::Either) {
-            BY_OPERAND
-        } else {
-            BY_OPERATOR
-        };
-        gap >= -0.25 * em && gap <= widest * em
-    }
+/// Whether `next` stands right after `s`, as large and raised or lowered from
+/// it, as one index of a tensor after another does.
+fn is_staggered(s: &Unit, next: &Unit) -> bool {
+    let em = s.size.max(next.size);
+    (s.size - next.size).abs() <= 0.05 * em
+        && next.from > s.from
+        && (next.from - s.to).abs() <= STAGGERED * em
+        && (0.15 * em..=1.6 * em).contains(&(next.baseline - s.baseline).abs())
 }
 
 /// Whether the smaller `s` stands over or under `base`, which stands at
-/// `place`, as a limit does. A large operator and a named function hold theirs
-/// furthest off, an arrow and an equals sign nearer.
+/// `place`, as a limit does: the middle of the narrower within the other. A
+/// large operator and a named function hold theirs furthest off, an arrow and
+/// an equals sign nearer.
 fn is_limit(s: &Unit, base: &Unit, place: &Place) -> bool {
     let em = place.em();
     if base.kind.is_fence() || !place.takes(s.size) {
@@ -1367,9 +1688,12 @@ fn is_limit(s: &Unit, base: &Unit, place: &Place) -> bool {
         x1: base.to.max(base.ink.x1),
         ..base.ink
     };
+    let centred = (base.from..=base.to).contains(&s.ink.mid_x())
+        || (s.from..=s.to).contains(&base.ink.mid_x());
     (-0.1 * em..=furthest * em).contains(&gap)
         && s.ink.shared_x(advance) > 0.0
-        && (s.ink.mid_x() - base.ink.mid_x()).abs() <= off_centre * em
+        && (off_centre == f64::INFINITY
+            || (centred && (s.ink.mid_x() - base.ink.mid_x()).abs() <= off_centre * em))
 }
 
 /// Which side of its base a mark is drawn on.
@@ -1490,6 +1814,7 @@ mod tests {
             text: text.to_owned(),
             kind,
             seed: text.chars().any(|c| u32::from(c) > 0xFF),
+            style: None,
             from,
             to: from + wide,
             ink: Rect {
@@ -1638,6 +1963,121 @@ mod tests {
         }
         let difference = vec![number("7", 0.0), minus(7.0), number("5", 16.0)];
         assert_eq!(zones(&sheet(difference, vec![], vec![])), ["7 \u{2212} 5"]);
+    }
+
+    /// Words set as a script are their base's, and so is what follows them on
+    /// the base's row; a word on the row is the sentence's.
+    #[test]
+    fn words_are_a_script_and_no_operand() {
+        let word = |text, from, baseline| unit(text, Kind::Prose, from, 9.0, baseline, 6.0);
+        let row = |scripts: Vec<Unit>| {
+            let mut units = vec![unit("\u{1D438}", Kind::Letter, 0.0, 7.0, 0.0, EM)];
+            units.extend(scripts);
+            units.push(unit("\u{2264}", Kind::Operator, 30.0, 7.0, 0.0, EM));
+            units.push(letter("y", 40.0, 0.0, EM));
+            sheet(units, vec![], vec![])
+        };
+        let lowered = row(vec![word("not", 7.2, -2.0), word("in", 17.7, -2.0)]);
+        assert_eq!(zones(&lowered), ["\u{1D438} not in \u{2264} y"]);
+        let level = row(vec![word("not", 7.2, 0.0), word("in", 17.7, 0.0)]);
+        assert_eq!(zones(&level), ["\u{1D438}"]);
+    }
+
+    /// An index further from its base than a script stands is that of the base
+    /// of the index before it, where it starts at that one's end on the other
+    /// side of the row.
+    #[test]
+    fn a_staggered_index_is_of_the_first_ones_base() {
+        let indices = |second: f64| {
+            sheet(
+                vec![
+                    unit("\u{1D447}", Kind::Letter, 0.0, 7.0, 0.0, EM),
+                    unit("abcd", Kind::Letter, 7.2, 12.0, 4.0, 6.0),
+                    letter("e", 19.2, second, 6.0),
+                ],
+                vec![],
+                vec![],
+            )
+        };
+        assert_eq!(zones(&indices(-2.0)), ["\u{1D447} abcd e"]);
+        // One that is on neither side is not.
+        assert_eq!(zones(&indices(0.3)), ["\u{1D447} abcd"]);
+    }
+
+    /// A script that stands over all of its base is joined to it by what hangs
+    /// on the script and reaches back, and by nothing else.
+    #[test]
+    fn a_script_over_its_base_is_joined_by_its_own() {
+        let raised = |index: bool| {
+            let mut units = vec![
+                unit("\u{1D465}", Kind::Letter, 0.0, 5.0, 0.0, EM),
+                letter("y", 5.0, 9.6, 6.0),
+            ];
+            if index {
+                units.push(letter("j", 8.0, 7.0, 4.0));
+            }
+            sheet(units, vec![], vec![])
+        };
+        assert_eq!(zones(&raised(false)), ["\u{1D465}"]);
+        assert_eq!(zones(&raised(true)), ["\u{1D465} y j"]);
+    }
+
+    /// What hangs on a script before it or after it parts it from its base, and
+    /// it is measured from there.
+    #[test]
+    fn a_script_is_measured_from_what_hangs_on_it() {
+        let nested = |index: bool| {
+            let mut units = vec![
+                unit("\u{1D44A}", Kind::Letter, 0.0, 9.0, 0.0, EM),
+                letter("b", 15.2, -4.0, 7.0),
+            ];
+            if index {
+                units.push(unit("a", Kind::Letter, 9.1, 6.0, -0.2, 5.0));
+            }
+            sheet(units, vec![], vec![])
+        };
+        assert_eq!(zones(&nested(false)), ["\u{1D44A}"]);
+        assert_eq!(zones(&nested(true)), ["\u{1D44A} b a"]);
+    }
+
+    /// Script by script, an index comes to stand under an operator or a name
+    /// that is no part of its own row: it starts where that ends.
+    #[test]
+    fn what_starts_where_a_name_ends_is_no_limit_of_it() {
+        let after = |from: f64| {
+            let units = vec![
+                unit("max", Kind::Function, 0.0, 20.0, 0.0, EM),
+                unit("\u{1D458}", Kind::Letter, from, 4.0, -8.0, 7.0),
+            ];
+            find(&sheet(units, vec![], vec![]))
+        };
+        assert!(after(8.0).iter().any(|found| found.stacked));
+        assert!(!after(19.99).iter().any(|found| found.stacked));
+    }
+
+    /// A delimiter drawn at the size of what it encloses is that large, though
+    /// a larger letter beside it is centred where it is; one drawn larger is as
+    /// large as what stands on its axis.
+    #[test]
+    fn a_delimiter_is_as_large_as_its_own_row() {
+        let size_of = |units: Vec<Unit>| {
+            let sheet = sheet(units, vec![], vec![]);
+            let size = Zones::new(&sheet).size_beside(0);
+            size.expect("in budget")
+        };
+        let natural = vec![
+            unit("(", Kind::Open, 0.0, 2.0, 0.0, 6.0),
+            letter("p", 2.0, 0.0, 6.0),
+            // Centred a tenth of its size from the delimiter.
+            letter("\u{1D453}", 5.0, -2.0, 12.0),
+        ];
+        assert_eq!(size_of(natural), 6.0);
+        let scaled = vec![
+            unit("(", Kind::Open, 0.0, 4.0, 0.0, 20.0),
+            letter("p", 4.0, 4.5, 10.0),
+            letter("j", 9.0, 2.5, 7.0),
+        ];
+        assert_eq!(size_of(scaled), 10.0);
     }
 
     /// A search costs what it finds and is refused past its budget.

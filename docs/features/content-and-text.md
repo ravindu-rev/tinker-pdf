@@ -2829,27 +2829,40 @@ MathML namespace, is `MathSource::Stated` and holds the characters that element
 claims; every other is `MathSource::Inferred`, read from what the page draws, and
 `MathOptions::hide_structure` reads them all so.
 
+Its `tree` is the formula as Presentation MathML, a `MathElement` of a name,
+attributes and either text or children from its `math` down, and
+`MathZone::mathml()` the same as markup. A stated formula's is what its elements
+state. An inferred one's is built from the glyphs' sizes and places: its tokens,
+each letter in the style of its face; the scripts that hang on them, after a base
+or before it, one over the other, and scripts of scripts; and what a delimiter and
+its partner enclose. A formula that holds a bar, a radical, a limit or an accent,
+or more than one row, has no `tree`. `math::canonical` writes MathML in a form that
+is the same for two formulas drawn alike, and names what it leaves out to do so.
+
 An inferred zone starts at a character only mathematics is written with — a letter
 of the Mathematical Alphanumeric Symbols, a character with Unicode's `Math`
 property outside Basic Latin and Latin-1, a delimiter built of parts — or at
 what a face with an OpenType `MATH` table draws, where the page sets no prose in
 that face. It holds what touches that character as a formula's glyphs touch: on
 its row, as a script, a limit or an accent, over and under a bar, under a
-radical's, and between two tall fences, words among them there alone. It stops at
-a word and at a ruled table's lines. So `x = 1 + 2` in a text face, a footnote's
-mark, `−5 °C` and a price are no formula, and neither is one whose letters are
-upright and that holds nothing but what prose uses: the page does not say that it
-is one. A page's formulas are read whichever quarter turn they stand at, and in a
-standard face the file does not embed as in one it does, whose bars are rules of
-any weight.
+radical's, and between two tall fences. Words are part of it between those fences
+and as a script; elsewhere it stops at one, and at a ruled table's lines. So
+`x = 1 + 2` in a text face, a footnote's mark, `−5 °C` and a price are no formula,
+and neither is one whose letters are upright and that holds nothing but what prose
+uses: the page does not say that it is one. A page's formulas are read whichever
+quarter turn they stand at, and in a standard face the file does not embed as in
+one it does, whose bars are rules of any weight.
 
 `math_extraction.rs`'s `zones_are_found_on_generated_formulas` lays formulas out
 from their MathML, displayed and in a sentence, and reads each back with the
 structure hidden as the characters of its own element and no other, and reads
 none on a page of prose, of footnote marks, of measures and of `x = 1 + 2`.
-Beside it, a formula turned a quarter, delimiters stacked of a symbol face's
-parts, formulas in the cells of a ruled table, a face with a `MATH` table that
-draws plain letters, and a tagged page answered from its tree.
+`scripts_read_back_to_their_mathml` holds the tree of each, and of every way
+scripts nest three deep, to the MathML it was laid out from, with a mathematics
+face and in the standard ones. Beside them, scripts at TeX's sizes and heights, a
+formula turned a quarter, delimiters stacked of a symbol face's parts, formulas in
+the cells of a ruled table, a face with a `MATH` table that draws plain letters, a
+tagged page answered from its tree and a formula two pages draw.
 
 ### The structured-text model
 
@@ -3330,6 +3343,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | More than 16 384 images on a page whose regions are asked for | `InferenceWarning::TooManyImages { images }`, beside `MAX_TABLE_RULES` | the cap the interpretation holds a page's rules and fills to; past it no image is placed rather than an arbitrary first part, and the page says how many it drew | [design](../design/reading-order.md) |
 | More than 16 384 paths on a page whose model is asked for | `ModelWarning::TooManyVectorBlocks { drawn }`, beside `MAX_VECTOR_BLOCKS` | each painted path is a block the model holds and the rules among them are compared for merging; past the cap the page keeps no block rather than a first part of them, says how many it painted, and its text is read as ever | [design](../design/structured-text.md) |
 | A formula of more than 4 096 glyphs and bars, and the whole of the mathematics on a page that heaps its glyphs on one another | `MathWarning::ZoneTooLarge { glyphs }`, beside `MAX_MATH_GLYPHS` | reading a formula compares its parts with one another, so what one costs grows with the square of its glyphs; the zone is answered with its box and its characters and is not read | [design](../design/math-extraction.md) |
+| What nests deeper than 128 elements in a formula, its `math` the first | `MathWarning::NestedTooDeep`, beside `MAX_MATH_DEPTH` | whoever reads the elements goes down them, so a page would say how much stack that takes; what nests deeper is its tokens side by side | [design](../design/math-extraction.md) |
 | A formula on a page some of whose rules were not read: more than `MAX_TABLE_RULES`, or under a clip that is no rectangle | `MathWarning::RulesUnread { rules }`, on each inferred zone of the page | a fraction whose bar is one of them reads as two lines, so the page says how many it lacks (ruling 10) | [design](../design/math-extraction.md) |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string — or an attribute a namespace owns that is an array, a dictionary or null | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
 | More than 2^20 `/A`, `/Headers` and `/AF` entries across one structure tree (`MAX_STRUCTURE_VALUES`) | `StructureWarning::ValuesCapped`, once | a per-array cap does not bound them: one array shared by reference among every element is read once per element, 2^38 entries from a file of kilobytes (`shared_header_and_file_arrays_are_retained_within_one_budget`, `a_shared_attribute_array_is_visited_within_the_walks_values_budget`); every element is still read | ruling 1 |

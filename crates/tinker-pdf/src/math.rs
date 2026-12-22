@@ -20,11 +20,20 @@
 //! It is an inference from geometry, labelled as one
 //! ([`MathSource::Inferred`]), and is never made of a formula the page's
 //! structure tree states.
+//!
+//! # Trees
+//!
+//! A zone's [`MathZone::tree`] is the formula as Presentation MathML, and
+//! [`MathZone::mathml`] its markup. For an inferred zone it is what the glyphs'
+//! sizes and places say: tokens, the rows they stand on, the scripts that hang
+//! on them. [`canonical`] is the form in which such a reading is compared with
+//! the markup a formula was written in.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use tinker_pdf_content::{Quad, TextChar, TextPage, TextPosition};
+use tinker_pdf_font::base14::Standard14;
 use tinker_pdf_font::math_table::MathTable;
 use tinker_pdf_font::Sfnt;
 
@@ -33,9 +42,13 @@ use crate::observe::{read_inked, Inked};
 use crate::structure::{self, StructElement, StructKid};
 use crate::Page;
 
+mod element;
+mod stated;
+mod tree;
 mod units;
 mod zones;
 
+pub use element::{canonical, MathElement};
 use units::Stated;
 
 /// The most glyphs, bars among them, a formula is read from.
@@ -52,6 +65,20 @@ use units::Stated;
 /// byte. Past the cap the zone is reported and not read
 /// ([`MathWarning::ZoneTooLarge`]).
 pub const MAX_MATH_GLYPHS: usize = 1 << 12;
+
+/// The deepest a formula's elements nest, its `math` element the first of them.
+///
+/// | | elements |
+/// | --- | --- |
+/// | The deepest any fixture in this repository goes: the one built to pass it | 128 |
+/// | A continued fraction twenty levels deep, an `mfrac` and an `mrow` each | 41 |
+/// | A script of a script of a script, in a matrix in fences | 12 |
+/// | **This cap** | **128** |
+///
+/// Whoever reads the elements goes down them, so how deep they go is how much of
+/// a stack a page may ask for. What nests deeper is answered as its tokens side
+/// by side, and the zone says so ([`MathWarning::NestedTooDeep`]).
+pub const MAX_MATH_DEPTH: usize = 128;
 
 /// How [`crate::Page::math`] reads the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,8 +115,23 @@ pub struct MathZone {
     pub chars: Vec<TextPosition>,
     /// Where it comes from.
     pub source: MathSource,
+    /// The formula as Presentation MathML: its `math` element. `None` where it
+    /// was refused, and for one inferred that holds a bar, a radical, a limit or
+    /// an accent, or more than one row.
+    pub tree: Option<MathElement>,
     /// What reading it had to tolerate.
     pub warnings: Vec<MathWarning>,
+}
+
+impl MathZone {
+    /// The formula written as Presentation MathML: a `math` element with its
+    /// namespace. `None` where [`MathZone::tree`] is.
+    #[must_use]
+    pub fn mathml(&self) -> Option<String> {
+        let mut out = String::new();
+        self.tree.as_ref()?.write(true, &mut out);
+        Some(out)
+    }
 }
 
 /// What reading a formula had to tolerate, or would not do (ruling 10).
@@ -103,6 +145,9 @@ pub enum MathWarning {
         /// How many it holds.
         glyphs: usize,
     },
+    /// Some of it nests deeper than [`MAX_MATH_DEPTH`], and is answered as its
+    /// tokens side by side.
+    NestedTooDeep,
     /// The page draws rules that were not read: more of them than
     /// [`crate::tables::MAX_TABLE_RULES`], or some under a clip that is no
     /// rectangle. A fraction whose bar is one of them reads as two lines.
@@ -137,7 +182,7 @@ impl Page {
         });
         for sheet in &sheets {
             for found in zones::find(sheet) {
-                zones.push(inferred(sheet, &found, inked.bars_unread));
+                zones.push(inferred(sheet, found, inked.bars_unread));
             }
         }
         crate::sort::by(&mut zones, |a, b| a.chars.first().cmp(&b.chars.first()));
@@ -154,7 +199,9 @@ impl Page {
                 return;
             };
             let stated = found.entry(Arc::clone(name)).or_default();
-            stated.leans |= crate::fonts::states_italic(&self.doc, dict);
+            stated.style.leans |= crate::fonts::states_italic(&self.doc, dict);
+            stated.style.bold |= crate::fonts::states_bold(&self.doc, dict);
+            stated.symbol = Standard14::from_base_font(name) == Some(Standard14::Symbol);
             if let Some(program) = font.program {
                 stated.table |= *programs.entry(program.stream).or_insert_with(|| {
                     self.doc
@@ -169,42 +216,47 @@ impl Page {
     }
 
     /// The formulas the structure tree states on this page: each `Formula`
-    /// element that holds a `math` element of the MathML namespace and draws
-    /// something here.
+    /// element that holds a `math` element of the MathML namespace, is in no
+    /// other, and draws something here.
     fn stated_math(&self, inked: &Inked) -> Vec<MathZone> {
         let Some(tree) = structure::bind(&self.doc) else {
             return Vec::new();
         };
-        let formulas: Vec<(&StructElement, &StructElement)> = tree
-            .elements()
-            .into_iter()
-            .filter(|element| element.standard_type == "Formula")
-            .filter_map(|element| Some((element, math_of(element)?)))
-            .collect();
+        let mut formulas: Vec<(&StructElement, &StructElement)> = Vec::new();
+        let mut left: Vec<&StructKid> = tree.kids.iter().rev().collect();
+        while let Some(kid) = left.pop() {
+            let StructKid::Element(element) = kid else {
+                continue;
+            };
+            match math_of(element) {
+                Some(math) if element.standard_type == "Formula" => formulas.push((element, math)),
+                _ => left.extend(element.kids.iter().rev()),
+            }
+        }
         if formulas.is_empty() {
             return Vec::new();
         }
-        let elements: Vec<&StructElement> = formulas.iter().map(|(element, _)| *element).collect();
-        let claimed = tree.claimed_places(&elements, self.index(), &inked.text);
+        let mut claims = tree.claims(self.index(), &inked.text);
         formulas
-            .iter()
-            .zip(claimed)
-            .filter_map(|((_, math), mut chars)| {
+            .into_iter()
+            .filter_map(|(formula, math)| {
+                let stated::Statement {
+                    math,
+                    mut chars,
+                    deep,
+                } = stated::read(formula, math, &inked.text, &mut claims);
                 chars.retain(|at| {
                     char_at(&inked.text, *at).is_some_and(|c| !c.text.trim().is_empty())
                 });
+                crate::sort::ascending(&mut chars);
                 let quad = enclosing(&inked.text, &inked.boxes, &chars)?;
-                let display = math
-                    .namespace_attributes
-                    .iter()
-                    .find_map(|attributes| attributes.get("display"))
-                    .is_some_and(|display| display.eq_ignore_ascii_case("block"));
                 Some(MathZone {
-                    display,
+                    display: math.is_displayed(),
                     quad,
                     chars,
                     source: MathSource::Stated,
-                    warnings: Vec::new(),
+                    tree: Some(math),
+                    warnings: Vec::from_iter(deep.then_some(MathWarning::NestedTooDeep)),
                 })
             })
             .collect()
@@ -266,7 +318,7 @@ fn enclosing(
 }
 
 /// A zone found on `sheet`, as the page has it.
-fn inferred(sheet: &units::Sheet, found: &zones::Found, rules: usize) -> MathZone {
+fn inferred(sheet: &units::Sheet, mut found: zones::Found, rules: usize) -> MathZone {
     let mut chars: Vec<TextPosition> = found
         .units
         .iter()
@@ -278,11 +330,21 @@ fn inferred(sheet: &units::Sheet, found: &zones::Found, rules: usize) -> MathZon
     let ink = units
         .chain(bars)
         .fold(units::Rect::EMPTY, units::Rect::union);
+    let mut reading = tree::Reading::default();
+    if !found.refused {
+        match tree::read(sheet, &found) {
+            Ok(read) => reading = read,
+            Err(zones::Overrun) => found.refused = true,
+        }
+    }
     let mut warnings = Vec::new();
     if found.refused {
         warnings.push(MathWarning::ZoneTooLarge {
             glyphs: chars.len() + found.bars.len(),
         });
+    }
+    if reading.deep {
+        warnings.push(MathWarning::NestedTooDeep);
     }
     if rules > 0 {
         warnings.push(MathWarning::RulesUnread { rules });
@@ -292,6 +354,14 @@ fn inferred(sheet: &units::Sheet, found: &zones::Found, rules: usize) -> MathZon
         quad: sheet.turn.on_page(ink),
         chars,
         source: MathSource::Inferred,
+        tree: reading.row.map(|row| {
+            let math = MathElement::holding("math", row);
+            if found.display {
+                math.with("display", "block")
+            } else {
+                math
+            }
+        }),
         warnings,
     }
 }

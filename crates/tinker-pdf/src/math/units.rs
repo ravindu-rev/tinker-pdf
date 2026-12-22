@@ -217,6 +217,8 @@ pub(super) struct Unit {
     pub(super) kind: Kind,
     /// Whether it says there is mathematics here.
     pub(super) seed: bool,
+    /// The style of the face it is set in, where that says one.
+    pub(super) style: Option<Style>,
     /// Where its advance starts and ends.
     pub(super) from: f64,
     pub(super) to: f64,
@@ -261,13 +263,22 @@ pub(super) struct Sheet {
     pub(super) axis: f64,
 }
 
+/// The style a face's letters are drawn in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Style {
+    pub(super) leans: bool,
+    pub(super) bold: bool,
+}
+
 /// What a page's font dictionaries say of a face.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Stated {
     /// Its program holds a `MATH` table.
     pub(super) table: bool,
-    /// It is an italic.
-    pub(super) leans: bool,
+    pub(super) style: Style,
+    /// It is the standard Symbol face, whose letters are the Greek ones and
+    /// have no other style there.
+    pub(super) symbol: bool,
 }
 
 /// The page, sorted into the ways its characters stand, without the ones of
@@ -318,7 +329,7 @@ pub(super) fn sheets(
             }
             What::Styled => {
                 face.letters += 1;
-                face.styled = true;
+                face.styled |= token.text().chars().any(is_alphanumeric_symbol);
             }
             _ => {}
         }
@@ -343,7 +354,8 @@ struct Face {
     /// [`LONGEST_PRODUCT`].
     words: usize,
     names: usize,
-    /// Whether it draws a letter of the Mathematical Alphanumeric Symbols.
+    /// Whether it draws a letter of the Mathematical Alphanumeric Symbols, and
+    /// so its plain letters for words.
     styled: bool,
     stated: Stated,
 }
@@ -359,10 +371,12 @@ impl Face {
     }
 
     /// Whether the page draws the letters of its formulas in it, as the plain
-    /// letters they are: an italic whose letters stand alone more often than
-    /// in words.
-    fn is_italic(self) -> bool {
-        self.stated.leans && !self.is_mathematical() && self.names <= self.letters
+    /// letters they are: an italic, or the standard Symbol face, whose letters
+    /// stand alone more often than in words.
+    fn has_letters(self) -> bool {
+        (self.stated.style.leans || self.stated.symbol)
+            && !self.is_mathematical()
+            && self.names <= self.letters
     }
 }
 
@@ -385,9 +399,9 @@ struct Glyph {
     what: What,
     font: Option<Arc<str>>,
     text: String,
-    /// Whether the page writes it as a raised or a lowered character, which
-    /// prose does too.
-    script: bool,
+    /// Whether it is a character only mathematics is written with, and not one
+    /// the page writes raised or lowered, which prose does too.
+    evident: bool,
     /// Whether it is one character several glyphs draw: a delimiter built of
     /// parts, by what the page states over them.
     built: bool,
@@ -579,7 +593,7 @@ impl Writer<'_> {
             at,
             what,
             font: c.font.clone(),
-            script: script.is_some(),
+            evident: script.is_none() && c.text.chars().chain(text.chars()).any(is_evidence),
             built: !one,
             text,
             from: em.x0,
@@ -618,7 +632,7 @@ fn is_digit(c: char) -> bool {
 /// names the Adobe Glyph List reads as another: a Greek letter as the sign
 /// named for it, an angle bracket as its older twin, and the parts of a tall
 /// delimiter as characters of its own private use.
-fn mathematical(text: &str) -> String {
+pub(super) fn mathematical(text: &str) -> String {
     let mut chars = text.chars();
     let (Some(only), None) = (chars.next(), chars.next()) else {
         return text.to_owned();
@@ -629,6 +643,7 @@ fn mathematical(text: &str) -> String {
     match only {
         '\u{00B5}' => '\u{03BC}',
         '\u{2126}' => '\u{03A9}',
+        '\u{2206}' => '\u{0394}',
         '\u{2329}' => '\u{27E8}',
         '\u{232A}' => '\u{27E9}',
         '\u{F8E6}' => '\u{23D0}',
@@ -680,6 +695,14 @@ fn is_styled(c: char) -> bool {
     letters::plain(c).is_some() || (u32::from(c) > 0xFF && c.is_alphabetic() && unicode::is_math(c))
 }
 
+/// Whether `c` is one of the Mathematical Alphanumeric Symbols, or the italic
+/// `h` their block leaves out: a letter that is itself in the style a formula
+/// sets an identifier in. A face draws the ones Unicode encoded before them,
+/// `ℓ` and `ℵ`, beside plain letters too.
+fn is_alphanumeric_symbol(c: char) -> bool {
+    matches!(c, '\u{1D400}'..='\u{1D7FF}' | '\u{210E}')
+}
+
 /// Whether a letter by itself is one an identifier is written with.
 fn is_latin_or_greek(c: char) -> bool {
     matches!(c,
@@ -699,10 +722,14 @@ pub(super) fn is_function(text: &str) -> bool {
 
 /// What `text` is in a formula where the operator dictionary lists it.
 /// Quotation marks, bullets and the signs prose writes for a word are left to
-/// prose though the dictionary holds them.
+/// prose though the dictionary holds them, and the daggers it does not are
+/// operators.
 fn operator(text: &str) -> Option<Kind> {
     if matches!(text, "," | ";" | ":" | "." | "?") {
         return Some(Kind::Punct);
+    }
+    if matches!(text, "\u{2020}" | "\u{2021}") {
+        return Some(Kind::Operator);
     }
     if text
         .chars()
@@ -751,7 +778,7 @@ fn is_piece(c: char) -> bool {
 fn unit(token: &Token, face: Face) -> Option<Unit> {
     let first = token.glyphs.first()?;
     let text = token.text();
-    let word = face.is_mathematical() || face.is_italic();
+    let word = face.is_mathematical() || face.has_letters();
     let kind = match token.what() {
         What::Digits => Kind::Number,
         What::Styled => Kind::Letter,
@@ -771,10 +798,7 @@ fn unit(token: &Token, face: Face) -> Option<Unit> {
             None => Kind::Prose,
         },
     };
-    let seed = token
-        .glyphs
-        .iter()
-        .any(|glyph| !glyph.script && glyph.text.chars().any(is_evidence))
+    let seed = token.glyphs.iter().any(|glyph| glyph.evident)
         || (first.built && kind.is_fence())
         || (face.is_mathematical()
             && face.stated.table
@@ -796,6 +820,7 @@ fn unit(token: &Token, face: Face) -> Option<Unit> {
         text,
         kind,
         seed,
+        style: (!face.stated.symbol).then_some(face.stated.style),
     })
 }
 
@@ -812,7 +837,7 @@ fn sheet(
         let face = faces.get(&token.font()).copied().unwrap_or_default();
         let line = token.line;
         let product = token.what() == What::Letters
-            && face.is_italic()
+            && face.has_letters()
             && !is_function(&token.text())
             && token
                 .text()

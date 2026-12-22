@@ -39,6 +39,16 @@
 //! a form until the count passes what is kept — and its yardsticks are the
 //! drawing of each path at an object's cost.
 //!
+//! *Amended, a formula's tree (FT-34.3).* **One more row, `MAX_MATH_DEPTH`,
+//! how deep a formula's elements nest.** A page nests scripts and delimiters
+//! as deep as its glyphs go, and whoever reads the elements goes down them, so
+//! their depth is how much of a stack a page may ask for. What nests past the
+//! cap is answered as its tokens side by side, `MathWarning::NestedTooDeep`.
+//! Its `fixtures` is the cap — the firing test encloses a formula in nineteen
+//! hundred pairs of parentheses, and what is answered goes no deeper than it —
+//! its comic column a zero, a comic page being one image, and its
+//! fixed-document and book columns a continued fraction twenty levels deep.
+//!
 //! *Amended, mathematics read off a page (FT-34.2).* **One more row,
 //! `MAX_MATH_GLYPHS`, the glyphs one formula is read from.** Reading a formula
 //! compares its parts with one another, so what one costs grows with the
@@ -758,6 +768,7 @@ use tinker_pdf::xps::{
 };
 use tinker_pdf::MAX_DOCUMENT_WORDS;
 use tinker_pdf::MAX_EDIT_DISTANCE;
+use tinker_pdf::MAX_MATH_DEPTH;
 use tinker_pdf::MAX_MATH_GLYPHS;
 use tinker_pdf::MAX_PROXIMITY;
 use tinker_pdf::MAX_VECTOR_BLOCKS;
@@ -953,6 +964,8 @@ const THREE_D_MESH_TESTS: &str = include_str!("../../tinker-pdf-3d/src/clod/test
 const THREE_D_PICTURE_TESTS: &str = include_str!("../../tinker-pdf-3d/src/raster/tests.rs");
 /// The cap on what one formula is read from, declared beside its reading and
 /// fired by its suite.
+/// The caps on what one formula is read from and how deep what is read goes,
+/// declared beside its reading and fired by its suite.
 const MATH: &str = include_str!("../src/math.rs");
 const MATH_EXTRACTION_TESTS: &str = include_str!("math_extraction.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
@@ -3820,6 +3833,30 @@ fn ledger() -> Vec<Bound> {
                 MATH_EXTRACTION_TESTS,
             ),
         },
+        Bound {
+            name: "MAX_MATH_DEPTH",
+            cap: MAX_MATH_DEPTH as u128,
+            published: "128",
+            // The firing test nests nineteen hundred pairs of delimiters, and
+            // what is answered for them goes as deep as the cap; every other
+            // formula of the fixtures nests a handful.
+            fixtures: MAX_MATH_DEPTH as u128,
+            // A comic page is one image and shows no glyph.
+            comic: 0,
+            // A continued fraction twenty levels deep, an `mfrac` and an
+            // `mrow` each, in its `math`.
+            document: 2 * 20 + 1,
+            book: 2 * 20 + 1,
+            // A pair of delimiters is an `mrow` round what they enclose.
+            reachable: MAX_MATH_GLYPHS as u128 / 2,
+            reachable_because: "a formula of `MAX_MATH_GLYPHS` glyphs, half of them delimiters \
+                                that open and half the ones that close, an `mrow` each pair",
+            declared_in: MATH,
+            fires_in: (
+                "a_formula_nested_past_its_depth_says_so",
+                MATH_EXTRACTION_TESTS,
+            ),
+        },
     ]
 }
 
@@ -3930,8 +3967,8 @@ fn segment_size() -> u128 {
 /// `MAX_OBJECT_BYTES` and `MAX_REPLACED_BYTES`; and 3D artwork adds
 /// `MAX_INSTANCES`, `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`, and pictures
 /// of it `MAX_DRAWN_SAMPLES`; and the mathematics read off a page adds
-/// `MAX_MATH_GLYPHS`. All **one hundred and three** are here, and a bound
-/// added without a row fails this.
+/// `MAX_MATH_GLYPHS` and `MAX_MATH_DEPTH`. All **one hundred and four** are
+/// here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -4041,6 +4078,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_DECODE_STEPS",
             "MAX_DRAWN_SAMPLES",
             "MAX_MATH_GLYPHS",
+            "MAX_MATH_DEPTH",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4146,7 +4184,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 103, "the ledger is one hundred and three rows");
+    assert_eq!(measured, 104, "the ledger is one hundred and four rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4180,8 +4218,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        103,
-        "the ledger is one hundred and three rows"
+        104,
+        "the ledger is one hundred and four rows"
     );
 }
 

@@ -1096,12 +1096,12 @@ fn read_value(
 // ---- XFDF ---------------------------------------------------------------
 
 /// Whether XML 1.0 can carry `c` at all (2.2 `Char`).
-fn xml_char(c: char) -> bool {
+pub(crate) fn xml_char(c: char) -> bool {
     !matches!(c, '\u{0}'..='\u{8}' | '\u{B}' | '\u{C}' | '\u{E}'..='\u{1F}' | '\u{FFFE}' | '\u{FFFF}')
 }
 
 /// Escapes text for element content, or for a double-quoted attribute.
-fn escape_xml(out: &mut String, text: &str, attribute: bool) {
+pub(crate) fn escape_xml(out: &mut String, text: &str, attribute: bool) {
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),

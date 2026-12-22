@@ -94,8 +94,9 @@ Two kinds of face make a run of letters something else than a word of prose:
   which the page draws letters of the Mathematical Alphanumeric Symbols, and
   whose letters stand alone at least as often as in words. Its words are a
   formula's. A page that sets its prose in such a face is a page of prose.
-- an **italic** one, by its name, its flags or its `/ItalicAngle`, whose runs of
-  more than three letters are no more than its letters alone. It is the face a
+- an **italic** one, by its name, its flags or its `/ItalicAngle`, or the
+  standard Symbol face, whose letters are the Greek ones: one whose runs of more
+  than three letters are no more than its letters alone. It is the face a
   formula's letters are drawn in where the file has no styled letters, so a run
   of up to three is as many letters and a longer one a name.
 
@@ -122,7 +123,10 @@ beside.
 | Relation | Holds where |
 | --- | --- |
 | Beside, on one row | the baselines agree to 0.07 em, or what grows covers the other's axis; and the gap is no more than 0.55 em beside an operator, 0.6 em between two and 0.2 em between two operands |
-| Script | the smaller is at most 0.86 and at least 0.3 of its base's size, raised or lowered, and starts within 0.34 em of its base's end, or ends as near before its start; nothing is the script after a delimiter that opens or before one that closes |
+| Script | the smaller is at most 0.86 and at least 0.3 of its base's size, and at most that of its row where the base is a delimiter; its baseline is 0.08 em off the base's at least, no higher than the base's top and its middle no lower than the base's foot, a letter's of each at the least; and it starts within 0.34 em of the base's end, or ends before its start as near as an operand or an operator stands. Nothing is the script after a delimiter that opens or before one that closes |
+| Script by its own | a script that stands over or under all of its base, by up to 0.8 em, or parted from it by what hangs on its own first or last glyph, is measured from the box of all that hangs on it |
+| Index after index | one as large starts at the end of a script, within 0.25 em of its own, on the other side of the base's row: it hangs on the same base, as a tensor's indices do |
+| Words | a word hangs on an operand or a delimiter that closes as its script, with those after it on its line no more than 0.4 em apart; no formula goes on through them |
 | Limit | the smaller stands over or under its base: within 0.45 em of a large operator or a function's name, 0.35 em of what stretches along the line, and 0.3 em of anything else, on whose middle it is centred |
 | Accent | a mark, a brace, an arrow or a line stands over or under its base within 0.35 em, on the side its character is drawn on |
 | Radical | a bar starts at the top of a radical sign: everything between the bar and the sign's foot, and what is smaller over the sign's hook |
@@ -133,12 +137,13 @@ A gap on a row is measured last, between all that the one side holds and all tha
 the other does, so that a limit wider than its sum parts nothing.
 
 What a line of text sets over another is told from what a formula stacks: what is
-a script on another row, or stands against the bar of a fraction its base is no
-part of, is no limit, and an arrow between two operands of its own row is no
-accent. A bar that meets a rule across the line, or goes on into another bar, is
-the edge of a frame or a ruled table, and nothing joins across it. A set of units
-with a seed and no operand is no formula, and neither are numbers with their
-signs, their units and their fractions alone, `−5 °C` and `5′ 10″`.
+a script on another row or stands on the row of one, starts where its base ends,
+or stands against the bar of a fraction its base is no part of, is no limit, and
+an arrow between two operands of its own row is no accent. A bar that meets a rule
+across the line, or goes on into another bar, is the edge of a frame or a ruled
+table, and nothing joins across it. A set of units with a seed and no operand is
+no formula, and neither are numbers with their signs, their units and their
+fractions alone, `−5 °C` and `5′ 10″`.
 
 A zone is **displayed** where nothing but formulas stands within 1.5 em of its
 ends on the lines it stands on, so an equation with its number at the margin is
@@ -161,14 +166,50 @@ letters are upright and that holds nothing only mathematics uses is not found.
 
 ### The tree (FT-34.3 to FT-34.5)
 
-Every threshold is in ems of the **base size**, the size of the zone's largest
-run on its main baseline, and is stated against the OpenType `MATH` table's
-constants a math layout sets by — the scale-down of a script and of a script's
-script, the shifts of scripts and limits, the gaps of a fraction — so that a
-face setting its constants anywhere in their published ranges reads alike. The
-tree is built from the outside in: fences and grids first, then fractions,
-radicals and large operators, then scripts, then tokens.
+A zone's `tree` is its `math` element, a `MathElement` of a name, attributes and
+either text or children. Every threshold it is read by is in ems of what a
+relation's base is set at, and wide enough round the OpenType `MATH` table's
+published constants and TeX's own (the scale-down of a script and of a script's
+script, their shifts, the gaps of a fraction) that a page set by either reads.
 
+What stands on a row is an **atom**: a token, or what has been read as one thing
+already.
+
+- **Tokens** (FT-34.3): a number is an `mn`; what the operator dictionary lists,
+  a delimiter and a sentence's punctuation an `mo`; a letter, a function's name
+  and a mathematical character that is no operator an `mi`; words an `mtext`,
+  those side by side one, with a space where the page has one. A letter is the
+  character MathML Core draws it as: one in an italic face, or an italic
+  Mathematical Alphanumeric one, the plain letter; one in a bold face its bold
+  character; one in an upright face the letter with `mathvariant="normal"`; and
+  any other alphanumeric — script, fraktur, double-struck — itself.
+- **Scripts** (FT-34.3): the atoms are taken by size, those within a twentieth of
+  each other as one, the smallest first, so that a script holds its own scripts
+  by the time it is hung on its base, and what hangs on nothing is the formula's
+  own row. Atoms of one size on one line no more than an em of theirs apart are
+  one script, unless what stands in a space between two of them tells them
+  apart: a larger atom that the second is a script of, or, where no operator
+  explains the space, one of their size that ends there on the other side of the
+  base. The script hangs on the atom it stands nearest, after it or before it as
+  the zone's relation has it, where the distance is measured from the base with
+  what hangs on it already, and is taken as longer: before a base (0.3 em) than
+  after one, for most scripts are the one's they follow; on an operator (0.2 em)
+  than on an operand; where the formula has a size between the two (0.4 em), for
+  each script is one size smaller than its base; and by half of what it is raised
+  or lowered other than a face has it. What is level with a script that hangs on
+  a base already hangs there however far off it is, since the two sides of a base
+  are lowered together. A base's scripts are `msub`, `msup` or, one over the
+  other, `msubsup`; more pairs of them, and those before it, an `mmultiscripts`.
+- **Rows** (FT-34.3): a delimiter, its partner and what stands between them are an
+  `mrow`, and scripts after the partner hang on all of it. Partners are found as
+  they are nested; a bar, which may open and may close, closes where an operand
+  stands before it and the last delimiter open is the same, and opens otherwise,
+  or where an odd number of the same follow it at its depth and it stands against
+  what comes next, as the third of `|a||b|` does. Two delimiters that their
+  content reaches 0.15 em past state `stretchy="false"`: they did not grow.
+- **Depth** (FT-34.3): elements nest to `MAX_MATH_DEPTH`, 128, the `math` element
+  among them, on any stack, for a reader goes down them. What nests past it is
+  its tokens side by side, and the zone says so (`MathWarning::NestedTooDeep`).
 - **Stretched fences** (FT-34.5): a delimiter — `(` `)` `[` `]` `{` `}` `|` `‖`
   `⟨` `⟩` `⌊` `⌋` `⌈` `⌉` — whose glyph box is taller than 1.2 em, or that is
   built of assembly pieces stacked on one vertical, is a stretchy `mo` around
@@ -193,20 +234,9 @@ radicals and large operators, then scripts, then tokens.
   size, with content centred under or over it within half an em of its centre
   line, is an `munder`, `mover` or `munderover`; with content after it, raised
   or lowered, it takes scripts as any base does.
-- **Scripts** (FT-34.3): a run starting within a third of an em after its base
-  ends, set at no more than 0.85 times its base's size, whose baseline is at
-  least 0.2 em above the base's is a superscript, and one at least 0.1 em below
-  a subscript; a superscript and a subscript of one base that overlap
-  horizontally are an `msubsup`. A script's own scripts are read the same way
-  against its size, so nesting is read to any depth. A prescript, before its
-  base, is an `mmultiscripts`.
-- **Tokens** (FT-34.3): a run of digits, with a decimal point between digits,
-  is an `mn`; a character the operator dictionary lists is an `mo`; a letter is
-  an `mi`, a single italic Mathematical Alphanumeric letter written as the
-  plain letter MathML Core's automatic italic would draw it as, and any other
-  alphanumeric — bold, script, fraktur, double-struck — kept as its character;
-  an upright function name is one `mi`; a run of words in a text face is an
-  `mtext`. Consecutive siblings are an `mrow`.
+
+A zone that holds a bar, a radical sign, a limit or an accent, or that is more
+than one row, has no tree.
 
 The **operator dictionary** is CD-04.3's, vendored under its licence for the
 layout, and read here: one table for drawing and reading, so the two cannot
@@ -214,11 +244,17 @@ disagree about what an operator is.
 
 ### The writings (FT-34.6)
 
-`MathZone::mathml()` writes Presentation MathML: `<math
-xmlns="http://www.w3.org/1998/Math/MathML" display="block|inline">` and the
-elements above, MathML Core's subset of MathML 3, attributes only where the
-reading decided them (`stretchy="true"` on a fence, `linethickness="0"` on a
-fraction stacked with no rule), text escaped as XML 1.0 escapes it (§2.4).
+`MathZone::mathml()` writes the tree: `<math
+xmlns="http://www.w3.org/1998/Math/MathML">` and the elements above, MathML
+Core's subset of MathML 3, with `display="block"` where the zone is displayed.
+Attributes are written only where the reading decided them:
+`mathvariant="normal"` on an upright letter, `stretchy` on a delimiter
+(`"true"` for one that grew, `"false"` for one its content outgrew),
+`linethickness="0"` on a fraction stacked with no rule. Text is escaped as XML 1.0
+escapes it (§2.4). A formula the structure states is written as its elements
+state it: each with its attributes in the MathML namespace, its text what the
+page draws of it or its `/ActualText`; an element of another namespace is an
+`mrow` of what it holds, and one that other pages draw all of is left to them.
 
 `MathZone::latex()` writes the same tree as LaTeX, a mathematics-mode string,
 `\[ … \]` for a displayed zone and `\( … \)` for an inline one, by a mapping
@@ -234,21 +270,34 @@ in text (`\ { } $ & # ^ _ % ~`) are escaped.
 ### The known answers, and the canonical form
 
 The fixtures are CD-04's: formulas laid out by this engine from known MathML,
-in a book, an HTML document or a Markdown file, with the math face CD-04.2
-commits as test data. Both the known MathML and the read-back are compared in a
-**canonical form**, `math::canonical`: an `mrow` of one child replaced by that
-child, an `mrow` nested in an `mrow` flattened, white space between elements
-dropped, a token's text trimmed, attributes other than `display`, `stretchy`
-and `linethickness` dropped, and a single italic letter in an `mi` written as
-its plain letter. The form is stated so that what the comparison forgives is
-named: the inferred grouping of an operator's operands is not on the page and
-is not compared.
+in an HTML document, with the math face CD-04.2 commits as test data and with
+the standard faces. The known MathML and the one read back are compared in a
+**canonical form**, `math::canonical`, in which two formulas that are drawn alike
+read alike. What it leaves out is what a page does not say, and is named here so
+that what the comparison forgives is:
+
+- **grouping**: an `mrow` in a row is its children, one of a single child that
+  child, and `mstyle`, `mpadded`, `maction` and `semantics` what they show;
+- **what draws nothing**: `mspace`, `mphantom`, annotations, the invisible
+  operators, an empty script, and white space round a token's text;
+- **spelling**: an `mfenced` is its fences and what they enclose; scripts set one
+  after another on one base are one `mmultiscripts`, those at one height with
+  nothing between them at the other one script; limits that MathML moves beside
+  their operator where the formula is not displayed are the scripts they are
+  drawn as (MathML Core 3.2.4.3 and 2.1.7); `-` in an `mo` is `−`; a letter
+  `mathvariant` styles is the character of that style, and an italic one, drawn as
+  a lone letter is, the plain letter;
+- **attributes**, but for `display="block"`, `linethickness` where it is nothing,
+  `accent` and `accentunder` where they are true, `mathvariant="normal"` on a lone
+  letter, and `stretchy` where it says other than the operator dictionary does and
+  that shows: where what a delimiter encloses, or the row another operator stands
+  in, holds more than tokens and their scripts.
 
 ### The surface (FT-34.7)
 
 `Page::math(&MathOptions) -> Vec<MathZone>`, `MathZone { display, quad, chars,
-source, tree }`, `chars` the page's characters it covers by their places in
-`Page::text`; `tpdf text --math mathml|latex` prints each zone of each page,
+source, tree, warnings }`, `chars` the page's characters it covers by their places
+in `Page::text`; `tpdf text --math mathml|latex` prints each zone of each page,
 a wrapper with no logic of its own (ruling 11). The zones read the one
 interpretation the tee makes and walk each zone's glyphs a bounded number of
 times, so a page's math costs its text's interpretation and a pass linear in

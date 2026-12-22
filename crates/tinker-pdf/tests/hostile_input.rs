@@ -355,10 +355,14 @@ fn exercise(bytes: Vec<u8>) {
             });
             let _ = (inferred.tables.len(), inferred.rules.len());
             // And the formulas: the ones its structure tree states, and the
-            // ones its glyphs and bars say are there.
+            // ones its glyphs and bars say are there. What is written of one
+            // is markup that nests no deeper than it says it does.
             for hide_structure in [false, true] {
-                let formulas = page.math(&tinker_pdf::MathOptions { hide_structure });
-                let _ = formulas.iter().map(|zone| zone.chars.len()).sum::<usize>();
+                for zone in page.math(&tinker_pdf::MathOptions { hide_structure }) {
+                    if let Some(markup) = zone.mathml() {
+                        assert!(tinker_pdf::math::canonical(&markup).is_some(), "{markup}");
+                    }
+                }
             }
         }
 

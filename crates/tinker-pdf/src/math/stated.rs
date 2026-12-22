@@ -1,0 +1,167 @@
+//! A formula as the page's structure tree states it: a `Formula` element that
+//! holds the elements of its MathML by namespace (ISO 32000-2 14.8.6.3).
+
+use std::collections::BTreeSet;
+
+use tinker_pdf_content::{TextPage, TextPosition};
+
+use super::char_at;
+use super::element::{is_token, MathElement, Nested};
+use super::units::mathematical;
+use crate::structure::{Claims, StructElement, StructKid};
+use crate::MATHML_NAMESPACE;
+
+/// What a page has of a formula its structure tree states.
+#[derive(Default)]
+pub(super) struct Statement {
+    /// The formula's `math` element, but for what other pages draw of it.
+    pub(super) math: MathElement,
+    /// The characters the formula claims on the page.
+    pub(super) chars: Vec<TextPosition>,
+    /// Whether some of it nests too deep to be read as more than its tokens.
+    pub(super) deep: bool,
+}
+
+/// Reads what the page whose text is `text` draws of `formula`, whose `math`
+/// element is `math`. A sequence of the page belongs to the element that claims
+/// it first.
+pub(super) fn read(
+    formula: &StructElement,
+    math: &StructElement,
+    text: &TextPage,
+    claims: &mut Claims,
+) -> Statement {
+    let mut reader = Reader {
+        text,
+        claims,
+        here: Vec::new(),
+        elsewhere: 0,
+        deep: false,
+    };
+    let mut found = None;
+    for kid in &formula.kids {
+        match kid {
+            StructKid::Element(element) if std::ptr::eq(&**element, math) => {
+                found = reader.element(element);
+            }
+            other => reader.characters(std::slice::from_ref(other), &mut String::new()),
+        }
+    }
+    let empty = || MathElement::holding("math", Vec::new());
+    Statement {
+        math: found.map_or_else(empty, |found| found.element),
+        chars: reader.here,
+        deep: reader.deep,
+    }
+}
+
+struct Reader<'a> {
+    text: &'a TextPage,
+    claims: &'a mut Claims,
+    /// The characters claimed so far.
+    here: Vec<TextPosition>,
+    /// How many references have been to other pages.
+    elsewhere: usize,
+    deep: bool,
+}
+
+impl Reader<'_> {
+    /// `element` and what it holds; `None` where other pages draw all of it.
+    fn element(&mut self, element: &StructElement) -> Option<Nested> {
+        let before = (self.here.len(), self.elsewhere);
+        let known =
+            element.namespace.as_deref() == Some(MATHML_NAMESPACE) && is_name(&element.raw_type);
+        // What is no element of the language groups what it holds.
+        let name = if known { &element.raw_type } else { "mrow" };
+        let mut whole = MathElement {
+            attributes: if known {
+                attributes(element)
+            } else {
+                Vec::new()
+            },
+            ..MathElement::holding(name, Vec::new())
+        };
+        let mut inside = 0;
+        if is_token(name) {
+            let mut drawn = String::new();
+            self.characters(&element.kids, &mut drawn);
+            whole.text = element.actual_text.clone().unwrap_or(drawn);
+        } else {
+            for kid in &element.kids {
+                let child = match kid {
+                    StructKid::Element(element) => self.element(element),
+                    // The characters of an element that holds no text are what
+                    // draws it: a radical's sign, an `mfenced`'s fences.
+                    kid => {
+                        let mut drawn = String::new();
+                        self.characters(std::slice::from_ref(kid), &mut drawn);
+                        (!known && !drawn.is_empty()).then(|| Nested {
+                            element: MathElement::token("mtext", drawn),
+                            depth: 1,
+                        })
+                    }
+                };
+                if let Some(child) = child {
+                    inside = inside.max(child.depth);
+                    whole.children.push(child.element);
+                }
+            }
+        }
+        let (here, elsewhere) = before;
+        if self.here.len() == here && self.elsewhere > elsewhere {
+            return None;
+        }
+        Some(if name == "math" {
+            Nested {
+                element: whole,
+                depth: inside + 1,
+            }
+        } else {
+            Nested::round(whole, inside, &mut self.deep)
+        })
+    }
+
+    /// What `kids` say, added to `out`: the characters they draw on the page,
+    /// or what an element states they are (14.9.4).
+    fn characters(&mut self, kids: &[StructKid], out: &mut String) {
+        for kid in kids {
+            match kid {
+                StructKid::Element(element) => {
+                    let mut drawn = String::new();
+                    self.characters(&element.kids, &mut drawn);
+                    out.push_str(element.actual_text.as_ref().unwrap_or(&drawn));
+                }
+                StructKid::Content { .. } => match self.claims.take(kid) {
+                    Some(places) => {
+                        let read = places.iter().filter_map(|at| char_at(self.text, *at));
+                        out.extend(read.map(|c| mathematical(&c.text)));
+                        self.here.extend(places);
+                    }
+                    None => self.elsewhere += 1,
+                },
+                StructKid::Object(_) => {}
+            }
+        }
+    }
+}
+
+/// The attributes of MathML an element states, those that markup can hold, each
+/// once.
+fn attributes(element: &StructElement) -> Vec<(String, String)> {
+    let mut seen = BTreeSet::new();
+    element
+        .namespace_attributes
+        .iter()
+        .filter(|owned| owned.namespace.as_deref() == Some(MATHML_NAMESPACE))
+        .flat_map(|owned| &owned.entries)
+        .filter(|(name, _)| is_name(name) && name != "xmlns" && seen.insert(name.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// Whether `name` is one MathML could give an element or an attribute: a
+/// letter, and letters, digits and hyphens after it.
+fn is_name(name: &str) -> bool {
+    name.starts_with(|c: char| c.is_ascii_alphabetic())
+        && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')
+}

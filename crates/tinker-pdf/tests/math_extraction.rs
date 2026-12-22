@@ -3,9 +3,10 @@
 //! states them hidden.
 //!
 //! What a page holds is known from the markup it was laid out from: the
-//! characters of a formula are those its `/Formula` element encloses, and the
-//! page is asked for them again by what it draws alone. Nothing here is
-//! compared with another reader's answer (ruling 13).
+//! characters of a formula are those its `/Formula` element encloses, and its
+//! tree is the markup itself, compared in the canonical form. The page is asked
+//! for both again by what it draws alone. Nothing here is compared with another
+//! reader's answer (ruling 13).
 
 mod mathml_support;
 mod written_support;
@@ -13,7 +14,9 @@ mod written_support;
 use std::collections::BTreeSet;
 
 use mathml_support::face::{data_url, MathFace};
-use tinker_pdf::math::{MathOptions, MathSource, MathWarning, MathZone, MAX_MATH_GLYPHS};
+use tinker_pdf::math::{
+    canonical, MathOptions, MathSource, MathWarning, MathZone, MAX_MATH_GLYPHS,
+};
 use tinker_pdf::{
     Document, DocumentBuilder, FromHtml as _, PageBox, StructElement, StructKid, TextPage,
     TextPosition,
@@ -90,6 +93,108 @@ const SCRIPTS: [Formula; 17] = [
     formula(
         "<msup><mi>x</mi><mrow><mn>2</mn><mo>(</mo><mi>n</mi><mo>−</mo><mn>1</mn><mo>)</mo></mrow>\
          </msup><mo>⋅</mo><mn>3.14</mn>",
+    ),
+];
+
+/// What else a row of tokens and scripts holds: indices in more than one pair,
+/// delimiters side by side and in one another, letters of a style, words, and
+/// the other ways to write a script.
+const ROWS: [Formula; 26] = [
+    formula(
+        "<mmultiscripts><mi>T</mi><none/><mi>a</mi><mi>b</mi><none/></mmultiscripts><mo>≥</mo>\
+         <mn>0</mn>",
+    ),
+    formula(
+        "<mmultiscripts><mi>R</mi><mi>a</mi><none/><none/><mi>b</mi><mi>c</mi><none/><mi>d</mi>\
+         <none/></mmultiscripts><mo>≥</mo><mn>0</mn>",
+    ),
+    formula(
+        "<msup><msub><mi>x</mi><mi>i</mi></msub><mn>2</mn></msup><mo>≤</mo><mn>1</mn>",
+    ),
+    formula(
+        "<msup><mrow><mo>|</mo><mi>x</mi><mo>|</mo></mrow><mn>2</mn></msup><mo>≤</mo><mn>1</mn>",
+    ),
+    formula(
+        "<mrow><mo>|</mo><mi>a</mi><mo>|</mo></mrow><mrow><mo>|</mo><mi>b</mi><mo>|</mo></mrow>\
+         <mo>≥</mo><mi>c</mi>",
+    ),
+    formula(
+        "<msup><mrow><mo>|</mo><msup><mi>x</mi><mrow><mo>|</mo><mi>a</mi><mo>|</mo></mrow></msup>\
+         <mo>|</mo></mrow><mi>p</mi></msup><mo>≤</mo><mn>1</mn>",
+    ),
+    formula(
+        "<msubsup><mrow><mo>‖</mo><mi>x</mi><mo>‖</mo></mrow><mn>2</mn><mn>2</mn></msubsup>\
+         <mo>∈</mo><mi>𝔽</mi>",
+    ),
+    formula(
+        "<msub><mi mathvariant=\"bold\">v</mi><mi mathvariant=\"normal\">e</mi></msub><mo>≥</mo>\
+         <mi mathvariant=\"bold-italic\">w</mi>",
+    ),
+    formula(
+        "<msup><mi>A</mi><mi mathvariant=\"normal\">T</mi></msup><mo>≠</mo>\
+         <msup><mi>A</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup>",
+    ),
+    formula(
+        "<msup><mi>f</mi><mrow><mo>(</mo><mi>n</mi><mo>)</mo></mrow></msup><mo>(</mo><mi>x</mi>\
+         <mo>)</mo><mo>≡</mo><mn>0</mn>",
+    ),
+    formula(
+        "<mmultiscripts><mi>F</mi><mn>1</mn><none/><mprescripts/><mn>2</mn><none/></mmultiscripts>\
+         <mo>(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>;</mo><mi>c</mi><mo>;</mo><mi>ζ</mi><mo>)</mo>\
+         <mo>≥</mo><mn>0</mn>",
+    ),
+    formula("<mi>f</mi><mo>:</mo><mi>X</mi><mo>→</mo><msub><mi>Y</mi><mn>0</mn></msub>"),
+    formula(
+        "<mo>{</mo><mi>x</mi><mo>|</mo><mrow><mo>|</mo><mi>x</mi><mo>|</mo></mrow><mo>&gt;</mo>\
+         <mn>0</mn><mo>}</mo><mo>≠</mo><mi>∅</mi>",
+    ),
+    formula(
+        "<msup><mi>x</mi><mo>*</mo></msup><mo>⊗</mo><msup><mi>y</mi><mo>†</mo></msup>",
+    ),
+    formula(
+        "<msub><mi>x</mi><mi>max</mi></msub><mo>≤</mo><msub><mi>E</mi><mtext>kin</mtext></msub>",
+    ),
+    formula(
+        "<mi>n</mi><mo>!</mo><mo>≤</mo><msup><mi>n</mi><mi>n</mi></msup>",
+    ),
+    formula(
+        "<msubsup><mi>a</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow><mrow><mn>2</mn><mi>k</mi>\
+         </mrow></msubsup><msub><mi>b</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub>\
+         <mo>≤</mo><mn>1</mn>",
+    ),
+    formula(
+        "<msup><mo>∂</mo><mn>2</mn></msup><mi>u</mi><mo>+</mo><mo>∇</mo><mi>v</mi><mo>=</mo>\
+         <mn>0</mn>",
+    ),
+    formula(
+        "<msup><mi>x</mi><mrow><mo>′</mo><mo>′</mo></mrow></msup><mo>+</mo>\
+         <msup><mi>x</mi><mo>″</mo></msup><mo>≥</mo><mn>0</mn>",
+    ),
+    formula(
+        "<mo>−</mo><mn>5</mn><mo>&lt;</mo><mi>x</mi><mo>≤</mo><mn>1,234.5</mn>",
+    ),
+    formula(
+        "<mi>x</mi><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>)</mo><mo>∪</mo>\
+         <mo>{</mo><mn>2</mn><mo>}</mo>",
+    ),
+    formula(
+        "<msup><mrow><mo>(</mo><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo>\
+         <msup><mi>y</mi><mn>2</mn></msup><mo>)</mo></mrow><mn>2</mn></msup><mo>≥</mo><mn>0</mn>",
+    ),
+    formula(
+        "<mo>¬</mo><mi>p</mi><mo>∧</mo><mi>q</mi><mo>⇒</mo><mo>∃</mo><mi>x</mi><mo>∀</mo><mi>y</mi>",
+    ),
+    formula(
+        "<msup><mi>a</mi><mo>+</mo></msup><mo>−</mo><msup><mi>a</mi><mo>−</mo></msup><mo>≥</mo>\
+         <msup><mi>Δ</mi><mn>2</mn></msup><mi>Γ</mi><mi>φ</mi>",
+    ),
+    formula(
+        "<mrow><mo stretchy=\"false\">|</mo><mi>A</mi><mo stretchy=\"false\">|</mo></mrow>\
+         <mo>≥</mo><msub><mi>ℵ</mi><mn>1</mn></msub>",
+    ),
+    formula(
+        "<msup><mi>x</mi><mrow><mo>−</mo><mfenced><mi>a</mi><mi>b</mi></mfenced></mrow></msup>\
+         <mo>≥</mo><mn>0</mn>",
     ),
 ];
 
@@ -288,7 +393,72 @@ const GRIDS: [Formula; 18] = [
 
 /// Every formula of the file.
 fn formulas() -> impl Iterator<Item = &'static Formula> {
-    SCRIPTS.iter().chain(&STACKED).chain(&GRIDS)
+    SCRIPTS.iter().chain(&ROWS).chain(&STACKED).chain(&GRIDS)
+}
+
+/// Every way three scripts nest, each in the next, twice: a subscript, a
+/// superscript, either with the other beside it, a subscript before the base
+/// with one after it, and a superscript before it. What stands round them is
+/// taken in turn from what formulas hold there.
+fn nested_scripts() -> Vec<String> {
+    const BASES: [&str; 11] = [
+        "<mi>x</mi>",
+        "<mi>W</mi>",
+        "<mi>f</mi>",
+        "<mi>γ</mi>",
+        "<mn>2</mn>",
+        "<mi>j</mi>",
+        "<mrow><mo>(</mo><mi>a</mi><mo>+</mo><mn>1</mn><mo>)</mo></mrow>",
+        "<mi>Ω</mi>",
+        "<mi mathvariant=\"bold\">u</mi>",
+        "<mi>max</mi>",
+        "<mrow><mo>|</mo><mi>q</mi><mo>|</mo></mrow>",
+    ];
+    const ENDS: [&str; 7] = [
+        "<mi>n</mi>",
+        "<mn>12</mn>",
+        "<mrow><mi>k</mi><mo>+</mo><mn>1</mn></mrow>",
+        "<mrow><mo>−</mo><mn>1</mn></mrow>",
+        "<mrow><mi>i</mi><mi>j</mi></mrow>",
+        "<mo>*</mo>",
+        "<mrow><mo>(</mo><mi>p</mi><mo>)</mo></mrow>",
+    ];
+    const WAYS: usize = 6;
+    let (mut bases, mut ends) = (0, 0);
+    let mut base = || {
+        bases += 1;
+        BASES[5 * bases % BASES.len()]
+    };
+    let mut end = || {
+        ends += 1;
+        ENDS[3 * ends % ENDS.len()]
+    };
+    let mut nests = Vec::new();
+    let shapes = WAYS.pow(3);
+    for at in 0..2 * shapes {
+        let mut inner = end().to_owned();
+        for level in [WAYS * WAYS, WAYS, 1] {
+            let base = base();
+            inner = match at / level % WAYS {
+                0 => format!("<msub>{base}{inner}</msub>"),
+                1 => format!("<msup>{base}{inner}</msup>"),
+                2 => format!("<msubsup>{base}{inner}{}</msubsup>", end()),
+                3 => format!("<msubsup>{base}{}{inner}</msubsup>", end()),
+                4 => format!(
+                    "<mmultiscripts>{base}{}<none/><mprescripts/>{inner}<none/></mmultiscripts>",
+                    end()
+                ),
+                _ => format!("<mmultiscripts>{base}<mprescripts/><none/>{inner}</mmultiscripts>"),
+            };
+        }
+        let display = if at < shapes {
+            " display=\"block\""
+        } else {
+            ""
+        };
+        nests.push(format!("<math{display}>{inner}<mo>≤</mo><mi>y</mi></math>"));
+    }
+    nests
 }
 
 /// A document laid out from `body`, its formulas set in the committed
@@ -365,26 +535,43 @@ fn is_displayed(formula: &StructElement) -> bool {
     })
 }
 
-/// The formulas of page `index` as its structure tree has them: whether each
-/// is displayed, and its characters.
-fn known(document: &Document, index: u32) -> Vec<(bool, Vec<TextPosition>)> {
-    let text = document.page(index).expect("a page").text();
-    let mut known: Vec<(bool, Vec<TextPosition>)> = mathml_support::formulas(document)
-        .iter()
-        .map(|formula| {
-            let mut own = BTreeSet::new();
-            sequences(&formula.kids, index, &mut own);
-            let chars = places(&text)
-                .filter(|(_, c)| c.mcid.is_some_and(|mcid| own.contains(&mcid)))
-                .filter(|(_, c)| !c.text.trim().is_empty())
-                .map(|(at, _)| at)
-                .collect();
-            (is_displayed(formula), chars)
-        })
-        .filter(|(_, chars): &(bool, Vec<TextPosition>)| !chars.is_empty())
-        .collect();
-    known.sort_by(|a, b| a.1.cmp(&b.1));
-    known
+/// A formula as the structure tree of its document has it on a page.
+struct Known {
+    /// Which of the document's it is.
+    which: usize,
+    display: bool,
+    chars: Vec<TextPosition>,
+}
+
+/// The formulas of each page as the document's structure tree has them, in the
+/// page's order.
+fn known(document: &Document) -> Vec<Vec<Known>> {
+    let formulas = mathml_support::formulas(document);
+    let on_page = |index: u32| {
+        let text = document.page(index).expect("a page").text();
+        let mut known: Vec<Known> = formulas
+            .iter()
+            .enumerate()
+            .map(|(which, formula)| {
+                let mut own = BTreeSet::new();
+                sequences(&formula.kids, index, &mut own);
+                let chars = places(&text)
+                    .filter(|(_, c)| c.mcid.is_some_and(|mcid| own.contains(&mcid)))
+                    .filter(|(_, c)| !c.text.trim().is_empty())
+                    .map(|(at, _)| at)
+                    .collect();
+                Known {
+                    which,
+                    display: is_displayed(formula),
+                    chars,
+                }
+            })
+            .filter(|known| !known.chars.is_empty())
+            .collect();
+        known.sort_by(|a, b| a.chars.cmp(&b.chars));
+        known
+    };
+    (0..document.page_count()).map(on_page).collect()
 }
 
 /// The zones of page `index`, read from what it draws alone.
@@ -399,13 +586,16 @@ fn hidden(document: &Document, index: u32) -> Vec<MathZone> {
 #[track_caller]
 fn assert_zones_are_the_formulas(document: &Document) -> usize {
     let mut formulas = 0;
-    for index in 0..document.page_count() {
+    for (index, known) in (0..).zip(known(document)) {
         let text = document.page(index).expect("a page").text();
         let tell = |(display, chars): &(bool, Vec<TextPosition>)| {
             let display = if *display { "displayed" } else { "inline" };
             format!("{display} {}", read(&text, chars))
         };
-        let known = known(document, index);
+        let known: Vec<(bool, Vec<TextPosition>)> = known
+            .into_iter()
+            .map(|known| (known.display, known.chars))
+            .collect();
         let zones: Vec<(bool, Vec<TextPosition>)> = hidden(document, index)
             .into_iter()
             .map(|zone| {
@@ -421,6 +611,55 @@ fn assert_zones_are_the_formulas(document: &Document) -> usize {
         formulas += known.len();
     }
     formulas
+}
+
+/// Lays `sources` out, each a `math` element, the displayed ones between
+/// paragraphs and the others in sentences, and holds each to what is read of
+/// it: from what its page draws alone, and from the structure that states it.
+#[track_caller]
+fn assert_read_back(face: Option<&MathFace>, sources: &[String]) {
+    let body: String = sources
+        .iter()
+        .map(|source| {
+            if source.starts_with("<math display") {
+                format!("<p>Words before it.</p>{source}")
+            } else {
+                format!("<p>The value of {source} is given.</p>")
+            }
+        })
+        .collect();
+    let document = laid_out(face, &body);
+    let form = |markup: &str| canonical(markup).expect("well formed");
+    let (mut inferred, mut stated) = (0, 0);
+    for (index, known) in (0..).zip(known(&document)) {
+        let zones = hidden(&document, index);
+        assert_eq!(zones.len(), known.len(), "page {index}");
+        for (zone, known) in zones.iter().zip(&known) {
+            let source = &sources[known.which];
+            assert_eq!(zone.chars, known.chars, "{source}");
+            assert_eq!(zone.warnings, [], "{source}");
+            let Some(tree) = zone.mathml() else {
+                panic!("not read: {source}");
+            };
+            assert_eq!(form(&tree), form(source));
+            inferred += 1;
+        }
+        let page = document.page(index).expect("a page");
+        for (zone, known) in page.math(&MathOptions::default()).iter().zip(&known) {
+            assert_eq!(zone.source, MathSource::Stated);
+            let tree = zone.mathml().expect("a stated tree");
+            assert_eq!(form(&tree), form(&sources[known.which]));
+            stated += 1;
+        }
+    }
+    assert_eq!((inferred, stated), (sources.len(), sources.len()));
+}
+
+/// Whether a formula holds what the standard faces cannot draw, or nothing that
+/// says it is one where they draw it.
+fn is_lost_without_a_face(formula: &Formula) -> bool {
+    let has = |any: fn(char) -> bool| formula.mathml.chars().any(any);
+    has(|c| matches!(c, 'ℝ' | '𝔽')) || !has(|c| matches!(c, '\u{2190}'..='\u{22FF}'))
 }
 
 /// The glyphs of the Symbol face the drawn pages show, by their names in the
@@ -538,6 +777,105 @@ fn zones_are_found_on_generated_formulas() {
     }
 }
 
+/// FT-34.3's exit: every formula of tokens and scripts, and every way scripts
+/// nest three deep, reads back to its MathML from what its page draws and from
+/// the structure that states it, with a mathematics face and in the standard
+/// ones.
+#[test]
+fn scripts_read_back_to_their_mathml() {
+    let face = MathFace::committed();
+    for display in [true, false] {
+        let written = |formula: &Formula| math(formula, display);
+        let rows = || SCRIPTS.iter().chain(&ROWS);
+        assert_read_back(Some(&face), &rows().map(written).collect::<Vec<_>>());
+        let plain = rows().filter(|formula| !is_lost_without_a_face(formula));
+        assert_read_back(None, &plain.map(written).collect::<Vec<_>>());
+    }
+    // A document of all of them would be read whole for each of its pages.
+    for nested in nested_scripts().chunks(72) {
+        assert_read_back(Some(&face), nested);
+        assert_read_back(None, nested);
+    }
+}
+
+/// Scripts at the sizes and the heights TeX gives them (seven tenths of their
+/// base and then half, raised by 3.63 to 4.13 and lowered by 1.5 to 2.47 at ten
+/// points) read as well: nothing the reader takes from a page is this engine's
+/// own way of placing them.
+#[test]
+fn scripts_another_writer_places_are_read() {
+    // Each run of a face at a size, from the left, by where its line stands
+    // over the row's own and how far on the next starts.
+    let runs: [(&str, f64, f64, f64, &str); 21] = [
+        ("I", 10.0, 0.0, 4.44, "x"),
+        ("R", 7.0, 4.13, 0.0, "2"),
+        ("I", 7.0, -2.47, 2.45, "i"),
+        ("R", 10.0, 0.0, 7.86, "+"),
+        ("I", 10.0, 0.0, 5.0, "a"),
+        ("I", 7.0, -1.5, 3.5, "n"),
+        ("S", 7.0, -1.5, 3.84, ","),
+        ("R", 7.0, -1.5, 4.0, "1"),
+        ("S", 10.0, 0.0, 9.9, "!"),
+        ("R", 10.0, 0.0, 3.33, "\\("),
+        ("I", 10.0, 0.0, 4.9, "y"),
+        ("I", 7.0, 3.63, 3.5, "b"),
+        ("I", 5.0, 5.15, 2.6, "k"),
+        ("R", 10.0, 0.0, 3.33, "\\)"),
+        ("I", 7.0, 3.63, 3.6, "q"),
+        ("S", 10.0, 0.0, 8.2, "\""),
+        ("I", 10.0, 0.0, 7.6, "U"),
+        ("I", 7.0, -1.5, 3.11, "e"),
+        ("I", 5.0, -2.5, 1.4, "j"),
+        ("I", 5.0, -2.5, 1.4, "i"),
+        ("R", 10.0, 0.0, 5.0, "3"),
+    ];
+    let (mut content, mut at) = (String::from("BT "), 100.0);
+    for (font, size, over, on, text) in runs {
+        // An operator stands a space from what it follows.
+        let space = if ["+", "!", "\""].contains(&text) {
+            2.5
+        } else {
+            0.0
+        };
+        let (x, y) = (at + space, 500.0 + over);
+        content += &format!("/{font} {size} Tf 1 0 0 1 {x} {y} Tm ({text}) Tj ");
+        at = x + on;
+    }
+    content += "ET";
+    let document = drawn(&content);
+    let zones = hidden(&document, 0);
+    assert_eq!(zones.len(), 1);
+    let tree = zones[0].mathml().expect("a tree");
+    assert_eq!(
+        canonical(&tree).expect("well formed"),
+        "<math display=\"block\">\
+         <msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup><mo>+</mo>\
+         <msub><mi>a</mi><mrow><mi>n</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>∈</mo>\
+         <msup><mrow><mo>(</mo><msup><mi>y</mi><msup><mi>b</mi><mi>k</mi></msup></msup><mo>)</mo>\
+         </mrow><mi>q</mi></msup><mo>≤</mo>\
+         <msub><mi>U</mi><msub><mi>e</mi><mrow><mi>j</mi><mi>i</mi></mrow></msub></msub>\
+         <mn>3</mn></math>"
+    );
+}
+
+/// What nests deeper than a tree does is its tokens side by side, all of them,
+/// and the zone says so.
+#[test]
+fn a_formula_nested_past_its_depth_says_so() {
+    let fences = 1_900;
+    let mut content = String::from("BT 1 0 0 1 10 400 Tm /R 0.2 Tf ");
+    content += &format!("({}) Tj ", "\\(".repeat(fences));
+    content += "/I 0.2 Tf (x) Tj /S 0.2 Tf (!) Tj /I 0.2 Tf (y) Tj /R 0.2 Tf ";
+    content += &format!("({}) Tj ET", "\\)".repeat(fences));
+    let zones = hidden(&drawn(&content), 0);
+    assert_eq!(zones.len(), 1);
+    assert_eq!(zones[0].warnings, [MathWarning::NestedTooDeep]);
+    let markup = zones[0].mathml().expect("a tree");
+    assert_eq!(markup.matches("<mo>(</mo>").count(), fences);
+    assert_eq!(markup.matches("<mo>)</mo>").count(), fences);
+    assert!(canonical(&markup).is_some(), "no deeper than the cap");
+}
+
 /// A formula drawn up the page is read as it stands: its zone holds its
 /// characters and nothing of the line it crosses, and its box is where they
 /// are on the page.
@@ -607,18 +945,47 @@ fn a_ruled_tables_lines_are_no_formulas_bars() {
     );
     assert!(document.page(0).expect("a page").table_rules().rules.len() > 20);
     let mut found = 0;
-    for index in 0..document.page_count() {
+    for (index, known) in (0..).zip(known(&document)) {
         let text = document.page(index).expect("a page").text();
         let zones = hidden(&document, index);
         let zones: Vec<String> = zones.iter().map(|zone| read(&text, &zone.chars)).collect();
-        let known: Vec<String> = known(&document, index)
+        let known: Vec<String> = known
             .iter()
-            .map(|(_, chars)| read(&text, chars))
+            .map(|known| read(&text, &known.chars))
             .collect();
         assert_eq!(zones, known, "page {index}");
         found += known.len();
     }
     assert_eq!(found, STACKED.len());
+}
+
+/// A stream of `bytes`, its dictionary holding `entries` too.
+fn stream(entries: &str, bytes: &[u8]) -> Vec<u8> {
+    let mut object = format!("<< {entries} /Length {} >>\nstream\n", bytes.len()).into_bytes();
+    object.extend_from_slice(bytes);
+    object.extend_from_slice(b"\nendstream");
+    object
+}
+
+/// The file of `objects`, numbered from 1, the first of them its catalogue.
+fn file(objects: &[Vec<u8>]) -> Document {
+    let mut file = b"%PDF-2.0\n".to_vec();
+    let mut offsets = Vec::new();
+    for (at, object) in objects.iter().enumerate() {
+        offsets.push(file.len());
+        file.extend_from_slice(format!("{} 0 obj\n", at + 1).as_bytes());
+        file.extend_from_slice(object);
+        file.extend_from_slice(b"\nendobj\n");
+    }
+    let (start, size) = (file.len(), objects.len() + 1);
+    file.extend_from_slice(format!("xref\n0 {size}\n0000000000 65535 f \n").as_bytes());
+    for offset in offsets {
+        file.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    file.extend_from_slice(
+        format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n").as_bytes(),
+    );
+    Document::open(file).expect("the file opens")
 }
 
 /// A file of the committed face, whole, as `/M`, with `content` on a page and
@@ -630,13 +997,7 @@ fn whole_face(content: &str) -> Document {
         _ => 0.0,
     };
     let widths: Vec<String> = (32..127).map(|code| width(code).to_string()).collect();
-    let stream = |dict: &str, bytes: &[u8]| {
-        let mut object = format!("<< {dict} /Length {} >>\nstream\n", bytes.len()).into_bytes();
-        object.extend_from_slice(bytes);
-        object.extend_from_slice(b"\nendstream");
-        object
-    };
-    let objects: [Vec<u8>; 8] = [
+    file(&[
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
@@ -655,24 +1016,7 @@ fn whole_face(content: &str) -> Document {
           /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 8 0 R >>"
             .to_vec(),
         stream(&format!("/Length1 {}", face.sfnt.len()), &face.sfnt),
-    ];
-    let mut file = b"%PDF-1.7\n".to_vec();
-    let mut offsets = Vec::new();
-    for (at, object) in objects.iter().enumerate() {
-        offsets.push(file.len());
-        file.extend_from_slice(format!("{} 0 obj\n", at + 1).as_bytes());
-        file.extend_from_slice(object);
-        file.extend_from_slice(b"\nendobj\n");
-    }
-    let start = file.len();
-    file.extend_from_slice(b"xref\n0 9\n0000000000 65535 f \n");
-    for offset in offsets {
-        file.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-    }
-    file.extend_from_slice(
-        format!("trailer\n<< /Size 9 /Root 1 0 R >>\nstartxref\n{start}\n%%EOF\n").as_bytes(),
-    );
-    Document::open(file).expect("the file opens")
+    ])
 }
 
 /// A face that carries a `MATH` table is one mathematics is set in, whatever
@@ -740,6 +1084,89 @@ fn a_stated_formula_is_answered_from_the_tree() {
             (inferred, true, "x≤1".to_owned()),
             (inferred, false, "y≥3".to_owned()),
         ]
+    );
+}
+
+/// The trees a page's structure states, as the markup they are.
+fn stated_trees(document: &Document, index: u32) -> Vec<String> {
+    const START: &str = "<math xmlns=\"http://www.w3.org/1998/Math/MathML\"";
+    let page = document.page(index).expect("a page");
+    page.math(&MathOptions::default())
+        .iter()
+        .filter(|zone| zone.source == MathSource::Stated)
+        .map(|zone| {
+            assert_eq!(zone.warnings, []);
+            let markup = zone.mathml().expect("a stated tree");
+            let rest = markup.strip_prefix(START).expect("in its namespace");
+            format!("<math{rest}")
+        })
+        .collect()
+}
+
+/// What the structure states is answered as it stands: with the elements that
+/// draw nothing and the attributes that do not show, and a formula inside
+/// another as text of the token that holds it.
+#[test]
+fn a_stated_tree_is_the_markup_the_structure_holds() {
+    let whole = "<math alttext=\"a sum\" display=\"block\"><mfrac linethickness=\"0\">\
+                 <mi mathvariant=\"bold\">v</mi><mi mathvariant=\"normal\">x</mi></mfrac>\
+                 <mspace width=\"1em\"/><mi>f</mi><mo>\u{2061}</mo><msqrt><mfenced><mi>a</mi>\
+                 <mi>b</mi></mfenced></msqrt><mo>&lt;</mo><mtext>any &amp; all</mtext></math>";
+    let inner = "<math><mi>y</mi><mo>≥</mo><mn>0</mn></math>";
+    let outer = |inner: &str| format!("<math><mi>x</mi><mtext>where {inner}</mtext></math>");
+    let document = laid_out(None, &format!("{whole}<p>Let {} hold.</p>", outer(inner)));
+    assert_eq!(stated_trees(&document, 0), [whole.to_owned(), outer("y≥0")]);
+}
+
+/// A formula two pages draw is read on each as what that page draws of it, and
+/// an element that is not MathML's groups what it holds.
+#[test]
+fn a_formula_over_two_pages_is_read_on_each() {
+    let page = |content: u32, parents: u32| {
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents {content} 0 R \
+             /StructParents {parents} /Resources << /Font << /R 7 0 R >> >> >>"
+        )
+        .into_bytes()
+    };
+    let text = |shown: [&str; 2]| {
+        let [first, second] = shown;
+        let content = format!(
+            "BT /R 12 Tf 72 700 Td /mi << /MCID 0 >> BDC ({first}) Tj EMC \
+             /mo << /MCID 1 >> BDC ({second}) Tj EMC ET"
+        );
+        stream("", content.as_bytes())
+    };
+    let element = |entries: &str| format!("<< /Type /StructElem {entries} >>").into_bytes();
+    let mathml = |name: &str, entries: &str| element(&format!("/S /{name} /NS 11 0 R {entries}"));
+    let document = file(&[
+        b"<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 8 0 R >>"
+            .to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>".to_vec(),
+        page(5, 0),
+        page(6, 1),
+        text(["x", "="]),
+        text(["y", "!"]),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>"
+            .to_vec(),
+        b"<< /Type /StructTreeRoot /K 9 0 R /ParentTree 17 0 R /Namespaces [11 0 R] >>".to_vec(),
+        element("/S /Formula /P 8 0 R /K 10 0 R"),
+        mathml("math", "/P 9 0 R /K [12 0 R 13 0 R 14 0 R]"),
+        b"<< /Type /Namespace /NS (http://www.w3.org/1998/Math/MathML) >>".to_vec(),
+        mathml("mi", "/P 10 0 R /Pg 3 0 R /K 0"),
+        mathml("mo", "/P 10 0 R /Pg 3 0 R /K 1"),
+        element("/S /Span /P 10 0 R /Pg 4 0 R /K [15 0 R 16 0 R]"),
+        mathml("mi", "/P 14 0 R /Pg 4 0 R /K 0"),
+        mathml("mo", "/P 14 0 R /Pg 4 0 R /K 1"),
+        b"<< /Nums [0 [12 0 R 13 0 R] 1 [15 0 R 16 0 R]] >>".to_vec(),
+    ]);
+    assert_eq!(
+        stated_trees(&document, 0),
+        ["<math><mi>x</mi><mo>=</mo></math>"]
+    );
+    assert_eq!(
+        stated_trees(&document, 1),
+        ["<math><mrow><mi>y</mi><mo>!</mo></mrow></math>"]
     );
 }
 
