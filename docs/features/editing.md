@@ -15,9 +15,10 @@ counter. Nothing writes to the source bytes, ever; a `Page` or `Document`
 handed out before the editor existed stays valid and unchanged. Readers
 never observe a half-applied edit and never dangle.
 
-**Object-level access.** `allocate` mints a fresh object number; `get`
-reads through the overlay so a later edit sees an earlier one (a field
-filled and then read back returns the filled value, not the saved one);
+**Object-level access.** `allocate` mints a fresh object number, the one
+`upcoming` says it will; `get` reads through the overlay so a later edit sees
+an earlier one (a field filled and then read back returns the filled value, not
+the saved one);
 `put`, `put_stream` and `delete` write; `intern` turns bytes into a `Name`
 through the document's name table. `stream_bytes` reads a stream as the
 editor has it, decoded — including a stream copied in by `import_page`,
@@ -341,9 +342,10 @@ is read from it (`a_page_reads_as_its_editor_has_it`).
 **Editing a page's objects.** `page_objects::apply(&mut editor, &page, &edits)`
 makes a list of `Edit`s to a page that was read, the whole list or none of it:
 the edits are planned over what was read before anything is written, so one
-refused, an `EditError` by name, leaves the editor as it was. The content is
-spliced, each edited object's operators replaced and every other byte copied as
-it is, and written back stream by stream:
+refused, an `EditError` by name, leaves the editor as it was, the number its
+next object would have among the rest (`a_refusal_leaves_no_copy_behind`). The
+content is spliced, each edited object's operators replaced and every other byte
+copied as it is, and written back stream by stream:
 
 - **only a stream whose bytes changed is written**, in its own object, so an
   incremental save carries it and nothing else; an operator whose operands end
@@ -384,7 +386,7 @@ operators that set what changed, so nothing drawn after it sees the change:
   to exactly the matrix asked for. The object's clip and its soft mask stay
   where they are;
 - **a colour** is an `ObjectColor`: a device operator's numbers, or a space the
-  page's resources name with its components and its pattern;
+  resources of its stream name, with its components and its pattern;
 - **a blend mode** is a `gs` naming a graphics state that sets `/BM` and nothing
   else: one the page has, or one added to a `/Resources` of the page's own
   (`a_blend_mode_is_registered_on_the_page_alone`);
@@ -425,7 +427,7 @@ width and the dash of a stroke it does not carry, so a stroked run there is
 moved and not scaled (`a_run_that_cannot_be_set_apart_is_placed_or_refused`).
 
 `Edit::Text` shows other text in a run's place, and `Edit::Font` shows a run in
-another font the page's resources name, at another size, or both; the page draws,
+another font its stream's resources name, at another size, or both; the page draws,
 and its text reads, as one built with the run so
 (`a_run_given_new_text_renders_as_built`,
 `a_run_given_another_font_renders_as_built`):
@@ -511,6 +513,48 @@ of one sequence is inside that sequence, so what is drawn there is part of what 
 structure element claims; a place where one sequence ends and another begins is
 in neither.
 
+**What a form draws is edited as what the page does**, by its name inside the
+form, `4/0`: every edit above changes it in the form's own stream, in the form's
+space and by the names of its resources, or for a form that brings none by those
+of whatever draws it (8.10.1), where what an edit registers goes too
+(`an_edit_inside_a_form_renders_as_the_form_built_so`,
+`a_form_without_resources_is_edited_by_the_names_of_what_draws_it`). A form is one
+stream however many things draw it, so:
+
+- **where the placements the list changes are all that draws it, the form itself
+  is written**, and what draws it is not: the page's own content, and a form
+  around it, keep every byte;
+- **where anything else draws it, it is copied for them.** The copy is named in
+  the resources of what draws them, `/Fm0` as `/Fm1`, and their `Do`s draw it by
+  that name; the page's other placements, and other pages, draw what they did
+  (`a_form_drawn_twice_is_copied_for_the_placement_edited`). Placements changed
+  alike share one copy, those changed otherwise have one each, and where the list
+  changes every one of them the form itself is the first
+  (`placements_edited_alike_are_one_stream`);
+- **a form inside a form** is written outwards by the same rule: its copy is
+  named in the form around it, which is written itself or copied in its turn
+  (`an_edit_in_a_nested_form_is_written_outwards`).
+
+What draws a form is what `drawers.rs` reads of the document, the reading
+redaction makes too: other pages, soft masks' groups, glyph procedures, tiling
+cells and annotations' appearances, at any remove
+(`a_form_anything_else_draws_is_copied`). On the page itself its own objects say
+it, less the placements the list takes away; a page that draws more than was
+read of it may draw any form, so on one each form edited is copied
+(`nothing_is_drawn_deeper_than_forms_are_followed`). A form that draws itself,
+which 8.10.1 forbids and no reader follows, is written itself or not at all: a
+copy would draw it (`a_form_that_draws_itself_is_edited_in_place_or_not_at_all`).
+
+An edit inside a form goes on from the state the form is drawn in, and what it
+puts back is what is there once the list is applied: a run recoloured in a form
+that takes its colour from the page is followed by the page's, and by the new one
+where the same list gives the form another
+(`an_edit_inside_a_form_goes_on_from_what_draws_it`). A place inside a form takes
+what one on the page does; what is drawn there is under the form's box, and what
+that would cut is refused, as is a move out of a form or into one
+(`things_are_drawn_at_places_inside_a_form`): a copy drawn there, and the object
+removed, do that.
+
 What cannot be drawn in a place is refused by name
 (`a_place_that_cannot_take_it_is_refused`,
 `what_ties_an_object_to_its_place_is_named`,
@@ -518,21 +562,29 @@ What cannot be drawn in a place is refused by name
 
 | `EditError` | Where |
 | --- | --- |
-| `Clipped` | the place is under a clip the object is not, which no operator enlarges (8.5.4), unless it is a rectangle holding the page or all that the object paints |
+| `Clipped` | the place is under a clip the object is not, a form's box among them, which no operator enlarges (8.5.4), unless it is a shape of three or four straight sides holding the page or all that the object paints |
 | `Hidden` | the place is in a hidden layer the object is not in |
 | `ClippingText` | the place is in a text object that clips by all its outlines together, or the object is a run of one that clips something |
 | `SplitsSequence` | the place is in marked content opened inside a text object |
-| `Entangled` | the place is inside a path, or before one built on from what a path before it left, or after an inline image the content ends inside; or the object is such a path, or a form that takes something from what is around it |
-| `TooDeep` | 64 graphics states are saved there, or would be |
-| `NoSuchResource` | the operators name something the page does not have, or a copy something its own page did not |
+| `Entangled` | the place is inside a path, or before one built on from what a path before it left, or after an inline image the content ends inside; or the object is such a path, or a form that takes something from what is around it; or the form edited inside is drawn inside a path, or draws itself |
+| `AnotherStream` | the object is drawn by another stream than the place it is to move to |
+| `TooDeep` | 64 graphics states are saved there, or would be, or forms would be drawn there deeper than the 16 a reading follows |
+| `NoSuchResource` | the operators name something their stream does not have, or a copy something its own page did not |
 | `TiedToPlace` | the object is drawn by what no operator gives it there: another default colour space (8.6.5.6), a pattern placed by another form's space (8.7.2), the names of whatever draws a form with no resources, or a value a page begins with that no operator sets |
 
-`Applied::written` lists the objects written. A page is read again to be edited
-again: `page` is what it was, and applying to one whose content has changed since
-is refused as `Stale`, one the editor no longer has as `PageGone`, and one read
-from another document as `OtherDocument` (`an_old_reading_is_refused`). Which
-streams the pages share is counted once for every page edited from one `Reader`,
-and again only where the editor was changed by something else
+`Applied::written` lists the objects written: each form or its copy, after the
+forms it draws, then the page's streams, and the page itself where it names
+something new. What replaces what in one stream may write 64 MiB, and so may the
+copies one list makes of a form drawn often, past the first; more is refused as
+`TooLarge` (`copies_of_a_form_past_what_a_list_may_write_are_refused`). A page is
+read again to be edited again: `page` is what it was, and applying to one whose
+content has changed since, or that of a form it or what is inserted draws, is
+refused as `Stale` (`a_form_changed_since_it_was_read_is_stale`), one the editor
+no longer has as `PageGone`, and one read from another document as
+`OtherDocument` (`an_old_reading_is_refused`). Which streams the pages share, and
+what draws each form, is read once for every page edited from one `Reader`, kept
+as each edit leaves it (`a_form_shared_by_pages_is_the_last_ones_own`), and read
+again only where the editor was changed by something else
 (`DocumentEditor::revision`, a number no two states of any editor share).
 
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
@@ -1065,7 +1117,7 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 
 `DocumentEditor` (facade re-export of `tinker_pdf_cos::DocumentEditor`):
 `document()`, `is_dirty()`, `has_changed()`, `changed_numbers()`, `revision()`,
-`allocate()`, `get()`, `put()`,
+`allocate()`, `upcoming()`, `get()`, `put()`,
 `put_stream()`, `delete()`, `intern()`, `stream_bytes()`, `catalog()`,
 `update_catalog()`,
 `add_name_tree()`, `add_number_tree()`, `add_named_destination()`,
@@ -1272,7 +1324,10 @@ encrypted input decrypted; whether the save doors refuse is
   font, is the page built with it so. A page with an object of another inserted,
   one with its objects in another order and one with a caller's operators drawn
   between two of its objects are the pages built so, whatever state each object
-  takes over and whatever the other page calls its resources.
+  takes over and whatever the other page calls its resources. The same edits
+  inside a form draw as the form built so, a transparency group as well as one
+  that is none, and what else draws the form, by each way a document has, draws
+  what it did.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

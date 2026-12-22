@@ -2,9 +2,10 @@
 //! and the streams each of those draws, as an editor has them.
 //!
 //! A form is one stream however many things draw it (8.10), so writing one
-//! changes every place it is drawn. Redaction ([`crate::redact`]) writes a form
-//! where nothing draws it but the page it redacts, and a copy of it otherwise,
-//! and [`Drawers::elsewhere`] tells it which it is.
+//! changes every place it is drawn. Redaction ([`crate::redact`]) and page
+//! objects ([`crate::page_objects`]) both write a form where nothing draws it
+//! but what they are editing, and a copy of it otherwise, and
+//! [`Drawers::elsewhere`] tells them which it is.
 //!
 //! **Drawn, not named.** A page's resources naming a form is not the page
 //! drawing it: one `/Resources` dictionary shared by every page is an ordinary
@@ -142,6 +143,28 @@ impl Drawers {
         let pages = pages.map(|page| drawers.place(Node::Page(page))).collect();
         drawers.follow(editor, pages);
         drawers
+    }
+
+    /// Reads `page` again, and each of `streams`, which are what an edit of it
+    /// wrote: where `editor` was not changed otherwise, what draws what is again
+    /// as it has it.
+    pub(crate) fn read_again(&mut self, editor: &DocumentEditor, page: ObjRef, streams: &[ObjRef]) {
+        let mut changed = vec![self.place(Node::Page(page))];
+        for stream in streams {
+            for place in self.streams.get(&stream.num).into_iter().flatten() {
+                let met = &self.met[*place];
+                if let Node::Stream(stream, _) = &met.node {
+                    self.names.streams.remove(stream);
+                }
+                changed.push(*place);
+                // One that was given resources is another node to what draws it.
+                changed.extend(met.by.iter().map(|(by, _)| *by));
+            }
+        }
+        for place in &changed {
+            self.met[*place].is_read = false;
+        }
+        self.follow(editor, changed);
     }
 
     /// Whether something draws `form` that is not `page`'s own reading of what
@@ -608,7 +631,7 @@ fn names_in(content: &[u8]) -> Names {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tinker_pdf_cos::CosDocument;
+    use tinker_pdf_cos::{CosDocument, StreamData};
 
     fn at(num: u32) -> ObjRef {
         ObjRef::new(num, 0)
@@ -855,5 +878,77 @@ mod tests {
         let mut drawers = Drawers::read(&document("", &[&page, ""], &objects));
         assert_eq!(ways(&mut drawers, 20, 3), [Way::Invoked]);
         assert_eq!(others(&mut drawers, 21, 4), Some(true));
+    }
+
+    /// **Read again after an edit, it answers as one that read the edited
+    /// document whole**: of a page and a form that draw something else than they
+    /// did, of a form given resources of its own, and of one taken back.
+    #[test]
+    fn what_was_edited_is_read_again_as_a_fresh_reading_has_it() {
+        let mut editor = drawn_in_two_scopes();
+        let mut drawers = Drawers::read(&editor);
+        let write = |editor: &mut DocumentEditor, num: u32, own: Option<u32>, content: &str| {
+            let mut dict = Dict::new();
+            let is_form = Object::Name(editor.intern(b"Form"));
+            dict.insert(Name::SUBTYPE, is_form);
+            if let Some(own) = own {
+                let mut forms = Dict::new();
+                forms.insert(editor.intern(b"B"), Object::Ref(at(own)));
+                let mut resources = Dict::new();
+                resources.insert(Name::XOBJECT, Object::Dict(forms));
+                dict.insert(Name::RESOURCES, Object::Dict(resources));
+            }
+            let data = content.as_bytes().to_vec();
+            editor.put_stream(at(num), StreamData { dict, data });
+        };
+        let agree = |drawers: &mut Drawers, editor: &DocumentEditor, step: &str| {
+            let mut fresh = Drawers::read(editor);
+            for form in 20..=24 {
+                for page in 3..=6 {
+                    for way in WAYS {
+                        let own = |w| w == way;
+                        assert_eq!(
+                            drawers.elsewhere(at(form), at(page), own),
+                            fresh.elsewhere(at(form), at(page), own),
+                            "{step}: {form} on {page} but by {way:?}"
+                        );
+                    }
+                }
+            }
+        };
+        agree(&mut drawers, &editor, "unchanged");
+        // Page three draws its form no longer, and then again.
+        write(&mut editor, 12, None, "/B Do");
+        let page = editor.get(at(3)).expect("page three");
+        let (Object::Dict(mut page), was) = (page.clone(), page) else {
+            panic!("a dictionary");
+        };
+        page.insert(Name::CONTENTS, Object::Ref(at(12)));
+        editor.put(at(3), Object::Dict(page));
+        drawers.read_again(&editor, at(3), &[at(12)]);
+        agree(&mut drawers, &editor, "page three draws another form");
+        assert_eq!(others(&mut drawers, 21, 3), Some(false));
+        editor.put(at(3), was);
+        drawers.read_again(&editor, at(3), &[]);
+        agree(&mut drawers, &editor, "page three as it was");
+        // A form is written, for every page that draws it, and then with a scope
+        // of its own.
+        write(&mut editor, 20, None, "");
+        drawers.read_again(&editor, at(3), &[at(20)]);
+        agree(&mut drawers, &editor, "a form that draws nothing");
+        assert_eq!(others(&mut drawers, 23, 3), Some(false));
+        write(&mut editor, 24, None, "");
+        write(&mut editor, 20, Some(24), "/B Do");
+        drawers.read_again(&editor, at(3), &[at(20)]);
+        agree(&mut drawers, &editor, "a form with its own resources");
+        assert_eq!(others(&mut drawers, 24, 3), Some(true));
+        assert_eq!(others(&mut drawers, 22, 3), Some(false));
+        write(&mut editor, 24, None, "/B Do");
+        drawers.read_again(&editor, at(3), &[at(24)]);
+        agree(
+            &mut drawers,
+            &editor,
+            "a form run in another's scope draws itself",
+        );
     }
 }

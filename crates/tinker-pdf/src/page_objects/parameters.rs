@@ -2,9 +2,11 @@
 //! drawn by without setting them itself: what has to be made again round it
 //! where it is drawn in another place.
 
+use std::collections::BTreeSet;
 use std::ops::BitOr;
 use std::sync::Arc;
 
+use tinker_pdf_content::objects::DrawnState;
 use tinker_pdf_content::{
     interpret_from, BlackPointCompensation, BlendMode, Device, FontSource, Glyph, GraphicsState,
     Group, ImageRef, MaskGroup, Matrix, Operation, RenderingIntent, Rgb16, TextState,
@@ -134,6 +136,11 @@ impl Parameters {
     pub(super) fn less(self, others: Parameters) -> Parameters {
         Parameters(self.0 & !others.0)
     }
+
+    /// Whether one is in both.
+    pub(super) fn meets(self, others: Parameters) -> bool {
+        self.0 & others.0 != 0
+    }
 }
 
 impl BitOr for Parameters {
@@ -141,6 +148,22 @@ impl BitOr for Parameters {
     fn bitor(self, others: Parameters) -> Parameters {
         Parameters(self.0 | others.0)
     }
+}
+
+/// What of the parameters an edit list changes the stream that `state` is of
+/// has set itself, so that what it is run in does not matter there: the colours,
+/// and of a line its dash. Of a blend mode it is not said.
+pub(super) fn set_here(state: &DrawnState) -> Parameters {
+    let by = &state.set_by;
+    let sets = [
+        (P::Fill, by.fill.space),
+        (P::Stroke, by.stroke.space),
+        (P::Line, by.dash),
+    ];
+    let sets = sets.into_iter().filter(|(_, by)| by.is_some());
+    sets.fold(Parameters::default(), |all, (parameter, _)| {
+        all | Parameters::of(&[parameter])
+    })
 }
 
 /// Gives `now` what `want` has of `parameter`, one of [`STATES`].
@@ -214,24 +237,37 @@ pub(super) fn same(parameter: Parameter, one: &GraphicsState, other: &GraphicsSt
     }
 }
 
-/// What `content`, whose names are `names`, is drawn by of `state`, the one it
-/// is begun in, without setting it: all that has to be in force again for it to
-/// draw the same.
+/// What drawing content takes from what is around it, and what it runs.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Taken {
+    /// What it is drawn by of the state it is begun in, without setting it: all
+    /// that has to be in force again for it to draw the same.
+    pub(super) by: Parameters,
+    /// Every stream it runs, by its [`Operation::stream`]: the forms it draws,
+    /// the groups of its soft masks and the procedures of its glyphs, and what
+    /// each of those runs.
+    pub(super) runs: BTreeSet<u64>,
+    /// How deep they go, one inside another.
+    pub(super) deepest: u32,
+    /// Whether it may draw others than those: the cell of a pattern, which is
+    /// not run here, or what there was no budget left to run.
+    pub(super) draws_more: bool,
+}
+
+/// What `content`, whose names are `names`, takes from `state`, the one it is
+/// begun in, and what it runs.
 ///
 /// It is run once more, begun with values nobody writes, and what something is
 /// painted by that still has the value it was begun with is what nothing in the
 /// content set. A value the content sets by chance to the very one it was begun
 /// with is said to be taken, and never the other way about.
-pub(super) fn taken(
-    content: &[u8],
-    state: &GraphicsState,
-    names: &Arc<PageResources>,
-) -> Parameters {
+pub(super) fn taken(content: &[u8], state: &GraphicsState, names: &Arc<PageResources>) -> Taken {
     let mut taking = Taking {
         begun: marked(state),
         names: Arc::clone(names),
         outer: Vec::new(),
-        taken: Parameters::default(),
+        running: 0,
+        taken: Taken::default(),
     };
     let begun = taking.begun.clone();
     let place = (Matrix::IDENTITY, Matrix::IDENTITY);
@@ -290,7 +326,9 @@ struct Taking {
     names: Arc<PageResources>,
     /// The scopes round it, `None` where the stream runs in the one before it.
     outer: Vec<Option<Arc<PageResources>>>,
-    taken: Parameters,
+    /// The nested stream heard of last.
+    running: u64,
+    taken: Taken,
 }
 
 impl Taking {
@@ -298,32 +336,35 @@ impl Taking {
     fn take(&mut self, of: Parameters, state: &GraphicsState) {
         let begun = &self.begun;
         let taken = OPERATORS.into_iter().chain(STATES).filter(|parameter| {
-            of.less(self.taken).has(*parameter)
+            of.less(self.taken.by).has(*parameter)
                 && match parameter {
                     // Of these a part may be set and another not.
                     P::Line | P::Text => true,
                     _ => same(*parameter, state, begun),
                 }
         });
-        self.taken = taken.fold(self.taken, |all, one| all | Parameters::of(&[one]));
+        let by = taken.fold(self.taken.by, |all, one| all | Parameters::of(&[one]));
+        self.taken.by = by;
     }
 
     /// Something is filled, or stroked, or painted in colours of its own.
     fn painted(&mut self, fill: bool, stroke: bool, state: &GraphicsState) {
         let mut by = Parameters::PAINTED;
-        let mut pattern = false;
+        let mut patterns = Vec::new();
         if fill {
             by = by | Parameters::FILLED;
-            pattern |= state.fill_pattern.is_some();
+            patterns.extend(&state.fill_pattern);
         }
         if stroke {
             by = by | Parameters::STROKED;
-            pattern |= state.stroke_pattern.is_some();
+            patterns.extend(&state.stroke_pattern);
         }
         // It may be a shading's.
-        if pattern {
+        if !patterns.is_empty() {
             by = by | Parameters::of(&[P::Smoothness]);
         }
+        let tiling = |name: &&Vec<u8>| self.names.tiling_cell(name).is_some();
+        self.taken.draws_more |= patterns.iter().any(tiling);
         self.take(by, state);
     }
 
@@ -345,6 +386,14 @@ impl Device for Taking {
     }
 
     fn operation(&mut self, operation: &Operation<'_>, state: &GraphicsState) {
+        // Every stream that runs is heard to end, whatever is in it.
+        if operation.depth > 0 {
+            self.taken.deepest = self.taken.deepest.max(operation.depth);
+            if operation.stream != self.running {
+                self.running = operation.stream;
+                self.taken.runs.insert(operation.stream);
+            }
+        }
         let begun = &self.begun;
         let of: &[Parameter] = match operation.operator {
             // Even one that shows nothing moves the pen by them.
@@ -357,7 +406,7 @@ impl Device for Taking {
             _ => return,
         };
         match of {
-            [P::Fill | P::Stroke] => self.taken = self.taken | Parameters::of(of),
+            [P::Fill | P::Stroke] => self.taken.by = self.taken.by | Parameters::of(of),
             _ => self.take(Parameters::of(of), state),
         }
     }
@@ -429,11 +478,18 @@ impl Device for Taking {
 
     // What of it does not run is not heard of.
     fn group_budget_spent(&mut self) {
-        self.taken = Parameters::ALL;
+        self.taken.by = Parameters::ALL;
+        self.taken.draws_more = true;
     }
 
     fn nested_budget_spent(&mut self) {
-        self.taken = Parameters::ALL;
+        self.taken.by = Parameters::ALL;
+        self.taken.draws_more = true;
+    }
+
+    // Nor was it drawn where it was read, no less deep; another reader goes on.
+    fn depth_refused(&mut self) {
+        self.taken.draws_more = true;
     }
 }
 
@@ -609,7 +665,7 @@ mod tests {
             // mask is the one it is begun with, as far as a state tells two.
             ("/Shade gs 1 g 0 0 5 5 re f", of(&[&filled])),
         ] {
-            let taken = taken(content.as_bytes(), &state, &names);
+            let taken = taken(content.as_bytes(), &state, &names).by;
             let own = taken.less(Parameters::PAINTED);
             assert_eq!(own, Parameters::of(&takes), "{content}");
             let mut painted = Parameters::PAINTED;
@@ -632,7 +688,7 @@ mod tests {
             ("BT 1 0 Td 9 TL T* ET", vec![]),
             ("BT () ' ET", vec![P::Font, P::Text, P::Leading]),
         ] {
-            let taken = taken(content.as_bytes(), &state, &names);
+            let taken = taken(content.as_bytes(), &state, &names).by;
             assert_eq!(taken, Parameters::of(&takes), "{content}");
         }
     }

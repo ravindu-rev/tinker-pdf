@@ -10,7 +10,7 @@ use tinker_pdf_content::objects::{
     self as drawn, ClipSource, ColourSetBy, ObjectDevice, Objects, SetOperator, StreamObjects,
 };
 use tinker_pdf_content::{interpret, interpret_counted, GraphicsState, Matrix, Token};
-use tinker_pdf_cos::{pages as cos_pages, CosDocument};
+use tinker_pdf_cos::{pages as cos_pages, CosDocument, ObjRef};
 
 use super::write::Uses;
 use super::{
@@ -43,11 +43,42 @@ pub(super) struct Shared {
     pub(super) document: Arc<CosDocument>,
     /// The same with the editor's edits.
     view: Arc<CosDocument>,
+    /// Which edits those are ([`DocumentEditor::revision`]).
+    revision: u64,
     /// The editor's tally, when it is counting.
     work: Option<Arc<Work>>,
     /// Which streams the pages draw between them, counted when an edit first
     /// asks.
     pub(super) uses: Uses,
+}
+
+impl Shared {
+    /// Whether nothing at all has changed in `editor` since the pages were read.
+    pub(super) fn is_current(&self, editor: &DocumentEditor) -> bool {
+        editor.revision() == self.revision
+    }
+
+    /// Whether `stream` was the file's own as the pages were read, and still is.
+    /// Of pages read with edits the editor had made by then it is not said: it
+    /// may have taken them back since.
+    pub(super) fn is_untouched(&self, editor: &DocumentEditor, stream: ObjRef) -> bool {
+        Arc::ptr_eq(&self.document, &self.view) && !editor.has_changed(stream)
+    }
+
+    /// Whether `editor` has `stream` with the bytes the pages were read with.
+    pub(super) fn as_read(&self, editor: &DocumentEditor, stream: ObjRef) -> bool {
+        if self.is_current(editor) || self.is_untouched(editor, stream) {
+            return true;
+        }
+        let work = self.work.as_deref();
+        let was = self.view.stream_decoded_counted(stream, work).ok();
+        editor.stream_bytes(stream) == was
+    }
+}
+
+/// The stream an operation of the interpreter's is of, as it packs one.
+pub(super) fn reference(stream: u64) -> ObjRef {
+    ObjRef::new((stream >> 16) as u32, stream as u16)
 }
 
 /// What a page was read from, which its edits are made in.
@@ -58,6 +89,21 @@ pub(super) struct Source {
     pub(super) content: cos_pages::Contents,
     /// The interpreter's own objects, whose spans are of that content.
     pub(super) read: Objects,
+}
+
+impl Source {
+    /// What the form at `path` draws, or for no place at all the page's own
+    /// content; `None` where there is no form, or one that was passed over.
+    pub(super) fn drawn_by(&self, path: &[usize]) -> Option<&StreamObjects> {
+        let mut stream = &self.read.page;
+        for place in path {
+            let drawn::ObjectKind::Form(form) = &stream.objects.get(*place)?.kind else {
+                return None;
+            };
+            stream = form.content.as_deref()?;
+        }
+        Some(stream)
+    }
 }
 
 /// Reads page `index` of `editor` into the objects it draws.
@@ -112,6 +158,7 @@ impl Reader {
             shared: Arc::new(Shared {
                 document: editor.shared_document(),
                 view,
+                revision: editor.revision(),
                 work: editor.work().cloned(),
                 uses: Uses::default(),
             }),

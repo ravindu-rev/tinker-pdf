@@ -226,12 +226,13 @@ the paint. State operators written inside a path move to just before it; one
 with a `cm` or anything else that is no state operator among them is refused.
 
 **The same for a text run.** 8.2 admits no `q` inside `BT`, so the new state is
-set before the run and the old put back after it: a colour by the bytes of the
-operators that set it, a dash and a blend mode by their values. Where the old
-colour was not set in this stream — inherited by a form from what invoked it, or
-initial where the scope remaps DeviceGray — and for a **matrix**, the run is
-**set apart**: the text object ends before it, the run stands in one of its own
-inside `q` … `Q`, and another opens after it.
+set before the run and the old put back after it: a colour by the operators that
+set it, in this stream or in what draws the form it is, a dash and a blend mode
+by their values. Where no operator here puts the old colour back — it is the
+initial one and the scope remaps DeviceGray, or the list changes what the form
+takes it from — and for a **matrix**, the run is **set apart**: the text object
+ends before it, the run stands in one of its own inside `q` … `Q`, and another
+opens after it.
 
 A text object that opens must stand where the one that ended stood, and 9.4.2
 has two matrices to put back. `Tm` sets both, so the text matrix is put back
@@ -321,11 +322,12 @@ for, refuses to be parted.
 
 | What | Why |
 | --- | --- |
-| A place under a clip the object is not drawn under, unless the clip is a rectangle holding the page or all that the object paints | no operator enlarges a clip (8.5.4), so the object would be cut |
+| A place under a clip the object is not drawn under, unless the clip is a shape of three or four straight sides holding the page or all that the object paints | no operator enlarges a clip (8.5.4), so the object would be cut |
 | A place inside a hidden layer the object is not in | it would be drawn nowhere |
 | A place inside a text object that clips | its outlines clip together at `ET` (9.3.6), so ending it early changes what follows |
 | A place inside marked content opened in a text object | 14.6.1 has the sequence end before the text object does |
 | A place inside a path under construction, before a path that is built on from the point another left, or after an inline image the stream ends inside | nothing can be written there that is read as written, or what follows would be read otherwise |
+| A place in another stream than the object is drawn by, for a reorder | the two are written apart: a copy inserted there and the object removed do it |
 | An object that shares a sequence of an identifier or of a text of its own with others that stay | the sequence can be neither written twice nor split without the structure tree |
 | An object drawn by what no operator gives it there: a default colour space of its page (8.6.5.6), a pattern placed by the space of a form it leaves (8.7.2), a value a page begins with that nothing sets — no font, no smoothness, a black DeviceGray does not name | it would be drawn otherwise |
 
@@ -340,18 +342,32 @@ interpreter gives it (8.10.1) and the state in force at its `Do`. Every edit
 above opens to them. The form's stream is then what is rewritten, and one stream
 draws every placement of the form, so:
 
-- where this placement is the only one — on this page, by the page's own read,
-  and in the document, by the scan redaction makes of what draws a form
-  elsewhere, which moves to where both reach it — the stream is rewritten in
-  place;
+- where the placements edited are the only ones — on this page, by the page's own
+  read less what the list removes, and in the document, by the scan redaction
+  makes of what draws a form elsewhere (`drawers.rs`) — the stream is rewritten
+  in place;
 - otherwise the form is **copied**: the copy, recorded by `record_copy`,
-  registered under a new name in the scope that draws it, and this placement's
+  registered under a new name in the scope that draws it, and each placement's
   `Do` renamed to it, which is an edit to the stream around it, handled the same
   way outwards to the page.
 
 Placements edited alike share a copy, and the form's own object keeps the
 content anything still draws; where nothing does, the first placement edited
-takes it, so no stream is left holding what no page draws.
+takes it, so no stream is left holding what no page draws. What counts as drawing
+the form is more than its `Do`s: the group of a soft mask, a glyph's procedure, a
+tiling cell, an appearance, a page's own `/Contents`, what the same list inserts,
+and anything the page draws that was not read, which may be any form.
+
+**The order.** What a placement comes to is not known before what is drawn in it
+is: a copy inside it renames a `Do` of its stream. So a form is rewritten after
+every form it draws, and the page last, each placement of one against its own
+reading; two forms that draw each other, both edited, have no such order and are
+refused. Nothing reaches the editor before the last of them is worked out, a
+copy's object number being the next the editor has to hand out.
+
+**A form that draws itself** is passed over inside itself by every reader
+(8.10.1). A copy of it would name the form it copies, which is not itself, and
+draw it: it is edited in place or refused.
 
 ### Writing a page back
 
@@ -387,9 +403,12 @@ had to change.
   still be edited; the end of the page is still a gap.
 - **`MAX_REPLACED_BYTES`** (64 MiB): what the replacements of one stream may
   write. A colour put back by its bytes is as long as the producer made it, and
-  an edit list may put it back many times. Past it the edit is refused.
-- **The interpreter's own**: a `q` past 64 deep is ignored by it, so an edit
-  that would need one is refused as `TooDeep`.
+  an edit list may put it back many times. It bounds as well what one list writes
+  for the placements of a form that come to different things, past the first of
+  them: a page draws a form as long as it likes in a dozen bytes. Past it the
+  list is refused.
+- **The interpreter's own**: a `q` past 64 deep is ignored by it, and a form past
+  16 deep passed over, so an edit that would need one is refused as `TooDeep`.
 
 `bounds_ledger.rs` holds both rows, each with the test that crosses it.
 

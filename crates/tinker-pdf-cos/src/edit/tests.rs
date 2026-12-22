@@ -556,7 +556,10 @@ fn a_revision_is_one_state_of_one_editor() {
         assert_eq!(revision, editor.revision(), "{what}, asked twice");
         seen.push(revision);
     };
+    let next = editor.upcoming();
+    assert_eq!(editor.upcoming(), next, "asked, not handed out");
     let object = editor.allocate();
+    assert_eq!((object, editor.upcoming().num), (next, next.num + 1));
     assert_eq!(editor.revision(), 0, "a number handed out is no change");
     let before = editor.checkpoint();
     editor.put(object, Object::Null);

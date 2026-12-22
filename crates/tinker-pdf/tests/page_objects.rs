@@ -9,12 +9,12 @@ use tinker_pdf::page_objects::{
 };
 use tinker_pdf::{
     Bitmap, BlendMode, CieSpace, DeviceSpace, Document, DocumentBuilder, DocumentEditor, ExtGState,
-    FontKind, FormXObject, Function, Glyph, ImageData, ImagePath, LineCap, MaskKind, Object, Quad,
-    RenderOptions, Shading, StateMask, TilingPattern, TilingType, TransparencyGroup, WriteMode,
-    WriteOptions,
+    FontKind, FormXObject, Function, Glyph, ImageData, ImagePath, LineCap, MaskKind, ObjRef,
+    Object, Quad, RenderOptions, Shading, StateMask, TilingPattern, TilingType, TransparencyGroup,
+    WriteMode, WriteOptions,
 };
 use tinker_pdf_content::interpret::skip_inline_image;
-use tinker_pdf_content::{Token, Tokenizer};
+use tinker_pdf_content::{Token, Tokenizer, MAX_FORM_DEPTH};
 use tinker_pdf_cos::{Dict, Resolve, StreamData};
 
 mod content_grammar_support;
@@ -935,8 +935,9 @@ fn what_an_object_did_besides_draw_stays() {
     );
 }
 
-/// An object named twice, one the page does not draw, one inside a form and one
-/// that cannot be taken apart are refused by name, and nothing is written.
+/// An object named twice, one the page does not draw, one inside a form the list
+/// has removed and one that cannot be taken apart are refused by name, and
+/// nothing is written.
 #[test]
 fn an_edit_refused_writes_nothing() {
     let bytes = page_of(&[BEFORE, "/Fm0 Do", "10 10 50 50 re f 60 60 70 70 v S"]);
@@ -956,9 +957,16 @@ fn an_edit_refused_writes_nothing() {
             "object 0 is removed earlier in the list",
         ),
         (
-            vec![remove(0.into()), remove(child.clone())],
-            EditError::InsideForm { object: child },
-            "object 2/0 is drawn inside a form",
+            vec![remove(ObjectId::from(2).child(9))],
+            EditError::NoSuchObject {
+                object: ObjectId::from(2).child(9),
+            },
+            "the page draws no object 2/9",
+        ),
+        (
+            vec![remove(2.into()), remove(child.clone())],
+            EditError::Removed { object: child },
+            "object 2/0 is removed earlier in the list",
         ),
     ] {
         assert_eq!(refused.to_string(), said);
@@ -980,7 +988,11 @@ fn an_edit_refused_writes_nothing() {
 
 /// What `make` changes of the object at place 2, once and with each thing.
 fn changing(make: &[Change]) -> Vec<Edit> {
-    let object = || ObjectId::from(2);
+    changing_of(&2.into(), make)
+}
+
+fn changing_of(object: &ObjectId, make: &[Change]) -> Vec<Edit> {
+    let object = || object.clone();
     make.iter()
         .map(|change| match change.clone() {
             Change::Matrix(matrix) => Edit::Matrix {
@@ -2996,8 +3008,7 @@ fn a_copy_is_drawn_in_the_marked_content_it_can_be() {
 /// The places nothing can be drawn in, or not the object that is to be, are
 /// refused by name: under a clip, in a hidden layer, inside a path or before one
 /// that goes on from the last, in a text object that clips as one or inside a
-/// sequence opened in it, under 64 saved states, inside a form, and past the
-/// end.
+/// sequence opened in it, under 64 saved states, and past the end.
 #[test]
 fn a_place_that_cannot_take_it_is_refused() {
     let mut layered = builder();
@@ -3021,7 +3032,6 @@ fn a_place_that_cannot_take_it_is_refused() {
     let leans = "0 0 9 9 re f 10 10 50 50 re f 60 60 70 70 v S";
     let text = "0 0 9 9 re f BT /F0 20 Tf 5 Tr 20 20 Td (one) Tj (two) Tj ET 0 0 99 99 re f";
     let sequence = "0 0 9 9 re f BT /F0 20 Tf 20 20 Td /P BMC (one) Tj (two) Tj EMC ET";
-    let form = "0 0 9 9 re f /Fm0 Do";
     let at = |place: usize| ObjectId::from(place);
     for (label, bytes, before, refused, said) in [
         (
@@ -3078,20 +3088,11 @@ fn a_place_that_cannot_take_it_is_refused() {
             page_of(&[&deep]),
             at(2),
             EditError::TooDeep { object: at(2) },
-            "object 2 is drawn inside 64 saved states",
-        ),
-        (
-            "a form",
-            page_of(&[form]),
-            at(1).child(0),
-            EditError::InsideForm {
-                object: at(1).child(0),
-            },
-            "object 1/0 is drawn inside a form",
+            "object 2 would be drawn too deep to be read",
         ),
         (
             "past the end",
-            page_of(&[form]),
+            page_of(&["0 0 9 9 re f /Fm0 Do"]),
             at(3),
             EditError::NoSuchObject { object: at(3) },
             "the page draws no object 3",
@@ -3482,22 +3483,11 @@ fn a_copy_out_of_a_form_draws_what_the_form_did() {
     });
     let plain = layered.finish();
     let layered = altered(&plain, |editor| {
-        let Object::Ref(form) = resource(editor, 1, "XObject", "Fm0") else {
-            panic!("a form");
-        };
-        let was = editor.get(form).and_then(|form| form.as_dict().cloned());
-        // Without what says how its bytes are written, which is the save's.
-        let of_the_bytes = [b"Length".as_slice(), b"Filter"].map(|key| editor.intern(key));
-        let mut dict = Dict::new();
-        for (key, value) in was.expect("a stream").iter() {
-            if !of_the_bytes.contains(key) {
-                dict.insert(*key, value.clone());
-            }
-        }
         let layer = resource(editor, 1, "Properties", "OC0");
-        dict.insert(editor.intern(b"OC"), layer);
-        let data = editor.stream_bytes(form).expect("its content");
-        editor.put_stream(form, StreamData { dict, data });
+        let form = form_named(editor, 1, "Fm0");
+        restream(editor, form, |editor, dict, _| {
+            dict.insert(editor.intern(b"OC"), layer);
+        });
     });
     for (label, bytes, in_a_layer) in [
         ("a form", plain, false),
@@ -3627,21 +3617,43 @@ fn give_type3(editor: &mut DocumentEditor, index: u32, procedure: &str) {
     give(editor, index, "Font", "T3", Object::Ref(at));
 }
 
-/// The form `name` of page 1 without its `/Resources`.
-fn strip_resources(editor: &mut DocumentEditor, name: &str) {
-    let Object::Ref(form) = resource(editor, 1, "XObject", name) else {
-        panic!("a form");
-    };
-    let was = editor.get(form).and_then(|form| form.as_dict().cloned());
-    let dropped = [b"Length".as_slice(), b"Filter", b"Resources"].map(|key| editor.intern(key));
+/// The form page `index` names so.
+fn form_named(editor: &DocumentEditor, index: u32, name: &str) -> ObjRef {
+    match resource(editor, index, "XObject", name) {
+        Object::Ref(form) => form,
+        other => panic!("{name} is no form: {other:?}"),
+    }
+}
+
+/// `stream` written again, its dictionary and its bytes as `change` leaves them.
+fn restream(
+    editor: &mut DocumentEditor,
+    stream: ObjRef,
+    change: impl FnOnce(&DocumentEditor, &mut Dict, &mut Vec<u8>),
+) {
+    let was = editor.get(stream).and_then(|was| was.as_dict().cloned());
+    // Without what says how its bytes are written, which is the save's.
+    let of_the_bytes = [b"Length".as_slice(), b"Filter"].map(|key| editor.intern(key));
     let mut dict = Dict::new();
     for (key, value) in was.expect("a stream").iter() {
-        if !dropped.contains(key) {
+        if !of_the_bytes.contains(key) {
             dict.insert(*key, value.clone());
         }
     }
-    let data = editor.stream_bytes(form).expect("its content");
-    editor.put_stream(form, StreamData { dict, data });
+    let mut data = editor.stream_bytes(stream).expect("its content");
+    change(editor, &mut dict, &mut data);
+    editor.put_stream(stream, StreamData { dict, data });
+}
+
+/// `dict` without its `/Resources`.
+fn without_resources(dict: &mut Dict) {
+    let mut kept = Dict::new();
+    for (key, value) in dict.iter() {
+        if *key != tinker_pdf_cos::Name::RESOURCES {
+            kept.insert(*key, value.clone());
+        }
+    }
+    *dict = kept;
 }
 
 /// A form and a Type 3 font that bring no resources draw by the names of
@@ -3652,7 +3664,6 @@ fn strip_resources(editor: &mut DocumentEditor, name: &str) {
 fn what_brings_no_resources_is_given_what_it_names() {
     let own = "q 0.2 0.5 0.2 rg /Fm0 Do 40 0 0 40 20 200 cm BT /T3 1 Tf (aa) Tj ET Q";
     let bytes = altered(&pages_of(&[&[BEFORE, AFTER], &[own]]), |editor| {
-        strip_resources(editor, "Fm0");
         give_type3(
             editor,
             1,
@@ -3662,18 +3673,11 @@ fn what_brings_no_resources_is_given_what_it_names() {
         give(editor, 1, "XObject", "Im7", image);
         let simple = resource(editor, 1, "Font", "F0");
         give(editor, 1, "Font", "F7", simple);
-        let Object::Ref(form) = resource(editor, 1, "XObject", "Fm0") else {
-            panic!("a form");
-        };
-        let dict = editor.get(form).and_then(|form| form.as_dict().cloned());
-        let data = b"0 0.5 0 rg 5 5 20 10 re f BT /F7 8 Tf 5 25 Td (in form) Tj ET".to_vec();
-        let mut kept = Dict::new();
-        for (key, value) in dict.expect("a stream").iter() {
-            if *key != editor.intern(b"Length") {
-                kept.insert(*key, value.clone());
-            }
-        }
-        editor.put_stream(form, StreamData { dict: kept, data });
+        let form = form_named(editor, 1, "Fm0");
+        restream(editor, form, |_, dict, data| {
+            without_resources(dict);
+            *data = b"0 0.5 0 rg 5 5 20 10 re f BT /F7 8 Tf 5 25 Td (in form) Tj ET".to_vec();
+        });
     });
     let shown = objects(&bytes, 1);
     assert_eq!(shown.objects().len(), 2);
@@ -3890,4 +3894,1269 @@ fn an_inline_image_without_an_end_is_ended() {
     let is = content_now(&editor);
     let ended = "cm\n BI /W 2 /H 1 /BPC 8 /CS /G ID a~\nEI\nQ\n1 0 0 rg";
     assert!(is.replace("\n\n", "\n").contains(ended), "{is}");
+}
+
+/// A form's name, whether it is a transparency group, and what it draws.
+type Held<'a> = (&'a str, bool, &'a [&'a str]);
+
+/// A document of 300-point pages, each drawing the parts given for it, with
+/// everything [`page_with_modes`] registers and `forms`, each as large as a page
+/// and turned a little, and each with the ones before it among its resources.
+fn holding(forms: &[Held<'_>], pages: &[&[&str]]) -> Vec<u8> {
+    let mut builder = builder_with_modes();
+    for (name, is_group, parts) in forms {
+        let group = TransparencyGroup {
+            color_space: DeviceSpace::Rgb,
+            isolated: true,
+            knockout: false,
+        };
+        let content = parts.join("\n");
+        let form = FormXObject {
+            bbox: [0.0, 0.0, 300.0, 300.0],
+            matrix: Some([0.9, 0.1, -0.1, 0.9, 25.0, 5.0]),
+            group: is_group.then_some(group),
+            content: content.as_bytes(),
+        };
+        assert!(builder.add_form(name.as_bytes(), &form));
+    }
+    for parts in pages {
+        builder.add_page(300.0, 300.0, |page| {
+            for part in *parts {
+                page.raw(part.as_bytes());
+            }
+        });
+    }
+    builder.finish()
+}
+
+/// The object `inside` names in what page 0 of a document draws by the object
+/// at `form`.
+fn inside_of(form: usize, inside: &[usize]) -> ObjectId {
+    let outer = ObjectId::from(form);
+    inside.iter().fold(outer, |id, place| id.child(*place))
+}
+
+/// The form object `id` of `page` draws.
+#[track_caller]
+fn form_of(page: &PageObjects, id: &ObjectId) -> ObjRef {
+    match page.object(id).map(|object| &object.kind) {
+        Some(ObjectKind::Form { reference, .. }) => reference.expect("an object of its own"),
+        other => panic!("{id} is no form: {other:?}"),
+    }
+}
+
+/// `edits` made to page `index` of what `editor` has, and what was written.
+#[track_caller]
+fn making(label: &str, editor: &mut DocumentEditor, index: u32, edits: &[Edit]) -> Vec<ObjRef> {
+    let page = page_objects::read(editor, index).expect("the page reads");
+    let applied = page_objects::apply(editor, &page, edits);
+    applied
+        .unwrap_or_else(|refused| panic!("{label}: {refused}"))
+        .written
+}
+
+/// What `editor` saves, held to the strict validator and, on every page, to
+/// 8.2's grammar.
+#[track_caller]
+fn saved(label: &str, input: &[u8], editor: &DocumentEditor) -> Document {
+    let saved = editor.save(&WriteOptions::default());
+    let handed = Handed::from(saved).with_copies(editor.copies());
+    let document = written_support::rewritten(label, input, handed);
+    for index in 0..document.page_count() {
+        content_grammar_support::holds(label, &document, index);
+    }
+    document
+}
+
+/// Asserts page `index` of `is` draws what page `other` of `built` does.
+#[track_caller]
+fn same_page(label: &str, is: &Document, index: u32, built: &Document, other: u32) {
+    let pairs = pictures(built, other).into_iter().zip(pictures(is, index));
+    for (was, is) in pairs {
+        assert!(render_support::ink(&was) > 0, "{label}: a blank page");
+        same_picture(was, is, label);
+    }
+}
+
+/// **What a form draws is edited as what a page draws is** (ED-01.15): with a
+/// path recoloured and a run removed, and with every other edit an object of a
+/// page takes, a form that is drawn once draws as the form built so, a group as
+/// much as one that is none. The form is all that is written: what draws it
+/// keeps its bytes, as does everything else the form draws.
+#[test]
+fn an_edit_inside_a_form_renders_as_the_form_built_so() {
+    use Change::{Blend, Dash, Fill, Matrix, Stroke};
+    /// What the form draws, what is asked of it, and what the form built so
+    /// draws.
+    type Case = (
+        &'static str,
+        Vec<&'static str>,
+        Vec<Edit>,
+        Vec<&'static str>,
+    );
+    const DRAWN: &str = "q 1.5 0 0 1.5 -50 -20 cm 0 1 1 rg 0 0 1 RG 4 w 100 60 60 40 re B Q";
+    let at = |place: usize| inside_of(2, &[place]);
+    let green = Edit::Fill {
+        object: at(0),
+        color: ObjectColor::Rgb([0.0, 0.6, 0.0]),
+    };
+    let changes = |changes: &[Change]| -> Vec<Edit> { changing_of(&at(2), changes) };
+    let mut cases: Vec<Case> = vec![
+        (
+            "a path recoloured and a run removed",
+            vec![BEFORE, DRAWN, AFTER],
+            vec![green, Edit::Remove { object: at(1) }],
+            vec!["0 0.6 0 rg 20 20 100 60 re f", DRAWN, AFTER],
+        ),
+        (
+            "a path under another matrix, in other colours",
+            vec![BEFORE, DRAWN, AFTER],
+            changes(&[
+                Matrix([0.5, 0.25, -0.5, 1.0, 80.0, 30.0]),
+                Fill(ObjectColor::Gray(0.75)),
+                Stroke(ObjectColor::Cmyk([0.0, 1.0, 0.5, 0.0])),
+                Dash(vec![9.0, 4.0], 2.0),
+                Blend(BlendMode::Multiply),
+            ]),
+            vec![
+                BEFORE,
+                "q 0.5 0.25 -0.5 1 80 30 cm /GM gs 0.75 g 0 1 0.5 0 K 4 w [9 4] 2 d \
+                 100 60 60 40 re B Q",
+                AFTER,
+            ],
+        ),
+        (
+            "a run of other text at another size",
+            vec![BEFORE, "BT /F0 14 Tf 100 60 Td (one) Tj ET", AFTER],
+            vec![
+                Edit::Text {
+                    object: at(2),
+                    text: "Drawn".to_string(),
+                },
+                Edit::Font {
+                    object: at(2),
+                    font: b"F0".to_vec(),
+                    size: Some(20.0),
+                },
+            ],
+            vec![BEFORE, "BT /F0 20 Tf 100 60 Td (Drawn) Tj ET", AFTER],
+        ),
+        (
+            "operators drawn between two others",
+            vec!["/GS0 gs", BEFORE, "0.8 0 0 0.8 0 0 cm", AFTER],
+            vec![written(at(2), "0 0.5 0 rg 100 60 60 40 re f")],
+            vec![
+                "q /GS0 gs",
+                BEFORE,
+                "Q 0 0.5 0 rg 100 60 60 40 re f",
+                "/GS0 gs 0.8 0 0 0.8 0 0 cm",
+                AFTER,
+            ],
+        ),
+        (
+            "the first drawn last",
+            vec![BEFORE, DRAWN, AFTER],
+            vec![moved(at(0), at(5))],
+            vec![
+                "1 0 0 rg BT /F0 16 Tf 20 150 Td (Before) Tj ET",
+                DRAWN,
+                AFTER,
+                "1 0 0 rg 20 20 100 60 re f",
+            ],
+        ),
+    ];
+    for (label, drawn) in EACH {
+        let removed = vec![Edit::Remove { object: at(2) }];
+        let without = vec![BEFORE, AFTER];
+        cases.push((label, vec![BEFORE, drawn, AFTER], removed, without));
+    }
+    let page: [&str; 3] = [
+        BEFORE,
+        "q 0 0.4 0.4 rg 0.8 0 0 0.8 30 30 cm /Held Do Q",
+        AFTER,
+    ];
+    for (label, parts, edits, built) in cases {
+        for is_group in [false, true] {
+            let label = format!("{label}, a group: {is_group}");
+            let bytes = holding(&[("Held", is_group, &parts)], &[&page, &["9 9 9 9 re f"]]);
+            let mut editor = open(&bytes).editor();
+            let read = page_objects::read(&editor, 0).expect("the page reads");
+            let form = form_of(&read, &2.into());
+            assert_eq!(making(&label, &mut editor, 0, &edits), [form], "{label}");
+            let changed = edited(&label, &bytes, &edits);
+            let built = holding(&[("Held", is_group, &built)], &[&page]);
+            draws_as(&label, &changed, &built);
+            assert_eq!(characters(&changed), characters(&open(&built)), "{label}");
+        }
+    }
+}
+
+/// `/Held`'s content in the tests of which stream an edit inside it writes: a
+/// rectangle, a run and another rectangle.
+const HELD: [&str; 3] = [
+    "1 0 0 rg 20 20 100 60 re f",
+    "BT /F0 16 Tf 20 150 Td (Before) Tj ET",
+    "0 0 1 rg 150 90 100 60 re f",
+];
+
+/// A rectangle recoloured and the run removed, in the form drawn by the object
+/// at `form`, and what `/Held` draws then.
+fn changed_in(form: &ObjectId) -> [Edit; 2] {
+    [
+        Edit::Fill {
+            object: form.child(0),
+            color: ObjectColor::Rgb([0.0, 0.6, 0.0]),
+        },
+        Edit::Remove {
+            object: form.child(1),
+        },
+    ]
+}
+
+const CHANGED: [&str; 2] = ["0 0.6 0 rg 20 20 100 60 re f", HELD[2]];
+
+/// **A form something else draws too is copied for the placement edited**
+/// (ED-01.15): the copy is named anew by the page and drawn by that `Do`, and
+/// the page's other placement, and another page that draws the form, draw what
+/// they did.
+#[test]
+fn a_form_drawn_twice_is_copied_for_the_placement_edited() {
+    let first = "q 0.4 0 0 0.4 10 10 cm /Held Do Q";
+    let second = "q 0.4 0 0 0.4 150 150 cm /Held Do Q";
+    let other: [&[&str]; 1] = [&["0.5 g 0 0 9 9 re f /Held Do"]];
+    let forms: [Held<'_>; 2] = [("Held", false, &HELD), ("Changed", false, &CHANGED)];
+    for (label, page, built) in [
+        (
+            "the first",
+            [first, second],
+            [&first.replace("Held", "Changed"), second],
+        ),
+        (
+            "the second",
+            [second, first],
+            [second, &first.replace("Held", "Changed")],
+        ),
+    ] {
+        let bytes = holding(&forms[..1], &[&page, other[0]]);
+        let built = open(&holding(&forms, &[&built, other[0]]));
+        let place = usize::from(label == "the second");
+        let mut editor = open(&bytes).editor();
+        let read = page_objects::read(&editor, 0).expect("the page reads");
+        let form = form_of(&read, &place.into());
+        let written = making(label, &mut editor, 0, &changed_in(&place.into()));
+        let page = editor.page_ref(0).expect("the page");
+        let [copy, contents, dictionary] = written[..] else {
+            panic!("{label}: {written:?}");
+        };
+        assert!(editor.copies().contains(&(copy, form)), "{label}");
+        assert_eq!(editor.page_contents(page), [contents], "{label}");
+        assert_eq!(dictionary, page, "{label}");
+        assert!(!editor.has_changed(form), "{label}: the form is as it was");
+
+        let is = saved(label, &bytes, &editor);
+        same_page(label, &is, 0, &built, 0);
+        same_page(label, &is, 1, &built, 1);
+        let is = Reader::new(&is.editor()).expect("a reader");
+        let was = Reader::new(&open(&bytes).editor()).expect("a reader");
+        let [is, was] = [is, was].map(|reader| reader.page(0).expect("the page reads"));
+        assert_eq!(is.objects()[1 - place], was.objects()[1 - place], "{label}");
+        let named = |page: &PageObjects, at: usize| match &page.objects()[at].kind {
+            ObjectKind::Form { name, .. } => name.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(named(&is, place), b"Held0", "{label}");
+        assert_eq!(named(&is, 1 - place), b"Held", "{label}");
+    }
+}
+
+/// `written`, each as the object it copies, or as itself, and whether it is a
+/// copy.
+fn as_copies(editor: &DocumentEditor, written: &[ObjRef]) -> Vec<(ObjRef, bool)> {
+    let copies = editor.copies();
+    let of = |object: &ObjRef| copies.iter().find(|(copy, _)| copy == object);
+    let named = written.iter().map(|object| match of(object) {
+        Some((_, form)) => (*form, true),
+        None => (*object, false),
+    });
+    named.collect()
+}
+
+/// A form is written itself only where the placement edited is all that draws
+/// it: a form of another page, a soft mask's group, a glyph's procedure, a
+/// tiling cell, an annotation's appearance, a page that has the form for its
+/// content and what the same list draws anew each keep it as it was.
+#[test]
+fn a_form_anything_else_draws_is_copied() {
+    let draws = "q 0.4 0 0 0.4 10 10 cm /Held Do Q";
+    let held: Held<'_> = ("Held", true, &HELD);
+    let plain = || holding(&[held], &[&[draws], &["0 0 9 9 re f"]]);
+    let around: Held<'_> = ("Around", false, &["0.5 0 0 0.5 0 0 cm /Held Do"]);
+    let with = |give: &dyn Fn(&mut DocumentBuilder), content: &str| {
+        let mut builder = builder_with_modes();
+        let content_of = HELD.join("\n");
+        let form = FormXObject {
+            bbox: [0.0, 0.0, 300.0, 300.0],
+            matrix: None,
+            group: Some(TransparencyGroup {
+                color_space: DeviceSpace::Gray,
+                isolated: true,
+                knockout: false,
+            }),
+            content: content_of.as_bytes(),
+        };
+        assert!(builder.add_form(b"Held", &form));
+        give(&mut builder);
+        builder.add_page(300.0, 300.0, |page| {
+            page.raw(draws.as_bytes());
+            page.raw(content.as_bytes());
+        });
+        builder.finish()
+    };
+    let masking = |builder: &mut DocumentBuilder| {
+        let mask = StateMask::Group {
+            kind: MaskKind::Luminosity,
+            form: b"Held",
+            backdrop: None,
+            transfer: None,
+        };
+        let state = ExtGState {
+            soft_mask: Some(mask),
+            ..ExtGState::default()
+        };
+        assert!(builder.add_ext_gstate(b"Hides", &state));
+    };
+    let tiling = |builder: &mut DocumentBuilder| {
+        let tile = TilingPattern {
+            bbox: [0.0, 0.0, 30.0, 30.0],
+            x_step: 40.0,
+            y_step: 40.0,
+            matrix: None,
+            tiling_type: TilingType::ConstantSpacing,
+            content: b"0.1 0 0 0.1 0 0 cm /Held Do",
+        };
+        assert!(builder.add_tiling_pattern(b"Tiles", &tile));
+    };
+    let shows = "BT /T3 1 Tf 90 0 0 90 150 150 Tm (a) Tj ET";
+    type Others<'a> = &'a dyn Fn(&PageObjects) -> Vec<Edit>;
+    let none: Others<'_> = &|_| Vec::new();
+    let again = |page: &PageObjects| {
+        let copy = page.copy(&0.into()).expect("the page draws it");
+        vec![inserted(1, copy.under([0.5, 0.0, 0.0, 0.5, 140.0, 0.0]))]
+    };
+    let by_name = |_: &PageObjects| vec![written(1, "0.3 0 0 0.3 200 9 cm /Held Do")];
+    for (label, bytes, others, copies) in [
+        ("nothing else", plain(), none, false),
+        (
+            "a form of another page",
+            holding(&[held, around], &[&[draws], &["/Around Do"]]),
+            none,
+            true,
+        ),
+        (
+            "a soft mask",
+            with(&masking, "/Hides gs 0 0 200 200 re f"),
+            none,
+            true,
+        ),
+        (
+            "a mask no state in force has",
+            with(&masking, "0 0 200 200 re f"),
+            none,
+            false,
+        ),
+        (
+            "a tiling cell",
+            with(&tiling, "/Pattern cs /Tiles scn 150 150 99 99 re f"),
+            none,
+            true,
+        ),
+        (
+            "a glyph",
+            altered(&holding(&[held], &[&[draws], &[shows]]), |editor| {
+                give_type3(editor, 1, "1000 0 d0 3 0 0 3 0 0 cm /Held Do");
+            }),
+            none,
+            true,
+        ),
+        (
+            "an appearance",
+            altered(&plain(), |editor| {
+                let form = Object::Ref(form_named(editor, 0, "Held"));
+                let normal = dictionary(editor, &[("N", form)]);
+                let corners = [200, 200, 280, 280].map(Object::Int).to_vec();
+                let name = |name: &[u8]| Object::Name(editor.intern(name));
+                let note = dictionary(
+                    editor,
+                    &[
+                        ("Type", name(b"Annot")),
+                        ("Subtype", name(b"Stamp")),
+                        ("Rect", Object::Array(corners)),
+                        ("AP", normal),
+                    ],
+                );
+                let note = note.as_dict().expect("a dictionary").clone();
+                editor.add_annotation(0, note).expect("the page");
+            }),
+            none,
+            true,
+        ),
+        (
+            "another page's content",
+            altered(&plain(), |editor| {
+                let form = form_named(editor, 0, "Held");
+                let page = editor.page_ref(1).expect("the page");
+                let Some(Object::Dict(mut dict)) = editor.get(page) else {
+                    panic!("a page");
+                };
+                dict.insert(tinker_pdf_cos::Name::CONTENTS, Object::Ref(form));
+                editor.put(page, Object::Dict(dict));
+            }),
+            none,
+            true,
+        ),
+        ("a copy drawn anew", plain(), &again, true),
+        ("operators drawn anew", plain(), &by_name, true),
+    ] {
+        let was = open(&bytes);
+        let mut editor = was.editor();
+        let form = form_named(&editor, 0, "Held");
+        let mut edits = others(&page_objects::read(&editor, 0).expect("the page reads"));
+        edits.extend(changed_in(&0.into()));
+        let written = making(label, &mut editor, 0, &edits);
+        let written = as_copies(&editor, &written);
+        assert_eq!(written[0], (form, copies), "{label}");
+        assert_eq!(editor.has_changed(form), !copies, "{label}");
+        let is = saved(label, &bytes, &editor);
+        for index in 1..is.page_count() {
+            same_page(label, &is, index, &was, index);
+        }
+        let page = page_objects::read(&is.editor(), 0).expect("the page reads");
+        let form = children(&page.objects()[0]);
+        assert_eq!(form.len(), 2, "{label}");
+        let green = ObjectColor::Rgb([0.0, 0.6, 0.0]);
+        assert_eq!(form[0].fill.color, green, "{label}");
+        // What the list draws anew is what was read.
+        for anew in page.objects().iter().skip(1) {
+            if let ObjectKind::Form { children, .. } = &anew.kind {
+                let red = ObjectColor::Rgb([1.0, 0.0, 0.0]);
+                assert_eq!((children.len(), &children[0].fill.color), (3, &red));
+            }
+        }
+    }
+}
+
+/// **A form inside a form is copied outwards as far as another placement goes**,
+/// and no further: into the form that draws it, where that is drawn once, and
+/// into a copy of that one where it is not.
+#[test]
+fn an_edit_in_a_nested_form_is_written_outwards() {
+    const ONE: &str = "q 0.5 0 0 0.5 0 0 cm /Inner Do Q 0.8 g 250 5 20 20 re f";
+    const TWO: &str = "q 0.5 0 0 0.5 0 0 cm /Inner Do Q q 0.5 0 0 0.5 150 150 cm /Inner Do Q";
+    let once: &[&str] = &["0.5 g 0 0 9 9 re f", "/Outer Do"];
+    let twice: &[&str] = &[
+        "0.5 g 0 0 9 9 re f",
+        "/Outer Do 0.5 0 0 0.5 0 0 cm /Outer Do",
+    ];
+    for (label, outer, page, built, pages, copies) in [
+        (
+            "each drawn once",
+            ONE,
+            once,
+            ONE,
+            "Outer",
+            &[("Inner", false)][..],
+        ),
+        (
+            "the inner drawn twice",
+            TWO,
+            once,
+            &TWO.replacen("Inner", "Changed", 1),
+            "Outer",
+            &[("Inner", true), ("Outer", false)],
+        ),
+        (
+            "the outer drawn twice",
+            ONE,
+            twice,
+            &ONE.replacen("Inner", "Changed", 1),
+            "Other",
+            &[("Inner", true), ("Outer", true)],
+        ),
+        (
+            "both drawn twice",
+            TWO,
+            twice,
+            &TWO.replacen("Inner", "Changed", 1),
+            "Other",
+            &[("Inner", true), ("Outer", true)],
+        ),
+    ] {
+        let bytes = holding(
+            &[("Inner", false, &HELD), ("Outer", false, &[outer])],
+            &[page],
+        );
+        let mut editor = open(&bytes).editor();
+        let written = making(label, &mut editor, 0, &changed_in(&inside_of(1, &[0])));
+        let was = open(&bytes).editor();
+        let wanted = copies.iter();
+        let wanted = wanted.map(|(name, copy)| (form_named(&was, 0, name), *copy));
+        let wanted: Vec<(ObjRef, bool)> = wanted.collect();
+        let written = as_copies(&editor, &written);
+        assert_eq!(written[..wanted.len()], wanted, "{label}");
+        // The page's content and itself, where it names a copy.
+        let page_too = if copies.last().is_some_and(|(_, copy)| *copy) {
+            2
+        } else {
+            0
+        };
+        assert_eq!(written.len(), wanted.len() + page_too, "{label}");
+
+        let is = saved(label, &bytes, &editor);
+        let drawn = page.join(" ").replacen("Outer", pages, 1);
+        let changed: Held<'_> = match copies {
+            [_] => ("Inner", false, &CHANGED),
+            _ => ("Changed", false, &CHANGED),
+        };
+        let built = holding(
+            &[
+                ("Inner", false, &HELD),
+                changed,
+                ("Outer", false, &[outer]),
+                (pages, false, &[built]),
+            ],
+            &[&[&drawn]],
+        );
+        same_page(label, &is, 0, &open(&built), 0);
+    }
+}
+
+/// The placements of one form an edit list changes alike are drawn by one
+/// stream, and where they are all that draws the form, by the form itself: no
+/// copy is written that is not drawn, and no form is left that nothing draws.
+#[test]
+fn placements_edited_alike_are_one_stream() {
+    const AT: [&str; 3] = ["0 0", "90 90", "180 180"];
+    let page_of = |forms: [&str; 3]| -> Vec<String> {
+        let placed = AT.iter().zip(forms).filter(|(_, form)| !form.is_empty());
+        let draws = |(at, form): (&&str, &str)| format!("q 0.3 0 0 0.3 {at} cm /{form} Do Q");
+        placed.map(draws).collect()
+    };
+    const OTHER: [&str; 3] = [
+        HELD[0],
+        "0.5 g BT /F0 16 Tf 20 150 Td (Before) Tj ET",
+        HELD[2],
+    ];
+    let forms: [Held<'_>; 3] = [
+        ("Held", false, &HELD),
+        ("Changed", false, &CHANGED),
+        ("Other", false, &OTHER),
+    ];
+    let of = |forms: &[Held<'_>], page: &[String]| {
+        let parts: Vec<&str> = page.iter().map(String::as_str).collect();
+        holding(forms, &[&parts])
+    };
+    let placed = |form: usize, at: [f64; 2]| Edit::Matrix {
+        object: form.into(),
+        matrix: [0.3, 0.0, 0.0, 0.3, at[0], at[1]],
+    };
+    let bytes = of(&forms[..1], &page_of(["Held"; 3]));
+    let greyed = |form: usize| Edit::Fill {
+        object: inside_of(form, &[1]),
+        color: ObjectColor::Gray(0.5),
+    };
+    let removed = |form: usize| Edit::Remove {
+        object: form.into(),
+    };
+    let alike = |forms: &[usize]| -> Vec<Edit> {
+        let edits = forms.iter().map(|form| changed_in(&(*form).into()));
+        edits.flatten().collect()
+    };
+    // Whether each form written is a copy, and what is drawn at each place.
+    for (label, edits, copies, drawn) in [
+        (
+            "two of three",
+            alike(&[0, 2]),
+            &[true][..],
+            ["Changed", "Held", "Changed"],
+        ),
+        ("all three", alike(&[0, 1, 2]), &[false], ["Changed"; 3]),
+        (
+            "all, one otherwise",
+            [alike(&[0, 2]), vec![greyed(1)]].concat(),
+            &[false, true],
+            ["Changed", "Other", "Changed"],
+        ),
+        (
+            "two, each otherwise",
+            [alike(&[2]), vec![greyed(1)]].concat(),
+            &[true, true],
+            ["Held", "Other", "Changed"],
+        ),
+        // A placement the list takes away draws the form no more.
+        (
+            "all that are left",
+            [alike(&[0]), vec![removed(1), removed(2)]].concat(),
+            &[false],
+            ["Changed", "", ""],
+        ),
+        (
+            "one of the two left",
+            [alike(&[0]), vec![removed(1)]].concat(),
+            &[true],
+            ["Changed", "", "Held"],
+        ),
+        // One that is only drawn later still draws it, and the copy is what is
+        // drawn wherever its own goes.
+        (
+            "another moved",
+            [alike(&[0]), vec![moved(1, 3)]].concat(),
+            &[true],
+            ["Changed", "Held", "Held"],
+        ),
+        (
+            "itself moved",
+            [alike(&[0]), vec![moved(0, 3)]].concat(),
+            &[true],
+            ["Changed", "Held", "Held"],
+        ),
+        (
+            "two that change places",
+            [
+                alike(&[0]),
+                vec![placed(0, [90.0, 90.0]), placed(1, [0.0, 0.0])],
+            ]
+            .concat(),
+            &[true],
+            ["Held", "Changed", "Held"],
+        ),
+    ] {
+        let mut editor = open(&bytes).editor();
+        let read = page_objects::read(&editor, 0).expect("the page reads");
+        let form = form_of(&read, &0.into());
+        let written = making(label, &mut editor, 0, &edits);
+        let written = as_copies(&editor, &written);
+        let (of_forms, rest) = written.split_at(copies.len());
+        let wanted: Vec<(ObjRef, bool)> = copies.iter().map(|copy| (form, *copy)).collect();
+        assert_eq!(of_forms, wanted, "{label}");
+        // The page itself is written where it names a copy.
+        let page = editor.page_ref(0).expect("the page");
+        assert!(rest.iter().all(|(_, copy)| !copy), "{label}: {rest:?}");
+        assert_eq!(
+            rest.contains(&(page, false)),
+            copies.contains(&true),
+            "{label}"
+        );
+        let is = saved(label, &bytes, &editor);
+        let built = open(&of(&forms, &page_of(drawn)));
+        same_page(label, &is, 0, &built, 0);
+    }
+}
+
+/// `bytes` with the forms `drawn` pairs each naming the other of its pair, so
+/// that it may draw it.
+fn naming_each_other(bytes: &[u8], drawn: &[(&str, &str)]) -> Vec<u8> {
+    let mut editor = open(bytes).editor();
+    for (form, drawn) in drawn {
+        let named = Object::Ref(form_named(&editor, 0, drawn));
+        let form = form_named(&editor, 0, form);
+        restream(&mut editor, form, |editor, dict, _| {
+            let own = Resolve::resolve_key(editor, dict, tinker_pdf_cos::Name::RESOURCES);
+            let mut own = own.as_dict().expect("its resources").clone();
+            let forms = Resolve::resolve_key(editor, &own, tinker_pdf_cos::Name::XOBJECT);
+            let mut forms = forms.as_dict().cloned().unwrap_or_default();
+            forms.insert(editor.intern(drawn.as_bytes()), named);
+            own.insert(tinker_pdf_cos::Name::XOBJECT, Object::Dict(forms));
+            dict.insert(tinker_pdf_cos::Name::RESOURCES, Object::Dict(own));
+        });
+    }
+    editor.save(&WriteOptions::default())
+}
+
+/// A form that draws itself, which 8.10.1 forbids and no reader follows, is
+/// edited where its own stream can be written. A copy of it would draw the form
+/// it copies, and two that draw each other cannot each be written after the
+/// other: neither is made.
+#[test]
+fn a_form_that_draws_itself_is_edited_in_place_or_not_at_all() {
+    let itself = [HELD[0], HELD[1], HELD[2], "0.5 0 0 0.5 0 0 cm /Held Do"];
+    let changed = [CHANGED[0], CHANGED[1]];
+    let draws = "q 0.4 0 0 0.4 10 10 cm /Held Do Q";
+    let again = "q 0.4 0 0 0.4 150 150 cm /Held Do Q";
+    let document = |page: &[&str]| {
+        let bytes = holding(&[("Held", false, &itself)], &[page]);
+        naming_each_other(&bytes, &[("Held", "Held")])
+    };
+    let bytes = document(&[draws]);
+    let mut editor = open(&bytes).editor();
+    let form = form_named(&editor, 0, "Held");
+    let read = page_objects::read(&editor, 0).expect("the page reads");
+    let inner = &children(&read.objects()[0])[3];
+    assert!(matches!(
+        inner.kind,
+        ObjectKind::Form {
+            passed_over: true,
+            ..
+        }
+    ));
+    let written = making("drawn once", &mut editor, 0, &changed_in(&0.into()));
+    assert_eq!(written, [form]);
+    let is = open(&editor.save(&WriteOptions::default()));
+    let built = open(&holding(&[("Held", false, &changed)], &[&[draws]]));
+    same_page("drawn once", &is, 0, &built, 0);
+
+    let refused = EditError::Entangled { object: 0.into() };
+    let edits = changed_in(&0.into());
+    refused_as("drawn twice", &document(&[draws, again]), &edits, refused);
+
+    let one = [HELD[0], "0.5 0 0 0.5 0 0 cm /Two Do"];
+    let two = [HELD[2], "0.5 0 0 0.5 0 0 cm /One Do"];
+    let forms: [Held<'_>; 2] = [("One", false, &one), ("Two", false, &two)];
+    let bytes = holding(&forms, &[&["/One Do", "/Two Do"]]);
+    let bytes = naming_each_other(&bytes, &[("One", "Two"), ("Two", "One")]);
+    let grey = |object: ObjectId| Edit::Fill {
+        object,
+        color: ObjectColor::Gray(0.5),
+    };
+    let in_each = [grey(inside_of(0, &[1, 0])), grey(inside_of(1, &[1, 0]))];
+    let refused = EditError::Entangled { object: 0.into() };
+    refused_as(
+        "two that draw each other",
+        &bytes,
+        &in_each,
+        refused.clone(),
+    );
+    refused_as("one inside the other", &bytes, &in_each[..1], refused);
+}
+
+/// An edit made from an old reading is refused where what it read is there no
+/// longer: a form's content, the form a name stands for, or what an object
+/// copied or an operator written draws.
+#[test]
+fn a_form_changed_since_it_was_read_is_stale() {
+    let draws = "q 0.4 0 0 0.4 10 10 cm /Held Do Q";
+    let forms: [Held<'_>; 3] = [
+        ("Held", false, &HELD),
+        ("Changed", false, &CHANGED),
+        ("Around", false, &["/Changed Do"]),
+    ];
+    let bytes = holding(&forms, &[&[draws, "0 0 9 9 re f"], &["/Around Do"]]);
+    let rewrite = |name: &'static str| {
+        move |editor: &mut DocumentEditor| {
+            let form = form_named(editor, 0, name);
+            restream(editor, form, |_, _, data| data.extend_from_slice(b" 0 g"));
+        }
+    };
+    let renamed = |editor: &mut DocumentEditor| {
+        let other = resource(editor, 0, "XObject", "Changed");
+        give(editor, 0, "XObject", "Held", other);
+    };
+    type Change<'a> = &'a dyn Fn(&mut DocumentEditor);
+    let nothing: Change<'_> = &|_| {};
+    let of_the_page = || vec![Edit::Remove { object: 1.into() }];
+    let of_the_form = || changed_in(&0.into()).to_vec();
+    let by_name = || vec![written(1, "/Around Do")];
+    let (held, changed) = (rewrite("Held"), rewrite("Changed"));
+    for (label, change, edits, stale) in [
+        ("nothing", nothing, of_the_form(), false),
+        ("the form drawn", &held, of_the_page(), true),
+        ("the form edited", &held, of_the_form(), true),
+        ("another form", &changed, of_the_form(), false),
+        (
+            "the name, for an edit of the page",
+            &renamed,
+            of_the_page(),
+            false,
+        ),
+        (
+            "the name, for one of the form",
+            &renamed,
+            of_the_form(),
+            true,
+        ),
+        ("what operators draw", &changed, by_name(), true),
+        ("the form drawn, for operators", &held, by_name(), true),
+    ] {
+        let mut editor = open(&bytes).editor();
+        let page = page_objects::read(&editor, 0).expect("the page reads");
+        change(&mut editor);
+        let revision = editor.revision();
+        let applied = page_objects::apply(&mut editor, &page, &edits);
+        if stale {
+            assert_eq!(applied, Err(EditError::Stale), "{label}");
+            assert_eq!(editor.revision(), revision, "{label}");
+        } else {
+            assert!(applied.is_ok(), "{label}: {applied:?}");
+        }
+    }
+
+    // A copy is of what the page it was read from drew then.
+    for (name, stale) in [("Changed", true), ("Around", true), ("Held", false)] {
+        let mut editor = open(&bytes).editor();
+        let reader = Reader::new(&editor).expect("a reader");
+        let copy = reader.page(1).expect("the other").copy(&0.into());
+        rewrite(name)(&mut editor);
+        let page = page_objects::read(&editor, 0).expect("the page reads");
+        let edits = [inserted(1, copy.expect("the page draws it"))];
+        let applied = page_objects::apply(&mut editor, &page, &edits);
+        assert_eq!(
+            applied == Err(EditError::Stale),
+            stale,
+            "{name}: {applied:?}"
+        );
+    }
+
+    // The same reading twice: the first edit is what has happened since.
+    let mut editor = open(&bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    let edits = changed_in(&0.into());
+    assert!(page_objects::apply(&mut editor, &page, &edits).is_ok());
+    let again = page_objects::apply(&mut editor, &page, &edits);
+    assert_eq!(again, Err(EditError::Stale));
+    assert_eq!(
+        again.unwrap_err().to_string(),
+        "the page has changed since it was read"
+    );
+}
+
+/// Two pages of one reading that draw one form are edited one after the other,
+/// and each edit knows what the ones before it left: the form is copied for as
+/// long as another page draws it, and is the last one's own.
+#[test]
+fn a_form_shared_by_pages_is_the_last_ones_own() {
+    let draws = "q 0.4 0 0 0.4 10 10 cm /Held Do Q";
+    let bytes = holding(&[("Held", false, &HELD)], &[&[draws][..]; 3]);
+    for order in [[0, 1, 2], [2, 0, 1]] {
+        let label = format!("{order:?}");
+        let mut editor = open(&bytes).editor();
+        let form = form_named(&editor, 0, "Held");
+        let reader = Reader::new(&editor).expect("a reader");
+        for (at, index) in order.into_iter().enumerate() {
+            let page = reader.page(index).expect("the page reads");
+            let edits = changed_in(&0.into());
+            let applied = page_objects::apply(&mut editor, &page, &edits);
+            let written = applied.expect("it applies").written;
+            let is_last = at == 2;
+            assert_eq!(as_copies(&editor, &written)[0], (form, !is_last), "{label}");
+            assert_eq!(written.len(), if is_last { 1 } else { 3 }, "{label}");
+        }
+        let is = saved(&label, &bytes, &editor);
+        let built = open(&holding(&[("Held", false, &CHANGED)], &[&[draws]]));
+        for index in 0..3 {
+            same_page(&label, &is, index, &built, 0);
+        }
+    }
+}
+
+/// Of a list refused where what is drawn last is worked out, nothing is left:
+/// not the copy a form edited before would have been, nor the number it would
+/// have had.
+#[test]
+fn a_refusal_leaves_no_copy_behind() {
+    let draws = "q 0.4 0 0 0.4 10 10 cm /Held Do Q";
+    let page = [draws, draws, "BT /F0 20 Tf 9 200 Td (Text) Tj ET"];
+    let bytes = holding(&[("Held", false, &HELD)], &[&page]);
+    let mut editor = open(&bytes).editor();
+    let read = page_objects::read(&editor, 0).expect("the page reads");
+    let (next, revision) = (editor.upcoming(), editor.revision());
+    let mut edits = changed_in(&0.into()).to_vec();
+    edits.push(Edit::Font {
+        object: 2.into(),
+        font: b"F9".to_vec(),
+        size: None,
+    });
+    let refused = EditError::NoSuchResource {
+        object: 2.into(),
+        name: b"F9".to_vec(),
+    };
+    let applied = page_objects::apply(&mut editor, &read, &edits);
+    assert_eq!(applied, Err(refused));
+    assert!(!editor.is_dirty() && editor.copies().is_empty());
+    assert_eq!((editor.upcoming(), editor.revision()), (next, revision));
+
+    edits.pop();
+    let applied = page_objects::apply(&mut editor, &read, &edits);
+    assert_eq!(applied.expect("it applies").written[0], next);
+}
+
+/// A form that brings no resources names what whatever draws it does (8.10.1):
+/// what an edit inside it has to name is named there, by the page or by the form
+/// around it, and the form is given no resources of its own.
+#[test]
+fn a_form_without_resources_is_edited_by_the_names_of_what_draws_it() {
+    let draws = "q 0.4 0 0 0.4 10 10 cm /Held Do Q";
+    let edits = |form: &ObjectId| {
+        let overlay = Edit::Blend {
+            object: form.child(2),
+            mode: BlendMode::Overlay,
+        };
+        let other_font = Edit::Font {
+            object: form.child(1),
+            font: b"F7".to_vec(),
+            size: Some(30.0),
+        };
+        [overlay, other_font]
+    };
+    let around: Held<'_> = ("Around", false, &[draws]);
+    let bare = |pages: &[&[&str]]| {
+        altered(
+            &holding(&[("Held", false, &HELD), around], pages),
+            |editor| {
+                let form = form_named(editor, 0, "Held");
+                restream(editor, form, |_, dict, _| without_resources(dict));
+                let around = form_named(editor, 0, "Around");
+                let font = resource(editor, 0, "Font", "F0");
+                // The font goes by a name of its own in what draws the form.
+                for index in 0..pages.len() {
+                    give(editor, index as u32, "Font", "F7", font.clone());
+                }
+                restream(editor, around, |editor, dict, _| {
+                    let own = Resolve::resolve_key(editor, dict, tinker_pdf_cos::Name::RESOURCES);
+                    let mut own = own.as_dict().expect("its resources").clone();
+                    let key = tinker_pdf_cos::Name::FONT;
+                    let fonts = Resolve::resolve_key(editor, &own, key);
+                    let mut fonts = fonts.as_dict().expect("its fonts").clone();
+                    fonts.insert(editor.intern(b"F7"), font);
+                    own.insert(key, Object::Dict(fonts));
+                    dict.insert(tinker_pdf_cos::Name::RESOURCES, Object::Dict(own));
+                });
+            },
+        )
+    };
+    const IS: [&str; 3] = [
+        HELD[0],
+        "BT /F0 30 Tf 20 150 Td (Before) Tj ET",
+        "/GO gs 0 0 1 rg 150 90 100 60 re f",
+    ];
+    let built = |page: &str| {
+        let mut builder = builder_with_modes();
+        let mode = ExtGState {
+            blend_mode: Some(BlendMode::Overlay),
+            ..ExtGState::default()
+        };
+        assert!(builder.add_ext_gstate(b"GO", &mode));
+        for (name, parts) in [("Held", &IS[..]), ("Around", &[draws])] {
+            let content = parts.join("\n");
+            let form = FormXObject {
+                bbox: [0.0, 0.0, 300.0, 300.0],
+                matrix: Some([0.9, 0.1, -0.1, 0.9, 25.0, 5.0]),
+                group: None,
+                content: content.as_bytes(),
+            };
+            assert!(builder.add_form(name.as_bytes(), &form));
+        }
+        builder.add_page(300.0, 300.0, |of| of.raw(page.as_bytes()));
+        open(&builder.finish())
+    };
+    let resources_of = |document: &Document, form: ObjRef| {
+        let dict = document.cos().get(form).expect("the form");
+        let dict = dict.as_dict().expect("a stream");
+        dict.get(tinker_pdf_cos::Name::RESOURCES).is_some()
+    };
+    // Drawn by the page: once, and by another page too.
+    for (label, pages, copied) in [
+        ("one page", &[&[draws][..]][..], false),
+        ("two pages", &[&[draws][..], &[draws]], true),
+    ] {
+        let bytes = bare(pages);
+        let mut editor = open(&bytes).editor();
+        let form = form_named(&editor, 0, "Held");
+        let written = making(label, &mut editor, 0, &edits(&0.into()));
+        assert_eq!(as_copies(&editor, &written)[0], (form, copied), "{label}");
+        let page = editor.page_ref(0).expect("the page");
+        assert_eq!(written.last(), Some(&page), "{label}: it names the mode");
+        let is = saved(label, &bytes, &editor);
+        assert!(!resources_of(&is, written[0]), "{label}");
+        same_page(label, &is, 0, &built(draws), 0);
+        for index in 1..is.page_count() {
+            same_page(label, &is, index, &open(&bytes), index);
+        }
+    }
+
+    // Drawn by a form, whose resources then name the mode; the page is not
+    // written at all.
+    let bytes = bare(&[&["/Around Do"]]);
+    let mut editor = open(&bytes).editor();
+    let [form, outer] = ["Held", "Around"].map(|name| form_named(&editor, 0, name));
+    let written = making("in a form", &mut editor, 0, &edits(&inside_of(0, &[0])));
+    assert_eq!(written, [form, outer]);
+    let is = saved("in a form", &bytes, &editor);
+    assert!(!resources_of(&is, form) && resources_of(&is, outer));
+    same_page("in a form", &is, 0, &built("/Around Do"), 0);
+}
+
+/// What a form is drawn in goes on into it (8.10.1), so an edit inside one that
+/// puts something back puts back what is there now: what the page set, and what
+/// the same list has it set instead, whether or not the form goes elsewhere.
+#[test]
+fn an_edit_inside_a_form_goes_on_from_what_draws_it() {
+    // Nothing in the form sets the colour its runs and its last path are in.
+    const SHOWS: &str = "BT /F0 16 Tf 20 150 Td (one ) Tj (two ) Tj (three) Tj ET";
+    const LAST: &str = "150 90 100 60 re f";
+    let red = "BT /F0 16 Tf 20 150 Td (one ) Tj 1 0 0 rg (two ) Tj @ (three) Tj ET";
+    let recolour = |object: ObjectId, color: [f64; 3]| Edit::Fill {
+        object,
+        color: ObjectColor::Rgb(color),
+    };
+    let two = |form: usize| recolour(inside_of(form, &[1]), [1.0, 0.0, 0.0]);
+    let blue = |form: usize| recolour(form.into(), [0.0, 0.0, 1.0]);
+    let place = Edit::Matrix {
+        object: 1.into(),
+        matrix: [0.5, 0.0, 0.0, 0.5, 100.0, 100.0],
+    };
+    let first = "0.3 g 0 0 9 9 re f";
+    let last = "0.6 g 200 0 9 9 re f";
+    let page = [first, "q 0 0.5 0 rg 0.8 0 0 0.8 10 10 cm /Held Do Q", last];
+    for is_group in [false, true] {
+        let bytes = holding(&[("Held", is_group, &[SHOWS, LAST])], &[&page]);
+        for (label, edits, now, built) in [
+            (
+                "the run alone",
+                vec![two(1)],
+                "0 0.5 0 rg",
+                [first, page[1], last].to_vec(),
+            ),
+            (
+                "and what the form is drawn in",
+                vec![two(1), blue(1)],
+                "0 0 1 rg",
+                vec![first, "q 0 0 1 rg 0.8 0 0 0.8 10 10 cm /Held Do Q", last],
+            ),
+            (
+                "and where it is",
+                vec![blue(1), two(1), place.clone()],
+                "0 0 1 rg",
+                vec![first, "q 0 0 1 rg 0.5 0 0 0.5 100 100 cm /Held Do Q", last],
+            ),
+            (
+                "and drawn after all",
+                vec![two(1), moved(1, 3), blue(1)],
+                "0 0 1 rg",
+                vec![first, last, "q 0 0 1 rg 0.8 0 0 0.8 10 10 cm /Held Do Q"],
+            ),
+        ] {
+            let label = format!("{label}, a group: {is_group}");
+            let is = edited(&label, &bytes, &edits);
+            let shows = red.replace('@', now);
+            let built = holding(&[("Held", is_group, &[&shows, LAST])], &[&built]);
+            draws_as(&label, &is, &built);
+        }
+    }
+
+    // In a sequence of its text object the run cannot be set apart, and what it
+    // leaves is put back by the operator the page set it with.
+    let marked = "/P BMC BT /F0 16 Tf 20 150 Td /P BMC (one ) Tj (two ) Tj (three) Tj EMC ET EMC";
+    let bytes = holding(&[("Held", false, &[marked, LAST])], &[&page]);
+    let form = content_grammar_support::forms(&edited("marked", &bytes, &[two(1)]), 0);
+    let text = String::from_utf8(form[0].1.clone()).expect("ASCII");
+    assert!(text.contains("0 0.5 0 rg"), "{text}");
+    // Of a list that changes what the page sets too, no operator there says
+    // what it becomes.
+    let refused = EditError::SplitsSequence {
+        object: inside_of(1, &[1]),
+    };
+    refused_as("marked, and blue", &bytes, &[two(1), blue(1)], refused);
+}
+
+/// **Places inside a form take what a page's do**: an object the page draws, one
+/// of another page and operators, each at its place in the form and cut by
+/// nothing. The box of the form clips what is drawn in it (8.10.2), and what
+/// would be cut is refused, as is a place in a form that a layer hides. What a
+/// stream draws stays in it: a move out of a form, or into one, is refused.
+#[test]
+fn things_are_drawn_at_places_inside_a_form() {
+    let drawn = "0 0.5 0 rg 100 60 60 40 re f";
+    let page: &[&str] = &["0.3 g 0 0 9 9 re f", "/Held Do", "0.6 g 200 0 9 9 re f"];
+    let bytes = holding(&[("Held", false, &HELD)], &[page, &[drawn]]);
+    let between = [HELD[0], "q", drawn, "Q", HELD[1], HELD[2]];
+    let last = [HELD[0], HELD[1], HELD[2], "q", drawn, "Q"];
+    let at = |place: usize| inside_of(1, &[place]);
+    for (label, before, built) in [("between", at(1), &between[..]), ("last", at(3), &last)] {
+        let built = holding(&[("Held", false, built)], &[page]);
+        let is = edited(label, &bytes, &[written(before.clone(), drawn)]);
+        draws_as(label, &is, &built);
+        let made = |bytes: &[u8]| {
+            let mut editor = open(bytes).editor();
+            let reader = Reader::new(&editor).expect("a reader");
+            let read = reader.page(0).expect("the page reads");
+            let copy = reader.page(1).expect("the other").copy(&0.into());
+            // Where the form's own space has it.
+            let copy = copy.expect("a path").under([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+            let edits = [inserted(before.clone(), copy)];
+            page_objects::apply(&mut editor, &read, &edits).expect("it applies");
+            saved(label, bytes, &editor)
+        };
+        same_page(label, &made(&bytes), 0, &open(&built), 0);
+    }
+
+    for (label, bytes, edits, refused, said) in [
+        (
+            "past the form's box",
+            bytes.clone(),
+            vec![written(at(1), "250 9 100 40 re f")],
+            EditError::Clipped { before: at(1) },
+            "a clip before object 1/1 would cut what is drawn there",
+        ),
+        (
+            "in a hidden layer",
+            {
+                let mut builder = builder_with_modes();
+                let layer = builder.add_layer("Hidden", false).expect("a layer");
+                let content = HELD.join("\n");
+                let form = FormXObject {
+                    bbox: [0.0, 0.0, 300.0, 300.0],
+                    matrix: None,
+                    group: None,
+                    content: content.as_bytes(),
+                };
+                assert!(builder.add_form(b"Held", &form));
+                builder.add_page(300.0, 300.0, |of| {
+                    of.raw(page.join("\n").as_bytes());
+                    assert!(of.optional(layer, |of| of.raw(b"9 9 9 9 re f")));
+                });
+                altered(&builder.finish(), |editor| {
+                    let layer = resource(editor, 0, "Properties", "OC0");
+                    let form = form_named(editor, 0, "Held");
+                    restream(editor, form, |editor, dict, _| {
+                        dict.insert(editor.intern(b"OC"), layer);
+                    });
+                })
+            },
+            vec![written(at(1), drawn)],
+            EditError::Hidden { before: at(1) },
+            "a hidden layer stands round the place before object 1/1",
+        ),
+        (
+            "out of the form",
+            bytes.clone(),
+            vec![moved(at(0), 0)],
+            EditError::AnotherStream {
+                object: at(0),
+                before: 0.into(),
+            },
+            "object 1/0 is drawn by another stream than the place before object 0",
+        ),
+        (
+            "into the form",
+            bytes.clone(),
+            vec![moved(0, at(3))],
+            EditError::AnotherStream {
+                object: 0.into(),
+                before: at(3),
+            },
+            "object 0 is drawn by another stream than the place before object 1/3",
+        ),
+        (
+            "past its last place",
+            bytes.clone(),
+            vec![written(at(4), drawn)],
+            EditError::NoSuchObject { object: at(4) },
+            "the page draws no object 1/4",
+        ),
+        (
+            "in a form drawn inside a path",
+            page_of(&["20 20 5 5 re /Fm0 Do f"]),
+            vec![written(inside_of(0, &[0]), drawn)],
+            EditError::Entangled { object: 0.into() },
+            "object 0 cannot be taken apart from what is drawn around it",
+        ),
+        (
+            "in what is no form",
+            bytes.clone(),
+            vec![written(inside_of(0, &[0]), drawn)],
+            EditError::NoSuchObject {
+                object: inside_of(0, &[0]),
+            },
+            "the page draws no object 0/0",
+        ),
+    ] {
+        assert_eq!(refused.to_string(), said, "{label}");
+        refused_as(label, &bytes, &edits, refused);
+    }
+}
+
+/// Forms are followed as deep as [`MAX_FORM_DEPTH`] goes, and nothing is put
+/// where it would draw one past it. A page with more of them below draws what
+/// was not read, which may be the form edited, so that one is copied.
+#[test]
+fn nothing_is_drawn_deeper_than_forms_are_followed() {
+    let nested = |forms: usize| {
+        let names: Vec<String> = (0..forms).map(|at| format!("At{at}")).collect();
+        let inner = names.iter().map(|name| format!("/{name} Do"));
+        let parts: Vec<Vec<String>> = std::iter::once(String::from("9 9 5 5 re f"))
+            .chain(inner)
+            .map(|drawn| vec![String::from("0.5 g 0 0 5 5 re f"), drawn])
+            .collect();
+        let parts: Vec<Vec<&str>> = parts
+            .iter()
+            .map(|parts| parts.iter().map(String::as_str).collect())
+            .collect();
+        let held: Vec<Held<'_>> = names
+            .iter()
+            .zip(&parts)
+            .map(|(name, parts)| (name.as_str(), false, &parts[..]))
+            .collect();
+        holding(&held, &[&[&format!("/At{} Do", forms - 1)]])
+    };
+    let depth = MAX_FORM_DEPTH as usize;
+    let deepest = nested(depth);
+    // The second thing each draws is the form in it.
+    let at = |depth: usize, place: usize| {
+        let mut inside = vec![1; depth - 1];
+        inside.push(place);
+        inside_of(0, &inside)
+    };
+    let rectangle = written(at(depth, 1), "20 20 9 9 re f");
+    let form = |depth: usize| written(at(depth, 1), "/Fm0 Do");
+    let refused = EditError::TooDeep {
+        object: at(depth, 1),
+    };
+    refused_as("one more form", &deepest, &[form(depth)], refused);
+    for (label, edits) in [("a path", [rectangle]), ("one above it", [form(depth - 1)])] {
+        let mut editor = open(&deepest).editor();
+        assert_eq!(making(label, &mut editor, 0, &edits).len(), 1, "{label}");
+    }
+
+    let grey = [Edit::Remove { object: at(1, 0) }];
+    for (label, bytes, copied) in [
+        ("all followed", deepest, false),
+        ("one passed over", nested(depth + 1), true),
+    ] {
+        let mut editor = open(&bytes).editor();
+        let read = page_objects::read(&editor, 0).expect("the page reads");
+        let form = form_of(&read, &0.into());
+        let written = making(label, &mut editor, 0, &grey);
+        assert_eq!(as_copies(&editor, &written)[0], (form, copied), "{label}");
+        saved(label, &bytes, &editor);
+    }
+}
+
+/// A page draws a form in a dozen bytes, and each placement the list changes
+/// otherwise is a copy as long as the form: past what one list may write they
+/// are refused, and a list for a few of them at a time is not.
+#[test]
+fn copies_of_a_form_past_what_a_list_may_write_are_refused() {
+    let long = format!("0 0 9 9 re f %{}", " ".repeat(13 << 20));
+    let placements = ["q 0.1 0 0 0.1 0 0 cm /Held Do Q"; 6];
+    let bytes = holding(&[("Held", false, &[&long])], &[&placements]);
+    let mut editor = open(&bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    let every: Vec<Edit> = (0..6)
+        .map(|form| Edit::Fill {
+            object: inside_of(form, &[0]),
+            color: ObjectColor::Gray(form as f64 / 8.0 + 0.1),
+        })
+        .collect();
+    let applied = page_objects::apply(&mut editor, &page, &every);
+    let Err(EditError::TooLarge { bytes }) = applied else {
+        panic!("{applied:?}");
+    };
+    assert!(bytes > 64 << 20 && bytes < 66 << 20, "{bytes}");
+    assert!(!editor.is_dirty());
+    assert_eq!(
+        EditError::TooLarge { bytes }.to_string(),
+        format!("the edits write {bytes} bytes, more than one list may")
+    );
+    let applied = page_objects::apply(&mut editor, &page, &every[..5]);
+    // Five copies: the sixth placement still draws the form.
+    assert_eq!(applied.expect("it applies").written.len(), 5 + 2);
 }

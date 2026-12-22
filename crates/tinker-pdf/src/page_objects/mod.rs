@@ -19,10 +19,14 @@
 
 mod carry;
 mod codes;
+mod forms;
 mod insert;
 mod parameters;
+mod plan;
 mod read;
 mod remove;
+mod rewrite;
+mod scope;
 mod state;
 mod text;
 mod write;
@@ -77,6 +81,12 @@ impl ObjectId {
     #[must_use]
     pub fn path(&self) -> &[usize] {
         &self.0
+    }
+
+    /// The object at `place` among what the form at `form` draws, or for no place
+    /// at all what the page's own content does.
+    fn within(form: &[usize], place: usize) -> ObjectId {
+        ObjectId([form, &[place]].concat())
     }
 }
 
@@ -372,6 +382,12 @@ impl std::error::Error for ReadError {}
 
 /// One change to a page that was read, for [`apply`].
 ///
+/// What a form draws is changed as what the page draws is, by the name it has
+/// inside the form ([`ObjectId::child`]): there, and wherever else the form is
+/// drawn not at all. Matrices and names are of the stream the object is written
+/// in: the form's space, `/Matrix` applied, and its resources, or where it brings
+/// none those of whatever draws it (8.10.1).
+///
 /// ```
 /// use tinker_pdf::page_objects::{self, Edit};
 /// use tinker_pdf::{Document, DocumentBuilder};
@@ -415,8 +431,8 @@ pub enum Edit {
     Fill {
         /// The object.
         object: ObjectId,
-        /// The colour, whose space and pattern are names the page's resources
-        /// hold.
+        /// The colour, whose space and pattern are names the resources of its
+        /// stream hold.
         color: ObjectColor,
     },
     /// Strokes an object with another colour.
@@ -458,8 +474,8 @@ pub enum Edit {
     Font {
         /// The run.
         object: ObjectId,
-        /// The font's resource name, which the page's resources held as the
-        /// page was read.
+        /// The font's resource name, which the resources of the run's stream
+        /// held as the page was read.
         font: Vec<u8>,
         /// The size; the run's own where `None`.
         size: Option<f64>,
@@ -479,7 +495,8 @@ pub enum Edit {
     Move {
         /// The object.
         object: ObjectId,
-        /// The object it is to be drawn right before, as [`Edit::Insert`]'s.
+        /// The object it is to be drawn right before, as [`Edit::Insert`]'s: one
+        /// drawn by the same stream, the page's or a form's.
         before: ObjectId,
     },
 }
@@ -492,9 +509,9 @@ pub enum Inserted {
     /// ([`PageObjects::copy`]). It is drawn in the layers it was, and claimed by
     /// no element of the structure tree.
     Object(ObjectCopy),
-    /// Operators, drawn as if they began the page's content: in the state a page
-    /// begins with and its default user space, their names the page's own
-    /// resources. They have to be whole objects by themselves, everything they
+    /// Operators, drawn as if they began the content they are drawn in: in the
+    /// state a page begins with, in the space of the page or the form, their names
+    /// its resources. They have to be whole objects by themselves, everything they
     /// open closed and at least one thing drawn.
     Operators(Vec<u8>),
 }
@@ -523,9 +540,11 @@ impl Edit {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Applied {
-    /// The objects written, in the order they were: the page's streams that
-    /// changed, and the page itself where it names another stream than it did.
-    /// None where the edits changed nothing.
+    /// The objects written, in the order they were: each form that changed, or
+    /// the copy of it that is drawn instead, after the forms it draws; then the
+    /// page's streams that changed, and the page itself where it names another
+    /// stream than it did or its resources something new. None where the edits
+    /// changed nothing.
     pub written: Vec<ObjRef>,
 }
 
@@ -537,10 +556,13 @@ pub enum EditError {
     OtherDocument,
     /// The editor no longer has the page.
     PageGone,
-    /// The page's content has changed since it was read: read it again.
+    /// The page's content has changed since it was read, or that of a form it or
+    /// what is to be drawn on it draws: read it again.
     Stale,
     /// The edits would write more into one stream than the 64 MiB one splice
-    /// may ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]).
+    /// may ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]), or as much into
+    /// copies of forms, one for each thing the placements of a form come to but
+    /// the first: a list for each few of them writes less at once.
     TooLarge {
         /// How many bytes they would write.
         bytes: usize,
@@ -550,20 +572,27 @@ pub enum EditError {
         /// The name that names none.
         object: ObjectId,
     },
-    /// An edit names an object an edit before it in the list removed.
+    /// An edit names an object an edit before it in the list removed, or one
+    /// drawn by a form that was.
     Removed {
         /// The object.
         object: ObjectId,
     },
-    /// The object is drawn inside a form, whose stream is not the page's.
-    InsideForm {
+    /// An object is to be moved to a place in another stream than it is drawn by,
+    /// out of its form or into one: a copy drawn there and the object removed do
+    /// that.
+    AnotherStream {
         /// The object.
         object: ObjectId,
+        /// The place, by the object after it.
+        before: ObjectId,
     },
     /// The object cannot be taken apart from what is drawn around it, its
     /// content written as 8.2 does not admit: another object's operators stand
     /// inside its path, or what follows takes from it the point its own path
-    /// begins at, or a clip it left waiting.
+    /// begins at, or a clip it left waiting. Of a form, what is drawn inside it
+    /// cannot be changed there: it is drawn inside a path, or it or a form it is
+    /// drawn with draws itself again (8.10.1), which a copy would not.
     Entangled {
         /// The object.
         object: ObjectId,
@@ -646,14 +675,16 @@ pub enum EditError {
         name: Vec<u8>,
     },
     /// The object is drawn where as many graphics states are saved as the
-    /// interpreter holds, 64, so that no `q` can be opened round it.
+    /// interpreter holds, 64, so that no `q` can be opened round it; or what is to
+    /// be drawn there draws forms one inside another past the depth it goes to
+    /// ([`tinker_pdf_content::MAX_FORM_DEPTH`]).
     TooDeep {
         /// The object.
         object: ObjectId,
     },
     /// The place is under a clip that what is to be drawn there is not, and no
-    /// operator draws outside it (8.5.4): one that is no rectangle holding the
-    /// page, or all that the object paints.
+    /// operator draws outside it (8.5.4): one that is no shape of three or four
+    /// straight sides holding the page, or all that the object paints.
     Clipped {
         /// The place, by the object after it.
         before: ObjectId,
@@ -720,15 +751,16 @@ impl fmt::Display for EditError {
             EditError::PageGone => f.write_str("the document no longer has the page"),
             EditError::Stale => f.write_str("the page has changed since it was read"),
             EditError::TooLarge { bytes } => {
-                write!(f, "the edits write {bytes} bytes into one stream")
+                write!(f, "the edits write {bytes} bytes, more than one list may")
             }
             EditError::NoSuchObject { object } => write!(f, "the page draws no object {object}"),
             EditError::Removed { object } => {
                 write!(f, "object {object} is removed earlier in the list")
             }
-            EditError::InsideForm { object } => {
-                write!(f, "object {object} is drawn inside a form")
-            }
+            EditError::AnotherStream { object, before } => write!(
+                f,
+                "object {object} is drawn by another stream than the place before object {before}"
+            ),
             EditError::Entangled { object } => write!(
                 f,
                 "object {object} cannot be taken apart from what is drawn around it"
@@ -782,7 +814,7 @@ impl fmt::Display for EditError {
                 String::from_utf8_lossy(name)
             ),
             EditError::TooDeep { object } => {
-                write!(f, "object {object} is drawn inside 64 saved states")
+                write!(f, "object {object} would be drawn too deep to be read")
             }
             EditError::Clipped { before } => {
                 write!(

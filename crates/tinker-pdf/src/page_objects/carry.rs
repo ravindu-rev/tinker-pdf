@@ -11,6 +11,7 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -18,18 +19,21 @@ use std::sync::Arc;
 use tinker_pdf_content::objects::{
     self, ClipSource, DrawnState, ObjectKind, PathOperators, SetBy, SetOperator, StreamObjects,
 };
+use tinker_pdf_content::whole::{self, NotWhole, Whole};
 use tinker_pdf_content::{
     named_resource, resources_named, state_after, write_operation, FontSource, GraphicsState,
     LineCap, LineJoin, Matrix, RenderingIntent, SoftMask, StateParameters, TextRenderMode, Token,
+    MAX_FORM_DEPTH,
 };
-use tinker_pdf_cos::{Dict, FontKind, Object, Resolve};
+use tinker_pdf_cos::{Dict, FontKind, ObjRef, Object, Resolve};
 
-use super::parameters::{adopt, same, taken, Colour, Parameter, Parameters, STATES};
-use super::read::Source;
+use super::parameters::{adopt, same, taken, Colour, Parameter, Parameters, Taken, STATES};
+use super::read::{reference, scope_of, Shared, Source};
 use super::remove::neighbours;
+use super::rewrite::{write_matrix, Facts};
+use super::scope::{ReadScope, Scope};
 use super::state::{carrying, write_dash};
 use super::text::{begins, shown_from};
-use super::write::{write_matrix, Scope};
 use super::{EditError, ObjectId, Tie};
 use crate::resources::PageResources;
 use crate::vector::PathSegment;
@@ -41,11 +45,14 @@ use Parameter as P;
 /// object of the stream before it runs.
 #[derive(Clone)]
 pub(super) struct Stream<'s> {
+    /// What the page that draws it was read from.
+    pub(super) source: &'s Source,
     pub(super) read: &'s StreamObjects,
     /// The bytes `read`'s spans are of.
-    pub(super) bytes: Cow<'s, [u8]>,
-    /// What its names stand for.
-    pub(super) names: Arc<PageResources>,
+    pub(super) bytes: Rc<Cow<'s, [u8]>>,
+    /// What its names stand for: the same as of the stream that runs it, where
+    /// it brings no resources of its own (8.10.1).
+    pub(super) names: Rc<ReadScope<'s>>,
     /// The form, among the objects of the stream that runs it; `None` for a
     /// page's content.
     pub(super) run_by: Option<&'s objects::Object>,
@@ -54,16 +61,13 @@ pub(super) struct Stream<'s> {
 }
 
 impl<'s> Stream<'s> {
-    /// A stream no form's `Do` runs.
-    pub(super) fn outermost(
-        read: &'s StreamObjects,
-        bytes: &'s [u8],
-        names: &Arc<PageResources>,
-    ) -> Stream<'s> {
+    /// The content of the page `source` is of, whose names `names` resolves.
+    pub(super) fn of_page(source: &'s Source, names: Rc<ReadScope<'s>>) -> Stream<'s> {
         Stream {
-            read,
-            bytes: Cow::Borrowed(bytes),
-            names: Arc::clone(names),
+            source,
+            read: &source.read.page,
+            bytes: Rc::new(Cow::Borrowed(&source.content.bytes)),
+            names,
             run_by: None,
             bbox: None,
         }
@@ -94,48 +98,60 @@ impl<'s> Stream<'s> {
         self.written(span).to_vec()
     }
 
-    /// The stream `form`, an object of this one, draws by.
-    fn within(&self, form: &'s objects::Object) -> Option<Stream<'s>> {
+    /// The stream `form`, an object of this one, draws by; `None` where it was
+    /// passed over.
+    pub(super) fn within(&self, form: &'s objects::Object, known: &Known) -> Option<Stream<'s>> {
         let ObjectKind::Form(drawn) = &form.kind else {
             return None;
         };
-        let name = &drawn.invoked.name;
         let read = drawn.content.as_deref()?;
-        let form_of = FontSource::form(&*self.names, name)?;
+        let of = known.form(self, &drawn.invoked.name)?;
         Some(Stream {
+            source: self.source,
             read,
-            bytes: Cow::Owned(form_of.content),
-            names: scope_in(&self.names, name),
+            bytes: of.bytes,
+            names: of.names.unwrap_or_else(|| Rc::clone(&self.names)),
             run_by: Some(form),
-            bbox: form_of.bbox.filter(|_| read.bbox.is_some()),
+            bbox: of.bbox.filter(|_| read.bbox.is_some()),
         })
     }
 
     /// The streams of `source` that draw the object `id` names, the page's
-    /// content, which `names` resolves, first; and the object.
+    /// content, whose names `names` resolves, first; and the object.
     pub(super) fn drawing(
         source: &'s Source,
-        names: &Arc<PageResources>,
+        names: Rc<ReadScope<'s>>,
         id: &ObjectId,
+        known: &Known,
     ) -> Option<(Vec<Stream<'s>>, &'s objects::Object)> {
-        let page = Stream::outermost(&source.read.page, &source.content.bytes, names);
-        let mut streams = vec![page];
+        let mut streams = vec![Stream::of_page(source, names)];
         let (own, forms) = id.path().split_last()?;
         for place in forms {
             let around = streams.last()?;
-            let within = around.within(around.read.objects.get(*place)?)?;
+            let within = around.within(around.read.objects.get(*place)?, known)?;
             streams.push(within);
         }
         let object = streams.last()?.read.objects.get(*own)?;
         Some((streams, object))
     }
+
+    /// The layer the form it is the content of is hidden by, by the form's own
+    /// `/OC` (8.11.4.4).
+    pub(super) fn hidden_by(&self) -> Option<&'s str> {
+        match self.run_by.map(|form| &form.kind) {
+            Some(ObjectKind::Form(form)) => form.invoked.hidden_by.as_deref(),
+            _ => None,
+        }
+    }
 }
 
-/// The scope the form `name` runs in where `names` is the one it is drawn in
-/// (8.10.1).
-fn scope_in(names: &Arc<PageResources>, name: &[u8]) -> Arc<PageResources> {
-    let own = names.form_resources(name);
-    own.unwrap_or_else(|| Arc::clone(names))
+/// The marked-content scope that what is drawn in `scope` of the last of
+/// `streams` stands in, in the one at `at`: there it is the form that does.
+pub(super) fn scope_at(streams: &[Stream<'_>], at: usize, scope: Option<usize>) -> Option<usize> {
+    match streams.get(at + 1) {
+        Some(next) => next.run_by.and_then(|form| form.scope),
+        None => scope,
+    }
 }
 
 /// What something is drawn in: the streams that draw it, outermost first, and
@@ -313,18 +329,125 @@ enum Initial {
     Name(&'static [u8]),
 }
 
-/// What is worked out once of the streams an edit list takes objects from, by
-/// where each thing asked about is: they are kept for as long as this is.
+/// What is worked out once of the streams an edit list changes and of those it
+/// takes objects from, by where each thing asked about is: they are kept for as
+/// long as this is.
 #[derive(Default)]
 pub(super) struct Known {
+    facts: RefCell<HashMap<*const StreamObjects, Rc<Facts>>>,
     links: RefCell<HashMap<*const StreamObjects, Rc<Links>>>,
     /// The runs of each text object of a stream, by both's places in it.
     runs: RefCell<HashMap<*const StreamObjects, Rc<Vec<Vec<usize>>>>>,
-    /// What each object is drawn by, and the group each `gs` masks with.
-    taken: RefCell<HashMap<*const (), Parameters>>,
+    /// What each object takes from its state, and the group each `gs` masks with.
+    taken: RefCell<HashMap<*const (), Rc<Taken>>>,
+    /// The resources of the pages copies were read from.
+    pages: RefCell<HashMap<*const Source, Arc<PageResources>>>,
+    /// The forms of each reading, by their stream.
+    forms: RefCell<HashMap<(*const Shared, ObjRef), FormOf>>,
+    /// Whether the editor has each stream as a reading had it.
+    as_read: RefCell<HashMap<(*const Shared, u64), bool>>,
+    /// The operators a caller wrote, by where they are and the stream they are
+    /// drawn in.
+    written: RefCell<HashMap<(*const u8, *const StreamObjects), Rc<Written>>>,
+}
+
+/// A form as a page draws it, wherever it does.
+#[derive(Clone)]
+struct FormOf {
+    bytes: Rc<Cow<'static, [u8]>>,
+    /// The resources it brings, where it does.
+    names: Option<Rc<ReadScope<'static>>>,
+    bbox: Option<[f64; 4]>,
+}
+
+/// Operators a caller wrote, read as a stream draws them.
+pub(super) struct Written {
+    pub(super) whole: Whole,
+    /// The state they begin in, a page's.
+    pub(super) begin: Arc<DrawnState>,
+    pub(super) taken: Taken,
 }
 
 impl Known {
+    pub(super) fn facts(&self, read: &StreamObjects) -> Rc<Facts> {
+        let mut facts = self.facts.borrow_mut();
+        let of = facts.entry(std::ptr::from_ref(read));
+        Rc::clone(of.or_insert_with(|| Rc::new(Facts::of(read))))
+    }
+
+    /// The names of the page `source` is of.
+    pub(super) fn names<'s>(&self, source: &'s Source) -> Rc<ReadScope<'s>> {
+        let mut pages = self.pages.borrow_mut();
+        let of = pages.entry(std::ptr::from_ref(source));
+        let of = of.or_insert_with(|| scope_of(&source.shared, &source.page));
+        Rc::new(ReadScope::of_form(Arc::clone(of)))
+    }
+
+    /// The form `name` of the resources `stream` is drawn with.
+    fn form(&self, stream: &Stream<'_>, name: &[u8]) -> Option<FormOf> {
+        let names: &PageResources = &stream.names;
+        let (_, reference) = names.xobject(name)?;
+        let mut forms = self.forms.borrow_mut();
+        let of = match forms.entry((Arc::as_ptr(&stream.source.shared), reference)) {
+            Entry::Occupied(of) => of.into_mut(),
+            Entry::Vacant(place) => {
+                let form = FontSource::form(names, name)?;
+                let own = names.form_resources(name);
+                place.insert(FormOf {
+                    bytes: Rc::new(Cow::Owned(form.content)),
+                    names: own.map(|own| Rc::new(ReadScope::of_form(own))),
+                    bbox: form.bbox,
+                })
+            }
+        };
+        Some(of.clone())
+    }
+
+    /// Refuses to draw what runs a stream that `editor` has otherwise than it
+    /// was read with `source`: it would not be drawn as it was.
+    pub(super) fn runs_as_read(
+        &self,
+        taken: &Taken,
+        source: &Source,
+        editor: &DocumentEditor,
+    ) -> Result<(), EditError> {
+        let shared = &source.shared;
+        let mut as_read = self.as_read.borrow_mut();
+        for &stream in &taken.runs {
+            let is = as_read.entry((Arc::as_ptr(shared), stream));
+            if !*is.or_insert_with(|| shared.as_read(editor, reference(stream))) {
+                return Err(EditError::Stale);
+            }
+        }
+        Ok(())
+    }
+
+    /// `content` as `stream` draws it, begun in the state a page does.
+    pub(super) fn written(
+        &self,
+        content: &[u8],
+        stream: &Stream<'_>,
+    ) -> Result<Rc<Written>, NotWhole> {
+        let key = (content.as_ptr(), std::ptr::from_ref(stream.read));
+        if let Some(written) = self.written.borrow().get(&key) {
+            return Ok(Rc::clone(written));
+        }
+        let names: &Arc<PageResources> = &stream.names;
+        let whole = whole::read(content, stream.read.frame, &**names)?;
+        // The state before the first of them, none of which a stream set.
+        let first = whole.objects.page.gaps.first();
+        let begin = Arc::clone(&first.ok_or(NotWhole { at: 0 })?.state);
+        let taken = taken(content, &begin.graphics, names);
+        let written = Rc::new(Written {
+            whole,
+            begin,
+            taken,
+        });
+        let mut kept = self.written.borrow_mut();
+        kept.insert(key, Rc::clone(&written));
+        Ok(written)
+    }
+
     fn links(&self, stream: &Stream<'_>) -> Rc<Links> {
         let mut links = self.links.borrow_mut();
         let of = links.entry(std::ptr::from_ref(stream.read));
@@ -346,23 +469,36 @@ impl Known {
         Rc::clone(of)
     }
 
-    /// What `object`, of `stream`, is drawn by of the state it is drawn in.
-    pub(super) fn shows(&self, stream: &Stream<'_>, object: &objects::Object) -> Parameters {
+    /// What `object`, of `stream`, takes from the state it is drawn in.
+    pub(super) fn shows(&self, stream: &Stream<'_>, object: &objects::Object) -> Rc<Taken> {
         let mut taken_by = self.taken.borrow_mut();
         let of = taken_by.entry(std::ptr::from_ref(object).cast());
         let shows = || {
             let state = &object.state.graphics;
-            taken(&stream.draws(object), state, &stream.names)
+            Rc::new(taken(&stream.draws(object), state, &stream.names))
         };
-        *of.or_insert_with(shows)
+        Rc::clone(of.or_insert_with(shows))
     }
 
-    /// What the group `set`, a `gs` of `stream` run in `state`, masks with is
-    /// drawn by of that state.
-    fn masks(&self, stream: &Stream<'_>, set: &SetOperator, state: &GraphicsState) -> Parameters {
+    /// What the group `set`, a `gs` of `stream` run in `state`, masks with takes
+    /// from that state.
+    fn masks(&self, stream: &Stream<'_>, set: &SetOperator, state: &GraphicsState) -> Rc<Taken> {
         let mut taken_by = self.taken.borrow_mut();
         let of = taken_by.entry(std::ptr::from_ref(set).cast());
-        *of.or_insert_with(|| taken(stream.written(&set.span), state, &stream.names))
+        let masks = || Rc::new(taken(stream.written(&set.span), state, &stream.names));
+        Rc::clone(of.or_insert_with(masks))
+    }
+
+    /// All that is run where `object` is drawn again as `drawn` drew it: by its
+    /// own operators, and by the soft mask it is under.
+    pub(super) fn draws(&self, drawn: &Drawn<'_, '_>, object: &objects::Object) -> Vec<Rc<Taken>> {
+        let own = drawn.stream().map(|stream| self.shows(stream, object));
+        let mask = drawn.mask(self).and_then(|by| drawn.operator(by));
+        let mask = mask.and_then(|(stream, set)| {
+            let state = set.under.as_deref()?;
+            Some(self.masks(stream, set, &state.graphics))
+        });
+        own.into_iter().chain(mask).collect()
     }
 }
 
@@ -411,9 +547,9 @@ impl Drawn<'_, '_> {
 }
 
 /// How many of the streams of the two are the same, run by the same forms.
-fn shared(place: &Drawn<'_, '_>, drawn: &Drawn<'_, '_>) -> usize {
+pub(super) fn shared(place: &[Stream<'_>], drawn: &[Stream<'_>]) -> usize {
     let same = |(a, b): &(&Stream<'_>, &Stream<'_>)| std::ptr::eq(a.read, b.read);
-    let pairs = place.streams.iter().zip(drawn.streams);
+    let pairs = place.iter().zip(drawn);
     pairs.take_while(same).count()
 }
 
@@ -447,7 +583,7 @@ pub(super) fn clips_apart(
     place: &Drawn<'_, '_>,
     drawn: &Drawn<'_, '_>,
 ) -> (Vec<Clipping>, Vec<Clipping>) {
-    if let Some(last) = shared(place, drawn).checked_sub(1) {
+    if let Some(last) = shared(place.streams, drawn.streams).checked_sub(1) {
         let read = place.streams[last].read;
         let around = |index: usize| read.clips.get(index).and_then(|clip| clip.around);
         let own = [place, drawn].map(|of| of.state_in(last).clip);
@@ -486,6 +622,8 @@ pub(super) struct Carry<'c, 's> {
     matrix: Matrix,
     /// What `now` says nothing certain of.
     unknown: Parameters,
+    /// What has been drawn by of the state they leave, whoever set it.
+    pub(super) relied: Parameters,
     pub(super) editor: &'c DocumentEditor,
     pub(super) scope: &'c mut Scope,
     pub(super) known: &'c Known,
@@ -494,19 +632,23 @@ pub(super) struct Carry<'c, 's> {
 }
 
 impl<'c, 's> Carry<'c, 's> {
+    /// Nothing written yet at `place`, of whose state `unknown` is not what it
+    /// was read with.
     pub(super) fn new(
         place: Drawn<'c, 's>,
         editor: &'c DocumentEditor,
         scope: &'c mut Scope,
         known: &'c Known,
         object: &'c ObjectId,
+        unknown: Parameters,
     ) -> Carry<'c, 's> {
         Carry {
             out: Vec::new(),
             now: place.state.graphics.clone(),
             matrix: place.state.matrix,
             place,
-            unknown: Parameters::default(),
+            unknown,
+            relied: Parameters::default(),
             editor,
             scope,
             known,
@@ -529,6 +671,36 @@ impl<'c, 's> Carry<'c, 's> {
     pub(super) fn alike(&self, names: &PageResources) -> bool {
         let own = self.place.stream();
         own.is_some_and(|own| own.names.names_alike(names))
+    }
+
+    /// Refuses something of a scope where a device space stands for another than
+    /// it does here (8.6.5.6): no operator chooses the one it was drawn in.
+    pub(super) fn same_defaults(&self, names: &PageResources) -> Result<(), EditError> {
+        if self.alike(names) {
+            return Ok(());
+        }
+        let intern = |bytes: &[u8]| self.editor.intern(bytes);
+        let same = |name: &&[u8]| {
+            let of = |names: &PageResources| names.entry(b"ColorSpace", name, &intern);
+            let own = self.place.stream();
+            own.is_some_and(|own| of(names) == of(&own.names))
+        };
+        let defaults: [&[u8]; 3] = [b"DefaultGray", b"DefaultRGB", b"DefaultCMYK"];
+        match defaults.iter().all(same) {
+            true => Ok(()),
+            false => Err(self.tied(Tie::DefaultSpaces)),
+        }
+    }
+
+    /// Refuses what runs streams, one inside another, deeper than they go here
+    /// (8.10).
+    pub(super) fn is_deep_enough(&self, taken: &Taken) -> Result<(), EditError> {
+        let around = self.place.streams.len().saturating_sub(1);
+        if around.saturating_add(taken.deepest as usize) <= MAX_FORM_DEPTH as usize {
+            return Ok(());
+        }
+        let object = self.object.clone();
+        Err(EditError::TooDeep { object })
     }
 
     /// The name, where this is written, of what `name` is in `category` of
@@ -641,16 +813,22 @@ impl<'c, 's> Carry<'c, 's> {
         drawn: &Drawn<'_, '_>,
         shows: Parameters,
     ) -> Result<(), EditError> {
+        self.relied = self.relied | shows;
         let want = &drawn.state.graphics;
-        let differ = |of: &GraphicsState, p: Parameter| shows.has(p) && !same(p, of, want);
+        let differs = |carry: &Self, p: Parameter| {
+            shows.has(p) && (carry.unknown.has(p) || !same(p, &carry.now, want))
+        };
         let states = STATES.into_iter();
-        let needed: Vec<Parameter> = states.filter(|p| differ(&self.now, *p)).collect();
-        if !needed.is_empty() && !self.by_one(drawn, &needed, shows)? {
-            self.composed(drawn, &needed)?;
+        let needed: Vec<Parameter> = states.filter(|p| differs(self, *p)).collect();
+        if !needed.is_empty() {
+            if !self.by_one(drawn, &needed, shows)? {
+                self.composed(drawn, &needed)?;
+            }
+            self.unknown = self.unknown.less(Parameters::of(&needed));
         }
         let stored = want.stored_parameters();
         let intent = stored.rendering_intent;
-        if differ(&self.now, P::Intent) {
+        if differs(self, P::Intent) {
             let name: &[u8] = match intent {
                 RenderingIntent::AbsoluteColorimetric => b"AbsoluteColorimetric",
                 RenderingIntent::Saturation => b"Saturation",
@@ -666,29 +844,46 @@ impl<'c, 's> Carry<'c, 's> {
             self.unknown = self.unknown | Parameters::of(&[P::Fill, P::Stroke]);
         }
         let flatness = stored.flatness;
-        if differ(&self.now, P::Flatness) {
+        if differs(self, P::Flatness) {
             // 10.6.2: zero is the device's own, which a page begins with.
             self.number(flatness.unwrap_or(0.0), b"i");
             self.now.set_stored(|now| now.flatness = flatness);
         }
-        if differ(&self.now, P::Line) {
+        if differs(self, P::Line) {
             self.line(want);
         }
         if shows.has(P::Fill) {
-            self.color(drawn, false)?;
+            self.color(drawn, false, false)?;
         }
         if shows.has(P::Stroke) {
-            self.color(drawn, true)?;
+            self.color(drawn, true, false)?;
         }
-        if differ(&self.now, P::Leading) {
+        if differs(self, P::Leading) {
             self.number(want.text.leading, b"TL");
             self.now.text.leading = want.text.leading;
         }
-        if differ(&self.now, P::Text) {
+        if differs(self, P::Text) {
             self.text(want);
         }
         if shows.has(P::Font) {
             self.font(drawn)?;
+        }
+        Ok(())
+    }
+
+    /// Has what `parameters`, colours and the font, were at the place be in force
+    /// again after something that changed them there.
+    pub(super) fn again(&mut self, parameters: Parameters) -> Result<(), EditError> {
+        self.unknown = self.unknown | parameters;
+        let place = self.place;
+        if parameters.has(P::Fill) {
+            self.color(&place, false, true)?;
+        }
+        if parameters.has(P::Stroke) {
+            self.color(&place, true, true)?;
+        }
+        if parameters.has(P::Font) {
+            self.font(&place)?;
         }
         Ok(())
     }
@@ -699,10 +894,12 @@ impl<'c, 's> Carry<'c, 's> {
 
     /// The line parameters `want` has.
     fn line(&mut self, want: &GraphicsState) {
-        if self.now.line_width != want.line_width {
+        let all = self.unknown.has(P::Line);
+        self.unknown = self.unknown.less(Parameters::of(&[P::Line]));
+        if all || self.now.line_width != want.line_width {
             self.number(want.line_width, b"w");
         }
-        if self.now.line_cap != want.line_cap {
+        if all || self.now.line_cap != want.line_cap {
             let cap = match want.line_cap {
                 LineCap::Butt => 0.0,
                 LineCap::Round => 1.0,
@@ -710,7 +907,7 @@ impl<'c, 's> Carry<'c, 's> {
             };
             self.number(cap, b"J");
         }
-        if self.now.line_join != want.line_join {
+        if all || self.now.line_join != want.line_join {
             let join = match want.line_join {
                 LineJoin::Miter => 0.0,
                 LineJoin::Round => 1.0,
@@ -718,10 +915,10 @@ impl<'c, 's> Carry<'c, 's> {
             };
             self.number(join, b"j");
         }
-        if self.now.miter_limit != want.miter_limit {
+        if all || self.now.miter_limit != want.miter_limit {
             self.number(want.miter_limit, b"M");
         }
-        if self.now.dashes != want.dashes || self.now.dash_phase != want.dash_phase {
+        if all || self.now.dashes != want.dashes || self.now.dash_phase != want.dash_phase {
             write_dash(&mut self.out, &want.dashes, want.dash_phase);
         }
         let now = &mut self.now;
@@ -769,9 +966,10 @@ impl<'c, 's> Carry<'c, 's> {
         let want = &drawn.state.graphics.text;
         let (Some(name), Some(stream)) = (&want.font, drawn.stream()) else {
             // No operator has none be selected again.
-            return match self.now.text.font {
-                Some(_) => Err(self.tied(Tie::InitialState)),
-                None => Ok(()),
+            let selected = self.now.text.font.is_some() || self.unknown.has(P::Font);
+            return match selected {
+                true => Err(self.tied(Tie::InitialState)),
+                false => Ok(()),
             };
         };
         // 8.4.5: a graphics state selects one by reference, for which `Tf`
@@ -793,8 +991,9 @@ impl<'c, 's> Carry<'c, 's> {
     }
 
     /// The colour `drawn` is stroked with, or filled, by the operators that set
-    /// it.
-    fn color(&mut self, drawn: &Drawn<'_, '_>, stroke: bool) -> Result<(), EditError> {
+    /// it. Put `back` it has to be what it was, for whatever goes on with it, and
+    /// otherwise only to look it.
+    fn color(&mut self, drawn: &Drawn<'_, '_>, stroke: bool, back: bool) -> Result<(), EditError> {
         let want = &drawn.state.graphics;
         let parameter = if stroke { P::Stroke } else { P::Fill };
         let [now, wanted] = [&self.now, want].map(|state| Colour::of(state, stroke));
@@ -803,14 +1002,20 @@ impl<'c, 's> Carry<'c, 's> {
         if comparable && !self.unknown.has(parameter) && now == wanted {
             return Ok(());
         }
-        // 8.7.2: a pattern is placed by the space its stream begins in.
-        if wanted.pattern.is_some() && self.now.pattern_space != want.pattern_space {
+        let [space, colour] = drawn.color_set(stroke);
+        // 8.7.2: a pattern is placed by the space the stream begins in that has
+        // it as a resource, which is none of these for one a form takes over.
+        let taken_over = colour.is_some_and(|(at, _)| at + 1 < drawn.streams.len());
+        let apart = self.now.pattern_space != want.pattern_space;
+        if wanted.pattern.is_some() && (apart || taken_over) {
             return Err(self.tied(Tie::PatternSpace));
         }
-        let [space, colour] = drawn.color_set(stroke);
+        for (at, _) in [space, colour].into_iter().flatten() {
+            self.same_defaults(&drawn.streams[at].names)?;
+        }
         match space.and_then(|space| drawn.operator(space)) {
             Some((stream, set)) => self.operator(&stream.names, set)?,
-            None => self.black(want, stroke)?,
+            None => self.black(want, stroke, back)?,
         }
         if let Some((stream, set)) = colour.and_then(|colour| drawn.operator(colour)) {
             self.operator(&stream.names, set)?;
@@ -823,18 +1028,19 @@ impl<'c, 's> Carry<'c, 's> {
     /// The colour a page begins with, DeviceGray's black (8.4.1), where a `g`
     /// chooses that one: resources may have DeviceGray stand for another space
     /// (8.6.5.6), and no operator chooses it past them.
-    fn black(&mut self, want: &GraphicsState, stroke: bool) -> Result<(), EditError> {
+    fn black(&mut self, want: &GraphicsState, stroke: bool, back: bool) -> Result<(), EditError> {
         let mut own = Vec::new();
         let operator: &[u8] = if stroke { b"G" } else { b"g" };
         write_operation(&mut own, &[Token::Number(0.0)], operator);
-        let place = self.place.stream();
-        let names = place.map(|own| Arc::clone(&own.names));
-        if let Some(names) = names.filter(|names| names.device_defaults().gray) {
-            let start = (Matrix::IDENTITY, Matrix::IDENTITY);
-            let (then, _) = state_after(&own, &self.now, start, &*names);
-            let [is, was] = [&then, want].map(|state| Colour::of(state, stroke).wide);
-            if is != was {
-                return Err(self.tied(Tie::InitialState));
+        if let Some(stream) = self.place.stream() {
+            let names: &PageResources = &stream.names;
+            if FontSource::device_defaults(names).gray {
+                let start = (Matrix::IDENTITY, Matrix::IDENTITY);
+                let (then, _) = state_after(&own, &self.now, start, names);
+                let [is, was] = [&then, want].map(|state| Colour::of(state, stroke));
+                if is.wide != was.wide || (back && is != was) {
+                    return Err(self.tied(Tie::InitialState));
+                }
             }
         }
         self.out.extend(own);
@@ -1098,7 +1304,7 @@ impl<'c, 's> Carry<'c, 's> {
         if stream.names.mask_scope(mask.form.stream).is_none() {
             self.takes_names(&mask.form.content, &stream.names)?;
         }
-        let shows = self.known.masks(stream, set, &state.graphics);
+        let shows = self.known.masks(stream, set, &state.graphics).by;
         let streams = &drawn.streams[..=by.0];
         let before = Drawn { streams, state };
         self.settle(&before, shows.less(Parameters::OF_THE_GROUP))?;

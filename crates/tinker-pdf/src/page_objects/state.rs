@@ -3,12 +3,14 @@
 //! that set what changed, so nothing drawn after it sees the change.
 
 use tinker_pdf_content::objects::{ObjectKind, PathObject};
-use tinker_pdf_content::{write_operation, Matrix, Token};
+use tinker_pdf_content::{is_device_space, write_operation, FontSource, Matrix, Token};
 
 use super::parameters::{Parameter, Parameters};
 use super::remove::neighbours;
-use super::write::{write_matrix, Rewrite, Scope};
+use super::rewrite::{write_matrix, Rewrite};
+use super::scope::Scope;
 use super::{EditError, ObjectColor, ObjectPaint, PageObject};
+use crate::resources::PageResources;
 use crate::{BlendMode, DocumentEditor};
 
 /// What an edit list asks to be changed of one object's state.
@@ -22,23 +24,33 @@ pub(super) struct Change {
 }
 
 impl Change {
-    /// Leaves out what the object already is, which is then no change.
-    pub(super) fn settle(&mut self, object: &PageObject) {
+    /// Leaves out what the object already is, which is then no change; but for
+    /// `above`, whose values the object takes from a form's surroundings and the
+    /// same list changes there.
+    pub(super) fn settle(&mut self, object: &PageObject, above: Parameters) {
         let [a, b, c, d, e, f] = object.matrix;
         let ctm = Matrix { a, b, c, d, e, f };
         self.matrix = self.matrix.filter(|asked| *asked != ctm);
-        let other = |asked: &ObjectColor, now: &ObjectPaint| plain(asked) != plain(&now.color);
-        self.fill = self.fill.take().filter(|asked| other(asked, &object.fill));
+        let other = |asked: &ObjectColor, now: &ObjectPaint, parameter: Parameter| {
+            above.has(parameter) || plain(asked) != plain(&now.color)
+        };
+        self.fill = self
+            .fill
+            .take()
+            .filter(|asked| other(asked, &object.fill, Parameter::Fill));
         self.stroke = self
             .stroke
             .take()
-            .filter(|asked| other(asked, &object.stroke));
-        self.blend = self.blend.filter(|asked| *asked != object.blend);
+            .filter(|asked| other(asked, &object.stroke, Parameter::Stroke));
+        self.blend = self
+            .blend
+            .filter(|asked| above.has(Parameter::Blend) || *asked != object.blend);
         let line = &object.line;
         self.dash = self.dash.take().filter(|(dashes, phase)| {
             // Of no dash the phase is nothing (8.4.3.6).
             let solid = dashes.is_empty() && line.dashes.is_empty();
-            !solid && (*dashes != line.dashes || *phase != line.dash_phase)
+            let same = solid || (*dashes == line.dashes && *phase == line.dash_phase);
+            above.has(Parameter::Line) || !same
         });
     }
 
@@ -61,6 +73,15 @@ impl Change {
         sets.fold(Parameters::default(), |all, (_, parameter)| {
             all | Parameters::of(&[parameter])
         })
+    }
+
+    /// Every parameter it changes, in whole or in part.
+    pub(super) fn sets(&self) -> Parameters {
+        let line = match self.dash {
+            Some(_) => Parameters::of(&[Parameter::Line]),
+            None => Parameters::default(),
+        };
+        self.parameters() | line
     }
 
     /// Whether every number asked for is one its operator admits.
@@ -104,6 +125,47 @@ impl Change {
         }
         out
     }
+}
+
+/// Refuses a change that names a colour space or a pattern the stream's resources
+/// do not hold, or gives a space another number of components than it has.
+pub(super) fn holds(
+    rewrite: &Rewrite<'_>,
+    index: usize,
+    change: &Change,
+    editor: &DocumentEditor,
+    scope: &Scope,
+) -> Result<(), EditError> {
+    for color in [&change.fill, &change.stroke].into_iter().flatten() {
+        let ObjectColor::In {
+            space,
+            components,
+            pattern,
+        } = color
+        else {
+            continue;
+        };
+        let missing = |name: &[u8]| EditError::NoSuchResource {
+            object: rewrite.id(index),
+            name: name.to_vec(),
+        };
+        if !is_device_space(space) && scope.named(editor, b"ColorSpace", space).is_none() {
+            return Err(missing(space));
+        }
+        if let Some(pattern) = pattern {
+            if scope.named(editor, b"Pattern", pattern).is_none() {
+                return Err(missing(pattern));
+            }
+            continue;
+        }
+        let names: &PageResources = &rewrite.stream.names;
+        let wants = FontSource::color_components(names, space);
+        if wants.is_some_and(|wants| wants != components.len()) {
+            let object = rewrite.id(index);
+            return Err(EditError::BadColor { object });
+        }
+    }
+    Ok(())
 }
 
 /// A colour of a device space chosen by name as the operator that chooses it
@@ -211,7 +273,7 @@ pub(super) fn change(
         _ => b"",
     };
     for span in object.spans() {
-        let own = [rewrite.written(&span), ends].concat();
+        let own = [&*rewrite.draws(index, &span), ends].concat();
         rewrite.replace(index, span, apart(&set, &own))?;
     }
     Ok(())

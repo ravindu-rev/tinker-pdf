@@ -4,7 +4,7 @@
 use tinker_pdf_content::objects::{ObjectKind, Show, TextRun};
 use tinker_pdf_content::{write_operation, Matrix, TextState, Token};
 
-use super::write::Rewrite;
+use super::rewrite::Rewrite;
 use super::EditError;
 
 /// Takes the object at `index` out of its stream.
@@ -28,8 +28,8 @@ pub(super) fn remove(rewrite: &mut Rewrite<'_>, index: usize) -> Result<(), Edit
             // 9.3.6: its outlines are part of a clip, which with them gone would
             // let less through, or everything where they are all there is.
             let text = &object.state.graphics.text;
-            let clipping = &rewrite.facts().clipping;
-            let clips = |inside| read.cut || clipping.contains(&inside);
+            let facts = rewrite.facts();
+            let clips = |inside| read.cut || facts.clipping.contains(&inside);
             if text.render_mode.clips() && run.inside.is_none_or(clips) {
                 let object = rewrite.id(index);
                 return Err(EditError::ClippingText { object });

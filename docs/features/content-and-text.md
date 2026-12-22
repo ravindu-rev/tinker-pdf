@@ -1159,7 +1159,10 @@ placement, since a form drawn twice draws under two states:
   too: the boundary between operations there that is least enclosed — outside a
   text object, a path under construction and a marked-content scope, then under
   the fewest `q`s — with the state, the clip and the scope at it, where another
-  object can be drawn.
+  object can be drawn. One where a path is being built, or where a `W` still waits
+  for the operator that ends its path (8.5.4), whichever stream wrote it, says so,
+  and so does a form drawn there: the next path would be taken for that one
+  (`what_waits_for_a_path_is_said_until_it_comes`).
 - **A text object says what it reads next** (`TextObject::reads_after`): where
   the first operator after a point shows from the pen as it stands, and where
   the first moves from the line matrix, which is all that an edit ending the

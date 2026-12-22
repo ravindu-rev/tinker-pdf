@@ -198,6 +198,10 @@ pub struct FormObject {
     /// Whether it ends with a `W` no painting operator took, which the
     /// stream's next one does.
     pub leaves_clip: bool,
+    /// Whether it is drawn inside a path, or where a `W` waits for the next one,
+    /// as [`Gap::in_path`] says of a gap: the first path it draws then takes
+    /// what was meant for another.
+    pub in_path: bool,
     /// Whether a path it draws begins at a point the stream left before it
     /// ([`Object::read_later`]).
     pub leans: bool,
@@ -604,8 +608,9 @@ pub struct Gap {
     pub saves: usize,
     /// The text object open there, where one is.
     pub inside: Option<InText>,
-    /// Whether a path is being built there, which only a stream that draws
-    /// something else inside a path has no better gap than.
+    /// Whether a path is being built there, or a `W` a form left waits for the
+    /// next one: only a stream that draws something else inside a path, or a
+    /// form that does not end its own, has no better gap.
     pub in_path: bool,
 }
 
@@ -815,15 +820,50 @@ impl Building {
 }
 
 /// Who set a point a later path could read.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 enum Owner {
     /// Nothing in this stream: the stream that ran it, or nobody.
     #[default]
     Outside,
     /// A path that drew nothing.
     Nobody,
-    /// An object, by its index.
-    Object(usize),
+    /// An object, by its index; of a form, by the form's and then its own in
+    /// what the form draws, as deep as it goes.
+    Object(Vec<usize>),
+}
+
+impl Owner {
+    /// The object at `index`, where it was kept.
+    fn of(index: Option<usize>) -> Owner {
+        index.map_or(Owner::Nobody, |index| Owner::Object(vec![index]))
+    }
+
+    /// The same, a form, `self` being who set the point inside it.
+    fn within(self, index: Option<usize>) -> Owner {
+        match (index, self) {
+            (Some(index), Owner::Object(inside)) => Owner::Object([&[index], &inside[..]].concat()),
+            (index, _) => Owner::of(index),
+        }
+    }
+}
+
+/// Says of the object at `place` of `objects`, and of each form it is in, that
+/// a path after it begins at the point it left.
+fn read_later(objects: &mut [Object], place: &[usize]) {
+    let Some((index, inside)) = place.split_first() else {
+        return;
+    };
+    let Some(object) = objects.get_mut(*index) else {
+        return;
+    };
+    object.read_later = true;
+    if let ObjectKind::Form(FormObject {
+        content: Some(content),
+        ..
+    }) = &mut object.kind
+    {
+        read_later(&mut content.objects, inside);
+    }
 }
 
 /// What the operator last reported did, gathered from the calls that follow
@@ -893,6 +933,9 @@ struct Frame {
     own_pen: bool,
     reads_pen: bool,
     path: Option<Building>,
+    /// Whether a `W` waits that is not the path's being built: one a form left,
+    /// or one that waited where this stream was run.
+    waits: bool,
     /// Who set the current point and the subpath's start as they stand, and
     /// whether a path here read one that nothing here had set.
     point: Owner,
@@ -1118,6 +1161,7 @@ impl Frame {
             own_pen: false,
             reads_pen: false,
             path: None,
+            waits: false,
             point: Owner::Outside,
             start: Owner::Outside,
             read_outside: (false, false),
@@ -1243,12 +1287,23 @@ impl Frame {
                 object: self.text,
                 place,
             }),
-            in_path: self.path.is_some(),
+            in_path: self.in_path(),
         };
         let kept = self.gap.as_ref();
         if kept.is_none_or(|kept| enclosed(&gap) < enclosed(kept)) {
             self.gap = Some(gap);
         }
+    }
+
+    /// Whether a path is being built, or waited for.
+    fn in_path(&self) -> bool {
+        self.path.is_some() || self.waits
+    }
+
+    /// Whether a `W` waits for the next painting operator.
+    fn clip_waits(&self) -> bool {
+        let marked = |path: &Building| !path.operators.marks.is_empty();
+        self.waits || self.path.as_ref().is_some_and(marked)
     }
 
     /// The innermost scope open that has an entry.
@@ -1489,6 +1544,7 @@ impl Frame {
     fn painted(&mut self, did: Pending, budget: &mut Budget) {
         let matrix = self.now.matrix;
         let built = self.path.take().unwrap_or_else(|| Building::new(matrix));
+        self.waits = false;
         self.read_points(built.reads_point, built.reads_start);
         let mut operators = built.operators;
         operators.paint = did.span;
@@ -1515,13 +1571,13 @@ impl Frame {
                 cost,
                 budget,
             );
-            owner = drawn.map_or(Owner::Nobody, Owner::Object);
+            owner = Owner::of(drawn);
         }
         // The current point outlives the path, and a `Q` (8.4.1 has it no part
         // of the state), so who left it is said for a path that begins on it.
         match built.point {
-            Known::Own => self.point = owner,
-            Known::LeftStart => self.point = self.start,
+            Known::Own => self.point = owner.clone(),
+            Known::LeftStart => self.point = self.start.clone(),
             Known::LeftPoint => {}
         }
         if built.start == Known::Own {
@@ -1547,11 +1603,9 @@ impl Frame {
     /// what came before it left them: whoever did is told, and where nothing
     /// here did, the stream that ran this one is.
     fn read_points(&mut self, point: bool, start: bool) {
-        for (read, owner) in [(point, self.point), (start, self.start)] {
-            if let (true, Owner::Object(index)) = (read, owner) {
-                if let Some(object) = self.out.objects.get_mut(index) {
-                    object.read_later = true;
-                }
+        for (read, owner) in [(point, &self.point), (start, &self.start)] {
+            if let (true, Owner::Object(place)) = (read, owner) {
+                read_later(&mut self.out.objects, place);
             }
         }
         self.read_outside.0 |= point && self.point == Owner::Outside;
@@ -1640,9 +1694,8 @@ impl Frame {
         // A procedure's paths leave a current point as any do, and nothing
         // here read them: whatever it is, the run left it.
         if did.ran {
-            let owner = drawn.map_or(Owner::Nobody, Owner::Object);
-            self.point = owner;
-            self.start = owner;
+            self.point = Owner::of(drawn);
+            self.start = Owner::of(drawn);
         }
     }
 
@@ -1704,6 +1757,7 @@ impl Frame {
                 invoked,
                 content: None,
                 leaves_clip: false,
+                in_path: self.in_path(),
                 leans: false,
                 reads_pen: false,
             };
@@ -1717,27 +1771,26 @@ impl Frame {
         if form.reads_pen {
             self.moved(invoked.span.start, MoveKind::Inherits, budget);
         }
-        let leaves_clip = form
-            .path
-            .as_ref()
-            .is_some_and(|path| !path.operators.marks.is_empty());
+        let leaves_clip = form.clip_waits();
         let leans = form.read_outside.0 || form.read_outside.1;
         let reads_pen = form.reads_pen;
-        let (paid, point, start) = (form.paid, form.point, form.start);
+        let paid = form.paid;
+        let (point, start) = (form.point.clone(), form.start.clone());
         let entered = FormObject {
             invoked,
             content: Some(Box::new(form.closed())),
             leaves_clip,
+            in_path: self.in_path(),
             leans,
             reads_pen,
         };
+        self.waits = leaves_clip;
         let drawn = self.keep(ObjectKind::Form(entered), paid, budget);
-        let owner = drawn.map_or(Owner::Nobody, Owner::Object);
         if point != Owner::Outside {
-            self.point = owner;
+            self.point = point.within(drawn);
         }
         if start != Owner::Outside {
-            self.start = owner;
+            self.start = start.within(drawn);
         }
     }
 }
@@ -2027,6 +2080,7 @@ impl Device for ObjectDevice {
         let own = self.frames.last_mut();
         if let Some(frame) = own.filter(|frame| frame.depth == running && !frame.ended) {
             let mut form = Frame::new(running.saturating_add(1));
+            form.waits = frame.clip_waits();
             // Paid for before what it draws is, so that a form the cap falls
             // inside is kept with what fits of it: its object, and the lists
             // and the state it begins with.
@@ -3054,6 +3108,50 @@ mod tests {
         assert!(after.state.clip.is_some());
     }
 
+    /// A `W` waits for the next painting operator, whichever stream runs it and
+    /// however many forms are drawn before it: each gap until then says a path
+    /// is waited for, each form drawn there says so and whether it still does
+    /// after it, and one that begins inside a path says so too.
+    #[test]
+    fn what_waits_for_a_path_is_said_until_it_comes() {
+        let waits = |content: &[u8]| -> (Vec<bool>, Vec<Option<(bool, bool)>>) {
+            let read = read(content);
+            let forms = read.page.objects.iter().map(|object| match &object.kind {
+                ObjectKind::Form(form) => Some((form.in_path, form.leaves_clip)),
+                _ => None,
+            });
+            let forms = forms.collect();
+            (
+                read.page.gaps.iter().map(|gap| gap.in_path).collect(),
+                forms,
+            )
+        };
+        // `/Placed` paints no path, and the first of `/Fm`'s takes it.
+        assert_eq!(
+            waits(b"/Open Do /Placed Do /Im Do /Fm Do /Fm Do"),
+            (
+                vec![false, true, true, true, false, false],
+                vec![
+                    Some((false, true)),
+                    Some((true, true)),
+                    None,
+                    Some((true, false)),
+                    Some((false, false)),
+                ]
+            )
+        );
+        let taken = read(b"/Open Do /Fm Do");
+        let taken = inside(&taken.page.objects[1]);
+        assert_eq!(path(&taken.objects[0]).clip, Some(false));
+        assert!(taken.gaps[0].in_path && !taken.gaps[1].in_path);
+        // One in the middle of a path, whose `W` has been written or has not.
+        for content in [&b"0 0 m W /Fm Do 1 1 l S"[..], b"0 0 m /Fm Do 1 1 l W S"] {
+            let (gaps, forms) = waits(content);
+            assert_eq!(gaps, [false, true, false]);
+            assert_eq!(forms, [Some((true, false)), None]);
+        }
+    }
+
     /// A Type 3 glyph's procedure draws the run that shows it: neither its
     /// paints nor a form it draws are objects, and what it shows as text is
     /// the run's text and no glyph of the run's font.
@@ -3156,6 +3254,14 @@ mod tests {
             leaned(b"0 0 1 1 re f /Fm Do 4 4 5 5 v S"),
             [(false, false), (false, true), (true, false)]
         );
+        // Out of forms inside one another it is said of each, and of what the
+        // innermost drew last.
+        let nested = read(b"/Outer Do 4 4 5 5 v S").page.objects;
+        let outer = &inside(&nested[0]).objects;
+        let said: Vec<bool> = outer.iter().map(|object| object.read_later).collect();
+        assert_eq!(said, [false, false, true]);
+        let innermost = |form: &Object| inside(form).objects[0].read_later;
+        assert_eq!([&outer[0], &outer[2]].map(innermost), [false, true]);
         let lean = b"0 0 1 1 re f /Lean Do 4 4 5 5 v S /Fm Do";
         assert_eq!(
             leaned(lean),

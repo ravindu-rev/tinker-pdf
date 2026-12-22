@@ -3,17 +3,20 @@
 //! run and put back after it by the operators that set it, or the run is set
 //! apart, drawn in a text object of its own between a `q` and its `Q`.
 
-use tinker_pdf_content::objects::{ColourSetBy, DrawnState, Show, TextRun};
+use tinker_pdf_content::objects::{DrawnState, Show, TextRun};
 use tinker_pdf_content::{
     state_after, write_operation, FontSource, GraphicsState, Matrix, TextRenderMode, Token,
 };
-use tinker_pdf_cos::Object;
 
+use super::carry::{Carry, Drawn};
 use super::codes::Lacks;
+use super::parameters::{set_here, Parameter, Parameters};
 use super::remove::{displacement, spacings, write_displacement};
+use super::rewrite::{write_matrix, Rewrite};
+use super::scope::{ReadScope, Scope};
 use super::state::{carrying, write_blend, write_dash, Change};
-use super::write::{write_matrix, ReadScope, Rewrite, Scope};
 use super::{EditError, ObjectId, ObjectKind, PageObject, ShownGlyph};
+use crate::resources::PageResources;
 use crate::{fonts, vector, DocumentEditor};
 
 /// Why a run cannot be set apart from the text object it stands in.
@@ -62,8 +65,20 @@ pub(super) struct Run<'r> {
     pub(super) run: &'r TextRun,
     /// The same as the page was read.
     pub(super) object: &'r PageObject,
-    /// The resources it was read with.
+    /// The resources its stream was read with.
     pub(super) resources: &'r ReadScope<'r>,
+}
+
+impl<'r> Run<'r> {
+    /// The run at `index` of the stream being rewritten, `run` its operator.
+    pub(super) fn of(rewrite: &Rewrite<'r>, index: usize, run: &'r TextRun) -> Option<Run<'r>> {
+        Some(Run {
+            index,
+            run,
+            object: rewrite.objects.get(index)?,
+            resources: &rewrite.stream.names,
+        })
+    }
 }
 
 /// What a run is to show, where it is not its own operator.
@@ -101,7 +116,7 @@ pub(super) fn change(
     if apart && change.matrix.is_some() {
         return set_apart(rewrite, edited, state, change, shown, editor, scope);
     }
-    let Some(back) = set_back(rewrite, state, change, words, editor, scope) else {
+    let Some(back) = set_back(rewrite, index, state, change, words, editor, scope) else {
         if apart {
             return set_apart(rewrite, edited, state, change, shown, editor, scope);
         }
@@ -191,7 +206,7 @@ fn show_in_place(
     if reads.pen.is_none() {
         return Ok(());
     }
-    let fonts = edited.resources.get();
+    let fonts: &PageResources = edited.resources;
     let from = (run.placed, run.after.line);
     let (_, (pen, _)) = state_after(&shown.operators, &shown.state, from, fonts);
     if pen == run.after.text {
@@ -239,7 +254,7 @@ pub(super) fn reworded(
     let mut operators = Vec::new();
     let mut another = false;
     if let Some((name, size)) = &words.font {
-        let known = resources.get().named_font(name).is_some();
+        let known = resources.named_font(name).is_some();
         if !known || scope.named(editor, b"Font", name).is_none() {
             return Err(EditError::NoSuchResource {
                 object: object(),
@@ -271,7 +286,8 @@ pub(super) fn reworded(
             let codes = resources.encoded(text, shown, seen, name);
             let codes = codes.map_err(|lacks| {
                 let object = object();
-                let font = FontSource::font_name(resources.get(), name).map_or_else(
+                let names: &PageResources = resources;
+                let font = FontSource::font_name(names, name).map_or_else(
                     || String::from_utf8_lossy(&fonts::shown(name)).into_owned(),
                     |base| base.to_string(),
                 );
@@ -305,21 +321,35 @@ pub(super) fn reworded(
     Ok(Shown { state, operators })
 }
 
-/// The operators that put back what `change` and `words` change of the state a
-/// run is drawn in, as the stream set it; `None` where one cannot be put back in
-/// place.
+/// The operators that put back what `change` and `words` change of the state the
+/// run at `index` is drawn in, as it was set; `None` where one cannot be put back
+/// in place.
 fn set_back(
     rewrite: &Rewrite<'_>,
+    index: usize,
     state: &DrawnState,
     change: &Change,
     words: &Words,
     editor: &DocumentEditor,
     scope: &mut Scope,
 ) -> Option<Vec<u8>> {
-    let mut out = colors_set(rewrite, state, change, editor, scope)?;
-    if words.font.is_some() {
-        out.extend(font_set(rewrite, state, editor, scope)?);
+    // What the list changes where the form is drawn is not what it was read
+    // with, and no operator says "as it was".
+    let lost = rewrite.above.less(set_here(state));
+    if lost.meets(change.sets()) {
+        return None;
     }
+    let object = rewrite.id(index);
+    let streams = rewrite.streams;
+    let place = Drawn { streams, state };
+    let known = rewrite.known;
+    let mut carry = Carry::new(place, editor, &mut *scope, known, &object, lost);
+    let font = match words.font {
+        Some(_) => Parameters::of(&[Parameter::Font]),
+        None => Parameters::default(),
+    };
+    carry.again(change.parameters() | font).ok()?;
+    let mut out = carry.out;
     if change.blend.is_some() {
         let mode = vector::blend(state.graphics.blend);
         write_blend(&mut out, mode, editor, scope);
@@ -328,34 +358,6 @@ fn set_back(
         let graphics = &state.graphics;
         write_dash(&mut out, &graphics.dashes, graphics.dash_phase);
     }
-    Some(out)
-}
-
-/// The operators that select the run's own font again, as the stream selected
-/// it; `None` where nothing did.
-fn font_set(
-    rewrite: &Rewrite<'_>,
-    state: &DrawnState,
-    editor: &DocumentEditor,
-    scope: &mut Scope,
-) -> Option<Vec<u8>> {
-    let by = rewrite.read.operators.get(state.set_by.font?)?;
-    if by.operator == b"Tf" {
-        let mut out = rewrite.whole(by)?.to_vec();
-        out.push(b'\n');
-        return Some(out);
-    }
-    // 8.4.5: a graphics state selects a font by reference, for which `Tf` needs
-    // a name.
-    let text = &state.graphics.text;
-    let name = text.font.as_deref()?;
-    let name = match fonts::reserved_reference(name) {
-        Some(font) => scope.font(editor, Object::Ref(font)),
-        None => name.to_vec(),
-    };
-    let mut out = Vec::new();
-    let operands = [Token::Name(name), Token::Number(text.size)];
-    write_operation(&mut out, &operands, b"Tf");
     Some(out)
 }
 
@@ -419,57 +421,4 @@ fn joined(rewrite: &Rewrite<'_>, index: usize, run: &TextRun) -> Option<Joined> 
     sequence
         .is_some_and(|sequence| sequence.begin.start >= text.begin.end)
         .then_some(Joined::Sequence)
-}
-
-/// The operators that put back the colours `change` changes, as the stream set
-/// them; `None` where one cannot be put back in place.
-fn colors_set(
-    rewrite: &Rewrite<'_>,
-    state: &DrawnState,
-    change: &Change,
-    editor: &DocumentEditor,
-    scope: &Scope,
-) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    if change.fill.is_some() {
-        out.extend(color_set(rewrite, state.set_by.fill, b"g", editor, scope)?);
-    }
-    if change.stroke.is_some() {
-        out.extend(color_set(
-            rewrite,
-            state.set_by.stroke,
-            b"G",
-            editor,
-            scope,
-        )?);
-    }
-    Some(out)
-}
-
-/// The operators that set a colour, as the stream wrote them, `gray` choosing
-/// DeviceGray for it.
-///
-/// None do where a page has the colour 8.4.1 begins with and its resources take
-/// DeviceGray for another space (8.6.5.6), which no operator then chooses; nor
-/// where the interpreter read less of an operator than it writes.
-fn color_set(
-    rewrite: &Rewrite<'_>,
-    by: ColourSetBy,
-    gray: &[u8],
-    editor: &DocumentEditor,
-    scope: &Scope,
-) -> Option<Vec<u8>> {
-    let operators = &rewrite.read.operators;
-    let mut out = Vec::new();
-    match by.space {
-        Some(space) => out.extend_from_slice(rewrite.whole(operators.get(space)?)?),
-        None if scope.named(editor, b"ColorSpace", b"DefaultGray").is_some() => return None,
-        None => write_operation(&mut out, &[Token::Number(0.0)], gray),
-    }
-    if let Some(colour) = by.colour {
-        out.push(b'\n');
-        out.extend_from_slice(rewrite.whole(operators.get(colour)?)?);
-    }
-    out.push(b'\n');
-    Some(out)
 }

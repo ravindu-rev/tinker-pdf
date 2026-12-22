@@ -361,9 +361,17 @@ impl DocumentEditor {
 
     /// Allocates an unused object number.
     pub fn allocate(&mut self) -> ObjRef {
-        let r = ObjRef::new(self.next, 0);
+        let r = self.upcoming();
         self.next = self.next.saturating_add(1);
         r
+    }
+
+    /// The object number [`DocumentEditor::allocate`] hands out next, and leaves
+    /// to hand out: for naming an object in what is worked out before anything
+    /// is changed. The ones after it are the numbers after this.
+    #[must_use]
+    pub fn upcoming(&self) -> ObjRef {
+        ObjRef::new(self.next, 0)
     }
 
     /// Records that `copy`, an object this editor writes, is a copy of

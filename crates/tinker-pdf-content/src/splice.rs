@@ -34,7 +34,7 @@ use std::borrow::Cow;
 pub const MAX_REPLACED_BYTES: usize = 64 << 20;
 
 /// Bytes to stand in place of a span of a stream.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Replacement {
     /// The span replaced. Empty to insert at its start and replace nothing.
     pub span: Range<usize>,
