@@ -18,6 +18,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod clean;
 pub mod commands;
 pub mod cull;
 pub mod device;

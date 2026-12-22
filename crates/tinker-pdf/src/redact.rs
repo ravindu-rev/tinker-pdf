@@ -3637,7 +3637,10 @@ pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<Appea
 /// The streams one `/AP` entry can be: a stream, or a dictionary of states
 /// each naming one — told apart by being a stream, as the renderer tells
 /// them apart, rather than by carrying a `/BBox`.
-fn appearance_streams(editor: &DocumentEditor, value: &Object) -> Vec<(Option<Name>, ObjRef)> {
+pub(crate) fn appearance_streams(
+    editor: &DocumentEditor,
+    value: &Object,
+) -> Vec<(Option<Name>, ObjRef)> {
     let states = |dict: &Dict| -> Vec<(Option<Name>, ObjRef)> {
         dict.iter()
             .filter_map(|(name, v)| Some((Some(*name), v.as_objref()?)))

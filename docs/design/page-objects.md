@@ -419,7 +419,8 @@ read.
 
 **What is said** goes to `Edits`, of the operation at hand: `remove`, `write`
 another through the token writer, `write_bytes`, `keep` the one that stands there
-among what is written, or nothing, which leaves its bytes as they are.
+among what is written, `keep_from` one of its bytes, which leaves out what leads it,
+or nothing, which leaves its bytes as they are.
 `write_first` puts something before the whole stream, for what a filter learns
 only later that the content needs. A decision that waits on what follows —
 whether a colour was used before the next replaced it, whether a path is painted
@@ -441,7 +442,9 @@ made.
 editor for many streams, so that one view, one count of what pages share and one
 set of copies serve them all: `page` filters a page's own content and writes it
 back as below, a stream shared with a page that comes to something else copied, and
-copied once for all the pages that come to the same; `stream` filters a form, a
+copied once for all the pages that come to the same. A run over every page waits with
+such a stream for all of them: it is written where it is if it comes to one thing, or
+to one of the things it comes to if no page has it as it was. `stream` filters a form, a
 tiling cell, a glyph procedure or an appearance where it is, begun in the state
 the stream makes for itself.
 

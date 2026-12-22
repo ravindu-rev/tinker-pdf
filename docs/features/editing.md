@@ -1250,6 +1250,34 @@ scanned one does, hides what is under it.
 A setting that is no number to draw with and a source that shows nothing are
 each a `WatermarkError` too, and nothing is changed.
 
+**Cleaning.** `clean::apply(&mut editor, &CleanOptions::default())` writes the content
+of a document plainly, and `clean::page` that of one page. Nothing is drawn or read
+otherwise after it: every determinism fixture renders the same bytes and gives the same
+text (`a_normalised_page_renders_identically`), and a document cleaned once is clean,
+so cleaning it again writes nothing. `CleanOptions` says what is done:
+
+- **`normalise`** writes every operator on a line of its own after its operands, a
+  number in its shortest form, a name and a string escaped where they have to be
+  ([content and text](content-and-text.md), "Writing tokens back"). Comments go, and
+  operands no operator takes at a stream's end. Two things keep the bytes they are
+  written in: an inline image, from its `BI` through its `EI`, which is found by those
+  two and its `ID` among its bytes and not by its tokens, and an operator with more
+  operands than the interpreter keeps (`MAX_OPERANDS`), since another reader may read
+  the others.
+
+**Which streams are cleaned**: the content of every page, and every content stream the
+pages' resources name at any remove, drawn or not — forms, soft masks' groups, tiling
+patterns' cells, Type 3 fonts' procedures — and every appearance of their annotations
+(`every_stream_a_page_names_is_cleaned`). Each of those is cleaned once and written
+where it is, since it draws the same for whatever draws it; an image is no content,
+whatever names it. A stream that several pages draw is written where it is too, and
+copied only where it comes to something else for one of them, as where an operator is
+written across it and the stream after it
+(`a_stream_pages_share_is_written_once_where_it_comes_to_the_same`). What `CleanReport`
+says is `written`, the objects that changed, and `left`, the pages and streams that
+stay as they were because written plainly they would be more than 64 MiB longer
+(`a_stream_too_long_to_write_plainly_is_left`).
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted
@@ -2465,7 +2493,8 @@ page, and `Pass::new(&mut editor)` with `page(index, &mut filter)` and
 `ContentOperation` — `operator()`, `operands()` as `Token`s, `written()`,
 `is_complete()` and `state()`, a `ContentState` — and says what stands in its place
 with `ContentEdits`: `keep`, `remove`, `write`, `write_bytes`, `write_first`,
-`place` and `take_back`.
+`place` and `take_back`. `clean::{CleanOptions, CleanReport, apply, page}` is a filter
+of the facade's own.
 
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `Merge` over the later files, in the
@@ -2672,6 +2701,11 @@ password that opens it.
   `tinker-pdf-content`, `filter.rs` holds the reading to the interpreter's own over
   the content fuzz targets' seeds, and what a stream reads as afterwards to what was
   said of each operator, over arbitrary streams.
+- `crates/tinker-pdf/tests/content_clean.rs` — each kind of stream a page names is
+  cleaned once, an image is not, and both pages of the document draw what they did;
+  streams that pages share, alike and otherwise; and over arbitrary content in any
+  number of streams, that it reads as the operators it did and is clean after one
+  cleaning. `determinism.rs` holds every fixture to its render and its text.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

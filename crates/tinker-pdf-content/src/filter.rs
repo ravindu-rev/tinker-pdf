@@ -349,6 +349,10 @@ impl Edits {
     /// what is said from here on is of it.
     pub fn at(&mut self, operation: &Operation<'_>) {
         self.close();
+        let goes_on = operation.written.first();
+        if goes_on.is_some_and(|first| !is_space(*first)) {
+            self.part(operation.span.start);
+        }
         let follows = self.here.span.end == operation.span.start;
         let after_space = operation.span.start == 0 || (follows && self.here.ends_apart);
         let own = self.own_start(operation);
@@ -384,6 +388,30 @@ impl Edits {
     /// Has the operation at hand stand as it is written, after what was written
     /// in its place so far and before what is written next.
     pub fn keep(&mut self) {
+        self.part(self.here.own);
+        self.here.said = Said::Kept;
+    }
+
+    /// Has the operation at hand stand as it is written from byte `from` of
+    /// [`Operation::written`] on, and what is written before that go: the white
+    /// space and the comments that lead it, or operands it does not take.
+    pub fn keep_from(&mut self, from: usize) {
+        let Range { start, end } = self.here.span;
+        let from = start.saturating_add(from).clamp(self.here.own, end);
+        if from < end {
+            self.part(self.here.own);
+        }
+        self.give_way(from, true);
+        if let Some(piece) = self.pieces.last_mut() {
+            // Its first token may not run on from the last one before it.
+            let runs_on = piece.written.is_empty() && !piece.is_apart;
+            if runs_on && self.here.own < from && from < end {
+                self.written.push(b'\n');
+                piece.written.end = self.written.len();
+                piece.is_apart = true;
+            }
+        }
+        self.here.own = from;
         self.here.said = Said::Kept;
     }
 
@@ -421,11 +449,9 @@ impl Edits {
             Said::Kept => (self.here.span.end, self.here.ends_apart),
             _ => (self.here.own, self.here.is_apart),
         };
+        self.part(place);
         self.stand_at(place, is_apart);
         write(&mut self.written);
-        if self.written.last().is_some_and(|last| !is_space(*last)) {
-            self.written.push(b'\n');
-        }
         if let Some(piece) = self.pieces.last_mut() {
             piece.written.end = self.written.len();
         }
@@ -455,17 +481,35 @@ impl Edits {
         self.taken_back.insert(place.span.start, place);
     }
 
+    /// Has what was written up to `place` end in white space, so that whatever
+    /// follows it there stands apart from it.
+    fn part(&mut self, place: usize) {
+        let Some(piece) = self.pieces.last_mut() else {
+            return;
+        };
+        let runs_on = |last: &u8| !is_space(*last);
+        if piece.span.end == place && !piece.written.is_empty() {
+            if self.written.last().is_some_and(runs_on) {
+                self.written.push(b'\n');
+            }
+            piece.written.end = self.written.len();
+        }
+    }
+
     /// Has the last piece end at `place`: the one that does, or one of nothing.
     fn stand_at(&mut self, place: usize, is_apart: bool) {
         let begins_a_part = self.joints.binary_search(&place).is_ok();
-        let goes_on = |piece: &Piece| piece.span.end == place && !piece.crosses && !begins_a_part;
+        let last = self.pieces.last().filter(|piece| piece.span.end == place);
+        let crosses = last.is_some_and(|piece| piece.crosses);
+        let is_written = last.is_some_and(|piece| !piece.written.is_empty());
         // One that was put here for this very operation is gone on with too.
-        let own = |piece: &Piece| piece.span == (place..place);
-        if !self.pieces.last().is_some_and(|p| goes_on(p) || own(p)) {
+        let own = last.is_some_and(|piece| piece.span.is_empty());
+        if last.is_none() || !(own || !crosses && !begins_a_part) {
             self.pieces.push(Piece {
                 span: place..place,
                 written: self.written.len()..self.written.len(),
-                is_apart,
+                // What crosses a joint stands before it, all of it.
+                is_apart: is_apart || crosses && is_written,
                 crosses: false,
             });
         }
@@ -473,10 +517,18 @@ impl Edits {
 
     /// Has what was said of the operation at hand stand.
     fn close(&mut self) {
-        if self.here.said != Said::Gone {
-            return;
+        if self.here.said == Said::Gone {
+            let is_anew = self.written.len() > self.here.from;
+            self.give_way(self.here.span.end, is_anew);
         }
-        let (own, Range { start, end }) = (self.here.own, self.here.span.clone());
+    }
+
+    /// Has the bytes of the operation at hand up to `end` give way to what was
+    /// written there; and `with_lead`, what leads it at the end of the part
+    /// before go with them: the white space and the comments there, but for the
+    /// line feed that joins the two parts.
+    fn give_way(&mut self, end: usize, with_lead: bool) {
+        let (own, start) = (self.here.own, self.here.span.start);
         self.stand_at(own, self.here.is_apart);
         let at = self.pieces.len().saturating_sub(1);
         let Some(piece) = self.pieces.get_mut(at) else {
@@ -486,11 +538,8 @@ impl Edits {
         let begun = piece.span.start;
         let next = self.joints.partition_point(|joint| *joint <= begun);
         piece.crosses = self.joints.get(next).is_some_and(|joint| *joint < end);
-        // One written anew takes along what led it: the white space and the
-        // comments the part before ends in, but for the line feed that joins
-        // the two.
         let led = start..own.saturating_sub(1);
-        if led.is_empty() || self.written.len() == self.here.from {
+        if led.is_empty() || !with_lead {
             return;
         }
         let written = piece.written.start;
@@ -536,7 +585,7 @@ impl Edits {
         let mut texts = places.clone().map(|place| &place.written).peekable();
         let gone = places.filter(|place| place.stands);
         let mut gone = gone.map(|place| place.span.clone()).peekable();
-        // Where the last span replaced ends, and the last of those taken back.
+        // Where the last span replaced ends, and the last replaced by nothing.
         let (mut to, mut gone_to) = (0, None);
         for piece in &self.pieces {
             while let Some(span) = gone.next_if(|span| span.start < piece.span.start) {
@@ -568,6 +617,9 @@ impl Edits {
                 with.insert(0, b'\n');
             }
             to = piece.span.end;
+            if with.is_empty() {
+                gone_to = Some(to);
+            }
             made.push(replacement(piece.span.clone(), with));
         }
         for span in gone.filter(|span| span.start >= to) {
@@ -796,7 +848,24 @@ mod tests {
                 e.write(&[], b"ET");
                 e.write_bytes(b"n");
             }),
-            "q/A gs 1 w\nBT\n(a)Tj\nET\nn\n Q"
+            "q/A gs 1 w\nBT\n(a)Tj\nET\nn Q"
+        );
+        assert_eq!(edited(2, &|e| e.keep_from(1)), "q/A gs\n1 w(a)Tj Q");
+        assert_eq!(edited(0, &|e| e.keep_from(0)), "q/A gs 1 w(a)Tj Q");
+        assert_eq!(
+            edited(2, &|e| {
+                e.write(&[], b"n");
+                e.keep_from(1);
+                e.write(&[], b"n");
+            }),
+            "q/A gs\nn\n1 w\nn\n(a)Tj Q"
+        );
+        assert_eq!(
+            edited(2, &|e| {
+                e.keep_from(1);
+                e.take_back(e.place());
+            }),
+            "q/A gs(a)Tj Q"
         );
         // The stream's end, after everything.
         assert_eq!(edited(5, &|e| e.write(&[], b"Q")), "q/A gs 1 w(a)Tj Q\nQ\n");
@@ -942,7 +1011,7 @@ mod tests {
                 (0..third - 1, text("1 w\n")),
                 // `3 w` begins in the third part and ends in the fourth.
                 (third..fourth + 1, text("2 w\n3 w\n")),
-                (fourth + 1..fourth + 5, text("\n4 w\n")),
+                (fourth + 1..fourth + 5, text("4 w\n")),
             ]
         );
         // Removed, or with something beside it, it leaves the parts before it as
@@ -963,6 +1032,15 @@ mod tests {
                 }
             }),
             [(third..third, text("q\n"))]
+        );
+        // Kept without what leads it, it takes from them what does.
+        assert_eq!(
+            made(&|index, _, edits| {
+                if index == 1 {
+                    edits.keep_from("  % one\n\n% two\n2 ".len());
+                }
+            }),
+            [(3..third - 1, text("")), (third..third + 2, text(""))]
         );
     }
 

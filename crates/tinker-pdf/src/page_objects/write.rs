@@ -288,6 +288,13 @@ impl PartsWritten {
         self.changed.is_empty() && self.new.is_empty()
     }
 
+    /// Takes out what the stream at `place` in `/Contents` comes out as, where it
+    /// changes: the caller puts it.
+    pub(crate) fn take(&mut self, place: usize) -> Option<Vec<u8>> {
+        let at = self.changed.iter().position(|(index, _)| *index == place)?;
+        Some(self.changed.remove(at).1)
+    }
+
     /// Puts each stream that changes, and the page where it then names another
     /// than it did or where `resources` are given for it to name; what is put is
     /// added to `applied`.
@@ -320,24 +327,19 @@ impl PartsWritten {
                 renamed = true;
                 continue;
             }
-            let dict = stream_dict(editor, *stream);
-            // One that says it is an XObject as well may be drawn as one.
-            let either = dict.contains_key(editor.intern(b"Subtype"));
             let used = named.entry(stream.num).or_insert(1);
-            let dict = if *used > 1 || either {
+            let is_own = *used <= 1 && !is_drawn_too(editor, *stream);
+            if !is_own {
                 *used = used.saturating_sub(1);
-                let copy = editor.allocate();
-                editor.record_copy(copy, *stream);
-                named.insert(copy.num, 1);
-                copies.0.entry(stream.num).or_default().push(copy);
-                *stream = copy;
+            }
+            let put = put_part(editor, *stream, data, is_own);
+            if !is_own {
+                named.insert(put.num, 1);
+                copies.0.entry(stream.num).or_default().push(put);
+                *stream = put;
                 renamed = true;
-                Dict::new()
-            } else {
-                plain_stream_dict(editor, &dict)
-            };
-            editor.put_stream(*stream, StreamData { dict, data });
-            applied.written.push(*stream);
+            }
+            applied.written.push(put);
         }
         if !self.new.is_empty() {
             let stream = editor.allocate();
@@ -351,11 +353,7 @@ impl PartsWritten {
         let named_anew = renamed || resources.is_some();
         if let (true, Some(Object::Dict(mut dict))) = (named_anew, editor.get(page)) {
             if renamed {
-                let contents = match streams.as_slice() {
-                    [stream] => Object::Ref(*stream),
-                    several => Object::Array(several.iter().copied().map(Object::Ref).collect()),
-                };
-                dict.insert(Name::CONTENTS, contents);
+                dict.insert(Name::CONTENTS, naming(&streams));
             }
             // Direct, and on this page alone: the dictionary it stands for may be
             // inherited from the page tree or shared with other pages (7.7.3.4),
@@ -366,6 +364,40 @@ impl PartsWritten {
             editor.put_stated(page, Object::Dict(dict));
             applied.written.push(page);
         }
+    }
+}
+
+/// Whether `stream`, one of a page's `/Contents`, says it is an XObject as well,
+/// and so may be drawn as one.
+pub(crate) fn is_drawn_too(editor: &DocumentEditor, stream: ObjRef) -> bool {
+    stream_dict(editor, stream).contains_key(editor.intern(b"Subtype"))
+}
+
+/// Puts `data` as what `stream`, one of a page's `/Contents`, draws; in a copy
+/// where the stream is not the page's own to change. The object put.
+pub(crate) fn put_part(
+    editor: &mut DocumentEditor,
+    stream: ObjRef,
+    data: Vec<u8>,
+    is_own: bool,
+) -> ObjRef {
+    let (to, dict) = if is_own {
+        let dict = stream_dict(editor, stream);
+        (stream, plain_stream_dict(editor, &dict))
+    } else {
+        let copy = editor.allocate();
+        editor.record_copy(copy, stream);
+        (copy, Dict::new())
+    };
+    editor.put_stream(to, StreamData { dict, data });
+    to
+}
+
+/// The `/Contents` of a page that draws `streams`.
+pub(crate) fn naming(streams: &[ObjRef]) -> Object {
+    match streams {
+        [stream] => Object::Ref(*stream),
+        several => Object::Array(several.iter().copied().map(Object::Ref).collect()),
     }
 }
 

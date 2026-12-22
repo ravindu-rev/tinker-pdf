@@ -46,7 +46,7 @@
 //! # Ok::<(), Box<dyn std::error::Error>>(())
 //! ```
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -55,6 +55,7 @@ use tinker_pdf_content::splice::SpliceError;
 use tinker_pdf_content::{GraphicsState, Matrix, Operation};
 use tinker_pdf_cos::pages::{self as cos_pages, Contents};
 use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, OpenError, Resolve, StreamData};
+use tinker_pdf_crypto::sha2::sha256;
 
 /// What stands for one operator in the content being made
 /// ([`ContentEdits::place`]): re-exported so a caller can name what it is handed
@@ -66,7 +67,9 @@ pub use tinker_pdf_content::Token;
 
 pub use crate::page_objects::{Applied, TextRenderMode};
 
-use crate::page_objects::write::{named_streams, Copies, PartsWritten};
+use crate::page_objects::write::{
+    is_drawn_too, named_streams, naming, put_part, Copies, PartsWritten,
+};
 use crate::redact::plain_stream_dict;
 use crate::resources::{Operation as Reading, PageResources};
 use crate::vector::{self, LineState, Paint};
@@ -395,9 +398,48 @@ pub struct Pass<'e> {
     view: Option<Arc<CosDocument>>,
 }
 
+impl Pass<'_> {
+    /// The document as the pass has it.
+    pub(crate) fn editor(&self) -> &DocumentEditor {
+        self.editor
+    }
+}
+
 impl fmt::Debug for Pass<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("Pass").finish_non_exhaustive()
+    }
+}
+
+/// A stream several pages draw, and what it comes to for them.
+struct Shared {
+    stream: ObjRef,
+    outcomes: Vec<Outcome>,
+    /// Which of them holds the bytes of a hash.
+    known: HashMap<Option<[u8; 32]>, usize>,
+}
+
+/// One thing a stream comes to.
+struct Outcome {
+    /// `None` for what it was.
+    data: Option<Vec<u8>>,
+    /// The pages it does for, and its place among the streams of each.
+    pages: Vec<(ObjRef, usize)>,
+}
+
+impl Shared {
+    /// Notes that the stream comes to `data` where `page` draws it.
+    fn comes_to(&mut self, data: Option<Vec<u8>>, page: (ObjRef, usize)) {
+        let hash = data.as_deref().map(sha256);
+        let outcomes = &mut self.outcomes;
+        let at = *self.known.entry(hash).or_insert_with(|| {
+            let pages = Vec::new();
+            outcomes.push(Outcome { data, pages });
+            outcomes.len() - 1
+        });
+        if let Some(outcome) = outcomes.get_mut(at) {
+            outcome.pages.push(page);
+        }
     }
 }
 
@@ -448,6 +490,129 @@ impl<'e> Pass<'e> {
         index: u32,
         filter: &mut dyn ContentFilter,
     ) -> Result<Applied, FilterError> {
+        let reads_state = filter.reads_state();
+        self.filter_page(index, reads_state, &mut Handed(filter))
+    }
+
+    /// [`Pass::page`] with a filter of the pipeline's own, handed the state where
+    /// it `reads_state`.
+    pub(crate) fn filter_page(
+        &mut self,
+        index: u32,
+        reads_state: bool,
+        filter: &mut dyn Filter,
+    ) -> Result<Applied, FilterError> {
+        let (page, content, parts) = self.filtered(index, reads_state, filter)?;
+        let mut applied = Applied::default();
+        if !parts.is_empty() {
+            let editor = &mut *self.editor;
+            let named = self.named.get_or_insert_with(|| named_streams(editor));
+            let to = (page, &content);
+            parts.write(editor, to, None, named, &mut self.copies, &mut applied);
+        }
+        Ok(applied)
+    }
+
+    /// Runs over the content of every page the filter `make` gives for it, which
+    /// `done` is handed back with whether it was let.
+    ///
+    /// Where [`Pass::filter_page`] for each page would copy a stream that several
+    /// draw, not knowing what the pages after it make of it, this waits for them:
+    /// one that comes to the same for all is written where it is, and where it
+    /// comes to different things it is one of them, unless a page has it as it
+    /// was.
+    pub(crate) fn filter_every_page<F: Filter>(
+        &mut self,
+        reads_state: bool,
+        mut make: impl FnMut() -> F,
+        mut done: impl FnMut(ObjRef, &F, Result<(), FilterError>),
+    ) -> Applied {
+        let mut applied = Applied::default();
+        let mut named = named_streams(self.editor);
+        let mut shared: BTreeMap<u32, Shared> = BTreeMap::new();
+        let mut read = HashSet::new();
+        for index in 0..self.editor.page_count() {
+            // A page may stand in the document twice.
+            let page = self.editor.page_ref(index);
+            if !page.is_some_and(|page| read.insert(page.num)) {
+                continue;
+            }
+            let mut filter = make();
+            let made = self.filtered(index, reads_state, &mut filter);
+            let (Some(page), refused) = (page, made.as_ref().err().cloned()) else {
+                continue;
+            };
+            // What a page refused shares is for it what it was.
+            let (content, mut parts) = match made {
+                Ok((_, content, parts)) => (content, parts),
+                Err(_) => (contents_of(self.editor, page), PartsWritten::default()),
+            };
+            done(page, &filter, refused.map_or(Ok(()), Err));
+            for (place, (stream, _)) in content.parts.iter().enumerate() {
+                if named.get(&stream.num).is_some_and(|names| *names > 1) {
+                    let of = shared.entry(stream.num).or_insert_with(|| Shared {
+                        stream: *stream,
+                        outcomes: Vec::new(),
+                        known: HashMap::new(),
+                    });
+                    of.comes_to(parts.take(place), (page, place));
+                }
+            }
+            if !parts.is_empty() {
+                let (editor, copies) = (&mut *self.editor, &mut self.copies);
+                parts.write(
+                    editor,
+                    (page, &content),
+                    None,
+                    &mut named,
+                    copies,
+                    &mut applied,
+                );
+            }
+        }
+        let mut named_anew: BTreeMap<u32, (ObjRef, Vec<(usize, ObjRef)>)> = BTreeMap::new();
+        for (num, of) in shared {
+            let drawn: usize = of.outcomes.iter().map(|outcome| outcome.pages.len()).sum();
+            let is_kept = of.outcomes.iter().any(|outcome| outcome.data.is_none())
+                || named.get(&num).is_none_or(|names| *names > drawn)
+                || is_drawn_too(self.editor, of.stream);
+            let changed = of.outcomes.into_iter();
+            let changed = changed.filter_map(|outcome| Some((outcome.data?, outcome.pages)));
+            for (n, (data, pages)) in changed.enumerate() {
+                let put = put_part(self.editor, of.stream, data, n == 0 && !is_kept);
+                applied.written.push(put);
+                for (page, place) in pages.into_iter().filter(|_| put != of.stream) {
+                    let (_, names) = named_anew.entry(page.num).or_insert((page, Vec::new()));
+                    names.push((place, put));
+                }
+            }
+        }
+        for (page, names) in named_anew.into_values() {
+            let mut streams = self.editor.page_contents(page);
+            for (place, stream) in names {
+                if let Some(named) = streams.get_mut(place) {
+                    *named = stream;
+                }
+            }
+            if let Some(Object::Dict(mut dict)) = self.editor.get(page) {
+                dict.insert(Name::CONTENTS, naming(&streams));
+                self.editor.put_stated(page, Object::Dict(dict));
+                applied.written.push(page);
+            }
+        }
+        // What the pages name is not what it was.
+        (self.named, self.copies) = (None, Copies::default());
+        applied
+    }
+
+    /// What `filter` makes of the content of page `index`: the page, its content
+    /// and the streams of it that change.
+    fn filtered(
+        &mut self,
+        index: u32,
+        reads_state: bool,
+        filter: &mut dyn Filter,
+    ) -> Result<(ObjRef, Contents, PartsWritten), FilterError> {
         let none = FilterError::NoSuchPage {
             page: index,
             pages: self.editor.page_count(),
@@ -460,8 +625,7 @@ impl<'e> Pass<'e> {
         let begun = content.parts.iter().filter_map(|(_, span)| span.as_ref());
         let joints = begun.skip(1).map(|span| span.start).collect();
         let mut edits = Edits::in_parts(joints);
-        let filtered = &mut Handed(&mut *filter);
-        if filtered.0.reads_state() {
+        if reads_state {
             let view = self.view()?;
             let work = self.editor.work().cloned();
             let page = cos_pages::at_counted(&view, index, work.as_deref());
@@ -469,20 +633,13 @@ impl<'e> Pass<'e> {
             let names = page.map(|page| PageResources::new_in(&view, &page, None, reading));
             let names = names.ok_or(none)?;
             let (bytes, space) = (&content.bytes, Matrix::IDENTITY);
-            filter::run(bytes, space, &names, work.as_deref(), &mut edits, filtered);
+            filter::run(bytes, space, &names, work.as_deref(), &mut edits, filter);
         } else {
-            filter::read(Operations::new(&content.bytes), &mut edits, filtered);
+            filter::read(Operations::new(&content.bytes), &mut edits, filter);
         }
         let replacements = edits.finish().map_err(refused)?;
         let parts = PartsWritten::of(&content, &replacements).map_err(refused)?;
-        let mut applied = Applied::default();
-        if !parts.is_empty() {
-            let editor = &mut *self.editor;
-            let named = self.named.get_or_insert_with(|| named_streams(editor));
-            let to = (page, &content);
-            parts.write(editor, to, None, named, &mut self.copies, &mut applied);
-        }
-        Ok(applied)
+        Ok((page, content, parts))
     }
 
     /// Runs `filter` over a content stream that is no page's own — a form, the
@@ -504,19 +661,30 @@ impl<'e> Pass<'e> {
         stream: ObjRef,
         filter: &mut dyn ContentFilter,
     ) -> Result<Applied, FilterError> {
+        let reads_state = filter.reads_state();
+        self.filter_stream(stream, reads_state, &mut Handed(filter))
+    }
+
+    /// [`Pass::stream`] with a filter of the pipeline's own, handed the state
+    /// where it `reads_state`.
+    pub(crate) fn filter_stream(
+        &mut self,
+        stream: ObjRef,
+        reads_state: bool,
+        filter: &mut dyn Filter,
+    ) -> Result<Applied, FilterError> {
         let content = self.editor.stream_bytes(stream);
         let content = content.ok_or(FilterError::NoSuchStream { stream })?;
         let mut edits = Edits::new();
-        let filtered = &mut Handed(&mut *filter);
-        if filtered.0.reads_state() {
+        if reads_state {
             let view = self.view()?;
             let work = self.editor.work().cloned();
             let reading = Reading::new(work.clone()).reporting_no_glyphs();
             let names = PageResources::over(&view, self.brings(stream), None, reading);
             let (work, space) = (work.as_deref(), Matrix::IDENTITY);
-            filter::run(&content, space, &names, work, &mut edits, filtered);
+            filter::run(&content, space, &names, work, &mut edits, filter);
         } else {
-            filter::read(Operations::new(&content), &mut edits, filtered);
+            filter::read(Operations::new(&content), &mut edits, filter);
         }
         let made = edits.stream(&content).map_err(refused)?;
         let mut applied = Applied::default();

@@ -13153,3 +13153,63 @@ fn a_filter_that_changes_nothing_leaves_every_fixture_s_content() {
         assert!(page_content(&editor, at) == before, "{name}");
     }
 }
+
+/// `saved`, a fixture's document after an edit, opened with the host's faces the
+/// fixture is opened with. A book is a PDF by then, and its page box with it.
+fn opened_again(fixture: &Fixture, saved: Vec<u8>) -> Document {
+    let options = match fixture.open {
+        Open::Closed => OpenOptions::default(),
+        Open::Book { .. } => OpenOptions::default().with_fonts(book_face()),
+        #[cfg(feature = "hyphenation")]
+        Open::Hyphenated { .. } => OpenOptions::default().with_fonts(book_face()),
+        #[cfg(feature = "cmap-predefined")]
+        Open::Substituted => OpenOptions::default().with_fonts(substitute_face()),
+        Open::Symbolic => OpenOptions::default().with_fonts(symbolic_face()),
+        Open::Matched => OpenOptions::default()
+            .with_fonts(matched_face())
+            .with_metric_matching(true),
+    };
+    Document::open_with(saved, &options).expect("what was saved opens")
+}
+
+/// The render of a fixture's page, and its text.
+fn drawn(fixture: &Fixture, document: &Document, at: u32) -> (Bitmap, String) {
+    let page = document.page(at).expect("a page");
+    let bitmap = page.render(&(fixture.options)());
+    checked(fixture, &bitmap);
+    (bitmap, page.text().plain_text())
+}
+
+/// **A normalised page renders identically** (ED-04.2): every fixture's page with
+/// its content, and that of every stream it names, written an operator a line in
+/// the shortest numbers draws the same bytes and reads as the same text, and
+/// normalising it again changes nothing.
+#[test]
+fn a_normalised_page_renders_identically() {
+    use tinker_pdf::clean::{self, CleanOptions, CleanReport};
+
+    let options = CleanOptions { normalise: true };
+    let mut rewritten = 0;
+    for fixture in GOLDEN {
+        let (document, at) = opened(fixture);
+        let name = fixture.name;
+        let (bitmap, text) = drawn(fixture, &document, at);
+        let mut editor = document.editor();
+        let report = clean::page(&mut editor, at, &options).expect("the page is there");
+        assert!(report.left.is_empty(), "{name}");
+        rewritten += usize::from(!report.written.is_empty());
+        let again = clean::page(&mut editor, at, &options);
+        assert_eq!(again, Some(CleanReport::default()), "{name}");
+        let input = document.cos().bytes().to_vec();
+        let saved = editor.save(&tinker_pdf::WriteOptions::default());
+        written_support::rewritten(name, &input, saved.clone());
+        let cleaned = opened_again(fixture, saved);
+        let (is, reads) = drawn(fixture, &cleaned, at);
+        render_support::same_picture(bitmap, is, name);
+        assert_eq!(reads, text, "{name}");
+    }
+    assert!(
+        rewritten > GOLDEN.len() / 2,
+        "only {rewritten} were not plain"
+    );
+}

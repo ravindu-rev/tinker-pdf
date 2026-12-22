@@ -54,6 +54,7 @@ pub mod bates;
 mod bilevel;
 mod cache;
 pub mod cbz;
+pub mod clean;
 pub mod colour_glyphs;
 mod command_stream;
 mod compare;
@@ -86,6 +87,8 @@ pub mod math;
 pub mod mdp;
 pub mod measure;
 mod merge;
+
+mod nested;
 mod netpbm;
 mod observe;
 pub mod ocr;
