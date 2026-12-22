@@ -158,10 +158,13 @@ one is both.
 rewrite of an encrypted document asking for no encryption drops `/Encrypt`
 and writes the plaintext — the objects were decrypted to be read — and so
 does any save, of any document, of a page or a stamp copied in from an
-encrypted one (`import_page`, `import_page_as_form`), with no encryption of
-its own. Replacing or removing the encryption of a document opened with the
-user's password lifts whatever the owner withheld from that user (7.6.4.2,
-Table 22). `DocumentEditor::check_save(&WriteOptions)` answers both before
+encrypted one (`import_page`, `import_page_as_form`, `Stamps`), with no
+encryption of its own. What comes from one by a way the editor does not see,
+`note_encrypted_source` says; and `DocumentBuilder::holds_encrypted` says it of
+a document that is built with a page of one placed in it. Replacing or
+removing the encryption of a document opened with the user's password lifts
+whatever the owner withheld from that user (7.6.4.2, Table 22).
+`DocumentEditor::check_save(&WriteOptions)` answers both before
 anything is written: `SaveRefusal::WouldDecrypt` for the first, unless the
 save is a rewrite that brings its own encryption, or an incremental update
 sealed with the key the document was opened with, where that key encrypts

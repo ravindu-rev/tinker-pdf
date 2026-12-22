@@ -16,8 +16,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    AuthLevel, CosDocument, DefectKind, DocumentEditor, Encryption, Object, SaveRefusal, WriteMode,
-    WriteOptions,
+    AuthLevel, CosDocument, DefectKind, DocumentBuilder, DocumentEditor, Encryption, Object,
+    SaveRefusal, WriteMode, WriteOptions,
 };
 use written_support::{expecting, rewritten, Expected, Handed, Key, Locked};
 
@@ -380,6 +380,31 @@ fn changing_the_encryption_needs_the_owner_where_the_user_is_restricted() {
     let owner = DocumentEditor::new(open("permissions-noprint.pdf", Some("owner")));
     assert_eq!(owner.check_save(&encrypted()), Ok(()));
     assert_eq!(owner.check_decrypt(), Ok(()));
+}
+
+/// A document that is built says whether a page of an encrypted one is placed
+/// in it, and an editor that is told where something came from counts it as it
+/// counts what it imports, until a rollback.
+#[test]
+fn what_a_built_document_has_of_an_encrypted_one_is_known() {
+    let mut builder = DocumentBuilder::new();
+    assert!(!builder.holds_encrypted());
+    let clear = open("simple-text.pdf", None);
+    builder.add_placed_page(b"P0", &clear, 0).expect("placed");
+    assert!(!builder.holds_encrypted());
+    let sealed = open("encrypted-aes256.pdf", Some("open-sesame"));
+    builder.add_placed_page(b"P1", &sealed, 0).expect("placed");
+    assert!(builder.holds_encrypted());
+
+    let mut editor = DocumentEditor::new(clear);
+    let before = editor.checkpoint();
+    editor.note_encrypted_source();
+    for options in [rewrite(), incremental()] {
+        assert_eq!(editor.check_save(&options), Err(SaveRefusal::WouldDecrypt));
+    }
+    assert_eq!(editor.check_save(&encrypted()), Ok(()));
+    editor.restore(&before);
+    assert_eq!(editor.check_save(&rewrite()), Ok(()));
 }
 
 /// A page copied in from an encrypted document arrives as plaintext, so a

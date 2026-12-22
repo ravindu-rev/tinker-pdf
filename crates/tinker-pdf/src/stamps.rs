@@ -195,6 +195,10 @@ impl Stamps {
         if self.drawn.is_empty() {
             return Some(gone);
         }
+        // What is drawn of an encrypted document is its plaintext here too.
+        if self.builder.holds_encrypted() {
+            editor.note_encrypted_source();
+        }
         let made = CosDocument::open(self.builder.finish()).ok()?;
         // Where each page drawn on is by now.
         let had = told_apart(&self.pages);

@@ -221,6 +221,18 @@ impl DocumentEditor {
         Ok(())
     }
 
+    /// Has [`DocumentEditor::check_save`] count what was brought into this
+    /// document as an encrypted one's, whose plaintext a save may write. An
+    /// import from one is counted without this: it is for what comes by way of
+    /// a document that is not encrypted itself, as a built one that a page of
+    /// one is placed in ([`crate::DocumentBuilder::holds_encrypted`]), or that
+    /// a caller read from one and wrote here.
+    ///
+    /// A rollback to before it was said undoes it.
+    pub fn note_encrypted_source(&mut self) {
+        self.encrypted_source = true;
+    }
+
     /// Whether this document may be written decrypted on purpose: it is
     /// encrypted, and whoever opened it holds the owner's authority or was
     /// withheld nothing (7.6.4.2).

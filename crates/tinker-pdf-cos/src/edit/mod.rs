@@ -119,9 +119,10 @@ pub struct DocumentEditor {
     /// hands the writer is the one thing all three paths share.
     trailer: Dict,
     /// Whether anything was copied in from an encrypted document —
-    /// [`DocumentEditor::import_page`], [`DocumentEditor::import_page_as_form`]
-    /// — whose objects arrive as plaintext, since the source was
-    /// authenticated to read them. [`DocumentEditor::check_save`] reads it.
+    /// [`DocumentEditor::import_page`], [`DocumentEditor::import_page_as_form`],
+    /// or what [`DocumentEditor::note_encrypted_source`] says was — whose
+    /// objects arrive as plaintext, since the source was authenticated to read
+    /// them. [`DocumentEditor::check_save`] reads it.
     encrypted_source: bool,
     /// The objects this editor wrote as copies of the document's own, each
     /// with the object it copies ([`DocumentEditor::record_copy`]).

@@ -139,6 +139,17 @@ impl DocumentBuilder {
         Some(size)
     }
 
+    /// Whether a page of an encrypted document is placed in this one
+    /// ([`DocumentBuilder::add_placed_page`]). What it draws was read with that
+    /// document's key, and [`DocumentBuilder::finish`] writes it in the clear:
+    /// the question [`crate::DocumentEditor::check_save`] answers of a document
+    /// that is edited, for one that is built.
+    #[must_use]
+    pub fn holds_encrypted(&self) -> bool {
+        let mut sources = self.placed.iter().map(|placed| &placed.source);
+        sources.any(|source| source.is_encrypted())
+    }
+
     /// Writes the form `page` of `source` becomes: its corner shown at the
     /// lower left at the origin.
     fn place(&mut self, copies: &mut Copies, source: &CosDocument, page: &Page) -> Option<ObjRef> {

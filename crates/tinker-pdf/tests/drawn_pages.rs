@@ -7,8 +7,8 @@
 
 use tinker_pdf::typeset::{SetText, TextFont, TextStyle};
 use tinker_pdf::{
-    ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, DeviceSpace, Document,
-    DocumentBuilder, ExtGState, ImageData, ObjRef, Object, PageBuilder, RenderOptions,
+    ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, Artwork, DeviceSpace, Document,
+    DocumentBuilder, ExtGState, ImageData, ObjRef, Object, PageBuilder, RenderOptions, SaveRefusal,
     StampPlacement, Stamps, WriteMode, WriteOptions,
 };
 
@@ -374,5 +374,30 @@ fn a_drawing_is_at_one_place_of_a_page_at_several() {
             let at = u32::from(other) * 20 + 5;
             assert_eq!(pixel(&bitmap, at, 15), expected, "{index} at {other}");
         }
+    }
+}
+
+/// A page of an encrypted document that is drawn here is its plaintext, and the
+/// editor knows it as it knows of a page it imports.
+#[test]
+fn a_page_drawn_of_an_encrypted_document_is_known_for_it() {
+    let sealed = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../testdata/encrypted-aes256.pdf"
+    );
+    let sealed = Document::open(std::fs::read(sealed).expect("the fixture")).expect("it opens");
+    sealed.authenticate("open-sesame").expect("its password");
+    let clear = numbered("a page for a letterhead", 1, 100.0, 50.0);
+    for (source, refused) in [(&clear, None), (&sealed, Some(SaveRefusal::WouldDecrypt))] {
+        let artwork = Artwork::page(source, 0).expect("a page");
+        let mut editor = clear.editor();
+        let mut stamps = Stamps::new(&editor).expect("it reads");
+        assert!(artwork.add_to(stamps.builder(), b"Letterhead"));
+        assert!(stamps.draw(0, StampPlacement::Under, |_, page| {
+            page.image(b"Letterhead", 0.0, 0.0, 100.0, 50.0);
+        }));
+        assert!(stamps.apply(&mut editor));
+        let answer = editor.check_save(&WriteOptions::default());
+        assert_eq!(answer.err(), refused);
     }
 }
