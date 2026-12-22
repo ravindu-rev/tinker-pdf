@@ -239,9 +239,11 @@ page's items and drawings on every target.
    known drawings; `determinism.rs` `vector_data_is_stable_across_targets`,
    entered in `xtask/src/determinism.rs`'s roster, on Linux, Windows and
    `wasm32-wasip1`.
-3. **FT-26.4, the speed row.** Exit: `xtask/src/bench.rs`'s
-   `the_committed_baseline_agrees_with_the_tree` holds MS-04's analysis group's
-   new operation, the items and drawings of the render group's 5 000-path page.
+3. **FT-26.4, the speed row.** `vector items and drawings of a 5000-path page`
+   in MS-04's analysis group: the items and drawings of the render group's path
+   page at 5 000 paths. Exit: `xtask/src/bench.rs`'s
+   `the_committed_baseline_agrees_with_the_tree` holds it in the bench file and
+   `baseline.json`.
 
 ## Risks
 
@@ -251,5 +253,5 @@ page's items and drawings on every target.
 | A fill and a stroke drawn apart merged, or a `B` split | One item only where the stroke follows the fill at once with the same segments, which is the `B` picture whichever operators drew it |
 | A page not retained hands out without bound | `MAX_VECTOR_BYTES` cuts the items, in painted order, and says so |
 | Clustering joins a whole page through a frame or a background | A page frame is a drawing of its own; FT-26.3 holds one |
-| Clustering is quadratic | A sweep with an interval tree compares only the boxes that meet; FT-26.4 times the 5 000-path page |
+| Clustering is quadratic | A sweep with an interval tree compares only the boxes that meet; MS-04's analysis group times a page of 5 000 paths (FT-26.4) |
 | A width read in the wrong space | The recorded user-space values travel with their CTM; `page_width` is a convenience that states its approximation |

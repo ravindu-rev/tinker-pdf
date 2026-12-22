@@ -1,9 +1,10 @@
 //! The analysis group: what a document's pages are inferred and judged to
 //! be — its text, a redaction, reading order, tables and the three
 //! validators — each over the same five pages, so that each relation tier P
-//! states divides by the text of the pages it read; and what a page draws,
-//! read without its pixels or from them (RC-17): the text page's box,
-//! transparency and overprint from its display list, and its grey test.
+//! states divides by the text of the pages it read; what a page draws, read
+//! without its pixels or from them (RC-17): the text page's box, transparency
+//! and overprint from its display list, and its grey test; and a page's paths
+//! as data, clustered into drawings (FT-26.4).
 //!
 //! The harness, the sampling and the rules every name here keeps are
 //! `support/mod.rs`'s; `baseline.json`'s `analysis` list names these
@@ -11,10 +12,11 @@
 //! inside the set's 20-300 ms window on the hosted runner
 //! (`docs/design/performance.md`); the redaction and the validators, shorter,
 //! repeat inside an iteration, their unit counting every call. The page
-//! analysis rows have no target in tier P's table and no run has timed them,
-//! so the design's analysis table gives their window as untimed; the
-//! planning baseline, which has neither answer, renders the same page in each
-//! one's place.
+//! analysis rows and the vector data's have no target in tier P's table and no
+//! run has timed them, so the design's analysis table gives their window as
+//! untimed; the planning baseline, which has none of the three answers,
+//! renders the same page in the first two's place and records the paths'
+//! display list in the third's.
 
 mod support;
 
@@ -29,7 +31,7 @@ use tinker_pdf::{
     TableSource,
 };
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf::{GreyThresholds, Greyness, PageAnalysis};
+use tinker_pdf::{GreyThresholds, Greyness, PageAnalysis, VectorOptions, VectorPage};
 
 /// The pages each operation reads.
 const PAGES: usize = 5;
@@ -127,6 +129,42 @@ fn holds_the_grey_test(page: &Page) {
 /// The planning baseline answers nothing to hold.
 #[cfg(tinker_planning_baseline)]
 fn holds_the_grey_test(_page: &Page) {}
+
+/// The paths the vector-data operation's page paints.
+const PATHS: usize = 5_000;
+
+/// The page's fills and strokes as items, and the drawings they cluster into
+/// (`Page::vector_data`).
+#[cfg(not(tinker_planning_baseline))]
+fn path_data(page: &Page) -> VectorPage {
+    page.vector_data(&VectorOptions::default())
+}
+
+/// The planning baseline hands out no path: its arm records the page's display
+/// list, which reads the same paths and draws none of them.
+#[cfg(tinker_planning_baseline)]
+fn path_data(page: &Page) -> DisplayList {
+    page.display_list()
+}
+
+/// Before its runs, the page's data is every path it paints, each an item of
+/// a drawing.
+#[cfg(not(tinker_planning_baseline))]
+fn holds_the_paths(page: &Page) {
+    let data = path_data(page);
+    assert_eq!(data.items.len(), PATHS, "an item a path");
+    assert!(data.warnings.is_empty(), "{:?}", data.warnings);
+    let drawn: usize = data
+        .drawings
+        .iter()
+        .map(|drawing| drawing.items.len())
+        .sum();
+    assert_eq!(drawn, PATHS, "every item in one drawing");
+}
+
+/// The planning baseline answers nothing to hold.
+#[cfg(tinker_planning_baseline)]
+fn holds_the_paths(_page: &Page) {}
 
 /// A render's pixels, as many times as an iteration draws it.
 fn pixels_of(bitmap: &Bitmap, times: u64) -> Per {
@@ -306,6 +344,22 @@ fn analysis(c: &mut Criterion) {
                 black_box(grey_test(page));
             }
         });
+    });
+
+    // ---- a page's paths as data (FT-26.4) -------------------------------
+
+    // The render group's path page with twenty times the paths, since reading
+    // one costs less than drawing it: 5 000 fills and strokes across an A4
+    // page, each an item, and the items that meet clustered into drawings.
+    group.operation("vector items and drawings of a 5000-path page", |op| {
+        let paths =
+            Document::open(inputs::store().bytes("paths-5000.pdf", || inputs::paths(PATHS)))
+                .expect("the paths open")
+                .page(0)
+                .expect("a page");
+        holds_the_paths(&paths);
+        op.per(Per::Pages(1));
+        op.iter(move || black_box(path_data(&paths)));
     });
 
     group.finish();
