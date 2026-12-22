@@ -818,8 +818,11 @@ component is coded from the raster's samples at its own grid points (B.2),
 with no filter, and the factors are the caller's to name, as `jpeg_encode`'s
 are. `precincts` divides each resolution into precincts, one packet each, in
 the decoder's own B.5 to B.7 geometry, and `progression` names which of Table
-A.16's five orders the packets go in. The design lists what is never written,
-with the reasons.
+A.16's five orders the packets go in. `container` wraps the codestream in
+Annex I's JP2 file, whose `colr` states the source's colour: sRGB in three
+components or greyscale in one, of unsigned samples, and any other is refused
+rather than left for a reader to guess. The design lists what is never
+written, with the reasons.
 
 **Quality layers have byte budgets.** `layers` names, for each layer but the
 last, the most the codestream may come to when it is cut after that layer,
@@ -1187,8 +1190,8 @@ file or a `PngEncodeError`), `PngWriter` (takes a `PngLayout`, or a
 `Jbig2EncodeError`), with `MqEncoder` public beneath those two,
 `jpeg_encode` (takes a `JpegSource` and a `JpegOptions`, returns the whole
 interchange datastream or a `JpegEncodeError`), `jpx_encode` (takes a
-`JpxSource` and a `JpxOptions`, returns the codestream or a
-`JpxEncodeError`), `netpbm_encode` (takes a
+`JpxSource` and a `JpxOptions`, returns the codestream, bare or in a JP2 file,
+or a `JpxEncodeError`), `netpbm_encode` (takes a
 `NetpbmSource`, returns the file or a `NetpbmEncodeError`) and `NetpbmWriter`
 (takes a `NetpbmLayout`, then `NetpbmRows` a band at a time); the container
 half is `png_decode`, `png_scan`, `tiff_decode`, `tiff_scan`, `packbits_decode`,
@@ -1435,7 +1438,8 @@ wants the reason to survive it.
   codestream and holds every layer's cut to a point of it and to one slope.
   One image decodes to the same samples in all five progression orders, whose
   sequence the encoder sorts and the decoder walks, the two compared packet
-  for packet.
+  for packet; and a JP2 file is its boxes byte for byte around the bare
+  codestream.
 - `crates/tinker-pdf-filters/tests/jpx_reference.rs` — the JPX decoder
   against committed reference decodes: codestreams made with `opj_compress`
   from this repository's own images, lossy references decoded once by

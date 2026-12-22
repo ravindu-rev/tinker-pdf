@@ -2,8 +2,8 @@
 //!
 //! `tests/jpx_encode.rs` asks the encoder for codestreams and reads them back.
 
-use crate::jpx::encode::{image_and_tiles, tile_part_length, JpxGrid};
-use crate::jpx::{JpxEncodeError, JpxOptions, JpxSource};
+use crate::jpx::encode::{box_header, image_and_tiles, tile_part_length, JpxGrid};
+use crate::jpx::{JpxColour, JpxEncodeError, JpxOptions, JpxSource};
 
 /// **B.4's worked example**, "Example of the mapping of components to the
 /// reference grid": a 1 280 by 720 image from (152, 234) in tiles of 396 by
@@ -19,6 +19,7 @@ fn b_4s_worked_tiling_is_the_one_the_standard_draws() {
         components: 2,
         precision: 8,
         signed: false,
+        colour: JpxColour::Unstated,
         stride: 2560,
         data: &[],
     };
@@ -72,4 +73,18 @@ fn a_tile_past_psots_32_bits_is_refused_by_name() {
     // J.10.2: "The length of the tile-part is 30 bytes", sixteen of them
     // compressed data.
     assert_eq!(tile_part_length(0, 16), Ok(30));
+}
+
+/// I.4: a box whose length passes 32 bits says one in `LBox` and its length in
+/// the 64 bits of `XLBox` after the type, which the length counts too.
+#[test]
+fn a_box_past_32_bits_has_its_length_in_xlbox() {
+    assert_eq!(box_header(*b"jp2c", 100), *b"\0\0\0\x6cjp2c");
+    let most = u64::from(u32::MAX) - 8;
+    assert_eq!(box_header(*b"jp2c", most), *b"\xff\xff\xff\xffjp2c");
+    // One byte more is 2^32 + 8 with the longer header.
+    assert_eq!(
+        box_header(*b"jp2c", most + 1),
+        *b"\0\0\0\x01jp2c\0\0\0\x01\0\0\0\x08"
+    );
 }

@@ -15,8 +15,9 @@ use std::collections::BTreeSet;
 
 use bound::Bound;
 use tinker_pdf_filters::{
-    jpx_decode, jpx_decode_attributed, jpx_encode, JpxCoding, JpxEncodeError, JpxGrid, JpxImage,
-    JpxOptions, JpxProgression, JpxRefusal, JpxSource, JpxStep, JpxSteps, Limits,
+    jpx_decode, jpx_decode_attributed, jpx_encode, jpx_header, JpxCoding, JpxColour, JpxContainer,
+    JpxEncodeError, JpxGrid, JpxImage, JpxOptions, JpxProgression, JpxRefusal, JpxSource, JpxStep,
+    JpxSteps, Limits,
 };
 
 // --- images ---------------------------------------------------------------
@@ -124,6 +125,11 @@ impl Picture {
                 components: self.components,
                 precision: self.precision,
                 signed: self.signed,
+                colour: match self.components {
+                    1 => JpxColour::Greyscale,
+                    3 => JpxColour::Srgb,
+                    _ => JpxColour::Unstated,
+                },
                 stride: self.row_bytes(),
                 data: &data,
             },
@@ -561,6 +567,7 @@ fn a_padded_stride_is_not_read() {
                     components: 3,
                     precision,
                     signed: true,
+                    colour: JpxColour::Srgb,
                     stride,
                     data: &data,
                 },
@@ -1350,6 +1357,80 @@ fn separations_of_three_and_five_decode_in_the_orders_that_allow_them() {
     }
 }
 
+// --- the JP2 file ----------------------------------------------------------
+
+/// **A JP2 file has Annex I's boxes where I.2.2 puts them**: the signature, the
+/// file type and the header, byte for byte, then the bare codestream in `jp2c`.
+/// `ihdr` says what the codestream's own SIZ does, and the decoder reports the
+/// colour and the bare codestream's samples.
+#[test]
+fn a_jp2_file_carries_its_boxes_where_annex_i_puts_them() {
+    let mut seed = 0x4A50_325F_424F_5845;
+    for (components, precision, value, colour) in [
+        (3u16, 8u8, 16u8, JpxColour::Srgb),
+        (1, 8, 17, JpxColour::Greyscale),
+        (1, 1, 17, JpxColour::Greyscale),
+        (3, 16, 16, JpxColour::Srgb),
+    ] {
+        let picture = Picture::generated(&mut seed, (57, 300), components, precision, false);
+        let bare = JpxOptions {
+            component_transform: components == 3,
+            levels: 2,
+            grid: JpxGrid {
+                image_offset: (4, 9),
+                ..JpxGrid::default()
+            },
+            ..JpxOptions::default()
+        };
+        let codestream = picture.encode(&bare).expect("it encodes");
+        let file = picture
+            .encode(&JpxOptions {
+                container: JpxContainer::Jp2,
+                ..bare
+            })
+            .expect("it encodes");
+
+        let mut want = Vec::new();
+        // I.5.1, at 0: twelve bytes.
+        want.extend_from_slice(b"\0\0\0\x0cjP  \x0d\x0a\x87\x0a");
+        // I.5.2, at 12: twenty.
+        want.extend_from_slice(b"\0\0\0\x14ftypjp2 \0\0\0\0jp2 ");
+        // I.5.3, at 32: the header, forty-five bytes with its two boxes.
+        want.extend_from_slice(b"\0\0\0\x2djp2h");
+        // I.5.3.1, at 40: 300 high, 57 wide, the components, their depth less
+        // one, compression type 7, and nothing unknown and no rights.
+        want.extend_from_slice(b"\0\0\0\x16ihdr\0\0\x01\x2c\0\0\0\x39");
+        want.extend_from_slice(&[0, components as u8, precision - 1, 7, 0, 0]);
+        // I.5.3.3, at 62: enumerated, and Table I.10's value.
+        want.extend_from_slice(b"\0\0\0\x0fcolr\x01\0\0\0\0\0");
+        want.push(value);
+        // I.5.4, at 77.
+        want.extend_from_slice(&(codestream.len() as u32 + 8).to_be_bytes());
+        want.extend_from_slice(b"jp2c");
+        assert_eq!(file[..want.len()], want, "{components} of {precision} bits");
+        assert_eq!(want.len(), 85);
+        assert!(file[85..] == codestream, "the bare codestream");
+
+        // `ihdr` against SIZ: Ysiz less YOsiz, Xsiz less XOsiz, Csiz, Ssiz.
+        let siz = segment(&codestream, 0xFF51);
+        let word = |at: usize| u32::from_be_bytes([siz[at], siz[at + 1], siz[at + 2], siz[at + 3]]);
+        let ihdr = &file[48..62];
+        assert_eq!(ihdr[..4], (word(6) - word(14)).to_be_bytes());
+        assert_eq!(ihdr[4..8], (word(2) - word(10)).to_be_bytes());
+        assert_eq!(ihdr[8..11], siz[34..37]);
+
+        let header = jpx_header(&file, &Limits::new(1 << 28)).expect("its header reads");
+        assert_eq!(header.colour, colour);
+        assert_eq!((header.width, header.height), (57, 300));
+        let image = decoded(&file, "a JP2 file");
+        assert_eq!(image.colour, colour);
+        let alone = decoded(&codestream, "its codestream");
+        assert_eq!(alone.colour, JpxColour::Unstated);
+        assert!(image.samples == alone.samples);
+        assert_eq!(values_of(&image, precision, false), picture.values);
+    }
+}
+
 // --- refusals -------------------------------------------------------------
 
 /// The refusal's name. No wildcard: a variant added to the enum does not
@@ -1382,11 +1463,14 @@ fn name(error: &JpxEncodeError) -> &'static str {
         JpxEncodeError::LayerBelowLast { .. } => "LayerBelowLast",
         JpxEncodeError::LayerBudget { .. } => "LayerBudget",
         JpxEncodeError::TooManyCodeBlocks => "TooManyCodeBlocks",
+        JpxEncodeError::UnnamedColour(_) => "UnnamedColour",
+        JpxEncodeError::ColourComponents { .. } => "ColourComponents",
+        JpxEncodeError::SignedColour => "SignedColour",
         JpxEncodeError::TileTooLong { .. } => "TileTooLong",
     }
 }
 
-const REFUSALS: [&str; 27] = [
+const REFUSALS: [&str; 30] = [
     "BadDimensions",
     "BadComponents",
     "BadPrecision",
@@ -1413,6 +1497,9 @@ const REFUSALS: [&str; 27] = [
     "LayerBelowLast",
     "LayerBudget",
     "TooManyCodeBlocks",
+    "UnnamedColour",
+    "ColourComponents",
+    "SignedColour",
     "TileTooLong",
 ];
 
@@ -1430,6 +1517,7 @@ fn every_refusal_fires_by_its_own_name() {
         components: 2,
         precision: 8,
         signed: false,
+        colour: JpxColour::Unstated,
         stride: 8,
         data: &raster,
     };
@@ -1485,6 +1573,11 @@ fn every_refusal_fires_by_its_own_name() {
     // part's fourteen bytes and EOC; and two components of six packets.
     let (headers, packets) = (2 + 46 + 21 + 14 + 14 + 2, 12);
     jpx_encode(&good, &layered(vec![headers + packets])).expect("a budget that holds them");
+
+    let in_a_file = JpxOptions {
+        container: JpxContainer::Jp2,
+        ..JpxOptions::default()
+    };
 
     let wide = 1 << 25;
     let cases: Vec<(JpxSource<'_>, JpxOptions, JpxEncodeError)> = vec![
@@ -1863,6 +1956,34 @@ fn every_refusal_fires_by_its_own_name() {
                 stride: 8,
                 row_bytes: 16_384,
             },
+        ),
+        (
+            // Two components that say nothing of themselves, and two that say
+            // they are three.
+            good,
+            in_a_file.clone(),
+            JpxEncodeError::UnnamedColour(JpxColour::Unstated),
+        ),
+        (
+            JpxSource {
+                colour: JpxColour::Srgb,
+                ..good
+            },
+            in_a_file.clone(),
+            JpxEncodeError::ColourComponents {
+                colour: JpxColour::Srgb,
+                components: 2,
+            },
+        ),
+        (
+            JpxSource {
+                colour: JpxColour::Greyscale,
+                components: 1,
+                signed: true,
+                ..good
+            },
+            in_a_file.clone(),
+            JpxEncodeError::SignedColour,
         ),
         (
             // One row of 2^25 samples is about 2^23 code-blocks four wide.

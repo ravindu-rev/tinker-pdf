@@ -1,9 +1,11 @@
-//! JPEG 2000, the encoder: a raster in, a codestream out (ITU-T T.800).
+//! JPEG 2000, the encoder: a raster in, a codestream or a JP2 file out (ITU-T
+//! T.800).
 //!
 //! [`jpx_encode`] chains the forward halves of this module's stages: G.1's
 //! level shift and F.4's analysis ([`super::wavelet`]), Annex D's coding
 //! passes ([`super::tier1::encoder`]), B.9 and B.10's packets
-//! ([`super::tier2::encoder`]) and Annex A's marker segments, which are here.
+//! ([`super::tier2::encoder`]) and Annex A's marker segments and Annex I's
+//! boxes, which are here.
 //! `docs/design/jpx-encoder.md` settles what it writes and why.
 //!
 //! # The headers are the decoder's own
@@ -46,7 +48,8 @@ use super::wavelet::{
     analyse, forward_level_shift, from_samples, Analysis, Band, Exact, Fixed, Plane,
 };
 use super::{
-    MAX_JPX_CODE_BLOCKS, MAX_JPX_COMPONENTS, MAX_JPX_LEVELS, MAX_JPX_PRECISION, MAX_JPX_TILES,
+    JpxColour, MAX_JPX_CODE_BLOCKS, MAX_JPX_COMPONENTS, MAX_JPX_LEVELS, MAX_JPX_PRECISION,
+    MAX_JPX_TILES,
 };
 
 /// A raster to be encoded: the caller's buffer, and what is in it.
@@ -69,6 +72,9 @@ pub struct JpxSource<'a> {
     /// Whether a sample is two's complement, `-2^(precision - 1)` to
     /// `2^(precision - 1) - 1`, rather than `0` to `2^precision - 1`.
     pub signed: bool,
+    /// What the components mean. A JP2 file says so ([`JpxContainer::Jp2`]); a
+    /// bare codestream has nowhere to, and is the same whatever this is.
+    pub colour: JpxColour,
     /// Bytes from the start of one row to the start of the next. At least a
     /// row's own; more means the buffer is padded and each row's tail is not
     /// read.
@@ -119,6 +125,18 @@ pub struct JpxStep {
     pub exponent: u8,
     /// 0 to 2047.
     pub mantissa: u16,
+}
+
+/// What the codestream is wrapped in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JpxContainer {
+    /// Nothing: the codestream of T.800 Annex A.
+    #[default]
+    Codestream,
+    /// The JP2 file of Annex I, which says what the components mean: red, green
+    /// and blue in sRGB, or grey, of unsigned samples, those being the two an
+    /// enumerated `colr` names that a [`JpxSource`] can be.
+    Jp2,
 }
 
 /// The order a tile's packets are written in (T.800 Table A.16 and B.12.1).
@@ -188,8 +206,8 @@ pub struct JpxOptions {
     pub progression: JpxProgression,
     /// The quality layers before the last, each as its byte budget (T.800 B.8):
     /// the most the codestream may come to when it is cut after that layer —
-    /// the headers, the packets of the layers up to it, and EOC. Empty is one
-    /// layer.
+    /// the headers, the packets of the layers up to it, and EOC. The boxes of a
+    /// JP2 file are not counted. Empty is one layer.
     ///
     /// Each layer takes the coding passes that improve the image most for their
     /// bytes, over every tile at once, until its budget is met. The last layer
@@ -208,13 +226,14 @@ pub struct JpxOptions {
     /// runs it first. The factors are named and never inferred, as
     /// [`crate::JpegSampling`]'s are.
     pub subsampling: Vec<(u8, u8)>,
+    pub container: JpxContainer,
 }
 
 impl Default for JpxOptions {
     /// Reversible, no component transform, five levels, 64 by 64 code-blocks,
     /// the largest square Table A.18 allows, no precincts named, one layer in
     /// layer order, and one tile at the origin with every component at full
-    /// size.
+    /// size, as a bare codestream.
     fn default() -> JpxOptions {
         JpxOptions {
             coding: JpxCoding::Reversible,
@@ -226,6 +245,7 @@ impl Default for JpxOptions {
             layers: Vec::new(),
             grid: JpxGrid::default(),
             subsampling: Vec::new(),
+            container: JpxContainer::Codestream,
         }
     }
 }
@@ -314,6 +334,14 @@ pub enum JpxEncodeError {
     /// packets, and places a position-driven progression order looks for a
     /// precinct at: more than this crate would lay out to read it back.
     TooManyCodeBlocks,
+    /// A colour a JP2 file's enumerated `colr` has no value for that a source
+    /// can be (Table I.10): anything but sRGB and greyscale.
+    UnnamedColour(JpxColour),
+    /// A colour of so many components given another number of them.
+    ColourComponents { colour: JpxColour, components: u16 },
+    /// Signed samples in a JP2 file, both of whose colours are of unsigned ones
+    /// alone (Table I.10).
+    SignedColour,
     /// A tile coded to more bytes than `Psot`'s 32 bits count (A.4.2).
     TileTooLong { tile: u32, bytes: u64 },
 }
@@ -421,6 +449,13 @@ impl core::fmt::Display for JpxEncodeError {
                     "more than {MAX_JPX_CODE_BLOCKS} precincts, code-blocks and packets"
                 )
             }
+            Self::UnnamedColour(colour) => {
+                write!(f, "a JP2 file has no enumerated colour for {colour:?}")
+            }
+            Self::ColourComponents { colour, components } => {
+                write!(f, "{colour:?} in {components} components")
+            }
+            Self::SignedColour => write!(f, "signed samples in a JP2 file's colour"),
             Self::TileTooLong { tile, bytes } => {
                 write!(f, "tile {tile} is {bytes} bytes, more than Psot can say")
             }
@@ -430,7 +465,8 @@ impl core::fmt::Display for JpxEncodeError {
 
 impl std::error::Error for JpxEncodeError {}
 
-/// Encodes a raster as a JPEG 2000 codestream (T.800 Annex A).
+/// Encodes a raster as a JPEG 2000 codestream (T.800 Annex A), bare or in a JP2
+/// file (Annex I).
 ///
 /// [`JpxCoding::Reversible`] codes every bit-plane of every coefficient, so a
 /// decode is the source, sample for sample. [`JpxCoding::Irreversible`] codes
@@ -443,6 +479,10 @@ impl std::error::Error for JpxEncodeError {}
 /// [`JpxEncodeError`], when the source or the options describe no image that
 /// can be encoded.
 pub fn jpx_encode(source: &JpxSource<'_>, options: &JpxOptions) -> Result<Vec<u8>, JpxEncodeError> {
+    let boxes = match options.container {
+        JpxContainer::Codestream => None,
+        JpxContainer::Jp2 => Some(colour_value(source)?),
+    };
     let mut plan = Plan::new(source, options)?;
     let count = tile_count(&plan.stream.siz);
     let precincts = partition(&plan.stream, count)?;
@@ -467,7 +507,10 @@ pub fn jpx_encode(source: &JpxSource<'_>, options: &JpxOptions) -> Result<Vec<u8
         tile_part(t, &tile_data(&plan.stream.cod, tile, packets), &mut out)?;
     }
     out.extend_from_slice(&marker::EOC.to_be_bytes());
-    Ok(out)
+    Ok(match boxes {
+        None => out,
+        Some(colour) => jp2(&plan.stream.siz, colour, &out),
+    })
 }
 
 /// How many precincts the whole codestream has, once they, their code-blocks,
@@ -1428,10 +1471,15 @@ fn siz_body(siz: &Siz) -> Vec<u8> {
     }
     body.extend_from_slice(&(siz.components.len() as u16).to_be_bytes());
     for component in &siz.components {
-        let depth = u8::from(component.signed) << 7 | (component.precision - 1);
-        body.extend_from_slice(&[depth, component.dx, component.dy]);
+        body.extend_from_slice(&[sample_depth(component), component.dx, component.dy]);
     }
     body
+}
+
+/// `Ssiz` (Table A.11): the precision less one, under a bit that says whether
+/// it is signed. The JP2 header's `BPC` is the same byte.
+fn sample_depth(component: &Component) -> u8 {
+    u8::from(component.signed) << 7 | (component.precision - 1)
 }
 
 /// A.6.4's fields after `Lqcd`: the guard bits and Table A.28's style, then an
@@ -1504,3 +1552,73 @@ pub(super) fn tile_part_length(tile: u32, data: u64) -> Result<u32, JpxEncodeErr
 
 /// SOT's twelve bytes and SOD's two.
 const TILE_PART_HEADER: u64 = 14;
+
+// --- the JP2 file (Annex I) -----------------------------------------------
+
+/// Table I.10's `EnumCS` for the source's colour, or why a JP2 file cannot
+/// state it.
+fn colour_value(source: &JpxSource<'_>) -> Result<u32, JpxEncodeError> {
+    let (value, components) = match source.colour {
+        JpxColour::Srgb => (16, 3),
+        JpxColour::Greyscale => (17, 1),
+        other => return Err(JpxEncodeError::UnnamedColour(other)),
+    };
+    if source.components != components {
+        return Err(JpxEncodeError::ColourComponents {
+            colour: source.colour,
+            components: source.components,
+        });
+    }
+    if source.signed {
+        return Err(JpxEncodeError::SignedColour);
+    }
+    Ok(value)
+}
+
+/// The boxes of I.2.2 a file has to have, in their order, around `codestream`:
+/// the signature, the file type, the header of an image header and one colour,
+/// and the codestream itself.
+fn jp2(siz: &Siz, colour: u32, codestream: &[u8]) -> Vec<u8> {
+    // I.5.3.1: the image area, how many components, and their depth as SIZ
+    // gives it, since every one has the same. Compression type 7 is the only
+    // one; the colour is known; there is no rights box.
+    let first = &siz.components[0];
+    let mut ihdr = siz.height().to_be_bytes().to_vec();
+    ihdr.extend_from_slice(&siz.width().to_be_bytes());
+    ihdr.extend_from_slice(&(siz.components.len() as u16).to_be_bytes());
+    ihdr.extend_from_slice(&[sample_depth(first), 7, 0, 0]);
+    // I.5.3.3: method 1, enumerated, with a precedence and an approximation of
+    // zero.
+    let mut colr = vec![1, 0, 0];
+    colr.extend_from_slice(&colour.to_be_bytes());
+
+    let mut jp2h = Vec::new();
+    boxed(&mut jp2h, *b"ihdr", &ihdr);
+    boxed(&mut jp2h, *b"colr", &colr);
+    let mut out = Vec::new();
+    boxed(&mut out, *b"jP  ", &[0x0D, 0x0A, 0x87, 0x0A]);
+    // I.5.2: the brand, its minor version, and a list of what it is compatible
+    // with, which is itself.
+    boxed(&mut out, *b"ftyp", b"jp2 \0\0\0\0jp2 ");
+    boxed(&mut out, *b"jp2h", &jp2h);
+    boxed(&mut out, *b"jp2c", codestream);
+    out
+}
+
+/// One box (I.4).
+fn boxed(out: &mut Vec<u8>, kind: [u8; 4], contents: &[u8]) {
+    out.extend_from_slice(&box_header(kind, contents.len() as u64));
+    out.extend_from_slice(contents);
+}
+
+/// `LBox` and `TBox` of a box of `contents` bytes, and `XLBox` where the whole
+/// box's length is past what `LBox` holds, which then says one.
+pub(super) fn box_header(kind: [u8; 4], contents: u64) -> Vec<u8> {
+    let short = u32::try_from(contents + 8);
+    let mut out = short.unwrap_or(1).to_be_bytes().to_vec();
+    out.extend_from_slice(&kind);
+    if short.is_err() {
+        out.extend_from_slice(&(contents + 16).to_be_bytes());
+    }
+    out
+}

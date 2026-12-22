@@ -17,7 +17,7 @@ use crate::jpx::tier1::encoder::{
 use crate::jpx::tier1::{decode_code_block, initial_contexts, pass_at, CodingStyle, Decoded, Pass};
 use crate::jpx::tier2::{decode_tiles, Orientation, Segment};
 use crate::jpx::{
-    jpx_encode, JpxCoding, JpxGrid, JpxOptions, JpxSource, JpxStep, JpxSteps, Refusal,
+    jpx_encode, JpxCoding, JpxColour, JpxGrid, JpxOptions, JpxSource, JpxStep, JpxSteps, Refusal,
 };
 
 /// J.10.1: "There are 2 guard bits".
@@ -654,6 +654,7 @@ fn the_chosen_truncation_points_are_on_the_hull() {
         components: 3,
         precision: 8,
         signed: false,
+        colour: JpxColour::Unstated,
         stride: 3 * width as usize,
         data: &data,
     };

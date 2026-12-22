@@ -238,6 +238,7 @@ fn j10_5s_samples_encode_to_j10s_published_codestream() {
             components: 1,
             precision: 8,
             signed: false,
+            colour: JpxColour::Unstated,
             stride: 1,
             data: &ANNEX_J10_SAMPLES,
         },

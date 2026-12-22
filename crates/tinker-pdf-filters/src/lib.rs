@@ -112,9 +112,9 @@ pub use jpeg::{
 };
 pub use jpx::{
     jpx_decode, jpx_decode_attributed, jpx_decode_counted, jpx_decode_on, jpx_decode_request,
-    jpx_encode, jpx_header, JpxCoding, JpxColour, JpxCounts, JpxEncodeError, JpxGrid, JpxHeader,
-    JpxImage, JpxOptions, JpxProgression, JpxRequest, JpxSource, JpxStep, JpxSteps, JpxWindow,
-    Refusal as JpxRefusal,
+    jpx_encode, jpx_header, JpxCoding, JpxColour, JpxContainer, JpxCounts, JpxEncodeError, JpxGrid,
+    JpxHeader, JpxImage, JpxOptions, JpxProgression, JpxRequest, JpxSource, JpxStep, JpxSteps,
+    JpxWindow, Refusal as JpxRefusal,
 };
 pub use jxr::{
     jxr_decode, jxr_decode_counted, JxrChannels, JxrError, JxrImage, JxrPixelFormat, JxrRefusal,

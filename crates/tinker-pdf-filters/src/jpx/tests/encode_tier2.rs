@@ -17,7 +17,7 @@ use crate::jpx::tier2::{
     build_tile, decode_tiles, layout_cost_for_test, layout_for_test, partition_size, positions,
     Orientation,
 };
-use crate::jpx::{jpx_encode, JpxGrid, JpxOptions, JpxSource};
+use crate::jpx::{jpx_encode, JpxColour, JpxGrid, JpxOptions, JpxSource};
 
 /// The bits `text` prints, its spaces dropped, packed into whole bytes from
 /// the high end, the last filled with zeros. None of these examples assembles
@@ -554,6 +554,7 @@ fn the_written_precincts_are_b_6_and_b_7s_equations() {
                 components: 1,
                 precision: 16,
                 signed: false,
+                colour: JpxColour::Unstated,
                 stride: 2 * width as usize,
                 data: &data,
             },
