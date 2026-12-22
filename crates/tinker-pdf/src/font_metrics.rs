@@ -246,22 +246,11 @@ impl FontMetrics {
         FontMetrics::read(bytes, face)
     }
 
-    fn read(mut bytes: Vec<u8>, face: u32) -> Result<FontMetrics, FontMetricsError> {
-        if woff::packaging(&bytes).is_some() {
-            bytes =
-                woff::decode(&bytes, MAX_UNPACKED_FACE).map_err(|_| FontMetricsError::Container)?;
-        }
-        let mut charstring_names = None;
-        if Type42::is_type42(&bytes) {
-            let program = Type42::parse(&bytes).map_err(|_| FontMetricsError::NotAFont)?;
-            charstring_names = Some(
-                program
-                    .glyph_names()
-                    .map(|(name, glyph)| (name.to_vec(), glyph))
-                    .collect::<Vec<_>>(),
-            );
-            bytes = program.face().to_vec();
-        }
+    fn read(bytes: Vec<u8>, face: u32) -> Result<FontMetrics, FontMetricsError> {
+        let Unpacked {
+            program: bytes,
+            charstring_names,
+        } = unpacked(bytes)?;
         let faces = Sfnt::faces(&bytes);
         let measured = if faces > 0 || bytes.get(..4) == Some(b"ttcf") {
             if face != 0 && face >= faces {
@@ -558,6 +547,37 @@ impl Measured {
             }
         }
     }
+}
+
+/// A font program out of the container its bytes were.
+pub(crate) struct Unpacked {
+    pub(crate) program: Vec<u8>,
+    /// The names a Type 42 program's `/CharStrings` gives the face's glyphs.
+    pub(crate) charstring_names: Option<Vec<(Vec<u8>, u16)>>,
+}
+
+/// A program out of the container its bytes are, where they are one: a WOFF or
+/// WOFF 2.0 file's face, decoded, and a Type 42 program's, with the names its
+/// `/CharStrings` gives the face's glyphs. Any other bytes are as they were.
+pub(crate) fn unpacked(mut bytes: Vec<u8>) -> Result<Unpacked, FontMetricsError> {
+    if woff::packaging(&bytes).is_some() {
+        bytes = woff::decode(&bytes, MAX_UNPACKED_FACE).map_err(|_| FontMetricsError::Container)?;
+    }
+    if !Type42::is_type42(&bytes) {
+        return Ok(Unpacked {
+            program: bytes,
+            charstring_names: None,
+        });
+    }
+    let program = Type42::parse(&bytes).map_err(|_| FontMetricsError::NotAFont)?;
+    let names = program
+        .glyph_names()
+        .map(|(name, glyph)| (name.to_vec(), glyph))
+        .collect();
+    Ok(Unpacked {
+        program: program.face().to_vec(),
+        charstring_names: Some(names),
+    })
 }
 
 /// Whether bytes begin as a CFF header does (TN #5176 section 6): major

@@ -1372,6 +1372,18 @@ pub struct StatedGlyphs<'a> {
     pub text: &'a str,
 }
 
+/// One glyph of a composite font as a reader of the finished document reads
+/// it ([`DocumentBuilder::glyph_readings`]).
+#[derive(Clone, Debug, PartialEq)]
+pub struct GlyphReading {
+    /// The code it is shown by, two bytes of a string (9.7.6.2).
+    pub code: u16,
+    /// The text `/ToUnicode` gives the code; empty where it gives none.
+    pub text: String,
+    /// How far its `/W` entry moves the pen, in thousandths of an em.
+    pub width: f64,
+}
+
 /// One colour glyph's procedure, for [`DocumentBuilder::add_colour_glyph`]
 /// (`docs/design/colour-fonts.md`, *The PDF object*).
 ///
@@ -1531,6 +1543,52 @@ impl ResourceSet {
             out.insert(names.intern(b"XObject"), Object::Dict(xobjects));
         }
         out
+    }
+}
+
+impl ResourceSet {
+    /// Adds what `from` holds under names this set does not: a page's own
+    /// set given what its document registered since the page was begun. A
+    /// name the set has keeps what it names here.
+    fn lend(&mut self, from: &ResourceSet) {
+        // A registration only ever adds to the end of its list, so two lists
+        // of one length ending in one entry are one list.
+        if self.color_spaces.len() != from.color_spaces.len() {
+            for (name, _) in &from.color_spaces {
+                if holds(&self.color_spaces, name) {
+                    continue;
+                }
+                if let Some(channels) = from.icc_channels.get(name) {
+                    self.icc_channels.insert(name.clone(), *channels);
+                }
+                if let Some(components) = from.tints.get(name) {
+                    self.tints.insert(name.clone(), *components);
+                }
+                if let Some(space) = from.cie.get(name) {
+                    self.cie.insert(name.clone(), *space);
+                }
+            }
+        }
+        for (into, from) in [
+            (&mut self.fonts, &from.fonts),
+            (&mut self.images, &from.images),
+            (&mut self.forms, &from.forms),
+            (&mut self.ext_gstates, &from.ext_gstates),
+            (&mut self.shadings, &from.shadings),
+            (&mut self.patterns, &from.patterns),
+            (&mut self.color_spaces, &from.color_spaces),
+            (&mut self.properties, &from.properties),
+        ] {
+            if into.len() == from.len() && into.last() == from.last() {
+                continue;
+            }
+            let held = crate::sort::set(into.iter().map(|(name, _)| name.clone()));
+            into.extend(
+                from.iter()
+                    .filter(|(name, _)| !held.contains(name))
+                    .cloned(),
+            );
+        }
     }
 }
 
@@ -1792,12 +1850,15 @@ struct Embedded {
 struct CidFont {
     resource: Vec<u8>,
     base_font: Vec<u8>,
-    program: Vec<u8>,
+    program: Arc<[u8]>,
     file_ref: ObjRef,
     descriptor_ref: ObjRef,
     descendant_ref: ObjRef,
     font_ref: ObjRef,
     to_unicode_ref: ObjRef,
+    /// Whether [`DocumentBuilder::text_font`] registered it: a font text
+    /// calls share, whose descriptor states the program's own figures.
+    text: bool,
 }
 
 /// The six-letter tag and plus sign a subset font name carries (9.6.4).
@@ -2087,6 +2148,102 @@ impl<'a> FontProgram<'a> {
             FontProgram::OpenType(_, _) | FontProgram::Bare(_) => b"CIDFontType0",
         }
     }
+}
+
+/// 9.8.2 Table 121's flags.
+const FIXED_PITCH: i64 = 1;
+const SERIF: i64 = 1 << 1;
+const SYMBOLIC: i64 = 1 << 2;
+const SCRIPT: i64 = 1 << 3;
+const NONSYMBOLIC: i64 = 1 << 5;
+const ITALIC: i64 = 1 << 6;
+
+/// The figures a font descriptor states beside its program (9.8.1 Table 120),
+/// each length in thousandths of an em.
+struct Figures {
+    flags: i64,
+    bbox: [i64; 4],
+    italic_angle: Object,
+    ascent: i64,
+    descent: i64,
+    cap_height: i64,
+    stem_v: i64,
+}
+
+impl Figures {
+    /// The figures stated for a font a caller registered under a name of its
+    /// own, whichever program it is: a text face's ordinary proportions.
+    /// `flags` is how the font dictionary reads a code.
+    fn assumed(flags: i64) -> Figures {
+        Figures {
+            flags,
+            bbox: [-500, -300, 1500, 1000],
+            italic_angle: Object::Int(0),
+            ascent: 750,
+            descent: -250,
+            cap_height: 700,
+            stem_v: 80,
+        }
+    }
+
+    /// `program`'s own, as [`tinker_pdf_font::face_facts`] reads them, with
+    /// `flags` for how the font dictionary reads a code. A figure the program
+    /// does not state is its box's, and an unknown stem 0, which is how
+    /// Table 120 says one.
+    fn of(program: &[u8], mut flags: i64) -> Figures {
+        let facts = tinker_pdf_font::face_facts(program).unwrap_or_default();
+        let whole = |value: f64| {
+            if value.is_finite() {
+                value.round() as i64
+            } else {
+                0
+            }
+        };
+        if facts.fixed_pitch == Some(true) {
+            flags |= FIXED_PITCH;
+        }
+        // `OS/2`'s `sFamilyClass`: 1 to 5 and 7 are the serif classes, 10 the
+        // scripts.
+        match facts.family_class.map(|class| class >> 8) {
+            Some(1..=5 | 7) => flags |= SERIF,
+            Some(10) => flags |= SCRIPT,
+            _ => {}
+        }
+        let angle = facts
+            .italic_angle
+            .filter(|angle| angle.is_finite())
+            .unwrap_or(0.0);
+        if facts.italic == Some(true) || angle != 0.0 {
+            flags |= ITALIC;
+        }
+        let bbox = facts.bbox.unwrap_or([0.0; 4]);
+        let ascent = facts.ascent.unwrap_or(bbox[3]);
+        let descent = facts.descent.unwrap_or(bbox[1]);
+        let hundredths = (angle * 100.0).round() / 100.0;
+        Figures {
+            flags,
+            bbox: bbox.map(whole),
+            italic_angle: if hundredths.fract() == 0.0 {
+                Object::Int(whole(hundredths))
+            } else {
+                Object::Real(hundredths)
+            },
+            ascent: whole(ascent),
+            descent: whole(descent),
+            cap_height: whole(facts.cap_height.unwrap_or(ascent)),
+            stem_v: whole(facts.stem_v.unwrap_or(0.0)),
+        }
+    }
+}
+
+/// The width a composite font's `/W` states for `code`, in thousandths of an
+/// em: the glyph's the code selects in its program, rounded as the array is —
+/// `.notdef`'s for a glyph a CID-keyed program does not carry — and `/DW`,
+/// which this writer states as one em, where the program gives none (9.7.4.3).
+fn stated_width(program: Option<&FontProgram<'_>>, code: u16) -> f64 {
+    program
+        .and_then(|program| program.width(program.glyph_for_code(code)))
+        .map_or(1000.0, f64::round)
 }
 
 /// How a composite font's two-byte code is reached from the glyph a caller
@@ -2380,10 +2537,16 @@ fn begin_stated_glyphs(
 ) {
     if let Some(span) = spans.peek().filter(|span| span.glyphs.start == place) {
         close_array(out, open);
-        out.extend_from_slice(b"/Span <</ActualText ");
-        crate::write::write_string(out, &encode_text_string(span.text, version));
-        out.extend_from_slice(b">> BDC\n");
+        open_stated(out, span.text, version);
     }
+}
+
+/// Opens the marked-content sequence that states `text` as what is drawn in
+/// it, `/Span <</ActualText …>> BDC` (14.9.4), as a text string of `version`.
+fn open_stated(out: &mut Vec<u8>, text: &str, version: (u8, u8)) {
+    out.extend_from_slice(b"/Span <</ActualText ");
+    crate::write::write_string(out, &encode_text_string(text, version));
+    out.extend_from_slice(b">> BDC\n");
 }
 
 /// Writes the `EMC` that ends the next of `spans` after glyph `place` of a
@@ -3534,9 +3697,7 @@ impl PageBuilder {
         if open {
             self.close_marked();
         }
-        self.content.extend_from_slice(b"/Span <</ActualText ");
-        crate::write::write_string(&mut self.content, &encode_text_string(text, self.version));
-        self.content.extend_from_slice(b">> BDC\n");
+        open_stated(&mut self.content, text, self.version);
         self.stated.push(true);
         if open {
             self.resume_parent();
@@ -6321,7 +6482,7 @@ impl DocumentBuilder {
     /// [`DocumentBuilder::add_cid_font_at`] embeds another instance.
     pub fn add_cid_font(&mut self, resource: &[u8], base_font: &[u8], program: &[u8]) -> bool {
         match without_instance(program) {
-            Some(program) => self.register_cid_font(resource, base_font, program),
+            Some(program) => self.register_cid_font(resource, base_font, program.into(), false),
             None => false,
         }
     }
@@ -6349,13 +6510,94 @@ impl DocumentBuilder {
         instance: &Instance,
     ) -> bool {
         match at_instance(program, instance) {
-            Some(program) => self.register_cid_font(resource, base_font, program),
+            Some(program) => self.register_cid_font(resource, base_font, program.into(), false),
             None => false,
         }
     }
 
-    /// [`DocumentBuilder::add_cid_font`] over the program to embed.
-    fn register_cid_font(&mut self, resource: &[u8], base_font: &[u8], program: Vec<u8>) -> bool {
+    /// The composite font this document sets text in `program` with,
+    /// registered the first time and found again after: the resource name to
+    /// hand [`DocumentBuilder::glyph_run`] and
+    /// [`DocumentBuilder::draw_on`].
+    ///
+    /// [`DocumentBuilder::add_cid_font`] for a caller that sets text wherever
+    /// its document needs some and keeps no list of what it registered: every
+    /// run in one program is drawn in one font, embedded once and subset to
+    /// what the document draws, and a run in a program nothing has drawn in
+    /// registers it. A program is one by its bytes, found at once where the
+    /// caller hands the same `Arc` over, and a font `add_cid_font` registered
+    /// over it is found as well. The name is this builder's own choice,
+    /// `Text.` and a number, passing over the names already taken. The font's
+    /// descriptor states the program's own figures (9.8.1 Table 120).
+    ///
+    /// `None`, registering nothing, for a program `add_cid_font` refuses and
+    /// for one whose outlines are only in `CFF2`, which no document embeds: a
+    /// caller hands an instance of it instead.
+    pub fn text_font(&mut self, base_font: &[u8], program: &Arc<[u8]>) -> Option<Vec<u8>> {
+        let same = |font: &CidFont| Arc::ptr_eq(&font.program, program);
+        if let Some(font) = self
+            .cid_fonts
+            .iter()
+            .find(|font| same(font))
+            .or_else(|| self.cid_fonts.iter().find(|font| font.program == *program))
+        {
+            return Some(font.resource.clone());
+        }
+        let resource = self.text_font_name();
+        self.register_cid_font(&resource, base_font, Arc::clone(program), true)
+            .then_some(resource)
+    }
+
+    /// The resource name the next font text calls share takes: `Text.` and
+    /// the first number from the count of those registered that no font has.
+    fn text_font_name(&self) -> Vec<u8> {
+        let mut number = self.cid_fonts.iter().filter(|font| font.text).count();
+        loop {
+            let name = format!("Text.{number}").into_bytes();
+            if !holds(&self.resources.fonts, &name) {
+                return name;
+            }
+            number += 1;
+        }
+    }
+
+    /// Appends `operators` — a content stream assembled against this
+    /// document, [`DocumentBuilder::glyph_run`]'s runs among it — to a page
+    /// already begun, as [`PageBuilder::raw`] does, and gives the page every
+    /// resource registered since it was begun, which the operators may name.
+    ///
+    /// A page names what its document held when it was begun
+    /// ([`DocumentBuilder::begin_page`]), so a call that registers what it
+    /// draws with, as one that sets text does, draws through this. A name the
+    /// page already has keeps what it names there.
+    ///
+    /// Returns false, appending nothing, for a page of another builder,
+    /// whose names mean nothing here.
+    pub fn draw_on(&self, page: &mut PageBuilder, operators: &[u8]) -> bool {
+        if page.builder != self.serial {
+            return false;
+        }
+        page.resources.lend(&self.resources);
+        if page.composite.len() != self.composite.len() {
+            for (name, codes) in &self.composite {
+                if !page.composite.contains_key(name) {
+                    page.composite.insert(name.clone(), codes.clone());
+                }
+            }
+        }
+        page.raw(operators);
+        true
+    }
+
+    /// [`DocumentBuilder::add_cid_font`] over the program to embed, `text`
+    /// where [`DocumentBuilder::text_font`] asks.
+    fn register_cid_font(
+        &mut self,
+        resource: &[u8],
+        base_font: &[u8],
+        program: Arc<[u8]>,
+        text: bool,
+    ) -> bool {
         // The codes are worked out now, from the charset, so that a page —
         // which never sees the program — writes the CID a glyph answers to
         // rather than its index. Until October 2026 a CID-keyed CFF was
@@ -6379,6 +6621,7 @@ impl DocumentBuilder {
             descendant_ref,
             font_ref,
             to_unicode_ref,
+            text,
         });
         self.resources.fonts.push((resource.to_vec(), font_ref));
         self.composite.insert(resource.to_vec(), codes);
@@ -6432,6 +6675,66 @@ impl DocumentBuilder {
             face.texts.insert(id, text.to_owned());
         }
         Some(text.to_owned())
+    }
+
+    /// How a reader of the finished document reads each of `glyphs`, glyphs of
+    /// the program registered as the composite font `font`: the code
+    /// [`DocumentBuilder::glyph_run`] shows it by, the text the document's
+    /// runs have decided `/ToUnicode` gives it
+    /// ([`DocumentBuilder::decide_glyph_text`]) — empty where none has — and
+    /// its `/W`. What a caller that reads its own content back, as one that
+    /// states a line's text where a reader would order it otherwise does,
+    /// reads it with. `None` for a resource that is no composite font of this
+    /// document.
+    #[must_use]
+    pub fn glyph_readings(&self, font: &[u8], glyphs: &[u16]) -> Option<Vec<GlyphReading>> {
+        let codes = self.composite.get(font)?;
+        let program = self.composite_program(font);
+        let kind = program.as_deref().and_then(FontProgram::parse);
+        let drawn = self.drawn.get(font);
+        Some(
+            glyphs
+                .iter()
+                .map(|glyph| {
+                    let code = codes.code(*glyph);
+                    GlyphReading {
+                        code,
+                        text: drawn
+                            .and_then(|drawn| drawn.get(glyph))
+                            .cloned()
+                            .unwrap_or_default(),
+                        width: stated_width(kind.as_ref(), code),
+                    }
+                })
+                .collect(),
+        )
+    }
+
+    /// The program registered as the composite font `font`.
+    fn composite_program(&self, font: &[u8]) -> Option<Arc<[u8]>> {
+        self.cid_fonts
+            .iter()
+            .find(|held| held.resource == font)
+            .map(|held| Arc::clone(&held.program))
+    }
+
+    /// Writes `content`, whole operators of a content stream, into `out`
+    /// inside a marked-content sequence stating `text` as what they draw,
+    /// `/Span <</ActualText …>> BDC … EMC` (14.9.4), the text a text string of
+    /// the version this document declares: a reader reads `text` in place of
+    /// the glyphs. [`PageBuilder::begin_stated`] for a stream a caller
+    /// assembles; a stretch inside one run of glyphs is stated by
+    /// [`DocumentBuilder::glyph_run_stated`].
+    pub fn write_stated(&self, out: &mut Vec<u8>, text: &str, content: &[u8]) {
+        open_stated(out, text, self.declared_version());
+        out.extend_from_slice(content);
+        if content
+            .last()
+            .is_some_and(|byte| !byte.is_ascii_whitespace())
+        {
+            out.push(b'\n');
+        }
+        out.extend_from_slice(b"EMC\n");
     }
 
     /// Writes one composite-font text run into a content stream the caller is
@@ -6518,21 +6821,9 @@ impl DocumentBuilder {
         // raw numbers: `width_array` rounds to a whole thousandth, so a pen
         // model built on the unrounded figure would drift a glyph at a time
         // away from where the reader puts it.
-        let program = self
-            .cid_fonts
-            .iter()
-            .find(|f| f.resource == font)
-            .map(|f| f.program.clone());
+        let program = self.composite_program(font);
         let kind = program.as_deref().and_then(FontProgram::parse);
-        // By code, as `/W` is: the width of the glyph the code selects, which
-        // for a glyph a CID-keyed font does not carry is `.notdef`'s.
-        let advance = |code: u16| -> f64 {
-            // 9.7.4.3: a CID with no `/W` entry takes `/DW`, which this writer
-            // states as 1000 — one em.
-            kind.as_ref()
-                .and_then(|kind| kind.width(kind.glyph_for_code(code)))
-                .map_or(1.0, |width| width.round() / 1000.0)
-        };
+        let advance = |code: u16| stated_width(kind.as_ref(), code) / 1000.0;
 
         // The first non-empty text a glyph is drawn with stands, but for a
         // glyph a run decided stands for none
@@ -8000,6 +8291,39 @@ impl DocumentBuilder {
         }
     }
 
+    /// A font descriptor (9.8.1 Table 120) stating `figures`, its program the
+    /// stream `file` names under the key 9.9 Table 126 gives it.
+    fn font_descriptor(&self, base_font: &[u8], figures: &Figures, file: (&[u8], ObjRef)) -> Dict {
+        let mut descriptor = Dict::new();
+        descriptor.insert(
+            Name::TYPE,
+            Object::Name(self.names.intern(b"FontDescriptor")),
+        );
+        descriptor.insert(
+            self.names.intern(b"FontName"),
+            Object::Name(self.names.intern(base_font)),
+        );
+        descriptor.insert(self.names.intern(b"Flags"), Object::Int(figures.flags));
+        descriptor.insert(
+            self.names.intern(b"FontBBox"),
+            Object::Array(figures.bbox.map(Object::Int).to_vec()),
+        );
+        descriptor.insert(
+            self.names.intern(b"ItalicAngle"),
+            figures.italic_angle.clone(),
+        );
+        for (key, value) in [
+            (&b"Ascent"[..], figures.ascent),
+            (b"Descent", figures.descent),
+            (b"CapHeight", figures.cap_height),
+            (b"StemV", figures.stem_v),
+        ] {
+            descriptor.insert(self.names.intern(key), Object::Int(value));
+        }
+        descriptor.insert(self.names.intern(file.0), Object::Ref(file.1));
+        descriptor
+    }
+
     fn write_font_objects(&mut self, font: &Embedded, program: &[u8], base_font: &[u8]) {
         // Widths come from the *original* program. Subsetting never moves a
         // glyph identifier, so the `hmtx` entry is still the right one, and
@@ -8053,34 +8377,14 @@ impl DocumentBuilder {
             },
         );
 
-        let mut descriptor = Dict::new();
-        descriptor.insert(
-            Name::TYPE,
-            Object::Name(self.names.intern(b"FontDescriptor")),
-        );
-        descriptor.insert(
-            self.names.intern(b"FontName"),
-            Object::Name(self.names.intern(base_font)),
-        );
         // 9.8.2 Table 123: bit 6 marks a non-symbolic font, which is what an
         // explicit /Encoding requires; a symbolic one is read through its own
         // cmap and must not carry one.
-        descriptor.insert(self.names.intern(b"Flags"), Object::Int(32));
-        descriptor.insert(
-            self.names.intern(b"FontBBox"),
-            Object::Array(vec![
-                Object::Int(-500),
-                Object::Int(-300),
-                Object::Int(1500),
-                Object::Int(1000),
-            ]),
+        let descriptor = self.font_descriptor(
+            base_font,
+            &Figures::assumed(NONSYMBOLIC),
+            (file_key, font.file_ref),
         );
-        descriptor.insert(self.names.intern(b"ItalicAngle"), Object::Int(0));
-        descriptor.insert(self.names.intern(b"Ascent"), Object::Int(750));
-        descriptor.insert(self.names.intern(b"Descent"), Object::Int(-250));
-        descriptor.insert(self.names.intern(b"CapHeight"), Object::Int(700));
-        descriptor.insert(self.names.intern(b"StemV"), Object::Int(80));
-        descriptor.insert(self.names.intern(file_key), Object::Ref(font.file_ref));
         self.objects
             .insert(font.descriptor_ref.num, Object::Dict(descriptor));
 
@@ -8142,11 +8446,11 @@ impl DocumentBuilder {
                             bytes: font.program.len(),
                             reason,
                         });
-                        (font.program.clone(), false)
+                        (font.program.to_vec(), false)
                     }
                 }
             } else {
-                (font.program.clone(), false)
+                (font.program.to_vec(), false)
             };
 
             let base_font = if subsetted {
@@ -8215,35 +8519,16 @@ impl DocumentBuilder {
             },
         );
 
-        let mut descriptor = Dict::new();
-        descriptor.insert(
-            Name::TYPE,
-            Object::Name(self.names.intern(b"FontDescriptor")),
-        );
-        descriptor.insert(
-            self.names.intern(b"FontName"),
-            Object::Name(self.names.intern(base_font)),
-        );
         // 9.8.2 Table 123 bit 3: symbolic. A composite font under
         // `/Identity-H` has no `/Encoding` a code could be looked up in, so it
         // is symbolic by construction — and bit 6, which the simple-font path
         // sets, is the flag that says the opposite and requires an encoding.
-        descriptor.insert(self.names.intern(b"Flags"), Object::Int(4));
-        descriptor.insert(
-            self.names.intern(b"FontBBox"),
-            Object::Array(vec![
-                Object::Int(-500),
-                Object::Int(-300),
-                Object::Int(1500),
-                Object::Int(1000),
-            ]),
-        );
-        descriptor.insert(self.names.intern(b"ItalicAngle"), Object::Int(0));
-        descriptor.insert(self.names.intern(b"Ascent"), Object::Int(750));
-        descriptor.insert(self.names.intern(b"Descent"), Object::Int(-250));
-        descriptor.insert(self.names.intern(b"CapHeight"), Object::Int(700));
-        descriptor.insert(self.names.intern(b"StemV"), Object::Int(80));
-        descriptor.insert(self.names.intern(file_key), Object::Ref(font.file_ref));
+        let figures = if font.text {
+            Figures::of(&font.program, SYMBOLIC)
+        } else {
+            Figures::assumed(SYMBOLIC)
+        };
+        let descriptor = self.font_descriptor(base_font, &figures, (file_key, font.file_ref));
         self.objects
             .insert(font.descriptor_ref.num, Object::Dict(descriptor));
 
@@ -13951,15 +14236,6 @@ mod graphics_tests {
 
     // ---- composite fonts -------------------------------------------------
 
-    /// A composite font is `/Identity-H` over a CIDFontType2 with
-    /// `/CIDToGIDMap /Identity`, which is the pair that makes an index
-    /// addressable.
-    ///
-    /// Asserted against 9.7.4's published structure rather than against
-    /// whatever this writer happens to emit: the Type0 font is the object a
-    /// page names, the descendant is where the metrics and the descriptor
-    /// live, and the encoding and the map are what turn a two-byte code into a
-    /// glyph number.
     /// **A run that states some of its glyphs is one text object**
     /// (14.9.4): each span's `BDC … EMC` inside the run's `BT … ET`, the
     /// `TJ` array closed before it and after it, and the pen going on where
@@ -14050,6 +14326,230 @@ mod graphics_tests {
         }
     }
 
+    /// A committed face, read from the font crate's data.
+    fn liberation(name: &str) -> Vec<u8> {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../tinker-pdf-font/data/liberation");
+        std::fs::read(dir.join(name)).unwrap_or_else(|error| panic!("{name}: {error}"))
+    }
+
+    /// **A program text is set in is registered once**: found again by the
+    /// same `Arc` and by equal bytes, a font a caller registered over it
+    /// found as well, each new one under a name nothing has; and a program
+    /// `add_cid_font` refuses registers nothing.
+    #[test]
+    fn a_text_font_is_registered_once_and_found_by_its_program() {
+        let mut builder = DocumentBuilder::new();
+        let first: Arc<[u8]> = metric_font(1000, true).into();
+        assert_eq!(
+            builder.text_font(b"Metric", &first).as_deref(),
+            Some(&b"Text.0"[..])
+        );
+        assert_eq!(
+            builder.text_font(b"Metric", &Arc::clone(&first)).as_deref(),
+            Some(&b"Text.0"[..])
+        );
+        let copy: Arc<[u8]> = metric_font(1000, true).into();
+        assert_eq!(
+            builder.text_font(b"Another", &copy).as_deref(),
+            Some(&b"Text.0"[..])
+        );
+
+        assert!(builder.add_cid_font(b"Mine", b"Metric", &metric_font(500, true)));
+        let mine: Arc<[u8]> = metric_font(500, true).into();
+        assert_eq!(
+            builder.text_font(b"Metric", &mine).as_deref(),
+            Some(&b"Mine"[..])
+        );
+
+        assert!(builder.add_base_font(b"Text.1", b"Helvetica"));
+        let second: Arc<[u8]> = metric_font(2048, true).into();
+        assert_eq!(
+            builder.text_font(b"Metric", &second).as_deref(),
+            Some(&b"Text.2"[..])
+        );
+
+        let fonts = builder.resources.fonts.len();
+        let none: Arc<[u8]> = b"not a font".to_vec().into();
+        assert_eq!(builder.text_font(b"None", &none), None);
+        assert_eq!(builder.resources.fonts.len(), fonts);
+    }
+
+    /// **A page names what is registered after it is begun, where it is drawn
+    /// with**: every kind of resource, each under the name it was registered
+    /// under, a name the page already had meaning there what it did; and a
+    /// page of another document is refused, nothing appended to it.
+    #[test]
+    fn a_page_is_drawn_on_with_what_was_registered_after_it_was_begun() {
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_base_font(b"F0", b"Helvetica"));
+        let mut page = builder.begin_page(60.0, 60.0);
+        page.text(b"F0", 10.0, 5.0, 40.0, "before");
+
+        let program: Arc<[u8]> = metric_font(1000, true).into();
+        let font = builder.text_font(b"Metric", &program).expect("a font");
+        assert!(builder.add_ext_gstate(
+            b"Half",
+            &ExtGState {
+                fill_alpha: Some(0.5),
+                ..ExtGState::default()
+            }
+        ));
+        let mut drawn = Vec::new();
+        let glyphs = [PlacedGlyph {
+            glyph: Glyph { id: 2, text: "A" },
+            x: 0.0,
+            rise: 0.0,
+        }];
+        drawn.extend_from_slice(b"/Half gs ");
+        assert!(builder.glyph_run(
+            &mut drawn,
+            &font,
+            12.0,
+            [1.0, 0.0, 0.0, 1.0, 5.0, 20.0],
+            &glyphs
+        ));
+
+        let mut other = DocumentBuilder::new().begin_page(60.0, 60.0);
+        assert!(!builder.draw_on(&mut other, &drawn));
+        assert!(other.content.is_empty() && other.resources.fonts.is_empty());
+
+        assert!(builder.draw_on(&mut page, &drawn));
+        assert!(builder.draw_on(&mut page, b"0.5 g"));
+        assert_eq!(page.resources.fonts.len(), 2, "each name once");
+        builder.push_page(page);
+        let doc = opened(builder);
+        assert_eq!(
+            name_of(&doc, &resource(&doc, b"Font", &font), b"Subtype").as_deref(),
+            Some(&b"Type0"[..])
+        );
+        assert_eq!(
+            number_of(&doc, &resource(&doc, b"ExtGState", b"Half"), b"ca"),
+            Some(0.5)
+        );
+        assert!(content(&doc).contains("<0002>"), "{}", content(&doc));
+    }
+
+    /// The number a key holds.
+    fn number_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Option<f64> {
+        doc.resolve_key(dict, doc.intern(key)).as_number()
+    }
+
+    /// **The font text calls share states its program's own figures** (9.8.1
+    /// Table 120): the box, the angle and the heights `face_facts` reads, the
+    /// flags of a serif italic face beside the symbolic one its codes need,
+    /// and 0 for a stem a `glyf` face does not state. A font registered under
+    /// a caller's name keeps the figures every such font is written with.
+    #[test]
+    fn a_text_fonts_descriptor_states_its_programs_figures() {
+        let face = liberation("LiberationSerif-Italic.ttf");
+        let facts = tinker_pdf_font::face_facts(&face).expect("a face");
+        let descriptor_of = |text: bool| {
+            let mut builder = DocumentBuilder::new();
+            let program: Arc<[u8]> = face.clone().into();
+            let font = if text {
+                builder.text_font(b"LiberationSerif-Italic", &program)
+            } else {
+                builder
+                    .add_cid_font(b"F0", b"LiberationSerif-Italic", &face)
+                    .then(|| b"F0".to_vec())
+            }
+            .expect("a font");
+            builder.add_page(60.0, 60.0, |page| {
+                assert!(page.glyphs(&font, 12.0, 5.0, 20.0, &[Glyph { id: 36, text: "A" }]));
+            });
+            let doc = opened(builder);
+            let font = resource(&doc, b"Font", &font);
+            let descendants = doc.resolve_key(&font, doc.intern(b"DescendantFonts"));
+            let descendant = doc.resolve(&descendants.as_array().expect("an array")[0]);
+            let descriptor = doc.resolve_key(
+                descendant.as_dict().expect("a font"),
+                doc.intern(b"FontDescriptor"),
+            );
+            let descriptor = descriptor.as_dict().expect("a descriptor").clone();
+            let number = |key: &[u8]| number_of(&doc, &descriptor, key);
+            (
+                number(b"Flags"),
+                numbers(&doc, &descriptor, b"FontBBox"),
+                number(b"ItalicAngle"),
+                number(b"Ascent"),
+                number(b"Descent"),
+                number(b"CapHeight"),
+                number(b"StemV"),
+            )
+        };
+        let (flags, bbox, angle, ascent, descent, cap_height, stem) = descriptor_of(true);
+        // Serif, symbolic, italic: bits 2, 3 and 7.
+        assert_eq!(flags, Some(70.0));
+        assert_eq!(bbox, facts.bbox.expect("a box").map(f64::round));
+        assert_eq!(
+            angle,
+            facts.italic_angle.map(|a| (a * 100.0).round() / 100.0)
+        );
+        assert!(angle.is_some_and(|angle| angle < 0.0));
+        assert_eq!(ascent, facts.ascent.map(f64::round));
+        assert_eq!(descent, facts.descent.map(f64::round));
+        assert!(descent.is_some_and(|descent| descent < 0.0));
+        assert_eq!(cap_height, facts.cap_height.map(f64::round));
+        assert_eq!(stem, Some(0.0));
+
+        let (flags, bbox, ..) = descriptor_of(false);
+        assert_eq!(flags, Some(4.0));
+        assert_eq!(bbox, [-500.0, -300.0, 1500.0, 1000.0]);
+    }
+
+    /// **A glyph is read as the document will give it back**: the code it is
+    /// shown by, the first text a run drew it with, nothing where a run
+    /// decided it stands for none, and the width `/W` states; and content
+    /// stated as a text is inside one span of it, a line break after it where
+    /// it ends without white space.
+    #[test]
+    fn a_glyphs_reading_is_what_the_finished_document_states() {
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_cid_font(b"C0", b"Metric", &metric_font(2000, true)));
+        assert_eq!(
+            builder.decide_glyph_text(b"C0", 2, "A").as_deref(),
+            Some("A")
+        );
+        assert_eq!(builder.decide_glyph_text(b"C0", 3, "").as_deref(), Some(""));
+        assert_eq!(
+            builder.decide_glyph_text(b"C0", 3, "late").as_deref(),
+            Some("")
+        );
+        let reading = |code: u16, text: &str, width: f64| GlyphReading {
+            code,
+            text: text.to_owned(),
+            width,
+        };
+        assert_eq!(
+            builder.glyph_readings(b"C0", &[2, 3, 1]),
+            Some(vec![
+                reading(2, "A", 400.0),
+                reading(3, "", 450.0),
+                reading(1, "", 350.0)
+            ])
+        );
+        assert_eq!(builder.glyph_readings(b"F9", &[2]), None);
+
+        let mut out = b"q\n".to_vec();
+        builder.write_stated(&mut out, "5 (five)", b"0 g");
+        builder.write_stated(&mut out, "", b"1 g\n");
+        assert_eq!(
+            String::from_utf8_lossy(&out),
+            "q\n/Span <</ActualText (5 \\(five\\))>> BDC\n0 g\nEMC\n\
+             /Span <</ActualText ()>> BDC\n1 g\nEMC\n"
+        );
+    }
+
+    /// A composite font is `/Identity-H` over a CIDFontType2 with
+    /// `/CIDToGIDMap /Identity`, which is the pair that makes an index
+    /// addressable.
+    ///
+    /// Asserted against 9.7.4's published structure rather than against
+    /// whatever this writer happens to emit: the Type0 font is the object a
+    /// page names, the descendant is where the metrics and the descriptor
+    /// live, and the encoding and the map are what turn a two-byte code into a
+    /// glyph number.
     #[test]
     fn a_composite_font_is_identity_h_over_a_cid_font_with_an_identity_map() {
         let mut builder = DocumentBuilder::new();

@@ -1,0 +1,886 @@
+//! Text set on a page: shaped, measured, and drawn in fonts the document
+//! embeds.
+//!
+//! Feature documentation: `docs/features/creation.md`, *Shaped text*.
+//!
+//! `DocumentBuilder` draws strings of codes and glyphs a caller positioned,
+//! and [`crate::shaping`] turns one shaped run into those. This is the call a
+//! caller with a string, a font file and a place on a page makes: a
+//! [`TextStyle`] names the fonts and the size, [`TextStyle::line`] shapes a
+//! line in them and measures it, and [`Line::draw`] draws it on a page being
+//! built — [`SetText::set_text`] the three at once. What a caller drawing a
+//! header, a label, a contents entry or a field's value needs beyond the
+//! string is the line's width before it is drawn, so a line is a value of its
+//! own.
+//!
+//! # What is embedded
+//!
+//! Nothing is registered by hand. Each font a line draws in is registered as
+//! the document's the first time a line draws in it
+//! (`DocumentBuilder::text_font`), a composite font under `/Identity-H`, and
+//! every line in it after that, on any page, draws in the same one, so a
+//! document embeds a font once and cuts it down to the glyphs its lines draw.
+//!
+//! # A line in several fonts
+//!
+//! A [`TextStyle`] holds its fonts in order, and each grapheme cluster (UAX
+//! #29) is set in the first that has it, so a letter and its marks are never
+//! drawn in two. A cluster none of them has is set in the first, which draws
+//! its `.notdef` glyph, and the line names the characters it could not set
+//! ([`Line::missing`], ruling 10). The line is cut into runs of one script,
+//! one embedding level and one font, each shaped with the text either side of
+//! it in view, and laid in the order UAX #9's rule L2 gives them.
+//!
+//! # Each line is read back
+//!
+//! A page says where its glyphs are and what each stands for, not the order a
+//! line of them is read in nor the direction of its paragraph, so a line
+//! drawn as it should be may still read otherwise than it was typed: `Page
+//! 5.` in a right-to-left paragraph is drawn `.Page 5`, and nothing on the
+//! page says so. Each line is therefore read back as it is written — its own
+//! operators run through the reader's interpreter and put in logical order as
+//! `Page::text` puts them (ruling 14), each code read as the finished
+//! document's `/ToUnicode` and `/W` give it — and one that does not read as
+//! typed is drawn inside a span stating its text (14.9.4), which is what a
+//! reader reads in place of its glyphs.
+
+use core::fmt;
+use core::ops::Range;
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice};
+use tinker_pdf_cos::build::{DocumentBuilder, PageBuilder};
+use tinker_pdf_font::{Cff, Sfnt, Type1};
+use tinker_pdf_layout::grapheme;
+pub use tinker_pdf_shape::bidi::BaseDirection;
+use tinker_pdf_shape::bidi::{reorder, Level, Paragraph};
+use tinker_pdf_shape::shape::{itemize, Plans, Run};
+use tinker_pdf_shape::unicode::{bidi_class, canonical_composite, default_ignorable, BidiClass};
+use tinker_pdf_shape::Shaper;
+
+use crate::font_metrics::{unpacked, FontMetricsError};
+use crate::shaping::{self, Placed};
+use crate::FontInstance;
+
+const TAG_GLYF: u32 = u32::from_be_bytes(*b"glyf");
+const TAG_CFF: u32 = u32::from_be_bytes(*b"CFF ");
+const TAG_CFF2: u32 = u32::from_be_bytes(*b"CFF2");
+const TAG_FVAR: u32 = u32::from_be_bytes(*b"fvar");
+const TAG_HHEA: u32 = u32::from_be_bytes(*b"hhea");
+
+/// The ascent and descent of a face that states neither, in ems: the em box
+/// text is read back with.
+const PLAIN_ASCENT: f64 = 0.8;
+const PLAIN_DESCENT: f64 = 0.2;
+
+/// A font text is set in: an OpenType face, read once.
+///
+/// Cheap to clone, and its clones share what shaping a run in it resolves
+/// ([`Plans`]), so one is made for a face and kept for every line set in it.
+#[derive(Clone)]
+pub struct TextFont {
+    face: Arc<Face>,
+}
+
+/// What a [`TextFont`] holds.
+struct Face {
+    /// The program a document embeds and a line is shaped against: an sfnt
+    /// with `glyf` or `CFF ` outlines, a variable face's static instance.
+    program: Arc<[u8]>,
+    /// Where in its design space the instance was written
+    /// ([`shaping::at_instance`]); empty for a face that does not vary.
+    coordinates: Vec<i16>,
+    /// The face's shaping plans, for every run set in it.
+    plans: Plans,
+    /// The `/BaseFont` it is embedded under.
+    base_font: Vec<u8>,
+    /// How far the face reaches above its baseline and below it, and the gap
+    /// it asks for between two lines, in ems, none negative.
+    ascent: f64,
+    descent: f64,
+    gap: f64,
+}
+
+impl fmt::Debug for TextFont {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextFont")
+            .field("name", &self.name())
+            .field("bytes", &self.face.program.len())
+            .finish_non_exhaustive()
+    }
+}
+
+/// Why bytes are no font text can be set in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum TextFontError {
+    /// No reader of this engine takes the bytes as a font program.
+    NotAFont,
+    /// A collection has no face of the index asked for.
+    NoSuchFace {
+        /// How many faces it has.
+        faces: u32,
+    },
+    /// A WOFF or WOFF 2.0 container that does not decode within its limit.
+    Container,
+    /// A bare CFF or a Type 1 program, which carries no `cmap` to find a
+    /// character's glyph in and no layout tables to shape a run by.
+    NotOpenType,
+    /// A face with no `glyf`, `CFF ` or `CFF2` outlines, as one of bitmaps
+    /// alone: a document has no way to embed it.
+    NoOutlines,
+    /// The face does not have the instance asked for, or its variation
+    /// tables do not give one.
+    Instance,
+}
+
+impl fmt::Display for TextFontError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            TextFontError::NotAFont => f.write_str("no reader takes the bytes as a font program"),
+            TextFontError::NoSuchFace { faces } => {
+                write!(f, "the collection has no such face; it has {faces}")
+            }
+            TextFontError::Container => {
+                f.write_str("the WOFF container does not decode within its limit")
+            }
+            TextFontError::NotOpenType => {
+                f.write_str("the program is no OpenType face text can be shaped through")
+            }
+            TextFontError::NoOutlines => f.write_str("the face has no outlines to embed"),
+            TextFontError::Instance => f.write_str("the face does not give the instance"),
+        }
+    }
+}
+
+impl std::error::Error for TextFontError {}
+
+impl TextFont {
+    /// The font in `bytes`: an sfnt with `glyf`, `CFF ` or `CFF2` outlines —
+    /// a collection's first face, a variable face at its default instance —
+    /// or one in a WOFF, WOFF 2.0 or Type 42 container.
+    ///
+    /// # Errors
+    ///
+    /// [`TextFontError`], for bytes that are none of these.
+    pub fn new(bytes: Vec<u8>) -> Result<TextFont, TextFontError> {
+        TextFont::at(bytes, 0, &FontInstance::default())
+    }
+
+    /// Face `face` of the collection in `bytes`, by its index in the `ttcf`
+    /// header, or the one face of any other program as face 0; a variable
+    /// face at `instance`, whose static instance is what a line is shaped
+    /// against and a document embeds. A coordinate on an axis the face does
+    /// not have is ignored.
+    ///
+    /// # Errors
+    ///
+    /// [`TextFont::new`]'s; [`TextFontError::NoSuchFace`] for an index past
+    /// the faces; and [`TextFontError::Instance`] for a named instance the
+    /// face does not have, or variation tables that give none.
+    pub fn at(
+        bytes: Vec<u8>,
+        face: u32,
+        instance: &FontInstance,
+    ) -> Result<TextFont, TextFontError> {
+        let bytes = unpacked(bytes)
+            .map_err(|error| match error {
+                FontMetricsError::Container => TextFontError::Container,
+                _ => TextFontError::NotAFont,
+            })?
+            .program;
+        let faces = Sfnt::faces(&bytes);
+        if face != 0 && face >= faces.max(1) {
+            return Err(TextFontError::NoSuchFace {
+                faces: faces.max(1),
+            });
+        }
+        let program = if bytes.get(..4) == Some(b"ttcf") {
+            Sfnt::parse_face(&bytes, face)
+                .and_then(|member| member.write_face())
+                .ok_or(TextFontError::NotAFont)?
+        } else {
+            bytes
+        };
+        let Some(sfnt) = Sfnt::parse(&program) else {
+            let outlines_alone = Cff::parse(&program).is_some() || Type1::parse(&program).is_some();
+            return Err(if outlines_alone {
+                TextFontError::NotOpenType
+            } else {
+                TextFontError::NotAFont
+            });
+        };
+        let holds = |tag: u32| sfnt.table(tag).is_some();
+        let embeds = holds(TAG_GLYF) || holds(TAG_CFF);
+        if !embeds && !holds(TAG_CFF2) {
+            return Err(TextFontError::NoOutlines);
+        }
+        // No document embeds `CFF2` outlines (9.9 Table 126): a face with no
+        // others is embedded as an instance too, whose outlines are `CFF `.
+        let (program, coordinates) =
+            if holds(TAG_FVAR) || !embeds || matches!(instance, FontInstance::Named(_)) {
+                let made =
+                    shaping::at_instance(&program, instance).ok_or(TextFontError::Instance)?;
+                (made.program, made.coordinates)
+            } else {
+                (program, Vec::new())
+            };
+        Face::read(program, coordinates).map(|face| TextFont {
+            face: Arc::new(face),
+        })
+    }
+
+    /// The name the font is embedded under: its PostScript name, or one made
+    /// of its family's where it states none.
+    #[must_use]
+    pub fn name(&self) -> Cow<'_, str> {
+        String::from_utf8_lossy(&self.face.base_font)
+    }
+
+    /// How far the font reaches above the baseline, in ems: `hhea`'s
+    /// ascender, else `OS/2`'s.
+    #[must_use]
+    pub fn ascent(&self) -> f64 {
+        self.face.ascent
+    }
+
+    /// How far it reaches below the baseline, in ems, as a positive number.
+    #[must_use]
+    pub fn descent(&self) -> f64 {
+        self.face.descent
+    }
+
+    /// The gap the font asks for between two lines, in ems: `hhea`'s
+    /// `lineGap`.
+    #[must_use]
+    pub fn line_gap(&self) -> f64 {
+        self.face.gap
+    }
+
+    /// Whether the font has a glyph for every character of `text`, a
+    /// character that is drawn as nothing (`Default_Ignorable_Code_Point`)
+    /// aside.
+    #[must_use]
+    pub fn covers(&self, text: &str) -> bool {
+        Sfnt::parse(&self.face.program).is_some_and(|sfnt| {
+            let mut from = 0usize;
+            grapheme::boundaries(text).into_iter().all(|to| {
+                let cluster = text.get(from..to).unwrap_or("");
+                from = to;
+                covers_cluster(&sfnt, cluster)
+            })
+        })
+    }
+}
+
+impl Face {
+    /// `program`, an sfnt with outlines a document embeds, and what it states
+    /// of itself.
+    fn read(program: Vec<u8>, coordinates: Vec<i16>) -> Result<Face, TextFontError> {
+        let sfnt = Sfnt::parse(&program).ok_or(TextFontError::NotAFont)?;
+        let facts = tinker_pdf_font::face_facts(&program).unwrap_or_default();
+        let em = |thousandths: Option<f64>| {
+            thousandths
+                .map(|value| value / 1000.0)
+                .filter(|value| value.is_finite())
+        };
+        let gap = sfnt
+            .table(TAG_HHEA)
+            .and_then(|hhea| hhea.get(8..10))
+            .map_or(0.0, |bytes| {
+                f64::from(i16::from_be_bytes([bytes[0], bytes[1]]))
+                    / f64::from(sfnt.units_per_em.max(1))
+            });
+        let base_font = facts
+            .postscript_name
+            .map(String::into_bytes)
+            .unwrap_or_else(|| name_from_family(&sfnt));
+        let ascent = em(facts.ascent).unwrap_or(PLAIN_ASCENT).max(0.0);
+        let descent = em(facts.descent).map_or(PLAIN_DESCENT, |depth| (-depth).max(0.0));
+        Ok(Face {
+            program: program.into(),
+            coordinates,
+            plans: Plans::new(),
+            base_font,
+            ascent,
+            descent,
+            gap: gap.max(0.0),
+        })
+    }
+
+    /// A shaper over `sfnt`, this face's program read, at `size` points.
+    fn shaper<'a>(&'a self, sfnt: &'a Sfnt<'a>, size: f64) -> Shaper<'a> {
+        let shaper = Shaper::new(sfnt).with_plans(&self.plans);
+        let shaper = if self.coordinates.is_empty() {
+            shaper
+        } else {
+            shaper.with_coordinates(&self.coordinates)
+        };
+        shaping::at_size(shaper, size)
+    }
+}
+
+/// A `/BaseFont` for a face that states no PostScript name: its family's
+/// letters, digits and hyphens, as 9.6.3 has a reader make one by removing
+/// the spaces, or `Font` where that leaves none.
+fn name_from_family(sfnt: &Sfnt<'_>) -> Vec<u8> {
+    let family = sfnt.name(16).or_else(|| sfnt.name(1)).unwrap_or_default();
+    let name: Vec<u8> = family
+        .bytes()
+        .filter(|byte| byte.is_ascii_alphanumeric() || *byte == b'-')
+        .take(63)
+        .collect();
+    if name.is_empty() {
+        b"Font".to_vec()
+    } else {
+        name
+    }
+}
+
+/// Whether `sfnt` draws `cluster`, one grapheme cluster: each character of it
+/// that is drawn at all has a glyph, or the character canonically equivalent
+/// to the whole has, which the shaper maps such a cluster to.
+fn covers_cluster(sfnt: &Sfnt<'_>, cluster: &str) -> bool {
+    let has = |c: char| sfnt.glyph_for_char(c).is_some_and(|glyph| glyph != 0);
+    cluster.chars().all(|c| default_ignorable(c) || has(c)) || {
+        let whole: Vec<char> = cluster.chars().collect();
+        whole.len() > 1 && canonical_composite(&whole).is_some_and(has)
+    }
+}
+
+/// What text is set in: its fonts, its size and its direction.
+#[derive(Clone, Debug)]
+#[non_exhaustive]
+pub struct TextStyle {
+    /// The fonts, the first choice first: each grapheme cluster is set in the
+    /// first that has it.
+    pub fonts: Vec<TextFont>,
+    /// The size, in points.
+    pub size: f64,
+    /// The direction of a paragraph: which side it starts at and what UAX #9
+    /// resolves its embedding levels from. [`BaseDirection::Auto`], the first
+    /// strong character's, unless it is set.
+    pub direction: BaseDirection,
+}
+
+impl TextStyle {
+    /// Text in `font` at `size` points.
+    #[must_use]
+    pub fn new(font: &TextFont, size: f64) -> TextStyle {
+        TextStyle {
+            fonts: vec![font.clone()],
+            size,
+            direction: BaseDirection::Auto,
+        }
+    }
+
+    /// The same, with `font` for what no font before it has.
+    #[must_use]
+    pub fn or(mut self, font: &TextFont) -> TextStyle {
+        self.fonts.push(font.clone());
+        self
+    }
+
+    /// The same, with every paragraph's direction `direction`.
+    #[must_use]
+    pub fn with_direction(mut self, direction: BaseDirection) -> TextStyle {
+        self.direction = direction;
+        self
+    }
+
+    /// `text` set on one line: shaped and measured, and drawn by
+    /// [`Line::draw`]. A line has no tab stops and does not break, so a tab
+    /// and each line or paragraph separator is set as a space.
+    #[must_use]
+    pub fn line(&self, text: &str) -> Line {
+        let text = on_one_line(text);
+        let sfnts = self.sfnts();
+        Runs::of(self, &sfnts, &text).line(0..text.len())
+    }
+
+    /// Each font's program, read.
+    fn sfnts(&self) -> Vec<Option<Sfnt<'_>>> {
+        self.fonts
+            .iter()
+            .map(|font| Sfnt::parse(&font.face.program))
+            .collect()
+    }
+}
+
+/// `text` with each tab and each line or paragraph separator, CR LF as one,
+/// a space.
+fn on_one_line(text: &str) -> Cow<'_, str> {
+    let ends = |c: char| {
+        matches!(
+            c,
+            '\t'..='\r' | '\u{1C}'..='\u{1F}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    };
+    if !text.contains(ends) {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    let mut after_return = false;
+    for c in text.chars() {
+        if !(c == '\n' && after_return) {
+            out.push(if ends(c) { ' ' } else { c });
+        }
+        after_return = c == '\r';
+    }
+    Cow::Owned(out)
+}
+
+/// One paragraph cut into runs of one script, one embedding level and one
+/// font, each line of which is shaped from them.
+struct Runs<'a> {
+    style: &'a TextStyle,
+    sfnts: &'a [Option<Sfnt<'a>>],
+    text: &'a str,
+    paragraph: Paragraph,
+    /// The runs, in logical order, and the font each is set in, by its place
+    /// in the style's.
+    runs: Vec<(Run, usize)>,
+}
+
+impl<'a> Runs<'a> {
+    /// `text`, one paragraph with no separator in it, cut for `style`, whose
+    /// fonts' programs `sfnts` are.
+    fn of(style: &'a TextStyle, sfnts: &'a [Option<Sfnt<'a>>], text: &'a str) -> Runs<'a> {
+        let paragraph = Paragraph::new(text, style.direction);
+        let fonts = font_runs(sfnts, text);
+        let mut runs = Vec::new();
+        let mut font = fonts.iter().peekable();
+        for item in itemize(text, &paragraph) {
+            let mut at = item.text.start;
+            while at < item.text.end {
+                while font.next_if(|(range, _)| range.end <= at).is_some() {}
+                let (end, index) = font.peek().map_or((item.text.end, 0), |(range, index)| {
+                    (range.end.min(item.text.end), *index)
+                });
+                runs.push((
+                    Run {
+                        text: at..end,
+                        ..item.clone()
+                    },
+                    index,
+                ));
+                at = end;
+            }
+        }
+        Runs {
+            style,
+            sfnts,
+            text,
+            paragraph,
+            runs,
+        }
+    }
+
+    /// Where the white space and the isolate characters that end the line
+    /// `range` start, which rule L1 sets at the paragraph's own level,
+    /// whatever level they resolved to. A character rule X9 removes neither
+    /// begins them nor ends them: a joiner after the line's last letter is
+    /// that letter's.
+    fn line_end(&self, range: &Range<usize>) -> usize {
+        let mut end = range.end;
+        for (at, c) in self
+            .text
+            .get(range.clone())
+            .unwrap_or("")
+            .char_indices()
+            .rev()
+        {
+            match bidi_class(c) {
+                BidiClass::WS
+                | BidiClass::S
+                | BidiClass::B
+                | BidiClass::FSI
+                | BidiClass::LRI
+                | BidiClass::RLI
+                | BidiClass::PDI => end = range.start + at,
+                class if class.is_removed_by_x9() => {}
+                _ => break,
+            }
+        }
+        end
+    }
+
+    /// The line `range` of the paragraph, its runs shaped with the text
+    /// either side of each in view and laid in visual order.
+    fn line(&self, range: Range<usize>) -> Line {
+        let end = self.line_end(&range);
+        let base = self.paragraph.base_level();
+        let mut cut: Vec<(Run, usize)> = Vec::new();
+        for (run, font) in &self.runs {
+            let from = run.text.start.max(range.start);
+            let to = run.text.end.min(range.end);
+            // The run whole where L1 leaves it at its level, and otherwise its
+            // text and the white space after it.
+            let split = if run.level == base { to } else { to.min(end) };
+            for (piece, level) in [(from..split, run.level), (from.max(split)..to, base)] {
+                if piece.start < piece.end {
+                    cut.push((
+                        Run {
+                            text: piece,
+                            level,
+                            ..run.clone()
+                        },
+                        *font,
+                    ));
+                }
+            }
+        }
+        let levels: Vec<Level> = cut.iter().map(|(run, _)| run.level).collect();
+        let mut line = Line::empty(self.style, self.text.get(range).unwrap_or(""));
+        for index in reorder(&levels) {
+            let Some((run, font)) = cut.get(index) else {
+                continue;
+            };
+            let (Some(face), Some(Some(sfnt))) =
+                (self.style.fonts.get(*font), self.sfnts.get(*font))
+            else {
+                continue;
+            };
+            let shaped = face
+                .face
+                .shaper(sfnt, self.style.size)
+                .shape(self.text, run);
+            let mut placed = Vec::new();
+            shaping::place_as_drawn(
+                self.text,
+                &shaped,
+                self.style.size,
+                &mut line.width,
+                &mut placed,
+            );
+            line.add(face, placed);
+        }
+        line
+    }
+}
+
+/// `text` cut where the font its clusters are set in changes: each grapheme
+/// cluster's the first of `sfnts` that draws it. One that is drawn as nothing
+/// takes the font of the one before it, and one no font draws the first.
+fn font_runs(sfnts: &[Option<Sfnt<'_>>], text: &str) -> Vec<(Range<usize>, usize)> {
+    let mut out: Vec<(Range<usize>, usize)> = Vec::new();
+    let mut from = 0usize;
+    for to in grapheme::boundaries(text) {
+        let cluster = text.get(from..to).unwrap_or("");
+        let font = if cluster.chars().all(default_ignorable) {
+            out.last().map(|(_, font)| *font)
+        } else {
+            sfnts.iter().position(|sfnt| {
+                sfnt.as_ref()
+                    .is_some_and(|sfnt| covers_cluster(sfnt, cluster))
+            })
+        }
+        .unwrap_or(0);
+        match out.last_mut() {
+            Some((range, last)) if *last == font => range.end = to,
+            _ => out.push((from..to, font)),
+        }
+        from = to;
+    }
+    out
+}
+
+/// One line of text, shaped, measured and ready to draw.
+#[derive(Clone, Debug)]
+pub struct Line {
+    /// The text as it was set, which is what the page says the line reads.
+    text: String,
+    /// The line's glyphs in the order they are drawn, left to right, cut
+    /// where the font changes, each placed from the line's own origin.
+    segments: Vec<Segment>,
+    size: f64,
+    width: f64,
+    ascent: f64,
+    descent: f64,
+    missing: Vec<char>,
+}
+
+/// The glyphs of a line that one font draws in one go.
+#[derive(Clone, Debug)]
+struct Segment {
+    font: TextFont,
+    glyphs: Vec<Placed>,
+}
+
+impl Line {
+    /// A line of `text` in `style` with nothing in it yet: as high as its
+    /// first font is.
+    fn empty(style: &TextStyle, text: &str) -> Line {
+        let (ascent, descent) = style
+            .fonts
+            .first()
+            .map_or((0.0, 0.0), |font| (font.ascent(), font.descent()));
+        Line {
+            text: text.to_owned(),
+            segments: Vec::new(),
+            size: style.size,
+            width: 0.0,
+            ascent: ascent * style.size,
+            descent: descent * style.size,
+            missing: Vec::new(),
+        }
+    }
+
+    /// Adds the glyphs of a run in `font`, already placed along the line.
+    fn add(&mut self, font: &TextFont, glyphs: Vec<Placed>) {
+        if glyphs.is_empty() {
+            return;
+        }
+        for glyph in glyphs
+            .iter()
+            .filter(|glyph| glyph.id == 0 && !glyph.inserted)
+        {
+            for c in glyph.text.chars().filter(|c| !default_ignorable(*c)) {
+                if !self.missing.contains(&c) {
+                    self.missing.push(c);
+                }
+            }
+        }
+        self.ascent = self.ascent.max(font.ascent() * self.size);
+        self.descent = self.descent.max(font.descent() * self.size);
+        match self.segments.last_mut() {
+            Some(last) if Arc::ptr_eq(&last.font.face, &font.face) => last.glyphs.extend(glyphs),
+            _ => self.segments.push(Segment {
+                font: font.clone(),
+                glyphs,
+            }),
+        }
+    }
+
+    /// The text the line sets, and reads as: what was typed, a tab or a
+    /// separator in it the space it is set as.
+    #[must_use]
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    /// How long the line is, in points: the advances of its glyphs, white
+    /// space at its ends included.
+    #[must_use]
+    pub fn width(&self) -> f64 {
+        self.width
+    }
+
+    /// How far above the baseline the line reaches, in points: the most any
+    /// of its fonts does, whatever its letters.
+    #[must_use]
+    pub fn ascent(&self) -> f64 {
+        self.ascent
+    }
+
+    /// How far below the baseline it reaches, in points, as a positive
+    /// number.
+    #[must_use]
+    pub fn descent(&self) -> f64 {
+        self.descent
+    }
+
+    /// The characters none of the style's fonts has a glyph for, each once,
+    /// in the order they are drawn: each is drawn as its font's `.notdef`
+    /// glyph.
+    #[must_use]
+    pub fn missing(&self) -> &[char] {
+        &self.missing
+    }
+
+    /// Draws the line on a page being built, in the page's fill colour,
+    /// `matrix` 9.4.2's text matrix: where its baseline starts, and how it is
+    /// turned or scaled. A page's open structure element holds it.
+    ///
+    /// Returns false, drawing nothing, for a matrix or a size that is no
+    /// number a content stream can carry, a page of another builder, and a
+    /// font the builder refuses (`DocumentBuilder::text_font`). A line of no
+    /// glyphs is drawn as nothing.
+    pub fn draw(
+        &self,
+        builder: &mut DocumentBuilder,
+        page: &mut PageBuilder,
+        matrix: [f64; 6],
+    ) -> bool {
+        let mut content = Vec::new();
+        self.write(builder, &mut content, matrix)
+            && (content.is_empty() || builder.draw_on(page, &content))
+    }
+
+    /// Writes the line into a content stream the caller assembles, as
+    /// [`Line::draw`] draws it on a page: one a form, or a page begun after
+    /// it, shows.
+    ///
+    /// Returns false, writing nothing, as [`Line::draw`] does.
+    pub fn write(
+        &self,
+        builder: &mut DocumentBuilder,
+        out: &mut Vec<u8>,
+        matrix: [f64; 6],
+    ) -> bool {
+        // Refused before a font is registered for it.
+        let drawable = self.size.is_finite() && self.size > 0.0;
+        if !self.segments.is_empty() && !(drawable && matrix.iter().all(|value| value.is_finite()))
+        {
+            return false;
+        }
+        let mut written = Vec::new();
+        let mut reads = Reads::default();
+        for segment in &self.segments {
+            let face = &segment.font.face;
+            let Some(resource) = builder.text_font(&face.base_font, &face.program) else {
+                return false;
+            };
+            if !shaping::draw(
+                builder,
+                &mut written,
+                &resource,
+                self.size,
+                matrix,
+                &segment.glyphs,
+                false,
+            ) {
+                return false;
+            }
+            reads.learn(builder, &resource, &segment.glyphs);
+        }
+        if written.is_empty() || reads.line(&written) == self.text {
+            out.extend_from_slice(&written);
+        } else {
+            builder.write_stated(out, &self.text, &written);
+        }
+        true
+    }
+}
+
+/// How the finished document gives back the codes a line is drawn with: the
+/// text and the width of each, by the resource it is shown in.
+#[derive(Default)]
+struct Reads {
+    fonts: BTreeMap<Vec<u8>, BTreeMap<u32, (String, f64)>>,
+}
+
+impl Reads {
+    /// Learns what `glyphs`, drawn in the composite font `resource`, read as.
+    fn learn(&mut self, builder: &DocumentBuilder, resource: &[u8], glyphs: &[Placed]) {
+        let mut ids: Vec<u16> = glyphs.iter().map(|glyph| glyph.id).collect();
+        ids.sort_unstable();
+        ids.dedup();
+        let codes = self.fonts.entry(resource.to_vec()).or_default();
+        for reading in builder.glyph_readings(resource, &ids).into_iter().flatten() {
+            codes.insert(u32::from(reading.code), (reading.text, reading.width));
+        }
+    }
+
+    /// What a reader of the page reads off `content`, one line's operators,
+    /// each line it makes of them on a line of its own.
+    fn line(&self, content: &[u8]) -> String {
+        let mut device = TextDevice::new();
+        interpret(content, Matrix::IDENTITY, &mut device, self);
+        let mut page = device.finish();
+        crate::text_order::into_logical_order(&mut page, None);
+        let mut text = page.plain_text();
+        if text.ends_with('\n') {
+            text.pop();
+        }
+        text
+    }
+}
+
+impl FontSource for Reads {
+    fn decode(&self, font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
+        let codes = self.fonts.get(font);
+        bytes
+            .chunks_exact(2)
+            .map(|pair| {
+                let code = pair
+                    .iter()
+                    .fold(0, |code, byte| code << 8 | u32::from(*byte));
+                let (text, width) = codes
+                    .and_then(|codes| codes.get(&code))
+                    .cloned()
+                    .unwrap_or((String::new(), 1000.0));
+                (code, text, width)
+            })
+            .collect()
+    }
+
+    /// 9.7.4.3's defaults, which no line asks for: none is vertical.
+    fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
+        (500.0, 880.0, -1000.0)
+    }
+
+    fn font_id(&self, font: &[u8]) -> u64 {
+        self.fonts
+            .keys()
+            .position(|held| held == font)
+            .map_or(0, |at| at as u64 + 1)
+    }
+}
+
+/// Text set on the pages a [`DocumentBuilder`] builds, in one call.
+///
+/// A trait, because the builder's own crate sees no shaper (ruling 8,
+/// `docs/architecture.md`): the join of the two is this facade, as it is for
+/// [`crate::FromHtml`].
+pub trait SetText {
+    /// Sets `text` on one line of `page`, its baseline starting at `(x, y)`:
+    /// shaped in `style`'s fonts, each embedded and subset, and read back as
+    /// typed (`crate::shaping`'s rules). What was set, for its width and the
+    /// characters no font had; `None`, drawing nothing, where [`Line::draw`]
+    /// refuses.
+    fn set_text(
+        &mut self,
+        page: &mut PageBuilder,
+        style: &TextStyle,
+        x: f64,
+        y: f64,
+        text: &str,
+    ) -> Option<Line>;
+}
+
+impl SetText for DocumentBuilder {
+    fn set_text(
+        &mut self,
+        page: &mut PageBuilder,
+        style: &TextStyle,
+        x: f64,
+        y: f64,
+        text: &str,
+    ) -> Option<Line> {
+        let line = style.line(text);
+        line.draw(self, page, [1.0, 0.0, 0.0, 1.0, x, y])
+            .then_some(line)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// **A line has no separators and no tabs**: each is a space, CR LF one.
+    #[test]
+    fn a_separator_on_one_line_is_a_space() {
+        assert_eq!(
+            on_one_line("a\tb\r\nc\n\nd\u{2028}e\u{2029}f\r"),
+            "a b c  d e f "
+        );
+        assert!(matches!(on_one_line("plain"), Cow::Borrowed("plain")));
+    }
+
+    /// Bytes that are no font, and programs with no way to shape or embed
+    /// text, are told apart.
+    #[test]
+    fn bytes_that_set_no_text_are_refused_by_name() {
+        assert_eq!(
+            TextFont::new(b"not a font".to_vec()).err(),
+            Some(TextFontError::NotAFont)
+        );
+        assert_eq!(
+            TextFont::new(Vec::new()).err(),
+            Some(TextFontError::NotAFont)
+        );
+    }
+}

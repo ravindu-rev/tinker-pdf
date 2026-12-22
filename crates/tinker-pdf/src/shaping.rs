@@ -98,7 +98,7 @@ use tinker_pdf_font::Sfnt;
 use tinker_pdf_shape::bidi::{reorder, BaseDirection, Paragraph};
 use tinker_pdf_shape::shape::itemize;
 use tinker_pdf_shape::unicode::{bidi_class, default_ignorable, BidiClass};
-use tinker_pdf_shape::{ShapedRun, Shaper};
+use tinker_pdf_shape::{ShapedGlyph, ShapedRun, Shaper};
 
 /// One glyph of a shaped run, ready to be written.
 ///
@@ -237,6 +237,37 @@ pub fn place(text: &str, run: &ShapedRun, size: f64) -> Vec<Placed> {
     out
 }
 
+/// [`place`], in the order a line draws the run: a backward run's glyphs from
+/// its last cluster to its first, each from `pen` on, which is left where the
+/// run ends, and added to `placed`.
+///
+/// A glyph's text is still worked out in logical order, because that is the
+/// order clusters are monotonic in; only the drawing is reversed.
+pub(crate) fn place_as_drawn(
+    text: &str,
+    run: &ShapedRun,
+    size: f64,
+    pen: &mut f64,
+    placed: &mut Vec<Placed>,
+) {
+    let units = f64::from(run.units_per_em().max(1));
+    let scale = |value: i32| f64::from(value) * size / units;
+    let mut drawn: Vec<(Placed, &ShapedGlyph)> = place(text, run, size)
+        .into_iter()
+        .zip(run.glyphs())
+        .collect();
+    if !run.direction().is_forward() {
+        drawn.reverse();
+    }
+    for (slot, glyph) in drawn {
+        placed.push(Placed {
+            x: *pen + scale(glyph.x_offset),
+            ..slot
+        });
+        *pen += scale(glyph.x_advance);
+    }
+}
+
 /// What to shape, against what, and where to put it.
 ///
 /// A struct rather than six positional arguments, for the reason the fixture
@@ -365,38 +396,13 @@ pub fn write_run(builder: &mut DocumentBuilder, out: &mut Vec<u8>, run: &Run<'_>
     let levels: Vec<_> = items.iter().map(|item| item.level).collect();
     let mut placed: Vec<Placed> = Vec::new();
     // One pen across the whole line, advancing in **draw** order: L2 over the
-    // runs, and a backward run's glyphs walked from the end. A glyph's text is
-    // still worked out in logical order by `place`, because that is the order
-    // clusters are monotonic in; only the drawing is reversed.
+    // runs, and a backward run's glyphs walked from the end.
     let mut pen = 0.0f64;
     for index in reorder(&levels) {
         let Some(item) = items.get(index) else {
             continue;
         };
-        let run = shaper.shape(text, item);
-        let units = f64::from(run.units_per_em().max(1));
-        let scale = |value: i32| f64::from(value) * size / units;
-        let logical = place(text, &run, size);
-        let glyphs = run.glyphs();
-        let order: Vec<usize> = if run.direction().is_forward() {
-            (0..glyphs.len()).collect()
-        } else {
-            (0..glyphs.len()).rev().collect()
-        };
-        for at in order {
-            let (Some(glyph), Some(slot)) = (glyphs.get(at), logical.get(at)) else {
-                continue;
-            };
-            placed.push(Placed {
-                id: slot.id,
-                text: slot.text.clone(),
-                x: pen + scale(glyph.x_offset),
-                rise: slot.rise,
-                inserted: slot.inserted,
-                cluster: slot.cluster,
-            });
-            pen += scale(glyph.x_advance);
-        }
+        place_as_drawn(text, &shaper.shape(text, item), size, &mut pen, &mut placed);
     }
     if placed.is_empty() {
         return false;

@@ -2634,7 +2634,10 @@ What it does:
   `a_zero_width_joiner_extracts_as_typed` and
   `marks_drawn_out_of_typed_order_extract_as_typed`; `epub_shaped.rs`'s
   `a_joining_book_whose_face_shares_its_forms_extracts_as_typed`). The EPUB
-  painter draws through the same writer. `shaping::at_instance` writes a variable face's static instance at
+  painter draws through the same writer, and so does `tinker_pdf::typeset`,
+  which sets a string a caller hands it in the fonts the caller names, and
+  holds each line to its text besides ([creation](creation.md), *Shaped
+  text*). `shaping::at_instance` writes a variable face's static instance at
   a `FontInstance` — the program `add_cid_font_at` embeds there — with its
   normalised coordinates, and a run in it shaped at them is kerned and
   advanced as the instance is drawn, whether the caller registers that

@@ -112,6 +112,7 @@ mod text_index;
 mod text_model;
 mod text_order;
 pub mod three_d;
+pub mod typeset;
 mod vector;
 pub mod verdict;
 mod word_boxes;
@@ -325,8 +326,8 @@ pub use tinker_pdf_cos::{
 };
 pub use tinker_pdf_cos::{
     BlendMode, CieSpace, ColourGlyph, DeviceSpace, ExtGState, FormXObject, Function, Glyph,
-    MaskKind, PieceText, PlacedGlyph, Shading, ShadingPattern, StateMask, StatedGlyphs, TextPiece,
-    TilingPattern, TilingType, TransparencyGroup,
+    GlyphReading, MaskKind, PieceText, PlacedGlyph, Shading, ShadingPattern, StateMask,
+    StatedGlyphs, TextPiece, TilingPattern, TilingType, TransparencyGroup,
 };
 /// Streaming open: where a document's bytes come from when they are not all
 /// in hand (`docs/design/streaming-open.md`).
