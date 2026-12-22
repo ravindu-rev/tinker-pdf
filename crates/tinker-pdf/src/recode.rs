@@ -45,8 +45,8 @@
 //!   deflate, ITU-T T.6 (`/CCITTFaxDecode` with `/K -1`), or a T.88 generic
 //!   region (`/JBIG2Decode`, an embedded stream of three segments). All three
 //!   are lossless, so the samples come back bit for bit, and none is ever
-//!   downsampled — a box filter makes grey of black and white, which a
-//!   one-bit image cannot hold.
+//!   downsampled — a mean of black and white is grey, which a one-bit image
+//!   cannot hold.
 //! - **Continuous**: everything else, coded as [`ContinuousCodec`] says:
 //!   deflate, lossless at any depth, or JPEG (T.81) with **the caller's
 //!   quantisation tables**, their own or a [`JpegPreset`]'s, which needs eight
@@ -60,17 +60,19 @@
 //! than a picture, and is coded losslessly whatever the continuous codec: a
 //! quantiser's ringing on an edge of alpha is a halo around the edge.
 //!
-//! **Downsampling** ([`ImageRecoding::max_ppi`]) is an integer box filter,
-//! one whole factor per axis, chosen so that **no placement of the image is
-//! finer than the caller's number on either axis**: a placement whose
+//! **Downsampling** ([`ImageRecoding::max_ppi`]) leaves **no placement of the
+//! image finer than the caller's number on either axis**: a placement whose
 //! transform maps the unit square's `x` axis to a vector `L` units of default
 //! user space long — `√(a² + b²)`, measured as `Page::images` measures a
 //! placement's resolution (`images::placement_axes`) — on a page whose
 //! `/UserUnit` is `u` shows `Width` samples over `L · u / 72` inches
-//! (7.7.3.3), so the factor is `ceil(finest ppi / max_ppi)`, a resolution on
-//! the paper whatever the page's unit. Each output sample is the mean of its
-//! block, rounded half up, and a partial block at the right or bottom edge is
-//! the mean of the samples it has. Only an eight-bit, non-indexed image is
+//! (7.7.3.3), a resolution on the paper whatever the page's unit. An image
+//! finer than that is brought down by the filter the caller names
+//! ([`Resampling`], `crate::resample`): by the box filter unless they do, one
+//! whole factor per axis, `ceil(finest ppi / max_ppi)`, each sample the mean of
+//! its block; or by the average or the bicubic, to the most samples that size
+//! holds at that resolution. One no finer than [`ImageRecoding::threshold_ppi`]
+//! on either axis is left as it is. Only an eight-bit, non-indexed image is
 //! resampled.
 //!
 //! **The result is kept only if it is smaller** than the stream the file
@@ -149,6 +151,7 @@ use tinker_pdf_cos::{
 pub use tinker_pdf_filters::{JpegHuffman, JpegPreset, JpegProcess};
 
 use crate::images::{ImageOpacity, ImageSpace, SampleCodec};
+use crate::resample::{self, Filter, Raster};
 use crate::resources::{CellWalk, Operation, PageResources};
 use crate::samples::{ImageSamples, SampleRefusal};
 use crate::Parallelism;
@@ -183,6 +186,37 @@ pub struct ImageRecoding {
     /// placement of a continuous image is left at; `None` resamples nothing.
     /// A value that is not a finite positive number resamples nothing either.
     pub max_ppi: Option<f64>,
+    /// How an image is brought to that resolution, by [`Resampling::Box`]
+    /// unless named.
+    pub resampling: Resampling,
+    /// What resolution, in pixels per inch, a continuous image has to be finer
+    /// than on one axis or the other, where it is placed finest, to be
+    /// resampled at all; `None` asks no more than [`ImageRecoding::max_ppi`]
+    /// does. One above that leaves alone the images a resample would soften
+    /// and hardly shrink.
+    pub threshold_ppi: Option<f64>,
+}
+
+/// How an image is brought to the resolution [`ImageRecoding::max_ppi`] asks
+/// for. Each new sample is a weighted mean of the old ones about it, a
+/// component at a time, computed in integers and rounded once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Resampling {
+    /// The mean of a block of whole samples, the same block at every sample:
+    /// the least whole factor on each axis that is no finer than asked, which
+    /// can leave an image at little more than half of that.
+    #[default]
+    Box,
+    /// The mean of the area a new sample covers, the old samples at its edges
+    /// weighing by the part of them inside: the resolution asked for, to the
+    /// whole sample below it.
+    Average,
+    /// The same size, the old samples weighed by Keys' cubic convolution
+    /// kernel (`a` = −1/2) as wide as the new samples are: sharper than a
+    /// mean, and an edge comes out with a little overshoot, held to what a
+    /// sample can be.
+    Bicubic,
 }
 
 impl ImageRecoding {
@@ -195,6 +229,8 @@ impl ImageRecoding {
             jpeg_huffman: JpegHuffman::default(),
             bilevel,
             max_ppi: None,
+            resampling: Resampling::default(),
+            threshold_ppi: None,
         }
     }
 
@@ -216,6 +252,21 @@ impl ImageRecoding {
     #[must_use]
     pub fn with_max_ppi(mut self, ppi: f64) -> ImageRecoding {
         self.max_ppi = Some(ppi);
+        self
+    }
+
+    /// The same, an image brought to that resolution by `resampling`.
+    #[must_use]
+    pub fn with_resampling(mut self, resampling: Resampling) -> ImageRecoding {
+        self.resampling = resampling;
+        self
+    }
+
+    /// The same, an image left at its own where no placement is finer than
+    /// `ppi`.
+    #[must_use]
+    pub fn with_threshold_ppi(mut self, ppi: f64) -> ImageRecoding {
+        self.threshold_ppi = Some(ppi);
         self
     }
 }
@@ -372,7 +423,7 @@ pub enum UntouchedImageReason {
         /// How many.
         count: u8,
     },
-    /// One bit: a box filter would make grey.
+    /// One bit: a mean of black and white is grey.
     Bilevel,
     /// No page and no annotation's normal appearance draws it, itself or
     /// through a form, a pattern, a glyph or a soft mask, so there is no
@@ -429,7 +480,7 @@ impl core::fmt::Display for UntouchedImageReason {
             UntouchedImageReason::Components { count } => {
                 write!(f, "{count} components, and a JPEG codes one or three")
             }
-            UntouchedImageReason::Bilevel => f.write_str("one bit: a box filter makes grey"),
+            UntouchedImageReason::Bilevel => f.write_str("one bit: resampling makes grey"),
             UntouchedImageReason::Unplaced => f.write_str("no page and no appearance draws it"),
             UntouchedImageReason::NotSmaller => f.write_str("the new coding was no smaller"),
             UntouchedImageReason::Encoder(why) => write!(f, "the encoder refused: {why}"),
@@ -1472,18 +1523,60 @@ impl Layout {
 /// What the pass does to an image.
 struct Plan {
     target: Target,
-    /// The whole factor per axis its samples are averaged by.
-    factors: (u32, u32),
+    /// What its samples are brought down to first, where they are.
+    resize: Option<Resize>,
     /// Why the resolution asked for was not given to it.
     resolution_kept: Option<UntouchedImageReason>,
+}
+
+/// What a resample makes of an image.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Resize {
+    /// The mean of each block of so many samples by so many rows.
+    Blocks(u32, u32),
+    /// So many samples by so many rows, by this filter.
+    Fitted(u32, u32, Filter),
+}
+
+impl Resize {
+    /// What leaves no placement of an image drawn at `placed` finer than
+    /// `max_ppi`: nothing, where none is, or where none is finer than the
+    /// threshold.
+    fn of(
+        recoding: &ImageRecoding,
+        layout: &Layout,
+        placed: Shortest,
+        max_ppi: f64,
+    ) -> Option<Resize> {
+        if let Some(threshold) = recoding.threshold_ppi {
+            // To a part in 10^9, as [`reduction`] reads a ratio: 300 ppi is no
+            // finer than 300 for a last ulp.
+            let finer = |ppi: f64| ppi - ppi * 1e-9 > threshold;
+            let (x, y) = finest(layout, placed);
+            if !finer(x) && !finer(y) {
+                return None;
+            }
+        }
+        let filter = match recoding.resampling {
+            Resampling::Box => {
+                let (fx, fy) = reduction(layout, placed, max_ppi);
+                return ((fx, fy) != (1, 1)).then_some(Resize::Blocks(fx, fy));
+            }
+            Resampling::Average => Filter::Area,
+            Resampling::Bicubic => Filter::Cubic,
+        };
+        let (width, height) = fitted_size(layout, placed, max_ppi);
+        let fewer = (width, height) != (layout.width, layout.height);
+        fewer.then_some(Resize::Fitted(width, height, filter))
+    }
 }
 
 /// What the recoding does to an image whose samples are as `layout` says, or
 /// why it does nothing.
 fn plan(pass: &Pass<'_>, job: &Job<'_>, layout: &Layout) -> Result<Plan, UntouchedImageReason> {
-    // The resolution: a factor per axis, or why there is none.
+    // The resolution, or why it is kept.
     let mut resolution_kept = None;
-    let mut factors = (1u32, 1u32);
+    let mut resize = None;
     if let Some(max_ppi) = pass.max_ppi {
         let refusal = if layout.bilevel() {
             Some(UntouchedImageReason::Bilevel)
@@ -1503,10 +1596,11 @@ fn plan(pass: &Pass<'_>, job: &Job<'_>, layout: &Layout) -> Result<Plan, Untouch
         match (refusal, job.placed) {
             (Some(reason), _) => resolution_kept = Some(reason),
             (None, None) => resolution_kept = Some(UntouchedImageReason::Unplaced),
-            (None, Some(placed)) => factors = reduction(layout, placed, max_ppi),
+            (None, Some(placed)) => {
+                resize = Resize::of(pass.recoding, layout, placed, max_ppi);
+            }
         }
     }
-    let resampled = factors != (1, 1);
 
     // The coding.
     let target = if layout.bilevel() {
@@ -1518,7 +1612,7 @@ fn plan(pass: &Pass<'_>, job: &Job<'_>, layout: &Layout) -> Result<Plan, Untouch
         }
     } else {
         match pass.recoding.continuous {
-            ContinuousCodec::Keep => resampled.then_some(Target::Flate),
+            ContinuousCodec::Keep => resize.map(|_| Target::Flate),
             ContinuousCodec::Flate => Some(Target::Flate),
             // Coverage is coded losslessly whatever the picture codec is.
             ContinuousCodec::Jpeg(_) if job.is_mask => Some(Target::Flate),
@@ -1550,7 +1644,7 @@ fn plan(pass: &Pass<'_>, job: &Job<'_>, layout: &Layout) -> Result<Plan, Untouch
     match target {
         Some(target) => Ok(Plan {
             target,
-            factors,
+            resize,
             resolution_kept,
         }),
         // Nothing to code it as: a resample that was asked for and refused
@@ -1630,13 +1724,29 @@ fn own_opacity<'a>(
     Ok(Some(opacity))
 }
 
-/// The samples as they are coded: averaged by `factors`, or as they are where
-/// there is nothing to average.
-fn reduced<'a>(layout: &Layout, samples: &'a [u8], factors: (u32, u32)) -> (Layout, Cow<'a, [u8]>) {
-    if factors == (1, 1) {
+/// The samples as they are coded: brought down as `resize` says, or as they
+/// are.
+fn reduced<'a>(
+    layout: &Layout,
+    samples: &'a [u8],
+    resize: Option<Resize>,
+) -> (Layout, Cow<'a, [u8]>) {
+    let Some(resize) = resize else {
         return (Layout { ..*layout }, Cow::Borrowed(samples));
-    }
-    let (width, height, samples) = box_filter(layout, samples, factors);
+    };
+    let raster = Raster {
+        samples,
+        width: layout.width,
+        height: layout.height,
+        components: layout.components,
+    };
+    let (width, height, samples) = match resize {
+        Resize::Blocks(fx, fy) => resample::blocks(&raster, (fx, fy)),
+        Resize::Fitted(width, height, filter) => {
+            let samples = resample::fitted(&raster, (width, height), filter);
+            (width, height, samples)
+        }
+    };
     let layout = Layout {
         width,
         height,
@@ -1671,7 +1781,7 @@ fn recode_one(
     let layout = Layout::of(&image, colour_key);
     let Plan {
         target,
-        factors,
+        resize,
         resolution_kept,
     } = plan(pass, job, &layout)?;
     held_by_its_codec(pass, &image, &layout)?;
@@ -1682,12 +1792,12 @@ fn recode_one(
     }
     let opacity = own_opacity(editor, job, &image)?;
 
-    let (resized, samples) = reduced(&layout, &image.samples, factors);
+    let (resized, samples) = reduced(&layout, &image.samples, resize);
     let coded = encode(editor, &resized, &samples, target)?;
     // Coverage, coded losslessly beside whatever the picture is coded as.
     let mask = match opacity {
         Some(opacity) => {
-            let (layout, samples) = reduced(&layout.of_opacity(), &opacity.samples, factors);
+            let (layout, samples) = reduced(&layout.of_opacity(), &opacity.samples, resize);
             Some(encode(editor, &layout, &samples, Target::Flate)?)
         }
         None => None,
@@ -1745,14 +1855,33 @@ fn resolve(editor: &DocumentEditor, object: &Object) -> Object {
     Object::Null
 }
 
-/// The whole factor per axis that leaves no placement finer than `max_ppi`.
-fn reduction(layout: &Layout, placed: Shortest, max_ppi: f64) -> (u32, u32) {
+/// The resolution an image is drawn at where it is drawn finest, on each axis.
+fn finest(layout: &Layout, placed: Shortest) -> (f64, f64) {
     // A point is 1/72 inch (8.3.2.3) — a unit of default user space, scaled
     // by the page's `/UserUnit` (7.7.3.3) before it reaches here — so an
     // axis drawn `length` points long shows its samples over `length / 72`
     // inches.
-    let finest_x = 72.0 * f64::from(layout.width) / placed.x;
-    let finest_y = 72.0 * f64::from(layout.height) / placed.y;
+    (
+        72.0 * f64::from(layout.width) / placed.x,
+        72.0 * f64::from(layout.height) / placed.y,
+    )
+}
+
+/// The most samples each axis holds with no placement finer than `max_ppi`, at
+/// least one and no more than it has.
+fn fitted_size(layout: &Layout, placed: Shortest, max_ppi: f64) -> (u32, u32) {
+    let size = |length: f64, samples: u32| {
+        // Within a part in 10^9 of a whole number is that number: four inches
+        // at 72 ppi are 288 samples, not 287 because of a last ulp.
+        let most = length / 72.0 * max_ppi;
+        ((most + most * 1e-9) as u32).min(samples).max(1)
+    };
+    (size(placed.x, layout.width), size(placed.y, layout.height))
+}
+
+/// The whole factor per axis that leaves no placement finer than `max_ppi`.
+fn reduction(layout: &Layout, placed: Shortest, max_ppi: f64) -> (u32, u32) {
+    let (finest_x, finest_y) = finest(layout, placed);
     let factor = |ppi: f64, samples: u32| -> u32 {
         // A ratio within a part in 10^9 of a whole number is that number:
         // 12 ppi asked down to 4 is three, not four because of a last ulp.
@@ -1771,35 +1900,6 @@ fn reduction(layout: &Layout, placed: Shortest, max_ppi: f64) -> (u32, u32) {
         factor(finest_x, layout.width),
         factor(finest_y, layout.height),
     )
-}
-
-/// An integer box filter over eight-bit interleaved samples: each output
-/// sample is its block's mean, rounded half up, and a partial block at the
-/// right or bottom edge is the mean of what it holds.
-fn box_filter(layout: &Layout, samples: &[u8], (fx, fy): (u32, u32)) -> (u32, u32, Vec<u8>) {
-    let n = usize::from(layout.components);
-    let (w, h) = (layout.width as usize, layout.height as usize);
-    let (fx, fy) = (fx.max(1) as usize, fy.max(1) as usize);
-    let (ow, oh) = (w.div_ceil(fx), h.div_ceil(fy));
-    let mut out = Vec::with_capacity(ow * oh * n);
-    for oy in 0..oh {
-        let rows = oy * fy..((oy + 1) * fy).min(h);
-        for ox in 0..ow {
-            let cols = ox * fx..((ox + 1) * fx).min(w);
-            let count = (rows.len() * cols.len()) as u64;
-            for c in 0..n {
-                let mut sum = 0u64;
-                for y in rows.clone() {
-                    for x in cols.clone() {
-                        sum += u64::from(samples.get((y * w + x) * n + c).copied().unwrap_or(0));
-                    }
-                }
-                // `count` is at least one: every block holds its first sample.
-                out.push(((sum + count / 2) / count.max(1)) as u8);
-            }
-        }
-    }
-    (ow as u32, oh as u32, out)
 }
 
 /// An image's new stream: the bytes, the `/Filter` and the `/DecodeParms`.
@@ -2079,24 +2179,6 @@ mod tests {
         }
     }
 
-    /// The box filter, by hand: a 5 x 3 grey image at 2 x 2 is 3 x 2, its
-    /// right column and bottom row the means of the partial blocks.
-    #[test]
-    fn a_box_filter_is_its_blocks_means_rounded_half_up() {
-        #[rustfmt::skip]
-        let samples = [
-            0, 1, 2, 3, 250,
-            4, 5, 6, 8, 251,
-            9, 10, 11, 12, 13,
-        ];
-        let (w, h, out) = box_filter(&gray(5, 3), &samples, (2, 2));
-        assert_eq!((w, h), (3, 2));
-        // (0+1+4+5)/4 = 2.5 -> 3; (2+3+6+8)/4 = 4.75 -> 5;
-        // (250+251)/2 = 250.5 -> 251; (9+10)/2 = 9.5 -> 10;
-        // (11+12)/2 = 11.5 -> 12; 13.
-        assert_eq!(out, vec![3, 5, 251, 10, 12, 13]);
-    }
-
     /// The factor is the ceiling of the finest placement's ratio, per axis,
     /// with a whole ratio staying whole and the factor never past the image.
     #[test]
@@ -2161,6 +2243,65 @@ mod tests {
         let doubled = placed.on_page(2.0).expect("a placement");
         assert_eq!(reduction(&layout, doubled, 40.0), (2, 2));
         assert_eq!(placed.on_page(f64::INFINITY), None, "no length on no page");
+    }
+
+    /// A fitted image has the samples its size holds at the resolution asked
+    /// for, whole ones, at least one and never more than it had; and an image
+    /// no finer than the threshold on either axis has nothing done to it,
+    /// whichever filter is asked.
+    #[test]
+    fn a_fitted_size_is_the_whole_samples_the_resolution_leaves() {
+        let layout = gray(100, 60);
+        // An inch by half of one: 100 and 120 to the inch.
+        let placed = Shortest { x: 72.0, y: 36.0 };
+        for (ppi, size) in [
+            (50.0, (50, 25)),
+            (33.0, (33, 16)),
+            (99.9, (99, 49)),
+            (110.0, (100, 55)),
+            (1000.0, (100, 60)),
+            (0.001, (1, 1)),
+            (f64::MAX, (100, 60)),
+        ] {
+            assert_eq!(fitted_size(&layout, placed, ppi), size, "{ppi}");
+        }
+        // Lengths whose product with the resolution is short of a whole number
+        // by its last bit.
+        let third = Shortest {
+            x: 24.0,
+            y: 72.0 / 7.0,
+        };
+        assert_eq!(fitted_size(&layout, third, 63.0), (21, 9));
+
+        let keep = ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep);
+        for (resampling, resize) in [
+            (Resampling::Box, Resize::Blocks(2, 3)),
+            (
+                Resampling::Average,
+                Resize::Fitted(50, 25, crate::resample::Filter::Area),
+            ),
+            (
+                Resampling::Bicubic,
+                Resize::Fitted(50, 25, crate::resample::Filter::Cubic),
+            ),
+        ] {
+            let asked = keep.clone().with_resampling(resampling);
+            let of = |asked: &ImageRecoding, ppi| Resize::of(asked, &layout, placed, ppi);
+            assert_eq!(of(&asked, 50.0), Some(resize));
+            assert_eq!(of(&asked, 120.0), None, "none is finer");
+            for (threshold, still) in [
+                (0.0, true),
+                (100.0, true),
+                (119.0, true),
+                (120.0, false),
+                (f64::INFINITY, false),
+                (f64::NAN, false),
+            ] {
+                let asked = asked.clone().with_threshold_ppi(threshold);
+                let want = still.then_some(resize);
+                assert_eq!(of(&asked, 50.0), want, "{resampling:?} past {threshold}");
+            }
+        }
     }
 
     /// A document of `objects`, numbered from 3 after a catalog and a page

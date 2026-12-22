@@ -11438,6 +11438,110 @@ fn jpeg_encoding_is_stable_across_targets() {
     );
 }
 
+// ---- resampling (ED-25.4) ------------------------------------------------------
+
+/// What `image_resampling_is_stable_across_targets` hashes: the samples a save
+/// leaves [`jpeg_picture`]'s RGB picture with under each filter, by its name,
+/// recorded from the first target it runs on, which prints the lines to paste,
+/// and held on every other.
+const IMAGE_RESAMPLINGS: [(&str, &str); 3] = [
+    (
+        "box",
+        "0d9041ef7c0a8df3557a53a30da87fe4019f54631c53ec40a3ea2cbc1d6e1eca",
+    ),
+    (
+        "average",
+        "b465e935f3ab066aabf25388889bdd261d3ce45e92fa9588a524563e44dda52b",
+    ),
+    (
+        "bicubic",
+        "d860ba40fd48d97bb3d72eecc50d44a41ec1087abd69b4f33fcbd81096271ea0",
+    ),
+];
+
+/// **A save resamples an image to the same samples on every target**
+/// (ED-25.4, K-07): a picture drawn 100 by 60 points and turned, so that how
+/// large it is drawn is a square root, brought to 31 samples an inch by each
+/// filter and hashed to its committed value. The size is IEEE 754 arithmetic
+/// on the page's transform, a bicubic's weights a polynomial of a quotient,
+/// and every sum an integer, so a multiply-add a target fuses or a width it
+/// assumes is another hash. Before it hashes, it holds each image to the size
+/// 31 to the inch allow, and to the picture's own mean, so a filter that stops
+/// making the picture fails rather than becomes the pin.
+#[test]
+fn image_resampling_is_stable_across_targets() {
+    use tinker_pdf::write::{save, SaveOptions};
+    use tinker_pdf::{BilevelCodec, ContinuousCodec, ImagePolicy, ImageRecoding, Resampling};
+
+    let (width, height) = JPEG_PICTURE;
+    let picture = jpeg_picture(3);
+    let source = classic(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R \
+          /Resources << /XObject << /Im 5 0 R >> >> >>"
+            .to_vec(),
+        // Turned by the angle whose cosine is 24/25: 96, 28 is 100 long, and
+        // -16.8, 57.6 is 60.
+        stream_object("", b"96 28 -16.8 57.6 50 50 cm /Im Do"),
+        stream_object(
+            &format!(
+                "/Type /XObject /Subtype /Image /Width {width} /Height {height} \
+                 /ColorSpace /DeviceRGB /BitsPerComponent 8"
+            ),
+            &picture,
+        ),
+    ]);
+    let mean = |samples: &[u8]| {
+        let sum: u64 = samples.iter().map(|sample| u64::from(*sample)).sum();
+        sum / samples.len() as u64
+    };
+    let mut moved = String::new();
+    for ((filter, size), (name, pinned)) in [
+        // 77 and 88.8 to the inch: three by three.
+        (Resampling::Box, (36, 25)),
+        // 31 to the inch over 100 / 72 and 60 / 72 of one.
+        (Resampling::Average, (43, 25)),
+        (Resampling::Bicubic, (43, 25)),
+    ]
+    .into_iter()
+    .zip(IMAGE_RESAMPLINGS)
+    {
+        let document = Document::open(source.clone()).expect("it opens");
+        let recoding = ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep)
+            .with_max_ppi(31.0)
+            .with_resampling(filter);
+        let saved = save(
+            &mut document.editor(),
+            &SaveOptions {
+                images: ImagePolicy::Recode(recoding),
+                ..SaveOptions::default()
+            },
+        );
+        written_support::rewritten("a rewrite of a resampled image", &source, &saved.bytes);
+        let report = saved.images.report().expect("the pass was asked for");
+        let done = report.recoded.first().expect("the picture was resampled");
+        let written = Document::open(saved.bytes.clone()).expect("it opens");
+        let image = written.image_samples(done.image).expect("samples");
+        assert_eq!((image.width, image.height), size, "{name}");
+        let apart = mean(&image.samples).abs_diff(mean(&picture));
+        assert!(apart < 3, "{name}: {apart} from the picture's mean");
+
+        let hash = sha(&image.samples);
+        if hash != pinned {
+            moved.push_str(&format!("    (\"{name}\", \"{hash}\"),\n"));
+        }
+    }
+    assert!(
+        moved.is_empty(),
+        "what a save resamples a picture to is not what it was. If two targets \
+         disagree, this is a determinism bug -- find the arithmetic that is not \
+         target-stable, do not update the pin. If a filter computes something \
+         else on purpose, `src/resample.rs`' tests and `image_recode.rs` hold what \
+         it computes now; then paste into `IMAGE_RESAMPLINGS`:\n\n{moved}"
+    );
+}
+
 // ---- the full-text index (FT-22.5) -------------------------------------------
 
 /// What `text_index_answers_are_stable_across_targets` hashes: the index's

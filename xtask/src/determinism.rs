@@ -243,6 +243,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "jpeg_encoding_is_stable_across_targets",
     },
+    // The samples a save resamples a picture to by each of its filters
+    // (ED-25.4).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "image_resampling_is_stable_across_targets",
+    },
     // The archival packet's hash.
     Fingerprint {
         file: "crates/tinker-pdf/tests/pdfa_writer.rs",

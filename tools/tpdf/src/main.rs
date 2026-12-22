@@ -40,7 +40,7 @@ use tinker_pdf::{
     BilevelCodec, Bitmap, CosDocument, Dict, Document, FontPolicy, FontProvider, HeaderEvidence,
     InferenceOptions, InferredOrder, InferredTable, JpegPreset, LadderLevel, NetpbmKind, ObjRef,
     Object, OrderedText, Page, PageTables, Parallelism, PixelFormat, ReadingOrder, RenderOptions,
-    Sanitise, Screening, SearchSources, SimpleFontProvider, StreamObj, StructureTree,
+    Resampling, Sanitise, Screening, SearchSources, SimpleFontProvider, StreamObj, StructureTree,
     TableEvidence, TableFormat, TableOptions, TableSource, TableWriter, TextFormat, TextWriter,
     Tier, WriteMode, WriteOptions, XrefEntry,
 };
@@ -245,6 +245,12 @@ writing options:
   --bilevel keep|flate|g4|jbig2
                how one-bit images are coded on the way out
   --max-ppi N  no placement of an image finer than N pixels an inch
+  --resample box|average|bicubic
+               with --max-ppi, what a new sample is made of: the mean of a
+               block of whole samples (the default), the mean of the area it
+               covers, or the samples about it by a bicubic kernel
+  --threshold-ppi N
+               with --max-ppi, only images finer than N pixels an inch
   --by DEGREES with rotate, a multiple of 90, clockwise, on top of the turn
                each page already has
   --owner-password O
@@ -671,6 +677,11 @@ struct Options {
     /// `--max-ppi N`: the finest resolution any placement of an image is left
     /// at.
     max_ppi: Option<f64>,
+    /// `--resample FILTER`, with `--max-ppi`: how an image is brought to it.
+    resampling: Option<Resampling>,
+    /// `--threshold-ppi N`, with `--max-ppi`: the resolution an image has to be
+    /// finer than to be brought down at all.
+    threshold_ppi: Option<f64>,
     /// `--jpeg-preset NAME`, with `--images jpeg`: the quantisation tables by
     /// name.
     jpeg_preset: Option<JpegPreset>,
@@ -718,6 +729,20 @@ fn page_ranges(raw: &str) -> Result<Vec<(u32, u32)>, String> {
         ranges.push((first, last));
     }
     Ok(ranges)
+}
+
+/// What a flag that names a resolution was given. The library draws nothing
+/// at, and resamples nothing for, a value that is not a finite positive
+/// number; a person who typed one asked for something, so it is refused here
+/// rather than ignored there.
+fn given_resolution(flag: &str, raw: &str) -> Result<f64, String> {
+    let ppi: f64 = raw
+        .parse()
+        .map_err(|_| format!("`{flag} {raw}` is not a number"))?;
+    if !ppi.is_finite() || ppi <= 0.0 {
+        return Err(format!("`{flag} {raw}` is not a resolution"));
+    }
+    Ok(ppi)
 }
 
 impl Options {
@@ -797,6 +822,8 @@ impl Options {
             images: None,
             bilevel: None,
             max_ppi: None,
+            resampling: None,
+            threshold_ppi: None,
             jpeg_preset: None,
             jpeg_tables: None,
             jpeg_subsampled: false,
@@ -832,16 +859,7 @@ impl Options {
                     }
                     options.page = Some(n - 1);
                 }
-                "--dpi" => {
-                    let raw = value()?;
-                    let d: f64 = raw
-                        .parse()
-                        .map_err(|_| format!("`--dpi {raw}` is not a number"))?;
-                    if !d.is_finite() || d <= 0.0 {
-                        return Err(format!("`--dpi {raw}` is not a resolution"));
-                    }
-                    options.dpi = d;
-                }
+                "--dpi" => options.dpi = given_resolution(arg, &value()?)?,
                 // Zero is refused rather than clamped: `--jobs 0` is a person
                 // asking for something, and a run that silently did the
                 // opposite of what the number said would be the wrong kind of
@@ -1101,18 +1119,22 @@ impl Options {
                         }
                     });
                 }
-                // The facade resamples nothing for a value that is not a
-                // finite positive number; a person who typed one asked for
-                // something, so it is refused here rather than ignored there.
-                "--max-ppi" => {
+                "--max-ppi" => options.max_ppi = Some(given_resolution(arg, &value()?)?),
+                "--threshold-ppi" => {
+                    options.threshold_ppi = Some(given_resolution(arg, &value()?)?)
+                }
+                "--resample" => {
                     let raw = value()?;
-                    let ppi: f64 = raw
-                        .parse()
-                        .map_err(|_| format!("`--max-ppi {raw}` is not a number"))?;
-                    if !ppi.is_finite() || ppi <= 0.0 {
-                        return Err(format!("`--max-ppi {raw}` is not a resolution"));
-                    }
-                    options.max_ppi = Some(ppi);
+                    options.resampling = Some(match raw.as_str() {
+                        "box" => Resampling::Box,
+                        "average" => Resampling::Average,
+                        "bicubic" => Resampling::Bicubic,
+                        _ => {
+                            return Err(format!(
+                                "`--resample {raw}`: the filters are `box`, `average` and `bicubic`"
+                            ))
+                        }
+                    });
                 }
                 "--jpeg-preset" => {
                     let raw = value()?;

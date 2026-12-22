@@ -94,6 +94,7 @@ pub mod reading_order;
 mod recode;
 pub mod redact;
 mod render_part;
+mod resample;
 mod resources;
 mod samples;
 mod separations;
@@ -808,7 +809,7 @@ pub use write::{
     AppendError, AppendOptions, Appended, BilevelCodec, ContinuousCodec, EmbedReport, EmbedWarning,
     EmbeddedFont, EmbeddedFormat, FontEmbedding, FontPolicy, ImageCoding, ImageOutcome,
     ImagePolicy, ImageRecoding, ImageReport, JpegHuffman, JpegPreset, JpegProcess, JpegTables,
-    LeftFont, LeftReason, Recoded, SaveOptions, Saved, SubsetOutcome, UntouchedImage,
+    LeftFont, LeftReason, Recoded, Resampling, SaveOptions, Saved, SubsetOutcome, UntouchedImage,
     UntouchedImageReason,
 };
 /// Fixed documents: the other thing a `PK\x03\x04` can be (gap 30).

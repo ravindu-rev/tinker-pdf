@@ -17,7 +17,8 @@
 use tinker_pdf::{
     write::save, BilevelCodec, ContinuousCodec, Document, ImageCoding, ImageOutcome, ImagePolicy,
     ImageRecoding, ImageReport, ImageSamples, ImageSpace, JpegHuffman, JpegPreset, JpegProcess,
-    JpegTables, RenderOptions, SampleCodec, SampleRefusal, SaveOptions, UntouchedImageReason,
+    JpegTables, RenderOptions, Resampling, SampleCodec, SampleRefusal, SaveOptions,
+    UntouchedImageReason,
 };
 use tinker_pdf_cos::{CosDocument, ObjRef, WriteMode, WriteOptions};
 
@@ -1344,6 +1345,239 @@ fn images_in_patterns_glyphs_and_masks_resample() {
             want,
             "{what}: the box filter's means"
         );
+    }
+}
+
+/// The kernel of [`Resampling::Bicubic`] `t` new samples from its middle:
+/// Keys' cubic convolution, written out in its parameter `a`, which is -1/2.
+fn cubic(t: f64) -> f64 {
+    let a = -0.5;
+    let (squared, cubed) = (t * t, t * t * t);
+    if t <= 1.0 {
+        (a + 2.0) * cubed - (a + 3.0) * squared + 1.0
+    } else if t < 2.0 {
+        a * cubed - 5.0 * a * squared + 8.0 * a * t - 4.0 * a
+    } else {
+        0.0
+    }
+}
+
+/// `samples` of `n` components brought from `from` to `to` by the definition
+/// of `filter`, the average's or the bicubic's: every old sample weighed in
+/// every new one, by the area of it that it covers or by the kernel between
+/// their two centres kept to 2^-20ths, and the mean rounded half up. Each is
+/// held to the mean by the kernel as it is, which those 2^-20ths move by less
+/// than a thousandth.
+fn weighed(
+    samples: &[u8],
+    from: (usize, usize),
+    n: usize,
+    to: (usize, usize),
+    filter: Resampling,
+) -> Vec<u8> {
+    // For each new sample of an axis what each old one weighs, kept and as it
+    // is.
+    let axis = |from: usize, to: usize| -> Vec<Vec<(i64, f64)>> {
+        let weight = |i: usize, j: usize| {
+            if filter == Resampling::Average {
+                // The axis `from * to` long: an old sample is `to` of it.
+                let covered = ((j + 1) * to)
+                    .min((i + 1) * from)
+                    .saturating_sub((j * to).max(i * from));
+                (covered as i64, covered as f64)
+            } else {
+                let centre = |k: usize, of: usize| (k as f64 + 0.5) / of as f64;
+                let t = (centre(j, from) - centre(i, to)).abs() * to as f64;
+                ((cubic(t) * 1_048_576.0).round() as i64, cubic(t))
+            }
+        };
+        (0..to)
+            .map(|i| (0..from).map(|j| weight(i, j)).collect())
+            .collect()
+    };
+    let (across, down) = (axis(from.0, to.0), axis(from.1, to.1));
+    let mut out = Vec::new();
+    for down in &down {
+        for across in &across {
+            for c in 0..n {
+                let (mut sum, mut all) = (0i64, 0i64);
+                let (mut exact, mut whole) = (0f64, 0f64);
+                for (y, down) in down.iter().enumerate() {
+                    for (x, across) in across.iter().enumerate() {
+                        let sample = samples[(y * from.0 + x) * n + c];
+                        sum += down.0 * across.0 * i64::from(sample);
+                        all += down.0 * across.0;
+                        exact += down.1 * across.1 * f64::from(sample);
+                        whole += down.1 * across.1;
+                    }
+                }
+                let mean = (2 * sum + all).div_euclid(2 * all).clamp(0, 255);
+                let apart = mean as f64 - (exact / whole).clamp(0.0, 255.0);
+                assert!(apart.abs() < 0.501, "{mean} is {apart} from the mean");
+                out.push(mean as u8);
+            }
+        }
+    }
+    out
+}
+
+/// **Each filter's output equals the filter computed here from its
+/// definition**, a sample at a time: the box filter's blocks at the whole
+/// factor that is fine enough, and the average and the bicubic at the size the
+/// resolution asked for gives, which no whole factor does. An image's soft
+/// mask and a JPEG 2000 image's own opacity are brought down by the filter
+/// their image is. An image no finer than the threshold is left alone.
+#[test]
+fn every_filter_equals_its_computation() {
+    // 23 samples over 36 points are 46 an inch, and 17 rows over 30 are 40.8:
+    // more than twice 19 on both axes and less than three times, and half an
+    // inch and five twelfths of one hold 9.5 samples of 19 to the inch and
+    // 7.9.
+    let (w, h) = (23usize, 17usize);
+    let (blocks, fitted) = ((8, 6), (9, 7));
+    let filters = [Resampling::Box, Resampling::Average, Resampling::Bicubic];
+    let brought = |samples: &[u8], from: (usize, usize), n, filter| match filter {
+        Resampling::Box => {
+            let factor = (from.0.div_ceil(blocks.0), from.1.div_ceil(blocks.1));
+            means(samples, from.0, from.1, n, factor).0
+        }
+        _ => weighed(samples, from, n, fitted, filter),
+    };
+    // Hard edges over texture, so that the bicubic passes both ends of a byte.
+    let edged = |width: usize, height: usize, n: usize| -> Vec<u8> {
+        textured(width * n, height, 0x9E37_79B9)
+            .into_iter()
+            .enumerate()
+            .map(|(i, tone)| match (i / n / 3) % 4 {
+                0 => 255,
+                1 => 0,
+                _ => tone,
+            })
+            .collect()
+    };
+    let recoding = || ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep);
+    let options = |recoding| SaveOptions {
+        images: ImagePolicy::Recode(recoding),
+        ..SaveOptions::default()
+    };
+    let drawn = |objects: &[Vec<u8>]| {
+        pdf(
+            "36 0 0 30 10 10 cm /Im Do",
+            100,
+            100,
+            "<< /XObject << /Im 5 0 R >> >>",
+            objects,
+        )
+    };
+
+    for (space, n) in [("DeviceGray", 1), ("DeviceRGB", 3), ("DeviceCMYK", 4)] {
+        let samples = edged(w, h, n);
+        let object = hex_image(
+            &format!("/Width 23 /Height 17 /ColorSpace /{space} /BitsPerComponent 8"),
+            &samples,
+        );
+        let source = drawn(&[object]);
+        let mut sizes = Vec::new();
+        for filter in filters {
+            let recoding = recoding().with_max_ppi(19.0).with_resampling(filter);
+            let (document, report) = saved(source.clone(), &options(recoding));
+            let done = report.recoded.first().expect("it was resampled");
+            let got = document.image_samples(done.image).expect("samples");
+            assert_eq!(
+                got.samples,
+                brought(&samples, (w, h), n, filter),
+                "{filter:?}, {space}"
+            );
+            assert_eq!(done.resized, (got.width, got.height), "{filter:?}, {space}");
+            assert_eq!(done.resolution_kept, None, "{filter:?}, {space}");
+            sizes.push((got.width as usize, got.height as usize));
+        }
+        assert_eq!(sizes, [blocks, fitted, fitted], "{space}");
+    }
+
+    // A soft mask of more samples than its image, and an opacity of the
+    // codestream's own.
+    let tones = edged(w, h, 1);
+    let (mw, mh) = (40usize, 30usize);
+    let coverage = edged(mw, mh, 1);
+    let masked = drawn(&[
+        hex_image(
+            "/Width 23 /Height 17 /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R",
+            &tones,
+        ),
+        hex_image(
+            "/Width 40 /Height 30 /ColorSpace /DeviceGray /BitsPerComponent 8",
+            &coverage,
+        ),
+    ]);
+    let alpha: Vec<u8> = (0..w * h).map(|i| (i * 37 % 256) as u8).collect();
+    let own = drawn(&[padded(
+        "/Width 23 /Height 17 /SMaskInData 1",
+        "JPXDecode",
+        &with_opacity(&tones, &alpha, (w, h), Last::Opacity),
+    )]);
+    for filter in [Resampling::Average, Resampling::Bicubic] {
+        let recoding = recoding().with_max_ppi(19.0).with_resampling(filter);
+        for (source, size, opacity) in [(&masked, (mw, mh), &coverage), (&own, (w, h), &alpha)] {
+            let (document, report) = saved(source.clone(), &options(recoding.clone()));
+            let mask = report.recoded[0].soft_mask;
+            let mask = mask.unwrap_or(ObjRef::new(6, 0));
+            for (image, want) in [
+                (
+                    report.recoded[0].image,
+                    weighed(&tones, (w, h), 1, fitted, filter),
+                ),
+                (mask, weighed(opacity, size, 1, fitted, filter)),
+            ] {
+                let got = document.image_samples(image).expect("samples");
+                assert_eq!((got.width, got.height), (9, 7), "{filter:?}, {image:?}");
+                assert_eq!(got.samples, want, "{filter:?}, {image:?}");
+            }
+        }
+    }
+
+    // The threshold: the image is resampled on both axes where it is finer on
+    // either, and is not a candidate where it is on neither.
+    let source = drawn(&[hex_image(
+        "/Width 23 /Height 17 /ColorSpace /DeviceGray /BitsPerComponent 8",
+        &tones,
+    )]);
+    for (filter, threshold, finer) in filters.into_iter().flat_map(|filter| {
+        [
+            (1.0, true),
+            (40.8, true),
+            (45.9, true),
+            (46.0, false),
+            (500.0, false),
+        ]
+        .map(|(threshold, finer)| (filter, threshold, finer))
+    }) {
+        let recoding = recoding()
+            .with_max_ppi(19.0)
+            .with_resampling(filter)
+            .with_threshold_ppi(threshold);
+        let (document, report) = saved(source.clone(), &options(recoding.clone()));
+        let got = document.image_samples(ObjRef::new(5, 0)).expect("samples");
+        let what = format!("{filter:?} past {threshold}");
+        if finer {
+            assert_eq!(got.samples, brought(&tones, (w, h), 1, filter), "{what}");
+            continue;
+        }
+        assert_eq!(got.samples, tones, "{what}");
+        assert_eq!(report.recoded, [], "{what}");
+        assert_eq!(
+            report.untouched[0].reason,
+            UntouchedImageReason::NotAsked,
+            "{what}"
+        );
+        // Coded again it keeps its size, and nothing was kept from it.
+        let mut recoding = recoding;
+        recoding.continuous = ContinuousCodec::Flate;
+        let (document, report) = saved(source.clone(), &options(recoding));
+        let got = document.image_samples(ObjRef::new(5, 0)).expect("samples");
+        assert_eq!(got.samples, tones, "{what}, deflated");
+        assert_eq!(report.recoded[0].resized, (23, 17), "{what}, deflated");
+        assert_eq!(report.recoded[0].resolution_kept, None, "{what}, deflated");
     }
 }
 
@@ -2915,7 +3149,13 @@ fn a_hostile_document_never_panics_the_pass() {
             BilevelCodec::Jbig2Generic,
         )
         .with_max_ppi(f64::NAN),
-        ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Flate).with_max_ppi(1e-300),
+        ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Flate)
+            .with_max_ppi(1e-300)
+            .with_resampling(Resampling::Average),
+        ImageRecoding::new(ContinuousCodec::Flate, BilevelCodec::Keep)
+            .with_max_ppi(5.0)
+            .with_resampling(Resampling::Bicubic)
+            .with_threshold_ppi(8.0),
     ];
     let mut state = 0x9E37_79B9_7F4A_7C15u64;
     let mut next = move || {

@@ -582,7 +582,9 @@ fn save_to(
 
 /// `--images`, `--bilevel` and `--max-ppi` as the facade's [`ImagePolicy`]:
 /// [`ImagePolicy::Keep`], its default, when none of the three is given, and
-/// otherwise a recoding whose unnamed kind is kept as stored.
+/// otherwise a recoding whose unnamed kind is kept as stored. What says how one
+/// of them is done — `--jpeg-*` of `--images jpeg`, `--resample` and
+/// `--threshold-ppi` of `--max-ppi` — is refused without it.
 ///
 /// `--images jpeg` needs `--jpeg-preset` or `--jpeg-tables`: the facade codes
 /// with the caller's quantisation tables and has no quality setting, and a
@@ -597,6 +599,13 @@ fn image_policy(options: &Options) -> Result<ImagePolicy, String> {
         .find(|flag| !jpeg && flag.starts_with("--jpeg-"))
     {
         return Err(format!("{flag} is for --images jpeg"));
+    }
+    if options.max_ppi.is_none() {
+        let of_a_resolution = ["--resample", "--threshold-ppi"];
+        let mut given = options.given.iter();
+        if let Some(flag) = given.find(|flag| of_a_resolution.contains(&flag.as_str())) {
+            return Err(format!("{flag} is for --max-ppi"));
+        }
     }
     if options.images.is_none() && options.bilevel.is_none() && options.max_ppi.is_none() {
         return Ok(ImagePolicy::Keep);
@@ -614,10 +623,15 @@ fn image_policy(options: &Options) -> Result<ImagePolicy, String> {
     if options.jpeg_optimised {
         recoding = recoding.with_jpeg_huffman(JpegHuffman::Optimised);
     }
-    Ok(ImagePolicy::Recode(match options.max_ppi {
-        Some(ppi) => recoding.with_max_ppi(ppi),
-        None => recoding,
-    }))
+    if let Some(ppi) = options.max_ppi {
+        recoding = recoding
+            .with_max_ppi(ppi)
+            .with_resampling(options.resampling.unwrap_or_default());
+    }
+    if let Some(ppi) = options.threshold_ppi {
+        recoding = recoding.with_threshold_ppi(ppi);
+    }
+    Ok(ImagePolicy::Recode(recoding))
 }
 
 /// `--jpeg-preset NAME`, or `--jpeg-tables FILE`: exactly 128 bytes, the
@@ -804,7 +818,7 @@ fn refused(refusal: SaveRefusal, path: &str, doing: &str) -> String {
 
 /// The flags every writing command takes: where it writes, how quietly, the
 /// password that opens an encrypted input, and the save door's two policies.
-const SAVE_FLAGS: [&str; 12] = [
+const SAVE_FLAGS: [&str; 14] = [
     "--out",
     "--quiet",
     "--password",
@@ -812,6 +826,8 @@ const SAVE_FLAGS: [&str; 12] = [
     "--images",
     "--bilevel",
     "--max-ppi",
+    "--resample",
+    "--threshold-ppi",
     "--jpeg-preset",
     "--jpeg-tables",
     "--jpeg-subsampled",
@@ -2374,14 +2390,38 @@ mod tests {
         assert_eq!(
             (drawn[1].width, drawn[1].height),
             (64, 64),
-            "one bit is not box-filtered: {lines:?}"
+            "one bit is not resampled: {lines:?}"
         );
         assert!(
-            lines.iter().any(
-                |l| l.ends_with("left as stored (512 bytes): one bit: a box filter makes grey")
-            ),
+            lines
+                .iter()
+                .any(|l| l.ends_with("left as stored (512 bytes): one bit: resampling makes grey")),
             "{lines:?}"
         );
+        // Sixty-four samples to the inch and an eighth less than half as many
+        // asked for: a third of them by whole blocks, and 26 by the others.
+        let mut resampled = Vec::new();
+        for (extra, side) in [
+            (&[][..], 22),
+            (&["--resample", "box"][..], 22),
+            (&["--resample", "average"][..], 26),
+            (&["--resample", "bicubic"][..], 26),
+            (&["--resample", "bicubic", "--threshold-ppi", "71"][..], 26),
+            (&["--resample", "bicubic", "--threshold-ppi", "72"][..], 64),
+        ] {
+            let file = format!("{dir}/resampled{}.pdf", resampled.len());
+            let mut args = vec![source.as_str(), "--max-ppi", "30", "--out", &file];
+            args.extend(extra);
+            merge(&parse(&args)).expect("merges");
+            held("the images, by a filter", (&source, None), &file, None);
+            let drawn = reopen(&file, None).page(0).expect("page").images();
+            assert_eq!((drawn[0].width, drawn[0].height), (side, side), "{extra:?}");
+            resampled.push(drawn[0].samples.clone());
+        }
+        assert_eq!(resampled[0], resampled[1], "a box filter unless named");
+        assert_ne!(resampled[2], resampled[3], "two filters");
+        assert_eq!(resampled[3], resampled[4], "72 is finer than 71");
+        assert_eq!(resampled[5], rgb, "and no finer than 72");
 
         let ones = write(&dir, "ones", &[1u8; 128]);
         let jpeg = format!("{dir}/jpeg.pdf");
@@ -2441,6 +2481,22 @@ mod tests {
                 "--jpeg-optimised is for --images jpeg",
             ),
             (
+                vec![source.as_str(), "--resample", "average", "--out", &jpeg],
+                "--resample is for --max-ppi",
+            ),
+            (
+                vec![
+                    source.as_str(),
+                    "--images",
+                    "flate",
+                    "--threshold-ppi",
+                    "9",
+                    "--out",
+                    &jpeg,
+                ],
+                "--threshold-ppi is for --max-ppi",
+            ),
+            (
                 vec![
                     source.as_str(),
                     "--images",
@@ -2477,6 +2533,16 @@ mod tests {
         for (flag, raw, why) in [
             ("--max-ppi", "0", "`--max-ppi 0` is not a resolution"),
             ("--max-ppi", "fine", "`--max-ppi fine` is not a number"),
+            (
+                "--threshold-ppi",
+                "-9",
+                "`--threshold-ppi -9` is not a resolution",
+            ),
+            (
+                "--resample",
+                "nearest",
+                "`--resample nearest`: the filters are `box`, `average` and `bicubic`",
+            ),
             (
                 "--images",
                 "png",

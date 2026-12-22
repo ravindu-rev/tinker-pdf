@@ -739,6 +739,17 @@ decode to its baseline twin's samples, in fewer bytes where it has no restart
 interval, and the twin to its picture. One table serves both builds, and
 nothing is read at run time.
 
+**A save's resampling is pinned by its samples.**
+`image_resampling_is_stable_across_targets` saves a page that draws a generated
+RGB picture turned, so that its resolution is a square root, at a resolution no
+whole factor gives, once by each `Resampling` ([writing](writing.md)), and
+holds the SHA-256 of the samples the saved image has to a committed value
+(`IMAGE_RESAMPLINGS`). An image's new size is IEEE 754 arithmetic on the page's
+transform and a bicubic's weights a polynomial of a quotient, which the
+standard pins to the bit, and every sum is an integer. Before it hashes, the
+test holds each image to the size its resolution allows and to the picture's
+own mean. One table serves both builds, and nothing is read at run time.
+
 **A full-text index is pinned by its answers.**
 `text_index_answers_are_stable_across_targets` indexes the five PDFs of
 `testdata/`, included by their bytes and the two encrypted ones opened with

@@ -407,7 +407,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-25.4 | build | Average and bicubic resampling and a threshold resolution beside the box filter. | `crates/tinker-pdf/src/recode.rs`, `crates/tinker-pdf/src/write.rs`, `crates/tinker-pdf/tests/image_recode.rs`, `docs/features/writing.md` | `every_filter_equals_its_computation`: each filter's output equals the filter computed in the test; an image under the threshold is left alone. | ED-25.3 |
 | ED-25.5 | measure | The corpus measurement: a census, run locally over the fetched corpora, recoding every image of the corpora and recording the bytes saved and each refusal by reason. | `crates/tinker-pdf/tests/image_recode_census.rs` (new), `docs/features/writing.md` | The census prints `RAN` and its figures in a local run over the fetched corpora, recorded here, and the feature doc quotes them. | ED-25.2, ED-25.4, MS-11 |
 
 ## ED-26 — A JPEG 2000 encoder

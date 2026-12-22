@@ -185,7 +185,7 @@ pub use crate::embed::{
 };
 pub use crate::recode::{
     BilevelCodec, ContinuousCodec, ImageCoding, ImagePolicy, ImageRecoding, ImageReport,
-    JpegHuffman, JpegPreset, JpegProcess, JpegTables, Recoded, UntouchedImage,
+    JpegHuffman, JpegPreset, JpegProcess, JpegTables, Recoded, Resampling, UntouchedImage,
     UntouchedImageReason,
 };
 use crate::stats::{self, Stats};

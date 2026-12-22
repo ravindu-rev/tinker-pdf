@@ -470,17 +470,32 @@ names a coding per image kind and, optionally, a resolution
   AT pixels, an end of page — the assembly the filter crate deliberately
   leaves to its caller — with the samples inverted, because T.88 codes 1 for
   black);
-- `max_ppi`: an **integer box filter**, one whole factor per axis, chosen so
-  that no placement of the image is finer than that on either axis. An axis
-  drawn `L` units of default user space long — `√(a² + b²)` for the `x` axis of
-  a placement `[a b c d e f]`, a square root of a sum of squares and never
-  `hypot` (ruling 4), measured as `Page::images` measures a placement's
-  resolution — on a page whose `/UserUnit` is `u` shows its samples over
-  `L · u / 72` inches (7.7.3.3), and the factor is
-  `ceil(finest ppi / max_ppi)`. Each output sample is its block's mean,
-  rounded half up, a partial block at the right or bottom edge the mean of
-  what it holds. An image's `/SMask` or `/Mask` is placed wherever the image
-  is.
+- `max_ppi`: the finest a continuous image is left at, on either axis,
+  wherever it is placed. An axis drawn `L` units of default user space long —
+  `√(a² + b²)` for the `x` axis of a placement `[a b c d e f]`, a square root
+  of a sum of squares and never `hypot` (ruling 4), measured as `Page::images`
+  measures a placement's resolution — on a page whose `/UserUnit` is `u` shows
+  its samples over `L · u / 72` inches (7.7.3.3). An image's `/SMask` or
+  `/Mask` is placed wherever the image is. `with_resampling(Resampling)` names
+  the filter that brings one down;
+- `threshold_ppi` (`with_threshold_ppi(ppi)`): a continuous image no finer
+  than this on either axis, where it is placed finest, keeps its resolution
+  whatever `max_ppi` is; one finer on either is brought down on both. A mask
+  and its image are each held to it by their own.
+
+**How an image is brought down.** Each new sample is a weighted mean of the old
+ones about it, a component at a time, summed in integers and rounded half up
+once, at the end (`crates/tinker-pdf/src/resample.rs`).
+
+| `Resampling` | the image it leaves | a new sample |
+| --- | --- | --- |
+| `Box`, the default | blocks of whole samples, one factor an axis: `ceil(finest ppi / max_ppi)` | the mean of its block, a partial one at the right or bottom edge the mean of what it holds |
+| `Average` | the whole samples an axis holds at `max_ppi`, `floor(L · u / 72 · max_ppi)` and at least one | the mean of the area it covers, an old sample at its edge weighing by the part of it inside |
+| `Bicubic` | the same | the mean by a kernel on each axis, Keys' cubic convolution at `a = −1/2`: `1.5t³ − 2.5t² + 1` out to 1 and `−0.5t³ + 2.5t² − 4t + 2` from there to 2, `t` being the distance between the two samples' centres in new samples, kept to 2⁻²⁰; past the image's edge there is nothing to weigh, and what a hard edge takes below 0 or above 255 is held there |
+
+A box filter keeps every block the same size, and so can leave an image at
+little more than half the resolution asked for; the other two leave it at the
+whole sample below.
 
 **Where an image is placed** is found by interpreting every page and every
 state of every annotation's `/AP /N`, that one laid on the page by 12.5.5's
@@ -554,20 +569,21 @@ re-encodes nothing.
 
 **A `/Decode` array never blocks it.** Every operation here preserves one: a
 lossless coding keeps the samples it applies to, and 8.9.5.2's map is affine
-per component, so a block mean of samples is the block mean of what they
-decode to and a quantiser's error is scaled by `(Dmax - Dmin) / 255`, never
-amplified. Inline images (8.9.7) live in content streams and are not
-touched.
+per component, so a mean of samples is the mean of what they decode to and a
+quantiser's error is scaled by `(Dmax - Dmin) / 255`, never amplified. Inline
+images (8.9.7) live in content streams and are not touched.
 
 From the command line, every `tpdf` command that writes takes the policy:
 `--images keep|flate|jpeg` for the continuous kind, `--bilevel
 keep|flate|g4|jbig2` for the one-bit kind, and `--max-ppi N`, none of them
-meaning `ImagePolicy::Keep`. `--images jpeg` needs its tables, because this
-door takes the caller's and the CLI chooses none (ruling 11): `--jpeg-preset
-NAME`, a preset by the name [filters](filters.md) lists it under, or
-`--jpeg-tables FILE`, the two tables as 128 bytes in natural order. It takes
-`--jpeg-subsampled`, `--jpeg-progressive` and `--jpeg-optimised` beside them;
-the report is printed an image a line.
+meaning `ImagePolicy::Keep`. `--max-ppi` takes `--resample
+box|average|bicubic` and `--threshold-ppi N` beside it, each refused without
+it. `--images jpeg` needs its tables, because this door takes the caller's and
+the CLI chooses none (ruling 11): `--jpeg-preset NAME`, a preset by the name
+[filters](filters.md) lists it under, or `--jpeg-tables FILE`, the two tables
+as 128 bytes in natural order. It takes `--jpeg-subsampled`,
+`--jpeg-progressive` and `--jpeg-optimised` beside them; the report is printed
+an image a line.
 
 **Missing fonts, on the same door, off by default.** `SaveOptions::embed` is a
 `FontEmbedding`, `Leave` by default: the pass is not entered, and a save writes
@@ -891,6 +907,14 @@ and in the page's, and holds each to the factors arithmetic on its transforms
 gives; `recode.rs`'s
 `a_cell_is_walked_once_for_each_way_it_is_painted_finer` counts the walks of
 a cell painted at a thousand sizes and in two hundred turns.
+`every_filter_equals_its_computation` holds each filter, over hard edges in
+grey, RGB and CMYK and at a resolution no whole factor gives, to every old
+sample weighed in every new one by the table above, a soft mask and a JPEG 2000
+image's own opacity among them, each mean within a thousandth of a level of
+the kernel's own before it is rounded, and a threshold on either side of the
+image's resolution to resampling it or leaving it as stored; `resample.rs`'s
+tests do the same at sizes that end a band of columns and at more samples to a
+new one than its weights are kept for.
 `jpeg_decodes_within_the_bound_the_callers_tables_give`
 codes a textured grey and RGB image with the caller's tables, finds exactly
 those tables in the DQT segments, and holds every sample within a bound
@@ -912,7 +936,7 @@ averaged, and `an_image_nothing_is_asked_of_is_not_decoded` counts the decodes.
 `what_a_stream_cannot_say_of_a_codecs_image_is_left_whole` reach every
 `UntouchedImageReason` a page can, and
 `a_hostile_document_never_panics_the_pass` saves mutated documents, codecs'
-images among them, under three policies.
+images among them, under four policies.
 
 The embedding pass is `crates/tinker-pdf/tests/embed_missing.rs`, over faces
 `tests/embed_support` builds byte by byte, each glyph a box of its own size so
