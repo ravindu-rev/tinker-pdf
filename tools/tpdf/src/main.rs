@@ -41,7 +41,8 @@ use tinker_pdf::{
     InferenceOptions, InferredOrder, InferredTable, LadderLevel, NetpbmKind, ObjRef, Object,
     OrderedText, Page, PageTables, Parallelism, PixelFormat, ReadingOrder, RenderOptions, Sanitise,
     Screening, SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence,
-    TableSource, TextFormat, TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
+    TableFormat, TableOptions, TableSource, TableWriter, TextFormat, TextWriter, Tier, WriteMode,
+    WriteOptions, XrefEntry,
 };
 use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
 use tinker_pdf::{TextClip, TextOptions, TextRect};
@@ -53,8 +54,8 @@ tpdf — inspect and convert PDFs with the tinker-pdf engine
 usage:
   tpdf info    <file.pdf> [--password P]
   tpdf text    <file.pdf> [--page N | --pages LIST] [--password P]
-                          [--json | --xml | --html | --order ORDER | --tables
-                           | --regions]
+                          [--json | --xml | --html | --order ORDER
+                           | --tables [--format FORMAT] | --regions]
                           [--layout [--raw] [--pitch P] [--leading L] [--eol E]
                            [--no-page-break] [--encoding LABEL] [--no-diagonal]
                            [--region X0,Y0,X1,Y1]]
@@ -117,6 +118,11 @@ options:
                PPM and PAM, rendered as for PNG; or PKM, the portable inkmap,
                rendered as ink with each of its four planes halftoned to one
                bit
+  --format csv|json|md|html
+               with text --tables, the tables written out in that form, each
+               under a line that names its page and its place on it (JSON has
+               both as keys), and a table a page break cuts joined into one
+               over the pages listed one after another
   --screening dither|diffusion|halftones
                with --format pbm or pkm, how a pixel is halftoned: the 16 x 16
                dispersed-dot screen (the default), Floyd-Steinberg error
@@ -548,6 +554,9 @@ struct Options {
     order: ReadingOrder,
     /// `--tables`, for `text`: the page's tables rather than its text.
     tables: bool,
+    /// `--format`, with `--tables`: the form the tables are written out in.
+    /// A line for each table and each cell unless asked.
+    table_format: Option<TableFormat>,
     /// `--layout`, for `text`: `Document::layout_text`'s bytes rather than
     /// the plain text, `--raw` its raw mode.
     layout: bool,
@@ -736,6 +745,7 @@ impl Options {
             format: None,
             order: ReadingOrder::Stream,
             tables: false,
+            table_format: None,
             regions: false,
             overprint: false,
             raster: Raster::Png,
@@ -869,22 +879,28 @@ impl Options {
                     options.format = Some(format);
                 }
                 "--pages" => options.page_ranges = Some(page_ranges(&value()?)?),
-                // The members `Raster` names, and refused otherwise: a typo
-                // that fell back to PNG would write files under the wrong
-                // name.
+                // The members `Raster` and `TableFormat` name, and refused
+                // otherwise: a typo that fell back to PNG would write files
+                // under the wrong name. The last one given is the one asked
+                // for, whichever of the two it names.
                 "--format" => {
                     let raw = value()?;
-                    options.raster = match raw.as_str() {
-                        "png" => Raster::Png,
-                        "pbm" => Raster::Pbm,
-                        "pgm" => Raster::Pgm,
-                        "ppm" => Raster::Ppm,
-                        "pam" => Raster::Pam,
-                        "pkm" => Raster::Pkm,
+                    (options.raster, options.table_format) = match raw.as_str() {
+                        "png" => (Raster::Png, None),
+                        "pbm" => (Raster::Pbm, None),
+                        "pgm" => (Raster::Pgm, None),
+                        "ppm" => (Raster::Ppm, None),
+                        "pam" => (Raster::Pam, None),
+                        "pkm" => (Raster::Pkm, None),
+                        "csv" => (Raster::Png, Some(TableFormat::Csv)),
+                        "json" => (Raster::Png, Some(TableFormat::Json)),
+                        "md" => (Raster::Png, Some(TableFormat::Markdown)),
+                        "html" => (Raster::Png, Some(TableFormat::Html)),
                         _ => {
                             return Err(format!(
                                 "`--format {raw}`: the formats are `png`, `pbm`, `pgm`, \
-                                 `ppm`, `pam` and `pkm`"
+                                 `ppm`, `pam` and `pkm` for a page, and `csv`, `json`, `md` \
+                                 and `html` for its tables"
                             ))
                         }
                     };
@@ -1140,6 +1156,22 @@ impl Options {
         }
         if options.regions && options.tables {
             return Err("choose one of --tables and --regions".to_string());
+        }
+        // A page is written as a picture and a table is not: a format of the
+        // one asked for the other would be ignored.
+        if options.table_format.is_some() && !options.tables {
+            return Err(
+                "--format csv, json, md or html writes a page's tables: give it with text --tables"
+                    .to_string(),
+            );
+        }
+        let asked = options.given.iter().any(|flag| flag == "--format");
+        if options.tables && asked && options.table_format.is_none() {
+            return Err(
+                "--tables is written out with --format csv, json, md or html; the others are \
+                 a page's, for render"
+                    .to_string(),
+            );
         }
         // A screening halftones a page to one bit; asked of a format that
         // keeps every level, it would be ignored.
@@ -1613,6 +1645,21 @@ fn text(options: &Options, _path: &str, doc: &Document) -> Result<(), String> {
         }
         return Ok(());
     }
+    // The library's joined tables and its writer: a run of consecutive pages
+    // at a time, so a table a page break cuts is one over the pages listed one
+    // after another.
+    if let Some(format) = options.table_format {
+        let mut writer = TableWriter::new(format);
+        for run in runs(&pages) {
+            for page in doc.tables(run, &TableOptions::default()) {
+                writer.page(&page);
+                sound()?;
+                print!("{}", writer.take());
+            }
+        }
+        print!("{}", writer.finish());
+        return Ok(());
+    }
     // An inferred order is read a run of consecutive pages at a time, each
     // page interpreted once for its own order and its neighbours' margins.
     // A document with a structure tree keeps `text_in`'s answer, the order
@@ -1705,6 +1752,18 @@ fn print_page(options: &Options, text: &str, label: Option<String>) {
     }
 }
 
+/// The pages `pages` lists as runs of consecutive ones, in the order listed.
+fn runs(pages: &[u32]) -> Vec<std::ops::Range<u32>> {
+    let mut runs: Vec<std::ops::Range<u32>> = Vec::new();
+    for &index in pages {
+        match runs.last_mut() {
+            Some(run) if run.end == index && index < u32::MAX => run.end = index + 1,
+            _ => runs.push(index..index.saturating_add(1)),
+        }
+    }
+    runs
+}
+
 /// The plain text and the label of each page `pages` lists that exists, in
 /// the order listed, in an inferred order — `page_text`'s answer for each,
 /// for a document that carries no structure tree — inferred a run of
@@ -1715,14 +1774,7 @@ fn inferred_texts<'a>(
     doc: &'a Document,
     pages: &'a [u32],
 ) -> impl Iterator<Item = (String, String)> + 'a {
-    let mut runs: Vec<std::ops::Range<u32>> = Vec::new();
-    for &index in pages {
-        match runs.last_mut() {
-            Some(run) if run.end == index && index < u32::MAX => run.end = index + 1,
-            _ => runs.push(index..index.saturating_add(1)),
-        }
-    }
-    runs.into_iter().flat_map(move |run| {
+    runs(pages).into_iter().flat_map(move |run| {
         doc.inferred_pages(run, &InferenceOptions::default())
             .map(|(index, order)| (order.plain_text(), inferred_label(index + 1, &order)))
     })
@@ -7186,7 +7238,8 @@ trailer\n<< /Size 3 /Root 1 0 R >>\nstartxref\n110\n%%EOF\n"
             ),
             (
                 &["--format", "tiff"][..],
-                "`--format tiff`: the formats are `png`, `pbm`, `pgm`, `ppm`, `pam` and `pkm`",
+                "`--format tiff`: the formats are `png`, `pbm`, `pgm`, `ppm`, `pam` and `pkm` \
+                 for a page, and `csv`, `json`, `md` and `html` for its tables",
             ),
             (
                 &["--format", "pbm", "--screening", "stochastic"][..],

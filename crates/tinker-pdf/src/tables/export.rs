@@ -1,5 +1,6 @@
 //! Tables written out: a grid as CSV, a Markdown pipe table, JSON or an HTML
-//! table (`docs/design/table-reconstruction.md`, "Exports").
+//! table, and a document's, each under a heading, by a [`TableWriter`]
+//! (`docs/design/table-reconstruction.md`, "Exports").
 //!
 //! One rule for every format: a cell's text is its lines
 //! ([`InferredCell::plain_text`]). JSON and HTML say how far a cell spans; CSV
@@ -26,12 +27,17 @@ use tinker_pdf_content::{Quad, TextChar};
 use tinker_pdf_cos::TableScope;
 
 use super::{
-    sparse_grid, HeaderEvidence, InferredCell, InferredTable, StatedCell, StatedTable,
-    TableEvidence, TableWarning,
+    sparse_grid, DocumentTable, HeaderEvidence, InferredCell, InferredTable, StatedCell,
+    StatedTable, TableEvidence, TableGrid, TablePage, TablePart, TableWarning,
 };
 
+/// The version of the JSON object and the HTML document a [`TableWriter`]
+/// writes. It changes when a key changes meaning or goes away; a new key does
+/// not change it.
+pub const TABLE_FORMAT_VERSION: u32 = 1;
+
 /// The form a table is written out in ([`InferredTable::serialize`],
-/// [`StatedTable::serialize`]).
+/// [`StatedTable::serialize`]), and a document's tables are ([`TableWriter`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum TableFormat {
     /// Comma-separated values, as RFC 4180 has them: a record a row, ended by
@@ -61,7 +67,9 @@ impl InferredTable {
     /// This table alone, written out in `format`.
     #[must_use]
     pub fn serialize(&self, format: TableFormat) -> String {
-        Grid::of_inferred(self).write(format)
+        let mut out = String::new();
+        Grid::of_inferred(self).write(format, &mut out);
+        out
     }
 }
 
@@ -71,7 +79,147 @@ impl StatedTable {
     /// cells alone in a format with no spans.
     #[must_use]
     pub fn serialize(&self, format: TableFormat) -> String {
-        Grid::of_stated(self).write(format)
+        let mut out = String::new();
+        Grid::of_stated(self).write(format, &mut out);
+        out
+    }
+}
+
+/// Writes a document's tables in one [`TableFormat`], a page of
+/// [`Document::tables`](crate::Document::tables) at a time.
+///
+/// JSON is one object of `format`, `version` and `pages`, a page of it a line:
+/// its `index` from 0, its `tables` and its `warnings`. A table is the object
+/// that [`InferredTable::serialize`] or [`StatedTable::serialize`] writes, with
+/// `table` before its members, its place on its page from 0, and `parts` after
+/// them, what each page holds of it. The other formats put a heading over each
+/// table that names its pages and its place on the first of them, both from 1:
+/// `# page 1, table 2` in CSV, after an empty line but for the first, which no
+/// record is; `## Page 1, table 2` in Markdown; and `<h2>Page 1, table 2</h2>`
+/// in one HTML document.
+///
+/// The tables need not be held at once: [`TableWriter::take`] hands back what
+/// has been written so far, and [`TableWriter::finish`] the rest with the
+/// closing markup.
+///
+/// ```no_run
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// # let bytes = std::fs::read("document.pdf")?;
+/// use tinker_pdf::{TableFormat, TableOptions, TableWriter};
+/// let doc = tinker_pdf::Document::open(bytes)?;
+/// let mut writer = TableWriter::new(TableFormat::Csv);
+/// for page in doc.tables(0..doc.page_count(), &TableOptions::default()) {
+///     writer.page(&page);
+///     print!("{}", writer.take());
+/// }
+/// print!("{}", writer.finish());
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Debug)]
+pub struct TableWriter {
+    format: TableFormat,
+    out: String,
+    /// Whether a page of JSON, or a table of another format, stands before
+    /// what is written next.
+    begun: bool,
+}
+
+impl TableWriter {
+    /// A writer with the format's opening markup already written.
+    #[must_use]
+    pub fn new(format: TableFormat) -> TableWriter {
+        let mut out = String::new();
+        match format {
+            TableFormat::Csv | TableFormat::Markdown => {}
+            TableFormat::Json => {
+                let _ = write!(
+                    out,
+                    "{{\"format\":\"tinker-pdf/tables\",\"version\":{TABLE_FORMAT_VERSION},\"pages\":["
+                );
+            }
+            TableFormat::Html => {
+                out.push_str(
+                    "<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"utf-8\">\n\
+                     <title>tinker-pdf tables</title>\n<style>\n\
+                     table{border-collapse:collapse}\n\
+                     th,td{border:1px solid #999;padding:.2em .5em;vertical-align:top}\n\
+                     </style>\n</head>\n<body>\n",
+                );
+                let _ = writeln!(
+                    out,
+                    "<main data-format=\"tinker-pdf/tables\" data-version=\"{TABLE_FORMAT_VERSION}\">"
+                );
+            }
+        }
+        TableWriter {
+            format,
+            out,
+            begun: false,
+        }
+    }
+
+    /// Writes the tables that begin on `page`.
+    pub fn page(&mut self, page: &TablePage) {
+        if self.format != TableFormat::Json {
+            for table in &page.tables {
+                self.table(page.index, table);
+            }
+            return;
+        }
+        if self.begun {
+            self.out.push(',');
+        }
+        self.begun = true;
+        let _ = write!(self.out, "\n{{\"index\":{}", page.index);
+        json_list(&mut self.out, "tables", &page.tables, json_document_table);
+        json_list(&mut self.out, "warnings", &page.warnings, json_warning);
+        self.out.push('}');
+    }
+
+    /// Writes a table that begins on `page` under its heading, in a format
+    /// that has one.
+    fn table(&mut self, page: u32, table: &DocumentTable) {
+        // Counted from 1, so the end of its pages is the number of the last.
+        let (first, last) = (u64::from(page) + 1, u64::from(table.pages().end));
+        let (one, several) = match self.format {
+            TableFormat::Csv => ("page", "pages"),
+            _ => ("Page", "Pages"),
+        };
+        let pages = if last > first {
+            format!("{several} {first}-{last}")
+        } else {
+            format!("{one} {first}")
+        };
+        let heading = format!("{pages}, table {}", table.index.saturating_add(1));
+        let between = std::mem::replace(&mut self.begun, true);
+        let out = &mut self.out;
+        let _ = match self.format {
+            TableFormat::Csv if between => write!(out, "\r\n# {heading}\r\n"),
+            TableFormat::Csv => write!(out, "# {heading}\r\n"),
+            TableFormat::Markdown if between => write!(out, "\n## {heading}\n\n"),
+            TableFormat::Markdown => write!(out, "## {heading}\n\n"),
+            TableFormat::Html => writeln!(out, "<h2>{heading}</h2>"),
+            TableFormat::Json => Ok(()),
+        };
+        Grid::of(&table.grid).write(self.format, out);
+    }
+
+    /// What has been written since the last call, leaving the writer ready for
+    /// the next page.
+    pub fn take(&mut self) -> String {
+        std::mem::take(&mut self.out)
+    }
+
+    /// The rest of what is written, closing markup included.
+    #[must_use]
+    pub fn finish(mut self) -> String {
+        match self.format {
+            TableFormat::Csv | TableFormat::Markdown => {}
+            TableFormat::Json => self.out.push_str("\n]}\n"),
+            TableFormat::Html => self.out.push_str("</main>\n</body>\n</html>\n"),
+        }
+        self.out
     }
 }
 
@@ -263,6 +411,13 @@ struct Placed<'a> {
 }
 
 impl<'a> Grid<'a> {
+    fn of(grid: &'a TableGrid) -> Grid<'a> {
+        match grid {
+            TableGrid::Stated(table) => Grid::of_stated(table),
+            TableGrid::Inferred(table) => Grid::of_inferred(table),
+        }
+    }
+
     fn of_inferred(table: &'a InferredTable) -> Grid<'a> {
         let cells = table.cells.iter().map(|cell| {
             let (text, places) = cell.spelled();
@@ -313,28 +468,27 @@ impl<'a> Grid<'a> {
         }
     }
 
-    fn write(&self, format: TableFormat) -> String {
-        let mut out = String::new();
+    /// The table alone, as `format` has one.
+    fn write(&self, format: TableFormat, out: &mut String) {
         match format {
             // A table of no column has no field to write.
             TableFormat::Csv | TableFormat::Markdown if self.columns == 0 => {}
             TableFormat::Csv => {
                 for fields in self.fields() {
-                    csv_record(&mut out, &fields);
+                    csv_record(out, &fields);
                 }
             }
-            TableFormat::Markdown => self.pipe_table(&mut out),
+            TableFormat::Markdown => self.pipe_table(out),
             TableFormat::Json => {
                 out.push('{');
-                self.json(&mut out);
+                self.json(out);
                 out.push_str("}\n");
             }
             TableFormat::Html => {
-                self.html(&mut out, false);
+                self.html(out, false);
                 out.push('\n');
             }
         }
-        out
     }
 
     /// Each row as its fields: an empty one for each slot before a cell and
@@ -517,6 +671,29 @@ impl Grid<'_> {
         json_list(out, "cells", &self.cells, |out, cell| cell.json(out));
         json_list(out, "warnings", self.warnings, json_warning);
     }
+}
+
+/// A table of a document: its place on its page, what it is, and what each page
+/// holds of it.
+fn json_document_table(out: &mut String, table: &DocumentTable) {
+    let _ = write!(out, "{{\"table\":{},", table.index);
+    Grid::of(&table.grid).json(out);
+    json_list(out, "parts", &table.parts, json_part);
+    out.push('}');
+}
+
+fn json_part(out: &mut String, part: &TablePart) {
+    let _ = write!(
+        out,
+        "{{\"page\":{},\"rows\":[{},{}],\"bbox\":",
+        part.page, part.rows.start, part.rows.end
+    );
+    json_quad(out, part.bounds);
+    // Every slot of an inferred grid is a cell's, so the lowest of the cells
+    // left out says how many rows were.
+    let below = |cell: &InferredCell| cell.row.saturating_add(cell.row_span);
+    let rows = part.repeated.iter().map(below).max().unwrap_or(0);
+    let _ = write!(out, ",\"repeated\":{rows}}}");
 }
 
 impl Placed<'_> {

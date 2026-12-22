@@ -107,7 +107,7 @@ mod across;
 mod export;
 
 pub use across::{DocumentTable, DocumentTables, TableGrid, TablePage, TablePart, CAPTION_EMS};
-pub use export::TableFormat;
+pub use export::{TableFormat, TableWriter, TABLE_FORMAT_VERSION};
 
 /// How many rules one page may contribute to table reconstruction.
 ///

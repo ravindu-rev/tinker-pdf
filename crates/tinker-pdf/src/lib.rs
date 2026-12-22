@@ -218,12 +218,13 @@ pub use subset::{SubsetReport, Subsetted, Type3Subsetted, Untouched, UntouchedRe
 /// Tables, stated in the structure tree and inferred from what a page draws:
 /// [`Page::tables`], [`Page::stated_tables`], [`Page::inferred_tables`] and the
 /// rules [`Page::table_rules`] reads; a document's, joined across its pages:
-/// [`Document::tables`]; and the formats a table is written out in
-/// (`docs/design/table-reconstruction.md`).
+/// [`Document::tables`]; the formats a table is written out in, and the writer
+/// of a document's (`docs/design/table-reconstruction.md`).
 pub use tables::{
     DocumentTable, DocumentTables, HeaderEvidence, InferredCell, InferredTable, InferredTables,
     NestedTable, PageTables, StatedCell, StatedTable, TableEvidence, TableFormat, TableGrid,
     TableOptions, TablePage, TablePart, TableRule, TableRules, TableSource, TableWarning,
+    TableWriter, TABLE_FORMAT_VERSION,
 };
 /// The richer structured-text model: a page's text and the vector graphics
 /// it paints, as blocks of their own, behind [`Page::text_model`], and a

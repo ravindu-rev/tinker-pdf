@@ -279,7 +279,6 @@ list, each held to first-party evidence.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FT-32.4 | build | `tpdf text --tables` takes `--format csv\|json\|md\|html`, writing each table of each page in that format, with the page and table index in a heading line per format's convention. | `tools/tpdf/src/main.rs`, `docs/features/content-and-text.md` | A CLI test runs each format over a two-table fixture and re-reads the output to both grids; an unknown format is a usage error with exit status 2. | FT-32.3 |
 | FT-32.7a | measure | The new operations' speed row and fingerprint: tables inferred, joined across pages and exported over 100 generated pages in the benchmark set, and the four exports of a fixed table in the determinism fingerprints. | `crates/tinker-pdf/benches/analysis.rs`, `crates/tinker-pdf/tests/determinism.rs` | The operation runs in the benchmark set with its figure recorded; the export fingerprint holds on every target K-07 runs. | FT-32.4, FT-32.5, FT-32.6, MS-04, K-07 |
 | FT-32.7b | measure | The wall-clock figure FT-32.7a's exit names, taken in the timing phase on the named machine with nothing else running (ruling 15): by MS-04.10's fifteen runs, or by the paired run where FT-32.7a's exit names one, and committed as ruling 16 says. *Note:* Split from FT-32.7 by the owner's timing choice; FT-32.7a lands the operation unmeasured. | `crates/tinker-pdf/benches/baseline.json` | The figure FT-32.7a's exit names is committed and `cargo xtask baseline` holds it. | FT-32.7a, MS-04.10 |
 

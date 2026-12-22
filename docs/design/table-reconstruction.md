@@ -359,7 +359,6 @@ rule cap bounds as it bounds the lattices' own.
 
 ### Exports
 
-*FT-32.4 (a document's tables) is to come.*
 `TableFormat` is `Csv`, `Markdown`, `Json` or `Html`.
 `InferredTable::serialize` and `StatedTable::serialize` write one table alone,
 and a `TableWriter` the pages `Document::tables` gives, each table under a
@@ -454,14 +453,16 @@ does without.
 ones its structure tree states, or else the inferred ones labelled by their
 evidence, with their header evidence and warnings — a line for each table and
 one for each cell, a span written as a range, so the output is as long as the
-cells and not as the grid. With `--format csv`, `json`, `md` or `html` (FT-32.4)
-it writes the listed pages through `Document::tables` and a `TableWriter`, a run
-of consecutive pages at a time, so a table is joined across the pages listed one
-after another; any other format is a usage error, status 2. The reading-order
-handoff is the sibling design's
-`TableSuspected`: the reading-order inference asks for the page's **ruled**
-tables only (`ruled_tables`, the lattice half of the inference without the
-aligned pass) and reads each as one block in the permutation's order.
+cells and not as the grid. With `--format csv`, `json`, `md` or `html` it writes
+the listed pages through `Document::tables` and a `TableWriter`, a run of
+consecutive pages at a time, so a table is joined across the pages listed one
+after another. A format this tool does not know, one of a page's (`png`) beside
+`--tables`, and one of a table's without it are usage errors, status 2.
+
+The reading-order handoff is the sibling design's `TableSuspected`: the
+reading-order inference asks for the page's **ruled** tables only
+(`ruled_tables`, the lattice half of the inference without the aligned pass) and
+reads each as one block in the permutation's order.
 
 ## The adjudicator, and the scores
 
@@ -588,10 +589,10 @@ and the scores are over what producers said, which is the honest sentence.
    crossing a cell border still yields `NestedLattice`.
 10. JSON and HTML. Exit: `table_export.rs`
     `json_and_html_read_back_to_the_grid`: the JSON re-read by a parser in the
-    test, and the HTML through the layout crate's tree builder, give the same
+    test, and the HTML through the engine's own tree builder, give the same
     grid, spans included.
-11. **FT-32.4, the command.** Exit: a test of `tools/tpdf` runs each format over
-    a two-table fixture and re-reads both grids; an unknown format is a usage
+11. The command. Exit: `tools/tpdf/tests/text_tables.rs` runs each format over a
+    two-table fixture and re-reads both grids; an unknown format is a usage
     error, status 2.
 12. **FT-32.7, the price and the fingerprint.** Exit: tables inferred, joined
     and exported over a hundred generated pages is a benchmark operation, and

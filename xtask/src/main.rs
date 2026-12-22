@@ -1477,6 +1477,13 @@ const SPAWNERS: &[(&str, &str)] = &[
          parent's own",
     ),
     (
+        "tools/tpdf/tests/text_tables.rs",
+        "PERMANENT: runs this revision's own `tpdf` binary, which cargo builds \
+         for the test, over a document the test wrote, to hold what it prints \
+         and the status it exits with. It hosts this repository's own code \
+         and adjudicates nothing: what is printed is read back by the test",
+    ),
+    (
         "xtask/src/parity.rs",
         "PERMANENT: spawns `cargo`, `python`, `node` and `dotnet` as *hosts* \
          for this repository's own code. Each loads this engine — as a cargo \

@@ -1,16 +1,21 @@
 //! Tables written out (`docs/design/table-reconstruction.md`, "Exports"): each
-//! format re-read by a parser that shares nothing with the writer — CSV's and
-//! Markdown's in this file, JSON's in `text_support`, HTML's the engine's own
-//! tree builder — and held to the grid the fixture was drawn from.
+//! format re-read by a parser that shares nothing with the writer — CSV's,
+//! Markdown's and JSON's in `table_support`, HTML's the engine's own tree
+//! builder — and held to the grid the fixture was drawn from.
 
+mod table_support;
 mod text_support;
 mod written_support;
 
+use table_support::{
+    array, csv, csv_tables, grid_of, json_table, json_tables, markdown_tables, pipe_table, read,
+    two_tables, Headed, Read, BOTH, GOODS, QUOTES,
+};
 use text_support::Json;
 use tinker_pdf::tables::MAX_TABLE_SLOTS;
 use tinker_pdf::{
-    Document, InferredTable, StatedTable, TableAttributes, TableFormat, TableOptions, TableScope,
-    TableWarning, Tag,
+    Document, InferredTable, StatedTable, TableAttributes, TableFormat, TableOptions, TablePage,
+    TableScope, TableWarning, TableWriter, Tag, TABLE_FORMAT_VERSION,
 };
 use tinker_pdf_cos::build::{DocumentBuilder, PageBuilder};
 use tinker_pdf_xml::html;
@@ -165,123 +170,6 @@ fn awkward() -> Fixture {
     }
 }
 
-/// RFC 4180, §2: records ended by CR LF, fields parted by commas, a field in
-/// quotes holding anything with its quotes doubled.
-///
-/// # Panics
-/// On a record not ended by CR LF, a quote inside a field with none round it,
-/// anything after a closing quote, a quote never closed, and an empty line.
-fn csv(text: &str) -> Vec<Vec<String>> {
-    let mut records = Vec::new();
-    let mut rest = text;
-    while !rest.is_empty() {
-        assert!(!rest.starts_with("\r\n"), "an empty line at {rest:?}");
-        let mut record = Vec::new();
-        loop {
-            let mut field = String::new();
-            if let Some(quoted) = rest.strip_prefix('"') {
-                rest = quoted;
-                loop {
-                    let at = rest.find('"').expect("the quote is closed");
-                    field.push_str(&rest[..at]);
-                    rest = &rest[at + 1..];
-                    match rest.strip_prefix('"') {
-                        Some(more) => {
-                            field.push('"');
-                            rest = more;
-                        }
-                        None => break,
-                    }
-                }
-            } else {
-                let at = rest
-                    .find([',', '\r', '\n', '"'])
-                    .expect("the field is ended");
-                field.push_str(&rest[..at]);
-                rest = &rest[at..];
-            }
-            record.push(field);
-            if let Some(more) = rest.strip_prefix(',') {
-                rest = more;
-                continue;
-            }
-            rest = rest
-                .strip_prefix("\r\n")
-                .unwrap_or_else(|| panic!("a record ends in CR LF, not {rest:?}"));
-            break;
-        }
-        records.push(record);
-    }
-    records
-}
-
-/// A pipe table as GitHub Flavored Markdown reads one (§4.10): the header row,
-/// the delimiter row, as wide, and the rows after it, each cut at the pipes no
-/// backslash stands before, its cells trimmed, then read as inline text: a
-/// backslash before punctuation gives the punctuation, and `<br>` ends a line.
-///
-/// # Panics
-/// Where the delimiter row is not one or not as wide as the header, where a row
-/// is another width, and on a character that would open something and is not
-/// escaped.
-fn pipe_table(text: &str) -> Vec<Vec<String>> {
-    fn cells(line: &str) -> Vec<String> {
-        let inner = line
-            .strip_prefix('|')
-            .and_then(|line| line.strip_suffix('|'))
-            .unwrap_or_else(|| panic!("a pipe at each end of {line:?}"));
-        let mut out = vec![String::new()];
-        let mut chars = inner.chars();
-        while let Some(c) = chars.next() {
-            let last = out.last_mut().expect("a cell");
-            match c {
-                '\\' => {
-                    last.push(c);
-                    last.push(chars.next().expect("something escaped"));
-                }
-                '|' => out.push(String::new()),
-                c => last.push(c),
-            }
-        }
-        out.iter().map(|cell| cell.trim().to_string()).collect()
-    }
-    fn inline(cell: &str) -> String {
-        let mut out = String::new();
-        let mut rest = cell;
-        while let Some(c) = rest.chars().next() {
-            if let Some(after) = rest.strip_prefix("<br>") {
-                out.push('\n');
-                rest = after;
-                continue;
-            }
-            rest = &rest[c.len_utf8()..];
-            if c == '\\' {
-                let escaped = rest.chars().next().expect("something escaped");
-                assert!(escaped.is_ascii_punctuation(), "{escaped:?} in {cell:?}");
-                out.push(escaped);
-                rest = &rest[escaped.len_utf8()..];
-                continue;
-            }
-            assert!(!"`*_[]<&~|".contains(c), "{c:?} bare in {cell:?}");
-            out.push(c);
-        }
-        out
-    }
-    assert!(text.ends_with('\n'), "the last row is ended");
-    let mut lines = text.lines();
-    let header = cells(lines.next().expect("a header row"));
-    let delimiter = cells(lines.next().expect("a delimiter row"));
-    assert!(delimiter.iter().all(|cell| cell == "---"), "{delimiter:?}");
-    assert_eq!(delimiter.len(), header.len());
-    std::iter::once(header)
-        .chain(lines.map(cells))
-        .map(|row| {
-            assert_eq!(row.len(), delimiter.len(), "{row:?}");
-            row.iter().map(|cell| inline(cell)).collect()
-        })
-        .collect()
-}
-
 /// **CSV and Markdown read back to the grid**: a table of every character
 /// either format gives a meaning to — quotes, commas, pipes, backslashes and
 /// the marks Markdown reads — of cells of several lines, of an empty cell, and
@@ -315,13 +203,6 @@ fn csv_and_markdown_read_back_to_the_grid() {
     }
 }
 
-/// A cell as a reader of a format with spans has it: its row and its column,
-/// how many of each it spans, and its text.
-type Slot = (usize, usize, usize, usize, String);
-
-/// A table as a reader has it: its rows, its columns, and its cells.
-type Read = (usize, usize, Vec<Slot>);
-
 impl Fixture {
     fn read(&self) -> Read {
         let cells = self.cells.iter().map(|cell| {
@@ -335,40 +216,6 @@ impl Fixture {
         });
         (self.rows, self.columns, cells.collect())
     }
-}
-
-/// The whole number `key` holds in a JSON object.
-fn whole(object: &Json, key: &str) -> usize {
-    match object.get(key) {
-        Some(Json::Number(lexeme)) => lexeme.parse().expect("a whole number"),
-        other => panic!("{key} is {other:?}"),
-    }
-}
-
-fn array<'a>(object: &'a Json, key: &str) -> &'a [Json] {
-    object
-        .get(key)
-        .and_then(Json::arr)
-        .unwrap_or_else(|| panic!("no array {key} in {object:?}"))
-}
-
-/// The table a JSON object says it is.
-fn json_table(table: &Json) -> Read {
-    let cells = array(table, "cells").iter().map(|cell| {
-        let text = cell.get("text").and_then(Json::str).expect("a cell's text");
-        (
-            whole(cell, "row"),
-            whole(cell, "column"),
-            whole(cell, "row_span"),
-            whole(cell, "col_span"),
-            text.to_string(),
-        )
-    });
-    (
-        whole(table, "rows"),
-        whole(table, "columns"),
-        cells.collect(),
-    )
 }
 
 /// `text` as the content of a page's body, as HTML's own parser reads it.
@@ -472,6 +319,117 @@ fn json_and_html_read_back_to_the_grid() {
         assert_eq!(attribute(&doc, tables[0], "data-source"), Some(name));
         assert_eq!(html_table(&doc, tables[0]), fixture.read(), "{written}");
     }
+}
+
+/// The document's tables written in `format`, the writer emptied after each
+/// page: what one that is not writes.
+fn written(doc: &Document, format: TableFormat) -> String {
+    let pages: Vec<TablePage> = doc
+        .tables(0..doc.page_count(), &TableOptions::default())
+        .collect();
+    let (mut whole, mut emptied) = (TableWriter::new(format), TableWriter::new(format));
+    let mut out = String::new();
+    for page in &pages {
+        whole.page(page);
+        emptied.page(page);
+        out.push_str(&emptied.take());
+    }
+    out.push_str(&emptied.finish());
+    assert_eq!(out, whole.finish());
+    out
+}
+
+/// A document's tables as HTML: each under the heading before it, in lower
+/// case, in one document that says what it is.
+fn html_tables(text: &str) -> Vec<(String, Read)> {
+    let doc = html::parse(text, &tinker_pdf_xml::Limits::default());
+    assert_eq!((doc.errors(), doc.stopped()), (0, None), "{text}");
+    let main = under(&doc, doc.root(), &["main"])[0];
+    assert_eq!(
+        attribute(&doc, main, "data-format"),
+        Some("tinker-pdf/tables")
+    );
+    let version = TABLE_FORMAT_VERSION.to_string();
+    assert_eq!(
+        attribute(&doc, main, "data-version"),
+        Some(version.as_str())
+    );
+    let nodes = under(&doc, main, &["h2", "table"]);
+    let pairs = nodes.chunks(2).map(|pair| {
+        let [heading, table] = pair else {
+            panic!("a heading and no table: {text}");
+        };
+        let name = |at: usize| doc.nodes()[at].element().map(|e| e.name.as_str());
+        assert_eq!((name(*heading), name(*table)), (Some("h2"), Some("table")));
+        (
+            html_text(&doc, *heading).to_lowercase(),
+            html_table(&doc, *table),
+        )
+    });
+    pairs.collect()
+}
+
+/// **A document's tables read back under their headings**: two tables, one of
+/// them cut by a page break, written page by page in each format, are read back
+/// to both grids, the cut one whole; each under the pages it is on and its place
+/// on the first of them, both from 1. A table the structure tree states is
+/// written the same way.
+#[test]
+fn a_documents_tables_read_back_under_their_headings() {
+    let inferred = Document::open(two_tables()).expect("it opens");
+    let headings = BOTH.map(str::to_string);
+    let both: Vec<(String, Read)> = headings
+        .into_iter()
+        .zip([read(3, &QUOTES), read(7, &GOODS)])
+        .collect();
+    let fixture = awkward();
+    let stated = vec![("page 1, table 1".to_string(), fixture.read())];
+    for (doc, tables) in [(inferred, both), (fixture.document(true), stated)] {
+        let rows: Vec<Headed> = tables
+            .iter()
+            .map(|(heading, table)| (heading.clone(), grid_of(table)))
+            .collect();
+        assert_eq!(csv_tables(&written(&doc, TableFormat::Csv)), rows);
+        assert_eq!(markdown_tables(&written(&doc, TableFormat::Markdown)), rows);
+        assert_eq!(json_tables(&written(&doc, TableFormat::Json)), tables);
+        assert_eq!(html_tables(&written(&doc, TableFormat::Html)), tables);
+    }
+}
+
+/// **JSON says what each page holds of a table**: which rows of the whole, its
+/// box there, and how many rows of the header it has again; and a page no table
+/// begins on is a page of it all the same. A writer handed no page has written
+/// its format's markup and nothing else.
+#[test]
+fn json_says_what_each_page_holds_of_a_table() {
+    let doc = Document::open(two_tables()).expect("it opens");
+    let json = written(&doc, TableFormat::Json);
+    assert!(
+        json.starts_with(concat!(
+            "{\"format\":\"tinker-pdf/tables\",\"version\":1,\"pages\":[\n",
+            "{\"index\":0,\"tables\":[{\"table\":0,\"source\":\"inferred\",\"evidence\":\"ruled\","
+        )),
+        "{json}"
+    );
+    assert!(
+        json.contains(concat!(
+            "\"parts\":[{\"page\":0,\"rows\":[0,5],\"bbox\":[72,80,372,280],\"repeated\":0},",
+            "{\"page\":1,\"rows\":[5,7],\"bbox\":[72,600,372,720],\"repeated\":1}]}],\"warnings\":[]},\n"
+        )),
+        "{json}"
+    );
+    assert!(
+        json.ends_with("\n{\"index\":1,\"tables\":[],\"warnings\":[]}\n]}\n"),
+        "{json}"
+    );
+
+    let empty = |format| TableWriter::new(format).finish();
+    assert_eq!(
+        empty(TableFormat::Json),
+        "{\"format\":\"tinker-pdf/tables\",\"version\":1,\"pages\":[\n]}\n"
+    );
+    assert_eq!(html_tables(&empty(TableFormat::Html)), []);
+    assert_eq!(empty(TableFormat::Csv) + &empty(TableFormat::Markdown), "");
 }
 
 /// **What a table is, is said with it**: an inferred one's evidence, what sets

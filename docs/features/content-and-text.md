@@ -2546,6 +2546,23 @@ another title in the last one's place keeps two tables apart
 cuts is `TableWarning::MayContinue`, as a page's own is where nothing under it
 says that it ended.
 
+**A document's tables are written out a page at a time.** A `TableWriter` takes
+a `TableFormat` and the `TablePage`s `Document::tables` gives, and `take` hands
+back what each has written, so no more is held than the tables still open. JSON
+is one object, its `format` `"tinker-pdf/tables"` and its `version`
+`TABLE_FORMAT_VERSION`, a page a line of it, with a table's place on its page and
+its `parts`: the rows of the whole each page holds, its box there and how many
+header rows it repeats. The other formats put a line over each table, numbered
+from 1: `# pages 1-3, table 2` in CSV, after an empty line, which no record is;
+`## Pages 1-3, table 2` in Markdown; and an `<h2>` in one HTML document
+(`crates/tinker-pdf/tests/table_export.rs`'s
+`a_documents_tables_read_back_under_their_headings` and
+`json_says_what_each_page_holds_of_a_table`). `tpdf text --tables --format
+csv|json|md|html` prints that, a table joined over the pages listed one after
+another; any other format is a usage error (`tools/tpdf/tests/text_tables.rs`'s
+`each_format_reads_back_to_both_grids`, `a_table_is_joined_over_the_pages_listed`
+and `a_format_no_table_is_written_in_is_a_usage_error`).
+
 ### The structured-text model
 
 `Page::text_model(&ModelOptions)` builds a page's model
