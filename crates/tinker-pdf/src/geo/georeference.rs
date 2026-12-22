@@ -1,5 +1,8 @@
 //! What a map shows where: the affine between the positions a
-//! [`Registration`] knows and their places.
+//! [`Registration`] knows and their places, and the coordinate system the
+//! places are in.
+
+use tinker_pdf_math::geo::{Position, System};
 
 use super::{GeoMeasure, Registration, SystemKind};
 use crate::measure::Viewport;
@@ -11,16 +14,32 @@ const FLAT: f64 = 1e-12;
 /// A turn, in degrees.
 const TURN: f64 = 360.0;
 
+/// The latitude of a pole, in degrees.
+const POLE: f64 = 90.0;
+
+/// How far past a pole a latitude is still the pole's, in degrees: what the
+/// sums of a map drawn to the pole may leave, and under a millimetre.
+const PAST: f64 = 1e-9;
+
+/// The most passes a height is looked for in, each of which leaves some
+/// hundred-thousandth of what the one before did.
+const PASSES: usize = 4;
+
 /// A map laid on the box that holds it: which place each point shows, and
 /// where each place is shown.
 ///
-/// The points are the box's own space's: a page's, for a viewport's.
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// The points are the box's own space's: a page's, for a viewport's. A place
+/// is a latitude and a longitude in degrees, north and east being more.
+#[derive(Clone, Debug, PartialEq)]
 pub struct Georeference {
     /// From a point to the numbers `/GPTS` states a place in.
     registered: Affine,
     /// Whether those are a latitude and a longitude.
-    geographic: bool,
+    degrees: bool,
+    /// From a point to an easting and a northing, or why it has none.
+    projected: Result<Affine, GeoError>,
+    /// The system the map's own text defines, or why it defines none.
+    system: Result<System, GeoError>,
 }
 
 /// Why there is no [`Georeference`], or no answer from one.
@@ -33,9 +52,25 @@ pub enum GeoError {
     Scene,
     /// The box has no area, or a corner that is not finite.
     NoArea,
-    /// Fewer than three positions have a place, or they are all on one line,
-    /// which leaves what is off it unknown.
+    /// The places the map states do not say where it lies: fewer than three
+    /// positions have one, or those that have are all on one line, or the
+    /// map's own projection does not hold them.
     Unregistered,
+    /// The map does not say which coordinate system it is in.
+    NoSystem,
+    /// The map states its coordinate system by this code of the EPSG registry
+    /// alone, and no copy of the registry is carried.
+    Code(u32),
+    /// The text that defines the map's coordinate system is not understood:
+    /// what stopped it, in words.
+    Definition(String),
+    /// The map is in a geographic system, which has no eastings and northings.
+    Geographic,
+    /// The point shows no place, or the place is shown at no point: it is past
+    /// a pole, or where the map's projection holds nothing.
+    OffTheMap,
+    /// The definition does not say how its datum lies about WGS 84.
+    NoTransformation,
 }
 
 impl core::fmt::Display for GeoError {
@@ -44,8 +79,21 @@ impl core::fmt::Display for GeoError {
             GeoError::NoMap => "there is no map here",
             GeoError::Scene => "the map is a 3D scene's",
             GeoError::NoArea => "the map's box has no area",
-            GeoError::Unregistered => {
-                "the map states places for fewer than three positions that are not on one line"
+            GeoError::Unregistered => "the places the map states do not say where it lies",
+            GeoError::NoSystem => "the map states no coordinate system",
+            GeoError::Code(code) => {
+                return write!(
+                    f,
+                    "the map states its coordinate system by its code alone, EPSG:{code}"
+                )
+            }
+            GeoError::Definition(what) => {
+                return write!(f, "the map's coordinate system is not understood: {what}")
+            }
+            GeoError::Geographic => "the map is in latitudes and longitudes, and has no eastings",
+            GeoError::OffTheMap => "the map shows no such place",
+            GeoError::NoTransformation => {
+                "the map's coordinate system does not say how it lies about WGS 84"
             }
         })
     }
@@ -77,7 +125,12 @@ impl GeoMeasure {
     /// The registration's positions and places give the affine that fits them
     /// best: the one that has each place where it is stated, for three
     /// positions, or for more that agree on one; otherwise the one the
-    /// squares of whose misses add up to least.
+    /// squares of whose misses add up to least. Under a projected system it is
+    /// among eastings and northings, which [`Self::matrix`] gives first where
+    /// the map has one, and which places stated in degrees are projected to.
+    ///
+    /// A system that is not understood keeps the map from answering what needs
+    /// it, and not from being laid.
     ///
     /// # Errors
     ///
@@ -93,19 +146,35 @@ impl GeoMeasure {
         if area == 0.0 || !area.is_finite() {
             return Err(GeoError::NoArea);
         }
+        // The shorter of the two lists says which positions have places.
         let points: Vec<[f64; 2]> = positions
             .iter()
+            .take(places.len())
             .map(|[u, v]| [x0 + width * u, y0 + height * v])
             .collect();
-        let mut registered = Affine::fit(&points, places).ok_or(GeoError::Unregistered)?;
+        let places = places.get(..points.len()).unwrap_or_default();
+
         let geographic = self
             .system
             .as_ref()
             .is_some_and(|system| system.kind == SystemKind::Geographic);
+        // 12.10.2 Table 269: the matrix means nothing under a geographic
+        // system.
+        let stated = self.matrix.as_ref().filter(|_| !geographic);
+        let stated = stated.and_then(|matrix| Affine::of_matrix(matrix, [x0, y0], [width, height]));
+        let fitted = Affine::fit(&points, places);
+        // A projected system's places are eastings and northings, and degrees
+        // in what was written to the dictionaries' first form.
+        let degrees = fitted.is_some()
+            && (geographic
+                || places.iter().all(|[latitude, longitude]| {
+                    latitude.abs() <= POLE && longitude.abs() <= TURN
+                }));
+        let mut registered = fitted.or(stated).ok_or(GeoError::Unregistered)?;
         // Longitudes jump from 180 to -180, so a map that runs over the
         // antimeridian reads as one of the rest of the world, its east on its
         // left. None is printed so: its longitudes run on.
-        if geographic && registered.is_mirrored() {
+        if degrees && registered.is_mirrored() {
             let onward: Vec<[f64; 2]> = places
                 .iter()
                 .map(|[latitude, longitude]| {
@@ -119,10 +188,49 @@ impl GeoMeasure {
                 }
             }
         }
+
+        let system = self.understood();
+        let projected = if geographic {
+            Err(GeoError::Geographic)
+        } else if let Some(stated) = stated {
+            Ok(stated)
+        } else if !degrees {
+            Ok(registered)
+        } else {
+            system.clone().and_then(|system| {
+                let there: Option<Vec<[f64; 2]>> = places
+                    .iter()
+                    .map(|place| system.coordinates(place.map(f64::to_radians)))
+                    .collect();
+                there
+                    .and_then(|there| Affine::fit(&points, &there))
+                    .ok_or(GeoError::Unregistered)
+            })
+        };
         Ok(Georeference {
             registered,
-            geographic,
+            degrees,
+            projected,
+            system,
         })
+    }
+
+    /// The system the map's text defines.
+    fn understood(&self) -> Result<System, GeoError> {
+        let system = self.system.as_ref().ok_or(GeoError::NoSystem)?;
+        let Some(text) = &system.text else {
+            return Err(system.epsg.map_or(GeoError::NoSystem, GeoError::Code));
+        };
+        let defined = System::parse(text).map_err(|why| GeoError::Definition(why.to_string()))?;
+        let kind = match defined.projection() {
+            Some(_) => SystemKind::Projected,
+            None => SystemKind::Geographic,
+        };
+        if kind != system.kind {
+            let other = "the definition is not of the kind its dictionary says";
+            return Err(GeoError::Definition(other.to_owned()));
+        }
+        Ok(defined)
     }
 }
 
@@ -130,7 +238,10 @@ impl Georeference {
     /// The place shown at `(x, y)`, in the numbers `/GPTS` states places in.
     ///
     /// Under a geographic system that is a latitude and a longitude in
-    /// degrees, and the longitude goes on past 180 where the map does.
+    /// degrees, and the longitude goes on past 180 where the map does. Under a
+    /// projected one it is an easting and a northing, or degrees where the
+    /// file states those: these run evenly between the places it states, which
+    /// a map's own do not, and [`Self::place_at`] has those.
     #[must_use]
     pub fn registered_at(&self, x: f64, y: f64) -> [f64; 2] {
         self.registered.forward([x, y])
@@ -145,16 +256,161 @@ impl Georeference {
     pub fn position_of_registered(&self, place: [f64; 2]) -> Option<[f64; 2]> {
         let [first, mut second] = place;
         let away = second - self.registered.to[1];
-        if self.geographic && away.abs() > TURN / 2.0 {
+        if self.degrees && away.abs() > TURN / 2.0 {
             second -= TURN * (away / TURN).round();
         }
         self.registered.inverse([first, second])
     }
+
+    /// The easting and the northing at `(x, y)`, in the unit of length of the
+    /// map's system: the coordinate that runs along a parallel first.
+    ///
+    /// # Errors
+    ///
+    /// When the map is in a geographic system, and when its places are in
+    /// degrees and its system is not understood.
+    pub fn projected_at(&self, x: f64, y: f64) -> Result<[f64; 2], GeoError> {
+        Ok(self.projected()?.forward([x, y]))
+    }
+
+    /// Where the place at an easting and a northing is shown, on the box or
+    /// off it.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::projected_at`], and [`GeoError::OffTheMap`] for a map
+    /// whose places are all on one line.
+    pub fn position_of_projected(&self, coordinates: [f64; 2]) -> Result<[f64; 2], GeoError> {
+        let point = self.projected()?.inverse(coordinates);
+        point.ok_or(GeoError::OffTheMap)
+    }
+
+    /// The latitude and the longitude shown at `(x, y)`, on the datum of the
+    /// map's system and from its prime meridian, the longitude within half a
+    /// turn of it.
+    ///
+    /// Under a geographic system they are what the map states, whether or not
+    /// the system's definition is understood; under a projected one they are
+    /// worked out through its projection.
+    ///
+    /// # Errors
+    ///
+    /// When the projected system is not understood, and
+    /// [`GeoError::OffTheMap`] where the point shows no place.
+    pub fn place_at(&self, x: f64, y: f64) -> Result<[f64; 2], GeoError> {
+        let place = if self.is_geographic() {
+            let [latitude, longitude] = self.registered_at(x, y);
+            let on = latitude.abs() <= POLE + PAST && longitude.is_finite();
+            on.then_some([latitude, longitude])
+        } else {
+            let coordinates = self.projected_at(x, y)?;
+            let place = self.system()?.place(coordinates);
+            place.map(|place| place.map(f64::to_degrees))
+        };
+        place.map(on_the_globe).ok_or(GeoError::OffTheMap)
+    }
+
+    /// Where the place at a latitude and a longitude is shown, on the box or
+    /// off it: what [`Self::place_at`] undoes.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::place_at`].
+    pub fn position_of(&self, place: [f64; 2]) -> Result<[f64; 2], GeoError> {
+        if !is_place(place) {
+            return Err(GeoError::OffTheMap);
+        }
+        if self.is_geographic() {
+            let point = self.position_of_registered(place);
+            return point.ok_or(GeoError::OffTheMap);
+        }
+        let coordinates = self.system()?.coordinates(place.map(f64::to_radians));
+        self.position_of_projected(coordinates.ok_or(GeoError::OffTheMap)?)
+    }
+
+    /// The latitude and the longitude shown at `(x, y)` on WGS 84, from
+    /// Greenwich: [`Self::place_at`]'s, taken there from the surface of its
+    /// own datum's ellipsoid as the system's definition says.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::place_at`]; when a geographic system is not
+    /// understood; and [`GeoError::NoTransformation`] where the definition
+    /// does not say the way.
+    pub fn wgs84_at(&self, x: f64, y: f64) -> Result<[f64; 2], GeoError> {
+        let [latitude, longitude] = self.place_at(x, y)?.map(f64::to_radians);
+        let there = self.system()?.datum().to_wgs84(Position {
+            latitude,
+            longitude,
+            height: 0.0,
+        });
+        let there = there.ok_or(GeoError::NoTransformation)?;
+        Ok(on_the_globe(
+            [there.latitude, there.longitude].map(f64::to_degrees),
+        ))
+    }
+
+    /// Where the place at a latitude and a longitude on WGS 84 is shown, on
+    /// the box or off it: what [`Self::wgs84_at`] undoes.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`Self::wgs84_at`].
+    pub fn position_of_wgs84(&self, place: [f64; 2]) -> Result<[f64; 2], GeoError> {
+        if !is_place(place) {
+            return Err(GeoError::OffTheMap);
+        }
+        let datum = self.system()?.datum();
+        let [latitude, longitude] = place.map(f64::to_radians);
+        // The map's places lie on its own ellipsoid, and this one at whatever
+        // height over WGS 84's leaves it there.
+        let mut height = 0.0;
+        let mut found = [latitude, longitude];
+        for _ in 0..PASSES {
+            let there = datum.from_wgs84(Position {
+                latitude,
+                longitude,
+                height,
+            });
+            let there = there.ok_or(GeoError::NoTransformation)?;
+            found = [there.latitude, there.longitude];
+            height -= there.height;
+        }
+        self.position_of(on_the_globe(found.map(f64::to_degrees)))
+    }
+
+    fn is_geographic(&self) -> bool {
+        matches!(self.projected, Err(GeoError::Geographic))
+    }
+
+    fn projected(&self) -> Result<&Affine, GeoError> {
+        self.projected.as_ref().map_err(Clone::clone)
+    }
+
+    fn system(&self) -> Result<&System, GeoError> {
+        self.system.as_ref().map_err(Clone::clone)
+    }
 }
 
-/// An affine map of the plane, about the middle of the points it was fitted
-/// to: `to + linear · (point − from)`. What it is far from, such as a grid's
-/// origin, costs it no figures.
+/// Whether there is such a latitude and such a longitude.
+fn is_place([latitude, longitude]: [f64; 2]) -> bool {
+    latitude.abs() <= POLE && longitude.is_finite()
+}
+
+/// The same place, its longitude within half a turn of nought.
+fn on_the_globe([latitude, longitude]: [f64; 2]) -> [f64; 2] {
+    let half = TURN / 2.0;
+    let within = if longitude.abs() <= half {
+        longitude
+    } else {
+        longitude - TURN * (longitude / TURN).round()
+    };
+    [latitude.clamp(-POLE, POLE), within.clamp(-half, half)]
+}
+
+/// An affine map of the plane, about a point of the map, the middle of the
+/// points it was fitted to: `to + linear · (point − from)`. What it is far
+/// from, such as a grid's origin, costs it no figures.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Affine {
     from: [f64; 2],
@@ -200,6 +456,21 @@ impl Affine {
             .iter()
             .all(|number| number.is_finite())
             .then_some(affine)
+    }
+
+    /// What `/PCSM` states: three numbers for each of `x`, `y`, `z` and 1,
+    /// which a position in the unit square, a row, stands before. `None` for
+    /// one that flattens the map onto a line.
+    fn of_matrix(matrix: &[f64; 12], corner: [f64; 2], sides: [f64; 2]) -> Option<Affine> {
+        let [m0, m1, _, m3, m4, _, _, _, _, m9, m10, _] = *matrix;
+        let [width, height] = sides;
+        let linear = [[m0 / width, m3 / height], [m1 / width, m4 / height]];
+        let sound = matrix.iter().all(|number| number.is_finite()) && inverted(linear).is_some();
+        sound.then_some(Affine {
+            from: corner,
+            to: [m9, m10],
+            linear,
+        })
     }
 
     fn forward(&self, point: [f64; 2]) -> [f64; 2] {

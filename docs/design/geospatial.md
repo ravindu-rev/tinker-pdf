@@ -38,7 +38,7 @@ what another program computes.
 
 - **A registry of codes.** A system stated by its EPSG code alone is refused by
   name. Ruling 18 admits data only under a licence `deny.toml` admits, and the
-  registry comes under terms of its own (ROADMAP H-116).
+  registry comes under terms of its own.
 - **Shifts by grid.** A datum whose way to WGS 84 is a file of differences
   beside the definition has no way to WGS 84 here. The definition is read
   without one.
@@ -164,11 +164,13 @@ looked for, it is looked for in at most `PASSES` passes. Nothing here allocates.
 
 ### A map's points
 
-`Viewport::georeference` and `GeoMeasure::georeference` lay a map on its box. Of
-a map whose system they understand, the `Georeference` they give answers with the
-latitude and longitude at a point, with the easting and northing there, and with
-the place on WGS 84, and goes back from each. All of it is in degrees and in the
-system's own unit of length, as the dictionaries have them.
+`Viewport::georeference` and `GeoMeasure::georeference` lay a map on its box. The
+`Georeference` they give answers with the latitude and longitude at a point
+(`place_at`), with the easting and northing there (`projected_at`) and with the
+place on WGS 84 (`wgs84_at`), and goes back from each (`position_of`,
+`position_of_projected`, `position_of_wgs84`). All of it is in degrees and in the
+system's own unit of length, as the dictionaries have them. The numbers of the
+file themselves are `registered_at`'s.
 
 12.10 leaves four things to a reader, and this engine reads them so:
 
@@ -178,12 +180,14 @@ system's own unit of length, as the dictionaries have them.
 - **What `/GPTS` holds under a projected system.** Table 269 has eastings and
   northings, and a file made to the dictionaries' first form, the extension of
   PDF 1.7, has degrees. They are degrees where every pair could be a latitude and
-  a longitude, and otherwise eastings and northings. A map stated in degrees is
+  a longitude, within a quarter turn and a turn of nought, and otherwise eastings
+  and northings. A map stated in degrees is
   projected first and the affine fitted among eastings and northings, since those
   are what a straight line on the paper is straight in.
 - **What `/PCSM` multiplies.** Positions in the unit square, as `/LPTS` has them,
   as a row before the matrix. Table 269 gives it priority over `/GPTS` under a
-  projected system and has it ignored under a geographic one, and so it is.
+  projected system and has it ignored under a geographic one, and so it is. One
+  that flattens the map onto a line is no matrix.
 - **A map over the antimeridian.** Its longitudes jump by a turn between its
   west and its east, which would lay it mirrored. Where running them on past 180
   lays it the right way round, they run on, and a longitude answered is brought
@@ -191,14 +195,20 @@ system's own unit of length, as the dictionaries have them.
   numbers of the file.
 
 Degrees under a geographic system are the place, on the system's datum and from
-its prime meridian, whether or not the definition is understood. The place on
-WGS 84 needs the definition, and is from Greenwich.
+its prime meridian, whether or not the definition is understood. Eastings and
+northings the file states are the map's likewise. The place on WGS 84 needs the
+definition, and is from Greenwich. It is taken there from the surface of the
+system's own ellipsoid, and the way back looks for the height over WGS 84's that
+leaves it on that surface, so that a point's place there is shown at the point.
 
 What keeps a map from an answer is a `GeoError`, by name: no map there, a
-scene's, a box without area, too few positions; no system, a system by its code
-alone, a definition not understood, with what `WktError` said of it; a point the
-projection holds nothing at; a geographic system asked for eastings; and a datum
-that does not say its way to WGS 84.
+scene's, a box without area, places that do not say where the map lies; no
+system, a system by its code alone, a definition not understood, with what
+`WktError` said of it, or not of the kind its dictionary's `/Type` says; a point
+past a pole or where the projection holds nothing; a geographic system asked for
+eastings; and a datum that does not say its way to WGS 84. The first four leave no
+map to ask, and the others are the answers of the questions that need what is
+missing.
 
 ## Milestones
 
@@ -209,7 +219,7 @@ that does not say its way to WGS 84.
 | AN-10b.4 | transverse Mercator (`geo/projections.rs`) | `the_transverse_mercator_places_its_published_point`, Snyder's appendix A, pages 269 to 271; `the_national_grid_places_its_published_point`, annex C of the same guide |
 | AN-10b.5 | Lambert's conformal conic and Albers | `the_lambert_conformal_conic_places_its_published_point`, Snyder, pages 296 to 298, and `the_lambert_conformal_conic_places_wisconsins_stations`, the stations of figure 4.4b of NOAA Manual NOS NGS 5; `the_albers_equal_area_places_its_published_point`, Snyder, pages 292 to 294 |
 | AN-10b.6 | the other projections | one test each, by its name: Snyder's appendix A for the Mercator (page 267), the equidistant conic (299 to 301), the stereographic (313 to 317), Lambert's azimuthal (333 to 337) and cylindrical (281, 284) projections, the oblique Mercator (274 to 278), the polyconic (304 to 306), Cassini's (289, 290) and the sinusoidal (366); OGC 17-083r4, annex D, for the Mercators of the world; Krakiwsky, Thomson and Steeves, sections 6.3 and 7.3, for the double stereographic; and `every_method_brings_back_the_places_it_takes` |
-| AN-10b.7 | a map's points | `tests/geospatial.rs` `page_points_give_latitude_and_longitude`: generated maps with known registrations give the known coordinates at known page points, and back, and the maps of each kind that give none say why |
+| AN-10b.7 | a map's points | `tests/geospatial.rs` `page_points_give_latitude_and_longitude`: the National Grid's published point and a world map's parallel by hand, from eastings, from degrees and by a matrix, and back; `a_geographic_maps_places_go_to_wgs_84_and_back`, annex D's point of the same guide; `a_system_that_is_not_understood_says_so_and_answers_the_rest` |
 
 ## Risks
 
@@ -217,7 +227,7 @@ that does not say its way to WGS 84.
 | --- | --- |
 | A formula is wrong and its inverse is wrong the same way, so that a place comes back and is not where the map has it | Every projection is held forward and backward to a publication's own numbers, never to this engine's |
 | A definition is read plausibly and wrongly: a parameter in the wrong unit, a name of another projection's | The published examples state their units in each of the ways the texts allow; a parameter or a name not understood stops the reading, and no default stands in for one |
-| A map's `/GPTS` in eastings and northings are all within 90 by 180 units of the grid's origin, and are taken for degrees | Only a map of a few metres at the origin itself is; one that has the matrix is read by the matrix |
+| A map's `/GPTS` in eastings and northings are all within 90 by 360 units of the grid's origin, and are taken for degrees | Only a map of a few metres at the origin itself is; one that has the matrix is read by the matrix |
 | A writer puts the matrix over a form's own space, or its row for a column | It is this engine's reading of one sentence, stated here and tested as stated, so that a file that shows another reading changes one function |
 | A hostile definition: deep nesting, long names, numbers past every range | Nothing is allocated, the depth and the passes are bounded, and what is not finite, or is flatter than the series hold for, is refused where it is read; the `coordinate_system` fuzz target reads any text and asks each system it gives for places, and `every_seed_does_what_its_name_says` replays its seeds |
-| A sum computed otherwise on another target | The crate's own functions, `no_std`, and no fused multiply-add, which `cargo xtask libm` holds the crate to; a fingerprint of places from one map of each projection, in the determinism suite's roster |
+| A sum computed otherwise on another target | The crate's own functions, `no_std`, and no fused multiply-add, which `cargo xtask libm` holds the crate to; `places_on_maps_are_stable_across_targets`, a fingerprint of places from one map of each projection |

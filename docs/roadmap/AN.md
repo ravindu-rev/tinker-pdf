@@ -135,18 +135,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-09.2 | build | Distances, areas and perimeters of line, polyline, polygon and square annotations through the viewport's measure and its number-format chain. | `crates/tinker-pdf/src/measure.rs` (new), `crates/tinker-pdf/tests/measurement.rs` (new) | `a_known_scale_gives_known_lengths_and_areas`: a drawing at a known scale yields the known lengths, areas and perimeters, formatted as its number formats say. | AN-09.1 |
 | AN-09.3 | build | Dimension intents with captions: each dimension annotation's caption set to its formatted measurement. | `crates/tinker-pdf/src/measure.rs` (new), `crates/tinker-pdf/tests/measurement.rs` (new), `docs/features/editing.md` | `dimension_captions_show_their_measurement`: each intent's caption equals the formatted value the test computes and is drawn by AN-05's captions. | AN-09.2, AN-05.1, AN-05.2 |
 
-## AN-10b — Geospatial projection arithmetic
-
-**Geospatial projection arithmetic**: page point to latitude and longitude through the stated coordinate system
-
-**Exit criterion.** published projection examples (the projection standards' worked numbers) reproduced in the test
-
-**Doc:** [design/geospatial.md](../design/geospatial.md) · **Depends on:** AN-10a
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-10b.7 | build | Page point to latitude and longitude and back, through AN-10a's registration and the stated system's projection. | `crates/tinker-pdf/src/geo.rs` (new), `crates/tinker-pdf/tests/geospatial.rs` (new), `docs/features/editing.md` | `page_points_give_latitude_and_longitude`: generated maps with known registrations give the known coordinates for known page points, and back. | AN-10b.5, AN-10b.6 |
-
 ## AN-11a — 3D assets
 
 **3D assets**: U3D (ECMA-363) and PRC (ISO 14739-1) parsed, views (`/3DV`) read, models exported as meshes

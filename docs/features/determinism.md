@@ -729,6 +729,17 @@ hashes, it holds each row to find something or nothing as its table says, a
 word to be boxed on two pages and every document to answer a row, so an
 index that stops finding fails rather than becoming the pin.
 
+**The places on a map are pinned.** `places_on_maps_are_stable_across_targets`
+lays one map of each projection the engine works out on a box, its corners
+stated in degrees on a datum seven parameters from WGS 84
+([design](../design/geospatial.md)), asks twenty points of each for the easting
+and northing, the latitude and longitude and the place on WGS 84, and each of
+those for its point, and holds the SHA-256 of every number by its bits to a
+committed value (`MAP_PLACES`). A projection is sines, logarithms and square
+roots, all the maths crate's own. Before it hashes, it holds each answer to go
+back to its point, so a map that stops answering fails rather than becoming the
+pin.
+
 **The engine's own sRGB profile** is pinned as bytes too:
 `the_first_party_srgb_profile_is_one_byte_string_on_every_target` holds the
 SHA-256 of `tinker_pdf::SRGB_PROFILE` to a committed value. The profile is

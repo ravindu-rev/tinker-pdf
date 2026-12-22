@@ -904,3 +904,309 @@ fn a_map_that_does_not_say_where_it_lies_is_refused() {
     close(line.registered_at(0.5, 0.25), [0.25, 0.25], 1e-12);
     assert_eq!(line.position_of_registered([0.25, 0.25]), None);
 }
+
+/// Degrees, minutes and seconds as degrees.
+fn degrees(degrees: f64, minutes: f64, seconds: f64) -> f64 {
+    degrees + minutes / 60.0 + seconds / 3600.0
+}
+
+/// A ten-thousandth of a second of arc, which the Ordnance Survey's guide
+/// states its angles to and which is three millimetres.
+const FINE: f64 = 0.0001 / 3600.0;
+
+/// Great Britain's datum, by the figures of Ordnance Survey, *A Guide to
+/// Coordinate Systems in Great Britain*, V3.6: annex A's ellipsoid, its
+/// flattening as OGC 01-009's own example has it, and 6.6's seven parameters,
+/// which go from WGS 84 and are turned round here, as a definition has them.
+const DATUM: &str = r#"GEOGCS["OSGB 1936",DATUM["OSGB_1936",SPHEROID["Airy 1830",6377563.396,299.3249646],TOWGS84[446.448,-125.157,542.060,0.1502,0.2470,0.8421,-20.4894]],PRIMEM["Greenwich",0],UNIT["degree",0.0174532925199433]]"#;
+
+fn grid() -> CoordinateSystem {
+    let text = format!(
+        "PROJCS[\"National Grid\",{DATUM},PROJECTION[\"Transverse_Mercator\"],\
+         PARAMETER[\"latitude_of_origin\",49],PARAMETER[\"central_meridian\",-2],\
+         PARAMETER[\"scale_factor\",0.9996012717],PARAMETER[\"false_easting\",400000],\
+         PARAMETER[\"false_northing\",-100000],UNIT[\"metre\",1]]"
+    );
+    CoordinateSystem::from_text(SystemKind::Projected, &text)
+}
+
+/// The guide's worked point of annex C, in both of its forms.
+const COORDINATES: [f64; 2] = [651_409.903, 313_177.270];
+
+fn worked() -> [f64; 2] {
+    [degrees(52.0, 39.0, 27.2531), degrees(1.0, 43.0, 4.5177)]
+}
+
+/// A map of a sphere whose parallels lie at the sines of their latitudes, by
+/// the places stated, and its sphere's radius.
+fn world(places: [[f64; 2]; 4]) -> GeoMeasure {
+    let text = "PROJCS[\"world\",GEOGCS[\"sphere\",DATUM[\"sphere\",\
+                SPHEROID[\"sphere\",6371000,0]],PRIMEM[\"Greenwich\",0],\
+                UNIT[\"degree\",0.0174532925199433]],\
+                PROJECTION[\"Cylindrical_Equal_Area\"],PARAMETER[\"standard_parallel_1\",0],\
+                PARAMETER[\"central_meridian\",0],UNIT[\"metre\",1]]";
+    let mut map = corners(places);
+    map.system = Some(CoordinateSystem::from_text(SystemKind::Projected, text));
+    map
+}
+
+const RADIUS: f64 = 6_371_000.0;
+
+/// `viewport` on the first page of a file, written and read back.
+fn printed(version: &str, viewport: &Viewport, mode: WriteMode) -> Viewport {
+    let doc = Document::open(atlas(version, "null", "null", "null")).expect("opens");
+    let mut editor = doc.editor();
+    assert_eq!(set_viewport(&mut editor, 0, 0, viewport), Ok(()));
+    let read = saved(&editor, mode);
+    let page = read.page(0).expect("a page");
+    page.viewport_at(50.0, 50.0).expect("a viewport")
+}
+
+#[test]
+fn page_points_give_latitude_and_longitude() {
+    // A square kilometre and a half of Norfolk, by its corners' eastings and
+    // northings, and where the guide's point is on it: by the test's own
+    // arithmetic.
+    let norfolk = GeoMeasure::new(
+        grid(),
+        vec![
+            [651_000.0, 313_000.0],
+            [652_000.0, 313_000.0],
+            [652_000.0, 313_500.0],
+            [651_000.0, 313_500.0],
+        ],
+        vec![[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+    );
+    let viewport = Viewport::new([10.0, 10.0, 110.0, 60.0]).with_measure(norfolk.clone());
+    let point = [10.0 + 0.409_903 * 100.0, 10.0 + 0.354_54 * 50.0];
+    for mode in MODES {
+        let laid = printed("2.0", &viewport, mode).georeference();
+        let laid = laid.expect("a map");
+        let [x, y] = point;
+        close(laid.projected_at(x, y).unwrap(), COORDINATES, 1e-6);
+        close(laid.registered_at(x, y), COORDINATES, 1e-6);
+        close(laid.place_at(x, y).unwrap(), worked(), FINE);
+        close(
+            laid.position_of_projected(COORDINATES).unwrap(),
+            point,
+            1e-7,
+        );
+        // A millimetre here is a ten-thousandth of a point.
+        close(laid.position_of(worked()).unwrap(), point, 5e-4);
+        let there = laid.wgs84_at(x, y).unwrap();
+        close(laid.position_of_wgs84(there).unwrap(), point, 1e-6);
+    }
+
+    // By the matrix, an image's, a quarter of a turn round: it stands before
+    // the places stated.
+    let mut turned = norfolk.clone();
+    turned.matrix = Some([
+        0.0, -1000.0, 0.0, 1000.0, 0.0, 0.0, 0.0, 0.0, 1.0, 651_000.0, 314_000.0, 0.0,
+    ]);
+    let laid = turned.georeference([0.0, 0.0, 1.0, 1.0]).expect("a map");
+    let point = [0.822_73, 0.409_903];
+    close(
+        laid.projected_at(point[0], point[1]).unwrap(),
+        COORDINATES,
+        1e-6,
+    );
+    close(laid.place_at(point[0], point[1]).unwrap(), worked(), FINE);
+    close(laid.position_of(worked()).unwrap(), point, 5e-6);
+    close(laid.registered_at(1.0, 1.0), [652_000.0, 313_500.0], 1e-6);
+    // Where the places say nothing, it says where the map lies.
+    turned.registration = Registration::Flat {
+        places: vec![[52.6, 1.7]],
+        positions: vec![[0.0, 0.0]],
+    };
+    let laid = turned.georeference([0.0, 0.0, 1.0, 1.0]).expect("a map");
+    close(laid.registered_at(point[0], point[1]), COORDINATES, 1e-6);
+    // One that flattens the map says nothing.
+    turned.matrix = Some([0.0; 12]);
+    let flat = turned.georeference([0.0, 0.0, 1.0, 1.0]);
+    assert_eq!(flat, Err(GeoError::Unregistered));
+
+    // The world in degrees, as the dictionaries' first form has a projected
+    // system's places: half of the way from the equator to the pole, on this
+    // map, is the parallel whose sine is a half.
+    let globe = world([
+        [90.0, -180.0],
+        [-90.0, -180.0],
+        [-90.0, 180.0],
+        [90.0, 180.0],
+    ]);
+    let viewport = Viewport::new([0.0, 0.0, 200.0, 100.0]).with_measure(globe);
+    let laid = printed("1.7", &viewport, WriteMode::Rewrite).georeference();
+    let laid = laid.expect("a map");
+    for (point, place, up) in [
+        ([150.0, 75.0], [30.0, 90.0], 0.5),
+        ([50.0, 25.0], [-30.0, -90.0], -0.5),
+        ([100.0, 50.0], [0.0, 0.0], 0.0),
+    ] {
+        let [x, y] = point;
+        close(laid.place_at(x, y).unwrap(), place, 1e-12);
+        close(laid.position_of(place).unwrap(), point, 1e-12);
+        let along = RADIUS * place[1].to_radians();
+        close(laid.projected_at(x, y).unwrap(), [along, RADIUS * up], 1e-8);
+    }
+    // Run evenly between its places, the same point is another parallel's.
+    close(laid.registered_at(150.0, 75.0), [45.0, 90.0], 1e-12);
+    // Above the pole there is nothing.
+    assert_eq!(laid.place_at(100.0, 101.0), Err(GeoError::OffTheMap));
+    for place in [[90.5, 0.0], [f64::NAN, 0.0], [0.0, f64::INFINITY]] {
+        assert_eq!(laid.position_of(place), Err(GeoError::OffTheMap));
+        assert_eq!(laid.position_of_wgs84(place), Err(GeoError::OffTheMap));
+    }
+}
+
+#[test]
+fn a_geographic_maps_places_go_to_wgs_84_and_back() {
+    // Annex D's point, on Great Britain's datum and on the satellites'.
+    let there = [degrees(53.0, 36.0, 42.2972), -degrees(1.0, 39.0, 46.5416)];
+    let satellites = [degrees(53.0, 36.0, 43.1653), -degrees(1.0, 39.0, 51.9920)];
+    let mut map = corners([[53.7, -1.7], [53.6, -1.7], [53.6, -1.6], [53.7, -1.6]]);
+    map.system = Some(CoordinateSystem::from_text(SystemKind::Geographic, DATUM));
+    let laid = map.georeference([0.0, 0.0, 1.0, 1.0]).expect("a map");
+    let [x, y] = [(there[1] + 1.7) / 0.1, (there[0] - 53.6) / 0.1];
+    close(laid.place_at(x, y).unwrap(), there, 1e-13);
+    // Seven parameters turned round undo themselves to about a centimetre, and
+    // the guide's point is three hundred metres up where a map's is not, which
+    // two ellipsoids' uprights make five millimetres of. The change is of a
+    // hundred metres.
+    close(laid.wgs84_at(x, y).unwrap(), satellites, 5.0 * FINE);
+    // The box is a tenth of a degree across.
+    let point = laid.position_of_wgs84(satellites).unwrap();
+    close(point, [x, y], 5.0 * FINE / 0.1);
+    let round = laid.position_of_wgs84(laid.wgs84_at(x, y).unwrap());
+    close(round.unwrap(), [x, y], 1e-10);
+    // Its numbers are its place, and it has no others.
+    assert_eq!(laid.projected_at(x, y), Err(GeoError::Geographic));
+    assert_eq!(
+        laid.position_of_projected([0.0, 0.0]),
+        Err(GeoError::Geographic)
+    );
+    // The matrix means nothing under it.
+    map.matrix = Some([1.0; 12]);
+    let by_places = map.georeference([0.0, 0.0, 1.0, 1.0]).expect("a map");
+    assert_eq!(by_places, laid);
+
+    // Longitudes from Paris are Paris's until they are the world's.
+    let text = "GEOGCS[\"p\",DATUM[\"d\",SPHEROID[\"WGS 84\",6378137,298.257223563],\
+                TOWGS84[0,0,0]],PRIMEM[\"Paris\",2.33722917],\
+                UNIT[\"degree\",0.0174532925199433]]";
+    map.system = Some(CoordinateSystem::from_text(SystemKind::Geographic, text));
+    let laid = map.georeference([0.0, 0.0, 1.0, 1.0]).expect("a map");
+    close(laid.place_at(0.5, 0.5).unwrap(), [53.65, -1.65], 1e-12);
+    let there = [53.65, -1.65 + 2.337_229_17];
+    close(laid.wgs84_at(0.5, 0.5).unwrap(), there, 1e-12);
+
+    // Over the antimeridian the places come back within half a turn, and past
+    // a pole there are none.
+    let pacific = corners([[90.0, 170.0], [70.0, 170.0], [70.0, -170.0], [90.0, -170.0]]);
+    let laid = pacific.georeference([0.0, 0.0, 1.0, 1.0]).expect("a map");
+    close(laid.place_at(0.75, 0.5).unwrap(), [80.0, -175.0], 1e-12);
+    close(laid.wgs84_at(0.75, 0.5).unwrap(), [80.0, -175.0], 1e-12);
+    for longitude in [-175.0, 185.0] {
+        let point = laid.position_of([80.0, longitude]).unwrap();
+        close(point, [0.75, 0.5], 1e-12);
+    }
+    close(laid.place_at(0.25, 1.0).unwrap(), [90.0, 175.0], 1e-12);
+    assert_eq!(laid.place_at(0.25, 1.01), Err(GeoError::OffTheMap));
+}
+
+#[test]
+fn a_system_that_is_not_understood_says_so_and_answers_the_rest() {
+    let unit = [0.0, 0.0, 1.0, 1.0];
+    let metres = |system: Option<CoordinateSystem>| {
+        let mut map = corners([
+            [651_000.0, 313_500.0],
+            [651_000.0, 313_000.0],
+            [652_000.0, 313_000.0],
+            [652_000.0, 313_500.0],
+        ]);
+        map.system = system;
+        map.georeference(unit).expect("a map")
+    };
+    let unknown = PROJECTED.replace("Transverse_Mercator", "Krovak");
+    let of = |kind, text: &str| Some(CoordinateSystem::from_text(kind, text));
+    let words = |words: &str| GeoError::Definition(words.to_owned());
+    let other = words("the definition is not of the kind its dictionary says");
+    for (system, why) in [
+        (None, GeoError::NoSystem),
+        (
+            Some(CoordinateSystem::from_code(SystemKind::Projected, 27_700)),
+            GeoError::Code(27_700),
+        ),
+        (
+            of(SystemKind::Projected, &unknown),
+            words("the projection Krovak is not supported"),
+        ),
+        (
+            of(SystemKind::Projected, "PROJCS[\"a\""),
+            words("the text is not a definition from byte 10 on"),
+        ),
+        (of(SystemKind::Projected, GEOGRAPHIC), other.clone()),
+    ] {
+        // The eastings and northings are the file's own.
+        let laid = metres(system);
+        let middle = [651_500.0, 313_250.0];
+        close(laid.projected_at(0.5, 0.5).unwrap(), middle, 1e-8);
+        close(
+            laid.position_of_projected(middle).unwrap(),
+            [0.5, 0.5],
+            1e-12,
+        );
+        assert_eq!(laid.place_at(0.5, 0.5), Err(why.clone()));
+        assert_eq!(laid.wgs84_at(0.5, 0.5), Err(why.clone()));
+        assert_eq!(laid.position_of([52.0, 1.0]), Err(why.clone()));
+        assert_eq!(laid.position_of_wgs84([52.0, 1.0]), Err(why));
+    }
+
+    // Degrees cannot be taken to eastings without it, and are a geographic
+    // map's places all the same.
+    let places = [[10.0, 0.0], [0.0, 0.0], [0.0, 10.0], [10.0, 10.0]];
+    let mut map = corners(places);
+    map.system = of(SystemKind::Projected, &unknown);
+    let laid = map.georeference(unit).expect("a map");
+    let why = words("the projection Krovak is not supported");
+    assert_eq!(laid.projected_at(0.5, 0.5), Err(why.clone()));
+    assert_eq!(laid.place_at(0.5, 0.5), Err(why));
+    close(laid.registered_at(0.5, 0.5), [5.0, 5.0], 1e-12);
+    for (system, why) in [
+        (
+            CoordinateSystem::from_code(SystemKind::Geographic, 4326),
+            GeoError::Code(4326),
+        ),
+        (
+            CoordinateSystem::from_text(SystemKind::Geographic, PROJECTED),
+            other,
+        ),
+        (
+            CoordinateSystem::from_text(
+                SystemKind::Geographic,
+                &GEOGRAPHIC.replace("WGS_1984", "Somewhere"),
+            ),
+            GeoError::NoTransformation,
+        ),
+    ] {
+        map.system = Some(system);
+        let laid = map.georeference(unit).expect("a map");
+        close(laid.place_at(0.5, 0.5).unwrap(), [5.0, 5.0], 1e-12);
+        assert_eq!(laid.wgs84_at(0.5, 0.5), Err(why.clone()));
+        assert_eq!(laid.position_of_wgs84([5.0, 5.0]), Err(why));
+    }
+
+    // Places the map's own projection does not hold leave it nowhere.
+    let mut poles = world(places);
+    poles.system = of(
+        SystemKind::Projected,
+        &PROJECTED.replace("Transverse_Mercator", "Mercator"),
+    );
+    assert!(poles.georeference(unit).is_ok());
+    poles.registration = Registration::Flat {
+        places: vec![[90.0, 0.0], [0.0, 0.0], [0.0, 10.0]],
+        positions: vec![[0.0, 1.0], [0.0, 0.0], [1.0, 0.0]],
+    };
+    let laid = poles.georeference(unit).expect("a map");
+    assert_eq!(laid.projected_at(0.5, 0.5), Err(GeoError::Unregistered));
+    assert_eq!(laid.place_at(0.5, 0.5), Err(GeoError::Unregistered));
+}

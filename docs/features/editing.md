@@ -668,8 +668,7 @@ XObject may have a `geo::PointData` beside theirs (`/PtData`), a list of places
 of its own. All are read and written with the object that holds them, by the
 calls above and their rules (`geo_dictionaries_round_trip`,
 `changing_a_map_leaves_every_other_entry_as_it_stands`), and copied out of the
-same budget. A system by its code alone is handed back and means nothing here:
-no copy of the registry is carried.
+same budget.
 
 The dictionaries came to PDF 1.7 as a developer extension, `/ADBE` at level 3,
 which a 1.7 document declares when it is given one; what came with 2.0 alone, a
@@ -691,6 +690,21 @@ runs on past 180, since its longitudes as stated would have its east on the
 left (`a_map_runs_on_over_the_antimeridian`). A map that registers fewer than
 three positions off one line, a scene's, and a box of no area are each a
 `GeoError` (`a_map_that_does_not_say_where_it_lies_is_refused`).
+
+From the system's definition, read from well-known text, the same
+`Georeference` answers in the units people use
+([design](../design/geospatial.md)): `place_at(x, y)` is the latitude and
+longitude a point shows, worked out through the map's projection, `projected_at`
+the easting and northing, and `wgs84_at` the latitude and longitude on WGS 84,
+where the definition says how its datum lies about it; `position_of`,
+`position_of_projected` and `position_of_wgs84` go back
+(`page_points_give_latitude_and_longitude`,
+`a_geographic_maps_places_go_to_wgs_84_and_back`). A map registered in degrees
+under a projected system, as the extension's files are, is projected before the
+affine is fitted, and `/PCSM` stands before the registration where a map has
+one. A question whose answer needs what a map does not say is a `GeoError` of its
+own, and the others are answered all the same
+(`a_system_that_is_not_understood_says_so_and_answers_the_rest`).
 
 **A font's text** (9.10.3). `add_to_unicode(font, texts)` has a font state the
 text of codes it states none of. The font is given a `/ToUnicode` CMap of its
@@ -1315,7 +1329,7 @@ encrypted input decrypted; whether the save doors refuse is
 | A free text annotation's rich text (`/RC`), default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
 | Appearance synthesis for the subtypes whose appearance no dictionary determines — `Stamp`, `FileAttachment`, `Sound`, `Movie`, `Screen`, `3D`, `RichMedia`, `Popup`, `Widget`, `PrinterMark`, `TrapNet`, `Watermark`, `Redact` and `Projection` (`appearance::UNDETERMINED_SUBTYPES`) | `add_annotation` inserts the dictionary and synthesises no `/AP`, so the annotation renders only if it carries its own (`the_subtypes_no_dictionary_determines_are_declined`; `every_subtype_of_12_5_6_is_drawn_or_declined` fails if a subtype is in neither list). The list changes nothing a caller sees: a subtype on it is declined exactly as an unknown one is | what each would show is not in its dictionary: a stamp's, a file attachment's and a sound's `/Name` names an icon — `Approved`, `PushPin`, `Speaker` — that 12.5.6 gives no outline; a movie, a screen, a 3D annotation and rich media show their medium; a pop-up is the viewer's window for its parent's text; a widget's appearance is its field's, which the form filler builds from the value (`fill.rs`); a printer's mark, a trap network and a watermark exist only as the `/AP` their producer wrote; a redaction's entries say what replaces the content once it is applied and not what the mark looks like before; and a projection adds no entry at all. Inventing a picture is worse than drawing none — but `Text` is drawn with an invented note though 12.5.6.4 leaves its icon to the reader just as 12.5.6.12, .15 and .16 leave the first three's, and `Caret` with an invented outline, so the reason is not applied evenly. **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-02 decides whether `Stamp`, `FileAttachment` and `Sound` get invented icons as `Text` has one, or an invented icon is refused and `Text`'s with it | 12.5.6 |
 | A distance, an area, an angle or a slope worked out through a measure, and the text its number formats make of one | none: the measure is handed back as the file states it, and the arithmetic is the caller's | **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-09 | 12.9 |
-| The latitude and longitude of a point of a map in a projected system | the easting and northing its registration gives: the coordinate system is handed back as the file states it, and its projection is not worked out | **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-10b | ISO 32000-2 12.10 |
+| A place on a map whose coordinate system is stated by its EPSG code alone, by a definition with a projection the [design](../design/geospatial.md) does not list, or on a datum whose way to WGS 84 is a grid of differences | `GeoError::Code`, `Definition` or `NoTransformation` from the calls that need it; the system is handed back as the file states it, and what the file's own numbers answer is answered (`a_system_that_is_not_understood_says_so_and_answers_the_rest`) | the registry and the grids are data beside the document, under terms ruling 18 does not admit. Permanent | ISO 32000-2 12.10 |
 | Writing a measure of a subtype other than `/RL` and `/GEO` | `MeasureError::Invalid` with `Subtype`, nothing written; one the file has stays as it stands | a dictionary this engine cannot say the meaning of is one it cannot write | 12.9 |
 | A line's caption (`/Cap`, `/CP`, `/CO`) | the line is drawn, its caption is not | a caption is text, and a line annotation names no font to draw it in. **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-05 | 12.5.6.7 |
 | A caret's paragraph symbol (`/Sy /P`) | the caret is drawn and the symbol is not, exactly as for `/Sy /None` | 12.5.6.11 says a ¶ "shall be associated with the caret" and says nothing of where it goes or how large it is; a symbol put somewhere is an invention, and a producer that wants one writes its own `/AP`. **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-05 | 12.5.6.11 |

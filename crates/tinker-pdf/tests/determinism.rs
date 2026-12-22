@@ -11352,3 +11352,192 @@ fn text_index_answers_are_stable_across_targets() {
          const TEXT_INDEX_ANSWERS: &str = \"{hash}\";\n"
     );
 }
+
+// ---- maps (AN-10b.7) ----------------------------------------------------------
+
+/// What `places_on_maps_are_stable_across_targets` hashes: every answer of its
+/// maps, recorded from the first target it runs on, which prints the line to
+/// paste, and held on every other.
+const MAP_PLACES: &str = "67015b1e43ce2e315fe6ef1edca1adc46325903e0ad92e8a6fe8326415d2c017";
+
+/// **A point of a map shows the same place on every target** (AN-10b.7,
+/// `docs/design/geospatial.md`): one map of each projection there is, on a
+/// datum seven parameters from WGS 84, its corners stated in degrees, laid on
+/// a box and asked at twenty points of it for the easting and northing, the
+/// latitude and longitude and the place on WGS 84, and for where each of them
+/// is shown, every number hashed by its bits. Each answer is held to go back
+/// to its point before anything is hashed, so a map that stops answering fails
+/// here rather than becoming the new pin.
+#[test]
+fn places_on_maps_are_stable_across_targets() {
+    use tinker_pdf::geo::{CoordinateSystem, GeoMeasure, SystemKind};
+
+    // Each projection with its parameters, and the south, west, north and east
+    // of a map of it.
+    const LAT: &str = "latitude_of_origin";
+    const LON: &str = "central_meridian";
+    const FIRST: &str = "standard_parallel_1";
+    const SECOND: &str = "standard_parallel_2";
+    const SCALE: &str = "scale_factor";
+    type Map<'a> = (&'a str, &'a [(&'a str, f64)], [f64; 4]);
+    let maps: &[Map<'_>] = &[
+        (
+            "Transverse_Mercator",
+            &[(LAT, 0.0), (LON, 9.0), (SCALE, 0.9996)],
+            [44.0, 6.0, 48.0, 12.0],
+        ),
+        (
+            "Transverse_Mercator_South_Orientated",
+            &[(LAT, 0.0), (LON, 29.0), (SCALE, 1.0)],
+            [-30.0, 26.0, -24.0, 32.0],
+        ),
+        (
+            "Mercator_1SP",
+            &[(LON, 110.0), (SCALE, 0.997)],
+            [-10.0, 95.0, 10.0, 120.0],
+        ),
+        (
+            "Mercator_2SP",
+            &[(LON, -45.0), (FIRST, 42.0)],
+            [30.0, -60.0, 50.0, -30.0],
+        ),
+        (
+            "Mercator_Auxiliary_Sphere",
+            &[(LON, 0.0)],
+            [-80.0, -175.0, 80.0, 175.0],
+        ),
+        (
+            "Lambert_Conformal_Conic_1SP",
+            &[(LAT, 18.0), (LON, -77.0), (SCALE, 1.0)],
+            [17.5, -78.5, 18.6, -76.0],
+        ),
+        (
+            "Lambert_Conformal_Conic_2SP",
+            &[(LAT, 46.5), (LON, 3.0), (FIRST, 49.0), (SECOND, 44.0)],
+            [41.0, -5.0, 51.0, 9.0],
+        ),
+        (
+            "Albers_Conic_Equal_Area",
+            &[(LAT, 23.0), (LON, -96.0), (FIRST, 29.5), (SECOND, 45.5)],
+            [25.0, -120.0, 49.0, -70.0],
+        ),
+        (
+            "Equidistant_Conic",
+            &[(LAT, 23.0), (LON, -96.0), (FIRST, 29.5), (SECOND, 45.5)],
+            [25.0, -120.0, 49.0, -70.0],
+        ),
+        (
+            "Polar_Stereographic",
+            &[(LAT, -71.0), (LON, 0.0)],
+            [-85.0, 10.0, -65.0, 80.0],
+        ),
+        (
+            "Stereographic",
+            &[(LAT, 40.0), (LON, -100.0), (SCALE, 0.9999)],
+            [30.0, -110.0, 50.0, -80.0],
+        ),
+        (
+            "Double_Stereographic",
+            &[(LAT, 52.156), (LON, 5.387), (SCALE, 0.999_907_9)],
+            [50.7, 3.3, 53.6, 7.3],
+        ),
+        (
+            "Lambert_Azimuthal_Equal_Area",
+            &[(LAT, 52.0), (LON, 10.0)],
+            [35.0, -10.0, 70.0, 35.0],
+        ),
+        (
+            "Hotine_Oblique_Mercator_Azimuth_Center",
+            &[
+                ("latitude_of_center", 4.0),
+                ("longitude_of_center", 115.0),
+                ("azimuth", 53.3158),
+                ("rectified_grid_angle", 53.1301),
+                (SCALE, 0.999_84),
+            ],
+            [1.0, 109.0, 7.5, 119.0],
+        ),
+        (
+            "Hotine_Oblique_Mercator_Two_Point_Natural_Origin",
+            &[
+                (LAT, 40.0),
+                ("latitude_of_point_1", 47.5),
+                ("longitude_of_point_1", -122.3),
+                ("latitude_of_point_2", 25.7),
+                ("longitude_of_point_2", -80.2),
+            ],
+            [26.0, -120.0, 48.0, -82.0],
+        ),
+        (
+            "Polyconic",
+            &[(LAT, 30.0), (LON, -96.0)],
+            [25.0, -105.0, 45.0, -88.0],
+        ),
+        (
+            "Cassini_Soldner",
+            &[(LAT, 10.44), (LON, -61.33)],
+            [10.0, -62.0, 11.4, -60.5],
+        ),
+        (
+            "Cylindrical_Equal_Area",
+            &[(FIRST, 30.0), (LON, -75.0)],
+            [-30.0, -120.0, 30.0, -30.0],
+        ),
+        ("Sinusoidal", &[(LON, -90.0)], [-50.0, -85.0, 10.0, -35.0]),
+    ];
+
+    let mut record = Vec::new();
+    for (name, parameters, [south, west, north, east]) in maps {
+        let parameters: String = parameters
+            .iter()
+            .map(|(name, value)| format!("PARAMETER[\"{name}\",{value}],"))
+            .collect();
+        let text = format!(
+            "PROJCS[\"map\",GEOGCS[\"g\",DATUM[\"d\",SPHEROID[\"s\",6378388,297],\
+             TOWGS84[-87.5,-98.25,-121.125,0.5,-0.25,0.75,1.5]],PRIMEM[\"Greenwich\",0],\
+             UNIT[\"degree\",0.0174532925199433]],PROJECTION[\"{name}\"],{parameters}\
+             PARAMETER[\"false_easting\",500000],UNIT[\"foot\",0.3048006096012192]]"
+        );
+        let map = GeoMeasure::new(
+            CoordinateSystem::from_text(SystemKind::Projected, &text),
+            vec![[*south, *west], [*south, *east], [*north, *west]],
+            vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+        );
+        let laid = map.georeference([36.0, 72.0, 576.0, 720.0]);
+        let laid = laid.unwrap_or_else(|error| panic!("{name}: {error}"));
+        for at in 0..20u8 {
+            let point = [
+                36.0 + 135.0 * f64::from(at % 5),
+                72.0 + 216.0 * f64::from(at / 5),
+            ];
+            let [x, y] = point;
+            let answers = [
+                laid.projected_at(x, y),
+                laid.place_at(x, y),
+                laid.wgs84_at(x, y),
+            ]
+            .map(|answer| answer.unwrap_or_else(|error| panic!("{name} at {point:?}: {error}")));
+            let back = [
+                laid.position_of_projected(answers[0]),
+                laid.position_of(answers[1]),
+                laid.position_of_wgs84(answers[2]),
+            ]
+            .map(|answer| answer.unwrap_or_else(|error| panic!("{name} at {point:?}: {error}")));
+            for back in back {
+                let off = (back[0] - x).abs() + (back[1] - y).abs();
+                assert!(off < 1e-6, "{name}: {point:?} came back as {back:?}");
+            }
+            for number in answers.iter().chain(&back).flatten() {
+                record.extend_from_slice(&number.to_bits().to_be_bytes());
+            }
+        }
+    }
+    let hash = sha(&record);
+    assert_eq!(
+        hash, MAP_PLACES,
+        "the places on a map are not what they were. If two targets disagree, \
+         this is a determinism bug; if the arithmetic changed on purpose, hold \
+         it to its published examples first, then paste:\n\n\
+         const MAP_PLACES: &str = \"{hash}\";\n"
+    );
+}

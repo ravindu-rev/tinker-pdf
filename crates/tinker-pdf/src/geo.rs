@@ -1,6 +1,7 @@
 //! Maps (ISO 32000-2 12.10): where on the earth a viewport, an image, a form
 //! XObject or a 3D scene lies.
 //!
+//! Design: `docs/design/geospatial.md`.
 //! Feature documentation: `docs/features/editing.md`.
 //!
 //! A [`GeoMeasure`] is the measure of a map: the [`CoordinateSystem`] its

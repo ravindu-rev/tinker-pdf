@@ -659,6 +659,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "text_index_answers_are_stable_across_targets",
     },
+    // AN-10b.7: the places twenty points of one map of each projection show,
+    // and the points that show them.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "places_on_maps_are_stable_across_targets",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.
