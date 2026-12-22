@@ -283,9 +283,21 @@ pub fn number_tree(doc: &CosDocument, root: ObjRef) -> Vec<(i64, Object)> {
 /// [`number_tree`] through a [`Resolve`] view.
 #[must_use]
 pub fn number_tree_in<R: Resolve + ?Sized>(doc: &R, root: ObjRef) -> Vec<(i64, Object)> {
+    number_tree_at(doc, &Object::Ref(root))
+}
+
+/// [`number_tree_in`] for whatever a dictionary has as its number tree: a
+/// reference to the root, or the root itself, which a producer may write
+/// **directly** where the tree belongs.
+#[must_use]
+pub(crate) fn number_tree_at<R: Resolve + ?Sized>(doc: &R, root: &Object) -> Vec<(i64, Object)> {
     let mut out = Vec::new();
     let mut visited = HashSet::new();
-    walk(doc, root, 0, &mut visited, &mut out, Key::Nums);
+    match root {
+        Object::Ref(root) => walk(doc, *root, 0, &mut visited, &mut out, Key::Nums),
+        Object::Dict(root) => walk_node(doc, root, 0, &mut visited, &mut out, Key::Nums),
+        _ => {}
+    }
     let mut entries: Vec<(i64, Object)> = out
         .into_iter()
         .filter_map(|(k, v)| match k {

@@ -398,11 +398,11 @@ pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
     let Some(catalog) = doc.catalog() else {
         return Vec::new();
     };
-    let Some(tree) = catalog.get_ref(doc.intern(b"PageLabels")) else {
+    let Some(tree) = catalog.get(doc.intern(b"PageLabels")) else {
         return Vec::new();
     };
 
-    let entries = trees::number_tree(doc, tree);
+    let entries = trees::number_tree_at(doc, tree);
     if entries.is_empty() {
         return Vec::new();
     }
@@ -412,8 +412,14 @@ pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
     let st_key = doc.intern(b"St");
 
     let mut out = Vec::with_capacity(page_count as usize);
+    let mut ahead = entries.iter().peekable();
+    let mut range = None;
     for index in 0..page_count {
-        let Some(entry) = trees::lookup_number_range(&entries, i64::from(index)) else {
+        let index = i64::from(index);
+        while let Some(begun) = ahead.next_if(|(first, _)| *first <= index) {
+            range = Some(begun);
+        }
+        let Some((first, entry)) = range else {
             // Pages before the first labelled range have no label at all.
             out.push(String::new());
             continue;
@@ -444,12 +450,7 @@ pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
 
         // The range's own start, plus how far into the range this page is.
         let start = dict.get_int(st_key).unwrap_or(1).max(1);
-        let range_start = entries
-            .iter()
-            .rev()
-            .find(|(k, _)| *k <= i64::from(index))
-            .map_or(0, |(k, _)| *k);
-        let number = start + (i64::from(index) - range_start);
+        let number = start.saturating_add(index.saturating_sub(*first));
 
         out.push(format!("{prefix}{}", format_number(style, number)));
     }
@@ -655,6 +656,54 @@ mod tests {
 trailer\n<< /Size 5 /Root 1 0 R /Info 4 0 R >>\n%%EOF\n"
         );
         CosDocument::open(bytes.into_bytes()).expect("it opens")
+    }
+
+    /// 7.9.7 does not say a number tree's root is an object of its own, and
+    /// many a writer of a short one puts it in the catalog.
+    #[test]
+    fn page_labels_are_read_wherever_their_tree_is_written() {
+        let ranges = "/Nums [0 << /S /r >> 2 << /S /D /P (A-) /St 7 >>]";
+        let kids = "/Kids [5 0 R]";
+        for (labels, five) in [
+            ("5 0 R".to_owned(), ranges),
+            (format!("<< {ranges} >>"), ""),
+            (format!("<< {kids} >>"), ranges),
+        ] {
+            let bytes = format!(
+                "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /PageLabels {labels} >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n\
+5 0 obj\n<< {five} >>\nendobj\n\
+trailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n"
+            );
+            let doc = CosDocument::open(bytes.into_bytes()).expect("it opens");
+            assert_eq!(page_labels(&doc, 4), ["i", "ii", "A-7", "A-8"], "{labels}");
+        }
+    }
+
+    /// A range may start at any integer the file writes and number from any,
+    /// and the label of a page far into it is still a number.
+    #[test]
+    fn page_labels_count_no_further_than_a_number_goes() {
+        let last = i64::MAX;
+        for (first, start, expected) in [
+            (0, last, [last, last]),
+            (i64::MIN, 1, [last, last]),
+            (-3, 5, [8, 9]),
+        ] {
+            let bytes = format!(
+                "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R\n\
+/PageLabels << /Nums [{first} << /S /D /St {start} >>] >> >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n\
+trailer\n<< /Size 4 /Root 1 0 R >>\n%%EOF\n"
+            );
+            let doc = CosDocument::open(bytes.into_bytes()).expect("it opens");
+            let expected = expected.map(|number| number.to_string());
+            assert_eq!(page_labels(&doc, 2), expected, "{first}, {start}");
+        }
     }
 
     /// The distinction plan 04 calls a contract: a key that is present and
