@@ -15,10 +15,12 @@ use tinker_pdf_layout::unicode::{
 };
 
 use super::claims::{Claimed, Sequence};
+use super::edges::Frame;
 use super::read::scope_of;
 use super::stretch::{boxes, standing, Reading, Stating, Stretch};
 use super::{ObjectId, ObjectKind, ObjectScope, PageObject, PageObjects, RunFont};
 use crate::resources::PageResources;
+use crate::{Alignment, Quad, WritingMode};
 
 /// A text one box of a page holds the lines of, as [`PageObjects::paragraphs`]
 /// finds it.
@@ -36,6 +38,25 @@ pub struct Paragraph {
     pub lines: Vec<ParagraphLine>,
     /// The element of the structure tree whose text it is.
     pub element: Option<ParagraphElement>,
+    /// The box its lines stand in, in the page's default user space: along them from
+    /// the least place one begins at to the greatest one ends at, and across them from
+    /// an em box over the first baseline to one under the last
+    /// ([`ShownGlyph::quad`](super::ShownGlyph::quad)).
+    pub area: Quad,
+    /// From one baseline to the next, by the middle one of the steps between them; of
+    /// one line alone, 1.2 of an em.
+    pub leading: f64,
+    /// How far apart two words stand in a line that nothing stretches: the last of a
+    /// justified paragraph. `None` where no two words stand in a line.
+    pub word_spacing: Option<f64>,
+    /// How its lines are set between the sides of the box, `Left` the side their
+    /// baselines run from: the top of a column. What one line alone does not tell is
+    /// the side it reads from.
+    pub alignment: Alignment,
+    /// Whether it reads from right to left.
+    pub rtl: bool,
+    /// Whether its lines go across the page or down it, as its fonts write.
+    pub wmode: WritingMode,
 }
 
 /// The element of the structure tree (14.7.2) a [`Paragraph`] is of.
@@ -58,6 +79,9 @@ pub struct ParagraphLine {
     pub text: String,
     /// What shows it, in the order it reads.
     pub runs: Vec<ParagraphRun>,
+    /// Its em box, in the page's default user space, the white space that ends it not
+    /// counted.
+    pub area: Quad,
 }
 
 /// What one run shows of a [`ParagraphLine`], as far as nothing else is read in
@@ -199,42 +223,55 @@ pub(super) fn paragraphs(page: &PageObjects) -> Vec<Paragraph> {
             .entry(at)
             .or_insert_with(|| Stating::of(drawing.read));
         let glyphs = runs.iter().filter_map(|(_, index)| {
-            let Drawn::Text(run) = &drawing.read.objects.get(*index)?.kind else {
-                return None;
-            };
-            standing(drawing.read, &drawing.names, *index, run)
+            let object = drawing.read.objects.get(*index)?;
+            let to_the_page = &object.state.graphics.ctm;
+            standing(object, *index, &drawing.names, to_the_page)
         });
         for lines in boxes(glyphs.flatten()) {
-            out.push(Paragraph {
-                element: holder.element.clone(),
-                ..paragraph(&lines, drawing, stating, &of)
-            });
+            out.extend(
+                paragraph(&lines, drawing, stating, &of).map(|paragraph| Paragraph {
+                    element: holder.element.clone(),
+                    ..paragraph
+                }),
+            );
         }
     }
     out
 }
 
-/// The paragraph `lines` are, drawn by `drawing`.
+/// The paragraph `lines` are, drawn by `drawing`; `None` where there are none.
 fn paragraph(
     lines: &[Stretch],
     drawing: &Placed<'_>,
     stating: &Stating<'_>,
     sequence: &dyn Fn(&PageObject) -> Option<Sequence>,
-) -> Paragraph {
+) -> Option<Paragraph> {
     let readings = readings(lines, stating);
+    let frame = Frame::of(lines, &readings)?;
+    let vertical = lines.first()?.baseline.vertical;
     let texts: Vec<String> = readings.iter().map(text_of).collect();
     let text = joined(&texts);
     let first_scope = drawing.first_scope();
-    let lines = lines.iter().zip(&readings).zip(texts);
-    let lines = lines.map(|((stretch, reading), text)| ParagraphLine {
+    let lines = lines.iter().zip(&readings).zip(&frame.lines).zip(texts);
+    let lines = lines.map(|(((stretch, reading), edges), text)| ParagraphLine {
         text,
         runs: runs(stretch, reading, drawing, first_scope, sequence),
+        area: edges.area(),
     });
-    Paragraph {
+    Some(Paragraph {
         text,
         lines: lines.collect(),
         element: None,
-    }
+        area: frame.area()?,
+        leading: frame.leading,
+        word_spacing: frame.space,
+        alignment: frame.alignment,
+        rtl: frame.rtl,
+        wmode: match vertical {
+            true => WritingMode::Vertical,
+            false => WritingMode::Horizontal,
+        },
+    })
 }
 
 /// What `reading` says.

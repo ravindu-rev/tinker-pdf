@@ -23,6 +23,7 @@ mod claims;
 mod clusters;
 mod codes;
 mod cuts;
+mod edges;
 mod faces;
 mod forms;
 mod insert;

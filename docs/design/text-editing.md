@@ -130,16 +130,26 @@ from line to line, so a turned paragraph and a column read as any other.
   the baseline and 0.2 under it, as extraction has a glyph's.
 - The **leading** is the usual step from one baseline to the next: the middle one of
   the steps. A line alone has none of its own and is given 1.2 of an em.
-- The **word spacing** is the gap between words that no line stretched: that of the
-  last line of a justified paragraph, or the least gap where there is none there.
+- The **word spacing** is the gap between words that no line stretched: in a justified
+  paragraph that of its last line, or the least gap where there is none there or that
+  line is filled as well. The gap of a line is the middle one of its gaps.
 - The **alignment** is read from the edges, which are flush within a quarter of an em,
-  as extraction's block alignment has it. Both edges of every line but the last are
-  flush, and the last begins with them: **justified**, unless every line has the gaps
-  of the last, which is a line that happened to fill its measure. The middles are
-  flush and the edges are not: **centred**. The right edges are flush and the left are
-  not: **right**. All else is **left**, its first line's start apart from the others'
-  being an indent. A line alone is left. Of a paragraph that reads from right to left
-  the sides change places.
+  as extraction's block alignment has it. The first of these that holds is it:
+  1. **justified**: every line but the last ends at the box's edge, every one but the
+     first begins with the others, and some line's gap is not the word spacing by more
+     than a kern beside a space makes it, or two of the filled lines have no gap at all,
+     as lines of Chinese have none. The first may be indented. Without that evidence the
+     lines happened to fill the box;
+  2. **left**: all begin at one edge;
+  3. **right**: all end at the other;
+  4. **centred**: all have one middle;
+  5. **left** otherwise, the first line's start apart from the others' being an indent.
+
+  Two lines whose first is indented and that end at one edge, or have one middle, are
+  right or centred before they are justified. A line alone is left. Of a paragraph that
+  reads from right to left the sides change places.
+
+White space at the end of a line is outside all of it.
 
 ### What an edit changes
 

@@ -8,7 +8,7 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::{Bound, Range};
 
-use tinker_pdf_content::objects::{ObjectKind, StreamObjects, TextRun};
+use tinker_pdf_content::objects::{Object, ObjectKind, StreamObjects, TextRun};
 use tinker_pdf_content::text::INSERTED_SPACE_GAP;
 use tinker_pdf_content::{FontSource, Matrix, TextState, Token};
 use tinker_pdf_cos::{Font, FontKind};
@@ -133,7 +133,10 @@ const TURNED: f64 = 0.01;
 pub(super) struct Baseline {
     /// Which way its text goes on, of length one.
     pub(super) along: (f64, f64),
-    /// How far it stands from the origin, to the left of that.
+    /// Which side of that the heads of its letters are, or the right side of a
+    /// column: 1 for the left, and -1 for the right, where the text is mirrored.
+    up: f64,
+    /// How far it stands from the origin, to that side.
     pub(super) across: f64,
     /// An em across it.
     pub(super) tall: f64,
@@ -159,9 +162,12 @@ impl Baseline {
         };
         let length = x.hypot(y) * em.signum();
         let along = (x / length, y / length);
+        let turns = (placed.a * placed.d - placed.b * placed.c) * state.horizontal_scale;
+        let up = if turns < 0.0 { -1.0 } else { 1.0 };
         let baseline = Baseline {
             along,
-            across: along.0 * placed.f - along.1 * placed.e,
+            up,
+            across: up * (along.0 * placed.f - along.1 * placed.e),
             tall: tall.abs(),
             vertical,
         };
@@ -175,16 +181,23 @@ impl Baseline {
         self.along.0 * x + self.along.1 * y
     }
 
+    /// The point that stands at `along` along it and is at `across` as
+    /// [`Baseline::across`] has it.
+    pub(super) fn point(&self, (along, across): (f64, f64)) -> (f64, f64) {
+        let ((x, y), across) = (self.along, self.up * across);
+        (along * x - across * y, along * y + across * x)
+    }
+
     /// Whether text goes on along `other` the way it does along this one.
     fn is_along(&self, other: &Baseline) -> bool {
         let ((x, y), (other_x, other_y)) = (self.along, other.along);
         let turned = (x * other_y - y * other_x).abs() > TURNED || x * other_x + y * other_y < 0.0;
-        self.vertical == other.vertical && !turned
+        (self.vertical, self.up) == (other.vertical, other.up) && !turned
     }
 
     /// How far off this one what stands on it may be drawn, by a glyph of
     /// `other`.
-    fn give(&self, other: &Baseline) -> f64 {
+    pub(super) fn give(&self, other: &Baseline) -> f64 {
         OFF_BASELINE * self.tall.max(other.tall)
     }
 
@@ -357,12 +370,8 @@ pub(super) fn stretches(stream: &Stream<'_>) -> Vec<Stretch> {
     let mut out = Vec::new();
     let mut open: Option<Gathering> = None;
     for (index, object) in stream.read.objects.iter().enumerate() {
-        let ObjectKind::Text(run) = &object.kind else {
-            continue;
-        };
-        for (baseline, glyph) in
-            standing(stream.read, &stream.names, index, run).unwrap_or_default()
-        {
+        let standing = standing(object, index, &stream.names, &object.state.matrix);
+        for (baseline, glyph) in standing.unwrap_or_default() {
             let goes_on = open
                 .as_mut()
                 .is_some_and(|open| open.take(&baseline, glyph));
@@ -495,23 +504,25 @@ pub(super) fn boxes(glyphs: impl IntoIterator<Item = (Baseline, Stood)>) -> Vec<
     out
 }
 
-/// The glyphs of `run`, the object at `index` of `read`, whose names `names` has,
-/// each where it stands and on what.
+/// The glyphs `object` shows, a run at `index` of its stream whose names `names`
+/// has, each where it stands and on what, in the space `matrix` takes a run to.
 pub(super) fn standing(
-    read: &StreamObjects,
-    names: &PageResources,
+    object: &Object,
     index: usize,
-    run: &TextRun,
+    names: &PageResources,
+    matrix: &Matrix,
 ) -> Option<Vec<(Baseline, Stood)>> {
-    let drawn = &read.objects.get(index)?.state;
-    let state = &drawn.graphics.text;
+    let ObjectKind::Text(run) = &object.kind else {
+        return None;
+    };
+    let state = &object.state.graphics.text;
     let (font, _) = names.named_font(state.font.as_deref()?)?;
     let written = written(run, state, &font)?;
     let mut out = Vec::with_capacity(written.len());
     for (glyph, (written, shown)) in written.iter().zip(&run.glyphs).enumerate() {
-        let (baseline, em) = Baseline::of(&written.from, &drawn.matrix, state, run.vertical)?;
+        let (baseline, em) = Baseline::of(&written.from, matrix, state, run.vertical)?;
         let at = |text: &Matrix| {
-            let placed = text.then(&drawn.matrix);
+            let placed = text.then(matrix);
             baseline.at((placed.e, placed.f))
         };
         let from = at(&written.from);
@@ -612,6 +623,13 @@ pub(super) struct Reading {
     pub(super) units: Vec<Unit>,
     /// Which way its paragraph goes.
     pub(super) direction: BaseDirection,
+}
+
+impl Reading {
+    /// Whether it reads from right to left.
+    pub(super) fn is_right_to_left(&self) -> bool {
+        self.direction == BaseDirection::RightToLeft
+    }
 }
 
 impl Stretch {
@@ -748,6 +766,18 @@ impl Stretch {
         let texts: Vec<&str> = units.iter().map(|unit| &*unit.text).collect();
         let reading = drawn_reading(&texts);
         (reading.order, reading.direction)
+    }
+
+    /// From where to where along the baseline `unit` stands, the marks over its
+    /// letters apart.
+    pub(super) fn room(&self, unit: &Unit) -> (f64, f64) {
+        let glyphs = self.glyphs.iter().zip(&self.rides).skip(unit.glyphs.start);
+        let letters = glyphs.take(unit.glyphs.len()).filter(|(_, rides)| !**rides);
+        let none = (f64::INFINITY, f64::NEG_INFINITY);
+        letters.fold(none, |(from, to), (glyph, _)| {
+            let ends = (glyph.from.min(glyph.to), glyph.from.max(glyph.to));
+            (from.min(ends.0), to.max(ends.1))
+        })
     }
 
     /// The space between two units that stand side by side, in ems.

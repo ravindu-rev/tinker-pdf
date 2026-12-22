@@ -1467,7 +1467,15 @@ stream draws (`a_tagged_paragraph_is_read_with_its_lines`). It has:
   hyphen parts a word a soft hyphen, U+00AD, in its place
   (`lines_join_as_their_break_says`, `a_break_stands_for_what_its_script_sets`). Glyphs in
   a sequence that states a text (14.9.4) read as that where they say something else
-  themselves (`a_stated_text_is_read_in_place_of_the_glyphs`).
+  themselves (`a_stated_text_is_read_in_place_of_the_glyphs`);
+- its **setting**: the box its lines stand in, the step from one baseline to the next,
+  the space between two words of a line that nothing stretches, and its alignment, left,
+  right, centred or justified (`box_and_alignment_are_read`). An indent is no edge, and
+  a line that fills the box by itself does not make a paragraph a justified one: its
+  spaces tell (`an_alignment_is_told_by_edges_and_spaces`). The sides are those of the
+  text, so a box is turned as its lines are, `Left` is the top of a column, and what
+  reads from the right is measured from there (`a_box_is_where_the_page_shows_it`,
+  `an_alignment_is_of_its_script`).
 
 What a form draws is claimed by the sequence the form stands in, or by one of its own:
 by the stream the `/MCR` names, or where it names none by the only one with a sequence of
