@@ -961,9 +961,13 @@ pub(crate) fn maybe_compress(
 
     // 7.3.8.2: `/DecodeParms` are the parameters of the filters `/Filter`
     // names. This stream named none, so any it carries described nothing, and
-    // left beside the filter written here they would be read as its own.
-    if dict.contains_key(Name::DECODE_PARMS) {
-        *dict = crate::edit::without(dict, Name::DECODE_PARMS);
+    // left beside the filter written here they would be read as its own —
+    // under Table 6's abbreviation too, which this engine reads in a stream
+    // dictionary as producers write it.
+    for key in [Some(Name::DECODE_PARMS), names.lookup(b"DP")] {
+        if let Some(key) = key.filter(|key| dict.contains_key(*key)) {
+            *dict = crate::edit::without(dict, key);
+        }
     }
     dict.insert(Name::FILTER, Object::Name(names.intern(filter)));
     packed
@@ -2712,27 +2716,33 @@ mod tests {
 
     /// **Parameters that belong to no filter are not left for the one the
     /// writer adds** (7.3.8.2). A stream with a predictor in its
-    /// `/DecodeParms` and no `/Filter` is its bytes as they stand; compressed
-    /// with the predictor kept, it would read back as rows nothing had
-    /// predicted. A write that does not compress it says what it was given.
+    /// `/DecodeParms`, or in the `/DP` the reader takes for it, and no
+    /// `/Filter` is its bytes as they stand; compressed with the predictor
+    /// kept, it would read back as rows nothing had predicted. A write that
+    /// does not compress it says what it was given.
     #[test]
     fn parameters_of_no_filter_are_not_left_for_the_writers_own() {
-        let table = names();
-        let (mut objects, trailer) = a_set_of_streams(1, &table);
-        let data: Vec<u8> = b"0 0 m 100 100 l S ".repeat(40);
-        let mut parms = Dict::new();
-        parms.insert(table.intern(b"Predictor"), Object::Int(12));
-        parms.insert(table.intern(b"Columns"), Object::Int(4));
-        let mut dict = Dict::new();
-        dict.insert(Name::DECODE_PARMS, Object::Dict(parms));
-        objects.insert_stream(
-            2,
-            StreamData {
-                dict,
-                data: data.clone(),
-            },
-        );
-        for compress in [false, true] {
+        for (key, compress) in [
+            ("DecodeParms", false),
+            ("DecodeParms", true),
+            ("DP", false),
+            ("DP", true),
+        ] {
+            let table = names();
+            let (mut objects, trailer) = a_set_of_streams(1, &table);
+            let data: Vec<u8> = b"0 0 m 100 100 l S ".repeat(40);
+            let mut parms = Dict::new();
+            parms.insert(table.intern(b"Predictor"), Object::Int(12));
+            parms.insert(table.intern(b"Columns"), Object::Int(4));
+            let mut dict = Dict::new();
+            dict.insert(table.intern(key.as_bytes()), Object::Dict(parms));
+            objects.insert_stream(
+                2,
+                StreamData {
+                    dict,
+                    data: data.clone(),
+                },
+            );
             let options = WriteOptions {
                 compress,
                 ..WriteOptions::default()
@@ -2743,11 +2753,12 @@ mod tests {
             let stream = doc.get(ObjRef::new(2, 0)).expect("the stream");
             let dict = stream.as_stream().expect("a stream").dict.clone();
             assert_eq!(dict.contains_key(Name::FILTER), compress);
-            assert_eq!(dict.contains_key(Name::DECODE_PARMS), !compress);
+            let kept = dict.contains_key(doc.names_table().intern(key.as_bytes()));
+            assert_eq!(kept, !compress, "/{key}");
             assert_eq!(
                 doc.stream_decoded(ObjRef::new(2, 0)).ok(),
                 Some(data.clone()),
-                "compress: {compress}"
+                "/{key}, compress: {compress}"
             );
         }
     }
