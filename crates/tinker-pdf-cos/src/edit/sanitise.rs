@@ -64,7 +64,7 @@ use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
-use crate::write::{StreamData, Written};
+use crate::write::StreamData;
 
 /// What [`DocumentEditor::sanitise`] takes out. Each is independent;
 /// [`Sanitise::ALL`] is all four.
@@ -872,21 +872,10 @@ impl DocumentEditor {
     ///
     /// False, putting nothing, for a stream whose bytes cannot be read.
     fn replace_keeping_data(&mut self, r: ObjRef, object: Object) -> bool {
-        let data = match self.overlay.get(&r.num) {
-            Some(Written::Stream(stream)) => Some(stream.data.clone()),
-            Some(Written::Object(_)) => None,
-            None => match self.doc.get(r) {
-                Ok(original) if original.as_stream().is_some() => match self.doc.stream_raw(r) {
-                    Ok(data) => Some(data),
-                    Err(_) => return false,
-                },
-                _ => None,
-            },
-        };
-        match (data, object) {
-            (Some(data), Object::Dict(dict)) => self.put_stream(r, StreamData { dict, data }),
-            (Some(_), _) => return false,
-            (None, object) => self.put(r, object),
+        match (self.stored_data(r), object) {
+            (Ok(Some(data)), Object::Dict(dict)) => self.put_stream(r, StreamData { dict, data }),
+            (Ok(None), object) => self.put(r, object),
+            _ => return false,
         }
         true
     }

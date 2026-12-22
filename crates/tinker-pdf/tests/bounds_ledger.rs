@@ -687,6 +687,7 @@ use tinker_pdf::epub::{
 };
 use tinker_pdf::form_data::MAX_FORM_DATA_BYTES;
 use tinker_pdf::markdown::{MAX_MARKDOWN_NESTING, MAX_MARKDOWN_REFERENCE_BYTES};
+use tinker_pdf::measure::MAX_MEASURE_BYTES;
 use tinker_pdf::ocr::MAX_IMPORTED_WORDS;
 use tinker_pdf::redact::MAX_FORM_COPY_BYTES;
 use tinker_pdf::structure::{MAX_STRUCTURE_BYTES, MAX_STRUCTURE_VALUES};
@@ -811,6 +812,10 @@ const TAGGED_PDF_TESTS: &str = include_str!("tagged_pdf.rs");
 const ASSOCIATED_FILES: &str = include_str!("../src/associated_files.rs");
 const OUTPUT_INTENTS: &str = include_str!("../src/output_intents.rs");
 const PDF20_TESTS: &str = include_str!("pdf20.rs");
+/// Measurement: the viewport listing's copy budget, declared beside the
+/// listing and fired by the suite that reads viewports.
+const MEASURE: &str = include_str!("../src/measure.rs");
+const MEASUREMENT_TESTS: &str = include_str!("measurement.rs");
 /// Tier 5's table-reconstruction row: the rule cap, declared beside the
 /// tables it bounds, fired by the suite that reads them.
 const TABLES: &str = include_str!("../src/tables.rs");
@@ -2792,6 +2797,26 @@ fn ledger() -> Vec<Bound> {
             ),
         },
         Bound {
+            name: "MAX_MEASURE_BYTES",
+            cap: MAX_MEASURE_BYTES as u128,
+            published: "64 MiB",
+            // The firing test copies to the scale the budget runs out at;
+            // `measurement.rs`'s other files are a few short strings each.
+            fixtures: MAX_MEASURE_BYTES as u128,
+            // None of the three paths writes a viewport or a measure.
+            comic: 0,
+            document: 0,
+            book: 0,
+            reachable: (tinker_pdf_cos::limits::MAX_ARRAY_LEN as u128) * (1u128 << 32),
+            reachable_because: "2^20 /VP entries naming one measure whose /R is as long as a \
+                                4 GiB file",
+            declared_in: MEASURE,
+            fires_in: (
+                "a_viewport_listing_spends_one_budget_and_says_what_it_cut",
+                MEASUREMENT_TESTS,
+            ),
+        },
+        Bound {
             name: "MAX_TABLE_RULES",
             cap: tinker_pdf::tables::MAX_TABLE_RULES as u128,
             published: "16 384",
@@ -3548,8 +3573,8 @@ fn segment_size() -> u128 {
 /// vector graphics as data adds `MAX_VECTOR_BYTES`; and the text index adds
 /// `MAX_DOCUMENT_WORDS`, its queries `MAX_PROXIMITY` and its error-tolerant
 /// terms `MAX_EDIT_DISTANCE`; and the structured-text model's vector blocks
-/// add `MAX_VECTOR_BLOCKS`. All **ninety-one** are here, and a bound added
-/// without a row fails this.
+/// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES`.
+/// All **ninety-two** are here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -3617,6 +3642,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_STRUCTURE_BYTES",
             "MAX_ASSOCIATED_FILE_BYTES",
             "MAX_OUTPUT_INTENT_BYTES",
+            "MAX_MEASURE_BYTES",
             "MAX_TABLE_RULES",
             "MAX_HTML_ACTIVE_FORMATTING",
             "MAX_HTML_CLONE_BYTES",
@@ -3752,7 +3778,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 91, "the ledger is ninety-one rows");
+    assert_eq!(measured, 92, "the ledger is ninety-two rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -3784,7 +3810,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 91, "the ledger is ninety-one rows");
+    assert_eq!(ledger().len(), 92, "the ledger is ninety-two rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**

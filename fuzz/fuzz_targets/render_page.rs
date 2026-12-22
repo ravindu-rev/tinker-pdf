@@ -64,6 +64,12 @@ fuzz_target!(|data: &[u8]| {
     let _ = doc.output_intents();
     let _ = page.associated_files();
     let _ = page.output_intents();
+    // 12.9's viewports and their measures, listed the same way, and what an
+    // annotation measures by on its own account.
+    let _ = page.viewports();
+    for annotation in page.annotations() {
+        let _ = annotation.reference.and_then(|r| doc.measured(r));
+    }
 
     // Image extraction: every image dictionary the page reaches, described
     // rather than drawn, through the same sample decoders the render below

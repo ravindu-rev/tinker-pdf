@@ -321,6 +321,35 @@ and the tests that read them are in both crates, so neither can be restricted
 — and both are `#[doc(hidden)]`, which the bindings coverage check reads as no
 part of the facade ([bindings](bindings.md)).
 
+**Measurement** (12.9). A page's `/VP` is read by `Page::viewports()` as
+`measure::Viewport`s, boxes of the page with a name and a measure of their own,
+in the array's order; `Page::viewport_at(x, y)` is the one a measurement there
+goes by, the last whose box holds the point. A scale drawing's measure (`/RL`)
+is a `RectilinearMeasure`: the scale for a person to read, the origin, what
+turns the unit of `y` into that of `x`, and a list of `NumberFormat`s each for
+a change along `x` and `y`, a distance, an area, an angle and a slope. A
+measure of another subtype is `Measure::Other`, by its name.
+`Document::measured(reference)` reads the measure an annotation carries on its
+own account. Everything is as the file states it: an entry it leaves out, or
+states as something its table does not allow, is `None` or empty and nothing is
+defaulted, and a list holding one entry that is no number format is no list,
+since each format goes on from what the one before it left. A listing copies
+at most `measure::MAX_MEASURE_BYTES` (64 MiB) and marks a viewport it cut
+`incomplete`.
+
+`measure::add_viewport(&mut editor, page, &viewport)`, `set_viewport`,
+`remove_viewport` and `set_measured(&mut editor, reference, &measured)` write
+them. Each changes the entries whose value differs from what the file states
+and no other, so an entry with a key no table lists, one the reader could not
+make sense of and a dictionary something else shares stay as they stand
+(`setting_a_viewport_leaves_every_other_entry_as_it_stands`), and only the page
+named changes: a viewport several pages name becomes that page's own. What a
+table does not allow is refused as `MeasureError::Invalid` with the entry's key
+and nothing written: a required entry left out, a number that is not finite, a
+box of no area, a decimal's precision that is no multiple of ten. So is a value
+that was itself read incompletely, since writing it would take away what the
+reader left out.
+
 **Annotations** (12.5). Reading and rendering of existing `/AP` appearance
 streams is the [renderer](rendering.md)'s job; the editor adds and removes.
 `add_uri_link` builds a link annotation that opens a URI (12.6.4.7) from
@@ -806,6 +835,11 @@ rectangles at all)
 because glyph coverage needs both the content tokenizer and font metrics
 (ruling 8, [rulings.md](../rulings.md)).
 
+`measure::{Viewport, Measure, RectilinearMeasure, NumberFormat, FractionStyle,
+UnitPlace, Measured, MeasureError, Fault, add_viewport, set_viewport,
+remove_viewport, set_measured, MAX_MEASURE_BYTES}` are on the facade, with
+`Page::viewports()`, `Page::viewport_at()` and `Document::measured()`.
+
 `subset::{SubsetReport, Subsetted, Type3Subsetted, Untouched, UntouchedReason, apply}` are on
 the facade too. `apply(&mut editor) -> SubsetReport` takes no page: it is
 whole-document by construction. `SubsetReport::subsetted` carries each
@@ -897,6 +931,8 @@ encrypted input decrypted; whether the save doors refuse is
 | A free text annotation whose `/DA` names no font the form's `/DR` holds, or one it holds as a composite, Type 3 or symbolic font, or whose `/Contents` has a character that font's encoding gives no byte, or whose `/DA` does not lex cleanly | no appearance is synthesised, and the annotation renders only if it carries its own (`a_free_text_without_a_font_to_write_it_in_is_refused`, `a_free_text_is_written_in_the_bytes_its_fonts_encoding_gives`, `a_default_appearance_is_lexed_as_a_content_stream`) | the text is written a byte a glyph, each the byte the font's encoding draws that character with, and a font that is not there, a font addressed by multi-byte codes, a symbolic font's own glyphs or a character the encoding has no byte for would make a box of wrong text or question marks: this module draws none rather than a wrong one. A composite `/DA` font is what `fill.rs`'s shaped path writes for fields, and a free text annotation does not take one. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-03; for a missing font, a symbolic one and a character the encoding has no byte for, a substitute font is the alternative | 12.5.6.6, 12.7.3.3 |
 | A free text annotation's rich text (`/RC`), default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
 | Appearance synthesis for the subtypes whose appearance no dictionary determines — `Stamp`, `FileAttachment`, `Sound`, `Movie`, `Screen`, `3D`, `RichMedia`, `Popup`, `Widget`, `PrinterMark`, `TrapNet`, `Watermark`, `Redact` and `Projection` (`appearance::UNDETERMINED_SUBTYPES`) | `add_annotation` inserts the dictionary and synthesises no `/AP`, so the annotation renders only if it carries its own (`the_subtypes_no_dictionary_determines_are_declined`; `every_subtype_of_12_5_6_is_drawn_or_declined` fails if a subtype is in neither list). The list changes nothing a caller sees: a subtype on it is declined exactly as an unknown one is | what each would show is not in its dictionary: a stamp's, a file attachment's and a sound's `/Name` names an icon — `Approved`, `PushPin`, `Speaker` — that 12.5.6 gives no outline; a movie, a screen, a 3D annotation and rich media show their medium; a pop-up is the viewer's window for its parent's text; a widget's appearance is its field's, which the form filler builds from the value (`fill.rs`); a printer's mark, a trap network and a watermark exist only as the `/AP` their producer wrote; a redaction's entries say what replaces the content once it is applied and not what the mark looks like before; and a projection adds no entry at all. Inventing a picture is worse than drawing none — but `Text` is drawn with an invented note though 12.5.6.4 leaves its icon to the reader just as 12.5.6.12, .15 and .16 leave the first three's, and `Caret` with an invented outline, so the reason is not applied evenly. **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-02 decides whether `Stamp`, `FileAttachment` and `Sound` get invented icons as `Text` has one, or an invented icon is refused and `Text`'s with it | 12.5.6 |
+| A distance, an area, an angle or a slope worked out through a measure, and the text its number formats make of one | none: the measure is handed back as the file states it, and the arithmetic is the caller's | **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-09 | 12.9 |
+| Writing a measure of a subtype other than `/RL` | `MeasureError::Invalid` with `Subtype`, nothing written; one the file has stays as it stands | a dictionary this engine cannot say the meaning of is one it cannot write | 12.9 |
 | A line's caption (`/Cap`, `/CP`, `/CO`) | the line is drawn, its caption is not | a caption is text, and a line annotation names no font to draw it in. **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-05 | 12.5.6.7 |
 | A caret's paragraph symbol (`/Sy /P`) | the caret is drawn and the symbol is not, exactly as for `/Sy /None` | 12.5.6.11 says a ¶ "shall be associated with the caret" and says nothing of where it goes or how large it is; a symbol put somewhere is an invention, and a producer that wants one writes its own `/AP`. **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-05 | 12.5.6.11 |
 | An annotation without `/AP` whose dictionary has an entry that is present and not what its table says — coordinates or colours that are not finite numbers within Annex C's real limit or not the count Table 175, 177, 178, 180 or 182 asks for, an `/RD` Table 177 forbids, a dash 8.4.3.6 refuses, a `/BS /S` Table 166 does not name, an `/LE` name Table 176 does not list, a negative `/LLE` or `/LLO`, a `/CA`, `/ca` or `/LL` that is not a number, a `/Q` other than 0, 1 or 2, a negative `/DA` size | no appearance is synthesised (`a_malformed_entry_declines_the_appearance`) | what would be drawn from what is left is a shape the producer did not write: one bad element of `/L` re-paired moves every later coordinate, and a forbidden `/RD` read past puts the shape somewhere else. Declining repairs nothing, so no warning is emitted; the annotation is left as it came | 12.5.6 |

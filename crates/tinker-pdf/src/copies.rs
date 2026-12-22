@@ -14,7 +14,7 @@
 
 use std::sync::Arc;
 
-use tinker_pdf_cos::{decode_text_string, CosDocument, Dict, Object};
+use tinker_pdf_cos::{decode_text_string, Dict, Object, Resolve};
 
 /// A reader's copy budget, and how many copies it has refused.
 pub(crate) struct Copies {
@@ -47,7 +47,12 @@ impl Copies {
     }
 
     /// A text string entry, decoded by 7.9.2.2's rules.
-    pub(crate) fn text(&mut self, doc: &CosDocument, dict: &Dict, key: &[u8]) -> Option<String> {
+    pub(crate) fn text<R: Resolve + ?Sized>(
+        &mut self,
+        doc: &R,
+        dict: &Dict,
+        key: &[u8],
+    ) -> Option<String> {
         let mut held = None;
         let string = value(doc, dict, key, &mut held)?.as_string()?;
         if !self.charge(string.bytes.len()) {
@@ -57,7 +62,12 @@ impl Copies {
     }
 
     /// A byte string entry, undecoded: an identifier rather than text.
-    pub(crate) fn bytes(&mut self, doc: &CosDocument, dict: &Dict, key: &[u8]) -> Option<Vec<u8>> {
+    pub(crate) fn bytes<R: Resolve + ?Sized>(
+        &mut self,
+        doc: &R,
+        dict: &Dict,
+        key: &[u8],
+    ) -> Option<Vec<u8>> {
         let mut held = None;
         let string = value(doc, dict, key, &mut held)?.as_string()?;
         self.string(&string.bytes)
@@ -69,7 +79,12 @@ impl Copies {
     }
 
     /// A name entry's bytes, as text.
-    pub(crate) fn name(&mut self, doc: &CosDocument, dict: &Dict, key: &[u8]) -> Option<String> {
+    pub(crate) fn name<R: Resolve + ?Sized>(
+        &mut self,
+        doc: &R,
+        dict: &Dict,
+        key: &[u8],
+    ) -> Option<String> {
         let mut held = None;
         let name = value(doc, dict, key, &mut held)?.as_name()?;
         let bytes = doc.name_bytes(name)?;
@@ -80,25 +95,33 @@ impl Copies {
     }
 }
 
-/// `dict`'s value at `key`, with a reference followed — and a direct value
-/// **borrowed** rather than copied, which `CosDocument::resolve` would do.
+/// `dict`'s value at `key`, as [`followed`] reads it.
+pub(crate) fn value<'v, R: Resolve + ?Sized>(
+    doc: &R,
+    dict: &'v Dict,
+    key: &[u8],
+    held: &'v mut Option<Arc<Object>>,
+) -> Option<&'v Object> {
+    Some(followed(doc, dict.get(doc.intern(key))?, held))
+}
+
+/// `object` with a reference followed — and a direct object **borrowed**
+/// rather than copied, which [`Resolve::resolve`] would do.
 ///
 /// The difference is the whole point here: a direct string inside a shared
 /// dictionary is the same bytes however many entries name the dictionary,
 /// and resolving it copied them once per entry before a budget could refuse
 /// anything. `held` keeps a followed reference's target alive for as long as
 /// the borrow.
-pub(crate) fn value<'v>(
-    doc: &CosDocument,
-    dict: &'v Dict,
-    key: &[u8],
+pub(crate) fn followed<'v, R: Resolve + ?Sized>(
+    doc: &R,
+    object: &'v Object,
     held: &'v mut Option<Arc<Object>>,
-) -> Option<&'v Object> {
-    let raw = dict.get(doc.intern(key))?;
-    if raw.as_objref().is_some() {
-        Some(&**held.insert(doc.resolve(raw)))
+) -> &'v Object {
+    if object.as_objref().is_some() {
+        held.insert(doc.resolve(object))
     } else {
-        Some(raw)
+        object
     }
 }
 

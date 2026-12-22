@@ -73,6 +73,7 @@ mod links;
 pub mod markdown;
 mod matching;
 pub mod mdp;
+pub mod measure;
 mod netpbm;
 mod observe;
 pub mod ocr;

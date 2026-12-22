@@ -17,7 +17,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::doc::CosDocument;
+use crate::doc::{CosDocument, CosError};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::work::Work;
@@ -565,6 +565,34 @@ impl DocumentEditor {
     pub fn put_stream_stated(&mut self, r: ObjRef, stream: StreamData) {
         self.deleted.remove(&r.num);
         self.overlay.insert(r.num, Written::Stream(stream));
+    }
+
+    /// [`DocumentEditor::put_stated`] for the dictionary of `r` alone: where
+    /// `r` is a stream, its data stays as it stands, still encoded as the
+    /// `/Filter` in `dict` has to say.
+    ///
+    /// False, putting nothing, for a stream whose data cannot be read.
+    #[doc(hidden)]
+    pub fn put_dict_stated(&mut self, r: ObjRef, dict: Dict) -> bool {
+        match self.stored_data(r) {
+            Ok(Some(data)) => self.put_stream_stated(r, StreamData { dict, data }),
+            Ok(None) => self.put_stated(r, Object::Dict(dict)),
+            Err(_) => return false,
+        }
+        true
+    }
+
+    /// The data of `r` as it stands, where `r` is a stream: this editor's own,
+    /// or the file's as stored (decrypted, still encoded).
+    fn stored_data(&self, r: ObjRef) -> Result<Option<Vec<u8>>, CosError> {
+        match self.overlay.get(&r.num) {
+            Some(Written::Stream(stream)) => Ok(Some(stream.data.clone())),
+            Some(Written::Object(_)) => Ok(None),
+            None => match self.doc.get(r) {
+                Ok(object) if object.as_stream().is_some() => self.doc.stream_raw(r).map(Some),
+                _ => Ok(None),
+            },
+        }
     }
 
     /// The reals six decimals do not state of `r` as it stands and of the

@@ -1495,6 +1495,7 @@ cargo xtask bindings-coverage
 | SU-12.47 | `xps::brush::*`, `xps::glyphs::*`, `xps::font::*`, `xps::profiles::*`, `xps::resources::*`, `xps::paint::*` | every | an XPS page's paint is the converter's own pipeline, whose stages SU-12.26 sorts |
 | SU-12.48 | `cbz::*` | every | an archive's readers hand back entries, pages and errors of their own, and the synthesiser a document and its report |
 | SU-12.50 | `barcode::*` | every | a symbol is a struct of its bars, its clear space and its lines of text, made by an encoder a symbology and drawn on a page being built in a style of plain numbers and an optional font, and what its data breaks is an enum with a payload |
+| SU-12.70 | `measure::*`, `Page::viewports`, `Page::viewport_at`, `Document::measured` | every | a viewport holds a measure, an enum one arm of which is six lists of number formats, each a struct of optional text and numbers, and a refusal names the entry it is about |
 
 ## Refused by name
 

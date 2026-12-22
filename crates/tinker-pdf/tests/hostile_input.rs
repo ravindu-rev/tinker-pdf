@@ -265,6 +265,13 @@ fn exercise(bytes: Vec<u8>) {
         // A page's own `/AF` and (PDF 2.0) `/OutputIntents`.
         let _ = page.associated_files();
         let _ = page.output_intents();
+        // 12.9: the page's viewports and the measure each names, and what an
+        // annotation says of its own.
+        let _ = page.viewports();
+        let _ = page.viewport_at(1.0, 1.0);
+        for annotation in page.annotations() {
+            let _ = annotation.reference.and_then(|r| doc.measured(r));
+        }
 
         let text = page.text();
         let _ = text.plain_text();

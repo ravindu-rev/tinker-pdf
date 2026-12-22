@@ -266,7 +266,8 @@ Everything is on the facade `Document` and `Page`: `metadata()`,
 `associated_files()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
 `fonts()`, and `Page::media_box()`, `crop_box()`, `bleed_box()`,
 `trim_box()`, `art_box()`, `boundary(PageBoundary)`, `rotation()`, `size()`,
-`links()`, `annotations()`, `output_intents()`, `associated_files()`. The
+`links()`, `annotations()`, `output_intents()`, `associated_files()`, and
+`viewports()` with the measures it hands back ([editing](editing.md)). The
 types they hand back — `Metadata`, `Trapped`, `OutlineItem`, `Destination`,
 `DestKind`, `Action`, `Link`, `Attachment`, `LabelStyle`,
 `ViewerPreferences`, `NonFullScreenPageMode`, `ReadingDirection`,
