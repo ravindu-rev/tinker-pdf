@@ -35,6 +35,7 @@ mod metadata;
 mod overlay;
 mod page_ops;
 mod part;
+mod paths;
 mod sanitise;
 mod save;
 mod signing;
@@ -55,9 +56,8 @@ pub use forms::{
 pub use docops::{AttachError, EmbeddedFile, PageLabelError, PageLabelRange};
 pub use layers::{LayerUsage, PageElement, PrintElement};
 pub use metadata::MetadataSync;
-pub use sanitise::{
-    DeletedObject, EntryHolder, PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport,
-};
+pub use paths::{EntryHolder, ObjectPath, ObjectPathError, PathStep};
+pub use sanitise::{DeletedObject, Removal, RemovedEntry, Sanitise, SanitiseReport};
 pub use save::SaveRefusal;
 pub use stamp::{PageForm, StampPlacement};
 pub use to_unicode::{ToUnicodeAdded, ToUnicodeError};

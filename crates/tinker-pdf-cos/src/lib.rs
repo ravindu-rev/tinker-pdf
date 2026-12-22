@@ -142,6 +142,8 @@ pub use edit::{
     AttachError, DeletedObject, EmbeddedFile, EntryHolder, MetadataSync, PageLabelError,
     PageLabelRange, PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal,
 };
+// The object graph by path, on the editor.
+pub use edit::{ObjectPath, ObjectPathError};
 pub use extensions::{extensions, DeveloperExtension};
 pub use fill::{text_appearance, TextLayout};
 pub use flight::{fill_open, Filled, Flights, OpenFill};

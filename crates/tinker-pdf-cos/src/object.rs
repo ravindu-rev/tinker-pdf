@@ -281,6 +281,14 @@ impl Dict {
         self.entries.iter().find(|(k, _)| *k == key).map(|(_, v)| v)
     }
 
+    /// The value stored under `key`, to be changed where it stands.
+    pub(crate) fn get_mut(&mut self, key: Name) -> Option<&mut Object> {
+        self.entries
+            .iter_mut()
+            .find(|(k, _)| *k == key)
+            .map(|(_, v)| v)
+    }
+
     /// Whether `key` is present. A present `null` counts as present; 7.3.9
     /// makes it equivalent to absent for most readers, but the distinction
     /// belongs to the caller.

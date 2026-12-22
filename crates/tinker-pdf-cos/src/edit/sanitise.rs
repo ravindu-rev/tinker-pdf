@@ -58,6 +58,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use super::paths::{EntryHolder, PathStep};
 use super::save::refs_in;
 use super::DocumentEditor;
 use crate::limits;
@@ -105,25 +106,6 @@ impl Sanitise {
     };
 }
 
-/// Where a removed entry was.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum EntryHolder {
-    /// The trailer (7.5.5).
-    Trailer,
-    /// An object still in the document.
-    Object(ObjRef),
-}
-
-/// One step from a holder to a removed value.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub enum PathStep {
-    /// A dictionary key, as its bytes.
-    Key(Vec<u8>),
-    /// An array position, counted in the array **as it was** before anything
-    /// was removed from it.
-    Index(usize),
-}
-
 /// Why something was removed.
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Removal {
@@ -150,10 +132,12 @@ pub enum Removal {
 /// One entry removed from an object that stays, or from the trailer.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct RemovedEntry {
-    /// The object, or the trailer, it was removed from.
+    /// The object, still in the document, or the trailer, it was removed
+    /// from.
     pub holder: EntryHolder,
     /// The keys and positions from the holder down to the removed value; the
-    /// last step is the one removed.
+    /// last step is the one removed. A position is counted in the array **as
+    /// it was** before anything was removed from it.
     pub path: Vec<PathStep>,
     /// Why.
     pub what: Removal,

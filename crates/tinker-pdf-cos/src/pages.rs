@@ -317,73 +317,119 @@ pub(crate) fn stated<R: Resolve + ?Sized>(view: &R, dict: &Dict) -> Stated {
 /// root alone has to state itself to read as it did.
 ///
 /// Every page the tree reaches is here, at the first place it stands, one that
-/// takes nothing from such a node with nothing stated. The walk is
-/// [`collect`]'s, its order, its cycle guard and its caps, and counts as one
-/// ([`Counter::PageWalks`]).
+/// takes nothing from such a node with nothing stated.
 pub(crate) fn from_inner_nodes<R: Resolve + ?Sized>(
     view: &R,
     work: Option<&Work>,
 ) -> HashMap<u32, Stated> {
-    fn walk<R: Resolve + ?Sized>(
-        view: &R,
-        node: ObjRef,
-        inner: &Stated,
-        depth: u32,
-        path: &mut HashSet<u32>,
-        out: &mut HashMap<u32, Stated>,
-        work: Option<&Work>,
-    ) {
-        if depth > limits::MAX_NEST_DEPTH || out.len() >= limits::MAX_PAGES {
-            return;
-        }
-        if !path.insert(node.num) {
-            return;
-        }
-        tally(work, Counter::PageNodesVisited);
-        let object = view.get(node).ok();
-        if let Some(dict) = object.as_deref().and_then(Object::as_dict) {
+    let mut out: HashMap<u32, Stated> = HashMap::new();
+    walk_view(
+        view,
+        Stated::default(),
+        work,
+        &|node, depth, above| match depth {
+            // The root goes on standing over its pages.
+            0 => Stated::default(),
             // The nearest that states an attribute is the one a page reads.
-            let mut nearest = stated(view, dict);
-            match view.resolve_key(dict, Name::KIDS).as_array() {
-                Some(kids) => {
-                    if depth > 0 {
-                        for (own, above) in nearest.iter_mut().zip(inner) {
-                            if own.is_none() {
-                                own.clone_from(above);
-                            }
-                        }
-                    } else {
-                        // The root goes on standing over its pages.
-                        nearest = Stated::default();
-                    }
-                    for kid in kids.iter().filter_map(Object::as_objref) {
-                        walk(view, kid, &nearest, depth + 1, path, out, work);
+            _ => {
+                let mut nearest = stated(view, node);
+                for (own, above) in nearest.iter_mut().zip(above) {
+                    if own.is_none() {
+                        own.clone_from(above);
                     }
                 }
-                None => {
-                    out.entry(node.num).or_insert_with(|| {
-                        let mut taken = inner.clone();
-                        for (taken, own) in taken.iter_mut().zip(&nearest) {
-                            if own.is_some() {
-                                *taken = None;
-                            }
+                nearest
+            }
+        },
+        &mut |reference, page, above| {
+            out.entry(reference.num).or_insert_with(|| {
+                let mut taken = above.clone();
+                for (taken, own) in taken.iter_mut().zip(stated(view, page)) {
+                    if own.is_some() {
+                        *taken = None;
+                    }
+                }
+                taken
+            });
+        },
+    );
+    out
+}
+
+/// Every page `view`'s tree reaches, in document order: the references of
+/// what [`collect`] finds, for a view that is not a document.
+pub(crate) fn references_of<R: Resolve + ?Sized>(view: &R, work: Option<&Work>) -> Vec<ObjRef> {
+    let mut out = Vec::new();
+    walk_view(view, (), work, &|_, _, ()| (), &mut |reference, _, ()| {
+        out.push(reference);
+    });
+    out
+}
+
+/// Walks `view`'s page tree as [`collect`] walks a document's, in its order,
+/// with its cycle guard and its caps, counted as one walk
+/// ([`Counter::PageWalks`]) of the nodes it reads: `below` says what a node at
+/// a depth hands its kids of what it was handed, `carried` at the root, and
+/// `leaf` is given each page with what the node above it hands down.
+///
+/// It warns of nothing: the document's own walk has said what there is to say
+/// of a tree the view did not change.
+fn walk_view<R: Resolve + ?Sized, T>(
+    view: &R,
+    carried: T,
+    work: Option<&Work>,
+    below: &dyn Fn(&Dict, u32, &T) -> T,
+    leaf: &mut dyn FnMut(ObjRef, &Dict, &T),
+) {
+    struct Walk<'w, R: Resolve + ?Sized, T> {
+        view: &'w R,
+        work: Option<&'w Work>,
+        below: &'w dyn Fn(&Dict, u32, &T) -> T,
+        leaf: &'w mut dyn FnMut(ObjRef, &Dict, &T),
+        path: HashSet<u32>,
+        pages: usize,
+    }
+    impl<R: Resolve + ?Sized, T> Walk<'_, R, T> {
+        fn node(&mut self, node: ObjRef, depth: u32, carried: &T) {
+            if depth > limits::MAX_NEST_DEPTH
+                || self.pages >= limits::MAX_PAGES
+                || !self.path.insert(node.num)
+            {
+                return;
+            }
+            tally(self.work, Counter::PageNodesVisited);
+            let object = self.view.get(node).ok();
+            if let Some(dict) = object.as_deref().and_then(Object::as_dict) {
+                match self.view.resolve_key(dict, Name::KIDS).as_array() {
+                    Some(kids) => {
+                        let carried = (self.below)(dict, depth, carried);
+                        for kid in kids.iter().filter_map(Object::as_objref) {
+                            self.node(kid, depth + 1, &carried);
                         }
-                        taken
-                    });
+                    }
+                    None => {
+                        self.pages += 1;
+                        (self.leaf)(node, dict, carried);
+                    }
                 }
             }
+            self.path.remove(&node.num);
         }
-        path.remove(&node.num);
     }
 
-    let mut out = HashMap::new();
     let Some(tree) = view.catalog().and_then(|root| root.get_ref(Name::PAGES)) else {
-        return out;
+        return;
     };
     tally(work, Counter::PageWalks);
-    let mut path = HashSet::new();
-    walk(view, tree, &Stated::default(), 0, &mut path, &mut out, work);
-    out
+    Walk {
+        view,
+        work,
+        below,
+        leaf,
+        path: HashSet::new(),
+        pages: 0,
+    }
+    .node(tree, 0, &carried);
 }
 
 /// Every page one walk found, kept on the document (P-01's index): the pages

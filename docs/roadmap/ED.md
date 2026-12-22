@@ -416,8 +416,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-30.1 | build | Get, set and remove by path on `DocumentEditor`: names and array indices (`/Root/Pages/Kids/0`), references followed, a missing step a typed error. | `crates/tinker-pdf-cos/src/edit/paths.rs` (new), `crates/tinker-pdf-cos/src/edit/mod.rs`, `crates/tinker-pdf-cos/tests/object_paths.rs` (new), `docs/features/editing.md` | `object_paths.rs` (new) `path_operations_hold_to_fixtures`: a table of paths gets, sets and removes as expected, `/Root/AcroForm/NeedAppearances` among them. | — |
-| ED-30.2 | build | Deep copy and comparison with cycles handled, and a graft map reused across copies between two documents so shared objects stay shared. | `crates/tinker-pdf-cos/src/edit/paths.rs` (new), `crates/tinker-pdf-cos/src/edit/page_ops.rs`, `crates/tinker-pdf-cos/tests/object_paths.rs` (new) | `grafting_two_pages_copies_their_font_once`: two pages sharing a font, grafted through one map, copy the font once; deep comparison tells equal and unequal graphs apart, cyclic ones included. | ED-30.1 |
+| ED-30.2 | build | Deep copy and comparison with cycles handled, and a graft map reused across copies between two documents so shared objects stay shared. | `crates/tinker-pdf-cos/src/edit/paths.rs`, `crates/tinker-pdf-cos/src/edit/page_ops.rs`, `crates/tinker-pdf-cos/tests/object_paths.rs` | `grafting_two_pages_copies_their_font_once`: two pages sharing a font, grafted through one map, copy the font once; deep comparison tells equal and unequal graphs apart, cyclic ones included. | — |
 
 ## ED-31 — Revisions
 

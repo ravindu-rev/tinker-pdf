@@ -510,42 +510,51 @@ impl DocumentEditor {
     /// their pages takes a walk of the tree, counted, and only a tree that has
     /// such nodes over a page that stays is walked.
     pub(super) fn page_tree_updates(&self) -> Vec<(u32, Object)> {
-        let Some(order) = &self.page_order else {
+        let Some((root, node, order)) = self.pending_tree() else {
             return Vec::new();
         };
-        let Some(catalog) = self.catalog() else {
-            return Vec::new();
-        };
-        let Some(tree_ref) = catalog.get_ref(Name::PAGES) else {
-            return Vec::new();
-        };
-        let Some(Object::Dict(mut tree)) = self.get(tree_ref) else {
-            return Vec::new();
-        };
-
-        let above = self.above_pages(&tree, order);
+        let above = self.above_pages(&node, order);
         let mut out = Vec::with_capacity(order.len() + 1);
-        tree.insert(
-            Name::KIDS,
-            Object::Array(order.iter().map(|r| Object::Ref(*r)).collect()),
-        );
-        tree.insert(Name::COUNT, Object::Int(order.len() as i64));
-        out.push((tree_ref.num, Object::Dict(tree)));
-
-        // 7.7.3.2: every page names its parent, and a reader walking upward
-        // from a page — for an inherited attribute, or to find which document
-        // it belongs to — needs it. An inserted or imported page has never had
-        // one, and a moved page may have belonged to a node that is no longer
-        // in the tree, so the whole flattened list is pointed at the root
-        // rather than only the new arrivals.
+        out.push((root.num, Object::Dict(over(node, order))));
         for reference in order {
-            if let Some(Object::Dict(mut page)) = self.get(*reference) {
-                page.insert(Name::PARENT, Object::Ref(tree_ref));
-                self.placed(reference.num, &mut page, &above);
+            if let Some(Object::Dict(page)) = self.get(*reference) {
+                let page = self.placed(reference.num, page, root, &above);
                 out.push((reference.num, Object::Dict(page)));
             }
         }
         out
+    }
+
+    /// Object `r` as a save of this editor writes it: as the editor has it,
+    /// and, while a page operation's order waits for a save to write it, the
+    /// page tree's root and each page under it as [`Self::page_tree_updates`]
+    /// has them.
+    pub(super) fn as_saved(&self, r: ObjRef) -> Option<Arc<Object>> {
+        let object = Resolve::get(self, r).ok()?;
+        let (Some((root, node, order)), Object::Dict(dict)) = (self.pending_tree(), &*object)
+        else {
+            return Some(object);
+        };
+        let saved = if r.num == root.num {
+            over(node, order)
+        } else if order.iter().any(|page| page.num == r.num) {
+            let above = self.above_pages(&node, order);
+            self.placed(r.num, dict.clone(), root, &above)
+        } else {
+            return Some(object);
+        };
+        Some(Arc::new(Object::Dict(saved)))
+    }
+
+    /// The page tree a save is to write over the page order an edit has made:
+    /// its root, the root's dictionary as this editor has it, and the order.
+    fn pending_tree(&self) -> Option<(ObjRef, Dict, &[ObjRef])> {
+        let order = self.page_order.as_deref()?;
+        let root = self.catalog()?.get_ref(Name::PAGES)?;
+        match self.get(root)? {
+            Object::Dict(node) => Some((root, node, order)),
+            _ => None,
+        }
     }
 
     /// What stands over the pages of `order` in the tree as this editor has
@@ -574,14 +583,24 @@ impl DocumentEditor {
         }
     }
 
-    /// Gives `page`, object `num`, what it needs of its own to read under the
-    /// tree's root alone as it read where it was (7.7.3.4): what a node that
-    /// goes gave it, as that node states it; and, for a page new to the tree,
-    /// its own default for what the root states and the page never had — its
-    /// whole media box shown, no turn, no resources.
-    fn placed(&self, num: u32, page: &mut Dict, above: &AbovePages) {
+    /// `page`, object `num`, as it stands under the tree's root alone.
+    ///
+    /// 7.7.3.2: every page names its parent, and a reader walking upward from
+    /// a page — for an inherited attribute, or to find which document it
+    /// belongs to — needs it. An inserted or imported page has never had one,
+    /// and a moved page may have belonged to a node that is no longer in the
+    /// tree, so every page is pointed at the root rather than only the new
+    /// arrivals.
+    ///
+    /// It is given what it needs of its own to read there as it read where it
+    /// was (7.7.3.4): what a node that goes gave it, as that node states it;
+    /// and, for a page new to the tree, its own default for what the root
+    /// states and the page never had — its whole media box shown, no turn, no
+    /// resources.
+    fn placed(&self, num: u32, mut page: Dict, root: ObjRef, above: &AbovePages) -> Dict {
+        page.insert(Name::PARENT, Object::Ref(root));
         if above.direct.contains(&num) {
-            return;
+            return page;
         }
         let keys = pages::inheritable_keys(&self.doc);
         if let Some(taken) = above.inner.get(&num) {
@@ -590,12 +609,11 @@ impl DocumentEditor {
                     page.insert(key, value.clone());
                 }
             }
-            return;
+            return page;
         }
         let [resources, media_box, crop_box, rotate] = keys;
-        let own = pages::stated(self, page);
+        let [own_resources, _, own_crop, own_rotate] = pages::stated(self, &page);
         let [root_resources, _, root_crop, root_rotate] = &above.root;
-        let [own_resources, _, own_crop, own_rotate] = &own;
         if own_resources.is_none() && root_resources.is_some() {
             page.insert(resources, Object::Dict(Dict::new()));
         }
@@ -617,7 +635,18 @@ impl DocumentEditor {
         if own_rotate.is_none() && turned.is_some_and(|turn| pages::normalize_rotation(turn) != 0) {
             page.insert(rotate, Object::Int(0));
         }
+        page
     }
+}
+
+/// `node`, a page tree's root, over the pages of `order` and nothing else.
+fn over(mut node: Dict, order: &[ObjRef]) -> Dict {
+    node.insert(
+        Name::KIDS,
+        Object::Array(order.iter().map(|r| Object::Ref(*r)).collect()),
+    );
+    node.insert(Name::COUNT, Object::Int(order.len() as i64));
+    node
 }
 
 /// What stands over the pages of a tree that is about to be one node

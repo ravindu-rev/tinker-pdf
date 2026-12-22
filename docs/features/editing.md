@@ -30,6 +30,30 @@ the operation's `DecodedStreams`, which decodes each stream once and is read
 through a `Resolve` of its own, the `Cached` view, by code written against
 the trait.
 
+**Objects by path.** `object_at("/Root/AcroForm/NeedAppearances")` reads what
+stands there, `entry_at` the entry as written — a reference, where one stands —
+`set_entry` sets it and `remove_entry` takes it out, each of the last two
+handing back what stood there. A path is `ObjectPath`'s text: a `/` before each
+step from the trailer, a dictionary's key spelled as a name is (7.3.5, so a
+space is `#20`) or an array's position; `12 0 R/Kids/0` starts at an object and
+`trailer` is the trailer itself (`a_path_is_its_text`). A reference on the way
+is followed, so a path does not say how many objects the file spread it over,
+and what a set changes is the one entry the last step names, in whichever
+object holds it: a stream's dictionary is written with its data as it stands,
+and every number in the object as it is stated
+(`path_operations_hold_to_fixtures`,
+`a_path_edit_keeps_the_numbers_as_they_are_stated`). A dictionary's key is
+added where it has none and an array grows by the position past its last;
+nothing on the way is made. What fails is an `ObjectPathError` naming the step
+that did, the editor as it was
+(`a_path_reads_what_stands_there_or_names_the_step_that_failed`,
+`a_refused_path_edit_changes_nothing`). A path reads the document a save would
+write, so while a page operation's order waits for one, the page tree over that
+order; and setting what decides which pages the tree reaches — a node's
+`/Kids`, the way to the tree, an object whole — is a page operation: the pages
+the tree then reaches are the page order (`a_path_sees_the_page_order_a_save_would_write`,
+`a_path_edit_of_the_page_tree_is_a_page_order`).
+
 **Every read of the editor's own state goes through the overlay.** The
 editor implements `Resolve` — the trait `CosDocument` implements too, with
 `CosDocument`'s own method names — and the walks that serve its edits take
@@ -1536,7 +1560,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `DocumentEditor` (facade re-export of `tinker_pdf_cos::DocumentEditor`):
 `document()`, `is_dirty()`, `has_changed()`, `changed_numbers()`, `revision()`,
 `allocate()`, `upcoming()`, `get()`, `put()`,
-`put_stream()`, `delete()`, `intern()`, `stream_bytes()`, `catalog()`,
+`put_stream()`, `delete()`, `intern()`, `stream_bytes()`, `object_at()`,
+`entry_at()`, `set_entry()`, `remove_entry()`, `catalog()`,
 `update_catalog()`,
 `add_name_tree()`, `add_number_tree()`, `add_named_destination()`,
 `set_layer_visible()`, `add_layer()`, `remove_layer()`,
@@ -1566,8 +1591,9 @@ facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`,
 `EmbeddedFile`, `AttachError`, `MetadataSync`, `ViewerPreferences` and its
 enums, `PageBoundary`, `LayerUsage` with `PageElement` and `PrintElement`,
 `TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`,
-and for sanitising `Sanitise`, `SanitiseReport`, `RemovedEntry`,
-`DeletedObject`, `EntryHolder`, `PathStep` and `Removal`.
+for sanitising `Sanitise`, `SanitiseReport`, `RemovedEntry`,
+`DeletedObject`, `EntryHolder`, `PathStep` and `Removal`, and for paths
+`ObjectPath`, of the same holder and steps, and `ObjectPathError`.
 `Stamps` (`new`, `builder`, `page_size`, `draw`, `apply`) draws on the
 editor's pages with a builder:
 

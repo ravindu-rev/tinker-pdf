@@ -86,14 +86,19 @@ impl DocumentEditor {
     /// Part of the editor's state, so a [`crate::edit::EditCheckpoint`] and a
     /// rolled-back [`DocumentEditor::transaction`] restore it.
     pub fn set_trailer_entry(&mut self, key: Name, value: Object) -> bool {
-        let Some(bytes) = self.doc.name_bytes(key) else {
-            return false;
-        };
-        if WRITER_OWNED.contains(&bytes.as_ref()) {
+        if !self.may_set_trailer_entry(key) {
             return false;
         }
         self.trailer.insert(key, value);
         true
+    }
+
+    /// Whether [`DocumentEditor::set_trailer_entry`] takes `key`: a name of
+    /// this document's, and none the writer computes itself.
+    pub(super) fn may_set_trailer_entry(&self, key: Name) -> bool {
+        self.doc
+            .name_bytes(key)
+            .is_some_and(|bytes| !WRITER_OWNED.contains(&bytes.as_ref()))
     }
 
     /// Sets a document information entry (14.3.3), creating `/Info` when the

@@ -770,6 +770,12 @@ pub use tinker_pdf_cos::{EntropySource, PubSecError, PublicKeyEncryption, Recipi
 /// [`Stroke`] and [`Fill`] of its [`PathStyle`]. A stroke's ends and corners
 /// are the [`LineCap`] and [`LineJoin`] a page's drawings are read back with.
 pub use tinker_pdf_cos::{Fill, Path, PathStyle, Stroke, QUARTER_ARC};
+/// A place in a document's object graph, `/Root/Pages/Kids/0`, which
+/// [`DocumentEditor::object_at`], [`DocumentEditor::entry_at`],
+/// [`DocumentEditor::set_entry`] and [`DocumentEditor::remove_entry`] take as
+/// its text; and what they refuse. A path starts at an [`EntryHolder`] and its
+/// steps are [`PathStep`]s, as a [`RemovedEntry`]'s are.
+pub use tinker_pdf_cos::{ObjectPath, ObjectPathError};
 /// What [`DocumentEditor::add_to_unicode`] did, and why it did nothing.
 pub use tinker_pdf_cos::{ToUnicodeAdded, ToUnicodeError};
 pub use tinker_pdf_crypto::Permissions;
