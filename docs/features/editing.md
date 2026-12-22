@@ -1341,7 +1341,11 @@ encrypted input decrypted; whether the save doors refuse is
   inside a form draw as the form built so, a transparency group as well as one
   that is none, and what else draws the form, by each way a document has, draws
   what it did. `determinism.rs` holds a page with one edit of each kind to one
-  picture and one file on every target ([determinism](determinism.md)).
+  picture and one file on every target ([determinism](determinism.md)). The fuzz
+  target `page_objects` edits a page of any content as its input says and holds that
+  a refused list changes nothing, that the page beside it draws what it did and that
+  the saved file reads back; `crates/tinker-pdf/tests/fuzz_seeds.rs` replays its
+  seeds, whole, cut and changed, and validates what each saves.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

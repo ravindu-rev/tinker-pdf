@@ -169,7 +169,8 @@ neither table fails the audit**, so a new corpus cannot be silently unchecked.
 
 `unsignatured` is not the same as unmeasured. Replay harnesses such as
 `crates/tinker-pdf-filters/tests/fuzz_seeds.rs`,
-`crates/tinker-pdf-content/tests/fuzz_seeds.rs` and
+`crates/tinker-pdf-content/tests/fuzz_seeds.rs`,
+`crates/tinker-pdf/tests/fuzz_seeds.rs` and
 `crates/tinker-pdf-font/tests/fuzz_seeds.rs` count how many of a corpus's
 seeds reach the code under test and refuse a corpus that reaches none. They
 assert that **at least one** seed reaches rather than every seed, because a
@@ -242,8 +243,8 @@ stack's bound, and
 `the_truetype_hinting_seeds_reach_the_interpreter` replays each to the answer it was
 written for, its prefixes and its single-byte inversions too. `command_stream`,
 `cos_document`, `cos_object`, `content_tokenizer`, `content_objects`,
-`icc_profile` and `zip_archive` are covered by the signature check above or have
-no gate to fail at.
+`page_objects`, `icc_profile` and `zip_archive` are covered by the signature check
+above or have no gate to fail at.
 
 Two seeds look wrong and are not: `shape/gdef-every-structure` and
 `shape_text/bidi-brackets` carry no readable face, and both targets have a
@@ -357,6 +358,15 @@ its spans and no other byte. A build that gave every object its neighbour's
 state would pass it; `objects.rs`'s own tests hold each object to what a
 recorder is handed at its drawing call, and `page_objects.rs` holds edits to
 rendered pages.
+
+**`page_objects` asserts that an edit keeps its word about what it writes.** An
+empty list leaves the editor clean, a list refused or changing nothing leaves it as
+it was, the page beside the one edited draws what it did whichever of its forms was
+edited, and the document saved opens with its page reading as the editor's did. An
+edit that did something other than it was asked passes it; `page_objects.rs` holds
+each kind to the page built so. `crates/tinker-pdf/tests/fuzz_seeds.rs` runs the
+same checks on stable over every seed whole, cut and changed, and holds each file a
+seed saves to the strict validator.
 
 `cff_subset` and `type1_subset` are the strongest targets and still not
 exempt: each fuzzes a *writer*, and its round trip goes through **this

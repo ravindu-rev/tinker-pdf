@@ -221,7 +221,7 @@ Convenient shortcuts between crates are how seams die.
 
 | Crate | Role | Feature doc | Fuzz targets |
 | --- | --- | --- | --- |
-| `tinker-pdf` | facade; the only public surface | all of [features/](README.md) | `render_page`, `standalone`, `fb2`, `markdown`, `form_data`, `signatures` |
+| `tinker-pdf` | facade; the only public surface | all of [features/](README.md) | `render_page`, `page_objects`, `standalone`, `fb2`, `markdown`, `form_data`, `signatures` |
 | `tinker-pdf-cos` | file syntax, object store, writer, strict validator | [opening](features/opening.md), [document-model](features/document-model.md), [writing](features/writing.md), [forms](features/forms.md), [creation](features/creation.md) | `cos_document`, `cos_object`, `form_script`, `annotation_appearance` |
 | `tinker-pdf-filters` | stream filters + image codecs | [filters](features/filters.md) | `ascii_filters`, `bmp`, `brotli`, `ccitt`, `gif`, `inflate`, `jbig2`, `jpeg`, `jpx`, `jxr`, `lzw`, `png`, `tiff`, `webp` |
 | `tinker-pdf-crypto` | ciphers, hashes, security handlers, RSA/ECDSA verify | [encryption](features/encryption.md) | `crypt`, `crypt_ciphers` |

@@ -143,6 +143,12 @@ test = false
 doc = false
 
 [[bin]]
+name = "page_objects"
+path = "fuzz_targets/page_objects.rs"
+test = false
+doc = false
+
+[[bin]]
 name = "render_page"
 path = "fuzz_targets/render_page.rs"
 test = false

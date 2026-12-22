@@ -259,6 +259,10 @@ const UNSIGNED: &[(&str, &str)] = &[
         "ocr_import",
         "hOCR, ALTO and PAGE XML are markup text, which has no header to look for",
     ),
+    (
+        "page_objects",
+        "a page's operator text, and past a zero byte the edits to make to it",
+    ),
     ("pki_cms", "DER: a SEQUENCE tag, which any DER shares"),
     ("pki_der", "DER: a SEQUENCE tag, which any DER shares"),
     (

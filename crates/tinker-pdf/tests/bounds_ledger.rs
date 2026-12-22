@@ -914,6 +914,7 @@ const FUZZ_GEN_CONTENT: &str = include_str!("../../../fuzz/src/content.rs");
 const FUZZ_GEN_COS: &str = include_str!("../../../fuzz/src/cos.rs");
 const FUZZ_GEN_CSS: &str = include_str!("../../../fuzz/src/css.rs");
 const FUZZ_GEN_DOCUMENT: &str = include_str!("../../../fuzz/src/document.rs");
+const FUZZ_GEN_EDITS: &str = include_str!("../../../fuzz/src/edits.rs");
 const FUZZ_GEN_GLYF: &str = include_str!("../../../fuzz/src/glyf.rs");
 const FUZZ_GEN_JPX: &str = include_str!("../../../fuzz/src/jpx.rs");
 const FUZZ_GEN_MARKUP: &str = include_str!("../../../fuzz/src/markup.rs");
@@ -5215,6 +5216,31 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                     1,
                     "the attribute bytes the HTML parser's clones copy",
                 ),
+            ],
+        ),
+        written(
+            "page_objects",
+            vec![
+                buffer(
+                    Row("MAX_OBJECT_BYTES"),
+                    1,
+                    4,
+                    "the one reading alive at a time, at the cap the interpreter's objects are \
+                     counted against: those, the facade's of them, and what a list that grew \
+                     holds spare",
+                ),
+                buffer(
+                    Value(1 << 11),
+                    PARSED,
+                    64,
+                    "the content as it is built, as each of four lists of six edits leaves it, \
+                     and as it is saved and opened again",
+                ),
+            ],
+            vec![
+                (FUZZ_GEN_EDITS, "const MAX_CONTENT: usize = 1 << 11;"),
+                (FUZZ_GEN_EDITS, "const MAX_LISTS: usize = 4;"),
+                (FUZZ_GEN_EDITS, "const MAX_EDITS: usize = 6;"),
             ],
         ),
         path(
