@@ -36,8 +36,11 @@ added, the PDF Association's approved errata of 14.7.6 and 14.8.6.3.
 - **The structure**: a formula is a `Formula` element holding its MathML in the
   MathML namespace.
 - **What books write that Core left out** and a page would lose without:
-  `mfenced`, the `mathvariant` values, MathML 3's named spaces and sizes, and
-  `ms`'s quotes, each read as the Core markup it stands for.
+  `mfenced`, the `mathvariant` values, MathML 3's named spaces and sizes,
+  `ms`'s quotes, and what aligns, spaces and rules a table's entries
+  (`columnalign`, `rowalign`, `columnspacing`, `rowspacing`, `columnwidth`,
+  `width`, `columnlines`, `rowlines`, `frame`, `framespacing`, `mlabeledtr`), each
+  read as the Core markup or the CSS it stands for.
 
 ## Non-goals
 
@@ -49,6 +52,8 @@ Each is refused by name in [features/epub.md](../features/epub.md).
   `mlongdiv`, `msgroup`, `msrow`, `mscarries`, `mscarry`, `msline`), which
   MathML Core leaves out. They are unknown elements there, which are rows:
   every character is drawn, and the notation is counted as not drawn.
+- **The rest of MathML 3's table attributes**: rows and columns of one size,
+  alignment groups, and a table's place and its labels' side.
 - **Content MathML.** An `annotation-xml` is hidden as Core's stylesheet hides
   it; a formula stated only in content markup is an unknown element's row.
 - **Kerning scripts by `MathKernInfo`.** MathML Core places scripts by the
@@ -97,9 +102,11 @@ element whose computed `display` is not a math one — `mtable` first of all,
 which Appendix A makes an `inline-table` and MathML Core 3.5 lays out as a CSS
 table; an author's `display: inline-block`; the HTML inside an `mtext`. The
 layout hands such a box back to the flow as an atomic inline and places what
-comes back by its baseline. So a formula's tables are the engine's own tables,
+comes back by its baseline, or by its middle on the math axis where it is an
+`mtable` (3.5.1). So a formula's tables are the engine's own tables,
 their cells' content rows of the formula again (3.5.3's anonymous `mrow`), and
-their borders, spans and widths are CSS's.
+their borders, spans and widths are CSS's. A percentage on such a box is of
+nothing, since the formula it would be of is as wide as what is in it.
 
 Which operator an element is embellished by, and whether it is space-like
 (3.2.4.1, 3.2.5.1), are found once as the tree is built, children first, so no

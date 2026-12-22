@@ -5,11 +5,12 @@
 
 mod notations;
 mod operators;
+mod tables;
 
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::property::{
-    BorderStyle, Color, Direction, Display, Float, Inset, LengthPercentage, MarginValue, Position,
-    Side, Size, TextAlign, TextTransform,
+    BorderStyle, Color, Direction, Display, Float, Inset, LengthPercentage, MarginValue, MaxSize,
+    MinSize, Position, Side, Sides, Size, TextAlign, TextTransform,
 };
 
 use super::*;
@@ -18,7 +19,8 @@ use crate::metrics::{
     MathMetrics, Metrics, StretchAxis, Vertical,
 };
 use crate::{
-    layout_with, BoxNode, Budget, Content, Layout, Limits, Options, Refusal, TextRun, Warning,
+    layout_with, BoxNode, Budget, Content, Layout, Limits, MathRun, Options, Refusal, TextRun,
+    Warning,
 };
 
 /// A character is one em wide. A letter's ink is half an em tall and a digit's
@@ -672,6 +674,7 @@ fn what_is_not_displayed_is_not_there() {
             MathChild::Box {
                 node: Box::new(BoxNode::text(hidden, "3")),
                 space_like: false,
+                centred: false,
             },
             digit(Display::Math, "4").into(),
         ],
@@ -726,6 +729,7 @@ fn a_box_in_a_formula_is_placed_by_its_baseline() {
                 MathChild::Box {
                     node: Box::new(node),
                     space_like: true,
+                    centred: false,
                 },
                 token("mn", &[], "3").into(),
             ],

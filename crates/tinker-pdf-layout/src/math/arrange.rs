@@ -402,9 +402,13 @@ impl Engine<'_> {
                     });
                     Item::Math(self.lay(inner, form, false, depth + 1)?)
                 }
-                MathChild::Box { node, .. } => {
+                MathChild::Box { node, centred, .. } => {
                     let boxed = self.host.boxed(node, depth + 1)?;
-                    let size = Size::plain(boxed.width, boxed.ascent, boxed.descent);
+                    let size = if *centred {
+                        self.on_the_axis(node, &boxed)
+                    } else {
+                        Size::plain(boxed.width, boxed.ascent, boxed.descent)
+                    };
                     Item::Box { node, boxed, size }
                 }
             };
@@ -518,6 +522,19 @@ impl Engine<'_> {
         let rtl = laid.style.direction == Direction::Rtl;
         laid.size = laid.edges.around(laid.content, rtl);
         Ok(())
+    }
+
+    /// 3.5.1, a table: *"the center of the table is aligned with the math
+    /// axis"*, the centre of its border box, which its margins are round.
+    fn on_the_axis(&self, node: &BoxNode, boxed: &Boxed) -> Size {
+        let style = consume(&node.style);
+        let axis = self.constants(&style).axis_height;
+        let (over, under) = (
+            style.margin_px(Side::Top, 0.0),
+            style.margin_px(Side::Bottom, 0.0),
+        );
+        let half = (boxed.ascent + boxed.descent - over - under) / 2.0;
+        Size::plain(boxed.width, over + half + axis, half - axis + under)
     }
 
     /// 3.2.1.1, a token's text.

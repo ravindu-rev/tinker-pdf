@@ -12,17 +12,21 @@
 //!
 //! **The tree** ([`push_formula`]) is the element tree again: a MathML element
 //! whose computed `display` is a math one is a [`MathNode`], and anything else
-//! under one, the HTML inside an `mtext` or an element an author gave another
-//! `display`, is a box the flow lays out.
+//! under one — a table, the HTML inside an `mtext`, an element an author gave
+//! another `display` — is a box the flow lays out. A table's rows and entries
+//! are its boxes, and what an entry holds is a formula's row again (3.5).
+
+use std::collections::HashMap;
+use std::ops::Range;
 
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::property::{Display, FontFamily};
 use tinker_pdf_css::selector::PseudoElement;
 use tinker_pdf_layout::math::letters::Variant;
 use tinker_pdf_layout::math::{self, MathChild, MathElement, MathLength, MathNode};
-use tinker_pdf_layout::BoxNode;
+use tinker_pdf_layout::{BoxNode, Content};
 
-use super::read::{build_into, inline_box, pseudo_box, Build};
+use super::read::{build_into, cell_span, inline_box, pseudo_box, Build};
 use super::xhtml::{Child, Node};
 
 // ---- Appendix A -------------------------------------------------------------
@@ -42,7 +46,9 @@ const COMPACT_SHIFT: &str = "math-shift: compact";
 const SCRIPT: &str = "math-depth: add(1); math-style: compact";
 
 /// The rule whose subject is an element of this name alone. `merror`'s
-/// `lightYellow` is by its value.
+/// `lightYellow` is by its value, and `mtable`'s `inline-table` is the `table`
+/// it is as a part of a formula, which places it among its other parts. A row
+/// with a label, which MathML 3 has and Core does not, is a row.
 fn of_type(name: &str) -> Option<&'static str> {
     Some(match name {
         "math" => MATH,
@@ -51,6 +57,20 @@ fn of_type(name: &str) -> Option<&'static str> {
         "mi" => "text-transform: math-auto",
         "mfrac" => "padding-left: 1px; padding-right: 1px",
         "mroot" | "msqrt" => COMPACT_SHIFT,
+        "mtable" => "display: table; math-style: compact",
+        "mtr" | "mlabeledtr" => "display: table-row",
+        "mtd" => "display: table-cell; text-align: center; padding: 0.5ex 0.4em",
+        _ => return None,
+    })
+}
+
+/// What `display: math` is on a table, a row and an entry (4.1), which CSS lays
+/// out and not their own notation.
+fn tabular(name: &str) -> Option<Display> {
+    Some(match name {
+        "mtable" => Display::Table,
+        "mtr" | "mlabeledtr" => Display::TableRow,
+        "mtd" => Display::TableCell,
         _ => return None,
     })
 }
@@ -113,8 +133,212 @@ fn of_place(parent: &Node, place: Place, mut rule: impl FnMut(&'static str)) {
     }
 }
 
+/// A list of words, one for each column or row, as the declaration each stands
+/// for; `None` for one that is none of the attribute's.
+type Words = Vec<Option<&'static str>>;
+
+/// The attributes MathML 3 aligns, rules and spaces a table's entries by
+/// (3.5.1.2, 3.5.2.2, 3.5.4.2) and Core leaves to CSS, on a table or a row of
+/// one.
+struct Lists {
+    column_align: Words,
+    row_align: Words,
+    column_lines: Words,
+    row_lines: Words,
+    /// The space between two columns, half of which each is padded by.
+    column_spacing: Vec<Option<String>>,
+    row_spacing: Vec<Option<String>>,
+    /// The space between a table and its frame, beside it and over and under
+    /// it; none where it has no frame.
+    frame_spacing: Vec<Option<String>>,
+    column_width: Vec<Option<String>>,
+    /// How many elements it holds: a table's rows.
+    parts: usize,
+}
+
+impl Lists {
+    fn of(node: &Node) -> Lists {
+        let words = |name: &str, read: fn(&str) -> Option<&'static str>| {
+            let value = node.attr(name).unwrap_or_default();
+            value.split_whitespace().map(read).collect()
+        };
+        // Each a `part` of a length, whose percentages are of the default the
+        // attribute has, in ems.
+        let lengths = |name: &str, part: f64, defaults: [Option<f64>; 2]| {
+            let value = node.attr(name).unwrap_or_default();
+            let lengths = value.split_whitespace().zip(defaults.into_iter().cycle());
+            let css = |(value, default)| css_length(MathLength::read(value)?, part, default);
+            lengths.map(css).collect()
+        };
+        Lists {
+            column_align: words("columnalign", column_align),
+            row_align: words("rowalign", row_align),
+            column_lines: words("columnlines", |word| match word {
+                "solid" => Some("border-left: 1px solid"),
+                "dashed" => Some("border-left: 1px dashed"),
+                _ => None,
+            }),
+            row_lines: words("rowlines", |word| match word {
+                "solid" => Some("border-top: 1px solid"),
+                "dashed" => Some("border-top: 1px dashed"),
+                _ => None,
+            }),
+            column_spacing: lengths("columnspacing", 0.5, [Some(0.8); 2]),
+            row_spacing: lengths("rowspacing", 0.5, [Some(0.5); 2]),
+            frame_spacing: match framed(node) {
+                Some(_) => lengths("framespacing", 1.0, [Some(0.4), Some(0.25)]),
+                None => Vec::new(),
+            },
+            column_width: lengths("columnwidth", 1.0, [None; 2]),
+            parts: node
+                .children
+                .iter()
+                .filter(|child| matches!(child, Child::Element(_)))
+                .count(),
+        }
+    }
+
+    /// The word for the column or the row `at`: the last again where there are
+    /// fewer.
+    fn at<W>(words: &[Option<W>], at: usize) -> Option<&W> {
+        words.get(at).or(words.last())?.as_ref()
+    }
+}
+
+/// A `part` of a length that is no less than nothing, as CSS writes it, a
+/// percentage being of `default` ems and no length where it has none.
+fn css_length(length: MathLength, part: f64, default: Option<f64>) -> Option<String> {
+    let (number, unit) = match length {
+        MathLength::Px(px) => (px, "px"),
+        MathLength::Em(em) => (em, "em"),
+        MathLength::Percent(percent) => (default? * percent / 100.0, "em"),
+    };
+    Some(format!("{}{unit}", (number * part).max(0.0)))
+}
+
+/// The frame of an `mtable`.
+fn framed(node: &Node) -> Option<&'static str> {
+    match node.attr("frame").map(str::trim) {
+        _ if node.name != "mtable" => None,
+        Some("solid") => Some("border: 1px solid"),
+        Some("dashed") => Some("border: 1px dashed"),
+        _ => None,
+    }
+}
+
+fn column_align(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "left" => "text-align: left",
+        "center" => "text-align: center",
+        "right" => "text-align: right",
+        _ => return None,
+    })
+}
+
+/// `axis` is the baseline, since the entries of a row have one axis over it.
+fn row_align(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "top" => "vertical-align: top",
+        "bottom" => "vertical-align: bottom",
+        "center" => "vertical-align: middle",
+        "baseline" | "axis" => "vertical-align: baseline",
+        _ => return None,
+    })
+}
+
+/// Where an entry stands in its table: the rows and the columns it is over, from
+/// one to the one after the last, as its own row counts them. The label of a row
+/// that has one is in no column.
+struct Entry {
+    rows: Range<usize>,
+    columns: Option<Range<usize>>,
+}
+
+/// What the attributes of an entry, its row and its table say of it, the one
+/// nearest it standing for the others.
+fn of_entry(
+    nodes: &[Node],
+    lists: &HashMap<usize, Lists>,
+    at: usize,
+    entry: &Entry,
+    mut rule: impl FnMut(&'static str),
+) {
+    let own = |name: &str, read: fn(&str) -> Option<&'static str>| {
+        nodes[at].attr(name).map(str::trim).and_then(read)
+    };
+    let row = nodes[at].parent;
+    let table = row.and_then(|row| nodes[row].parent);
+    let of = |at: Option<usize>| at.and_then(|at| lists.get(&at));
+    let (row, table) = (of(row), of(table));
+    if let Some(columns) = &entry.columns {
+        let aligned = own("columnalign", column_align)
+            .or_else(|| Lists::at(&row?.column_align, columns.start).copied())
+            .or_else(|| Lists::at(&table?.column_align, columns.start).copied());
+        aligned.into_iter().for_each(&mut rule);
+        let line = columns.start.checked_sub(1);
+        line.and_then(|line| Lists::at(&table?.column_lines, line).copied())
+            .into_iter()
+            .for_each(&mut rule);
+    }
+    own("rowalign", row_align)
+        .or_else(|| Lists::at(&row?.row_align, 0).copied())
+        .or_else(|| Lists::at(&table?.row_align, entry.rows.start).copied())
+        .into_iter()
+        .for_each(&mut rule);
+    let line = entry.rows.start.checked_sub(1);
+    line.and_then(|line| Lists::at(&table?.row_lines, line).copied())
+        .into_iter()
+        .for_each(&mut rule);
+}
+
+/// The padding and the width an entry has by the spaces and the widths its table
+/// states: half the space on each side of it that another entry is on, the
+/// frame's on one along the table's edge.
+fn room(nodes: &[Node], lists: &HashMap<usize, Lists>, at: usize, entry: &Entry) -> Option<String> {
+    let row = nodes[at].parent?;
+    let table = lists.get(&nodes[row].parent?)?;
+    let mut out: Vec<String> = Vec::new();
+    let mut say = |property: &str, length: Option<&String>| {
+        out.extend(length.map(|length| format!("{property}: {length}")));
+    };
+    let (beside, over) = (
+        Lists::at(&table.frame_spacing, 0),
+        Lists::at(&table.frame_spacing, 1),
+    );
+    // The space before one, and the one after it where something is.
+    let between = |spaces: &[Option<String>], at: usize| Lists::at(spaces, at).cloned();
+    if let Some(columns) = &entry.columns {
+        let left = match columns.start.checked_sub(1) {
+            Some(space) => between(&table.column_spacing, space),
+            None => beside.cloned(),
+        };
+        let right = match nodes[at].next {
+            Some(_) => between(&table.column_spacing, columns.end - 1),
+            None => beside.cloned(),
+        };
+        say("padding-left", left.as_ref());
+        say("padding-right", right.as_ref());
+        if columns.len() == 1 {
+            say("width", Lists::at(&table.column_width, columns.start));
+        }
+    }
+    let top = match entry.rows.start.checked_sub(1) {
+        Some(space) => between(&table.row_spacing, space),
+        None => over.cloned(),
+    };
+    let bottom = if entry.rows.end < table.parts {
+        between(&table.row_spacing, entry.rows.end - 1)
+    } else {
+        over.cloned()
+    };
+    say("padding-top", top.as_ref());
+    say("padding-bottom", bottom.as_ref());
+    (!out.is_empty()).then(|| out.join("; "))
+}
+
 /// Gives each MathML element of a tree the rules of Appendix A that apply to
-/// it where it stands ([`Node::user_agent`]), one of least specificity first.
+/// it where it stands ([`Node::user_agent`]), one of least specificity first,
+/// and a table's entries what MathML 3's attributes say of them.
 pub(super) fn attach_rules(nodes: &mut [Node]) {
     if !nodes.iter().any(Node::is_mathml) {
         return;
@@ -123,6 +347,9 @@ pub(super) fn attach_rules(nodes: &mut [Node]) {
     // The `mathvariant` an `mstyle` or the `math` states for what is in it
     // (MathML 3, 3.3.4): `Some(true)` where it is `normal`.
     let mut upright: Vec<bool> = Vec::with_capacity(nodes.len());
+    let mut lists: HashMap<usize, Lists> = HashMap::new();
+    // The column after each entry of a row, which the next one is in.
+    let mut after: Vec<usize> = vec![0; nodes.len()];
     for at in 0..nodes.len() {
         // A sibling before it and its parent are both nodes before it.
         let place = nodes[at].previous.map_or(
@@ -170,7 +397,37 @@ pub(super) fn attach_rules(nodes: &mut [Node]) {
         if node.name == "mi" && inherited {
             rules.push(UPRIGHT);
         }
+        let mut stated = None;
+        match tabular(&node.name) {
+            Some(Display::TableCell) => {
+                let label = node
+                    .parent
+                    .is_some_and(|row| nodes[row].name == "mlabeledtr");
+                let labels = place.before == 0 && label;
+                let column = node.previous.map_or(0, |previous| after[previous]);
+                let row = node.parent.map_or(0, |row| places[row].before);
+                let span = cell_span(node, &Display::TableCell);
+                let columns = column..column + span.columns.max(1) as usize;
+                after[at] = if labels { 0 } else { columns.end };
+                let entry = Entry {
+                    // None is every row to the table's last.
+                    rows: row..match span.rows {
+                        0 => usize::MAX,
+                        rows => row + rows as usize,
+                    },
+                    columns: (!labels).then_some(columns),
+                };
+                of_entry(nodes, &lists, at, &entry, |rule| rules.push(rule));
+                stated = room(nodes, &lists, at, &entry);
+            }
+            Some(_) => {
+                rules.extend(framed(node));
+                lists.insert(at, Lists::of(node));
+            }
+            None => {}
+        }
         nodes[at].user_agent = rules;
+        nodes[at].entry = stated;
     }
 }
 
@@ -180,8 +437,9 @@ const UPRIGHT: &str = "text-transform: none";
 // ---- 2.1.4 to 2.1.6 ---------------------------------------------------------
 
 /// A MathML element's presentational hints: `dir`, `mathcolor`,
-/// `mathbackground`, `mathsize`, `displaystyle`, `scriptlevel` and an `mi`'s
-/// `mathvariant`.
+/// `mathbackground`, `mathsize`, `displaystyle`, `scriptlevel`, an `mi`'s
+/// `mathvariant`, an `mtable`'s `width` and what its table states for an entry
+/// ([`Node::entry`]).
 ///
 /// `mathsize` takes MathML 3's values beside Core's length: `small` and `big`,
 /// which are CSS's `smaller` and `larger`, and a bare number of times the size
@@ -241,6 +499,12 @@ pub(super) fn hints(node: &Node) -> Option<String> {
             }
         }
     }
+    if node.name == "mtable" {
+        let width = value("width").and_then(MathLength::read);
+        let width = width.and_then(|width| css_length(width, 1.0, None));
+        out.extend(width.map(|width| format!("width: {width}")));
+    }
+    out.extend(node.entry.clone());
     (!out.is_empty()).then(|| out.join("; "))
 }
 
@@ -266,22 +530,150 @@ fn math_size(value: &str) -> Option<String> {
 
 // ---- the tree ---------------------------------------------------------------
 
-/// The box of the MathML element `at`, whose computed `display` is a math one:
-/// the formula it is the root of.
-#[inline(never)]
+/// Whether an element's box is this module's to make: a MathML element's whose
+/// computed `display` is a math one, and a table's, a row's or an entry's
+/// whatever it is.
+pub(super) fn is_formulas(node: &Node, style: &ComputedStyle) -> bool {
+    node.is_mathml() && (style.display.is_math() || tabular(&node.name).is_some())
+}
+
+/// The box of the element `at`, which is one of [`is_formulas`]'s and no child
+/// of a formula's own: the formula it is the root of, or a part of a table.
 pub(super) fn push_formula(
     out: &mut Vec<BoxNode>,
     build: &mut Build<'_>,
     at: usize,
     style: &ComputedStyle,
 ) {
+    push_part(out, build, at, style, None);
+}
+
+/// [`push_formula`], inside what states a `variant`.
+#[inline(never)]
+fn push_part(
+    out: &mut Vec<BoxNode>,
+    build: &mut Build<'_>,
+    at: usize,
+    style: &ComputedStyle,
+    variant: Option<Variant>,
+) {
+    let part = build.dom.nodes.get(at).and_then(|node| tabular(&node.name));
+    if let Some(display) = part {
+        push_tabular(out, build, at, style, display, variant);
+        return;
+    }
     let mut roots = Vec::with_capacity(1);
-    push_node(&mut roots, build, at, style, None);
+    push_node(&mut roots, build, at, style, variant);
     for root in roots {
         if let MathChild::Math(root) = root {
             out.push(BoxNode::math(*root));
         }
     }
+}
+
+/// A table, a row of one or an entry, whose box is CSS's: `math` on it is
+/// `display`, and an entry's content is the anonymous row it generates (3.5.3).
+fn push_tabular(
+    out: &mut Vec<BoxNode>,
+    build: &mut Build<'_>,
+    at: usize,
+    style: &ComputedStyle,
+    display: Display,
+    variant: Option<Variant>,
+) {
+    let Some(node) = build.dom.nodes.get(at) else {
+        return;
+    };
+    let mut content = Vec::new();
+    if display == Display::TableCell {
+        let mut entry = Vec::with_capacity(node.children.len());
+        push_children(&mut entry, build, at, style, variant);
+        content.push(BoxNode::math(anonymous_row(style, entry, at)));
+    } else {
+        push_entries(&mut content, build, at, style, variant);
+    }
+    push_box(out, node, style, display, content, anchor(at));
+}
+
+/// What a table or a row holds. The label of a row that has one, which is its
+/// first element, stands after the entries it numbers, as MathML 3 has it on
+/// their right.
+fn push_entries(
+    out: &mut Vec<BoxNode>,
+    build: &mut Build<'_>,
+    at: usize,
+    style: &ComputedStyle,
+    variant: Option<Variant>,
+) {
+    let (dom, styles) = (build.dom, build.styles);
+    let Some(node) = dom.nodes.get(at) else {
+        return;
+    };
+    let first = node.children.iter().find_map(|child| match child {
+        Child::Element(index) => Some(*index),
+        Child::Text(_) => None,
+    });
+    let label = first.filter(|_| node.name == "mlabeledtr");
+    let generated = |out: &mut Vec<BoxNode>, which: PseudoElement| {
+        if let Some(generated) = styles.pseudo(at, which) {
+            out.push(pseudo_box(generated, anchor(at)));
+        }
+    };
+    generated(out, PseudoElement::Before);
+    for child in &node.children {
+        match child {
+            Child::Text(text) => {
+                let mut stray = Vec::new();
+                push_stray(&mut stray, style, text, at);
+                out.extend(stray.into_iter().filter_map(|stray| match stray {
+                    MathChild::Math(stray) => Some(BoxNode::math(*stray)),
+                    MathChild::Box { .. } => None,
+                }));
+            }
+            Child::Element(index) if Some(*index) == label => {}
+            Child::Element(index) => push_entry(out, build, *index, variant),
+        }
+    }
+    if let Some(label) = label {
+        push_entry(out, build, label, variant);
+    }
+    generated(out, PseudoElement::After);
+}
+
+/// A child of a table or of a row.
+fn push_entry(out: &mut Vec<BoxNode>, build: &mut Build<'_>, at: usize, variant: Option<Variant>) {
+    let (dom, styles) = (build.dom, build.styles);
+    match (dom.nodes.get(at), styles.styles.get(at)) {
+        (_, Some(style)) if style.display == Display::None => {}
+        (Some(node), Some(style)) if is_formulas(node, style) => {
+            push_part(out, build, at, style, variant);
+        }
+        _ => build_into(out, build, at),
+    }
+}
+
+/// The box of a table, a row or an entry round what it holds.
+#[inline(never)]
+fn push_box(
+    out: &mut Vec<BoxNode>,
+    node: &Node,
+    style: &ComputedStyle,
+    display: Display,
+    content: Vec<BoxNode>,
+    anchor: u32,
+) {
+    let mut style = style.clone();
+    if style.display.is_math() {
+        style.display = display;
+    }
+    name_mathematics(&mut style.font_family);
+    out.push(BoxNode {
+        span: cell_span(node, &style.display),
+        style,
+        content: Content::Children(content),
+        anchor: Some(anchor),
+        marker: None,
+    });
 }
 
 /// One element of a formula, pushed onto `out`: the recursion of the tree,
@@ -315,14 +707,7 @@ fn push_node(
             "mstyle" | "math" => math::stated_variant(node.attr("mathvariant"), variant),
             _ => variant,
         };
-        push_generated(&mut children, build, at, PseudoElement::Before);
-        for child in &node.children {
-            match child {
-                Child::Text(text) => push_stray(&mut children, style, text, at),
-                Child::Element(index) => push_child(&mut children, build, *index, inherited),
-            }
-        }
-        push_generated(&mut children, build, at, PseudoElement::After);
+        push_children(&mut children, build, at, style, inherited);
     }
     let text = if token && children.is_empty() {
         text_of(node)
@@ -330,6 +715,27 @@ fn push_node(
         String::new()
     };
     push_element(out, node, style, children, &text, variant, anchor(at));
+}
+
+/// What an element of a formula that holds elements holds.
+fn push_children(
+    out: &mut Vec<MathChild>,
+    build: &mut Build<'_>,
+    at: usize,
+    style: &ComputedStyle,
+    variant: Option<Variant>,
+) {
+    let Some(node) = build.dom.nodes.get(at) else {
+        return;
+    };
+    push_generated(out, build, at, PseudoElement::Before);
+    for child in &node.children {
+        match child {
+            Child::Text(text) => push_stray(out, style, text, at),
+            Child::Element(index) => push_child(out, build, *index, variant),
+        }
+    }
+    push_generated(out, build, at, PseudoElement::After);
 }
 
 /// A child of an element of a formula: an element of the formula, or a box.
@@ -343,17 +749,30 @@ fn push_child(
     let Some(style) = styles.styles.get(at) else {
         return;
     };
-    let mathml = build.dom.nodes.get(at).is_some_and(Node::is_mathml);
+    let Some(node) = build.dom.nodes.get(at) else {
+        return;
+    };
     if style.display == Display::None {
         return;
     }
-    if mathml && style.display.is_math() {
+    let part = tabular(&node.name).filter(|_| node.is_mathml());
+    if part.is_none() && node.is_mathml() && style.display.is_math() {
         push_node(out, build, at, style, variant);
         return;
     }
     let mut boxes = Vec::with_capacity(1);
-    build_into(&mut boxes, build, at);
-    out.extend(boxes.into_iter().map(boxed));
+    match part {
+        Some(display) => push_tabular(&mut boxes, build, at, style, display, variant),
+        None => build_into(&mut boxes, build, at),
+    }
+    // 3.5.1: one that an author displays otherwise is no table, and stands
+    // as any other box does.
+    let table = node.is_mathml() && node.name == "mtable";
+    out.extend(boxes.into_iter().map(|node| MathChild::Box {
+        centred: table && node.style.display == Display::Table,
+        node: Box::new(node),
+        space_like: false,
+    }));
 }
 
 /// An element's own node round its children.
@@ -457,14 +876,28 @@ fn push_stray(out: &mut Vec<MathChild>, style: &ComputedStyle, text: &str, at: u
         text: text.to_owned(),
         space_like: false,
     };
-    let node = MathNode::new(element, math::anonymous(style), Vec::new());
+    let node = MathNode::new(element, anonymous(style), Vec::new());
     out.push(node.with_anchor(anchor(at)).into());
+}
+
+/// The row an entry generates round what it holds (3.5.3).
+#[inline(never)]
+fn anonymous_row(style: &ComputedStyle, children: Vec<MathChild>, at: usize) -> MathNode {
+    MathNode::new(MathElement::Row, anonymous(style), children).with_anchor(anchor(at))
+}
+
+/// The style of what an element of a formula generates (3.1.3).
+fn anonymous(style: &ComputedStyle) -> ComputedStyle {
+    let mut style = math::anonymous(style);
+    name_mathematics(&mut style.font_family);
+    style
 }
 
 fn boxed(node: BoxNode) -> MathChild {
     MathChild::Box {
         node: Box::new(node),
         space_like: false,
+        centred: false,
     }
 }
 
@@ -486,9 +919,11 @@ fn anchor(at: usize) -> u32 {
 #[cfg(test)]
 mod tests {
     use tinker_pdf_css::media::MediaContext;
-    use tinker_pdf_css::property::{Color, MathShift, MathStyle, TextTransform, Visibility};
+    use tinker_pdf_css::property::{
+        BorderStyle, Color, LengthPercentage, MathShift, MathStyle, Side, Size, TextAlign,
+        TextTransform, VerticalAlign, Visibility,
+    };
     use tinker_pdf_css::{parser, Budget, NoImports};
-    use tinker_pdf_layout::Content;
 
     use super::super::read::{read_dom, Context, NoResources, Reading, UA_STYLESHEET};
     use super::super::{xhtml, Limits};
@@ -753,24 +1188,27 @@ mod tests {
         );
     }
 
-    /// The text of every token of the one formula of a document, in order.
-    #[track_caller]
-    fn tokens(reading: &Reading) -> Vec<String> {
-        fn walk(node: &MathNode, out: &mut Vec<String>) {
-            match node.element() {
-                // One that holds a box has no text of its own.
-                MathElement::Token { .. } if !node.children().is_empty() => {}
-                MathElement::Token { text, .. } => out.push(text.clone()),
-                MathElement::Operator(operator) => out.push(operator.text.clone()),
-                _ => {}
-            }
-            for child in node.children() {
-                match child {
-                    MathChild::Math(child) => walk(child, out),
-                    MathChild::Box { .. } => out.push("box".to_owned()),
-                }
+    /// The text of every token under an element of a formula, in order, and a
+    /// word for each box.
+    fn words(node: &MathNode, out: &mut Vec<String>) {
+        match node.element() {
+            // One that holds a box has no text of its own.
+            MathElement::Token { .. } if !node.children().is_empty() => {}
+            MathElement::Token { text, .. } => out.push(text.clone()),
+            MathElement::Operator(operator) => out.push(operator.text.clone()),
+            _ => {}
+        }
+        for child in node.children() {
+            match child {
+                MathChild::Math(child) => words(child, out),
+                MathChild::Box { .. } => out.push("box".to_owned()),
             }
         }
+    }
+
+    /// The first formula of a document.
+    #[track_caller]
+    fn root(reading: &Reading) -> &MathNode {
         fn find(node: &BoxNode) -> Option<&MathNode> {
             match &node.content {
                 Content::Math(formula) => Some(formula),
@@ -778,9 +1216,229 @@ mod tests {
                 _ => None,
             }
         }
+        find(&reading.tree).expect("a formula")
+    }
+
+    /// The text of every token of the one formula of a document, in order.
+    #[track_caller]
+    fn tokens(reading: &Reading) -> Vec<String> {
         let mut out = Vec::new();
-        walk(find(&reading.tree).expect("a formula"), &mut out);
+        words(root(reading), &mut out);
         out
+    }
+
+    /// 3.5: a table is a box of the flow's whose middle the formula places,
+    /// round rows and entries that are, an entry round one row of the formula;
+    /// what stands in a row and is no entry is a formula of its own, and a
+    /// row's label comes after what it numbers.
+    #[test]
+    fn a_tables_parts_are_boxes_round_rows_of_the_formula() {
+        fn shape(node: &BoxNode) -> String {
+            match &node.content {
+                Content::Math(formula) => {
+                    let mut out = Vec::new();
+                    words(formula, &mut out);
+                    out.join(" ")
+                }
+                Content::Children(children) => {
+                    let children: Vec<String> = children.iter().map(shape).collect();
+                    format!("{:?}[{}]", node.style.display, children.join(", "))
+                }
+                _ => "text".to_owned(),
+            }
+        }
+        let table = "<mtable>\n<mtr>\n<mtd columnspan=\"2\" rowspan=\"3\" colspan=\"9\">\
+                     <mn>1</mn><mo>+</mo></mtd><mi>x</mi>stray</mtr></mtable>";
+        let labelled = "<mtable><mlabeledtr><mtd><mtext>(1)</mtext></mtd><mtd><mi>x</mi></mtd>\
+                        </mlabeledtr></mtable>";
+        let whole = "Table[TableRow[TableCell[1 +], \u{1D465}, stray]]";
+        for (sheet, inside, expected, centred) in [
+            ("", table, whole, true),
+            // 4.1: `math` on them is what they are.
+            ("mtable, mtr, mtd { display: math }", table, whole, true),
+            (
+                "mtable { display: inline-block }",
+                table,
+                "InlineBlock[TableRow[TableCell[1 +], \u{1D465}, stray]]",
+                false,
+            ),
+            (
+                "",
+                labelled,
+                "Table[TableRow[TableCell[\u{1D465}], TableCell[(1)]]]",
+                true,
+            ),
+            ("", "<mtd><mn>1</mn></mtd>", "TableCell[1]", false),
+            // What stands for nothing in it is not there.
+            (
+                "mi { display: none }",
+                "<mtable><mtr><mtd><mi>x</mi></mtd><mi>x</mi></mtr></mtable>",
+                "Table[TableRow[TableCell[]]]",
+                true,
+            ),
+        ] {
+            let markup =
+                format!("<math xmlns=\"http://www.w3.org/1998/Math/MathML\">{inside}</math>");
+            let reading = read(sheet, &markup);
+            let [MathChild::Box {
+                node, centred: is, ..
+            }] = root(&reading).children()
+            else {
+                panic!("{inside} is no box");
+            };
+            assert_eq!((shape(node).as_str(), *is), (expected, centred), "{sheet}");
+        }
+        // 3.5.1 to 3.5.3's rules, and an entry's spans by its own names.
+        let reading = formula(
+            "<mtable id=\"table\"><mtr><mtd id=\"entry\" columnspan=\"2\" rowspan=\"3\"/>\
+             </mtr></mtable>",
+        );
+        assert_eq!(style(&reading, "table").math_style, MathStyle::Compact);
+        let entry = style(&reading, "entry");
+        assert_eq!(entry.text_align, TextAlign::Center);
+        let px = LengthPercentage::Px;
+        // The document is set at a hundred pixels, and an `ex` is half an em.
+        assert_eq!(
+            (entry.padding.top, entry.padding.left),
+            (px(25.0), px(40.0))
+        );
+        assert_eq!(
+            (entry.padding.bottom, entry.padding.right),
+            (px(25.0), px(40.0))
+        );
+        let at = reading.dom.nodes.iter().find(|node| node.name == "mtd");
+        let span = cell_span(at.expect("the entry"), &Display::TableCell);
+        assert_eq!((span.columns, span.rows), (2, 3));
+    }
+
+    /// MathML 3's words for a table's entries: a list has one for each column
+    /// or row, its last standing for the rest, and what is nearest an entry
+    /// says it.
+    #[test]
+    fn a_tables_attributes_align_and_rule_its_entries() {
+        let table = "<mtable id=\"t\" columnalign=\"left right\" rowalign=\"top bottom\" \
+                     columnlines=\"none solid\" rowlines=\"dashed\" frame=\"solid\">\
+                     <mtr><mtd id=\"a\"/><mtd id=\"b\"/><mtd id=\"c\"/></mtr>\
+                     <mtr columnalign=\"right\" rowalign=\"center\"><mtd id=\"d\" columnspan=\"2\"/>\
+                     <mtd id=\"e\" columnalign=\"center\" rowalign=\"baseline\"/></mtr>\
+                     <mlabeledtr><mtd id=\"label\"/><mtd id=\"f\"/></mlabeledtr></mtable>";
+        let reading = formula(table);
+        let (none, solid, dashed) = (
+            (0.0, BorderStyle::None),
+            (1.0, BorderStyle::Solid),
+            (1.0, BorderStyle::Dashed),
+        );
+        for (id, across, down, left, top) in [
+            ("a", TextAlign::Left, VerticalAlign::Top, none, none),
+            ("b", TextAlign::Right, VerticalAlign::Top, none, none),
+            ("c", TextAlign::Right, VerticalAlign::Top, solid, none),
+            ("d", TextAlign::Right, VerticalAlign::Middle, none, dashed),
+            (
+                "e",
+                TextAlign::Center,
+                VerticalAlign::Baseline,
+                solid,
+                dashed,
+            ),
+            (
+                "label",
+                TextAlign::Center,
+                VerticalAlign::Bottom,
+                none,
+                dashed,
+            ),
+            ("f", TextAlign::Left, VerticalAlign::Bottom, none, dashed),
+        ] {
+            let style = style(&reading, id);
+            let line = |side: Side| (style.border_width.get(side), style.border_style.get(side));
+            assert_eq!(
+                (
+                    style.text_align,
+                    style.vertical_align,
+                    line(Side::Left),
+                    line(Side::Top)
+                ),
+                (across, down, left, top),
+                "{id}"
+            );
+            assert_eq!(
+                (line(Side::Right), line(Side::Bottom)),
+                (none, none),
+                "{id}"
+            );
+        }
+        let frame = style(&reading, "t");
+        assert_eq!(frame.border_width.bottom, 1.0);
+        assert_eq!(frame.border_color.bottom, frame.color);
+        // An author's sheet is over them, as it is over the rest.
+        let reading = read(
+            "mtd { text-align: justify; border: none }",
+            &format!("<math xmlns=\"http://www.w3.org/1998/Math/MathML\">{table}</math>"),
+        );
+        let entry = style(&reading, "e");
+        assert_eq!(entry.text_align, TextAlign::Justify);
+        assert_eq!(entry.border_style.left, BorderStyle::None);
+    }
+
+    /// MathML 3's spaces and widths: half the space between two entries is each
+    /// one's padding, the frame's is the padding of those along the edges, which
+    /// is Core's own where there is no frame, and a column's width is that of an
+    /// entry in it alone.
+    #[test]
+    fn a_tables_spaces_are_its_entries_padding() {
+        let table = |frame: &str| {
+            format!(
+                "<mtable id=\"t\" columnspacing=\"1em 0\" rowspacing=\"20px\" \
+                 framespacing=\"0.1em 200%\" columnwidth=\"auto 3em\" width=\"5in\" {frame}>\
+                 <mtr><mtd id=\"a\"/><mtd id=\"b\"/><mtd id=\"c\" rowspan=\"2\"/></mtr>\
+                 <mtr><mtd id=\"d\" columnspan=\"2\"/></mtr>\
+                 <mlabeledtr><mtd id=\"label\"/><mtd id=\"e\"/><mtd id=\"f\"/></mlabeledtr>\
+                 </mtable>"
+            )
+        };
+        // The document is set at a hundred pixels, where Core's padding is
+        // forty beside an entry and twenty-five over and under it.
+        for (frame, beside, over) in [("frame=\"solid\"", 10.0, 50.0), ("", 40.0, 25.0)] {
+            let reading = formula(&table(frame));
+            for (id, [top, right, bottom, left], width) in [
+                ("a", [over, 50.0, 10.0, beside], None),
+                ("b", [over, 0.0, 10.0, 50.0], Some(300.0)),
+                ("c", [over, beside, 10.0, 0.0], Some(300.0)),
+                ("d", [10.0, beside, 10.0, beside], None),
+                ("label", [10.0, 40.0, over, 40.0], None),
+                ("e", [10.0, 50.0, over, beside], None),
+                ("f", [10.0, beside, over, 50.0], Some(300.0)),
+            ] {
+                let style = style(&reading, id);
+                let sides = [Side::Top, Side::Right, Side::Bottom, Side::Left];
+                let expected = [top, right, bottom, left].map(LengthPercentage::Px);
+                assert_eq!(sides.map(|side| style.padding.get(side)), expected, "{id}");
+                let width = width.map_or(Size::Auto, |px| Size::Length(LengthPercentage::Px(px)));
+                assert_eq!(style.width, width, "{id}");
+            }
+            let whole = Size::Length(LengthPercentage::Px(480.0));
+            assert_eq!(style(&reading, "t").width, whole);
+        }
+        // To the last of the rows an entry is along the edge, a length that is
+        // no space is none, and an author's sheet is over them.
+        let reading = read(
+            "#b { padding: 1px }",
+            "<math xmlns=\"http://www.w3.org/1998/Math/MathML\">\
+             <mtable rowspacing=\"40px -2em\" columnspacing=\"wide\" width=\"50%\" id=\"t\">\
+             <mtr><mtd id=\"a\" rowspan=\"0\"/><mtd id=\"b\"/></mtr>\
+             <mtr><mtd id=\"c\"/></mtr><mtr><mtd id=\"d\"/></mtr></mtable></math>",
+        );
+        let px = LengthPercentage::Px;
+        let down = |id: &str| {
+            let padding = style(&reading, id).padding;
+            (padding.top, padding.bottom)
+        };
+        assert_eq!(down("a"), (px(25.0), px(25.0)));
+        assert_eq!(down("b"), (px(1.0), px(1.0)));
+        assert_eq!(down("c"), (px(20.0), px(0.0)));
+        assert_eq!(down("d"), (px(0.0), px(25.0)));
+        assert_eq!(style(&reading, "a").padding.right, px(40.0));
+        assert_eq!(style(&reading, "t").width, Size::Auto);
     }
 
     /// Every character of a formula is in the tree: a token with an element in

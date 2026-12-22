@@ -162,17 +162,30 @@ impl Laid {
 /// pixels. `attributes` are the `<math>`'s own.
 #[track_caller]
 fn formula(face: &MathFace, attributes: &str, formula: &str) -> Laid {
-    // A strut of no width whose foot is the formula's baseline and left edge.
+    let formula = math(attributes, formula);
+    document(face, &format!("<div>{formula}</div>"))
+}
+
+/// A `<math>` round `formula`, and before it a strut of no width whose foot is
+/// the formula's baseline and left edge.
+fn math(attributes: &str, formula: &str) -> String {
+    format!(
+        "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" {attributes}>\
+         <mpadded id=\"origin\" width=\"0px\" height=\"1px\" depth=\"0px\"></mpadded>\
+         <mrow id=\"all\">{formula}</mrow></math>"
+    )
+}
+
+/// `body` laid out on one page, its text and its one formula in the face.
+#[track_caller]
+fn document(face: &MathFace, body: &str) -> Laid {
     let markup = format!(
         "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title><style>\
          @font-face {{ font-family: Face; src: url(math.ttf) }}\
          body {{ margin: 0; font-size: {SIZE}px; line-height: 1 }}\
-         math {{ font-family: Face }}\
+         body, math {{ font-family: Face }}\
          math * {{ background-color: silver }}\
-         </style></head><body><div>\
-         <math xmlns=\"http://www.w3.org/1998/Math/MathML\" {attributes}>\
-         <mpadded id=\"origin\" width=\"0px\" height=\"1px\" depth=\"0px\"></mpadded>\
-         <mrow id=\"all\">{formula}</mrow></math></div></body></html>"
+         </style></head><body>{body}</body></html>"
     );
     let dom = xhtml::read(markup.as_bytes(), &tinker_pdf_xml::Limits::DEFAULT).expect("markup");
     let limits = Limits::DEFAULT;
@@ -1113,6 +1126,305 @@ fn assert_glyphs(found: &[(u16, f64, f64)], expected: &[(u16, f64, f64)], what: 
             .zip(expected)
             .all(|(a, b)| a.0 == b.0 && near(a.1, b.1) && near(a.2, b.2));
     assert!(same, "{what}: found {found:?}, expected {expected:?}");
+}
+
+/// One character of a line, and the space an operator has on either side, in
+/// eighteenths of an em.
+type Token = (char, Option<f64>);
+
+/// A row of one character tokens (3.3.1.2): where each is, and the row's box.
+/// An operator has `space` eighteenths of an em either side of it, and what is
+/// no operator none.
+fn line_of(face: &MathFace, tokens: &[Token]) -> (Vec<f64>, Box) {
+    let (mut at, mut lean) = (0.0, 0.0);
+    let mut places = Vec::new();
+    let (mut ascent, mut descent) = (f64::NEG_INFINITY, f64::NEG_INFINITY);
+    for (c, space) in tokens {
+        let glyph = face.glyph(*c);
+        let slanted = space.is_none() && glyph.italic != 0.0;
+        let space = space.unwrap_or(0.0) * SIZE / 18.0;
+        if !slanted {
+            at += lean;
+        }
+        places.push(at + space);
+        at += 2.0 * space + glyph.advance * UNIT;
+        lean = if slanted { glyph.italic * UNIT } else { 0.0 };
+        ascent = f64::max(ascent, glyph.top * UNIT);
+        descent = f64::max(descent, -glyph.bottom * UNIT);
+    }
+    let whole = Box {
+        x: 0.0,
+        width: at + lean,
+        ascent,
+        descent,
+    };
+    (places, whole)
+}
+
+/// 3.5: a table's columns are as wide as the widest of their entries and its
+/// padding, an entry is in the middle of its columns with its baseline on its
+/// row's, and the middle of the table is on the math axis, where the fence
+/// round it is drawn from.
+#[test]
+fn tables_centre_on_the_math_axis() {
+    let face = MathFace::committed();
+    let axis = face.constant("axisHeight") * UNIT;
+    // Each entry by its tokens, in a table of two columns whose last row is one
+    // entry over both.
+    let sum = [('\u{1D453}', None), ('+', Some(4.0)), ('\u{1D454}', None)];
+    let rows: [&[&[Token]]; 3] = [
+        &[&[('1', None)], &sum],
+        &[&[('\u{222B}', Some(3.0)), ('2', None)], &[('g', None)]],
+        &[&[('y', None), ('=', Some(5.0)), ('3', None)]],
+    ];
+    let markup: String = rows
+        .iter()
+        .enumerate()
+        .map(|(r, entries)| {
+            let entries: String = entries
+                .iter()
+                .enumerate()
+                .map(|(c, tokens)| {
+                    let span = if r == 2 { "columnspan=\"2\"" } else { "" };
+                    let tokens: String = tokens
+                        .iter()
+                        .enumerate()
+                        .map(|(n, (c_, space))| {
+                            let id = format!("t{r}{c}{n}");
+                            match space {
+                                Some(_) => format!("<mo id=\"{id}\">{c_}</mo>"),
+                                None => {
+                                    format!("<mi mathvariant=\"normal\" id=\"{id}\">{c_}</mi>")
+                                }
+                            }
+                        })
+                        .collect();
+                    format!("<mtd id=\"c{r}{c}\" {span}>{tokens}</mtd>")
+                })
+                .collect();
+            format!("<mtr id=\"r{r}\">{entries}</mtr>")
+        })
+        .collect();
+    let shown = formula(
+        &face,
+        "displaystyle=\"true\"",
+        &format!(
+            "<mi id=\"before\">m</mi><mtable id=\"table\">{markup}</mtable><mo id=\"after\">)</mo>"
+        ),
+    );
+
+    // The padding of an entry: half an `ex` over and under it, an `ex` being
+    // half an em, and four tenths of an em beside it.
+    let (over, beside) = (SIZE / 4.0, 0.4 * SIZE);
+    let lines: Vec<Vec<(Vec<f64>, Box)>> = rows
+        .iter()
+        .map(|entries| {
+            entries
+                .iter()
+                .map(|tokens| line_of(&face, tokens))
+                .collect()
+        })
+        .collect();
+    let columns = [0, 1].map(|c| {
+        let widest = f64::max(lines[0][c].1.width, lines[1][c].1.width);
+        widest + 2.0 * beside
+    });
+    let both = columns[0] + columns[1];
+    assert!(lines[2][0].1.width + 2.0 * beside < both);
+    let extents: Vec<(f64, f64)> = lines
+        .iter()
+        .map(|entries| {
+            entries.iter().fold(
+                (f64::NEG_INFINITY, f64::NEG_INFINITY),
+                |(ascent, descent), (_, line)| (ascent.max(line.ascent), descent.max(line.descent)),
+            )
+        })
+        .collect();
+    let heights: Vec<f64> = extents
+        .iter()
+        .map(|(ascent, descent)| ascent + descent + 2.0 * over)
+        .collect();
+    let tall: f64 = heights.iter().sum();
+
+    let before = face.glyph('\u{1D45A}');
+    let left = (before.advance + before.italic) * UNIT;
+    let table = Box {
+        x: left,
+        width: both,
+        ascent: axis + tall / 2.0,
+        descent: tall / 2.0 - axis,
+    };
+    assert_box(shown.at("table"), table, "the table");
+    let mut top = table.ascent;
+    for (r, entries) in lines.iter().enumerate() {
+        let row = Box {
+            ascent: top,
+            descent: heights[r] - top,
+            ..table
+        };
+        assert_box(shown.at(&format!("r{r}")), row, "a row");
+        let baseline = top - over - extents[r].0;
+        for (c, (places, line)) in entries.iter().enumerate() {
+            let (x, width) = match (r, c) {
+                (2, _) => (left, both),
+                (_, 0) => (left, columns[0]),
+                _ => (left + columns[0], columns[1]),
+            };
+            assert_box(
+                shown.at(&format!("c{r}{c}")),
+                Box { x, width, ..row },
+                "an entry",
+            );
+            for (n, (place, (glyph, _))) in places.iter().zip(rows[r][c]).enumerate() {
+                let x = x + (width - line.width) / 2.0 + place;
+                assert_box(
+                    shown.at(&format!("t{r}{c}{n}")),
+                    placed(token(&[face.glyph(*glyph)], x, UNIT), x, baseline),
+                    &format!("{glyph} of an entry"),
+                );
+            }
+        }
+        top -= heights[r];
+    }
+
+    // The fence covers it, and so is even about the middle of it.
+    let Grown { glyphs, whole } = grown(&face, face.glyph(')'), false, tall / UNIT);
+    let half = (whole.top - whole.bottom) * UNIT / 2.0;
+    let x = left + both;
+    let fence = Box {
+        x,
+        width: whole.advance * UNIT,
+        ascent: axis + half,
+        descent: half - axis,
+    };
+    assert_box(shown.at("after"), fence, "the fence beside it");
+    let expected: Vec<_> = glyphs
+        .iter()
+        .map(|(id, from)| {
+            let foot = axis - half + from * UNIT;
+            (*id, x, foot - face.measure(*id).bottom * UNIT)
+        })
+        .collect();
+    assert_glyphs(
+        &shown.glyphs(&face, "after"),
+        &expected,
+        "the fence beside it",
+    );
+
+    // MathML 3's alignment and spacing: the two sides of an equation meet at
+    // its sign.
+    let shown = formula(
+        &face,
+        "",
+        "<mtable columnalign=\"right left\" columnspacing=\"0em\">\
+         <mtr><mtd><mn id=\"a\">12</mn></mtd>\
+         <mtd><mo id=\"b\">=</mo><mn>3</mn></mtd></mtr>\
+         <mtr><mtd><mn id=\"c\">1</mn></mtd><mtd><mn id=\"d\">2</mn></mtd></mtr></mtable>",
+    );
+    let digit = face.glyph('1').advance * UNIT;
+    let meet = beside + 2.0 * digit;
+    for (id, x) in [
+        ("a", beside),
+        ("c", beside + digit),
+        ("b", meet + 5.0 * SIZE / 18.0),
+        ("d", meet),
+    ] {
+        assert!(
+            near(shown.at(id).x, x),
+            "{id} at {}, not {x}",
+            shown.at(id).x
+        );
+    }
+}
+
+/// 2.1.1 and CSS 2.2 §9.2.2: a formula in a line is one piece of it whose
+/// baseline is the line's, and the line is as tall as it needs; one displayed as
+/// a block is in the middle of a line of its own, no taller than itself.
+#[test]
+fn an_inline_formula_sits_on_the_lines_baseline() {
+    let face = MathFace::committed();
+    let fraction = "<mfrac id=\"half\"><mn id=\"over\">1</mn><mn id=\"under\">2</mn></mfrac>\
+                    <mi id=\"x\">x</mi>";
+    let shown = document(
+        &face,
+        &format!("<div>ab{}cd</div><div>ef</div>", math("", fraction)),
+    );
+    let text = |shown: &Laid, text: &str| -> (f64, f64) {
+        let mut runs = shown.page.runs.iter().filter(|run| run.math.is_none());
+        let run = runs.find(|run| run.text == text);
+        let run = run.unwrap_or_else(|| panic!("no {text}"));
+        (run.x, run.y)
+    };
+    let advance =
+        |text: &str| -> f64 { text.chars().map(|c| face.glyph(c).advance).sum::<f64>() * UNIT };
+    let c = |name: &str| face.constant(name) * UNIT;
+    // A line of text is as tall as its size, the face's own height centred on
+    // it.
+    let (ascent, descent) = face.line();
+    let above = (ascent + (1000.0 - (ascent + descent)) / 2.0) * UNIT;
+    let below = SIZE - above;
+    // The fraction's: each half's baseline is its shift from the formula's, or
+    // as much further as the gap to the bar asks (3.3.2.2), over its script
+    // size, and its bar is on the axis.
+    let script = UNIT * face.constant("scriptPercentScaleDown") / 100.0;
+    let (over, under) = (face.glyph('1'), face.glyph('2'));
+    let bar = c("fractionRuleThickness");
+    let up = f64::max(
+        c("fractionNumeratorShiftUp"),
+        c("axisHeight") + bar / 2.0 + c("fractionNumeratorGapMin") - over.bottom * script,
+    );
+    let down = f64::max(
+        c("fractionDenominatorShiftDown"),
+        under.top * script + c("fractionDenominatorGapMin") + bar / 2.0 - c("axisHeight"),
+    );
+    let reach = (up + over.top * script, down - under.bottom * script);
+    assert!(
+        reach.0 > above && reach.1 > below,
+        "it is taller than the text"
+    );
+
+    let (x, baseline) = text(&shown, "ab");
+    assert!(near(x, 0.0) && near(baseline, reach.0), "{x}, {baseline}");
+    let (x, y) = shown.origin;
+    assert!(near(x, advance("ab")) && near(y, baseline), "{x}, {y}");
+    // A pixel either side of the fraction, then the letter.
+    let half = 2.0 + f64::max(over.advance, under.advance) * script;
+    let letter = face.glyph('\u{1D465}');
+    assert_box(
+        shown.at("x"),
+        token(&[letter], half, UNIT),
+        "a letter after it, on the line's baseline",
+    );
+    let (over, under) = (shown.runs("over")[0].2, shown.runs("under")[0].2);
+    assert!(near(over, up) && near(under, -down), "{over}, {under}");
+    // The letter leans past its advance, which the row it ends and the formula
+    // that row ends are each wider by (3.3.1.2).
+    let ended = (letter.advance + 2.0 * letter.italic) * UNIT;
+    let whole = half + ended;
+    let (x, y) = text(&shown, "cd");
+    assert!(
+        near(x, advance("ab") + whole) && near(y, baseline),
+        "{x}, {y}"
+    );
+    let (_, y) = text(&shown, "ef");
+    assert!(near(y, baseline + reach.1 + above), "{y}");
+
+    // As a block, between two lines of text.
+    let shown = document(
+        &face,
+        &format!(
+            "<div>ab</div>{}<div>ef</div>",
+            math("display=\"block\"", "<mi id=\"x\">x</mi>")
+        ),
+    );
+    let (x, y) = shown.origin;
+    // The strut before it is a pixel tall, which the letter is taller than.
+    assert!(letter.top * UNIT > 1.0);
+    assert!(near(x, (2000.0 - ended) / 2.0), "{x}");
+    assert!(near(y, SIZE + letter.top * UNIT), "{y}");
+    let (_, after) = text(&shown, "ef");
+    let foot = f64::max(-letter.bottom * UNIT, 0.0);
+    assert!(near(after, y + foot + above), "{after}");
 }
 
 /// 5.3 and 3.2.4.3: a stretched operator is the glyph or the assembly the

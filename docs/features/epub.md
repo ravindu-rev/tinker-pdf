@@ -1105,6 +1105,17 @@ one character of the page's text
 for more than `MAX_MATH_ASSEMBLY_GLYPHS` parts stops short of its size and is
 counted (`OperatorPartsCapped`).
 
+**A table in a formula is a table of the flow's** (Core 3.5): CSS's own, with its
+spans, borders and widths, each `mtd` round a row of the formula, and the middle
+of it on the math axis, so a fence beside it is even about it
+(`tables_centre_on_the_math_axis`). Its entries are aligned, spaced and ruled by
+CSS, and by the attributes MathML 3 has for that and Core has not: `columnalign`,
+`rowalign`, `columnlines`, `rowlines` and `frame`
+(`a_tables_attributes_align_and_rule_its_entries`), and `columnspacing`,
+`rowspacing`, `framespacing`, `columnwidth` and `width`
+(`a_tables_spaces_are_its_entries_padding`), each something an author's sheet is
+over. The label of an `mlabeledtr` stands after the entries it numbers.
+
 **A formula is styled by the cascade.** MathML Core's user agent sheet is each
 element's own declarations (`Element::user_agent`), found once by its name and
 its place, so no rule of it is tried on an element of a book without a formula;
@@ -1376,7 +1387,7 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | Page box or font size the caller passed that cannot be used | `ArchiveWarning::UnusableOption(BookOptionDefect::{PageWidth, PageHeight, FontSize})`, and `Margin` from a creation call ([creation](creation.md)), which a book never reports since its margin is never the caller's | the default is laid out instead and the caller is told which number was thrown away — a warning, not a refusal, because it is a claim about the caller, not the file | — |
 | Encrypted resources, missing rootfile, unreadable package document, unsupported package version, empty spine, a book that could not be paginated | `ArchiveRefusal::{EncryptedResources, RootfileMissing, UnreadablePackageDocument, UnsupportedPackageVersion, EmptySpine, UnpaginatedBook, UnreadableContainer}` | refused at open, by name | [cbz](cbz.md) |
 | Scripting, media overlays | `ArchiveWarning::UnimplementedFeature` | declared in `properties`, reported, content rendered as its fallback text | [ROADMAP](../ROADMAP.md) CD-05, CD-12 |
-| A formula's tables | `ArchiveWarning::UnimplementedFeature`, for the `mathml` a manifest item declares | a table's entries are set one after another as a row: every character is drawn, and not where it belongs | [ROADMAP](../ROADMAP.md) CD-04 |
+| `equalrows`, `equalcolumns`, `groupalign`, `align`, `side` and `minlabelspacing` on a formula's table | — | MathML 3's attributes for what MathML Core leaves to CSS: a row is as tall and a column as wide as its own entries, the table is on the math axis, and a row's label is on its right | [design/mathml.md](../design/mathml.md) |
 | `menclose`'s notations, and MathML 3's elementary mathematics (`mstack`, `mlongdiv`, `msgroup`, `msrow`, `mscarries`, `mscarry`, `msline`) | `tinker_pdf_layout::Warning::NotationNotDrawn` | MathML Core leaves both out, so the layout rules this engine follows have no place for their lines. Each is a row of what it holds, every character drawn, and is counted (`a_notation_core_leaves_out_is_a_row_and_is_counted`) | [design/mathml.md](../design/mathml.md) |
 | Breaking a formula across lines | `tinker_pdf_layout::Warning::LineOverflowed` | MathML Core has no algorithm for it: a formula wider than its line runs past it | [design/mathml.md](../design/mathml.md) |
 | An element inside a formula that floats or is positioned absolutely | `tinker_pdf_layout::Warning::OutOfFlowInFormula` | it is laid out in its place in the formula. A relative position moves it, as it does any box | [design/mathml.md](../design/mathml.md) |

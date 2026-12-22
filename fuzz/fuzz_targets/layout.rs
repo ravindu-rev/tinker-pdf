@@ -73,7 +73,9 @@ use tinker_pdf_layout::metrics::{
     MathConstants, MathGlyph, MathInk, MathMetrics, Metrics, StretchAxis, Vertical,
 };
 use tinker_pdf_layout::uax14::{self, opportunities, Tailoring};
-use tinker_pdf_layout::{layout_with, BoxNode, Budget, Content, Limits, MathRun, Options};
+use tinker_pdf_layout::{
+    layout_with, BoxNode, Budget, CellSpan, Content, Limits, MathRun, Options,
+};
 
 /// The alphabet the generator writes text out of.
 ///
@@ -375,8 +377,8 @@ fn node(bytes: &mut Bytes<'_>, depth: usize) -> BoxNode {
 }
 
 /// A formula, or an element of one: a token, or a notation round children that
-/// are elements again or, one in eight, a box of the flow, as an `mtext` with
-/// markup in it is.
+/// are elements again or, one in eight, a box of the flow: what an `mtext` with
+/// markup in it is, or a table.
 fn formula(bytes: &mut Bytes<'_>, depth: usize) -> MathNode {
     let shape = bytes.next();
     let mut style = style(bytes, true);
@@ -419,19 +421,61 @@ fn formula(bytes: &mut Bytes<'_>, depth: usize) -> MathNode {
     let name = NOTATIONS[usize::from(shape >> 3) % NOTATIONS.len()];
     let mut children = Vec::new();
     for _ in 0..usize::from((shape >> 1) & 3) + 1 {
-        children.push(if bytes.next() & 7 == 7 {
-            MathChild::Box {
+        children.push(match bytes.next() & 15 {
+            7 => MathChild::Box {
                 node: Box::new(node(bytes, depth + 1)),
                 space_like: false,
-            }
-        } else {
-            formula(bytes, depth + 1).into()
+                centred: false,
+            },
+            15 => MathChild::Box {
+                node: Box::new(table(bytes, depth + 1)),
+                space_like: false,
+                centred: true,
+            },
+            _ => formula(bytes, depth + 1).into(),
         });
         if bytes.spent() {
             break;
         }
     }
     MathNode::new(MathElement::read(name, attribute, "", None), style, children)
+}
+
+/// A table in a formula: up to four rows of up to four entries, an entry round
+/// a row of the formula, over as many columns and rows as a byte says.
+fn table(bytes: &mut Bytes<'_>, depth: usize) -> BoxNode {
+    let styled = |bytes: &mut Bytes<'_>, display: Display| {
+        let mut style = style(bytes, true);
+        style.display = display;
+        style
+    };
+    let shape = bytes.next();
+    let whole = styled(bytes, Display::Table);
+    let mut rows = Vec::new();
+    for _ in 0..usize::from(shape & 3) + 1 {
+        let row = styled(bytes, Display::TableRow);
+        let mut entries = Vec::new();
+        for _ in 0..usize::from((shape >> 2) & 3) + 1 {
+            let entry = styled(bytes, Display::TableCell);
+            let span = bytes.next();
+            let content = vec![BoxNode::math(formula(bytes, depth + 1))];
+            entries.push(BoxNode {
+                span: CellSpan {
+                    columns: u32::from(span & 3),
+                    rows: u32::from((span >> 2) & 3),
+                },
+                ..BoxNode::element(entry, content)
+            });
+            if bytes.spent() {
+                break;
+            }
+        }
+        rows.push(BoxNode::element(row, entries));
+        if bytes.spent() {
+            break;
+        }
+    }
+    BoxNode::element(whole, rows)
 }
 
 /// The text a correct layout must produce: everything but what a

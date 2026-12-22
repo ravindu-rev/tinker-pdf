@@ -3170,6 +3170,55 @@ fn a_cell_at_its_max_content_width_keeps_its_line_past_a_rounding_error() {
     );
 }
 
+/// A box that shrinks to fit a table is as wide as the table, whose last
+/// column has a padding no text reaches: the table is laid out in the width it
+/// measured, so its lines stay whole and nothing runs past it.
+#[test]
+fn a_box_that_shrinks_to_fit_a_table_is_as_wide_as_the_table() {
+    let mut padded = styled(Display::TableCell);
+    padded.padding = Sides::all(LengthPercentage::Px(5.0));
+    let padded = || BoxNode::element(padded.clone(), vec![text("ab cd")]);
+    let white = Color {
+        r: 255,
+        g: 255,
+        b: 255,
+        a: 255,
+    };
+    let mut floated = styled(Display::Table);
+    floated.float = Float::Left;
+    floated.background_color = white;
+    let table =
+        |style: ComputedStyle| BoxNode::element(style, vec![row_of(vec![padded(), padded()])]);
+    let laid = run(
+        &BoxNode::element(block(), vec![table(floated)]),
+        400.0,
+        400.0,
+    );
+    // Two columns of five characters and ten of padding.
+    assert_eq!(laid.pages[0].boxes[0].width, 120.0);
+    let lines = |laid: &Layout| -> Vec<(String, f64, f64)> {
+        let runs = laid.pages[0].runs.iter();
+        runs.map(|run| (run.text.clone(), run.x, run.y)).collect()
+    };
+    let whole = |x: f64| ("ab cd".to_owned(), x, 5.0 + 9.0);
+    assert_eq!(lines(&laid), [whole(5.0), whole(65.0)]);
+    assert!(laid.warnings.is_empty(), "{:?}", laid.warnings);
+
+    // And so is the column of a table that holds one.
+    let nested = table_of(vec![row_of(vec![
+        BoxNode::element(
+            styled(Display::TableCell),
+            vec![table(styled(Display::Table))],
+        ),
+        cell_of("e"),
+    ])]);
+    let laid = run(&nested, 400.0, 400.0);
+    assert_eq!(
+        lines(&laid),
+        [whole(5.0), whole(65.0), ("e".to_owned(), 120.0, 14.0)]
+    );
+}
+
 // ---- §17.2.1, the anonymous table objects ----------------------------------
 
 /// Step 1: a `table-column` box's children generate nothing.

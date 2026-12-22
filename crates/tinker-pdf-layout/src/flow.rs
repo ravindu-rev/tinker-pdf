@@ -319,6 +319,11 @@ pub(crate) struct Abreast {
     pub items: Vec<Item>,
     /// The row and cell decorations, indexing [`Abreast::items`].
     pub blocks: Vec<BlockRecord>,
+    /// Where the table whose rows these are ends, its last column's padding
+    /// and the spacing after it within, which no text says: how wide the
+    /// table is, to what is made as wide as it. A flex line and a container's
+    /// columns are measured by their text, and have none.
+    pub right: Option<f64>,
 }
 
 /// What a flow item is.
@@ -3006,12 +3011,13 @@ impl<M: Metrics> Builder<'_, M> {
     /// The outer width one trial layout came to: the rightmost edge any text
     /// in it reached.
     ///
-    /// Text and not boxes. A block inside the float with an `auto` width fills
-    /// whatever measure the trial was run at, so counting block records would
-    /// make the preferred width of every float the width of the trial — which
-    /// is the shrink-to-fit bug that produces a page-wide float holding one
-    /// word. What it costs is a float whose only wide thing is a block with a
-    /// stated `width`; see the refusal table in `docs/features/epub.md`.
+    /// Text and not boxes, but for a table's, which is as wide as its columns
+    /// and not as the measure. A block inside the float with an `auto` width
+    /// fills whatever measure the trial was run at, so counting block records
+    /// would make the preferred width of every float the width of the trial —
+    /// which is the shrink-to-fit bug that produces a page-wide float holding
+    /// one word. What it costs is a float whose only wide thing is a block with
+    /// a stated `width`; see the refusal table in `docs/features/epub.md`.
     fn measure_content(
         &mut self,
         node: &BoxNode,
@@ -3053,6 +3059,7 @@ impl<M: Metrics> Builder<'_, M> {
                     }
                     ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                         extend(&band.items, width);
+                        *width = width.max(band.right.unwrap_or(0.0));
                     }
                     ItemKind::Margin(_) | ItemKind::Edge => {}
                 }
@@ -3877,6 +3884,7 @@ impl<M: Metrics> Builder<'_, M> {
             let mut band = Abreast {
                 items: Vec::new(),
                 blocks: Vec::new(),
+                right: None,
             };
             let mut height = 0.0f64;
             for &(_, to, top) in chunk {
@@ -4489,6 +4497,7 @@ impl<M: Metrics> Builder<'_, M> {
             let mut band = Abreast {
                 items: Vec::new(),
                 blocks: Vec::new(),
+                right: None,
             };
             for &at in &placement[from..to] {
                 place_flex_item(
@@ -4524,6 +4533,7 @@ impl<M: Metrics> Builder<'_, M> {
         let mut band = Abreast {
             items: Vec::new(),
             blocks: Vec::new(),
+            right: None,
         };
         let mut height = 0.0f64;
         for (position, &at) in placement.iter().enumerate() {
@@ -4734,7 +4744,11 @@ impl<M: Metrics> Builder<'_, M> {
                 }
             }
         }
-        Ok(Abreast { items, blocks })
+        Ok(Abreast {
+            items,
+            blocks,
+            right: Some(content_x + table_width),
+        })
     }
 
     /// One of §17.5.1's layers over one cell's area — `(x, width, top,
@@ -6062,22 +6076,8 @@ impl<M: Metrics> math::Host for Builder<'_, M> {
     }
 
     fn boxed(&mut self, node: &BoxNode, depth: usize) -> Result<math::Boxed, Refusal> {
-        let mut style = consume(&node.style);
-        // A percentage is of a containing block that takes its width from what
-        // is in it, so it is no width (CSS 2.2 §10.2).
-        let relative = matches!(style.width, Size::Length(LengthPercentage::Percent(_)));
-        if relative {
-            style.width = Size::Auto;
-        }
+        let style = consume(&node.style);
         let width = self.float_width(node, &style, MAX_MEASURE, depth, false, false)?;
-        if relative {
-            let margins = style.margin_px(Side::Left, MAX_MEASURE)
-                + style.margin_px(Side::Right, MAX_MEASURE);
-            self.flex_pass = Some(FlexPass::Used {
-                width: Some(width - margins),
-                height: None,
-            });
-        }
         // What is inside a formula that is kept is kept with it.
         let trial = std::mem::replace(&mut self.trial, false);
         let atomic = self.set_apart(node, &style, width, depth);
@@ -6428,7 +6428,7 @@ fn hide(items: &mut [Item], blocks: &mut [BlockRecord], at: Option<f64>) {
                 }
             }
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
-                let Abreast { items, blocks } = &mut **band;
+                let Abreast { items, blocks, .. } = &mut **band;
                 hide(items, blocks, None);
             }
             ItemKind::Margin(_) | ItemKind::Edge => {}
@@ -7209,6 +7209,7 @@ fn shift(items: &mut [Item], dx: f64, dy: f64) {
             }
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                 shift(&mut band.items, dx, dy);
+                band.right = band.right.map(|right| right + dx);
                 for record in &mut band.blocks {
                     record.x += dx;
                     record.dy += dy;
@@ -7240,6 +7241,7 @@ pub(crate) fn translate(items: &mut [Item], blocks: &mut [BlockRecord], dx: f64,
             // passed `dy` down as well would move a table inside a float twice.
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                 translate(&mut band.items, &mut band.blocks, dx, 0.0);
+                band.right = band.right.map(|right| right + dx);
             }
             ItemKind::Margin(_) | ItemKind::Edge => {}
         }

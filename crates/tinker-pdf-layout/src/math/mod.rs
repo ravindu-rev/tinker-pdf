@@ -7,9 +7,10 @@
 //! the flow sets in a line or on one of its own. `arrange` lays the tree out,
 //! placing each element's children by the measures of its face.
 //!
-//! A child that is not laid out as mathematics — an author's `display:
-//! inline-block`, the HTML inside an `mtext` — is a [`crate::BoxNode`] of its
-//! own, which the flow lays out and the formula places by its baseline.
+//! A child that is not laid out as mathematics — an `mtable`, an author's
+//! `display: inline-block`, the HTML inside an `mtext` — is a
+//! [`crate::BoxNode`] of its own, which the flow lays out and the formula
+//! places by its baseline, or by its middle where it is a table.
 //!
 //! The design is `docs/design/mathml.md`, which also lists how each sentence
 //! of the specification that contradicts another is read.
@@ -20,7 +21,9 @@ pub mod operators;
 mod arrange;
 
 use tinker_pdf_css::cascade::ComputedStyle;
-use tinker_pdf_css::property::Display;
+use tinker_pdf_css::property::{
+    Display, LengthPercentage, MarginValue, MaxSize, MinSize, Side, Size,
+};
 
 use crate::case::{self, CaseContext};
 use crate::text::{self, Collapser};
@@ -403,13 +406,16 @@ pub struct MathNode {
 pub enum MathChild {
     /// One laid out as mathematics.
     Math(Box<MathNode>),
-    /// One laid out as any other box is: an element an author gave another
-    /// `display`, a token holding elements.
+    /// One laid out as any other box is: a table, an element an author gave
+    /// another `display`, a token holding elements.
     Box {
         /// The box.
         node: Box<BoxNode>,
         /// Whether it is space-like.
         space_like: bool,
+        /// Whether its middle is on the math axis, as an `mtable`'s is
+        /// (3.5.1), and not its last line's baseline on the formula's.
+        centred: bool,
     },
 }
 
@@ -448,7 +454,9 @@ enum Core {
 
 impl MathNode {
     /// An element laid out in `style` around `children`, those of them that
-    /// are in the flow: one that `display: none` hides is left out.
+    /// are in the flow: one that `display: none` hides is left out. A
+    /// percentage on a child that is a box is of nothing, what it would be of
+    /// being as wide as what is in it.
     ///
     /// A token's characters go through the style's `white-space` and
     /// `text-transform` here (`css-text-3` §1.3's order), each token a line of
@@ -460,6 +468,11 @@ impl MathNode {
         mut children: Vec<MathChild>,
     ) -> Self {
         children.retain(|child| child.style().display != Display::None);
+        for child in &mut children {
+            if let MathChild::Box { node, .. } = child {
+                of_nothing(&mut node.style);
+            }
+        }
         if let MathElement::Token { text, .. } | MathElement::Operator(Operator { text, .. }) =
             &mut element
         {
@@ -616,6 +629,31 @@ pub fn anonymous(style: &ComputedStyle) -> ComputedStyle {
     let mut out = ComputedStyle::inherit_from(style);
     out.display = Display::Math;
     out
+}
+
+/// A box's percentages where the block they are of takes its width from the
+/// box: no width (CSS 2.2 §10.2), no margin and no padding, as a formula's own
+/// are where 3.1.2 leaves them undefined (its issue 76).
+fn of_nothing(style: &mut ComputedStyle) {
+    let percent = |length: LengthPercentage| matches!(length, LengthPercentage::Percent(_));
+    if matches!(style.width, Size::Length(length) if percent(length)) {
+        style.width = Size::Auto;
+    }
+    if matches!(style.min_width, MinSize::Length(length) if percent(length)) {
+        style.min_width = MinSize::Auto;
+    }
+    if matches!(style.max_width, MaxSize::Length(length) if percent(length)) {
+        style.max_width = MaxSize::None;
+    }
+    for side in [Side::Top, Side::Right, Side::Bottom, Side::Left] {
+        if percent(style.padding.get(side)) {
+            style.padding.set(side, LengthPercentage::ZERO);
+        }
+        if matches!(style.margin.get(side), MarginValue::Length(length) if percent(length)) {
+            let nothing = MarginValue::Length(LengthPercentage::ZERO);
+            style.margin.set(side, nothing);
+        }
+    }
 }
 
 /// The grouping elements (2.1), and `mpadded`, which every rule about them

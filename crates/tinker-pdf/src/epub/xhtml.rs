@@ -109,6 +109,11 @@ pub struct Node {
     /// element. Worked out once the whole tree is read ([`read`]), since most
     /// of them are about an element's place among its parent's children.
     pub user_agent: Vec<&'static str>,
+    /// What the spaces and widths MathML 3 has on a table come to for one of its
+    /// entries, as the declarations of a presentational hint; `None` for every
+    /// other element, and where the table states none. Worked out with
+    /// [`Node::user_agent`].
+    pub entry: Option<String>,
 }
 
 /// What sits inside an element.
@@ -690,6 +695,7 @@ fn read_reporting(source: &Source<'_>, limits: &XmlLimits) -> (Dom, Option<XmlEr
                     style: None,
                     auto_rtl: None,
                     user_agent: Vec::new(),
+                    entry: None,
                 };
                 for attribute in element.attributes() {
                     let name = attribute.name().qualified();
@@ -955,6 +961,7 @@ pub fn from_html(document: &tinker_pdf_xml::html::Document, limits: &XmlLimits) 
                     style: None,
                     auto_rtl: None,
                     user_agent: Vec::new(),
+                    entry: None,
                 };
                 for attribute in &element.attributes {
                     let name = attribute.qualified();

@@ -992,7 +992,7 @@ fn build_with(out: &mut Vec<BoxNode>, build: &mut Build<'_>, at: usize, style: &
     }
     // MathML Core 4.1: a MathML element whose `display` is still a math one is
     // laid out as its own notation, and everything in it is the formula's.
-    if style.display.is_math() && node.is_mathml() {
+    if super::mathml::is_formulas(node, style) {
         super::mathml::push_formula(out, build, at, style);
         return;
     }
@@ -1429,11 +1429,17 @@ pub(super) fn pseudo_box(generated: &PseudoBox, anchor: u32) -> BoxNode {
 /// 65 534 and **zero survives**: it is HTML's *"to the end of the row group"*,
 /// which is the only one of the three where zero is a value rather than a
 /// mistake, and clamping it here would turn a real book's `rowspan="0"` into a
-/// one-row cell with the rest of the column shifted up.
-fn cell_span(node: &Node, display: &Display) -> CellSpan {
+/// one-row cell with the rest of the column shifted up. An `mtd`'s are the
+/// same two but for the first one's name, `columnspan` (MathML Core 3.5.3).
+pub(super) fn cell_span(node: &Node, display: &Display) -> CellSpan {
+    let columns = if node.is_mathml() {
+        "columnspan"
+    } else {
+        "colspan"
+    };
     match display {
         Display::TableCell => CellSpan {
-            columns: attribute_count(node.attr("colspan"), 1, 1_000, 1),
+            columns: attribute_count(node.attr(columns), 1, 1_000, 1),
             rows: attribute_count(node.attr("rowspan"), 0, 65_534, 1),
         },
         // `<col span>` and `<colgroup span>`, which say how many columns the
