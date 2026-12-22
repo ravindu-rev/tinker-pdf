@@ -96,10 +96,87 @@ impl Bracket {
     /// which isolates the stamp exactly when the content's own `q` and `Q`
     /// balance and nothing is left open — the most that can be done without
     /// knowing what the content does.
-    fn blind() -> Bracket {
+    pub(super) fn blind() -> Bracket {
         Bracket {
             open: true,
             close: vec![b"Q"],
+        }
+    }
+
+    /// What an over-stamp needs around `parts`, what a page's content streams
+    /// hold, run to their end. [`Bracket::blind`] whenever they cannot be
+    /// followed.
+    pub(super) fn of(parts: &[&[u8]]) -> Bracket {
+        let mut content = Vec::with_capacity(parts.iter().map(|part| part.len() + 1).sum());
+        for part in parts {
+            content.extend_from_slice(part);
+            // 7.8.2: the parts divide at token boundaries only if separated.
+            content.push(b'\n');
+        }
+
+        let mut operators = Operators::new(&content);
+        // What is open, outermost first, and how many of it are saves.
+        let mut open: Vec<Opened> = Vec::new();
+        let mut saves = 0usize;
+        let mut in_text = false;
+        // Whether an operator outside every `q` changed the state.
+        let mut changed = false;
+        loop {
+            let operator = match operators.next() {
+                Next::Operator(operator) => operator.name,
+                Next::Lost => return Bracket::blind(),
+                Next::End => {
+                    let mut bracket = Bracket {
+                        open: changed,
+                        close: open.iter().rev().map(|opened| opened.closer()).collect(),
+                    };
+                    if changed {
+                        bracket.close.push(b"Q");
+                    }
+                    return bracket;
+                }
+            };
+            match operator {
+                b"q" => {
+                    open.push(Opened::Save);
+                    saves += 1;
+                }
+                b"Q" => {
+                    // A `Q` with nothing to restore is an error some readers
+                    // ignore and others do not, which makes it content whose
+                    // state this cannot follow.
+                    if !close_last(&mut open, Opened::Save) {
+                        return Bracket::blind();
+                    }
+                    saves -= 1;
+                }
+                // 9.4.1: text objects do not nest; a second `BT` is the same
+                // object, and one `ET` ends it.
+                b"BT" if !in_text => {
+                    open.push(Opened::Text);
+                    in_text = true;
+                }
+                b"BT" => {}
+                b"ET" => {
+                    close_last(&mut open, Opened::Text);
+                    in_text = false;
+                }
+                b"BMC" | b"BDC" => open.push(Opened::Marked),
+                // A stray `EMC` or `ET` closes nothing and changes no state,
+                // so it costs a stamp nothing.
+                b"EMC" => {
+                    close_last(&mut open, Opened::Marked);
+                }
+                other if saves == 0 && !NEUTRAL.contains(&other) => changed = true,
+                _ => {}
+            }
+            // Deeper than any reader follows — Annex C puts the `q` limit at
+            // 28, and this repository's interpreter keeps 64 saves — so past
+            // the parser's own nesting bound what a reader restores is its own
+            // business. The bound also keeps `close_last`'s search short.
+            if open.len() > limits::MAX_NEST_DEPTH as usize {
+                return Bracket::blind();
+            }
         }
     }
 }
@@ -546,84 +623,15 @@ impl DocumentEditor {
         })
     }
 
-    /// What an over-stamp needs around a page's content, run to its end: see
-    /// [`Bracket`]. [`Bracket::blind`] whenever the content cannot be
-    /// followed.
-    pub(super) fn bracket_for(&self, parts: &[ObjRef]) -> Bracket {
-        let mut content = Vec::new();
-        for part in parts {
-            let Some(bytes) = self.stream_bytes(*part) else {
-                return Bracket::blind();
-            };
-            content.extend_from_slice(&bytes);
-            // 7.8.2: the parts divide at token boundaries only if separated.
-            content.push(b'\n');
-        }
-
-        let mut operators = Operators::new(&content);
-        // What is open, outermost first, and how many of it are saves.
-        let mut open: Vec<Opened> = Vec::new();
-        let mut saves = 0usize;
-        let mut in_text = false;
-        // Whether an operator outside every `q` changed the state.
-        let mut changed = false;
-        loop {
-            let operator = match operators.next() {
-                Next::Operator(operator) => operator.name,
-                Next::Lost => return Bracket::blind(),
-                Next::End => {
-                    let mut bracket = Bracket {
-                        open: changed,
-                        close: open.iter().rev().map(|opened| opened.closer()).collect(),
-                    };
-                    if changed {
-                        bracket.close.push(b"Q");
-                    }
-                    return bracket;
-                }
-            };
-            match operator {
-                b"q" => {
-                    open.push(Opened::Save);
-                    saves += 1;
-                }
-                b"Q" => {
-                    // A `Q` with nothing to restore is an error some readers
-                    // ignore and others do not, which makes it content whose
-                    // state this cannot follow.
-                    if !close_last(&mut open, Opened::Save) {
-                        return Bracket::blind();
-                    }
-                    saves -= 1;
-                }
-                // 9.4.1: text objects do not nest; a second `BT` is the same
-                // object, and one `ET` ends it.
-                b"BT" if !in_text => {
-                    open.push(Opened::Text);
-                    in_text = true;
-                }
-                b"BT" => {}
-                b"ET" => {
-                    close_last(&mut open, Opened::Text);
-                    in_text = false;
-                }
-                b"BMC" | b"BDC" => open.push(Opened::Marked),
-                // A stray `EMC` or `ET` closes nothing and changes no state,
-                // so it costs a stamp nothing.
-                b"EMC" => {
-                    close_last(&mut open, Opened::Marked);
-                }
-                other if saves == 0 && !NEUTRAL.contains(&other) => changed = true,
-                _ => {}
-            }
-            // Deeper than any reader follows — Annex C puts the `q` limit at
-            // 28, and this repository's interpreter keeps 64 saves — so past
-            // the parser's own nesting bound what a reader restores is its own
-            // business. The bound also keeps `close_last`'s search short.
-            if open.len() > limits::MAX_NEST_DEPTH as usize {
-                return Bracket::blind();
-            }
-        }
+    /// What an over-stamp needs around the content streams `parts`: see
+    /// [`Bracket::of`]. [`Bracket::blind`] where one of them cannot be read.
+    fn bracket_for(&self, parts: &[ObjRef]) -> Bracket {
+        let read = parts.iter().map(|part| self.stream_bytes(*part));
+        let Some(read) = read.collect::<Option<Vec<_>>>() else {
+            return Bracket::blind();
+        };
+        let read: Vec<&[u8]> = read.iter().map(Vec::as_slice).collect();
+        Bracket::of(&read)
     }
 
     /// A new, unfiltered content stream holding `data`.

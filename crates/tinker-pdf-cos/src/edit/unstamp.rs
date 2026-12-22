@@ -204,35 +204,45 @@ impl DocumentEditor {
         gone: &mut Vec<ObjRef>,
     ) -> bool {
         let had = self.page_contents(page);
-        let read: Vec<Vec<u8>> = had
-            .iter()
-            .map(|part| self.stream_bytes(*part).unwrap_or_default())
-            .collect();
+        let read = had.iter().map(|part| Part {
+            stream: Some(*part),
+            content: self.stream_bytes(*part),
+        });
+        let read: Vec<Part> = read.collect();
         let cuts = cuts(&read, name);
         if cuts.iter().all(Vec::is_empty) {
             return false;
         }
         let (taken, mut with) = (with.is_none(), with);
-        let mut parts = Vec::with_capacity(had.len());
-        for ((part, content), cuts) in had.iter().zip(&read).zip(&cuts) {
+        let mut parts = Vec::with_capacity(read.len());
+        for (part, cuts) in read.into_iter().zip(&cuts) {
             if cuts.is_empty() {
-                parts.push(*part);
+                parts.push(part);
                 continue;
             }
-            let left = cut(content, cuts, with.take());
+            let left = cut(part.bytes(), cuts, with.take());
             if !left.iter().all(|byte| is_space(*byte)) {
-                parts.push(self.new_content(left));
+                parts.push(Part {
+                    stream: None,
+                    content: Some(left),
+                });
             }
         }
         if taken {
             // One round a stamp over content nothing here can follow, each of
             // which has a bracket of its own.
             for _ in 0..limits::MAX_NEST_DEPTH {
-                if !self.unbracket(&mut parts) {
+                if !unbracket(&mut parts) {
                     break;
                 }
             }
         }
+        // Only what the page is left with is written.
+        let written = |part: Part| match part.stream {
+            Some(stream) => stream,
+            None => self.new_content(part.content.unwrap_or_default()),
+        };
+        let parts: Vec<ObjRef> = parts.into_iter().map(written).collect();
         let kept = crate::sort::set(parts.iter().copied());
         gone.extend(had.into_iter().filter(|part| !kept.contains(part)));
 
@@ -252,37 +262,58 @@ impl DocumentEditor {
         }
         true
     }
+}
 
-    /// Takes the closers a stamp over the page put after its content, and the
-    /// `q` it put before, out of `parts`, where nothing follows them any more:
-    /// a last stream that is the closers of what is before it and nothing
-    /// else. Returns whether it did.
-    fn unbracket(&self, parts: &mut Vec<ObjRef>) -> bool {
-        let Some((last, before)) = parts.split_last() else {
-            return false;
-        };
-        let Some(close) = self.stream_bytes(*last).and_then(|last| closers(&last)) else {
-            return false;
-        };
-        let saved = before
-            .iter()
-            .position(|part| self.stream_bytes(*part).as_deref() == Some(SAVE));
-        if let Some((under, [_, own @ ..])) = saved.map(|at| before.split_at(at)) {
-            let around = Bracket {
-                open: true,
-                close: close.clone(),
-            };
-            if self.bracket_for(under) == Bracket::default() && self.bracket_for(own) == around {
-                *parts = [under, own].concat();
-                return true;
-            }
-        }
-        let follows = self.bracket_for(before) == Bracket { open: false, close };
-        if follows {
-            parts.pop();
-        }
-        follows
+/// One of a page's content streams: the object it is, or none where it is
+/// still to be written, and what it holds, or none where that cannot be read.
+struct Part {
+    stream: Option<ObjRef>,
+    content: Option<Vec<u8>>,
+}
+
+impl Part {
+    fn bytes(&self) -> &[u8] {
+        self.content.as_deref().unwrap_or_default()
     }
+
+    /// What a stamp over `parts` needs around them.
+    fn bracket(parts: &[Part]) -> Bracket {
+        let read = parts.iter().map(|part| part.content.as_deref());
+        let read = read.collect::<Option<Vec<_>>>();
+        read.map_or_else(Bracket::blind, |read| Bracket::of(&read))
+    }
+}
+
+/// Takes the closers a stamp over the page put after its content, and the `q`
+/// it put before, out of `parts`, where nothing follows them any more: a last
+/// stream that is the closers of what is before it and nothing else. Returns
+/// whether it did.
+fn unbracket(parts: &mut Vec<Part>) -> bool {
+    let Some((last, before)) = parts.split_last() else {
+        return false;
+    };
+    let Some(close) = last.content.as_deref().and_then(closers) else {
+        return false;
+    };
+    let saved = before
+        .iter()
+        .position(|part| part.content.as_deref() == Some(SAVE));
+    if let Some((at, (under, [_, own @ ..]))) = saved.map(|at| (at, before.split_at(at))) {
+        let around = Bracket {
+            open: true,
+            close: close.clone(),
+        };
+        if Part::bracket(under) == Bracket::default() && Part::bracket(own) == around {
+            parts.pop();
+            parts.remove(at);
+            return true;
+        }
+    }
+    let follows = Part::bracket(before) == Bracket { open: false, close };
+    if follows {
+        parts.pop();
+    }
+    follows
 }
 
 /// The closers `content` is, where it is written as a stamp over a page leaves
@@ -300,11 +331,12 @@ fn closers(content: &[u8]) -> Option<Vec<&'static [u8]>> {
 
 /// Where each of `parts`, a page's content streams, draws the XObject `name`,
 /// or some of a drawing that goes on in the next.
-fn cuts(parts: &[Vec<u8>], name: &[u8]) -> Vec<Vec<Range<usize>>> {
+fn cuts(parts: &[Part], name: &[u8]) -> Vec<Vec<Range<usize>>> {
+    let parts: Vec<&[u8]> = parts.iter().map(Part::bytes).collect();
     // 7.8.2: they are one stream, parted between any two tokens.
     let mut content = Vec::with_capacity(parts.iter().map(|part| part.len() + 1).sum());
     let mut starts = Vec::with_capacity(parts.len());
-    for part in parts {
+    for part in &parts {
         starts.push(content.len());
         content.extend_from_slice(part);
         content.push(b'\n');
@@ -315,7 +347,7 @@ fn cuts(parts: &[Vec<u8>], name: &[u8]) -> Vec<Vec<Range<usize>>> {
         // stream the drawing is in.
         return parts.iter().map(|part| drawings(part, name).0).collect();
     }
-    let within = |(part, start): (&Vec<u8>, &usize)| {
+    let within = |(part, start): (&&[u8], &usize)| {
         let of = |at: usize| at.saturating_sub(*start).min(part.len());
         let cuts = drawn.iter().map(|drawn| of(drawn.start)..of(drawn.end));
         cuts.filter(|cut| !cut.is_empty()).collect()
@@ -603,6 +635,31 @@ mod tests {
         assert!(editor.restamp(0, b"Fm", OTHER, None).is_none());
         assert!(editor.restamp(1, &first, OTHER, None).is_none());
         assert_eq!((page(&editor), content(&editor)), had);
+    }
+
+    /// A stream that would hold nothing but what is taken out next is never
+    /// written: with what was cut loose deleted, nothing is left of a stamp.
+    #[test]
+    fn a_stamp_taken_off_leaves_no_stream_behind() {
+        let (over, under) = (StampPlacement::Over, StampPlacement::Under);
+        for parts in ["0 0 5 5 re f", "2 0 0 2 0 0 cm f", "BT (x) Tj", "Q f"] {
+            for placed in [&[over][..], &[under], &[over, over], &[under, over]] {
+                let mut editor = editor(&[parts]);
+                let stamp = |place: &StampPlacement| editor.stamp(0, FORM, *place);
+                let names: Vec<_> = placed.iter().map(stamp).collect();
+                let mut gone = Vec::new();
+                for name in names {
+                    let name = name.expect("a form and a page");
+                    gone.extend(editor.unstamp(0, &name).expect("it is there"));
+                }
+                editor.delete_unreached(&gone);
+                let streams = editor.overlay.iter().filter_map(|(number, written)| {
+                    matches!(written, Written::Stream(_)).then_some(*number)
+                });
+                let left: Vec<u32> = streams.collect();
+                assert!(left.is_empty(), "{parts}, {placed:?}: {left:?}");
+            }
+        }
     }
 
     /// What only the objects given reached goes with them, and nothing the
