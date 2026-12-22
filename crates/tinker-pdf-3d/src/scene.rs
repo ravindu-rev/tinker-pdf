@@ -247,7 +247,9 @@ pub enum Refused {
     /// [`MAX_DECODED_BYTES`](crate::MAX_DECODED_BYTES) at the most.
     TooLarge,
     /// It takes more steps than its [`Budget`](crate::Budget) has left, which
-    /// is [`MAX_DECODE_STEPS`](crate::MAX_DECODE_STEPS) at the most.
+    /// is [`MAX_DECODE_STEPS`](crate::MAX_DECODE_STEPS) at the most, or a
+    /// picture more samples, which is
+    /// [`MAX_DRAWN_SAMPLES`](crate::MAX_DRAWN_SAMPLES).
     TooLong,
 }
 
@@ -257,7 +259,7 @@ impl fmt::Display for Refused {
             Refused::CutOff => "the data breaks off",
             Refused::Broken => "the data contradicts itself",
             Refused::TooLarge => "it holds more than its budget has left",
-            Refused::TooLong => "it takes longer to decode than its budget has left",
+            Refused::TooLong => "it takes longer than its budget has left",
         })
     }
 }

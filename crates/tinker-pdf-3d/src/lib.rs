@@ -19,14 +19,17 @@
 mod bits;
 mod budget;
 mod clod;
+mod lighting;
+mod raster;
 mod scene;
 mod shown;
 mod u3d;
 #[cfg(test)]
 mod write;
 
-pub use budget::{Budget, MAX_DECODED_BYTES, MAX_DECODE_STEPS};
+pub use budget::{Budget, MAX_DECODED_BYTES, MAX_DECODE_STEPS, MAX_DRAWN_SAMPLES};
 pub use clod::{Corner, Mesh};
+pub use raster::{Picture, Shot, Viewpoint};
 pub use scene::{
     AlphaTest, Animation, Blend, Bone, BoneWeights, Bounds, Camera, Collision, Content, Extension,
     FileReference, Filter, Fog, FogCurve, Geometry, GlyphCommand, Glyphs, HeldImage, ImageFormat,

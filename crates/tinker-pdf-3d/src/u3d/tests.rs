@@ -1217,6 +1217,7 @@ fn seeds() -> Vec<(&'static str, Vec<u8>)> {
         ("refused-header-cut", two[..30].to_vec()),
     ];
     seeds.extend(crate::clod::tests::seeds());
+    seeds.extend(crate::raster::tests::seeds());
     seeds
 }
 

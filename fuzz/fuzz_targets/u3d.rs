@@ -1,6 +1,6 @@
 //! A Universal 3D file (`docs/design/3d.md`), as a 3D annotation's stream
 //! carries it, read into a scene, with every place of its nodes, every image it
-//! holds and everything it keeps compressed asked for.
+//! holds and everything it keeps compressed asked for, and pictures drawn of it.
 //!
 //! The file is untrusted input, and its reader's one error is for bytes that do
 //! not begin with a file header, so all that is wrong past it comes out as a
@@ -14,7 +14,10 @@
 //!   of weights the positions its declaration says, or it is refused by name;
 //! - **a mesh can be drawn as it is**: every corner names a position, a normal,
 //!   colours and coordinates its lists have, and those its part says it names;
-//!   and at a lower resolution it has no more positions than at the highest.
+//!   and at a lower resolution it has no more positions than at the highest;
+//! - **a picture is all there or refused**: it has the pixels it was asked for,
+//!   what it lacks is a node of the scene, and nothing but its budget keeps it
+//!   from being drawn.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -23,18 +26,21 @@
 //! high passes here exactly as a right one does. The unit tests of
 //! `tinker-pdf-3d` hold the numbers to the encoder ECMA-363 publishes beside its
 //! decoder, each declaration to its table, and each mesh to one that a second
-//! writer keeps as plain lists.
+//! writer keeps as plain lists, and pictures to the formulas of the standards.
 //!
-//! What is decoded is under one budget, lower than the engine's own, since one
-//! input may declare any number of things that would each spend a whole one, and
-//! a session gives an input twenty seconds.
+//! What is decoded is under one budget and each picture under another, lower
+//! than the engine's own, since one input may declare any number of things that
+//! would each spend a whole one, and a session gives an input twenty seconds.
 //!
 //! The input is the file, whole: there is no control prefix.
 //! `crates/tinker-pdf-3d/tests/u3d_seeds.rs` replays every committed seed.
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
-use tinker_pdf_3d::{Budget, Geometry, ImageSource, Mesh, Modifier, Scene, MAX_INSTANCES};
+use tinker_pdf_3d::{
+    Budget, Content, Geometry, ImageSource, Mesh, Modifier, Refused, Scene, Shot, Viewpoint,
+    MAX_INSTANCES,
+};
 
 /// Holds every corner of a mesh to its lists and to its part.
 fn drawable(mesh: &Mesh, geometry: &Geometry) {
@@ -53,6 +59,25 @@ fn drawable(mesh: &Mesh, geometry: &Geometry) {
             let named = (corner.diffuse.is_some(), corner.specular.is_some());
             assert_eq!(named, (part.diffuse, part.specular));
             assert_eq!(corner.texture.len(), part.layers.len());
+        }
+    }
+}
+
+/// Draws the scene from a place, in perspective and not.
+fn draws(scene: &Scene<'_>, viewpoint: Viewpoint) {
+    let mut shot = Shot::new([24, 16], viewpoint);
+    for perspective in [true, false] {
+        shot.perspective = perspective;
+        let mut budget = Budget::of(1 << 24, 1 << 22).drawing(1 << 22);
+        match scene.draw(&shot, &mut budget) {
+            Ok(picture) => {
+                assert_eq!(picture.size, shot.size);
+                assert_eq!(picture.pixels.len(), 24 * 16);
+                for (node, _) in &picture.lost {
+                    assert!(scene.nodes.find(node).is_some());
+                }
+            }
+            Err(why) => assert!(matches!(why, Refused::TooLarge | Refused::TooLong)),
         }
     }
 }
@@ -110,4 +135,16 @@ fuzz_target!(|data: &[u8]| {
             }
         }
     }
+
+    // From the first of its own views, and from beside the origin of its world.
+    let own = instances.places.iter().find(|place| {
+        let node = scene.nodes.at(place.node).map(|(_, node)| &node.content);
+        matches!(node, Some(Content::View { .. }))
+    });
+    if let Some(own) = own {
+        draws(&scene, Viewpoint::of_node(&own.to_world));
+    }
+    let beside = [0.25, -4.0, 0.5];
+    let [side, up, forward] = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+    draws(&scene, Viewpoint::new(side, up, forward, beside));
 });

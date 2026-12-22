@@ -1,8 +1,9 @@
-//! What decoding may cost.
+//! What decoding and drawing may cost.
 //!
 //! A number a context has learnt to expect takes next to no bits, so the size
 //! of a file bounds neither how much its compressed parts declare nor how long
-//! they take to read. A [`Budget`] bounds both.
+//! they take to read. Nor does it bound how often a picture's samples are gone
+//! over by what is drawn on them. A [`Budget`] bounds all three.
 
 use crate::scene::Refused;
 
@@ -47,15 +48,36 @@ pub const MAX_DECODED_BYTES: u64 = 256 << 20;
 /// The zeros are [`MAX_DECODED_BYTES`]'s, and so are the tests.
 pub const MAX_DECODE_STEPS: u64 = 1 << 28;
 
-/// What decoding may still cost.
+/// The most samples that drawing under one [`Budget`] may take: one for each
+/// sample of each pixel that a face is laid on or that is shown, and one for
+/// each corner and each face gone past.
+///
+/// What would pass the cap is refused, [`Refused::TooLong`], and with it the
+/// picture.
+///
+/// | | Samples |
+/// | --- | --- |
+/// | The most any fixture in this repository takes: a floor on ninety pixels by sixty | 139 112 |
+/// | A million triangles that lie three deep on a sheet of A4 at 300 dots an inch | about 560 000 000 |
+/// | A 200-page comic archive | 0 |
+/// | A dense fixed document | 0 |
+/// | A 300-page reflowable book | 0 |
+/// | **This cap** | **4 294 967 296** |
+///
+/// The zeros are [`MAX_DECODED_BYTES`]'s, and the test that fires it lowers the
+/// budget too.
+pub const MAX_DRAWN_SAMPLES: u64 = 1 << 32;
+
+/// What decoding and drawing may still cost.
 ///
 /// One is for whatever is held at once: the mesh or the motion somebody asked
 /// for, or all that one picture shows. Something refused gives back the bytes it
-/// had taken, since nothing of it is kept, and its steps are spent.
+/// had taken, since nothing of it is kept, and its steps and samples are spent.
 #[derive(Clone, Debug)]
 pub struct Budget {
     bytes: u64,
     steps: u64,
+    samples: u64,
 }
 
 impl Default for Budget {
@@ -65,8 +87,8 @@ impl Default for Budget {
 }
 
 impl Budget {
-    /// As much as there may be: [`MAX_DECODED_BYTES`] and
-    /// [`MAX_DECODE_STEPS`].
+    /// As much as there may be: [`MAX_DECODED_BYTES`], [`MAX_DECODE_STEPS`] and
+    /// [`MAX_DRAWN_SAMPLES`].
     pub fn new() -> Budget {
         Budget::of(MAX_DECODED_BYTES, MAX_DECODE_STEPS)
     }
@@ -76,7 +98,15 @@ impl Budget {
         Budget {
             bytes: bytes.min(MAX_DECODED_BYTES),
             steps: steps.min(MAX_DECODE_STEPS),
+            samples: MAX_DRAWN_SAMPLES,
         }
+    }
+
+    /// The same budget with so many samples to draw, and not past their cap.
+    #[must_use]
+    pub fn drawing(mut self, samples: u64) -> Budget {
+        self.samples = samples.min(MAX_DRAWN_SAMPLES);
+        self
     }
 
     /// Decodes one thing.
@@ -95,6 +125,12 @@ impl Budget {
     /// How many bytes are left.
     pub(crate) fn bytes(&self) -> u64 {
         self.bytes
+    }
+
+    /// How many samples are left.
+    #[cfg(test)]
+    pub(crate) fn samples(&self) -> u64 {
+        self.samples
     }
 
     /// Gives back what was taken since there were so many bytes left, but for
@@ -117,6 +153,12 @@ impl Budget {
     /// Takes steps.
     pub(crate) fn step(&mut self, steps: u64) -> Result<(), Refused> {
         self.steps = self.steps.checked_sub(steps).ok_or(Refused::TooLong)?;
+        Ok(())
+    }
+
+    /// Takes samples.
+    pub(crate) fn sample(&mut self, samples: u64) -> Result<(), Refused> {
+        self.samples = self.samples.checked_sub(samples).ok_or(Refused::TooLong)?;
         Ok(())
     }
 }

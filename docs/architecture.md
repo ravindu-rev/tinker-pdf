@@ -243,7 +243,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-math` | pinned transcendentals, and the earth's datums and map projections worked out with them, `no_std` | [determinism](features/determinism.md), [design/geospatial.md](design/geospatial.md) | `coordinate_system` |
 | `tinker-pdf-pool` | the engine's thread pool: `Parallelism`, `Executor`, index-ordered `map` and `waves`, serial on the caller where no thread starts | [design/parallelism.md](design/parallelism.md) | — (no untrusted input) |
 | `tinker-pdf-barcode` | barcode symbologies: the postal codes whose posts publish them freely, and the Reed-Solomon coding the symbologies share | [design/barcodes.md](design/barcodes.md) | — (no untrusted input) |
-| `tinker-pdf-3d` | 3D artwork: a Universal 3D file read into one scene, where each node stands in the world, its meshes, points and lines decoded to any resolution, and its motions | [design/3d.md](design/3d.md) | `u3d` |
+| `tinker-pdf-3d` | 3D artwork: a Universal 3D file read into one scene, where each node stands in the world, its meshes, points and lines decoded to any resolution, its motions, and views of it drawn | [design/3d.md](design/3d.md) | `u3d` |
 | `tinker-pdf-zip` | ZIP reader | [cbz](features/cbz.md) | `zip_archive` |
 | `tinker-pdf-archive` | the containers that are not ZIP: tar, 7z, RAR | [cbz](features/cbz.md), [design/comic-archives.md](design/comic-archives.md) | `tar`, `sevenz`, `rar`, `bzip2`, `ppmd`, `zstd` |
 | `tinker-pdf-xml` | XML pull parser; WHATWG HTML tokenizer and tree builder; the Encoding Standard's single-byte decoders and its legacy encoders | [xps](features/xps.md), [opening](features/opening.md) | `xml`, `html` |

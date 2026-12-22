@@ -9,6 +9,7 @@ use tinker_pdf::three_d::{
 };
 use tinker_pdf::{Document, ObjRef};
 
+#[path = "../../tinker-pdf-3d/tests/support/mod.rs"]
 mod artwork_support;
 use artwork_support::{cube, group, model, moved, paint, view, HERE};
 

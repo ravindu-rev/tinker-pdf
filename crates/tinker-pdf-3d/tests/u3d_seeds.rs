@@ -12,11 +12,14 @@
 //! | `crowded` | a scene with more places in the world than are listed |
 //! | `spoilt` | a scene a motion or a shape of which cannot be decoded |
 //! | `short` | a scene a shape of which ends before the file says it does |
+//! | `seen` | a whole scene, something of which is in a picture taken of it |
 //! | any other | a whole scene, all of it decoded |
+//!
+//! A picture is drawn of every scene, and has all its models but those.
 
 use std::path::Path;
 
-use tinker_pdf_3d::{Budget, Modifier, Scene};
+use tinker_pdf_3d::{Budget, Modifier, Scene, Shot, Viewpoint};
 
 #[test]
 fn every_seed_does_what_its_name_says() {
@@ -65,6 +68,21 @@ fn every_seed_does_what_its_name_says() {
             }
         }
         assert_eq!(of("spoilt"), !decoded, "{name}");
+
+        let [side, up, forward] = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+        let shot = Shot::new(
+            [24, 16],
+            Viewpoint::new(side, up, forward, [0.25, -4.0, 0.5]),
+        );
+        let picture = scene.draw(&shot, &mut Budget::new());
+        let picture = picture.unwrap_or_else(|why| panic!("{name}: {why}"));
+        assert_eq!(picture.cut, of("crowded"), "{name}");
+        assert!(
+            picture.lost.is_empty() || of("spoilt") || of("short"),
+            "{name}"
+        );
+        let shows = picture.pixels.iter().any(|pixel| *pixel != [u16::MAX; 3]);
+        assert!(shows || !of("seen"), "{name}");
     }
     assert!(seeds > 15, "{seeds} seeds");
 }

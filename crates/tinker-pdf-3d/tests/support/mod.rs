@@ -1,6 +1,6 @@
-//! Files of Universal 3D for the tests of 3D annotations, written field by field
-//! from the syntax tables of ECMA-363's clause 9 and not by anything of the
-//! reader's.
+//! Files of Universal 3D for the tests of what is drawn of one and of 3D
+//! annotations, written field by field from the syntax tables of ECMA-363's
+//! clause 9 and not by anything of the reader's.
 //!
 //! They are in the mode without compression (9.4.1.2), where a number that a
 //! table has compressed is written as it is.
@@ -91,9 +91,14 @@ pub fn group(name: impl AsRef<[u8]>, parents: &[(&str, Matrix)]) -> Vec<u8> {
 
 /// 9.5.2: a node that shows a model, both sides of its faces.
 pub fn model(name: &str, parents: &[(&str, Matrix)], resource: &str) -> Vec<u8> {
+    model_from(name, parents, resource, 3)
+}
+
+/// The same, of these sides: the front is 1, the back 2, and both together 3.
+pub fn model_from(name: &str, parents: &[(&str, Matrix)], resource: &str, sides: u32) -> Vec<u8> {
     let mut data = Data::default();
     data.string(name).parents(parents);
-    data.string(resource).words(&[3]).block(0xFFFF_FF22)
+    data.string(resource).words(&[sides]).block(0xFFFF_FF22)
 }
 
 /// 9.5.4: a node to see from, sixty degrees wide.
@@ -110,18 +115,57 @@ pub fn view(name: &str, parents: &[(&str, Matrix)]) -> Vec<u8> {
 /// 9.8.3 and 9.8.4: a shader and its material, both of this name, which the
 /// lights light in this colour, with nothing shining and nothing seen through.
 pub fn paint(name: &str, colour: [f32; 3]) -> [Vec<u8>; 2] {
-    let mut shader = Data::default();
-    // Lit; the alpha test passes, though it is not asked for; laid over by its
-    // alpha; in the first pass; and without a texture.
-    shader.string(name).words(&[1]).floats(&[0.0]);
-    shader.words(&[0x617, 0x606, 1, 0, 0]).string(name);
-    let mut material = Data::default();
-    // Every one of its six properties counts: ambient, diffuse, specular,
-    // emissive, reflectivity and opacity.
-    material.string(name).words(&[0x3F]);
-    material.floats(&colour).floats(&colour).floats(&[0.0; 6]);
-    material.floats(&[0.0, 1.0]);
-    [shader.block(0xFFFF_FF53), material.block(0xFFFF_FF54)]
+    Paint::new(name, colour).blocks()
+}
+
+/// A shader and its material, both of one name.
+pub struct Paint<'p> {
+    pub name: &'p str,
+    /// Whether lights light it.
+    pub lit: bool,
+    /// Whether the colours of a mesh's corners stand for the material's.
+    pub by_corner: bool,
+    pub ambient: [f32; 3],
+    pub diffuse: [f32; 3],
+    pub specular: [f32; 3],
+    pub emissive: [f32; 3],
+    pub reflectivity: f32,
+    pub opacity: f32,
+}
+
+impl<'p> Paint<'p> {
+    /// What the lights light in this colour, with nothing shining and nothing
+    /// seen through.
+    pub fn new(name: &'p str, colour: [f32; 3]) -> Paint<'p> {
+        Paint {
+            name,
+            lit: true,
+            by_corner: false,
+            ambient: colour,
+            diffuse: colour,
+            specular: [0.0; 3],
+            emissive: [0.0; 3],
+            reflectivity: 0.0,
+            opacity: 1.0,
+        }
+    }
+
+    pub fn blocks(&self) -> [Vec<u8>; 2] {
+        let mut shader = Data::default();
+        let flags = u32::from(self.lit) | u32::from(self.by_corner) << 2;
+        // The alpha test passes, though it is not asked for; laid over by its
+        // alpha; in the first pass; and without a texture.
+        shader.string(self.name).words(&[flags]).floats(&[0.0]);
+        shader.words(&[0x617, 0x606, 1, 0, 0]).string(self.name);
+        let mut material = Data::default();
+        // Every one of its six properties counts.
+        material.string(self.name).words(&[0x3F]);
+        for colour in [self.ambient, self.diffuse, self.specular, self.emissive] {
+            material.floats(&colour);
+        }
+        material.floats(&[self.reflectivity, self.opacity]);
+        [shader.block(0xFFFF_FF53), material.block(0xFFFF_FF54)]
+    }
 }
 
 /// 9.7.5: what draws each part of a mesh, for a model's node or its resource.
@@ -152,6 +196,9 @@ pub struct Mesh<'m> {
     pub name: &'m str,
     pub positions: Vec<[f32; 3]>,
     pub normals: Vec<[f32; 3]>,
+    /// The colour the corners at each position have, or nothing where they have
+    /// none.
+    pub colours: Vec<[f32; 4]>,
     /// The corners of each face, against the clock from outside it, with the
     /// place of its normal and the part it is of.
     pub faces: Vec<([u32; 3], u32, u32)>,
@@ -165,14 +212,16 @@ impl Mesh<'_> {
     pub fn blocks(&self) -> Vec<Vec<u8>> {
         let counts = [&self.positions, &self.normals].map(|list| list.len() as u32);
         let [positions, normals] = counts;
+        let colours = self.colours.len() as u32;
+        let coloured = u32::from(colours > 0);
         let faces = self.faces.len() as u32;
 
         let mut data = Data::default();
-        // A normal at each corner, and neither colours nor textures.
+        // A normal at each corner, and no textures.
         data.string(self.name).words(&[0, 0, faces, positions]);
-        data.words(&[normals, 0, 0, 0, self.parts.len() as u32]);
+        data.words(&[normals, colours, 0, 0, self.parts.len() as u32]);
         for part in 0..self.parts.len() as u32 {
-            data.words(&[0, 0, part]);
+            data.words(&[coloured, 0, part]);
         }
         // All of it at every resolution, and the three factors of quality.
         data.words(&[positions, positions, 1000, 1000, 1000]);
@@ -182,14 +231,20 @@ impl Mesh<'_> {
         let shading = shading(self.name, 1, self.parts);
 
         data.string(self.name).words(&[0, faces, positions]);
-        data.words(&[normals, 0, 0, 0]);
+        data.words(&[normals, colours, 0, 0]);
         for place in self.positions.iter().chain(&self.normals) {
             data.floats(place);
+        }
+        for colour in &self.colours {
+            data.floats(colour);
         }
         for (corners, normal, part) in &self.faces {
             data.words(&[*part]);
             for corner in corners {
                 data.words(&[*corner, *normal]);
+                if coloured == 1 {
+                    data.words(&[*corner]);
+                }
             }
         }
         vec![
@@ -229,6 +284,7 @@ pub fn cube<'m>(name: &'m str, side: f32, parts: &'m [&'m [&'m str]]) -> Mesh<'m
         name,
         positions: (0..8).map(|c| [at(0, c), at(1, c), at(2, c)]).collect(),
         normals,
+        colours: Vec::new(),
         faces,
         parts,
     }

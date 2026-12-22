@@ -1,5 +1,12 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
+//! *Amended, 3D artwork drawn (AN-11b.2).* **One more row,
+//! `MAX_DRAWN_SAMPLES`**, what one picture of a scene may take, in samples:
+//! the size of a scene does not bound how often its faces go over the pixels of
+//! a picture. Past the cap the picture is refused by name. The firing test
+//! lowers the budget to one sample fewer than a picture takes; the `fixtures` is
+//! the picture of the crate's tests that takes the most.
+//!
 //! *Amended, 3D artwork (AN-11a.2, AN-11a.3).* **Three more rows.** `MAX_INSTANCES` is
 //! the places a scene's nodes are listed at: a node stands once for each way to
 //! it from the world, so forty nodes that each hang from the one before twice
@@ -737,7 +744,9 @@ use tinker_pdf::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACH
 use tinker_pdf::{
     MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION, MAX_PATTERN_STATES,
 };
-use tinker_pdf_3d::{KeyFrame, MAX_DECODED_BYTES, MAX_DECODE_STEPS, MAX_INSTANCES};
+use tinker_pdf_3d::{
+    KeyFrame, MAX_DECODED_BYTES, MAX_DECODE_STEPS, MAX_DRAWN_SAMPLES, MAX_INSTANCES,
+};
 use tinker_pdf_color::icc::{
     MAX_CALC_DEPTH, MAX_CALC_OPERATIONS, MAX_CALC_STACK, MAX_CALC_TEMPORARIES, MAX_CALC_WORK,
     MAX_CLUT_ENTRIES, MAX_ICC_BYTES, MAX_ICC_TAGS, MAX_MPE_ELEMENTS, MAX_NAMED_COLOURS,
@@ -908,12 +917,13 @@ const TEXT_INDEX_FUZZY: &str = include_str!("../src/text_index/fuzzy.rs");
 const TEXT_MODEL: &str = include_str!("../src/text_model.rs");
 const TEXT_MODEL_TESTS: &str = include_str!("text_model.rs");
 /// 3D artwork: the ceiling on a scene's places beside the scene and the two on
-/// decoding beside the budget that holds them, fired by the scene's tests and
-/// the reader's.
+/// decoding and the one on drawing beside the budget that holds them, fired by
+/// the scene's tests, the reader's and the pictures'.
 const THREE_D_SCENE: &str = include_str!("../../tinker-pdf-3d/src/scene.rs");
 const THREE_D_BUDGET: &str = include_str!("../../tinker-pdf-3d/src/budget.rs");
 const THREE_D_TESTS: &str = include_str!("../../tinker-pdf-3d/src/u3d/tests.rs");
 const THREE_D_MESH_TESTS: &str = include_str!("../../tinker-pdf-3d/src/clod/tests.rs");
+const THREE_D_PICTURE_TESTS: &str = include_str!("../../tinker-pdf-3d/src/raster/tests.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
 const FUZZ_LIMITS: &str = include_str!("../../../fuzz/limits.tsv");
 const FUZZ_ASCII_FILTERS: &str = include_str!("../../../fuzz/fuzz_targets/ascii_filters.rs");
@@ -3720,6 +3730,20 @@ fn ledger() -> Vec<Bound> {
             declared_in: THREE_D_BUDGET,
             fires_in: ("a_mesh_stops_at_its_ceilings", THREE_D_MESH_TESTS),
         },
+        Bound {
+            name: "MAX_DRAWN_SAMPLES",
+            cap: u128::from(MAX_DRAWN_SAMPLES),
+            published: "4 294 967 296",
+            fixtures: 139_112,
+            comic: 0,
+            document: 0,
+            book: 0,
+            reachable: 1 << 45,
+            reachable_because: "a picture of 2^25 pixels, sixteen samples each, all of which each \
+                                of 2^16 triangles goes over",
+            declared_in: THREE_D_BUDGET,
+            fires_in: ("a_picture_stops_at_its_ceilings", THREE_D_PICTURE_TESTS),
+        },
     ]
 }
 
@@ -3828,8 +3852,9 @@ fn segment_size() -> u128 {
 /// and the tables written out add `MAX_TABLE_SLOTS`, and those inside one
 /// another `MAX_TABLE_DEPTH`; and page objects add `MAX_OBJECT_BYTES` and
 /// `MAX_REPLACED_BYTES`; and 3D artwork adds `MAX_INSTANCES`,
-/// `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`. All **one hundred** are
-/// here, and a bound added without a row fails this.
+/// `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`, and pictures of it
+/// `MAX_DRAWN_SAMPLES`. All **one hundred and one** are here, and a bound added
+/// without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -3936,6 +3961,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_INSTANCES",
             "MAX_DECODED_BYTES",
             "MAX_DECODE_STEPS",
+            "MAX_DRAWN_SAMPLES",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4041,7 +4067,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 100, "the ledger is one hundred rows");
+    assert_eq!(measured, 101, "the ledger is one hundred and one rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4073,7 +4099,11 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 100, "the ledger is one hundred rows");
+    assert_eq!(
+        ledger().len(),
+        101,
+        "the ledger is one hundred and one rows"
+    );
 }
 
 /// **And the yardstick is not a number somebody made up.**
@@ -4398,6 +4428,7 @@ fn every_bound_names_a_test_that_exists() {
         THREE_D_SCENE,
         THREE_D_TESTS,
         THREE_D_MESH_TESTS,
+        THREE_D_PICTURE_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),
@@ -5936,8 +5967,18 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                     1,
                     "the meshes, the tracks and the weights decoded under the target's own budget",
                 ),
+                buffer(
+                    Value(1 << 24),
+                    1,
+                    1,
+                    "a picture, its samples and the meshes in it, under the target's own budget \
+                     for one",
+                ),
             ],
-            vec![(FUZZ_U3D, "Budget::of(1 << 26, 1 << 24)")],
+            vec![
+                (FUZZ_U3D, "Budget::of(1 << 26, 1 << 24)"),
+                (FUZZ_U3D, "Budget::of(1 << 24, 1 << 22).drawing(1 << 22)"),
+            ],
         ),
         written(
             "webp",

@@ -158,10 +158,9 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-11b.2 | build | The pipeline: a view's camera, vertex transform, clipping and triangle rasterisation with a depth buffer. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: an analytic cube under a stated camera renders to the projection computed in the test. | AN-11b.1, AN-11a.3 |
-| AN-11b.3 | build | Render modes: solid, wireframe, transparent, illustration and the rest 13.6.4.4 names. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: each mode's analytic scene renders as the test computes. | AN-11b.2 |
-| AN-11b.4 | build | Lighting schemes as 13.6.4.5 lists them. | `crates/tinker-pdf-3d/src/lighting.rs` (new) | Unit tests: each scheme's shading of an analytic scene equals the test's computation. | AN-11b.2 |
-| AN-11b.5 | build | Cross-sections and node visibility. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: a cut cube and a hidden node render as computed. | AN-11b.3 |
+| AN-11b.3 | build | Render modes: solid, wireframe, transparent, illustration and the rest 13.6.4.4 names. | `crates/tinker-pdf-3d/src/raster.rs` | Unit tests: each mode's analytic scene renders as the test computes. | AN-11b.2 |
+| AN-11b.4 | build | Lighting schemes as 13.6.4.5 lists them. | `crates/tinker-pdf-3d/src/lighting.rs` | Unit tests: each scheme's shading of an analytic scene equals the test's computation. | AN-11b.2 |
+| AN-11b.5 | build | Cross-sections and node visibility. | `crates/tinker-pdf-3d/src/raster.rs` | Unit tests: a cut cube and a hidden node render as computed. | AN-11b.3 |
 | AN-11b.6 | build | A 3D annotation's view drawn into its rectangle when the page renders, and a determinism fingerprint of one. | `crates/tinker-pdf/src/three_d.rs`, `crates/tinker-pdf/tests/three_d.rs`, `crates/tinker-pdf/tests/determinism.rs` | `views_draw_into_the_page`: the page's pixels in the rectangle equal the scene's render; the fingerprint holds on every K-07 target. | AN-11a.5a, AN-11b.4, AN-11b.5, K-07 |
 
 ## AN-11c — The 3D scripting API
