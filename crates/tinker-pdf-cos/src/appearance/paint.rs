@@ -20,7 +20,12 @@ pub(super) fn number(out: &mut Vec<u8>, value: f64) {
     let value = if value.is_finite() { value } else { 0.0 };
     let text = format!("{value:.4}");
     let trimmed = text.trim_end_matches('0').trim_end_matches('.');
-    let trimmed = if trimmed.is_empty() { "0" } else { trimmed };
+    // What rounds to nothing has no sign.
+    let trimmed = if matches!(trimmed, "" | "-0") {
+        "0"
+    } else {
+        trimmed
+    };
     out.extend_from_slice(trimmed.as_bytes());
     if !trimmed.contains('.') && value.abs() > f64::from(i32::MAX) {
         out.extend_from_slice(b".0");

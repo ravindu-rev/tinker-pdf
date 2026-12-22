@@ -362,14 +362,21 @@ band, and inside the box whose corners are on a rounded one's arcs.
 
 ## A line's caption
 
-`/Cap true` shows `/Contents` along the line, in the line's colour, nine units
-high where no `/DA` says otherwise. It reads from left to right whichever way
-the line was drawn, and straight up on an upright one. `/CP /Inline`, the
-default, centres it on the line's middle and breaks the line around it by a
-quarter of its size each side; `/Top` stands its last line a quarter of its size
-above the line. A caption longer than the line has room for is on top of it.
-`/CO` moves it from there, along the line and across it. Several lines are
-stacked and centred.
+`/Cap true` shows `/Contents` along the line proper, at the size and in the
+colour the annotation's `/DA` says, or nine units high and in the line's colour
+where it has none. It reads from left to right whichever way the line was drawn,
+and up an upright one. Its lines are the text's own, each centred over the next,
+less the blank ones before the first and after the last.
+
+`/CP /Inline`, the default, has them centred on the line's middle — a single
+line's capitals, 0.72 of its size high, half above the line and half below — and
+the line is not drawn behind them, nor for a quarter of the size to each side.
+`/Top` stands the last baseline a quarter of the size above the line's edge, and
+the line is whole. A caption with no room in the line, being with those quarters
+as long as what the line's endings leave of it, is on top of it too. `/CO` moves
+the caption, to the right and up as it reads. The line is broken where the
+caption is then: an end of the line that the caption covers is not drawn, and a
+caption that is off the line leaves it whole.
 
 ## A caret's paragraph symbol
 

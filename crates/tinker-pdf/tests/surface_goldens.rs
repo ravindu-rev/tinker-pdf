@@ -150,6 +150,15 @@ const SURFACES: &[Surface] = &[
         },
     },
     Surface {
+        name: "caption-looks",
+        clause: "ISO 32000-2 12.5.6.7 Table 178; annotation-looks.md, A line's caption",
+        golden: Kind::Raster {
+            draw: caption_looks,
+            // About half of what the page paints, 1 512 pixels.
+            least_ink: 750,
+        },
+    },
+    Surface {
         name: "visible-signature",
         clause: "ISO 32000-1 12.7.4.5, 12.5.5",
         golden: Kind::Raster {
@@ -243,6 +252,7 @@ const UNREVIEWED: &[&str] = &[
     "poster-looks",
     "cloud-looks",
     "border-looks",
+    "caption-looks",
     "visible-signature",
     "epub-page",
     "html-page",
@@ -637,6 +647,32 @@ fn border_looks() -> Bitmap {
     .map(|entries| format!("<< /Type /Annot {entries} >>"));
     let name = "border looks";
     drawn(name, &annotated(name, (149.0, 110.0), &[], &annotations))
+}
+
+/// Lines with captions. From the top: one in its line between two arrowheads, one
+/// on top of its line, two lines of text in a line that rises, and a dimension with
+/// its leader lines and a caption moved to the right; and up the left side one in a
+/// line that is upright.
+fn caption_looks() -> Bitmap {
+    let line = |entries: &str| {
+        format!(
+            "<< /Type /Annot /Subtype /Line /Rect [0 0 130 90] /Cap true \
+             /BS << /W 1 >> {entries} >>"
+        )
+    };
+    let annotations = [
+        "/L [22 80 124 80] /Contents (Edge) /DA (/Cv 9 Tf 0.6 0.1 0.1 rg) /C [0.6 0.1 0.1] \
+         /IC [0.6 0.1 0.1] /LE [/ClosedArrow /ClosedArrow]",
+        "/L [124 62 22 62] /Contents (On top) /CP /Top /DA (/Cv 9 Tf 0.1 0.2 0.6 rg) \
+         /C [0.1 0.2 0.6] /LE [/Butt /Butt]",
+        "/L [22 32 124 52] /Contents (Two\nlines) /DA (/Cv 7 Tf 0 0.4 0.2 rg) /C [0 0.4 0.2]",
+        "/L [24 6 120 6] /LL -14 /LLE 4 /LLO 2 /Contents (96) /CO [12 0] \
+         /DA (/Cv 9 Tf 0 g) /C [0.3 0.3 0.3] /LE [/OpenArrow /OpenArrow]",
+        "/L [9 86 9 4] /Contents (Upright) /DA (/Cv 8 Tf 0.4 0.1 0.5 rg) /C [0.4 0.1 0.5]",
+    ]
+    .map(line);
+    let name = "caption looks";
+    drawn(name, &annotated(name, (130.0, 90.0), &[], &annotations))
 }
 
 /// [`surface_support::visible_signature`]'s page, rendered with its widget.

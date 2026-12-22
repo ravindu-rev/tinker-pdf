@@ -43,7 +43,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-05.1 | build | Line captions (`/Cap`, placed by `/CP` and `/CO`) and leaders (`/LL`, `/LLE`, `/LLO`) drawn. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/line_captions.rs` (new), `docs/features/editing.md` | `line_captions.rs` (new) `captions_and_leaders_place_as_computed`: the caption's position and the leaders' geometry equal what the test computes from the entries; the caption's look is a golden family awaiting H-66. | K-08.2 |
 | AN-05.2 | build | A caret's paragraph symbol (`/Sy /P`) drawn. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/line_captions.rs` (new) | `the_carets_paragraph_symbol_is_drawn`: the ¶ is drawn in the caret's box as a golden awaiting H-66, or, if H-12 refuses it, the refusal is recorded. | H-12, K-08.2 |
 
 ## AN-06 — Annotation editing, complete

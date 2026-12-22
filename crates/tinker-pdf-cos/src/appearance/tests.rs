@@ -2028,6 +2028,11 @@ fn synthesis_never_panics_whatever_the_numbers() {
             );
         }
         dict.insert(doc.intern(b"Repeat"), Object::Bool(take % 2 == 0));
+        dict.insert(doc.intern(b"Cap"), Object::Bool(take % 3 != 0));
+        dict.insert(doc.intern(b"CP"), name([&b"Inline"[..], b"Top"][take % 2]));
+        if take > 3 {
+            dict.insert(doc.intern(b"CO"), array(14, 2));
+        }
         dict.insert(doc.intern(b"MN"), name(NAMES[take]));
         // What a poster is drawn from: an image, an icon and how it is fitted,
         // a view and its box.

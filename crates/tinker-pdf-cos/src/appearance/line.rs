@@ -5,12 +5,14 @@ use crate::object::{Dict, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 
+use super::caption::Caption;
 use super::cloud::Cloud;
 use super::entries::{
     border_width, color_of, number_of, numbers_in, numbers_of, points_of, stroke_color_of,
     Malformed,
 };
 use super::paint::{circle, op, set_up, unit, Paint, Point};
+use super::Look;
 
 /// `tan 30°`, the half-angle of an arrowhead, written out so that drawing one
 /// calls no transcendental function (ruling 4).
@@ -65,6 +67,23 @@ impl Ending {
                 | Ending::RClosedArrow
         )
     }
+
+    /// How far back along its line from the point the ending goes, `half` being
+    /// half of its size.
+    fn depth(self, half: f64) -> f64 {
+        match self {
+            Ending::Square | Ending::Circle | Ending::Diamond => half,
+            Ending::OpenArrow | Ending::ClosedArrow => 2.0 * half,
+            Ending::Slash => half * COS_60,
+            Ending::None | Ending::Butt | Ending::ROpenArrow | Ending::RClosedArrow => 0.0,
+        }
+    }
+}
+
+/// Half of an ending's size: three times its line's width, and never less than
+/// three units.
+fn half_of(paint: &Paint) -> f64 {
+    3.0 * paint.width.max(1.0)
 }
 
 /// `/LE` (Tables 175 and 178): the endings at the first and the last point,
@@ -120,7 +139,7 @@ pub(super) fn ending(
         (_, false) if paint.strokes() => b"S\n",
         (_, false) => return,
     };
-    let half = 3.0 * paint.width.max(1.0);
+    let half = half_of(paint);
     let (ux, uy) = out_dir;
     // The normal, a quarter turn counter-clockwise of the outward direction.
     let (nx, ny) = (-uy, ux);
@@ -192,12 +211,12 @@ pub(super) fn ending(
 /// clockwise of the line's direction when positive — and the line proper is
 /// drawn between their far ends, `/LLE` short of where they stop; with no
 /// leader lines, `/LLO` — the gap before they begin — has nothing to offset,
-/// and the line proper is `/L`. `/Cap`'s caption is not drawn: text needs a
-/// font the dictionary does not name.
+/// and the line proper is `/L`. `/Cap`'s caption is in the line proper, which is
+/// not drawn behind it, or on top of it.
 ///
 /// `/L` must be four finite numbers, and `/LLE` and `/LLO` at least zero
 /// (Table 175); anything else declines the line ([`Malformed`]).
-pub(super) fn line(doc: &dyn Resolve, annotation: &Dict, out: &mut Vec<u8>) -> Option<()> {
+pub(super) fn line(doc: &dyn Resolve, annotation: &Dict, look: &mut Look) -> Option<()> {
     let points = numbers_of(doc, annotation, b"L").ok()??;
     let &[x1, y1, x2, y2] = points.as_slice() else {
         return None;
@@ -210,7 +229,8 @@ pub(super) fn line(doc: &dyn Resolve, annotation: &Dict, out: &mut Vec<u8>) -> O
     };
     let (first, last) = endings_of(doc, annotation).ok()?;
     let fills_an_end = paint.fill.is_some() && (first.is_closed() || last.is_closed());
-    if !paint.strokes() && !fills_an_end {
+    let caption = Caption::of(doc, annotation, paint.stroke).ok()?;
+    if !paint.strokes() && !fills_an_end && caption.is_none() {
         return None;
     }
 
@@ -233,6 +253,14 @@ pub(super) fn line(doc: &dyn Resolve, annotation: &Dict, out: &mut Vec<u8>) -> O
         (x2 + cx * reach, y2 + cy * reach),
     );
 
+    let length = ((p2.0 - p1.0) * (p2.0 - p1.0) + (p2.1 - p1.1) * (p2.1 - p1.1)).sqrt();
+    let half = half_of(&paint);
+    let ends = first.depth(half) + last.depth(half);
+    let caption = caption
+        .as_ref()
+        .map(|caption| caption.on(p1, along, length, paint.width, ends));
+
+    let out = &mut look.out;
     let dashed = set_up(doc, annotation, &paint, out)?;
     if paint.strokes() {
         if leader != 0.0 {
@@ -242,8 +270,11 @@ pub(super) fn line(doc: &dyn Resolve, annotation: &Dict, out: &mut Vec<u8>) -> O
                 op(out, &[x + cx * far, y + cy * far], b"l");
             }
         }
-        op(out, &[p1.0, p1.1], b"m");
-        op(out, &[p2.0, p2.1], b"l");
+        let gap = caption.as_ref().and_then(|caption| caption.gap);
+        for (from, to) in outside(gap, (p1, p2), along, length) {
+            op(out, &[from.0, from.1], b"m");
+            op(out, &[to.0, to.1], b"l");
+        }
         out.extend_from_slice(b"S\n");
     }
     // The endings are drawn solid whatever the line is: a dashed arrowhead
@@ -253,7 +284,30 @@ pub(super) fn line(doc: &dyn Resolve, annotation: &Dict, out: &mut Vec<u8>) -> O
     }
     ending(out, first, p1, (-along.0, -along.1), along, &paint);
     ending(out, last, p2, along, along, &paint);
+    if let Some(caption) = caption {
+        caption.write(look);
+    }
     Some(())
+}
+
+/// What is left of a line, `length` long in the direction `along`, outside a gap
+/// given by how far from its start it begins and ends: all of it where there is
+/// none or it is off the line's ends.
+fn outside(
+    gap: Option<(f64, f64)>,
+    (start, end): (Point, Point),
+    along: Point,
+    length: f64,
+) -> impl Iterator<Item = (Point, Point)> {
+    let at = |far: f64| (start.0 + far * along.0, start.1 + far * along.1);
+    let (before, after) = match gap {
+        Some((from, to)) if from < length && to > 0.0 => (
+            (from > 0.0).then(|| (start, at(from))),
+            (to < length).then(|| (at(to), end)),
+        ),
+        _ => (Some((start, end)), None),
+    };
+    before.into_iter().chain(after)
 }
 
 /// The direction a path leaves `from` by: towards the first of `rest` that

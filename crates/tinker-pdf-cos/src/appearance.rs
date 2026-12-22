@@ -47,7 +47,9 @@
 //! - `PrinterMark` (12.5.6.20), a stated look: the mark `/MN` names, in the
 //!   `All` colorant or in process colours.
 //! - `Projection` (ISO 32000-2 12.5.6.24), a stated look: its icon.
-//! - `Line` (12.5.6.7): `/L`, Table 176's endings, Figure 60's leader lines.
+//! - `Line` (12.5.6.7): `/L`, Table 176's endings, Figure 60's leader lines, and
+//!   the caption `/Cap` asks for, a stated look: `/Contents` in the line or on
+//!   top of it.
 //! - `Square` and `Circle` (12.5.6.8) read `/RD` too.
 //! - `Polygon` and `PolyLine` (12.5.6.9): `/Vertices`, closed and filled for
 //!   a polygon, open with a line's endings for a polyline.
@@ -90,6 +92,7 @@ use crate::resolve::Resolve;
 use crate::write::StreamData;
 
 mod border;
+mod caption;
 mod caret;
 mod cloud;
 mod entries;
@@ -290,7 +293,7 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Stre
         b"FileAttachment" => icons::attachment(doc, annotation, rect, out)?,
         b"Sound" => icons::sound(doc, annotation, rect, out)?,
         b"Stamp" => stamp::stamp(doc, annotation, rect, out)?,
-        b"Line" => line::line(doc, annotation, out)?,
+        b"Line" => line::line(doc, annotation, &mut look)?,
         b"Polygon" => line::polygon(doc, annotation, rect, out, true)?,
         b"PolyLine" => line::polygon(doc, annotation, rect, out, false)?,
         b"Ink" => line::ink(doc, annotation, out)?,

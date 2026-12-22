@@ -18,7 +18,7 @@ pub(super) const RISE: f64 = 0.85;
 /// How far one baseline is below the last, in sizes.
 pub(super) const LEADING: f64 = 1.15;
 /// How far below the last baseline a line's descenders reach, in sizes.
-const FALL: f64 = 0.25;
+pub(super) const FALL: f64 = 0.25;
 /// How high a capital stands, in sizes: what centres one line in a bar.
 pub(super) const CAPITAL: f64 = 0.72;
 
@@ -418,6 +418,21 @@ pub(super) fn size_for(
 /// with none, no line of it shows anything.
 pub(super) fn has_words(text: &str) -> bool {
     text.chars().any(|c| c != ' ' && !is_line_break(c))
+}
+
+/// `text`'s own lines without the spaces at their ends, from the first that has
+/// words to the last: a blank line at the head or the foot would push the others
+/// off the middle of what they are centred on.
+pub(super) fn block_of(text: &str) -> Vec<&str> {
+    let mut lines: Vec<&str> = paragraphs(text)
+        .map(|line| line.trim_matches(' '))
+        .collect();
+    while lines.last().is_some_and(|line| line.is_empty()) {
+        lines.pop();
+    }
+    let blank = lines.iter().take_while(|line| line.is_empty()).count();
+    lines.drain(..blank);
+    lines
 }
 
 /// Breaks text into the lines a box `width` wide holds (12.7.3.3's multiline

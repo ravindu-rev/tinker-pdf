@@ -7,7 +7,7 @@ use crate::resolve::Resolve;
 
 use super::entries::{color_or, text_in};
 use super::paint::op;
-use super::text::{height_of, paragraphs, style_of, Quadding, Setting};
+use super::text::{block_of, height_of, style_of, Quadding, Setting};
 use super::Look;
 
 /// The ink of a watermark without a `/C`: a light grey.
@@ -31,15 +31,7 @@ pub(super) fn watermark(
     if !face.draws(&text) {
         return None;
     }
-    let mut lines: Vec<&str> = paragraphs(&text)
-        .map(|line| line.trim_matches(' '))
-        .collect();
-    // A blank line at the head or the foot would push the words off the middle.
-    let blank = lines.iter().take_while(|line| line.is_empty()).count();
-    lines.drain(..blank);
-    while lines.last().is_some_and(|line| line.is_empty()) {
-        lines.pop();
-    }
+    let lines = block_of(&text);
 
     // The lines' rectangle at a size of one, and the diagonal's direction.
     let (wide, high) = (
