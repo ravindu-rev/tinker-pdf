@@ -461,14 +461,24 @@ fn expected(node: &BoxNode, out: &mut String) {
 }
 
 /// [`expected`] of a formula: its tokens' characters, in the order they are
-/// written. A token holds what `text-transform` made of them, which is folded
-/// back here as it is on the page.
+/// written, and before what a radical covers its sign. A token holds what
+/// `text-transform` made of them, which is folded back here as it is on the
+/// page.
 fn expected_of(element: &MathNode, out: &mut String) {
     if let MathElement::Token { text, .. } | MathElement::Operator(Operator { text, .. }) =
         element.element()
     {
         let drawn = text.chars().filter(|c| !c.is_whitespace());
         out.extend(drawn.map(|c| c.to_ascii_lowercase()));
+    }
+    // An `mroot` that is not a base and an index is a row (MathML Core 3.3.3).
+    let radical = match element.element() {
+        MathElement::SquareRoot => true,
+        MathElement::Root => element.children().len() == 2,
+        _ => false,
+    };
+    if radical {
+        out.push('\u{221a}');
     }
     for child in element.children() {
         match child {

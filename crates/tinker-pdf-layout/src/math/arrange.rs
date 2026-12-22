@@ -12,6 +12,9 @@
 //! margin box. An offset the specification gives from the inline-start edge is
 //! turned round where the element reads right to left (3.1.1).
 
+mod notation;
+mod scripts;
+
 use std::rc::Rc;
 
 use tinker_pdf_css::property::{
@@ -24,7 +27,9 @@ use super::{
     Operator, Padding,
 };
 use crate::flow::InlineBox;
-use crate::metrics::{FaceMeasures, FontRequest, MathConstants, MathInk, MathMetrics, Metrics};
+use crate::metrics::{
+    FaceMeasures, FontRequest, MathConstants, MathInk, MathMetrics, Metrics, StretchAxis,
+};
 use crate::position::{relative_offset, Containing};
 use crate::style::{clamp_size, consume, max_length, min_length, Consumed};
 use crate::text;
@@ -68,7 +73,7 @@ pub(crate) struct Formula {
     pub width: f64,
     pub ascent: f64,
     pub descent: f64,
-    /// What it draws as text, in document order, stamped from one.
+    /// Its characters and its rules, in document order, stamped from one.
     pub runs: Vec<TextRun>,
     /// The boxes the flow laid out for it, stamped among the runs.
     pub boxes: Vec<InlineBox>,
@@ -90,6 +95,8 @@ struct Size {
     ink_descent: f64,
     /// The italic correction, nought where there is none.
     italic: f64,
+    /// The top accent attachment, from the inline-start edge.
+    accent: Option<f64>,
 }
 
 impl Size {
@@ -106,12 +113,17 @@ impl Size {
     }
 }
 
-/// An embellished operator's properties (3.2.4.2), in CSS pixels at its core's
-/// own size.
+/// An embellished operator's properties (3.2.4.2), lengths in CSS pixels at its
+/// core's own size.
 #[derive(Clone, Copy, Debug)]
 struct Properties {
+    stretchy: bool,
+    largeop: bool,
+    movablelimits: bool,
     lspace: f64,
     rspace: f64,
+    /// Which way it stretches.
+    axis: StretchAxis,
 }
 
 /// One element's box.
@@ -127,9 +139,11 @@ struct Laid<'n> {
     content: Size,
     /// The margin box's edges to the content box's.
     edges: Edges,
+    /// Whether a content box of a width of its own keeps the middle of its
+    /// content where it is, and not its inline-start edge.
+    centred: bool,
     kids: Vec<Kid<'n>>,
-    /// The text a token draws, from its content box's left edge.
-    text: Option<Text>,
+    ink: Vec<Ink>,
     /// What it is an embellished operator of.
     core: Option<Properties>,
 }
@@ -166,12 +180,23 @@ impl Item<'_> {
     }
 }
 
-/// A token's characters, set as text is.
-struct Text {
-    text: String,
+/// Something an element draws itself, `x` from its content box's left edge and
+/// `y` down from its baseline.
+struct Ink {
     x: f64,
+    y: f64,
     width: f64,
-    drawn: bool,
+    drawn: Drawn,
+}
+
+/// What an [`Ink`] is.
+enum Drawn {
+    /// Characters, set as text is with their baseline at `y`.
+    Text(String),
+    /// The characters of an operator nothing draws, which a reader still has.
+    Unseen(String),
+    /// A rule this tall, its lower edge at `y`.
+    Rule(f64),
 }
 
 /// The distances from a content box's edges to its margin box's.
@@ -207,9 +232,10 @@ impl Edges {
 
     /// The margin box round a content box (3.1.2): the ink edges are the
     /// content's own but where a border is drawn, which is then the ink, and
-    /// the italic correction is carried out by what is on its side.
+    /// the italic correction and the accent's place are carried out by what is
+    /// on their sides.
     fn around(&self, content: Size, rtl: bool) -> Size {
-        let end = self.side(if rtl { LEFT } else { RIGHT });
+        let (start, end) = if rtl { (RIGHT, LEFT) } else { (LEFT, RIGHT) };
         let ink = |ink: f64, whole: f64, at: usize| {
             if self.border[at] > 0.0 {
                 whole + self.padding[at] + self.border[at]
@@ -226,8 +252,9 @@ impl Edges {
             italic: if content.italic == 0.0 {
                 0.0
             } else {
-                content.italic + end
+                content.italic + self.side(end)
             },
+            accent: content.accent.map(|accent| accent + self.side(start)),
         }
     }
 }
@@ -295,6 +322,25 @@ impl Engine<'_> {
             Some(math) => ask(math),
             None => ask(&Plain(metrics)),
         }
+    }
+
+    /// The constants of the face an element is set in, at its size.
+    fn constants(&self, style: &Consumed) -> MathConstants {
+        self.face(|face| face.constants(&style.font()))
+    }
+
+    /// The box of a character's own glyph.
+    fn glyph(&self, c: char, style: &Consumed) -> Size {
+        let text = c.encode_utf8(&mut [0; 4]).to_owned();
+        let font = style.font();
+        self.face(|face| {
+            let ink = face.ink(&text, &font);
+            Size {
+                italic: ink.italic,
+                accent: ink.accent,
+                ..Size::plain(face.width(&text, &font), ink.ascent, ink.descent)
+            }
+        })
     }
 
     /// One element and everything in it.
@@ -369,8 +415,9 @@ impl Engine<'_> {
             style,
             size: Size::default(),
             content: Size::default(),
+            centred: false,
             kids,
-            text: None,
+            ink: Vec::new(),
             core,
         };
         self.settle(&mut laid);
@@ -380,15 +427,32 @@ impl Engine<'_> {
     /// Arranges an element from its children's boxes.
     fn settle(&mut self, laid: &mut Laid<'_>) {
         let node = laid.node;
-        let content = match &node.element {
-            MathElement::Token { text, .. } | MathElement::Operator(Operator { text, .. }) => {
+        laid.centred = node.element == MathElement::Math && node.style.display == Display::Math;
+        let content = match (&node.element, laid.kids.len()) {
+            (MathElement::Token { text, .. } | MathElement::Operator(Operator { text, .. }), _) => {
                 self.token(laid, text)
             }
-            MathElement::Space(space) => blank(space, laid.style.font_size),
-            MathElement::Padded(padding) => {
+            (MathElement::Space(space), _) => blank(space, laid.style.font_size),
+            (MathElement::Padded(padding), _) => {
                 let inner = row(laid);
                 padded(laid, padding, inner)
             }
+            (MathElement::Fraction { thickness }, 2) => self.fraction(laid, *thickness),
+            (MathElement::SquareRoot | MathElement::Root, _) => match node.sign() {
+                Some(sign) => self.radical(laid, sign),
+                None => row(laid),
+            },
+            (MathElement::Sub, 2) => self.scripts(laid, Some(1), None),
+            (MathElement::Super, 2) => self.scripts(laid, None, Some(1)),
+            (MathElement::SubSuper, 3) => self.scripts(laid, Some(1), Some(2)),
+            (MathElement::Under { accent }, 2) => self.limits(laid, Some((1, *accent)), None),
+            (MathElement::Over { accent }, 2) => self.limits(laid, None, Some((1, *accent))),
+            (MathElement::UnderOver { under, over }, 3) => {
+                self.limits(laid, Some((1, *under)), Some((2, *over)))
+            }
+            (MathElement::MultiScripts, _) if scripts::are_paired(laid) => self.multiscripts(laid),
+            // A row, and an element with another number of children than its
+            // notation has, which 3.3.2, 3.3.3 and 3.4 each lay out as one.
             _ => row(laid),
         };
         laid.content = if laid.whole {
@@ -408,13 +472,14 @@ impl Engine<'_> {
         if text.is_empty() {
             return Size::default();
         }
+        let ink = |width: f64, drawn: Drawn| Ink {
+            x: 0.0,
+            y: 0.0,
+            width,
+            drawn,
+        };
         if text.chars().all(is_invisible_operator) {
-            laid.text = Some(Text {
-                text: text.to_owned(),
-                x: 0.0,
-                width: 0.0,
-                drawn: false,
-            });
+            laid.ink.push(ink(0.0, Drawn::Unseen(text.to_owned())));
             return Size::default();
         }
         let style = laid.style.clone();
@@ -427,15 +492,15 @@ impl Engine<'_> {
             let ink = self.face(|face| face.ink(text, &style.font()));
             Size {
                 italic: ink.italic,
+                // A glyph's own is from its left.
+                accent: ink.accent.map(|accent| match style.direction {
+                    Direction::Ltr => accent,
+                    Direction::Rtl => width - accent,
+                }),
                 ..Size::plain(width, ink.ascent, ink.descent)
             }
         };
-        laid.text = Some(Text {
-            text: text.to_owned(),
-            x: 0.0,
-            width,
-            drawn: style.visible,
-        });
+        laid.ink.push(ink(width, Drawn::Text(text.to_owned())));
         size
     }
 
@@ -449,7 +514,7 @@ impl Engine<'_> {
             content,
             edges,
             kids,
-            text,
+            ink,
             ..
         } = laid;
         let (dx, dy) = if whole { (0.0, 0.0) } else { moved(&style) };
@@ -457,17 +522,25 @@ impl Engine<'_> {
         if !whole {
             decorate(node, &style, content, &edges, (x, y), out);
         }
-        if let Some(text) = text {
+        for ink in ink {
+            let (text, painted, math) = match ink.drawn {
+                Drawn::Text(text) => (text, true, MathRun::Text),
+                Drawn::Unseen(text) => (text, false, MathRun::Text),
+                Drawn::Rule(height) if ink.width > 0.0 => {
+                    (String::new(), true, MathRun::Rule { height })
+                }
+                Drawn::Rule(_) => continue,
+            };
             out.stamps += 1;
             out.runs.push(TextRun {
-                x: x + text.x,
-                y,
+                x: x + ink.x,
+                y: y + ink.y,
                 paragraph_rtl: Some(style.direction == Direction::Rtl),
-                painted: text.drawn,
+                painted: painted && style.visible,
                 anchor: node.anchor,
                 order: out.stamps,
-                math: Some(MathRun::default()),
-                ..crate::flow::run_of(&style, text.text, text.width)
+                math: Some(math),
+                ..crate::flow::run_of(&style, text, ink.width)
             });
         }
         for kid in kids {
@@ -554,9 +627,7 @@ fn sized(laid: &mut Laid<'_>, content: Size) -> Size {
     }
     let slack = out.width - content.width;
     if slack != 0.0 {
-        let centred =
-            laid.node.element == MathElement::Math && laid.node.style.display == Display::Math;
-        let by = match (centred, style.direction) {
+        let by = match (laid.centred, style.direction) {
             (true, _) => slack / 2.0,
             (false, Direction::Rtl) => slack,
             (false, Direction::Ltr) => 0.0,
@@ -564,11 +635,28 @@ fn sized(laid: &mut Laid<'_>, content: Size) -> Size {
         for kid in &mut laid.kids {
             kid.x += by;
         }
-        if let Some(text) = &mut laid.text {
-            text.x += by;
+        for ink in &mut laid.ink {
+            match (&laid.node.element, &ink.drawn) {
+                // A fraction's bar is as wide as its content box (3.3.2.1).
+                (MathElement::Fraction { .. }, Drawn::Rule(_)) => ink.width = out.width,
+                _ => ink.x += by,
+            }
         }
     }
     out
+}
+
+/// Puts a child of an element whose content is `width` wide at an offset from
+/// its inline-start edge, with its baseline `y` down from the element's.
+fn put(laid: &mut Laid<'_>, at: usize, offset: f64, y: f64, width: f64) {
+    let rtl = laid.style.direction == Direction::Rtl;
+    let kid = &mut laid.kids[at];
+    kid.x = if rtl {
+        width - offset - kid.item.size().width
+    } else {
+        offset
+    };
+    kid.y = y;
 }
 
 /// The greatest ascent and descent among some boxes, by `of`; nought where
@@ -631,6 +719,7 @@ fn row(laid: &mut Laid<'_>) -> Size {
             (Core::Child(at), Some(last)) if at + 1 == laid.kids.len() => last.item.size().italic,
             _ => lean,
         },
+        accent: None,
     }
 }
 
@@ -725,9 +814,18 @@ fn properties(operator: &Operator, form: Form, style: &Consumed) -> Properties {
         let own = f64::from(eighteenths) * em / 18.0;
         stated.map_or(own, |length| length.resolve(em, own))
     };
+    let mut chars = operator.text.chars();
+    let axis = match (chars.next(), chars.next()) {
+        (Some(only), None) => operators::axis(only),
+        _ => StretchAxis::Block,
+    };
     Properties {
+        stretchy: operator.stretchy.unwrap_or(entry.stretchy),
+        largeop: operator.largeop.unwrap_or(entry.largeop),
+        movablelimits: operator.movablelimits.unwrap_or(entry.movablelimits),
         lspace: space(operator.lspace, entry.lspace),
         rspace: space(operator.rspace, entry.rspace),
+        axis,
     }
 }
 

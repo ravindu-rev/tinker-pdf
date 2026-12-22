@@ -574,14 +574,27 @@ impl MathNode {
         &self.children
     }
 
+    /// The sign the element draws before its children, where it is a radical
+    /// (3.3.3): an `msqrt`, or an `mroot` of a base and an index. One of any
+    /// other number of children is a row.
+    pub(crate) fn sign(&self) -> Option<char> {
+        let radical = match self.element {
+            MathElement::SquareRoot => true,
+            MathElement::Root => self.children.len() == 2,
+            _ => false,
+        };
+        radical.then_some('\u{221A}')
+    }
+
     /// Every character of text under this element, in document order, as
-    /// [`BoxNode::source_text`] collects it.
+    /// [`BoxNode::source_text`] collects it: its tokens', and the signs its
+    /// radicals are written for.
     pub(crate) fn collect_text(&self, out: &mut String) {
         match &self.element {
             MathElement::Token { text, .. } | MathElement::Operator(Operator { text, .. }) => {
                 out.push_str(text);
             }
-            _ => {}
+            _ => out.extend(self.sign()),
         }
         for child in &self.children {
             match child {

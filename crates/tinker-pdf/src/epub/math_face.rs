@@ -37,6 +37,12 @@ use super::typeface::{EmbeddedFace, FaceSet};
 /// write, since CSS reads U+0000 as U+FFFD (`css-syntax-3` 3.3).
 const SYMBOL_FAMILY: &str = "\u{0}Symbol";
 
+/// Symbol's radical sign, and where its ink ends, in thousandths of an em: 34
+/// short of its advance (`Symbol.afm`), and where the bar the face has for it,
+/// `radicalex`, takes over. So wide is the sign for the bar MathML draws,
+/// which begins where the sign's box ends.
+const SYMBOL_RADICAL: (&str, f64) = ("\u{221A}", 515.0);
+
 /// Whether a run is one [`dress`] set in Symbol.
 pub(super) fn is_symbol(run: &TextRun) -> bool {
     run.math.is_some()
@@ -214,6 +220,9 @@ impl BookMetrics<'_> {
                 .map(|sum| sum * font.size / 1000.0)
         };
         match stretch.dress {
+            Dress::Symbol if stretch.text == SYMBOL_RADICAL.0 => {
+                SYMBOL_RADICAL.1 * font.size / 1000.0
+            }
             Dress::Symbol => of_face(Standard14::Symbol).unwrap_or(0.0),
             Dress::Like(face) | Dress::Asked(Chosen::Standard(face)) => {
                 // The published advance of every glyph the face has, and
@@ -677,7 +686,9 @@ mod tests {
 
     /// The published boxes and advances, `Times-Italic.afm`'s and
     /// `Symbol.afm`'s: 𝑥 is Times-Italic's `x`, 444 wide with a box from −11
-    /// to 441, and ∈ is Symbol's `element`, 713 wide from 0 to 468.
+    /// to 441, ∈ is Symbol's `element`, 713 wide from 0 to 468, and √ its
+    /// `radical`, whose box ends at 515 and reaches from −38 to 917, unless the
+    /// serif's stand-in is there, which has one.
     #[cfg(not(feature = "fallback-math"))]
     #[test]
     fn a_character_no_face_covers_is_measured_as_its_like() {
@@ -685,12 +696,16 @@ mod tests {
         let metrics = BookMetrics::with(&faces);
         let math: &dyn MathMetrics = &metrics;
         let near = |a: f64, b: f64| (a - b).abs() < 1e-9;
-        for (text, advance, ascent, descent) in [
+        let mut published = vec![
             ("f", 333.0, 683.0, 0.0),
             ("\u{1D465}", 444.0, 441.0, 11.0),
             ("\u{2208}", 713.0, 468.0, 0.0),
             ("\u{1D465}\u{2208}1", 1657.0, 676.0, 11.0),
-        ] {
+        ];
+        if cfg!(not(feature = "bundled-fonts")) {
+            published.push(("\u{221A}", 515.0, 917.0, 38.0));
+        }
+        for (text, advance, ascent, descent) in published {
             assert!(near(math.width(text, &font(1000.0)), advance), "{text}");
             let ink = math.ink(text, &font(1000.0));
             assert!(near(ink.ascent, ascent), "{text}: {ink:?}");

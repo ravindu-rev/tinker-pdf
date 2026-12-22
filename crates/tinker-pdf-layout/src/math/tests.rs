@@ -3,6 +3,8 @@
 //! at eighteen pixels one eighteenth of an em, which the operator dictionary
 //! counts in, is a pixel.
 
+mod notations;
+
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::property::{
     BorderStyle, Color, Direction, Display, Float, Inset, LengthPercentage, MarginValue, Position,
@@ -17,7 +19,12 @@ use crate::{
 
 /// A character is one em wide. A letter's ink is half an em tall and a digit's
 /// seven tenths; `g` and `y` reach a fifth below the baseline; `+` stands from
-/// a tenth of an em to six; an italic letter leans a tenth.
+/// a tenth of an em to six, and an arrow to four; a large operator's reaches
+/// eight tenths up and three down, and a radical's nine and three. An italic
+/// letter leans a tenth, and an integral a fifth.
+///
+/// Its constants are no two alike where a layout could take one for the other,
+/// and each a number of eighteenths of an em.
 struct Face;
 
 impl Metrics for Face {
@@ -43,13 +50,56 @@ impl MathMetrics for Face {
     }
 
     fn constants(&self, font: &FontRequest<'_>) -> MathConstants {
-        MathConstants::fallback(&crate::metrics::FaceMeasures {
-            em: font.size,
-            x_height: font.size * 0.5,
-            rule: font.size * 0.05,
-            subscript_offset: font.size * 0.1,
-            superscript_offset: font.size * 0.4,
-        })
+        let of = |eighteenths: f64| eighteenths * font.size / 18.0;
+        MathConstants {
+            display_operator_min_height: of(24.0),
+            axis_height: of(4.0),
+            accent_base_height: of(10.0),
+            subscript_shift_down: of(3.0),
+            subscript_top_max: of(8.0),
+            subscript_baseline_drop_min: of(2.0),
+            superscript_shift_up: of(7.0),
+            superscript_shift_up_cramped: of(5.0),
+            superscript_bottom_min: of(2.0),
+            superscript_baseline_drop_max: of(6.0),
+            sub_superscript_gap_min: of(3.0),
+            superscript_bottom_max_with_subscript: of(8.0),
+            space_after_script: of(1.0),
+            upper_limit_gap_min: of(2.0),
+            upper_limit_baseline_rise_min: of(3.0),
+            lower_limit_gap_min: of(2.0),
+            lower_limit_baseline_drop_min: of(14.0),
+            stack_top_shift_up: of(8.0),
+            stack_top_display_style_shift_up: of(11.0),
+            stack_bottom_shift_down: of(6.0),
+            stack_bottom_display_style_shift_down: of(9.0),
+            stack_gap_min: of(5.0),
+            stack_display_style_gap_min: of(9.0),
+            stretch_stack_top_shift_up: of(4.0),
+            stretch_stack_bottom_shift_down: of(15.0),
+            stretch_stack_gap_above_min: of(2.5),
+            stretch_stack_gap_below_min: of(1.5),
+            fraction_numerator_shift_up: of(8.0),
+            fraction_numerator_display_style_shift_up: of(12.0),
+            fraction_denominator_shift_down: of(7.0),
+            fraction_denominator_display_style_shift_down: of(10.0),
+            fraction_numerator_gap_min: of(1.0),
+            fraction_num_display_style_gap_min: of(3.0),
+            fraction_rule_thickness: of(1.0),
+            fraction_denominator_gap_min: of(1.5),
+            fraction_denom_display_style_gap_min: of(3.5),
+            overbar_vertical_gap: of(3.0),
+            overbar_extra_ascender: of(1.0),
+            underbar_vertical_gap: of(2.0),
+            underbar_extra_descender: of(1.5),
+            radical_vertical_gap: of(1.0),
+            radical_display_style_vertical_gap: of(2.0),
+            radical_rule_thickness: of(1.0),
+            radical_extra_ascender: of(1.25),
+            radical_kern_before_degree: of(5.0),
+            radical_kern_after_degree: of(-8.0),
+            radical_degree_bottom_raise_percent: 0.6,
+        }
     }
 
     fn ink(&self, text: &str, font: &FontRequest<'_>) -> MathInk {
@@ -57,6 +107,9 @@ impl MathMetrics for Face {
             '0'..='9' => (0.7, 0.0),
             '+' => (0.6, -0.1),
             'g' | 'y' => (0.5, 0.2),
+            '\u{2192}' => (0.4, -0.1),
+            '\u{2211}' | '\u{222B}' => (0.8, 0.3),
+            '\u{221A}' => (0.9, 0.3),
             _ => (0.5, 0.0),
         };
         let mut out = MathInk {
@@ -69,8 +122,13 @@ impl MathMetrics for Face {
             out.descent = out.descent.max(descent * font.size);
         }
         let mut chars = text.chars();
-        if let (Some('\u{1D434}'..='\u{1D467}'), None) = (chars.next(), chars.next()) {
-            out.italic = 0.1 * font.size;
+        if let (Some(only), None) = (chars.next(), chars.next()) {
+            (out.italic, out.accent) = match only {
+                '\u{1D434}'..='\u{1D467}' => (0.1 * font.size, None),
+                '\u{222B}' => (0.2 * font.size, None),
+                '\u{302}' => (0.0, Some(5.0 * font.size / 18.0)),
+                _ => (0.0, None),
+            };
         }
         out
     }

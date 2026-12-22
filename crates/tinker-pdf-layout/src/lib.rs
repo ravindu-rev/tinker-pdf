@@ -500,7 +500,8 @@ pub struct Page {
     /// [`ReplacedFragment::height`].
     pub replaced: Vec<ReplacedFragment>,
     /// Text, in **reading order**, which is what makes text conservation a
-    /// comparison rather than a search.
+    /// comparison rather than a search; and among it, each a run of no text,
+    /// the rules a formula draws ([`MathRun::Rule`]).
     pub runs: Vec<TextRun>,
     /// The overflow clips on this page, `css-overflow-3` §3.1: one per
     /// fragment of a box whose `overflow` clips **and whose content reached
@@ -851,8 +852,8 @@ pub struct TextRun {
     /// it is holding; a caller that wants the order the words were written in
     /// has this.
     pub order: usize,
-    /// Set on a run a formula ([`Content::Math`]) drew: one of its tokens,
-    /// which its layout has placed by itself. `None` for all other text.
+    /// Set on a run a formula ([`Content::Math`]) drew, which its layout has
+    /// placed by itself, and saying what it is. `None` for all other text.
     ///
     /// A caller that orders a line's runs by UAX #9 leaves this one where it
     /// is: it is no part of a paragraph ([`TextRun::paragraph`] is nought), and
@@ -861,9 +862,19 @@ pub struct TextRun {
     pub math: Option<MathRun>,
 }
 
-/// What a run drawn by a formula says of itself ([`TextRun::math`]).
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct MathRun {}
+/// What a run drawn by a formula is ([`TextRun::math`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum MathRun {
+    /// Characters, a token's or a radical's sign, set as text is.
+    Text,
+    /// A rule, in the run's colour: the bar of a fraction, the one over what a
+    /// radical covers. The run has no text, and [`TextRun::width`] is the
+    /// rule's, [`TextRun::x`] its left edge and [`TextRun::y`] its lower one.
+    Rule {
+        /// How far it reaches above its lower edge, in CSS pixels.
+        height: f64,
+    },
+}
 
 /// One explicit level an inline box opens round its content
 /// (`css-writing-modes-3` §2.2): the bidi formatting character its

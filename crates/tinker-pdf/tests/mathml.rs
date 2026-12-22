@@ -15,17 +15,18 @@ mod mathml_support;
 use std::collections::BTreeMap;
 
 use mathml_support::face::{data_url, Glyph, MathFace};
+use mathml_support::formulas;
 use tinker_pdf::epub::ocf::Encryption;
 use tinker_pdf::epub::paint::BookMetrics;
 use tinker_pdf::epub::read::{read_dom, Context, Resources, Unavailable, UA_STYLESHEET};
 use tinker_pdf::epub::{typeface, xhtml, Limits};
-use tinker_pdf::Document;
+use tinker_pdf::{Document, ItemKind, StructKid, VectorOptions, VectorScope};
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::media::MediaContext;
 use tinker_pdf_css::parser::parse as css_parse;
 use tinker_pdf_css::property::MathScale;
 use tinker_pdf_css::{Budget as CssBudget, NoImports};
-use tinker_pdf_layout::{layout, Options, Page, TextRun};
+use tinker_pdf_layout::{layout, MathRun, Options, Page, TextRun};
 
 /// The size every formula here is set at, in CSS pixels, and with a thousand
 /// units to an em the pixels of a unit.
@@ -87,16 +88,37 @@ impl Laid {
         }
     }
 
-    /// The runs of the element `id`: each one's text, its left edge and how
-    /// far its baseline is above the formula's.
+    /// What the element `id` draws itself.
+    #[track_caller]
+    fn drawn(&self, id: &str) -> impl Iterator<Item = &TextRun> + '_ {
+        let anchor = *self.ids.get(id).unwrap_or_else(|| panic!("no #{id}"));
+        let own = move |run: &&TextRun| run.anchor == Some(anchor);
+        self.page.runs.iter().filter(own)
+    }
+
+    /// The rules the element `id` draws.
+    #[track_caller]
+    fn rules(&self, id: &str) -> Vec<Box> {
+        self.drawn(id)
+            .filter_map(|run| match run.math {
+                Some(MathRun::Rule { height }) => Some(Box {
+                    x: run.x - self.origin.0,
+                    width: run.width,
+                    ascent: self.origin.1 - run.y + height,
+                    descent: run.y - self.origin.1,
+                }),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The runs of text of the element `id`: each one's text, its left edge
+    /// and how far its baseline is above the formula's.
     #[track_caller]
     fn runs(&self, id: &str) -> Vec<(&str, f64, f64)> {
-        let anchor = self.ids.get(id).unwrap_or_else(|| panic!("no #{id}"));
-        self.page
-            .runs
-            .iter()
-            .filter(|run| run.anchor == Some(*anchor))
-            .map(|run: &TextRun| {
+        self.drawn(id)
+            .filter(|run| run.math == Some(MathRun::Text))
+            .map(|run| {
                 (
                     run.text.as_str(),
                     run.x - self.origin.0,
@@ -436,4 +458,598 @@ fn a_documents_own_face_scales_its_scripts() {
         .map(|name| 30.0 * face.constant(name) / 100.0);
     assert!((own[1] - expected[0]).abs() < 1e-3, "{own:?}");
     assert!((own[2] - expected[1]).abs() < 1e-3, "{own:?}");
+}
+
+/// A token's box with its left edge at `x` and its baseline `up` from the
+/// formula's.
+fn placed(token: Box, x: f64, up: f64) -> Box {
+    Box {
+        x,
+        width: token.width,
+        ascent: token.ascent + up,
+        descent: token.descent - up,
+    }
+}
+
+/// 3.3.2 and 3.3.3: a fraction's parts and its bar, and a radical's sign, bar
+/// and index, in a formula in a line and in a displayed one.
+#[test]
+fn fractions_and_radicals_are_placed_by_the_constants() {
+    let face = MathFace::committed();
+    let c = |name: &str| face.constant(name) * UNIT;
+    let axis = c("axisHeight");
+    let script = face.constant("scriptPercentScaleDown") / 100.0;
+    let script_script = face.constant("scriptScriptPercentScaleDown") / 100.0;
+    for display in [false, true] {
+        let math = if display { "displaystyle=\"true\"" } else { "" };
+        let pick = |compact: &str, normal: &str| c(if display { normal } else { compact });
+
+        // In a line a fraction's parts are set as scripts are.
+        let unit = if display { UNIT } else { UNIT * script };
+        let under = token(&[face.glyph('1'), face.glyph('2')], 0.0, unit);
+        let deep = Box {
+            x: 0.0,
+            width: 30.0,
+            ascent: 4.0,
+            descent: 40.0,
+        };
+        for (numerator, over) in [
+            (
+                "<mi id=\"over\" mathvariant=\"normal\">g</mi>",
+                token(&[face.glyph('g')], 0.0, unit),
+            ),
+            (
+                "<mspace id=\"over\" width=\"30px\" height=\"4px\" depth=\"40px\"/>",
+                deep,
+            ),
+        ] {
+            let own = c("fractionRuleThickness");
+            for (stated, bar) in [
+                ("", own),
+                ("linethickness=\"250%\"", 2.5 * own),
+                ("linethickness=\"9px\"", 9.0),
+                ("linethickness=\"0\"", 0.0),
+            ] {
+                let what = format!("{numerator} over 12, displayed {display}, {stated}");
+                let shown = formula(
+                    &face,
+                    math,
+                    &format!(
+                        "<mfrac id=\"f\" {stated}>{numerator}<mn id=\"under\">12</mn></mfrac>"
+                    ),
+                );
+                let (up, down) = if bar > 0.0 {
+                    // 3.3.2.1.
+                    let up = pick(
+                        "fractionNumeratorShiftUp",
+                        "fractionNumeratorDisplayStyleShiftUp",
+                    );
+                    let gap = pick("fractionNumeratorGapMin", "fractionNumDisplayStyleGapMin");
+                    let up = up.max(axis + bar / 2.0 + gap + over.descent);
+                    let down = pick(
+                        "fractionDenominatorShiftDown",
+                        "fractionDenominatorDisplayStyleShiftDown",
+                    );
+                    let gap = pick(
+                        "fractionDenominatorGapMin",
+                        "fractionDenomDisplayStyleGapMin",
+                    );
+                    (up, down.max(bar / 2.0 + gap + under.ascent - axis))
+                } else {
+                    // 3.3.2.2.
+                    let up = pick("stackTopShiftUp", "stackTopDisplayStyleShiftUp");
+                    let down = pick("stackBottomShiftDown", "stackBottomDisplayStyleShiftDown");
+                    let gap = (down - under.ascent) + (up - over.descent);
+                    let least = pick("stackGapMin", "stackDisplayStyleGapMin");
+                    let short = (least - gap).max(0.0);
+                    (up + short / 2.0, down + short - short / 2.0)
+                };
+                let width = over.width.max(under.width);
+                // A pixel of padding on each side (3.3.2).
+                let left = |part: Box| 1.0 + (width - part.width) / 2.0;
+                assert_box(shown.at("over"), placed(over, left(over), up), &what);
+                assert_box(shown.at("under"), placed(under, left(under), -down), &what);
+                let line = Box {
+                    x: 1.0,
+                    width,
+                    ascent: axis + bar / 2.0,
+                    descent: bar / 2.0 - axis,
+                };
+                let mut whole = Box {
+                    x: 0.0,
+                    width: width + 2.0,
+                    ascent: (up + over.ascent).max(under.ascent - down),
+                    descent: (over.descent - up).max(down + under.descent).max(0.0),
+                };
+                if bar > 0.0 {
+                    whole.ascent = whole.ascent.max(line.ascent);
+                    whole.descent = whole.descent.max(line.descent);
+                    assert_eq!(shown.rules("f").len(), 1, "{what}");
+                    assert_box(shown.rules("f")[0], line, &what);
+                } else {
+                    assert_eq!(shown.rules("f"), [], "{what}");
+                }
+                assert_box(shown.at("f"), whole, &what);
+            }
+        }
+
+        // 3.3.3.2: the sign's own glyph is tall enough for an `x`.
+        let glyph = face.glyph('\u{1D465}');
+        let x = token(&[glyph], 0.0, UNIT);
+        let sign = face.glyph('\u{221A}');
+        let tall = (sign.top - sign.bottom) * UNIT;
+        let bar = c("radicalRuleThickness");
+        let extra = c("radicalExtraAscender");
+        let gap = pick("radicalVerticalGap", "radicalDisplayStyleVerticalGap");
+        assert!(bar + gap + x.ascent + x.descent < tall);
+        let ascent = x.ascent + gap + bar + extra;
+        let descent = x.descent.max(tall + extra - ascent);
+        // The bar's upper edge, and the sign's.
+        let top = ascent - extra;
+        let radical = |shown: &Laid, at: f64, width: f64, what: &str| {
+            let after = at + sign.advance * UNIT;
+            assert_box(shown.at("x"), placed(x, after, 0.0), what);
+            let runs = shown.runs("r");
+            assert_eq!(runs.len(), 1, "{what}");
+            let (text, left, up) = runs[0];
+            assert_eq!(text, "\u{221A}", "{what}");
+            assert!(
+                near(left, at) && near(up, top - sign.top * UNIT),
+                "{what}: {left} {up}"
+            );
+            assert_eq!(shown.rules("r").len(), 1, "{what}");
+            assert_box(
+                shown.rules("r")[0],
+                Box {
+                    x: after,
+                    width,
+                    ascent: top,
+                    descent: bar - top,
+                },
+                what,
+            );
+        };
+        let shown = formula(&face, math, "<msqrt id=\"r\"><mi id=\"x\">x</mi></msqrt>");
+        // Its base is a row, which clears the lean of the letter it ends in.
+        let width = x.width + glyph.italic * UNIT;
+        radical(&shown, 0.0, width, "msqrt");
+        let whole = Box {
+            x: 0.0,
+            width: sign.advance * UNIT + width,
+            ascent,
+            descent,
+        };
+        assert_box(shown.at("r"), whole, "msqrt");
+
+        // 3.3.3.3: the index, two levels down.
+        let shown = formula(
+            &face,
+            math,
+            "<mroot id=\"r\"><mi id=\"x\">x</mi><mn id=\"index\">3</mn></mroot>",
+        );
+        let index = token(&[face.glyph('3')], 0.0, UNIT * script_script);
+        let before = c("radicalKernBeforeDegree").max(0.0);
+        let after = c("radicalKernAfterDegree").max(-index.width);
+        let percent = face.constant("radicalDegreeBottomRaisePercent") / 100.0;
+        // Its foot, so far up from the radical's.
+        let raised = percent * (ascent + descent) - descent + index.descent;
+        let at = before + index.width + after;
+        radical(&shown, at, x.width, "mroot");
+        assert_box(shown.at("index"), placed(index, before, raised), "index");
+        let whole = Box {
+            x: 0.0,
+            width: at + sign.advance * UNIT + x.width,
+            ascent: ascent.max(raised + index.ascent),
+            descent: descent.max(index.descent - raised),
+        };
+        assert_box(shown.at("r"), whole, "mroot");
+    }
+}
+
+/// 3.4.1.2 to 3.4.1.4: how far a subscript goes down from its base's baseline
+/// and a superscript up.
+fn shifts(
+    face: &MathFace,
+    base: Box,
+    sub: Option<Box>,
+    sup: Option<Box>,
+    cramped: bool,
+) -> (f64, f64) {
+    let c = |name: &str| face.constant(name) * UNIT;
+    let mut down = sub.map_or(0.0, |sub| {
+        c("subscriptShiftDown")
+            .max(sub.ascent - c("subscriptTopMax"))
+            .max(c("subscriptBaselineDropMin") + base.descent)
+    });
+    let mut up = sup.map_or(0.0, |sup| {
+        let own = if cramped {
+            "superscriptShiftUpCramped"
+        } else {
+            "superscriptShiftUp"
+        };
+        c(own)
+            .max(c("superscriptBottomMin") + sup.descent)
+            .max(base.ascent - c("superscriptBaselineDropMax"))
+    });
+    if let (Some(sub), Some(sup)) = (sub, sup) {
+        let gap = |down: f64, up: f64| (down - sub.ascent) + (up - sup.descent);
+        let least = c("subSuperscriptGapMin");
+        if gap(down, up) < least {
+            let room = c("superscriptBottomMaxWithSubscript") - (up - sup.descent);
+            up += room.min(least - gap(down, up)).max(0.0);
+            down += (least - gap(down, up)).max(0.0);
+        }
+    }
+    (down, up)
+}
+
+/// The box that holds these, from the first one's start to `end`.
+fn holding(parts: &[Box], end: f64) -> Box {
+    let most = |of: fn(&Box) -> f64| parts.iter().map(of).fold(f64::NEG_INFINITY, f64::max);
+    Box {
+        x: 0.0,
+        width: end,
+        ascent: most(|part| part.ascent),
+        descent: most(|part| part.descent),
+    }
+}
+
+/// 3.4: scripts beside a base, under and over one, and before one, in a
+/// formula in a line.
+#[test]
+fn scripts_and_limits_are_placed_by_the_constants() {
+    let face = MathFace::committed();
+    let c = |name: &str| face.constant(name) * UNIT;
+    let space = c("spaceAfterScript");
+    let script = UNIT * face.constant("scriptPercentScaleDown") / 100.0;
+    let slanted = face.glyph('\u{1D453}');
+    let integral = face.glyph('\u{222B}');
+    assert!(slanted.italic > 0.0 && integral.italic > 0.0);
+    let g = token(&[face.glyph('g')], 0.0, script);
+    let one = token(&[face.glyph('1')], 0.0, script);
+    let block = Box {
+        x: 0.0,
+        width: 20.0,
+        ascent: 30.0,
+        descent: 0.0,
+    };
+    let letter = "<mi id=\"base\">f</mi>";
+    let large = "<mo id=\"base\" lspace=\"0px\" rspace=\"0px\">\u{222B}</mo>";
+
+    // 3.4.1: the lean of a letter moves the script over it out, and that of a
+    // large operator the script under it in.
+    for (base, glyph, in_by, out_by) in [
+        (letter, slanted, 0.0, slanted.italic * UNIT),
+        (large, integral, integral.italic * UNIT, 0.0),
+    ] {
+        let at = token(&[glyph], 0.0, UNIT);
+        for (lower, sub) in [
+            ("<mn id=\"sub\">1</mn>", one),
+            // So tall that both have to give way.
+            ("<mspace id=\"sub\" width=\"20px\" height=\"30px\"/>", block),
+        ] {
+            for cramped in [false, true] {
+                let style = if cramped {
+                    "style=\"math-shift: compact\""
+                } else {
+                    ""
+                };
+                let upper = "<mi id=\"sup\" mathvariant=\"normal\">g</mi>";
+                for (name, scripts, sub, sup) in [
+                    ("msub", lower.to_owned(), Some(sub), None),
+                    ("msup", upper.to_owned(), None, Some(g)),
+                    ("msubsup", format!("{lower}{upper}"), Some(sub), Some(g)),
+                ] {
+                    let what = format!("<{name} {style}>{base}{scripts}");
+                    let shown = formula(
+                        &face,
+                        "",
+                        &format!("<{name} id=\"s\" {style}>{base}{scripts}</{name}>"),
+                    );
+                    let (down, up) = shifts(&face, at, sub, sup, cramped);
+                    let mut parts = vec![at];
+                    parts.extend(sub.map(|sub| placed(sub, at.width - in_by, -down)));
+                    parts.extend(sup.map(|sup| placed(sup, at.width + out_by, up)));
+                    let end = parts[1..]
+                        .iter()
+                        .map(|part| part.x + part.width)
+                        .fold(0.0, f64::max);
+                    assert_box(shown.at("base"), at, &what);
+                    let mut scripts = parts[1..].iter();
+                    if sub.is_some() {
+                        assert_box(shown.at("sub"), *scripts.next().expect("one"), &what);
+                    }
+                    if sup.is_some() {
+                        assert_box(shown.at("sup"), *scripts.next().expect("one"), &what);
+                    }
+                    assert_box(shown.at("s"), holding(&parts, end + space), &what);
+                }
+            }
+        }
+    }
+
+    // 3.4.2: under and over a letter, a large operator and an arrow, which is
+    // wider than either script. The metrics hold each where it is.
+    let arrow = face.glyph('\u{2192}');
+    let hat = face.glyph('^');
+    for (kind, base, glyph) in [
+        ("letter", letter, slanted),
+        ("large", large, integral),
+        (
+            "arrow",
+            "<mo id=\"base\" lspace=\"0px\" rspace=\"0px\">\u{2192}</mo>",
+            arrow,
+        ),
+    ] {
+        let at = token(&[glyph], 0.0, UNIT);
+        let half = at.width / 2.0;
+        let lean = if kind == "large" {
+            glyph.italic * UNIT / 2.0
+        } else {
+            0.0
+        };
+        // How far each baseline is from the base's: past its ink by the shift.
+        let (down, room_under) = match kind {
+            "large" => (
+                c("lowerLimitBaselineDropMin").max(c("lowerLimitGapMin") + one.ascent),
+                0.0,
+            ),
+            "arrow" => (
+                c("stretchStackBottomShiftDown").max(c("stretchStackGapAboveMin") + one.ascent),
+                0.0,
+            ),
+            _ => (
+                c("underbarVerticalGap") + one.ascent,
+                c("underbarExtraDescender"),
+            ),
+        };
+        let (up, room_over) = match kind {
+            "large" => (
+                c("upperLimitBaselineRiseMin").max(c("upperLimitGapMin") + g.descent),
+                0.0,
+            ),
+            "arrow" => (
+                c("stretchStackTopShiftUp").max(c("stretchStackGapBelowMin") + g.descent),
+                0.0,
+            ),
+            _ => (
+                c("overbarVerticalGap") + g.descent,
+                c("overbarExtraAscender"),
+            ),
+        };
+        let attach = face.glyph('g').accent * script;
+        let below = placed(one, -one.width / 2.0 - lean, -(at.descent + down));
+        let above = placed(g, lean - attach, at.ascent + up);
+        let lower = "<mn id=\"under\">1</mn>";
+        let upper = "<mi id=\"over\" mathvariant=\"normal\">g</mi>";
+        for (name, scripts, under, over) in [
+            ("munder", lower.to_owned(), true, false),
+            ("mover", upper.to_owned(), false, true),
+            ("munderover", format!("{lower}{upper}"), true, true),
+        ] {
+            let what = format!("{name} of a {kind}");
+            let shown = formula(
+                &face,
+                "",
+                &format!("<{name} id=\"s\">{base}{scripts}</{name}>"),
+            );
+            // About the middle of the base, and then from the first edge.
+            let mut start = -half;
+            let mut end = half;
+            let (mut ascent, mut descent) = (at.ascent, at.descent);
+            for (there, part, over_it, under_it) in [
+                (under, below, 0.0, room_under),
+                (over, above, room_over, 0.0),
+            ] {
+                if there {
+                    start = start.min(part.x);
+                    end = end.max(part.x + part.width);
+                    ascent = ascent.max(part.ascent + over_it);
+                    descent = descent.max(part.descent + under_it);
+                }
+            }
+            let from_start = |part: Box| Box {
+                x: part.x - start,
+                ..part
+            };
+            assert_box(shown.at("base"), placed(at, -half - start, 0.0), &what);
+            if under {
+                assert_box(shown.at("under"), from_start(below), &what);
+            }
+            if over {
+                assert_box(shown.at("over"), from_start(above), &what);
+            }
+            let whole = Box {
+                x: 0.0,
+                width: end - start,
+                ascent,
+                descent,
+            };
+            assert_box(shown.at("s"), whole, &what);
+        }
+    }
+
+    // An accent is not a script smaller, and its foot is as high as the face
+    // lets one be: over a low letter where it was drawn to stand, and on a
+    // tall one.
+    for (letter, glyph) in [("x", '\u{1D465}'), ("f", '\u{1D453}')] {
+        let base = token(&[face.glyph(glyph)], 0.0, UNIT);
+        let accent = token(&[hat], 0.0, UNIT);
+        let foot = base.ascent.max(c("accentBaseHeight"));
+        let shown = formula(
+            &face,
+            "",
+            &format!(
+                "<mover id=\"s\" accent=\"true\"><mi id=\"base\">{letter}</mi>\
+                 <mo id=\"over\" stretchy=\"false\">^</mo></mover>"
+            ),
+        );
+        let left = -hat.accent * UNIT;
+        let start = left.min(-base.width / 2.0);
+        let end = (left + accent.width).max(base.width / 2.0);
+        let base_at = placed(base, -base.width / 2.0 - start, 0.0);
+        let accent_at = placed(accent, left - start, foot + accent.descent);
+        assert_box(shown.at("base"), base_at, letter);
+        assert_box(shown.at("over"), accent_at, letter);
+        let whole = Box {
+            x: 0.0,
+            width: end - start,
+            ascent: base
+                .ascent
+                .max(accent_at.ascent + c("overbarExtraAscender")),
+            descent: base.descent.max(accent_at.descent),
+        };
+        assert_box(shown.at("s"), whole, letter);
+    }
+
+    // 3.4.2.1: in a line the limits of a sum are its scripts.
+    let sum = |name: &str| {
+        formula(
+            &face,
+            "",
+            &format!(
+                "<{name} id=\"s\"><mo id=\"base\">\u{2211}</mo><mn id=\"sub\">1</mn>\
+                 <mn id=\"sup\">2</mn></{name}>"
+            ),
+        )
+    };
+    for id in ["base", "sub", "sup", "s"] {
+        assert_eq!(sum("munderover").at(id), sum("msubsup").at(id), "#{id}");
+    }
+
+    // 3.4.3: a pair before the base, flush with it, and two after it, all at
+    // the shifts of the pair that asks for most.
+    let shown = formula(
+        &face,
+        "",
+        "<mmultiscripts id=\"s\"><mi id=\"base\">f</mi>\
+         <mn id=\"a\">1</mn><mrow></mrow><mrow></mrow><mi id=\"b\" mathvariant=\"normal\">g</mi>\
+         <mprescripts/>\
+         <mn id=\"c\">11</mn><mi id=\"d\" mathvariant=\"normal\">g</mi></mmultiscripts>",
+    );
+    let base = token(&[slanted], 0.0, UNIT);
+    let pair = token(&[face.glyph('1'); 2], 0.0, script);
+    let empty = Box {
+        x: 0.0,
+        width: 0.0,
+        ascent: 0.0,
+        descent: 0.0,
+    };
+    let (mut down, mut up) = (0.0f64, 0.0f64);
+    for (sub, sup) in [(one, empty), (empty, g), (pair, g)] {
+        let own = shifts(&face, base, Some(sub), Some(sup), false);
+        (down, up) = (down.max(own.0), up.max(own.1));
+    }
+    let widest = pair.width.max(g.width);
+    let base_at = space + widest;
+    let after = base_at + base.width;
+    let second = after + one.width + space;
+    let lean = slanted.italic * UNIT;
+    let expected = [
+        ("base", placed(base, base_at, 0.0)),
+        ("a", placed(one, after, -down)),
+        ("b", placed(g, second + lean, up)),
+        ("c", placed(pair, base_at - pair.width, -down)),
+        ("d", placed(g, base_at - g.width, up)),
+    ];
+    for (id, at) in expected {
+        assert_box(shown.at(id), at, id);
+    }
+    // The empty scripts are at those shifts too, and reach nowhere.
+    let parts: Vec<Box> = expected
+        .iter()
+        .map(|(_, at)| *at)
+        .chain([placed(empty, after, up), placed(empty, second, -down)])
+        .collect();
+    let end = second + (lean + g.width) + space;
+    assert_box(shown.at("s"), holding(&parts, end), "mmultiscripts");
+}
+
+/// A bar is drawn in its element's colour, where its element's structure has
+/// it, over the gap the constants leave above it; and a formula that draws
+/// nothing else is a formula still.
+#[test]
+fn a_rule_is_drawn_and_tagged_as_its_elements_own() {
+    let face = MathFace::committed();
+    let html = format!(
+        "<!DOCTYPE html><title>t</title><style>\
+         @font-face {{ font-family: Face; src: url({}) }} math {{ font-family: Face }}\
+         body {{ font-size: {SIZE}px }}</style>\
+         <p><math><mfrac mathcolor=\"#ff0000\"><mn>3</mn><mn>12</mn></mfrac></math></p>\
+         <p><math><mfrac><mspace width=\"10px\"/><mspace width=\"24px\"/></mfrac></math></p>",
+        data_url(&face.sfnt)
+    );
+    let document = Document::open(html.into_bytes()).expect("an HTML document");
+    let page = document.page(0).expect("a page");
+    let shown = page.vector_data(&VectorOptions::default());
+    let fills: Vec<_> = shown
+        .items
+        .iter()
+        .filter(|item| item.kind == ItemKind::Fill)
+        .collect();
+    assert_eq!(fills.len(), 2, "two bars");
+
+    // Where the numerator's baseline is, and so the formula's.
+    let c = |name: &str| face.constant(name) * UNIT;
+    let script = UNIT * face.constant("scriptPercentScaleDown") / 100.0;
+    let over = token(&[face.glyph('3')], 0.0, script);
+    let under = token(&[face.glyph('1'), face.glyph('2')], 0.0, script);
+    let bar = c("fractionRuleThickness");
+    let (axis, gap) = (c("axisHeight"), c("fractionNumeratorGapMin"));
+    let up = c("fractionNumeratorShiftUp").max(axis + bar / 2.0 + gap + over.descent);
+    let text = page.text();
+    let three = text
+        .blocks()
+        .iter()
+        .flat_map(|block| &block.lines)
+        .flat_map(|line| &line.chars)
+        .find(|c| c.text == "3")
+        .expect("the numerator");
+    // Three quarters of a point to a pixel.
+    let points = |pixels: f64| pixels * 0.75;
+    let left = three.origin.0 - points((under.width - over.width) / 2.0);
+    let baseline = three.origin.1 - points(up);
+    let expected = (
+        left,
+        baseline + points(axis - bar / 2.0),
+        left + points(under.width),
+        baseline + points(axis + bar / 2.0),
+    );
+    let found = fills[0].bbox.expect("a box");
+    let same = (found.0 - expected.0).abs() < 1e-3
+        && (found.1 - expected.1).abs() < 1e-3
+        && (found.2 - expected.2).abs() < 1e-3
+        && (found.3 - expected.3).abs() < 1e-3;
+    assert!(same, "found {found:?}, expected {expected:?}");
+    let paint = fills[0].fill.as_ref().expect("a paint");
+    assert_eq!(paint.light, [255, 0, 0]);
+
+    // Each is the content of its `mfrac`, by the sequence it is drawn in.
+    let formulas = formulas(&document);
+    assert_eq!(formulas.len(), 2);
+    for (formula, fill) in formulas.iter().zip(&fills) {
+        let mcid = fill
+            .scopes
+            .iter()
+            .rev()
+            .find_map(|scope| match &shown.scopes[*scope] {
+                VectorScope::Marked { mcid, .. } => *mcid,
+                _ => None,
+            })
+            .expect("marked content");
+        let StructKid::Element(math) = &formula.kids[0] else {
+            panic!("a formula encloses its math: {formula:?}");
+        };
+        let StructKid::Element(fraction) = &math.kids[0] else {
+            panic!("a math holds its fraction: {math:?}");
+        };
+        assert_eq!(fraction.raw_type, "mfrac");
+        assert!(
+            fraction
+                .kids
+                .iter()
+                .any(|kid| matches!(kid, StructKid::Content { mcid: own, .. } if *own == mcid)),
+            "{fraction:?} has no {mcid}"
+        );
+    }
 }

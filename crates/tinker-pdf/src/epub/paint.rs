@@ -133,7 +133,7 @@ use tinker_pdf_layout::metrics::{
 };
 use tinker_pdf_layout::{
     BackgroundLayer, BoxFragment, BoxNode, ClipFragment, Content, Embedding, EmbeddingKind,
-    Page as LayoutPage, ReplacedFragment, TextRun,
+    MathRun, Page as LayoutPage, ReplacedFragment, TextRun,
 };
 use tinker_pdf_shape::bidi::{
     drawn_direction, order_units, reorder, BaseDirection, Level, Paragraph,
@@ -5205,9 +5205,10 @@ pub(crate) fn draw_page_tagged(
     // since it is not the author's content a second time: extraction reads the
     // run once. Every shadow on the page is drawn before any of its text,
     // which is the order §4 gives within an element and an approximation
-    // between two elements whose shadows reach each other's text.
+    // between two elements whose shadows reach each other's text. A formula's
+    // rule is no text, and has none.
     for run in &laid.runs {
-        if !run.painted {
+        if !run.painted || rule_height(run).is_some() {
             continue;
         }
         for (colour, dx, dy) in effects.text_shadows(run.anchor).iter().rev() {
@@ -6784,6 +6785,11 @@ fn draw_run_against(
     let mut refused = 0usize;
 
     set_fill(page, run.color);
+    if let Some(height) = rule_height(run) {
+        let width = run.width * PX_TO_PT;
+        fill(page, frame.x(run.x), baseline, width, height * PX_TO_PT);
+        return refused;
+    }
     if super::math_face::is_symbol(run) {
         draw_symbol(page, run, frame, fonts, size, baseline);
         decorate(page, run, frame, run.x + run.width);
@@ -6833,6 +6839,15 @@ fn draw_run_against(
 
     decorate(page, run, frame, x);
     refused
+}
+
+/// How tall a run is that is a rule of a formula, a fraction's bar or a
+/// radical's, and not text.
+fn rule_height(run: &TextRun) -> Option<f64> {
+    match run.math {
+        Some(MathRun::Rule { height }) => Some(height),
+        Some(MathRun::Text) | None => None,
+    }
 }
 
 /// A formula's run in Symbol, whose every character [`Fonts::note`] gave a
@@ -10310,16 +10325,20 @@ fn decorate(page: &mut PageBuilder, run: &TextRun, frame: &Frame, end_px: f64) {
 /// Padded by a fifth of the font size above the baseline and a tenth below,
 /// which is the box a reader expects to be able to click: a rectangle exactly
 /// on the baseline has no height at all, and `DocumentBuilder::link` refuses
-/// one that encloses no area.
+/// one that encloses no area. A formula's rule covers itself.
 #[must_use]
 pub fn run_rect(run: &TextRun, frame: &Frame) -> (f64, f64, f64, f64) {
     let size = run.font_size * PX_TO_PT;
     let baseline = frame.y(run.y);
+    let (below, above) = match rule_height(run) {
+        Some(height) => (0.0, height * PX_TO_PT),
+        None => (size * 0.25, size * 0.85),
+    };
     (
         frame.x(run.x),
-        baseline - size * 0.25,
+        baseline - below,
         frame.x(run.x) + run.width * PX_TO_PT,
-        baseline + size * 0.85,
+        baseline + above,
     )
 }
 

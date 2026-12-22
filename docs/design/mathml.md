@@ -69,6 +69,7 @@ operators         tinker-pdf-layout  math/operators.rs  the dictionary, B.1's al
 letters           tinker-pdf-layout  math/letters.rs    the italic and the other styles
 the formula       tinker-pdf-layout  math/mod.rs        the elements, a MathNode each
 its layout        tinker-pdf-layout  math/arrange.rs    MathNode in, positioned pieces out
+its notations     tinker-pdf-layout  math/arrange/      fractions and radicals; scripts and limits
 its style         tinker-pdf-css     property.rs        the math properties, computed
 its tree          tinker-pdf         epub/mathml.rs     <math> to MathNode, and its sheet
 its face          tinker-pdf         epub/math_face.rs  the seam's answers
@@ -165,6 +166,8 @@ figures draw or its own notes state:
 | 3.3.6.2, `mpadded`'s `lspace` | named and not used | the inner box's inline offset (figure 16) |
 | 3.4.2.3, 3.4.2.4, a limit's shift | the distance between baselines, from the base's ink edge, but left out of the box's metrics | the metrics contain the script where it is placed |
 | 3.4.2.3, 3.4.2.4, a script that is neither a limit nor on a stretchy base | the shift *is* `UnderbarVerticalGap`, `OverbarVerticalGap` or what `AccentBaseHeight` leaves | that is the gap to the script's nearer edge, as OpenType defines the two gaps, figures 20 and 21 draw them and 3.4.2.4's note measures the third |
+| 3.4.2.4, an overscript's inline offset | half its own inline size back from the base's middle | its top accent attachment back, which the width just above is computed with and 3.1.1 says the attachment is for: half its inline size where it has none |
+| 3.4.2.3, 3.4.2.4, a script on a base that stretches along the line | `StretchStackGapAboveMin` for the one under it, `StretchStackGapBelowMin` for the one over it, which OpenType describes the other way about | as written |
 | 3.3.1.2, a row's italic correction | the last in-flow child's | an operator's own only where the row is that operator, since its scripts are then set by it and its spaces close the row otherwise |
 | 3.4.3.1, `mmultiscripts`'s width | postscripts widen it with the corrections' signs exchanged, and without the last space | the signs they are placed with, the space counted, so one pair is an `msubsup` as the note says |
 | 5.3.1, an assembly's connectors | every part's connectors bound the overlap, the first part's start and the last's end included | the connectors a joint uses |
@@ -229,12 +232,15 @@ height is its ink's and its spacing, and it is centred in its containing block
 cell or an inline block around it aligns by. A block formula is not broken
 across pages, as a replaced block is not.
 
-The flow gets boxes — backgrounds, borders, the fraction bars and the overbars —
-and runs: text, set and drawn as the page's other text is, and glyph runs, for
-the glyphs a face reaches by no character. A glyph run says which character it
-stands for, and a run of several glyphs for one character is drawn within an
+The flow gets boxes, the backgrounds and the borders, and runs
+(`TextRun::math`): text, set and drawn as the page's other text is; rules, the
+bars of fractions and radicals, which are runs of no text with a height, so they
+go wherever the formula's text goes and are its element's own; and glyph runs,
+for the glyphs a face reaches by no character. A glyph run says which character
+it stands for, and a run of several glyphs for one character is drawn within an
 `/ActualText` that says it, so that a page's text has a stretched fence once.
-Tokens are drawn in document order.
+What an element draws itself, a radical's sign and its bar, is drawn before what
+its children do, and tokens in document order.
 
 ### The structure
 
