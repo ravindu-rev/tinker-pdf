@@ -46,6 +46,23 @@ fn asinh(x: f64) -> f64 {
     }
 }
 
+/// The hyperbolic tangent: one, exactly, from where a double tells nothing
+/// nearer.
+fn tanh(x: f64) -> f64 {
+    let size = abs(x);
+    let up = if size > 20.0 {
+        1.0
+    } else {
+        let grown = exp(2.0 * size);
+        (grown - 1.0) / (grown + 1.0)
+    };
+    if x < 0.0 {
+        -up
+    } else {
+        up
+    }
+}
+
 /// The inverse hyperbolic tangent, infinite at -1 and 1 and not a number past
 /// them.
 ///
