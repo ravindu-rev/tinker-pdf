@@ -1273,6 +1273,25 @@ fn collect_pages(objects: &ObjectSet, tree: u32) -> Vec<u32> {
     out
 }
 
+/// The kids of `node`, a node of the page tree, whose array may be an object
+/// of its own (7.3.10), or `None` for a node that has none, which is a page.
+fn kids_of(objects: &ObjectSet, node: &Dict) -> Option<Vec<ObjRef>> {
+    let mut kids = node.get(Name::KIDS)?;
+    for _ in 0..=crate::limits::MAX_RESOLVE_DEPTH {
+        match kids {
+            Object::Array(kids) => {
+                return Some(kids.iter().filter_map(Object::as_objref).collect())
+            }
+            Object::Ref(r) => match objects.get(r.num)? {
+                Written::Object(object) => kids = object,
+                Written::Stream(_) => return None,
+            },
+            _ => return None,
+        }
+    }
+    None
+}
+
 fn walk_pages(
     objects: &ObjectSet,
     node: u32,
@@ -1286,15 +1305,13 @@ fn walk_pages(
     let Some(dict) = dict_of(objects, node) else {
         return;
     };
-    match dict.get(Name::KIDS) {
-        Some(Object::Array(kids)) => {
-            for kid in kids.clone() {
-                if let Object::Ref(r) = kid {
-                    walk_pages(objects, r.num, out, seen, depth + 1);
-                }
+    match kids_of(objects, &dict) {
+        Some(kids) => {
+            for kid in kids {
+                walk_pages(objects, kid.num, out, seen, depth + 1);
             }
         }
-        _ => out.push(node),
+        None => out.push(node),
     }
 }
 
@@ -1312,13 +1329,9 @@ fn page_tree_nodes(objects: &ObjectSet, tree: u32) -> BTreeSet<u32> {
         let Some(dict) = dict_of(objects, node) else {
             continue;
         };
-        if let Some(Object::Array(kids)) = dict.get(Name::KIDS) {
-            for kid in kids.clone() {
-                if let Object::Ref(r) = kid {
-                    if dict_of(objects, r.num).is_some_and(|d| d.get(Name::KIDS).is_some()) {
-                        queue.push(r.num);
-                    }
-                }
+        for kid in kids_of(objects, &dict).unwrap_or_default() {
+            if dict_of(objects, kid.num).is_some_and(|d| kids_of(objects, &d).is_some()) {
+                queue.push(kid.num);
             }
         }
     }
@@ -1723,6 +1736,22 @@ mod tests {
         let mut trailer = Dict::new();
         trailer.insert(Name::ROOT, Object::Ref(ObjRef::new(1, 0)));
         (objects, trailer, names)
+    }
+
+    /// 7.3.10: the kids of a node may be an object of their own, and the pages
+    /// are those they were.
+    #[test]
+    fn a_tree_whose_kids_are_an_object_of_their_own_has_the_same_pages() {
+        let (mut objects, _, _) = a_document(3, false);
+        let pages = collect_pages(&objects, 2);
+        assert_eq!(pages.len(), 3);
+        let mut tree = dict_of(&objects, 2).expect("a page tree");
+        let kids = tree.get(Name::KIDS).cloned().expect("its kids");
+        tree.insert(Name::KIDS, Object::Ref(ObjRef::new(90, 0)));
+        objects.insert(2, Object::Dict(tree));
+        objects.insert(90, kids);
+        assert_eq!(collect_pages(&objects, 2), pages);
+        assert_eq!(page_tree_nodes(&objects, 2), BTreeSet::from([2]));
     }
 
     fn a_built_plan(page_count: usize, second_font: bool) -> Plan {

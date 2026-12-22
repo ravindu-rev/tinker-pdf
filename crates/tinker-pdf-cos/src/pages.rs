@@ -12,6 +12,7 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::store::MutexExt;
 use crate::warn::WarningKind;
 use crate::work::{Counter, Work};
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -245,7 +246,7 @@ impl Inherited {
         Inherited {
             media_box: rect(Name::MEDIA_BOX).or(self.media_box),
             crop_box: rect(doc.crop_box_name()).or(self.crop_box),
-            rotation: dict.get_int(doc.rotate_name()).or(self.rotation),
+            rotation: integer(doc, dict, doc.rotate_name()).or(self.rotation),
             resources,
             own_boxes: [
                 PageBoundary::BleedBox,
@@ -254,6 +255,26 @@ impl Inherited {
             ]
             .map(|boundary| rect(doc.intern(boundary.key()))),
         }
+    }
+}
+
+/// The kids of `node`, a node of the page tree, whose array may be an object
+/// of its own (7.3.10), or `None` for a node that has none, which is a page.
+fn kids_of<'a>(doc: &CosDocument, node: &'a Dict) -> Option<Cow<'a, [Object]>> {
+    match node.get(Name::KIDS)? {
+        Object::Array(kids) => Some(Cow::Borrowed(kids)),
+        other => {
+            let kids = doc.resolve(other);
+            kids.as_array().map(|kids| Cow::Owned(kids.to_vec()))
+        }
+    }
+}
+
+/// The integer `dict` has under `key`, which may be an object of its own.
+fn integer(doc: &CosDocument, dict: &Dict, key: Name) -> Option<i64> {
+    match dict.get(key)? {
+        Object::Int(value) => Some(*value),
+        other => doc.resolve(other).as_int(),
     }
 }
 
@@ -315,7 +336,7 @@ fn build(doc: &CosDocument, work: Option<&Work>) -> Arc<PageIndex> {
         .catalog()
         .and_then(|root| root.get_ref(Name::PAGES))
         .and_then(|tree| doc.get(tree).ok())
-        .and_then(|node| node.as_dict().and_then(|d| d.get_int(Name::COUNT)));
+        .and_then(|node| node.as_dict().and_then(|d| integer(doc, d, Name::COUNT)));
     let index = Arc::new(PageIndex::new(pages));
     if doc.misses() != misses {
         return index;
@@ -501,10 +522,9 @@ fn walk(
 
     let inherited = inherited.extend(dict, doc);
 
-    match dict.get_array(Name::KIDS) {
+    match kids_of(doc, dict) {
         Some(kids) => {
-            let kids: Vec<ObjRef> = kids.iter().filter_map(Object::as_objref).collect();
-            for kid in kids {
+            for kid in kids.iter().filter_map(Object::as_objref) {
                 walk(
                     doc,
                     kid,
@@ -813,20 +833,21 @@ fn descend(doc: &CosDocument, index: u32, work: Option<&Work>) -> Descent {
             return Descent::Lied(node);
         };
         inherited = inherited.extend(dict, doc);
-        let Some(kids) = dict.get_array(Name::KIDS) else {
+        let Some(kids) = kids_of(doc, dict) else {
             // A leaf, which is the page when the index has run down to it.
             return match left {
                 0 => Descent::Found(leaf(node, index, inherited, doc)),
                 _ => Descent::Lied(node),
             };
         };
-        let Some(count) = dict
-            .get_int(Name::COUNT)
-            .and_then(|count| u64::try_from(count).ok())
-        else {
+        let count = |node: &Dict| {
+            let count = integer(doc, node, Name::COUNT);
+            count.and_then(|count| u64::try_from(count).ok())
+        };
+        let Some(holds) = count(dict) else {
             return Descent::Lied(node);
         };
-        if left >= count {
+        if left >= holds {
             // Past the root's count, the walk decides what is there; past an
             // inner node's, its parent counted it wrong.
             return match depth {
@@ -838,21 +859,18 @@ fn descend(doc: &CosDocument, index: u32, work: Option<&Work>) -> Descent {
         let mut entered = None;
         for kid in kids.iter().filter_map(Object::as_objref) {
             let read = read_node(doc, kid, work);
-            let holds = match read.as_deref().and_then(Object::as_dict) {
+            let pages = match read.as_deref().and_then(Object::as_dict) {
                 None => 0,
-                Some(kid_dict) => match kid_dict.get_array(Name::KIDS) {
+                Some(kid_dict) => match kids_of(doc, kid_dict) {
                     None => 1,
-                    Some(_) => match kid_dict
-                        .get_int(Name::COUNT)
-                        .and_then(|count| u64::try_from(count).ok())
-                    {
+                    Some(_) => match count(kid_dict) {
                         Some(count) => count,
                         None => return Descent::Lied(kid),
                     },
                 },
             };
-            let through = passed.saturating_add(holds);
-            if through > count {
+            let through = passed.saturating_add(pages);
+            if through > holds {
                 return Descent::Lied(node);
             }
             if through > left {
@@ -1070,6 +1088,49 @@ mod tests {
         assert_eq!(
             joined.parts,
             [(at(4), Some(0..3)), (at(5), None), (at(6), Some(4..5))]
+        );
+    }
+
+    /// 7.3.10: a node's kids, its count and its turn may each be an object of
+    /// its own, and are read through the reference, by the walk of the whole
+    /// tree and by the descent to one page alike.
+    #[test]
+    fn a_tree_whose_entries_are_objects_of_their_own_is_read_through_them() {
+        let bytes = pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".into(),
+            "<< /Type /Pages /Kids 6 0 R /Count 7 0 R /Rotate 8 0 R \
+             /MediaBox [0 0 100 200] >>"
+                .into(),
+            "<< /Type /Page /Parent 2 0 R >>".into(),
+            "<< /Type /Pages /Parent 2 0 R /Kids 9 0 R /Count 10 0 R >>".into(),
+            "<< /Type /Page /Parent 4 0 R /Rotate 11 0 R >>".into(),
+            "[3 0 R 4 0 R]".into(),
+            "2".into(),
+            "90".into(),
+            "[5 0 R]".into(),
+            "1".into(),
+            "180".into(),
+        ]);
+        let expected = [(3, 90), (5, 180)];
+        let doc = CosDocument::open(bytes.clone()).expect("it opens");
+        let read: Vec<(u32, u16)> = collect(&doc)
+            .iter()
+            .map(|page| (page.reference.num, page.rotation))
+            .collect();
+        assert_eq!(read, expected);
+        for (index, expected) in expected.into_iter().enumerate() {
+            let doc = CosDocument::open(bytes.clone()).expect("it opens");
+            let page = at(&doc, index as u32).expect("the page");
+            assert_eq!((page.reference.num, page.rotation), expected);
+        }
+        let doc = CosDocument::open(bytes).expect("it opens");
+        assert_eq!(count(&doc), 2);
+        let warned = doc.warnings();
+        assert!(
+            !warned
+                .iter()
+                .any(|warning| warning.kind == WarningKind::PageCountMismatch),
+            "{warned:?}"
         );
     }
 

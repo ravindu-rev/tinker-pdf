@@ -2010,13 +2010,15 @@ impl Validator<'_> {
         }
 
         // 7.7.3.2: kids are indirect references, which is what lets a tree be
-        // shared and a page be found twice.
-        let Some(kids) = dict.get_array(Name::KIDS).map(<[Object]>::to_vec) else {
+        // shared and a page be found twice. The array of them may be an object
+        // of its own (7.3.10), and so may the count.
+        let kids = self.doc.resolve_key(&dict, Name::KIDS);
+        let Some(kids) = kids.as_array() else {
             self.report(Some(node), None, DefectKind::KidsMalformed);
             return 0;
         };
         let mut leaves = 0u64;
-        for kid in &kids {
+        for kid in kids {
             match kid.as_objref() {
                 Some(kid) => {
                     leaves +=
@@ -2026,7 +2028,7 @@ impl Validator<'_> {
             }
         }
 
-        if let Some(declared) = dict.get_int(Name::COUNT) {
+        if let Some(declared) = self.doc.resolve_key(&dict, Name::COUNT).as_int() {
             if declared != i64::try_from(leaves).unwrap_or(i64::MAX) {
                 self.report(
                     Some(node),

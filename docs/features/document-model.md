@@ -48,7 +48,8 @@ version is not enforcing one: no feature is gated on it.
 **Page tree.** One walk (7.7.3) builds the whole index: pages in document
 order, each with the four inheritable attributes of 7.7.3.4 — `/Resources`,
 `/MediaBox`, `/CropBox`, `/Rotate` — already resolved, whether written
-inline or by reference. A node without `/Kids` is a leaf whatever its
+inline or by reference, as a node's `/Kids` and `/Count` and a page's array of
+`/Contents` are. A node without `/Kids` is a leaf whatever its
 `/Type` claims, because plenty of files claim nothing. Geometry is
 normalised: corners ordered, `/CropBox` clipped to `/MediaBox` and equal to
 it when absent (7.7.3.3), `/Rotate` reduced to {0, 90, 180, 270} with

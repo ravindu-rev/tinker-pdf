@@ -943,6 +943,44 @@ fn text_in_an_inherited_font_keeps_every_code() {
     );
 }
 
+/// 7.3.10: a page tree whose `/Kids` and `/Count` are objects of their own is
+/// one the strict validator accepts, and every layout this writer has keeps
+/// its pages.
+#[test]
+fn a_tree_whose_kids_are_an_object_of_their_own_keeps_its_pages() {
+    let mut editor = DocumentEditor::new(document(3, "apart"));
+    let tree = editor.catalog().expect("a catalog");
+    let tree = tree.get_ref(editor.intern(b"Pages")).expect("a page tree");
+    let Some(Object::Dict(mut root)) = editor.get(tree) else {
+        panic!("the root");
+    };
+    for key in [&b"Kids"[..], b"Count"] {
+        let key = editor.intern(key);
+        let value = root.get(key).cloned().expect("a page tree's entry");
+        let apart = editor.allocate();
+        editor.put(apart, value);
+        root.insert(key, Object::Ref(apart));
+    }
+    editor.put(tree, Object::Dict(root));
+    let apart = Arc::new(saved(&editor));
+
+    let editor = DocumentEditor::new(Arc::clone(&apart));
+    for linearize in [false, true] {
+        let options = WriteOptions {
+            mode: WriteMode::Rewrite,
+            linearize,
+            ..WriteOptions::default()
+        };
+        let out = held_save("a tree of objects apart", &editor, &options);
+        let out = CosDocument::open(out).expect("it reopens");
+        assert_eq!(pages::count(&out), 3, "linearize: {linearize}");
+        for page in 0..3 {
+            let text = text_of(&out, page);
+            assert!(text.contains(&format!("apart page {page}")), "{text}");
+        }
+    }
+}
+
 /// What `builder` writes, held to the validate-on-save helper as a document
 /// this engine wrote from nothing it did not write.
 #[track_caller]
