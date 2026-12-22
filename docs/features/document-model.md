@@ -463,7 +463,8 @@ both as the file's own text *and* as a parsed 7.9.4 date, `/F` as a raw
 `AnnotationFlags` with Table 165's ten bit accessors, `/Popup`, `/Parent`, and
 whether `/AP` carries an `/N`; and `/AS`, `/NM`, `/C`, the border (`/BS`, or
 the legacy `/Border` with its corner radii and dash array, 12.5.4), and on a
-markup annotation `/CA`, `/RC` (a text string decoded, a stream named by
+markup annotation — Table 169's, and ISO 32000-2's projection — `/CA`, `/RC`
+(a text string decoded, a stream named by
 reference and not decoded, since decoding would add to the document's
 warnings), `/Subj`, `/CreationDate` as text and as a date, `/IRT`, `/RT` and
 `/IT`. A pop-up's `/Contents`, `/T`, `/M` and `/C` come from its `/Parent`

@@ -232,9 +232,10 @@ impl AnnotationKind {
     ///
     /// Markup annotations are the ones that carry `/T`, `/Popup`, `/CA`,
     /// `/RC`, `/CreationDate` and `/Subj` (Table 170). The list is the
-    /// clause's own and is not derived from anything: a widget has a `/T`
-    /// too, and it is the *field's* partial name, which is why a widget is
-    /// not on it.
+    /// standard's own — Table 169's, and ISO 32000-2's projection, which
+    /// 12.5.6.24 says is "a markup annotation subtype" — and is not derived
+    /// from anything: a widget has a `/T` too, and it is the *field's* partial
+    /// name, which is why a widget is not on it.
     #[must_use]
     pub fn is_markup(&self) -> bool {
         matches!(
@@ -256,6 +257,7 @@ impl AnnotationKind {
                 | AnnotationKind::FileAttachment
                 | AnnotationKind::Sound
                 | AnnotationKind::Redact
+                | AnnotationKind::Projection
         )
     }
 
@@ -956,6 +958,33 @@ mod tests {
         assert_eq!(note.rect, (10.0, 20.0, 30.0, 40.0));
         assert!(note.flags.print(), "/F 4 is bit 3, print");
         assert!(!note.flags.hidden());
+    }
+
+    /// ISO 32000-2 12.5.6.24: a projection is a markup annotation, and all it
+    /// says is said by the entries those have.
+    #[test]
+    fn a_projection_has_the_markup_entries() {
+        let doc = page_with(
+            "/Annots [20 0 R]",
+            "20 0 obj\n<< /Type /Annot /Subtype /Projection /Rect [0 0 10 10] /T (Ada) \
+             /Subj (A section) /CA 0.5 /CreationDate (D:20260101) /RC (<p>rich</p>) \
+             /IRT 20 0 R /RT /Group /IT /Section >>\nendobj\n",
+        );
+        let annots = doc.page(0).expect("a page").annotations();
+        let projection = &annots[0];
+        assert_eq!(projection.kind, AnnotationKind::Projection);
+        assert!(projection.kind.is_markup());
+        assert_eq!(projection.title.as_deref(), Some("Ada"));
+        assert_eq!(projection.subject.as_deref(), Some("A section"));
+        assert_eq!(projection.opacity, Some(0.5));
+        assert_eq!(projection.created.as_deref(), Some("D:20260101"));
+        assert_eq!(
+            projection.rich_text,
+            Some(RichText::Text("<p>rich</p>".to_string()))
+        );
+        assert_eq!(projection.in_reply_to, Some(ObjRef::new(20, 0)));
+        assert_eq!(projection.reply_type.as_deref(), Some("Group"));
+        assert_eq!(projection.intent.as_deref(), Some("Section"));
     }
 
     /// 12.5.6.14 names `/C` beside `/Contents`, `/M` and `/T`: a pop-up's
