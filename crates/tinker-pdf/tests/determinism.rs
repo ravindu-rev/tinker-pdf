@@ -13180,25 +13180,22 @@ fn drawn(fixture: &Fixture, document: &Document, at: u32) -> (Bitmap, String) {
     (bitmap, page.text().plain_text())
 }
 
-/// **A normalised page renders identically** (ED-04.2): every fixture's page with
-/// its content, and that of every stream it names, written an operator a line in
-/// the shortest numbers draws the same bytes and reads as the same text, and
-/// normalising it again changes nothing.
-#[test]
-fn a_normalised_page_renders_identically() {
-    use tinker_pdf::clean::{self, CleanOptions, CleanReport};
+/// Holds every fixture's page, cleaned as `options` say, to the bytes it draws
+/// and the text it reads as, and to coming out as it is when it is cleaned
+/// again. How many fixtures were written otherwise than they are.
+fn cleaned_alike(options: &tinker_pdf::clean::CleanOptions) -> usize {
+    use tinker_pdf::clean::{self, CleanReport};
 
-    let options = CleanOptions { normalise: true };
     let mut rewritten = 0;
     for fixture in GOLDEN {
         let (document, at) = opened(fixture);
         let name = fixture.name;
         let (bitmap, text) = drawn(fixture, &document, at);
         let mut editor = document.editor();
-        let report = clean::page(&mut editor, at, &options).expect("the page is there");
+        let report = clean::page(&mut editor, at, options).expect("the page is there");
         assert!(report.left.is_empty(), "{name}");
         rewritten += usize::from(!report.written.is_empty());
-        let again = clean::page(&mut editor, at, &options);
+        let again = clean::page(&mut editor, at, options);
         assert_eq!(again, Some(CleanReport::default()), "{name}");
         let input = document.cos().bytes().to_vec();
         let saved = editor.save(&tinker_pdf::WriteOptions::default());
@@ -13208,8 +13205,28 @@ fn a_normalised_page_renders_identically() {
         render_support::same_picture(bitmap, is, name);
         assert_eq!(reads, text, "{name}");
     }
+    rewritten
+}
+
+/// **A normalised page renders identically** (ED-04.2): every fixture's page with
+/// its content, and that of every stream it names, written an operator a line in
+/// the shortest numbers draws the same bytes and reads as the same text, and
+/// normalising it again changes nothing.
+#[test]
+fn a_normalised_page_renders_identically() {
+    let plain = tinker_pdf::clean::CleanOptions {
+        normalise: true,
+        ..tinker_pdf::clean::CleanOptions::NONE
+    };
+    let rewritten = cleaned_alike(&plain);
     assert!(
         rewritten > GOLDEN.len() / 2,
         "only {rewritten} were not plain"
     );
+}
+
+/// And so does a page with everything done to it that a cleaning does (ED-04).
+#[test]
+fn a_cleaned_page_renders_identically() {
+    cleaned_alike(&tinker_pdf::clean::CleanOptions::default());
 }

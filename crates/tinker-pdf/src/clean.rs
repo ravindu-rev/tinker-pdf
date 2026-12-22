@@ -41,11 +41,26 @@ pub struct CleanOptions {
     ///
     /// An inline image keeps its bytes from its `BI` through its `EI`.
     pub normalise: bool,
+    /// Gives every `q` its `Q` (8.4.2): a `Q` that restores nothing goes, and
+    /// what is still saved where the content ends is restored there, a path and
+    /// a text object of a page's own left open ended first.
+    pub balance: bool,
+}
+
+impl CleanOptions {
+    /// A cleaning that does nothing, to ask for some of it with.
+    pub const NONE: CleanOptions = CleanOptions {
+        normalise: false,
+        balance: false,
+    };
 }
 
 impl Default for CleanOptions {
     fn default() -> CleanOptions {
-        CleanOptions { normalise: true }
+        CleanOptions {
+            normalise: true,
+            balance: true,
+        }
     }
 }
 
@@ -56,8 +71,13 @@ pub struct CleanReport {
     /// one that other pages draw otherwise, and each page that names such a copy.
     /// Empty where everything was clean.
     pub written: Vec<ObjRef>,
-    /// The pages and the streams left as they were, because written plainly they
-    /// would be more than 64 MiB longer.
+    /// The `Q`s put where the content of a page or of a stream ended with
+    /// something saved.
+    pub restores_added: usize,
+    /// The `Q`s taken out that restored nothing.
+    pub restores_dropped: usize,
+    /// The pages and the streams left as they were, because they would be more
+    /// than 64 MiB longer.
     pub left: Vec<ObjRef>,
 }
 
@@ -73,10 +93,9 @@ pub fn apply(editor: &mut DocumentEditor, options: &CleanOptions) -> CleanReport
     let applied = pass.filter_every_page(
         false,
         || Cleaner::new(cleaning),
-        |page, _, let_through| {
-            if let_through.is_err() {
-                cleaned.left.push(page);
-            }
+        |page, cleaner, let_through| match let_through {
+            Ok(()) => cleaned.count(cleaner),
+            Err(_) => cleaned.left.push(page),
         },
     );
     cleaned.written.extend(applied.written);
@@ -98,8 +117,9 @@ pub fn page(
     let cleaning = options.cleaning();
     let mut cleaned = CleanReport::default();
     let mut pass = Pass::new(editor);
-    let applied = pass.filter_page(index, false, &mut Cleaner::new(cleaning));
-    cleaned.note(page, applied);
+    let mut cleaner = Cleaner::new(cleaning);
+    let applied = pass.filter_page(index, false, &mut cleaner);
+    cleaned.note(page, &cleaner, applied);
     let nested = &mut Nested::default();
     clean_nested(&mut pass, index, cleaning, nested, &mut cleaned);
     Some(cleaned)
@@ -117,8 +137,9 @@ fn clean_nested(
         return;
     };
     for stream in nested.reached_by(pass.editor(), page) {
-        let applied = pass.filter_stream(stream, false, &mut Cleaner::new(cleaning));
-        cleaned.note(stream, applied);
+        let mut cleaner = Cleaner::nested(cleaning);
+        let applied = pass.filter_stream(stream, false, &mut cleaner);
+        cleaned.note(stream, &cleaner, applied);
     }
 }
 
@@ -126,18 +147,29 @@ impl CleanOptions {
     fn cleaning(&self) -> Cleaning {
         Cleaning {
             normalise: self.normalise,
+            balance: self.balance,
         }
     }
 }
 
 impl CleanReport {
     /// Notes what came of cleaning the content of `of`.
-    fn note(&mut self, of: ObjRef, applied: Result<Applied, FilterError>) {
+    fn note(&mut self, of: ObjRef, by: &Cleaner, applied: Result<Applied, FilterError>) {
         match applied {
-            Ok(applied) => self.written.extend(applied.written),
+            Ok(applied) => {
+                self.written.extend(applied.written);
+                self.count(by);
+            }
             Err(FilterError::TooLarge { .. }) => self.left.push(of),
             // A stream that does not decode draws nothing.
             Err(_) => {}
         }
+    }
+
+    /// Counts what `by` did.
+    fn count(&mut self, by: &Cleaner) {
+        let cleaned = by.cleaned();
+        self.restores_added += cleaned.restores_added;
+        self.restores_dropped += cleaned.restores_dropped;
     }
 }

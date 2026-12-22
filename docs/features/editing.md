@@ -1250,11 +1250,12 @@ scanned one does, hides what is under it.
 A setting that is no number to draw with and a source that shows nothing are
 each a `WatermarkError` too, and nothing is changed.
 
-**Cleaning.** `clean::apply(&mut editor, &CleanOptions::default())` writes the content
-of a document plainly, and `clean::page` that of one page. Nothing is drawn or read
-otherwise after it: every determinism fixture renders the same bytes and gives the same
-text (`a_normalised_page_renders_identically`), and a document cleaned once is clean,
-so cleaning it again writes nothing. `CleanOptions` says what is done:
+**Cleaning.** `clean::apply(&mut editor, &CleanOptions::default())` cleans the content
+of a document, and `clean::page` that of one page. Nothing is drawn or read otherwise
+after it: every determinism fixture renders the same bytes and gives the same text
+(`a_cleaned_page_renders_identically`), and a document cleaned once is clean, so
+cleaning it again writes nothing. `CleanOptions` says what is done, all of it by
+default and nothing under `CleanOptions::NONE`:
 
 - **`normalise`** writes every operator on a line of its own after its operands, a
   number in its shortest form, a name and a string escaped where they have to be
@@ -1264,6 +1265,13 @@ so cleaning it again writes nothing. `CleanOptions` says what is done:
   two and its `ID` among its bytes and not by its tokens, and an operator with more
   operands than the interpreter keeps (`MAX_OPERANDS`), since another reader may read
   the others.
+- **`balance`** gives every `q` its `Q` (8.4.2). A `Q` that restores nothing goes,
+  which the interpreter passes over; what is still saved where the content ends is
+  restored there. On a page's own content the `n` and the `ET` that end an open path
+  and an open text object go before the `Q`s, and the `EI` an inline image lacks. A
+  stream the content draws gets its `Q`s alone: what else it leaves open it leaves so
+  to whatever draws it (`q_and_q_balance_by_count`). Content that ends inside an
+  inline image's dictionary ends as it did, since nothing after it would be read.
 
 **Which streams are cleaned**: the content of every page, and every content stream the
 pages' resources name at any remove, drawn or not — forms, soft masks' groups, tiling
@@ -1274,8 +1282,9 @@ whatever names it. A stream that several pages draw is written where it is too, 
 copied only where it comes to something else for one of them, as where an operator is
 written across it and the stream after it
 (`a_stream_pages_share_is_written_once_where_it_comes_to_the_same`). What `CleanReport`
-says is `written`, the objects that changed, and `left`, the pages and streams that
-stay as they were because written plainly they would be more than 64 MiB longer
+says is `written`, the objects that changed; how many operators were added and taken
+out, each page's content counted as the page draws it; and `left`, the pages and
+streams that stay as they were because they would be more than 64 MiB longer
 (`a_stream_too_long_to_write_plainly_is_left`).
 
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
@@ -2703,9 +2712,11 @@ password that opens it.
   said of each operator, over arbitrary streams.
 - `crates/tinker-pdf/tests/content_clean.rs` — each kind of stream a page names is
   cleaned once, an image is not, and both pages of the document draw what they did;
-  streams that pages share, alike and otherwise; and over arbitrary content in any
-  number of streams, that it reads as the operators it did and is clean after one
-  cleaning. `determinism.rs` holds every fixture to its render and its text.
+  streams that pages share, alike and otherwise; `q` and `Q` counted over streams that
+  leave paths, text objects, images and saves open, past the depth the interpreter
+  keeps too; and over arbitrary content in any number of streams, that it reads as the
+  operators it did and is clean after one cleaning. `determinism.rs` holds every
+  fixture to its render and its text.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

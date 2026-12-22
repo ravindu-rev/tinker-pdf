@@ -1281,8 +1281,9 @@ them from `Operations`, the interpreter's reading with nothing run
 back once what follows it shows it is not wanted (`an_operation_is_taken_back`),
 and an operation written across two streams of a page goes into the one it begins
 in (`an_operation_is_written_in_the_part_it_begins_in`). `clean.rs` is a filter that
-writes a stream plainly ([editing](editing.md), "Cleaning"), over which
-`any_stream_reads_as_it_did` holds the operators of arbitrary streams.
+writes a stream plainly and balances its `q`s ([editing](editing.md), "Cleaning"), over
+which `any_stream_reads_as_it_did` holds the operators of arbitrary streams, and
+`any_stream_draws_as_it_did` what a device is told of them.
 
 **Operators from elsewhere.** What an editor draws between two objects of a
 stream was not written there, so two questions are asked of it first. `whole.rs`

@@ -46,6 +46,12 @@ fn pages(pages: &[&str]) -> Vec<(u32, String)> {
     objects
 }
 
+/// The cleaning that writes content plainly and does nothing else.
+const PLAIN: CleanOptions = CleanOptions {
+    normalise: true,
+    ..CleanOptions::NONE
+};
+
 fn at(num: u32) -> ObjRef {
     ObjRef::new(num, 0)
 }
@@ -136,7 +142,7 @@ fn every_stream_a_page_names_is_cleaned() {
     let input = file(&objects);
     let document = Document::open(input.clone()).expect("it opens");
     let mut editor = document.editor();
-    let report = clean::apply(&mut editor, &CleanOptions::default());
+    let report = clean::apply(&mut editor, &PLAIN);
     assert_eq!(report.left, []);
     let mut written: Vec<u32> = report.written.iter().map(|at| at.num).collect();
     assert_eq!(written[0], 9);
@@ -152,8 +158,7 @@ fn every_stream_a_page_names_is_cleaned() {
         "1000 0 d0\n0 0 500 500 re\nf\n/Deep Do\n"
     );
     assert_eq!(content(&editor, 16), "1.0w");
-    let again = clean::apply(&mut editor, &CleanOptions::default());
-    assert_eq!(again, CleanReport::default());
+    assert_eq!(clean::apply(&mut editor, &PLAIN), CleanReport::default());
 
     let saved = editor.save(&WriteOptions::default());
     let cleaned = rewritten("a cleaned document", &input, saved);
@@ -164,14 +169,14 @@ fn every_stream_a_page_names_is_cleaned() {
 
     // One page is cleaned with what it names, and the other draws that too.
     let mut editor = document.editor();
-    let report = clean::page(&mut editor, 1, &CleanOptions::default()).expect("a page");
+    let report = clean::page(&mut editor, 1, &PLAIN).expect("a page");
     let mut written: Vec<u32> = report.written.iter().map(|at| at.num).collect();
     written.sort_unstable();
     // Its content is the other's as well, and is copied for it.
     assert_eq!(written.last(), Some(&31), "{written:?}");
     assert!(written.starts_with(&[4, 10, 11, 12, 13, 14, 15, 22, 23]));
     assert_eq!(content(&editor, 9), drawn);
-    assert_eq!(clean::page(&mut editor, 2, &CleanOptions::default()), None);
+    assert_eq!(clean::page(&mut editor, 2, &PLAIN), None);
 }
 
 /// A stream several pages draw is written where it is where it comes to the same
@@ -187,7 +192,7 @@ fn a_stream_pages_share_is_written_once_where_it_comes_to_the_same() {
         let input = file(&all);
         let document = Document::open(input.clone()).expect("it opens");
         let mut editor = document.editor();
-        let report = clean::apply(&mut editor, &CleanOptions::default());
+        let report = clean::apply(&mut editor, &PLAIN);
         let saved = editor.save(&WriteOptions::default());
         let after = rewritten("pages that share a stream", &input, saved);
         for (before, after) in renders(&document).into_iter().zip(renders(&after)) {
@@ -259,6 +264,164 @@ fn a_stream_pages_share_is_written_once_where_it_comes_to_the_same() {
     assert_eq!(drawn[1][..2], [text(11, "3 4 w\n"), text(12, "")]);
 }
 
+/// How many of the operator named are in what the streams `of` say, one after
+/// the other.
+fn count(editor: &DocumentEditor, of: &[ObjRef], operator: &[u8]) -> usize {
+    let mut content = Vec::new();
+    for stream in of {
+        content.extend(editor.stream_bytes(*stream).expect("it decodes"));
+        content.push(b'\n');
+    }
+    let mut operations = Operations::new(&content);
+    std::iter::from_fn(|| Some(operations.next_operation()?.operator == operator))
+        .filter(|is| *is)
+        .count()
+}
+
+/// **`q` and `Q` balance by count** (8.4.2) once a document is cleaned, over a
+/// page's streams together and in each stream it names, whatever they leave
+/// saved and restore too often; and each page draws what it drew, its
+/// annotations among it.
+#[test]
+fn q_and_q_balance_by_count() {
+    let red = "1 0 0 rg 9 9 60 60 re f";
+    let blue = "0 0 1 rg 40 40 50 50 re f";
+    // Past the sixty-four the interpreter keeps, a `q` saves nothing, and its
+    // `Q` restores the one before.
+    let deep = |n: usize, op: &str| format!("0.0{} w {op} ", n % 10).repeat(n);
+    let deep = format!(
+        "{}{red} {}{blue}",
+        deep(80, "q 1 0 0 1 1 0 cm"),
+        deep(90, "Q")
+    );
+    let contents: Vec<Vec<String>> = [
+        vec![&format!("q {red} Q {blue}")[..]],
+        vec![&format!("Q {red} Q Q q {blue} Q Q")],
+        vec![&format!("q 0.5 0 0 0.5 0 0 cm {red} q {blue}")],
+        // A path and a text object left open, the one clipping and the other too.
+        vec![&format!("q {red} 0 0 9 9 re W")],
+        vec![&format!("{red} q BT /F 60 Tf 7 Tr 9 9 Td (x) Tj")],
+        vec![&format!(
+            "{red} q q BT /F 60 Tf 7 Tr 9 9 Td (x) Tj 0 0 5 5 re W*"
+        )],
+        vec!["q 60 0 0 60 9 9 cm BI /W 2 /H 1 /BPC 8 /CS /G ID \x01\x7f"],
+        vec!["q", &format!("{red} Q Q q"), blue, "Q q"],
+        vec![&deep],
+        vec![
+            "/Form Do /Pattern cs /Cell scn 0 0 40 40 re f BT /T3 40 Tf 50 9 Td (A) Tj ET",
+            red,
+        ],
+    ]
+    .iter()
+    .map(|parts| parts.iter().map(|part| part.to_string()).collect())
+    .collect();
+
+    let appearances = "/Annots [\
+        << /Type /Annot /Subtype /Stamp /Rect [0 60 30 90] /AP << /N 40 0 R >> >> \
+        << /Type /Annot /Subtype /Stamp /Rect [60 0 90 30] /AP << /N 41 0 R >> >>]";
+    let mut streams = Vec::new();
+    let mut entries = Vec::new();
+    for parts in &contents {
+        let first = 100 + streams.len() as u32;
+        let named: Vec<String> = (first..)
+            .zip(parts)
+            .map(|(num, _)| format!("{num} 0 R"))
+            .collect();
+        entries.push(format!(
+            "/Resources 30 0 R /Contents [{}] {appearances}",
+            named.join(" ")
+        ));
+        streams.extend(
+            (first..)
+                .zip(parts)
+                .map(|(num, part)| (num, stream("", part))),
+        );
+    }
+    let entries: Vec<&str> = entries.iter().map(String::as_str).collect();
+    let mut objects = pages(&entries);
+    let boxed = "/Subtype /Form /BBox [0 0 30 30] /Resources 30 0 R";
+    let nested = [
+        (
+            40,
+            "Q 1 0 1 rg 0 0 30 30 re f q q BT /F 9 Tf 7 Tr 3 3 Td (x) Tj",
+        ),
+        (
+            41,
+            "BT /F 9 Tf 3 3 Td (ab) Tj ET 0 1 1 rg q 9 9 30 30 re f Q Q 0 0 9 9 re f",
+        ),
+        (
+            42,
+            "Q q 0 1 0 rg 0 0 30 30 re f Q Q 5 5 9 9 re f q 1 0 0 1 9 9 cm",
+        ),
+        (43, "q 1 0 0 rg 0 0 5 5 re f Q Q q"),
+        (44, "1000 0 d0 Q 0 0 500 900 re f q q"),
+    ];
+    let cell = "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] /XStep 9 /YStep 9 \
+        /Resources << >>";
+    for (num, content) in nested {
+        let entries = match num {
+            43 => cell,
+            44 => "",
+            _ => boxed,
+        };
+        objects.push((num, stream(entries, content)));
+    }
+    objects.push((
+        30,
+        "<< /XObject << /Form 42 0 R >> /Pattern << /Cell 43 0 R >> /Font << /T3 << /Type /Font \
+         /Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] \
+         /Encoding << /Differences [65 /a] >> /FirstChar 65 /LastChar 65 /Widths [1000] \
+         /CharProcs << /a 44 0 R >> /Resources << >> >> \
+         /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>"
+            .to_string(),
+    ));
+    objects.extend(streams);
+    let input = file(&objects);
+    let document = Document::open(input.clone()).expect("it opens");
+    let before = renders(&document);
+
+    for options in [
+        CleanOptions {
+            balance: true,
+            ..CleanOptions::NONE
+        },
+        CleanOptions::default(),
+    ] {
+        let mut editor = document.editor();
+        let page = |editor: &DocumentEditor, index: u32| {
+            editor.page_contents(editor.page_ref(index).expect("a page"))
+        };
+        let each: Vec<Vec<ObjRef>> = (0..document.page_count())
+            .map(|index| page(&editor, index))
+            .chain(nested.map(|(num, _)| vec![at(num)]))
+            .collect();
+        let counts = |editor: &DocumentEditor, operator: &[u8]| -> Vec<usize> {
+            each.iter().map(|of| count(editor, of, operator)).collect()
+        };
+        let (saves, restores) = (counts(&editor, b"q"), counts(&editor, b"Q"));
+        assert_ne!(saves, restores);
+        let report = clean::apply(&mut editor, &options);
+        assert_eq!(counts(&editor, b"q"), saves, "no save is touched");
+        assert_eq!(counts(&editor, b"Q"), saves, "each has its restore");
+        let sum = |counts: Vec<usize>| counts.into_iter().sum::<usize>();
+        assert_eq!(
+            sum(restores) + report.restores_added,
+            sum(saves) + report.restores_dropped
+        );
+        assert!(
+            report.restores_added > 9 && report.restores_dropped > 9,
+            "{report:?}"
+        );
+        assert_eq!(clean::apply(&mut editor, &options), CleanReport::default());
+
+        let saved = editor.save(&WriteOptions::default());
+        let cleaned = rewritten("a balanced document", &input, saved);
+        for (index, (before, after)) in before.iter().zip(renders(&cleaned)).enumerate() {
+            same_picture(before.clone(), after, &format!("page {index}, balanced"));
+        }
+    }
+}
+
 /// A stream that would be too long written plainly is left as it is and named,
 /// and the others are cleaned.
 #[test]
@@ -270,7 +433,7 @@ fn a_stream_too_long_to_write_plainly_is_left() {
     objects[4].1 = stream("", &format!("{long} 400 {}", "m 1e300 ".repeat(250_000)));
     let document = CosDocument::open(file(&objects)).expect("it opens");
     let mut editor = DocumentEditor::new(std::sync::Arc::new(document));
-    let report = clean::apply(&mut editor, &CleanOptions::default());
+    let report = clean::apply(&mut editor, &PLAIN);
     assert_eq!(report.written, [at(10)]);
     assert_eq!(report.left, [at(3)]);
 }
@@ -313,10 +476,10 @@ proptest! {
             read
         };
         let before = joined(&editor);
-        clean::apply(&mut editor, &CleanOptions::default());
+        clean::apply(&mut editor, &PLAIN);
         let after = joined(&editor);
         prop_assert_eq!(operators(&after), operators(&before));
-        let again = clean::apply(&mut editor, &CleanOptions::default());
+        let again = clean::apply(&mut editor, &PLAIN);
         prop_assert_eq!(again, CleanReport::default());
     }
 }

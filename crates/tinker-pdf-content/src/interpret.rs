@@ -4712,6 +4712,17 @@ fn split_inline_image(span: &[u8], ended: bool) -> (&[u8], &[u8]) {
     (span, &[])
 }
 
+/// The inline image a stream ends inside, `span` what follows its `BI`, with
+/// the `EI` it lacks, so that something may stand after it. [`None`] where it
+/// would be read as another image than it is, as one is whose dictionary is all
+/// there is of it.
+pub(crate) fn ended_inline_image(span: &[u8]) -> Option<Vec<u8>> {
+    let ended = [span, b"\nEI"].concat();
+    let is_whole = inline_image_end(&ended) == Some(ended.len());
+    let reads_alike = split_inline_image(&ended, true) == split_inline_image(span, false);
+    (is_whole && reads_alike).then_some(ended)
+}
+
 /// The white space 8.9.7 allows between an inline image's data and `EI`.
 ///
 /// 7.2.3's set, which includes NUL — the byte `skip_inline_image` already
