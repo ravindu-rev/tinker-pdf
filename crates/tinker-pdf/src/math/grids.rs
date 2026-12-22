@@ -44,6 +44,10 @@ const APART: f64 = 0.1;
 /// to be aligned on it, in ems.
 const ALIGNED: f64 = 0.05;
 
+/// The same of their middles, which what leans out of an entry moves, and the
+/// space before the index of a root.
+const CENTRED: f64 = 0.15;
+
 /// How far off the middle of a delimiter that nothing closes the row on its line
 /// may be, in ems.
 const OFF_AXIS: f64 = 0.3;
@@ -431,21 +435,21 @@ impl Reader<'_> {
 }
 
 /// How the entries of a column are aligned, each by where it starts and where it
-/// ends, as MathML's `columnalign` says it: on their middles where that is not
-/// told apart from an edge.
+/// ends, as MathML's `columnalign` says it: on their middles where those are not
+/// told apart.
 fn aligned(entries: &[(f64, f64)], em: f64) -> &'static str {
-    let on = |edge: fn(&(f64, f64)) -> f64| {
+    let apart = |edge: fn(&(f64, f64)) -> f64| {
         let (mut low, mut high) = (f64::INFINITY, f64::NEG_INFINITY);
         for entry in entries {
             (low, high) = (low.min(edge(entry)), high.max(edge(entry)));
         }
-        high - low <= ALIGNED * em
+        high - low
     };
-    if on(|(from, to)| (from + to) / 2.0) {
+    if apart(|(from, to)| (from + to) / 2.0) <= CENTRED * em {
         "center"
-    } else if on(|(from, _)| *from) {
+    } else if apart(|(from, _)| *from) <= ALIGNED * em {
         "left"
-    } else if on(|(_, to)| *to) {
+    } else if apart(|(_, to)| *to) <= ALIGNED * em {
         "right"
     } else {
         "center"
@@ -530,6 +534,10 @@ mod tests {
             around(entries()),
             grown("(", &table("", &[&["a", "b"], &["c", "d"]]), ")")
         );
+        // What leans out of an entry is none of its width.
+        let mut leaning = entries();
+        leaning[0] = unit("a", Kind::Letter, 5.0, 7.0, 6.0, EM);
+        assert_eq!(around(leaning), around(entries()));
         let mut empty = entries();
         empty.remove(2);
         assert_eq!(

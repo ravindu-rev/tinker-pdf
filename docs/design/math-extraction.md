@@ -284,7 +284,7 @@ frame holds is settled as the formula's own row is, by itself.
   nor an operator's with one at least half as wide on its other side, and that
   is read between delimiters of any height. `columnalign` is stated where the
   entries of a column start within 0.05 em of one another, or end so, and their
-  middles do not.
+  middles are more than 0.15 em apart.
 - **Cases** (FT-34.5): after a tall delimiter that opens and nothing closes
   stand the rows within its height, and the two are an `mrow`. Of three rows and
   more, what stands on the delimiter's own line past the end of the others, 0.35
@@ -323,15 +323,33 @@ another namespace is an `mrow` of what it holds, and one that other pages draw a
 of is left to them.
 
 `MathZone::latex()` writes the same tree as LaTeX, a mathematics-mode string,
-`\[ … \]` for a displayed zone and `\( … \)` for an inline one, by a mapping
-table committed here: each element to its form — `\frac{…}{…}`, `\sqrt{…}`,
-`\sqrt[…]{…}`, `{…}^{…}`, `{…}_{…}`, `\sum\limits_{…}^{…}`, a matrix as
-`\begin{array}{…} … \end{array}` between `\left` and `\right` delimiters, an
-`mtext` as `\text{…}` — and each operator and letter with a command to that
-command (`≤` `\leq`, `α` `\alpha`, `∞` `\infty`); a character with none is
-written as itself, LaTeX read as UTF-8. Only commands the LaTeX format itself
-defines are used, so the string needs no package. LaTeX's special characters
-in text (`\ { } $ & # ^ _ % ~`) are escaped.
+`\[ … \]` for a displayed zone and `\( … \)` for an inline one. It writes the
+canonical form below, and how the columns of a table are set where they are not
+centred, so that a formula its page states and the same one read off the page
+are one string. Only commands the LaTeX format itself defines are used, so the
+string needs no package. Each element has its form:
+
+| Element | Written as |
+| --- | --- |
+| `mfrac` | `\frac{…}{…}`, and `{… \atop …}` where it has no bar |
+| `msqrt`, `mroot` | `\sqrt{…}`, `\sqrt[…]{…}` |
+| `msub`, `msup`, `msubsup` | `…_{…}^{…}` after its base, which is in a group of its own unless it is a token, has a mark, or stands in delimiters; `\nolimits` before them on an operator the format would give limits |
+| `mmultiscripts` | the same, with `{}_{…}^{…}` for each pair before the base and each after the first |
+| `munder`, `mover`, `munderover` | `\limits_{…}^{…}` on a large operator and a function's name, `\mathop{…}\limits…` on anything else, `\stackrel{…}{…}` for what is over a relation; a mark is its command, `\hat{…}` or `\vec{…}` over a letter and `\widehat{…}` or `\overrightarrow{…}` over a row, and a brace has its label, `\overbrace{…}^{…}` |
+| `mtable` | `\begin{array}{…} … \end{array}`, with `c`, `l` or `r` for each column |
+| `mi`, `mn`, `mo` | the command of each character that has one, by a table committed here (`≤` `\leq`, `α` `\alpha`, `∞` `\infty`), or of a function's name (`\sin`), and any other character as itself, LaTeX read as UTF-8; letters in the alphabet they are of, `\mathrm{…}`, `\mathbf{…}`, `\mathit{…}`, `\mathsf{…}`, `\mathtt{…}` or, of capitals, `\mathcal{…}` |
+| `mtext`, `ms` | `\textrm{…}`, with LaTeX's special characters (`\ { } $ & # ^ _ % ~ < > \|`) escaped |
+
+A delimiter is a `\left` and its partner a `\right` where what they enclose is
+more than tokens, their scripts and their marks, unless one of them says it is
+not stretched; a bar that grew between them is a `\middle|`, and one as small as
+its line a `\mid`. One that opens and that nothing closes has a `\right.` after
+the table it stands before, or at the end of the row or of the delimiters it is
+in; one that closes what nothing opens has a `\left.` before the last thing
+before it that is taller than a line. Operators have the spaces of their form in
+the operator dictionary: one on each side of an infix one, none between a sign
+and its operand. What MathML Core leaves out, an `menclose` and MathML 3's
+elementary mathematics, is the row of what it holds, as the layout draws it.
 
 ### The known answers, and the canonical form
 

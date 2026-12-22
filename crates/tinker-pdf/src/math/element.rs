@@ -51,7 +51,7 @@ impl MathElement {
     }
 
     /// The value of the attribute `name`, where it is stated.
-    fn attribute(&self, name: &str) -> Option<&str> {
+    pub(super) fn attribute(&self, name: &str) -> Option<&str> {
         self.attributes
             .iter()
             .find(|(known, _)| known == name)
@@ -178,14 +178,26 @@ pub fn canonical(mathml: &str) -> Option<String> {
     let outside = Standing {
         form: Form::Infix,
         displayed: false,
+        aligned: false,
     };
     let mut out = String::new();
     single(parse(mathml)?, outside).write(false, &mut out);
     Some(out)
 }
 
+/// `element` in the form of [`canonical`], but that a table says how its
+/// columns are set where they are not centred.
+pub(super) fn reduced(element: MathElement) -> MathElement {
+    let outside = Standing {
+        form: Form::Infix,
+        displayed: false,
+        aligned: true,
+    };
+    single(element, outside)
+}
+
 /// The element `mathml` is and everything in it.
-fn parse(mathml: &str) -> Option<MathElement> {
+pub(super) fn parse(mathml: &str) -> Option<MathElement> {
     let source = Source::new(mathml.as_bytes()).ok()?;
     let limits = Limits {
         max_depth: MAX_MATH_DEPTH,
@@ -232,11 +244,13 @@ struct Standing {
     form: Form,
     /// Whether the formula is displayed there (MathML Core 2.1.7).
     displayed: bool,
+    /// Whether a table is to say how its columns are set.
+    aligned: bool,
 }
 
 impl Standing {
     /// Where child `index` of the element `name` stands, that itself stands
-    /// here (MathML Core, appendix A).
+    /// here.
     fn inside(self, name: &str, index: usize) -> Standing {
         let scripts = is_scripted(name);
         Standing {
@@ -245,32 +259,47 @@ impl Standing {
                 _ if scripts => Form::Postfix,
                 _ => Form::Infix,
             },
-            displayed: self.displayed
-                && match name {
-                    "mfrac" => false,
-                    "mroot" => index == 0,
-                    _ => !scripts || index == 0,
-                },
+            displayed: self.displayed && displays(name, index),
+            ..self
         }
+    }
+}
+
+/// Whether child `index` of the element `name` is displayed where that is
+/// (MathML Core, appendix A).
+fn displays(name: &str, index: usize) -> bool {
+    match name {
+        "mfrac" | "mtable" => false,
+        "mroot" => index == 0,
+        _ => !is_scripted(name) || index == 0,
     }
 }
 
 /// Whether the element `name` sets what follows its first child as scripts or
 /// limits of it.
-fn is_scripted(name: &str) -> bool {
+pub(super) fn is_scripted(name: &str) -> bool {
     matches!(
         name,
         "msub" | "msup" | "msubsup" | "munder" | "mover" | "munderover" | "mmultiscripts"
     )
 }
 
-/// How many children the element `name` is defined for; one with any other
-/// number is laid out as a row (MathML Core 3.1.5.1).
-fn arity(name: &str) -> Option<usize> {
+/// Whether the element `name` has as many of `children` as it is defined for; one
+/// that has not is laid out as a row (MathML Core 3.1.5.1).
+fn is_whole(name: &str, children: &[MathElement]) -> bool {
+    let count = children.len();
     match name {
-        "mfrac" | "mroot" | "msub" | "msup" | "munder" | "mover" => Some(2),
-        "msubsup" | "munderover" => Some(3),
-        _ => None,
+        "mfrac" | "mroot" | "msub" | "msup" | "munder" | "mover" => count == 2,
+        "msubsup" | "munderover" => count == 3,
+        // A base, and its scripts two by two on each side.
+        "mmultiscripts" => {
+            let divides = |child: &MathElement| child.name == "mprescripts";
+            match children.iter().position(divides) {
+                Some(at) => at % 2 == 1 && (count - at) % 2 == 1,
+                None => count % 2 == 1,
+            }
+        }
+        _ => true,
     }
 }
 
@@ -278,10 +307,9 @@ fn arity(name: &str) -> Option<usize> {
 /// it groups.
 fn reduce(mut element: MathElement, at: Standing) -> Vec<MathElement> {
     let children = std::mem::take(&mut element.children);
-    let is_true = |name: &str| boolean(element.attribute(name)) == Some(true);
-    let display = element.is_displayed();
-    let displayed = match element.name.as_str() {
-        "math" => display,
+    let name = element.name.as_str();
+    let displayed = match name {
+        "math" => element.is_displayed(),
         "mtable" => false,
         _ => at.displayed,
     };
@@ -289,126 +317,128 @@ fn reduce(mut element: MathElement, at: Standing) -> Vec<MathElement> {
         displayed: boolean(element.attribute("displaystyle")).unwrap_or(displayed),
         ..at
     };
-    let name = element.name.as_str();
-    if arity(name).is_some_and(|count| count != children.len()) {
+    if !is_whole(name, &children) {
         return row(children, at);
     }
     match name {
         "mrow" | "mstyle" | "mpadded" => row(children, at),
-        "semantics" | "maction" => {
-            let shown = children.into_iter().next();
-            shown.map_or_else(Vec::new, |shown| reduce(shown, at))
-        }
+        "semantics" | "maction" => match children.into_iter().next() {
+            Some(shown) => reduce(shown, at),
+            None => Vec::new(),
+        },
         "mspace" | "mphantom" | "annotation" | "annotation-xml" | "maligngroup" | "malignmark" => {
             Vec::new()
         }
         "mfenced" => row(fenced(&element, children), at),
+        "mtable" => table(&element, children, at),
         name if is_token(name) => token(&element, at.form).into_iter().collect(),
         "math" | "msqrt" | "menclose" | "merror" => {
-            let inside = Standing {
-                form: Form::Infix,
-                ..at
-            };
-            let whole = MathElement::holding(name, row(children, inside));
-            vec![if name == "math" && display {
+            let form = Form::Infix;
+            let whole = MathElement::holding(name, row(children, Standing { form, ..at }));
+            vec![if name == "math" && element.is_displayed() {
                 whole.with("display", "block")
             } else {
                 whole
             }]
         }
+        _ => {
+            // Asked of the base as it stands: what it is reduced to does not say.
+            let moved = matches!(name, "munder" | "mover" | "munderover")
+                && !at.displayed
+                && children.first().is_some_and(|base| moves(base, at.form));
+            let mut parts = Vec::with_capacity(children.len());
+            for (index, child) in children.into_iter().enumerate() {
+                parts.push(single(child, at.inside(name, index)));
+            }
+            vec![built(&element, parts, moved)]
+        }
+    }
+}
+
+/// The element `element` of `parts`, its children in the canonical form, in that
+/// form itself; `moved` where its limits are drawn as scripts.
+fn built(element: &MathElement, parts: Vec<MathElement>, moved: bool) -> MathElement {
+    let name = element.name.as_str();
+    let is_true = |name: &str| boolean(element.attribute(name)) == Some(true);
+    let nothing = || MathElement::holding("mrow", Vec::new());
+    let drawn = |script: MathElement| Some(script).filter(|script| !is_empty(script));
+    match name {
         "msub" | "msup" | "msubsup" | "munder" | "mover" | "munderover" => {
-            let moved = !at.displayed && children.first().is_some_and(|base| moves(base, at.form));
-            let mut parts = children.into_iter().enumerate();
-            let base = parts.next().map(|(_, base)| single(base, at));
-            let base = base.unwrap_or_else(|| MathElement::holding("mrow", Vec::new()));
-            let mut slot = || {
-                let (index, script) = parts.next()?;
-                Some(single(script, at.inside(name, index))).filter(|script| !is_empty(script))
-            };
+            let mut parts = parts.into_iter();
+            let base = parts.next().unwrap_or_else(nothing);
             let low = if matches!(name, "msup" | "mover") {
                 None
             } else {
-                slot()
+                parts.next().and_then(drawn)
             };
-            let high = slot();
+            let high = parts.next().and_then(drawn);
             if name.starts_with("ms") || moved {
-                return vec![hung(base, vec![(low, high)], Vec::new())];
+                return hung(base, vec![(low, high)], Vec::new());
             }
             let (accent, accent_under) = (is_true("accent"), is_true("accentunder"));
             let under = low.map(|limit| (limit, accent_under));
-            vec![limited(base, under, high.map(|limit| (limit, accent)))]
+            limited(base, under, high.map(|limit| (limit, accent)))
         }
         "mmultiscripts" => {
-            let count = children.len();
-            let divide = children
-                .iter()
-                .position(|child| child.name == "mprescripts");
-            let divide = divide.unwrap_or(count);
-            // A base, and its scripts two by two on each side.
-            if divide % 2 == 0 || (divide < count && (count - divide) % 2 == 0) {
-                return row(children, at);
-            }
-            let mut after = children;
-            let mut before = after.split_off(divide);
-            let scripts = after.split_off(1);
-            let base = after.pop().map(|base| single(base, at));
-            let base = base.unwrap_or_else(|| MathElement::holding("mrow", Vec::new()));
-            let pairs = |scripts: Vec<MathElement>| {
-                let scripts = scripts.into_iter().map(|script| {
-                    let script = single(script, at.inside(name, 1));
-                    Some(script).filter(|script| !is_empty(script))
-                });
-                paired(scripts)
-            };
-            let prescripts = before.split_off(before.len().min(1));
-            vec![hung(base, pairs(scripts), pairs(prescripts))]
-        }
-        "mtable" => {
-            let rows = children.into_iter().map(|row| match row.name.as_str() {
-                "mtr" => cells(row.children, at),
-                "mlabeledtr" => cells(row.children.into_iter().skip(1).collect(), at),
-                _ => cells(vec![row], at),
-            });
-            grid(rows.collect())
+            let mut parts = parts.into_iter();
+            let base = parts.next().unwrap_or_else(nothing);
+            let mut after: Vec<MathElement> = parts.collect();
+            let divides = |part: &MathElement| part.name == "mprescripts";
+            let divide = after.iter().position(divides).unwrap_or(after.len());
+            let before = after.split_off(divide).into_iter().skip(1);
+            let after = paired(after.into_iter().map(drawn));
+            hung(base, after, paired(before.map(drawn)))
         }
         _ => {
-            let bare = name == "mfrac"
+            let is_bare = name == "mfrac"
                 && element
                     .attribute("linethickness")
                     .and_then(MathLength::read)
                     .is_some_and(|thickness| thickness.resolve(1.0, 1.0) == 0.0);
-            let children = children.into_iter().enumerate();
-            let children = children
-                .map(|(index, child)| single(child, at.inside(name, index)))
-                .collect();
-            let whole = MathElement::holding(name, children);
-            vec![if bare {
+            let whole = MathElement::holding(name, parts);
+            if is_bare {
                 whole.with("linethickness", "0")
             } else {
                 whole
-            }]
+            }
         }
     }
+}
+
+/// The table `element` of `rows`, its children, in the row it stands in.
+fn table(element: &MathElement, rows: Vec<MathElement>, at: Standing) -> Vec<MathElement> {
+    let mut found = Vec::with_capacity(rows.len());
+    for row in rows {
+        found.push(match row.name.as_str() {
+            "mtr" => cells(row.children, at),
+            "mlabeledtr" => cells(row.children.into_iter().skip(1).collect(), at),
+            _ => cells(vec![row], at),
+        });
+    }
+    let align = element.attribute("columnalign").filter(|_| at.aligned);
+    grid(found, align.unwrap_or_default())
 }
 
 /// The cells of a table's row, of its children: one that is no `mtd` is a cell of
 /// its own.
 fn cells(row: Vec<MathElement>, at: Standing) -> Vec<Vec<MathElement>> {
-    let inside = Standing {
-        form: Form::Infix,
-        ..at
-    };
-    let cells = row.into_iter().map(|cell| match cell.name.as_str() {
-        "mtd" => self::row(cell.children, inside),
-        _ => reduce(cell, inside),
-    });
-    cells.collect()
+    let form = Form::Infix;
+    let mut cells = Vec::with_capacity(row.len());
+    for cell in row {
+        cells.push(match cell.name.as_str() {
+            "mtd" => self::row(cell.children, Standing { form, ..at }),
+            _ => reduce(cell, Standing { form, ..at }),
+        });
+    }
+    cells
 }
 
 /// The table of `rows`, each its cells, without what holds nothing: a row, a
 /// column, and the cells after the last of a row; and where one cell is left, what
-/// that holds.
-fn grid(mut rows: Vec<Vec<Vec<MathElement>>>) -> Vec<MathElement> {
+/// that holds. `align` is how its columns are set, one after another, the last
+/// for all after it too (MathML 3 3.5.1.2); a table of centred columns says
+/// nothing of it.
+fn grid(mut rows: Vec<Vec<Vec<MathElement>>>, align: &str) -> Vec<MathElement> {
     rows.retain(|row| row.iter().any(|cell| !cell.is_empty()));
     let mut holding = rows.iter().flatten().filter(|cell| !cell.is_empty());
     if let (Some(only), None) = (holding.next(), holding.next()) {
@@ -432,7 +462,19 @@ fn grid(mut rows: Vec<Vec<Vec<MathElement>>>) -> Vec<MathElement> {
         cells.truncate(last.map_or(0, |last| last + 1));
         MathElement::holding("mtr", cells)
     });
-    vec![MathElement::holding("mtable", rows.collect())]
+    let table = MathElement::holding("mtable", rows.collect());
+    let mut words = align.split_whitespace();
+    let mut last = "center";
+    let aligned = holds.iter().filter_map(|holds| {
+        last = words.next().unwrap_or(last);
+        holds.then_some(last)
+    });
+    let aligned: Vec<&str> = aligned.collect();
+    vec![if aligned.iter().all(|align| *align == "center") {
+        table
+    } else {
+        table.with("columnalign", &aligned.join(" "))
+    }]
 }
 
 /// Scripts, each `None` where its place is empty, two by two: a subscript and
@@ -486,21 +528,19 @@ fn row(children: Vec<MathElement>, at: Standing) -> Vec<MathElement> {
     let solid = |child: &MathElement| !is_space_like(child);
     let first = children.iter().position(solid);
     let last = children.iter().rposition(solid);
-    let children = children.into_iter().enumerate();
-    let mut row: Vec<MathElement> = children
-        .flat_map(|(index, child)| {
-            let form = if first == last {
-                at.form
-            } else if first == Some(index) {
-                Form::Prefix
-            } else if last == Some(index) {
-                Form::Postfix
-            } else {
-                Form::Infix
-            };
-            reduce(child, Standing { form, ..at })
-        })
-        .collect();
+    let mut row = Vec::with_capacity(children.len());
+    for (index, child) in children.into_iter().enumerate() {
+        let form = if first == last {
+            at.form
+        } else if first == Some(index) {
+            Form::Prefix
+        } else if last == Some(index) {
+            Form::Postfix
+        } else {
+            Form::Infix
+        };
+        row.extend(reduce(child, Standing { form, ..at }));
+    }
     let idle = idle(&row);
     for at in idle {
         row[at].attributes.retain(|(name, _)| name != "stretchy");
@@ -803,16 +843,12 @@ pub(super) fn with_limits_held(mut row: Vec<MathElement>, displayed: bool) -> Ve
     left.extend(row.iter_mut().map(|element| (element, displayed)));
     while let Some((element, displayed)) = left.pop() {
         let name = element.name.as_str();
-        let at = Standing {
-            form: Form::Prefix,
-            displayed: displayed && name != "mtable",
-        };
         let inside: Vec<bool> = (0..element.children.len())
-            .map(|index| at.inside(name, index).displayed)
+            .map(|index| displayed && displays(name, index))
             .collect();
         if !displayed && matches!(name, "munder" | "mover" | "munderover") {
             if let Some(base) = element.children.first_mut() {
-                if moves(base, at.form) {
+                if moves(base, Form::Prefix) {
                     hold(base);
                 }
             }

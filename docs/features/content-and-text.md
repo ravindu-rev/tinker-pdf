@@ -2845,6 +2845,16 @@ several rows that no delimiter stands about, has no `tree`. `math::canonical`
 writes MathML in a form that is the same for two formulas drawn alike, and names
 what it leaves out to do so.
 
+`MathZone::latex()` writes that form as LaTeX, between `\[` and `\]` where the
+formula is displayed and `\(` and `\)` where it is not, so a formula its page
+states and the same one read off the page are one string. Every command in it is
+one the LaTeX format defines by itself — a matrix is an `array` — and a
+character that has none, `ℝ` or a bold italic letter, is written as itself. What
+is drawn is what it says: a delimiter as tall as what it encloses is a `\left`
+or a `\right`, with an empty partner where it has none, limits are told so by
+`\limits`, and scripts beside an operator that would have limits by `\nolimits`.
+What an `menclose` draws about its row is not written.
+
 An inferred zone starts at a character only mathematics is written with — a letter
 of the Mathematical Alphanumeric Symbols, a character with Unicode's `Math`
 property outside Basic Latin and Latin-1, a delimiter built of parts — or at
@@ -2869,11 +2879,13 @@ face and in the standard ones, `fractions_radicals_and_operators_read_back` that
 of every way two of seventeen stacks nest, and of some three deep, and
 `matrices_and_fences_read_back` that of matrices to four by four between every
 pair of delimiters, of cases, and of both in the stacks, in one another and with
-the stacks in them. Beside them, scripts, stacks and grids at TeX's sizes and
-heights, a formula turned a quarter, delimiters stacked of a symbol face's
-parts, an arrow drawn in parts of two faces, formulas in the cells of a ruled
-table, a face with a `MATH` table that draws plain letters, a tagged page
-answered from its tree and a formula two pages draw.
+the stacks in them. `latex_is_written_from_the_tree` holds the LaTeX of each
+formula written out there to a string written by hand beside it, and the others
+that of what is read to that of what is stated. Beside them, scripts, stacks and
+grids at TeX's sizes and heights, a formula turned a quarter, delimiters stacked
+of a symbol face's parts, an arrow drawn in parts of two faces, formulas in the
+cells of a ruled table, a face with a `MATH` table that draws plain letters, a
+tagged page answered from its tree and a formula two pages draw.
 
 ### The structured-text model
 

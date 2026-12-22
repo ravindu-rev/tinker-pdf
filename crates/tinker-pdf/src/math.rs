@@ -23,13 +23,13 @@
 //!
 //! # Trees
 //!
-//! A zone's [`MathZone::tree`] is the formula as Presentation MathML, and
-//! [`MathZone::mathml`] its markup. For an inferred zone it is what the glyphs'
-//! sizes and places say: tokens, the rows they stand on, the scripts and the
-//! limits that hang on them, the fractions, radicals and marks that stand about
-//! them, and the rows and columns between two tall delimiters. [`canonical`] is the
-//! form in which such a reading is compared with the markup a formula was written
-//! in.
+//! A zone's [`MathZone::tree`] is the formula as Presentation MathML,
+//! [`MathZone::mathml`] its markup and [`MathZone::latex`] the same written as
+//! LaTeX. For an inferred zone it is what the glyphs' sizes and places say:
+//! tokens, the rows they stand on, the scripts and the limits that hang on them,
+//! the fractions, radicals and marks that stand about them, and the rows and
+//! columns between two tall delimiters. [`canonical`] is the form in which such a
+//! reading is compared with the markup a formula was written in.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -47,6 +47,7 @@ use crate::Page;
 mod element;
 mod frames;
 mod grids;
+mod latex;
 mod stated;
 mod tree;
 mod units;
@@ -135,6 +136,19 @@ impl MathZone {
         let mut out = String::new();
         self.tree.as_ref()?.write(true, &mut out);
         Some(out)
+    }
+
+    /// The formula written as LaTeX in mathematics mode: between `\[` and `\]`
+    /// where it is displayed, and between `\(` and `\)` where it stands in a
+    /// line. `None` where [`MathZone::tree`] is.
+    ///
+    /// Every command in it is one the LaTeX format defines by itself, so it
+    /// needs no package, and a character that has none is written as itself: it is
+    /// read as UTF-8. Formulas that [`canonical`] holds alike are one string,
+    /// but for how the columns of a table are set.
+    #[must_use]
+    pub fn latex(&self) -> Option<String> {
+        self.tree.as_ref().map(latex::write)
     }
 }
 

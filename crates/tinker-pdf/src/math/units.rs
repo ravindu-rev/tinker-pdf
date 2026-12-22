@@ -767,7 +767,7 @@ pub(super) fn is_function(text: &str) -> bool {
 /// Quotation marks, bullets and the signs prose writes for a word are left to
 /// prose though the dictionary holds them, and the daggers it does not are
 /// operators.
-fn operator(text: &str) -> Option<Kind> {
+pub(super) fn operator(text: &str) -> Option<Kind> {
     if matches!(text, "," | ";" | ":" | "." | "?") {
         return Some(Kind::Punct);
     }

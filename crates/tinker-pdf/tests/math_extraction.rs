@@ -22,77 +22,109 @@ use tinker_pdf::{
     TextPosition,
 };
 
-/// A formula the tests lay out and read: what stands in its `math` element.
+/// A formula the tests lay out and read: what stands in its `math` element, and
+/// the LaTeX of that, written by hand, where it is displayed and where it
+/// stands in a line.
 struct Formula {
     mathml: &'static str,
+    displayed: &'static str,
+    inline: &'static str,
 }
 
-const fn formula(mathml: &'static str) -> Formula {
-    Formula { mathml }
+const fn formula(mathml: &'static str, latex: &'static str) -> Formula {
+    moving(mathml, latex, latex)
+}
+
+/// A formula whose limits are scripts where it stands in a line.
+const fn moving(mathml: &'static str, displayed: &'static str, inline: &'static str) -> Formula {
+    Formula {
+        mathml,
+        displayed,
+        inline,
+    }
 }
 
 /// Scripts, of scripts, three deep, before their base and after it.
 const SCRIPTS: [Formula; 17] = [
-    formula("<msup><mi>x</mi><mn>2</mn></msup>"),
+    formula(
+        "<msup><mi>x</mi><mn>2</mn></msup>",
+        r"x^{2}",
+    ),
     formula(
         "<msub><mi>a</mi><mn>1</mn></msub><mo>+</mo><msub><mi>a</mi><mn>2</mn></msub><mo>+</mo>\
          <mi>⋯</mi><mo>+</mo><msub><mi>a</mi><mi>n</mi></msub>",
+        r"a_{1} + a_{2} + \cdots + a_{n}",
     ),
     formula(
         "<msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup><mo>−</mo>\
          <msubsup><mi>y</mi><mrow><mi>j</mi><mi>k</mi></mrow>\
          <mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow></msubsup>",
+        r"x_{i}^{2} - y_{jk}^{n + 1}",
     ),
     formula(
         "<msup><mi>e</mi><mrow><mo>−</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></msup>",
+        r"e^{-x^{2}}",
     ),
     formula(
         "<msup><mi>x</mi><msup><mi>y</mi><msup><mi>z</mi><mi>w</mi></msup></msup></msup>\
          <mo>=</mo><mn>1</mn>",
+        r"x^{y^{z^{w}}} = 1",
     ),
     formula(
         "<msub><mi>x</mi><msub><mi>i</mi><msub><mi>j</mi><mi>k</mi></msub></msub></msub>\
          <mo>≤</mo><mi>y</mi>",
+        r"x_{i_{j_{k}}} \leq y",
     ),
     formula(
         "<msup><mi>x</mi><msub><mi>n</mi><mi>k</mi></msub></msup><mo>+</mo>\
          <msub><mi>y</mi><msup><mi>m</mi><mn>2</mn></msup></msub>",
+        r"x^{n_{k}} + y_{m^{2}}",
     ),
     formula(
         "<msubsup><mi>x</mi><msub><mi>i</mi><mi>j</mi></msub><msup><mi>k</mi><mi>l</mi></msup>\
          </msubsup><mo>∈</mo><msup><mi>ℝ</mi><mi>n</mi></msup>",
+        r"x_{i_{j}}^{k^{l}} \in ℝ^{n}",
     ),
     formula(
         "<msup><mrow><mo>(</mo><mi>x</mi><mo>+</mo><mn>1</mn><mo>)</mo></mrow><mi>n</mi></msup>",
+        r"(x + 1)^{n}",
     ),
     formula(
         "<msup><mi>f</mi><mo>′</mo></msup><mo>(</mo><mi>x</mi><mo>)</mo><mo>=</mo>\
          <mn>2</mn><mi>x</mi>",
+        r"f^{\prime}(x) = 2x",
     ),
     formula(
         "<mmultiscripts><mi>C</mi><mi>k</mi><none/><mprescripts/><mi>n</mi><none/>\
          </mmultiscripts>",
+        r"{}_{n}C_{k}",
     ),
     formula(
         "<mmultiscripts><mi>X</mi><mi>a</mi><mi>b</mi><mprescripts/><mi>c</mi><mi>d</mi>\
          </mmultiscripts><mo>→</mo><mi>Y</mi>",
+        r"{}_{c}^{d}X_{a}^{b} \rightarrow Y",
     ),
     formula(
         "<mmultiscripts><mi>U</mi><mprescripts/><mn>92</mn><mn>238</mn></mmultiscripts>",
+        r"{}_{92}^{238}U",
     ),
     formula(
         "<msup><mi>sin</mi><mn>2</mn></msup><mi>θ</mi><mo>+</mo>\
          <msup><mi>cos</mi><mn>2</mn></msup><mi>θ</mi><mo>=</mo><mn>1</mn>",
+        r"\sin^{2} \theta + \cos^{2} \theta = 1",
     ),
     formula(
         "<msup><mi>x</mi><mn>2</mn></msup><msup><mi>y</mi><mn>3</mn></msup><mi>z</mi>",
+        r"x^{2} y^{3} z",
     ),
     formula(
         "<msub><mi>log</mi><mn>2</mn></msub><mi>n</mi><mo>&lt;</mo><msub><mi>ℵ</mi><mn>0</mn></msub>",
+        r"\log_{2} n < \aleph_{0}",
     ),
     formula(
         "<msup><mi>x</mi><mrow><mn>2</mn><mo>(</mo><mi>n</mi><mo>−</mo><mn>1</mn><mo>)</mo></mrow>\
          </msup><mo>⋅</mo><mn>3.14</mn>",
+        r"x^{2(n - 1)} \cdot 3.14",
     ),
 ];
 
@@ -103,98 +135,126 @@ const ROWS: [Formula; 26] = [
     formula(
         "<mmultiscripts><mi>T</mi><none/><mi>a</mi><mi>b</mi><none/></mmultiscripts><mo>≥</mo>\
          <mn>0</mn>",
+        r"T^{a}{}_{b} \geq 0",
     ),
     formula(
         "<mmultiscripts><mi>R</mi><mi>a</mi><none/><none/><mi>b</mi><mi>c</mi><none/><mi>d</mi>\
          <none/></mmultiscripts><mo>≥</mo><mn>0</mn>",
+        r"R_{a}{}^{b}{}_{cd} \geq 0",
     ),
     formula(
         "<msup><msub><mi>x</mi><mi>i</mi></msub><mn>2</mn></msup><mo>≤</mo><mn>1</mn>",
+        r"x_{i}{}^{2} \leq 1",
     ),
     formula(
         "<msup><mrow><mo>|</mo><mi>x</mi><mo>|</mo></mrow><mn>2</mn></msup><mo>≤</mo><mn>1</mn>",
+        r"|x|^{2} \leq 1",
     ),
     formula(
         "<mrow><mo>|</mo><mi>a</mi><mo>|</mo></mrow><mrow><mo>|</mo><mi>b</mi><mo>|</mo></mrow>\
          <mo>≥</mo><mi>c</mi>",
+        r"|a||b| \geq c",
     ),
     formula(
         "<msup><mrow><mo>|</mo><msup><mi>x</mi><mrow><mo>|</mo><mi>a</mi><mo>|</mo></mrow></msup>\
          <mo>|</mo></mrow><mi>p</mi></msup><mo>≤</mo><mn>1</mn>",
+        r"|x^{|a|}|^{p} \leq 1",
     ),
     formula(
         "<msubsup><mrow><mo>‖</mo><mi>x</mi><mo>‖</mo></mrow><mn>2</mn><mn>2</mn></msubsup>\
          <mo>∈</mo><mi>𝔽</mi>",
+        r"\|x\|_{2}^{2} \in 𝔽",
     ),
     formula(
         "<msub><mi mathvariant=\"bold\">v</mi><mi mathvariant=\"normal\">e</mi></msub><mo>≥</mo>\
          <mi mathvariant=\"bold-italic\">w</mi>",
+        r"\mathbf{v}_{\mathrm{e}} \geq 𝒘",
     ),
     formula(
         "<msup><mi>A</mi><mi mathvariant=\"normal\">T</mi></msup><mo>≠</mo>\
          <msup><mi>A</mi><mrow><mo>−</mo><mn>1</mn></mrow></msup>",
+        r"A^{\mathrm{T}} \neq A^{-1}",
     ),
     formula(
         "<msup><mi>f</mi><mrow><mo>(</mo><mi>n</mi><mo>)</mo></mrow></msup><mo>(</mo><mi>x</mi>\
          <mo>)</mo><mo>≡</mo><mn>0</mn>",
+        r"f^{(n)}(x) \equiv 0",
     ),
     formula(
         "<mmultiscripts><mi>F</mi><mn>1</mn><none/><mprescripts/><mn>2</mn><none/></mmultiscripts>\
          <mo>(</mo><mi>a</mi><mo>,</mo><mi>b</mi><mo>;</mo><mi>c</mi><mo>;</mo><mi>ζ</mi><mo>)</mo>\
          <mo>≥</mo><mn>0</mn>",
+        r"{}_{2}F_{1}(a, b; c; \zeta) \geq 0",
     ),
-    formula("<mi>f</mi><mo>:</mo><mi>X</mi><mo>→</mo><msub><mi>Y</mi><mn>0</mn></msub>"),
+    formula(
+        "<mi>f</mi><mo>:</mo><mi>X</mi><mo>→</mo><msub><mi>Y</mi><mn>0</mn></msub>",
+        r"f : X \rightarrow Y_{0}",
+    ),
     formula(
         "<mo>{</mo><mi>x</mi><mo>|</mo><mrow><mo>|</mo><mi>x</mi><mo>|</mo></mrow><mo>&gt;</mo>\
          <mn>0</mn><mo>}</mo><mo>≠</mo><mi>∅</mi>",
+        r"\{x \mid |x| > 0\} \neq \emptyset",
     ),
     formula(
         "<msup><mi>x</mi><mo>*</mo></msup><mo>⊗</mo><msup><mi>y</mi><mo>†</mo></msup>",
+        r"x^{*} \otimes y^{\dagger}",
     ),
     formula(
         "<msub><mi>x</mi><mi>max</mi></msub><mo>≤</mo><msub><mi>E</mi><mtext>kin</mtext></msub>",
+        r"x_{\max} \leq E_{\textrm{kin}}",
     ),
     formula(
         "<mi>n</mi><mo>!</mo><mo>≤</mo><msup><mi>n</mi><mi>n</mi></msup>",
+        r"n! \leq n^{n}",
     ),
     formula(
         "<msubsup><mi>a</mi><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow><mrow><mn>2</mn><mi>k</mi>\
          </mrow></msubsup><msub><mi>b</mi><mrow><mi>i</mi><mo>,</mo><mi>j</mi></mrow></msub>\
          <mo>≤</mo><mn>1</mn>",
+        r"a_{n + 1}^{2k} b_{i, j} \leq 1",
     ),
     formula(
         "<msup><mo>∂</mo><mn>2</mn></msup><mi>u</mi><mo>+</mo><mo>∇</mo><mi>v</mi><mo>=</mo>\
          <mn>0</mn>",
+        r"\partial^{2} u + \nabla v = 0",
     ),
     formula(
         "<msup><mi>x</mi><mrow><mo>′</mo><mo>′</mo></mrow></msup><mo>+</mo>\
          <msup><mi>x</mi><mo>″</mo></msup><mo>≥</mo><mn>0</mn>",
+        r"x^{\prime\prime} + x^{\prime\prime} \geq 0",
     ),
     formula(
         "<mo>−</mo><mn>5</mn><mo>&lt;</mo><mi>x</mi><mo>≤</mo><mn>1,234.5</mn>",
+        r"-5 < x \leq 1{,}234.5",
     ),
     formula(
         "<mi>x</mi><mo>∈</mo><mo>[</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo>)</mo><mo>∪</mo>\
          <mo>{</mo><mn>2</mn><mo>}</mo>",
+        r"x \in [0, 1) \cup \{2\}",
     ),
     formula(
         "<msup><mrow><mo>(</mo><msup><mi>x</mi><mn>2</mn></msup><mo>+</mo>\
          <msup><mi>y</mi><mn>2</mn></msup><mo>)</mo></mrow><mn>2</mn></msup><mo>≥</mo><mn>0</mn>",
+        r"(x^{2} + y^{2})^{2} \geq 0",
     ),
     formula(
         "<mo>¬</mo><mi>p</mi><mo>∧</mo><mi>q</mi><mo>⇒</mo><mo>∃</mo><mi>x</mi><mo>∀</mo><mi>y</mi>",
+        r"\neg p \wedge q \Rightarrow \exists x \forall y",
     ),
     formula(
         "<msup><mi>a</mi><mo>+</mo></msup><mo>−</mo><msup><mi>a</mi><mo>−</mo></msup><mo>≥</mo>\
          <msup><mi>Δ</mi><mn>2</mn></msup><mi>Γ</mi><mi>φ</mi>",
+        r"a^{+} - a^{-} \geq \Delta^{2} \Gamma \varphi",
     ),
     formula(
         "<mrow><mo stretchy=\"false\">|</mo><mi>A</mi><mo stretchy=\"false\">|</mo></mrow>\
          <mo>≥</mo><msub><mi>ℵ</mi><mn>1</mn></msub>",
+        r"|A| \geq \aleph_{1}",
     ),
     formula(
         "<msup><mi>x</mi><mrow><mo>−</mo><mfenced><mi>a</mi><mi>b</mi></mfenced></mrow></msup>\
          <mo>≥</mo><mn>0</mn>",
+        r"x^{-(a, b)} \geq 0",
     ),
 ];
 
@@ -204,97 +264,126 @@ const STACKED: [Formula; 22] = [
         "<mi>x</mi><mo>=</mo><mfrac><mrow><mo>−</mo><mi>b</mi><mo>±</mo><msqrt>\
          <msup><mi>b</mi><mn>2</mn></msup><mo>−</mo><mn>4</mn><mi>a</mi><mi>c</mi></msqrt></mrow>\
          <mrow><mn>2</mn><mi>a</mi></mrow></mfrac>",
+        r"x = \frac{-b \pm \sqrt{b^{2} - 4ac}}{2a}",
     ),
-    formula(
+    moving(
         "<munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>\
          <mi>i</mi><mo>=</mo><mfrac><mrow><mi>n</mi><mo>(</mo><mi>n</mi><mo>+</mo><mn>1</mn>\
          <mo>)</mo></mrow><mn>2</mn></mfrac>",
+        r"\sum\limits_{i = 1}^{n} i = \frac{n(n + 1)}{2}",
+        r"\sum_{i = 1}^{n} i = \frac{n(n + 1)}{2}",
     ),
     formula(
         "<msubsup><mo>∫</mo><mn>0</mn><mi>∞</mi></msubsup>\
          <msup><mi>e</mi><mrow><mo>−</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></msup>\
          <mi>d</mi><mi>x</mi><mo>=</mo><mfrac><msqrt><mi>π</mi></msqrt><mn>2</mn></mfrac>",
+        r"\int_{0}^{\infty} e^{-x^{2}} dx = \frac{\sqrt{\pi}}{2}",
     ),
     formula(
         "<mfrac><mn>1</mn><mrow><mi>σ</mi><msqrt><mn>2</mn><mi>π</mi></msqrt></mrow></mfrac>\
          <msup><mi>e</mi><mrow><mo>−</mo><mfrac><mn>1</mn><mn>2</mn></mfrac>\
          <msup><mi>z</mi><mn>2</mn></msup></mrow></msup>",
+        r"\frac{1}{\sigma \sqrt{2 \pi}} e^{-\frac{1}{2} z^{2}}",
     ),
     formula(
         "<mroot><mi>x</mi><mn>3</mn></mroot><mo>+</mo><msqrt><mfrac><mi>a</mi><mi>b</mi></mfrac>\
          </msqrt><mo>≤</mo><mn>3</mn>",
+        r"\sqrt[3]{x} + \sqrt{\frac{a}{b}} \leq 3",
     ),
     formula(
         "<mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo>\
          <mfrac><mn>1</mn><mi>x</mi></mfrac></mrow></mfrac></mrow></mfrac>",
+        r"\frac{1}{1 + \frac{1}{1 + \frac{1}{x}}}",
     ),
     formula(
         "<msqrt><mi>x</mi><mo>+</mo><msqrt><mi>y</mi><mo>+</mo><msqrt><mi>z</mi></msqrt></msqrt>\
          </msqrt>",
+        r"\sqrt{x + \sqrt{y + \sqrt{z}}}",
     ),
-    formula(
+    moving(
         "<munderover><mo>∏</mo><mrow><mi>k</mi><mo>=</mo><mn>1</mn></mrow><mi>∞</mi></munderover>\
          <mfrac><mrow><mn>1</mn><mo>−</mo><msup><mi>q</mi><mrow><mn>2</mn><mi>k</mi></mrow></msup>\
          </mrow><mrow><mn>1</mn><mo>−</mo><msup><mi>q</mi><mi>k</mi></msup></mrow></mfrac>",
+        r"\prod\limits_{k = 1}^{\infty} \frac{1 - q^{2k}}{1 - q^{k}}",
+        r"\prod_{k = 1}^{\infty} \frac{1 - q^{2k}}{1 - q^{k}}",
     ),
-    formula(
+    moving(
         "<mover accent=\"true\"><mi>x</mi><mo>¯</mo></mover><mo>=</mo>\
          <mfrac><mn>1</mn><mi>n</mi></mfrac>\
          <munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>\
          <msub><mi>x</mi><mi>i</mi></msub>",
+        r"\bar{x} = \frac{1}{n} \sum\limits_{i = 1}^{n} x_{i}",
+        r"\bar{x} = \frac{1}{n} \sum_{i = 1}^{n} x_{i}",
     ),
     formula(
         "<mfrac><mrow><mo>∂</mo><mi>u</mi></mrow><mrow><mo>∂</mo><mi>t</mi></mrow></mfrac><mo>=</mo>\
          <mi>k</mi><mfrac><mrow><msup><mo>∂</mo><mn>2</mn></msup><mi>u</mi></mrow>\
          <mrow><mo>∂</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></mfrac>",
+        r"\frac{\partial u}{\partial t} = k \frac{\partial^{2} u}{\partial x^{2}}",
     ),
     formula(
         "<mo>∮</mo><mi>E</mi><mo>⋅</mo><mi>d</mi><mi>A</mi><mo>=</mo>\
          <mfrac><mi>Q</mi><msub><mi>ε</mi><mn>0</mn></msub></mfrac>",
+        r"\oint E \cdot dA = \frac{Q}{\varepsilon_{0}}",
     ),
-    formula(
+    moving(
         "<munder><mo>∑</mo><mrow><mn>1</mn><mo>≤</mo><mi>i</mi><mo>&lt;</mo><mi>j</mi><mo>≤</mo>\
          <mi>n</mi></mrow></munder><msub><mi>x</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub>",
+        r"\sum\limits_{1 \leq i < j \leq n} x_{ij}",
+        r"\sum_{1 \leq i < j \leq n} x_{ij}",
     ),
     formula(
         "<mover><mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow><mo>⏞</mo></mover><mo>=</mo>\
          <munder><mrow><mi>c</mi><mo>+</mo><mi>d</mi></mrow><mo>⏟</mo></munder>",
+        r"\overbrace{a + b} = \underbrace{c + d}",
     ),
     formula(
         "<mover accent=\"true\"><mi>v</mi><mo>→</mo></mover><mo>⋅</mo>\
          <mover accent=\"true\"><mi>w</mi><mo>^</mo></mover>",
+        r"\vec{v} \cdot \hat{w}",
     ),
     formula(
         "<msup><mi>x</mi><mfrac><mn>1</mn><mn>2</mn></mfrac></msup><mo>≠</mo>\
          <msup><mi>x</mi><mrow><mi>n</mi><mo>/</mo><mn>2</mn></mrow></msup>",
+        r"x^{\frac{1}{2}} \neq x^{n/2}",
     ),
     formula(
         "<mfrac><mfrac><mi>a</mi><mi>b</mi></mfrac><mfrac><mi>c</mi><mi>d</mi></mfrac></mfrac>\
          <mo>=</mo><mfrac><mrow><mi>a</mi><mi>d</mi></mrow><mrow><mi>b</mi><mi>c</mi></mrow></mfrac>",
+        r"\frac{\frac{a}{b}}{\frac{c}{d}} = \frac{ad}{bc}",
     ),
-    formula(
+    moving(
         "<munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>m</mi></munderover>\
          <munderover><mo>∑</mo><mrow><mi>j</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>\
          <msub><mi>a</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub>",
+        r"\sum\limits_{i = 1}^{m} \sum\limits_{j = 1}^{n} a_{ij}",
+        r"\sum_{i = 1}^{m} \sum_{j = 1}^{n} a_{ij}",
     ),
-    formula("<mi>X</mi><mover><mo>→</mo><mi>f</mi></mover><mi>Y</mi>"),
+    formula(
+        "<mi>X</mi><mover><mo>→</mo><mi>f</mi></mover><mi>Y</mi>",
+        r"X \stackrel{f}{\rightarrow} Y",
+    ),
     formula(
         "<munder><mi>max</mi><mrow><mi>x</mi><mo>∈</mo><mi>A</mi></mrow></munder>\
          <mi>f</mi><mo>(</mo><mi>x</mi><mo>)</mo>",
+        r"\max\limits_{x \in A} f(x)",
     ),
     formula(
         "<mfrac><mrow><mi>d</mi><mi>y</mi></mrow><mrow><mi>d</mi><mi>x</mi></mrow></mfrac>\
          <mo>=</mo><mi>lim</mi><mfrac><mrow><mi>Δ</mi><mi>y</mi></mrow>\
          <mrow><mi>Δ</mi><mi>x</mi></mrow></mfrac>",
+        r"\frac{dy}{dx} = \lim \frac{\Delta y}{\Delta x}",
     ),
     formula(
         "<mfrac><mrow><msubsup><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi>\
          </msubsup><msub><mi>x</mi><mi>i</mi></msub></mrow><mi>n</mi></mfrac>",
+        r"\frac{\sum_{i = 1}^{n} x_{i}}{n}",
     ),
     formula(
         "<munder><mi>lim</mi><mrow><mi>n</mi><mo>→</mo><mi>∞</mi></mrow></munder>\
          <msqrt><mfrac><mrow><mi>n</mi><mo>+</mo><mn>1</mn></mrow><mi>n</mi></mfrac></msqrt>\
          <mo>=</mo><mn>1</mn>",
+        r"\lim\limits_{n \rightarrow \infty} \sqrt{\frac{n + 1}{n}} = 1",
     ),
 ];
 
@@ -304,79 +393,95 @@ const GRIDS: [Formula; 18] = [
         "<mi>A</mi><mo>=</mo><mrow><mo>(</mo><mtable><mtr><mtd><mi>a</mi></mtd>\
          <mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable>\
          <mo>)</mo></mrow>",
+        r"A = \left( \begin{array}{cc} a & b \\ c & d \end{array} \right)",
     ),
     formula(
         "<mi>det</mi><mrow><mo>|</mo><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr>\
          <mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable><mo>|</mo></mrow><mo>=</mo>\
          <mi>a</mi><mi>d</mi><mo>−</mo><mi>b</mi><mi>c</mi>",
+        r"\det \left| \begin{array}{cc} a & b \\ c & d \end{array} \right| = ad - bc",
     ),
     formula(
         "<mrow><mo>|</mo><mi>x</mi><mo>|</mo></mrow><mo>=</mo><mrow><mo>{</mo><mtable>\
          <mtr><mtd><mi>x</mi></mtd><mtd><mi>x</mi><mo>≥</mo><mn>0</mn></mtd></mtr>\
          <mtr><mtd><mo>−</mo><mi>x</mi></mtd><mtd><mi>x</mi><mo>&lt;</mo><mn>0</mn></mtd></mtr>\
          </mtable></mrow>",
+        r"|x| = \left\{ \begin{array}{cc} x & x \geq 0 \\ -x & x < 0 \end{array} \right.",
     ),
     formula(
         "<mrow><mo>[</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd>\
          <mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>1</mn></mtd>\
          <mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd>\
          <mtd><mn>1</mn></mtd></mtr></mtable><mo>]</mo></mrow><mi>v</mi><mo>=</mo><mi>v</mi>",
+        r"\left[ \begin{array}{ccc} 1 & 0 & 0 \\ 0 & 1 & 0 \\ 0 & 0 & 1 \end{array} \right] v = v",
     ),
     formula(
         "<mi>v</mi><mo>=</mo><mrow><mo>(</mo><mtable><mtr><mtd><mi>x</mi></mtd></mtr>\
          <mtr><mtd><mi>y</mi></mtd></mtr><mtr><mtd><mi>z</mi></mtd></mtr></mtable><mo>)</mo></mrow>",
+        r"v = \left( \begin{array}{c} x \\ y \\ z \end{array} \right)",
     ),
     formula(
         "<msup><mrow><mo>(</mo><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>)</mo></mrow><mn>2</mn></msup>\
          <mo>=</mo><mfrac><msup><mi>a</mi><mn>2</mn></msup><msup><mi>b</mi><mn>2</mn></msup></mfrac>",
+        r"\left( \frac{a}{b} \right)^{2} = \frac{a^{2}}{b^{2}}",
     ),
     formula(
         "<mrow><mo>⌊</mo><mfrac><mi>n</mi><mn>2</mn></mfrac><mo>⌋</mo></mrow><mo>+</mo>\
          <mrow><mo>⌈</mo><mfrac><mi>n</mi><mn>2</mn></mfrac><mo>⌉</mo></mrow><mo>=</mo><mi>n</mi>",
+        r"\left\lfloor \frac{n}{2} \right\rfloor + \left\lceil \frac{n}{2} \right\rceil = n",
     ),
     formula(
         "<mrow><mo>(</mo><mfrac linethickness=\"0\"><mi>n</mi><mi>k</mi></mfrac><mo>)</mo></mrow>\
          <mo>=</mo><mfrac><mrow><mi>n</mi><mo>!</mo></mrow><mrow><mi>k</mi><mo>!</mo><mo>(</mo>\
          <mi>n</mi><mo>−</mo><mi>k</mi><mo>)</mo><mo>!</mo></mrow></mfrac>",
+        r"\left( {n \atop k} \right) = \frac{n!}{k!(n - k)!}",
     ),
     formula(
         "<mrow><mo>[</mo><mtable><mtr><mtd><mrow><mo>(</mo><mtable><mtr><mtd><mi>a</mi></mtd>\
          <mtd><mi>b</mi></mtd></mtr><mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable>\
          <mo>)</mo></mrow></mtd><mtd><mi>u</mi></mtd></mtr><mtr><mtd><mi>w</mi></mtd>\
          <mtd><mn>1</mn></mtd></mtr></mtable><mo>]</mo></mrow>",
+        r"\left[ \begin{array}{cc} \left( \begin{array}{cc} a & b \\ c & d \end{array} \right) & u \\ w & 1 \end{array} \right]",
     ),
     formula(
         "<mrow><mo>(</mo><mtable><mtr><mtd><mfrac><mn>1</mn><mn>2</mn></mfrac></mtd>\
          <mtd><msup><mi>x</mi><mn>2</mn></msup></mtd></mtr><mtr><mtd><msqrt><mi>y</mi></msqrt></mtd>\
          <mtd><msub><mi>z</mi><mi>i</mi></msub></mtd></mtr></mtable><mo>)</mo></mrow>",
+        r"\left( \begin{array}{cc} \frac{1}{2} & x^{2} \\ \sqrt{y} & z_{i} \end{array} \right)",
     ),
     formula(
         "<mrow><mo>[</mo><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi></mtd></mtr>\
          <mtr><mtd></mtd><mtd><mi>c</mi></mtd></mtr></mtable><mo>]</mo></mrow>",
+        r"\left[ \begin{array}{cc} a & b \\ & c \end{array} \right]",
     ),
     formula(
         "<munder><mi>lim</mi><mrow><mi>n</mi><mo>→</mo><mi>∞</mi></mrow></munder>\
          <msup><mrow><mo>(</mo><mn>1</mn><mo>+</mo><mfrac><mn>1</mn><mi>n</mi></mfrac><mo>)</mo>\
          </mrow><mi>n</mi></msup><mo>=</mo><mi>e</mi>",
+        r"\lim\limits_{n \rightarrow \infty} \left( 1 + \frac{1}{n} \right)^{n} = e",
     ),
     formula(
         "<msup><mi>e</mi><mrow><mo>−</mo><msup><mrow><mo>(</mo><mfrac><mrow><mi>x</mi><mo>−</mo>\
          <mi>μ</mi></mrow><mi>σ</mi></mfrac><mo>)</mo></mrow><mn>2</mn></msup></mrow></msup>",
+        r"e^{-\left( \frac{x - \mu}{\sigma} \right)^{2}}",
     ),
     formula(
         "<mrow><mo>‖</mo><mi>x</mi><mo>‖</mo></mrow><mo>=</mo>\
          <msqrt><mrow><mo>⟨</mo><mi>x</mi><mo>,</mo><mi>x</mi><mo>⟩</mo></mrow></msqrt>",
+        r"\|x\| = \sqrt{\langle x, x \rangle}",
     ),
     formula(
         "<mi>P</mi><mrow><mo>(</mo><mi>A</mi><mo>|</mo><mi>B</mi><mo>)</mo></mrow><mo>=</mo>\
          <mfrac><mrow><mi>P</mi><mo>(</mo><mi>B</mi><mo>|</mo><mi>A</mi><mo>)</mo><mi>P</mi>\
          <mo>(</mo><mi>A</mi><mo>)</mo></mrow><mrow><mi>P</mi><mo>(</mo><mi>B</mi><mo>)</mo></mrow>\
          </mfrac>",
+        r"P(A \mid B) = \frac{P(B \mid A)P(A)}{P(B)}",
     ),
     formula(
         "<msub><mi>a</mi><mi>n</mi></msub><mo>=</mo><mrow><mo>{</mo><mtable>\
          <mtr><mtd><mn>1</mn></mtd><mtd><mtext>if odd</mtext></mtd></mtr>\
          <mtr><mtd><mi>n</mi></mtd><mtd><mtext>if even</mtext></mtd></mtr></mtable></mrow>",
+        r"a_{n} = \left\{ \begin{array}{cc} 1 & \textrm{if odd} \\ n & \textrm{if even} \end{array} \right.",
     ),
     formula(
         "<mrow><mo>(</mo><mtable><mtr><mtd><msub><mi>a</mi><mn>11</mn></msub></mtd>\
@@ -385,9 +490,11 @@ const GRIDS: [Formula; 18] = [
          <mtr><mtd><msub><mi>a</mi><mrow><mi>m</mi><mn>1</mn></mrow></msub></mtd>\
          <mtd><mi>⋯</mi></mtd><mtd><msub><mi>a</mi><mrow><mi>m</mi><mi>n</mi></mrow></msub></mtd>\
          </mtr></mtable><mo>)</mo></mrow>",
+        r"\left( \begin{array}{ccc} a_{11} & \cdots & a_{1n} \\ \vdots & \ddots & \vdots \\ a_{m1} & \cdots & a_{mn} \end{array} \right)",
     ),
     formula(
         "<mo>{</mo><mi>x</mi><mo>∈</mo><mi>A</mi><mo>|</mo><mi>x</mi><mo>≥</mo><mn>0</mn><mo>}</mo>",
+        r"\{x \in A \mid x \geq 0\}",
     ),
 ];
 
@@ -798,10 +905,11 @@ fn assert_zones_are_the_formulas(document: &Document) -> usize {
 }
 
 /// Lays `sources` out, each a `math` element, the displayed ones between
-/// paragraphs and the others in sentences, and holds each to what is read of
-/// it: from what its page draws alone, and from the structure that states it.
+/// paragraphs and the others in sentences, and gives `hold` each with what is
+/// read of it: from what its page draws alone, and from the structure that
+/// states it.
 #[track_caller]
-fn assert_read_back(face: Option<&MathFace>, sources: &[String]) {
+fn read_each(face: Option<&MathFace>, sources: &[String], mut hold: impl FnMut(usize, &MathZone)) {
     let body: String = sources
         .iter()
         .map(|source| {
@@ -813,7 +921,6 @@ fn assert_read_back(face: Option<&MathFace>, sources: &[String]) {
         })
         .collect();
     let document = laid_out(face, &body);
-    let form = |markup: &str| canonical(markup).expect("well formed");
     let (mut inferred, mut stated) = (0, 0);
     for (index, known) in (0..).zip(known(&document)) {
         let zones = hidden(&document, index);
@@ -822,21 +929,70 @@ fn assert_read_back(face: Option<&MathFace>, sources: &[String]) {
             let source = &sources[known.which];
             assert_eq!(zone.chars, known.chars, "{source}");
             assert_eq!(zone.warnings, [], "{source}");
-            let Some(tree) = zone.mathml() else {
-                panic!("not read: {source}");
-            };
-            assert_eq!(form(&tree), form(source));
+            assert!(zone.tree.is_some(), "not read: {source}");
+            hold(known.which, zone);
             inferred += 1;
         }
         let page = document.page(index).expect("a page");
         for (zone, known) in page.math(&MathOptions::default()).iter().zip(&known) {
             assert_eq!(zone.source, MathSource::Stated);
-            let tree = zone.mathml().expect("a stated tree");
-            assert_eq!(form(&tree), form(&sources[known.which]));
+            hold(known.which, zone);
             stated += 1;
         }
     }
     assert_eq!((inferred, stated), (sources.len(), sources.len()));
+}
+
+/// Holds what is read of each of `sources` to its MathML, and the LaTeX of the
+/// two readings to one another.
+#[track_caller]
+fn assert_read_back(face: Option<&MathFace>, sources: &[String]) {
+    let form = |markup: &str| canonical(markup).expect("well formed");
+    let mut latex: Vec<Option<String>> = vec![None; sources.len()];
+    read_each(face, sources, |which, zone| {
+        let source = &sources[which];
+        let tree = zone.mathml().expect("a tree");
+        assert_eq!(form(&tree), form(source));
+        let written = zone.latex().expect("a tree");
+        assert_latex_is_whole(&written);
+        let other = latex[which].get_or_insert_with(|| written.clone());
+        assert_eq!(*other, written, "{source}");
+    });
+}
+
+/// Holds `latex` to what a reader of it needs of any: every group, every pair of
+/// tall delimiters and every array closed in the order they open, and a formula's
+/// own `\\[` or `\\(` with them.
+#[track_caller]
+fn assert_latex_is_whole(latex: &str) {
+    let mut open: Vec<&str> = Vec::new();
+    let mut rest = latex;
+    while let Some(at) = rest.find(['{', '}', '\\']) {
+        rest = &rest[at..];
+        let name = rest[1..].find(|c: char| !c.is_ascii_alphabetic());
+        // A brace, a sign the format writes after a backslash, or a name.
+        let taken = match (rest.starts_with('\\'), name) {
+            (false, _) => 1,
+            (true, Some(0)) => 2,
+            (true, name) => 1 + name.unwrap_or(rest.len() - 1),
+        };
+        let (token, after) = rest.split_at(taken);
+        rest = after;
+        let closes = match token {
+            "{" | "\\[" | "\\(" | "\\left" | "\\begin" => {
+                open.push(token);
+                continue;
+            }
+            "}" => "{",
+            "\\]" => "\\[",
+            "\\)" => "\\(",
+            "\\right" => "\\left",
+            "\\end" => "\\begin",
+            _ => continue,
+        };
+        assert_eq!(open.pop(), Some(closes), "{latex}");
+    }
+    assert_eq!(open, Vec::<&str>::new(), "{latex}");
 }
 
 /// Whether a formula holds what the standard faces cannot draw.
@@ -1041,6 +1197,29 @@ fn matrices_and_fences_read_back() {
     let some: Vec<String> = grids.into_iter().step_by(3).collect();
     for grids in some.chunks(72) {
         assert_read_back(None, grids);
+    }
+}
+
+/// FT-34.6's exit: the LaTeX of every formula of the file, of what its page draws
+/// and of the structure that states it, is what is written beside its MathML by
+/// hand.
+#[test]
+fn latex_is_written_from_the_tree() {
+    let face = MathFace::committed();
+    for display in [true, false] {
+        for face in [Some(&face), None] {
+            let is_read = |formula: &&Formula| face.is_some() || !is_lost_without_a_face(formula);
+            let known: Vec<&Formula> = formulas().filter(is_read).collect();
+            let sources: Vec<String> = known.iter().map(|formula| math(formula, display)).collect();
+            read_each(face, &sources, |which, zone| {
+                let expected = if display {
+                    format!("\\[ {} \\]", known[which].displayed)
+                } else {
+                    format!("\\( {} \\)", known[which].inline)
+                };
+                assert_eq!(zone.latex(), Some(expected), "{}", sources[which]);
+            });
+        }
     }
 }
 
@@ -1492,8 +1671,11 @@ fn an_arrow_two_faces_draw_is_one_over_its_letters() {
 /// mathematics but the tree is answered from the tree alone.
 #[test]
 fn a_stated_formula_is_answered_from_the_tree() {
-    let plain = formula("<mi>x</mi><mo>=</mo><mn>1</mn><mo>+</mo><mn>2</mn>");
-    let telling = formula("<mi>x</mi><mo>≤</mo><mn>1</mn>");
+    let plain = formula(
+        "<mi>x</mi><mo>=</mo><mn>1</mn><mo>+</mo><mn>2</mn>",
+        "x = 1 + 2",
+    );
+    let telling = formula("<mi>x</mi><mo>≤</mo><mn>1</mn>", r"x \leq 1");
     let document = laid_out(
         None,
         &format!(
