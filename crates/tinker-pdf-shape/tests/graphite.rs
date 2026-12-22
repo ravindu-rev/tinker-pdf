@@ -5942,6 +5942,352 @@ fn a_slot_with_no_room_keeps_its_place_and_is_named() {
     assert_eq!(refusals, vec![Refusal::CollisionWorkExceeded]);
 }
 
+/// What [`kerned_run`] and its model know of one glyph: its advance, its box,
+/// its `collision.flags`, its margin and x limits, and its attachment points
+/// along x, the one it is attached to by and the one it attaches with.
+struct KernGlyph {
+    glyph: u16,
+    advance: u16,
+    edges: Option<[i16; 4]>,
+    flags: u8,
+    margin: i16,
+    limits: (i16, i16),
+    at: i16,
+    with: i16,
+}
+
+/// The glyphs of the runs below, one of each kind kerning tells apart.
+const KERN_GLYPHS: [KernGlyph; 13] = {
+    const fn glyph(glyph: u16, advance: u16, edges: Option<[i16; 4]>, flags: u8) -> KernGlyph {
+        KernGlyph {
+            glyph,
+            advance,
+            edges,
+            flags,
+            margin: 0,
+            limits: (0, 0),
+            at: 250,
+            with: 0,
+        }
+    }
+    const fn kerned(glyph: KernGlyph, margin: i16, limits: (i16, i16)) -> KernGlyph {
+        KernGlyph {
+            margin,
+            limits,
+            ..glyph
+        }
+    }
+    const fn joined(glyph: KernGlyph, at: i16, with: i16) -> KernGlyph {
+        KernGlyph { at, with, ..glyph }
+    }
+    [
+        // A letter, one wholly above it, and one whose ink reaches back.
+        glyph(1, 500, Some([0, 0, 500, 400]), 0),
+        glyph(2, 400, Some([0, 500, 400, 900]), 0),
+        glyph(7, 400, Some([-600, 0, 400, 400]), 0),
+        // A space, one with ink, and a glyph the search does not see.
+        glyph(4, 300, None, 128),
+        glyph(9, 150, Some([20, 0, 90, 60]), 128),
+        glyph(5, 200, Some([0, 0, 200, 300]), 2),
+        // Finals: one with room, one held close, one kerned but ignored.
+        kerned(
+            glyph(6, 400, Some([0, 0, 400, 400]), 16),
+            200,
+            (-1_000, 5_000),
+        ),
+        kerned(
+            glyph(8, 450, Some([-100, 100, 500, 700]), 16),
+            60,
+            (-50, 120),
+        ),
+        kerned(glyph(11, 350, Some([0, 0, 350, 350]), 18), 10, (-500, 500)),
+        // Marks of the glyph before them: of no width, of some, and one that
+        // is kerned itself, attached left of its base's origin.
+        joined(glyph(3, 0, Some([0, 0, 100, 100]), 0), 60, 30),
+        joined(glyph(10, 120, Some([0, 0, 300, 100]), 0), 0, 400),
+        joined(
+            kerned(glyph(12, 90, Some([0, 300, 90, 600]), 16), 25, (-300, 700)),
+            40,
+            320,
+        ),
+        // A mark of the slot three before it, whatever was kerned between.
+        joined(glyph(13, 0, Some([-80, 0, 80, 500]), 0), 10, 0),
+    ]
+};
+
+/// The settings of `glyph`.
+fn kern_glyph(glyph: u16) -> &'static KernGlyph {
+    KERN_GLYPHS
+        .iter()
+        .find(|known| known.glyph == glyph)
+        .expect("a glyph of the table")
+}
+
+/// The slot the slot at `at` of `glyphs` is attached to.
+fn kern_parent(glyphs: &[u16], at: usize) -> Option<usize> {
+    match glyphs[at] {
+        3 | 10 | 12 => at
+            .checked_sub(1)
+            .filter(|before| kern_glyph(glyphs[*before]).flags & 128 == 0),
+        13 => at.checked_sub(3),
+        _ => None,
+    }
+}
+
+/// A face of [`KERN_GLYPHS`]: a pass attaching each mark to the slot before
+/// it, one attaching glyph 13 to the slot three before, and one that kerns.
+fn kerning_face() -> Vec<u8> {
+    // The glyph attributes the attachment points sit at, past the collision
+    // settings.
+    let (at, with) = (COLLISIONS as u8 + 20, COLLISIONS as u8 + 22);
+    let attach = |back: u8| {
+        let mut code = [0x1E, 0, 0x19].repeat(usize::from(back));
+        let parent = 0u8.wrapping_sub(back);
+        code.extend([0x1E, 0, 0x01, parent, 0x26, 2]);
+        code.extend([0x2C, at, 0, 0x23, 3, 0x2C, at + 1, 0, 0x23, 4]);
+        code.extend([0x29, with, 0, 0x23, 8, 0x29, with + 1, 0, 0x23, 9]);
+        // The scan goes on from the slot after the first.
+        code.extend([0x19, 0x01, parent, 0x30]);
+        code
+    };
+    let bases: Vec<u16> = KERN_GLYPHS
+        .iter()
+        .filter(|glyph| glyph.flags & 128 == 0)
+        .map(|glyph| glyph.glyph)
+        .collect();
+    let settings: Vec<(u16, Vec<(u16, i16)>)> = KERN_GLYPHS
+        .iter()
+        .map(|glyph| {
+            (
+                glyph.glyph,
+                vec![
+                    (1, glyph.limits.0),
+                    (3, glyph.limits.1),
+                    (5, glyph.margin),
+                    (20, glyph.at),
+                    (22, glyph.with),
+                ],
+            )
+        })
+        .collect();
+    let settings: Vec<(u16, &[(u16, i16)])> = settings
+        .iter()
+        .map(|(glyph, values)| (*glyph, &values[..]))
+        .collect();
+    let advances: Vec<(u16, u16)> = KERN_GLYPHS
+        .iter()
+        .map(|glyph| (glyph.glyph, glyph.advance))
+        .collect();
+    let boxes: Vec<(u16, [i16; 4])> = KERN_GLYPHS
+        .iter()
+        .filter_map(|glyph| Some((glyph.glyph, glyph.edges?)))
+        .collect();
+    let flags: Vec<RuleSpec> = KERN_GLYPHS
+        .iter()
+        .filter(|glyph| glyph.flags != 0)
+        .map(|glyph| flag_rule(&[glyph.glyph], glyph.flags))
+        .collect();
+    colliding_face(
+        &advances,
+        &boxes,
+        &settings,
+        vec![
+            compile(
+                &[rule_of(0, &[&bases, &[3, 10, 12]], vec![], attach(1))],
+                16,
+                5,
+                0,
+            ),
+            compile(
+                &[rule_of(0, &[&[], &[], &[], &[13]], vec![], attach(3))],
+                16,
+                5,
+                0,
+            ),
+            collision_pass(&flags, 1, true, 0),
+        ],
+    )
+}
+
+/// The advances kerning leaves `glyphs`, worked out from its statement by
+/// laying the whole run out again at every slot kerned: the slot's advance
+/// changes by the least that leaves the sequence after it — up to the next
+/// slot kerned, past any space — clear by its margin and the spaces' widths,
+/// where the two overlap in height, inside its limits.
+fn kerned_by_the_statement(glyphs: &[u16], right_to_left: bool) -> Vec<i32> {
+    let count = glyphs.len();
+    let parents: Vec<Option<usize>> = (0..count).map(|at| kern_parent(glyphs, at)).collect();
+    let mut roots: Vec<usize> = (0..count).collect();
+    // Each slot's origin from its cluster's root's.
+    let mut from_root = vec![0i32; count];
+    for at in 0..count {
+        if let Some(parent) = parents[at] {
+            roots[at] = roots[parent];
+            from_root[at] = from_root[parent] + i32::from(kern_glyph(glyphs[parent]).at)
+                - i32::from(kern_glyph(glyphs[at]).with);
+        }
+    }
+    let mut advances: Vec<i32> = glyphs
+        .iter()
+        .map(|glyph| i32::from(kern_glyph(*glyph).advance))
+        .collect();
+    let flags = |at: usize| kern_glyph(glyphs[at]).flags;
+    let edges = |at: usize| kern_glyph(glyphs[at]).edges;
+    let mut first = 0;
+    for at in 0..count {
+        if flags(at) & 16 == 0 {
+            continue;
+        }
+        let from = std::mem::replace(&mut first, at + 1);
+        if flags(at) & 2 != 0 {
+            continue;
+        }
+        // Each cluster's reach from its root's origin, and each slot's x.
+        let reach = |root: usize| {
+            (0..count).filter(|slot| roots[*slot] == root).fold(
+                (0, advances[root]),
+                |(low, high), slot| {
+                    let (origin, width) = (from_root[slot], advances[slot]);
+                    let pushes = kern_glyph(glyphs[slot]).with > 0 || width != 0;
+                    if slot == root {
+                        (low, high)
+                    } else {
+                        (
+                            if pushes { low.min(origin) } else { low },
+                            if width != 0 {
+                                high.max(origin + width)
+                            } else {
+                                high
+                            },
+                        )
+                    }
+                },
+            )
+        };
+        let mut x = vec![0; count];
+        let mut pen = 0;
+        let mut order: Vec<usize> = (0..count).filter(|slot| roots[*slot] == *slot).collect();
+        if right_to_left {
+            order.reverse();
+        }
+        for root in order {
+            let (low, high) = reach(root);
+            for slot in (0..count).filter(|slot| roots[*slot] == root) {
+                x[slot] = pen - low + from_root[slot];
+            }
+            pen += high - low;
+        }
+        let mine: Vec<usize> = (0..count)
+            .filter(|slot| (from..=at).contains(slot) || (from..=at).contains(&roots[*slot]))
+            .collect();
+        let mut spaces = 0;
+        let mut next = at + 1;
+        while next < count
+            && (flags(next) & 128 != 0 || edges(next).is_none())
+            && !mine.contains(&next)
+        {
+            spaces += advances[next];
+            next += 1;
+        }
+        let last = (next..count)
+            .find(|slot| flags(*slot) & 16 != 0)
+            .unwrap_or(count);
+        let setting = kern_glyph(glyphs[at]);
+        let mut need: Option<i32> = None;
+        for other in (next..count).take_while(|slot| *slot <= last) {
+            if mine.contains(&other) || flags(other) & 2 != 0 {
+                continue;
+            }
+            for own in &mine {
+                let (Some(a), Some(b)) = (edges(*own), edges(other)) else {
+                    continue;
+                };
+                if a[3] < b[1] || b[3] < a[1] {
+                    continue;
+                }
+                let gap = if right_to_left {
+                    x[*own] + i32::from(a[0]) - x[other] - i32::from(b[2])
+                } else {
+                    x[other] + i32::from(b[0]) - x[*own] - i32::from(a[2])
+                };
+                let wanted = i32::from(setting.margin) + spaces - gap;
+                need = Some(need.map_or(wanted, |need| need.max(wanted)));
+            }
+        }
+        let (low, high) = setting.limits;
+        advances[at] += need
+            .unwrap_or(i32::from(low))
+            .clamp(i32::from(low), i32::from(high));
+    }
+    advances
+}
+
+/// Kerning leaves every slot the advance its statement gives, in either
+/// direction, whatever stands in the run: letters that overlap in height and
+/// not, spaces with ink and without, slots ignored, clusters whose marks reach
+/// out of them or are kerned themselves, and marks attached across a slot
+/// kerned, which stay where their base is while what is between moves.
+#[test]
+fn kerning_clears_each_sequence_by_its_statement() {
+    let face = kerning_face();
+    let mut state = 0x2545_F491_4F6C_DD1Du64;
+    let mut kerned = 0usize;
+    for round in 0..60 {
+        let glyphs: Vec<u16> = (0..20 + round)
+            .map(|_| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                let pick = usize::try_from(state >> 33).expect("it fits") % KERN_GLYPHS.len();
+                KERN_GLYPHS[pick].glyph
+            })
+            .collect();
+        for right_to_left in [false, true] {
+            let (_, refusals, _, advances) = fixed(&face, &glyphs, right_to_left, &Limits::DEFAULT);
+            assert!(refusals.is_empty(), "{refusals:?}");
+            let expected = kerned_by_the_statement(&glyphs, right_to_left);
+            assert_eq!(
+                advances, expected,
+                "right to left {right_to_left}: {glyphs:?}"
+            );
+            kerned += glyphs
+                .iter()
+                .zip(&advances)
+                .filter(|(glyph, advance)| **advance != i32::from(kern_glyph(**glyph).advance))
+                .count();
+        }
+    }
+    assert!(kerned > 500, "the runs kern: {kerned}");
+}
+
+/// A run of thousands of slots is kerned as its parts are, its cost the
+/// pairs it compares: every unit of it takes the advances one unit between
+/// two others does.
+#[test]
+fn a_long_run_is_kerned_as_its_parts_are() {
+    let face = kerning_face();
+    let unit = [1u16, 3, 6, 4, 7, 10, 8, 2, 5];
+    let short: Vec<u16> = unit.repeat(3);
+    let units = 3_000;
+    let long: Vec<u16> = unit.repeat(units);
+    for right_to_left in [false, true] {
+        let limits = Limits::for_glyphs(long.len());
+        let (_, refusals, _, of_short) = fixed(&face, &short, right_to_left, &limits);
+        assert!(refusals.is_empty(), "{refusals:?}");
+        let (_, refusals, _, of_long) = fixed(&face, &long, right_to_left, &limits);
+        assert!(refusals.is_empty(), "{refusals:?}");
+        let middle = &of_short[unit.len()..2 * unit.len()];
+        let own: Vec<i32> = unit
+            .iter()
+            .map(|glyph| i32::from(kern_glyph(*glyph).advance))
+            .collect();
+        assert_ne!(middle, own, "the unit is kerned");
+        for (at, advances) in of_long.chunks(unit.len()).enumerate().take(units - 1) {
+            assert_eq!(advances, middle, "unit {at}");
+        }
+    }
+}
+
 // --- the fuzz corpus (FT-07d.14) -------------------------------------------
 //
 // `fuzz/fuzz_targets/shape.rs` reads two control bytes, a glyph run and a

@@ -322,7 +322,11 @@ fn shift_one(
         .map(|n| slots.sequence_alignment(*n))
         .collect();
     // Candidates: no move, the move it has, and each edge meeting an edge,
-    // along x and along y.
+    // along x and along y. Finding them looks at every neighbour, whether or
+    // not the rectangle then holds one.
+    if !charge(slots, neighbours.len()) {
+        return None;
+    }
     let mut candidates: Vec<(i64, i64)> = vec![(0, 0), current];
     for (index, neighbour) in neighbours.iter().enumerate() {
         let margin = margins[index];
@@ -441,62 +445,86 @@ fn shift_one(
 /// Kerns every slot flagged to kern, in stream order: its advance grows,
 /// or shrinks, by the least that clears the sequence after it by its margin
 /// and the width of any space between, inside its x limits.
+///
+/// The stream is laid out once and each kern followed from there
+/// ([`position::Line`]), so beside the pairs compared, which are charged, the
+/// pass looks at each slot a fixed number of times.
 fn kern_all(slots: &mut Slots<'_>, right_to_left: bool, refusals: &mut Vec<Refusal>) {
     let count = slots.len();
+    let mut line = position::Line::new(slots, right_to_left);
+    let scene = scene(slots, line.geometry());
+    let kerns = |at: usize| scene.flags[at] & KERN != 0;
+    let blank = |at: usize| scene.flags[at] & IS_SPACE != 0 || scene.shapes[at].is_empty();
+    // From each slot, the first at or after it that is not blank, the first
+    // that kerns, and the widths of the blank slots before it.
+    let mut inked = vec![count; count + 1];
+    let mut kerned = vec![count; count + 1];
+    for at in (0..count).rev() {
+        inked[at] = if blank(at) { inked[at + 1] } else { at };
+        kerned[at] = if kerns(at) { at } else { kerned[at + 1] };
+    }
+    let mut widths = vec![0i64; count + 1];
     for at in 0..count {
-        let geometry = position::geometry(slots, right_to_left);
-        let scene = scene(slots, &geometry);
-        let flag = scene.flags[at];
-        if flag & KERN == 0 || flag & IGNORE != 0 {
+        let width = if blank(at) {
+            value(slots, at, SlotAttribute::AdvanceX)
+        } else {
+            0
+        };
+        widths[at + 1] = widths[at] + width;
+    }
+    let heard: Vec<usize> = (0..count)
+        .filter(|at| scene.flags[*at] & IGNORE == 0)
+        .collect();
+    // The slot after the last one flagged to kern, and which slots belong to
+    // the sequence being kerned, by the slot it ends at.
+    let mut first = 0usize;
+    let mut member_of = vec![count; count];
+    for at in (0..count).filter(|at| kerns(*at)) {
+        let from = core::mem::replace(&mut first, at + 1);
+        if scene.flags[at] & IGNORE != 0 {
             continue;
         }
         // This sequence: back to the slot after the last one kerned, and
         // what is attached to it.
-        let first = (0..at)
-            .rev()
-            .find(|before| scene.flags[*before] & KERN != 0)
-            .map_or(0, |before| before + 1);
-        let mine: Vec<usize> = (0..count)
-            .filter(|slot| {
-                let root = geometry.roots[*slot];
-                (first..=at).contains(&root) || (first..=at).contains(slot)
-            })
-            .collect();
+        let mut mine: Vec<usize> = (from..=at).collect();
+        for root in from..=at {
+            let outside = |slot: &&usize| **slot < from || **slot > at;
+            mine.extend(line.members(root).iter().filter(outside));
+        }
+        for slot in &mine {
+            member_of[*slot] = at;
+        }
         // The spaces after it, and the sequence after them up to the next
         // slot kerned.
-        let mut spaces = 0i64;
-        let mut next = at + 1;
-        while next < count
-            && (scene.flags[next] & IS_SPACE != 0 || scene.shapes[next].is_empty())
-            && !mine.contains(&next)
-        {
-            spaces += value(slots, next, SlotAttribute::AdvanceX);
-            next += 1;
-        }
-        let last = (next..count)
-            .find(|after| scene.flags[*after] & KERN != 0)
-            .unwrap_or(count.saturating_sub(1));
-        let theirs: Vec<usize> = (next..=last.max(next))
-            .filter(|slot| *slot < count && !mine.contains(slot))
-            .filter(|slot| scene.flags[*slot] & IGNORE == 0)
+        let attached = mine.iter().copied().filter(|slot| *slot > at).min();
+        let next = inked[at + 1].min(attached.unwrap_or(count));
+        let spaces = widths[next] - widths[at + 1];
+        let last = kerned[next].min(count - 1).max(next);
+        let theirs: Vec<usize> = heard[heard.partition_point(|slot| *slot < next)..]
+            .iter()
+            .copied()
+            .take_while(|slot| *slot <= last)
+            .filter(|slot| member_of[*slot] != at)
             .collect();
         if !charge(slots, mine.len().saturating_mul(theirs.len())) {
             super::pass::refuse(refusals, Refusal::CollisionWorkExceeded);
             return;
         }
         let margin = value(slots, at, SlotAttribute::CollisionMargin);
+        let moves: Vec<i64> = theirs.iter().map(|slot| line.moved(*slot)).collect();
         let mut need: Option<i64> = None;
         for a in &mine {
-            for b in &theirs {
+            let moved = line.moved(*a);
+            for (b, other_moved) in theirs.iter().zip(&moves) {
                 for ink in &scene.shapes[*a] {
                     for other in &scene.shapes[*b] {
                         if ink.y.1 < other.y.0 || other.y.1 < ink.y.0 {
                             continue;
                         }
                         let gap = if right_to_left {
-                            ink.x.0 - other.x.1
+                            (ink.x.0 + moved) - (other.x.1 + other_moved)
                         } else {
-                            other.x.0 - ink.x.1
+                            (other.x.0 + other_moved) - (ink.x.1 + moved)
                         };
                         let wanted = margin + spaces - gap;
                         need = Some(need.map_or(wanted, |need| need.max(wanted)));
@@ -508,7 +536,13 @@ fn kern_all(slots: &mut Slots<'_>, right_to_left: bool, refusals: &mut Vec<Refus
         let high = value(slots, at, SlotAttribute::CollisionMaxX);
         let kern = need.unwrap_or(low).clamp(low.min(high), high.max(low));
         if kern != 0 {
+            // Its cluster is laid out again, the slot against each of them.
+            if !charge(slots, line.members(line.root(at)).len()) {
+                super::pass::refuse(refusals, Refusal::CollisionWorkExceeded);
+                return;
+            }
             slots.kern(at, i32::try_from(kern).unwrap_or(0));
+            line.advance_changed(slots, at);
         }
     }
 }

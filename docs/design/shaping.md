@@ -2841,9 +2841,14 @@ past any space — clear by its margin and the width of the spaces between,
 along x alone and wherever the two overlap in height, inside its x limits; a
 sequence nothing overlaps in height is kerned in as far as `min.x` allows. A
 slot's fix is read back as `collision.fix.x` and moves where positioning
-places it. Every slot pair compared is charged against
-`Limits::max_collision_work`, past which the slots not yet fixed or kerned
-keep their places, and that is named.
+places it. The run is laid out once for kerning and each kern followed from
+there: it changes its own cluster's extent, by which every cluster past it
+along the line moves. Every slot pair compared — a slot against each neighbour
+its candidates come from and against each at every candidate, a sequence
+against the one after it, a kerned slot against its cluster — is charged
+against `Limits::max_collision_work`, past which the slots not yet fixed or
+kerned keep their places, and that is named; the rest of the work is linear in
+the run.
 
 **Justification.** A description's levels name, for each, the glyph
 attributes of its stretch, shrink, step and weight; layout's justify call
@@ -2964,7 +2969,9 @@ the person-written rows land, and FT-07d.17 reads them through it.
 10. **Collision** (FT-07d.11): `graphite/collision.rs`. Exit:
     `collision_avoidance_reproduces_the_specifications_examples`,
     `two_colliding_slots_are_moved_apart_within_their_limits`,
-    `a_slot_with_no_room_keeps_its_place_and_is_named`.
+    `a_slot_with_no_room_keeps_its_place_and_is_named`,
+    `kerning_clears_each_sequence_by_its_statement`,
+    `a_long_run_is_kerned_as_its_parts_are`.
 11. **Shaping** (FT-07d.12): `Shaper::shape` runs the passes and the refusal
     retires. Exit: `a_graphite_only_face_is_shaped_through_its_passes`,
     `a_face_carrying_both_takes_the_path_the_design_states`;

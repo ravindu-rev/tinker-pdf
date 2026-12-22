@@ -210,42 +210,72 @@ pub(crate) struct Geometry {
     pub refusals: Vec<Refusal>,
 }
 
+/// A cluster's extent along the line, from its root's origin: the guard space
+/// its members push out to its left (`low`) and right (`high`), the GDL's "the
+/// wider advance and origin regardless of which component of the cluster they
+/// come from".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Extent {
+    low: i64,
+    high: i64,
+}
+
+impl Extent {
+    /// The extent of a cluster of the slot at `root` alone: its advance.
+    fn of(slots: &Slots<'_>, root: usize) -> Extent {
+        Extent {
+            low: 0,
+            high: value(slots, root, SlotAttribute::AdvanceX),
+        }
+    }
+
+    /// Pushes the extent out by the member at `at`, whose origin stands
+    /// `origin` from the root's. A member pushes the right out where its
+    /// advance is not 0; it pushes the left out where its origin is left of
+    /// the root's and, as the font topics put it, "the origin of the
+    /// diacritic is to the left of where it is attached or the advance is
+    /// non-zero".
+    fn push(&mut self, slots: &Slots<'_>, at: usize, origin: i64) {
+        let width = value(slots, at, SlotAttribute::AdvanceX);
+        let with = value(slots, at, SlotAttribute::AttachWithX);
+        if origin < 0 && (with > 0 || width != 0) {
+            self.low = self.low.min(origin);
+        }
+        if width != 0 {
+            self.high = self.high.max(origin + width);
+        }
+    }
+
+    /// The cluster's advance.
+    const fn width(self) -> i64 {
+        self.high - self.low
+    }
+}
+
 /// The stream laid out along the line, in the run's direction: each
 /// cluster's guard space, each slot's attachment and shifts, and each
 /// collision fix.
 pub(crate) fn geometry(slots: &Slots<'_>, right_to_left: bool) -> Geometry {
+    lay(slots, right_to_left).0
+}
+
+/// [`geometry`], and what it laid the stream out from: the chains, and each
+/// root's cluster's extent.
+fn lay(slots: &Slots<'_>, right_to_left: bool) -> (Geometry, Chains, Vec<Extent>) {
     let count = slots.len();
     let tree = tree(slots, slots.attachment_depth());
     let chains = chains(slots, &tree);
-    let advance = |at: usize| value(slots, at, SlotAttribute::AdvanceX);
-    // Each root's cluster: the guard space its members push out to its left
-    // (`low`) and right (`high`), the GDL's "the wider advance and origin
-    // regardless of which component of the cluster they come from". A
-    // member pushes the right out where its advance is not 0; it pushes the
-    // left out where its origin is left of the root's and, as the font
-    // topics put it, "the origin of the diacritic is to the left of where it
-    // is attached or the advance is non-zero".
-    let mut low = vec![0i64; count];
-    let mut high: Vec<i64> = (0..count).map(advance).collect();
+    let mut extents: Vec<Extent> = (0..count).map(|at| Extent::of(slots, at)).collect();
     for at in 0..count {
         let root = chains.roots[at];
-        if root == at {
-            continue;
-        }
-        let origin = chains.attached[at].0;
-        let width = advance(at);
-        let with = value(slots, at, SlotAttribute::AttachWithX);
-        if origin < 0 && (with > 0 || width != 0) {
-            low[root] = low[root].min(origin);
-        }
-        if width != 0 {
-            high[root] = high[root].max(origin + width);
+        if root != at {
+            extents[root].push(slots, at, chains.attached[at].0);
         }
     }
     let advances: Vec<i64> = (0..count)
         .map(|at| {
             if chains.roots[at] == at {
-                high[at] - low[at]
+                extents[at].width()
             } else {
                 0
             }
@@ -276,15 +306,119 @@ pub(crate) fn geometry(slots: &Slots<'_>, right_to_left: bool) -> Geometry {
             chains.shifted[at].0
         };
         let fix = slots.fix(at);
-        x.push(edge[root] - low[root] + chains.attached[at].0 + shift + i64::from(fix.0));
+        let low = extents[root].low;
+        x.push(edge[root] - low + chains.attached[at].0 + shift + i64::from(fix.0));
         y.push(chains.attached[at].1 + chains.shifted[at].1 + i64::from(fix.1));
     }
-    Geometry {
+    let geometry = Geometry {
         x,
         y,
         advances,
-        roots: chains.roots,
+        roots: chains.roots.clone(),
         refusals: tree.refusals,
+    };
+    (geometry, chains, extents)
+}
+
+/// A stream laid out once whose slots' advances then change one at a time, as
+/// kerning changes them: it answers how far each slot has moved without
+/// laying the stream out again.
+///
+/// An advance changes its own cluster's extent and nothing else of the
+/// layout, so every cluster past that one along the line moves by what the
+/// cluster widened, and the cluster's own slots by what its left edge gave.
+pub(crate) struct Line {
+    right_to_left: bool,
+    geometry: Geometry,
+    chains: Chains,
+    /// Each root's cluster's extent now.
+    extents: Vec<Extent>,
+    /// Each root's cluster's low edge as `geometry` has it.
+    low: Vec<i64>,
+    /// Each root's cluster's other slots, in stream order.
+    members: Vec<Vec<usize>>,
+    /// What the clusters have widened by, a binary indexed tree over their
+    /// roots, one past each.
+    widened: Vec<i64>,
+}
+
+impl Line {
+    /// The stream of `slots` laid out in the run's direction.
+    pub(crate) fn new(slots: &Slots<'_>, right_to_left: bool) -> Line {
+        let (geometry, chains, extents) = lay(slots, right_to_left);
+        let count = slots.len();
+        let mut members: Vec<Vec<usize>> = vec![Vec::new(); count];
+        for (at, root) in chains.roots.iter().enumerate() {
+            if *root != at {
+                members[*root].push(at);
+            }
+        }
+        Line {
+            right_to_left,
+            geometry,
+            chains,
+            low: extents.iter().map(|extent| extent.low).collect(),
+            extents,
+            members,
+            widened: vec![0; count + 1],
+        }
+    }
+
+    /// The stream as it was laid out, before any advance changed.
+    pub(crate) const fn geometry(&self) -> &Geometry {
+        &self.geometry
+    }
+
+    /// The slots attached, at some remove, to the root `root`.
+    pub(crate) fn members(&self, root: usize) -> &[usize] {
+        &self.members[root]
+    }
+
+    /// The root of slot `at`'s cluster.
+    pub(crate) fn root(&self, at: usize) -> usize {
+        self.chains.roots[at]
+    }
+
+    /// What the clusters of the roots before `end` have widened by.
+    fn widened_before(&self, end: usize) -> i64 {
+        let mut at = end;
+        let mut sum = 0;
+        while at > 0 {
+            sum += self.widened[at];
+            at &= at - 1;
+        }
+        sum
+    }
+
+    /// How far slot `at` stands now from where [`Line::geometry`] has it
+    /// along x.
+    pub(crate) fn moved(&self, at: usize) -> i64 {
+        let root = self.root(at);
+        // A run going left lays its first cluster at its right end, so what
+        // moves a slot there is the clusters after its own.
+        let past = if self.right_to_left {
+            self.widened_before(self.geometry.x.len()) - self.widened_before(root + 1)
+        } else {
+            self.widened_before(root)
+        };
+        past - (self.extents[root].low - self.low[root])
+    }
+
+    /// Takes up a change of slot `at`'s advance: its cluster is laid out
+    /// again, each of its slots looked at.
+    pub(crate) fn advance_changed(&mut self, slots: &Slots<'_>, at: usize) {
+        let root = self.root(at);
+        let mut extent = Extent::of(slots, root);
+        for member in &self.members[root] {
+            extent.push(slots, *member, self.chains.attached[*member].0);
+        }
+        let by = extent.width() - self.extents[root].width();
+        self.extents[root] = extent;
+        let mut place = root + 1;
+        while place < self.widened.len() {
+            self.widened[place] += by;
+            place += place & place.wrapping_neg();
+        }
     }
 }
 
