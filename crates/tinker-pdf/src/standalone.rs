@@ -78,8 +78,6 @@
 
 use std::borrow::Cow;
 
-use tinker_pdf_cos::DocumentBuilder;
-
 use crate::cbz::{image_format, ArchiveRefusal, ArchiveReport, ArchiveWarning, ImageFormat};
 use crate::epub::read::{Resources, Unavailable};
 use crate::epub::{self, BookLayout, Loose};
@@ -533,7 +531,10 @@ fn laid_out<R: Resources>(
         author,
     } = page;
     let limits = epub::Limits::DEFAULT;
-    let mut builder = DocumentBuilder::new();
+    let mut builder = epub::builder_for(match &content {
+        Loose::Markup(dom) => Some(dom),
+        Loose::Svg(_) => None,
+    });
     if let Loose::Markup(dom) = &content {
         if let Some(title) = dom.title() {
             builder.set_info(b"Title", &title);

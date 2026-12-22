@@ -18,15 +18,24 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_cos::build::{
-    DocumentBuilder, LayoutWritingMode, PageBuilder, TableAttributes, TableScope, Tag,
+    DocumentBuilder, LayoutWritingMode, NamespaceId, PageBuilder, TableAttributes, TableScope, Tag,
+    MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
 };
 use tinker_pdf_cos::{is_language_tag, is_standard_structure_type};
+use tinker_pdf_css::cascade::ComputedStyle;
+use tinker_pdf_css::property::Display;
 use tinker_pdf_layout::{Page as LayoutPage, ReplacedFragment, TextRun};
 
+use super::formula;
 use super::paint::{
     artifact_or_run, draw_replaced, opens_right_to_left, Effects, Fonts, Frame, OnPage,
 };
-use super::xhtml::Dom;
+use super::xhtml::{Child, Dom};
+
+/// The bit that tells a `/Formula`'s key from its `math` element's: above any
+/// element's index, which the XML reader's cap holds far below it, and below
+/// the chapter's base, which starts at the thirty-second.
+const FORMULA_KEY: u64 = 1 << 31;
 
 /// What one content document's pages are tagged from.
 pub(crate) struct Tagging<'a> {
@@ -55,6 +64,13 @@ pub(crate) struct Tagging<'a> {
     /// The element names written as themselves and role-mapped. See
     /// [`register_roles`].
     pub roles: &'a BTreeSet<String>,
+    /// The MathML namespace a formula's elements are written in, where the
+    /// document has one ([`register_roles`]). Without it — a version before
+    /// 2.0, which has no namespaces — a formula is its `/Formula` alone.
+    pub mathml: Option<NamespaceId>,
+    /// Every element's computed style, by its index, which says what of a
+    /// formula is not shown. Empty where the caller has none.
+    pub styles: &'a [ComputedStyle],
     /// The direction each element declares, `true` for right to left. See
     /// [`writing_modes`].
     pub modes: &'a BTreeMap<usize, bool>,
@@ -252,11 +268,22 @@ impl Tagging<'_> {
     /// content document's own language, which `<body>` and `<html>` cannot
     /// carry into the tree because they are not in it.
     fn tag(&self, element: usize, level: usize, order: u64) -> Tag {
-        let name = self
-            .dom
-            .nodes
-            .get(element)
-            .map_or("", |node| node.name.as_str());
+        let node = self.dom.nodes.get(element);
+        if let (Some(node), Some(namespace)) = (node.filter(|node| node.is_mathml()), self.mathml) {
+            let mut tag = Tag::new(node.name.as_bytes())
+                .keyed(self.key(element), order)
+                .namespace(namespace)
+                .keep_empty();
+            for (name, value) in formula::attributes(node) {
+                tag = tag.namespace_attribute(name, value);
+            }
+            // The `/Formula` around it says it of a formula's root.
+            return match node.is_formula() {
+                true => tag,
+                false => self.said(tag, element, level),
+            };
+        }
+        let name = node.map_or("", |node| node.name.as_str());
         // An `<a>` holding an annotation is a `/Link`; one holding none — no
         // `href`, or one this build could not resolve — is what any other
         // inline element is.
@@ -267,7 +294,13 @@ impl Tagging<'_> {
         } else {
             structure_type(name)
         };
-        let mut tag = Tag::new(kind.as_bytes()).keyed(self.key(element), order);
+        let tag = Tag::new(kind.as_bytes()).keyed(self.key(element), order);
+        self.table(self.said(tag, element, level), element)
+    }
+
+    /// `tag` with what any element's markup may say of its content: its
+    /// language and the direction it is written in.
+    fn said(&self, mut tag: Tag, element: usize, level: usize) -> Tag {
         if let Some(language) = self.language(element, level) {
             tag = tag.lang(language);
         }
@@ -277,7 +310,36 @@ impl Tagging<'_> {
                 false => LayoutWritingMode::LrTb,
             });
         }
-        self.table(tag, element)
+        tag
+    }
+
+    /// Whether `element` is a formula's root: what a `/Formula` is opened for.
+    fn is_formula(&self, element: usize) -> bool {
+        self.dom
+            .nodes
+            .get(element)
+            .is_some_and(|node| node.is_formula())
+    }
+
+    /// The `/Formula` around the formula at `element` (14.8.4.5), which ISO
+    /// 32000-2 14.8.6.3 has enclose the `math` element of the MathML
+    /// namespace. Keyed apart from that element: the two are one element of
+    /// the source, and each merges with its own halves.
+    fn formula(&self, element: usize, level: usize, order: u64) -> Tag {
+        let tag = Tag::new(b"Formula")
+            .keyed(self.key(element) | FORMULA_KEY, order)
+            .alt(&formula::alternative(self.dom, element, &|at| {
+                self.is_shown(at)
+            }));
+        self.said(tag, element, level)
+    }
+
+    /// Whether anything of `element` is shown: `false` for one its style takes
+    /// out of the page, whose structure would say it holds nothing.
+    fn is_shown(&self, element: usize) -> bool {
+        self.styles
+            .get(element)
+            .is_none_or(|style| style.display != Display::None)
     }
 
     /// The direction the reader finds declared for `run`'s characters, `true`
@@ -515,6 +577,33 @@ pub(crate) fn tag_runs(
         }
         let (slice, tails) = (&runs[at..end], &chains[at..end]);
         let held = places.get(at..end).unwrap_or_default();
+        if tagging.is_formula(element) {
+            let mut pen = Pen {
+                builder,
+                frame,
+                fonts,
+                effects,
+                refused,
+            };
+            let order = tagging.order(runs[at]);
+            page.tagged_with(&tagging.formula(element, level, order), |page| {
+                let runs = Held {
+                    runs: slice,
+                    places: held,
+                    chains: tails,
+                };
+                match tagging.mathml {
+                    Some(_) => {
+                        let mut reads = order;
+                        tag_mathml(&mut pen, page, tagging, element, runs, level, &mut reads);
+                    }
+                    None => pen.draw(page, runs),
+                }
+            });
+            last = Some((runs[end - 1].order as u64).saturating_mul(2));
+            at = end;
+            continue;
+        }
         // **The key is the element and the order is the reading position**,
         // and they are two numbers because they answer two questions. The key
         // has to be the same on every page this element appears on or its
@@ -541,6 +630,143 @@ pub(crate) fn tag_runs(
         last = Some((runs[end - 1].order as u64).saturating_mul(2));
         at = end;
     }
+}
+
+/// What drawing a formula's runs takes, the same for every element of it.
+struct Pen<'p, 'f, 'o> {
+    builder: &'p mut DocumentBuilder,
+    frame: &'p Frame,
+    fonts: &'p Fonts<'f>,
+    effects: &'p OnPage<'o>,
+    refused: &'p mut usize,
+}
+
+/// The runs under one element of a formula, in reading order, with what
+/// [`tag_runs`] knows of each.
+#[derive(Clone, Copy)]
+struct Held<'h, 'r> {
+    runs: &'h [&'r TextRun],
+    places: &'h [usize],
+    chains: &'h [Vec<usize>],
+}
+
+impl<'h, 'r> Held<'h, 'r> {
+    /// The first `count` of them, and the rest.
+    fn split(self, count: usize) -> (Held<'h, 'r>, Held<'h, 'r>) {
+        let (runs, more_runs) = self.runs.split_at(count);
+        let (chains, more_chains) = self.chains.split_at(count);
+        let (places, more_places) = self.places.split_at(count.min(self.places.len()));
+        (
+            Held {
+                runs,
+                places,
+                chains,
+            },
+            Held {
+                runs: more_runs,
+                places: more_places,
+                chains: more_chains,
+            },
+        )
+    }
+
+    /// How many of the first are of one element at `level`: `Some(element)`
+    /// for those under a child, `None` for those of the element itself.
+    fn led_by(&self, level: usize, element: Option<usize>) -> usize {
+        self.chains
+            .iter()
+            .take_while(|chain| chain.get(level).copied() == element)
+            .count()
+    }
+}
+
+impl Pen<'_, '_, '_> {
+    /// Draws runs in the element open.
+    fn draw(&mut self, page: &mut PageBuilder, held: Held<'_, '_>) {
+        for (at, run) in held.runs.iter().enumerate() {
+            *self.refused += artifact_or_run(
+                self.builder,
+                page,
+                run,
+                held.places.get(at).copied(),
+                self.frame,
+                self.fonts,
+                self.effects,
+            );
+        }
+    }
+}
+
+/// One element of a formula and everything in it, opened in the MathML
+/// namespace with its own attributes.
+///
+/// **By the source and not by the runs**, unlike [`tag_runs`]: an empty row
+/// that stands for a missing script, an `mspace`, an `mprescripts` draw
+/// nothing, and a formula read back without them is another formula. An
+/// element its style hides is left out, as an `annotation` is.
+///
+/// `reads` is where the last thing opened reads. An element with nothing drawn
+/// takes it, and the sort `finish` makes is stable, so it stays where the
+/// source has it.
+fn tag_mathml(
+    pen: &mut Pen<'_, '_, '_>,
+    page: &mut PageBuilder,
+    tagging: &Tagging<'_>,
+    element: usize,
+    held: Held<'_, '_>,
+    level: usize,
+    reads: &mut u64,
+) {
+    if let Some(first) = held.runs.first() {
+        *reads = tagging.order(first);
+    }
+    let tag = tagging.tag(element, level, *reads);
+    page.tagged_with(&tag, |page| {
+        let mut held = held;
+        let children = tagging
+            .dom
+            .nodes
+            .get(element)
+            .map_or(&[][..], |node| node.children.as_slice());
+        for child in children {
+            let Child::Element(at) = child else {
+                // Character data reads where the runs of the element's own
+                // that it wrote stand, before the next element's.
+                let (own, rest) = held.split(held.led_by(level + 1, None));
+                pen.draw(page, own);
+                held = rest;
+                continue;
+            };
+            let count = held.led_by(level + 1, Some(*at));
+            let (under, rest) = held.split(count);
+            let mathml = tagging
+                .dom
+                .nodes
+                .get(*at)
+                .is_some_and(|node| node.is_mathml());
+            if mathml && (count > 0 || tagging.is_shown(*at)) {
+                tag_mathml(pen, page, tagging, *at, under, level + 1, reads);
+            } else if count > 0 {
+                // Another language's markup inside a token: the document's
+                // own elements, tagged as they are anywhere else.
+                tag_runs(
+                    pen.builder,
+                    page,
+                    pen.frame,
+                    pen.fonts,
+                    tagging,
+                    under.runs,
+                    under.places,
+                    under.chains,
+                    level + 1,
+                    pen.refused,
+                    pen.effects,
+                );
+            }
+            held = rest;
+        }
+        pen.draw(page, held);
+    });
 }
 
 /// Draws one picture inside the elements it sits in, as a `/Figure` whose
@@ -630,9 +856,16 @@ fn open_around(
         return;
     };
     let tag = tagging.tag(element, level, order);
-    page.tagged_with(&tag, |page| {
-        open_around(page, tagging, chain, level + 1, order, draw);
-    });
+    let mut inside = |page: &mut PageBuilder| {
+        page.tagged_with(&tag, |page| {
+            open_around(page, tagging, chain, level + 1, order, draw);
+        });
+    };
+    if tagging.is_formula(element) {
+        page.tagged_with(&tagging.formula(element, level, order), inside);
+    } else {
+        inside(page);
+    }
 }
 
 /// Where each picture of a content document reads, among its text: an odd
@@ -719,6 +952,17 @@ pub(crate) fn figure_orders(dom: &Dom, pages: &[LayoutPage]) -> Figures {
     }
 }
 
+/// What [`register_roles`] registered of a content document's names.
+#[derive(Default)]
+pub(crate) struct Roles {
+    /// The names [`Tagging::tag`] writes as themselves, role-mapped.
+    pub named: BTreeSet<String>,
+    /// The namespace its formulas' elements are written in.
+    pub mathml: Option<NamespaceId>,
+    /// How many names a full role map refused.
+    pub unmapped: usize,
+}
+
 /// Registers a `/RoleMap` entry (14.7.3) for every element name of a content
 /// document whose standard type is not its own spelling, and returns the
 /// names it registered — the ones [`Tagging::tag`] then writes as
@@ -737,13 +981,34 @@ pub(crate) fn figure_orders(dom: &Dom, pages: &[LayoutPage]) -> Figures {
 /// not already know. A name `DocumentBuilder::map_role` refuses — one that is
 /// itself a standard type, which an element outside the XHTML namespace can
 /// be — is written as its standard type too.
-pub(crate) fn register_roles(
-    builder: &mut DocumentBuilder,
-    dom: &Dom,
-) -> (BTreeSet<String>, usize) {
+///
+/// **MathML's names are in MathML's namespace** and not in this map: a
+/// document that holds a formula registers the namespace, whose own role map
+/// (ISO 32000-2 14.8.6.2) sends each name used to `/Span` of the PDF 1.7
+/// namespace. PDF 2.0 asks for no such mapping of MathML; a reader that knows
+/// the standard types and no other finds one.
+pub(crate) fn register_roles(builder: &mut DocumentBuilder, dom: &Dom) -> Roles {
     let mut out = BTreeSet::new();
     let mut unmapped: BTreeSet<&str> = BTreeSet::new();
+    let namespaces = dom.has_formula().then(|| {
+        (
+            builder.add_namespace(MATHML_NAMESPACE),
+            builder.add_namespace(PDF_1_7_NAMESPACE),
+        )
+    });
+    let (mathml, standard_namespace) = namespaces.unwrap_or_default();
+    let mut mapped: BTreeSet<&str> = BTreeSet::new();
     for node in &dom.nodes {
+        if let (true, Some(mathml), Some(standard)) = (node.is_mathml(), mathml, standard_namespace)
+        {
+            if mapped.insert(node.name.as_str())
+                && !node.name.is_empty()
+                && !builder.map_role_in(mathml, node.name.as_bytes(), b"Span", standard)
+            {
+                unmapped.insert(node.name.as_str());
+            }
+            continue;
+        }
         if out.contains(&node.name) || unmapped.contains(node.name.as_str()) {
             continue;
         }
@@ -761,7 +1026,11 @@ pub(crate) fn register_roles(
             unmapped.insert(node.name.as_str());
         }
     }
-    (out, unmapped.len())
+    Roles {
+        named: out,
+        mathml,
+        unmapped: unmapped.len(),
+    }
 }
 
 /// ISO 32000 Table 333's standard structure type for an XHTML element — the
@@ -793,8 +1062,6 @@ pub(crate) fn structure_type(name: &str) -> &'static str {
         // written with no role map to say what it meant — a non-standard type
         // in a document claiming `/Marked true`.
         "sub" | "sup" => "Span",
-        // MathML's element, outside the XHTML namespace: 14.8.4.5's formula.
-        "math" => "Formula",
         // A picture is a `/Figure` (14.8.4.5) and carries the description;
         // `<figure>` is the grouping around it and its caption, and as a
         // `/Figure` of its own it would be a figure with no `/Alt` wrapped

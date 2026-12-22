@@ -54,6 +54,9 @@ use tinker_pdf_xml::{Doctype, Error as XmlError, Event, Limits as XmlLimits, Sou
 /// The XHTML namespace, which is what tells an `<image>` from an `<img>`.
 pub const XHTML_NAMESPACE: &str = "http://www.w3.org/1999/xhtml";
 
+/// MathML's, which is what makes an element part of a formula.
+pub use tinker_pdf_cos::MATHML_NAMESPACE;
+
 /// One element of a content document.
 ///
 /// The four fields the cascade needs are precomputed rather than derived on
@@ -125,6 +128,22 @@ impl Node {
             None => true,
             Some(ns) => ns == XHTML_NAMESPACE,
         }
+    }
+
+    /// Whether this element is in the MathML namespace: a `<math>`, or
+    /// something of the formula one holds. A document that wrote `<math>`
+    /// and declared no namespace for it has been put right by the time the
+    /// tree is handed out ([`read`]).
+    #[must_use]
+    pub fn is_mathml(&self) -> bool {
+        self.namespace.as_deref() == Some(MATHML_NAMESPACE)
+    }
+
+    /// Whether this element is a formula: MathML's one top-level element
+    /// (MathML Core 2.1.1).
+    #[must_use]
+    pub fn is_formula(&self) -> bool {
+        self.name == "math" && self.is_mathml()
     }
 
     /// An attribute's value, by the name the source spelled.
@@ -503,6 +522,12 @@ impl Dom {
         false
     }
 
+    /// Whether the document holds a formula.
+    #[must_use]
+    pub fn has_formula(&self) -> bool {
+        self.nodes.iter().any(Node::is_formula)
+    }
+
     /// The first element with the given `id`, in document order.
     #[must_use]
     pub fn by_id(&self, id: &str) -> Option<usize> {
@@ -723,8 +748,43 @@ fn read_reporting(source: &Source<'_>, limits: &XmlLimits) -> (Dom, Option<XmlEr
     if dom.nodes.is_empty() {
         dom.defects.push(MarkupDefect::Empty);
     }
+    adopt_formulas(&mut dom.nodes);
     resolve_auto_directions(&mut dom.nodes);
     (dom, refusal)
+}
+
+/// Puts a formula in MathML's namespace where the document wrote `<math>` in
+/// XHTML's or in none, having declared no other.
+///
+/// It is what HTML's parser does with the same tags (WHATWG §13.2.6.4.7), and
+/// what is inside goes where that parser puts it: every element is MathML
+/// until one of its text integration points — `mi`, `mo`, `mn`, `ms`, `mtext`
+/// — or an `annotation-xml`, inside which it is the document's own again. A
+/// file that declared the namespace is already right, and is not touched.
+fn adopt_formulas(nodes: &mut [Node]) {
+    if !nodes
+        .iter()
+        .any(|node| node.name == "math" && node.is_html())
+    {
+        return;
+    }
+    let mut adopted = vec![false; nodes.len()];
+    for at in 0..nodes.len() {
+        let node = &nodes[at];
+        // A parent's index is below its child's, so it has been decided.
+        let within = node.parent.filter(|parent| adopted[*parent]);
+        let mathml = match within.map(|parent| nodes[parent].name.as_str()) {
+            Some("mi" | "mo" | "mn" | "ms" | "mtext") => {
+                matches!(node.name.as_str(), "math" | "mglyph" | "malignmark")
+            }
+            Some("annotation-xml") | None => node.name == "math",
+            Some(_) => true,
+        };
+        if mathml && node.is_html() {
+            nodes[at].namespace = Some(MATHML_NAMESPACE.to_owned());
+            adopted[at] = true;
+        }
+    }
 }
 
 /// Reads a document that is HTML **or** XHTML: as XML first, and — when the

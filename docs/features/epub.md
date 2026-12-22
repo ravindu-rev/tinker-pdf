@@ -1128,8 +1128,7 @@ XHTML names become ISO 32000 Table 333's standard types — `p` to `/P`, `h1` to
 `table`/`tr`/`th`/`td` to `/Table`/`/TR`/`/TH`/`/TD`, `section`, `article`,
 `aside` and the other sectioning elements to `/Sect`, `blockquote` to
 `/BlockQuote`, `caption` and `figcaption` to `/Caption`, `code` and `pre` to
-`/Code`, `sub` and `sup` to `/Span`,
-MathML's `math` to `/Formula`, anything else block-level to `/Div` and
+`/Code`, `sub` and `sup` to `/Span`, anything else block-level to `/Div` and
 anything else to `/Span`. **The name is kept where the type would lose it**:
 an element whose standard type is not its own spelling is written as itself
 — `/S /em`, `/S /section` — with a `/RoleMap` entry (14.7.3) saying what it
@@ -1149,6 +1148,20 @@ order, at nine page boxes.
 and each is asserted in `epub_structure.rs` against the XHTML read on its own
 with the XML leaf's event reader:
 
+- **A formula is a `/Formula` enclosing its MathML** (14.8.4.5, ISO 32000-2
+  14.8.6.3; `docs/design/mathml.md`, *The structure*). Each element of the
+  source's `<math>` is an element of the MathML namespace with its MathML
+  attributes in an attribute object the namespace owns, the elements that
+  draw nothing — an empty row that stands for a missing script, an `mspace` —
+  among them, and what a style hides left out. The `/Formula`'s `/Alt` is the
+  `alttext`, or the formula in one line of its own characters. `math` that
+  declared no namespace is MathML all the same, as HTML's parser has it. A
+  namespace is PDF 2.0's, so a document that holds a formula is written as
+  2.0 and declares ISO/TS 32005's extension; one that holds none is written as
+  1.7 ever was. Each MathML type is mapped to `/Span` of the 1.7 namespace,
+  for a reader that knows no other.
+  `an_html_formula_is_tagged_as_the_mathml_it_is_written_in`
+  (`tagged_writer.rs`).
 - **`<img alt>` is a `/Figure`'s `/Alt`** (14.9.3). An empty `alt` is HTML's
   statement that the picture is decoration, so it is drawn inside
   `/Artifact BMC … EMC` (14.8.2.2) and is in the tree nowhere; an `<img>`

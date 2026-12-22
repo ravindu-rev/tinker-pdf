@@ -5071,6 +5071,8 @@ pub fn draw_page(
         path: "",
         cells: &cells,
         roles: &std::collections::BTreeSet::new(),
+        mathml: None,
+        styles: &[],
         modes: &modes,
     };
     draw_page_tagged(

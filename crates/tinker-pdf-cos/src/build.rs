@@ -3301,6 +3301,9 @@ struct ElementProps {
     writing_mode: Option<LayoutWritingMode>,
     /// `/NS` (ISO 32000-2 Table 355): the namespace the element's type is in.
     namespace: Option<NamespaceId>,
+    /// The attributes that namespace defines, by name, in the order stated:
+    /// one attribute object owned by the namespace (ISO 32000-2 14.7.6).
+    namespace_attributes: Vec<(String, String)>,
     /// `/AF` (ISO 32000-2 14.13): files associated with the element.
     files: Vec<NewAssociatedFile>,
 }
@@ -3319,10 +3322,18 @@ impl ElementProps {
             table,
             writing_mode,
             namespace,
+            namespace_attributes,
             files,
         } = other;
         if self.files.is_empty() {
             self.files.clone_from(files);
+        }
+        // Attributes belong to the namespace that defines them: a half that
+        // named another keeps its own and takes none.
+        if self.namespace_attributes.is_empty()
+            && (self.namespace.is_none() || self.namespace == *namespace)
+        {
+            self.namespace_attributes.clone_from(namespace_attributes);
         }
         fill(&mut self.title, title);
         fill(&mut self.lang, lang);
@@ -3338,8 +3349,9 @@ impl ElementProps {
     /// Whether these say something about the element's content, which keeps
     /// an element that drew nothing. A namespace does not: it says what the
     /// element's *type* means, and an empty `/section` in a namespace is as
-    /// empty as an empty `/Span` in none. Nor does a writing mode, which
-    /// says how the content is written where there is some.
+    /// empty as an empty `/Span` in none; nor do the attributes that
+    /// namespace defines, which say how the type is meant. Nor does a writing
+    /// mode, which says how the content is written where there is some.
     fn says_something(&self) -> bool {
         let ElementProps {
             title,
@@ -3351,6 +3363,7 @@ impl ElementProps {
             table,
             writing_mode: _,
             namespace: _,
+            namespace_attributes: _,
             files,
         } = self;
         title.is_some()
@@ -3485,6 +3498,33 @@ impl Tag {
     #[must_use]
     pub fn namespace(mut self, namespace: NamespaceId) -> Tag {
         self.props.namespace = Some(namespace);
+        self
+    }
+
+    /// An attribute the element's own namespace defines — MathML's
+    /// `stretchy` on an `mo`, its `display` on a `math` — by its name in that
+    /// namespace and its value as the namespace spells it.
+    ///
+    /// Written with every other of the element's in one attribute object
+    /// owned by the namespace, `/O /NSO` with `/NS` naming it (ISO 32000-2
+    /// 14.7.6), each a text string; `StructElement::namespace_attributes`
+    /// reads them back. The same name again replaces the value.
+    ///
+    /// An element that names no namespace of this builder's
+    /// ([`Tag::namespace`]) has no owner for them, and they are not written;
+    /// nor are an empty name and the two an attribute object keeps for
+    /// itself, `O` and `NS`. Stating one does not keep an element that drew
+    /// nothing ([`Tag::keep_empty`] does).
+    #[must_use]
+    pub fn namespace_attribute(mut self, name: &str, value: &str) -> Tag {
+        if name.is_empty() || name == "O" || name == "NS" {
+            return self;
+        }
+        let stated = &mut self.props.namespace_attributes;
+        match stated.iter_mut().find(|(known, _)| known == name) {
+            Some((_, held)) => value.clone_into(held),
+            None => stated.push((name.to_owned(), value.to_owned())),
+        }
         self
     }
 
@@ -10171,6 +10211,10 @@ impl DocumentBuilder {
                 );
             }
             if let Some(props) = &node.props {
+                walk.mathml |= props
+                    .namespace
+                    .and_then(|namespace| self.own_namespace(namespace))
+                    .is_some_and(|at| self.namespaces[at].uri == MATHML_NAMESPACE);
                 self.write_element_props(&mut element, props, &walk.namespaces);
                 // ISO 32000-2 14.13: the files associated with the element,
                 // numbered after everything under it.
@@ -10203,25 +10247,33 @@ impl DocumentBuilder {
             table,
             writing_mode,
             namespace,
+            namespace_attributes,
             files: _,
         } = props;
         // ISO 32000-2 Table 355: an indirect reference to the namespace's
         // dictionary — which is why a handle this builder did not make, and so
         // has no dictionary here, is not written.
-        if let Some(reference) = namespace
+        let owner = namespace
             .and_then(|namespace| self.own_namespace(namespace))
-            .and_then(|at| namespaces.get(at))
-        {
+            .and_then(|at| namespaces.get(at));
+        if let Some(reference) = owner {
             element.insert(self.names.intern(b"NS"), Object::Ref(*reference));
         }
         // 14.7.6.1: one attribute object in `/A`, or an array of them where
-        // the element states two owners' attributes.
+        // the element states several owners' attributes.
         let mut attributes = Vec::new();
         if let Some(table) = table.as_ref().filter(|table| !table.is_empty()) {
             attributes.push(Object::Dict(self.table_attributes(table, version)));
         }
         if let Some(mode) = writing_mode {
             attributes.push(Object::Dict(self.layout_attributes(*mode)));
+        }
+        if let Some(owner) = owner.filter(|_| !namespace_attributes.is_empty()) {
+            attributes.push(Object::Dict(self.owned_attributes(
+                *owner,
+                namespace_attributes,
+                version,
+            )));
         }
         match <[Object; 1]>::try_from(attributes) {
             Ok([one]) => {
@@ -10261,6 +10313,30 @@ impl DocumentBuilder {
             self.names.intern(b"WritingMode"),
             Object::Name(self.names.intern(mode.name())),
         );
+        owner
+    }
+
+    /// One attribute object whose owner is a namespace: `/O /NSO`, and `/NS`
+    /// the indirect reference that says which (ISO 32000-2 14.7.6, as the
+    /// approved errata state it), then each attribute by its own name.
+    fn owned_attributes(
+        &self,
+        namespace: ObjRef,
+        attributes: &[(String, String)],
+        version: (u8, u8),
+    ) -> Dict {
+        let mut owner = Dict::new();
+        owner.insert(
+            self.names.intern(b"O"),
+            Object::Name(self.names.intern(b"NSO")),
+        );
+        owner.insert(self.names.intern(b"NS"), Object::Ref(namespace));
+        for (name, value) in attributes {
+            owner.insert(
+                self.names.intern(name.as_bytes()),
+                Object::String(encode_text_string(value, version)),
+            );
+        }
         owner
     }
 
@@ -10825,13 +10901,6 @@ impl DocumentBuilder {
             catalog.insert(self.names.intern(b"AF"), af);
         }
 
-        // 7.12: the developer extensions, nested in the catalog whole, as
-        // 7.12.1 asks. Written only when something is declared.
-        let extensions = std::mem::take(&mut self.extensions);
-        if !extensions.is_empty() {
-            catalog.insert(self.names.intern(b"Extensions"), Object::Dict(extensions));
-        }
-
         // 14.7.2: the structure tree, when any page tagged anything. One
         // `/Document` element holds every page's roots, which is the shape
         // ISO 19005 Level A asks for and costs a document with one page
@@ -10864,8 +10933,15 @@ impl DocumentBuilder {
                 namespaces: (0..self.namespaces.len())
                     .map(|_| self.allocate())
                     .collect(),
+                mathml: false,
             };
             let struct_kids = self.write_struct_elements(&arena, &roots, document, &mut walk);
+            // An element of the MathML namespace is the inclusion of another
+            // namespace's elements ISO/TS 32005 is the rules of, and 7.12.1
+            // has a document that uses an extension say so.
+            if walk.mathml {
+                self.declare_extension(&DeveloperExtension::namespace_inclusion());
+            }
             let mut parent_tree: Vec<Object> = tagged_pages
                 .iter()
                 .map(|at| {
@@ -11136,6 +11212,13 @@ impl DocumentBuilder {
                 names.insert(self.names.intern(b"Dests"), Object::Ref(tree));
                 catalog.insert(self.names.intern(b"Names"), Object::Dict(names));
             }
+        }
+        // 7.12: the developer extensions, nested in the catalog whole, as
+        // 7.12.1 asks. Written only when something is declared, and after the
+        // structure tree, which may be what declares one.
+        let extensions = std::mem::take(&mut self.extensions);
+        if !extensions.is_empty() {
+            catalog.insert(self.names.intern(b"Extensions"), Object::Dict(extensions));
         }
         self.objects.insert(1, Object::Dict(catalog));
 
@@ -11624,6 +11707,8 @@ struct StructWalk<'a> {
     ids: BTreeMap<Vec<u8>, ObjRef>,
     /// Each registered namespace's dictionary, by index (ISO 32000-2 14.7.4).
     namespaces: Vec<ObjRef>,
+    /// Whether an element in the MathML namespace was written.
+    mathml: bool,
 }
 
 /// A merged element's kid: a sequence on a **named** page, a child, or a link

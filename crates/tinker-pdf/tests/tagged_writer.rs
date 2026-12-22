@@ -21,6 +21,7 @@ use tinker_pdf::{Document, DocumentBuilder, StructKid};
 // different claim — a `/K` array of the right shape can still sit in a
 // document whose offsets or extents are wrong, and the round trip would never
 // notice.
+mod mathml_support;
 mod written_support;
 use written_support::{authored, expecting};
 
@@ -1239,7 +1240,10 @@ fn a_language_tag_has_the_shape_bcp_47_gives_one() {
 
 // ---- PDF 2.0 structure namespaces (ISO 32000-2 14.7.4, 14.8.6) ------------
 
-use tinker_pdf::{MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE};
+use tinker_pdf::{
+    DeveloperExtension, FromHtml, PageBox, PdfUaCoverage, StructureWarning, MATHML_NAMESPACE,
+    PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
+};
 
 /// The one element whose type, as written, is `raw`.
 fn written_as(doc: &Document, raw: &str) -> StructElement {
@@ -1343,6 +1347,261 @@ fn a_namespaced_element_is_read_through_its_namespaces_role_map() {
         "boxed\nplain\naside",
         "a namespace changes no reading order"
     );
+}
+
+/// ISO/TS 32005's namespace inclusion from a caller's own drawing: a formula
+/// tagged as MathML, `math` enclosed by a `/Formula` (ISO 32000-2 14.8.6.3),
+/// each element in the namespace with the attributes the namespace defines
+/// for it. What was tagged reads back element by element, and the document
+/// declares the extension.
+#[test]
+fn a_tagged_formula_carries_its_mathml_and_declares_the_extension() {
+    let mut builder = DocumentBuilder::with_version(2, 0);
+    builder.add_base_font(b"F1", b"Helvetica");
+    let mathml = builder.add_namespace(MATHML_NAMESPACE).expect("2.0");
+    let element = |name: &[u8]| Tag::new(name).namespace(mathml);
+    builder.add_page(300.0, 200.0, |page| {
+        page.tagged(b"P", |page| page.text(b"F1", 12.0, 20.0, 170.0, "Then"));
+        page.tagged_with(&Tag::new(b"Formula").alt("x squared, over 2"), |page| {
+            let math = element(b"math")
+                .namespace_attribute("display", "inline")
+                .namespace_attribute("intent", "power($x,2)/2")
+                .namespace_attribute("display", "block");
+            page.tagged_with(&math, |page| {
+                page.tagged_with(&element(b"mfrac"), |page| {
+                    page.tagged_with(&element(b"msup"), |page| {
+                        page.tagged_with(
+                            &element(b"mi").namespace_attribute("mathvariant", "normal"),
+                            |page| page.text(b"F1", 12.0, 20.0, 150.0, "x"),
+                        );
+                        page.tagged_with(&element(b"mn"), |page| {
+                            page.text(b"F1", 8.0, 27.0, 156.0, "2");
+                        });
+                    });
+                    page.tagged_with(&element(b"mn"), |page| {
+                        page.text(b"F1", 12.0, 20.0, 130.0, "2");
+                    });
+                });
+                page.tagged_with(
+                    &element(b"mspace")
+                        .namespace_attribute("width", "1em")
+                        .keep_empty(),
+                    |_| {},
+                );
+            });
+        });
+    });
+    let doc = authored("a caller's formula tagged as MathML", builder.finish());
+    let tree = doc.structure().expect("a tree");
+    assert!(tree.warnings.is_empty(), "{:?}", tree.warnings);
+
+    let formulas = mathml_support::formulas(&doc);
+    assert_eq!(formulas.len(), 1);
+    assert_eq!(formulas[0].alt.as_deref(), Some("x squared, over 2"));
+    assert_eq!(
+        formulas[0].namespace, None,
+        "a standard type, in no namespace"
+    );
+    assert_eq!(
+        mathml_support::markup(&doc, &formulas[0]),
+        "<math display=\"block\" intent=\"power($x,2)/2\"><mfrac><msup>\
+         <mi mathvariant=\"normal\">x</mi><mn>2</mn></msup><mn>2</mn></mfrac>\
+         <mspace width=\"1em\"/></math>"
+    );
+    let mi = written_as(&doc, "mi");
+    assert_eq!(mi.namespace.as_deref(), Some(MATHML_NAMESPACE));
+    assert_eq!(
+        mi.namespace_attributes[0].get("mathvariant"),
+        Some("normal")
+    );
+    assert_eq!(mi.namespace_attributes[0].get("display"), None);
+    assert_eq!(
+        written_as(&doc, "msup").namespace_attributes,
+        [],
+        "one stating nothing has no attribute object"
+    );
+
+    assert_eq!(
+        doc.extensions(),
+        [DeveloperExtension::namespace_inclusion()],
+        "declared because an element is MathML's"
+    );
+    assert_eq!(
+        DeveloperExtension::namespace_inclusion(),
+        DeveloperExtension::new("ISO_", (2, 0), 32_005)
+            .with_revision(":2023")
+            .with_url("https://www.iso.org/standard/45878.html")
+    );
+}
+
+/// A namespace registered and unused is no inclusion, and an attribute with
+/// no namespace to own it is not written.
+#[test]
+fn a_document_with_no_mathml_element_declares_no_extension() {
+    let mut builder = DocumentBuilder::with_version(2, 0);
+    builder.add_base_font(b"F1", b"Helvetica");
+    builder.add_namespace(MATHML_NAMESPACE).expect("2.0");
+    let own = builder.add_namespace("urn:example:book").expect("2.0");
+    let foreign = DocumentBuilder::with_version(2, 0)
+        .add_namespace(MATHML_NAMESPACE)
+        .expect("2.0");
+    builder.add_page(300.0, 200.0, |page| {
+        for tag in [
+            Tag::new(b"P").namespace_attribute("a", "1"),
+            Tag::new(b"math")
+                .namespace(foreign)
+                .namespace_attribute("a", "1"),
+            Tag::new(b"verse")
+                .namespace(own)
+                .namespace_attribute("", "1")
+                .namespace_attribute("O", "1")
+                .namespace_attribute("NS", "1"),
+        ] {
+            page.tagged_with(&tag, |page| page.text(b"F1", 12.0, 20.0, 150.0, "x"));
+        }
+    });
+    let doc = authored("no element of the MathML namespace", builder.finish());
+    assert!(doc.extensions().is_empty());
+    for element in elements(&doc) {
+        assert_eq!(element.namespace_attributes, [], "{}", element.raw_type);
+    }
+}
+
+/// Attributes another producer wrote for a namespace: an object of its own
+/// and a stream's dictionary, values of every type an attribute may be read
+/// from, one that is none of them, and an owner whose `/NS` names nothing.
+#[test]
+fn a_namespaces_attributes_are_read_whatever_wrote_them() {
+    let bytes = "%PDF-2.0\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >>\n\
+   /StructTreeRoot 4 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Kids [3 0 R] /Count 1 >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n\
+4 0 obj\n<< /Type /StructTreeRoot /K [5 0 R] /Namespaces [6 0 R] >>\nendobj\n\
+5 0 obj\n<< /Type /StructElem /S /mo /NS 6 0 R /P 4 0 R /A [\n\
+   << /O /Table /RowSpan 2 >> 0 7 0 R 1 << /O /NSO /form /prefix >> 8 0 R ] >>\nendobj\n\
+6 0 obj\n<< /Type /Namespace /NS (http://www.w3.org/1998/Math/MathML) >>\nendobj\n\
+7 0 obj\n<< /O /NSO /NS 6 0 R /stretchy true /lspace (0.2em) /minsize 9 0 R\n\
+   /maxsize 1.5 /form /infix /bad [1] >>\nendobj\n\
+8 0 obj\n<< /O /NSO /NS 6 0 R /symmetric (false) /Length 0 >>\nstream\n\nendstream\nendobj\n\
+9 0 obj\n-2\nendobj\n\
+trailer\n<< /Size 10 /Root 1 0 R >>\n%%EOF\n";
+    let doc = Document::open(bytes.as_bytes().to_vec()).expect("opens");
+    let mo = written_as(&doc, "mo");
+    assert_eq!(mo.table.as_ref().and_then(|table| table.row_span), Some(2));
+    let read: Vec<String> = mo
+        .namespace_attributes
+        .iter()
+        .map(|owned| {
+            let mut line = owned.namespace.clone().unwrap_or_default();
+            for (name, value) in &owned.entries {
+                line.push_str(&format!(" {name}={value}"));
+            }
+            line
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            format!(
+                "{MATHML_NAMESPACE} stretchy=true lspace=0.2em minsize=-2 maxsize=1.5 form=infix"
+            ),
+            " form=prefix".to_owned(),
+            format!("{MATHML_NAMESPACE} symmetric=false Length=0"),
+        ]
+    );
+    assert_eq!(
+        doc.structure().expect("a tree").warnings,
+        [StructureWarning::AttributeIgnored {
+            element: Some(ObjRef::new(5, 0)),
+            owner: "NSO".to_owned(),
+            key: "bad".to_owned(),
+        }]
+    );
+}
+
+/// The HTML path's `<math>`: a `/Formula` whose `/Alt` is its `alttext`, or
+/// the formula in one line, enclosing the source's own elements — the empty
+/// ones that hold a script's place among them, and not what a stylesheet
+/// hides. The document is a 2.0 one that declares the extension; one with no
+/// formula is what it always was.
+#[test]
+fn an_html_formula_is_tagged_as_the_mathml_it_is_written_in() {
+    const FRACTION: &str = "<mfrac linethickness=\"0\"><mn>1</mn><mrow><mi>exp</mi>\
+        <mo>&#x2061;</mo><mi mathvariant=\"normal\">t</mi></mrow></mfrac>";
+    let markup = |body: &str| {
+        format!(
+            "<html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"en\"><head><title>t</title>\
+             </head><body>{body}</body></html>"
+        )
+    };
+    let laid = |body: &str| {
+        let (builder, report) =
+            DocumentBuilder::from_html(markup(body), "", PageBox::new(300.0, 300.0))
+                .expect("lays out");
+        assert_eq!(report.pages(), 1);
+        authored("an HTML document", builder.finish())
+    };
+
+    let declared = format!(
+        "<math xmlns=\"http://www.w3.org/1998/Math/MathML\" id=\"e1\" display=\"block\">\
+         <mrow>{FRACTION}<mtext style=\"display: none\">hidden</mtext></mrow></math>"
+    );
+    // Written as HTML writes it, with no namespace declared.
+    let undeclared = "<p>so <math alttext=\"six carbon\"><mmultiscripts><mi>Cx</mi><none/>\
+        <mrow/><mprescripts/><mn>6</mn><none/></mmultiscripts></math> is</p>";
+    let doc = laid(&format!("{declared}{undeclared}"));
+    assert_eq!(doc.pdf_version(), "PDF 2.0");
+    assert_eq!(
+        doc.extensions(),
+        [DeveloperExtension::namespace_inclusion()]
+    );
+    let tree = doc.structure().expect("a tree");
+    assert!(tree.warnings.is_empty(), "{:?}", tree.warnings);
+
+    let formulas = mathml_support::formulas(&doc);
+    assert_eq!(formulas.len(), 2);
+    assert_eq!(formulas[0].alt.as_deref(), Some("1/(exp t)"));
+    assert_eq!(formulas[0].lang.as_deref(), Some("en"));
+    assert_eq!(
+        written_as(&doc, "mfrac").lang,
+        None,
+        "inherited, not repeated"
+    );
+    assert_eq!(
+        mathml_support::markup(&doc, &formulas[0]),
+        format!(
+            "<math display=\"block\"><mrow>{}</mrow></math>",
+            FRACTION.replace("&#x2061;", "\u{2061}")
+        )
+    );
+    assert_eq!(formulas[1].alt.as_deref(), Some("six carbon"));
+    assert_eq!(
+        mathml_support::markup(&doc, &formulas[1]),
+        "<math alttext=\"six carbon\"><mmultiscripts><mi>Cx</mi><none/><mrow/><mprescripts/>\
+         <mn>6</mn><none/></mmultiscripts></math>"
+    );
+
+    // Each element resolves to a type a reader of the standard types knows.
+    let kinds = elements(&doc);
+    let math: Vec<&StructElement> = kinds
+        .iter()
+        .filter(|element| element.namespace.is_some())
+        .collect();
+    assert!(!math.is_empty());
+    for element in math {
+        assert_eq!(element.standard_type, "Span", "{}", element.raw_type);
+        assert_eq!(
+            element.standard_namespace.as_deref(),
+            Some(PDF_1_7_NAMESPACE)
+        );
+    }
+    let findings = doc.validate_pdfua_with(PdfUaCoverage::STRUCTURE).findings;
+    assert!(findings.is_empty(), "{findings:?}");
+
+    let plain = laid("<p>so x is</p>");
+    assert_eq!(plain.pdf_version(), "PDF 1.7");
+    assert!(plain.extensions().is_empty());
 }
 
 /// What `add_namespace` and `map_role_in` refuse, each for the reason given

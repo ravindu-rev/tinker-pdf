@@ -269,7 +269,7 @@ impl FromHtml for DocumentBuilder {
 
         let limits = epub::Limits::DEFAULT;
         let dom = epub::xhtml::read_markup_or_html(markup.as_ref(), &limits.xml);
-        let mut builder = DocumentBuilder::new();
+        let mut builder = epub::builder_for([&dom]);
         if let Some(title) = dom.title() {
             builder.set_info(b"Title", &title);
         }

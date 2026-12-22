@@ -3186,6 +3186,15 @@ after `/RoleMap` (14.8.6.1 as the errata state it), and says `None` rather
 than guessing where no source this build could read says — a bare-name
 `/RoleMapNS` value, or a namespaced element the global `/RoleMap` moved.
 `StructureTree::namespaces` lists the root's array.
+**An attribute a namespace defines** (14.7.6) is written by
+`Tag::namespace_attribute(name, value)` into one attribute object of the
+element's `/A` owned by its own namespace, `/O /NSO` with `/NS` naming it, and
+read by `StructElement::namespace_attributes`: one `NamespaceAttributes` for
+each such object, with the namespace's URI and each attribute's name and its
+value as text — a string, a name, a number or a boolean; anything else is
+dropped by name (`StructureWarning::AttributeIgnored`). An element of the
+MathML namespace makes the document declare ISO/TS 32005's extension
+([document-model](document-model.md), *Developer extensions*).
 `Tag::associated_file` writes an element's `/AF` (ISO 32000-2 14.13) and
 `StructElement::associated_files` reads it back
 ([document-model](document-model.md) has the type). The `/A`, `/Headers` and
@@ -3280,7 +3289,7 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
 | More than 16 384 images on a page whose regions are asked for | `InferenceWarning::TooManyImages { images }`, beside `MAX_TABLE_RULES` | the cap the interpretation holds a page's rules and fills to; past it no image is placed rather than an arbitrary first part, and the page says how many it drew | [design](../design/reading-order.md) |
 | More than 16 384 paths on a page whose model is asked for | `ModelWarning::TooManyVectorBlocks { drawn }`, beside `MAX_VECTOR_BLOCKS` | each painted path is a block the model holds and the rules among them are compared for merging; past the cap the page keeps no block rather than a first part of them, says how many it painted, and its text is read as ever | [design](../design/structured-text.md) |
-| A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
+| A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string — or an attribute a namespace owns that is an array, a dictionary or null | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
 | More than 2^20 `/A`, `/Headers` and `/AF` entries across one structure tree (`MAX_STRUCTURE_VALUES`) | `StructureWarning::ValuesCapped`, once | a per-array cap does not bound them: one array shared by reference among every element is read once per element, 2^38 entries from a file of kilobytes (`shared_header_and_file_arrays_are_retained_within_one_budget`, `a_shared_attribute_array_is_visited_within_the_walks_values_budget`); every element is still read | ruling 1 |
 | More than 64 MiB of strings and names copied out of one structure tree (`MAX_STRUCTURE_BYTES`) | `StructureWarning::BytesCapped { element }`, once; the string reads as absent | one indirect `/NS`, `/ID`, `/Alt` or `/Headers` string may be named from every element and would be copied once per mention — a mebibyte `/NS` shared by 2^18 elements is a quarter of a terabyte (`a_shared_namespace_is_copied_within_the_walks_copy_budget`); every element and its type are still read | ruling 1 |
 | An element `/NS` that is not an indirect reference to a namespace dictionary carrying Table 356's required `/NS` URI | `StructureWarning::NamespaceIgnored { element }` | read as naming no namespace — the default one, after `/RoleMap` — rather than keyed on an object that names nothing; like `AttributeIgnored`, not a fault in the tree's shape, and the PDF/UA census does not count it as one | ISO 32000-2 Table 355 |

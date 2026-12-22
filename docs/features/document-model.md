@@ -279,7 +279,9 @@ already declared changes nothing, a second under a prefix makes the prefix's
 array in a document of 2.0 or later and is refused below it, where a prefix
 has one dictionary, and an extension of a version later than the document's
 is refused, as 7.12.3 has it. An extension of 2.0 or later is written with
-its `/Type`, which ISO's own technical specifications require of theirs.
+its `/Type`, which ISO's own technical specifications require of theirs. A
+document whose structure tree carries an element of the MathML namespace
+declares ISO/TS 32005's (`DeveloperExtension::namespace_inclusion`) itself.
 
 **Page labels.** The `/PageLabels` number tree (12.4.2) yields one label
 per page: all five styles of Table 159 plus the bare prefix, with the

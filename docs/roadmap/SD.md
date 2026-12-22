@@ -272,7 +272,7 @@ e-invoices.
 
 ## SD-16 — The PDF 2.0 remainder
 
-**The PDF 2.0 remainder**: `/AF` written on any annotation, an image XObject and a document part, and through the editor on an existing document; Table 401's `/DestOutputProfileRef`, `/MixingHints` and `/SpectralData`; attribute namespaces (14.7.6)
+**The PDF 2.0 remainder**: `/AF` written on any annotation, an image XObject and a document part, and through the editor on an existing document; Table 401's `/DestOutputProfileRef`, `/MixingHints` and `/SpectralData`
 
 **Exit criterion.** each read and written from a cited source, its row in `pdf20-deltas.md` moved; the three unstated semantics wait on the 2.0 text (H-95)
 
@@ -284,7 +284,6 @@ e-invoices.
 | SD-16.2 | build | `/AF` written on a document part. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/tests/pdf20.rs`, `docs/pdf20-deltas.md` | A part's files read back through `associated_files_of`; the row drops document parts. | SD-14.2 |
 | SD-16.3 | build | `/AF` through the editor on an existing document: `DocumentEditor` adds and removes associated files on the catalog, a page, an annotation, a structure element and an XObject. | `crates/tinker-pdf-cos/src/edit/mod.rs`, `crates/tinker-pdf/tests/pdf20.rs`, `docs/pdf20-deltas.md` | An edited document reads back with the file on each holder, its saved increment passes the strict validator, and the row drops the editor. | — |
 | SD-16.4 | build | Table 401's 2.0 output-intent keys `/DestOutputProfileRef`, `/MixingHints` and `/SpectralData` read and written, from the object-grammar model's keys cited by commit. | `crates/tinker-pdf/src/output_intents.rs`, `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/tests/pdf20.rs`, `docs/pdf20-deltas.md` | Each key written reads back; the page-level output intents row drops them from what is not done. | — |
-| SD-16.5 | build | Attribute namespaces (14.7.6): an attribute object's `/NS` read on structure elements and written by `Tag`. | `crates/tinker-pdf/src/structure.rs`, `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/tests/pdf20.rs`, `docs/pdf20-deltas.md` | An attribute in a namespace reads back with it; the namespaced-structure row no longer says attribute namespaces are not read. | SD-04.2 |
 | SD-16.6 | build | The three semantics no reachable source states, from the 2.0 text: which namespace a bare-name `/RoleMapNS` value means, whether the global `/RoleMap` applies to a namespaced element, and how a page's output intents combine with the catalog's across subtypes. | `crates/tinker-pdf/src/structure.rs`, `crates/tinker-pdf/src/output_intents.rs`, `crates/tinker-pdf/tests/pdf20.rs`, `docs/pdf20-deltas.md` | Each is implemented from its cited clause with a fixture, and its 'not stated' sentence in `pdf20-deltas.md` is replaced by the clause. | H-95 |
 
 ## SD-17 — The 2.0 blend and dash clarifications
@@ -331,7 +330,6 @@ e-invoices.
 | --- | --- | --- | --- | --- | --- |
 | SD-19.2 | build | ISO/TS 32001's hashes and 32002's curves declared wherever a signature uses them. | `crates/tinker-pdf-cos/src/edit/signing.rs`, `crates/tinker-pdf/tests/pdf20.rs` | A document signed with each declares its entry and re-reads through the extension list; one using neither declares none. | SD-19.1, SG-03, SG-04, H-95 |
 | SD-19.3 | build | ISO/TS 32003's AES-GCM and 32004's integrity protection declared wherever a document is written with them. | `crates/tinker-pdf-cos/src/security.rs`, `crates/tinker-pdf/tests/pdf20.rs` | A document written with each declares its entry and re-reads through the extension list. | SD-19.1, SE-02, SE-03, H-95 |
-| SD-19.4 | build | ISO/TS 32005's namespace inclusion: MathML carried in the structure tree as elements of the MathML namespace, from a caller's tagged formula and the HTML path's `<math>`, with the entry declared. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/src/html.rs`, `crates/tinker-pdf/tests/tagged_writer.rs` | A tagged formula's MathML elements read back under the namespace through the structure view, and the entry through the extension list. | SD-19.1, H-95 |
 
 ## SD-20 — The object grammar, from the published model
 

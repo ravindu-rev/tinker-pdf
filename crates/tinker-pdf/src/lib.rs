@@ -238,8 +238,8 @@ pub use standalone::Standalone;
 /// Tagged PDF: the logical structure tree, and the reading-order view over it
 /// (14.7, 14.8).
 pub use structure::{
-    StructElement, StructKid, StructureTree, StructureWarning, StructuredNode, StructuredText,
-    TextSource,
+    NamespaceAttributes, StructElement, StructKid, StructureTree, StructureWarning, StructuredNode,
+    StructuredText, TextSource,
 };
 /// Font subsetting on rewrite (9.6.4, 9.9).
 pub use subset::{SubsetReport, Subsetted, Type3Subsetted, Untouched, UntouchedReason};

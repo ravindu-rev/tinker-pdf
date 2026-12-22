@@ -270,8 +270,9 @@ pub enum StructureWarning {
     },
     /// 14.8.5: an attribute of a standard owner carried a value its table
     /// does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`,
-    /// a span below one, a `/Headers` entry that is not a string — and was
-    /// read as absent.
+    /// a span below one, a `/Headers` entry that is not a string — or one a
+    /// namespace owns was an array, a dictionary or null, which no attribute
+    /// of a markup language is; it was read as absent.
     ///
     /// Not a fault in the tree's shape: the element and everything under it
     /// are read as usual, and only the one attribute is dropped. Named so
@@ -353,6 +354,33 @@ pub enum StructKid {
     Object(ObjRef),
 }
 
+/// One attribute object owned by a namespace (ISO 32000-2 14.7.6): the
+/// attributes a namespace defines for its own elements, as an element states
+/// them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct NamespaceAttributes {
+    /// The namespace that owns them, by its URI: the namespace dictionary the
+    /// attribute object's `/NS` refers to. `None` where that is missing or
+    /// names no namespace.
+    pub namespace: Option<String>,
+    /// Each attribute's name and value, in the file's order, the value as the
+    /// text an XML attribute would hold: a string or a name as its
+    /// characters, a number and a boolean as they are written.
+    pub entries: Vec<(String, String)>,
+}
+
+impl NamespaceAttributes {
+    /// The value of the attribute `name`, where this states it.
+    #[must_use]
+    pub fn get(&self, name: &str) -> Option<&str> {
+        self.entries
+            .iter()
+            .find(|(known, _)| known == name)
+            .map(|(_, value)| value.as_str())
+    }
+}
+
 /// One structure element (14.7.2).
 #[derive(Clone, Debug)]
 pub struct StructElement {
@@ -418,6 +446,10 @@ pub struct StructElement {
     /// Attributes reached through `/C` and the root's `/ClassMap` (14.7.6.2)
     /// are not read; see the refusal table in `content-and-text.md`.
     pub table: Option<tinker_pdf_cos::TableAttributes>,
+    /// The attributes in `/A` whose owner is a namespace (`/O /NSO`, ISO
+    /// 32000-2 14.7.6), one entry for each attribute object, in the file's
+    /// order: MathML's `stretchy` on an `mo`, its `display` on a `math`.
+    pub namespace_attributes: Vec<NamespaceAttributes>,
     /// `/Pg`, resolved to a zero-based page index.
     pub page: Option<u32>,
     /// `/K`, in the order the file wrote it — which 14.8 makes reading order.
@@ -1600,7 +1632,9 @@ impl Walk<'_> {
             self.path.remove(&reference.num);
         }
 
-        let table = self.table_attributes(dict, reference);
+        let attributes = self.attribute_objects(dict);
+        let table = self.table_attributes(&attributes, reference);
+        let namespace_attributes = self.namespace_attributes(&attributes, reference);
         let associated_files = self.associated_files(dict, reference);
         let refused = self.copies.refused();
         let id = self.copies.bytes(self.doc, dict, b"ID");
@@ -1619,29 +1653,21 @@ impl Walk<'_> {
             expansion: self.text(dict, b"E", reference),
             id,
             table,
+            namespace_attributes,
             page,
             kids,
         })
     }
 
-    /// The `/Table` owner's attributes among an element's `/A` (14.7.6.1,
-    /// 14.8.5.7).
-    ///
-    /// `/A` is one attribute object or an array of them, each a dictionary or
-    /// a stream and each optionally followed by a revision number; only those
-    /// whose `/O` is `/Table` are read. Where two such objects state one
-    /// attribute, the first stands. A value Table 349 does not define is
-    /// dropped with [`StructureWarning::AttributeIgnored`].
-    fn table_attributes(
-        &mut self,
-        dict: &Dict,
-        element: Option<ObjRef>,
-    ) -> Option<tinker_pdf_cos::TableAttributes> {
+    /// The attribute objects of an element's `/A` (14.7.6.1): one, or an
+    /// array of them, each a dictionary or a stream and each optionally
+    /// followed by a revision number, which is not one.
+    fn attribute_objects(&mut self, dict: &Dict) -> Vec<Arc<Object>> {
         let value = self.doc.resolve_key(dict, self.doc.intern(b"A"));
         // Held, not cloned: an attribute object may be named from every entry
         // of a shared array, and each clone was a copy of the whole
         // dictionary. An array is visited within the walk's values budget.
-        let objects: Vec<Arc<Object>> = match value.as_array() {
+        match value.as_array() {
             Some(items) => {
                 let allowed = self.values(items.len().min(limits::MAX_ARRAY_LEN));
                 items
@@ -1650,24 +1676,111 @@ impl Walk<'_> {
                     .map(|item| self.doc.resolve(item))
                     .collect()
             }
-            None => vec![value.clone()],
-        };
+            None => vec![value],
+        }
+    }
 
-        let owner_key = self.doc.intern(b"O");
-        let mut found: Option<tinker_pdf_cos::TableAttributes> = None;
-        for object in &objects {
-            let attributes = match (object.as_dict(), object.as_stream()) {
-                (Some(attributes), _) => attributes,
-                (None, Some(stream)) => &stream.dict,
-                (None, None) => continue,
+    /// Whether an attribute object's `/O` is `owner`.
+    fn is_owned_by(&self, attributes: &Dict, owner: &[u8]) -> bool {
+        self.doc
+            .resolve_key(attributes, self.doc.intern(b"O"))
+            .as_name()
+            .and_then(|n| self.doc.name_bytes(n))
+            .is_some_and(|name| *name == *owner)
+    }
+
+    /// The attributes owned by a namespace among an element's `/A`: every
+    /// attribute object whose `/O` is `/NSO` (ISO 32000-2 14.7.6), each with
+    /// the namespace its `/NS` refers to.
+    ///
+    /// An entry costs one of the walk's values and its bytes of the copy
+    /// budget, name and value. One whose value is not a string, a name, a
+    /// number or a boolean is dropped with
+    /// [`StructureWarning::AttributeIgnored`].
+    fn namespace_attributes(
+        &mut self,
+        objects: &[Arc<Object>],
+        element: Option<ObjRef>,
+    ) -> Vec<NamespaceAttributes> {
+        let mut out = Vec::new();
+        for object in objects {
+            let Some(attributes) = object.as_dict() else {
+                continue;
             };
-            let owner = self
-                .doc
-                .resolve_key(attributes, owner_key)
-                .as_name()
-                .and_then(|n| self.doc.name_bytes(n))
-                .map(|n| n.to_vec());
-            if owner.as_deref() != Some(b"Table") {
+            if !self.is_owned_by(attributes, b"NSO") {
+                continue;
+            }
+            let ns_key = self.doc.intern(b"NS");
+            let namespace = attributes
+                .get_ref(ns_key)
+                .and_then(|reference| self.namespace_uri(reference, element));
+            let owner_key = self.doc.intern(b"O");
+            let allowed = self.values(attributes.len());
+            let refused = self.copies.refused();
+            let mut entries = Vec::new();
+            for (key, held) in attributes.iter().take(allowed) {
+                if *key == owner_key || *key == ns_key {
+                    continue;
+                }
+                let Some(name) = self.doc.name_bytes(*key) else {
+                    continue;
+                };
+                let resolved;
+                let value = match held {
+                    Object::Ref(_) => {
+                        resolved = self.doc.resolve(held);
+                        &*resolved
+                    }
+                    direct => direct,
+                };
+                let stated = match value {
+                    Object::String(string) => self
+                        .copies
+                        .string(&string.bytes)
+                        .map(|bytes| tinker_pdf_cos::decode_text_string(&bytes)),
+                    Object::Name(name) => self
+                        .doc
+                        .name_bytes(*name)
+                        .and_then(|bytes| self.copies.string(&bytes))
+                        .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+                    Object::Bool(value) => Some(value.to_string()),
+                    Object::Int(value) => Some(value.to_string()),
+                    Object::Real(value) => Some(value.to_string()),
+                    _ => {
+                        self.warn(StructureWarning::AttributeIgnored {
+                            element,
+                            owner: "NSO".to_string(),
+                            key: String::from_utf8_lossy(&name).into_owned(),
+                        });
+                        continue;
+                    }
+                };
+                if let (Some(value), true) = (stated, self.copies.charge(name.len())) {
+                    entries.push((String::from_utf8_lossy(&name).into_owned(), value));
+                }
+            }
+            self.note_copies(refused, element);
+            out.push(NamespaceAttributes { namespace, entries });
+        }
+        out
+    }
+
+    /// The `/Table` owner's attributes among an element's (14.8.5.7).
+    ///
+    /// Only the objects whose `/O` is `/Table` are read. Where two such
+    /// objects state one attribute, the first stands. A value Table 349 does
+    /// not define is dropped with [`StructureWarning::AttributeIgnored`].
+    fn table_attributes(
+        &mut self,
+        objects: &[Arc<Object>],
+        element: Option<ObjRef>,
+    ) -> Option<tinker_pdf_cos::TableAttributes> {
+        let mut found: Option<tinker_pdf_cos::TableAttributes> = None;
+        for object in objects {
+            let Some(attributes) = object.as_dict() else {
+                continue;
+            };
+            if !self.is_owned_by(attributes, b"Table") {
                 continue;
             }
             let table = found.get_or_insert_with(tinker_pdf_cos::TableAttributes::default);

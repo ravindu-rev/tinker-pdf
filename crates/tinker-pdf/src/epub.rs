@@ -86,6 +86,7 @@
 //! somebody else's format this build actually reads, measured on the book in
 //! front of it rather than on a list of specifications.
 
+mod formula;
 pub mod nav;
 pub mod obfuscation;
 pub mod ocf;
@@ -1029,7 +1030,12 @@ pub fn synthesise(
     }
 
     // ---- passes 3 and 4, and the pages ------------------------------------
-    let mut builder = DocumentBuilder::new();
+    let mut builder = builder_for(
+        chapters
+            .iter()
+            .filter_map(|chapter| chapter.reading.as_ref())
+            .map(|reading| &reading.dom),
+    );
     // §5.5.3.1's metadata, reaching the document it describes. Without this the
     // three required elements would be parsed and thrown away, which is exactly
     // the failure gap 31 is organised around — one level up from a CSS property.
@@ -1353,6 +1359,20 @@ fn chapter_frame(
             }
             reflowable
         }
+    }
+}
+
+/// A builder for a document made of these content documents.
+///
+/// PDF 2.0 where one of them holds a formula, whose MathML is carried in the
+/// structure tree in its own namespace (ISO 32000-2 14.8.6.3): a namespace has
+/// no PDF 1.7 form. Every other document is the version the writer has always
+/// declared, byte for byte.
+pub(crate) fn builder_for<'d>(doms: impl IntoIterator<Item = &'d xhtml::Dom>) -> DocumentBuilder {
+    if doms.into_iter().any(xhtml::Dom::has_formula) {
+        DocumentBuilder::with_version(2, 0)
+    } else {
+        DocumentBuilder::new()
     }
 }
 
@@ -2042,7 +2062,11 @@ fn write_chapters<R: read::Resources + ?Sized>(
             .map(|reading| tagging::writing_modes(&reading.dom, &chapter.pages, &chapter.bases))
             .unwrap_or_default();
         let path = chapter.path.as_deref().unwrap_or(chapter.name.as_str());
-        let (roles, unmapped) = chapter
+        let tagging::Roles {
+            named: roles,
+            mathml,
+            unmapped,
+        } = chapter
             .reading
             .as_ref()
             .map(|reading| tagging::register_roles(builder, &reading.dom))
@@ -2066,6 +2090,8 @@ fn write_chapters<R: read::Resources + ?Sized>(
             path,
             cells: &cells,
             roles: &roles,
+            mathml,
+            styles: &reading.styles.styles,
             modes: &modes,
         });
         for (offset, laid) in chapter.pages.iter().enumerate() {

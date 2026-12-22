@@ -72,6 +72,26 @@ impl DeveloperExtension {
         }
     }
 
+    /// ISO/TS 32005:2023, *PDF 1.7 and 2.0 structure namespace inclusion in
+    /// ISO 32000-2*: the extension of PDF 2.0 a document declares when its
+    /// structure tree carries the elements of another namespace, MathML's
+    /// under a `/Formula` among them.
+    ///
+    /// [`crate::DocumentBuilder::finish`] declares it for a document one of
+    /// whose elements is in [`crate::MATHML_NAMESPACE`].
+    ///
+    /// ISO's entries take one form, which the approved errata's example of
+    /// ISO/TS 32007 and the object model's table of them show: the prefix
+    /// `ISO_`, the specification's number for a level, its page in ISO's
+    /// catalogue and the part of its designation after the number, which for
+    /// this one are page 45878 and `:2023`.
+    #[must_use]
+    pub fn namespace_inclusion() -> DeveloperExtension {
+        DeveloperExtension::new("ISO_", (2, 0), 32_005)
+            .with_revision(":2023")
+            .with_url("https://www.iso.org/standard/45878.html")
+    }
+
     /// The same, documented at `url` (`/URL`, a PDF 2.0 entry).
     #[must_use]
     pub fn with_url(mut self, url: &str) -> DeveloperExtension {
