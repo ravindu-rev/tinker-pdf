@@ -34,6 +34,7 @@ mod layers;
 mod metadata;
 mod overlay;
 mod page_ops;
+mod part;
 mod sanitise;
 mod save;
 mod signing;

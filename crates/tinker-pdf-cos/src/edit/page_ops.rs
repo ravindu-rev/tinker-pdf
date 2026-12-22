@@ -92,7 +92,7 @@ impl DocumentEditor {
         }
     }
 
-    fn ensure_order(&mut self) -> &mut Vec<ObjRef> {
+    pub(super) fn ensure_order(&mut self) -> &mut Vec<ObjRef> {
         self.changes();
         if self.page_order.is_none() {
             self.page_order = Some(self.page_refs());
@@ -395,7 +395,8 @@ impl DocumentEditor {
     /// redaction (`docs/features/editing.md`, refused by name). Pages appear
     /// in the order given, so this reorders as well, and a repeated index
     /// appears twice — both are what a caller asking for an explicit order
-    /// means.
+    /// means. A page has one place in the page tree (7.7.3.2), so the second
+    /// time it is a copy ([`DocumentEditor::part_page`]).
     ///
     /// Returns false when any index is out of range, having changed nothing.
     pub fn keep_pages(&mut self, keep: &[u32]) -> bool {
@@ -407,7 +408,16 @@ impl DocumentEditor {
             .iter()
             .filter_map(|i| order.get(*i as usize).copied())
             .collect();
+        let mut met = HashSet::with_capacity(kept.len());
+        let again: Vec<u32> = (0u32..)
+            .zip(&kept)
+            .filter(|(_, page)| !met.insert(**page))
+            .map(|(place, _)| place)
+            .collect();
         *self.ensure_order() = kept;
+        for place in again {
+            self.part_page(place);
+        }
         true
     }
 
@@ -535,7 +545,7 @@ impl DocumentEditor {
     /// The attributes 7.7.3.3 Table 30 calls inheritable that `node`, a page or
     /// a node of the page tree, states itself, those a reader makes something
     /// of.
-    fn stated(&self, node: &Dict) -> Dict {
+    pub(super) fn stated(&self, node: &Dict) -> Dict {
         let mut out = Dict::new();
         for key in [Name::MEDIA_BOX, self.intern(b"CropBox")] {
             let value = self.resolve_key(node, key);

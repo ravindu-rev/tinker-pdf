@@ -24,7 +24,7 @@
 //! transparency in part 1 — as it refuses it in a document built under the
 //! same profile, and [`DocumentBuilder::refusals`] says what.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use tinker_pdf_cos::pages::{self, Page};
@@ -58,6 +58,8 @@ use crate::pdfa::{claimed_part, Part};
 pub struct Stamps {
     /// The document as the editor had it when this was made.
     view: Arc<CosDocument>,
+    /// The pages it had then, in order.
+    pages: Vec<ObjRef>,
     builder: DocumentBuilder,
     /// The builder's pages, in the order they were pushed.
     drawn: Vec<Drawn>,
@@ -68,7 +70,8 @@ pub struct Stamps {
 
 /// What one page of the builder is drawn on.
 struct Drawn {
-    page: ObjRef,
+    /// The place the page had when this was made.
+    index: u32,
     /// The page as it is shown to the page's own space.
     matrix: [f64; 6],
     placement: StampPlacement,
@@ -86,6 +89,7 @@ impl Stamps {
         // Counting builds the page index, which every page drawn on is then
         // looked up in rather than walked to.
         let _ = pages::count(&view);
+        let pages = editor.page_refs();
         let builder = match profile_of(&view) {
             Some(profile) => DocumentBuilder::archival(profile),
             None => DocumentBuilder::new(),
@@ -100,6 +104,7 @@ impl Stamps {
         });
         Ok(Stamps {
             view,
+            pages,
             builder,
             drawn: Vec::new(),
             marked,
@@ -147,7 +152,7 @@ impl Stamps {
         draw(&mut self.builder, &mut drawn);
         self.builder.push_page(drawn);
         self.drawn.push(Drawn {
-            page: page.reference,
+            index,
             matrix: as_shown(&page),
             placement,
         });
@@ -156,7 +161,8 @@ impl Stamps {
 
     /// Puts everything drawn on the pages of `editor`, the editor this was
     /// made for: each on the page it was drawn on, wherever in the document
-    /// that page is by now.
+    /// that page is by now, and at that place alone where the document has the
+    /// page at several ([`DocumentEditor::part_page`]).
     ///
     /// Returns whether all of it is there. A page the editor no longer has is
     /// passed over.
@@ -167,9 +173,20 @@ impl Stamps {
         let Ok(made) = CosDocument::open(self.builder.finish()) else {
             return false;
         };
-        let mut at = BTreeMap::new();
-        for (index, page) in (0u32..).zip(editor.page_refs()) {
-            at.entry(page).or_insert(index);
+        // Where each page drawn on is by now.
+        let had = told_apart(&self.pages);
+        let now = told_apart(&editor.page_refs()).into_iter().zip(0u32..);
+        let now: HashMap<(ObjRef, u32), u32> = now.collect();
+        let mut places = Vec::with_capacity(self.drawn.len());
+        for drawn in &self.drawn {
+            let place = had.get(drawn.index as usize);
+            let index = place.and_then(|place| now.get(place)).copied();
+            if let (Some((page, _)), Some(index)) = (place, index) {
+                if now.contains_key(&(*page, 1)) {
+                    editor.part_page(index);
+                }
+            }
+            places.push(index);
         }
         let wanted: Vec<PageForm> = (0u32..)
             .zip(&self.drawn)
@@ -184,8 +201,8 @@ impl Stamps {
         };
         let artifact = self.marked.then(|| (&b"Artifact"[..], Dict::new()));
         let mut all = true;
-        for (drawn, form) in self.drawn.iter().zip(forms) {
-            let stamped = at.get(&drawn.page).and_then(|&index| {
+        for ((drawn, index), form) in self.drawn.iter().zip(places).zip(forms) {
+            let stamped = index.and_then(|index| {
                 let marked = artifact
                     .as_ref()
                     .map(|(tag, properties)| (*tag, properties));
@@ -195,6 +212,18 @@ impl Stamps {
         }
         all
     }
+}
+
+/// Each of `pages` with how many places before it have the same page: what a
+/// place is known by where a document has one page at several.
+fn told_apart(pages: &[ObjRef]) -> Vec<(ObjRef, u32)> {
+    let mut before: HashMap<ObjRef, u32> = HashMap::new();
+    let of = pages.iter().map(|page| {
+        let before = before.entry(*page).or_insert(0);
+        *before += 1;
+        (*page, *before - 1)
+    });
+    of.collect()
 }
 
 /// The profile a document that claims to be PDF/A is drawn on under: the part

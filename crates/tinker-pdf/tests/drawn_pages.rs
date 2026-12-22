@@ -14,7 +14,7 @@ use tinker_pdf::{
 
 mod pdfa_support;
 mod render_support;
-use render_support::{ink, pixel, same_picture};
+use render_support::{ink, naming_again, pixel, same_picture};
 mod written_support;
 use written_support::{authored, rewritten};
 
@@ -336,4 +336,43 @@ fn a_drawing_goes_with_its_page() {
     let stamps = Stamps::new(&editor).expect("it reads");
     assert!(stamps.apply(&mut editor));
     assert!(!editor.is_dirty());
+}
+
+/// What is drawn on a page the document names at several places is at the one
+/// it was drawn on, wherever in the document that is by now.
+#[test]
+fn a_drawing_is_at_one_place_of_a_page_at_several() {
+    let document = naming_again(&numbered("two pages", 2, 100.0, 50.0), &[0, 1, 0, 0]);
+    let mut editor = document.editor();
+    let mut stamps = Stamps::new(&editor).expect("it reads");
+    for place in [0u8, 1, 3] {
+        assert!(
+            stamps.draw(u32::from(place), StampPlacement::Over, |_, drawn| {
+                drawn.fill_rect(f64::from(place) * 20.0, 30.0, 10.0, 10.0, 0.0);
+            })
+        );
+    }
+    assert!(editor.move_page(1, 3));
+    assert!(stamps.apply(&mut editor));
+    let input = document.cos().bytes().to_vec();
+    let output = editor.save(&WriteOptions::default());
+    let drawn_on = rewritten("four pages", input, output);
+    for (index, page, place) in [
+        (0, 0, Some(0u8)),
+        (1, 0, None),
+        (2, 0, Some(3)),
+        (3, 1, Some(1)),
+    ] {
+        let text = drawn_on.page(index).expect("the page").text().plain_text();
+        assert_eq!(text.trim(), format!("Page {page}"));
+        let bitmap = drawn(&drawn_on, index);
+        for other in 0..4u8 {
+            let expected = match place == Some(other) {
+                true => (0, 0, 0),
+                false => (255, 255, 255),
+            };
+            let at = u32::from(other) * 20 + 5;
+            assert_eq!(pixel(&bitmap, at, 15), expected, "{index} at {other}");
+        }
+    }
 }

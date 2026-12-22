@@ -1423,7 +1423,7 @@ impl DocumentEditor {
                 let Some(Object::Dict(mut dict)) = self.get(parent) else {
                     return;
                 };
-                if self.push_to_list(&mut dict, Name::KIDS, child) {
+                if self.push_to_list(&mut dict, Name::KIDS, Object::Ref(child)) {
                     self.put(parent, Object::Dict(dict));
                 }
             }
@@ -1432,7 +1432,7 @@ impl DocumentEditor {
                     return;
                 };
                 let key = self.intern(b"Fields");
-                if self.push_to_list(&mut form, key, child) {
+                if self.push_to_list(&mut form, key, Object::Ref(child)) {
                     self.put_acroform(home, form);
                 }
             }
@@ -1442,14 +1442,14 @@ impl DocumentEditor {
     /// Appends `item` to the array at `holder[key]`, making one if there is
     /// none. True when `holder` itself changed; an array that is its own
     /// object is written there instead.
-    fn push_to_list(&mut self, holder: &mut Dict, key: Name, item: ObjRef) -> bool {
+    pub(super) fn push_to_list(&mut self, holder: &mut Dict, key: Name, item: Object) -> bool {
         match holder.get(key).cloned() {
             Some(Object::Ref(array_ref)) => {
                 let mut list = match self.get(array_ref) {
                     Some(Object::Array(items)) => items,
                     _ => Vec::new(),
                 };
-                list.push(Object::Ref(item));
+                list.push(item);
                 self.put(array_ref, Object::Array(list));
                 false
             }
@@ -1458,7 +1458,7 @@ impl DocumentEditor {
                     Some(Object::Array(items)) => items,
                     _ => Vec::new(),
                 };
-                list.push(Object::Ref(item));
+                list.push(item);
                 holder.insert(key, Object::Array(list));
                 true
             }

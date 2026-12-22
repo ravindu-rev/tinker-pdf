@@ -114,7 +114,7 @@ another `CosDocument`, or from the edited document itself, which duplicates
 the page and records every object it copies as a copy of its source —
 `record_copy`, below), `import_pages` (several, in the order asked for, what
 two of them reach copied once), `keep_pages` (the complement of delete, in one
-call), `append_content` (operators drawn after a page's content: `/Contents`
+call; a page kept twice is two pages), `part_page` (below), `append_content` (operators drawn after a page's content: `/Contents`
 becomes one new stream holding what its streams held between `q` and `Q`, then
 the operators between a `q` and `Q` of their own, and the page's old streams are
 left where they were) and
@@ -125,6 +125,16 @@ and whether either stands behind a reference
 (`appended_content_keeps_what_an_indirect_array_draws`). Page operations apply to whichever object set the save mode
 builds — rewrite or incremental — so a reordered `/Kids` reaches the file
 either way.
+
+A page has one place in the page tree (7.7.3.2), but a document may name one at
+several, and what is changed on it is then changed at each. `part_page(index)`
+makes the page at one of them a page of its own: a copy with the same content
+and resources, which states what the page tree handed the page, while the first
+of the places keeps the page there was, where a destination leads. One page
+alone may have an annotation (12.5.2), so the copy has its own of each: of a
+widget another widget of the same field, a field that was its own widget
+(12.7.3.1) being parted into the two. Every structure element that has an item
+on the page has one on the copy as well (14.7.4).
 
 A save that states the page order hangs every page from the root of the page
 tree. What the nodes between the two handed a page (7.7.3.4) is then stated on
@@ -367,7 +377,8 @@ brings what was drawn into the document, each page's drawing a form that
 touched, and its fonts and images are written once for all of them. Two
 drawings that are alike are one form. A drawing stays with its page: moved, it
 is drawn where the page has gone, and `apply` returns `false` where a page is
-there no longer.
+there no longer. A page the document names at several places is drawn on at the
+one that was asked for, and made a page of its own there (`part_page`, above).
 
 What the document says of itself stays true. Where its catalog says its
 content is marked (14.7.1), what is drawn is an artifact, as everything outside
@@ -1376,7 +1387,7 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `delete_page()`,
 `move_page()`, `rotate_page()`, `set_crop_box()`, `insert_page()`,
 `import_page()`, `import_pages()`,
-`keep_pages()`, `append_content()`, `add_resource()`, `add_form()`,
+`keep_pages()`, `part_page()`, `append_content()`, `add_resource()`, `add_form()`,
 `import_page_as_form()`, `import_pages_as_forms()`, `stamp()`,
 `stamp_marked()`, `page_forms()`, `restamp()`, `unstamp()`,
 `delete_unreached()`, `page_contents()`, `page_resources()`,
@@ -1673,7 +1684,7 @@ encrypted input decrypted; whether the save doors refuse is
   written once and two alike are one form; they are laid over and under the
   page in the order they were drawn; in a marked document they are artifacts,
   and one that conforms to PDF/A-1 or PDF/A-2 still does; and a drawing goes
-  with its page.
+  with its page, and is at one place of a page at several.
 - `crates/tinker-pdf/tests/toc.rs` — the contents of an outline of three
   levels extract as its titles and the places of its pages, each entry as far
   in as its level and its dots in columns
@@ -1692,7 +1703,11 @@ encrypted input decrypted; whether the save doors refuse is
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,
-  move, rotate, insert, import, keep, append; each saved in both modes.
+  move, rotate, insert, import, keep, append; a page kept twice, and one a
+  document names at several places, changed at one of them; each saved in both
+  modes. `crates/tinker-pdf-cos/src/edit/part.rs`'s tests read every object a
+  page made one of its own brings: its annotations and what they name, a
+  field's second widget and the structure's second items.
 - `crates/tinker-pdf-cos/tests/editor_to_unicode.rs` — text added to a simple
   font keeps its encoding's and its `/ToUnicode`'s, and to a composite one is
   written in the widths of its codes; a code no string shows is named and left;

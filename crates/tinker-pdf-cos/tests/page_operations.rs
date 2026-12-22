@@ -1133,6 +1133,98 @@ fn a_page_keeps_what_the_tree_hands_it_when_the_order_changes() {
     assert_eq!(named, [named[0]; 3]);
 }
 
+/// A page has one place in the page tree (7.7.3.2), so one kept twice is two
+/// pages, that look alike until one of them is changed.
+#[test]
+fn a_page_kept_twice_is_two_pages() {
+    let doc = nested();
+    let read = |doc: &CosDocument| -> Vec<_> {
+        let pages = pages::collect(doc);
+        pages.iter().map(|page| reading(doc, page)).collect()
+    };
+    let before = read(&doc);
+    let mut editor = DocumentEditor::new(doc);
+    let page = editor.page_ref(0);
+    assert!(editor.keep_pages(&[0, 3, 0, 0]));
+    assert_eq!(editor.page_ref(0), page, "the first is the page there was");
+    let mut refs = editor.page_refs();
+    refs.sort();
+    refs.dedup();
+    assert_eq!(refs.len(), 4);
+    let mut expected = [0, 3, 0, 0].map(|page: usize| before[page].clone());
+    assert_eq!(read(&saved(&editor)), expected);
+
+    assert!(editor.rotate_page(2, 90));
+    expected[2].2 = 180;
+    let incremental = held_save("a page kept twice", &editor, &WriteOptions::default());
+    let incremental = CosDocument::open(incremental).expect("it reopens");
+    for out in [saved(&editor), incremental] {
+        assert_eq!(read(&out), expected);
+    }
+}
+
+/// A document from elsewhere may name one page at several places. The page at
+/// one of them is made a page of its own, reads as it did, and is changed
+/// there and nowhere else; and the first place keeps the page there was.
+#[test]
+fn a_page_at_several_places_is_changed_at_one() {
+    let read = |doc: &CosDocument| -> Vec<_> {
+        let pages = pages::collect(doc);
+        pages.iter().map(|page| reading(doc, page)).collect()
+    };
+    let doc = nested();
+    let before = read(&doc);
+    let mut editor = DocumentEditor::new(doc);
+    let tree = editor.catalog().expect("a catalog");
+    let tree = tree.get_ref(editor.intern(b"Pages")).expect("a page tree");
+    let Some(Object::Dict(mut root)) = editor.get(tree) else {
+        panic!("the root");
+    };
+    let kids = editor.intern(b"Kids");
+    let mut under = root.get_array(kids).expect("two").to_vec();
+    under.extend([under[1].clone(), under[1].clone()]);
+    root.insert(kids, Object::Array(under));
+    root.insert(editor.intern(b"Count"), Object::Int(6));
+    editor.put(tree, Object::Dict(root));
+    let options = WriteOptions {
+        mode: WriteMode::Rewrite,
+        ..WriteOptions::default()
+    };
+    let doc = Arc::new(CosDocument::open(editor.save(&options)).expect("it opens"));
+    let mut expected = [0, 1, 2, 3, 3, 3].map(|page: usize| before[page].clone());
+    assert_eq!(read(&doc), expected);
+
+    let mut editor = DocumentEditor::new(doc);
+    let pages = editor.page_refs();
+    assert_eq!(pages[3..], [pages[3]; 3]);
+    assert_eq!(editor.part_page(1), Some(pages[1]), "at one place");
+    assert!(editor.part_page(6).is_none(), "at none");
+    assert!(!editor.is_dirty());
+
+    let own = editor.part_page(4).expect("the page");
+    assert_eq!(
+        editor.page_refs()[3..],
+        [pages[3], own, pages[3]],
+        "one place"
+    );
+    assert_eq!(editor.part_page(4), Some(own), "once");
+    assert_eq!(editor.part_page(3), Some(pages[3]), "the first");
+    let last = editor.page_refs()[5];
+    assert_eq!(editor.page_refs()[3..5], [pages[3], own]);
+    assert!(![pages[3], own].contains(&last));
+
+    assert!(editor.rotate_page(4, 90));
+    expected[4].2 = 90;
+    assert!(editor.set_crop_box(3, 0.0, 0.0, 50.0, 50.0));
+    let edges = [0, 0, 50, 50].map(Object::Int);
+    expected[3].1 = Rect::from_array(&edges).expect("a rectangle");
+    let incremental = held_save("a page parted", &editor, &WriteOptions::default());
+    let incremental = CosDocument::open(incremental).expect("it reopens");
+    for out in [saved(&editor), incremental] {
+        assert_eq!(read(&out), expected);
+    }
+}
+
 /// A page brought into a document takes neither the crop nor the turn its page
 /// tree's root hands the pages it had, and brings what its own tree handed it.
 #[test]

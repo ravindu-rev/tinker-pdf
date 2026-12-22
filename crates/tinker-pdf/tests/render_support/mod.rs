@@ -40,10 +40,13 @@
 #[path = "../written_support/mod.rs"]
 mod written_support;
 
+use std::collections::HashSet;
+
 use tinker_pdf::{
-    Bitmap, BlendMode, DeviceSpace, Document, DocumentBuilder, ExtGState, Function, ImageData,
-    RenderOptions, Shading,
+    Bitmap, BlendMode, DefectKind, DeviceSpace, Document, DocumentBuilder, ExtGState, Function,
+    ImageData, Object, RenderOptions, Shading, WriteOptions,
 };
+use written_support::{expecting, Expected};
 
 /// The page an analytic fixture draws into, in points and in pixels alike.
 ///
@@ -1175,6 +1178,39 @@ pub fn jpx_minified_page() -> Vec<u8> {
         objects.len() + 1
     ));
     out.into_bytes()
+}
+
+/// `document` with a page tree that names its pages in the order of `places`,
+/// one that is there twice at two places: no page tree this engine writes
+/// (7.7.3.2), and one a reader has to show.
+pub fn naming_again(document: &Document, places: &[u32]) -> Document {
+    let mut editor = document.editor();
+    let [tree, kids, count] = [&b"Pages"[..], b"Kids", b"Count"].map(|key| editor.intern(key));
+    let catalog = editor.catalog().expect("a catalog");
+    let tree = catalog.get_ref(tree).expect("a page tree");
+    let Some(Object::Dict(mut root)) = editor.get(tree) else {
+        panic!("the root of the page tree");
+    };
+    let named = places.iter().map(|place| editor.page_ref(*place));
+    let named = named.map(|page| Object::Ref(page.expect("the page")));
+    root.insert(kids, Object::Array(named.collect()));
+    root.insert(count, Object::Int(places.len() as i64));
+    editor.put(tree, Object::Dict(root));
+    let mut met = HashSet::new();
+    let mut wrong: Vec<Expected> = Vec::new();
+    for place in places {
+        if !met.insert(place) {
+            wrong.push(Expected::Defect(DefectKind::PageTreeCycle));
+        }
+    }
+    if !wrong.is_empty() {
+        wrong.push(Expected::Defect(DefectKind::PageCountWrong {
+            declared: places.len() as i64,
+            actual: met.len() as u64,
+        }));
+    }
+    let output = editor.save(&WriteOptions::default());
+    expecting("a document that names a page again", output, &wrong)
 }
 
 /// A stream object: `entries` and its `/Length`, then `data`.
