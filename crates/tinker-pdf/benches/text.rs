@@ -34,10 +34,13 @@ use std::sync::Arc;
 use criterion::{criterion_group, criterion_main, Criterion};
 use support::cli::Cli;
 use support::{inputs, Group, Per};
+#[cfg(tinker_planning_baseline)]
+use tinker_pdf::PageFrame;
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::{
     CharBoxes, DocumentId, DocumentSearchOptions, HitPlace, IndexOptions, LayoutOptions,
     ModelOptions, Query, SearchHit, SearchPattern, SearchPosition, Snap, TextIndex, TextOptions,
+    WordBoxOptions, WordBoxes,
 };
 use tinker_pdf::{Document, Page, Quad, SearchOptions, TextFormat, TextLine, TextPage, TextWriter};
 use tinker_pdf_content::{fold_diacritics, word_boundaries};
@@ -319,6 +322,27 @@ fn text(c: &mut Criterion) {
                 }
             }
         });
+    });
+
+    // FT-24.6: the words of twenty dense pages and their boxes, read
+    // beforehand, written in each of the five word-box formats.
+    group.operation("write 20 dense pages' word boxes, five formats", |op| {
+        let boxed = Boxed::of(&dense_pages(20));
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            let blocks = boxed.0.pages.iter().flat_map(|page| &page.blocks);
+            let words: usize = blocks
+                .flat_map(|block| &block.paragraphs)
+                .flat_map(|paragraph| &paragraph.lines)
+                .map(|line| line.words.len())
+                .sum();
+            assert!(words > 20_000, "{words} words boxed");
+            let tsv = boxed.0.tsv();
+            let rows = tsv.lines().filter(|row| row.starts_with("5\t")).count();
+            assert_eq!(rows, words, "a row a word");
+        }
+        op.per(Per::Pages(20));
+        op.iter(move || black_box(boxed.written()));
     });
 
     // FT-22.6: a text index built from the text of a hundred pages, a third
@@ -659,6 +683,53 @@ fn selected(text: &TextPage, (from, to): Drag) -> String {
 #[cfg(tinker_planning_baseline)]
 fn selected(text: &TextPage, _drag: Drag) -> String {
     text.plain_text().trim_end().to_string()
+}
+
+/// A document's words with their boxes, at 300 pixels an inch.
+#[cfg(not(tinker_planning_baseline))]
+struct Boxed(WordBoxes);
+
+#[cfg(not(tinker_planning_baseline))]
+impl Boxed {
+    fn of(bytes: &Arc<[u8]>) -> Boxed {
+        let doc = Document::open(Arc::clone(bytes)).expect("it opens");
+        Boxed(doc.word_boxes(&WordBoxOptions::at_dpi(300.0)))
+    }
+
+    /// The words written as TSV, bbox HTML, hOCR, ALTO and a PAGE document a
+    /// page. How many bytes.
+    fn written(&self) -> usize {
+        let alto = self.0.alto().expect("pages");
+        let pages: usize = self.0.page_xml().iter().map(String::len).sum();
+        let others = [self.0.tsv(), self.0.bbox_html(), self.0.hocr(), alto];
+        pages + others.iter().map(String::len).sum::<usize>()
+    }
+}
+
+/// The planning baseline boxes no words: its arm writes the pages' text, read
+/// beforehand, in the three structured formats it has.
+#[cfg(tinker_planning_baseline)]
+struct Boxed(Vec<(PageFrame, TextPage)>);
+
+#[cfg(tinker_planning_baseline)]
+impl Boxed {
+    fn of(bytes: &Arc<[u8]>) -> Boxed {
+        let doc = Document::open(Arc::clone(bytes)).expect("it opens");
+        let read = |page: &Page| (page.text_frame(), page.text());
+        Boxed(doc.pages().iter().map(read).collect())
+    }
+
+    fn written(&self) -> usize {
+        let formats = [TextFormat::Json, TextFormat::Xml, TextFormat::Html];
+        let written = formats.map(|format| {
+            let mut writer = TextWriter::new(format);
+            for (frame, text) in &self.0 {
+                writer.page(frame, text);
+            }
+            writer.finish().len()
+        });
+        written.iter().sum()
+    }
 }
 
 /// The queries the index answers: a term, a phrase, each boolean operator, a

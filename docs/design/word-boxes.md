@@ -470,11 +470,12 @@ one transcendental, `textangle`'s angle, is `tinker_pdf_math`'s (ruling 4).
    builds; `determinism.rs`'s `word_box_formats_are_stable_across_targets`
    passes under `cargo test` on Linux and Windows and under
    `--target wasm32-wasip1`.
-5. **Speed** (FT-24.6). Exit: `cargo xtask baseline` holds the operation —
-   the five formats written for 100 dense pages' prebuilt text — in MS-04's
-   text group with the bench file and `baseline.json` agreeing
-   (`xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree`), and
-   `cargo bench -p tinker-pdf` reports its time.
+5. **Speed** (FT-24.6). `write 20 dense pages' word boxes, five formats` in
+   MS-04's text group: the five formats written from words boxed beforehand,
+   on as many dense pages as MS-04's window holds. Exit: `cargo xtask
+   baseline` holds the operation in MS-04's text group with the bench file
+   and `baseline.json` agreeing (`xtask/src/bench.rs`'s
+   `the_committed_baseline_agrees_with_the_tree`).
 
 ## Risks
 
