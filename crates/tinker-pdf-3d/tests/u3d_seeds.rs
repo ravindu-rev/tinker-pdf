@@ -12,15 +12,19 @@
 //! | `crowded` | a scene with more places in the world than are listed |
 //! | `spoilt` | a scene a motion or a shape of which cannot be decoded |
 //! | `short` | a scene a shape of which ends before the file says it does |
-//! | `seen` | a whole scene, something of which is in a picture taken of it |
+//! | `seen` | a whole scene, something of which is in a picture taken of it, with all its textures |
 //! | any other | a whole scene, all of it decoded |
 //!
-//! A picture is drawn of every scene in every render mode, and has all its models
-//! but those.
+//! Two pictures are drawn of every scene in every render mode, in the light of
+//! one scheme after another, and have all its models but those: one of all there
+//! is, and one of what the scene's first view is shown.
 
 use std::path::Path;
 
-use tinker_pdf_3d::{Budget, Modifier, RenderMode, RenderStyle, Scene, Shot, Viewpoint};
+use tinker_pdf_3d::{
+    Budget, Image, ImageFormat, LightingScheme, Modifier, Refused, RenderMode, RenderStyle, Scene,
+    Shot, TextureChannels, Viewpoint,
+};
 
 const STYLES: [RenderStyle; 15] = [
     RenderStyle::Solid,
@@ -40,6 +44,27 @@ const STYLES: [RenderStyle; 15] = [
     RenderStyle::ShadedIllustration,
 ];
 
+const SCHEMES: [LightingScheme; 4] = [
+    LightingScheme::Artwork,
+    LightingScheme::Hard,
+    LightingScheme::Cube,
+    LightingScheme::Headlamp,
+];
+
+/// An image as the seeds have theirs: how wide and how high it is, how many
+/// numbers a pixel has, and all of them from the top.
+fn plain(_: ImageFormat, bytes: &[u8], _: &mut Budget) -> Result<Image, Refused> {
+    let [width, height, 4, samples @ ..] = bytes else {
+        return Err(Refused::Broken);
+    };
+    Ok(Image {
+        width: (*width).into(),
+        height: (*height).into(),
+        channels: TextureChannels::Rgba,
+        samples: samples.to_vec(),
+    })
+}
+
 #[test]
 fn every_seed_does_what_its_name_says() {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/u3d");
@@ -51,7 +76,7 @@ fn every_seed_does_what_its_name_says() {
         let of = |word: &str| name.split('-').next() == Some(word);
         seeds += 1;
         let scene = match Scene::parse(bytes) {
-            Ok(scene) => scene,
+            Ok(scene) => scene.with_decoder(plain),
             Err(error) => {
                 assert!(of("refused"), "{name}: {error}");
                 continue;
@@ -93,19 +118,25 @@ fn every_seed_does_what_its_name_says() {
             [24, 16],
             Viewpoint::new(side, up, forward, [0.25, -4.0, 0.5]),
         );
-        for style in STYLES {
+        let first = scene.views.iter().next().map(|(_, view)| view);
+        for (at, style) in STYLES.into_iter().enumerate() {
             shot.mode = RenderMode::new(style);
             // In a colour there is nothing else of.
             shot.mode.face_colour = Some([0.5; 3]);
-            let picture = scene.draw(&shot, &mut Budget::new());
-            let picture = picture.unwrap_or_else(|why| panic!("{name}, {style:?}: {why}"));
-            assert_eq!(picture.cut, of("crowded"), "{name}");
-            assert!(
-                picture.lost.is_empty() || of("spoilt") || of("short"),
-                "{name}"
-            );
-            let shows = picture.pixels.iter().any(|pixel| *pixel != [u16::MAX; 3]);
-            assert!(shows || !of("seen"), "{name}, {style:?}");
+            shot.lighting = SCHEMES[at % SCHEMES.len()];
+            for view in [None, first] {
+                shot.view = view.cloned();
+                let picture = scene.draw(&shot, &mut Budget::new());
+                let picture = picture.unwrap_or_else(|why| panic!("{name}, {style:?}: {why}"));
+                assert_eq!(picture.cut, of("crowded"), "{name}");
+                assert!(
+                    picture.lost.is_empty() || of("spoilt") || of("short"),
+                    "{name}"
+                );
+                let shows = picture.pixels.iter().any(|pixel| *pixel != [u16::MAX; 3]);
+                let whole = shows && picture.bare.is_empty();
+                assert!(whole || !of("seen"), "{name}, {style:?}");
+            }
         }
     }
     assert!(seeds > 15, "{seeds} seeds");

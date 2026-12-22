@@ -252,6 +252,14 @@ impl Edges {
         })
     }
 
+    /// The shares of the three corners a pixel to the right of a place that has
+    /// these of them, and a pixel below it.
+    pub(super) fn beside(&self, shares: &[f64; 3]) -> [[f64; 3]; 2] {
+        [&self.across, &self.down].map(|steps| {
+            std::array::from_fn(|corner| shares[corner] + (steps[corner] * PARTS) as f64)
+        })
+    }
+
     /// How much nearer it grows at the most over a pixel to the side and one up
     /// or down.
     pub(super) fn slope(&self) -> f64 {

@@ -5,21 +5,22 @@
 use super::cover::SAMPLES;
 use super::*;
 use crate::budget::MAX_DRAWN_SAMPLES;
-use crate::scene::{Content, Part};
+use crate::scene::{Content, ImageFormat, Part, TextureChannels};
+use crate::texture::Image;
 use crate::write::Noise;
 
 #[path = "../../tests/support/mod.rs"]
-mod support;
-use support::{cube, file, model, model_from, moved, view, Matrix, Mesh as Shaped, Paint};
-use support::{Set, HERE};
+pub(crate) mod support;
+use support::{cube, file, model, model_from, moved, plain, texture, view, view_of};
+use support::{Layer, Light, Matrix, Mesh as Shaped, Paint, Set, HERE};
 
-type Vector = [f64; 3];
+pub(crate) type Vector = [f64; 3];
 
-fn plus(a: Vector, b: Vector, times: f64) -> Vector {
+pub(crate) fn plus(a: Vector, b: Vector, times: f64) -> Vector {
     std::array::from_fn(|axis| a[axis] + b[axis] * times)
 }
 
-fn sized(a: Vector) -> Vector {
+pub(crate) fn sized(a: Vector) -> Vector {
     let length = dot(&a, &a).sqrt();
     a.map(|part| part / length)
 }
@@ -27,15 +28,15 @@ fn sized(a: Vector) -> Vector {
 /// A camera at `from` that looks at `to`, with the third axis of the world up
 /// the picture. What is to its right is what a person there has to the right.
 #[derive(Clone, Copy, Debug)]
-struct Eye {
-    from: Vector,
-    right: Vector,
-    up: Vector,
-    forward: Vector,
+pub(crate) struct Eye {
+    pub(crate) from: Vector,
+    pub(crate) right: Vector,
+    pub(crate) up: Vector,
+    pub(crate) forward: Vector,
 }
 
 impl Eye {
-    fn new(from: Vector, to: Vector) -> Eye {
+    pub(crate) fn new(from: Vector, to: Vector) -> Eye {
         let forward = sized(plus(to, from, -1.0));
         let right = sized(cross(&forward, &[0.0, 0.0, 1.0]));
         Eye {
@@ -48,7 +49,7 @@ impl Eye {
 
     /// The same camera as a document may write it: with its first axis to the
     /// left, as a matrix that only turns and moves has it, or to the right.
-    fn viewpoints(&self) -> [Viewpoint; 2] {
+    pub(crate) fn viewpoints(&self) -> [Viewpoint; 2] {
         let left = self.right.map(|part| -part);
         [left, self.right].map(|side| Viewpoint::new(side, self.up, self.forward, self.from))
     }
@@ -226,26 +227,99 @@ pub(crate) fn seeds() -> Vec<(&'static str, Vec<u8>)> {
     vec![
         ("seen-boxes", file(&boxes)),
         ("seen-lines-and-points", file(&sets)),
+        ("seen-in-its-own-light", file(&of_lights())),
     ]
 }
 
+/// A box under a light of each kind, whose two shaders lay five textures on it,
+/// wrapped round it in every way there is, each in one of the two passes of a
+/// view in fog.
+fn of_lights() -> Vec<Vec<u8>> {
+    let mut mesh = cube("box", 2.0, &[&["paint", "glass"]]);
+    let coordinates = mesh
+        .positions
+        .iter()
+        .map(|[x, y, z]| [x + z, y - z, 0.0, 1.0]);
+    let coordinates = (2, coordinates.collect());
+    mesh.layers = vec![coordinates; 3];
+    let layer = |channel: u32, mode: u8, blend: u8| Layer {
+        channel,
+        mode,
+        blend,
+        alpha: blend == 3,
+        repeated: [true; 2],
+        intensity: 0.75,
+        ..Layer::new("checks")
+    };
+    let mut paint = Paint::new("paint", [0.9, 0.7, 0.5]);
+    (paint.specular, paint.reflectivity) = ([0.5; 3], 0.25);
+    paint.layers = vec![layer(0, 0, 0), layer(1, 1, 3), layer(2, 2, 1)];
+    let mut glass = Paint::new("glass", [0.5, 0.7, 0.9]);
+    (glass.opacity, glass.passes, glass.test) = (0.5, 0b10, Some((0x614, 0.25)));
+    glass.layers = vec![layer(0, 3, 3), layer(1, 4, 1)];
+    let samples = [[250, 200, 150, 255], [20, 40, 60, 128]];
+    let image = plain(
+        [2, 2],
+        4,
+        &[samples, [samples[1], samples[0]]].concat().concat(),
+    );
+
+    let mut blocks = vec![model("box", &[("", HERE)], "box")];
+    blocks.extend(mesh.blocks());
+    blocks.extend([paint, glass].iter().flat_map(Paint::blocks));
+    blocks.extend(texture("checks", [2, 2], 0x0F, &[(2, 0x0F, &image)]));
+    for (kind, name) in (0..).zip(["everywhere", "far-off", "lamp", "spot"]) {
+        // Beside where the box is seen from without a view of its own.
+        let mut light = Light::new(name, kind, moved([1.0, 0.5, 4.0]));
+        (light.colour, light.shines, light.smooth) = ([0.4; 3], true, true);
+        light.weakens = [0.5, 0.1, 0.01];
+        blocks.extend(light.blocks());
+    }
+    let from = [("", moved([0.5, -0.5, 8.0]))];
+    let fog = (2, [0.3, 0.4, 0.5, 0.5], [1.0, 20.0]);
+    blocks.extend(view_of("from-above", &from, &["", "box"], fog));
+    blocks
+}
+
+/// What decodes the images of [`support::plain`].
+pub(crate) fn plainly(_: ImageFormat, bytes: &[u8], _: &mut Budget) -> Result<Image, Refused> {
+    let [width, height, each, samples @ ..] = bytes else {
+        return Err(Refused::CutOff);
+    };
+    let channels = match each {
+        1 => TextureChannels::Grey,
+        2 => TextureChannels::GreyAlpha,
+        3 => TextureChannels::Rgb,
+        4 => TextureChannels::Rgba,
+        _ => return Err(Refused::Broken),
+    };
+    Ok(Image {
+        width: (*width).into(),
+        height: (*height).into(),
+        channels,
+        samples: samples.to_vec(),
+    })
+}
+
 #[track_caller]
-fn parsed(blocks: &[Vec<u8>]) -> Scene<'static> {
+pub(crate) fn parsed(blocks: &[Vec<u8>]) -> Scene<'static> {
     let file = file(blocks);
     let scene = Scene::parse(&file).expect("a file").into_owned();
     assert_eq!(scene.warnings, []);
-    scene
+    scene.with_decoder(plainly)
 }
 
-fn drawn(scene: &Scene<'_>, shot: &Shot) -> Picture {
+/// All of a scene that there is to draw.
+#[track_caller]
+pub(crate) fn drawn(scene: &Scene<'_>, shot: &Shot) -> Picture {
     let picture = scene.draw(shot, &mut Budget::new()).expect("draws");
-    assert_eq!(picture.lost, []);
+    assert_eq!((&picture.lost[..], &picture.bare[..]), (&[][..], &[][..]));
     assert_eq!(picture.size, shot.size);
     picture
 }
 
 /// A colour under another that is so opaque.
-fn under(colour: Vector, over: Vector, opacity: f64) -> Vector {
+pub(crate) fn under(colour: Vector, over: Vector, opacity: f64) -> Vector {
     std::array::from_fn(|part| over[part] * opacity + colour[part] * (1.0 - opacity))
 }
 
@@ -777,12 +851,12 @@ fn each_mode_draws_what_its_row_says() {
 }
 
 /// What an edge is drawn in where nothing else is, and what is behind all.
-const EDGE: Vector = [1.0, 0.5, 0.0];
-const GROUND: Vector = [0.125, 0.25, 0.375];
+pub(crate) const EDGE: Vector = [1.0, 0.5, 0.0];
+pub(crate) const GROUND: Vector = [0.125, 0.25, 0.375];
 
 /// A camera straight above a place, whose pictures have the first axis to the
 /// right and the second up, and one unit of the scene ten pixels long.
-fn above([x, y]: [f64; 2], size: [u32; 2], mode: RenderMode) -> Shot {
+pub(crate) fn above([x, y]: [f64; 2], size: [u32; 2], mode: RenderMode) -> Shot {
     let eye = Viewpoint::new(
         [1.0, 0.0, 0.0],
         [0.0, 1.0, 0.0],
@@ -1028,7 +1102,7 @@ fn hills(across: u32, width: f32) -> Shaped<'static> {
 }
 
 #[track_caller]
-fn near_to(drawn: &[u16; 3], wanted: Vector, by: f64) {
+pub(crate) fn near_to(drawn: &[u16; 3], wanted: Vector, by: f64) {
     for (drawn, wanted) in drawn.iter().zip(wanted) {
         let drawn = f64::from(*drawn) / 65535.0;
         assert!((drawn - wanted).abs() < by, "{drawn}, and not {wanted}");
@@ -1043,7 +1117,7 @@ fn laid_on(scene: &Scene<'_>, shot: &Shot) -> Vec<(u32, f64)> {
     let budget = &mut Budget::new();
     let mut picture = drawn(scene, shot);
     let staged = scene.staged(shot, &mut picture, budget).unwrap();
-    let (stage, items) = staged.expect("something before the camera");
+    let Staged { stage, items, .. } = staged.expect("something before the camera");
     for item in items {
         let lay = |piece: Piece| {
             let edges = piece.triangle.edges();
@@ -1189,7 +1263,9 @@ fn a_picture_is_never_a_mirror_image() {
         blocks.push(model(name, &[("", moved(at))], name));
         blocks.extend(cube(name, 0.5, &[&[name]]).blocks());
         let colour = std::array::from_fn(|own| if own == axis { 1.0 } else { 0.0 });
-        blocks.extend(Paint::new(name, colour).blocks());
+        let mut paint = Paint::new(name, colour);
+        paint.lit = false;
+        blocks.extend(paint.blocks());
     }
     let scene = parsed(&blocks);
     let nodes = scene.instances().places.into_iter().filter_map(|place| {

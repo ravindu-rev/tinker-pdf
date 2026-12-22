@@ -11,7 +11,8 @@ use std::sync::{Arc, LazyLock};
 use crate::budget::Budget;
 use crate::clod::Mesh;
 use crate::scene::{
-    Content, LevelOfDetail, Model, Modifier, Name, Node, Refused, Scene, Shading, Shape, Sides,
+    Content, Instance, LevelOfDetail, Model, Modifier, Name, Node, Refused, Scene, Shading, Shape,
+    Sides,
 };
 
 /// What draws a part that no list of shaders is for: the default shader alone.
@@ -104,12 +105,24 @@ impl Scene<'_> {
     /// and those after it that it has room for are not.
     pub fn placed(&self, budget: &mut Budget) -> Placement<'_> {
         let found = self.instances();
-        let mut meshes: BTreeMap<(&Name, u32), Result<Arc<Mesh>, Refused>> = BTreeMap::new();
-        let mut placement = Placement {
-            models: Vec::new(),
+        let models = self.models_at(&found.places, |_| true, budget);
+        Placement {
+            models: models.into_iter().map(|(_, placed)| placed).collect(),
             cut: found.cut,
-        };
-        for place in &found.places {
+        }
+    }
+
+    /// The models that stand at those of these places that are wanted, by which
+    /// of them each stands at. The budget is [`Scene::placed`]'s.
+    pub(crate) fn models_at(
+        &self,
+        places: &[Instance],
+        wanted: impl Fn(usize) -> bool,
+        budget: &mut Budget,
+    ) -> Vec<(usize, Placed<'_>)> {
+        let mut meshes: BTreeMap<(&Name, u32), Result<Arc<Mesh>, Refused>> = BTreeMap::new();
+        let mut models = Vec::new();
+        for (at, place) in places.iter().enumerate().filter(|(at, _)| wanted(*at)) {
             let Some((name, node)) = self.nodes.at(place.node) else {
                 continue;
             };
@@ -123,14 +136,15 @@ impl Scene<'_> {
                         .map(Arc::new)
                 })
                 .clone();
-            placement.models.push(Placed {
+            let placed = Placed {
                 node: name,
                 shown,
                 to_world: place.to_world,
                 mesh,
-            });
+            };
+            models.push((at, placed));
         }
-        placement
+        models
     }
 }
 

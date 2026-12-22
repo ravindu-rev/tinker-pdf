@@ -19,6 +19,8 @@
 //! as its object model has it, and where 2.0's text was corrected the correction
 //! holds.
 
+mod texture;
+
 use std::mem::size_of;
 
 use tinker_pdf_cos::{decode_text_string, limits, CosDocument, Dict, ObjRef, Object};
@@ -28,7 +30,7 @@ use crate::copies::{followed, value, Copies};
 use crate::measure::{name_of, number, numbers, one_of};
 use crate::{Document, Page};
 
-pub use tinker_pdf_3d::{RenderMode, RenderStyle};
+pub use tinker_pdf_3d::{LightingScheme, RenderMode, RenderStyle};
 
 /// What a stream of artwork holds, and what of it can be decoded and drawn.
 pub mod scene {
@@ -459,36 +461,6 @@ const RENDER_STYLES: [(RenderStyle, &[u8]); 15] = [
     (RenderStyle::ShadedIllustration, b"ShadedIllustration"),
 ];
 
-/// What lights an artwork (13.6.4.5, Table 310).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-#[non_exhaustive]
-pub enum LightingScheme {
-    /// The artwork's own lights.
-    Artwork,
-    /// `/None`: no light at all.
-    Unlit,
-    /// Three of a bluish grey.
-    White,
-    /// Three of a light grey.
-    Day,
-    /// A yellow, a greenish and a blue one.
-    Night,
-    /// Three of grey, and light from everywhere.
-    Hard,
-    /// A red, a green and a blue one.
-    Primary,
-    /// Three of blue.
-    Blue,
-    /// Three of red.
-    Red,
-    /// Six of grey, along the axes.
-    Cube,
-    /// Three of grey, and one that goes with the camera.
-    Cad,
-    /// One that goes with the camera, and a little light from everywhere.
-    Headlamp,
-}
-
 const LIGHTING_SCHEMES: [(LightingScheme, &[u8]); 12] = [
     (LightingScheme::Artwork, b"Artwork"),
     (LightingScheme::Unlit, b"None"),
@@ -598,7 +570,8 @@ impl Artwork {
     }
 
     /// Reads the artwork itself out of its stream: a scene of nodes, models,
-    /// lights and views, each thing in it decoded when it is asked for.
+    /// lights and views, each thing in it decoded when it is asked for, and the
+    /// images of its textures by this engine's own decoders.
     ///
     /// # Errors
     ///
@@ -612,7 +585,8 @@ impl Artwork {
         let stream = self.stream.ok_or(ArtworkError::NoStream)?;
         let bytes = document.inner.stream_decoded(stream);
         let bytes = bytes.map_err(|_| ArtworkError::Unreadable)?;
-        scene::Scene::parse(bytes).map_err(ArtworkError::Scene)
+        let scene = scene::Scene::parse(bytes).map_err(ArtworkError::Scene)?;
+        Ok(scene.with_decoder(texture::decoded))
     }
 }
 

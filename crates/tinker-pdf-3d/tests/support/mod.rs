@@ -112,6 +112,168 @@ pub fn view(name: &str, parents: &[(&str, Matrix)]) -> Vec<u8> {
     data.block(0xFFFF_FF24)
 }
 
+/// 9.5.4 and 9.8.2: the same, with what it is shown in a resource of the same
+/// name: a pass of each of these nodes, and fog of a mode, a colour and two
+/// distances.
+pub fn view_of(
+    name: &str,
+    parents: &[(&str, Matrix)],
+    passes: &[&str],
+    fog: (u32, [f32; 4], [f32; 2]),
+) -> [Vec<u8>; 2] {
+    let mut data = Data::default();
+    data.string(name).parents(parents);
+    data.string(name).words(&[0]).floats(&[0.1, 1000.0]);
+    data.floats(&[60.0, 1.0, 1.0, 0.0, 0.0]).words(&[0, 0]);
+    let node = data.block(0xFFFF_FF24);
+    data.string(name).words(&[passes.len() as u32]);
+    for root in passes {
+        data.string(root);
+    }
+    let (mode, colour, distances) = fog;
+    data.words(&[1, mode]).floats(&colour).floats(&distances);
+    [node, data.block(0xFFFF_FF52)]
+}
+
+/// A light: its node and its resource, both of one name (9.5.3, 9.8.1).
+pub struct Light<'l> {
+    pub name: &'l str,
+    pub parents: Vec<(&'l str, Matrix)>,
+    /// Ambient, directional, point or spot, from nought.
+    pub kind: u8,
+    pub enabled: bool,
+    /// Whether it makes highlights.
+    pub shines: bool,
+    /// Whether a spot's edge is smooth.
+    pub smooth: bool,
+    pub colour: [f32; 3],
+    /// The constant, the linear and the square factor.
+    pub weakens: [f32; 3],
+    pub angle: f32,
+    pub intensity: f32,
+}
+
+impl<'l> Light<'l> {
+    /// A white one of a kind, somewhere in the world, which nothing weakens and
+    /// which makes no highlights.
+    pub fn new(name: &'l str, kind: u8, at: Matrix) -> Light<'l> {
+        Light {
+            name,
+            parents: vec![("", at)],
+            kind,
+            enabled: true,
+            shines: false,
+            smooth: false,
+            colour: [1.0; 3],
+            weakens: [1.0, 0.0, 0.0],
+            angle: 90.0,
+            intensity: 1.0,
+        }
+    }
+
+    pub fn blocks(&self) -> [Vec<u8>; 2] {
+        let mut data = Data::default();
+        data.string(self.name).parents(&self.parents);
+        let node = data.string(self.name).block(0xFFFF_FF23);
+        let flags = [self.enabled, self.shines, self.smooth].map(u32::from);
+        data.string(self.name);
+        data.words(&[flags[0] | flags[1] << 1 | flags[2] << 2]);
+        data.0.push(self.kind);
+        // The fourth part of the colour is always one.
+        data.floats(&self.colour).floats(&[1.0]);
+        data.floats(&self.weakens);
+        data.floats(&[self.angle, self.intensity]);
+        [node, data.block(0xFFFF_FF51)]
+    }
+}
+
+/// 9.8.5: a texture of this kind and size, put together from images of these
+/// channels, each a file in the format of this number.
+pub fn texture(
+    name: &str,
+    [width, height]: [u32; 2],
+    kind: u8,
+    images: &[(u8, u8, &[u8])],
+) -> Vec<Vec<u8>> {
+    let mut data = Data::default();
+    data.string(name).words(&[height, width]).0.push(kind);
+    data.words(&[images.len() as u32]);
+    for (format, channels, bytes) in images {
+        // Every one is in the file.
+        data.0.extend([*format, *channels, 0, 0]);
+        data.words(&[bytes.len() as u32]);
+    }
+    let mut blocks = vec![data.block(0xFFFF_FF55)];
+    for (index, (_, _, bytes)) in (0u32..).zip(images) {
+        data.string(name).words(&[index]).0.extend(*bytes);
+        blocks.push(data.block(0xFFFF_FF5C));
+    }
+    blocks
+}
+
+/// The same with one image, which is at an address and not in the file.
+pub fn texture_at(
+    name: &str,
+    [width, height]: [u32; 2],
+    channels: u8,
+    format: u8,
+    address: &str,
+) -> Vec<Vec<u8>> {
+    let mut data = Data::default();
+    data.string(name).words(&[height, width]).0.push(channels);
+    data.words(&[1]).0.extend([format, channels, 1, 0]);
+    data.words(&[1]).string(address);
+    vec![data.block(0xFFFF_FF55)]
+}
+
+/// An image in a format of the tests' own, which [`Paint`]s are drawn with: how
+/// wide and how high it is, how many numbers a pixel has, and all of them from
+/// the top.
+pub fn plain([width, height]: [u8; 2], each: u8, samples: &[u8]) -> Vec<u8> {
+    let mut image = vec![width, height, each];
+    image.extend(samples);
+    image
+}
+
+/// A texture as a shader lays it on (9.8.3.10).
+pub struct Layer<'l> {
+    /// Which of a mesh's layers of coordinates it goes by.
+    pub channel: u32,
+    pub texture: &'l str,
+    /// Whether its alpha counts.
+    pub alpha: bool,
+    pub intensity: f32,
+    /// Multiply, add, replace or blend, from nought.
+    pub blend: u8,
+    /// What it is blended by, where that is not its alpha.
+    pub constant: Option<f32>,
+    /// None, planar, cylindrical, spherical or reflection, from nought.
+    pub mode: u8,
+    pub matrix: Matrix,
+    pub wrap: Matrix,
+    /// Whether it goes on past its edges, across and down.
+    pub repeated: [bool; 2],
+}
+
+impl<'l> Layer<'l> {
+    /// One that stands for whatever is under it, by the mesh's first layer of
+    /// coordinates.
+    pub fn new(texture: &'l str) -> Layer<'l> {
+        Layer {
+            channel: 0,
+            texture,
+            alpha: false,
+            intensity: 1.0,
+            blend: 2,
+            constant: None,
+            mode: 0,
+            matrix: HERE,
+            wrap: HERE,
+            repeated: [false; 2],
+        }
+    }
+}
+
 /// 9.8.3 and 9.8.4: a shader and its material, both of this name, which the
 /// lights light in this colour, with nothing shining and nothing seen through.
 pub fn paint(name: &str, colour: [f32; 3]) -> [Vec<u8>; 2] {
@@ -125,6 +287,15 @@ pub struct Paint<'p> {
     pub lit: bool,
     /// Whether the colours of a mesh's corners stand for the material's.
     pub by_corner: bool,
+    /// The number of a test its alpha has to pass, and what it is held to.
+    pub test: Option<(u32, f32)>,
+    /// How it goes into the picture: add, multiply, by its alpha, or by what
+    /// that leaves of one, from 0x604.
+    pub blend: u32,
+    /// A bit for each pass it draws in.
+    pub passes: u32,
+    /// By the channels they go by.
+    pub layers: Vec<Layer<'p>>,
     pub ambient: [f32; 3],
     pub diffuse: [f32; 3],
     pub specular: [f32; 3],
@@ -141,6 +312,10 @@ impl<'p> Paint<'p> {
             name,
             lit: true,
             by_corner: false,
+            test: None,
+            blend: 0x606,
+            passes: 1,
+            layers: Vec::new(),
             ambient: colour,
             diffuse: colour,
             specular: [0.0; 3],
@@ -152,11 +327,29 @@ impl<'p> Paint<'p> {
 
     pub fn blocks(&self) -> [Vec<u8>; 2] {
         let mut shader = Data::default();
-        let flags = u32::from(self.lit) | u32::from(self.by_corner) << 2;
-        // The alpha test passes, though it is not asked for; laid over by its
-        // alpha; in the first pass; and without a texture.
-        shader.string(self.name).words(&[flags]).floats(&[0.0]);
-        shader.words(&[0x617, 0x606, 1, 0, 0]).string(self.name);
+        let flags = [self.lit, self.test.is_some(), self.by_corner].map(u32::from);
+        let flags = flags[0] | flags[1] << 1 | flags[2] << 2;
+        // Where no test is asked for, it is one that nothing passes.
+        let (test, reference) = self.test.unwrap_or((0x610, 0.0));
+        let channels = self.layers.iter().map(|layer| 1 << layer.channel).sum();
+        let alphas = self.layers.iter().filter(|layer| layer.alpha);
+        let alphas = alphas.map(|layer| 1 << layer.channel).sum();
+        shader
+            .string(self.name)
+            .words(&[flags])
+            .floats(&[reference]);
+        shader.words(&[test, self.blend, self.passes, channels, alphas]);
+        shader.string(self.name);
+        for layer in &self.layers {
+            shader.string(layer.texture).floats(&[layer.intensity]);
+            shader.0.push(layer.blend);
+            shader.0.push(u8::from(layer.constant.is_some()));
+            shader.floats(&[layer.constant.unwrap_or(0.0)]);
+            shader.0.push(layer.mode);
+            shader.floats(&layer.matrix).floats(&layer.wrap);
+            let [across, down] = layer.repeated.map(u8::from);
+            shader.0.push(across | down << 1);
+        }
         let mut material = Data::default();
         // Every one of its six properties counts.
         material.string(self.name).words(&[0x3F]);
@@ -192,14 +385,22 @@ fn chain(name: &str, of: u32, blocks: &[Vec<u8>]) -> Vec<u8> {
     data.block(0xFFFF_FF14)
 }
 
-/// A mesh whose base is all there is of it, with a normal for each face.
+/// A mesh whose base is all there is of it.
 pub struct Mesh<'m> {
     pub name: &'m str,
     pub positions: Vec<[f32; 3]>,
+    /// One for each face, or none at all.
     pub normals: Vec<[f32; 3]>,
+    /// Whether they are one for each position in the place of that.
+    pub smooth: bool,
     /// The colour the corners at each position have, or nothing where they have
     /// none.
     pub colours: Vec<[f32; 4]>,
+    /// The second colour they have, the same way.
+    pub highlights: Vec<[f32; 4]>,
+    /// For each layer of texture coordinates how many numbers of one count, and
+    /// the one that the corners at each position have.
+    pub layers: Vec<(u32, Vec<[f32; 4]>)>,
     /// The corners of each face, against the clock from outside it, with the
     /// place of its normal and the part it is of.
     pub faces: Vec<([u32; 3], u32, u32)>,
@@ -213,16 +414,26 @@ impl Mesh<'_> {
     pub fn blocks(&self) -> Vec<Vec<u8>> {
         let counts = [&self.positions, &self.normals].map(|list| list.len() as u32);
         let [positions, normals] = counts;
-        let colours = self.colours.len() as u32;
-        let coloured = u32::from(colours > 0);
+        let lists = [&self.colours, &self.highlights];
+        let [colours, highlights] = lists.map(|list| list.len() as u32);
+        let coloured = u32::from(colours > 0) | u32::from(highlights > 0) << 1;
+        let coordinates = self.layers.iter().map(|(_, own)| own.len() as u32);
+        let coordinates = coordinates.sum();
         let faces = self.faces.len() as u32;
+        let counts = [normals, colours, highlights, coordinates];
 
         let mut data = Data::default();
-        // A normal at each corner, and no textures.
-        data.string(self.name).words(&[0, 0, faces, positions]);
-        data.words(&[normals, colours, 0, 0, self.parts.len() as u32]);
+        // Whether its corners do without normals.
+        let bare = u32::from(normals == 0);
+        data.string(self.name);
+        data.words(&[0, bare, faces, positions]);
+        data.words(&counts).words(&[self.parts.len() as u32]);
         for part in 0..self.parts.len() as u32 {
-            data.words(&[coloured, 0, part]);
+            data.words(&[coloured, self.layers.len() as u32]);
+            for (numbers, _) in &self.layers {
+                data.words(&[*numbers]);
+            }
+            data.words(&[part]);
         }
         // All of it at every resolution, and the three factors of quality.
         data.words(&[positions, positions, 1000, 1000, 1000]);
@@ -232,19 +443,30 @@ impl Mesh<'_> {
         let shading = shading(self.name, 1, 1, self.parts);
 
         data.string(self.name).words(&[0, faces, positions]);
-        data.words(&[normals, colours, 0, 0]);
+        data.words(&counts);
         for place in self.positions.iter().chain(&self.normals) {
             data.floats(place);
         }
-        for colour in &self.colours {
-            data.floats(colour);
+        let layers = self.layers.iter().map(|(_, own)| own);
+        for four in lists.into_iter().chain(layers).flatten() {
+            data.floats(four);
         }
         for (corners, normal, part) in &self.faces {
             data.words(&[*part]);
             for corner in corners {
-                data.words(&[*corner, *normal]);
-                if coloured == 1 {
+                data.words(&[*corner]);
+                if normals > 0 {
+                    data.words(&[if self.smooth { *corner } else { *normal }]);
+                }
+                for list in lists.iter().filter(|list| !list.is_empty()) {
+                    // By the position it is at, as whatever a corner has here.
+                    debug_assert_eq!(list.len(), self.positions.len());
                     data.words(&[*corner]);
+                }
+                let mut first = 0;
+                for (_, own) in &self.layers {
+                    data.words(&[first + corner]);
+                    first += own.len() as u32;
                 }
             }
         }
@@ -325,6 +547,20 @@ impl Set<'_> {
     }
 }
 
+/// One face in the plane of the first two axes, which faces along the third. It
+/// has all of a square there, `side` long round the middle of its space: it is
+/// twice as wide and as high, from the corner where both are least.
+pub fn sheet<'m>(name: &'m str, side: f32, parts: &'m [&'m [&'m str]]) -> Mesh<'m> {
+    let half = side / 2.0;
+    let mut mesh = cube(name, side, parts);
+    mesh.positions = [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]]
+        .map(|[x, y]| [x * half, y * half, 0.0])
+        .to_vec();
+    mesh.normals = vec![[0.0, 0.0, 1.0]];
+    mesh.faces = vec![([0, 1, 2], 0, 0)];
+    mesh
+}
+
 /// A cube `side` long round the middle of its space: eight positions, six
 /// normals and twelve faces, all of one part.
 pub fn cube<'m>(name: &'m str, side: f32, parts: &'m [&'m [&'m str]]) -> Mesh<'m> {
@@ -355,7 +591,10 @@ pub fn cube<'m>(name: &'m str, side: f32, parts: &'m [&'m [&'m str]]) -> Mesh<'m
         name,
         positions: (0..8).map(|c| [at(0, c), at(1, c), at(2, c)]).collect(),
         normals,
+        smooth: false,
         colours: Vec::new(),
+        highlights: Vec::new(),
+        layers: Vec::new(),
         faces,
         parts,
     }

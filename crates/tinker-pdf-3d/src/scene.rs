@@ -12,6 +12,7 @@ use std::ops::Range;
 use std::sync::OnceLock;
 
 use crate::clod::Reading;
+use crate::texture::ImageDecoder;
 
 /// The most places the nodes of one scene are listed at.
 ///
@@ -251,6 +252,22 @@ pub enum Refused {
     /// picture more samples, which is
     /// [`MAX_DRAWN_SAMPLES`](crate::MAX_DRAWN_SAMPLES).
     TooLong,
+    /// It is in another file, which is not opened.
+    Elsewhere,
+    /// It is in a format that nothing here decodes. See
+    /// [`Scene::with_decoder`].
+    Undecoded,
+}
+
+impl Refused {
+    /// Tells a reason that is not one thing's, the budget of all of them being
+    /// spent, from one that is.
+    pub(crate) fn spent(self) -> Result<(), Refused> {
+        match self {
+            Refused::TooLarge | Refused::TooLong => Err(self),
+            Refused::CutOff | Refused::Broken | Refused::Elsewhere | Refused::Undecoded => Ok(()),
+        }
+    }
 }
 
 impl fmt::Display for Refused {
@@ -260,6 +277,8 @@ impl fmt::Display for Refused {
             Refused::Broken => "the data contradicts itself",
             Refused::TooLarge => "it holds more than its budget has left",
             Refused::TooLong => "it takes longer than its budget has left",
+            Refused::Elsewhere => "it is in another file",
+            Refused::Undecoded => "nothing here decodes its format",
         })
     }
 }
@@ -1178,6 +1197,8 @@ pub struct Scene<'a> {
     pub(crate) plain: bool,
     /// How the updates of its meshes are read, once that is known.
     pub(crate) reading: OnceLock<Reading>,
+    /// What decodes the images of its textures.
+    pub(crate) decoder: Option<ImageDecoder>,
     /// The version of the format and of whatever wrote the file.
     pub version: [i16; 2],
     /// How many metres one unit of the file is, where it says.
@@ -1205,6 +1226,7 @@ impl<'a> Scene<'a> {
             bytes,
             plain: false,
             reading: OnceLock::new(),
+            decoder: None,
             version: [0; 2],
             units: None,
             metadata: Vec::new(),
@@ -1236,6 +1258,7 @@ impl<'a> Scene<'a> {
             bytes: Cow::Owned(self.bytes.into_owned()),
             plain: self.plain,
             reading: self.reading,
+            decoder: self.decoder,
             version: self.version,
             units: self.units,
             metadata: self.metadata,
@@ -1251,6 +1274,17 @@ impl<'a> Scene<'a> {
             extensions: self.extensions,
             warnings: self.warnings,
         }
+    }
+
+    /// The same scene with a decoder for the images of its textures, each of
+    /// which is a file of its own in a format this crate does not read. Without
+    /// one a picture has none of them, and [`Picture::bare`] says so.
+    ///
+    /// [`Picture::bare`]: crate::Picture::bare
+    #[must_use]
+    pub fn with_decoder(mut self, decoder: ImageDecoder) -> Scene<'a> {
+        self.decoder = Some(decoder);
+        self
     }
 
     /// The bytes of an image, as the file has them.

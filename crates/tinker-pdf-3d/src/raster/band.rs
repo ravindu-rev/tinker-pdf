@@ -6,11 +6,14 @@
 
 use std::cmp::{Ordering, Reverse};
 
-use super::cover::{Triangle, PARTS, SAMPLES};
+use super::cover::{Edges, Triangle, PARTS, SAMPLES};
 use super::stroke::Line;
-use super::{Item, Piece, Shares, Stage};
+use super::{Item, Piece, Shares, Stage, Staged};
 use crate::budget::Budget;
+use crate::facet::Place;
+use crate::lighting::Setting;
 use crate::scene::Refused;
+use crate::surface::{Look, Paints, Surface};
 
 /// What a sample shows that shows nothing.
 const NOTHING: u32 = u32::MAX;
@@ -109,7 +112,9 @@ struct Over {
 /// The rows, and what is in them.
 pub(super) struct Band<'p> {
     stage: &'p Stage,
-    items: &'p [Item],
+    items: &'p [Item<'p>],
+    setting: &'p Setting,
+    paints: &'p Paints,
     ground: [f64; 3],
     width: i64,
     /// How many pixels round the band's own a line in it may have its middle in.
@@ -139,16 +144,13 @@ struct Held {
 
 impl<'p> Band<'p> {
     /// What draws bands of a picture so many pixels wide.
-    pub(super) fn new(
-        stage: &'p Stage,
-        items: &'p [Item],
-        ground: [f64; 3],
-        width: i64,
-    ) -> Band<'p> {
-        let widest = items.iter().map(|item| item.half).max().unwrap_or(0);
+    pub(super) fn new(of: &'p Staged<'p>, ground: [f64; 3], width: i64) -> Band<'p> {
+        let widest = of.items.iter().map(|item| item.half).max().unwrap_or(0);
         Band {
-            stage,
-            items,
+            stage: &of.stage,
+            items: &of.items,
+            setting: &of.setting,
+            paints: &of.paints,
             ground,
             width,
             margin: widest.div_euclid(PARTS) + 2,
@@ -357,7 +359,7 @@ impl<'p> Band<'p> {
     fn lay(
         &mut self,
         which: usize,
-        item: &Item,
+        item: &Item<'_>,
         piece: &Piece,
         budget: &mut Budget,
     ) -> Result<(), Refused> {
@@ -527,19 +529,21 @@ impl<'p> Band<'p> {
             let row = self.rows[0] + pixel as i64 / self.width;
             known.clear();
             sheets.clear();
-            sheets.extend(own.iter().filter_map(|layer| {
-                let kept = self.held.kept.get(layer.what as usize)?;
+            for layer in own {
+                let Some(kept) = self.held.kept.get(layer.what as usize) else {
+                    continue;
+                };
                 let edges = kept.triangle.edges();
                 let covered = edges.covered(column, row);
-                let colour = self.colour(kept, edges.middle(&covered))?;
-                Some((*layer, edges, covered, colour))
-            }));
+                let look = self.look(kept, &edges, edges.middle(&covered), budget)?;
+                sheets.extend(look.map(|look| (*layer, edges, covered, look)));
+            }
             let mut sum = [0.0; 3];
             for (sample, what) in what.iter().enumerate() {
                 let mut colour = match known.iter().find(|(of, _)| of == what) {
                     Some((_, colour)) => *colour,
                     None => {
-                        let colour = self.shown(*what, column, row);
+                        let colour = self.shown(*what, column, row, budget)?;
                         known.push((*what, colour));
                         colour
                     }
@@ -561,7 +565,7 @@ impl<'p> Band<'p> {
                     }
                     stack.sort_unstable_by(|one, other| farther(one.0, one.1, other.0, other.1));
                     for (_, _, at) in &stack {
-                        colour = laid(&colour, &sheets[*at].3);
+                        colour = sheets[*at].3.over(&colour);
                     }
                 }
                 for (sum, part) in sum.iter_mut().zip(&colour) {
@@ -575,78 +579,170 @@ impl<'p> Band<'p> {
 
     /// The colour of what a sample shows in a pixel, whatever lies over a face
     /// of it left out.
-    fn shown(&self, what: u32, column: i64, row: i64) -> [f64; 3] {
+    fn shown(
+        &self,
+        what: u32,
+        column: i64,
+        row: i64,
+        budget: &mut Budget,
+    ) -> Result<[f64; 3], Refused> {
         let colour = if what == NOTHING {
             None
         } else if what & LINE != 0 {
-            self.point(what & !LINE)
+            self.point(what & !LINE, budget)?
+        } else if let Some(kept) = self.held.kept.get(what as usize) {
+            let edges = kept.triangle.edges();
+            let middle = edges.middle(&edges.covered(column, row));
+            let look = self.look(kept, &edges, middle, budget)?;
+            look.map(|look| look.over(&self.ground))
         } else {
-            self.held.kept.get(what as usize).and_then(|kept| {
-                let edges = kept.triangle.edges();
-                let colour = self.colour(kept, edges.middle(&edges.covered(column, row)));
-                colour.map(|colour| laid(&self.ground, &colour))
-            })
+            None
         };
-        colour.unwrap_or(self.ground)
+        Ok(colour.unwrap_or(self.ground))
     }
 
     /// The colour of a point of a line, with all that lies over it and all it is
     /// seen through to.
-    fn point(&self, at: u32) -> Option<[f64; 3]> {
-        let point = self.held.points.get(at as usize)?;
-        let stroke = self.held.strokes.get(point.stroke as usize)?;
-        let share = f64::from(at - stroke.at + stroke.first) + 0.5;
-        let share = share / f64::from(stroke.count);
-        let [from, to] = stroke.line.ends.map(|end| end.near);
-        // What there is of each end in the world: a nearer one has more.
-        let share = if self.stage.perspective {
-            share * to / ((1.0 - share) * from + share * to)
-        } else {
-            share
+    fn point(&self, at: u32, budget: &mut Budget) -> Result<Option<[f64; 3]>, Refused> {
+        let point = self.held.points.get(at as usize);
+        let stroke = point.and_then(|point| self.held.strokes.get(point.stroke as usize));
+        let (Some(point), Some(stroke)) = (point, stroke) else {
+            return Ok(None);
         };
-        let [from, to] = stroke.along;
-        let item = self.items.get(stroke.item as usize)?;
-        let own = item.mark_colour(stroke.mark, from + (to - from) * share)?;
+        let Some(own) = self.stroked(stroke, at, budget)? else {
+            return Ok(None);
+        };
 
         let of = |over: &Over| over.point < at;
         let over = &self.held.over[self.held.over.partition_point(of)..];
         let mut over = over.iter().take_while(|over| over.point == at).peekable();
         let mut colour = self.ground;
-        let lay = |colour: &mut [f64; 3], over: &Over| {
-            let kept = self.held.kept.get(over.what as usize)?;
-            let shares = kept.triangle.edges().shares(point.at);
-            *colour = laid(
-                colour,
-                &self.colour(kept, shares.map(|share| share as f64))?,
-            );
-            Some(())
+        let mut lay = |colour: &mut [f64; 3], over: &Over| {
+            let Some(kept) = self.held.kept.get(over.what as usize) else {
+                return Ok(());
+            };
+            let edges = kept.triangle.edges();
+            let shares = edges.shares(point.at).map(|share| share as f64);
+            if let Some(look) = self.look(kept, &edges, shares, budget)? {
+                *colour = look.over(colour);
+            }
+            Ok(())
         };
         while let Some(behind) = over.next_if(|over| !over.before) {
-            lay(&mut colour, behind);
+            lay(&mut colour, behind)?;
         }
-        colour = laid(&colour, &own);
+        colour = own.over(&colour);
         for before in over {
-            lay(&mut colour, before);
+            lay(&mut colour, before)?;
         }
-        Some(colour)
+        Ok(Some(colour))
     }
 
-    /// The colour of a triangle, where there is so much of each of its corners on
-    /// the picture, up to a factor.
-    fn colour(&self, kept: &Kept, mut shares: [f64; 3]) -> Option<[f64; 4]> {
-        let item = self.items.get(kept.item as usize)?;
+    /// What a line looks like at one of its points.
+    fn stroked(
+        &self,
+        stroke: &Stroke,
+        point: u32,
+        budget: &mut Budget,
+    ) -> Result<Option<Look>, Refused> {
+        let Some(item) = self.items.get(stroke.item as usize) else {
+            return Ok(None);
+        };
+        let mark = item.marks.get(stroke.mark as usize);
+        let ink = mark.and_then(|mark| Some((mark, item.ink(mark)?)));
+        let Some((mark, ink)) = ink else {
+            return Ok(None);
+        };
+        let count = f64::from(stroke.count);
+        let share = (f64::from(point - stroke.at + stroke.first) + 0.5) / count;
+        // The next pixel is one further along it. A dot goes nowhere.
+        let long = stroke.line.length();
+        let pixel = if long > 0.0 { PARTS as f64 / long } else { 0.0 };
+        let shares = [share, share + pixel].map(|share| {
+            let [from, to] = stroke.line.ends.map(|end| end.near);
+            // What there is of each end in the world: a nearer one has more.
+            let share = if self.stage.perspective {
+                let all = (1.0 - share) * from + share * to;
+                (all > 0.0).then_some(share * to / all)?
+            } else {
+                share
+            };
+            let [from, to] = stroke.along;
+            let share = from + (to - from) * share;
+            let mut shares = [0.0; 3];
+            *shares.get_mut(usize::from(mark.ends[0]))? += 1.0 - share;
+            *shares.get_mut(usize::from(mark.ends[1]))? += share;
+            Some(shares)
+        });
+        let [Some(here), beside] = shares else {
+            return Ok(None);
+        };
+        let place = Place {
+            here,
+            beside: [beside; 2],
+        };
+        let look = self.looked_at(item, ink, mark.element as usize, &place, budget)?;
+        Ok(Some(look))
+    }
+
+    /// What a triangle looks like, where there is so much of each of its corners
+    /// on the picture, up to a factor.
+    fn look(
+        &self,
+        kept: &Kept,
+        edges: &Edges,
+        shares: [f64; 3],
+        budget: &mut Budget,
+    ) -> Result<Option<Look>, Refused> {
         let face = kept.face as usize;
-        let surface = item.faces.get(item.mesh.part(face)? as usize)?.as_ref()?;
-        // And in the world: a nearer one has more.
-        if self.stage.perspective {
-            for (share, spot) in shares.iter_mut().zip(&kept.triangle.spots) {
-                *share *= spot.near;
+        let item = self.items.get(kept.item as usize);
+        let surface = item.and_then(|item| {
+            let part = item.mesh.part(face)?;
+            Some((item, item.faces.get(part as usize)?.as_ref()?))
+        });
+        let Some((item, surface)) = surface else {
+            return Ok(None);
+        };
+        // How much there is of the face's corners in the world, where a nearer
+        // one has more. Past where its plane runs out of sight there is none.
+        let within = |mut shares: [f64; 3]| {
+            if self.stage.perspective {
+                for (share, spot) in shares.iter_mut().zip(&kept.triangle.spots) {
+                    *share *= spot.near;
+                }
+            }
+            let all = shares[0] + shares[1] + shares[2];
+            let shares = shares.map(|share| share / all);
+            (all > 0.0).then(|| kept.shares.of(&shares, &self.held.cuts))
+        };
+        let Some(here) = within(shares) else {
+            return Ok(None);
+        };
+        let place = Place {
+            here,
+            beside: edges.beside(&shares).map(within),
+        };
+        let look = self.looked_at(item, surface, face, &place, budget)?;
+        Ok(Some(look))
+    }
+
+    /// What a face, a line or a point of an item looks like at a place on it.
+    fn looked_at(
+        &self,
+        item: &Item<'_>,
+        surface: &Surface,
+        element: usize,
+        place: &Place,
+        budget: &mut Budget,
+    ) -> Result<Look, Refused> {
+        match surface {
+            Surface::Flat { look, .. } => Ok(*look),
+            Surface::Coated(coated) => {
+                budget.sample(coated.cost)?;
+                let facet = item.facet(element, &self.setting.eye);
+                Ok(self.paints.look(coated, &facet, place, self.setting))
             }
         }
-        let all = shares[0] + shares[1] + shares[2];
-        let shares = shares.map(|share| share / all);
-        let shares = kept.shares.of(&shares, &self.held.cuts);
-        Some(surface.colour(&item.mesh, face, &shares))
     }
 }
 
@@ -687,14 +783,4 @@ impl Held {
 fn farther(near: f64, what: u32, other_near: f64, other: u32) -> Ordering {
     let order = near.total_cmp(&other_near);
     order.then(Reverse(what).cmp(&Reverse(other)))
-}
-
-/// A colour with another laid over it, as opaque as that one is.
-fn laid(under: &[f64; 3], over: &[f64; 4]) -> [f64; 3] {
-    let [red, green, blue, opacity] = *over;
-    let mut out = [red, green, blue];
-    for (out, under) in out.iter_mut().zip(under) {
-        *out = *out * opacity + under * (1.0 - opacity);
-    }
-    out
 }

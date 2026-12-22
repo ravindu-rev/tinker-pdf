@@ -1,7 +1,7 @@
 //! 3D annotations (ISO 32000-1 13.6): the dictionaries round their artwork, and
 //! the models in it.
 
-use tinker_pdf::three_d::scene::{Budget, Mesh, Placed};
+use tinker_pdf::three_d::scene::{Budget, Mesh, Picture, Placed, Shot, Viewpoint};
 use tinker_pdf::three_d::{
     ActivatedBy, AnimationStyle, Artwork, ArtworkError, ArtworkFormat, ArtworkState, BoxSide,
     Camera, Clipping, ConeWidth, DeactivatedBy, InitialView, Lens, LightingScheme, RenderStyle,
@@ -11,7 +11,9 @@ use tinker_pdf::{Document, ObjRef};
 
 #[path = "../../tinker-pdf-3d/tests/support/mod.rs"]
 mod artwork_support;
-use artwork_support::{cube, group, model, moved, paint, view, HERE};
+use artwork_support::{cube, group, model, moved, paint, sheet, texture, view, HERE};
+use artwork_support::{Layer, Paint};
+mod codec_support;
 
 /// An object of a file.
 fn object(text: &str) -> Vec<u8> {
@@ -342,6 +344,120 @@ fn views_read_and_meshes_export() {
 
 /// Tables 298, 299 and 304 to 313: what an annotation and a view that state
 /// nothing are.
+#[test]
+fn an_artworks_textures_are_on_its_picture() {
+    // One is four pixels and one is a colour over it, by half; the second is a
+    // PNG that the file calls a JPEG.
+    let png = |width: u32, height: u32, data: &[u8]| {
+        let source = tinker_pdf_filters::PngSource {
+            width,
+            height,
+            colour: tinker_pdf_filters::PngColour::Rgb,
+            stride: 3 * width as usize,
+            data,
+        };
+        tinker_pdf_filters::png_encode(&source).expect("encodes")
+    };
+    let four = png(2, 2, &[255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255]);
+    let grey = png(1, 1, &[51, 51, 51]);
+    let mut mesh = sheet("Sheet", 2.0, &[&["Paint"]]);
+    let corners = [
+        [0.0, 1.0, 0.0, 1.0],
+        [2.0, 1.0, 0.0, 1.0],
+        [0.0, -1.0, 0.0, 1.0],
+    ];
+    mesh.layers = vec![(2, corners.to_vec()); 2];
+    let mut half = Layer::new("Grey");
+    (half.channel, half.blend, half.constant) = (1, 3, Some(0.5));
+    let mut paint = Paint::new("Paint", [1.0; 3]);
+    (paint.lit, paint.layers) = (false, vec![Layer::new("Four"), half]);
+    let mut blocks = vec![model("Sheet", &[("", HERE)], "Sheet")];
+    blocks.extend(mesh.blocks());
+    blocks.extend(paint.blocks());
+    blocks.extend(texture("Four", [2, 2], 0x0E, &[(2, 0x0E, &four)]));
+    blocks.extend(texture("Grey", [1, 1], 0x0E, &[(1, 0x0E, &grey)]));
+
+    let picture = drawn_from_above(&blocks, [2, 2]);
+    assert_eq!((&picture.bare[..], &picture.lost[..]), (&[][..], &[][..]));
+    // Half of each colour and half of a fifth.
+    let [full, none] = [39_321u16, 6554];
+    let wanted = [
+        [full, none, none],
+        [none, full, none],
+        [none, none, full],
+        [full; 3],
+    ];
+    for (pixel, wanted) in picture.pixels.iter().zip(wanted) {
+        let near = pixel
+            .iter()
+            .zip(wanted)
+            .all(|(is, wanted)| is.abs_diff(wanted) < 3);
+        assert!(near, "{pixel:?} is not {wanted:?}");
+    }
+}
+
+#[test]
+fn a_textures_image_is_read_as_what_it_is() {
+    // Each is said to be a TIFF. The inks of a JPEG stand for themselves, or for
+    // what is left of each where the file says it is Adobe's. A component is a
+    // hundred and twenty-eight and twice what it is written with, to a level.
+    let png = tinker_pdf_filters::png_encode(&tinker_pdf_filters::PngSource {
+        width: 1,
+        height: 1,
+        colour: tinker_pdf_filters::PngColour::GreyAlpha,
+        stride: 2,
+        data: &[153, 0],
+    });
+    let light = |ink: u8, black: u8| f64::from(255 - ink) * f64::from(255 - black) / 65_025.0;
+    let rows = [
+        (png.expect("encodes"), [0.6; 3]),
+        (
+            codec_support::flat_jpeg(&[63, -64, -64, -14], 8, None),
+            [light(254, 100), light(0, 100), light(0, 100)],
+        ),
+        (
+            codec_support::flat_jpeg(&[-64, 63, 63, 13], 8, Some(0)),
+            [light(255, 101), light(1, 101), light(1, 101)],
+        ),
+        (codec_support::flat_jpeg(&[-39], 8, None), [50.0 / 255.0; 3]),
+    ];
+    for (image, wanted) in rows {
+        let mut mesh = sheet("Sheet", 2.0, &[&["Paint"]]);
+        mesh.layers = vec![(2, vec![[0.5, 0.5, 0.0, 1.0]; 3])];
+        let mut paint = Paint::new("Paint", [1.0; 3]);
+        (paint.lit, paint.layers) = (false, vec![Layer::new("Own")]);
+        let mut blocks = vec![model("Sheet", &[("", HERE)], "Sheet")];
+        blocks.extend(mesh.blocks());
+        blocks.extend(paint.blocks());
+        blocks.extend(texture("Own", [1, 1], 0x0E, &[(4, 0x0E, &image)]));
+        let picture = drawn_from_above(&blocks, [1, 1]);
+        assert_eq!(picture.bare, []);
+        for (is, wanted) in picture.pixels[0].iter().zip(wanted) {
+            let off = f64::from(*is) / 65_535.0 - wanted;
+            assert!(
+                off.abs() < 0.01,
+                "{:?} is not {wanted:?}",
+                picture.pixels[0]
+            );
+        }
+    }
+}
+
+/// The scene of an annotation whose artwork has these blocks, from straight above
+/// its middle and two units across.
+fn drawn_from_above(blocks: &[Vec<u8>], size: [u32; 2]) -> Picture {
+    let annotation = "<< /Subtype /3D /Rect [0 0 100 50] /3DD 6 0 R >>";
+    let held = stream("/Subtype /U3D", &artwork_support::file(blocks));
+    let doc = opened("1.7", "[5 0 R]", &[object(annotation), held]);
+    let artworks = doc.page(0).expect("a page").artworks();
+    let scene = artworks[0].scene(&doc).expect("a scene");
+    assert_eq!(scene.warnings, []);
+    let [right, up, forward] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, -1.0]];
+    let mut shot = Shot::new(size, Viewpoint::new(right, up, forward, [0.0, 0.0, 5.0]));
+    (shot.perspective, shot.scale) = (false, f64::from(size[0]) / 2.0);
+    scene.draw(&shot, &mut Budget::new()).expect("draws")
+}
+
 #[test]
 fn what_is_not_stated_is_its_tables_default() {
     let bare = artwork("", "", &[]);

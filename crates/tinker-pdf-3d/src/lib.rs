@@ -19,17 +19,21 @@
 mod bits;
 mod budget;
 mod clod;
+mod facet;
 mod lighting;
 mod mode;
 mod raster;
 mod scene;
 mod shown;
+mod surface;
+mod texture;
 mod u3d;
 #[cfg(test)]
 mod write;
 
 pub use budget::{Budget, MAX_DECODED_BYTES, MAX_DECODE_STEPS, MAX_DRAWN_SAMPLES};
 pub use clod::{Corner, Mesh};
+pub use lighting::LightingScheme;
 pub use mode::{RenderMode, RenderStyle};
 pub use raster::{Picture, Shot, Viewpoint};
 pub use scene::{
@@ -42,3 +46,4 @@ pub use scene::{
     TextureUse, Track, View, Warning, Weight, Weights, IDENTITY, MAX_INSTANCES,
 };
 pub use shown::{Placed, Placement, Shown};
+pub use texture::{Image, ImageDecoder};

@@ -49,16 +49,17 @@ pub const MAX_DECODED_BYTES: u64 = 256 << 20;
 pub const MAX_DECODE_STEPS: u64 = 1 << 28;
 
 /// The most samples that drawing under one [`Budget`] may take: one for each
-/// sample of each pixel that a face or a line is laid on or that is shown, and
-/// one for each corner, each face, each part of a model and each place along a
-/// line gone past.
+/// sample of each pixel that a face or a line is laid on or that is shown, one
+/// for each corner, each face, each part of a model and each place along a line
+/// gone past, one for each shader, each light and each texture a colour is
+/// worked out from, and what putting the textures together takes.
 ///
 /// What would pass the cap is refused, [`Refused::TooLong`], and with it the
 /// picture.
 ///
 /// | | Samples |
 /// | --- | --- |
-/// | The most any fixture in this repository takes: a folded strip with its outlines on 200 pixels by 60 | 483 975 |
+/// | The most any fixture in this repository takes: a folded strip with its outlines on 200 pixels by 60 | 487 258 |
 /// | A million triangles that lie three deep on a sheet of A4 at 300 dots an inch | about 560 000 000 |
 /// | A 200-page comic archive | 0 |
 /// | A dense fixed document | 0 |
@@ -123,8 +124,9 @@ impl Budget {
         decoded
     }
 
-    /// How many bytes are left.
-    pub(crate) fn bytes(&self) -> u64 {
+    /// How many bytes are left. An [`ImageDecoder`](crate::ImageDecoder) does not
+    /// answer with more.
+    pub fn bytes(&self) -> u64 {
         self.bytes
     }
 
@@ -157,8 +159,9 @@ impl Budget {
         Ok(())
     }
 
-    /// Takes samples.
-    pub(crate) fn sample(&mut self, samples: u64) -> Result<(), Refused> {
+    /// Takes samples, or refuses where there are not so many left. An
+    /// [`ImageDecoder`](crate::ImageDecoder) takes one for each step of its work.
+    pub fn sample(&mut self, samples: u64) -> Result<(), Refused> {
         self.samples = self.samples.checked_sub(samples).ok_or(Refused::TooLong)?;
         Ok(())
     }

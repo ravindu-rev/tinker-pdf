@@ -76,11 +76,24 @@ pub enum RenderStyle {
 /// What something is drawn with.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Ink {
-    /// What its shaders say, and so opaque besides.
-    Own(f64),
+    /// What its shaders say.
+    Own {
+        /// How opaque it is besides.
+        opacity: f64,
+        /// Whether its textures are on it.
+        textured: bool,
+        /// How much of its diffuse colour it gives off by itself, where lights
+        /// light it.
+        glow: f64,
+    },
     /// One colour, whatever its shaders say, and so opaque.
     Flat([f64; 3], f64),
 }
+
+/// How much of its diffuse colour a surface gives off in
+/// [`RenderStyle::ShadedIllustration`], which leaves nothing in the dark and
+/// does not say how.
+const GLOW: f64 = 0.5;
 
 /// Which edges of a mesh are drawn.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,7 +120,19 @@ impl Plan {
     /// What a mode draws, over a background.
     pub(crate) fn new(mode: &RenderMode, ground: [f64; 3]) -> Plan {
         use RenderStyle as Style;
-        let own = Some(Ink::Own(1.0));
+        let own = |opacity, glow| {
+            Some(Ink::Own {
+                opacity,
+                textured: true,
+                glow,
+            })
+        };
+        // Edges and vertices are lit and nothing more.
+        let lit = Some(Ink::Own {
+            opacity: 1.0,
+            textured: false,
+            glow: 0.0,
+        });
         let line = Some(Ink::Flat(mode.edge_colour, 1.0));
         let opacity = whole(mode.opacity);
         let flat = |opacity| Some(Ink::Flat(mode.face_colour.unwrap_or(ground), opacity));
@@ -123,11 +148,11 @@ impl Plan {
         };
         // Whatever draws faces as their shaders have them draws the lines and
         // the points of a scene so.
-        let solid = |opacity: f64, edges| Plan {
-            faces: Some(Ink::Own(opacity)),
+        let solid = |opacity: f64, glow: f64, edges| Plan {
+            faces: own(opacity, glow),
             edges,
-            lines: own,
-            points: own,
+            lines: own(1.0, glow),
+            points: own(1.0, glow),
             ..nothing
         };
         let boxes = |faces, edges| Plan {
@@ -149,20 +174,20 @@ impl Plan {
             ..nothing
         };
         match mode.style {
-            Style::Solid => solid(1.0, None),
-            Style::SolidWireframe => solid(1.0, every),
-            Style::Transparent => solid(opacity, None),
-            Style::TransparentWireframe => solid(opacity, every),
+            Style::Solid => solid(1.0, 0.0, None),
+            Style::SolidWireframe => solid(1.0, 0.0, every),
+            Style::Transparent => solid(opacity, 0.0, None),
+            Style::TransparentWireframe => solid(opacity, 0.0, every),
             Style::BoundingBox => boxes(None, every),
             Style::TransparentBoundingBox => boxes(flat(opacity), None),
             Style::TransparentBoundingBoxOutline => boxes(flat(opacity), every),
             Style::Wireframe => wires(None, line),
-            Style::ShadedWireframe => wires(None, own),
+            Style::ShadedWireframe => wires(None, lit),
             // Faces that are not seen are there in the colour of what is behind
             // everything.
             Style::HiddenWireframe => wires(Some(Ink::Flat(ground, 1.0)), line),
             Style::Vertices => dots(line),
-            Style::ShadedVertices => dots(own),
+            Style::ShadedVertices => dots(lit),
             Style::Illustration => Plan {
                 faces: flat(1.0),
                 edges: outlines,
@@ -170,7 +195,8 @@ impl Plan {
                 points: line,
                 ..nothing
             },
-            Style::SolidOutline | Style::ShadedIllustration => solid(1.0, outlines),
+            Style::SolidOutline => solid(1.0, 0.0, outlines),
+            Style::ShadedIllustration => solid(1.0, GLOW, outlines),
         }
     }
 

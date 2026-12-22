@@ -3734,7 +3734,7 @@ fn ledger() -> Vec<Bound> {
             name: "MAX_DRAWN_SAMPLES",
             cap: u128::from(MAX_DRAWN_SAMPLES),
             published: "4 294 967 296",
-            fixtures: 483_975,
+            fixtures: 487_258,
             comic: 0,
             document: 0,
             book: 0,

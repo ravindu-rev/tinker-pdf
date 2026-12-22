@@ -16,8 +16,9 @@
 //!   colours and coordinates its lists have, and those its part says it names;
 //!   and at a lower resolution it has no more positions than at the highest;
 //! - **a picture is all there or refused**: it has the pixels it was asked for,
-//!   what it lacks is a node of the scene, and nothing but its budget keeps it
-//!   from being drawn.
+//!   what it lacks is a node or a texture of the scene, and nothing but its
+//!   budget keeps it from being drawn, whatever lights it, whichever view of the
+//!   scene's it is shown in and whether or not its images can be decoded.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -38,8 +39,8 @@
 use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_3d::{
-    Budget, Content, Geometry, ImageSource, Mesh, Modifier, Refused, RenderMode, RenderStyle,
-    Scene, Shot, Viewpoint, MAX_INSTANCES,
+    Budget, Content, Geometry, Image, ImageFormat, ImageSource, LightingScheme, Mesh, Modifier,
+    Refused, RenderMode, RenderStyle, Scene, Shot, TextureChannels, View, Viewpoint, MAX_INSTANCES,
 };
 
 /// Holds every corner of a mesh to its lists and to its part.
@@ -63,12 +64,42 @@ fn drawable(mesh: &Mesh, geometry: &Geometry) {
     }
 }
 
-/// Draws the scene from a place in some modes, by turns in perspective and not.
-fn draws(scene: &Scene<'_>, viewpoint: Viewpoint, styles: [RenderStyle; 4]) {
+/// An image as the seeds have theirs: how wide and how high it is, how many
+/// numbers a pixel has, and all of them from the top. Whether it has as many as
+/// that asks for is the scene's to see.
+fn plain(_: ImageFormat, bytes: &[u8], _: &mut Budget) -> Result<Image, Refused> {
+    let [width, height, each, samples @ ..] = bytes else {
+        return Err(Refused::CutOff);
+    };
+    let channels = match each {
+        1 => TextureChannels::Grey,
+        2 => TextureChannels::GreyAlpha,
+        3 => TextureChannels::Rgb,
+        4 => TextureChannels::Rgba,
+        _ => TextureChannels::Alpha,
+    };
+    Ok(Image {
+        width: (*width).into(),
+        height: (*height).into(),
+        channels,
+        samples: samples.to_vec(),
+    })
+}
+
+/// Draws the scene from a place in some modes and lights, by turns in perspective
+/// and not.
+fn draws(
+    scene: &Scene<'_>,
+    viewpoint: Viewpoint,
+    view: Option<View>,
+    modes: [(RenderStyle, LightingScheme); 4],
+) {
     let mut shot = Shot::new([24, 16], viewpoint);
-    for style in styles {
+    shot.view = view;
+    for (style, lighting) in modes {
         shot.perspective = !shot.perspective;
         shot.mode = RenderMode::new(style);
+        shot.lighting = lighting;
         let mut budget = Budget::of(1 << 24, 1 << 22).drawing(1 << 22);
         match scene.draw(&shot, &mut budget) {
             Ok(picture) => {
@@ -76,6 +107,10 @@ fn draws(scene: &Scene<'_>, viewpoint: Viewpoint, styles: [RenderStyle; 4]) {
                 assert_eq!(picture.pixels.len(), 24 * 16);
                 for (node, _) in &picture.lost {
                     assert!(scene.nodes.find(node).is_some());
+                }
+                for (texture, why) in &picture.bare {
+                    assert!(scene.textures.find(texture).is_some());
+                    assert!(!matches!(why, Refused::TooLarge | Refused::TooLong));
                 }
             }
             Err(why) => assert!(matches!(why, Refused::TooLarge | Refused::TooLong)),
@@ -137,27 +172,45 @@ fuzz_target!(|data: &[u8]| {
         }
     }
 
-    // From the first of its own views, and from beside the origin of its world.
-    let own = instances.places.iter().find(|place| {
-        let node = scene.nodes.at(place.node).map(|(_, node)| &node.content);
-        matches!(node, Some(Content::View { .. }))
+    // From beside the origin of its world without its images, and with them from
+    // there and from the first of its own views, of what that is shown.
+    let own = instances.places.iter().find_map(|place| {
+        let (_, node) = scene.nodes.at(place.node)?;
+        match &node.content {
+            Content::View { resource, .. } => Some((place.to_world, resource)),
+            _ => None,
+        }
     });
-    if let Some(own) = own {
-        let styles = [
-            RenderStyle::Illustration,
-            RenderStyle::SolidWireframe,
-            RenderStyle::ShadedVertices,
-            RenderStyle::TransparentBoundingBoxOutline,
-        ];
-        draws(&scene, Viewpoint::of_node(&own.to_world), styles);
-    }
+    let own = own.map(|(to_world, view)| (Viewpoint::of_node(&to_world), scene.views.get(view)));
+    let own = own.map(|(viewpoint, view)| (viewpoint, view.clone()));
     let beside = [0.25, -4.0, 0.5];
     let [side, up, forward] = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
-    let styles = [
-        RenderStyle::Solid,
-        RenderStyle::TransparentWireframe,
-        RenderStyle::SolidOutline,
-        RenderStyle::ShadedWireframe,
+    let beside = Viewpoint::new(side, up, forward, beside);
+    let modes = [
+        (RenderStyle::Transparent, LightingScheme::Artwork),
+        (RenderStyle::TransparentWireframe, LightingScheme::Cad),
+        (RenderStyle::SolidOutline, LightingScheme::Unlit),
+        (RenderStyle::ShadedWireframe, LightingScheme::Cube),
     ];
-    draws(&scene, Viewpoint::new(side, up, forward, beside), styles);
+    draws(&scene, beside, None, modes);
+    let scene = scene.with_decoder(plain);
+    let modes = [
+        (RenderStyle::ShadedIllustration, LightingScheme::Artwork),
+        (RenderStyle::Solid, LightingScheme::Headlamp),
+        (RenderStyle::ShadedVertices, LightingScheme::Artwork),
+        (
+            RenderStyle::TransparentBoundingBoxOutline,
+            LightingScheme::Artwork,
+        ),
+    ];
+    draws(&scene, beside, None, modes);
+    if let Some((viewpoint, view)) = own {
+        let modes = [
+            (RenderStyle::Solid, LightingScheme::Artwork),
+            (RenderStyle::SolidWireframe, LightingScheme::Hard),
+            (RenderStyle::Illustration, LightingScheme::Artwork),
+            (RenderStyle::Transparent, LightingScheme::Night),
+        ];
+        draws(&scene, viewpoint, Some(view), modes);
+    }
 });
