@@ -690,6 +690,63 @@ fn annotations_reach_the_page() {
 /// An annotation without an appearance stream is drawn by guesswork, and
 /// viewers guess differently. One is attached on the way in, and it has to
 /// survive being written and read back as a real form.
+/// What an annotation refers to may be as new as the annotation: a font put
+/// in the form's `/DR`, and an array put as an object of its own, by the
+/// editor the annotation is added through.
+#[test]
+fn an_appearance_is_drawn_from_what_the_editor_has() {
+    let doc = document(1);
+    let mut editor = DocumentEditor::new(doc.clone());
+    let parsed = |text: &str| {
+        let mut sink = crate::warn::WarningSink::new();
+        crate::parse::parse_object_at(text.as_bytes(), 0, doc.names_table(), &mut sink)
+            .object
+            .as_dict()
+            .cloned()
+            .expect("a dictionary")
+    };
+
+    let font = editor.allocate();
+    let font_dict =
+        parsed("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>");
+    editor.put(font, Object::Dict(font_dict));
+    let form = parsed(&format!(
+        "<< /Fields [] /DR << /Font << /New {} 0 R >> >> >>",
+        font.num
+    ));
+    let acro_form = editor.intern(b"AcroForm");
+    assert!(editor.update_catalog(|catalog| {
+        catalog.insert(acro_form, Object::Dict(form));
+    }));
+    let points = editor.allocate();
+    editor.put(
+        points,
+        Object::Array([10, 10, 60, 10, 60, 60].map(Object::Int).to_vec()),
+    );
+
+    for annotation in [
+        "<< /Type /Annot /Subtype /FreeText /Rect [10 10 90 40] /DA (/New 10 Tf) \
+         /Contents (new) >>"
+            .to_owned(),
+        format!(
+            "<< /Type /Annot /Subtype /Polygon /Rect [0 0 90 90] /Vertices {} 0 R >>",
+            points.num
+        ),
+    ] {
+        let added = editor
+            .add_annotation(0, parsed(&annotation))
+            .expect("it is added");
+        let ap = editor
+            .get(added)
+            .and_then(|o| o.as_dict().cloned())
+            .and_then(|d| d.get_dict(editor.intern(b"AP")).cloned());
+        assert!(
+            ap.is_some(),
+            "drawn from the editor's objects: {annotation}"
+        );
+    }
+}
+
 #[test]
 fn an_annotation_is_given_an_appearance_stream() {
     let doc = document(1);

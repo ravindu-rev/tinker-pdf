@@ -1,8 +1,8 @@
 //! A free text annotation (12.5.6.6): its box, its text and its callout.
 
-use crate::doc::CosDocument;
 use crate::object::{Dict, Object};
 use crate::pages::Rect;
+use crate::resolve::Resolve;
 
 use super::entries::{
     border_width, color_of, drawn_rect, name_of, numbers_of, points_of, Entry, Malformed,
@@ -35,7 +35,7 @@ use super::text::{codes_of, default_appearance, form_font, is_line_break, shown_
 /// other glyphs, or question marks, is a wrong appearance and this module
 /// would rather draw none.
 pub(super) fn free_text(
-    doc: &CosDocument,
+    doc: &dyn Resolve,
     annotation: &Dict,
     rect: Rect,
     out: &mut Vec<u8>,
@@ -210,7 +210,7 @@ pub(super) fn free_text(
 ///
 /// [`Malformed`]: an `/IT` that is not a name, a `/CL` that is not four or
 /// six finite numbers, and an `/LE` that is not a name Table 176 lists.
-pub(super) fn callout_of(doc: &CosDocument, annotation: &Dict) -> Entry<(Vec<Point>, Ending)> {
+pub(super) fn callout_of(doc: &dyn Resolve, annotation: &Dict) -> Entry<(Vec<Point>, Ending)> {
     if name_of(doc, annotation, b"IT")?.as_deref() != Some(b"FreeTextCallout".as_slice()) {
         return Ok(None);
     }

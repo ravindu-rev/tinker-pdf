@@ -1,8 +1,8 @@
 //! The annotations that are their points: a line (12.5.6.7), a polygon and a
 //! polyline (12.5.6.9) and an ink path (12.5.6.13), with Table 176's endings.
 
-use crate::doc::CosDocument;
 use crate::object::{Dict, Object};
+use crate::resolve::Resolve;
 
 use super::entries::{
     border_width, color_of, number_of, numbers_in, numbers_of, points_of, stroke_color_of,
@@ -69,7 +69,7 @@ impl Ending {
 /// `None` at both when it is absent. Anything but an array of two names
 /// Table 176 lists is [`Malformed`]: an ending is a decoration, but an arrow
 /// left off a line that asked for one is a different line.
-pub(super) fn endings_of(doc: &CosDocument, dict: &Dict) -> Result<(Ending, Ending), Malformed> {
+pub(super) fn endings_of(doc: &dyn Resolve, dict: &Dict) -> Result<(Ending, Ending), Malformed> {
     let value = doc.resolve_key(dict, doc.intern(b"LE"));
     if value.is_null() {
         return Ok((Ending::None, Ending::None));
@@ -195,7 +195,7 @@ pub(super) fn ending(
 ///
 /// `/L` must be four finite numbers, and `/LLE` and `/LLO` at least zero
 /// (Table 175); anything else declines the line ([`Malformed`]).
-pub(super) fn line(doc: &CosDocument, annotation: &Dict, out: &mut Vec<u8>) -> Option<()> {
+pub(super) fn line(doc: &dyn Resolve, annotation: &Dict, out: &mut Vec<u8>) -> Option<()> {
     let points = numbers_of(doc, annotation, b"L").ok()??;
     let &[x1, y1, x2, y2] = points.as_slice() else {
         return None;
@@ -273,7 +273,7 @@ pub(super) fn leaving(from: Point, rest: impl Iterator<Item = Point>) -> Option<
 /// distinct vertices join nothing, and draw nothing; `/Vertices` that are
 /// not an even count of finite numbers decline the shape ([`Malformed`]).
 pub(super) fn polygon(
-    doc: &CosDocument,
+    doc: &dyn Resolve,
     annotation: &Dict,
     out: &mut Vec<u8>,
     closed: bool,
@@ -338,7 +338,7 @@ pub(super) fn polygon(
 ///
 /// A list that is not an array, or holds a path that is not an even count
 /// of finite numbers, is [`Malformed`]; an empty path draws nothing.
-pub(super) fn ink_paths(doc: &CosDocument, dict: &Dict) -> Result<Vec<Vec<Point>>, Malformed> {
+pub(super) fn ink_paths(doc: &dyn Resolve, dict: &Dict) -> Result<Vec<Vec<Point>>, Malformed> {
     let list = doc.resolve_key(dict, doc.intern(b"InkList"));
     if list.is_null() {
         return Ok(Vec::new());
@@ -365,7 +365,7 @@ pub(super) fn ink_paths(doc: &CosDocument, dict: &Dict) -> Result<Vec<Vec<Point>
 /// which go through every point the pen recorded, with round caps and
 /// joins, the shape a pen leaves; a path of one point is a dot. An absent
 /// `/C` strokes black, as a line's does.
-pub(super) fn ink(doc: &CosDocument, annotation: &Dict, out: &mut Vec<u8>) -> Option<()> {
+pub(super) fn ink(doc: &dyn Resolve, annotation: &Dict, out: &mut Vec<u8>) -> Option<()> {
     let paths = ink_paths(doc, annotation).ok()?;
     let paint = Paint {
         stroke: stroke_color_of(doc, annotation).ok()?,

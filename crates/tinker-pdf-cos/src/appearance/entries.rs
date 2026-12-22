@@ -1,13 +1,13 @@
 //! Reading an annotation's dictionary: each entry as its table says it is, or
 //! [`Malformed`].
 
-use crate::doc::CosDocument;
 use crate::object::{Dict, Object};
 use crate::pages::Rect;
+use crate::resolve::Resolve;
 
 use super::paint::Point;
 
-pub(super) fn rect_of(doc: &CosDocument, dict: &Dict) -> Option<Rect> {
+pub(super) fn rect_of(doc: &dyn Resolve, dict: &Dict) -> Option<Rect> {
     let value = doc.resolve_key(dict, doc.intern(b"Rect"));
     let rect = value.as_array().and_then(Rect::from_array)?;
     let sane = [rect.x0, rect.y0, rect.x1, rect.y1].into_iter().all(sane);
@@ -51,7 +51,7 @@ pub(super) type Entry<T> = Result<Option<T>, Malformed>;
 /// reference to one (7.3.10). An absent or null entry is `Ok(None)`; one
 /// that is not an array, or holds an element that is not a finite number
 /// within [`MAX_NUMBER`], is [`Malformed`].
-pub(super) fn numbers_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<Vec<f64>> {
+pub(super) fn numbers_of(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Vec<f64>> {
     let value = doc.resolve_key(dict, doc.intern(key));
     if value.is_null() {
         return Ok(None);
@@ -61,7 +61,7 @@ pub(super) fn numbers_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<Ve
 
 /// The numbers an array object holds, or [`Malformed`] when it is not an
 /// array or one of them is not a finite number within [`MAX_NUMBER`].
-pub(super) fn numbers_in(doc: &CosDocument, array: &Object) -> Result<Vec<f64>, Malformed> {
+pub(super) fn numbers_in(doc: &dyn Resolve, array: &Object) -> Result<Vec<f64>, Malformed> {
     array
         .as_array()
         .ok_or(Malformed)?
@@ -77,7 +77,7 @@ pub(super) fn numbers_in(doc: &CosDocument, array: &Object) -> Result<Vec<f64>, 
 
 /// A number entry: absent or null is `Ok(None)`, and anything but a finite
 /// number within [`MAX_NUMBER`] is [`Malformed`].
-pub(super) fn number_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<f64> {
+pub(super) fn number_of(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<f64> {
     let value = doc.resolve_key(dict, doc.intern(key));
     if value.is_null() {
         return Ok(None);
@@ -90,7 +90,7 @@ pub(super) fn number_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<f64
 
 /// A name entry: absent or null is `Ok(None)`, and anything but a name is
 /// [`Malformed`].
-pub(super) fn name_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<Vec<u8>> {
+pub(super) fn name_of(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Vec<u8>> {
     let value = doc.resolve_key(dict, doc.intern(key));
     if value.is_null() {
         return Ok(None);
@@ -107,7 +107,7 @@ pub(super) fn name_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<Vec<u
 /// "transparent", which is not a colour — and [`Malformed`] when it is not
 /// an array of none, one, three or four finite numbers. A component outside
 /// 0 to 1 is clamped into it, which is what a renderer handed it does.
-pub(super) fn color_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<[f64; 3]> {
+pub(super) fn color_of(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<[f64; 3]> {
     let Some(n) = numbers_of(doc, dict, key)? else {
         return Ok(None);
     };
@@ -128,7 +128,7 @@ pub(super) fn color_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<[f64
 /// The colour a line-like annotation strokes with: `/C`, or black when the
 /// entry is absent — the convention `Underline` and `StrikeOut` already
 /// follow here. An empty `/C` is 12.5.2's "transparent", and strokes nothing.
-pub(super) fn stroke_color_of(doc: &CosDocument, dict: &Dict) -> Entry<[f64; 3]> {
+pub(super) fn stroke_color_of(doc: &dyn Resolve, dict: &Dict) -> Entry<[f64; 3]> {
     match *doc.resolve_key(dict, doc.intern(b"C")) {
         Object::Null => Ok(Some([0.0, 0.0, 0.0])),
         _ => color_of(doc, dict, b"C"),
@@ -139,7 +139,7 @@ pub(super) fn stroke_color_of(doc: &CosDocument, dict: &Dict) -> Entry<[f64; 3]>
 /// one by default. [`Malformed`]: a `/BS` that is not a dictionary, a width
 /// that is not a finite number at least zero, and a `/Border` that is not
 /// three numbers and an optional dash array (Table 164).
-pub(super) fn border_width(doc: &CosDocument, dict: &Dict) -> Result<f64, Malformed> {
+pub(super) fn border_width(doc: &dyn Resolve, dict: &Dict) -> Result<f64, Malformed> {
     let style = doc.resolve_key(dict, doc.intern(b"BS"));
     if !style.is_null() {
         let style = style.as_dict().ok_or(Malformed)?;
@@ -178,7 +178,7 @@ pub(super) fn border_width(doc: &CosDocument, dict: &Dict) -> Result<f64, Malfor
 /// or every one zero, which a viewer handed `[0 0] 0 d` draws as nothing at
 /// all. `/S /B`, `/I` and `/U` — beveled, inset and underline — are drawn
 /// solid, a refusal the feature doc's table names.
-pub(super) fn dash_of(doc: &CosDocument, dict: &Dict) -> Entry<Vec<f64>> {
+pub(super) fn dash_of(doc: &dyn Resolve, dict: &Dict) -> Entry<Vec<f64>> {
     let style = doc.resolve_key(dict, doc.intern(b"BS"));
     let pattern = if !style.is_null() {
         let style = style.as_dict().ok_or(Malformed)?;
@@ -222,7 +222,7 @@ pub(super) fn dash_of(doc: &CosDocument, dict: &Dict) -> Entry<Vec<f64>> {
 /// A value outside 0 to 1 is clamped into it, as a colour component is: it
 /// is the value a renderer handed it would use. One that is not a number is
 /// [`Malformed`].
-pub(super) fn opacity_of(doc: &CosDocument, dict: &Dict) -> Entry<(f64, f64)> {
+pub(super) fn opacity_of(doc: &dyn Resolve, dict: &Dict) -> Entry<(f64, f64)> {
     let stroking = number_of(doc, dict, b"CA")?.map_or(1.0, |v| v.clamp(0.0, 1.0));
     let filling = number_of(doc, dict, b"ca")?.map_or(stroking, |v| v.clamp(0.0, 1.0));
     Ok((stroking < 1.0 || filling < 1.0).then_some((stroking, filling)))
@@ -238,7 +238,7 @@ pub(super) fn opacity_of(doc: &CosDocument, dict: &Dict) -> Entry<(f64, f64)> {
 /// a finite number, a negative difference, two that meet across the
 /// rectangle — is [`Malformed`], since the shape it puts somewhere is a
 /// guess at where its producer meant.
-pub(super) fn drawn_rect(doc: &CosDocument, dict: &Dict, rect: Rect) -> Result<Rect, Malformed> {
+pub(super) fn drawn_rect(doc: &dyn Resolve, dict: &Dict, rect: Rect) -> Result<Rect, Malformed> {
     let Some(rd) = numbers_of(doc, dict, b"RD")? else {
         return Ok(rect);
     };
@@ -266,7 +266,7 @@ pub(super) fn drawn_rect(doc: &CosDocument, dict: &Dict, rect: Rect) -> Result<R
 /// 12.5.6.10 orders the corners upper-left, upper-right, lower-left,
 /// lower-right — neither clockwise nor counter-clockwise, and the reason
 /// naively drawn highlights come out bow-tied.
-pub(super) fn quads_of(doc: &CosDocument, dict: &Dict) -> Result<Vec<[f64; 8]>, Malformed> {
+pub(super) fn quads_of(doc: &dyn Resolve, dict: &Dict) -> Result<Vec<[f64; 8]>, Malformed> {
     let numbers = numbers_of(doc, dict, b"QuadPoints")?.unwrap_or_default();
     if numbers.len() % 8 != 0 {
         return Err(Malformed);

@@ -80,7 +80,8 @@ impl DocumentEditor {
     /// already carries an `/AP`, because an annotation without one looks like
     /// whatever the viewer decides and prints like nothing at all. Passing an
     /// `/AP` in keeps it untouched; [`crate::appearance::synthesize`] is what
-    /// gets called otherwise, and the subtypes it declines are left bare.
+    /// gets called otherwise, reading what the dictionary refers to as this
+    /// editor has it, and the subtypes it declines are left bare.
     pub fn add_annotation(&mut self, page: u32, annotation: Dict) -> Option<ObjRef> {
         let reference = self.page_ref(page)?;
         let Some(Object::Dict(mut dict)) = self.get(reference) else {
@@ -90,7 +91,7 @@ impl DocumentEditor {
         let mut annotation = annotation;
         let ap = self.intern(b"AP");
         if !annotation.contains_key(ap) {
-            if let Some(stream) = crate::appearance::synthesize(&self.doc, &annotation) {
+            if let Some(stream) = crate::appearance::synthesize_in(self, &annotation) {
                 let form = self.allocate();
                 self.put_stream(form, stream);
                 let mut states = Dict::new();

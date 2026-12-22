@@ -1,8 +1,8 @@
 //! A caret (12.5.6.11).
 
-use crate::doc::CosDocument;
 use crate::object::Dict;
 use crate::pages::Rect;
+use crate::resolve::Resolve;
 
 use super::entries::{drawn_rect, stroke_color_of};
 use super::paint::op;
@@ -21,7 +21,7 @@ use super::paint::op;
 /// 12.5.6.11 places it nowhere; the caret is drawn and the symbol is not,
 /// and the feature doc's refusal table names it.
 pub(super) fn caret(
-    doc: &CosDocument,
+    doc: &dyn Resolve,
     annotation: &Dict,
     rect: Rect,
     out: &mut Vec<u8>,

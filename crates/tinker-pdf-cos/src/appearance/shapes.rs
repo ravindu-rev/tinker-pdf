@@ -1,8 +1,8 @@
 //! Squares and circles (12.5.6.8).
 
-use crate::doc::CosDocument;
 use crate::object::Dict;
 use crate::pages::Rect;
+use crate::resolve::Resolve;
 
 use super::entries::{border_width, color_of, dash_of, drawn_rect};
 use super::paint::{dash, inset, op, Paint, QUARTER};
@@ -12,7 +12,7 @@ use super::paint::{dash, inset, op, Paint, QUARTER};
 /// since a stroke is centred on its path — and its dash. `None` when there is
 /// nothing to paint or an entry is malformed.
 fn painted(
-    doc: &CosDocument,
+    doc: &dyn Resolve,
     annotation: &Dict,
     rect: Rect,
     out: &mut Vec<u8>,
@@ -48,7 +48,7 @@ fn paint_shape(paint: &Paint, out: &mut Vec<u8>) {
 /// A square annotation (12.5.6.8): `/Rect` less `/RD`, bordered in `/C` and
 /// filled with `/IC`.
 pub(super) fn square(
-    doc: &CosDocument,
+    doc: &dyn Resolve,
     annotation: &Dict,
     rect: Rect,
     out: &mut Vec<u8>,
@@ -66,7 +66,7 @@ pub(super) fn square(
 /// A circle annotation (12.5.6.8): the ellipse inscribed in what a square's
 /// border runs along.
 pub(super) fn ellipse(
-    doc: &CosDocument,
+    doc: &dyn Resolve,
     annotation: &Dict,
     rect: Rect,
     out: &mut Vec<u8>,

@@ -1,8 +1,8 @@
 //! Writing an appearance's content: numbers, operators, paths and paint.
 
-use crate::doc::CosDocument;
 use crate::object::Dict;
 use crate::pages::Rect;
+use crate::resolve::Resolve;
 
 use super::entries::dash_of;
 
@@ -122,7 +122,7 @@ impl Paint {
 /// whether a dash was set, so that what is drawn after the path — an
 /// ending — can be drawn solid; `None` when the dash is [`Malformed`].
 pub(super) fn set_up(
-    doc: &CosDocument,
+    doc: &dyn Resolve,
     annotation: &Dict,
     paint: &Paint,
     out: &mut Vec<u8>,

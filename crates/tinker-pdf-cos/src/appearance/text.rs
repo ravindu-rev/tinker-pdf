@@ -1,8 +1,8 @@
 //! Text in an appearance: the font a `/DA` names, the bytes that font draws
 //! each character with, and the lines a box breaks it into.
 
-use crate::doc::CosDocument;
 use crate::object::Object;
+use crate::resolve::Resolve;
 use tinker_pdf_unicode::grapheme::Units;
 use tinker_pdf_unicode::uax14::{self, Opportunity, Tailoring};
 use tinker_pdf_unicode::unicode::{line_break_class, Class};
@@ -147,13 +147,13 @@ pub(super) fn default_appearance(da: &[u8]) -> Option<DefaultAppearance> {
 /// Only a simple font with a byte per glyph — Type 1 or TrueType — is taken,
 /// because a character is written here as one byte, the way a field's value
 /// is (`fill::escape`); a composite or Type 3 font is refused.
-pub(super) fn form_font(doc: &CosDocument, name: &[u8]) -> Option<(Object, crate::font::Font)> {
-    let form = crate::form::acro_form(doc)?;
+pub(super) fn form_font(doc: &dyn Resolve, name: &[u8]) -> Option<(Object, crate::font::Font)> {
+    let form = crate::form::acro_form_in(doc)?;
     let resources = doc.resolve_key(&form, doc.intern(b"DR"));
     let fonts = doc.resolve_key(resources.as_dict()?, doc.intern(b"Font"));
     let entry = fonts.as_dict()?.get(doc.intern(name))?.clone();
     let dict = doc.resolve(&entry).as_dict()?.clone();
-    let font = crate::font::read(doc, &dict);
+    let font = crate::font::read_in(doc, &dict);
     let simple = matches!(
         font.kind(),
         crate::font::FontKind::Type1 | crate::font::FontKind::TrueType

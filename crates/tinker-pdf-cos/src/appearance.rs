@@ -70,6 +70,7 @@ use crate::doc::CosDocument;
 use crate::name::Name;
 use crate::object::{Dict, Object};
 use crate::pages::Rect;
+use crate::resolve::Resolve;
 use crate::write::StreamData;
 
 mod caret;
@@ -166,7 +167,7 @@ impl Look {
     /// The form XObject this draws, whose `/BBox` is the annotation's `/Rect`
     /// and whose `/Matrix` is the identity. `opacity` is 12.5.6.2's, for what
     /// is stroked and for what is filled.
-    fn form(mut self, doc: &CosDocument, rect: Rect, opacity: Option<(f64, f64)>) -> StreamData {
+    fn form(mut self, doc: &dyn Resolve, rect: Rect, opacity: Option<(f64, f64)>) -> StreamData {
         // The opacity is the one graphics state this appearance selects. A
         // highlight already selects it for its blend mode, so the opacity
         // joins that state rather than adding a second.
@@ -241,6 +242,13 @@ impl Look {
 /// annotation's `/AP` `/N`.
 #[must_use]
 pub fn synthesize(doc: &CosDocument, annotation: &Dict) -> Option<StreamData> {
+    synthesize_in(doc, annotation)
+}
+
+/// [`synthesize`] through a view of the document: what the dictionary refers
+/// to, and the form whose `/DR` its text names a font in, are read as an
+/// editor has them rather than as the file was opened.
+pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<StreamData> {
     let rect = rect_of(doc, annotation)?;
     let subtype = annotation
         .get_name(doc.intern(b"Subtype"))

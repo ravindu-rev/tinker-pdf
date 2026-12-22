@@ -1,8 +1,8 @@
 //! The text markups (12.5.6.10): a highlight, an underline, a strike-out and a
 //! squiggly underline, over the quadrilaterals of the text they mark.
 
-use crate::doc::CosDocument;
 use crate::object::Dict;
+use crate::resolve::Resolve;
 
 use super::entries::{color_of, quads_of};
 use super::paint::{dash, op, unit, Point};
@@ -10,7 +10,7 @@ use super::Look;
 
 /// A highlight (12.5.6.10): each quad filled with `/C`, yellow without one,
 /// under the blend mode that lets what is marked show through.
-pub(super) fn highlight(doc: &CosDocument, annotation: &Dict, look: &mut Look) -> Option<()> {
+pub(super) fn highlight(doc: &dyn Resolve, annotation: &Dict, look: &mut Look) -> Option<()> {
     let color = color_of(doc, annotation, b"C")
         .ok()?
         .unwrap_or([1.0, 1.0, 0.0]);
@@ -49,7 +49,7 @@ pub(super) enum Ruled {
 /// An underline or a strike-out (12.5.6.10): one line along each quad in `/C`,
 /// black without one.
 pub(super) fn ruled(
-    doc: &CosDocument,
+    doc: &dyn Resolve,
     annotation: &Dict,
     ruled: Ruled,
     out: &mut Vec<u8>,
@@ -143,7 +143,7 @@ pub(super) fn quad_frame(quad: &[f64; 8]) -> Option<QuadFrame> {
 /// with one scale for the width squares every sheared dash back up into a
 /// vertical bar. This engine strokes such a map in user space; the
 /// construction is right under either.
-pub(super) fn squiggly(doc: &CosDocument, annotation: &Dict, out: &mut Vec<u8>) -> Option<()> {
+pub(super) fn squiggly(doc: &dyn Resolve, annotation: &Dict, out: &mut Vec<u8>) -> Option<()> {
     const K: f64 = std::f64::consts::FRAC_1_SQRT_2;
     let color = color_of(doc, annotation, b"C")
         .ok()?

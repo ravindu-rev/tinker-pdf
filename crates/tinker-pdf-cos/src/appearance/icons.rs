@@ -1,9 +1,9 @@
 //! The icons a `/Name` asks for and the standard does not draw, each by the
 //! design `docs/design/annotation-looks.md` states.
 
-use crate::doc::CosDocument;
 use crate::object::Dict;
 use crate::pages::Rect;
+use crate::resolve::Resolve;
 
 use super::entries::color_of;
 use super::paint::{inset, op};
@@ -15,7 +15,7 @@ use super::paint::{inset, op};
 /// whether they force the conventional 20x20 and a note that ignores its own
 /// rectangle looks like a bug.
 pub(super) fn note(
-    doc: &CosDocument,
+    doc: &dyn Resolve,
     annotation: &Dict,
     rect: Rect,
     out: &mut Vec<u8>,

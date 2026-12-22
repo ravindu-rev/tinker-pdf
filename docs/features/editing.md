@@ -1412,7 +1412,11 @@ each look written down in [annotation-looks](../design/annotation-looks.md)
 before it is drawn, and each a golden a person reads against it. The
 fourteen subtypes `appearance::UNDETERMINED_SUBTYPES` names are declined, as
 an unknown one is: twelve whose look is stated there and not drawn yet, and
-`Widget` and `TrapNet`, which have none (the refusal table below).
+`Widget` and `TrapNet`, which have none (the refusal table below). What the
+dictionary refers to — coordinates in an array of their own, a font the form's
+`/DR` names — is read as the editor has it, so a font put and an annotation
+that uses it can be one edit
+(`an_appearance_is_drawn_from_what_the_editor_has`).
 `Highlight`, `Underline`, `StrikeOut`, `Square`, `Circle`, `Text` and `Link`
 (which draws none: 12.5.6.5's convention is no border) are pinned byte for
 byte for the dictionaries the editor's own constructors make, which carry
