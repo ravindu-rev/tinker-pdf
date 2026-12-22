@@ -822,7 +822,7 @@ instead of living in one feature's head.
     | H-08 | The parity amendment | ruling 3 as amended; `architecture.md`'s locked decisions stand, with their pointers to SD-18 and P-15 |
     | H-10 | The save doors and `check_save` | `check_save` and `check_decrypt` projected everywhere; the doors as they are |
     | H-11 | Redaction clause (a): Type 3 procedures | owed work (ED-35) |
-    | H-12 | Redaction clause (d) and annotation looks | drawn from a design this repository states, each a reviewed golden |
+    | H-12 | Redaction clause (d) and annotation looks | drawn from a design this repository states ([annotation-looks.md](design/annotation-looks.md)), each a reviewed golden: every subtype of 12.5.6 no dictionary determines, `Text`'s seven icons, a caret's ¶, a line's caption, and the cloudy, beveled, inset, underlined and rounded borders. Two subtypes are refused by the clause that gives them their look: `Widget`, whose look is its field's (12.7), and `TrapNet`, whose appearance is the traps themselves (14.11.6.2). A pop-up's window is drawn and never written into its annotation, which 12.5.6.14 gives no appearance stream |
     | H-13 | A book's `@page` | an opt-in option honours it; the caller's box is the default; HTML creation honours `@page` |
     | H-14 | PDF 2.0's `/Lab` transparency group | composited in Lab with a typed warning |
     | H-16 | The hard rules against the speed mandate | `forbid(unsafe_code)` stays; safe, auto-vectorisable code; a facade pool behind `Parallelism::Serial` by default; a host instruction counter on the bench machine admitted as a dev tool (it executes the code and judges nothing) |

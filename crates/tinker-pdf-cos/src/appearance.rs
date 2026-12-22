@@ -60,9 +60,11 @@
 //! fourteen 12.5.6 and ISO 32000-2 define, with the reason for each; a
 //! subtype in it is declined exactly as one 12.5.6 does not name is, and the
 //! list is the record of which were considered, not a different behaviour.
-//! Declining them is this module's position and not a ruling: the
-//! ROADMAP's Editing row (d) owes the owner the choice between it and
-//! drawing invented icons for them, as `Text` has one.
+//!
+//! A look the standard names and does not draw is drawn from this
+//! repository's own design (ruling 23, H-12), stated in
+//! `docs/design/annotation-looks.md`, which also says which two of the
+//! fourteen have none and why.
 
 use crate::doc::CosDocument;
 use crate::name::Name;
@@ -1624,14 +1626,23 @@ fn draw_callout(points: &[Point], kind: Ending, paint: &Paint, dashed: bool, out
 /// medium, a viewer's window or a computation, and none of it is in the
 /// dictionary.
 ///
-/// The list is the record of which subtypes were considered and why, kept
+/// The list is the record of which subtypes are declined and why, kept
 /// beside the feature doc's refusal table and checked by
 /// `every_subtype_of_12_5_6_is_drawn_or_declined`; it changes nothing a
-/// caller sees. Declining them is not a ruling: `Text`'s `/Name` icon is the
-/// reader's in the same way 12.5.6.12, .15 and .16 leave the first three's
-/// to it, and `Text` is drawn — as an invented note, since before this list
-/// existed — so whether these get invented icons too, or `Text` loses its,
-/// is the owner's decision, owed in the ROADMAP's Editing row (d).
+/// caller sees.
+///
+/// Two are declined for what a clause says of them, and stay on it:
+///
+/// - `Widget` (12.5.6.19): a field's, which the form filler builds from its
+///   value (`fill.rs`), not from the annotation.
+/// - `TrapNet` (12.5.6.21): its appearance is the traps themselves,
+///   14.11.6.2's "graphics objects for painting the required traps", worked
+///   out from the page and the inks it prints in, and printed over
+///   everything; anything else drawn there is ink on the sheet.
+///
+/// The rest are drawn from a design this repository states (ruling 23, H-12;
+/// `docs/design/annotation-looks.md`), and each leaves the list as it is
+/// drawn:
 ///
 /// - `Stamp` (12.5.6.12), `FileAttachment` (12.5.6.15) and `Sound`
 ///   (12.5.6.16): `/Name` names an icon — `Approved`, `PushPin`, `Speaker` —
@@ -1640,11 +1651,8 @@ fn draw_callout(points: &[Point], kind: Ending, paint: &Paint, dashed: bool, out
 ///   `RichMedia` (ISO 32000-2 13.7.2): the medium's own frame, poster or
 ///   view.
 /// - `Popup` (12.5.6.14): the viewer's window for its parent's text.
-/// - `Widget` (12.5.6.19): a field's, which the form filler builds from its
-///   value (`fill.rs`), not from the annotation.
-/// - `PrinterMark` (12.5.6.20), `TrapNet` (12.5.6.21) and `Watermark`
-///   (12.5.6.22): a mark, a trapping result and a placement that exist only
-///   as the `/AP` their producer wrote.
+/// - `PrinterMark` (12.5.6.20) and `Watermark` (12.5.6.22): a mark and a
+///   placement that exist only as the `/AP` their producer wrote.
 /// - `Redact` (12.5.6.23): its entries say what replaces the content once
 ///   the redaction is applied — `/IC`, `/RO`, `/OverlayText` — and not what
 ///   the mark looks like before.

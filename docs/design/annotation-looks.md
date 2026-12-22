@@ -1,0 +1,353 @@
+# The looks of annotations
+
+*For [ROADMAP](../ROADMAP.md) rows AN-02 to AN-05.* ISO 32000 says what most
+markup annotations look like by saying what is in them: a line is its two
+points, a highlight its quadrilaterals. For the rest it names a picture and
+draws none — a stamp is "Approved", a file is attached with a "PushPin", a
+border "shall appear cloudy". This document draws them. Each look below is this
+repository's own: stated here in its own words and its own geometry, built from
+these numbers alone, and held to them by tests that compute the same geometry
+again. The [editing](../features/editing.md) feature doc says which of them
+the engine draws.
+
+Ruling 23 (H-12) is why they are drawn: a file whose annotation has no
+appearance shows nothing in a reader that draws only `/AP`, and a stated look
+is better than none. Ruling 21 is why none of them copies another product's
+icon, stamp art or wording. Each look is a golden a person reads against this
+document (H-66).
+
+## Scope
+
+- **Pictures the standard names and does not draw**: rubber stamps (12.5.6.12),
+  the icons of text notes, file attachments and sounds (12.5.6.4, .15, .16),
+  a caret's paragraph symbol (12.5.6.11).
+- **Windows, marks and placements**: a pop-up's window (12.5.6.14), a
+  redaction's mark and its overlay (12.5.6.23), a watermark (12.5.6.22), a
+  printer's mark (12.5.6.20), a projection (ISO 32000-2 12.5.6.24).
+- **Posters** for a movie, a screen, a 3D artwork and rich media (12.5.6.17,
+  12.5.6.18, 13.6.2, ISO 32000-2 13.7.2).
+- **Borders**: the cloudy effect, the beveled, inset and underline styles, and
+  a `/Border`'s rounded corners (12.5.2, 12.5.4).
+- **A line's caption** (12.5.6.7).
+
+## Non-goals
+
+- **An appearance a file already has.** What a file draws from its own `/AP` is
+  never replaced by a look.
+- **A look for `Widget` and for `TrapNet`** ([below](#what-has-no-look)).
+- **A medium.** A poster stands where a movie would play. Nothing here plays
+  one, or reads a still out of one.
+
+## What every look shares
+
+**The box.** An appearance is a form whose `/BBox` is the annotation's `/Rect`
+and whose matrix is the identity, so a look is written in the page's own
+coordinates and nothing outside `/Rect` shows. A look's size is `/Rect`'s: a
+picture is drawn in the largest square that fits, centred, and called *the
+square* below; its side is divided into 24 units, `u`, from the lower left.
+
+**The colour.** `/C` is what 12.5.2 says it is, the background of the
+annotation's icon: the body of an icon is filled with it. An absent `/C` takes
+the default each look states. An empty one is 12.5.2's transparent: the body is
+not filled, and a look that is nothing but its colour is not drawn. Outlines
+are black, as thick as a twentieth of the square's side, no thinner than 0.4 of
+a unit of user space and no thicker than 1.5.
+
+**The opacity.** `/CA`, and ISO 32000-2's `/ca` for what is filled, apply to
+every look as to every other appearance.
+
+**Contrast.** Where a mark sits on a colour the dictionary gives, it is black
+on a light ground and white on a dark one. A ground is light when
+0.299 r + 0.587 g + 0.114 b is a half or more.
+
+**No transcendental function.** Every curve is a cubic whose control points
+come from the constant for a quarter turn, 0.552 284 749 83, or from square
+roots, so an appearance is the same bytes on every target (ruling 4).
+
+**Letters.** A stamp's words, a printer's mark's label and the caret's ¶ are
+paths, not text: they must look the same in a reader with no fonts and on a
+press, and a font is what neither has to have. The letters are this document's
+own ([Lettering](#lettering)). Everything a person wrote — a pop-up's note, a
+watermark's words, a redaction's overlay, a caption — is text in a font, so it
+can be selected and searched ([Text](#text)).
+
+## Lettering
+
+Capitals, figures and a few marks, each a set of strokes on a grid six units
+from baseline to cap line, drawn 0.9 of a unit thick with round caps and
+joins. Curves are quarter ellipses between the points of the grid. Two letters
+stand 1.9 units apart, from the last stroke's middle to the first's, and two
+words 4.6. The widths run from nothing, an `I`, to six units, a `W`.
+
+What is lettered is a *name* (7.3.5), so the words are found in it: a name is
+cut where a small letter or a figure is followed by a capital, where a run of
+capitals is followed by a word (`SBApproved` is `SB` and `Approved`), and at an
+underscore, a hyphen or a space, and is written in capitals. A name that holds
+a character with no letterform — anything but the letters, the figures and
+`. , : / + ( ) '` — has no lettering, and what would show it is not drawn.
+
+## Text
+
+Text a person wrote is set in the font the annotation's `/DA` names from the
+interactive form's `/DR`. Where the annotation has no `/DA` it is the form's own
+`/DA` (12.7.2), which is the document's choice of a face for text its
+dictionaries do not style; and where that names none either it is Helvetica in
+WinAnsiEncoding, one of the fourteen fonts a reader has (9.6.2.2), carried in
+the appearance's own resources. A `/DA`'s size and colour count where the look
+states none of its own. Lines are broken as a free text annotation's are, by
+UAX #14 and #29, are 1.15 of the size apart, and their first baseline is 0.85
+of the size below the top.
+
+## Rubber stamps
+
+A stamp is an inked frame around its words. The ink is `/C`, and a deep red
+where there is none (0.70, 0.10, 0.12); an empty `/C` is no ink, and no stamp.
+Nothing is filled, so what is stamped still reads.
+
+With `s` the shorter side of `/Rect` and `t` a twentieth of `s`, no less than
+0.75 and no more than 3:
+
+- the frame is a rounded rectangle `t` thick, its middle half of `t` inside
+  `/Rect`, its corners' radius a fifth of `s`;
+- a second rule a third of `t` thick runs inside it, two `t` inside `/Rect`, its
+  corners' radius less by one and a half `t`;
+- the words are lettered in the box three and a half `t` inside `/Rect`, on the
+  one, two or three lines that make the letters largest — the fewest where two
+  are as large — each line centred, nine units from one baseline to the next.
+
+The words are `/Name`'s: the standard's fourteen names give `APPROVED`, `AS IS`,
+`CONFIDENTIAL`, `DEPARTMENTAL`, `DRAFT`, `EXPERIMENTAL`, `EXPIRED`, `FINAL`,
+`FOR COMMENT`, `FOR PUBLIC RELEASE`, `NOT APPROVED`,
+`NOT FOR PUBLIC RELEASE`, `SOLD` and `TOP SECRET`, and a name of the producer's
+own gives its own words. No `/Name` is `Draft` (Table 181).
+
+**An image stamp** — ISO 32000-2's `/IT /StampImage` — is its image: as large
+as fits `/Rect` in the image's own proportions, centred, with `/C`, where there
+is one, filling `/Rect` behind it. The dictionary has no entry for the image, so
+whoever adds the stamp hands it over. An `/IT` of `StampImage` or
+`StampSnapshot` with neither an image nor an appearance says the look was
+somewhere this file does not have, and none is drawn.
+
+## Icons
+
+In the square, body in `/C`, outline black. Coordinates are in units from its
+lower left.
+
+**A text note** (Table 172), its body the yellow (1, 0.82, 0) without a `/C`:
+
+| `/Name` | Drawn |
+| --- | --- |
+| `Note` | a sheet as wide and high as `/Rect` allows, one unit of user space inside it, with two ruled lines at 0.35 and 0.6 of its height, a fifth of its width in from each side |
+| `Comment` | a speech balloon: a box from (2, 7) to (22, 21) with corners of radius 3, its tail from (11, 7) to (7, 2.5) to (7, 7), and two ruled lines, from 6 to 18 at 16 and from 6 to 14 at 12 |
+| `Key` | a key lying on its side: a bow of radius 5 at (7.5, 12) with a hole of radius 2, a blade from 12 to 22 between 11 and 13, and two teeth down to 8, from 16.5 to 18 and from 19.5 to 21 |
+| `Help` | a disc of radius 10 at the centre with a question mark: a hook from (8.5, 15.5) over (12, 19) to (15.5, 15.5) and down to (12, 9.5), and a dot at (12, 6) |
+| `NewParagraph` | a sheet from (2, 2) to (22, 22) with the end of one paragraph — a line from 5 to 19 at 18.5 and one from 5 to 13 at 15 — an arrowhead from (5, 11.5) to (9, 9.5) to (5, 7.5), and the start of the next, from 11 to 19 at 9.5 and from 5 to 19 at 5 |
+| `Paragraph` | the same sheet with a [pilcrow](#the-pilcrow) 14 units high standing at 5, its middle at 12 |
+| `Insert` | an insertion mark: (12, 21), (22, 3), (16.5, 3), (12, 11.5), (7.5, 3), (2, 3) |
+
+**A file attachment** (Table 184), its body a steel blue (0.55, 0.70, 0.86)
+without a `/C`:
+
+| `/Name` | Drawn |
+| --- | --- |
+| `PushPin` | a pin standing on its point: a needle from (12, 9) to (12, 1.5), a collar from (5, 9) to (19, 11.5) and a cap from (6.5, 19) to (17.5, 22), their corners of radius 1, and between them a body from (9.5, 11.5) and (14.5, 11.5) to (15.5, 19) and (8.5, 19) |
+| `Paperclip` | one wire, 2.6 units thick in black with 1.2 in `/C` along its middle: from (14, 15.5) down to 8, round a half turn of radius 2.5 to (9, 8), up to 17, round a half turn of radius 4 to (17, 17), down to 7, round a half turn of radius 5.5 to (6, 7) and up to 15 |
+| `Graph` | three bars 4 units wide standing on 3, at 5.5, 10.5 and 15.5, to 8, 13 and 18, and their two axes, from (3, 21) down to (3, 3) and along to (21, 3) |
+| `Tag` | a luggage label: (2, 12), (8, 19), (22, 19), (22, 5), (8, 5), with a hole of radius 1.6 at (7.5, 12) and two ruled lines from 12 to 19 at 14 and at 10 |
+
+**A sound** (Table 185), its body a soft green (0.62, 0.80, 0.62) without a
+`/C`:
+
+| `/Name` | Drawn |
+| --- | --- |
+| `Speaker` | a cone — (2, 9), (7, 9), (13, 3.5), (13, 20.5), (7, 15), (2, 15) — and two quarter circles about (13, 12) to its right, of radius 4 and 8 |
+| `Mic` | a capsule from (8.5, 10) to (15.5, 22) with ends of radius 3.5, a cradle of radius 7 hanging from (5, 13) and (19, 13), a stem from (12, 6) to (12, 2.5) and a foot from 8 to 16 |
+
+**A projection** (ISO 32000-2 12.5.6.24), its body the note's yellow: a cube
+seen on its corner — (12, 22), (19, 18), (19, 10), (12, 6), (5, 10), (5, 18),
+its near corner at (12, 14) — over a dimension line from 5 to 19 at 2.5 with a
+tick 3 units high at each end, for the measurement such an annotation carries.
+
+The standard lets a producer name icons of its own. One this document does not
+draw is drawn as the entry's default: `Note`, `PushPin`, `Speaker`.
+
+### The pilcrow
+
+A ¶ of height `h` stands on two stems, each `h`/16 wide, from its foot to its
+head: one `h`/8 left of its middle to that line, one from `h`/8 right of it. A
+bar `h`/16 thick joins their heads and runs a further `h`/16 past the right
+stem, and a filled bowl, a half disc of radius 7`h`/32, hangs from the head on
+the left stem's left side.
+
+## A pop-up's window
+
+12.5.6.14 has a pop-up show its parent's text in a window, and says it "shall
+have no appearance stream" of its own. So the window is a look with nowhere to
+be written: `synthesize` draws it, for a host that shows an open pop-up or a
+caller that prints one, and no `/AP` is ever added to the annotation.
+
+`/Rect` is the window. `/T`, `/M`, `/Contents` and `/C` are its parent's, which
+12.5.6.14 has override its own. The title bar runs along the top, sixteen units
+high or a third of the window where that is less, filled with `/C` — the note's
+yellow without one, white where it is empty — with the title at its left and the
+date at its right where both fit, each 0.6 of the bar high and in the colour that
+contrasts. A date is written as `2026-01-31 09:30`, in its own time zone, and an
+`/M` that is no date as it stands, which 12.5.2 has a reader show. The rest is white with the text in black,
+nine units high, four units in from every side, and cut where the window ends.
+One line, one unit thick, frames the window and underlines the bar, in the
+bar's colour at half its brightness.
+
+## A redaction
+
+A redaction has two looks, because 12.5.6.23 gives it two lives.
+
+**The mark** is its normal appearance: what a reviewer sees while the content is
+still there. Each region — each of `/QuadPoints`, or `/Rect` where there is none
+— is outlined in `/C`, a red (0.85, 0.10, 0.10) without one, one unit thick
+inside its edges, with both diagonals half a unit thick. Nothing is filled, so
+what would be removed can still be read.
+
+**The overlay** is its rollover appearance, and what is left when the redaction
+is applied: `/RO`, its origin at the lower left of `/Rect`, where there is one;
+otherwise each region filled with `/IC` — left transparent without one — with
+`/OverlayText` over it in `/DA`'s font, size and colour, set along the region's
+own baseline, aligned by `/Q`, its first line at the top. A size of zero is the
+largest whole size from twelve down to four at which every line fits. Under
+`/Repeat` the text is written again after a space until it fills the line, and
+the lines until they fill the region.
+
+## A watermark
+
+`/Contents`, along the diagonal of `/Rect` from its lower left to its upper
+right, centred on its middle, in `/C` or a light grey (0.75) without one, an
+empty `/C` drawing nothing. The size is the largest at which the lines'
+rectangle, turned with them, lies inside `/Rect`. `/FixedPrint` says where a
+printer puts the annotation on its sheet and not what it looks like, so it
+changes nothing here. A watermark with no text has no look.
+
+## Posters
+
+The ground is `/Rect` filled, with a border just inside it at `/BS`'s or
+`/Border`'s width, and in the middle, on a square half the shorter side of
+`/Rect`, a mark in the colour that contrasts with the ground:
+
+- **play**: a ring of radius 10 at the square's centre and a filled triangle
+  (8.5, 6), (8.5, 18), (18.5, 12);
+- **speaker**: the sound icon's;
+- **cube**: the projection's, without its dimension line, 4 units lower.
+
+The ground is `/C`, a dark slate (0.20, 0.22, 0.26) without one, and the border
+black.
+
+- **A movie** (12.5.6.17): the image of its movie dictionary's `/Poster`
+  (13.4), where that is one, turned by `/Rotate`, in `/Aspect`'s proportions or
+  its own and as large as fits. `true` asks for a still out of the movie file,
+  which no look can read, and `false`, the default, for none: both are the
+  play mark.
+- **A screen** (12.5.6.18): `/MK`'s `/BG` is the ground and `/BC` the border;
+  `/I`, "the icon used in generating the appearance", is drawn inside the
+  border as `/IF` fits it — `/SW` when to scale, `/S` in proportion or not,
+  `/A` where what is left over goes, `/FB` over the border too — and turned by
+  `/R`. Without an `/I`, the play mark.
+- **A 3D artwork** (13.6.2): the cube, on its default view's background colour
+  (`/3DV`, `/BG`) before `/C`.
+- **Rich media** (ISO 32000-2 13.7.2): the mark of its configuration's
+  `/Subtype` — the one its activation names, or the first: play for `Video` and
+  `Flash`, the speaker for `Sound`, the cube for `3D`, play where it says
+  nothing.
+
+## A printer's mark
+
+14.11.3's two named marks, by `/MN`:
+
+- **`RegistrationTarget`**, and a mark with no `/MN`: in the square, a ring of
+  radius 8 about its centre and a cross through it from edge to edge, a hundredth
+  of the square thick and no thinner than 0.25, in the `All` colorant
+  (8.6.6.4), so that every plate carries it.
+- **`ColorBar`**: `/Rect` divided along its longer side into eleven equal
+  patches in process colours: cyan, magenta, yellow, black; magenta with
+  yellow, cyan with yellow, cyan with magenta; the three together; black at
+  three quarters, a half and a quarter.
+
+Any other name is a mark this document has no picture of, and is lettered: its
+words on one line, as large as `/Rect` allows, in the `All` colorant.
+
+## Borders
+
+**Cloudy** (`/BE`, Table 167). A cloud of intensity `I` is drawn with scallops
+of radius 5`I`: circles about points along the outline, of which only the arcs
+outside the others are drawn. An intensity of zero, the default, is no cloud,
+and the outline is straight. The points are at each corner and evenly between
+them, no more than one and a half radii apart; round an ellipse, evenly along
+its length from its left end. The outline is the shape's own — `/Rect` less
+`/RD` for a square, a circle and a text box, the vertices for a polygon — drawn
+in where that would put a scallop outside `/Rect`. The inside is filled out to
+the arcs, and the arcs are stroked at the border's width and dash, which Table
+167 has a cloud honour. An outline that would need more than 4 096 scallops has
+its scallops grow until it needs that many.
+
+**Beveled and inset** (`/BS /S /B` and `/I`, Table 166) are embossed as though
+lit from the upper left. The border is drawn at its width, and just inside it a
+second band of the same width: above and to the left in the light shade, below
+and to the right in the dark one, the two meeting on the corners' diagonals; an
+inset swaps them. The light shade is the interior half way to white and the dark
+half way to black, the interior being the fill, or white where there is none.
+On an ellipse the bands meet where it is at forty-five degrees. A style of a
+rectangle is a rectangle's: a line, an ink path, a polygon and a polyline have
+none, and take only the width and the dash their tables read from `/BS`.
+
+**Underline** (`/U`) is one line along the bottom of the box, its middle half
+the width above it, in place of the border.
+
+**Rounded corners.** A `/Border` whose first two numbers are not zero rounds a
+box's corners by quarters of an ellipse of those radii (12.5.2), each no more
+than half the side it is on.
+
+## A line's caption
+
+`/Cap true` shows `/Contents` along the line, in the line's colour, nine units
+high where no `/DA` says otherwise. It reads from left to right whichever way
+the line was drawn, and straight up on an upright one. `/CP /Inline`, the
+default, centres it on the line's middle and breaks the line around it by a
+quarter of its size each side; `/Top` stands its last line a quarter of its size
+above the line. A caption longer than the line has room for is on top of it.
+`/CO` moves it from there, along the line and across it. Several lines are
+stacked and centred.
+
+## A caret's paragraph symbol
+
+`/Sy /P` draws a [pilcrow](#the-pilcrow) beside the caret, in its colour: in
+the upper right quarter of the caret's box, standing at half its height, nine
+tenths of the quarter high, or as wide as the quarter allows.
+
+## What has no look
+
+- **`Widget`** (12.5.6.19). A field's widget shows the field: its value, its
+  state, its button. 12.7 says how, and the [form filler](../features/forms.md)
+  draws it when the value is set. A picture made from the annotation alone would
+  say something about the field that the field does not.
+- **`TrapNet`** (12.5.6.21). A trap network's appearance *is* its traps —
+  14.11.6.2: a form "containing graphics objects for painting the required
+  traps" — worked out from the colours that meet on the page and the inks they
+  print in, and printed last, over everything. Nothing in the dictionary says
+  what they are, and any picture put there instead would be ink on the sheet.
+  Making the traps is [ROADMAP](../ROADMAP.md) FO-24.
+
+`Link` draws none either, by 12.5.6.5's own convention: a link's appearance is
+the border it does not have.
+
+## Verification
+
+- **Geometry.** Each look's test computes, from this document's numbers and the
+  dictionary's entries, where its paths and its colours are, and reads the
+  appearance and the rendered page against them.
+- **Goldens.** Each family of looks is one page in
+  `crates/tinker-pdf/tests/surface_goldens.rs`, held byte for byte in the
+  default and `bundled-fonts` builds, and listed there as unreviewed until a
+  person reads it against this document (H-66). Text on them is set in the
+  tests' own face, which the page's form names, so both builds draw the same
+  page.
+- **Hostile dictionaries.** Every look goes through the synthesis proptest and
+  the `annotation_appearance` fuzz target: no panic, nothing a lexer would
+  refuse, and no output that grows with a number rather than with the input
+  beyond the bounds stated above.
