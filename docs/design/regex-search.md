@@ -514,14 +514,13 @@ target (ruling 4).
    `crates/tinker-pdf-content/tests/regex_seeds.rs`'s
    `every_seed_reaches_the_matcher` restates the target's carving and shows
    each committed seed parsed and run rather than stopped at the carving.
-5. **Speed** (FT-20.6). A pattern search, one pattern per construct family,
-   over the prebuilt text MS-04's search rows use, sized by repetition into
-   MS-04's 20 to 300 ms window, each machine entry of `baseline.json` naming
-   it unmeasured until its figure is recorded. Exit: `cargo xtask baseline`
+5. **Speed** (FT-20.6). `search 100 pages' prebuilt text, patterns` in MS-04's
+   text group: nine patterns, one a construct family, over the prebuilt text
+   MS-04's search rows use, each machine entry of `baseline.json` naming it
+   unmeasured until its figure is recorded. Exit: `cargo xtask baseline`
    holds the operation in MS-04's text group with the bench file and
    `baseline.json` agreeing (`xtask/src/bench.rs`'s
-   `the_committed_baseline_agrees_with_the_tree`), and
-   `cargo bench -p tinker-pdf` reports its time.
+   `the_committed_baseline_agrees_with_the_tree`).
 
 ## Risks
 

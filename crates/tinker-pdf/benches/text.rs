@@ -35,7 +35,7 @@ use criterion::{criterion_group, criterion_main, Criterion};
 use support::cli::Cli;
 use support::{inputs, Group, Per};
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf::{CharBoxes, LayoutOptions, ModelOptions, TextOptions};
+use tinker_pdf::{CharBoxes, LayoutOptions, ModelOptions, SearchPattern, TextOptions};
 use tinker_pdf::{Document, Page, Quad, SearchOptions, TextFormat, TextLine, TextPage, TextWriter};
 use tinker_pdf_content::{fold_diacritics, word_boundaries};
 
@@ -247,6 +247,27 @@ fn text(c: &mut Criterion) {
         },
     );
 
+    // FT-20.6: the same text searched for each of `PATTERNS`, one a family
+    // of the syntax's constructs, read once beforehand.
+    group.operation("search 100 pages' prebuilt text, patterns", |op| {
+        let patterns = Patterns::read();
+        let prebuilt: &[TextPage] = &prebuilt;
+        for (index, (family, pattern)) in PATTERNS.into_iter().enumerate() {
+            let hits: usize = prebuilt.iter().map(|text| patterns.hits(text, index)).sum();
+            assert!(hits > 0, "{family}, `{pattern}`, finds nothing");
+        }
+        op.per(Per::Pages(100));
+        op.iter(move || {
+            let mut hits = 0usize;
+            for text in prebuilt {
+                for index in 0..PATTERNS.len() {
+                    hits += patterns.hits(text, index);
+                }
+            }
+            black_box(hits)
+        });
+    });
+
     // The two searches phase by phase, each phase a call at a time as its
     // search's operation makes them: five over the 100 pages for the plain
     // search, two for the whole-word one.
@@ -401,6 +422,69 @@ fn text(c: &mut Criterion) {
     });
 
     group.finish();
+}
+
+/// The patterns the pattern search finds, each a construct family of the
+/// syntax (`docs/design/regex-search.md`, "The syntax") and written to hit the
+/// dense pages' text.
+const PATTERNS: [(&str, &str); 9] = [
+    (
+        "literals, escaped and by code point",
+        r"cr\x{E8}me br\xFBl\xE9e\;",
+    ),
+    ("any character", "q.ick"),
+    ("a class", "[jq]u[a-z]"),
+    ("the shorthands", r"\w\W\d\d\d\d\s"),
+    ("the line anchors", r"^the .*;$"),
+    ("a word boundary", r"\bfox\b"),
+    (
+        "alternation in a group",
+        "(?:quick|brown|lazy) (fox|brown|dog)",
+    ),
+    ("greedy repetition", "e{2}[a-z]*"),
+    ("lazy repetition", "quick.*?over"),
+];
+
+/// [`PATTERNS`], read.
+#[cfg(not(tinker_planning_baseline))]
+struct Patterns(Vec<SearchPattern>);
+
+#[cfg(not(tinker_planning_baseline))]
+impl Patterns {
+    fn read() -> Patterns {
+        Patterns(
+            PATTERNS
+                .into_iter()
+                .map(|(family, pattern)| {
+                    SearchPattern::parse(pattern)
+                        .unwrap_or_else(|error| panic!("{family}, `{pattern}`: {error:?}"))
+                })
+                .collect(),
+        )
+    }
+
+    /// How many hits the pattern at `index` has on a page's text.
+    fn hits(&self, text: &TextPage, index: usize) -> usize {
+        text.search_pattern(&self.0[index], &SearchOptions::default())
+            .len()
+    }
+}
+
+/// The planning baseline reads no pattern: its arm searches the same text for
+/// the phrase, once for each of [`PATTERNS`].
+#[cfg(tinker_planning_baseline)]
+struct Patterns;
+
+#[cfg(tinker_planning_baseline)]
+impl Patterns {
+    fn read() -> Patterns {
+        Patterns
+    }
+
+    /// How many hits the phrase has on a page's text.
+    fn hits(&self, text: &TextPage, _index: usize) -> usize {
+        text.search(inputs::PHRASE).len()
+    }
 }
 
 /// `count` dense pages, their face asserted embedded.
