@@ -714,8 +714,9 @@ fn wmode(mode: WritingMode) -> &'static str {
 // JSON
 // ---------------------------------------------------------------------------
 
-/// A JSON string literal (RFC 8259 §7).
-fn json_string(out: &mut String, text: &str) {
+/// A JSON string literal (RFC 8259 §7), escaped as the module documentation
+/// says: also the exported tables' (`tinker_pdf::tables`).
+pub fn json_string(out: &mut String, text: &str) {
     out.push('"');
     json_escape(out, text);
     out.push('"');
@@ -758,7 +759,9 @@ fn json_numbers(out: &mut String, values: &[f64]) {
     out.push(']');
 }
 
-fn json_bbox(out: &mut String, bounds: Option<(f64, f64, f64, f64)>) {
+/// A box as a JSON array of its four numbers, each at the three places every
+/// number is written at, or `null` for none: also the exported tables'.
+pub fn json_bbox(out: &mut String, bounds: Option<(f64, f64, f64, f64)>) {
     match bounds {
         Some((x0, y0, x1, y1)) => json_numbers(out, &[x0, y0, x1, y1]),
         None => out.push_str("null"),
@@ -836,8 +839,9 @@ fn html_char(c: char) -> bool {
 }
 
 /// Text escaped for HTML content or a double-quoted attribute value: also
-/// the word-box formats' HTML escaping (`crate::word_boxes`).
-pub(crate) fn html_escape(out: &mut String, text: &str) {
+/// the word-box formats' HTML escaping (`crate::word_boxes`), and the exported
+/// tables' (`tinker_pdf::tables`).
+pub fn html_escape(out: &mut String, text: &str) {
     for c in text.chars() {
         match c {
             '&' => out.push_str("&amp;"),

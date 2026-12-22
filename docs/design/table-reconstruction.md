@@ -359,7 +359,7 @@ rule cap bounds as it bounds the lattices' own.
 
 ### Exports
 
-*FT-32.3 (JSON and HTML) and FT-32.4 (a document's tables) are to come.*
+*FT-32.4 (a document's tables) is to come.*
 `TableFormat` is `Csv`, `Markdown`, `Json` or `Html`.
 `InferredTable::serialize` and `StatedTable::serialize` write one table alone,
 and a `TableWriter` the pages `Document::tables` gives, each table under a
@@ -385,15 +385,22 @@ of its row.
 | A line of a cell | a line feed, in a quoted field | `<br>` | `\n` | `<br>` |
 | Escaping | a field with a quote, a comma, a CR or an LF, or a space at an end, is quoted, its quotes doubled | a backslash before each `\`, `` ` ``, `*`, `_`, `[`, `]`, `<`, `&`, `~` and `\|`; white space at a line's ends is dropped and a tab is a space, as a pipe table reads them | RFC 8259's, as the structured text's | `&`, `<`, `>`, `"` and `'` |
 | A character it cannot carry | a control other than tab, LF and CR is U+FFFD | the same | none | the same, and the noncharacters |
+| A span | the text in the first slot the cell covers, the others empty | the same | `row_span` and `col_span`, a stated cell's as the file has them | `rowspan` and `colspan`, no further than the table |
 | A child table | its rows, as lines | its rows, as lines | the cell's `tables`, each with `at`, the run of `text` it is | a `<table>` where it stands in the cell |
-| Which cells are headers | not said | not said | `header` and `scope`, of a stated cell | `<th>`, with `scope`, for a stated `TH` alone |
-| What the table is | not said | not said | `source`, `evidence`, `header_evidence`, `warnings` | `data-source`, `data-evidence`, `data-header-evidence` |
+| Which cells are headers | not said | not said | `header`, `scope`, `id` and `headers`, of a stated cell | `<th>`, with `scope`, for a stated `TH` alone |
+| What the table is | not said | not said | `source`, `evidence`, `header_evidence`, `summary`, `warnings` | `data-source`, `data-evidence`, `data-header-evidence`, `data-summary` |
 
 An empty field in a table of one column is `""`, so no record is an empty line.
 A cell of an inferred table is never a header (`HeaderEvidence` is evidence), so
 its HTML is `<td>` whatever the ink shows. A table counted from the right is
 `dir="rtl"` in HTML and `"rtl":true` in JSON, and its first field is its
-rightmost cell in every format.
+rightmost cell in every format; a stated table does not say which way it is
+counted, and is from the right where more of its cells stand to the left of the
+one before them in their row, along the line that one's text is set on, than to
+the right. HTML's `dir` is said where it is not that of the table around, since
+an element has its parent's. A cell of HTML spans 1 000 columns and 65 534 rows
+at the most, and one that spans more is followed, in the rest of its place, by
+empty ones, so every other cell is read where it is.
 
 **The JSON shape.** A table is an object, its keys in this order:
 
@@ -408,16 +415,18 @@ bbox             [x0, y0, x1, y1] in user space, or null
 cells            row, column, row_span, col_span, text, bbox; a stated cell's
                  header, and its scope, id and headers where stated; and
                  tables, where the cell holds any, each with at, the run
-                 [start, end) of the characters of text that is its own,
-                 before its keys
+                 [start, end) of the Unicode characters of text that is its
+                 own, before its keys
 warnings         kind, a TableWarning's name in lower case with hyphens, and
                  its numbers by name
 parts            a document's table's: page, rows as [first, end), bbox, and
                  repeated, how many header rows were left out
 ```
 
-Numbers are written as the structured text's are, to three places. `/ID` and
-`/Headers` are byte strings, written as the characters of those codes.
+Numbers are written as the structured text's are, to three places, by its own
+writer (`tinker_pdf_content::serialize`), which escapes the strings of both
+formats too. `/ID` and `/Headers` are byte strings, written as the characters of
+those codes.
 
 **A document's tables.** JSON is one object, `format` `"tinker-pdf/tables"`,
 `version` 1 and `pages`, a page an object of `index`, `tables` — each with
@@ -435,7 +444,9 @@ arithmetic: a row of tall cells over a column of single ones is a square of
 empty slots. So a stated table of more slots than `MAX_TABLE_SLOTS` (2^20, a
 `bounds_ledger.rs` row), and of more than 64 to a cell, says
 `TableWarning::SparseGrid`, and CSV and Markdown write each of its rows as its
-own cells alone.
+own cells alone. JSON and HTML have spans and write a table in the size of its
+cells, but for the empty cells of a span past HTML's most, which a sparse table's
+does without.
 
 ### The surface and the handoff
 
@@ -575,7 +586,7 @@ and the scores are over what producers said, which is the honest sentence.
    in one cell is recovered with the child grid in that cell, equal to the
    nested `Table` its tagged twin states, the outer grid unchanged; a lattice
    crossing a cell border still yields `NestedLattice`.
-10. **FT-32.3, JSON and HTML.** Exit: `table_export.rs`
+10. JSON and HTML. Exit: `table_export.rs`
     `json_and_html_read_back_to_the_grid`: the JSON re-read by a parser in the
     test, and the HTML through the layout crate's tree builder, give the same
     grid, spans included.

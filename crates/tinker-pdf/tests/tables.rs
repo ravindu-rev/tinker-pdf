@@ -2284,6 +2284,13 @@ fn a_nested_tables_text_stands_where_the_table_does() {
     assert_eq!(table.cells[1].tables[0].chars, 2..8);
     let child = &table.cells[1].tables[0].table;
     assert!(child.right_to_left);
+    // Written out, the outer says so and the inner has it from there.
+    let written = table.serialize(tinker_pdf::TableFormat::Html);
+    assert_eq!(written.matches("<table ").count(), 2);
+    assert_eq!(written.matches(" dir=").count(), 1);
+    assert!(written.contains(" dir=\"rtl\">\n<tr>"), "{written}");
+    let written = table.serialize(tinker_pdf::TableFormat::Json);
+    assert_eq!(written.matches("\"rtl\":true").count(), 2);
     let texts: Vec<Vec<usize>> = child.cells.iter().map(|cell| read(&cell.text)).collect();
     assert_eq!(texts, [vec![2], vec![1], vec![], vec![3]]);
 }
