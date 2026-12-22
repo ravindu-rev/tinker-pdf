@@ -760,6 +760,50 @@ for two digits, and anything but the letters from A to Z for itself,
 of, a format it does not take, and a `{file}` or `{bates}` with nothing to
 stand for are each a `TokenError`, with where in the text it is.
 
+**Headers and footers.** `pagination::HeaderFooter` has a `Band` of three texts
+for the top of the pages and one for their foot, `left`, `center` and `right`,
+and the tokens, the margins and a colour. `add(&mut editor, &style)` sets them
+on the pages the tokens say, shaped ([creation](creation.md)), each page's
+header a form and its footer a form, laid over the page as `Stamps` lays what
+it draws: as the page is shown, whatever its `/Rotate` and crop box.
+
+- **Where they stand.** A header hangs from the top margin and a footer stands
+  on the bottom one, between the left margin and the right. The three texts of
+  a band share a line, the first of a header and the last of a footer. Two too
+  long to stand side by side, an em apart, are broken into lines, each in as
+  much of the width as it needs or in half of what the two share; the middle
+  one stays in the middle, and the two beside it have as much as each other.
+- **A page without room** for both between its margins gets neither, and
+  `Paginated::without_room` names it; `missing` has the characters no font of
+  the style draws.
+- **They are no content of the page's.** Each is a pagination artifact
+  (14.8.2.2.2), in a tagged document and in one that is not: `/Subtype`
+  `/Header` or `/Footer`, `/Attached` the edge it is at, as the page is read,
+  and `/BBox` the box around its lines. `Page::text` leaves an artifact out;
+  `InferenceOptions::hide_structure` reads it.
+- **Found again.** Each form carries a record of what it is: a page-piece
+  dictionary (14.5) under this engine's own key, which says which part it is of
+  a set, and the set, one dictionary for all its pages, says the rest — the
+  texts, the tokens, the margins and the colour, and the style but for its
+  fonts' programs. `HeaderFooter::recorded(&editor)` reads the sets back, a
+  `RecordedHeaderFooter` for each time they were put on a document's pages,
+  with the pages that have them now, wherever those have gone. A page's own
+  `/PieceInfo`, and what another producer keeps on a form, is that producer's
+  and is not touched; and a producer that writes a page's content anew keeps
+  the record for as long as the page draws the form.
+- **Changed or taken off.** `replace(&mut editor, &settings, &style)` draws
+  them anew, on a page that has them at the same place in its content, over and
+  under what they were over and under, and takes them off the pages the new
+  settings are not for. The programs of a style's fonts are not in the record,
+  since the document has only what it drew of them: `RecordedStyle::with_fonts`
+  makes the style of what the record has and the programs the caller gives.
+  `remove(&mut editor)` takes them off, and leaves each page the content it had
+  (*Taking a stamp off*, above) and the file nothing of what they were.
+
+A token that stands for nothing, a size nothing can be set at, and what the
+archival part of a document that claims to be PDF/A refuses are each a
+`PaginationError`, and nothing is changed.
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted
@@ -1443,9 +1487,28 @@ contents.heading = Some(("Contents".to_string(), TextStyle::new(&font, 18.0)));
 let inserted = contents.insert(&mut editor, 1)?;
 ```
 
-`pagination::Tokens` (`new`, `expand`) with its public fields, `PageSet`,
-`Parity` and `BatesCounter`, and the errors `TokenError` and `TokenProblem` say
-what a text with tokens in it reads on each page.
+`pagination::HeaderFooter` (`new`, `add`, `recorded`) with its public fields and
+`Band`, `Tokens` (`new`, `expand`) with `PageSet`, `Parity` and `BatesCounter`,
+`Paginated`, `RecordedHeaderFooter` (`replace`, `remove`) with `RecordedStyle`
+(`with_fonts`), and the errors `PaginationError`, `TokenError` and
+`TokenProblem` set headers and footers:
+
+```rust
+use tinker_pdf::pagination::{HeaderFooter, Tokens};
+
+let mut texts = HeaderFooter::new(Tokens::new(today));
+texts.header.right = "{date:D.M.YYYY}".to_string();
+texts.footer.center = "Page {page} of {pages}".to_string();
+texts.add(&mut editor, &TextStyle::new(&font, 9.0))?;
+
+// Later, in the document that was saved.
+for set in HeaderFooter::recorded(&editor) {
+    let mut settings = set.settings.clone();
+    settings.header.right = "Final".to_string();
+    let style = set.style.with_fonts(vec![font.clone()]);
+    set.replace(&mut editor, &settings, &style)?;
+}
+```
 
 `redact::{Redaction, RedactionReport, RedactionWarning, apply}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
@@ -1699,7 +1762,20 @@ encrypted input decrypted; whether the save doors refuse is
   ([determinism](determinism.md)).
 - `crates/tinker-pdf/tests/pagination.rs` — a table of texts, sets of pages and
   what each page then says (`tokens_expand_per_page`), and every way a token
-  can stand for nothing.
+  can stand for nothing; the header and the footer of a tagged document's pages
+  stand where the margins say, are in artifacts that say what they are and in
+  no element, and break no PDF/UA rule the document kept
+  (`headers_and_footers_pass_the_artifact_rules`); they stand as the page is
+  shown at every turn; long texts stay clear of each other and of the margins;
+  what is changed is the header alone, and what is taken off leaves every page
+  its picture and its content to the byte and the file the objects it had, over
+  committed fixtures and pages whose content leaves its state changed or open,
+  in both write modes (`update_and_removal_restore_the_render`); sets are told
+  apart after their pages were brought into another document, and a page the
+  document names at several places has the number of each; another producer's
+  records are kept; and a document that conforms to PDF/A still does.
+  `crates/tinker-pdf/src/marks.rs`'s tests hold what is read as a record to
+  being one.
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,

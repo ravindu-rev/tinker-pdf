@@ -3,7 +3,9 @@
 use core::fmt::Write as _;
 
 use tinker_pdf_cos::outline::{format_number, LabelStyle};
-use tinker_pdf_cos::Date;
+use tinker_pdf_cos::{Date, Object};
+
+use crate::marks::{Entries, Said};
 
 /// Which pages of a document something is put on: a run of them, or every
 /// other one of a run.
@@ -172,6 +174,64 @@ impl Tokens {
         let template = Template::new(text, self)?;
         let on = index < count && self.pages.contains(index);
         Ok(on.then(|| template.fill(self, index, count, labels)))
+    }
+
+    /// The entries of a set's dictionary that say all of this
+    /// (`crate::marks`).
+    pub(super) fn write(&self, made: &mut Entries<'_>) {
+        let whole = |number: u32| Object::Int(i64::from(number));
+        made.put(b"First", whole(self.pages.first));
+        if let Some(last) = self.pages.last {
+            made.put(b"Last", whole(last));
+        }
+        match self.pages.parity {
+            Parity::All => {}
+            Parity::Odd => made.name(b"Parity", b"Odd"),
+            Parity::Even => made.name(b"Parity", b"Even"),
+        }
+        if let Some(start) = self.start {
+            made.put(b"Start", whole(start));
+        }
+        made.date(b"Date", self.date);
+        if let Some(file) = &self.file {
+            made.text(b"File", file);
+        }
+        if let Some(counter) = &self.bates {
+            made.within(b"Bates", |made| {
+                made.text(b"Prefix", &counter.prefix);
+                made.text(b"Suffix", &counter.suffix);
+                made.put(b"Digits", whole(u32::from(counter.digits)));
+                // In digits, since an integer object has no more than 32 bits
+                // everywhere (Annex C).
+                made.text(b"Start", &counter.start.to_string());
+            });
+        }
+    }
+
+    /// The same read back.
+    pub(super) fn read(said: &Said<'_>) -> Tokens {
+        let mut tokens = Tokens::new(said.date(b"Date").unwrap_or_default());
+        tokens.pages = PageSet {
+            first: said.whole(b"First").unwrap_or_default(),
+            last: said.whole(b"Last"),
+            parity: match said.name(b"Parity").as_deref() {
+                Some(b"Odd") => Parity::Odd,
+                Some(b"Even") => Parity::Even,
+                _ => Parity::All,
+            },
+        };
+        tokens.start = said.whole(b"Start");
+        tokens.file = said.text(b"File");
+        tokens.bates = said.within(b"Bates", |said| BatesCounter {
+            prefix: said.text(b"Prefix").unwrap_or_default(),
+            suffix: said.text(b"Suffix").unwrap_or_default(),
+            digits: said.whole(b"Digits").unwrap_or_default(),
+            start: said
+                .text(b"Start")
+                .and_then(|start| start.parse().ok())
+                .unwrap_or_default(),
+        });
+        tokens
     }
 
     /// The number of the page at `index`.

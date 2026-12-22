@@ -77,6 +77,18 @@ struct Drawn {
     placement: StampPlacement,
 }
 
+/// How one drawing is laid on its page ([`Stamps::lay`]).
+#[derive(Default)]
+pub(crate) struct Laying {
+    /// What the form's dictionary has besides what makes it one.
+    pub(crate) entries: Dict,
+    /// The property list of the artifact it is, where it is one whatever the
+    /// document says of itself.
+    pub(crate) artifact: Option<Dict>,
+    /// The name of the stamp on the page it is drawn in the place of.
+    pub(crate) over: Option<Vec<u8>>,
+}
+
 impl Stamps {
     /// Nothing yet, for the pages `editor` has now.
     ///
@@ -167,12 +179,23 @@ impl Stamps {
     /// Returns whether all of it is there. A page the editor no longer has is
     /// passed over.
     pub fn apply(self, editor: &mut DocumentEditor) -> bool {
+        self.lay(editor, |_| Vec::new()).is_some()
+    }
+
+    /// [`Stamps::apply`], each drawing laid as `how` says of it: of the first
+    /// first, once each of them has a page that is at no other place. Returns
+    /// the objects the pages have no longer where a drawing took a stamp's
+    /// place, or `None` where not all of it is there.
+    pub(crate) fn lay(
+        self,
+        editor: &mut DocumentEditor,
+        how: impl FnOnce(&DocumentEditor) -> Vec<Laying>,
+    ) -> Option<Vec<ObjRef>> {
+        let mut gone = Vec::new();
         if self.drawn.is_empty() {
-            return true;
+            return Some(gone);
         }
-        let Ok(made) = CosDocument::open(self.builder.finish()) else {
-            return false;
-        };
+        let made = CosDocument::open(self.builder.finish()).ok()?;
         // Where each page drawn on is by now.
         let had = told_apart(&self.pages);
         let now = told_apart(&editor.page_refs()).into_iter().zip(0u32..);
@@ -188,29 +211,46 @@ impl Stamps {
             }
             places.push(index);
         }
-        let wanted: Vec<PageForm> = (0u32..)
-            .zip(&self.drawn)
-            .map(|(page, drawn)| PageForm {
+        let mut how = how(editor).into_iter();
+        let mut wanted = Vec::with_capacity(self.drawn.len());
+        let mut laid = Vec::with_capacity(self.drawn.len());
+        for (page, drawn) in (0u32..).zip(&self.drawn) {
+            let how = how.next().unwrap_or_default();
+            wanted.push(PageForm {
                 page,
                 matrix: Some(drawn.matrix),
-                entries: Dict::new(),
-            })
-            .collect();
-        let Some(forms) = editor.import_pages_as_forms(&made, &wanted) else {
-            return false;
-        };
-        let artifact = self.marked.then(|| (&b"Artifact"[..], Dict::new()));
-        let mut all = true;
-        for ((drawn, index), form) in self.drawn.iter().zip(places).zip(forms) {
-            let stamped = index.and_then(|index| {
-                let marked = artifact
-                    .as_ref()
-                    .map(|(tag, properties)| (*tag, properties));
-                editor.stamp_marked(index, form, drawn.placement, marked)
+                entries: how.entries,
             });
-            all &= stamped.is_some();
+            let artifact = how.artifact.or_else(|| self.marked.then(Dict::new));
+            laid.push((drawn.placement, artifact, how.over));
         }
-        all
+        let forms = editor.import_pages_as_forms(&made, &wanted)?;
+        let mut all = true;
+        for ((index, form), (placement, artifact, over)) in places.into_iter().zip(forms).zip(laid)
+        {
+            let marked = artifact.as_ref().map(|list| (&b"Artifact"[..], list));
+            let Some(index) = index else {
+                all = false;
+                continue;
+            };
+            let replaced = over.and_then(|name| editor.restamp(index, &name, form, marked));
+            all &= match replaced {
+                Some(old) => {
+                    gone.extend(old);
+                    true
+                }
+                None => {
+                    let stamped = editor.stamp_marked(index, form, placement, marked);
+                    stamped.is_some()
+                }
+            };
+        }
+        all.then_some(gone)
+    }
+
+    /// The document drawn on, as it was when this was made.
+    pub(crate) fn view(&self) -> &CosDocument {
+        &self.view
     }
 }
 
@@ -273,7 +313,7 @@ pub(crate) fn profile_of(document: &Arc<CosDocument>) -> Option<ArchivalProfile>
 /// What takes a point of `page` as it is shown, from the corner at its lower
 /// left, to the page's own space: `/Rotate` turns the page clockwise
 /// (7.7.3.3), so this turns back.
-fn as_shown(page: &Page) -> [f64; 6] {
+pub(crate) fn as_shown(page: &Page) -> [f64; 6] {
     let crop = page.crop_box;
     match page.rotation {
         90 => [0.0, 1.0, -1.0, 0.0, crop.x1, crop.y0],

@@ -262,8 +262,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-15.2 | build | Headers and footers drawn: the expanded text shaped and embedded through ED-45, placed by position and margin, and written as `/Artifact /Pagination` marked content. | `crates/tinker-pdf/src/pagination.rs` (new), `crates/tinker-pdf/tests/pagination.rs` (new), `docs/features/editing.md` | `headers_and_footers_pass_the_artifact_rules`: outputs on tagged fixtures pass the PDF/UA artifact rules in `crates/tinker-pdf/src/pdfua`, and their text sits where the test computes, in both builds. | ED-15.1, ED-45 |
-| ED-15.3 | build | Recorded for update and removal: each header and footer marked so it can be found again, replaced with new tokens, or removed. | `crates/tinker-pdf/src/pagination.rs` (new), `crates/tinker-pdf/tests/pagination.rs` (new) | `update_and_removal_restore_the_render`: updating changes only the header text; removing renders byte-identically to the original. | ED-15.2 |
 | ED-15.4 | build | `tpdf header-footer` and a fingerprint of one paginated page. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf header-footer` runs over `testdata/` fixtures to the facade's output; the fingerprint holds on every K-07 target. | ED-15.3, K-07 |
 
 ## ED-16 — Watermarks and backgrounds that can be updated or removed
