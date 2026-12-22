@@ -65,6 +65,7 @@ mod font_metrics;
 pub mod fontlist;
 pub mod fonts;
 pub mod form_data;
+pub mod geo;
 mod glyph_match;
 pub mod html;
 mod icc_destination;

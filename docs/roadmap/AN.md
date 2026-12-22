@@ -145,7 +145,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-10a.1 | build | Geospatial dictionaries read and written: `/Measure /GEO` with `/GCS`, `/GPTS`, `/LPTS`, `/PCSM`, `/DCS`, `/PDU`, and 2.0's `/PtData`. | `crates/tinker-pdf/src/geo.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/geospatial.rs` (new), `docs/features/editing.md` | `geospatial.rs` (new) `geo_dictionaries_round_trip`: fixtures round-trip every key. | — |
 | AN-10a.2 | build | A page point mapped to the registered point list by the dictionary's affine between the viewport, `/LPTS` and `/GPTS`. | `crates/tinker-pdf/src/geo.rs` (new), `crates/tinker-pdf/tests/geospatial.rs` (new) | `page_points_map_by_the_affine`: page points map to the registered points the test computes from the dictionary's affine. | AN-10a.1 |
 
 ## AN-10b — Geospatial projection arithmetic

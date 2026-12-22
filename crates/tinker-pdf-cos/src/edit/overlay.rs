@@ -112,6 +112,14 @@ impl DocumentEditor {
         true
     }
 
+    /// The version of PDF the document declares, its catalog as edited: what
+    /// a later version brought is not to be written into it.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn declared_version(&self) -> (u8, u8) {
+        self.text_version()
+    }
+
     /// The version text strings this editor writes are encoded for
     /// (7.9.2.2): the one the document declares — the header's, or this
     /// editor's catalog `/Version` when that is later (7.7.2) — and 1.7 when

@@ -6,8 +6,9 @@
 //! A [`Viewport`] is a box of the page with a name and a [`Measure`].
 //! [`RectilinearMeasure`] is a scale drawing's: two perpendicular axes, and
 //! the [`NumberFormat`]s its lengths, areas, angles and slopes are written
-//! in. A line, polyline or polygon annotation may carry a measure without a
-//! viewport: [`Measured`].
+//! in. [`GeoMeasure`] is a map's, whose places are the earth's. An image, a
+//! form XObject and some annotations carry a measure without a viewport:
+//! [`Measured`].
 //!
 //! Read as the file states it: an entry it leaves out, or states as something
 //! its table does not allow, is `None` or empty, and nothing is defaulted.
@@ -16,16 +17,19 @@
 //! leaves every other as it stands: one with a key no table lists, one the
 //! reader could not read, a dictionary something else shares.
 //!
-//! Source: ISO 32000-1 12.9 and its Tables 260 to 263.
+//! Source: ISO 32000-1 12.9 and its Tables 260 to 263. What PDF 2.0 and the
+//! 1.7 extension before it add is in [`crate::geo`], with its own.
 
 use std::mem::size_of;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    encode_text_string, limits, Dict, DocumentEditor, Name, ObjRef, Object, Resolve,
+    encode_text_string, limits, DeveloperExtension, Dict, DocumentEditor, Name, ObjRef, Object,
+    Resolve,
 };
 
 use crate::copies::{followed, value, Copies};
+use crate::geo::{self, GeoMeasure, PointData};
 use crate::{Document, Page};
 
 /// How many bytes one [`Page::viewports`] listing, or one
@@ -38,8 +42,8 @@ use crate::{Document, Page};
 /// budget, charged before each copy, and what it cannot pay for reads as
 /// absent **and says so**: [`Viewport::incomplete`].
 ///
-/// A string costs its bytes before decoding, a name its bytes, and a measure
-/// and a number format their own sizes.
+/// A string costs its bytes before decoding, a name its bytes, a number of a
+/// map's lists eight, and a measure and a number format their own sizes.
 ///
 /// | | Bytes |
 /// | --- | --- |
@@ -60,13 +64,16 @@ pub const MAX_MEASURE_BYTES: usize = 64 << 20;
 pub struct Viewport {
     /// `/BBox`, as stated: two opposite corners in default user space, the
     /// first the lower left of the **measuring** axes and the second their
-    /// upper right. Their order therefore says which way those axes run on
-    /// the page: `[0 100 200 0]` is a viewport whose `y` grows downwards.
+    /// upper right. Their order therefore says how those axes are turned from
+    /// the page's: `[0 100 200 0]` is a viewport whose `x` runs down the page
+    /// and whose `y` runs to its right.
     pub bbox: [f64; 4],
     /// `/Name`: a title for a person to choose the viewport by.
     pub name: Option<String>,
     /// `/Measure`.
     pub measure: Option<Measure>,
+    /// `/PtData`: a list of places beside a map.
+    pub points: Option<PointData>,
     /// Whether something this viewport states was left unread because the
     /// listing had spent [`MAX_MEASURE_BYTES`]. What it would have filled
     /// reads `None`, or empty.
@@ -81,6 +88,7 @@ impl Viewport {
             bbox,
             name: None,
             measure: None,
+            points: None,
             incomplete: false,
         }
     }
@@ -112,11 +120,12 @@ impl Viewport {
         let bbox = numbers(doc, dict, b"BBox")?;
         let refused = copies.refused();
         let name = copies.text(doc, dict, b"Name");
-        let measured = Measured::read(doc, dict, copies);
+        let measured = Measured::read(doc, dict, Holder::Viewport, copies);
         Some(Viewport {
             bbox,
             name,
             measure: measured.measure,
+            points: measured.points,
             incomplete: copies.refused() > refused,
         })
     }
@@ -145,39 +154,92 @@ impl Viewport {
                 None => remove(dict, key),
             }
         }
-        restate_measure(
-            editor,
-            dict,
+        let was = (
             was.and_then(|was| was.measure.as_ref()),
-            self.measure.as_ref(),
-        )
+            was.and_then(|was| was.points.as_ref()),
+        );
+        let now = (self.measure.as_ref(), self.points.as_ref());
+        restate_space(editor, dict, Holder::Viewport, was, now)
     }
 }
 
 /// What an object says of the space it shows on its own account: a line,
-/// polyline or polygon annotation's `/Measure` (12.5.6.7 and 12.5.6.9).
+/// polyline or polygon annotation's `/Measure` (12.5.6.7 and 12.5.6.9), an
+/// image's or a form XObject's `/Measure` and `/PtData`, and the `/GEO` of a
+/// 3D or a rich media annotation.
 #[derive(Clone, Debug, Default, PartialEq)]
 #[non_exhaustive]
 pub struct Measured {
-    /// `/Measure`.
+    /// `/Measure`, or `/GEO`.
     pub measure: Option<Measure>,
+    /// `/PtData`, which an image and a form XObject may have.
+    pub points: Option<PointData>,
     /// Whether something the object states was left unread because it asked
     /// for more than [`MAX_MEASURE_BYTES`].
     pub incomplete: bool,
 }
 
 impl Measured {
-    /// What `dict` says of the space it shows.
-    fn read<R: Resolve + ?Sized>(doc: &R, dict: &Dict, copies: &mut Copies) -> Measured {
+    /// What `dict`, which is `holder`'s, says of the space it shows.
+    fn read<R: Resolve + ?Sized>(
+        doc: &R,
+        dict: &Dict,
+        holder: Holder,
+        copies: &mut Copies,
+    ) -> Measured {
         let refused = copies.refused();
         let mut held = None;
-        let measure = value(doc, dict, b"Measure", &mut held)
+        let measure = value(doc, dict, holder.key().as_bytes(), &mut held)
             .and_then(Object::as_dict)
-            .and_then(|measure| Measure::read(doc, measure, copies));
+            .and_then(|measure| Measure::read(doc, measure, holder, copies));
+        let mut held = None;
+        let points = value(doc, dict, b"PtData", &mut held)
+            .filter(|_| holder.lists_points())
+            .and_then(Object::as_dict)
+            .and_then(|points| PointData::read(doc, points, copies));
         Measured {
             measure,
+            points,
             incomplete: copies.refused() > refused,
         }
+    }
+}
+
+/// Which entries an object says what it measures by in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Holder {
+    /// A viewport: `/Measure`, with `/PtData` beside it.
+    Viewport,
+    /// An image or a form XObject: the same.
+    XObject,
+    /// An annotation: `/Measure`.
+    Mark,
+    /// A 3D or a rich media annotation, of the scene it shows: `/GEO`.
+    Scene,
+}
+
+impl Holder {
+    /// The kind of holder `dict` is the dictionary of.
+    fn of<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Holder {
+        match name_of(doc, dict, b"Subtype").as_deref() {
+            Some(b"Image" | b"Form") => Holder::XObject,
+            Some(b"3D" | b"RichMedia") => Holder::Scene,
+            Some(_) => Holder::Mark,
+            None => Holder::Viewport,
+        }
+    }
+
+    /// The key its measure is at.
+    fn key(self) -> &'static str {
+        match self {
+            Holder::Viewport | Holder::XObject | Holder::Mark => "Measure",
+            Holder::Scene => "GEO",
+        }
+    }
+
+    /// Whether it may have a list of places beside its measure.
+    fn lists_points(self) -> bool {
+        matches!(self, Holder::Viewport | Holder::XObject)
     }
 }
 
@@ -187,6 +249,8 @@ impl Measured {
 pub enum Measure {
     /// `/RL`, and a dictionary that names no subtype: a scale drawing.
     Rectilinear(Box<RectilinearMeasure>),
+    /// `/GEO` (PDF 2.0, and the 1.7 extension before it): a map.
+    Geospatial(Box<GeoMeasure>),
     /// Another subtype, by its name: 12.9 leaves room for other kinds of
     /// coordinate system. Read, and left as it stands where it stands; not
     /// written anywhere else, since what its dictionary says is not known.
@@ -199,36 +263,71 @@ impl From<RectilinearMeasure> for Measure {
     }
 }
 
+impl From<GeoMeasure> for Measure {
+    fn from(measure: GeoMeasure) -> Measure {
+        Measure::Geospatial(Box::new(measure))
+    }
+}
+
 impl Measure {
     /// The scale drawing this is, when it is one.
     #[must_use]
     pub fn rectilinear(&self) -> Option<&RectilinearMeasure> {
         match self {
             Measure::Rectilinear(measure) => Some(measure),
-            Measure::Other(_) => None,
+            _ => None,
         }
     }
 
-    fn read<R: Resolve + ?Sized>(doc: &R, dict: &Dict, copies: &mut Copies) -> Option<Measure> {
-        match name_of(doc, dict, b"Subtype").as_deref() {
+    /// The map this is, when it is one.
+    #[must_use]
+    pub fn geospatial(&self) -> Option<&GeoMeasure> {
+        match self {
+            Measure::Geospatial(measure) => Some(measure),
+            _ => None,
+        }
+    }
+
+    fn read<R: Resolve + ?Sized>(
+        doc: &R,
+        dict: &Dict,
+        holder: Holder,
+        copies: &mut Copies,
+    ) -> Option<Measure> {
+        let scene = holder == Holder::Scene;
+        match (name_of(doc, dict, b"Subtype").as_deref(), scene) {
+            // A scene's `/GEO` is a map whether it says so or not, and can be
+            // nothing else.
+            (Some(b"GEO"), _) | (None, true) => copies
+                .charge(size_of::<GeoMeasure>())
+                .then(|| GeoMeasure::read(doc, dict, scene, copies).into()),
+            (Some(_), true) => None,
             // Table 261: the default is `/RL`.
-            None | Some(b"RL") => copies
+            (None | Some(b"RL"), false) => copies
                 .charge(size_of::<RectilinearMeasure>())
                 .then(|| RectilinearMeasure::read(doc, dict, copies).into()),
-            Some(_) => copies.name(doc, dict, b"Subtype").map(Measure::Other),
+            (Some(_), false) => copies.name(doc, dict, b"Subtype").map(Measure::Other),
         }
     }
 
-    /// The dictionary that says this: `standing`, which reads as `was`, with
-    /// what differs written into it, or a new one where that is no measure or
-    /// one of another kind.
+    /// The dictionary that says this of what `holder` shows: `standing`, which
+    /// reads as `was`, with what differs written into it, or a new one where
+    /// that is no measure or one of another kind.
     fn over(
         &self,
         editor: &DocumentEditor,
+        holder: Holder,
         was: Option<&Measure>,
         standing: Option<&Dict>,
     ) -> Result<Dict, MeasureError> {
+        let scene = holder == Holder::Scene;
         match (self, was, standing) {
+            (Measure::Geospatial(now), Some(Measure::Geospatial(was)), Some(standing)) => {
+                now.dictionary(editor, scene, Some((was, standing)))
+            }
+            (Measure::Geospatial(now), ..) => now.dictionary(editor, scene, None),
+            // A scene's place on the earth is all its `/GEO` can state.
+            _ if scene => Err(invalid("Subtype", Fault::NotAllowed)),
             (Measure::Rectilinear(now), Some(Measure::Rectilinear(was)), Some(standing)) => {
                 restated(
                     editor,
@@ -570,10 +669,18 @@ pub enum Fault {
     /// A number that is infinite or not a number, which no file can state.
     NotFinite,
     /// A number the entry has no meaning for: a box of no area, a precision
-    /// that is no part of a unit.
+    /// that is no part of a unit, a position outside the unit square.
     OutOfRange,
-    /// A name the table does not define.
+    /// A name the table does not define, or an entry the object has none of.
     NotAllowed,
+    /// Text that an ASCII string cannot hold.
+    NotAscii,
+    /// A list that does not go with what it stands beside: positions that are
+    /// not one a place, points of another number of coordinates than the space
+    /// they are in or the names that say what each is.
+    Mismatched,
+    /// An entry a later version of PDF brought than the document declares.
+    Later,
 }
 
 impl core::fmt::Display for MeasureError {
@@ -590,7 +697,10 @@ impl core::fmt::Display for MeasureError {
                     Fault::Missing => "is required and was not given",
                     Fault::NotFinite => "holds a number that is not finite",
                     Fault::OutOfRange => "holds a number it has no meaning for",
-                    Fault::NotAllowed => "holds a name its table does not define",
+                    Fault::NotAllowed => "is not one its table defines",
+                    Fault::NotAscii => "holds text that is not ASCII",
+                    Fault::Mismatched => "does not go with what it stands beside",
+                    Fault::Later => "came with a later version of PDF",
                 };
                 write!(f, "/{key} {what}")
             }
@@ -649,7 +759,7 @@ impl Page {
 
 impl Document {
     /// What the object `holder` names says of the space it shows on its own
-    /// account: a line, polyline or polygon annotation's `/Measure`.
+    /// account: an image, a form XObject or an annotation.
     ///
     /// `None` for a reference that names no dictionary or stream; an object
     /// that states no measure reads as an empty [`Measured`].
@@ -657,8 +767,14 @@ impl Document {
     pub fn measured(&self, holder: ObjRef) -> Option<Measured> {
         let doc = &*self.inner;
         let object = doc.get(holder).ok()?;
+        let dict = object.as_dict()?;
         let mut copies = Copies::new(MAX_MEASURE_BYTES);
-        Some(Measured::read(doc, object.as_dict()?, &mut copies))
+        Some(Measured::read(
+            doc,
+            dict,
+            Holder::of(doc, dict),
+            &mut copies,
+        ))
     }
 }
 
@@ -682,6 +798,8 @@ pub fn add_viewport(
     entries.push(Object::Dict(entry));
     dict.insert(editor.intern(b"VP"), Object::Array(entries));
     editor.put_stated(reference, Object::Dict(dict));
+    let now = (viewport.measure.as_ref(), viewport.points.as_ref());
+    declare(editor, (None, None), now);
     Ok(at)
 }
 
@@ -722,6 +840,13 @@ pub fn set_viewport(
     *slot = Object::Dict(entry);
     dict.insert(editor.intern(b"VP"), Object::Array(entries));
     editor.put_stated(reference, Object::Dict(dict));
+    let was = was.as_ref();
+    let stood = (
+        was.and_then(|was| was.measure.as_ref()),
+        was.and_then(|was| was.points.as_ref()),
+    );
+    let now = (viewport.measure.as_ref(), viewport.points.as_ref());
+    declare(editor, stood, now);
     Ok(())
 }
 
@@ -773,20 +898,30 @@ pub fn set_measured(
         .and_then(Object::as_dict)
         .ok_or(MeasureError::NoObject)?
         .clone();
-    let was = Measured::read(editor, &dict, &mut Copies::new(MAX_MEASURE_BYTES));
+    let kind = Holder::of(editor, &dict);
+    let was = Measured::read(editor, &dict, kind, &mut Copies::new(MAX_MEASURE_BYTES));
     if was == *measured {
         return Ok(());
     }
-    restate_measure(
-        editor,
-        &mut dict,
-        was.measure.as_ref(),
-        measured.measure.as_ref(),
-    )?;
-    if editor.put_dict_stated(holder, dict) {
-        Ok(())
-    } else {
-        Err(MeasureError::NoObject)
+    let stood = (was.measure.as_ref(), was.points.as_ref());
+    let now = (measured.measure.as_ref(), measured.points.as_ref());
+    restate_space(editor, &mut dict, kind, stood, now)?;
+    if !editor.put_dict_stated(holder, dict) {
+        return Err(MeasureError::NoObject);
+    }
+    declare(editor, stood, now);
+    Ok(())
+}
+
+/// Declares the extension a map came to PDF 1.7 with, where one is among
+/// `now` that `was` had not and the document is not one of PDF 2.0, whose own
+/// it is.
+fn declare(editor: &mut DocumentEditor, was: Space<'_>, now: Space<'_>) {
+    let map = |measure: Option<&Measure>| measure.is_some_and(|m| m.geospatial().is_some());
+    let new = (was.0 != now.0 && map(now.0)) || (was.1 != now.1 && now.1.is_some());
+    if new && editor.declared_version() < geo::VERSION {
+        let (prefix, base, level) = geo::EXTENSION;
+        editor.declare_extension(&DeveloperExtension::new(prefix, base, level));
     }
 }
 
@@ -832,36 +967,73 @@ fn places<'e>(
         })
 }
 
-/// Makes `dict`'s `/Measure`, which reads as `was`, say `now`.
-fn restate_measure(
+/// A holder's measure and its list of places.
+type Space<'m> = (Option<&'m Measure>, Option<&'m PointData>);
+
+/// Makes what `dict`, which is `holder`'s and reads as `was`, says of the
+/// space it shows say `now`.
+fn restate_space(
     editor: &DocumentEditor,
     dict: &mut Dict,
-    was: Option<&Measure>,
-    now: Option<&Measure>,
+    holder: Holder,
+    was: Space<'_>,
+    now: Space<'_>,
 ) -> Result<(), MeasureError> {
-    if was == now {
-        return Ok(());
+    if was.0 != now.0 {
+        let key = holder.key();
+        let stated = now
+            .0
+            .map(|now| {
+                if holder == Holder::Scene && editor.declared_version() < geo::VERSION {
+                    return Err(invalid(key, Fault::Later));
+                }
+                let mut held = None;
+                let standing =
+                    value(editor, dict, key.as_bytes(), &mut held).and_then(Object::as_dict);
+                now.over(editor, holder, was.0, standing)
+            })
+            .transpose()?;
+        restate(editor, dict, key, stated);
     }
-    let key = editor.intern(b"Measure");
-    let Some(now) = now else {
-        remove(dict, key);
-        return Ok(());
-    };
-    let mut held = None;
-    let standing = value(editor, dict, b"Measure", &mut held).and_then(Object::as_dict);
-    let measure = now.over(editor, was, standing)?;
-    dict.insert(key, Object::Dict(measure));
+    if was.1 != now.1 {
+        let stated = now
+            .1
+            .map(|now| {
+                if !holder.lists_points() {
+                    return Err(invalid("PtData", Fault::NotAllowed));
+                }
+                if holder == Holder::Viewport && editor.declared_version() < geo::VERSION {
+                    return Err(invalid("PtData", Fault::Later));
+                }
+                let mut held = None;
+                let standing = value(editor, dict, b"PtData", &mut held).and_then(Object::as_dict);
+                now.dictionary(editor, was.1.zip(standing))
+            })
+            .transpose()?;
+        restate(editor, dict, "PtData", stated);
+    }
     Ok(())
+}
+
+/// Makes `dict`'s entry at `key` the dictionary `stated`, or takes it out.
+fn restate(editor: &DocumentEditor, dict: &mut Dict, key: &str, stated: Option<Dict>) {
+    let key = editor.intern(key.as_bytes());
+    match stated {
+        Some(stated) => {
+            dict.insert(key, Object::Dict(stated));
+        }
+        None => remove(dict, key),
+    }
 }
 
 /// What an entry of a dictionary is written as under its key, or what its
 /// table does not allow of it.
-type Entry = (&'static str, Result<Object, MeasureError>);
+pub(crate) type Entry = (&'static str, Result<Object, MeasureError>);
 
 /// `dict`, whose entries were written as `was`, with those `now` writes
 /// otherwise changed and those it does not write gone. An entry both write
 /// alike is left as it stands, whatever is wrong with it.
-fn restated(
+pub(crate) fn restated(
     editor: &DocumentEditor,
     mut dict: Dict,
     was: &[Entry],
@@ -882,7 +1054,7 @@ fn restated(
 }
 
 /// A dictionary that says its `/Type`, and its `/Subtype` where it has one.
-fn typed(editor: &DocumentEditor, kind: &[u8], subtype: Option<&[u8]>) -> Dict {
+pub(crate) fn typed(editor: &DocumentEditor, kind: &[u8], subtype: Option<&[u8]>) -> Dict {
     let mut dict = Dict::new();
     dict.insert(Name::TYPE, Object::Name(editor.intern(kind)));
     if let Some(subtype) = subtype {
@@ -899,7 +1071,7 @@ fn remove(dict: &mut Dict, key: Name) {
     }
 }
 
-fn invalid(key: &'static str, fault: Fault) -> MeasureError {
+pub(crate) fn invalid(key: &'static str, fault: Fault) -> MeasureError {
     MeasureError::Invalid { key, fault }
 }
 
@@ -912,7 +1084,7 @@ fn real(key: &'static str, value: f64) -> Result<Object, MeasureError> {
     }
 }
 
-fn reals(key: &'static str, values: &[f64]) -> Result<Object, MeasureError> {
+pub(crate) fn reals(key: &'static str, values: &[f64]) -> Result<Object, MeasureError> {
     values
         .iter()
         .map(|value| real(key, *value))
@@ -926,7 +1098,11 @@ fn text(value: &str) -> Object {
 }
 
 /// The name a table gives `which`.
-fn spelled<T: PartialEq>(editor: &DocumentEditor, which: T, names: &[(T, &[u8])]) -> Object {
+pub(crate) fn spelled<T: PartialEq>(
+    editor: &DocumentEditor,
+    which: T,
+    names: &[(T, &[u8])],
+) -> Object {
     names
         .iter()
         .find(|(value, _)| *value == which)
@@ -934,7 +1110,7 @@ fn spelled<T: PartialEq>(editor: &DocumentEditor, which: T, names: &[(T, &[u8])]
 }
 
 /// Which of the values a table names `dict`'s name at `key` is.
-fn one_of<R: Resolve + ?Sized, T: Copy>(
+pub(crate) fn one_of<R: Resolve + ?Sized, T: Copy>(
     doc: &R,
     dict: &Dict,
     key: &[u8],
@@ -948,7 +1124,7 @@ fn one_of<R: Resolve + ?Sized, T: Copy>(
 }
 
 /// The bytes of `dict`'s name at `key`.
-fn name_of<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: &[u8]) -> Option<Arc<[u8]>> {
+pub(crate) fn name_of<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: &[u8]) -> Option<Arc<[u8]>> {
     let mut held = None;
     let name = value(doc, dict, key, &mut held)?.as_name()?;
     doc.name_bytes(name)
@@ -962,7 +1138,7 @@ fn number<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: &[u8]) -> Option<f64> 
 
 /// `dict`'s array of `N` numbers at `key`; `None` for one of another length or
 /// holding anything else.
-fn numbers<R: Resolve + ?Sized, const N: usize>(
+pub(crate) fn numbers<R: Resolve + ?Sized, const N: usize>(
     doc: &R,
     dict: &Dict,
     key: &[u8],
