@@ -1676,7 +1676,9 @@ each of the five, so a set that shrinks cannot read as one that passes.
    `VARIED`, on Linux, Windows and `wasm32-wasip1`; `SHAPING` and `BIDI`
    unchanged; `xtask/src/determinism.rs`'s roster names the test.
 7. **FT-07a.7a and FT-07a.7b, the speed row.** `shape a paragraph at a
-   variable instance` in MS-04's fonts group, held to one list with
+   variable instance` in MS-04's fonts group, through a face the benches
+   generate whose feature variations, kerning, mark anchors and advances all
+   vary, at an instance it does not name; held to one list with
    `baseline.json` by `xtask/src/bench.rs`'s
    `the_committed_baseline_agrees_with_the_tree`, its figure taken in the
    timing phase.

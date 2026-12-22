@@ -87,6 +87,14 @@ mod plates;
 #[allow(unused_imports, reason = "the render group reads them and no other")]
 pub use plates::{overprint_page, separations_page, spots_page};
 
+/// The faces and font programs the fonts group's capability rows read,
+/// written byte by byte through this file's own table writers.
+#[path = "faces.rs"]
+mod faces;
+
+#[allow(unused_imports, reason = "the fonts group reads them and no other")]
+pub use faces::{varied_face, varied_paragraph, VARIED_AT};
+
 /// The tests' EPUB support, for its OCF writer: the generated books go
 /// through the same writer as the tests' own.
 #[path = "../../tests/epub_support/mod.rs"]

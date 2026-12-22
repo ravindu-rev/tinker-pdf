@@ -6,7 +6,8 @@
 //! in this order. Each input is asserted before its operation is timed: every
 //! paragraph shapes to glyphs and no `.notdef`, each Brahmic one through a
 //! face that declares its script, the column to runs standing
-//! upright and sideways, every face has its glyph count, every glyph of
+//! upright and sideways, the varied one otherwise at its instance than the
+//! face as it stands, every face has its glyph count, every glyph of
 //! every program yields an outline, the hinted face runs nine in ten of its
 //! glyphs' programs and the hinted CFF and Type 1 programs fit every glyph
 //! that draws, the autohinter fits the count of the committed faces' glyphs
@@ -26,7 +27,7 @@ use tinker_pdf_font::autohint::FaceAnalysis;
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_font::cff::Machine;
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf_font::variation::{gvar::Gvar, DesignSpace, Instance};
+use tinker_pdf_font::variation::{gvar::Gvar, DesignSpace, Instance, UserCoordinate};
 use tinker_pdf_font::{glyf, Cff, Sfnt, Type1};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_font::{hint, instance, Cff2, Outline};
@@ -66,6 +67,59 @@ fn shape(face: &Sfnt<'_>, plans: &Plans, text: &str) -> Vec<ShapedRun> {
 #[cfg(tinker_planning_baseline)]
 fn shape(face: &Sfnt<'_>, _plans: &Plans, text: &str) -> Vec<ShapedRun> {
     Shaper::new(face).shape_text(text, BaseDirection::Auto).1
+}
+
+/// One call of the variable operation: the paragraph shaped at the instance
+/// standing at `coordinates`, normalised, through the face's kept [`Plans`],
+/// as a producer shapes a run it draws there: `GSUB`'s and `GPOS`'s feature
+/// variations selected, each value and anchor moved by its delta set and each
+/// advance by `HVAR`'s.
+#[cfg(not(tinker_planning_baseline))]
+fn shape_at(face: &Sfnt<'_>, plans: &Plans, coordinates: &[i16], text: &str) -> Vec<ShapedRun> {
+    Shaper::new(face)
+        .with_plans(plans)
+        .with_coordinates(coordinates)
+        .shape_text(text, BaseDirection::Auto)
+        .1
+}
+
+/// The planning baseline shapes at no instance: its arm shapes the paragraph
+/// through the same face as it stands, at its default.
+#[cfg(tinker_planning_baseline)]
+fn shape_at(face: &Sfnt<'_>, plans: &Plans, _coordinates: &[i16], text: &str) -> Vec<ShapedRun> {
+    shape(face, plans, text)
+}
+
+/// The normalised coordinates [`inputs::VARIED_AT`] stands at in `face`'s
+/// design space.
+#[cfg(not(tinker_planning_baseline))]
+fn varied_at(face: &Sfnt<'_>) -> Vec<i16> {
+    let user = inputs::VARIED_AT
+        .iter()
+        .map(|&(tag, value)| UserCoordinate::new(tag, value))
+        .collect();
+    DesignSpace::read(face)
+        .expect("the face's design space is read")
+        .location(&Instance::User(user))
+        .expect("the face has the axes")
+        .coordinates()
+        .to_vec()
+}
+
+/// The planning baseline reads no design space: its arm shapes the face as it
+/// stands, at no coordinates.
+#[cfg(tinker_planning_baseline)]
+fn varied_at(_face: &Sfnt<'_>) -> Vec<i16> {
+    Vec::new()
+}
+
+/// Every glyph of `runs`: its index, its advance and where it stands.
+#[cfg(not(tinker_planning_baseline))]
+fn placed(runs: &[ShapedRun]) -> Vec<(u16, i32, i32, i32)> {
+    runs.iter()
+        .flat_map(|run| run.glyphs())
+        .map(|glyph| (glyph.glyph, glyph.x_advance, glyph.x_offset, glyph.y_offset))
+        .collect()
 }
 
 /// `text` shaped in `face` holds glyphs, and none of them is `.notdef`.
@@ -614,6 +668,7 @@ fn fonts(c: &mut Criterion) {
         })
     });
     let column = LazyCell::new(|| face("column-face.ttf", inputs::column_face));
+    let varied = LazyCell::new(|| face("varied-face.ttf", inputs::varied_face));
     let cff = LazyCell::new(|| inputs::store().set("cff-programs.bundle", inputs::cff_programs));
     let truetype =
         LazyCell::new(|| inputs::store().set("truetype-faces.bundle", inputs::truetype_faces));
@@ -720,6 +775,34 @@ fn fonts(c: &mut Criterion) {
         op.iter(move || {
             for _ in 0..50 {
                 black_box(shape_column(&face, &plans, &column_text));
+            }
+        });
+    });
+
+    // FT-07a.7a: beside the unvaried paragraphs, one shaped at an instance no
+    // face names, through a generated face whose features, kerning, marks and
+    // advances all vary.
+    group.operation("shape a paragraph at a variable instance", |op| {
+        let face = Sfnt::parse(&varied).expect("the variable face parses");
+        let varied_text = inputs::store().text("varied-1000.txt", inputs::varied_paragraph);
+        let plans = Plans::new();
+        let at = varied_at(&face);
+        assert_shapes(&face, &plans, &varied_text, "varied");
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            let runs = shape_at(&face, &plans, &at, &varied_text);
+            assert!(
+                runs.iter().all(|run| run.warnings().is_empty()),
+                "the face's variation data is read whole"
+            );
+            assert!(
+                placed(&runs) != placed(&shape(&face, &plans, &varied_text)),
+                "the instance shapes the paragraph otherwise than the face as it stands"
+            );
+        }
+        op.iter(move || {
+            for _ in 0..100 {
+                black_box(shape_at(&face, &plans, &at, &varied_text));
             }
         });
     });

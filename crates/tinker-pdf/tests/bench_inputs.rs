@@ -631,6 +631,100 @@ fn the_hyphenated_book_is_a_page_a_chapter_and_breaks_at_its_points() {
     }
 }
 
+/// The paragraph the fonts group shapes at a variable instance reads every
+/// part of the generated face's variation data there: letters taken to their
+/// `rvrn` alternates, `fi` joined, every advance moved by `HVAR`, pairs kerned
+/// by deltas and marks stood on moved anchors, with nothing refused.
+#[test]
+fn the_varied_face_shapes_its_paragraph_otherwise_at_its_instance() {
+    use tinker_pdf_font::variation::{DesignSpace, Instance, UserCoordinate};
+    use tinker_pdf_font::Sfnt;
+    use tinker_pdf_shape::bidi::BaseDirection;
+    use tinker_pdf_shape::{ShapedGlyph, Shaper};
+
+    let text = inputs::varied_paragraph();
+    assert_eq!(text.chars().count(), 1000);
+    assert_eq!(text, inputs::varied_paragraph(), "seeded");
+    let bytes = inputs::varied_face();
+    assert_eq!(bytes, inputs::varied_face(), "by formula");
+    let face = Sfnt::parse(&bytes).expect("the face parses");
+    let space = DesignSpace::read(&face).expect("its design space is read");
+    let user = inputs::VARIED_AT
+        .iter()
+        .map(|&(tag, value)| UserCoordinate::new(tag, value))
+        .collect();
+    let at = space
+        .location(&Instance::User(user))
+        .expect("the face has the axes");
+    assert!(
+        at.coordinates().iter().all(|&coordinate| coordinate != 0),
+        "off both axes' defaults: {:?}",
+        at.coordinates()
+    );
+
+    let shaped = |shaper: Shaper<'_>| -> Vec<ShapedGlyph> {
+        let runs = shaper.shape_text(&text, BaseDirection::Auto).1;
+        for run in &runs {
+            assert!(run.warnings().is_empty(), "{:?}", run.warnings());
+        }
+        runs.iter().flat_map(|run| run.glyphs().to_vec()).collect()
+    };
+    let standing = shaped(Shaper::new(&face));
+    let instance = shaped(Shaper::new(&face).with_coordinates(at.coordinates()));
+    assert_eq!(standing.len(), instance.len(), "one paragraph");
+    assert!(
+        instance.iter().all(|glyph| glyph.glyph != 0),
+        "every character is one the face maps"
+    );
+    let moved = |of: &dyn Fn(&ShapedGlyph, &ShapedGlyph) -> bool| {
+        standing
+            .iter()
+            .zip(&instance)
+            .filter(|(a, b)| of(a, b))
+            .count()
+    };
+    let alternated = moved(&|a, b| a.glyph != b.glyph);
+    let widened = moved(&|a, b| a.x_advance != b.x_advance);
+    let lifted = moved(&|a, b| a.y_offset != b.y_offset);
+    assert!(alternated > 100, "{alternated} letters took an alternate");
+    assert!(widened > 700, "{widened} advances moved");
+    assert!(lifted > 20, "{lifted} marks moved with their anchors");
+    // Each glyph's kerning is its advance less what it takes with `kern` off;
+    // where a pair is kerned by one amount standing and by another at the
+    // instance, its delta set moved it.
+    let unkerned = [(tinker_pdf_shape::Tag::new(b"kern"), 0)];
+    let kerning = |shaped: &[ShapedGlyph], plain: &[ShapedGlyph]| -> Vec<i32> {
+        shaped
+            .iter()
+            .zip(plain)
+            .map(|(kerned, plain)| kerned.x_advance - plain.x_advance)
+            .collect()
+    };
+    let standing_kerns = kerning(
+        &standing,
+        &shaped(Shaper::new(&face).with_settings(&unkerned)),
+    );
+    let instance_kerns = kerning(
+        &instance,
+        &shaped(
+            Shaper::new(&face)
+                .with_coordinates(at.coordinates())
+                .with_settings(&unkerned),
+        ),
+    );
+    let rekerned = standing_kerns
+        .iter()
+        .zip(&instance_kerns)
+        .filter(|(a, b)| **a != 0 && **b != 0 && a != b)
+        .count();
+    assert!(rekerned > 50, "{rekerned} pairs kerned by another amount");
+    assert!(
+        instance.len() < 1000,
+        "`fi` joins: {} glyphs of 1000 characters",
+        instance.len()
+    );
+}
+
 /// The render group's hinted page is one its face hints: the text page's text
 /// in Liberation Sans, whose instructions fit its 9 pt type at 72 dpi. The
 /// text page's own face, Liberation Serif, asks its `gasp` for no
