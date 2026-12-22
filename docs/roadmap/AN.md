@@ -161,7 +161,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-11b.1 | design | Add the rasteriser's milestones to `docs/design/3d.md`: deterministic fixed-point or exactly specified float arithmetic, clipping, depth buffering, render modes, lighting schemes, cross-sections and node visibility. | `docs/design/3d.md` | The section names AN-11b.2 to AN-11b.6's exit tests. | AN-11a.1 |
 | AN-11b.2 | build | The pipeline: a view's camera, vertex transform, clipping and triangle rasterisation with a depth buffer. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: an analytic cube under a stated camera renders to the projection computed in the test. | AN-11b.1, AN-11a.3 |
 | AN-11b.3 | build | Render modes: solid, wireframe, transparent, illustration and the rest 13.6.4.4 names. | `crates/tinker-pdf-3d/src/raster.rs` (new) | Unit tests: each mode's analytic scene renders as the test computes. | AN-11b.2 |
 | AN-11b.4 | build | Lighting schemes as 13.6.4.5 lists them. | `crates/tinker-pdf-3d/src/lighting.rs` (new) | Unit tests: each scheme's shading of an analytic scene equals the test's computation. | AN-11b.2 |
