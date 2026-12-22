@@ -583,7 +583,7 @@ impl DocumentEditor {
             let v = self.intern(b"V");
             let dv = self.intern(b"DV");
 
-            match dict.get(dv).cloned() {
+            match form::inherited_in(self, field.reference, dv, |v| !v.is_null()) {
                 Some(default) => {
                     dict.insert(v, default);
                 }

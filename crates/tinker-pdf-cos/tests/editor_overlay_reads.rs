@@ -15,9 +15,9 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    fields, form::needs_appearances, name_tree, trees, CosDocument, DigestAlgorithm,
-    DocumentEditor, FieldValue, Name, ObjRef, Object, PdfString, Resolve, SignRefused, Signer,
-    SigningRequest, SigningTarget, WriteMode, WriteOptions,
+    fields, form::needs_appearances, name_tree, trees, CosDocument, Dict, DigestAlgorithm,
+    DocumentEditor, FieldValue, Name, ObjRef, Object, PdfString, Resolve, ScriptPolicy,
+    SignRefused, Signer, SigningRequest, SigningTarget, Trigger, WriteMode, WriteOptions,
 };
 
 fn form_fixture() -> Arc<CosDocument> {
@@ -161,6 +161,174 @@ fn a_field_the_editor_puts_is_a_field_before_saving() {
         .expect("and the saved file has it");
     assert_eq!(reread.value, FieldValue::Text("overlay".to_string()));
     assert!(fields(&saved).len() > fields(&doc).len());
+}
+
+/// A form the editor put together is a form before it is saved: a calculation
+/// runs in the order of the `/CO` it wrote, with the helpers of the document
+/// scripts it wrote (12.7.2, 7.7.4), and a field without a default of its own
+/// is reset to that of the field it is in (12.7.5.3).
+#[test]
+fn a_form_the_editor_puts_together_calculates_and_resets_before_saving() {
+    let mut editor = DocumentEditor::new(form_fixture());
+    let page = editor.page_refs()[0];
+    let text = |text: &str| Object::String(PdfString::literal(text.as_bytes().to_vec()));
+    let action = |editor: &DocumentEditor, script: &str| {
+        let mut action = Dict::new();
+        action.insert(
+            editor.intern(b"S"),
+            Object::Name(editor.intern(b"JavaScript")),
+        );
+        action.insert(editor.intern(b"JS"), text(script));
+        Object::Dict(action)
+    };
+    let mut field = |name: &str, entries: Vec<(&[u8], Object)>| {
+        let r = editor.allocate();
+        let mut dict = Dict::new();
+        dict.insert(editor.intern(b"T"), text(name));
+        dict.insert(editor.intern(b"FT"), Object::Name(editor.intern(b"Tx")));
+        for (key, value) in entries {
+            dict.insert(editor.intern(key), value);
+        }
+        editor.put(r, Object::Dict(dict));
+        r
+    };
+    let rect = |at: i64| Object::Array([10, at, 100, at + 20].map(Object::Int).to_vec());
+
+    // The total is listed before what it is worked out from.
+    let scripts = [
+        ("total", "event.value = ten(getField('sub').value);"),
+        ("sub", "event.value = 3;"),
+    ];
+    let calculated: Vec<ObjRef> = scripts
+        .iter()
+        .zip([100, 140])
+        .map(|((name, _), at)| field(name, vec![(&b"Rect"[..], rect(at)), (b"V", text("0"))]))
+        .collect();
+    let group = field("group", vec![(b"DV", text("default"))]);
+    let kid = field(
+        "kid",
+        vec![
+            (b"Rect", rect(180)),
+            (b"V", text("typed")),
+            (b"Parent", Object::Ref(group)),
+        ],
+    );
+
+    for (r, (_, script)) in calculated.iter().zip(scripts) {
+        let Some(Object::Dict(mut dict)) = editor.get(*r) else {
+            panic!("a field");
+        };
+        let mut actions = Dict::new();
+        actions.insert(editor.intern(b"C"), action(&editor, script));
+        dict.insert(editor.intern(b"AA"), Object::Dict(actions));
+        dict.insert(editor.intern(b"P"), Object::Ref(page));
+        editor.put(*r, Object::Dict(dict));
+    }
+    let kids = editor.intern(b"Kids");
+    let Some(Object::Dict(mut dict)) = editor.get(group) else {
+        panic!("a field");
+    };
+    dict.insert(kids, Object::Array(vec![Object::Ref(kid)]));
+    editor.put(group, Object::Dict(dict));
+
+    let helper = action(&editor, "function ten(x) { return x * 10; }");
+    let helpers = editor
+        .add_name_tree(vec![(b"helpers".to_vec(), helper)])
+        .expect("written");
+    let refs = |refs: &[ObjRef]| Object::Array(refs.iter().copied().map(Object::Ref).collect());
+    let [form, order, listed, names, scripts] =
+        [&b"AcroForm"[..], b"CO", b"Fields", b"Names", b"JavaScript"].map(|key| editor.intern(key));
+    assert!(editor.update_catalog(|catalog| {
+        let mut said = catalog.get_dict(form).cloned().expect("it is direct");
+        said.insert(order, refs(&[calculated[1], calculated[0]]));
+        said.insert(listed, refs(&[calculated[0], calculated[1], group]));
+        catalog.insert(form, Object::Dict(said));
+        let mut tree = Dict::new();
+        tree.insert(scripts, Object::Ref(helpers));
+        catalog.insert(names, Object::Dict(tree));
+    }));
+
+    let value = |editor: &DocumentEditor, name: &str| {
+        let fields = editor.fields();
+        let field = fields.into_iter().find(|field| field.name == name);
+        field.expect("a field").value
+    };
+    let policy = ScriptPolicy::default().allow(Trigger::Document);
+    editor.recalculate_under(policy).expect("the pass runs");
+    assert_eq!(value(&editor, "total"), FieldValue::Text("30".to_string()));
+
+    assert_eq!(
+        value(&editor, "group.kid"),
+        FieldValue::Text("typed".to_string())
+    );
+    editor.reset_form();
+    assert_eq!(
+        value(&editor, "group.kid"),
+        FieldValue::Text("default".to_string())
+    );
+}
+
+/// A font the editor adds is measured by its own widths, though they are an
+/// object of the editor's as well and its entry in `/DR` is no reference: a
+/// line set to the right ends where its widths say.
+#[test]
+fn a_font_the_editor_adds_is_measured_by_its_own_widths() {
+    let mut editor = DocumentEditor::new(form_fixture());
+    let widths = editor.allocate();
+    editor.put(widths, Object::Array(vec![Object::Int(900); 2]));
+    let mut font = Dict::new();
+    for (key, value) in [
+        (&b"Type"[..], Object::Name(editor.intern(b"Font"))),
+        (b"Subtype", Object::Name(editor.intern(b"Type1"))),
+        (b"BaseFont", Object::Name(editor.intern(b"Own"))),
+        (b"FirstChar", Object::Int(65)),
+        (b"LastChar", Object::Int(66)),
+        (b"Widths", Object::Ref(widths)),
+    ] {
+        font.insert(editor.intern(key), value);
+    }
+
+    let field = editor
+        .fields()
+        .into_iter()
+        .find(|field| field.name == "notes")
+        .expect("the fixture's");
+    let Some(Object::Dict(mut dict)) = editor.get(field.reference) else {
+        panic!("a field");
+    };
+    let da = PdfString::literal(b"/Own 10 Tf".to_vec());
+    dict.insert(editor.intern(b"DA"), Object::String(da));
+    dict.insert(editor.intern(b"Q"), Object::Int(2));
+    dict.insert(editor.intern(b"Ff"), Object::Int(0));
+    dict.insert(
+        editor.intern(b"Rect"),
+        Object::Array([0, 0, 100, 20].map(Object::Int).to_vec()),
+    );
+    editor.put(field.reference, Object::Dict(dict));
+    let [form, dr, fonts, own] =
+        [&b"AcroForm"[..], b"DR", b"Font", b"Own"].map(|key| editor.intern(key));
+    assert!(editor.update_catalog(|catalog| {
+        let mut said = catalog.get_dict(form).cloned().expect("it is direct");
+        let mut listed = Dict::new();
+        listed.insert(own, Object::Dict(font));
+        let mut resources = Dict::new();
+        resources.insert(fonts, Object::Dict(listed));
+        said.insert(dr, Object::Dict(resources));
+        catalog.insert(form, Object::Dict(said));
+    }));
+
+    assert!(editor.fill_field("notes", "AB").expect("filled").is_empty());
+    let Some(Object::Dict(widget)) = editor.get(field.widgets[0]) else {
+        panic!("a widget");
+    };
+    let drawn = editor.resolve_key(&widget, editor.intern(b"AP"));
+    let drawn = drawn
+        .as_dict()
+        .and_then(|ap| ap.get_ref(editor.intern(b"N")));
+    let drawn = editor.stream_bytes(drawn.expect("an appearance"));
+    let drawn = String::from_utf8(drawn.expect("a stream")).expect("ASCII");
+    // Two units short of the right edge, less two characters of nine units.
+    assert!(drawn.contains("1 0 0 1 80.00 "), "{drawn}");
 }
 
 /// `/NeedAppearances` is cleared from the form the editor's catalog names,

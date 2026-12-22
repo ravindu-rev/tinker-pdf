@@ -21,12 +21,13 @@ use crate::build::{close_array, number};
 use crate::doc::CosDocument;
 use crate::font::{self, Font, FontKind, ProgramKey};
 use crate::form::{self, FieldKind};
+use crate::lexer::{Lexer, TokenKind};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 use crate::warn::{WarningKind, WarningSink};
-use crate::write::StreamData;
+use crate::write::{write_name, StreamData};
 
 /// Splits a `/DA` string into its font name, size, and everything else.
 ///
@@ -48,10 +49,7 @@ fn operators(da: &[u8]) -> (Vec<u8>, f64, Vec<u8>) {
     while index < tokens.len() {
         if tokens[index] == b"Tf" {
             if index >= 2 {
-                font = tokens[index - 2]
-                    .strip_prefix(b"/")
-                    .unwrap_or(&tokens[index - 2])
-                    .to_vec();
+                font = name_in(&tokens[index - 2]);
                 size = std::str::from_utf8(&tokens[index - 1])
                     .ok()
                     .and_then(|s| s.parse::<f64>().ok())
@@ -74,6 +72,16 @@ fn operators(da: &[u8]) -> (Vec<u8>, f64, Vec<u8>) {
         joined = b"0 g".to_vec();
     }
     (font, size, joined)
+}
+
+/// The name `token` spells, with the bytes its escapes stand for (7.3.5): the
+/// font dictionary a `/DA` names one of has its keys by those.
+fn name_in(token: &[u8]) -> Vec<u8> {
+    let spelled = Lexer::new(token).next_token(&mut WarningSink::new());
+    match spelled.kind {
+        TokenKind::Name(name) => name,
+        _ => token.strip_prefix(b"/").unwrap_or(token).to_vec(),
+    }
 }
 
 /// The width of a string in text-space units per 1000, using the font's own
@@ -840,15 +848,8 @@ pub fn text_appearance(
 /// added a font to `/DR` — which is what
 /// [`crate::edit::DocumentEditor::add_field`] does for `/Helv` when a form
 /// has none — draws with its metrics rather than with the half-an-em guess a
-/// font that cannot be found gets. It used to be read from the file, so a
-/// field created and filled in one editor was laid out against a font the
-/// file did not have yet.
-///
-/// What is still read from the file is the font's own subsidiary objects —
-/// its descriptor, widths array and program — because [`font::read`] takes a
-/// [`CosDocument`]. A standard-14 font, which is what a created field names,
-/// has none of those; a composite font an editor added together with its
-/// program is the case that remains (see `docs/features/forms.md`).
+/// font that cannot be found gets; and so is everything the font reaches, its
+/// descriptor, widths and program.
 pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
     doc: &R,
     rect: Rect,
@@ -868,12 +869,11 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
 
     let font_dict = resources
         .and_then(|dr| doc.resolve_key(dr, doc.intern(b"Font")).as_dict().cloned())
-        .and_then(|fonts| fonts.get_ref(doc.intern(&font_name)))
-        .and_then(|r| doc.get(r).ok())
-        .and_then(|object| object.as_dict().cloned());
-    let font = font_dict
-        .as_ref()
-        .map(|dict| font::read(doc.document(), dict));
+        .and_then(|fonts| {
+            let font = doc.resolve_key(&fonts, doc.intern(&font_name));
+            font.as_dict().cloned()
+        });
+    let font = font_dict.as_ref().map(|dict| font::read_in(doc, dict));
     // Milestone 8: whether this field's value can be shaped and written as
     // glyphs rather than as bytes. `None` keeps every line on the single-byte
     // path this module has always had, which is still right for the `/Helv`
@@ -1007,8 +1007,7 @@ pub(crate) fn text_appearance_in<R: Resolve + ?Sized>(
     // spilling across the page.
     content.extend_from_slice(format!("{PAD} {PAD} {inner_w:.2} {inner_h:.2} re W n\n").as_bytes());
     content.extend_from_slice(b"BT\n");
-    content.extend_from_slice(b"/");
-    content.extend_from_slice(&font_name);
+    write_name(&mut content, &font_name);
     content.extend_from_slice(format!(" {size:.2} Tf\n").as_bytes());
     content.extend_from_slice(&colour);
     content.push(b'\n');
@@ -1242,11 +1241,10 @@ pub(crate) fn appearance_string_in<R: Resolve + ?Sized>(
     widget: ObjRef,
 ) -> Vec<u8> {
     if let Ok(object) = doc.get(widget) {
-        if let Some(da) = object
+        let da = object
             .as_dict()
-            .and_then(|d| d.get(doc.intern(b"DA")))
-            .and_then(Object::as_string)
-        {
+            .map(|widget| doc.resolve_key(widget, doc.intern(b"DA")));
+        if let Some(da) = da.as_deref().and_then(Object::as_string) {
             return da.bytes.clone();
         }
     }
@@ -1256,7 +1254,8 @@ pub(crate) fn appearance_string_in<R: Resolve + ?Sized>(
         .unwrap_or_else(|| b"/Helv 0 Tf 0 g".to_vec())
 }
 
-/// A text field's quadding, inherited from the form when it says nothing.
+/// A text field's quadding: its own, that of the field it is in, or the form's
+/// (12.7.3.3).
 #[must_use]
 pub fn quadding(doc: &CosDocument, field: &form::Field) -> i64 {
     quadding_in(doc, field)
@@ -1264,10 +1263,11 @@ pub fn quadding(doc: &CosDocument, field: &form::Field) -> i64 {
 
 /// [`quadding`] through a view.
 pub(crate) fn quadding_in<R: Resolve + ?Sized>(doc: &R, field: &form::Field) -> i64 {
-    doc.get(field.reference)
-        .ok()
-        .and_then(|o| o.as_dict().and_then(|d| d.get_int(doc.intern(b"Q"))))
-        .or_else(|| form::acro_form_in(doc).and_then(|f| f.get_int(doc.intern(b"Q"))))
+    let q = doc.intern(b"Q");
+    let own = form::inherited_in(doc, field.reference, q, |q| q.as_int().is_some());
+    let quadding = own.or_else(|| form::acro_form_in(doc)?.get(q).cloned());
+    quadding
+        .and_then(|quadding| doc.resolve(&quadding).as_int())
         .unwrap_or(0)
 }
 
@@ -1369,6 +1369,55 @@ trailer\n<< /Size 3 /Root 1 0 R >>\n%%EOF\n";
         assert_eq!(font, b"Helv");
         assert_eq!(size, 12.0);
         assert_eq!(colour, b"0 0 1 rg", "the colour is replayed verbatim");
+    }
+
+    /// 7.3.5: the name in the string is the key its dictionary has, whatever
+    /// of it is escaped, and it is escaped again where it is written.
+    #[test]
+    fn a_font_name_is_read_and_written_with_its_escapes() {
+        let da = b"/F#c3#a9 12 Tf";
+        assert_eq!(operators(da).0, "F\u{e9}".as_bytes());
+        let layout = TextLayout {
+            da,
+            quadding: 0,
+            multiline: false,
+            comb: None,
+            resources: None,
+            field: None,
+        };
+        let content = text_of(&text_appearance(&doc(), rect(), "Ada", &layout));
+        assert!(content.contains("/F#C3#A9 12.00 Tf"), "{content}");
+    }
+
+    /// 12.7.3.3: `/Q` is a field's own, or the nearest's that it is in, or the
+    /// form's; and one that is no number is none.
+    #[test]
+    fn quadding_is_inherited_from_the_field_it_is_in() {
+        let bytes: &[u8] = b"%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [10 0 R 20 0 R] /Q 4 0 R >> >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+4 0 obj\n2\nendobj\n\
+10 0 obj\n<< /T (in) /FT /Tx /Q 1 /Kids [11 0 R 12 0 R 13 0 R] >>\nendobj\n\
+11 0 obj\n<< /T (a) /Parent 10 0 R >>\nendobj\n\
+12 0 obj\n<< /T (b) /Parent 10 0 R /Q 0 >>\nendobj\n\
+13 0 obj\n<< /T (c) /Parent 10 0 R /Q (none) >>\nendobj\n\
+20 0 obj\n<< /T (round) /FT /Tx /Parent 20 0 R >>\nendobj\n\
+trailer\n<< /Size 21 /Root 1 0 R >>\n%%EOF\n";
+        let doc = CosDocument::open(bytes).expect("it opens");
+        let found: Vec<(String, i64)> = form::fields(&doc)
+            .iter()
+            .map(|field| (field.name.clone(), quadding(&doc, field)))
+            .collect();
+        let said = |name: &str, quadding| (name.to_string(), quadding);
+        assert_eq!(
+            found,
+            [
+                said("in.a", 1),
+                said("in.b", 0),
+                said("in.c", 1),
+                said("round", 2)
+            ]
+        );
     }
 
     /// The operands of the `Tf` must not be replayed as though they were

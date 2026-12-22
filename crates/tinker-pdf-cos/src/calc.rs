@@ -48,12 +48,13 @@
 //! after that field's own calculation had already run, which is the one case
 //! where this rule and a full fixed-point disagree.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::edit::{DocumentEditor, FillRejection, SkippedWidget};
 use crate::fill;
 use crate::form::{self, Script, ScriptBudget};
 use crate::limits;
+use crate::object::ObjRef;
 use crate::script::{self, Budget, Host, ScriptError, ScriptPolicy, ScriptScope, Trigger};
 
 /// Why a recalculation produced nothing.
@@ -328,7 +329,7 @@ fn helpers(
     if !policy.allows(Trigger::Document) {
         return Ok(scope);
     }
-    for entry in form::document_scripts_within(editor.document(), budget) {
+    for entry in form::document_scripts_in(editor, budget) {
         let source = match &entry.script {
             Script::Source(text) => text.as_str(),
             // A script too big to read is a table this build will not build
@@ -351,12 +352,16 @@ fn helpers(
 }
 
 /// The fields whose calculate action runs, in the order it runs them.
-fn sequence(fields: &[form::Field], order: &[crate::object::ObjRef]) -> Vec<usize> {
+fn sequence(fields: &[form::Field], order: &[ObjRef]) -> Vec<usize> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
+    let mut numbered: HashMap<ObjRef, usize> = HashMap::with_capacity(fields.len());
+    for (at, field) in fields.iter().enumerate() {
+        numbered.entry(field.reference).or_insert(at);
+    }
 
     for reference in order {
-        let Some(at) = fields.iter().position(|f| f.reference == *reference) else {
+        let Some(&at) = numbered.get(reference) else {
             continue;
         };
         if fields[at].scripts.calculate.is_some() && seen.insert(at) {
@@ -408,7 +413,7 @@ pub fn recalculate_under(
     // from the total apiece.
     let mut bytes = ScriptBudget::new();
     let fields = editor.fields_within(&mut bytes);
-    let order = form::calculation_order(editor.document());
+    let order = form::calculation_order_in(editor);
     let sequence = sequence(&fields, &order);
     if sequence.len() > limits::MAX_CALC_FIELDS {
         return Err(CalcError::TooManyFields(sequence.len()));

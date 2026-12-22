@@ -15,8 +15,9 @@ rather than silent (rulings 2 and 10, [rulings](../rulings.md)).
 
 **Reading.** The field tree (12.7.3.1) is walked with a visited set and a
 depth cap, because a `/Parent` cycle is as cheap to author as a `/Kids`
-one. `/FT`, `/Ff`, `/V` and `/DV` inherit down the tree, with `/DA` and
-`/Q` seeded from the form's own defaults; fully qualified names join each
+one. `/FT`, `/Ff`, `/V`, `/DV` and `/MaxLen` inherit down the tree, and
+`/DA` and `/Q` with them, seeded from the form's own defaults; any of them may
+stand behind a reference; fully qualified names join each
 ancestor's `/T` with dots (12.7.3.2). A kid carrying `/T` or `/FT` is a
 child field, anything else is a widget of its parent, and a field merged
 with its single widget (12.7.3.3) is modelled as a field that lists itself.
@@ -57,12 +58,9 @@ naming what was wrong.
 
 **The `/DA` font is found through the editor.** `text_appearance` reads the
 `/DA` font dictionary through the editor's view, so a field created and
-filled in one editor is laid out against the `/Helv` the editor added. A
-font's subsidiary objects — its descriptor, `/Widths` array and program —
-are read from the file, because `font::read` takes a `CosDocument`: a
-standard-14 font, which is what a created field names, has none, and a
-composite font an editor adds together with its program is the case this
-does not cover.
+filled in one editor is laid out against the `/Helv` the editor added, and
+one whose font the editor added with a descriptor, widths and a program
+against those (`a_font_the_editor_adds_is_measured_by_its_own_widths`).
 
 **Filling.** Setting `/V` is the easy half and the useless half: a value
 with no matching appearance shows only in viewers that regenerate, which is
@@ -570,9 +568,10 @@ let bytes = editor.save(&WriteOptions::default());
 ## Verified
 
 Unit tests sit beside the code: in `form.rs` (tree walk, inheritance,
-merged widgets, qualified names, on-state discovery, cyclic trees, script
-surfacing including the stream form and the oversize refusal), in
-`fill.rs` (the `/DA` split, quadding, multiline, auto-size shrink, comb
+what stands behind a reference, merged widgets, qualified names, on-state
+discovery, cyclic trees, script surfacing including the stream form and the
+oversize refusal), in `fill.rs` (the `/DA` split and its names' escapes,
+quadding and where it is inherited from, multiline, auto-size shrink, comb
 cells and their overflow, escaping, UTF-16BE values, `/MaxLen` and
 ReadOnly refusals), and in `script.rs` (arithmetic through the AF
 helpers, each excluded construct refused by name, the inert `app.*` stubs,
@@ -590,6 +589,10 @@ invoice fixture end to end — `/CO` order honoured, a failing script
 leaving the editor byte-identical, ReadOnly totals written by the
 calculation and refused to the user, cascades cut and reported, and the
 format string never landing in `/V`.
+`crates/tinker-pdf-cos/tests/editor_overlay_reads.rs` holds that a form an
+editor has put together is one before it is saved: its fields, the `/CO` and
+the document scripts it calculates by, the `/DV` a field takes from its parent
+on a reset, and the fonts of its `/DR` are the editor's.
 
 `crates/tinker-pdf/tests/form_creation.rs` covers creation, on a file with
 no form and on `testdata/form-fields.pdf`:

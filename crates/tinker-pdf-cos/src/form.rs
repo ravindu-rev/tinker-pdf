@@ -9,6 +9,7 @@
 //!
 //! Filling lives in [`crate::edit`]; this module only reads.
 
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use crate::doc::CosDocument;
@@ -347,9 +348,10 @@ pub fn fields_in<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget) -> Vec
         flags: 0,
         value: None,
         default: None,
-        appearance: form
-            .get(doc.intern(b"DA"))
-            .and_then(Object::as_string)
+        max_len: None,
+        appearance: doc
+            .resolve_key(&form, doc.intern(b"DA"))
+            .as_string()
             .map(|s| s.bytes.clone()),
     };
 
@@ -379,7 +381,31 @@ struct Inherited {
     flags: i64,
     value: Option<Object>,
     default: Option<Object>,
+    max_len: Option<i64>,
     appearance: Option<Vec<u8>>,
+}
+
+/// What the field at `field` has under `key`, an attribute it takes from its
+/// ancestors where it does not say (12.7.3.1): its own, or that of the nearest
+/// that has one that `is` one.
+pub(crate) fn inherited_in<R: Resolve + ?Sized>(
+    doc: &R,
+    field: ObjRef,
+    key: Name,
+    is: impl Fn(&Object) -> bool,
+) -> Option<Object> {
+    let mut at = field;
+    // As deep as a tree is walked, which ends a `/Parent` that comes round.
+    for _ in 0..=limits::MAX_NEST_DEPTH {
+        let node = doc.get(at).ok()?;
+        let node = node.as_dict()?;
+        let value = node.get(key);
+        if let Some(value) = value.filter(|value| is(&doc.resolve(value))) {
+            return Some(value.clone());
+        }
+        at = node.get_ref(Name::PARENT)?;
+    }
+    None
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -409,12 +435,21 @@ fn walk<R: Resolve + ?Sized>(
         return;
     };
 
+    // Any value may stand behind a reference (7.3.10).
+    let says = |key: &[u8]| match dict.get(doc.intern(key)) {
+        Some(Object::Ref(r)) => Cow::Owned(doc.resolve(&Object::Ref(*r)).as_ref().clone()),
+        Some(value) => Cow::Borrowed(value),
+        None => Cow::Owned(Object::Null),
+    };
     let mut inherited = inherited.clone();
-    if let Some(kind) = dict.get_name(doc.intern(b"FT")) {
+    if let Some(kind) = says(b"FT").as_name() {
         inherited.kind = Some(kind);
     }
-    if let Some(flags) = dict.get_int(doc.intern(b"Ff")) {
+    if let Some(flags) = says(b"Ff").as_int() {
         inherited.flags = flags;
+    }
+    if let Some(max_len) = says(b"MaxLen").as_int() {
+        inherited.max_len = Some(max_len);
     }
     if let Some(value) = dict.get(doc.intern(b"V")) {
         inherited.value = Some(value.clone());
@@ -422,16 +457,13 @@ fn walk<R: Resolve + ?Sized>(
     if let Some(default) = dict.get(doc.intern(b"DV")) {
         inherited.default = Some(default.clone());
     }
-    if let Some(appearance) = dict.get(doc.intern(b"DA")).and_then(Object::as_string) {
+    if let Some(appearance) = says(b"DA").as_string() {
         inherited.appearance = Some(appearance.bytes.clone());
     }
 
     // 12.7.3.2: the qualified name joins the /T of every ancestor that has
     // one. A node without /T contributes nothing and does not add a dot.
-    let own = dict
-        .get(doc.intern(b"T"))
-        .and_then(Object::as_string)
-        .map(|s| decode_text_string(&s.bytes));
+    let own = says(b"T").as_string().map(|s| decode_text_string(&s.bytes));
     let name = match (&own, prefix.is_empty()) {
         (Some(own), true) => own.clone(),
         (Some(own), false) => format!("{prefix}.{own}"),
@@ -497,7 +529,7 @@ fn walk<R: Resolve + ?Sized>(
         flags: inherited.flags,
         widgets,
         options: options(doc, dict),
-        max_len: dict.get_int(doc.intern(b"MaxLen")),
+        max_len: inherited.max_len,
         default_appearance: inherited.appearance,
         scripts: field_scripts(doc, dict, budget),
     });
@@ -594,7 +626,10 @@ fn options<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Vec<String> {
                 .iter()
                 // The display text is the second entry when there is one,
                 // because that is what a user picks by.
-                .filter_map(|v| v.as_string().map(|s| decode_text_string(&s.bytes)))
+                .filter_map(|v| {
+                    let text = doc.resolve(v);
+                    text.as_string().map(|s| decode_text_string(&s.bytes))
+                })
                 .next_back()
                 .unwrap_or_default(),
             _ => String::new(),
@@ -686,7 +721,12 @@ pub struct DocumentScript {
 /// whose fields calculate but whose producer left `/CO` out.
 #[must_use]
 pub fn calculation_order(doc: &CosDocument) -> Vec<ObjRef> {
-    let Some(form) = acro_form(doc) else {
+    calculation_order_in(doc)
+}
+
+/// [`calculation_order`] through a view.
+pub(crate) fn calculation_order_in<R: Resolve + ?Sized>(doc: &R) -> Vec<ObjRef> {
+    let Some(form) = acro_form_in(doc) else {
         return Vec::new();
     };
     doc.resolve_key(&form, doc.intern(b"CO"))
@@ -710,6 +750,14 @@ pub fn document_scripts(doc: &CosDocument) -> Vec<DocumentScript> {
 #[must_use]
 pub fn document_scripts_within(
     doc: &CosDocument,
+    budget: &mut ScriptBudget,
+) -> Vec<DocumentScript> {
+    document_scripts_in(doc, budget)
+}
+
+/// [`document_scripts_within`] through a view.
+pub(crate) fn document_scripts_in<R: Resolve + ?Sized>(
+    doc: &R,
     budget: &mut ScriptBudget,
 ) -> Vec<DocumentScript> {
     let Some(catalog) = doc.catalog() else {
@@ -1000,6 +1048,37 @@ trailer\n<< /Size 33 /Root 1 0 R >>\n%%EOF\n";
             Some(b"/Helv 0 Tf 0 g".as_slice()),
             "the form's /DA reaches a field that has none"
         );
+    }
+
+    /// 12.7.3.1 and 7.3.10: what a field does not say it takes from the field
+    /// it is in, and any of it may be an object of its own.
+    #[test]
+    fn attributes_come_from_the_ancestors_and_through_references() {
+        let bytes: &[u8] = b"%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [10 0 R] /DA 5 0 R >> >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+4 0 obj\n(group)\nendobj\n\
+5 0 obj\n(/Helv 9 Tf)\nendobj\n\
+6 0 obj\n/Ch\nendobj\n\
+7 0 obj\n131072\nendobj\n\
+8 0 obj\n5\nendobj\n\
+9 0 obj\n(shown)\nendobj\n\
+10 0 obj\n<< /T 4 0 R /FT 6 0 R /Ff 7 0 R /MaxLen 8 0 R /Kids [11 0 R 12 0 R] >>\nendobj\n\
+11 0 obj\n<< /T (a) /Parent 10 0 R /Opt [[(export) 9 0 R]] >>\nendobj\n\
+12 0 obj\n<< /T (b) /Parent 10 0 R /FT /Tx /MaxLen 2 /DA (/Cour 7 Tf) >>\nendobj\n\
+trailer\n<< /Size 13 /Root 1 0 R >>\n%%EOF\n";
+        let doc = CosDocument::open(bytes).expect("it opens");
+        let found = fields(&doc);
+        let [a, b] = found.as_slice() else {
+            panic!("two fields, not {found:?}");
+        };
+        assert_eq!((a.name.as_str(), a.kind), ("group.a", FieldKind::ComboBox));
+        assert_eq!(a.max_len, Some(5));
+        assert_eq!(a.default_appearance.as_deref(), Some(&b"/Helv 9 Tf"[..]));
+        assert_eq!(a.options, ["shown"]);
+        assert_eq!((b.name.as_str(), b.kind), ("group.b", FieldKind::Text));
+        assert_eq!(b.max_len, Some(2), "its own before its parent's");
+        assert_eq!(b.default_appearance.as_deref(), Some(&b"/Cour 7 Tf"[..]));
     }
 
     #[test]
