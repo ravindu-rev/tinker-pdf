@@ -2,22 +2,31 @@
 //! (`docs/design/math-extraction.md`, "The tree").
 //!
 //! What stands on a row is an **atom**: a token, or what has been read as one
-//! thing already. A smaller atom that stands raised or lowered beside a larger
-//! one is its script, and a row of them hangs on the base it stands nearest
-//! to. The smallest are hung first, so that a script holds its own scripts by
-//! the time it is hung, and what hangs on nothing is the formula's own row.
+//! thing already, a fraction or a radical ([`super::frames`]). A smaller atom
+//! that stands raised or lowered beside a larger one is its script, one centred
+//! over it or under it its limit, and a row of them hangs on the base it stands
+//! nearest to. The smallest are hung first, so that a script holds its own
+//! scripts by the time it is hung, and what hangs on nothing is the formula's
+//! own row.
 
 use tinker_pdf_layout::math::letters::{self, Variant};
 use tinker_pdf_layout::math::operators::{entry, Form};
 
 use super::element::{self, MathElement, Nested, Pair};
-use super::units::{Kind, Rect, Sheet, Style};
-use super::zones::{tuck, Found, Overrun, Place, AFTER_BASE, BY_OPERAND, BY_OPERATOR, ON_BASELINE};
+use super::frames::within;
+use super::units::{Bar, Kind, Rect, Sheet, Style, Unit};
+use super::zones::{
+    pairs, tuck, Found, Overrun, Place, AFTER_BASE, BY_OPERAND, BY_OPERATOR, FROM_OPERATOR,
+    FROM_OTHER, ON_AXIS, ON_BASELINE, SCRIPT,
+};
 use super::{MAX_MATH_DEPTH, MAX_MATH_GLYPHS};
 
 /// How much larger than the smallest of them a size may be and still be the
 /// same.
 const ONE_SIZE: f64 = 1.05;
+
+/// The smallest a script is that is one size down from its base.
+const ONE_DOWN: f64 = 0.58;
 
 /// How far apart two units of one script stand at most, in ems of their own.
 const WITHIN_SCRIPT: f64 = 1.0;
@@ -26,9 +35,20 @@ const WITHIN_SCRIPT: f64 = 1.0;
 /// base.
 const SHIFTED: f64 = 0.08;
 
+/// How far a limit may be off the middle of what it is of, in ems of that: a
+/// large operator that leans has the one over it to its right and the one under
+/// it to its left.
+const OFF_CENTRE: f64 = 0.2;
+const OFF_LEANING: f64 = 0.4;
+
+/// How much nearer to an operator that limits are set on than to anything else
+/// one that hangs on it is, in ems.
+const ON_OTHER: f64 = 0.3;
+
 /// How much nearer to what follows it than to what it follows a script stands
 /// that is before its base and not after one, in ems of the base, and how much
-/// nearer to an operator than to an operand one that hangs on it.
+/// nearer to an operator than to an operand one that hangs on it, but for one
+/// that starts where the operator ends.
 const BEFORE: f64 = 0.3;
 const ON_OPERATOR: f64 = 0.2;
 
@@ -50,6 +70,11 @@ const SLACK: f64 = 0.1;
 /// against each other, in ems.
 const TOUCHING: f64 = 0.12;
 
+/// The widest between a base and a superscript that starts where it ends, and
+/// one that is a fraction, which has a space before its bar.
+const AGAINST: f64 = 0.02;
+const AGAINST_BAR: f64 = 0.12;
+
 /// How far over or under a delimiter what it encloses reaches where the
 /// delimiter says that it did not grow, in ems.
 const OUTGROWN: f64 = 0.15;
@@ -66,33 +91,17 @@ pub(super) struct Reading {
 
 /// Reads the formula `found` on `sheet`.
 pub(super) fn read(sheet: &Sheet, found: &Found) -> Result<Reading, Overrun> {
-    let atoms: Vec<Atom> = found
-        .units
-        .iter()
-        .zip(&found.places)
-        .map(|(unit, place)| Atom {
-            place: *place,
-            ink: sheet.units[*unit].ink,
-            unit: *unit,
-        })
-        .collect();
-    // What stands about a bar, or over or under something, is not on one row.
-    if !found.bars.is_empty() || found.stacked || atoms.iter().any(|atom| atom.place.radical) {
-        return Ok(Reading::default());
-    }
-    let whole: Vec<usize> = (0..atoms.len()).collect();
-    let mut reader = Reader {
-        sheet,
-        atoms,
-        sizes: Vec::new(),
-        budget: MAX_MATH_GLYPHS * MAX_MATH_GLYPHS,
-        deep: false,
-    };
-    let mut lines = reader.settle(&whole)?;
-    let line = lines.pop().filter(|_| lines.is_empty());
+    let mut reader = Reader::new(sheet, found);
+    reader.read_frames()?;
+    let left = reader.free();
+    let mut lines = reader.settle(&left)?;
+    // A bar that is no part of anything says what this does not read.
+    let unread = reader.rules.iter().any(|rule| !rule.read);
+    let line = lines.pop().filter(|_| lines.is_empty() && !unread);
     let row = line.map(|line| {
-        let row = reader.row(line);
-        row.into_iter().map(|built| built.nested.element).collect()
+        let row = reader.row(line.row).into_iter();
+        let row = row.map(|built| built.nested.element).collect();
+        element::with_limits_held(row, found.display)
     });
     Ok(Reading {
         row,
@@ -102,48 +111,125 @@ pub(super) fn read(sheet: &Sheet, found: &Found) -> Result<Reading, Overrun> {
 
 /// What stands on a row.
 #[derive(Clone, Debug)]
-struct Atom {
-    place: Place,
+pub(super) struct Atom {
+    pub(super) place: Place,
+    /// The smallest and the largest size its row may be set at, where it says
+    /// no more: a fraction's, whose parts may be a size smaller.
+    pub(super) between: Option<(f64, f64)>,
     /// The box of all it draws.
-    ink: Rect,
-    /// The token it is, by its place among the sheet's units.
-    unit: usize,
+    pub(super) ink: Rect,
+    pub(super) what: What,
 }
 
-/// Where a script stands: before its base or after it, over its baseline or
-/// under it.
+/// What an atom is.
+#[derive(Clone, Debug)]
+pub(super) enum What {
+    /// A token, by its place among the sheet's units.
+    Unit(usize),
+    /// What has been read as one thing already.
+    Built(Nested),
+}
+
+/// A bar of the formula, and whether it has been read as part of something.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Rule {
+    pub(super) bar: Bar,
+    pub(super) read: bool,
+}
+
+/// A row of atoms, each with what hangs on it, and where all of it stands.
+#[derive(Clone, Debug)]
+pub(super) struct Line {
+    pub(super) row: Vec<Hung>,
+    pub(super) from: f64,
+    pub(super) to: f64,
+    pub(super) size: f64,
+    pub(super) baseline: f64,
+    pub(super) span: (f64, f64),
+}
+
+/// Where a script stands along the row of its base.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Along {
+    Before,
+    After,
+    /// On the middle of the base, as a limit does, or, where `whole`, on that of
+    /// the base with what hangs beside it.
+    Centred {
+        whole: bool,
+    },
+}
+
+/// Where a script stands: along its base's row, and over it or under it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Side {
-    before: bool,
+    along: Along,
     raised: bool,
 }
 
 /// An atom with what hangs on it.
 #[derive(Clone, Debug)]
-struct Hung {
-    atom: usize,
-    scripts: Vec<Script>,
+pub(super) struct Hung {
+    pub(super) atom: usize,
+    pub(super) scripts: Vec<Script>,
     /// Where all of it starts and ends, and its foot and its top.
-    from: f64,
-    to: f64,
+    pub(super) from: f64,
+    pub(super) to: f64,
     span: (f64, f64),
     /// How many rows it is, each a script of the last.
     levels: usize,
 }
 
+impl Hung {
+    /// The row furthest over it on its middle, or under it where not `over`.
+    pub(super) fn limit(&self, over: bool) -> Option<&Script> {
+        let limits = self.scripts.iter().filter(|script| {
+            matches!(script.side.along, Along::Centred { .. }) && script.side.raised == over
+        });
+        limits.max_by(|a, b| {
+            let order = a.baseline.total_cmp(&b.baseline);
+            if over {
+                order
+            } else {
+                order.reverse()
+            }
+        })
+    }
+}
+
 /// A row that hangs on a base.
 #[derive(Clone, Debug)]
-struct Script {
+pub(super) struct Script {
     side: Side,
     from: f64,
     to: f64,
+    /// Whether it starts where its base ends or as far on as that leans, and
+    /// whether the base is an operator, which has no more than one pair.
+    against: bool,
+    on_operator: bool,
     baseline: f64,
-    row: Vec<Hung>,
+    pub(super) row: Vec<Hung>,
+}
+
+impl Script {
+    /// Whether it stands beside its base, and not over it or under it.
+    fn is_beside(&self) -> bool {
+        !matches!(self.side.along, Along::Centred { .. })
+    }
 }
 
 /// The foot and the top of two things together.
 fn spanning(a: (f64, f64), b: (f64, f64)) -> (f64, f64) {
     (a.0.min(b.0), a.1.max(b.1))
+}
+
+/// Whether `chain` starts where `base` ends, or as far on as it leans.
+fn is_against(base: &Atom, chain: &Chain) -> bool {
+    let is_fraction = chain.up_to > chain.size;
+    let widest = if is_fraction { AGAINST_BAR } else { AGAINST };
+    let size = base.place.sizes.0;
+    let (end, leans) = (base.place.to, base.ink.x1);
+    (end - AGAINST * size..=end.max(leans) + widest * size).contains(&chain.from)
 }
 
 /// Atoms of one size side by side on one line, by their places among those
@@ -154,20 +240,38 @@ struct Chain {
     from: f64,
     to: f64,
     size: f64,
+    /// The largest their row may be set at: larger than `size` for a fraction
+    /// by itself.
+    up_to: f64,
     /// The baseline they stand on, or would for their axis.
     baseline: f64,
     /// The foot and the top of all of them, with what hangs on them.
     span: (f64, f64),
 }
 
+/// A part of a row that hangs on a base of its own: that by its place, on which
+/// side of it, and how far from it.
+type Part = (Chain, usize, Side, f64);
+
 /// An element with what the ones round it have to know of it.
 #[derive(Clone, Debug, Default)]
-struct Built {
-    nested: Nested,
+pub(super) struct Built {
+    pub(super) nested: Nested,
     ink: Option<Rect>,
 }
 
 impl Built {
+    /// An operator the page draws as something else than its character.
+    pub(super) fn operator(text: &str) -> Built {
+        Built {
+            nested: Nested {
+                element: MathElement::token("mo", text),
+                depth: 1,
+            },
+            ink: None,
+        }
+    }
+
     fn ink(&self) -> Rect {
         self.ink.unwrap_or(Rect::EMPTY)
     }
@@ -185,9 +289,15 @@ struct Opened<'a> {
     size: f64,
 }
 
-struct Reader<'a> {
-    sheet: &'a Sheet,
-    atoms: Vec<Atom>,
+pub(super) struct Reader<'a> {
+    pub(super) sheet: &'a Sheet,
+    pub(super) atoms: Vec<Atom>,
+    /// Whether each atom is part of another.
+    taken: Vec<bool>,
+    /// Whether each atom is a mark over or under something that is still to be
+    /// read, and so no part of what is read before it.
+    pub(super) waits: Vec<bool>,
+    pub(super) rules: Vec<Rule>,
     /// The sizes of the atoms being read, the smallest first, those that are
     /// one size once.
     sizes: Vec<f64>,
@@ -197,14 +307,100 @@ struct Reader<'a> {
 }
 
 impl<'a> Reader<'a> {
-    fn spend(&mut self, work: usize) -> Result<(), Overrun> {
+    fn new(sheet: &'a Sheet, found: &Found) -> Reader<'a> {
+        let atoms = found.units.iter().zip(&found.places);
+        let atoms = atoms.map(|(unit, place)| Atom {
+            place: *place,
+            between: None,
+            ink: sheet.units[*unit].ink,
+            what: What::Unit(*unit),
+        });
+        let rules = found.bars.iter().map(|bar| Rule {
+            bar: sheet.bars[*bar],
+            read: false,
+        });
+        Reader {
+            sheet,
+            atoms: atoms.collect(),
+            taken: vec![false; found.units.len()],
+            waits: vec![false; found.units.len()],
+            rules: rules.collect(),
+            sizes: Vec::new(),
+            budget: MAX_MATH_GLYPHS * MAX_MATH_GLYPHS,
+            deep: false,
+        }
+    }
+
+    pub(super) fn spend(&mut self, work: usize) -> Result<(), Overrun> {
         self.budget = self.budget.checked_sub(work).ok_or(Overrun)?;
         Ok(())
     }
 
+    /// The atoms that are part of no other and wait for none.
+    pub(super) fn free(&self) -> Vec<usize> {
+        let atoms = 0..self.atoms.len();
+        let is_free = |at: &usize| !self.taken[*at] && !self.waits[*at];
+        atoms.filter(is_free).collect()
+    }
+
+    /// The token the atom at `at` is, where it is one.
+    pub(super) fn unit(&self, at: usize) -> Option<&'a Unit> {
+        match self.atoms[at].what {
+            What::Unit(unit) => self.sheet.units.get(unit),
+            What::Built(_) => None,
+        }
+    }
+
+    /// Puts `whole`, which holds the rows `lines` and after them `last`, in the
+    /// place of those and of the atom `part`: at `place`, in a row whose size is
+    /// `between` two where it does not say.
+    pub(super) fn enclose(
+        &mut self,
+        whole: MathElement,
+        part: Option<usize>,
+        lines: Vec<Line>,
+        last: Option<Built>,
+        (place, between): (Place, Option<(f64, f64)>),
+    ) {
+        if let Some(part) = part {
+            self.taken[part] = true;
+        }
+        for line in &lines {
+            for at in within(&line.row) {
+                self.taken[at] = true;
+            }
+        }
+        let mut children = Vec::new();
+        for line in lines {
+            // The one element that is a row itself.
+            if whole.name == "msqrt" {
+                children.extend(self.row(line.row));
+            } else {
+                children.push(self.one(line.row));
+            }
+        }
+        children.extend(last);
+        let built = self.holding(whole, children);
+        let ink = Rect {
+            x0: place.from,
+            y0: place.span.0,
+            x1: place.to,
+            y1: place.span.1,
+        };
+        self.atoms.push(Atom {
+            place,
+            between,
+            ink,
+            what: What::Built(built.nested),
+        });
+        self.taken.push(false);
+        self.waits.push(false);
+    }
+
     /// Hangs the smaller of the atoms `ids` on the larger they belong to and
     /// hands back the lines that are left, from the top.
-    fn settle(&mut self, ids: &[usize]) -> Result<Vec<Vec<Hung>>, Overrun> {
+    pub(super) fn settle(&mut self, ids: &[usize]) -> Result<Vec<Line>, Overrun> {
+        self.size_up(ids)?;
         let mut live: Vec<Option<Hung>> = ids
             .iter()
             .map(|at| {
@@ -239,16 +435,144 @@ impl<'a> Reader<'a> {
             self.hang(left, &mut live)?;
         }
         let left: Vec<usize> = (0..live.len()).filter(|at| live[*at].is_some()).collect();
-        let mut lines: Vec<(f64, Vec<Hung>)> = self
+        let mut lines: Vec<Line> = self
             .chains(&left, &[], &live)?
             .into_iter()
             .map(|chain| {
-                let line = chain.members.iter().filter_map(|at| live[*at].take());
-                (chain.baseline, line.collect())
+                let row = chain.members.iter().filter_map(|at| live[*at].take());
+                Line {
+                    row: row.collect(),
+                    from: chain.from,
+                    to: chain.to,
+                    size: chain.size,
+                    baseline: chain.baseline,
+                    span: chain.span,
+                }
             })
             .collect();
-        crate::sort::by(&mut lines, |a, b| b.0.total_cmp(&a.0));
-        Ok(lines.into_iter().map(|(_, line)| line).collect())
+        crate::sort::by(&mut lines, |a, b| b.baseline.total_cmp(&a.baseline));
+        Ok(lines)
+    }
+
+    /// Finds how large the row is that each of the atoms `ids` that does not
+    /// say so stands on: as large as the nearest of the others on its axis. A
+    /// fraction by itself is on a row as large as its parts, and two delimiters,
+    /// which may enclose one, are on that of the largest between them by then: a
+    /// script may stand as high as their axis.
+    fn size_up(&mut self, ids: &[usize]) -> Result<(), Overrun> {
+        for at in ids {
+            if let Some((low, high)) = self.atoms[*at].between {
+                self.spend(3 * ids.len() + self.atoms.len())?;
+                let says = |other: &Atom| other.between.is_none();
+                let size = match self.size_on_axis(*at, ids, (low, high), says) {
+                    Some(size) => size,
+                    None if self.holds_as_large(*at, ids, low) => self.next_size(low).min(high),
+                    None => low,
+                };
+                self.atoms[*at].place.sizes = (size, size);
+            }
+        }
+        for (at, partner) in self.fences(ids)? {
+            self.spend(ids.len())?;
+            let high = self.atoms[at].place.sizes.1;
+            let between = partner.and_then(|close| self.size_between(at, close, ids));
+            for at in std::iter::once(at).chain(partner) {
+                let nearest = || self.size_on_axis(at, ids, (0.0, high), |_| true);
+                if let Some(size) = between.or_else(nearest) {
+                    self.atoms[at].place.sizes.0 = size.min(high);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// The delimiters among the atoms `ids`, as [`pairs`] has them.
+    fn fences(&mut self, ids: &[usize]) -> Result<Vec<(usize, Option<usize>)>, Overrun> {
+        let units = ids.iter().filter_map(|at| Some((*at, self.unit(*at)?)));
+        let units: Vec<(usize, &Unit)> = units.collect();
+        pairs(units.into_iter(), |work| self.spend(work))
+    }
+
+    /// The size of the largest of `ids` that stands between the delimiters at
+    /// `open` and `close` on their axis.
+    fn size_between(&self, open: usize, close: usize, ids: &[usize]) -> Option<f64> {
+        let [left, right] = [open, close].map(|at| &self.atoms[at].place);
+        let between = ids.iter().map(|at| &self.atoms[*at].place).filter(|other| {
+            other.middle() > left.to
+                && other.middle() < right.from
+                && !other.kind.is_fence()
+                && !other.radical
+                && other.sizes.0 <= ONE_SIZE * left.sizes.1
+                && (other.axis - left.axis).abs() <= ON_AXIS * other.sizes.0
+        });
+        between.map(|other| other.sizes.0).max_by(f64::total_cmp)
+    }
+
+    /// Whether a script or a limit hangs on the fraction at `at`, or on the
+    /// delimiters about it, that is as large as its parts are, `low`, so that it
+    /// is on a row of a larger size.
+    fn holds_as_large(&self, at: usize, ids: &[usize], low: f64) -> bool {
+        let place = &self.atoms[at].place;
+        let others = || ids.iter().map(|other| &self.atoms[*other]);
+        let near = |gap: f64| (-0.1 * low..=0.5 * low).contains(&gap);
+        let closes = others().filter(|other| {
+            let Place { kind, span, .. } = &other.place;
+            matches!(kind, Kind::Close | Kind::Either)
+                && (span.0..=span.1).contains(&place.axis)
+                && near(other.place.from - place.to)
+        });
+        let end = closes.map(|other| other.place.to).fold(place.to, f64::max);
+        let middle = (place.from + place.to) / 2.0;
+        others().any(|other| {
+            let Atom {
+                place: next, ink, ..
+            } = other;
+            let as_large = next.sizes.0 <= ONE_SIZE * low && next.sizes.0 > SCRIPT * low;
+            let over = (ink.y0 - place.span.1).max(place.span.0 - ink.y1);
+            let centred = (ink.mid_x() - middle).abs() <= OFF_CENTRE * low;
+            as_large
+                && !next.kind.is_fence()
+                && (next.axis - place.axis).abs() > ON_AXIS * low
+                && (near(next.from - end) || (centred && near(over)))
+        })
+    }
+
+    /// The size in the formula that has scripts as large as `size`, or one that
+    /// a face would give such.
+    pub(super) fn next_size(&self, size: f64) -> f64 {
+        let atoms = self.atoms.iter().filter(|atom| {
+            atom.between.is_none() && !atom.place.kind.is_fence() && !atom.place.radical
+        });
+        let sizes = atoms.map(|atom| atom.place.sizes.0);
+        let larger = sizes.filter(|other| (ONE_DOWN * other..=SCRIPT * other).contains(&size));
+        larger.min_by(f64::total_cmp).unwrap_or(size / 0.7)
+    }
+
+    /// The size of the one nearest the atom at `at` of those of `ids` that
+    /// stand on its axis, that `says` picks and that are as large as `between`
+    /// two; a delimiter and a radical sign are of any size.
+    fn size_on_axis(
+        &self,
+        at: usize,
+        ids: &[usize],
+        (low, high): (f64, f64),
+        says: impl Fn(&Atom) -> bool,
+    ) -> Option<f64> {
+        let place = &self.atoms[at].place;
+        let others = ids.iter().map(|other| &self.atoms[*other]);
+        let others = others
+            .filter(|other| !other.place.kind.is_fence() && !other.place.radical && says(other));
+        let apart = |other: &Place| (other.from - place.to).max(place.from - other.to);
+        let nearest = others
+            .map(|other| &other.place)
+            .filter(|other| {
+                let size = other.sizes.0;
+                ONE_SIZE * size >= low
+                    && size <= ONE_SIZE * high
+                    && (other.axis - place.axis).abs() <= ON_AXIS * size
+            })
+            .min_by(|a, b| apart(a).total_cmp(&apart(b)));
+        nearest.map(|other| other.sizes.0)
     }
 
     /// Hangs each of `chains` on what it belongs to and hands back those that
@@ -260,29 +584,149 @@ impl<'a> Reader<'a> {
     ) -> Result<Vec<Chain>, Overrun> {
         let mut left = Vec::new();
         for chain in chains {
-            let Some((base, side)) = self.base(&chain, live)? else {
-                left.push(chain);
-                continue;
+            let whole = self.base(&chain, live)?;
+            let parts = self.divided(&chain, live)?;
+            // The limits of neighbours that touch stand nearer to those than
+            // all of them do to anything, and one that is as long as several
+            // operators would hold them apart.
+            let furthest = parts.iter().map(|(.., cost)| *cost).fold(0.0, f64::max);
+            let on_operator = |at: usize| {
+                let base = live[at].as_ref();
+                base.is_some_and(|base| self.atoms[base.atom].place.limits >= FROM_OPERATOR)
             };
-            let members = chain.members.iter();
-            let row = members.filter_map(|at| live[*at].take()).collect();
-            let row = self.within(row);
-            if let Some(base) = &mut live[base] {
-                base.from = base.from.min(chain.from);
-                base.to = base.to.max(chain.to);
-                base.span = spanning(base.span, chain.span);
-                let levels = row.iter().map(|hung| hung.levels + 1);
-                base.levels = levels.fold(base.levels, usize::max);
-                base.scripts.push(Script {
-                    side,
-                    from: chain.from,
-                    to: chain.to,
-                    baseline: chain.baseline,
-                    row,
-                });
+            let several = parts.len() > 1 && parts.iter().all(|(_, base, ..)| on_operator(*base));
+            match whole {
+                Some((base, side, cost)) if parts.is_empty() || (cost <= furthest && !several) => {
+                    self.put(chain, base, side, live);
+                }
+                None if parts.is_empty() => left.push(chain),
+                _ => {
+                    for (part, base, side, _) in parts {
+                        self.put(part, base, side, live);
+                    }
+                }
             }
         }
         Ok(left)
+    }
+
+    /// Hangs `chain` on the one of `live` at `base`.
+    fn put(&mut self, chain: Chain, base: usize, side: Side, live: &mut [Option<Hung>]) {
+        let members = chain.members.iter();
+        let row = members.filter_map(|at| live[*at].take()).collect();
+        let row = self.within(row);
+        if let Some(base) = &mut live[base] {
+            let atom = &self.atoms[base.atom];
+            let against = is_against(atom, &chain);
+            let on_operator = atom.place.limits >= FROM_OPERATOR;
+            base.from = base.from.min(chain.from);
+            base.to = base.to.max(chain.to);
+            base.span = spanning(base.span, chain.span);
+            let levels = row.iter().map(|hung| hung.levels + 1);
+            base.levels = levels.fold(base.levels, usize::max);
+            base.scripts.push(Script {
+                side,
+                from: chain.from,
+                to: chain.to,
+                against,
+                on_operator,
+                baseline: chain.baseline,
+                row,
+            });
+        }
+    }
+
+    /// `chain` as the parts that each stand on the middle of a base of their
+    /// own, as the limits of two sums side by side do, with how far from it each
+    /// is; none where some of it does not, or where it is on one base alone.
+    fn divided(&mut self, chain: &Chain, live: &[Option<Hung>]) -> Result<Vec<Part>, Overrun> {
+        self.spend(live.len())?;
+        // The bases whose middles it goes across, from its start, by the rows
+        // they are on.
+        let mut bases: Vec<(f64, usize)> = Vec::new();
+        for (at, base) in live.iter().enumerate() {
+            let Some(base) = base else {
+                continue;
+            };
+            let place = &self.atoms[base.atom].place;
+            if place.takes(chain.size) && (chain.from..=chain.to).contains(&place.middle()) {
+                bases.push((place.middle(), at));
+            }
+        }
+        crate::sort::by(&mut bases, |a, b| a.0.total_cmp(&b.0));
+        let mut rows: Vec<Vec<(f64, usize)>> = Vec::new();
+        for (middle, at) in bases {
+            self.spend(rows.len())?;
+            let place = |at: usize| live[at].as_ref().map(|hung| &self.atoms[hung.atom].place);
+            let on_row = |row: &&mut Vec<(f64, usize)>| {
+                let last = row.last().and_then(|(_, last)| place(*last));
+                last.zip(place(at))
+                    .is_some_and(|(last, own)| last.is_on_row(own))
+            };
+            match rows.iter_mut().find(on_row) {
+                Some(row) => row.push((middle, at)),
+                None => rows.push(vec![(middle, at)]),
+            }
+        }
+        let mut nearest: Option<(f64, Vec<Part>)> = None;
+        for row in rows.iter().filter(|row| row.len() > 1) {
+            let parts = self.divided_by(chain, row, live)?;
+            let cost = parts.iter().map(|part| part.3).fold(0.0, f64::max);
+            if !parts.is_empty() && nearest.as_ref().is_none_or(|(least, _)| cost < *least) {
+                nearest = Some((cost, parts));
+            }
+        }
+        Ok(nearest.map_or(Vec::new(), |(_, parts)| parts))
+    }
+
+    /// `chain` as the parts that each stand on the middle of one of `bases`,
+    /// which stand on one row, each with where its middle is.
+    fn divided_by(
+        &mut self,
+        chain: &Chain,
+        bases: &[(f64, usize)],
+        live: &[Option<Hung>],
+    ) -> Result<Vec<Part>, Overrun> {
+        let mut parts = Vec::new();
+        let mut rest = &chain.members[..];
+        for (middle, base) in bases.iter().copied() {
+            self.spend(rest.len())?;
+            let hung = |at: &usize| live[*at].as_ref();
+            let (Some(first), Some(on)) = (rest.first().and_then(hung), hung(&base)) else {
+                continue;
+            };
+            // A part that starts here ends as far on the other side of it.
+            let end = 2.0 * middle - first.from;
+            let off = |at: &usize| hung(at).map_or(f64::INFINITY, |hung| (hung.to - end).abs());
+            let last = (0..rest.len()).min_by(|a, b| off(&rest[*a]).total_cmp(&off(&rest[*b])));
+            let (own, after) = rest.split_at(last.map_or(0, |last| last + 1));
+            let Some(part) = self.joined(own, live) else {
+                continue;
+            };
+            if let Some((side, cost)) = self.over(&part, on) {
+                parts.push((part, base, side, cost));
+                rest = after;
+            }
+        }
+        if !rest.is_empty() {
+            parts.clear();
+        }
+        Ok(parts)
+    }
+
+    /// The atoms `members`, side by side on one line, as that line.
+    fn joined(&self, members: &[usize], live: &[Option<Hung>]) -> Option<Chain> {
+        let mut members = members
+            .iter()
+            .filter_map(|at| Some(self.alone(*at, live[*at].as_ref()?)));
+        let mut whole = members.next()?;
+        for next in members {
+            whole.members.extend(next.members);
+            whole.to = whole.to.max(next.to);
+            whole.up_to = whole.up_to.min(next.up_to);
+            whole.span = spanning(whole.span, next.span);
+        }
+        Some(whole)
     }
 
     /// A row that is about to hang on another: itself, or, where scripts of
@@ -346,6 +790,7 @@ impl<'a> Reader<'a> {
                     let chain = &mut chains[chain];
                     chain.members.push(at);
                     chain.to = chain.to.max(next.to);
+                    chain.up_to = chain.up_to.min(next.up_to);
                     chain.span = spanning(chain.span, next.span);
                 }
                 None => chains.push(next),
@@ -356,13 +801,14 @@ impl<'a> Reader<'a> {
 
     /// `hung`, which stands at `at`, as a line of its own.
     fn alone(&self, at: usize, hung: &Hung) -> Chain {
-        let place = &self.atoms[hung.atom].place;
+        let Atom { place, between, .. } = &self.atoms[hung.atom];
         let size = place.sizes.0;
         Chain {
             members: vec![at],
             from: hung.from,
             to: hung.to,
             size,
+            up_to: between.map_or(size, |(_, high)| high),
             baseline: place.line(self.sheet.axis),
             span: hung.span,
         }
@@ -392,17 +838,20 @@ impl<'a> Reader<'a> {
         let spaced = !operands && next.from - chain.to <= BY_OPERATOR * size;
         let (from, to) = (chain.to - LAP * size, next.from + LAP * size);
         let hung = |at: &usize| live[*at].as_ref();
-        let between = |other: &&Hung| other.from >= from && other.to <= to;
+        let between = |other: &&Hung| {
+            let place = &self.atoms[other.atom].place;
+            place.from >= from && place.to <= to
+        };
         let ends = |other: &&Hung| other.to > chain.to && other.to <= to;
         larger.iter().filter_map(hung).filter(between).any(|other| {
-            let stands = |row: &Chain, before: bool| {
+            let stands = |row: &Chain, along: Along| {
                 let side = self.beside(row, other);
-                side.is_some_and(|(side, _)| side.before == before)
+                side.is_some_and(|(side, _)| side.along == along)
             };
             // The two sides of a base are lowered together.
-            stands(next, false)
+            stands(next, Along::After)
                 && (self.reaches(next, other)
-                    || (stands(chain, true) && self.reaches(chain, other)))
+                    || (stands(chain, Along::Before) && self.reaches(chain, other)))
         }) || (!spaced
             && own.iter().filter_map(hung).filter(ends).any(|other| {
                 let place = &self.atoms[other.atom].place;
@@ -411,30 +860,34 @@ impl<'a> Reader<'a> {
             }))
     }
 
-    /// What the row `chain` hangs on, by its place in `live`, and on which side
-    /// of it.
+    /// What the row `chain` hangs on, by its place in `live`, on which side of
+    /// it, and how far from it.
     fn base(
         &mut self,
         chain: &Chain,
         live: &[Option<Hung>],
-    ) -> Result<Option<(usize, Side)>, Overrun> {
+    ) -> Result<Option<(usize, Side, f64)>, Overrun> {
         self.spend(live.len())?;
         let hangs = live.iter().enumerate().filter_map(|(at, base)| {
-            let (side, cost) = self.hangs(chain, base.as_ref()?)?;
+            let base = base.as_ref()?;
+            let ways = [self.hangs(chain, base), self.over(chain, base)];
+            let nearest = ways.into_iter().flatten();
+            let (side, cost) = nearest.min_by(|a, b| a.1.total_cmp(&b.1))?;
             Some((at, side, cost))
         });
-        let nearest = hangs.min_by(|a, b| a.2.total_cmp(&b.2));
-        Ok(nearest.map(|(at, side, _)| (at, side)))
+        Ok(hangs.min_by(|a, b| a.2.total_cmp(&b.2)))
     }
 
-    /// The side of `base` that `chain` hangs on, if it does, and how far from
+    /// The side of `base` that `chain` hangs beside, if it does, and how far from
     /// it that is, in ems.
     fn hangs(&self, chain: &Chain, base: &Hung) -> Option<(Side, f64)> {
         let (side, cost) = self.beside(chain, base)?;
         // What stands on the two sides of a base is raised or lowered together,
         // as far as the taller of them asks for.
-        let level =
-            |script: &Script| (script.baseline - chain.baseline).abs() <= ON_BASELINE * chain.size;
+        let level = |script: &Script| {
+            script.is_beside()
+                && (script.baseline - chain.baseline).abs() <= ON_BASELINE * chain.size
+        };
         if base.scripts.iter().any(level) {
             return Some((side, cost));
         }
@@ -442,10 +895,13 @@ impl<'a> Reader<'a> {
             .then(|| (side, cost + self.strained(chain, base)))
     }
 
-    /// Whether `chain` is raised or lowered no further than `base` reaches: what
-    /// hangs on it puts it further off.
+    /// Whether `chain` is raised or lowered no further than `base` reaches, with
+    /// its limits: what hangs on it puts it further off.
     fn reaches(&self, chain: &Chain, base: &Hung) -> bool {
-        let (foot, top) = self.atoms[base.atom].place.height(self.sheet.axis);
+        let (mut foot, mut top) = self.atoms[base.atom].place.height(self.sheet.axis);
+        if !base.scripts.iter().all(Script::is_beside) {
+            (foot, top) = spanning((foot, top), base.span);
+        }
         chain.baseline.min(chain.span.0) <= top
             && (chain.baseline + 0.45 * chain.size).max(chain.span.1) >= foot
     }
@@ -487,22 +943,75 @@ impl<'a> Reader<'a> {
                 gap / size
             }
         };
-        let penalty = if operand { 0.0 } else { ON_OPERATOR }
-            + if self.skips(chain.size, size) {
+        let near = operand || is_against(atom, chain);
+        let penalty = if near { 0.0 } else { ON_OPERATOR }
+            + if self.skips(chain.up_to, size) {
                 SKIPPED
             } else {
                 0.0
             };
         let (after, before) = (penalty + cost(after), BEFORE + cost(before));
-        let side = |before| Side {
-            before,
+        let side = |along| Side {
+            along,
             raised: shift > 0.0,
         };
         if is_after && !(is_before && before < after) {
-            Some((side(false), after))
+            Some((side(Along::After), after))
         } else {
-            is_before.then_some((side(true), before))
+            is_before.then_some((side(Along::Before), before))
         }
+    }
+
+    /// The side of `base` that `chain` stands over or under it on, as its limit
+    /// does, and how far from it that is, in ems.
+    fn over(&self, chain: &Chain, base: &Hung) -> Option<(Side, f64)> {
+        let atom = &self.atoms[base.atom];
+        let place = &atom.place;
+        let em = place.em();
+        if place.limits == 0.0 || !place.takes(chain.size) {
+            return None;
+        }
+        let raised = chain.span.0 + chain.span.1 > atom.ink.y0 + atom.ink.y1;
+        let gap = |(foot, top): (f64, f64)| {
+            if raised {
+                chain.span.0 - top
+            } else {
+                foot - chain.span.1
+            }
+        };
+        // Over the base alone, or over what is there already.
+        let gap = [gap((atom.ink.y0, atom.ink.y1)), gap(base.span)]
+            .into_iter()
+            .filter(|gap| (-0.1 * em..=place.limits * em).contains(gap))
+            .min_by(f64::total_cmp)?;
+        let middle = (chain.from + chain.to) / 2.0;
+        let off = |from: f64, to: f64| ((from + to) / 2.0 - middle).abs();
+        let own = off(atom.ink.x0, atom.ink.x1).min(off(place.from, place.to));
+        // Over the base with its script stands no other one of its scripts,
+        // which starts where the base ends.
+        let beside = base.scripts.iter().any(Script::is_beside);
+        let whole = if beside && !is_against(atom, chain) {
+            off(base.from, base.to)
+        } else {
+            f64::INFINITY
+        };
+        let furthest = if place.grows { OFF_LEANING } else { OFF_CENTRE };
+        let off = own.min(whole);
+        let other = if place.limits > FROM_OTHER {
+            0.0
+        } else {
+            ON_OTHER
+        };
+        let skipped = if self.skips(chain.up_to, place.sizes.0) {
+            SKIPPED
+        } else {
+            0.0
+        };
+        (off <= furthest * em).then(|| {
+            let along = Along::Centred { whole: whole < own };
+            let cost = (off + gap.max(0.0)) / em + other + skipped;
+            (Side { along, raised }, cost)
+        })
     }
 
     /// Whether one of the sizes being read is between the two.
@@ -536,6 +1045,53 @@ impl<'a> Reader<'a> {
         STRAIN * ((shift.abs() - usual).abs() / size - SLACK).max(0.0)
     }
 
+    /// Where a row stands as one thing: on the baseline of what says where its
+    /// own is, or on the axis of what does not.
+    pub(super) fn stand(&self, line: &Line) -> (Place, Option<(f64, f64)>) {
+        let atoms = || line.row.iter().map(|hung| &self.atoms[hung.atom]);
+        let says = |atom: &&Atom| atom.between.is_none() && !atom.place.grows;
+        let between = atoms().filter_map(|atom| atom.between);
+        let between = between.reduce(|a, b| (a.0.max(b.0), a.1.min(b.1)));
+        let exact = atoms().find(says).map(|atom| atom.place);
+        let any = atoms().next().map(|atom| atom.place);
+        let mut place = Place {
+            kind: Kind::Symbol,
+            from: line.from,
+            to: line.to,
+            sizes: (line.size, line.size),
+            baseline: Some(line.baseline),
+            axis: line.baseline + self.sheet.axis * line.size,
+            span: line.span,
+            grows: false,
+            radical: false,
+            leads: false,
+            limits: FROM_OTHER,
+        };
+        if let Some(on) = exact.or(any) {
+            place.axis = on.axis;
+            place.baseline = on.baseline.map(|_| on.line(self.sheet.axis));
+        }
+        (
+            place,
+            between.filter(|(low, high)| exact.is_none() && low <= high),
+        )
+    }
+
+    /// The atom at `at` as an element.
+    pub(super) fn built(&mut self, at: usize) -> Built {
+        let ink = self.atoms[at].ink;
+        match &mut self.atoms[at].what {
+            What::Unit(unit) => {
+                let unit = *unit;
+                self.token(unit)
+            }
+            What::Built(nested) => Built {
+                nested: std::mem::take(nested),
+                ink: Some(ink),
+            },
+        }
+    }
+
     /// The elements side by side on a row, each delimiter with its partner and
     /// what stands between them as one.
     fn row(&mut self, row: Vec<Hung>) -> Vec<Built> {
@@ -548,10 +1104,13 @@ impl<'a> Reader<'a> {
         let mut text: Option<f64> = None;
         for (hung, ahead) in row.into_iter().zip(ahead) {
             let text_to = text.take();
-            let at = self.atoms[hung.atom].unit;
-            let sheet = self.sheet;
-            let unit = &sheet.units[at];
-            let token = self.token(at);
+            let token = self.built(hung.atom);
+            let Some(unit) = self.unit(hung.atom) else {
+                let whole = self.scripted(token, hung.scripts);
+                out.push(whole);
+                operand = true;
+                continue;
+            };
             if matches!(unit.kind, Kind::Word | Kind::Prose) && hung.scripts.is_empty() {
                 match (text_to, out.last_mut()) {
                     (Some(to), Some(last)) => {
@@ -624,7 +1183,10 @@ impl<'a> Reader<'a> {
         let mut ahead = vec![false; row.len()];
         let mut next = f64::INFINITY;
         for (at, hung) in row.iter().enumerate().rev() {
-            let unit = &self.sheet.units[self.atoms[hung.atom].unit];
+            let Some(unit) = self.unit(hung.atom) else {
+                next = hung.from;
+                continue;
+            };
             match unit.kind {
                 Kind::Close => seen.push(Vec::new()),
                 Kind::Open if seen.len() > 1 => {
@@ -685,17 +1247,17 @@ impl<'a> Reader<'a> {
                 whole[at].nested.element = fence.with("stretchy", "false");
             }
         }
-        self.holding("mrow", whole)
+        self.holding(MathElement::holding("mrow", Vec::new()), whole)
     }
 
-    /// The element `name` that holds `children`.
-    fn holding(&mut self, name: &str, children: Vec<Built>) -> Built {
+    /// `whole` holding `children`.
+    pub(super) fn holding(&mut self, mut whole: MathElement, children: Vec<Built>) -> Built {
         let inside = children.iter().map(|child| child.nested.depth).max();
         let ink = children
             .iter()
             .fold(Rect::EMPTY, |ink, child| ink.union(child.ink()));
         let children = children.into_iter().map(|child| child.nested.element);
-        let whole = MathElement::holding(name, children.collect());
+        whole.children = children.collect();
         Built {
             nested: Nested::round(whole, inside.unwrap_or(0), &mut self.deep),
             ink: Some(ink),
@@ -703,24 +1265,61 @@ impl<'a> Reader<'a> {
     }
 
     /// The elements of a row as one.
-    fn one(&mut self, row: Vec<Hung>) -> Built {
+    pub(super) fn one(&mut self, row: Vec<Hung>) -> Built {
         let mut built = self.row(row);
         match built.pop() {
             Some(only) if built.is_empty() => only,
             last => {
                 built.extend(last);
-                self.holding("mrow", built)
+                self.holding(MathElement::holding("mrow", Vec::new()), built)
             }
         }
     }
 
-    /// `base` with what hangs on it.
+    /// `base` with what hangs on it: its limits, its scripts, and the limits of
+    /// all of that.
     fn scripted(&mut self, base: Built, scripts: Vec<Script>) -> Built {
-        if scripts.is_empty() {
+        let (beside, centred): (Vec<Script>, Vec<Script>) =
+            scripts.into_iter().partition(Script::is_beside);
+        let (outer, inner) = centred
+            .into_iter()
+            .partition(|script| script.side.along == Along::Centred { whole: true });
+        let base = self.limited(base, inner);
+        let base = self.flanked(base, beside);
+        self.limited(base, outer)
+    }
+
+    /// `base` with the limits `centred` over it and under it, the nearest first.
+    fn limited(&mut self, mut base: Built, mut centred: Vec<Script>) -> Built {
+        crate::sort::by(&mut centred, |a, b| a.baseline.total_cmp(&b.baseline));
+        let (over, mut under): (Vec<Script>, Vec<Script>) =
+            centred.into_iter().partition(|script| script.side.raised);
+        under.reverse();
+        let (mut over, mut under) = (over.into_iter(), under.into_iter());
+        loop {
+            let (low, high) = (under.next(), over.next());
+            let name = match (&low, &high) {
+                (Some(_), Some(_)) => "munderover",
+                (Some(_), None) => "munder",
+                (None, Some(_)) => "mover",
+                (None, None) => return base,
+            };
+            let mut children = vec![base];
+            for limit in [low, high].into_iter().flatten() {
+                children.push(self.one(limit.row));
+            }
+            base = self.holding(MathElement::holding(name, Vec::new()), children);
+        }
+    }
+
+    /// `base` with the scripts `beside` it.
+    fn flanked(&mut self, base: Built, beside: Vec<Script>) -> Built {
+        if beside.is_empty() {
             return base;
         }
-        let (before, after): (Vec<Script>, Vec<Script>) =
-            scripts.into_iter().partition(|script| script.side.before);
+        let (before, after): (Vec<Script>, Vec<Script>) = beside
+            .into_iter()
+            .partition(|script| script.side.along == Along::Before);
         let (mut ink, mut inside) = (base.ink(), base.nested.depth);
         let sides = [after, before].map(|scripts| -> Vec<Pair> {
             let mut slot = |built: Option<Built>| {
@@ -742,8 +1341,8 @@ impl<'a> Reader<'a> {
 
     /// The scripts on one side of their base as the pairs they stand in, one
     /// over the other, from the start of the line. A superscript starts where
-    /// its base leans to and may reach over the index after it: that is no
-    /// index under it.
+    /// its base leans to, which may be past the end of the index under it, and
+    /// may reach over the index after it: that is no index under it.
     fn pairs(&mut self, mut scripts: Vec<Script>) -> Vec<(Option<Built>, Option<Built>)> {
         crate::sort::by(&mut scripts, |a, b| a.from.total_cmp(&b.from));
         let mut pairs: Vec<(Option<Built>, Option<Built>)> = Vec::new();
@@ -751,7 +1350,12 @@ impl<'a> Reader<'a> {
         for script in scripts {
             let built = Some(self.one(script.row));
             let raised = script.side.raised;
-            let laps = script.from < if raised { end } else { (start + end) / 2.0 };
+            let laps = script.on_operator
+                || if raised {
+                    script.against || script.from < end
+                } else {
+                    script.from < (start + end) / 2.0
+                };
             let over = pairs
                 .last_mut()
                 .filter(|(sub, sup)| laps && if raised { sup.is_none() } else { sub.is_none() });
@@ -806,13 +1410,20 @@ impl<'a> Reader<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::units::{Turn, Unit};
     use super::super::zones::find;
     use super::*;
     use tinker_pdf_content::TextPosition;
 
-    fn unit(text: &str, kind: Kind, from: f64, wide: f64, baseline: f64, size: f64) -> Unit {
+    pub(in crate::math) fn unit(
+        text: &str,
+        kind: Kind,
+        from: f64,
+        wide: f64,
+        baseline: f64,
+        size: f64,
+    ) -> Unit {
         Unit {
             chars: vec![TextPosition {
                 block: 0,
@@ -856,6 +1467,29 @@ mod tests {
             element.write(false, &mut out);
         }
         (out, reading.deep)
+    }
+
+    /// What `units` and `bars` are together, each delimiter and each radical sign
+    /// among them on a row ten large, and whether some of it nests too deep;
+    /// `None` where it is not read.
+    pub(in crate::math) fn together(units: Vec<Unit>, bars: Vec<Bar>) -> Option<(String, bool)> {
+        let sheet = Sheet {
+            bars,
+            ..sheet(units)
+        };
+        let place = |unit: &Unit| Place::of(&sheet, unit, 10.0);
+        let found = Found {
+            units: (0..sheet.units.len()).collect(),
+            places: sheet.units.iter().map(place).collect(),
+            bars: (0..sheet.bars.len()).collect(),
+            ..Found::default()
+        };
+        let reading = read(&sheet, &found).expect("in budget");
+        let mut out = String::new();
+        for element in reading.row? {
+            element.write(false, &mut out);
+        }
+        Some((out, reading.deep))
     }
 
     /// The one formula the units are.
@@ -949,6 +1583,36 @@ mod tests {
             "<mmultiscripts><mi>T</mi><mi>a</mi><mi>b</mi><mi>c</mi><none/>\
              <mprescripts/><none/><mi>d</mi></mmultiscripts>"
         );
+    }
+
+    /// The limits of operators side by side go on into one another where they are
+    /// wider than those, and each is of the operator it is centred on.
+    #[test]
+    fn the_limits_of_neighbours_are_told_apart() {
+        let sums = |count: u8| {
+            let mut units = Vec::new();
+            for at in 0..count {
+                let from = 14.0 * f64::from(at);
+                let mut sum = unit("\u{2211}", Kind::Operator, from + 2.0, 10.0, 0.0, 10.0);
+                (sum.ink.y0, sum.ink.y1) = (-3.0, 10.0);
+                units.push(sum);
+                for (text, over) in [("i", 0.0), ("=", 4.6), ("1", 9.2)] {
+                    let kind = match text {
+                        "i" => Kind::Letter,
+                        "=" => Kind::Operator,
+                        _ => Kind::Number,
+                    };
+                    units.push(unit(text, kind, from + over, 4.6, -10.0, 7.0));
+                }
+            }
+            let end = 14.0 * f64::from(count);
+            units.push(unit("x", Kind::Letter, end, 6.0, 0.0, 10.0));
+            tree(units)
+        };
+        let sum = "<munder><mo>\u{2211}</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow></munder>";
+        for count in [1, 2, 3] {
+            assert_eq!(sums(count), sum.repeat(count.into()) + "<mi>x</mi>");
+        }
     }
 
     /// Words on one line are one text, with a space where the page has one.

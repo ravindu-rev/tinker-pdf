@@ -88,8 +88,10 @@
 //! page with the box of every glyph's outline held beside it, and the rules a
 //! formula draws, a fraction's and a radical's bars. A bar's weight is a share
 //! of the size it is set at, so one in a large formula is heavier than any
-//! rule a table is drawn with, and this reading keeps a filled rectangle or a
-//! stroke of any weight ([`Observer::thickest`]).
+//! rule a table is drawn with, and it is as long as what it divides, which may
+//! be one digit of a script. This reading keeps a filled rectangle or a stroke
+//! of any weight ([`Observer::thickest`]) and shorter ones than a table's
+//! ([`Observer::shortest`]).
 
 use std::sync::Arc;
 
@@ -113,6 +115,10 @@ pub(crate) const RULE_MAX_WIDTH: f64 = 2.0;
 /// Table reconstruction applies its own minimum in ems of the page's text;
 /// this one only keeps a page of dots and dashes from filling the budget.
 const RULE_MIN_LENGTH: f64 = 2.0;
+
+/// The same for mathematics ([`read_inked`]): a fraction's bar is as long as a
+/// digit of a script, and a page drawn small has it shorter than any table's.
+const BAR_MIN_LENGTH: f64 = 1.0;
 
 /// How far a segment may lean and still be axis-aligned, in points over its
 /// whole length (design/table-reconstruction.md); and how far two rules may
@@ -303,7 +309,7 @@ pub(crate) fn read_inked(page: &Page) -> Inked {
         TextDevice::with_options(&options.extraction(page.crop_box())),
         None,
     );
-    observer.thickest = f64::INFINITY;
+    (observer.thickest, observer.shortest) = (f64::INFINITY, BAR_MIN_LENGTH);
     interpret(&content, Matrix::IDENTITY, &mut observer, &resources);
     let Observer {
         text,
@@ -334,9 +340,10 @@ struct Observer {
     /// The model's collector, where the model is being built: every path the
     /// page paints goes to it ([`read_model`]).
     painted: Option<Painted>,
-    /// The heaviest ink kept as a rule: [`RULE_MAX_WIDTH`], but for
-    /// mathematics ([`read_inked`]).
+    /// The heaviest ink kept as a rule and the shortest: [`RULE_MAX_WIDTH`]
+    /// and [`RULE_MIN_LENGTH`], but for mathematics ([`read_inked`]).
     thickest: f64,
+    shortest: f64,
     /// How many glyphs the text device has been handed — the next one's
     /// place, [`tinker_pdf_content::TextChar::glyph`] — counted as it counts
     /// them, every glyph shown and every Type 3 glyph reported.
@@ -388,6 +395,7 @@ impl Observer {
             text,
             painted,
             thickest: RULE_MAX_WIDTH,
+            shortest: RULE_MIN_LENGTH,
             shown: 0,
             forms: Vec::new(),
             forms_unrecorded: 0,
@@ -411,7 +419,7 @@ impl Observer {
         if !(rule.at.is_finite() && rule.from.is_finite() && rule.to.is_finite()) {
             return;
         }
-        if rule.to - rule.from < RULE_MIN_LENGTH {
+        if rule.to - rule.from < self.shortest {
             return;
         }
         match self.text.clip() {
@@ -431,7 +439,7 @@ impl Observer {
                 }
                 rule.from = rule.from.max(along_lo);
                 rule.to = rule.to.min(along_hi);
-                if rule.to - rule.from < RULE_MIN_LENGTH {
+                if rule.to - rule.from < self.shortest {
                     return;
                 }
             }
@@ -777,6 +785,24 @@ mod tests {
         };
         assert_eq!(kept(Some(f64::INFINITY)), [(13.0, 6.0), (50.0, 5.0)]);
         assert_eq!(kept(None), []);
+    }
+
+    /// And it is as short as the digit it divides, where a table's rule that
+    /// short is a dot or a dash.
+    #[test]
+    fn a_bar_as_short_as_a_digit_is_kept_for_mathematics() {
+        let kept = |shortest: f64| {
+            let mut observer = Observer::new(false);
+            observer.shortest = shortest;
+            let state = GraphicsState::new(Matrix::IDENTITY);
+            for (y, to) in [(20.0, 11.5), (30.0, 10.5), (40.0, 13.0)] {
+                observer.fill_path(&rect_path(10.0, y, to, y + 0.25), &state, false);
+            }
+            let ends = observer.rules.iter().map(|rule| rule.to);
+            ends.collect::<Vec<f64>>()
+        };
+        assert_eq!(kept(BAR_MIN_LENGTH), [11.5, 13.0]);
+        assert_eq!(kept(RULE_MIN_LENGTH), [13.0]);
     }
 
     /// A rule under a clip that is no rectangle is refused and counted, and

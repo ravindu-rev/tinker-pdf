@@ -332,15 +332,9 @@ fn reduce(mut element: MathElement, at: Standing) -> Vec<MathElement> {
             if name.starts_with("ms") || moved {
                 return vec![hung(base, vec![(low, high)], Vec::new())];
             }
-            let accent = high.is_some() && is_true("accent");
-            let accent_under = low.is_some() && is_true("accentunder");
-            let mut whole = limited(base, low, high);
-            for (name, stated) in [("accent", accent), ("accentunder", accent_under)] {
-                if stated {
-                    whole = whole.with(name, "true");
-                }
-            }
-            vec![whole]
+            let (accent, accent_under) = (is_true("accent"), is_true("accentunder"));
+            let under = low.map(|limit| (limit, accent_under));
+            vec![limited(base, under, high.map(|limit| (limit, accent)))]
         }
         "mmultiscripts" => {
             let count = children.len();
@@ -699,18 +693,92 @@ fn hung(mut base: MathElement, after: Vec<Pair>, before: Vec<Pair>) -> MathEleme
     scripted(base, inside, outside)
 }
 
-/// `base` with what stands under it and over it.
-pub(super) fn limited(
-    base: MathElement,
-    under: Option<MathElement>,
-    over: Option<MathElement>,
-) -> MathElement {
-    match (under, over) {
-        (Some(under), Some(over)) => MathElement::holding("munderover", vec![base, under, over]),
-        (Some(under), None) => MathElement::holding("munder", vec![base, under]),
-        (None, Some(over)) => MathElement::holding("mover", vec![base, over]),
-        (None, None) => base,
+/// What stands over or under a base, and whether it is an accent.
+type Limit = (MathElement, bool);
+
+/// `base`, in the canonical form, with more under it and over it than it has of
+/// its own: the nearest two, one on each side, stand on it, the next two on
+/// that, and so on.
+fn limited(mut base: MathElement, under: Option<Limit>, over: Option<Limit>) -> MathElement {
+    // The furthest first.
+    let (mut unders, mut overs) = (Vec::from_iter(under), Vec::from_iter(over));
+    while matches!(base.name.as_str(), "munder" | "mover" | "munderover") {
+        let [accent, accent_under] = ["accent", "accentunder"].map(|name| {
+            let stated = base.attribute(name);
+            stated.is_some()
+        });
+        let mut children = std::mem::take(&mut base.children).into_iter();
+        let Some(on) = children.next() else {
+            break;
+        };
+        if base.name != "mover" {
+            unders.extend(children.next().map(|limit| (limit, accent_under)));
+        }
+        if base.name != "munder" {
+            overs.extend(children.next().map(|limit| (limit, accent)));
+        }
+        base = on;
     }
+    loop {
+        let (under, over) = (unders.pop(), overs.pop());
+        let name = match (&under, &over) {
+            (Some(_), Some(_)) => "munderover",
+            (Some(_), None) => "munder",
+            (None, Some(_)) => "mover",
+            (None, None) => return base,
+        };
+        let is_accent = |limit: &Option<Limit>| limit.as_ref().is_some_and(|(_, accent)| *accent);
+        let stated = [
+            ("accent", is_accent(&over)),
+            ("accentunder", is_accent(&under)),
+        ];
+        let limits = [under, over].into_iter().flatten();
+        let limits = limits.map(|(limit, _)| limit);
+        base = MathElement::holding(name, std::iter::once(base).chain(limits).collect());
+        for (name, _) in stated.into_iter().filter(|(_, stated)| *stated) {
+            base = base.with(name, "true");
+        }
+    }
+}
+
+/// The elements of a formula, `displayed` or not, with every operator told so
+/// whose limits stand over it and under it where MathML would move them beside
+/// it (MathML Core 3.4.4).
+pub(super) fn with_limits_held(mut row: Vec<MathElement>, displayed: bool) -> Vec<MathElement> {
+    let mut left: Vec<(&mut MathElement, bool)> = Vec::new();
+    left.extend(row.iter_mut().map(|element| (element, displayed)));
+    while let Some((element, displayed)) = left.pop() {
+        let name = element.name.as_str();
+        let at = Standing {
+            form: Form::Prefix,
+            displayed: displayed && name != "mtable",
+        };
+        let inside: Vec<bool> = (0..element.children.len())
+            .map(|index| at.inside(name, index).displayed)
+            .collect();
+        if !displayed && matches!(name, "munder" | "mover" | "munderover") {
+            if let Some(base) = element.children.first_mut() {
+                if moves(base, at.form) {
+                    hold(base);
+                }
+            }
+        }
+        left.extend(element.children.iter_mut().zip(inside));
+    }
+    row
+}
+
+/// Tells the operator that `base` is, or is made on, not to move its limits.
+fn hold(mut base: &mut MathElement) {
+    while base.name != "mo" {
+        let solid = base.children.iter().position(|child| !is_space_like(child));
+        match solid.and_then(|solid| base.children.get_mut(solid)) {
+            Some(on) => base = on,
+            None => return,
+        }
+    }
+    base.attributes
+        .push(("movablelimits".to_owned(), "false".to_owned()));
 }
 
 #[cfg(test)]
@@ -782,6 +850,17 @@ mod tests {
                 "<mmultiscripts><mi>x</mi><none/><mi>b</mi><mprescripts/><mi>a</mi><none/>\
                  </mmultiscripts><msup><mi>y</mi><mn>2</mn></msup>",
             ),
+            // Limits over limits: the nearest two are one element's.
+            (
+                "<munder><mover accent=\"true\"><mi>x</mi><mo>\u{AF}</mo></mover><mi>n</mi></munder>",
+                "<munderover accent=\"true\"><mi>x</mi><mi>n</mi><mo>\u{AF}</mo></munderover>",
+            ),
+            (
+                "<mover><munder accentunder=\"true\"><munder><mi>x</mi><mi>i</mi></munder>\
+                 <mo>_</mo></munder><mi>n</mi></mover>",
+                "<munder accentunder=\"true\"><munderover><mi>x</mi><mi>i</mi><mi>n</mi></munderover>\
+                 <mo>_</mo></munder>",
+            ),
             // Fences, and what they say of stretching where it does not show.
             (
                 "<mfenced open=\"[\" close=\")\" separators=\";,\"><mi>a</mi><mi>b</mi><mi>c</mi>\
@@ -851,6 +930,42 @@ mod tests {
         let told = "<munder><mo movablelimits=\"false\">\u{2211}</mo><mi>i</mi></munder>";
         let read = "<munder><mo>\u{2211}</mo><mi>i</mi></munder>";
         assert_eq!(reduced(told), [read, read]);
+    }
+
+    /// An operator that has its limits over it and under it where MathML would
+    /// move them beside it is told not to, and no other is.
+    #[test]
+    fn limits_where_they_would_move_are_held() {
+        let token = |name: &str, text: &str| MathElement::token(name, text);
+        let under =
+            |base: MathElement| MathElement::holding("munder", vec![base, token("mi", "i")]);
+        let held = |element: &MathElement, displayed: bool| {
+            let mut out = String::new();
+            for element in with_limits_held(vec![element.clone()], displayed) {
+                element.write(false, &mut out);
+            }
+            out
+        };
+        let sum = under(token("mo", "\u{2211}"));
+        let plain = "<munder><mo>\u{2211}</mo><mi>i</mi></munder>";
+        let told = "<munder><mo movablelimits=\"false\">\u{2211}</mo><mi>i</mi></munder>";
+        assert_eq!(
+            [true, false].map(|displayed| held(&sum, displayed)),
+            [plain, told]
+        );
+        // The parts of a displayed fraction are not displayed.
+        let half = MathElement::holding("mfrac", vec![sum.clone(), token("mn", "2")]);
+        assert_eq!(
+            held(&half, true),
+            format!("<mfrac>{told}<mn>2</mn></mfrac>")
+        );
+        // The operator that says so may be inside what the limits are on.
+        let twice = under(under(token("mo", "\u{2211}")));
+        assert_eq!(held(&twice, false).matches("movablelimits").count(), 1);
+        // One that does not move them, and a name, are not told.
+        for base in [token("mo", "\u{222B}"), token("mi", "lim")] {
+            assert!(!held(&under(base), false).contains("movablelimits"));
+        }
     }
 
     /// Markup that is none, and markup deeper than is read, has no form.

@@ -46,12 +46,14 @@ The page is read through the tee (`observe.rs`) the inference already uses:
 `Page::text()`'s characters, every one with its quad, origin, size and font,
 the box of its outline beside it, and the rules the tee keeps, which are the
 fraction bars and radical overbars a math layout draws. A bar's weight is a
-share of the size it is set at, so this reading keeps a filled rectangle or a
-stroke of any weight, where a table's stops at two points. A glyph of a face the
-file does not embed has no outline to measure, and what the standard face of its
-name draws (9.6.2.2) is known from that face's metrics; a character several
-glyphs draw, a delimiter built of parts under one `/ActualText`, is as large as
-all of them.
+share of the size it is set at, and it is as long as what it divides, so this
+reading keeps a filled rectangle or a stroke of any weight that is a point long,
+where a table's stops at two points of weight and starts at two of length. A
+glyph of a face the file does not embed has no outline to measure, and what the
+standard face of its name draws (9.6.2.2) is known from that face's metrics; a
+character several glyphs draw, a delimiter or a brace built of parts under one
+`/ActualText`, is as large as all of them, but no taller than the outline of the
+one that has one where the box of another is all that is known of it.
 
 A tagged page that states a formula's MathML (a `Formula` element carrying it by
 namespace inclusion, as CD-04.8 writes it) is answered from the tree, the zone
@@ -86,7 +88,8 @@ where a space stands before it), a delimiter that opens, closes or does either,
 or **prose**: a word, what stands against one within 0.06 em (the bracket of
 `(see`, the `2` of `2nd`), a quotation mark, a bullet, `&`, `@`, and the letter of
 a scale of temperature. What is an operator or a delimiter is the operator
-dictionary's to say.
+dictionary's to say, and an accent that stands by itself is one, though Unicode
+counts the circumflex and the caron among its letters.
 
 Two kinds of face make a run of letters something else than a word of prose:
 
@@ -122,28 +125,39 @@ beside.
 
 | Relation | Holds where |
 | --- | --- |
-| Beside, on one row | the baselines agree to 0.07 em, or what grows covers the other's axis; and the gap is no more than 0.55 em beside an operator, 0.6 em between two and 0.2 em between two operands |
+| Beside, on one row | the baselines agree to 0.07 em, or what grows covers the other's axis; and the gap is no more than 0.2 em between two operands, 0.45 em between an operand and an operator that is of what follows it, a sum or a radical, 0.6 em between two operators, 0.72 em between a letter, which is spaced for its lean too, and an operator, and 0.55 em beside any other |
 | Script | the smaller is at most 0.86 and at least 0.3 of its base's size, and at most that of its row where the base is a delimiter; its baseline is 0.08 em off the base's at least, no higher than the base's top and its middle no lower than the base's foot, a letter's of each at the least; and it starts within 0.34 em of the base's end, or ends before its start as near as an operand or an operator stands. Nothing is the script after a delimiter that opens or before one that closes |
-| Script by its own | a script that stands over or under all of its base, by up to 0.8 em, or parted from it by what hangs on its own first or last glyph, is measured from the box of all that hangs on it |
+| Script by its own | a script that stands over or under all of its base, by up to 0.8 em, or parted from it by what hangs on its own first or last glyph, is measured from the box of all that hangs on it; one level with what hangs on the base's other side hangs there as well |
 | Index after index | one as large starts at the end of a script, within 0.25 em of its own, on the other side of the base's row: it hangs on the same base, as a tensor's indices do |
 | Words | a word hangs on an operand or a delimiter that closes as its script, with those after it on its line no more than 0.4 em apart; no formula goes on through them |
-| Limit | the smaller stands over or under its base: within 0.45 em of a large operator or a function's name, 0.35 em of what stretches along the line, and 0.3 em of anything else, on whose middle it is centred |
-| Accent | a mark, a brace, an arrow or a line stands over or under its base within 0.35 em, on the side its character is drawn on |
+| Limit | the smaller stands over or under its base: within 0.45 em of a large operator, a function's name or a brace, 0.35 em of what stretches along the line, and 0.3 em of anything else, on whose middle it is centred. A brace's label stands beyond the brace, and is as small beside all that the brace is of as a script is |
+| Accent | a mark, a brace, an arrow or a line stands over or under its base, or a row that starts and ends within 0.45 em of where it does, no more than 0.4 em off and lapping it by no more than 0.12 em, on the side its character is drawn on |
 | Radical | a bar starts at the top of a radical sign: everything between the bar and the sign's foot, and what is smaller over the sign's hook |
-| Bar | what stands within 0.65 em of a bar on both sides, no more than an em shorter than it, or on one side and as long as it; and what stands beside the bar on its axis |
+| Bar | what stands within 0.65 em of a bar on both sides, no more than an em shorter than it, or on one side and as long as it, all of a row or some of one; and what stands beside the bar on its axis |
 | Tall fences | everything between two delimiters taller than 1.2 em that stand as high as each other, words among it; and after one that opens and nothing closes, the rows within its height, their columns no more than 2 em apart |
 
+The delimiters are paired first, for the row a pair stands on is as large as the
+largest of what is between the two on their axis. One closes another of its height
+on its line, its own mirror image before any other; a bar closes the same bar where
+that is what was opened last and something stands between the two, and opens
+otherwise. A large operator set up to 1.6 times as large as what follows it on its
+axis is on the row of that.
+
 A gap on a row is measured last, between all that the one side holds and all that
-the other does, so that a limit wider than its sum parts nothing.
+the other does, so that a limit wider than its sum parts nothing. What is as long
+as a row, a mark or a limit of several units, waits for the row, and a bar over a
+row that a shorter bar is part of for that one.
 
 What a line of text sets over another is told from what a formula stacks: what is
 a script on another row or stands on the row of one, starts where its base ends,
-or stands against the bar of a fraction its base is no part of, is no limit, and
-an arrow between two operands of its own row is no accent. A bar that meets a rule
-across the line, or goes on into another bar, is the edge of a frame or a ruled
-table, and nothing joins across it. A set of units with a seed and no operand is
-no formula, and neither are numbers with their signs, their units and their
-fractions alone, `−5 °C` and `5′ 10″`.
+or stands against the bar of a fraction its base is no part of, is no limit;
+nothing is a limit or an accent across a bar that goes on past both; and an arrow
+between two operands of its own row is no accent. A bar that meets a rule across
+the line, or goes on into another bar, is the edge of a frame or a ruled table, and
+nothing joins across it; the bar of a radical, which may start where one in its
+index ends, is none. A set of units with a seed and no operand is no formula, and
+neither are numbers with their signs, their units and their fractions alone,
+`−5 °C` and `5′ 10″`.
 
 A zone is **displayed** where nothing but formulas stands within 1.5 em of its
 ends on the lines it stands on, so an equation with its number at the margin is
@@ -173,7 +187,15 @@ published constants and TeX's own (the scale-down of a script and of a script's
 script, their shifts, the gaps of a fraction) that a page set by either reads.
 
 What stands on a row is an **atom**: a token, or what has been read as one thing
-already.
+already. A **frame** is what stands about other glyphs — a radical sign with its
+bar, a mark, an arrow or a brace over a row or under it, a fraction's bar — and is
+read with those as one atom. The narrowest is read first, so that what a frame
+holds has been read by the time it is. Of those as wide as one another, to 0.02 em,
+a radical comes before a mark and a mark before a bar; a mark over another frame
+counts as wide as that one, and a radical comes after all that is in its index; of
+two bars, one with something on one side alone comes before a fraction's, and the
+fraction with the smaller parts before the other. What a frame holds is settled as
+the formula's own row is, by itself.
 
 - **Tokens** (FT-34.3): a number is an `mn`; what the operator dictionary lists,
   a delimiter and a sentence's punctuation an `mo`; a letter, a function's name
@@ -207,6 +229,36 @@ already.
   or where an odd number of the same follow it at its depth and it stands against
   what comes next, as the third of `|a||b|` does. Two delimiters that their
   content reaches 0.15 em past state `stretchy="false"`: they did not grow.
+- **Fractions** (FT-34.4): a bar with a row over it and a row under it that stand
+  within 0.65 em of it and between its ends, give or take 0.2 em, is an `mfrac` of
+  the two. Where the nearest is the limit of an operator further off, the
+  fraction's parts are the outermost rows that are as large as each other. A
+  fraction stands on the axis its bar is on. Its row is as large as its parts or up
+  to twice as large, for a fraction in a line sets them a size smaller: as large as
+  the nearest of the others on its axis, or, by itself, as its parts, but where
+  something as large as those hangs on it a size larger.
+- **Radicals** (FT-34.4): a radical sign with the bar that starts at its top is an
+  `msqrt` of the row under the bar. A row at most 0.86 of its size over its hook,
+  that laps the sign by 0.1 em at least and stands 0.45 of the sign's height up, is
+  its index, and the whole an `mroot`: the superscript of what is before the sign
+  ends where the sign starts.
+- **Marks and lines** (FT-34.4): a mark is of the row between its ends, where that
+  is several atoms or starts and ends within 0.45 em of where the mark does; of the
+  one letter it is centred on; or of the two it is centred between. It is an `mover`
+  or an `munder` of that, `accent` or `accentunder` where it is as large as what it
+  is of or stands within 0.08 em of it: a smaller one with a gap is a limit. What may
+  be drawn on either side, an arrow, is of the nearer, and is as long as what it is
+  of by its advance, however short its face draws it: longer than a fraction's bar or
+  than a radical, it is over all of that. A bar with a row on one side alone, as long
+  as that to 0.3 em, is the accent `¯` or `_`.
+- **Limits** (FT-34.4): an atom or a row that is smaller than another and stands over
+  it or under it, as the zone's relation has it and centred on it to 0.2 em, or 0.4 em
+  on a large operator, which may lean, is its limit: an `munder`, an `mover` or an
+  `munderover`, or several, the nearest inside. Off anything but a large operator, a
+  function's name or a brace it counts as 0.3 em further. The limits of operators
+  side by side, which may go on into one another, are taken apart so that each stands
+  on the middle of its own. What stands beside a large operator hangs on it as on any
+  base.
 - **Depth** (FT-34.3): elements nest to `MAX_MATH_DEPTH`, 128, the `math` element
   among them, on any stack, for a reader goes down them. What nests past it is
   its tokens side by side, and the zone says so (`MathWarning::NestedTooDeep`).
@@ -221,22 +273,9 @@ already.
   and whose runs fall into columns — runs of different rows whose horizontal
   centres, or whose left edges, lie within half an em — are an `mtable`, a row
   an `mtr`, a cell an `mtd`.
-- **Fractions** (FT-34.4): a horizontal rule no thicker than 0.15 em with
-  content stacked above it and below it, each within the rule's extent widened
-  by half an em at each end, is an `mfrac`, the numerator what is above and the
-  denominator what is below.
-- **Radicals** (FT-34.4): a radical sign (U+221A, or its assembly) whose top
-  meets the left end of a horizontal rule is an `msqrt` of what stands under
-  the rule; a smaller run raised over the sign's hook, left of its stem, makes
-  it an `mroot` with that index.
-- **Large operators** (FT-34.4): an operator the operator dictionary marks
-  `largeop` (`∑`, `∏`, `∫`, `⋃`, …), drawn at more than 1.2 times the base
-  size, with content centred under or over it within half an em of its centre
-  line, is an `munder`, `mover` or `munderover`; with content after it, raised
-  or lowered, it takes scripts as any base does.
 
-A zone that holds a bar, a radical sign, a limit or an accent, or that is more
-than one row, has no tree.
+A zone with a bar that is part of nothing, or that is more than one row, has no
+tree.
 
 The **operator dictionary** is CD-04.3's, vendored under its licence for the
 layout, and read here: one table for drawing and reading, so the two cannot
@@ -250,11 +289,14 @@ Core's subset of MathML 3, with `display="block"` where the zone is displayed.
 Attributes are written only where the reading decided them:
 `mathvariant="normal"` on an upright letter, `stretchy` on a delimiter
 (`"true"` for one that grew, `"false"` for one its content outgrew),
-`linethickness="0"` on a fraction stacked with no rule. Text is escaped as XML 1.0
-escapes it (§2.4). A formula the structure states is written as its elements
-state it: each with its attributes in the MathML namespace, its text what the
-page draws of it or its `/ActualText`; an element of another namespace is an
-`mrow` of what it holds, and one that other pages draw all of is left to them.
+`accent` and `accentunder` on what a mark is of, `movablelimits="false"` on an
+operator whose limits stand over it and under it where the formula is not
+displayed (MathML Core 3.4.4), `linethickness="0"` on a fraction stacked with no
+rule. Text is escaped as XML 1.0 escapes it (§2.4). A formula the structure states
+is written as its elements state it: each with its attributes in the MathML
+namespace, its text what the page draws of it or its `/ActualText`; an element of
+another namespace is an `mrow` of what it holds, and one that other pages draw all
+of is left to them.
 
 `MathZone::latex()` writes the same tree as LaTeX, a mathematics-mode string,
 `\[ … \]` for a displayed zone and `\( … \)` for an inline one, by a mapping
@@ -284,9 +326,10 @@ that what the comparison forgives is:
   after another on one base are one `mmultiscripts`, those at one height with
   nothing between them at the other one script; limits that MathML moves beside
   their operator where the formula is not displayed are the scripts they are
-  drawn as (MathML Core 3.2.4.3 and 2.1.7); `-` in an `mo` is `−`; a letter
-  `mathvariant` styles is the character of that style, and an italic one, drawn as
-  a lone letter is, the plain letter;
+  drawn as (MathML Core 3.2.4.3 and 2.1.7), and of those set over and under one
+  base in several elements the nearest on each side are one element's; `-` in an
+  `mo` is `−`; a letter `mathvariant` styles is the character of that style, and an
+  italic one, drawn as a lone letter is, the plain letter;
 - **attributes**, but for `display="block"`, `linethickness` where it is nothing,
   `accent` and `accentunder` where they are true, `mathvariant="normal"` on a lone
   letter, and `stretchy` where it says other than the operator dictionary does and

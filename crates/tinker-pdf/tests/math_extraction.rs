@@ -244,9 +244,9 @@ const STACKED: [Formula; 22] = [
          <msub><mi>x</mi><mi>i</mi></msub>",
     ),
     formula(
-        "<mfrac><mrow><mi>∂</mi><mi>u</mi></mrow><mrow><mi>∂</mi><mi>t</mi></mrow></mfrac><mo>=</mo>\
-         <mi>k</mi><mfrac><mrow><msup><mi>∂</mi><mn>2</mn></msup><mi>u</mi></mrow>\
-         <mrow><mi>∂</mi><msup><mi>x</mi><mn>2</mn></msup></mrow></mfrac>",
+        "<mfrac><mrow><mo>∂</mo><mi>u</mi></mrow><mrow><mo>∂</mo><mi>t</mi></mrow></mfrac><mo>=</mo>\
+         <mi>k</mi><mfrac><mrow><msup><mo>∂</mo><mn>2</mn></msup><mi>u</mi></mrow>\
+         <mrow><mo>∂</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></mfrac>",
     ),
     formula(
         "<mo>∮</mo><mi>E</mi><mo>⋅</mo><mi>d</mi><mi>A</mi><mo>=</mo>\
@@ -461,6 +461,65 @@ fn nested_scripts() -> Vec<String> {
     nests
 }
 
+/// The ways a formula is stacked: in a fraction, either part; under a radical's
+/// bar and as its index; under a large operator's limits, a name's, and as one of
+/// them; under an arrow, a line and a brace, and over a brace with its label;
+/// between delimiters with a power; and as a script.
+const STACKS: [&str; 17] = [
+    "<mfrac>@#</mfrac>",
+    "<mfrac>#@</mfrac>",
+    "<msqrt>@</msqrt>",
+    "<mroot>@<mn>3</mn></mroot>",
+    "<mroot>#@</mroot>",
+    "<mrow><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi>\
+     </munderover>@</mrow>",
+    "<mrow><munder><mo>∑</mo>@</munder>#</mrow>",
+    "<mrow><munderover><mo>∏</mo><mi>k</mi>@</munderover>#</mrow>",
+    "<mrow><munder><mi>lim</mi><mrow><mi>z</mi><mo>→</mo><mn>0</mn></mrow></munder>@</mrow>",
+    "<mrow><msubsup><mo>∫</mo><mn>0</mn>@</msubsup>#</mrow>",
+    "<mover accent=\"true\">@<mo>→</mo></mover>",
+    "<mover accent=\"true\">@<mo>¯</mo></mover>",
+    "<mover>@<mo>⏞</mo></mover>",
+    "<munder><munder>@<mo>⏟</mo></munder><mi>n</mi></munder>",
+    "<msup><mrow><mo>(</mo>@<mo>)</mo></mrow><mn>2</mn></msup>",
+    "<msup><mi>u</mi>@</msup>",
+    "<msub><mi>v</mi>@</msub>",
+];
+
+/// Every `stride`th way so many [`STACKS`] nest, each in the next, displayed and
+/// in a sentence. What stands round them is taken in turn from what formulas
+/// hold there.
+fn nested_stacks(levels: u32, stride: usize) -> Vec<String> {
+    const LEAVES: [&str; 7] = [
+        "<mi>x</mi>",
+        "<mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow>",
+        "<mn>12</mn>",
+        "<msup><mi>t</mi><mn>2</mn></msup>",
+        "<mrow><mn>2</mn><mi>k</mi></mrow>",
+        "<mi>W</mi>",
+        "<msub><mi>y</mi><mi>j</mi></msub>",
+    ];
+    let mut leaves = 0;
+    let mut leaf = || {
+        leaves += 1;
+        LEAVES[3 * leaves % LEAVES.len()]
+    };
+    let mut nests = Vec::new();
+    for at in (0..STACKS.len().pow(levels)).step_by(stride) {
+        let mut inner = leaf().to_owned();
+        for level in (0..levels).rev() {
+            let stack = STACKS[at / STACKS.len().pow(level) % STACKS.len()];
+            // The leaf beside it is drawn from the others only where there is one.
+            let beside = if stack.contains('#') { leaf() } else { "" };
+            inner = stack.replace('#', beside).replace('@', &inner);
+        }
+        for display in [" display=\"block\"", ""] {
+            nests.push(format!("<math{display}>{inner}<mo>≤</mo><mi>y</mi></math>"));
+        }
+    }
+    nests
+}
+
 /// A document laid out from `body`, its formulas set in the committed
 /// mathematics face where `face` is one and in the faces of the build where
 /// it is not.
@@ -655,11 +714,16 @@ fn assert_read_back(face: Option<&MathFace>, sources: &[String]) {
     assert_eq!((inferred, stated), (sources.len(), sources.len()));
 }
 
-/// Whether a formula holds what the standard faces cannot draw, or nothing that
-/// says it is one where they draw it.
+/// Whether a formula holds what the standard faces cannot draw.
+fn is_undrawn_without_a_face(mathml: &str) -> bool {
+    mathml.contains(['ℝ', '𝔽', '⏞', '⏟'])
+}
+
+/// The same, or nothing that says it is one where they draw it.
 fn is_lost_without_a_face(formula: &Formula) -> bool {
-    let has = |any: fn(char) -> bool| formula.mathml.chars().any(any);
-    has(|c| matches!(c, 'ℝ' | '𝔽')) || !has(|c| matches!(c, '\u{2190}'..='\u{22FF}'))
+    let tells = |c| matches!(c, '\u{2190}'..='\u{22FF}');
+    is_undrawn_without_a_face(formula.mathml)
+        || !(formula.mathml.contains(tells) || formula.mathml.contains("<msqrt>"))
 }
 
 /// The glyphs of the Symbol face the drawn pages show, by their names in the
@@ -798,6 +862,34 @@ fn scripts_read_back_to_their_mathml() {
     }
 }
 
+/// FT-34.4's exit: every formula of fractions, radicals, large operators and
+/// what stands over and under others, and every way two of those nest, reads
+/// back to its MathML, and so do those three deep that are taken in turn.
+#[test]
+fn fractions_radicals_and_operators_read_back() {
+    let face = MathFace::committed();
+    for display in [true, false] {
+        let written = |formula: &Formula| math(formula, display);
+        assert_read_back(
+            Some(&face),
+            &STACKED.iter().map(written).collect::<Vec<_>>(),
+        );
+        let plain = STACKED
+            .iter()
+            .filter(|formula| !is_lost_without_a_face(formula));
+        assert_read_back(None, &plain.map(written).collect::<Vec<_>>());
+    }
+    let mut nests = nested_stacks(2, 1);
+    nests.extend(nested_stacks(3, 41));
+    for nested in nests.chunks(72) {
+        assert_read_back(Some(&face), nested);
+    }
+    nests.retain(|nested| !is_undrawn_without_a_face(nested));
+    for nested in nests.chunks(72) {
+        assert_read_back(None, nested);
+    }
+}
+
 /// Scripts at the sizes and the heights TeX gives them (seven tenths of their
 /// base and then half, raised by 3.63 to 4.13 and lowered by 1.5 to 2.47 at ten
 /// points) read as well: nothing the reader takes from a page is this engine's
@@ -855,6 +947,70 @@ fn scripts_another_writer_places_are_read() {
          </mrow><mi>q</mi></msup><mo>≤</mo>\
          <msub><mi>U</mi><msub><mi>e</mi><mrow><mi>j</mi><mi>i</mi></mrow></msub></msub>\
          <mn>3</mn></math>"
+    );
+}
+
+/// A formula of fractions, a radical, a sum, a line and an accent where TeX puts
+/// them at ten points reads as well: a displayed numerator raised by 6.77 and its
+/// denominator lowered by 6.86, those of a fraction in the text by 3.94 and 3.45,
+/// their bar four tenths thick on an axis of 2.5; limits 1.94 over their sum and
+/// 1.67 under it; and a line 1.2 clear of what it is drawn over.
+#[test]
+fn stacks_another_writer_places_are_read() {
+    // Each run of a face at a size, where it starts and where its line stands.
+    let runs: [(&str, f64, f64, f64, &str); 23] = [
+        ("I", 10.0, 0.0, 0.0, "x"),
+        ("S", 10.0, 7.22, 0.0, "\""),
+        ("I", 10.0, 16.69, 6.77, "a"),
+        ("R", 10.0, 23.91, 6.77, "+"),
+        ("S", 10.0, 31.77, 6.77, "$"),
+        ("I", 10.0, 37.26, 6.77, "b"),
+        ("R", 10.0, 24.48, -6.86, "2"),
+        ("I", 10.0, 29.48, -6.86, "n"),
+        ("R", 10.0, 45.68, 0.0, "+"),
+        ("R", 7.0, 54.74, 3.94, "1"),
+        ("R", 7.0, 54.74, -3.45, "2"),
+        ("S", 14.0, 61.11, -2.01, "#"),
+        ("I", 7.0, 64.35, 10.52, "n"),
+        ("I", 7.0, 61.4, -9.92, "i"),
+        ("R", 7.0, 63.35, -9.92, "="),
+        ("R", 7.0, 67.3, -9.92, "1"),
+        ("I", 10.0, 72.76, 0.0, "x"),
+        ("I", 10.0, 77.2, 0.0, "y"),
+        ("S", 10.0, 84.42, 0.0, "!"),
+        ("I", 10.0, 94.33, 0.0, "U"),
+        ("I", 10.0, 101.55, 0.0, "y"),
+        ("R", 10.0, 102.36, 0.0, "\\210"),
+        ("R", 10.0, 105.99, 0.0, "."),
+    ];
+    // The bars, each from and to where along the line and how far over it.
+    let bars = [
+        (16.69, 42.26, 2.5),
+        (37.26, 42.26, 15.74),
+        (54.74, 58.24, 2.5),
+        (72.76, 81.64, 5.81),
+    ];
+    let mut content = String::from("BT ");
+    for (font, size, x, y, text) in runs {
+        let (x, y) = (x + 100.0, y + 500.0);
+        content += &format!("/{font} {size} Tf 1 0 0 1 {x} {y} Tm ({text}) Tj ");
+    }
+    content += "ET ";
+    for (from, to, over) in bars {
+        let (x, y) = (from + 100.0, over + 500.0 - 0.2);
+        content += &format!("{x} {y} {} 0.4 re f ", to - from);
+    }
+    let zones = hidden(&drawn(&content), 0);
+    assert_eq!(zones.len(), 1);
+    let tree = zones[0].mathml().expect("a tree");
+    assert_eq!(
+        canonical(&tree).expect("well formed"),
+        "<math display=\"block\"><mi>x</mi><mo>≤</mo>\
+         <mfrac><mrow><mi>a</mi><mo>+</mo><msqrt><mi>b</mi></msqrt></mrow>\
+         <mrow><mn>2</mn><mi>n</mi></mrow></mfrac><mo>+</mo><mfrac><mn>1</mn><mn>2</mn></mfrac>\
+         <munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>\
+         <mover accent=\"true\"><mrow><mi>x</mi><mi>y</mi></mrow><mo>¯</mo></mover><mo>∈</mo>\
+         <mi>U</mi><mover accent=\"true\"><mi>y</mi><mo>ˆ</mo></mover><mo>.</mo></math>"
     );
 }
 
@@ -989,10 +1145,12 @@ fn file(objects: &[Vec<u8>]) -> Document {
 }
 
 /// A file of the committed face, whole, as `/M`, with `content` on a page and
-/// Times-Roman as `/R`: a subset this engine writes has no `MATH` table.
+/// Times-Roman as `/R`: a subset this engine writes has no `MATH` table. The code
+/// `(!)` is an arrow in it, and what Symbol lengthens one with in `/S`.
 fn whole_face(content: &str) -> Document {
     let face = MathFace::committed();
     let width = |code: u8| match char::from(code) {
+        '!' => face.glyph('\u{2192}').advance,
         c if content.contains(c) => face.glyph(c).advance,
         _ => 0.0,
     };
@@ -1001,14 +1159,15 @@ fn whole_face(content: &str) -> Document {
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R \
-          /Resources << /Font << /R 5 0 R /M 6 0 R >> >> >>"
+          /Resources << /Font << /R 5 0 R /M 6 0 R /S 9 0 R >> >> >>"
             .to_vec(),
         stream("", content.as_bytes()),
         b"<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /Encoding /WinAnsiEncoding >>"
             .to_vec(),
         format!(
             "<< /Type /Font /Subtype /TrueType /BaseFont /Mathematics /FirstChar 32 /LastChar 126 \
-             /Widths [{}] /Encoding /WinAnsiEncoding /FontDescriptor 7 0 R >>",
+             /Widths [{}] /Encoding << /BaseEncoding /WinAnsiEncoding \
+             /Differences [33 /arrowright] >> /FontDescriptor 7 0 R >>",
             widths.join(" ")
         )
         .into_bytes(),
@@ -1016,6 +1175,9 @@ fn whole_face(content: &str) -> Document {
           /ItalicAngle 0 /Ascent 900 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 8 0 R >>"
             .to_vec(),
         stream(&format!("/Length1 {}", face.sfnt.len()), &face.sfnt),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Symbol \
+          /Encoding << /Differences [33 /arrowhorizex] >> >>"
+            .to_vec(),
     ])
 }
 
@@ -1039,6 +1201,33 @@ fn a_face_with_a_mathematics_table_sets_formulas() {
     assert_eq!(read_in(&both), ["x=1+2"]);
     let words = line("M", 700, "a page of words and x = 1 + 2");
     assert_eq!(read_in(&words), Vec::<String>::new());
+}
+
+/// An arrow drawn in parts of two faces, one the file embeds and a standard one
+/// that it names alone, is one over the letters it is as long as.
+#[test]
+fn an_arrow_two_faces_draw_is_one_over_its_letters() {
+    let show = |font: &str, size: f64, x: f64, y: f64, text: &str| {
+        format!("BT /{font} {size} Tf 1 0 0 1 {x} {y} Tm ({text}) Tj ET ")
+    };
+    let face = MathFace::committed();
+    let row = "A + B";
+    let advances = row.chars().map(|c| face.glyph(c).advance * 0.012);
+    let part = advances.sum::<f64>() / 2.0;
+    let content = show("M", 12.0, 100.0, 700.0, row)
+        + "/Span << /ActualText <FEFF2192> >> BDC "
+        + &show("S", part, 100.0, 706.0, "!")
+        + &show("M", part, 100.0 + part, 706.0, "!")
+        + "EMC";
+    let document = whole_face(&content);
+    let trees: Vec<Option<String>> = hidden(&document, 0)
+        .iter()
+        .map(|zone| zone.mathml().and_then(|tree| canonical(&tree)))
+        .collect();
+    let expected = "<math display=\"block\"><mover accent=\"true\"><mrow>\
+                    <mi mathvariant=\"normal\">A</mi><mo>+</mo><mi mathvariant=\"normal\">B</mi></mrow>\
+                    <mo>→</mo></mover></math>";
+    assert_eq!(trees, [Some(expected.to_owned())]);
 }
 
 /// A formula the structure tree states is answered from it, in the page's

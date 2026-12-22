@@ -2834,10 +2834,13 @@ attributes and either text or children from its `math` down, and
 `MathZone::mathml()` the same as markup. A stated formula's is what its elements
 state. An inferred one's is built from the glyphs' sizes and places: its tokens,
 each letter in the style of its face; the scripts that hang on them, after a base
-or before it, one over the other, and scripts of scripts; and what a delimiter and
-its partner enclose. A formula that holds a bar, a radical, a limit or an accent,
-or more than one row, has no `tree`. `math::canonical` writes MathML in a form that
-is the same for two formulas drawn alike, and names what it leaves out to do so.
+or before it, one over the other, and scripts of scripts; what a delimiter and
+its partner enclose; fractions, and radicals with their index; the limits over and
+under a large operator, a function's name or anything else; and the marks, arrows,
+braces and lines over a letter or a row and under it. Each of them nests in any
+other. A formula of more than one row, as a matrix has, has no `tree`.
+`math::canonical` writes MathML in a form that is the same for two formulas drawn
+alike, and names what it leaves out to do so.
 
 An inferred zone starts at a character only mathematics is written with — a letter
 of the Mathematical Alphanumeric Symbols, a character with Unicode's `Math`
@@ -2859,10 +2862,12 @@ structure hidden as the characters of its own element and no other, and reads
 none on a page of prose, of footnote marks, of measures and of `x = 1 + 2`.
 `scripts_read_back_to_their_mathml` holds the tree of each, and of every way
 scripts nest three deep, to the MathML it was laid out from, with a mathematics
-face and in the standard ones. Beside them, scripts at TeX's sizes and heights, a
-formula turned a quarter, delimiters stacked of a symbol face's parts, formulas in
-the cells of a ruled table, a face with a `MATH` table that draws plain letters, a
-tagged page answered from its tree and a formula two pages draw.
+face and in the standard ones, and `fractions_radicals_and_operators_read_back`
+that of every way two of seventeen stacks nest, and of some three deep. Beside
+them, scripts and stacks at TeX's sizes and heights, a formula turned a quarter,
+delimiters stacked of a symbol face's parts, an arrow drawn in parts of two faces,
+formulas in the cells of a ruled table, a face with a `MATH` table that draws plain
+letters, a tagged page answered from its tree and a formula two pages draw.
 
 ### The structured-text model
 

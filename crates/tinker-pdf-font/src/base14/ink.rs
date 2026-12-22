@@ -4,9 +4,10 @@
 //! A standard face has no program in a build that carries no stand-in for it,
 //! so a caller that places by a glyph's ink, as a formula does, has these. They
 //! are the published numbers, whole, for every character `WinAnsiEncoding` can
-//! address and every glyph of Symbol; `THIRDPARTY.md` records the files. The
-//! two obliques' boxes are the upright faces' to the unit in height, and the
-//! four Couriers are measured as the first, which is how their advances are.
+//! address, the marks only `StandardEncoding` has and every glyph of Symbol;
+//! `THIRDPARTY.md` records the files. The two obliques' boxes are the upright
+//! faces' to the unit in height, and the four Couriers are measured as the
+//! first, which is how their advances are.
 
 use super::Standard14;
 use crate::encoding::{base_char, BaseEncoding, BuiltInEncoding};
@@ -27,30 +28,43 @@ pub struct StandardGlyph {
 /// from 32 on; noughts at a code the encoding gives nothing.
 type Row = (u16, i16, i16);
 
+/// The marks `StandardEncoding` has and `WinAnsiEncoding` has not (D.2): the
+/// caron, the breve, the dot, the ring, the ogonek and the double acute.
+const MARKS: [char; 6] = [
+    '\u{02C7}', '\u{02D8}', '\u{02D9}', '\u{02DA}', '\u{02DB}', '\u{02DD}',
+];
+
 impl Standard14 {
-    /// The glyph the face has for `c`: a text face's by `WinAnsiEncoding`, and
-    /// Symbol's by [`BuiltInEncoding::name_for`]. `None` where it has none,
-    /// and for ZapfDingbats.
+    /// The glyph the face has for `c`: a text face's by `WinAnsiEncoding`, or
+    /// one of the marks `StandardEncoding` has besides, and Symbol's by
+    /// [`BuiltInEncoding::name_for`]. `None` where it has none, and for
+    /// ZapfDingbats.
     #[must_use]
     pub fn glyph(self, c: char) -> Option<StandardGlyph> {
-        let table = match self {
-            Standard14::Helvetica => &HELVETICA,
-            Standard14::HelveticaBold => &HELVETICA_BOLD,
-            Standard14::TimesRoman => &TIMES_ROMAN,
-            Standard14::TimesBold => &TIMES_BOLD,
-            Standard14::TimesItalic => &TIMES_ITALIC,
-            Standard14::TimesBoldItalic => &TIMES_BOLD_ITALIC,
-            Standard14::Courier => &COURIER,
+        let (table, marks) = match self {
+            Standard14::Helvetica => (&HELVETICA, &HELVETICA_MARKS),
+            Standard14::HelveticaBold => (&HELVETICA_BOLD, &HELVETICA_BOLD_MARKS),
+            Standard14::TimesRoman => (&TIMES_ROMAN, &TIMES_ROMAN_MARKS),
+            Standard14::TimesBold => (&TIMES_BOLD, &TIMES_BOLD_MARKS),
+            Standard14::TimesItalic => (&TIMES_ITALIC, &TIMES_ITALIC_MARKS),
+            Standard14::TimesBoldItalic => (&TIMES_BOLD_ITALIC, &TIMES_BOLD_ITALIC_MARKS),
+            Standard14::Courier => (&COURIER, &COURIER_MARKS),
             Standard14::Symbol => return self.symbol(c),
             Standard14::ZapfDingbats => return None,
         };
-        // Its own code below 0x80 and from 0xA0 on, and in between the code
-        // the encoding's table gives it.
-        let code = match u32::from(c) {
-            code @ (0x20..=0x7F | 0xA0..=0xFF) => u8::try_from(code).ok()?,
-            _ => (0x80..=0x9F).find(|code| base_char(BaseEncoding::WinAnsi, *code) == Some(c))?,
+        let &(advance, ascent, descent) = match MARKS.iter().position(|mark| *mark == c) {
+            Some(mark) => marks.get(mark)?,
+            None => {
+                // Its own code below 0x80 and from 0xA0 on, and in between the
+                // code the encoding's table gives it.
+                let stands = |code: &u8| base_char(BaseEncoding::WinAnsi, *code) == Some(c);
+                let code = match u32::from(c) {
+                    code @ (0x20..=0x7F | 0xA0..=0xFF) => u8::try_from(code).ok()?,
+                    _ => (0x80..=0x9F).find(stands)?,
+                };
+                table.get(usize::from(code).checked_sub(32)?)?
+            }
         };
-        let &(advance, ascent, descent) = table.get(usize::from(code).checked_sub(32)?)?;
         (advance > 0).then_some(StandardGlyph {
             advance,
             ascent,
@@ -72,6 +86,43 @@ impl Standard14 {
         })
     }
 }
+
+/// [`MARKS`] in each face, from the files the tables below are read from.
+#[rustfmt::skip]
+static HELVETICA_MARKS: [Row; 6] = [
+    (333, 734, -593), (333, 731, -595), (333, 706, -604), (333, 756, -572),
+    (333, 0, 225), (333, 734, -593),
+];
+#[rustfmt::skip]
+static HELVETICA_BOLD_MARKS: [Row; 6] = [
+    (333, 750, -604), (333, 750, -604), (333, 729, -614), (333, 776, -568),
+    (333, 0, 228), (333, 750, -604),
+];
+#[rustfmt::skip]
+static TIMES_ROMAN_MARKS: [Row; 6] = [
+    (333, 674, -507), (333, 664, -507), (333, 681, -581), (333, 711, -512),
+    (333, 0, 165), (333, 678, -507),
+];
+#[rustfmt::skip]
+static TIMES_BOLD_MARKS: [Row; 6] = [
+    (333, 704, -528), (333, 691, -528), (333, 691, -536), (333, 740, -527),
+    (333, 24, 193), (333, 713, -528),
+];
+#[rustfmt::skip]
+static TIMES_ITALIC_MARKS: [Row; 6] = [
+    (333, 661, -492), (333, 650, -492), (333, 646, -548), (333, 691, -492),
+    (333, 40, 169), (333, 664, -494),
+];
+#[rustfmt::skip]
+static TIMES_BOLD_ITALIC_MARKS: [Row; 6] = [
+    (333, 690, -516), (333, 678, -516), (333, 684, -550), (333, 729, -516),
+    (333, 34, 183), (333, 697, -516),
+];
+#[rustfmt::skip]
+static COURIER_MARKS: [Row; 6] = [
+    (600, 669, -492), (600, 609, -501), (600, 640, -537), (600, 627, -463),
+    (600, 4, 172), (600, 672, -497),
+];
 
 /// `Helvetica.afm`.
 #[rustfmt::skip]
@@ -504,6 +555,16 @@ mod tests {
         assert!(Standard14::TimesRoman.glyph('\u{2026}').is_some());
         for c in ['\u{3B1}', '\u{81}', '\u{7F}', '\n'] {
             assert_eq!(Standard14::TimesRoman.glyph(c), None, "{c:?}");
+        }
+        // A mark only the other encoding has stands over a letter's height.
+        assert_eq!(ink(Standard14::TimesRoman, '\u{2D9}'), (681, -581));
+        for face in TEXT {
+            for c in MARKS {
+                let mark = face.glyph(c).expect("a mark");
+                let under = c == '\u{2DB}';
+                assert_eq!(mark.descent > 0, under, "{face:?} {c:?}");
+                assert_eq!(mark.ascent > 500, !under, "{face:?} {c:?}");
+            }
         }
         assert!(Standard14::Symbol.glyph('\u{239B}').is_some());
         assert_eq!(Standard14::ZapfDingbats.glyph('x'), None);

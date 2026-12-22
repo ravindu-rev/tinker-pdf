@@ -18,6 +18,7 @@ use tinker_pdf_layout::math::letters;
 use tinker_pdf_layout::math::operators::{entry, Form};
 use tinker_pdf_layout::unicode;
 
+use super::zones::accent_side;
 use crate::tables::TableRule;
 
 /// How far apart two baselines may be and still be one, in ems.
@@ -565,13 +566,25 @@ impl Writer<'_> {
         let mut ink = held.map_or(em, |quad| turn.rect(&quad));
         // A glyph's box as wide as its advance is no outline's: the page
         // embeds no face for it, and what a standard one of its name draws is
-        // known.
+        // known. Nor is the box round several side by side that is an em high,
+        // and each of them is as tall as the character they build, which one of
+        // them may be by itself, of a face the page has.
         let one = c.glyph.is_some() && (whole.is_none() || whole == own);
-        if one && (ink.x0, ink.x1) == (em.x0, em.x1) {
+        let level = whole.is_some() && (ink.height() - c.size).abs() <= 1e-3 * c.size;
+        let is_outline = |rect: &Rect| (rect.x0, rect.x1) != (em.x0, em.x1);
+        if (!one && level) || (one && !is_outline(&ink)) {
+            let own = own.filter(Quad::is_finite).map(|own| turn.rect(&own));
             if let Some(glyph) = self.standard(c) {
                 ink.y0 = baseline - f64::from(glyph.descent) / 1000.0 * c.size;
                 ink.y1 = baseline + f64::from(glyph.ascent) / 1000.0 * c.size;
+            } else if let Some(own) = own.filter(is_outline) {
+                (ink.y0, ink.y1) = (own.y0, own.y1);
             }
+        }
+        // One that several draw goes on to where the last of them ends.
+        let (mut from, mut to) = (em.x0, em.x1);
+        if !one {
+            (from, to) = (from.min(ink.x0), to.max(ink.x1));
         }
         // A character that is itself a small raised or lowered one is read as
         // the one it is, set as it is drawn.
@@ -584,7 +597,7 @@ impl Writer<'_> {
             What::Digits
         } else if text.chars().all(is_styled) {
             What::Styled
-        } else if text.chars().all(char::is_alphabetic) {
+        } else if text.chars().all(is_letter) {
             What::Letters
         } else {
             What::Other
@@ -596,8 +609,8 @@ impl Writer<'_> {
             evident: script.is_none() && c.text.chars().chain(text.chars()).any(is_evidence),
             built: !one,
             text,
-            from: em.x0,
-            to: em.x1,
+            from,
+            to,
             ink,
             baseline,
             size,
@@ -687,6 +700,13 @@ fn script(text: &str) -> Option<(char, f64)> {
     raised
         .map(|c| (c, RAISED))
         .or(lowered.map(|c| (c, LOWERED)))
+}
+
+/// Whether `c` is a letter of a writing system. Unicode counts some of the
+/// accents that stand by themselves as letters too, the circumflex and the caron
+/// among them.
+fn is_letter(c: char) -> bool {
+    c.is_alphabetic() && accent_side(c).is_none()
 }
 
 /// Whether `c` is a letter only mathematics is written with: one of the

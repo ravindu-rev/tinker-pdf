@@ -25,8 +25,9 @@
 //!
 //! A zone's [`MathZone::tree`] is the formula as Presentation MathML, and
 //! [`MathZone::mathml`] its markup. For an inferred zone it is what the glyphs'
-//! sizes and places say: tokens, the rows they stand on, the scripts that hang
-//! on them. [`canonical`] is the form in which such a reading is compared with
+//! sizes and places say: tokens, the rows they stand on, the scripts and the
+//! limits that hang on them, and the fractions, radicals and marks that stand
+//! about them. [`canonical`] is the form in which such a reading is compared with
 //! the markup a formula was written in.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,6 +44,7 @@ use crate::structure::{self, StructElement, StructKid};
 use crate::Page;
 
 mod element;
+mod frames;
 mod stated;
 mod tree;
 mod units;
@@ -116,8 +118,8 @@ pub struct MathZone {
     /// Where it comes from.
     pub source: MathSource,
     /// The formula as Presentation MathML: its `math` element. `None` where it
-    /// was refused, and for one inferred that holds a bar, a radical, a limit or
-    /// an accent, or more than one row.
+    /// was refused, and for one inferred that is more than one row, as a matrix
+    /// is, or that holds a bar no part of it explains.
     pub tree: Option<MathElement>,
     /// What reading it had to tolerate.
     pub warnings: Vec<MathWarning>,
