@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use super::DocumentEditor;
 use crate::dest::DestKind;
-use crate::name::Name;
-use crate::object::{Dict, ObjRef, Object};
+use crate::object::{Dict, Object};
 use crate::resolve::Resolve;
 use crate::trees;
 
@@ -63,7 +62,8 @@ impl DocumentEditor {
             _ => (None, Dict::new()),
         };
 
-        let mut entries = self.dests_entries(&names_dict, dests_key);
+        let old = names_dict.get(dests_key);
+        let mut entries = old.map_or(Vec::new(), |root| trees::name_tree_of(self, root));
         if entries.iter().any(|(key, _)| key.as_slice() == name) {
             return false;
         }
@@ -113,40 +113,12 @@ impl DocumentEditor {
             Some(Object::Dict(d)) => d.clone(),
             _ => Dict::default(),
         };
+        let entries = names.get(dests_key);
+        let entries = entries.map_or(Vec::new(), |root| trees::name_tree_of(self, root));
         crate::sort::map(
-            self.dests_entries(&names, dests_key)
+            entries
                 .into_iter()
                 .map(|(key, _)| (key, (0, DestKind::Fit))),
         )
-    }
-
-    /// Every entry of the `/Dests` tree under `names`, as this editor has it.
-    ///
-    /// The tree's root is almost always indirect, which is the shape the tree
-    /// reader takes; a root written inline in `/Names` has its own leaf pairs
-    /// read here and its kids walked by the reader, so no entry is lost to the
-    /// spelling.
-    fn dests_entries(&self, names: &Dict, dests_key: Name) -> Vec<(Vec<u8>, Object)> {
-        match names.get(dests_key) {
-            Some(Object::Ref(root)) => trees::name_tree_in(self, *root),
-            Some(Object::Dict(root)) => {
-                let mut out = Vec::new();
-                if let Some(pairs) = root.get_array(self.intern(b"Names")) {
-                    for pair in pairs.chunks_exact(2) {
-                        if let [Object::String(key), value] = pair {
-                            out.push((key.bytes.clone(), value.clone()));
-                        }
-                    }
-                }
-                if let Some(kids) = root.get_array(Name::KIDS) {
-                    let kids: Vec<ObjRef> = kids.iter().filter_map(Object::as_objref).collect();
-                    for kid in kids {
-                        out.extend(trees::name_tree_in(self, kid));
-                    }
-                }
-                out
-            }
-            _ => Vec::new(),
-        }
     }
 }

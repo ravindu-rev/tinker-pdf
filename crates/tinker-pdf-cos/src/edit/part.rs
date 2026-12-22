@@ -341,7 +341,7 @@ impl DocumentEditor {
         }
 
         let mut elements = BTreeSet::new();
-        for (key, value) in trees::number_tree_at(self, tree) {
+        for (key, value) in trees::number_tree_of(self, tree) {
             if !keys.contains(&key) {
                 continue;
             }

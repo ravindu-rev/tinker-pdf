@@ -489,35 +489,39 @@ fn unclaimed_content_is_counted_and_never_appended() {
 /// The parent tree claims three content items for the page; the tree names
 /// two. A build that trusted the parent tree would report a paragraph nobody
 /// wrote, and one that read neither would report nothing at all — so the
-/// warning has to carry the numbers, not just the fact.
+/// warning has to carry the numbers, not just the fact. The tree's root is read
+/// where it is written in place as where it is an object of its own.
 #[test]
 fn a_parent_tree_disagreement_is_a_warning_and_the_walk_wins() {
     let content = format!("{}{}", marked(0, 40, "one"), marked(1, 20, "two"));
-    let page = page(build(
-        "",
-        "/K 10 0 R /ParentTree 20 0 R",
-        &content,
-        "10 0 obj\n<< /S /Document /Pg 3 0 R /K [11 0 R 12 0 R] >>\nendobj\n\
-         11 0 obj\n<< /S /P /Pg 3 0 R /K [0] >>\nendobj\n\
-         12 0 obj\n<< /S /P /Pg 3 0 R /K [1] >>\nendobj\n\
-         20 0 obj\n<< /Nums [0 [11 0 R 12 0 R 13 0 R]] >>\nendobj\n\
-         13 0 obj\n<< /S /P /Pg 3 0 R /K [2] >>\nendobj\n",
-    ));
+    for root in ["20 0 R", "<< /Nums [0 [11 0 R 12 0 R 13 0 R]] >>"] {
+        let page = page(build(
+            "",
+            &format!("/K 10 0 R /ParentTree {root}"),
+            &content,
+            "10 0 obj\n<< /S /Document /Pg 3 0 R /K [11 0 R 12 0 R] >>\nendobj\n\
+             11 0 obj\n<< /S /P /Pg 3 0 R /K [0] >>\nendobj\n\
+             12 0 obj\n<< /S /P /Pg 3 0 R /K [1] >>\nendobj\n\
+             20 0 obj\n<< /Nums [0 [11 0 R 12 0 R 13 0 R]] >>\nendobj\n\
+             13 0 obj\n<< /S /P /Pg 3 0 R /K [2] >>\nendobj\n",
+        ));
 
-    let structured = page.structured_text().expect("a structure tree");
-    assert_eq!(
-        structured.plain_text(),
-        "one\ntwo\n",
-        "the /K walk decided what the page says"
-    );
-    assert_eq!(
-        structured.warnings,
-        vec![StructureWarning::ParentTreeDisagreement {
-            page: 0,
-            walk: 2,
-            parent_tree: 3,
-        }],
-    );
+        let structured = page.structured_text().expect("a structure tree");
+        assert_eq!(
+            structured.plain_text(),
+            "one\ntwo\n",
+            "the /K walk decided what the page says"
+        );
+        assert_eq!(
+            structured.warnings,
+            vec![StructureWarning::ParentTreeDisagreement {
+                page: 0,
+                walk: 2,
+                parent_tree: 3,
+            }],
+            "{root}"
+        );
+    }
 }
 
 /// And a `/ParentTree` that agrees says nothing, which is what makes the

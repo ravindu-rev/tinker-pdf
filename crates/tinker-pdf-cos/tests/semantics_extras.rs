@@ -4,7 +4,9 @@
 //! content a document plainly carries; XMP holds the identity and rights that
 //! `/Info` does not. None of the three was reachable.
 
-use tinker_pdf_cos::{attachments, name_tree_lookup, xmp_metadata, CosDocument, ObjRef};
+use tinker_pdf_cos::{
+    attachments, form, name_tree_lookup, outline, xmp_metadata, CosDocument, ObjRef, Resolver,
+};
 
 /// A document whose `/Dests` name tree has two levels and real `/Limits`, one
 /// attachment, and an XMP stream.
@@ -112,6 +114,64 @@ fn an_attachment_hands_over_its_stream_to_read() {
         String::from_utf8_lossy(&bytes).contains("a,b,c"),
         "the caller can read the attachment itself"
     );
+}
+
+/// A table a document looks its names or its pages up in is read where its
+/// root is written in place as it is where the root is an object of its own: no
+/// entry of the catalog or of `/Names` that is a tree asks for a reference
+/// (Tables 28 and 31).
+#[test]
+fn a_table_written_in_place_is_read() {
+    let page = "3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n\
+                4 0 obj\n<< /S /JavaScript /JS (go\\(\\)) >>\nendobj\n\
+                5 0 obj\n<< /Type /Filespec /F (a.txt) >>\nendobj\n";
+    let tables = [
+        ("labels", "<< /Nums [0 << /S /r /St 4 >>] >>"),
+        ("tree", "<< /Names [(in the tree) [3 0 R /Fit]] >>"),
+        ("scripts", "<< /Names [(all) 4 0 R] >>"),
+        ("files", "<< /Names [(a) 5 0 R] >>"),
+        ("dictionary", "<< /in#20the#20dictionary [3 0 R /Fit] >>"),
+    ];
+    let written = |own: bool| {
+        let mut objects = String::from(page);
+        let mut at = |name: &str| {
+            let table = tables.iter().zip(6..).find(|((of, _), _)| *of == name);
+            let ((_, table), number) = table.expect("a table of the test's");
+            if !own {
+                return table.to_string();
+            }
+            objects.push_str(&format!("{number} 0 obj\n{table}\nendobj\n"));
+            format!("{number} 0 R")
+        };
+        let catalog = format!(
+            "<< /Type /Catalog /Pages 2 0 R /PageLabels {} /Dests {} \
+             /Names << /Dests {} /JavaScript {} /EmbeddedFiles {} >> >>",
+            at("labels"),
+            at("dictionary"),
+            at("tree"),
+            at("scripts"),
+            at("files")
+        );
+        let bytes = format!(
+            "%PDF-1.7\n1 0 obj\n{catalog}\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n{objects}\
+             trailer\n<< /Size 11 /Root 1 0 R >>\n%%EOF\n"
+        );
+        CosDocument::open(bytes.as_bytes()).expect("it opens")
+    };
+    for own in [true, false] {
+        let doc = written(own);
+        assert_eq!(outline::page_labels(&doc, 1), ["iv"], "own: {own}");
+        let resolver = Resolver::new(&doc);
+        for name in [&b"in the tree"[..], b"in the dictionary"] {
+            assert!(resolver.resolve_named(name).is_some(), "own: {own}");
+        }
+        let files: Vec<String> = attachments(&doc).into_iter().map(|a| a.name).collect();
+        assert_eq!(files, ["a"], "own: {own}");
+        let scripts = form::document_scripts(&doc);
+        let scripts: Vec<&str> = scripts.iter().map(|script| script.name.as_str()).collect();
+        assert_eq!(scripts, ["all"], "own: {own}");
+    }
 }
 
 #[test]

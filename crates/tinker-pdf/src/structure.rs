@@ -29,10 +29,8 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
 use tinker_pdf_content::{PlainText, PlainTextOptions, TextChar, TextPage, TextPosition};
-use tinker_pdf_cos::{
-    limits, number_tree, number_tree_lookup, CosDocument, Dict, Name, ObjRef, Object,
-    PDF_1_7_NAMESPACE,
-};
+use tinker_pdf_cos::trees::{number_tree_lookup_of, number_tree_of};
+use tinker_pdf_cos::{limits, CosDocument, Dict, Name, ObjRef, Object, PDF_1_7_NAMESPACE};
 
 use crate::copies::{decodes_to_nothing, value, Copies};
 use tinker_pdf_shape::bidi::BaseDirection;
@@ -1089,7 +1087,7 @@ pub(crate) fn declarations(
     let Some(root) = root.as_dict() else {
         return out;
     };
-    let Some(parent_tree) = root.get_ref(doc.intern(b"ParentTree")) else {
+    let Some(parent_tree) = root.get(doc.intern(b"ParentTree")) else {
         return out;
     };
     let class_map = doc.resolve_key(root, doc.intern(b"ClassMap"));
@@ -1118,7 +1116,7 @@ pub(crate) fn declarations(
                     (None, None) => return None,
                 };
                 let key = doc.resolve_key(dict, struct_parents).as_int()?;
-                number_tree_lookup(doc, parent_tree, key).map(Arc::new)
+                number_tree_lookup_of(doc, parent_tree, key).map(Arc::new)
             });
             stream = Some((at, entry));
         }
@@ -1380,10 +1378,10 @@ fn read_parent_tree(
     }
 
     let mut counts = BTreeMap::new();
-    let Some(reference) = root.get_ref(doc.intern(b"ParentTree")) else {
+    let Some(parent_tree) = root.get(doc.intern(b"ParentTree")) else {
         return (keys, counts);
     };
-    for (key, value) in number_tree(doc, reference) {
+    for (key, value) in number_tree_of(doc, parent_tree) {
         // 14.7.4.4: a page's entry is an array indexed by `/MCID` whose holes
         // are null; an object's entry is a single element. Only the first
         // shape says anything about a count.
@@ -1407,10 +1405,9 @@ struct Walk<'a> {
     doc: &'a CosDocument,
     pages: &'a BTreeMap<ObjRef, u32>,
     role_map: &'a BTreeMap<Vec<u8>, Vec<u8>>,
-    /// Object numbers on the path from the root, in the discipline `trees.rs`
-    /// uses: inserted on entry and removed on exit, so a subtree named twice
-    /// from different places is read twice and a subtree containing itself is
-    /// cut.
+    /// Object numbers on the path from the root: inserted on entry and removed
+    /// on exit, so a subtree named twice from different places is read twice
+    /// and a subtree containing itself is cut.
     path: HashSet<u32>,
     /// Elements left before the walk stops.
     budget: usize,

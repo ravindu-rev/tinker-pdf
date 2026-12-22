@@ -719,12 +719,12 @@ pub fn document_scripts_within(
     let Some(names) = names.as_dict() else {
         return Vec::new();
     };
-    let Some(root) = names.get_ref(doc.intern(b"JavaScript")) else {
+    let Some(root) = names.get(doc.intern(b"JavaScript")) else {
         return Vec::new();
     };
 
     let mut out = Vec::new();
-    for (name, value) in crate::trees::name_tree(doc, root) {
+    for (name, value) in crate::trees::name_tree_of(doc, root) {
         let resolved = doc.resolve(&value);
         let Some(action) = resolved.as_dict() else {
             continue;

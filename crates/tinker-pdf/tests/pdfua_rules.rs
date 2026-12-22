@@ -1397,6 +1397,10 @@ fn an_embedded_file_specification_carries_what_its_part_asks() {
         )
     );
     with_attachment("1", no_desc).clean();
+    // The tree's root written where the tree belongs, and not as an object.
+    let mut in_place = with_attachment("2", no_desc);
+    in_place.catalog = "/Names << /EmbeddedFiles << /Names [(a.txt) 27 0 R] >> >>".to_string();
+    assert_eq!(in_place.one_finding().0, "8.14");
 }
 
 /// UA-1 7.20-1: "A conforming file shall not contain any reference XObjects".

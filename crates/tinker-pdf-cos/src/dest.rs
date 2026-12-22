@@ -269,15 +269,14 @@ impl<'d> Resolver<'d> {
         // `/Names`, which is how this crate's own builder writes one, resolved
         // no name at all.
         let names = self.doc.resolve_key(&catalog, self.names);
-        if let Some(tree) = names.as_dict().and_then(|d| d.get_ref(self.dests)) {
+        if let Some(tree) = names.as_dict().and_then(|d| d.get(self.dests)) {
             if let Some(found) = crate::trees::lookup_name(self.doc, tree, name) {
                 return self.dest_from_entry(&found);
             }
         }
 
         // Then the legacy dictionary, whose keys are names rather than strings.
-        let legacy = catalog.get_ref(self.dests)?;
-        let dict = self.doc.get(legacy).ok()?;
+        let dict = self.doc.resolve_key(&catalog, self.dests);
         let key = self.doc.intern(name);
         let entry = dict.as_dict()?.get(key)?.clone();
         self.dest_from_entry(&entry)

@@ -6,6 +6,11 @@
 //! costs one pass and removes a whole class of "the destination exists but
 //! cannot be found" bug.
 //!
+//! Where the parts of a tree stand is the producer's to choose. Its root is an
+//! object of its own or written in place, since no table that names a tree asks
+//! for a reference to one, and a node's arrays and what is in them are direct
+//! or behind references (7.3.10). It is read the same either way.
+//!
 //! The writers are here too, beside the readers they must satisfy:
 //! [`write_name_tree`] and [`write_number_tree`] sort, split into leaves under
 //! `/Kids` with `/Limits`, and refuse what the readers above would truncate.
@@ -16,7 +21,7 @@ use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::resolve::Resolve;
 use crate::warn::WarningKind;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Collects every entry of a name tree rooted at `root` (7.9.6).
@@ -32,27 +37,15 @@ pub fn name_tree(doc: &CosDocument, root: ObjRef) -> Vec<(Vec<u8>, Object)> {
 /// has written or changed and not yet saved.
 #[must_use]
 pub fn name_tree_in<R: Resolve + ?Sized>(doc: &R, root: ObjRef) -> Vec<(Vec<u8>, Object)> {
-    let mut out = Vec::new();
-    let mut visited = HashSet::new();
-    walk(doc, root, 0, &mut visited, &mut out, Key::Names);
-    out.into_iter()
-        .filter_map(|(k, v)| match k {
-            KeyValue::Bytes(b) => Some((b, v)),
-            KeyValue::Number(_) => None,
-        })
-        .collect()
+    name_tree_of(doc, &Object::Ref(root))
 }
 
-/// [`name_tree_in`] for a root written **directly** where the tree belongs,
-/// as a dictionary rather than a reference to one: a producer that wrote the
-/// root in place still wrote a tree, and an editor adding to it must carry
-/// what it holds.
+/// [`name_tree_in`] for the value that stands where the tree belongs: a
+/// reference to its root, or the root itself.
 #[must_use]
-pub(crate) fn name_tree_at<R: Resolve + ?Sized>(doc: &R, root: &Dict) -> Vec<(Vec<u8>, Object)> {
-    let mut out = Vec::new();
-    let mut visited = HashSet::new();
-    walk_node(doc, root, 0, &mut visited, &mut out, Key::Names);
-    out.into_iter()
+pub fn name_tree_of<R: Resolve + ?Sized>(doc: &R, root: &Object) -> Vec<(Vec<u8>, Object)> {
+    read_whole(doc, root, Key::Names)
+        .into_iter()
         .filter_map(|(k, v)| match k {
             KeyValue::Bytes(b) => Some((b, v)),
             KeyValue::Number(_) => None,
@@ -164,12 +157,26 @@ fn within_limits<R: Resolve + ?Sized>(doc: &R, node: ObjRef, key: &[u8]) -> bool
 /// page's.
 #[must_use]
 pub fn number_tree_lookup(doc: &CosDocument, root: ObjRef, key: i64) -> Option<Object> {
+    number_tree_lookup_of(doc, &Object::Ref(root), key)
+}
+
+/// [`number_tree_lookup`] for the value that stands where the tree belongs, as
+/// [`name_tree_of`] takes it, through a [`Resolve`] view.
+#[must_use]
+pub fn number_tree_lookup_of<R: Resolve + ?Sized>(
+    doc: &R,
+    root: &Object,
+    key: i64,
+) -> Option<Object> {
     let mut visited = HashSet::new();
     let keys = NumberKeys {
         nums: doc.intern(b"Nums"),
         limits: doc.intern(b"Limits"),
     };
-    descend_numbers(doc, root, key, &keys, 0, &mut visited)
+    match root {
+        Object::Ref(root) => descend_numbers(doc, *root, key, &keys, 0, &mut visited),
+        root => number_under(doc, root.as_dict()?, key, &keys, 0, &mut visited),
+    }
 }
 
 /// The names [`number_tree_lookup`] reads at every node, interned once.
@@ -191,8 +198,18 @@ fn descend_numbers<R: Resolve + ?Sized>(
     }
 
     let object = doc.get(node).ok()?;
-    let dict = object.as_dict()?;
+    number_under(doc, object.as_dict()?, key, keys, depth, visited)
+}
 
+/// [`descend_numbers`] from a node in hand.
+fn number_under<R: Resolve + ?Sized>(
+    doc: &R,
+    dict: &Dict,
+    key: i64,
+    keys: &NumberKeys,
+    depth: u32,
+    visited: &mut HashSet<u32>,
+) -> Option<Object> {
     // A leaf: /Nums is a flat [key value key value] array. A root that is a
     // one-level tree may carry /Kids as well, so a miss here looks there.
     let mut held = None;
@@ -283,22 +300,14 @@ pub fn number_tree(doc: &CosDocument, root: ObjRef) -> Vec<(i64, Object)> {
 /// [`number_tree`] through a [`Resolve`] view.
 #[must_use]
 pub fn number_tree_in<R: Resolve + ?Sized>(doc: &R, root: ObjRef) -> Vec<(i64, Object)> {
-    number_tree_at(doc, &Object::Ref(root))
+    number_tree_of(doc, &Object::Ref(root))
 }
 
-/// [`number_tree_in`] for whatever a dictionary has as its number tree: a
-/// reference to the root, or the root itself, which a producer may write
-/// **directly** where the tree belongs.
+/// [`number_tree_in`] for the value that stands where the tree belongs, as
+/// [`name_tree_of`] takes it.
 #[must_use]
-pub(crate) fn number_tree_at<R: Resolve + ?Sized>(doc: &R, root: &Object) -> Vec<(i64, Object)> {
-    let mut out = Vec::new();
-    let mut visited = HashSet::new();
-    match root {
-        Object::Ref(root) => walk(doc, *root, 0, &mut visited, &mut out, Key::Nums),
-        Object::Dict(root) => walk_node(doc, root, 0, &mut visited, &mut out, Key::Nums),
-        _ => {}
-    }
-    let mut entries: Vec<(i64, Object)> = out
+pub fn number_tree_of<R: Resolve + ?Sized>(doc: &R, root: &Object) -> Vec<(i64, Object)> {
+    let mut entries: Vec<(i64, Object)> = read_whole(doc, root, Key::Nums)
         .into_iter()
         .filter_map(|(k, v)| match k {
             KeyValue::Number(n) => Some((n, v)),
@@ -322,81 +331,105 @@ enum KeyValue {
     Number(i64),
 }
 
-fn walk<R: Resolve + ?Sized>(
-    doc: &R,
-    node: ObjRef,
-    depth: u32,
-    visited: &mut HashSet<u32>,
-    out: &mut Vec<(KeyValue, Object)>,
-    kind: Key,
-) {
-    if depth > limits::MAX_NEST_DEPTH || out.len() >= limits::MAX_TREE_ENTRIES {
-        doc.warn(WarningKind::TreeTruncated);
-        return;
-    }
-    if !visited.insert(node.num) {
-        doc.warn(WarningKind::TreeCycle);
-        return;
-    }
-
-    let Ok(object) = doc.get(node) else {
-        return;
+/// Every entry of the tree `root` is, or refers to, in the order its nodes
+/// have them.
+fn read_whole<R: Resolve + ?Sized>(doc: &R, root: &Object, kind: Key) -> Vec<(KeyValue, Object)> {
+    let mut walk = Walk {
+        doc,
+        kind,
+        leaf: match kind {
+            Key::Names => doc.intern(b"Names"),
+            Key::Nums => doc.intern(b"Nums"),
+        },
+        met: HashMap::new(),
+        out: Vec::new(),
     };
-    if let Some(dict) = object.as_dict() {
-        walk_node(doc, dict, depth, visited, out, kind);
+    match root {
+        Object::Ref(root) => walk.follow(*root, 0),
+        root => {
+            if let Some(dict) = root.as_dict() {
+                walk.take(dict, 0);
+            }
+        }
     }
-
-    visited.remove(&node.num);
+    walk.out
 }
 
-/// One node's entries and its `/Kids`, once [`walk`] has resolved it — or a
-/// root that is no object of its own ([`name_tree_at`]).
-fn walk_node<R: Resolve + ?Sized>(
-    doc: &R,
-    dict: &Dict,
-    depth: u32,
-    visited: &mut HashSet<u32>,
-    out: &mut Vec<(KeyValue, Object)>,
+/// A tree being read whole, each of its nodes once: one that several name has
+/// given its entries the first time, and reading it for each of them would cost
+/// the product of the ways to it.
+struct Walk<'d, R: ?Sized> {
+    doc: &'d R,
     kind: Key,
-) {
-    // 7.9.6: an intermediate node has /Kids, a leaf has /Names or /Nums. A
-    // node may legally have both when it is the root of a one-level tree.
-    let leaf_key = match kind {
-        Key::Names => doc.intern(b"Names"),
-        Key::Nums => doc.intern(b"Nums"),
-    };
-    if let Some(pairs) = dict.get_array(leaf_key) {
-        let pairs: Vec<Object> = pairs.to_vec();
+    /// What a leaf keeps its entries under.
+    leaf: Name,
+    /// The nodes come to, each with whether the walk is still below it.
+    met: HashMap<u32, bool>,
+    out: Vec<(KeyValue, Object)>,
+}
+
+impl<R: Resolve + ?Sized> Walk<'_, R> {
+    /// Reads the node at `node`.
+    fn follow(&mut self, node: ObjRef, depth: u32) {
+        if depth > limits::MAX_NEST_DEPTH || self.out.len() >= limits::MAX_TREE_ENTRIES {
+            self.doc.warn(WarningKind::TreeTruncated);
+            return;
+        }
+        match self.met.get(&node.num) {
+            Some(true) => return self.doc.warn(WarningKind::TreeCycle),
+            Some(false) => return,
+            None => {}
+        }
+        let Ok(object) = self.doc.get(node) else {
+            return;
+        };
+        if let Some(dict) = object.as_dict() {
+            self.met.insert(node.num, true);
+            self.take(dict, depth);
+        }
+        self.met.insert(node.num, false);
+    }
+
+    /// Takes a node's entries and those of its `/Kids`.
+    ///
+    /// 7.9.6: an intermediate node has /Kids, a leaf has /Names or /Nums. A
+    /// node may legally have both when it is the root of a one-level tree.
+    fn take(&mut self, dict: &Dict, depth: u32) {
+        let mut held = None;
+        let pairs = array_in(self.doc, dict, self.leaf, &mut held).unwrap_or_default();
         for pair in pairs.chunks(2) {
             let (Some(key), Some(value)) = (pair.first(), pair.get(1)) else {
                 // An odd-length array: the last key has no value.
-                doc.warn(WarningKind::TreeOddEntries);
+                self.doc.warn(WarningKind::TreeOddEntries);
                 break;
             };
-            let key = match (kind, key) {
-                (Key::Names, Object::String(s)) => KeyValue::Bytes(s.bytes.clone()),
-                (Key::Nums, Object::Int(n)) => KeyValue::Number(*n),
-                _ => continue,
+            let key = match self.kind {
+                Key::Names => match key {
+                    Object::String(name) => Some(name.bytes.clone()),
+                    Object::Ref(_) => (self.doc.resolve(key).as_string()).map(|s| s.bytes.clone()),
+                    _ => None,
+                }
+                .map(KeyValue::Bytes),
+                Key::Nums => integer(self.doc, key).map(KeyValue::Number),
             };
-            out.push((key, value.clone()));
+            self.out.extend(key.map(|key| (key, value.clone())));
         }
-    }
 
-    if let Some(kids) = dict.get_array(Name::KIDS) {
-        let kids: Vec<ObjRef> = kids.iter().filter_map(Object::as_objref).collect();
-        for kid in kids {
-            walk(doc, kid, depth + 1, visited, out, kind);
+        let mut held = None;
+        let kids = array_in(self.doc, dict, Name::KIDS, &mut held).unwrap_or_default();
+        for kid in kids.iter().filter_map(Object::as_objref) {
+            self.follow(kid, depth + 1);
         }
     }
 }
 
-/// Looks one key up in a name tree.
+/// Looks one key up in the name tree `root` is, or refers to.
 ///
 /// Linear over the collected entries: a document has tens of destinations, not
 /// thousands, and building an index for one lookup costs more than it saves.
 #[must_use]
-pub fn lookup_name(doc: &CosDocument, root: ObjRef, key: &[u8]) -> Option<Object> {
-    name_tree(doc, root)
+pub fn lookup_name(doc: &CosDocument, root: &Object, key: &[u8]) -> Option<Object> {
+    name_tree_of(doc, root)
         .into_iter()
         .find(|(k, _)| k == key)
         .map(|(_, v)| v)
@@ -670,5 +703,99 @@ trailer\n<< /Size 18 /Root 1 0 R >>\n%%EOF\n";
         assert_eq!(found(40), Some(b"forty".to_vec()));
         assert_eq!(found(30), None, "held only past its node's limits");
         assert_eq!(found(5), None);
+        // The root in hand, as it stands where a producer wrote it in place.
+        let root = doc.get(ObjRef::new(10, 0)).expect("the root");
+        for key in [0, 4, 15, 40] {
+            assert!(number_tree_lookup_of(&doc, &root, key).is_some(), "{key}");
+        }
+    }
+
+    /// `objects`, numbered from three, after a catalog and an empty page tree.
+    fn opened(objects: &[String]) -> CosDocument {
+        let mut bytes = String::from(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n",
+        );
+        for (number, object) in (3..).zip(objects) {
+            bytes.push_str(&format!("{number} 0 obj\n{object}\nendobj\n"));
+        }
+        let size = objects.len() + 3;
+        bytes.push_str(&format!("trailer\n<< /Size {size} /Root 1 0 R >>\n%%EOF\n"));
+        CosDocument::open(bytes.as_bytes()).expect("it opens")
+    }
+
+    /// What is wrong with the trees read of `doc`.
+    fn told(doc: &CosDocument) -> Vec<WarningKind> {
+        let of_a_tree = [
+            WarningKind::TreeCycle,
+            WarningKind::TreeTruncated,
+            WarningKind::TreeOddEntries,
+        ];
+        let warnings = doc.warnings();
+        let kinds = warnings.iter().map(|warning| warning.kind);
+        kinds.filter(|kind| of_a_tree.contains(kind)).collect()
+    }
+
+    /// Every entry of a tree is read whatever of it stands behind a reference —
+    /// a node's array of entries, of kids, a key — and whether its root does.
+    #[test]
+    fn a_tree_is_read_wherever_its_parts_stand() {
+        let doc = opened(
+            &[
+                "<< /Kids 4 0 R >>",
+                "[5 0 R 6 0 R]",
+                "<< /Names 7 0 R >>",
+                "<< /Names [8 0 R 2 (c) 3] >>",
+                "[(a) 1]",
+                "(b)",
+                "<< /Kids 10 0 R >>",
+                "[11 0 R 12 0 R]",
+                "<< /Nums 13 0 R >>",
+                "<< /Nums [14 0 R 2 7 3] >>",
+                "[-1 1]",
+                "4",
+            ]
+            .map(String::from),
+        );
+        for (root, names) in [(3, true), (9, false)] {
+            let root = ObjRef::new(root, 0);
+            let written = doc.get(root).expect("the root");
+            for at in [&Object::Ref(root), &*written] {
+                if names {
+                    let entries = [(b"a", 1), (b"b", 2), (b"c", 3)];
+                    let entries = entries.map(|(key, value)| (key.to_vec(), Object::Int(value)));
+                    assert_eq!(name_tree_of(&doc, at), entries);
+                    assert_eq!(lookup_name(&doc, at, b"b"), Some(Object::Int(2)));
+                } else {
+                    let entries = [(-1, 1), (4, 2), (7, 3)];
+                    let entries = entries.map(|(key, value)| (key, Object::Int(value)));
+                    assert_eq!(number_tree_of(&doc, at), entries);
+                }
+            }
+        }
+        assert!(name_tree_of(&doc, &Object::Null).is_empty());
+        assert_eq!(told(&doc), []);
+    }
+
+    /// A node that several name is read once, and its entries are the tree's
+    /// once: sixty nodes that name the next one twice hold one entry at the end
+    /// of 2^60 ways to it. One that names a node above it ends there, and is
+    /// told of.
+    #[test]
+    fn a_node_that_several_name_is_read_once() {
+        let mut nodes: Vec<String> = (4..64)
+            .map(|next| format!("<< /Kids [{next} 0 R {next} 0 R] >>"))
+            .collect();
+        nodes.push("<< /Names [(only) 1] >>".to_string());
+        let doc = opened(&nodes);
+        let entry = [(b"only".to_vec(), Object::Int(1))];
+        assert_eq!(name_tree(&doc, ObjRef::new(3, 0)), entry);
+        assert_eq!(told(&doc), []);
+
+        nodes.push("<< /Kids [3 0 R 65 0 R 63 0 R] >>".to_string());
+        nodes.push("<< /Kids [64 0 R] >>".to_string());
+        let doc = opened(&nodes);
+        assert_eq!(name_tree(&doc, ObjRef::new(64, 0)), entry);
+        assert_eq!(told(&doc), [WarningKind::TreeCycle]);
     }
 }

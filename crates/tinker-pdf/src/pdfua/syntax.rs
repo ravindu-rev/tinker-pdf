@@ -183,13 +183,11 @@ fn embedded_file_descriptions(doc: &CosDocument, catalog: &Dict, out: &mut Vec<U
     let Some(names) = names.as_dict() else {
         return;
     };
-    // A root written in place rather than by reference is not one the tree
-    // reader takes, and this rule abstains on it rather than guessing.
-    let Some(root) = names.get_ref(doc.intern(b"EmbeddedFiles")) else {
+    let Some(root) = names.get(doc.intern(b"EmbeddedFiles")) else {
         return;
     };
     let mut reported = 0usize;
-    for (_, value) in tinker_pdf_cos::trees::name_tree(doc, root) {
+    for (_, value) in tinker_pdf_cos::trees::name_tree_of(doc, root) {
         if reported >= MAX_FINDINGS_PER_RULE {
             break;
         }

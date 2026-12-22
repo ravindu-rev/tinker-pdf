@@ -407,7 +407,7 @@ pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
         return Vec::new();
     };
 
-    let entries = trees::number_tree_at(doc, tree);
+    let entries = trees::number_tree_of(doc, tree);
     if entries.is_empty() {
         return Vec::new();
     }
@@ -555,12 +555,12 @@ pub fn attachments(doc: &CosDocument) -> Vec<Attachment> {
     let Some(names) = names.as_dict() else {
         return Vec::new();
     };
-    let Some(root) = names.get_ref(doc.intern(b"EmbeddedFiles")) else {
+    let Some(root) = names.get(doc.intern(b"EmbeddedFiles")) else {
         return Vec::new();
     };
 
     let mut out = Vec::new();
-    for (name, value) in crate::trees::name_tree(doc, root) {
+    for (name, value) in crate::trees::name_tree_of(doc, root) {
         let resolved = doc.resolve(&value);
         let Some(spec) = resolved.as_dict() else {
             continue;

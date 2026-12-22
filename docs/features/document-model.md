@@ -110,9 +110,14 @@ has a processor use the default then, which is what absent means — and a
 half pair in `/PrintPageRange` is dropped.
 
 **Name and number trees.** One module (7.9.6, 7.9.7) serves `/Dests`,
-`/EmbeddedFiles` and `/PageLabels`. Keys are byte strings matched literally,
-never text-decoded first. Full enumeration walks every leaf and sorts
-afterwards, because enough producers break the sorted-keys promise;
+`/EmbeddedFiles`, `/JavaScript`, `/PageLabels` and `/ParentTree`. Keys are byte
+strings matched literally, never text-decoded first. A tree is read the same
+wherever its parts stand: its root an object of its own or written in place,
+since Tables 28 and 31 ask for no reference, and a node's arrays and keys direct
+or behind references (`a_tree_is_read_wherever_its_parts_stand`,
+`a_table_written_in_place_is_read`). Full enumeration walks every leaf, each
+once however many nodes name it (`a_node_that_several_name_is_read_once`), and
+sorts afterwards, because enough producers break the sorted-keys promise;
 targeted lookup (`name_tree_lookup`) descends by `/Limits`, skipping
 subtrees whose declared range excludes the key — and a node whose `/Limits`
 are missing or malformed is descended into anyway, since a damaged index is
