@@ -177,7 +177,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-11c.1 | design | Add the 3D scripting object model's milestones to `docs/design/3d.md`: its members as published, their binding through FJ-11's host objects, events and the render loop. | `docs/design/3d.md` | The section names AN-11c.2 to AN-11c.4's exit tests. | AN-11a.1 |
 | AN-11c.2 | build | The scene, node, camera and material objects bound through FJ-11's host objects. | `crates/tinker-pdf/src/three_d_script.rs` (new), `crates/tinker-pdf/tests/three_d.rs` (new) | `the_3d_object_model_behaves_as_stated`: each member's behaviour holds to the expectations a person wrote under H-70. | AN-11c.1, AN-11b, FJ-11, H-70 |
 | AN-11c.3 | build | Events and the render loop: mouse, key and per-frame events driving AN-11b's renderer. | `crates/tinker-pdf/src/three_d_script.rs` (new), `crates/tinker-pdf/tests/three_d.rs` (new) | `events_drive_the_render`: scripted events change the drawn view as the expectations state. | AN-11c.2 |
 | AN-11c.4 | test | A coverage list of the object model's members: each implemented and held to an expectation, or throwing a typed refusal naming itself. | `crates/tinker-pdf/tests/three_d.rs` (new) | The coverage test counts every listed member, and none is `undefined`. | AN-11c.3 |
