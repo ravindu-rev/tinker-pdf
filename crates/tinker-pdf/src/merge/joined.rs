@@ -12,8 +12,8 @@ use tinker_pdf_cos::{CosDocument, DocumentEditor, EditCheckpoint, Name, ObjRef, 
 
 use super::alike::{Alike, Fuel};
 use super::copying::Copying;
-use super::report::Report;
-use super::rewrite::Rewriting;
+use super::report::{MergeWarning, MergeWarningKind, Merged, Report};
+use super::rewrite::{Rewriting, Room};
 use super::trees::{NameTrees, Source};
 use super::MergeOptions;
 
@@ -36,6 +36,8 @@ pub(super) struct Joined {
     counting: Vec<Counting>,
     names: NameTrees,
     fuel: Fuel,
+    /// How many bytes the documents have by now.
+    bytes: u64,
 }
 
 /// An object that says a page by its number, which is known once every page has
@@ -61,6 +63,7 @@ impl Joined {
             counting: Vec::new(),
             names: NameTrees::of(editor),
             fuel: Fuel::of(editor.document()),
+            bytes: editor.document().bytes().len() as u64,
         }
     }
 
@@ -76,9 +79,11 @@ impl Joined {
     ) -> Range<u32> {
         let named = Source::of(source);
         self.fuel.add(source);
+        let bytes = source.bytes().len() as u64;
+        self.bytes = self.bytes.saturating_add(bytes);
         let moves = index < editor.page_count() && !self.by_reference;
         if moves || (named.is_said() && !self.heard) {
-            self.read_own(editor, moves);
+            self.read_own(editor, moves, report.merged);
         }
 
         let theirs = pages.iter().map(|page| page.num).collect();
@@ -93,11 +98,15 @@ impl Joined {
         let (called, brought) = self.names.settle(&named, call, &alike, report);
 
         let count = pages.len();
-        let rewriting = Rewriting::new(&**source, false, pages, called);
+        let room = Room::of(bytes);
+        let rewriting = Rewriting::new(&**source, false, pages, called, room);
         let mut copying = Copying::of(editor, source, rewriting);
         let copies = copying.pages(count, index);
         self.names.add(&mut copying, brought, report);
         self.names.heard(&copying.rewriting.called);
+        if copying.rewriting.is_cut() {
+            report.warn(MergeWarningKind::NotAllRewritten);
+        }
 
         self.pages.extend(copies.iter().map(|page| page.num));
         let copies: Arc<[ObjRef]> = copies.into();
@@ -111,8 +120,10 @@ impl Joined {
     /// Reads the document's own objects: hears what they say by name, and where
     /// its pages are about to have other numbers (`moves`) has what says one by
     /// its number say it by reference.
-    fn read_own(&mut self, editor: &mut DocumentEditor, moves: bool) {
-        let own = Rewriting::new(editor, true, Arc::clone(&self.own_pages), self.names.own());
+    fn read_own(&mut self, editor: &mut DocumentEditor, moves: bool, merged: &mut Merged) {
+        let pages = Arc::clone(&self.own_pages);
+        let room = Room::of(editor.document().bytes().len() as u64);
+        let own = Rewriting::new(editor, true, pages, self.names.own(), room);
         for num in editor.object_numbers() {
             if num >= self.first_new {
                 break;
@@ -132,6 +143,7 @@ impl Joined {
         }
         if moves {
             self.names.change_own(editor, &own);
+            cut(&own, merged);
         }
         self.names.heard(&own.called);
         self.heard = true;
@@ -139,8 +151,8 @@ impl Joined {
     }
 
     /// Writes what the document is to hold of them all.
-    pub(super) fn write(mut self, editor: &mut DocumentEditor) {
-        self.count_pages(editor);
+    pub(super) fn write(mut self, editor: &mut DocumentEditor, merged: &mut Merged) {
+        self.count_pages(editor, merged);
         let root = Resolve::trailer(editor).get_ref(Name::ROOT);
         let (Some(root), Some(was)) = (root, editor.catalog()) else {
             return;
@@ -155,7 +167,7 @@ impl Joined {
     }
 
     /// Gives what says a page by its number the number the page has now.
-    fn count_pages(&mut self, editor: &mut DocumentEditor) {
+    fn count_pages(&mut self, editor: &mut DocumentEditor, merged: &mut Merged) {
         if self.counting.is_empty() {
             return;
         }
@@ -166,7 +178,8 @@ impl Joined {
         }
         // One that was no page's is still none's.
         let past = order.len() as i64;
-        let ours = Rewriting::new(editor, true, Arc::from([]), NameTrees::default().own());
+        let (pages, called) = (Arc::from([]), NameTrees::default().own());
+        let ours = Rewriting::new(editor, true, pages, called, Room::of(self.bytes));
         for Counting { holder, pages } in std::mem::take(&mut self.counting) {
             let now = |number: usize| {
                 let page = pages.get(number);
@@ -180,6 +193,16 @@ impl Joined {
                 replace(editor, holder, object);
             }
         }
+        cut(&ours, merged);
+    }
+}
+
+/// Tells that there was more of the document itself that `rewriting` was to have
+/// say something else than it had room for.
+fn cut(rewriting: &Rewriting, merged: &mut Merged) {
+    if rewriting.is_cut() {
+        let kind = MergeWarningKind::NotAllRewritten;
+        merged.warnings.push(MergeWarning { document: 0, kind });
     }
 }
 

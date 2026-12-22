@@ -313,6 +313,7 @@ state their own.
 | `limits::MAX_TREE_ENTRIES` entries of one joined tree, which is what a reader reads | the entries past it are left out, `MergeWarningKind::EntriesDropped`; a tree of the document's that was read to it is left as it is |
 | `limits::MAX_DICT_ENTRIES` entries of the catalog's `/Dests` | in the name tree |
 | `limits::MAX_MERGED_COMPARED` bytes compared, and sixteen for each byte of the documents, to tell what two have under one name, or in one list, for one thing | taken for two things |
+| `limits::MAX_MERGED_REWRITTEN` bytes, and sixteen for each byte of a document, of what its objects say that is something else here: a value that many of them share is written in each, since what one says as a destination another may say as a title | says what it said, `MergeWarningKind::NotAllRewritten` |
 | `MAX_LISTED_GROUPS` groups listed by the alternates of all documents | above |
 | `limits::MAX_SCRIPT_TOTAL` bytes of one source's scripts searched for a renamed field | `MergeWarningKind::ScriptsUnread` |
 

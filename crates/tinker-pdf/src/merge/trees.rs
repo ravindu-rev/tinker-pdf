@@ -73,12 +73,13 @@ fn is_tree<R: Resolve + ?Sized>(view: &R, value: &Object) -> bool {
     has(Name::KIDS) || has(view.intern(b"Names"))
 }
 
-/// The content sets a URL names: one, or an array of them.
-fn sets_of<R: Resolve + ?Sized>(view: &R, value: &Object) -> Vec<Object> {
-    match &*view.resolve(value) {
-        Object::Array(sets) => sets.clone(),
-        Object::Null => Vec::new(),
-        _ => vec![value.clone()],
+/// The content sets a URL names, `value`, which is `read` once it is resolved:
+/// one, or an array of them.
+fn sets_in<'v>(value: &'v Object, read: &'v Object) -> &'v [Object] {
+    match read {
+        Object::Array(sets) => sets,
+        Object::Null => &[],
+        _ => std::slice::from_ref(value),
     }
 }
 
@@ -162,8 +163,8 @@ pub(super) struct Brought {
     dests: Vec<(bool, Vec<u8>, Object)>,
     /// The entries of each other tree, by its key.
     trees: Vec<(Vec<u8>, Entries)>,
-    /// Content sets, each to be one more of a URL that has some.
-    sets: Entries,
+    /// Content sets, each URL's to be more of the ones it has.
+    sets: Vec<(Vec<u8>, Vec<Object>)>,
     /// What is under a key that no table lists and is no tree.
     whole: Entries,
 }
@@ -333,6 +334,9 @@ impl NameTrees {
             let call = call(Spelled::Text);
             let mut here: HashMap<Vec<u8>, Vec<u8>> = HashMap::new();
             let mut new = Vec::new();
+            // As many sets are joined as a tree has entries, however many URLs
+            // name one array of them.
+            let (mut joined, mut dropped) = (0, 0);
             for (name, value) in &entries {
                 if here.contains_key(name) {
                     continue;
@@ -350,13 +354,23 @@ impl NameTrees {
                 if !is_here {
                     new.push((called.clone(), value.clone()));
                 } else if clash == Clash::Joins {
-                    let ours = table.get(name).map(|ours| sets_of(alike.editor, ours));
-                    let ours = ours.unwrap_or_default();
+                    let ours = table.get(name).unwrap_or(&Object::Null);
+                    let read = alike.editor.resolve(ours);
+                    let ours = sets_in(ours, &read);
                     let ours = [ours.first(), ours.last()];
                     let known = |set: &Object| ours.iter().flatten().any(|o| alike.are(o, set));
-                    let sets = sets_of(source.doc, value).into_iter();
-                    let sets = sets.filter(|set| !known(set));
-                    brought.sets.extend(sets.map(|set| (name.clone(), set)));
+                    let read = source.doc.resolve(value);
+                    let mut theirs = sets_in(value, &read);
+                    if joined + theirs.len() > limits::MAX_TREE_ENTRIES {
+                        dropped += theirs.len();
+                        theirs = &[];
+                    }
+                    joined += theirs.len();
+                    let new = theirs.iter().filter(|set| !known(set));
+                    let sets: Vec<Object> = new.cloned().collect();
+                    if !sets.is_empty() {
+                        brought.sets.push((name.clone(), sets));
+                    }
                 }
                 if called != *name {
                     match kind {
@@ -386,6 +400,10 @@ impl NameTrees {
             }
             if !new.is_empty() {
                 brought.trees.push((key.clone(), new));
+            }
+            if dropped > 0 {
+                let (names, count) = (kind, dropped);
+                report.warn(MergeWarningKind::EntriesDropped { names, count });
             }
         }
 
@@ -440,19 +458,25 @@ impl NameTrees {
             }
             spent(kept_as(&key).0, dropped);
         }
-        for (url, set) in brought.sets {
+        let mut dropped = 0;
+        for (url, sets) in brought.sets {
             let Some(Held::Tree { table, .. }) = self.held.get_mut(&b"URLS"[..]) else {
                 continue;
             };
-            let sets = table.get(&url);
-            let mut sets = sets.map(|sets| sets_of(&*copying.editor, sets));
-            if let Some(sets) = &mut sets {
-                sets.push(copying.value(&set));
-            }
-            if !sets.is_some_and(|sets| table.set(&url, Object::Array(sets))) {
-                spent(kept_as(b"URLS").0, 1);
+            // The array is written for each URL there is one of.
+            let ours = table.get(&url).cloned().unwrap_or(Object::Null);
+            let joined = (!copying.rewriting.is_cut()).then(|| {
+                let read = copying.editor.resolve(&ours);
+                let mut joined = sets_in(&ours, &read).to_vec();
+                joined.extend(sets.iter().map(|set| copying.value(set)));
+                Object::Array(joined)
+            });
+            let joined = joined.filter(|joined| copying.rewriting.affords(joined));
+            if !joined.is_some_and(|joined| table.set(&url, joined)) {
+                dropped += sets.len();
             }
         }
+        spent(kept_as(b"URLS").0, dropped);
         for (key, value) in brought.whole {
             let value = copying.value(&value);
             self.held.insert(key, Held::Whole { value, new: true });

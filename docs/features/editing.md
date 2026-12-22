@@ -317,7 +317,12 @@ The catalog's `/Dests` has as many as a dictionary is read to have, and a
 source's past them go to the name tree, said by strings
 (`a_full_dictionary_of_destinations_overflows_into_the_tree`). An entry of the
 name dictionary that is no tree and not the same in both is the document's, and
-the source's is `NotCarried`.
+the source's is `NotCarried`. What says something else here is written where it
+is said, in every object that shares one saying of it, since what one object
+says as a destination another may say as a title; how much of that is written is
+bounded (`limits::MAX_MERGED_REWRITTEN`, and more for a larger document), and
+what is past it says what it said, `NotAllRewritten`
+(`what_objects_share_is_written_out_up_to_a_bound`).
 
 A merge dropped before `finish` leaves the editor as it was
 (`a_merge_not_finished_is_undone`), and what keeps a document from being put in

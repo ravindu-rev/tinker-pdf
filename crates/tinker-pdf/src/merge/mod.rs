@@ -210,7 +210,7 @@ impl<'e> Merge<'e> {
     /// Ends the merge, keeping what it put in, and says what became of it.
     pub fn finish(mut self) -> Merged {
         if let Some(joined) = self.joined.take() {
-            joined.write(self.editor);
+            joined.write(self.editor, &mut self.merged);
         }
         std::mem::take(&mut self.merged)
     }

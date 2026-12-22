@@ -47,6 +47,11 @@ pub enum MergeWarningKind {
         /// catalog itself: `Names/Vendor`.
         entry: String,
     },
+    /// What the document's objects say of a page by its number, or of something
+    /// by a name, came to more than is written out for each of those that share
+    /// one saying of it (`limits::MAX_MERGED_REWRITTEN`). What was past that says
+    /// what it said, which may be something else here.
+    NotAllRewritten,
 }
 
 impl fmt::Display for MergeWarningKind {
@@ -61,6 +66,9 @@ impl fmt::Display for MergeWarningKind {
             MergeWarningKind::NotCarried { entry } => {
                 write!(f, "/{entry} is not the same in both, and was left out")
             }
+            MergeWarningKind::NotAllRewritten => f.write_str(
+                "more says a page or a name than is written out here, and says what it said",
+            ),
         }
     }
 }

@@ -20,6 +20,7 @@
 
 use std::cell::Cell;
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use tinker_pdf_cos::{decode_text_string, limits, Dict, Name, ObjRef, Object, PdfString, Resolve};
@@ -82,6 +83,54 @@ pub(super) struct Rewriting {
     /// The document's pages, by number.
     pages: Arc<[ObjRef]>,
     pub(super) called: Called,
+    room: Room,
+}
+
+/// What may still be written of a document's values that say something else
+/// here (`limits::MAX_MERGED_REWRITTEN`), in bytes, and none is left once a
+/// value was past it.
+pub(super) struct Room(AtomicU64);
+
+impl Room {
+    /// For documents of `bytes` in all.
+    pub(super) fn of(bytes: u64) -> Room {
+        let most = bytes.saturating_mul(16);
+        Room(AtomicU64::new(
+            most.saturating_add(limits::MAX_MERGED_REWRITTEN),
+        ))
+    }
+
+    fn is_spent(&self) -> bool {
+        self.0.load(Ordering::Relaxed) == 0
+    }
+
+    /// Whether `value` can be written.
+    fn take(&self, value: &Object) -> bool {
+        let left = self.0.load(Ordering::Relaxed);
+        let left = left.saturating_sub(weight(value, 0));
+        self.0.store(left, Ordering::Relaxed);
+        left > 0
+    }
+}
+
+/// About how many bytes `value` is.
+fn weight(value: &Object, depth: u32) -> u64 {
+    if depth > limits::MAX_NEST_DEPTH {
+        return 0;
+    }
+    let within = |values: &mut dyn Iterator<Item = &Object>| {
+        values.fold(0_u64, |sum, value| {
+            sum.saturating_add(weight(value, depth + 1))
+        })
+    };
+    let of_it = match value {
+        Object::String(string) => string.bytes.len() as u64,
+        Object::Array(items) => within(&mut items.iter()),
+        value => value
+            .as_dict()
+            .map_or(0, |dict| within(&mut dict.iter().map(|(_, value)| value))),
+    };
+    of_it.saturating_add(16)
 }
 
 /// The way a go-to-embedded action goes from the document it is in to the file
@@ -89,7 +138,7 @@ pub(super) struct Rewriting {
 struct Way {
     /// The targets it passes, outermost first, each with whether it is a file
     /// embedded in that document.
-    targets: Vec<(Dict, bool)>,
+    targets: Vec<(Arc<Object>, bool)>,
     /// Whether it ends in that document again, so that the destination is one
     /// of it.
     back: bool,
@@ -112,12 +161,13 @@ fn as_it_is(number: usize) -> i64 {
 impl Rewriting {
     /// What the objects `view` reads are to say, whose pages are `pages` and
     /// whose names are called as `called` has them: the document's `own`, or a
-    /// source's.
+    /// source's. As much of that is written as there is `room` for.
     pub(super) fn new<R: Resolve + ?Sized>(
         view: &R,
         own: bool,
         pages: Arc<[ObjRef]>,
         called: Called,
+        room: Room,
     ) -> Rewriting {
         let name = |bytes: &[u8]| view.intern(bytes);
         Rewriting {
@@ -143,49 +193,84 @@ impl Rewriting {
             own,
             pages,
             called,
+            room,
         }
+    }
+
+    /// Whether there was more that says something else here than there was room
+    /// for, which then says what it said.
+    pub(super) fn is_cut(&self) -> bool {
+        self.room.is_spent()
+    }
+
+    /// Whether there is room for `value`, one of many made of what they share.
+    pub(super) fn affords(&self, value: &Object) -> bool {
+        self.room.take(value)
     }
 
     /// `object` as the joined document is to have it; `None` where that is as it
     /// stands. A stream is answered for by its dictionary.
     pub(super) fn object<R: Resolve + ?Sized>(&self, view: &R, object: &Object) -> Option<Object> {
+        let keys = &self.keys;
         rewritten(object, 0, &|dict, key, value| {
-            let keys = &self.keys;
-            let is = |value: Option<Object>| value.map_or(Entry::Stays, Entry::Is);
-            if key == keys.dest
-                || key == keys.open_action
-                || (key == keys.d && self.does(view, dict, keys.go_to))
-            {
-                return is(self.destination(view, value));
-            }
-            if let Some(said) = self.embedded(view, dict, key, &as_it_is) {
-                return is((said.value != *value).then_some(said.value));
-            }
-            if key == keys.template {
-                return is(self.template(view, value));
-            }
-            if key == keys.n && (self.does(view, dict, keys.mr) || self.does(view, dict, keys.sr)) {
-                return is(self.rendition(view, value));
-            }
             if !self.own && (key == keys.struct_parent || key == keys.struct_parents) {
                 return Entry::Goes;
             }
-            Entry::Stays
+            if self.is_cut() {
+                return Entry::Stays;
+            }
+            let new = self.entry(view, dict, key, value);
+            let new = new.filter(|new| self.room.take(new));
+            new.map_or(Entry::Stays, Entry::Is)
         })
+    }
+
+    /// What `key` of `dict`, which is `value`, is to say here where that is not
+    /// what it says.
+    fn entry<R: Resolve + ?Sized>(
+        &self,
+        view: &R,
+        dict: &Dict,
+        key: Name,
+        value: &Object,
+    ) -> Option<Object> {
+        let keys = &self.keys;
+        if key == keys.dest
+            || key == keys.open_action
+            || (key == keys.d && self.does(view, dict, keys.go_to))
+        {
+            return self.destination(view, value);
+        }
+        if let Some(said) = self.embedded(view, dict, key, Some(&as_it_is)) {
+            return Some(said.value).filter(|said| said != value);
+        }
+        if key == keys.template {
+            return self.template(view, value);
+        }
+        if key == keys.n && (self.does(view, dict, keys.mr) || self.does(view, dict, keys.sr)) {
+            return self.rendition(view, value);
+        }
+        None
     }
 
     /// What a name stands for in the tables of destinations, as the joined
     /// document is to have it: a destination, or a dictionary whose `/D` is one
     /// (12.3.2.3).
     pub(super) fn named<R: Resolve + ?Sized>(&self, view: &R, value: &Object) -> Option<Object> {
+        if self.is_cut() {
+            return None;
+        }
         let read = view.resolve(value);
-        let Some(dict) = read.as_dict() else {
-            return self.destination(view, value);
+        let new = match read.as_dict() {
+            Some(dict) => {
+                let there = self.destination(view, dict.get(self.keys.d)?)?;
+                let mut dict = dict.clone();
+                dict.insert(self.keys.d, there);
+                Object::Dict(dict)
+            }
+            None => self.destination(view, value)?,
         };
-        let there = self.destination(view, dict.get(self.keys.d)?)?;
-        let mut dict = dict.clone();
-        dict.insert(self.keys.d, there);
-        Some(Object::Dict(dict))
+        Some(new).filter(|new| self.room.take(new))
     }
 
     /// Whether `object` says a page of its document by a number it cannot say
@@ -193,7 +278,7 @@ impl Rewriting {
     pub(super) fn counts_pages<R: Resolve + ?Sized>(&self, view: &R, object: &Object) -> bool {
         let found = Cell::new(false);
         rewritten(object, 0, &|dict, key, _| {
-            if (self.embedded(view, dict, key, &as_it_is)).is_some_and(|said| said.counts) {
+            if (self.embedded(view, dict, key, None)).is_some_and(|said| said.counts) {
                 found.set(true);
             }
             Entry::Stays
@@ -210,8 +295,11 @@ impl Rewriting {
         now: &dyn Fn(usize) -> i64,
     ) -> Option<Object> {
         rewritten(object, 0, &|dict, key, _| {
-            let said = self.embedded(view, dict, key, now);
-            let said = said.filter(|said| said.counts);
+            if self.is_cut() {
+                return Entry::Stays;
+            }
+            let said = self.embedded(view, dict, key, Some(now));
+            let said = said.filter(|said| said.counts && self.room.take(&said.value));
             said.map_or(Entry::Stays, |said| Entry::Is(said.value))
         })
     }
@@ -295,14 +383,14 @@ impl Rewriting {
             }
             let relation = view.resolve_key(target, keys.r).as_name();
             let child = relation == Some(keys.child);
-            targets.push((target.clone(), child && down == Some(0)));
+            let here = child && down == Some(0);
             down = down.and_then(|down| match relation {
                 _ if child => Some(down + 1),
                 Some(relation) if relation == keys.p => down.checked_sub(1),
                 _ => None,
             });
-            let target = view.resolve_key(target, keys.t);
-            next = target;
+            let further = view.resolve_key(target, keys.t);
+            targets.push((std::mem::replace(&mut next, further), here));
         }
         Some(Way {
             back: down == Some(0) && !targets.is_empty(),
@@ -313,20 +401,23 @@ impl Rewriting {
     /// What `key` of `dict` says of the document it is in, where `dict` goes to
     /// an embedded file: the names of a file, of a destination and of where a
     /// file is attached, as they are called here, and pages by their numbers,
-    /// which `now` gives.
+    /// which `now` gives. Without one, only whether it says a page so is asked.
     fn embedded<R: Resolve + ?Sized>(
         &self,
         view: &R,
         dict: &Dict,
         key: Name,
-        now: &dyn Fn(usize) -> i64,
+        now: Option<&dyn Fn(usize) -> i64>,
     ) -> Option<Said> {
         let keys = &self.keys;
         if key != keys.t && key != keys.d {
             return None;
         }
         let way = self.way(view, dict)?;
-        let numbered = |value: &Object| usize::try_from(value.as_int()?).ok().map(now);
+        let numbered = |value: &Object| {
+            let number = usize::try_from(value.as_int()?).ok()?;
+            Some(now.map_or(0, |now| now(number)))
+        };
         if key == keys.d {
             let read = view.resolve(dict.get(key).filter(|_| way.back)?);
             let Some(items) = read.as_array() else {
@@ -337,7 +428,10 @@ impl Rewriting {
                 });
             };
             let number = numbered(items.first()?)?;
-            let mut items = items.to_vec();
+            let mut items = match now {
+                Some(_) => items.to_vec(),
+                None => vec![Object::Null],
+            };
             *items.first_mut()? = Object::Int(number);
             return Some(Said {
                 value: Object::Array(items),
@@ -345,31 +439,40 @@ impl Rewriting {
             });
         }
 
-        let (mut counts, mut says) = (false, false);
-        let mut within: Option<Dict> = None;
-        for (mut target, here) in way.targets.into_iter().rev() {
-            if here {
-                let file = view.resolve_key(&target, keys.n);
+        let mut counts = false;
+        let mut new: Vec<Vec<(Name, Object)>> = Vec::with_capacity(way.targets.len());
+        for (target, here) in &way.targets {
+            let mut said = Vec::new();
+            if let Some(target) = target.as_dict().filter(|_| *here) {
+                let file = view.resolve_key(target, keys.n);
                 let file = file.as_string();
-                if let Some(file) = file.and_then(|name| renamed(name, &self.called.files)) {
-                    target.insert(keys.n, file);
-                    says = true;
-                }
-                let page = view.resolve_key(&target, keys.p);
-                if let Some(number) = numbered(&page) {
-                    target.insert(keys.p, Object::Int(number));
-                    counts = true;
-                } else if let Some(name) = self.destination_named(view, &page) {
-                    target.insert(keys.p, name);
-                    says = true;
-                }
+                let file = file.and_then(|name| renamed(name, &self.called.files));
+                said.extend(file.map(|file| (keys.n, file)));
+                let page = view.resolve_key(target, keys.p);
+                let number = numbered(&page).map(Object::Int);
+                counts |= number.is_some();
+                let page = number.or_else(|| self.destination_named(view, &page));
+                said.extend(page.map(|page| (keys.p, page)));
             }
-            if let Some(within) = within {
-                target.insert(keys.t, Object::Dict(within));
-            }
-            within = Some(target);
+            new.push(said);
         }
-        let value = Object::Dict(within.filter(|_| counts || says)?);
+        if new.iter().all(Vec::is_empty) {
+            return None;
+        }
+        let mut within = None;
+        if now.is_some() {
+            for ((target, _), said) in way.targets.iter().zip(new).rev() {
+                let mut target = target.as_dict().cloned().unwrap_or_default();
+                for (key, value) in said {
+                    target.insert(key, value);
+                }
+                if let Some(within) = within {
+                    target.insert(keys.t, Object::Dict(within));
+                }
+                within = Some(target);
+            }
+        }
+        let value = within.map_or(Object::Null, Object::Dict);
         Some(Said { value, counts })
     }
 }

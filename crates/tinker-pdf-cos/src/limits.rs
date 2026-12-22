@@ -86,6 +86,16 @@ pub const MAX_MOVED_COMPARED: u64 = 256 << 20;
 /// of one name are taken for two, and the later one is renamed.
 pub const MAX_MERGED_COMPARED: u64 = 256 << 20;
 
+/// How many bytes of one document's values a merge writes otherwise than the
+/// document has them, and sixteen more for each byte of the document: a renamed
+/// destination, a page by its new number.
+///
+/// Such a value is written in each object that says it, and in place, since what
+/// one object names as a destination another may name as a title. So a value of a
+/// megabyte that a million objects name would be a terabyte, and one that says
+/// what it says once for each time it is stated is far inside this.
+pub const MAX_MERGED_REWRITTEN: u64 = 16 << 20;
+
 /// Maximum `Ref → Ref → Ref` hops a resolve helper follows before giving up.
 /// Indirect references to indirect references are legal but never deep.
 pub const MAX_RESOLVE_DEPTH: u32 = 32;

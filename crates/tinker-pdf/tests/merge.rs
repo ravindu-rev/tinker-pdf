@@ -1109,3 +1109,59 @@ fn names_past_what_is_read_are_dropped_and_told_of() {
     let table = editor.entry_at("/Root/Names/Dests");
     assert_eq!(table, Ok(Object::Ref(ObjRef::new(4, 0))));
 }
+
+/// **What many objects share is written out for each of them up to a bound**, and
+/// what is past it is told of: a destination of a megabyte that hundreds of links
+/// name by one reference, and an array of content sets that thousands of URLs do.
+#[test]
+fn what_objects_share_is_written_out_up_to_a_bound() {
+    let into = |first: &[u8], source: &[u8]| {
+        let mut editor = opened(first).editor();
+        let mut merge = Merge::new(&mut editor, MergeOptions::default());
+        merge.append(&opened(source), "").expect("it is put in");
+        let merged = merge.finish();
+        (editor, merged.warnings)
+    };
+    let of_source = |kind: MergeWarningKind| MergeWarning { document: 1, kind };
+
+    let long = format!("[0 /Fit ({})]", "x".repeat(1 << 20));
+    let links = saying(200, &["/Dest 4 0 R"; 200], "", &long);
+    let (editor, warnings) = into(&saying(100, &[], "", "null"), &links);
+    assert_eq!(warnings, [of_source(MergeWarningKind::NotAllRewritten)]);
+    let page = editor.get(editor.page_refs()[1]).expect("a page");
+    let page = page.as_dict().expect("a dictionary");
+    let annots = editor.resolve_key(page, editor.intern(b"Annots"));
+    let links = annots.as_array().expect("its links").iter();
+    let dest = editor.intern(b"Dest");
+    let written = links.filter(|link| {
+        let link = link.as_dict().expect("a link");
+        link.get_array(dest).is_some()
+    });
+    let written = written.count();
+    assert!((16..64).contains(&written), "{written} of them");
+
+    let urls = |sets: usize, of: u32| {
+        let urls = (0..2_000).map(|at| format!("(u{at:04}) 4 0 R"));
+        let urls = urls.collect::<String>();
+        let sets = format!("{of} ").repeat(sets);
+        saying(
+            of,
+            &[],
+            &format!("/Names << /URLS << /Names [{urls}] >> >>"),
+            &format!("[{sets}]"),
+        )
+    };
+    let dropped = |warnings: &[MergeWarning]| {
+        let dropped = warnings.iter().filter_map(|warning| match warning.kind {
+            MergeWarningKind::EntriesDropped { count, .. } => Some(count),
+            _ => None,
+        });
+        dropped.sum::<usize>()
+    };
+    // Few of a source's for a URL that has many, and many for one that has few.
+    let (_, warnings) = into(&urls(10_000, 100), &urls(1, 200));
+    assert!((1_800..2_000).contains(&dropped(&warnings)), "{warnings:?}");
+    let (_, warnings) = into(&urls(1, 100), &urls(10_000, 200));
+    let joined = limits::MAX_TREE_ENTRIES / 10_000;
+    assert_eq!(dropped(&warnings), (2_000 - joined) * 10_000);
+}
