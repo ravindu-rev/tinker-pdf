@@ -486,24 +486,39 @@ const STACKS: [&str; 17] = [
     "<msub><mi>v</mi>@</msub>",
 ];
 
+/// What stands round the stacks, as formulas hold there.
+const LEAVES: [&str; 7] = [
+    "<mi>x</mi>",
+    "<mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow>",
+    "<mn>12</mn>",
+    "<msup><mi>t</mi><mn>2</mn></msup>",
+    "<mrow><mn>2</mn><mi>k</mi></mrow>",
+    "<mi>W</mi>",
+    "<msub><mi>y</mi><mi>j</mi></msub>",
+];
+
+/// Takes from `texts` in turn, `step` further on each time.
+fn turns(texts: &'static [&'static str], step: usize) -> impl FnMut() -> &'static str {
+    let mut taken = 0;
+    move || {
+        taken += 1;
+        texts[step * taken % texts.len()]
+    }
+}
+
+/// Each of `formulas`, what stands in a `math` element, displayed and in a
+/// sentence.
+fn both_ways(formulas: Vec<String>) -> Vec<String> {
+    let both = formulas.into_iter().flat_map(|formula| {
+        [" display=\"block\"", ""].map(|display| format!("<math{display}>{formula}</math>"))
+    });
+    both.collect()
+}
+
 /// Every `stride`th way so many [`STACKS`] nest, each in the next, displayed and
-/// in a sentence. What stands round them is taken in turn from what formulas
-/// hold there.
+/// in a sentence, with [`LEAVES`] in turn round them.
 fn nested_stacks(levels: u32, stride: usize) -> Vec<String> {
-    const LEAVES: [&str; 7] = [
-        "<mi>x</mi>",
-        "<mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow>",
-        "<mn>12</mn>",
-        "<msup><mi>t</mi><mn>2</mn></msup>",
-        "<mrow><mn>2</mn><mi>k</mi></mrow>",
-        "<mi>W</mi>",
-        "<msub><mi>y</mi><mi>j</mi></msub>",
-    ];
-    let mut leaves = 0;
-    let mut leaf = || {
-        leaves += 1;
-        LEAVES[3 * leaves % LEAVES.len()]
-    };
+    let mut leaf = turns(&LEAVES, 3);
     let mut nests = Vec::new();
     for at in (0..STACKS.len().pow(levels)).step_by(stride) {
         let mut inner = leaf().to_owned();
@@ -513,11 +528,121 @@ fn nested_stacks(levels: u32, stride: usize) -> Vec<String> {
             let beside = if stack.contains('#') { leaf() } else { "" };
             inner = stack.replace('#', beside).replace('@', &inner);
         }
-        for display in [" display=\"block\"", ""] {
-            nests.push(format!("<math{display}>{inner}<mo>≤</mo><mi>y</mi></math>"));
+        nests.push(format!("{inner}<mo>≤</mo><mi>y</mi>"));
+    }
+    both_ways(nests)
+}
+
+/// `inside` between the two delimiters `fences`, or after the only one.
+fn fenced(fences: &str, inside: &str) -> String {
+    let mut fences = fences.chars().map(|c| format!("<mo>{c}</mo>"));
+    let [open, close] = [fences.next(), fences.next()].map(Option::unwrap_or_default);
+    format!("<mrow>{open}{inside}{close}</mrow>")
+}
+
+/// So many `rows` of so many `columns` of what `cell` gives.
+fn table(rows: usize, columns: usize, cell: &mut impl FnMut() -> &'static str) -> String {
+    let mut row = || {
+        let cells = (0..columns).map(|_| format!("<mtd>{}</mtd>", cell()));
+        format!("<mtr>{}</mtr>", cells.collect::<String>())
+    };
+    let rows = (0..rows).map(|_| row());
+    format!("<mtable>{}</mtable>", rows.collect::<String>())
+}
+
+/// Matrices of every size to four by four between every pair of delimiters, one
+/// displayed and the next in a sentence; and both ways the cases of a value, and
+/// matrices and rows over one another with no bar between them in each of the
+/// [`STACKS`] and in one another, and the stacks in them.
+fn grids() -> Vec<String> {
+    const FENCES: [&str; 9] = ["()", "[]", "{}", "||", "‖‖", "⟨⟩", "⌊⌋", "⌈⌉", "[)"];
+    const SIMPLE: [&str; 7] = [
+        "<mi>a</mi>",
+        "<mi>b</mi>",
+        "<mn>0</mn>",
+        "<mi>y</mi>",
+        "<mn>1</mn>",
+        "<mi>h</mi>",
+        "<mn>12</mn>",
+    ];
+    const CELLS: [&str; 17] = [
+        "<mi>a</mi>",
+        "<mn>0</mn>",
+        "<mrow><mo>−</mo><mn>1</mn></mrow>",
+        "<msub><mi>a</mi><mrow><mi>i</mi><mi>j</mi></mrow></msub>",
+        "<msup><mi>x</mi><mn>2</mn></msup>",
+        "<mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow>",
+        "<mi>⋯</mi>",
+        "<mn>12</mn>",
+        "<mi>λ</mi>",
+        "<mrow><mi>cos</mi><mi>θ</mi></mrow>",
+        "<mfrac><mn>1</mn><mn>2</mn></mfrac>",
+        "",
+        "<mrow><mn>2</mn><mi>k</mi></mrow>",
+        "<msqrt><mn>3</mn></msqrt>",
+        "<mrow><mi>f</mi><mo>(</mo><mi>y</mi><mo>)</mo></mrow>",
+        "<mtext>if odd</mtext>",
+        "<msubsup><mi>y</mi><mi>j</mi><mn>2</mn></msubsup>",
+    ];
+    // A matrix, a column, a determinant's row and a binomial, `@` in each.
+    const AROUND: [&str; 5] = [
+        "<mrow><mo>(</mo><mtable><mtr><mtd>@</mtd><mtd>#</mtd></mtr>\
+         <mtr><mtd>#</mtd><mtd><mn>1</mn></mtd></mtr></mtable><mo>)</mo></mrow>",
+        "<mrow><mo>[</mo><mtable><mtr><mtd><mi>x</mi></mtd></mtr><mtr><mtd>@</mtd></mtr></mtable>\
+         <mo>]</mo></mrow>",
+        "<mrow><mo>|</mo><mtable><mtr><mtd>#</mtd><mtd>@</mtd></mtr></mtable><mo>|</mo></mrow>",
+        "<mrow><mo>(</mo><mfrac linethickness=\"0\">@#</mfrac><mo>)</mo></mrow>",
+        "<mrow><mo>(</mo><mfrac linethickness=\"0\">#@</mfrac><mo>)</mo></mrow>",
+    ];
+    let after = "<mo>≤</mo><mi>y</mi>";
+    let (mut simple, mut cell) = (turns(&SIMPLE, 5), turns(&CELLS, 5));
+    let mut matrices = Vec::new();
+    let sizes = (1..=4).flat_map(|rows| (1..=4).map(move |columns| (rows, columns)));
+    for (rows, columns) in sizes.filter(|(rows, columns)| rows * columns > 1) {
+        for fences in FENCES {
+            let display = if matrices.len() % 4 == 0 {
+                " display=\"block\""
+            } else {
+                ""
+            };
+            let plain = fenced(fences, &table(rows, columns, &mut simple));
+            let mixed = fenced(fences, &table(rows, columns, &mut cell));
+            matrices.push(format!("<math{display}>{plain}{after}</math>"));
+            matrices.push(format!(
+                "<math{display}><mi>A</mi><mo>=</mo>{mixed}{after}</math>"
+            ));
         }
     }
-    nests
+    let mut grids = Vec::new();
+    for (rows, columns) in (2..=5).flat_map(|rows| (1..=3).map(move |columns| (rows, columns))) {
+        for step in [3, 5, 7] {
+            let cases = table(rows, columns, &mut turns(&CELLS, step));
+            grids.push(format!("<mi>f</mi><mo>≤</mo>{}", fenced("{", &cases)));
+        }
+    }
+    let mut leaf = turns(&LEAVES, 3);
+    let mut put = |around: &str, inside: &str| {
+        let beside = if around.contains('#') { leaf() } else { "" };
+        around.replace('#', beside).replace('@', inside)
+    };
+    for around in STACKS.iter().chain(&AROUND) {
+        for (fences, rows, columns) in [("()", 2, 2), ("[]", 2, 1), ("||", 3, 3), ("()", 1, 3)] {
+            let inside = fenced(fences, &table(rows, columns, &mut simple));
+            grids.push(format!("{}{after}", put(around, &inside)));
+        }
+        for binomial in &AROUND[3..] {
+            let inside = put(binomial, LEAVES[grids.len() % LEAVES.len()]);
+            grids.push(format!("{}{after}", put(around, &inside)));
+        }
+    }
+    for around in AROUND {
+        for stack in STACKS {
+            let inside = put(stack, LEAVES[grids.len() % LEAVES.len()]);
+            grids.push(format!("{}{after}", put(around, &inside)));
+        }
+    }
+    matrices.extend(both_ways(grids));
+    matrices
 }
 
 /// A document laid out from `body`, its formulas set in the committed
@@ -729,7 +854,7 @@ fn is_lost_without_a_face(formula: &Formula) -> bool {
 /// The glyphs of the Symbol face the drawn pages show, by their names in the
 /// face, with their advances (Adobe's metrics of the standard fourteen): the
 /// codes `(!)`, `(")` and so on.
-const SYMBOLS: [(&str, u16); 12] = [
+const SYMBOLS: [(&str, u16); 15] = [
     ("element", 713),
     ("lessequal", 549),
     ("summation", 713),
@@ -742,6 +867,9 @@ const SYMBOLS: [(&str, u16); 12] = [
     ("parenrightbt", 384),
     ("alpha", 631),
     ("minus", 549),
+    ("bracelefttp", 494),
+    ("braceleftmid", 494),
+    ("braceleftbt", 494),
 ];
 
 /// A page of the content `content`, 612 by 792 points, with Times-Roman as
@@ -890,6 +1018,32 @@ fn fractions_radicals_and_operators_read_back() {
     }
 }
 
+/// FT-34.5's exit: matrices, cases and fenced expressions, those written out and
+/// those [`grids`] generates, read back to their MathML, the generated ones in the
+/// standard faces taken in turn.
+#[test]
+fn matrices_and_fences_read_back() {
+    let face = MathFace::committed();
+    for display in [true, false] {
+        let written = |formula: &Formula| math(formula, display);
+        assert_read_back(Some(&face), &GRIDS.iter().map(written).collect::<Vec<_>>());
+        let plain = GRIDS
+            .iter()
+            .filter(|formula| !is_lost_without_a_face(formula));
+        assert_read_back(None, &plain.map(written).collect::<Vec<_>>());
+    }
+    let mut grids = grids();
+    for grids in grids.chunks(72) {
+        assert_read_back(Some(&face), grids);
+    }
+    // The standard faces have no glyph for these two either.
+    grids.retain(|grid| !is_undrawn_without_a_face(grid) && !grid.contains(['‖', '⋯']));
+    let some: Vec<String> = grids.into_iter().step_by(3).collect();
+    for grids in some.chunks(72) {
+        assert_read_back(None, grids);
+    }
+}
+
 /// Scripts at the sizes and the heights TeX gives them (seven tenths of their
 /// base and then half, raised by 3.63 to 4.13 and lowered by 1.5 to 2.47 at ten
 /// points) read as well: nothing the reader takes from a page is this engine's
@@ -1011,6 +1165,109 @@ fn stacks_another_writer_places_are_read() {
          <munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>\
          <mover accent=\"true\"><mrow><mi>x</mi><mi>y</mi></mrow><mo>¯</mo></mover><mo>∈</mo>\
          <mi>U</mi><mover accent=\"true\"><mi>y</mi><mo>ˆ</mo></mover><mo>.</mo></math>"
+    );
+}
+
+/// Matrices, cases and binomials where TeX puts them at ten points read as well:
+/// rows 12 apart with nothing between a matrix and its delimiters and 10 between
+/// its columns, a row of cases 14.4 under the last, all about an axis of 2.5; the
+/// rows of a displayed binomial raised by 6.77 and lowered by 6.86, those of one in
+/// the text by 4.44 and 3.45; and delimiters built of the Symbol face's parts or
+/// drawn as one large glyph, 24 points tall in a display and 12 about one row.
+#[test]
+fn grids_another_writer_places_are_read() {
+    // Each run of a face at a size, by where it is on the page.
+    let runs: [(&str, f64, f64, f64, &str); 46] = [
+        ("I", 10.0, 100.0, 500.0, "x"),
+        ("S", 10.0, 107.22, 500.0, "\""),
+        ("S", 10.0, 115.49, 505.43, "%"),
+        ("S", 10.0, 115.49, 493.24, "'"),
+        ("I", 10.0, 121.83, 506.1, "a"),
+        ("I", 10.0, 139.33, 506.1, "b"),
+        ("R", 10.0, 146.55, 506.1, "+"),
+        ("R", 10.0, 154.41, 506.1, "1"),
+        ("R", 10.0, 119.33, 494.1, "12"),
+        ("I", 10.0, 145.9, 494.1, "d"),
+        ("I", 7.0, 150.9, 492.6, "i"),
+        ("S", 10.0, 159.41, 505.43, "\\("),
+        ("S", 10.0, 159.41, 493.24, "*"),
+        ("R", 10.0, 165.47, 500.0, "+"),
+        ("R", 28.14, 173.33, 495.48, "\\("),
+        ("I", 10.0, 182.7, 506.77, "n"),
+        ("I", 10.0, 182.98, 493.14, "k"),
+        ("R", 28.14, 187.7, 495.48, "\\)"),
+        ("I", 10.0, 100.0, 440.0, "f"),
+        ("S", 10.0, 105.56, 440.0, "!"),
+        ("S", 10.0, 115.47, 448.35, "-"),
+        ("S", 10.0, 115.47, 438.25, "."),
+        ("S", 10.0, 115.47, 428.15, "/"),
+        ("I", 10.0, 120.41, 446.82, "x"),
+        ("I", 10.0, 140.34, 446.82, "y"),
+        ("S", 10.0, 147.56, 446.82, "\""),
+        ("R", 10.0, 155.83, 446.82, "2"),
+        ("S", 10.0, 120.41, 432.42, ","),
+        ("I", 10.0, 125.9, 432.42, "x"),
+        ("I", 10.0, 140.34, 432.42, "y"),
+        ("S", 10.0, 147.56, 432.42, "!"),
+        ("I", 10.0, 157.47, 432.42, "U"),
+        ("I", 10.0, 100.0, 390.0, "x"),
+        ("S", 10.0, 107.22, 390.0, "\""),
+        ("R", 14.07, 115.49, 388.99, "\\("),
+        ("R", 10.0, 120.17, 390.1, "1"),
+        ("R", 10.0, 135.17, 390.1, "0"),
+        ("S", 10.0, 150.17, 390.1, ","),
+        ("R", 10.0, 155.66, 390.1, "2"),
+        ("R", 14.07, 160.66, 388.99, "\\)"),
+        ("S", 10.0, 168.13, 390.0, "!"),
+        ("R", 14.07, 178.04, 388.99, "\\("),
+        ("I", 7.0, 182.72, 394.44, "n"),
+        ("R", 7.0, 182.72, 386.55, "2"),
+        ("R", 14.07, 186.22, 388.99, "\\)"),
+        ("R", 10.0, 194.0, 390.0, "."),
+    ];
+    let mut content = String::from("BT ");
+    for (font, size, x, y, text) in runs {
+        // The first delimiter's two parts are said to be the one character.
+        let (before, after) = match text {
+            "%" => ("/Span <</ActualText (\\()>> BDC ", ""),
+            "'" => ("", "EMC "),
+            _ => ("", ""),
+        };
+        content += before;
+        content += &format!("/{font} {size} Tf 1 0 0 1 {x} {y} Tm ({text}) Tj ");
+        content += after;
+    }
+    content += "ET";
+    let zones = hidden(&drawn(&content), 0);
+    let trees: Vec<String> = zones
+        .iter()
+        .map(|zone| canonical(&zone.mathml().expect("a tree")).expect("well formed"))
+        .collect();
+    assert_eq!(
+        trees,
+        [
+            "<math display=\"block\"><mi>x</mi><mo>≤</mo>\
+             <mo>(</mo><mtable><mtr><mtd><mi>a</mi></mtd><mtd><mi>b</mi><mo>+</mo><mn>1</mn></mtd></mtr>\
+             <mtr><mtd><mn>12</mn></mtd><mtd><msub><mi>d</mi><mi>i</mi></msub></mtd></mtr></mtable>\
+             <mo>)</mo><mo>+</mo>\
+             <mo>(</mo><mfrac linethickness=\"0\"><mi>n</mi><mi>k</mi></mfrac><mo>)</mo></math>",
+            "<math display=\"block\"><mi>f</mi><mo>∈</mo>\
+             <mo>{</mo><mtable><mtr><mtd><mi>x</mi></mtd><mtd><mi>y</mi><mo>≤</mo><mn>2</mn></mtd></mtr>\
+             <mtr><mtd><mo>−</mo><mi>x</mi></mtd><mtd><mi>y</mi><mo>∈</mo><mi>U</mi></mtd></mtr>\
+             </mtable></math>",
+            "<math display=\"block\"><mi>x</mi><mo>≤</mo>\
+             <mo>(</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mn>0</mn></mtd>\
+             <mtd><mo>−</mo><mn>2</mn></mtd></mtr></mtable><mo>)</mo><mo>∈</mo>\
+             <mo>(</mo><mfrac linethickness=\"0\"><mi>n</mi><mn>2</mn></mfrac><mo>)</mo><mo>.</mo></math>",
+        ]
+    );
+    // A delimiter goes as far as its parts do: the top one 9.26 over its line and
+    // the last 2.93 under its own.
+    let (_, y0, _, y1) = zones[0].quad.bounds();
+    assert!(
+        (y0 - 490.31).abs() < 0.01 && (y1 - 514.69).abs() < 0.01,
+        "{:?}",
+        zones[0].quad
     );
 }
 
@@ -1375,6 +1632,23 @@ fn a_page_past_its_bounds_says_so() {
         zones[0].warnings,
         [MathWarning::ZoneTooLarge { glyphs: 20_000 }]
     );
+
+    // So are delimiters in one another, which all may enclose a matrix.
+    let deep = 1300;
+    let nested = |c: char, from: f64| {
+        let one = |at: usize| format!("1 0 0 1 {} 395.5 Tm (\\{c}) Tj ", from + 0.1 * at as f64);
+        (0..deep).map(one).collect::<String>()
+    };
+    let (open, close) = (nested('(', 20.0), nested(')', 180.0));
+    let nested = format!(
+        "BT /R 28.14 Tf {open}{close}/I 10 Tf 1 0 0 1 160 406 Tm (a) Tj 1 0 0 1 160 394 Tm (b) Tj \
+         /S 10 Tf 1 0 0 1 320 400 Tm (!) Tj /I 10 Tf 1 0 0 1 330 400 Tm (y) Tj ET"
+    );
+    let zones = hidden(&drawn(&nested), 0);
+    assert_eq!(zones.len(), 1);
+    let glyphs = 2 * deep + 4;
+    assert_eq!(zones[0].warnings, [MathWarning::ZoneTooLarge { glyphs }]);
+    assert_eq!(zones[0].chars.len(), glyphs);
 
     let rules = tinker_pdf::tables::MAX_TABLE_RULES + 1;
     let mut ruled =

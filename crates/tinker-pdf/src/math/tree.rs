@@ -9,6 +9,8 @@
 //! scripts by the time it is hung, and what hangs on nothing is the formula's
 //! own row.
 
+use std::collections::{BTreeMap, BTreeSet};
+
 use tinker_pdf_layout::math::letters::{self, Variant};
 use tinker_pdf_layout::math::operators::{entry, Form};
 
@@ -23,7 +25,7 @@ use super::{MAX_MATH_DEPTH, MAX_MATH_GLYPHS};
 
 /// How much larger than the smallest of them a size may be and still be the
 /// same.
-const ONE_SIZE: f64 = 1.05;
+pub(super) const ONE_SIZE: f64 = 1.05;
 
 /// The smallest a script is that is one size down from its base.
 const ONE_DOWN: f64 = 0.58;
@@ -40,6 +42,9 @@ const SHIFTED: f64 = 0.08;
 /// it to its left.
 const OFF_CENTRE: f64 = 0.2;
 const OFF_LEANING: f64 = 0.4;
+
+/// And how far where nothing leans: a face centres the two exactly.
+const CENTRED: f64 = 0.05;
 
 /// How much nearer to an operator that limits are set on than to anything else
 /// one that hangs on it is, in ems.
@@ -287,16 +292,25 @@ struct Opened<'a> {
     scripts: Vec<Script>,
     ink: Rect,
     size: f64,
+    /// Whether it grew to the height of what it encloses.
+    tall: bool,
 }
 
 pub(super) struct Reader<'a> {
     pub(super) sheet: &'a Sheet,
     pub(super) atoms: Vec<Atom>,
     /// Whether each atom is part of another.
-    taken: Vec<bool>,
+    pub(super) taken: Vec<bool>,
     /// Whether each atom is a mark over or under something that is still to be
     /// read, and so no part of what is read before it.
     pub(super) waits: Vec<bool>,
+    /// The delimiter that closes each of the formula's that open and are closed,
+    /// and those that do.
+    pub(super) closed: BTreeMap<usize, usize>,
+    pub(super) closes: BTreeSet<usize>,
+    /// The atoms whose size a table on their row says: that of its entries, but
+    /// for one set small beside others on the row.
+    pub(super) tables: BTreeSet<usize>,
     pub(super) rules: Vec<Rule>,
     /// The sizes of the atoms being read, the smallest first, those that are
     /// one size once.
@@ -324,6 +338,9 @@ impl<'a> Reader<'a> {
             atoms: atoms.collect(),
             taken: vec![false; found.units.len()],
             waits: vec![false; found.units.len()],
+            closed: BTreeMap::new(),
+            closes: BTreeSet::new(),
+            tables: BTreeSet::new(),
             rules: rules.collect(),
             sizes: Vec::new(),
             budget: MAX_MATH_GLYPHS * MAX_MATH_GLYPHS,
@@ -362,13 +379,10 @@ impl<'a> Reader<'a> {
         last: Option<Built>,
         (place, between): (Place, Option<(f64, f64)>),
     ) {
-        if let Some(part) = part {
-            self.taken[part] = true;
-        }
-        for line in &lines {
-            for at in within(&line.row) {
-                self.taken[at] = true;
-            }
+        let mut taken: Vec<usize> = lines.iter().flat_map(|line| within(&line.row)).collect();
+        taken.extend(part);
+        if between.is_some() && matches!(&lines[..], [line] if self.holds_table(line)) {
+            self.tables.insert(self.atoms.len());
         }
         let mut children = Vec::new();
         for line in lines {
@@ -381,6 +395,25 @@ impl<'a> Reader<'a> {
         }
         children.extend(last);
         let built = self.holding(whole, children);
+        self.replace(taken, built, (place, between));
+    }
+
+    /// Whether a table on the row `line` says how large that is.
+    pub(super) fn holds_table(&self, line: &Line) -> bool {
+        line.row.iter().any(|on| self.tables.contains(&on.atom))
+    }
+
+    /// Puts `built` in the place of the atoms `taken`: at `place`, in a row whose
+    /// size is `between` two where it does not say.
+    pub(super) fn replace(
+        &mut self,
+        taken: Vec<usize>,
+        built: Built,
+        (place, between): (Place, Option<(f64, f64)>),
+    ) {
+        for at in taken {
+            self.taken[at] = true;
+        }
         let ink = Rect {
             x0: place.from,
             y0: place.span.0,
@@ -400,7 +433,24 @@ impl<'a> Reader<'a> {
     /// Hangs the smaller of the atoms `ids` on the larger they belong to and
     /// hands back the lines that are left, from the top.
     pub(super) fn settle(&mut self, ids: &[usize]) -> Result<Vec<Line>, Overrun> {
-        self.size_up(ids)?;
+        self.size_up(ids, None)?;
+        self.settle_sized(ids)
+    }
+
+    /// The same of what stands in the rows of a grid, which are all as large: a
+    /// fraction that is one by itself is as large as the others and not as its
+    /// parts, and a table is as large as its entries.
+    pub(super) fn settle_rows(&mut self, ids: &[usize]) -> Result<Vec<Line>, Overrun> {
+        let atoms = ids.iter().map(|at| &self.atoms[*at]).filter(|atom| {
+            atom.between.is_none() && !atom.place.kind.is_fence() && !atom.place.radical
+        });
+        let largest = atoms.map(|atom| atom.place.sizes.0).fold(0.0, f64::max);
+        self.size_up(ids, Some(largest))?;
+        self.settle_sized(ids)
+    }
+
+    /// [`Reader::settle`] once each of the atoms `ids` is as large as its row.
+    fn settle_sized(&mut self, ids: &[usize]) -> Result<Vec<Line>, Overrun> {
         let mut live: Vec<Option<Hung>> = ids
             .iter()
             .map(|at| {
@@ -458,15 +508,20 @@ impl<'a> Reader<'a> {
     /// say so stands on: as large as the nearest of the others on its axis. A
     /// fraction by itself is on a row as large as its parts, and two delimiters,
     /// which may enclose one, are on that of the largest between them by then: a
-    /// script may stand as high as their axis.
-    fn size_up(&mut self, ids: &[usize]) -> Result<(), Overrun> {
+    /// script may stand as high as their axis. Where all of them are on rows that
+    /// are as large as `rows`, a fraction is as well.
+    fn size_up(&mut self, ids: &[usize], rows: Option<f64>) -> Result<(), Overrun> {
         for at in ids {
             if let Some((low, high)) = self.atoms[*at].between {
                 self.spend(3 * ids.len() + self.atoms.len())?;
                 let says = |other: &Atom| other.between.is_none();
+                let is_larger = || match rows {
+                    Some(size) => ONE_SIZE * low < size && !self.tables.contains(at),
+                    None => self.holds_as_large(*at, ids, low),
+                };
                 let size = match self.size_on_axis(*at, ids, (low, high), says) {
                     Some(size) => size,
-                    None if self.holds_as_large(*at, ids, low) => self.next_size(low).min(high),
+                    None if is_larger() => self.next_size(low).min(high),
                     None => low,
                 };
                 self.atoms[*at].place.sizes = (size, size);
@@ -487,7 +542,7 @@ impl<'a> Reader<'a> {
     }
 
     /// The delimiters among the atoms `ids`, as [`pairs`] has them.
-    fn fences(&mut self, ids: &[usize]) -> Result<Vec<(usize, Option<usize>)>, Overrun> {
+    pub(super) fn fences(&mut self, ids: &[usize]) -> Result<Vec<(usize, Option<usize>)>, Overrun> {
         let units = ids.iter().filter_map(|at| Some((*at, self.unit(*at)?)));
         let units: Vec<(usize, &Unit)> = units.collect();
         pairs(units.into_iter(), |work| self.spend(work))
@@ -532,7 +587,7 @@ impl<'a> Reader<'a> {
             let centred = (ink.mid_x() - middle).abs() <= OFF_CENTRE * low;
             as_large
                 && !next.kind.is_fence()
-                && (next.axis - place.axis).abs() > ON_AXIS * low
+                && (next.axis - place.axis).abs() > place.off_axis() * low
                 && (near(next.from - end) || (centred && near(over)))
         })
     }
@@ -818,7 +873,8 @@ impl<'a> Reader<'a> {
     /// for what stands between the two: a larger atom it is a script of, or,
     /// where no operator explains the space, one of their own size that ends
     /// there on the other side of the base, as an index between two others does
-    /// and the longer one of a pair.
+    /// and the longer one of a pair. Not where the two end a limit, whose middle
+    /// is that of the operator.
     fn is_parted(
         &self,
         chain: &Chain,
@@ -828,16 +884,49 @@ impl<'a> Reader<'a> {
         live: &[Option<Hung>],
     ) -> bool {
         let size = next.size;
+        // A bar with another it closes, or that closes it, does no more than the
+        // one.
         let kind = |chain: &Chain| {
             let last = chain.members.last().and_then(|at| live[*at].as_ref());
-            last.map(|last| self.atoms[last.atom].place.kind)
+            last.map(|last| match self.atoms[last.atom].place.kind {
+                Kind::Either if self.closed.contains_key(&last.atom) => Kind::Open,
+                Kind::Either if self.closes.contains(&last.atom) => Kind::Close,
+                kind => kind,
+            })
         };
         let ends = |kind: Kind| kind.is_operand() || matches!(kind, Kind::Close | Kind::Either);
         let starts = |kind: Kind| kind.is_operand() || matches!(kind, Kind::Open | Kind::Either);
         let operands = kind(chain).is_some_and(ends) && kind(next).is_some_and(starts);
         let spaced = !operands && next.from - chain.to <= BY_OPERATOR * size;
-        let (from, to) = (chain.to - LAP * size, next.from + LAP * size);
         let hung = |at: &usize| live[*at].as_ref();
+        // An operator as far from what follows it as from what it follows ends no
+        // row, whatever stands near the space.
+        let last = chain.members.len().checked_sub(2);
+        let last = last.and_then(|at| hung(&chain.members[at]).zip(hung(&chain.members[at + 1])));
+        let infix = last.is_some_and(|(before, last)| {
+            let spaces = (last.from - before.to, next.from - chain.to);
+            self.atoms[last.atom].place.kind == Kind::Operator
+                && (spaces.0 - spaces.1).abs() <= CENTRED * size
+        });
+        let lap = if infix { 0.0 } else { LAP * size };
+        let (from, to) = (chain.to - lap, next.from + lap);
+        let both = Chain {
+            members: Vec::new(),
+            to: next.to,
+            span: spanning(chain.span, next.span),
+            ..*chain
+        };
+        let is_limit = |other: &Hung| {
+            let Atom { place, ink, .. } = &self.atoms[other.atom];
+            let middle = (both.from + both.to) / 2.0;
+            let off = (place.middle() - middle).abs();
+            place.limits >= FROM_OPERATOR
+                && off.min((ink.mid_x() - middle).abs()) <= CENTRED * place.em()
+                && self.over(&both, other).is_some()
+        };
+        if larger.iter().filter_map(hung).any(is_limit) {
+            return false;
+        }
         let between = |other: &&Hung| {
             let place = &self.atoms[other.atom].place;
             place.from >= from && place.to <= to
@@ -848,8 +937,10 @@ impl<'a> Reader<'a> {
                 let side = self.beside(row, other);
                 side.is_some_and(|(side, _)| side.along == along)
             };
-            // The two sides of a base are lowered together.
+            // The two sides of a base are lowered together, and nothing is drawn
+            // over its end.
             stands(next, Along::After)
+                && next.from >= other.to - LAP * size
                 && (self.reaches(next, other)
                     || (stands(chain, Along::Before) && self.reaches(chain, other)))
         }) || (!spaced
@@ -1046,7 +1137,8 @@ impl<'a> Reader<'a> {
     }
 
     /// Where a row stands as one thing: on the baseline of what says where its
-    /// own is, or on the axis of what does not.
+    /// own is, or on the axis of what does not, and how large it may be where
+    /// nothing on it says.
     pub(super) fn stand(&self, line: &Line) -> (Place, Option<(f64, f64)>) {
         let atoms = || line.row.iter().map(|hung| &self.atoms[hung.atom]);
         let says = |atom: &&Atom| atom.between.is_none() && !atom.place.grows;
@@ -1067,14 +1159,14 @@ impl<'a> Reader<'a> {
             leads: false,
             limits: FROM_OTHER,
         };
+        let between = between.filter(|(low, high)| exact.is_none() && low <= high);
         if let Some(on) = exact.or(any) {
             place.axis = on.axis;
-            place.baseline = on.baseline.map(|_| on.line(self.sheet.axis));
+            // How far under the axis the baseline is, its size says.
+            let line = on.baseline.filter(|_| between.is_none());
+            place.baseline = line.map(|_| on.line(self.sheet.axis));
         }
-        (
-            place,
-            between.filter(|(low, high)| exact.is_none() && low <= high),
-        )
+        (place, between)
     }
 
     /// The atom at `at` as an element.
@@ -1094,7 +1186,7 @@ impl<'a> Reader<'a> {
 
     /// The elements side by side on a row, each delimiter with its partner and
     /// what stands between them as one.
-    fn row(&mut self, row: Vec<Hung>) -> Vec<Built> {
+    pub(super) fn row(&mut self, row: Vec<Hung>) -> Vec<Built> {
         let ahead = self.bars_ahead(&row);
         let mut out: Vec<Built> = Vec::new();
         let mut open: Vec<Opened<'a>> = Vec::new();
@@ -1104,7 +1196,14 @@ impl<'a> Reader<'a> {
         let mut text: Option<f64> = None;
         for (hung, ahead) in row.into_iter().zip(ahead) {
             let text_to = text.take();
-            let token = self.built(hung.atom);
+            let mut token = self.built(hung.atom);
+            let tall = {
+                let place = &self.atoms[hung.atom].place;
+                place.kind.is_fence() && place.is_tall()
+            };
+            if tall {
+                token.nested.element = token.nested.element.with("stretchy", "true");
+            }
             let Some(unit) = self.unit(hung.atom) else {
                 let whole = self.scripted(token, hung.scripts);
                 out.push(whole);
@@ -1139,7 +1238,7 @@ impl<'a> Reader<'a> {
                     self.hang_on_token(&mut out, unclosed);
                 }
                 if let Some(opened) = open.pop() {
-                    let group = self.group(&mut out, &opened, token, unit.size);
+                    let group = self.group(&mut out, &opened, token, (unit.size, tall));
                     let mut scripts = opened.scripts;
                     scripts.extend(hung.scripts);
                     let group = self.scripted(group, scripts);
@@ -1155,6 +1254,7 @@ impl<'a> Reader<'a> {
                     scripts: hung.scripts,
                     ink: unit.ink,
                     size: unit.size,
+                    tall,
                 });
                 out.push(token);
                 operand = false;
@@ -1176,7 +1276,8 @@ impl<'a> Reader<'a> {
 
     /// For each unit of `row`, whether it is a bar that opens though it stands
     /// after an operand, as the third of `|a||b|` does: an odd number of the
-    /// same follow it at its depth, and it stands against what follows it.
+    /// same follow it at its depth, and it stands against what follows it, or
+    /// that is a matrix, which has a space beside it.
     fn bars_ahead(&self, row: &[Hung]) -> Vec<bool> {
         // How many of each have been seen at each depth, from the end.
         let mut seen: Vec<Vec<(&str, usize)>> = vec![Vec::new()];
@@ -1184,7 +1285,12 @@ impl<'a> Reader<'a> {
         let mut next = f64::INFINITY;
         for (at, hung) in row.iter().enumerate().rev() {
             let Some(unit) = self.unit(hung.atom) else {
-                next = hung.from;
+                let is_grid = self.atoms[hung.atom].place.grows;
+                next = if is_grid {
+                    f64::NEG_INFINITY
+                } else {
+                    hung.from
+                };
                 continue;
             };
             match unit.kind {
@@ -1229,7 +1335,7 @@ impl<'a> Reader<'a> {
         out: &mut Vec<Built>,
         opened: &Opened<'a>,
         close: Built,
-        size: f64,
+        (size, tall): (f64, bool),
     ) -> Built {
         let mut whole = out.split_off(opened.at);
         let content = whole
@@ -1238,7 +1344,7 @@ impl<'a> Reader<'a> {
             .fold(Rect::EMPTY, |ink, built| ink.union(built.ink()));
         let slack = OUTGROWN * size.max(opened.size);
         let outgrown = |fence: Rect| content.y1 > fence.y1 + slack || content.y0 < fence.y0 - slack;
-        let grew = !(outgrown(opened.ink) && outgrown(close.ink()));
+        let grew = opened.tall || tall || !(outgrown(opened.ink) && outgrown(close.ink()));
         whole.push(close);
         let last = whole.len() - 1;
         for at in [0, last] {
@@ -1613,6 +1719,76 @@ pub(super) mod tests {
         for count in [1, 2, 3] {
             assert_eq!(sums(count), sum.repeat(count.into()) + "<mi>x</mi>");
         }
+    }
+
+    /// A space in the row under a sum, or in a script, is that of its operator, or
+    /// after its comma, though a letter of another row ends where it is: what has
+    /// the middle of the operator is its limit whole, and an operator that is as
+    /// far from what is before it as from what is after it ends no row.
+    #[test]
+    fn a_row_with_a_letter_under_its_space_is_one_row() {
+        let script = |text: &str, kind: Kind, from: f64, baseline: f64| {
+            unit(
+                text,
+                kind,
+                from,
+                if kind == Kind::Letter { 3.5 } else { 2.0 },
+                baseline,
+                7.0,
+            )
+        };
+        let lines = |units: Vec<Unit>| {
+            let sheet = sheet(units);
+            let place = |unit: &Unit| Place::of(&sheet, unit, unit.size);
+            let found = Found {
+                units: (0..sheet.units.len()).collect(),
+                places: sheet.units.iter().map(place).collect(),
+                ..Found::default()
+            };
+            let mut reader = Reader::new(&sheet, &found);
+            let ids = reader.free();
+            let lines = reader.settle(&ids).expect("in budget");
+            let lines = lines.into_iter().map(|line| {
+                let mut out = String::new();
+                for built in reader.row(line.row) {
+                    built.nested.element.write(false, &mut out);
+                }
+                out
+            });
+            lines.collect::<Vec<String>>()
+        };
+        let mut sum = unit("\u{2211}", Kind::Operator, 10.0, 10.0, 10.0, 10.0);
+        (sum.ink.y0, sum.ink.y1) = (7.0, 20.0);
+        let limit = vec![
+            sum,
+            script("j", Kind::Letter, 9.0, 0.0),
+            script(",", Kind::Punct, 12.5, 0.0),
+            script("k", Kind::Letter, 17.0, 0.0),
+            unit("y", Kind::Letter, 13.5, 5.0, -7.0, 10.0),
+        ];
+        let row = "<mrow><mi>j</mi><mo>,</mo><mi>k</mi></mrow>";
+        assert_eq!(
+            lines(limit),
+            [
+                format!("<munder><mo>\u{2211}</mo>{row}</munder>"),
+                "<mi>y</mi>".to_owned()
+            ]
+        );
+        let power = vec![
+            unit("q", Kind::Letter, 16.0, 5.0, 3.0, 10.0),
+            unit("x", Kind::Letter, 5.0, 5.0, -7.0, 10.0),
+            script("a", Kind::Letter, 10.0, -3.0),
+            script("+", Kind::Operator, 15.5, -3.0),
+            script("b", Kind::Letter, 19.5, -3.0),
+        ];
+        let row = "<mrow><mi>a</mi><mo>+</mo><mi>b</mi></mrow>";
+        assert_eq!(
+            lines(power),
+            [
+                "<mi>q</mi>".to_owned(),
+                format!("<msup><mi>x</mi>{row}</msup>")
+            ]
+        );
     }
 
     /// Words on one line are one text, with a space where the page has one.

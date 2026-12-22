@@ -279,6 +279,5 @@ list, each held to first-party evidence.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FT-34.5 | build | Matrices and fences: aligned grids of runs as `mtable` and stretched delimiters as stretchy `mo` around their content. | `crates/tinker-pdf/src/math.rs` (new), `crates/tinker-pdf/tests/math_extraction.rs` (new) | `matrices_and_fences_read_back`: generated matrices, cases and fenced expressions read back to their MathML. | FT-34.4 |
 | FT-34.6 | build | LaTeX: the same tree written as LaTeX, by a mapping table from each MathML element and operator to its command. | `crates/tinker-pdf/src/math.rs` (new), `crates/tinker-pdf/tests/math_extraction.rs` (new) | `latex_is_written_from_the_tree`: every fixture's LaTeX equals the expectation committed beside its MathML, written by hand from the MathML. | FT-34.5 |
 | FT-34.7 | build | The surface: `Page::math` and `tpdf text --math mathml\|latex`, the feature doc, a speed row for math extraction over generated pages and a determinism fingerprint of one page's MathML. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `docs/features/content-and-text.md`, `crates/tinker-pdf/tests/determinism.rs` | A CLI test writes both forms for a generated page; the fingerprint holds on every K-07 target; the speed row is in the benchmark set. | FT-34.6, MS-04.8, K-07 |

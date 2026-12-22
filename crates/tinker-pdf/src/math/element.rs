@@ -153,17 +153,19 @@ impl Nested {
 ///   child is that child, and `mstyle`, `mpadded`, `maction` and `semantics` are
 ///   what they show;
 /// - **what draws nothing**: `mspace`, `mphantom`, annotations, the invisible
-///   operators, an empty script, and the white space between elements and round
-///   a token's text;
+///   operators, an empty script, the empty cells after a row's last, a row or a
+///   column of a table that holds nothing, the table round one cell, and the
+///   white space between elements and round a token's text;
 /// - **spelling**: an `mfenced` is the row of its fences and what they enclose;
 ///   scripts set one after another on one base are one `mmultiscripts`, those
 ///   at one height with nothing between them at the other one script, and a
 ///   single pair of them after it an `msub`, an `msup` or an `msubsup`; limits
 ///   that MathML moves beside their operator, where the formula is not
-///   displayed, are the scripts they are drawn as; `-` in an `mo` is the minus
-///   it is drawn as; a letter styled by `mathvariant` is the character that is
-///   that style; and one in the italic a lone letter is drawn in is the plain
-///   letter;
+///   displayed, are the scripts they are drawn as; what stands in a table
+///   outside a row or a cell is one, and a row's label none; `-` in an `mo` is
+///   the minus it is drawn as; a letter styled by `mathvariant` is the character
+///   that is that style; and one in the italic a lone letter is drawn in is the
+///   plain letter;
 /// - **attributes**, but for `display="block"`, `linethickness` where it is
 ///   nothing, `accent` and `accentunder` where they are true,
 ///   `mathvariant="normal"` on a lone letter that would be drawn italic, and
@@ -302,7 +304,7 @@ fn reduce(mut element: MathElement, at: Standing) -> Vec<MathElement> {
         }
         "mfenced" => row(fenced(&element, children), at),
         name if is_token(name) => token(&element, at.form).into_iter().collect(),
-        "math" | "msqrt" | "mtd" | "menclose" | "merror" => {
+        "math" | "msqrt" | "menclose" | "merror" => {
             let inside = Standing {
                 form: Form::Infix,
                 ..at
@@ -361,6 +363,14 @@ fn reduce(mut element: MathElement, at: Standing) -> Vec<MathElement> {
             let prescripts = before.split_off(before.len().min(1));
             vec![hung(base, pairs(scripts), pairs(prescripts))]
         }
+        "mtable" => {
+            let rows = children.into_iter().map(|row| match row.name.as_str() {
+                "mtr" => cells(row.children, at),
+                "mlabeledtr" => cells(row.children.into_iter().skip(1).collect(), at),
+                _ => cells(vec![row], at),
+            });
+            grid(rows.collect())
+        }
         _ => {
             let bare = name == "mfrac"
                 && element
@@ -379,6 +389,50 @@ fn reduce(mut element: MathElement, at: Standing) -> Vec<MathElement> {
             }]
         }
     }
+}
+
+/// The cells of a table's row, of its children: one that is no `mtd` is a cell of
+/// its own.
+fn cells(row: Vec<MathElement>, at: Standing) -> Vec<Vec<MathElement>> {
+    let inside = Standing {
+        form: Form::Infix,
+        ..at
+    };
+    let cells = row.into_iter().map(|cell| match cell.name.as_str() {
+        "mtd" => self::row(cell.children, inside),
+        _ => reduce(cell, inside),
+    });
+    cells.collect()
+}
+
+/// The table of `rows`, each its cells, without what holds nothing: a row, a
+/// column, and the cells after the last of a row; and where one cell is left, what
+/// that holds.
+fn grid(mut rows: Vec<Vec<Vec<MathElement>>>) -> Vec<MathElement> {
+    rows.retain(|row| row.iter().any(|cell| !cell.is_empty()));
+    let mut holding = rows.iter().flatten().filter(|cell| !cell.is_empty());
+    if let (Some(only), None) = (holding.next(), holding.next()) {
+        return only.clone();
+    }
+    let columns = rows.iter().map(Vec::len).max().unwrap_or(0);
+    if columns == 0 {
+        return Vec::new();
+    }
+    let mut holds = vec![false; columns];
+    for row in &rows {
+        for (holds, cell) in holds.iter_mut().zip(row) {
+            *holds |= !cell.is_empty();
+        }
+    }
+    let rows = rows.into_iter().map(|row| {
+        let cells = row.into_iter().zip(&holds).filter(|(_, holds)| **holds);
+        let cells = cells.map(|(cell, _)| MathElement::holding("mtd", cell));
+        let mut cells: Vec<MathElement> = cells.collect();
+        let last = cells.iter().rposition(|cell| !cell.children.is_empty());
+        cells.truncate(last.map_or(0, |last| last + 1));
+        MathElement::holding("mtr", cells)
+    });
+    vec![MathElement::holding("mtable", rows.collect())]
 }
 
 /// Scripts, each `None` where its place is empty, two by two: a subscript and
@@ -828,6 +882,26 @@ mod tests {
                  <mi mathvariant=\"normal\">sin</mi><mi mathvariant=\"double-struck\">R</mi>",
                 "<mi>\u{1D431}</mi><mi>x</mi><mi mathvariant=\"normal\">x</mi><mi>sin</mi>\
                  <mi>\u{211D}</mi>",
+            ),
+            // A table without what holds nothing, and what is no row or no cell in
+            // it as one.
+            (
+                "<mtable><mtr><mtd/><mtd><mi>a</mi></mtd><mtd> </mtd></mtr><mtr><mtd/></mtr>\
+                 <mtr><mtd><mspace/></mtd><mtd/><mtd><mi>b</mi><mi>c</mi></mtd><mtd/></mtr>\
+                 </mtable>",
+                "<mtable><mtr><mtd><mi>a</mi></mtd></mtr>\
+                 <mtr><mtd/><mtd><mi>b</mi><mi>c</mi></mtd></mtr></mtable>",
+            ),
+            (
+                "<mo>(</mo><mtable><mtr><mtd><mrow><mi>a</mi><mi>b</mi></mrow></mtd></mtr></mtable>\
+                 <mo>)</mo><mtable><mtr><mtd/></mtr></mtable>",
+                "<mo>(</mo><mi>a</mi><mi>b</mi><mo>)</mo>",
+            ),
+            (
+                "<mtable columnalign=\"left\"><mlabeledtr><mtd><mn>1</mn></mtd><mtd><mi>a</mi></mtd>\
+                 </mlabeledtr><mi>b</mi><mtr><mi>c</mi><mtd><mi>d</mi></mtd></mtr></mtable>",
+                "<mtable><mtr><mtd><mi>a</mi></mtd></mtr><mtr><mtd><mi>b</mi></mtd></mtr>\
+                 <mtr><mtd><mi>c</mi></mtd><mtd><mi>d</mi></mtd></mtr></mtable>",
             ),
             // Scripts on scripts are scripts on one base.
             (

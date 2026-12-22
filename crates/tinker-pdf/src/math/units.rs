@@ -15,7 +15,8 @@ use std::sync::Arc;
 use tinker_pdf_content::{HeldBoxes, Quad, TextChar, TextPage, TextPosition, WritingMode};
 use tinker_pdf_font::base14::{Standard14, StandardGlyph};
 use tinker_pdf_layout::math::letters;
-use tinker_pdf_layout::math::operators::{entry, Form};
+use tinker_pdf_layout::math::operators::{entry, pieces, Form};
+use tinker_pdf_layout::metrics::StretchAxis;
 use tinker_pdf_layout::unicode;
 
 use super::zones::accent_side;
@@ -34,6 +35,10 @@ const TOUCHING: f64 = 0.06;
 /// The least space before a colon or a comma that is an operator, in ems: a
 /// sentence sets its own against what it follows.
 const APART: f64 = 0.12;
+
+/// The foot and the top of the box the text of a page has a character in, in ems
+/// off its baseline.
+const EM_BOX: (f64, f64) = (-0.2, 0.8);
 
 /// What a character that is a small raised or lowered one, `²`, is read as:
 /// how large, and how far from the baseline, in ems.
@@ -231,11 +236,7 @@ pub(super) struct Unit {
 impl Unit {
     /// The only character it is, where it is one.
     pub(super) fn only(&self) -> Option<char> {
-        let mut chars = self.text.chars();
-        match (chars.next(), chars.next()) {
-            (only, None) => only,
-            _ => None,
-        }
+        only(&self.text)
     }
 }
 
@@ -580,6 +581,12 @@ impl Writer<'_> {
             } else if let Some(own) = own.filter(is_outline) {
                 (ink.y0, ink.y1) = (own.y0, own.y1);
             }
+        } else if !one && !is_outline(&ink) {
+            // Nor is one round several over each other, a tall delimiter's parts.
+            if let Some((foot, top)) = self.parts(c) {
+                ink.y0 += (foot - EM_BOX.0) * c.size;
+                ink.y1 += (top - EM_BOX.1) * c.size;
+            }
         }
         // One that several draw goes on to where the last of them ends.
         let (mut from, mut to) = (em.x0, em.x1);
@@ -619,21 +626,37 @@ impl Writer<'_> {
 
     /// What the standard face `c`'s stands for draws it as (9.6.2.2).
     fn standard(&mut self, c: &TextChar) -> Option<StandardGlyph> {
+        self.face(c)?.glyph(only(&c.text)?)
+    }
+
+    /// How far below its baseline the lowest and above its own the highest of
+    /// the parts goes that a standard face has for `c`, stretched, in ems.
+    fn parts(&mut self, c: &TextChar) -> Option<(f64, f64)> {
+        let face = self.face(c)?;
+        let parts = pieces(only(&c.text)?).filter(|parts| parts.axis == StretchAxis::Block)?;
+        let foot = face.glyph(parts.start)?.descent;
+        let top = face.glyph(parts.end.unwrap_or(parts.extender))?.ascent;
+        Some((-f64::from(foot) / 1000.0, f64::from(top) / 1000.0))
+    }
+
+    /// The standard face that draws `c` where the page embeds none.
+    fn face(&mut self, c: &TextChar) -> Option<Standard14> {
         let name = c.font.as_ref()?;
-        let face = match self.standard.get(name) {
+        match self.standard.get(name) {
             Some(face) => *face,
             None => {
                 let face = Standard14::from_base_font(name);
                 self.standard.insert(Arc::clone(name), face);
                 face
             }
-        };
-        let mut chars = c.text.chars();
-        let (only, None) = (chars.next()?, chars.next()) else {
-            return None;
-        };
-        face?.glyph(only)
+        }
     }
+}
+
+/// The one character `text` is.
+fn only(text: &str) -> Option<char> {
+    let mut chars = text.chars();
+    chars.next().filter(|_| chars.next().is_none())
 }
 
 fn is_digit(c: char) -> bool {

@@ -2,11 +2,14 @@
 //! what it is of, a mark, a brace or an arrow over or under a row, and the bar
 //! of a fraction (`docs/design/math-extraction.md`, "The tree").
 //!
-//! Each is a **frame**, read with what it stands about as one atom. The
-//! narrowest is read first, so that what a frame holds has been read by the
-//! time it is; and of those as wide as one another a radical comes before a
-//! mark, which may be over all of it, and a mark before a bar, which may be under
-//! all of that.
+//! Each is a **frame**, read with what it stands about as one atom, and so are
+//! the rows two tall delimiters stand about ([`super::grids`]). The narrowest is
+//! read first, so that what a frame holds has been read by the time it is; and of
+//! those as wide as one another a radical comes before delimiters, those before a
+//! mark, which may be over all of either, and a mark before a bar, which may be
+//! under all of that.
+
+use std::collections::BTreeMap;
 
 use tinker_pdf_layout::math::operators::{entry, Form};
 
@@ -55,6 +58,9 @@ const IN_HOOK: f64 = 0.1;
 enum Frame {
     /// A radical sign and the bar its top runs into.
     Radical { sign: usize, bar: usize },
+    /// Two tall delimiters, or one that opens and nothing closes, about what may
+    /// stand in rows.
+    Grid { open: usize, close: Option<usize> },
     /// A mark drawn over what it is of, or under it.
     Mark { mark: usize, over: bool },
     /// Any other bar.
@@ -72,15 +78,19 @@ impl Reader<'_> {
     /// Reads every frame of the formula with what it stands about.
     pub(super) fn read_frames(&mut self) -> Result<(), Overrun> {
         let mut frames = self.frames()?;
-        crate::sort::by(&mut frames, |a, b| a.0.total_cmp(&b.0));
-        for (_, frame) in &frames {
+        // The marks come from the nearest to what they are of.
+        let mut marks: BTreeMap<usize, usize> = BTreeMap::new();
+        for (nth, (_, frame)) in frames.iter().enumerate() {
             match frame {
-                Frame::Radical { sign: at, .. } | Frame::Mark { mark: at, .. } => {
-                    self.waits[*at] = true;
+                Frame::Radical { sign, .. } => self.waits[*sign] = true,
+                Frame::Mark { mark, .. } => {
+                    self.waits[*mark] = true;
+                    marks.insert(*mark, nth);
                 }
-                Frame::Bar(_) => {}
+                Frame::Bar(_) | Frame::Grid { .. } => {}
             }
         }
+        crate::sort::by(&mut frames, |a, b| a.0.total_cmp(&b.0));
         let slack = AS_WIDE * self.largest();
         let mut rest = &frames[..];
         while let Some((narrowest, _)) = rest.first() {
@@ -92,13 +102,23 @@ impl Reader<'_> {
                     self.read_radical(*sign, *bar)?;
                 }
             }
+            for (_, frame) in own {
+                if let Frame::Grid { open, close } = frame {
+                    self.read_grid(*open, *close)?;
+                }
+            }
             let mut bars = Vec::new();
+            let mut over_them = Vec::new();
             for (_, frame) in own {
                 match frame {
-                    Frame::Mark { mark, over } => self.read_mark(*mark, *over)?,
+                    Frame::Mark { mark, over } => over_them.push((*mark, *over)),
                     Frame::Bar(bar) => bars.push(*bar),
-                    Frame::Radical { .. } => {}
+                    Frame::Radical { .. } | Frame::Grid { .. } => {}
                 }
+            }
+            crate::sort::by_key(&mut over_them, |(mark, _)| marks[mark]);
+            for (mark, over) in over_them {
+                self.read_mark(mark, over)?;
             }
             self.read_bars(&bars)?;
         }
@@ -135,8 +155,42 @@ impl Reader<'_> {
             }
         }
         frames.extend(self.marks(&wide, signs)?);
+        let grids = self.enclosures()?;
+        self.put_after(&mut frames, &grids)?;
+        let grids = grids.into_iter();
+        frames.extend(grids.map(|(width, open, close)| (width, Frame::Grid { open, close })));
         self.put_off(&mut frames, radicals)?;
         Ok(frames)
+    }
+
+    /// Has each of the marks and the bars that `frames` holds over two of the
+    /// delimiters `grids`, or under them, come after what those enclose, however
+    /// short it is.
+    fn put_after(
+        &mut self,
+        frames: &mut [(f64, Frame)],
+        grids: &[(f64, usize, Option<usize>)],
+    ) -> Result<(), Overrun> {
+        for (width, frame) in frames.iter_mut() {
+            let (ink, reach) = match frame {
+                Frame::Mark { mark, .. } => (self.atoms[*mark].ink, FROM_MARKED),
+                Frame::Bar(bar) => (super::zones::stretch(&self.rules[*bar].bar), FROM_BAR),
+                Frame::Radical { .. } | Frame::Grid { .. } => continue,
+            };
+            self.spend(grids.len())?;
+            for (wide, open, close) in grids {
+                let Some(close) = close else {
+                    continue;
+                };
+                let [left, right] = [*open, *close].map(|at| &self.atoms[at]);
+                if is_off(ink, left.ink.union(right.ink), reach * left.place.sizes.0)
+                    && (left.place.from..=right.place.to).contains(&ink.mid_x())
+                {
+                    *width = width.max(*wide);
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Has each of the radicals that `frames` starts with, so many, come after
@@ -176,6 +230,11 @@ impl Reader<'_> {
             Frame::Radical { sign, bar } => {
                 let (Atom { ink, place, .. }, bar) = (&self.atoms[*sign], &self.rules[*bar].bar);
                 (place.sizes.0, ink.union(super::zones::stretch(bar)))
+            }
+            Frame::Grid { open, close } => {
+                let Atom { ink, place, .. } = &self.atoms[*open];
+                let close = close.map_or(*ink, |close| self.atoms[close].ink);
+                (place.sizes.0, ink.union(close))
             }
             Frame::Mark { mark, .. } => {
                 let Atom { ink, place, .. } = &self.atoms[*mark];
@@ -429,16 +488,15 @@ impl Reader<'_> {
         };
         let (stands, between) = self.stand(&line);
         // What a fraction by itself does not say of its row, what stands over it
-        // does, but for one as large as the fraction's parts.
+        // does, but for one as large as the fraction's parts. A table says it.
+        let is_own = |size: f64| (unit.size - size).abs() <= OWN_SIZE * size;
         let (size, same) = match between {
-            Some((low, high)) => (
-                unit.size.clamp(low, high),
-                (1.05 * low..=1.05 * high).contains(&unit.size),
-            ),
-            None => (
-                line.size,
-                (unit.size - line.size).abs() <= OWN_SIZE * line.size,
-            ),
+            Some((low, high)) => {
+                let larger = (1.05 * low..=1.05 * high).contains(&unit.size);
+                let own = self.holds_table(&line) && is_own(low);
+                (unit.size.clamp(low, high), larger || own)
+            }
+            None => (line.size, is_own(line.size)),
         };
         // One that is larger than what it is of is stretched over all of that,
         // and is no arrow of a larger row with that for its label.
@@ -470,13 +528,48 @@ impl Reader<'_> {
         Ok(())
     }
 
+    /// Two tall delimiters that the mark `ink` stands over, or under where not
+    /// `over`, and that both go on past it, with all they enclose: the widest of
+    /// those that it is nearest the middle of.
+    fn fenced(&mut self, ink: Rect, over: bool) -> Result<Option<Vec<usize>>, Overrun> {
+        self.spend(self.closed.len() + self.atoms.len())?;
+        let pairs = self.closed.iter().filter_map(|(open, close)| {
+            if self.taken[*open] || self.taken[*close] {
+                return None;
+            }
+            let [left, right] = [*open, *close].map(|at| &self.atoms[at]);
+            let (whole, em) = (left.ink.union(right.ink), left.place.sizes.0);
+            let holds = whole.x0 < ink.x0 && ink.x1 < whole.x1 && is_beyond(ink, whole, over);
+            let aside = ((ink.mid_x() - whole.mid_x()).abs() / em).max(COVERED);
+            let caps = left.place.is_tall() && holds && is_off(ink, whole, FROM_MARKED * em);
+            caps.then_some((aside, whole))
+        });
+        let nearest = pairs.min_by(|(a, one), (b, other)| {
+            let wider = (other.x1 - other.x0).total_cmp(&(one.x1 - one.x0));
+            a.total_cmp(b).then(wider)
+        });
+        Ok(nearest.map(|(_, whole)| {
+            let mut ids = self.free();
+            ids.retain(|at| {
+                let other = self.atoms[*at].ink;
+                (whole.x0..=whole.x1).contains(&other.mid_x())
+                    && (whole.y0..=whole.y1).contains(&other.mid_y())
+            });
+            ids
+        }))
+    }
+
     /// The row the mark at `mark` is drawn over, or under where not `over`, and
-    /// how far off it is: all that stands between its ends, or the one letter
-    /// it is centred on, or the two it is centred between.
+    /// how far off it is: two tall delimiters with what they enclose, or all that
+    /// stands between its ends, or the one letter it is centred on, or the two it
+    /// is centred between.
     fn marked(&mut self, mark: usize, over: bool) -> Result<Option<(Line, f64)>, Overrun> {
         self.spend(self.atoms.len() + self.rules.len())?;
         let Atom { ink, place, .. } = self.atoms[mark].clone();
         let middle = ink.mid_x();
+        if let Some(ids) = self.fenced(ink, over)? {
+            return self.nearest_line(&ids, ink, over, (LAPS_MARKED, FROM_MARKED));
+        }
         // What stands past a bar is that one's.
         let bars = self.rules.iter().filter(|rule| !rule.read);
         let bars = bars.map(|rule| super::zones::stretch(&rule.bar));
@@ -894,6 +987,14 @@ fn off(ink: Rect, other: Rect, over: bool) -> f64 {
     }
 }
 
+/// Whether the middle of `ink` is over the box `other`, or under it, no further
+/// off than `reach`: what is within the height of two delimiters is of what
+/// they enclose.
+fn is_off(ink: Rect, other: Rect, reach: f64) -> bool {
+    let off = (ink.mid_y() - other.y1).max(other.y0 - ink.mid_y());
+    (0.0..=reach).contains(&off)
+}
+
 /// Whether `other` is on the side of `ink` that what `ink` is drawn over, or
 /// under where not `over`, stands on.
 fn is_beyond(ink: Rect, other: Rect, over: bool) -> bool {
@@ -1092,6 +1193,104 @@ mod tests {
         assert_eq!(
             tree(map, vec![]),
             "<mi>a</mi><mo>\u{2192}</mo><msub><mi>b</mi><mi>n</mi></msub>"
+        );
+    }
+
+    /// What stands over two tall delimiters is over all that they enclose, a mark
+    /// far shorter than they are too; and one over an entry between them is over
+    /// that.
+    #[test]
+    fn a_mark_over_two_tall_delimiters_is_over_what_they_enclose() {
+        let fence = |text, kind, from| {
+            let mut fence = unit(text, kind, from, 4.0, 0.0, 10.0);
+            (fence.ink.y0, fence.ink.y1) = (-10.0, 15.0);
+            fence
+        };
+        let with = |marks: Vec<Unit>, bars: Vec<Bar>| {
+            let mut units = vec![
+                fence("(", Kind::Open, 0.0),
+                letter("a", 6.0, 6.0, 10.0),
+                letter("b", 20.0, 6.0, 10.0),
+                letter("c", 6.0, -6.0, 10.0),
+                letter("d", 20.0, -6.0, 10.0),
+                fence(")", Kind::Close, 27.0),
+            ];
+            units.extend(marks);
+            tree(units, bars)
+        };
+        let row = |cells: [&str; 2]| {
+            let cells = cells.map(|cell| format!("<mtd>{cell}</mtd>"));
+            format!("<mtr>{}</mtr>", cells.concat())
+        };
+        let matrix = |first: &str| {
+            let rows = [
+                row([first, "<mi>b</mi>"]),
+                row(["<mi>c</mi>", "<mi>d</mi>"]),
+            ];
+            format!(
+                "<mrow><mo stretchy=\"true\">(</mo><mtable>{}</mtable>\
+                 <mo stretchy=\"true\">)</mo></mrow>",
+                rows.concat()
+            )
+        };
+        let over = |base: &str, mark: &str| {
+            format!("<mover accent=\"true\">{base}<mo>{mark}</mo></mover>")
+        };
+        let [a, plain] = ["<mi>a</mi>".to_owned(), matrix("<mi>a</mi>")];
+        assert_eq!(with(vec![], vec![]), plain);
+        let hat = |from: f64, foot: f64| mark("^", from, 4.0, foot);
+        assert_eq!(with(vec![hat(13.5, 15.4)], vec![]), over(&plain, "^"));
+        let arrow = mark("\u{2192}", 0.0, 31.0, 15.4);
+        assert_eq!(with(vec![arrow], vec![]), over(&plain, "\u{2192}"));
+        let line = bar(0.0, 31.0, 16.0);
+        assert_eq!(with(vec![], vec![line]), over(&plain, "\u{AF}"));
+        let entry = matrix(&over(&a, "^"));
+        assert_eq!(with(vec![hat(6.5, 13.4)], vec![]), entry);
+        assert_eq!(
+            with(vec![hat(6.5, 13.4), hat(13.5, 16.4)], vec![]),
+            over(&entry, "^")
+        );
+    }
+
+    /// Marks as wide as one another are read from the nearest to what they are
+    /// of, though the further is the narrower by what rounding leaves.
+    #[test]
+    fn marks_as_wide_as_one_another_are_read_from_the_nearest() {
+        let units = vec![
+            letter("a", 0.0, 0.0, 10.0),
+            mark("\u{2192}", -0.4, 5.8, 10.6),
+            mark("^", -0.41, 5.82, 7.4),
+        ];
+        let hat = "<mover accent=\"true\"><mi>a</mi><mo>^</mo></mover>";
+        assert_eq!(
+            tree(units, vec![]),
+            format!("<mover accent=\"true\">{hat}<mo>\u{2192}</mo></mover>")
+        );
+    }
+
+    /// What two delimiters under a radical's bar enclose is read before the
+    /// radical is, which is of one row then.
+    #[test]
+    fn a_root_over_two_rows_between_delimiters_is_read() {
+        let fence = |text, kind, from| {
+            let mut fence = unit(text, kind, from, 4.0, 0.0, 10.0);
+            (fence.ink.y0, fence.ink.y1) = (-10.0, 15.0);
+            fence
+        };
+        let mut sign = unit("\u{221A}", Kind::Operator, 0.0, 8.0, -1.0, 10.0);
+        (sign.ink.y0, sign.ink.y1) = (-11.0, 17.0);
+        let units = vec![
+            sign,
+            fence("(", Kind::Open, 8.0),
+            letter("n", 13.0, 6.8, 10.0),
+            letter("k", 13.0, -6.8, 10.0),
+            fence(")", Kind::Close, 19.0),
+        ];
+        assert_eq!(
+            tree(units, vec![bar(8.0, 23.0, 16.8)]),
+            "<msqrt><mrow><mo stretchy=\"true\">(</mo>\
+             <mfrac linethickness=\"0\"><mi>n</mi><mi>k</mi></mfrac>\
+             <mo stretchy=\"true\">)</mo></mrow></msqrt>"
         );
     }
 
