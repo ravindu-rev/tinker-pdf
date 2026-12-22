@@ -63,6 +63,12 @@
 //!    them turned inside.
 //!    [`TextLine::rtl`] is set to the direction read, for every line this
 //!    touches.
+//! 5. **A line of a paragraph is read in it** ([`paragraph`],
+//!    [`read_in_paragraphs`]): UAX #9 resolves a paragraph before it breaks it
+//!    into lines, so the lines a block sets as one are read with the text
+//!    either side of each, and one its paragraph would draw otherwise than from
+//!    the order step 3 reads it in is read again there. Its direction stays
+//!    step 4's.
 //!
 //! A line with no right-to-left character is left exactly as it was
 //! collected, byte for byte: no sort, no reorder. That is what keeps every
@@ -87,9 +93,10 @@
 //!   line with no `dir`, Arabic at both ends and `(HDAC).` between is drawn
 //!   exactly as a right-to-left paragraph whose `/ToUnicode` names the
 //!   mirrored glyph draws another text, and reads as that one, `.)HDAC(`.
-//! - **The paragraph.** A line is resolved on its own. A line of a
-//!   right-to-left paragraph that begins and ends with Latin reads as a
-//!   left-to-right one, and its runs come back each in the right order but
+//! - **The paragraph's direction.** Each line's is read off the line, and a
+//!   line of another direction than the ones round it is read by itself. A
+//!   line of a right-to-left paragraph that begins and ends with Latin reads
+//!   as a left-to-right one, and its runs come back each in the right order but
 //!   placed as a left-to-right paragraph would place them. A line holding
 //!   one bracket of a pair a line break parted, or quotation marks, which
 //!   BD16 does not pair, gives the bracket tie-break nothing to count: where
@@ -130,13 +137,6 @@ use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
 use crate::Parallelism;
 
-#[cfg_attr(
-    not(test),
-    allow(
-        dead_code,
-        reason = "FT-37.2 prices it, read by its tests alone; FT-37.3 turns the reader to it"
-    )
-)]
 mod paragraph;
 
 use paragraph::{Paragraphs, Round};
@@ -739,7 +739,7 @@ impl Declared<'_> {
 /// page declares where it declares one, and returns how many lines it
 /// changed.
 pub(crate) fn into_logical_order(page: &mut TextPage, declared: Option<Declared<'_>>) -> usize {
-    in_logical_order(page, None, declared, Lines::Alone, false).0
+    in_logical_order(page, None, declared, false).0
 }
 
 /// [`into_logical_order`], every unit read as drawn: no `/ActualText` span's
@@ -749,7 +749,7 @@ pub(crate) fn into_logical_order_as_drawn(
     page: &mut TextPage,
     declared: Option<Declared<'_>>,
 ) -> usize {
-    in_logical_order(page, None, declared, Lines::Alone, true).0
+    in_logical_order(page, None, declared, true).0
 }
 
 /// [`into_logical_order`], asking `known` for each line's reading before
@@ -761,49 +761,29 @@ pub(crate) fn into_logical_order_knowing(
     known: &mut Readings,
     declared: Option<Declared<'_>>,
 ) -> usize {
-    in_logical_order(page, Some(known), declared, Lines::Alone, false).0
+    in_logical_order(page, Some(known), declared, false).0
 }
 
-/// How a page's lines are read.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Lines {
-    /// Each by itself, as the reader reads them.
-    Alone,
-    /// Each in the paragraph its page sets it in ([`paragraph`]), which
-    /// FT-37.2 prices.
-    #[cfg(test)]
-    OfParagraphs,
-}
-
-impl Lines {
-    /// Whether each is read in its paragraph.
-    fn in_paragraphs(self) -> bool {
-        self != Lines::Alone
-    }
-}
-
-/// [`into_logical_order_knowing`], each line read in its paragraph, and each
-/// one that so reads otherwise than alone.
-#[cfg(test)]
-fn into_logical_order_noting(
+/// [`into_logical_order_knowing`], and each line it read in its paragraph
+/// otherwise than alone.
+pub(crate) fn into_logical_order_noting(
     page: &mut TextPage,
     known: &mut Readings,
     declared: Option<Declared<'_>>,
 ) -> Vec<InParagraph> {
-    in_logical_order(page, Some(known), declared, Lines::OfParagraphs, false).1
+    in_logical_order(page, Some(known), declared, false).1
 }
 
 /// A line read otherwise in the paragraph its page sets it in than by itself
 /// ([`paragraph`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
-#[cfg_attr(not(test), allow(dead_code, reason = "read by FT-37.2's tests alone"))]
-struct InParagraph {
+pub(crate) struct InParagraph {
     /// What it reads as by itself.
-    alone: String,
+    pub(crate) alone: String,
     /// What it reads as in its paragraph.
-    read: String,
+    pub(crate) read: String,
     /// The `(stream, /MCID)` sequences its characters are in.
-    sequences: BTreeSet<(u64, u32)>,
+    pub(crate) sequences: BTreeSet<(u64, u32)>,
 }
 
 /// The `(stream, /MCID)` sequences of the characters `page` holds with no
@@ -838,14 +818,13 @@ pub(crate) fn sequences_read(page: &TextPage) -> BTreeSet<(u64, u32)> {
 }
 
 /// [`into_logical_order`], each line's reading asked of `known` where there
-/// is one, its lines read as `across` says, and every unit read as drawn where
-/// `as_drawn` says so ([`into_logical_order_as_drawn`]); and the lines read
-/// otherwise in their paragraphs than alone, in the page's order.
+/// is one, and every unit read as drawn where `as_drawn` says so
+/// ([`into_logical_order_as_drawn`]); and the lines read otherwise in their
+/// paragraphs than alone, in the page's order.
 fn in_logical_order(
     page: &mut TextPage,
     mut known: Option<&mut Readings>,
     declared: Option<Declared<'_>>,
-    across: Lines,
     as_drawn: bool,
 ) -> (usize, Vec<InParagraph>) {
     let mut changed = 0usize;
@@ -901,9 +880,7 @@ fn in_logical_order(
                 (how, direction)
             })
             .unzip();
-        if across.in_paragraphs() {
-            read_in_paragraphs(lines, &mut how, texts, &directions, &mut in_paragraphs);
-        }
+        read_in_paragraphs(lines, &mut how, texts, &directions, &mut in_paragraphs);
         for ((line, how), direction) in lines.iter_mut().zip(how).zip(directions) {
             if put_in_order(line, how, texts, direction) {
                 changed += 1;

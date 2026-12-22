@@ -21,6 +21,7 @@ use epub_support::typeface::Face;
 use tinker_pdf::{Document, TextFormat, TextOptions, TextWriter};
 use tinker_pdf_cos::build::{DocumentBuilder, FormXObject, Glyph, PlacedGlyph};
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, StreamData, WriteOptions};
+use tinker_pdf_shape::bidi::{BaseDirection, Paragraph};
 
 /// Shin, lamed, vav, final mem: `shalom`, as it is read.
 const SHALOM: &str = "\u{5E9}\u{5DC}\u{5D5}\u{5DD}";
@@ -54,7 +55,7 @@ const BAND: &str = "\u{628}\u{646}\u{62F}";
 const MARHABA: &str = "\u{645}\u{631}\u{62D}\u{628}\u{627}";
 
 /// Everything any page here draws.
-const COVERS: &str = "\u{5E9}\u{5DC}\u{5D5}\u{5DD}\u{5B8}\u{646}\u{633}\u{628}\u{629}\u{7CA}\u{7CB}\u{7CC} 0123456789seonwab.%\u{5D7}\u{62D}\u{648}\u{62A},\u{2014}\u{5E4}\u{5E8}\u{5D9}\u{5D8}\u{5EA}()\u{2022}\u{62F}\u{661}\u{645}\u{631}\u{627}\u{201C}\u{AB}";
+const COVERS: &str = "\u{5E9}\u{5DC}\u{5D5}\u{5DD}\u{5B8}\u{646}\u{633}\u{628}\u{629}\u{7CA}\u{7CB}\u{7CC} 0123456789seonwab.%\u{5D7}\u{62D}\u{648}\u{62A},\u{2014}\u{5E4}\u{5E8}\u{5D9}\u{5D8}\u{5EA}()\u{2022}\u{62F}\u{661}\u{645}\u{631}\u{627}\u{201C}\u{AB}\u{66A}-$";
 
 /// The font size, and so the advance of every glyph: the face's 500 units of
 /// a 1000-unit em at twenty points is ten.
@@ -77,6 +78,13 @@ const LEADING: f64 = 30.0;
 /// first at the top and each a line under the last. The last line's
 /// baseline is where [`page`]'s one line's is.
 fn page_of(lines: &[Vec<Stroke>]) -> Vec<u8> {
+    sized_page(lines, &[])
+}
+
+/// [`page_of`], each line at the size at its place in `sizes`, or [`SIZE`]
+/// past them, its characters where they are drawn and as wide as the size has
+/// them.
+fn sized_page(lines: &[Vec<Stroke>], sizes: &[f64]) -> Vec<u8> {
     let face = Face::new("Fixture Hebrew", COVERS);
     let program = face.build();
     let mut builder = DocumentBuilder::new();
@@ -103,7 +111,7 @@ fn page_of(lines: &[Vec<Stroke>]) -> Vec<u8> {
         assert!(builder.glyph_run(
             &mut content,
             b"F0",
-            SIZE,
+            sizes.get(row).copied().unwrap_or(SIZE),
             [1.0, 0.0, 0.0, 1.0, 40.0, baseline],
             &glyphs
         ));
@@ -683,6 +691,188 @@ fn no_left_to_right_page_moves() {
             .lines()
             .any(|line| line == row),
         "the table has no row {row:?}"
+    );
+}
+
+/// A line of a page as a paragraph sets it: `typed`, a line of a paragraph of
+/// `direction` whose text is `paragraph`, drawn as UAX #9 draws that line, one
+/// advance a character. A right-to-left paragraph's lines end at `edge` and a
+/// left-to-right one's start there.
+fn wrapped(paragraph: &str, typed: &str, direction: BaseDirection, edge: f64) -> Vec<Stroke> {
+    let at = paragraph.find(typed).expect("a line of the paragraph");
+    let from = paragraph[..at].chars().count();
+    let count = typed.chars().count();
+    let chars: Vec<char> = paragraph.chars().collect();
+    let left = match direction {
+        BaseDirection::RightToLeft => edge - ADVANCE * count as f64,
+        _ => edge,
+    };
+    Paragraph::new(paragraph, direction)
+        .line(from..from + count)
+        .visual_order()
+        .iter()
+        .enumerate()
+        .map(|(place, k)| (chars[*k], left + ADVANCE * place as f64))
+        .collect()
+}
+
+/// `text` with each of its lines, parted by `|`, set as [`wrapped`] sets it.
+fn paragraph(text: &str, direction: BaseDirection, edge: f64) -> Vec<Vec<Stroke>> {
+    let whole = text.replace('|', "");
+    text.split('|')
+        .map(|line| wrapped(&whole, line, direction, edge))
+        .collect()
+}
+
+/// The lines of a page, without the direction each was read in.
+fn texts_of(lines: &[Vec<Stroke>]) -> Vec<String> {
+    extract_lines(page_of(lines))
+        .into_iter()
+        .map(|(text, _)| text)
+        .collect()
+}
+
+/// **A line of a paragraph reads as its paragraph** (ruling 14, "The
+/// paragraph"). An Arabic paragraph of two lines, the second opening with
+/// `25٪`: UAX #9 resolves the paragraph before it breaks it into lines, so the
+/// digits after the Arabic of the line above are Arabic numbers (W2), and the
+/// page draws the sign left of them. The page states nothing of its text, and
+/// the line reads as typed, `25٪` whole; by itself it reads `٪25`.
+#[test]
+fn a_paragraphs_second_line_opening_with_a_number_and_its_sign_reads_as_its_paragraph() {
+    use BaseDirection::RightToLeft;
+    let text = format!("{NISBA} {HUT} {MARHABA} |25\u{66A} {BAND} {NISBA}.");
+    let lines = paragraph(&text, RightToLeft, 240.0);
+    let typed: Vec<String> = text.split('|').map(str::to_owned).collect();
+    assert_eq!(texts_of(&lines), typed);
+    let alone = texts_of(&lines[1..]);
+    assert_eq!(alone, [format!("\u{66A}25 {BAND} {NISBA}.")]);
+    // The device's order is the opt-out's still.
+    let doc = converted(
+        "a paragraph in content order",
+        Document::open(page_of(&lines)).expect("opens"),
+    );
+    let drawn = doc.page(0).expect("a page").text_with(&TextOptions {
+        content_order: true,
+        ..Default::default()
+    });
+    assert_ne!(drawn.lines()[1].text, typed[1]);
+}
+
+/// **And so does a line whose number, currency sign, range or Hebrew the line
+/// above gave its level.** In a paragraph of three lines, a range, `10-20`,
+/// and `$5` after Arabic, drawn `20-10` and `5$`, read as typed; and in a
+/// left-to-right paragraph a line opening with a number after a Hebrew word on
+/// the line above, which nothing draws as a paragraph of its own, reads as
+/// typed in a paragraph of two. Of two lines a range is left as it reads by
+/// itself: the longer of them is its column's edge whatever ended it.
+#[test]
+fn a_line_its_paragraph_gives_its_levels_reads_as_typed() {
+    use BaseDirection::{LeftToRight, RightToLeft};
+    for opening in ["10-20", "$5", "(5%)", "25%", "2010"] {
+        let text = format!("{NISBA} {HUT} {MARHABA} |{opening} {BAND} {NISBA} |{HUT} {MARHABA}.");
+        let typed: Vec<String> = text.split('|').map(str::to_owned).collect();
+        let lines = paragraph(&text, RightToLeft, 240.0);
+        assert_eq!(texts_of(&lines), typed, "{opening}");
+    }
+    let text = format!("now see {PRIT} |25 {SHALOM} eons.");
+    let typed: Vec<String> = text.split('|').map(str::to_owned).collect();
+    let lines = paragraph(&text, LeftToRight, 0.0);
+    assert_eq!(texts_of(&lines), typed);
+    assert_ne!(texts_of(&lines[1..]), typed[1..], "by itself");
+
+    let text = format!("{NISBA} {HUT} {MARHABA} |10-20 {BAND} {NISBA}.");
+    let lines = paragraph(&text, RightToLeft, 240.0);
+    assert_eq!(texts_of(&lines)[1..], texts_of(&lines[1..]));
+}
+
+/// **A line a forced break set under another keeps its number and its sign**:
+/// `5% …`, a paragraph of its own under a line that ends in Arabic, is drawn
+/// with its sign right of its number, which the paragraph the two lie as would
+/// draw for `%5`; a sign that follows a number is not read before one.
+#[test]
+fn a_sign_drawn_after_its_number_is_not_read_before_it() {
+    use BaseDirection::RightToLeft;
+    let own = format!("5% {BAND} {NISBA}");
+    let lines = [
+        paragraph(&format!("{NISBA} {HUT} {MARHABA}"), RightToLeft, 240.0).remove(0),
+        paragraph(&own, RightToLeft, 240.0).remove(0),
+        paragraph(&format!("{HUT} {MARHABA} {BAND}"), RightToLeft, 240.0).remove(0),
+    ];
+    assert_eq!(texts_of(&lines)[1], own);
+}
+
+/// **Two columns are two paragraphs.** The paragraph's second line, drawn at
+/// the top of a column left of the one its first line is in, and a line of
+/// each column under those, all drawn row by row: the second line stands
+/// beside the first and not under it, and is read by itself, `٪25`; and so is
+/// each line under them, in its own column.
+#[test]
+fn two_columns_side_by_side_are_two_paragraphs() {
+    use BaseDirection::RightToLeft;
+    let text = format!("{NISBA} {HUT} |25\u{66A} {BAND} {MARHABA}");
+    let whole = text.replace('|', "");
+    let (one, two) = text.split_once('|').expect("two lines");
+    let below = format!("{HUT} {BAND} ab");
+    let row = |right: Vec<Stroke>, left: Vec<Stroke>| -> Vec<Stroke> {
+        right.into_iter().chain(left).collect()
+    };
+    let lines = [
+        row(
+            wrapped(&whole, one, RightToLeft, 250.0),
+            wrapped(&whole, two, RightToLeft, 120.0),
+        ),
+        row(
+            wrapped(&below, &below, RightToLeft, 250.0),
+            wrapped(&below, &below, RightToLeft, 120.0),
+        ),
+    ];
+    let read = texts_of(&lines);
+    assert!(
+        read.contains(&format!("\u{66A}25 {BAND} {MARHABA}")),
+        "{read:?}"
+    );
+    assert!(!read.iter().any(|line| line.contains("25\u{66A}")));
+}
+
+/// **A heading is a paragraph of its own**, in the text's size where the room
+/// after it would hold the next line's first word, and in another size
+/// however wide it is: the line under it, opening with `٪25`, is read by
+/// itself.
+#[test]
+fn a_heading_and_the_text_after_it_are_two_paragraphs() {
+    use BaseDirection::RightToLeft;
+    let text = format!("{NISBA} {HUT} |25\u{66A} {BAND} {NISBA} {MARHABA}");
+    let lines = paragraph(&text, RightToLeft, 240.0);
+    let alone = format!("\u{66A}25 {BAND} {NISBA} {MARHABA}");
+    assert_eq!(texts_of(&lines)[1], alone, "short of the column");
+    let wide = format!("{NISBA} {HUT} {MARHABA} |25\u{66A} {BAND} {NISBA}");
+    let lines = paragraph(&wide, RightToLeft, 240.0);
+    let typed: Vec<String> = wide.split('|').map(str::to_owned).collect();
+    assert_eq!(texts_of(&lines), typed, "one paragraph, in one size");
+    let read = extract_lines(sized_page(&lines, &[SIZE * 1.25, SIZE]));
+    assert_eq!(read[1].0, format!("\u{66A}25 {BAND} {NISBA}"), "larger");
+}
+
+/// **An indented line starts a paragraph**: the same two lines, the second
+/// more than its size in from the first's edge, are read each by itself; and
+/// half its size in, as one.
+#[test]
+fn an_indented_line_starts_a_paragraph() {
+    use BaseDirection::RightToLeft;
+    let text = format!("{NISBA} {HUT} {MARHABA} |25\u{66A} {BAND} {NISBA}");
+    let lines = paragraph(&text, RightToLeft, 240.0);
+    let into = |by: f64| -> Vec<Vec<Stroke>> {
+        let second = lines[1].iter().map(|(ch, x)| (*ch, x - by)).collect();
+        vec![lines[0].clone(), second]
+    };
+    assert_eq!(
+        texts_of(&into(SIZE * 1.1))[1],
+        format!("\u{66A}25 {BAND} {NISBA}")
+    );
+    assert_eq!(
+        texts_of(&into(SIZE * 0.5))[1],
+        format!("25\u{66A} {BAND} {NISBA}")
     );
 }
 

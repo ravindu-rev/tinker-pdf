@@ -13,7 +13,7 @@
 
 use super::book::styled_book;
 use super::conservation::{conservation, conservation_in_logical_order};
-use tinker_pdf::{Document, TextOptions};
+use tinker_pdf::{Document, Page, TextClip, TextLine, TextOptions, TextRect};
 use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
 /// A non-spacing mark, which rides on the letter before it.
@@ -240,6 +240,9 @@ pub struct Reading {
     pub overprint: usize,
     /// The pages' plain text, a page a line.
     pub text: String,
+    /// Each line that reads otherwise in its paragraph than by itself
+    /// ([`read_by_itself`]): what it reads by itself, and in its paragraph.
+    pub turned: Vec<(String, String)>,
 }
 
 /// The verdicts' names, in the order a reading lists them.
@@ -278,9 +281,21 @@ pub fn read(language: &str, style: &str, body: &str) -> Reading {
     let mut text = String::new();
     let mut texts = Vec::new();
     let mut overprint = 0;
+    let mut turned = Vec::new();
     for at in 0..doc.page_count() {
         let page = doc.page(at).expect("a page");
         let t = page.text();
+        for line in t.lines() {
+            let rtl = |c: char| matches!(bidi_class(c), BidiClass::R | BidiClass::AL);
+            if !line.text.chars().any(rtl) {
+                continue;
+            }
+            if let Some(alone) = read_by_itself(&page, line) {
+                if alone != line.text {
+                    turned.push((alone, line.text.clone()));
+                }
+            }
+        }
         if !text.is_empty() {
             text.push('\n');
         }
@@ -304,6 +319,37 @@ pub fn read(language: &str, style: &str, body: &str) -> Reading {
         found,
         overprint,
         text,
+        turned,
+    }
+}
+
+/// What `line`, a line of `page` holding a right-to-left character, reads as
+/// by itself: read again through the rectangle round it, where that holds its
+/// glyphs and no other's; `None` where it holds another line's too, or none.
+///
+/// The page reads a line in the paragraph it finds round it (ruling 14, "The
+/// paragraph"), and through the rectangle there is none, so the two say what
+/// the paragraph changes.
+pub fn read_by_itself(page: &Page, line: &TextLine) -> Option<String> {
+    let glyphs = |lines: &[&TextLine]| {
+        let mut glyphs: Vec<u32> = lines
+            .iter()
+            .flat_map(|line| &line.chars)
+            .filter_map(|c| c.glyph)
+            .collect();
+        glyphs.sort_unstable();
+        glyphs.dedup();
+        glyphs
+    };
+    let (x0, y0, x1, y1) = line.quad.bounds();
+    let alone = page.text_with(&TextOptions {
+        clip: TextClip::Rectangle(TextRect::new(x0, y0, x1, y1)),
+        ..TextOptions::default()
+    });
+    let lines: Vec<&TextLine> = alone.lines();
+    match lines.as_slice() {
+        [only] if glyphs(&[*only]) == glyphs(&[line]) => Some(only.text.clone()),
+        _ => None,
     }
 }
 
@@ -557,6 +603,15 @@ pub fn check(cases: &[Case]) {
             wrong.push(format!(
                 "{}: {why}\n    {:?} {:?}\n    {}\n    reads {:?}",
                 case.name, case.language, case.style, case.body, reading.text
+            ));
+        }
+        // The writer draws a line to read as typed by itself, and states one
+        // its paragraph reads otherwise (`paint::Fonts::turned_in_paragraphs`),
+        // so no line of a book's reads one way alone and another in place.
+        for (alone, read) in &reading.turned {
+            wrong.push(format!(
+                "{}: a line reads {read:?} in its paragraph and {alone:?} by itself\n    {:?} {:?}\n    {}",
+                case.name, case.language, case.style, case.body
             ));
         }
     }

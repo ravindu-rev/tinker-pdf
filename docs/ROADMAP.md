@@ -21,11 +21,7 @@ Known defects, each with the test that shows it, listed here until a step
 fixes it. A case a row's work cannot fix by the owner's rules is listed here,
 and its row is narrowed to it.
 
-- **A line of a right-to-left paragraph read alone.** The reader puts each
-  line in logical order by itself, so a line of an Arabic paragraph that
-  opens with `25٪`, on a page that does not state its text, reads
-  `25 ٪يوم`, where its paragraph would keep the sign with its number. FT-37
-  resolves a paragraph across its lines.
+None is listed.
 
 ## Where the steps are
 

@@ -100,6 +100,16 @@ fallback-fonts	a styled ?! glued to a word, a Syriac caption (H2-1)	3939373cf0d2
 fallback-fonts	a styled ?! glued to an Arabic word under scaleX(2) (V1)	48c43c87baf6510d	cons logical whole found	1
 fallback-fonts	a styled ?! glued to the word after it (hunt H3)	2dc8acd4d9ae09ff	cons logical found apart	0
 fallback-fonts	a styled ?! glued to the word after it, he (hunt H3)	c641739cde6c70e8	cons logical found apart	0
+fallback-fonts	an Arabic line after a <br/> and before another	39e9daf31ff8aa00	cons logical whole found	2
+fallback-fonts	an Arabic line after a <br/> and before another	4170d48a62be4036	cons logical whole found	2
+fallback-fonts	an Arabic line after a <br/> and before another	5904be3ad86d665e	cons logical whole found	2
+fallback-fonts	an Arabic line after a <br/> and before another	5b29b762664c7513	cons logical whole found	2
+fallback-fonts	an Arabic line after a <br/> and before another	737455333cfb590b	cons logical whole found	2
+fallback-fonts	an Arabic line after a <br/> and before another	97e632a9605efc46	cons logical whole found	2
+fallback-fonts	an Arabic line after a <br/> and before another	9d76fa7c6851c938	cons logical whole found	2
+fallback-fonts	an Arabic line after a <br/> and before another	c2125a1637d05483	cons logical whole found	2
+fallback-fonts	an Arabic line after a <br/> and before another	c6a035950ffbc5be	cons logical whole found	2
+fallback-fonts	an Arabic line after a <br/> and before another	fdbedcdbd0b029eb	cons logical whole found	2
 fallback-fonts	an Arabic paragraph after a generated § at 0.6em (V5)	29ef44c6301c4133	whole found	1
 fallback-fonts	an Armenian word an inline block cuts (H2-3)	c9ec17d8561b5135	cons logical	1
 fallback-fonts	an abc (x). cell touching a right-to-left one (R1-TABLECOST)	2a16e0b630445e96	cons logical whole found	2
@@ -251,6 +261,16 @@ bundled-fonts+fallback-fonts	a styled ... glued to a word (hunt H4)	4e3944552dcc
 bundled-fonts+fallback-fonts	a styled ?! glued to a word, a Syriac caption (H2-1)	3939373cf0d28c50	cons logical whole found	2
 bundled-fonts+fallback-fonts	a styled ?! glued to an Arabic word under scaleX(2) (V1)	48c43c87baf6510d	cons logical whole found	1
 bundled-fonts+fallback-fonts	a styled ?! glued to the word after it (hunt H3)	2dc8acd4d9ae09ff	cons logical found apart	0
+bundled-fonts+fallback-fonts	an Arabic line after a <br/> and before another	39e9daf31ff8aa00	cons logical whole found	2
+bundled-fonts+fallback-fonts	an Arabic line after a <br/> and before another	4170d48a62be4036	cons logical whole found	2
+bundled-fonts+fallback-fonts	an Arabic line after a <br/> and before another	5904be3ad86d665e	cons logical whole found	2
+bundled-fonts+fallback-fonts	an Arabic line after a <br/> and before another	5b29b762664c7513	cons logical whole found	2
+bundled-fonts+fallback-fonts	an Arabic line after a <br/> and before another	737455333cfb590b	cons logical whole found	2
+bundled-fonts+fallback-fonts	an Arabic line after a <br/> and before another	97e632a9605efc46	cons logical whole found	2
+bundled-fonts+fallback-fonts	an Arabic line after a <br/> and before another	9d76fa7c6851c938	cons logical whole found	2
+bundled-fonts+fallback-fonts	an Arabic line after a <br/> and before another	c2125a1637d05483	cons logical whole found	2
+bundled-fonts+fallback-fonts	an Arabic line after a <br/> and before another	c6a035950ffbc5be	cons logical whole found	2
+bundled-fonts+fallback-fonts	an Arabic line after a <br/> and before another	fdbedcdbd0b029eb	cons logical whole found	2
 bundled-fonts+fallback-fonts	an Arabic paragraph after a generated § at 0.6em (V5)	29ef44c6301c4133	whole found	1
 bundled-fonts+fallback-fonts	an Armenian word an inline block cuts (H2-3)	c9ec17d8561b5135	cons logical	1
 bundled-fonts+fallback-fonts	an abc (x). cell touching a right-to-left one (R1-TABLECOST)	2a16e0b630445e96	cons logical whole found	2

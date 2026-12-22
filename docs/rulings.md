@@ -294,8 +294,8 @@ instead of living in one feature's head.
     `crates/tinker-pdf/src/text_order.rs`: texts drawn alike; mirroring (L4),
     because whether a producer's `/ToUnicode` names a mirrored glyph's
     character or its shape is not on the page, and bracket pairs, which N0
-    reads off the logical text; a paragraph, because a line is resolved
-    alone; and vertical lines. The opt-out is additive —
+    reads off the logical text; a paragraph's direction, because a line's is
+    read off the line; and vertical lines. The opt-out is additive —
     `Page::text_with(&TextOptions { content_order: true })` is the order the
     content stream drew — and the reordering lives in the facade, so
     `tinker-pdf-content` keeps no edge to `tinker-pdf-shape` and
@@ -538,6 +538,53 @@ instead of living in one feature's head.
     `a_dirless_line_opening_with_a_bracket_pair_reads_its_full_stop_last` and
     `a_dirless_line_opening_with_a_bracket_pair_reads_its_closing_quotes_and_stops_last`
     (a sentence's end).
+
+    **The paragraph.** UAX #9 resolves a paragraph and then breaks it into
+    lines, so the first number of a line, its marks and its brackets take
+    their levels from the lines round it: a line of an Arabic paragraph that
+    opens with `25٪` is drawn with the sign left of the digits, and read by
+    itself is `٪25`. So a line that its page sets in one paragraph with the
+    lines round it — one under another in one column of a block, read in one
+    direction, of one size and one step, each but the last ended for want of
+    room for the next one's first word, and none indented — is read with the
+    paragraph's text either side of it. A line the paragraph draws as it stands
+    from the order it reads in by itself keeps that order, since nothing on the
+    page then speaks against it. Another order is taken where no text draws the
+    line as a paragraph of its own; where it sets a sign that follows a number
+    (UAX #14's `PO`) back after it; and, in a paragraph of three lines or more,
+    where it breaks no such sign off. A line's direction stays its own, and one
+    whose direction only the comma tie-break gives is in no paragraph.
+
+    *Why.* The page draws what the paragraph resolves, so a line read by itself
+    is read by rules other than those that drew it. The rule reads more of the
+    lines of Unicode's conformance files, broken where a line can break, as
+    typed than reading each by itself does, and none of them worse; no case of
+    `epub_fallback.rs` or `epub_conservation.rs` reads otherwise in either
+    build; and the committed documents, which hold no right-to-left line, read
+    as before (`crates/tinker-pdf/tests/paragraph_lines.tsv`).
+
+    *What it reads otherwise.* Three lines or more that are no paragraph and lie
+    as one, a list whose items end where a wrapped line would: an item after
+    one that ends in Arabic, opening with a range or a currency sign, reads it
+    the other way round, `20-10` for `10-20`. **The EPUB writer's book does not
+    pay it**: the writer reads each page back whole, every line in the paragraph
+    a reader finds, and states the text of a line that reads otherwise there
+    than by itself.
+
+    *The tests that hold it.* `text_logical_order.rs`:
+    `a_paragraphs_second_line_opening_with_a_number_and_its_sign_reads_as_its_paragraph`,
+    `a_line_its_paragraph_gives_its_levels_reads_as_typed`,
+    `a_sign_drawn_after_its_number_is_not_read_before_it`,
+    `two_columns_side_by_side_are_two_paragraphs`,
+    `a_heading_and_the_text_after_it_are_two_paragraphs` and
+    `an_indented_line_starts_a_paragraph`; `text_order/paragraph.rs`:
+    `the_lines_of_a_paragraph_are_found_and_no_others` and
+    `the_committed_figures_are_what_the_rule_reads_of_unicodes_cases`; in
+    `bidi.rs`, `an_empty_context_is_todays_reading`,
+    `a_line_its_paragraph_would_draw_otherwise_is_read_in_it` and
+    `a_line_its_paragraph_draws_alike_keeps_its_reading`; and
+    `epub_conservation.rs`'s
+    `a_line_after_a_forced_break_reads_as_typed_in_the_paragraph_a_reader_finds`.
 
     **What a page says.** A page can say two things its drawn line
     cannot, and `Page::text` takes each where it is said. A line every
@@ -815,6 +862,7 @@ instead of living in one feature's head.
     | H-145 | Canonical combining order in Brahmic runs | lands only if FT-08.2 finds it loses no passing case; otherwise the gap stays, recorded in `docs/features/fonts.md` with its price |
     | H-146 | A case the vendored face cannot produce | nothing is declined: such a case stays in `TRIAGE` and `PASSING`'s shortfall |
     | H-147 | Metric-matched substitution | opt-in: FT-14.2 to FT-14.4 land behind the switch, off, and no fingerprint, golden or pinned render moves |
+    | H-164 | A right-to-left paragraph read across its lines | taken by ruling 14's rule, whatever its time: no case of either suite reads worse in either build, and more of the conformance files' lines read better than worse, none of them worse (`crates/tinker-pdf/tests/paragraph_lines.tsv`) |
     | FT-01.3 | A substituted face for a composite font | read through its registry collection only, never by CID as a glyph index: an Identity-ordered CIDFontType2 with no `/ToUnicode` draws `.notdef` and reports `UnreadableFont` even where the host's face is the document's own; the owner took that price |
     | ED-06a.3 | A recoloured shading under a non-linear conversion | exact wherever the shading's own function can carry the conversion (a Type 4 calculator composed with it); a mesh's per-vertex colours are resampled, subdividing until the worst deviation is within one level of 255, which is reported |
     | ED-24.1 | The optimisation presets | every preset lossless; presets differ in resolution caps, font subsetting and object streams |

@@ -11,9 +11,8 @@
 # letters. The committed documents and books are read by
 # `text_logical_order.rs`'s `no_left_to_right_page_moves`, and hold no line with
 # a right-to-left character. The cases of `epub_fallback.rs` and
-# `epub_conservation.rs` have no row: with the rule in the reader, no case of
-# either prints another `CASE` line, verdicts and text, in the default or the
-# `bundled-fonts` build.
+# `epub_conservation.rs` have no row: `epub_support::reading::check` holds of
+# every case, in the build it runs in, that none of its lines reads otherwise.
 #
 # Each of the two tests prints the row it reads where the table's is another.
 set	lines	otherwise	better	worse

@@ -607,6 +607,23 @@ element's text is its own, and the whole line otherwise
 `a_line_a_reader_cuts_where_it_is_spaced_apart_is_drawn_to_read_whole`,
 `a_line_no_drawing_reads_right_states_its_text_round_its_runs_sequences`).
 
+**And then the page is read back whole**
+(`paint::Fonts::turned_in_paragraphs`). A reader reads a line in the paragraph
+the lines round it lie as ([content-and-text](content-and-text.md), "A line is
+read in its paragraph"), which is not always the one they were set in: a
+`<br/>` ends a paragraph for UAX #9 and shows a reader nothing, so `10-20 بيت`
+after it, drawn as the paragraph of its own it is and read right by itself,
+lies as the next line of the Arabic paragraph above it, which would draw
+`20-10` so. So once each line is drawn, the page is read as the reader will
+read it, every run in the order written and in a sequence of its own, inside
+the spans that state lines so far; a line its paragraph turned that no longer
+reads its words, one whose runs each state their own text among them, states
+its text whole, and the page is read again with it stated, up to four times. A line a reader runs into another for some other reason keeps
+the drawing chosen for it
+(`a_line_after_a_forced_break_reads_as_typed_in_the_paragraph_a_reader_finds`;
+`epub_support::reading::check` holds of every case that no line of it reads
+otherwise in its paragraph than by itself).
+
 **Each line is read back on the page it is drawn on**
 (`paint::OnPage::matrix`, `paint::along_the_line`, `paint::Segment::read_as`,
 `paint::Words`, `paint::Read::Letters`). The page draws a run
@@ -678,14 +695,14 @@ records
 text, so it reads as typed whatever a reader of its glyphs alone would make
 of them: `25٪ <b>W</b>` in an Arabic paragraph at `word-spacing: 1em`, turned
 by `rotate(180deg)` or not, whose line opening with `25٪` a reader of the
-line alone reads `25 ٪يوم` (ROADMAP's Bugs, FT-37, for a page that does not
-state it); `W 1 234، <b>W</b> W.` in Hebrew, the number's halves a NO-BREAK
-SPACE apart, which a reader reads as two numbers; and a word space styled
-apart across a stretch of two ems, `αλφα <b>βήτα</b> ספר בית xyz.` at
-`word-spacing: 2em`, whose stretch no placement of a space parts into halves
-a reader resumes a line across. A line its declared direction reads right is
-drawn by the rules, and breaks where a reader parts a word space stretched
-past half an em before a left-to-right letter, as a Latin line does.
+line alone reads `25 ٪يوم`; `W 1 234، <b>W</b> W.` in Hebrew, the number's
+halves a NO-BREAK SPACE apart, which a reader reads as two numbers; and a word
+space styled apart across a stretch of two ems,
+`αλφα <b>βήτα</b> ספר בית xyz.` at `word-spacing: 2em`, whose stretch no
+placement of a space parts into halves a reader resumes a line across. A line
+its declared direction reads right is drawn by the rules, and breaks where a
+reader parts a word space stretched past half an em before a left-to-right
+letter, as a Latin line does.
 
 A word of Greek, Cyrillic or Armenian that an inline block cuts,
 `αλφα<span style="display: inline-block; width: 1em"> </span>βήτα`, reads in

@@ -1684,6 +1684,7 @@ fn a_case_holds_what_it_names_and_a_pin_exactly_that() {
         found: true,
         overprint: 0,
         text: String::new(),
+        turned: Vec::new(),
     };
     assert_eq!(reading.holding(), "logical whole found apart");
     assert!(meets(Expect::Holds("logical found"), &reading).is_ok());
@@ -2264,4 +2265,48 @@ fn a_dirless_line_with_a_right_to_left_gloss() {
             Expect::Holds("cons logical whole found apart"),
         ),
     ]);
+}
+
+/// **A line a reader reads otherwise in the paragraph it finds round it states
+/// its text.** A `<br/>` ends a paragraph for UAX #9 and shows a reader
+/// nothing: three lines of like length, one under another, lie as one wrapped
+/// paragraph does, so the middle one is read in it (ruling 14, "The
+/// paragraph"). `10-20 بيت كبير نور` is drawn as the paragraph of its own it
+/// is, its range left to right, and after a line that ends in Arabic a reader
+/// takes that for `20-10`; `25 עולם def` in a left-to-right paragraph, after a
+/// line that ends in Hebrew, for `עולם 25 def`. The writer reads the page back
+/// whole, finds each, and states it (`paint::Fonts::turned_in_paragraphs`), so
+/// it reads as typed; a line whose number any paragraph draws alike, and one
+/// that opens with a letter, are drawn as they were.
+#[test]
+fn a_line_after_a_forced_break_reads_as_typed_in_the_paragraph_a_reader_finds() {
+    let right = Expect::Holds("cons logical whole found apart");
+    let mut cases = Vec::new();
+    for dir in ["", " dir=\"rtl\""] {
+        for middle in [
+            "10-20 بيت كبير نور",
+            "$5 بيت كبير نور يوم",
+            "(5%-7%) بيت كبير نور",
+            "2010 بيت كبير نور يوم",
+            "بيت كبير نور يوم 5%",
+        ] {
+            cases.push(Case::both(
+                "an Arabic line after a <br/> and before another",
+                "ar",
+                "",
+                format!(
+                    "<p{dir}>كتاب مدرسة الطالب جميل<br/>{middle}<br/>عوامل وقد أصبحنا نعرف</p>"
+                ),
+                right,
+            ));
+        }
+    }
+    cases.push(Case::both(
+        "a number after a Hebrew line in a left-to-right paragraph",
+        "en",
+        "",
+        "<p>The word abc שלום<br/>25 עולם is the def<br/>ghi ספר and more jkl</p>",
+        right,
+    ));
+    check(&cases);
 }

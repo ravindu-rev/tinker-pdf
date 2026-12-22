@@ -4206,8 +4206,7 @@ fn signs_and_numbers(sentences: usize) -> String {
 /// beside it, but where a gap lies exactly on a threshold. Three such
 /// sentences under a half turn at `word-spacing: 1em` conserve and read
 /// whole, as unturned: their line that opens with `25٪`, which a reader of
-/// the line alone reads `25 ٪يوم` where the page does not state its text
-/// (ROADMAP's Bugs, FT-37), is stated, turned and unturned. One such
+/// the line alone reads `25 ٪يوم`, is stated, turned and unturned. One such
 /// sentence turned reads whole by a tie: its first `2` stands exactly three
 /// ems back from the word before it, which the turned sums put past that
 /// threshold and the page's `x` does not, so turned its first word space is

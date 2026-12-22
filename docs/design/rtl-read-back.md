@@ -1,14 +1,13 @@
 # Right-to-left read-back
 
-*For [ROADMAP](../ROADMAP.md) row FT-37.* The EPUB writer draws a line that
-holds a right-to-left character so that a reader of the page reads it back in
-logical order, and reads each such line back on the page it is drawn on to
-choose how it is drawn ([features/epub.md](../features/epub.md), "Each line is
-read back on the page it is drawn on"; [ruling 14](../rulings.md)). Each design
-section takes a case that would not conserve, read whole, be found by search,
-or keep its glyphs apart: the case reproduced from the test that pins it, the
-code that decides it, and the rule that reads it right, with what the rule
-costs.
+The EPUB writer draws a line that holds a right-to-left character so that a
+reader of the page reads it back in logical order, and reads each such line
+back on the page it is drawn on to choose how it is drawn
+([features/epub.md](../features/epub.md), "Each line is read back on the page
+it is drawn on"; [ruling 14](../rulings.md)). Each design section takes a case
+that would not conserve, read whole, be found by search, or keep its glyphs
+apart: the case reproduced from the test that pins it, the code that decides
+it, and the rule that reads it right, with what the rule costs.
 
 ## Scope
 
@@ -287,13 +286,8 @@ turned a quarter and three quarters, conserve, hold their order and find
 every word, as unturned, in both builds. A Latin line under a quarter turn
 reads whole. No committed document holds turned text.
 
-**Known limits.** Where the page does not state its text, the line that opens
-with `25٪` is read alone, `25 ٪يوم`, turned or not: the sign is drawn left of
-the digits, `AN` after the paragraph's Arabic (UAX #9's W2), and read alone
-the line opens with one European number, `25٪` (W5), where its paragraph
-would keep the sign with its number. The writer's book states the line, so it
-reads whole there; ROADMAP's Bugs list holds the line on a page that does not
-state it, and FT-37 resolves a paragraph across its lines.
+A page that does not state the line reads it in its paragraph, turned or not
+(*A right-to-left paragraph read across its lines*).
 
 **What holds it.** `text.rs`'s
 `a_line_under_a_half_turn_is_continued_and_cut_as_it_is_unturned`: the
@@ -580,10 +574,6 @@ holding that reading in both builds.
 
 ### A right-to-left paragraph read across its lines
 
-The rule FT-37.2 prices and FT-37.3 lands. It is written, in
-`text_order/paragraph.rs` and `bidi.rs`, and priced by its tests; the reader
-reads each line by itself.
-
 **The case.** A line of an Arabic paragraph that opens with `25٪`, on a page
 that does not state its text. UAX #9 resolves a paragraph before it breaks it
 into lines (§3, rules P through I over the paragraph, L1 and L2 over each
@@ -669,7 +659,9 @@ not the one they were set in: after a `<br/>`, a line opening with `10-20` in an
 Arabic paragraph is drawn as the paragraph of its own it is, and lies as the
 second line of one. So the page is read back once more, whole, as a reader
 reads it, and a line its paragraph turned there that no longer reads its words
-states its text (`paint::Fonts::turned_in_paragraphs`).
+states its text whole, a line stated run by run among them, since a reader puts
+the runs' texts in the order the paragraph gives them
+(`paint::Fonts::turned_in_paragraphs`).
 
 **What it does not reach.** A line in a paragraph the rule does not find, and
 one set alone, read by themselves; a direction, which stays the line's own, so
@@ -694,16 +686,14 @@ worse; the committed documents and books hold no right-to-left line, and none
 of their lines moves; and no line of a case of `epub_fallback.rs` or
 `epub_conservation.rs` reads otherwise in its paragraph than by itself, in the
 default or the `bundled-fonts` build. That is what ruling 14 takes a change of
-the reader for, so FT-37.3 lands it (H-164).
+the reader for (H-164, ruling 23).
 
 **What it costs.** Each line of a paragraph that holds a right-to-left
 character is resolved once more, with the text either side that its rules look
 at, and searched again only where its paragraph would draw it otherwise; and
 the writer reads each page that holds such a line once more, whole.
 
-**What holds it.** The rule's own tests, in `paragraph.rs` and `bidi.rs`, are
-written; those of the reader and the writer, in the other three files, are
-FT-37.3's. `text_logical_order.rs`:
+**What holds it.** `text_logical_order.rs`:
 `a_paragraphs_second_line_opening_with_a_number_and_its_sign_reads_as_its_paragraph`,
 on a page with no `/ActualText`, so that the reader and not a statement reads
 the line whole; `a_line_its_paragraph_gives_its_levels_reads_as_typed`, a

@@ -2145,6 +2145,12 @@ impl<'a> Fonts<'a> {
     /// line with such a run reads right only as one line ([`read_as_line`]),
     /// and a line none of them reads right states its text.
     ///
+    /// **And then the page is read whole**, since a reader reads a line in the
+    /// paragraph the lines round it lie as (`text_order::paragraph`): a line
+    /// that reads right by itself, as it is drawn or as its runs state it, and
+    /// that its paragraph turned states its text whole
+    /// ([`Fonts::turned_in_paragraphs`]).
+    ///
     /// The work is linear in the line, once a reading, and a line is read at
     /// most [`READINGS_PER_LINE`] times, and twice that and once more under a
     /// transform. Each run is planned once a page for each
@@ -2205,6 +2211,9 @@ impl<'a> Fonts<'a> {
         // Each run of a line no drawing tried reads right that is stated
         // alone, by its place in the page's list.
         let mut alone: Vec<usize> = Vec::new();
+        // Each line that reads right by itself, as it is drawn or as its runs
+        // state it.
+        let mut kept: Vec<ReadRight> = Vec::new();
         for mut line in page_lines(&painted, &|run| self.along(run)) {
             if !line
                 .iter()
@@ -2250,10 +2259,18 @@ impl<'a> Fonts<'a> {
                 );
             }
             let written = Words::of(&typed);
+            let shaped = line.iter().any(|run| self.reads_otherwise(run));
             let page = self.search(&line, &places, &matrices, frame, &written, &options);
             let transformed = matrices.iter().any(|matrix| *matrix != IDENTITY);
             let found = match page {
-                Search::Rules => continue,
+                Search::Rules => {
+                    kept.push(ReadRight {
+                        places,
+                        written,
+                        shaped,
+                    });
+                    continue;
+                }
                 Search::Found(found) => Some(found),
                 // Under a transform, where the rules' drawing reads the line
                 // on the page with its letters in order and not its words,
@@ -2282,7 +2299,14 @@ impl<'a> Fonts<'a> {
                 Search::FoundLetters(_) | Search::Letters | Search::Nothing => None,
             };
             match found {
-                Some(found) => drawings.extend(found),
+                Some(found) => {
+                    drawings.extend(found);
+                    kept.push(ReadRight {
+                        places,
+                        written,
+                        shaped,
+                    });
+                }
                 // No drawing tried reads the line right: it is drawn by the
                 // rules, and states its text ([`Fonts::stated`]).
                 None => {
@@ -2294,7 +2318,7 @@ impl<'a> Fonts<'a> {
                     // drawn more than half an em past the one before it, at
                     // a reader's letter spacing — the line is stated whole,
                     // read on the first line its glyphs stand on.
-                    let by_run = line.iter().any(|run| self.reads_otherwise(run))
+                    let by_run = shaped
                         && self
                             .read_back_with(
                                 &line,
@@ -2309,6 +2333,13 @@ impl<'a> Fonts<'a> {
                             });
                     if by_run {
                         alone.extend(places.iter().copied());
+                        // Its runs' spans read in the order drawn, which its
+                        // paragraph may turn as it turns any line's.
+                        kept.push(ReadRight {
+                            places,
+                            written,
+                            shaped,
+                        });
                     } else if let (Some(&first), Some(&last)) = (places.first(), places.last()) {
                         spans.push((first.min(last), first.max(last)));
                     }
@@ -2317,12 +2348,41 @@ impl<'a> Fonts<'a> {
         }
         *self.drawings.borrow_mut() = drawings;
         *self.readings.borrow_mut() = crate::text_order::Readings::default();
+        let stated = self.stating(runs, &mut spans, &mut alone, &mut reads);
+        *self.stated.borrow_mut() = stated;
+        // A reader reads a line in the paragraph it finds round it: each line
+        // drawn to read right by itself that reads otherwise there states its
+        // text, and the page is read again with it stated, since the lines
+        // round it are read with it. A round that finds none ends it.
+        for _ in 0..PARAGRAPH_ROUNDS {
+            let turned = self.turned_in_paragraphs(runs, frame, effects, &mut kept);
+            if turned.is_empty() {
+                break;
+            }
+            spans.extend(turned);
+            let stated = self.stating(runs, &mut spans, &mut alone, &mut reads);
+            *self.stated.borrow_mut() = stated;
+        }
+    }
+
+    /// The spans that state the lines of the page's `runs` no drawing reads
+    /// right: `spans`, each a line's first and last places in the list, and
+    /// `alone`, the runs stated by themselves. Each span by the place of its
+    /// first run, with that of its last and its text ([`Fonts::stated`]);
+    /// `reads` holds what is worked out for each font.
+    fn stating<'r>(
+        &self,
+        runs: &'r [TextRun],
+        spans: &mut [(usize, usize)],
+        alone: &mut [usize],
+        reads: &mut Vec<(&'r TextRun, BTreeMap<char, Option<char>>)>,
+    ) -> BTreeMap<usize, (usize, String)> {
         // Each stated line's runs and what is drawn between them, one span
         // where two lines' runs interleave, each stating what its runs draw,
         // as typed: the characters the page's fonts give back something for.
-        crate::sort::ascending(&mut spans);
+        crate::sort::ascending(spans);
         let mut merged: Vec<(usize, usize)> = Vec::new();
-        for (first, last) in spans {
+        for &mut (first, last) in spans {
             match merged.last_mut() {
                 Some((_, end)) if first <= *end => *end = (*end).max(last),
                 _ => merged.push((first, last)),
@@ -2337,7 +2397,7 @@ impl<'a> Fonts<'a> {
                 .iter()
                 .filter(|run| run.painted && !run.generated)
             {
-                let font = font_of(&mut reads, run);
+                let font = font_of(reads, run);
                 let Some((_, known)) = reads.get_mut(font) else {
                     continue;
                 };
@@ -2351,8 +2411,8 @@ impl<'a> Fonts<'a> {
         }
         // Each run stated alone, its own text, but where a line's span holds
         // it.
-        crate::sort::ascending(&mut alone);
-        for place in alone {
+        crate::sort::ascending(alone);
+        for &mut place in alone {
             if merged
                 .iter()
                 .any(|(first, last)| (*first..=*last).contains(&place))
@@ -2362,7 +2422,7 @@ impl<'a> Fonts<'a> {
             let Some(run) = runs.get(place).filter(|run| run.painted && !run.generated) else {
                 continue;
             };
-            let font = font_of(&mut reads, run);
+            let font = font_of(reads, run);
             let Some((_, known)) = reads.get_mut(font) else {
                 continue;
             };
@@ -2373,7 +2433,138 @@ impl<'a> Fonts<'a> {
                 .collect();
             stated.insert(place, (place, text));
         }
-        *self.stated.borrow_mut() = stated;
+        stated
+    }
+
+    /// The lines of `kept`, each reading right by itself, that a reader of the
+    /// page reads otherwise in the paragraph it finds round them
+    /// (ruling 14, "The paragraph"; `text_order::paragraph`), each as its
+    /// first and last places in `runs`, taken out of `kept`: `10-20 يوم` after
+    /// a `<br/>`, which reads right as the paragraph of its own it is, and
+    /// after a line that ends in Arabic as `20-10`.
+    ///
+    /// The page is read whole, as [`Fonts::read_back`] reads a line: every run
+    /// as it is drawn, in the order written, in a sequence of its own that
+    /// tells its characters apart, inside the spans that state lines so far,
+    /// a generated run an artifact that parts the lines round it. Only a line
+    /// its paragraph turned is held to its words again, so a line a reader
+    /// runs into another for some other reason keeps the drawing chosen for
+    /// it.
+    fn turned_in_paragraphs(
+        &self,
+        runs: &[TextRun],
+        frame: &Frame,
+        effects: &OnPage<'_>,
+        kept: &mut Vec<ReadRight>,
+    ) -> Vec<(usize, usize)> {
+        if kept.is_empty() {
+            return Vec::new();
+        }
+        let mut device = tinker_pdf_content::TextDevice::new();
+        let mut declared: BTreeMap<(u64, u32), BaseDirection> = BTreeMap::new();
+        for (place, run) in runs.iter().enumerate().filter(|(_, run)| run.painted) {
+            let (begins, ends) = self.stated(place);
+            if let Some(text) = begins {
+                let props = tinker_pdf_content::MarkedProps {
+                    actual_text: Some(text),
+                    ..tinker_pdf_content::MarkedProps::default()
+                };
+                begin(&mut device, b"Span", Some(&props));
+            }
+            if run.generated {
+                begin(&mut device, b"Artifact", None);
+            } else {
+                let sequence = u32::try_from(place).unwrap_or(u32::MAX);
+                if let Some(rtl) = self.declared.borrow().get(&run_key(run)) {
+                    let direction = match rtl {
+                        true => BaseDirection::RightToLeft,
+                        false => BaseDirection::LeftToRight,
+                    };
+                    declared.insert((0, sequence), direction);
+                }
+                let props = tinker_pdf_content::MarkedProps {
+                    mcid: Some(sequence),
+                    ..tinker_pdf_content::MarkedProps::default()
+                };
+                begin(&mut device, b"Span", Some(&props));
+                let [a, b, c, d, e, f] = effects.matrix(run.anchor);
+                let page = tinker_pdf_content::Matrix { a, b, c, d, e, f };
+                let drawing = self.drawing_of(run);
+                let key = self.plan_run(place, run, drawing);
+                match self.plans.borrow().get(&key) {
+                    Some(Some((objects, _))) => {
+                        self.feed_coded(&mut device, run, objects, page, frame);
+                    }
+                    _ => self.read_unplanned(&mut device, run, drawing, page, frame),
+                }
+            }
+            tinker_pdf_content::Device::end_marked_content(&mut device);
+            if ends {
+                tinker_pdf_content::Device::end_marked_content(&mut device);
+            }
+        }
+        let mut page = device.finish();
+        let turned: std::collections::BTreeSet<u32> = crate::text_order::into_logical_order_noting(
+            &mut page,
+            &mut self.readings.borrow_mut(),
+            Some(crate::text_order::Declared::BySequence(&declared)),
+        )
+        .into_iter()
+        .flat_map(|line| line.sequences)
+        .map(|(_, sequence)| sequence)
+        .collect();
+        // What the page reads of each line a paragraph turned, by the line's
+        // place in `kept`: the characters of its runs, a line break where they
+        // stand on two lines of the page.
+        let sequences = |line: &ReadRight| -> Vec<u32> {
+            line.places
+                .iter()
+                .filter_map(|place| u32::try_from(*place).ok())
+                .collect()
+        };
+        let mut on: BTreeMap<u32, usize> = BTreeMap::new();
+        for (at, line) in kept.iter().enumerate() {
+            let runs = sequences(line);
+            if runs.iter().any(|sequence| turned.contains(sequence)) {
+                on.extend(runs.into_iter().map(|sequence| (sequence, at)));
+            }
+        }
+        if on.is_empty() {
+            return Vec::new();
+        }
+        let mut reads: BTreeMap<usize, (usize, String)> = BTreeMap::new();
+        let lines = page.blocks().iter().flat_map(|block| &block.lines);
+        for (nth, found) in lines.enumerate() {
+            for c in &found.chars {
+                let Some(&at) = c.mcid.and_then(|sequence| on.get(&sequence)) else {
+                    continue;
+                };
+                let (last, read) = reads.entry(at).or_insert((nth, String::new()));
+                if *last != nth {
+                    read.push('\n');
+                    *last = nth;
+                }
+                read.push_str(&c.text);
+            }
+        }
+        let mut out = Vec::new();
+        let mut at = 0usize;
+        kept.retain(|line| {
+            let read = reads.get(&at);
+            at += 1;
+            let Some((_, read)) = read else {
+                return true;
+            };
+            if read_as_line(line.shaped, &line.written, read) == Read::Words {
+                return true;
+            }
+            let ends = (line.places.iter().min(), line.places.iter().max());
+            if let (Some(&first), Some(&last)) = ends {
+                out.push((first, last));
+            }
+            false
+        });
+        out
     }
 
     /// Whether a glyph `run` draws may read otherwise than the character it
@@ -5882,6 +6073,25 @@ impl Overprint {
     }
 }
 
+/// A line that reads right by itself as [`Fonts::set_readings`] drew it, or
+/// with each of its runs stated alone: its runs' places in the page's list, its
+/// words, and whether a run of it has a stretch in an embedded face
+/// ([`read_as_line`]).
+struct ReadRight {
+    places: Vec<usize>,
+    written: Words,
+    shaped: bool,
+}
+
+/// Opens a marked-content sequence on `device`, tagged `tag` with `props`.
+fn begin(
+    device: &mut tinker_pdf_content::TextDevice,
+    tag: &[u8],
+    props: Option<&tinker_pdf_content::MarkedProps>,
+) {
+    tinker_pdf_content::Device::begin_marked_content(device, tag, true, None, props);
+}
+
 /// How a reading of a line compares with its text, as [`Words::read_as`]
 /// says, for a line `shaped` where a run has a stretch in an embedded face:
 /// such a line read with its words on more lines than one is read with its
@@ -5955,6 +6165,12 @@ impl Words {
 /// turn, then two runs at a time. A bound on the work per line, which
 /// reading back is linear in.
 const READINGS_PER_LINE: usize = 128;
+
+/// How many times [`Fonts::set_readings`] reads a page whole for the lines its
+/// paragraphs read otherwise ([`Fonts::turned_in_paragraphs`]): a line stated
+/// gives the ones after it its text as typed, which can turn one of them back
+/// or another over, and past this a page keeps the drawings it has.
+const PARAGRAPH_ROUNDS: usize = 4;
 
 /// The drawings [`Fonts::set_readings`] tries `run` in other than the rules':
 /// its neutrals in the other order where it is at a right-to-left level, and
@@ -7395,11 +7611,13 @@ fn undoes_its_levels(c: char) -> bool {
 ///   the words either side of it is read alone too: `عوامل <i>?!</i> عدّة`
 ///   at `letter-spacing: 0.3em`, justified, and at `word-spacing: 1em`,
 ///   drawn `!?`, reads back `!?`.
-/// - **A piece its line alone resolves otherwise.** Ruling 14 reads a line by
-///   itself, in the direction [`drawn_direction`] reads it in as it is drawn,
-///   and UAX #9 resolves a paragraph: where the levels the line alone gives a
-///   piece are not the ones its paragraph gave it, no reader of the page can
-///   undo the paragraph's. `عوامل عدّة ($1,234.56). وقد` broken before the
+/// - **A piece its line alone resolves otherwise.** A line is drawn to read
+///   right by itself, in the direction [`drawn_direction`] reads it in as it is
+///   drawn, whatever paragraph a reader finds round it
+///   ([`Fonts::turned_in_paragraphs`]), and UAX #9 resolves a paragraph: where
+///   the levels the line alone gives a piece are not the ones its paragraph
+///   gave it, no reader of the line alone can undo the paragraph's.
+///   `عوامل عدّة ($1,234.56). وقد` broken before the
 ///   bracket: W2 makes the digits `AN` for the Arabic letter before them on
 ///   the line above, so the `$` is a neutral at the paragraph's level, drawn
 ///   right of its number, `1,234.56$(`; resolved alone, the line has no
@@ -8050,8 +8268,8 @@ fn line_levels(
 }
 
 /// [`line_levels`] for `line` resolved as a paragraph of its own, in
-/// `direction`: what a reader of the page, which reads a line by itself
-/// ([`neutrals_drawn_as_typed`]), resolves it as.
+/// `direction`: what a reader of the line by itself
+/// ([`neutrals_drawn_as_typed`]) resolves it as.
 fn levels_alone(line: &[TextRun], direction: BaseDirection) -> LineLevels {
     let mut text = String::new();
     let mut count = 0usize;

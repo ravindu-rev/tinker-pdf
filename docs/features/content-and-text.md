@@ -798,6 +798,35 @@ P2 read off the drawn line by `Bidi_Class`, the two ends first and the
 majority where they disagree (`crates/tinker-pdf/src/text_order.rs`, through
 `tinker_pdf_shape::bidi::logical_order` and `drawn_direction`).
 
+**A line is read in its paragraph.** UAX #9 resolves a paragraph and then
+breaks it into lines, so what opens or ends a line — a number, a mark, a
+bracket — takes its level from the lines round it: `25٪` opening a line after
+one that ends in Arabic is drawn with its sign left of its digits, and by
+itself would read `٪25`. The lines of a block that lie as one paragraph — one
+under another in one column, read in one direction, of one size and step, each
+ended because the next one's first word had no room, none indented — are read
+together (`text_order/paragraph.rs`): each with the paragraph's text either
+side of it (`bidi::Context`), as far as the rules look, and 256 characters where
+a bracket stands there. A line the paragraph draws as it stands from the order
+it reads in by itself keeps that order; one it would draw otherwise is read
+again in it (`bidi::order_in_paragraph`), and that reading is taken where
+nothing draws the line by itself, where it sets a percent sign or its like
+(UAX #14's `PO`) back after its number, and, in a paragraph of three lines or
+more, where it breaks no such sign off. So `10-20`, `$5` and `(5%)` opening a
+wrapped Arabic line read as typed, and so does a number after a Hebrew word on
+the line above in a left-to-right paragraph; `5%` after a forced break stays
+`5%`. A line that holds no letter of the direction it is read in, where its page
+does not declare it, is in no paragraph; a line with no right-to-left character
+is as it was collected, whatever its paragraph
+([design](../design/rtl-read-back.md)). (`text_logical_order.rs`'s
+`a_paragraphs_second_line_opening_with_a_number_and_its_sign_reads_as_its_paragraph`,
+`a_line_its_paragraph_gives_its_levels_reads_as_typed`,
+`a_sign_drawn_after_its_number_is_not_read_before_it`,
+`two_columns_side_by_side_are_two_paragraphs`,
+`a_heading_and_the_text_after_it_are_two_paragraphs` and
+`an_indented_line_starts_a_paragraph`; `tests/paragraph_lines.tsv` holds what
+the rule changes of Unicode's cases and the committed documents.)
+
 A line with no left-to-right character drawn with a right-to-left letter
 leftmost and punctuation that opens nothing rightmost — `חו,` alone in a
 table cell of a left-to-right book, drawn `וח,` — reads as a left-to-right
@@ -862,12 +891,12 @@ bracket. The rule's known limit: a right-to-left line that opens with such
 an ending before a pair — a run of `!` and `?`, an ellipsis, a closing
 quotation mark before stops; `…(نور) يوم` or `?!(نور) يوم` after a `<br/>` or
 a soft wrap — draws what the line with no `dir` draws and reads as that one
-does, its ending last, `نور) يوم(…` (read alone, neither line can see the
-line above that gave the pair its level). A run that mixes the classes,
-`.!` or `!…`, ends no sentence: a right-to-left line that opens with one
-before a pair reads as typed, and a line with no `dir` that ends a pair, a
-word and the same run read the other way, `(نور) يوم!.`, broken before the
-pair, draws that line and reads as it does, its run first.
+does, its ending last, `نور) يوم(…` (each line's direction is read off the
+line, and no line of the other's direction is in its paragraph). A run that
+mixes the classes, `.!` or `!…`, ends no sentence: a right-to-left line that
+opens with one before a pair reads as typed, and a line with no `dir` that ends
+a pair, a word and the same run read the other way, `(نور) يوم!.`, broken before
+the pair, draws that line and reads as it does, its run first.
 
 A visually drawn Hebrew word and the same word drawn in reading order with
 the pen moving left extract the same; digits and a percentage inside a
@@ -2902,10 +2931,11 @@ crate has an API of its own; see [architecture](../architecture.md).
 | A text-index `Fuzzy` term of more than 2 edits | `QueryError::OverCap { asked, cap }`, beside `MAX_EDIT_DISTANCE` | the prefixes the walk enters grow with the dictionary's breadth to the power of the distance, and past 2 a word of five letters reaches most words of its length; refused whole, walking nothing | [design](../design/text-index.md) |
 | A text-index query string that folds to no word or to more than one, and an `And`, `Or` or `Phrase` holding nothing | `QueryError::NotOneWord`, naming the string, and `QueryError::Empty` | a term is one word, so a caller who means several says `Phrase`; an operator over nothing has no answer to give | [design](../design/text-index.md) |
 | Text shaping while **reading** — Arabic joining, ligature substitution | — | the producer positioned every glyph and re-shaping them would be wrong; a ligature extracts as whatever its `/ToUnicode` says, and `TextOptions::split_ligatures` divides its box among the letters that names, which shapes nothing. Bidi *reordering* is not refused: ruling 14 puts a right-to-left line into logical order | [design/shaping.md](../design/shaping.md) |
-| L4 mirroring undone in extraction, and the paragraph as a bidi unit | — | ruling 14 resolves each line alone and swaps no character: whether a producer's `/ToUnicode` names a mirrored glyph's character or its shape is not on the page. Alone, on a page that declares no direction for it (a structure element's `/WritingMode`, above), a line of a right-to-left paragraph that holds nothing left to right and opens with a mark of `Bidi_Class` `CS`, `ON`, `ES` or `ET` that is not `Ps` or `Pi` — a dash, a bullet, `*`, `#`, `%`, an ellipsis, a straight or closing-form quotation mark used to open; `— שלום` — draws as a quoted word and its trailing mark, and reads `שלום —`: the comma tie-break's known limit, pinned by `a_right_to_left_line_opening_with_a_dash_reads_the_dash_last`. Not with an opening bracket or quotation mark where `/ToUnicode` names the typed character (`(١) بند`, `“שלום`; `a_right_to_left_line_opening_with_a_bracket_or_quotation_mark_reads_as_typed`) — where it names the mirrored glyph, `»` for `«`, the line reads like a dash — nor with a European number after the mark (`(1) פריט`, `— 2026 שלום`, `• 5 תפוחים`, which no left-to-right paragraph draws; `a_right_to_left_line_opening_with_a_mark_and_a_number_reads_as_typed`); still with Arabic-Indic digits, `— ١ بند` reading `١ بند —`, or a number further on, `— שלום 5 חו`. A mark of several characters reads reversed as well, in the order drawn: the line `<p dir="rtl">?! שלום</p>` draws reads `שלום !?` where nothing declares its direction. The EPUB writer's book declares it, and reads `?! שלום` as typed, the mark styled apart or not (`a_run_of_neutrals_opening_a_right_to_left_line_is_drawn_as_typed`) | ruling 14 |
+| L4 mirroring undone in extraction, and a paragraph's direction read off its lines | — | ruling 14 reads each line's direction off the line and swaps no character: whether a producer's `/ToUnicode` names a mirrored glyph's character or its shape is not on the page. On a page that declares no direction for it (a structure element's `/WritingMode`, above), a line of a right-to-left paragraph that holds nothing left to right and opens with a mark of `Bidi_Class` `CS`, `ON`, `ES` or `ET` that is not `Ps` or `Pi` — a dash, a bullet, `*`, `#`, `%`, an ellipsis, a straight or closing-form quotation mark used to open; `— שלום` — draws as a quoted word and its trailing mark, and reads `שלום —`: the comma tie-break's known limit, pinned by `a_right_to_left_line_opening_with_a_dash_reads_the_dash_last`. Not with an opening bracket or quotation mark where `/ToUnicode` names the typed character (`(١) بند`, `“שלום`; `a_right_to_left_line_opening_with_a_bracket_or_quotation_mark_reads_as_typed`) — where it names the mirrored glyph, `»` for `«`, the line reads like a dash — nor with a European number after the mark (`(1) פריט`, `— 2026 שלום`, `• 5 תפוחים`, which no left-to-right paragraph draws; `a_right_to_left_line_opening_with_a_mark_and_a_number_reads_as_typed`); still with Arabic-Indic digits, `— ١ بند` reading `١ بند —`, or a number further on, `— שלום 5 חו`. A mark of several characters reads reversed as well, in the order drawn: the line `<p dir="rtl">?! שלום</p>` draws reads `שלום !?` where nothing declares its direction. The EPUB writer's book declares it, and reads `?! שלום` as typed, the mark styled apart or not (`a_run_of_neutrals_opening_a_right_to_left_line_is_drawn_as_typed`) | ruling 14 |
 | Telling apart two texts UAX #9 draws alike | — | the algorithm is not one-to-one, so no reader can: `logical_order` returns the first order its search reaches that draws the line, and says which (`שלום now 2026`, not `שלום 2026 now`). Some of `BidiCharacterTest.txt`'s lines, each holding a bracket pair, read back as another text the same picture could be (N0 pairs brackets in logical order, and they are drawn mirrored). The paragraph's direction is such a choice where the line alone cannot make it: with no `dir`, a line with Arabic at both ends and a Latin run in brackets between, `… عوامل عدّة (HDAC). وقد …`, is a left-to-right paragraph's, its pair drawn facing inward — exactly the line a right-to-left paragraph whose `/ToUnicode` names the mirrored glyph draws for `وقد … (HDAC) … عوامل عدّة` — and on a page that declares no direction for it, it reads as that one, `(HDAC).` coming back `.)HDAC(`: both readings draw the line, and ruling 14's bracket tie-break counts only a pair facing outward. A page that declares the line's direction (a structure element's `/WritingMode`, above) reads it as typed, as the EPUB writer's book does. Pinned by `a_dirless_line_with_arabic_at_both_ends_and_latin_in_brackets_reads_as_its_drawn_alike_twin` | ruling 14 |
 | Brackets typed closing before opening, each set against the text between them | — | a known limit of ruling 14's bracket tie-break: where both paragraph directions draw a line that draws a closing bracket left of an opening one, and the other direction's reading pairs more brackets in all and more of them facing outward and set against what they enclose, that reading is taken — so `x)שלום(y` in a left-to-right paragraph, drawn `x)םולש(y`, reads `y(שלום)x`, and so does a sentence written in this shape, `x)שלום(y and a)עולם(b`; a text typed so is a fragment rather than prose. Pinned by `brackets_typed_closing_first_against_a_word_read_as_the_other_direction_pairs_them` | ruling 14 |
-| A line holding one bracket of a pair a line break parted, or quotation marks, whose two ends disagree | — | ruling 14 reads a line alone, and BD16 pairs no quotation mark, so the bracket tie-break has no pair to count on such a line: where its ends disagree its majority decides, and where its Latin letters outnumber its right-to-left ones it reads as a left-to-right paragraph's. A right-to-left paragraph's line that holds the second half of a bracketed Latin run, `deacetylase). وقد أصبحنا`, reads `وقد أصبحنا .)deacetylase`; one whose `(see` the line before holds, `[HDAC] here). وقد …`, is read as a text in which `[HDAC]`, drawn facing inward because the paragraph's `see` stood before it, pairs nothing, `HDAC] here[).`; and `“histone deacetylase”` closing a paragraph reads `”histone deacetylase“`. A justified line that opens with `( ` is cut at its stretched space, since the pen is not carried after neutrals alone (the text device above), and its bracket reads apart from its pair; and where the EPUB writer draws a run that opens with a stretched word space, ` (`, with its space first (`paint::opens_with_its_word_space`), the space falls inside the pair, which then hugs nothing, and the bracket tie-break leaves the line left to right. Reading a line with its block's other lines would be the paragraph as a bidi unit, which the mirroring row names | ruling 14 |
+| A line holding one bracket of a pair a line break parted, or quotation marks, whose two ends disagree | — | ruling 14 reads a line's direction off the line, and BD16 pairs no quotation mark, so the bracket tie-break has no pair to count on such a line: where its ends disagree its majority decides, and where its Latin letters outnumber its right-to-left ones it reads as a left-to-right paragraph's. A right-to-left paragraph's line that holds the second half of a bracketed Latin run, `deacetylase). وقد أصبحنا`, reads `وقد أصبحنا .)deacetylase`; one whose `(see` the line before holds, `[HDAC] here). وقد …`, is read as a text in which `[HDAC]`, drawn facing inward because the paragraph's `see` stood before it, pairs nothing, `HDAC] here[).`; and `“histone deacetylase”` closing a paragraph reads `”histone deacetylase“`. A justified line that opens with `( ` is cut at its stretched space, since the pen is not carried after neutrals alone (the text device above), and its bracket reads apart from its pair; and where the EPUB writer draws a run that opens with a stretched word space, ` (`, with its space first (`paint::opens_with_its_word_space`), the space falls inside the pair, which then hugs nothing, and the bracket tie-break leaves the line left to right. A line read in another direction than the lines round it is in no paragraph with them, so their text does not turn it | ruling 14 |
+| A line of a list that lies as a wrapped paragraph's does | — | three lines or more, each item ending where a wrapped line would: an item that opens with a range or a currency sign after one that ends in Arabic reads it as the paragraph would have drawn it, `20-10` for `10-20`, since nothing on the page tells the two apart. A page that states the line's text reads it as stated, as the EPUB writer's book does (`epub_conservation.rs`'s `a_line_after_a_forced_break_reads_as_typed_in_the_paragraph_a_reader_finds`) | ruling 14 |
 | Reading order for an **untagged** document | — | `plain_text()` reports lines and blocks in content-stream order — geometry decides only whether two glyphs are one line and two lines one block, and within a line only where it holds a right-to-left character (ruling 14); a structure tree is read when the document carries one, and never invented when it does not. `Page::text_in(ReadingOrder::Inferred)` is the opt-in request, answered by a type of its own — columns found from the whitespace between lines, blocks ordered down each column, a block across the columns read before the ones under it, running heads, feet and page numbers found by their recurring on the pages around and read first and last with their roles, footnotes read after the body in the order of their reference marks, a ruled table read as one block in its own order — and never the default ([design/reading-order.md](../design/reading-order.md)) | 14.8 |
 | An `/MCR` whose `/Stm` does not name a content stream | `StructureWarning::ContentStreamNotAStream { element, stream }` | a stream is always indirect (7.3.8), so the value names nothing that could hold a sequence; read as though `/Stm` were absent rather than keyed on an object with no content, which would make the sequence findable nowhere | 14.7.4.2 |
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
@@ -3141,8 +3171,11 @@ whole where the bracket tie-break turns it, group by group where it does
 not, and one with none left as collected, a zero-width mark drawn apart
 joined to its base's line, and lines
 apart on one baseline, on two baselines, with no right-to-left character or
-drawn over each other left apart), and
-`crates/tinker-pdf/tests/text_logical_order.rs` (the same on built pages:
+drawn over each other left apart), its `paragraph.rs` (the lines of a block
+that lie as one paragraph found, and no others, on the page and under a half
+turn; the text a line is read with; and Unicode's own cases broken in two,
+each line read by itself and in its paragraph, held to the committed table),
+and `crates/tinker-pdf/tests/text_logical_order.rs` (the same on built pages:
 both producer habits, the opt-out, search's box, the three structured
 formats and the line's words, the comma tie-break — `חו,` and `حوت,` alone on
 lines of a left-to-right page, `שלום.` still right to left, a line holding a
