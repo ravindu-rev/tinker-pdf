@@ -216,8 +216,57 @@ fn last_startxref(file: &[u8]) -> usize {
 
 #[test]
 fn a_longer_prev_chain_costs_work_linear_in_its_sections() {
-    // Inside `MAX_XREF_CHAIN`, 64 sections, at both sizes.
-    holds_the_law("sections", &sections(12), &sections(48));
+    // Inside `MAX_XREF_CHAIN` at both sizes.
+    holds_the_law("sections", &sections(50), &sections(200));
+}
+
+/// n cross-reference streams, each one's data holding every stream after it
+/// and each leading to the next: sections that lie across each other, which no
+/// file has whose saves were appended.
+fn nested_sections(n: usize) -> Measured {
+    // From the innermost out, each at its offset from the end of the last.
+    let mut nest: Vec<u8> = vec![0; 3];
+    let mut inner = 0usize;
+    for depth in (0..n).rev() {
+        let prev = match depth + 1 == n {
+            true => String::new(),
+            // Filled in once the front of the file is written.
+            false => format!("/Prev {:010} ", 0),
+        };
+        let header = format!(
+            "{} 0 obj\n<< /Type /XRef /W [1 1 1] /Size 900000 /Length {:010} {prev}>>\nstream\n",
+            10 + depth,
+            nest.len(),
+        );
+        inner = header.len();
+        let mut whole = header.into_bytes();
+        whole.extend_from_slice(&nest);
+        whole.extend_from_slice(b"\nendstream\nendobj\n");
+        nest = whole;
+    }
+    let mut file = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+                     2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n"
+        .to_vec();
+    let start = file.len();
+    file.extend_from_slice(&nest);
+    for depth in 0..n.saturating_sub(1) {
+        // Every header is as long as every other, but for the innermost's.
+        let at = start + depth * inner;
+        let placeholder = b"/Prev 0000000000";
+        let from = file[at..]
+            .windows(placeholder.len())
+            .position(|window| window == placeholder)
+            .expect("each leads to the next");
+        let next = format!("/Prev {:010}", at + inner);
+        file[at + from..at + from + next.len()].copy_from_slice(next.as_bytes());
+    }
+    file.extend_from_slice(format!("startxref\n{start}\n%%EOF\n").as_bytes());
+    measure(&file, &[1, 2], LadderLevel::Rescan)
+}
+
+#[test]
+fn sections_that_lie_across_each_other_cost_work_linear_in_the_file() {
+    holds_the_law("nested", &nested_sections(75), &nested_sections(300));
 }
 
 /// n objects in one object stream, which a cross-reference stream names.

@@ -337,6 +337,8 @@ pub struct CosDocument {
     /// How many cross-reference sections the chain has, which a revision may
     /// have two of.
     sections: usize,
+    /// Whether the chain goes on past what the open would read of it.
+    chain_cut: bool,
     store: SlotStore,
     objstm: ObjStmCache,
     /// The repair scanner's index, when the ladder needed one.
@@ -681,6 +683,7 @@ impl CosDocument {
             trailer,
             revisions,
             sections: base.sections.saturating_add(1),
+            chain_cut: false,
             linearized: None,
             page_hints: Mutex::new(HintState::Untried),
             page_index: Mutex::new(crate::pages::IndexSlot::default()),
@@ -752,7 +755,7 @@ impl CosDocument {
         }
         // A full open walks the update and every section of the base's chain
         // under one cap; a chain the cap would cut is read whole, as it cuts.
-        if base.sections >= limits::MAX_XREF_CHAIN as usize {
+        if base.chain_cut || base.sections >= limits::MAX_XREF_CHAIN as usize {
             return None;
         }
         // A full open of the joined bytes looks for the base's last `%%EOF`
@@ -1006,6 +1009,7 @@ impl CosDocument {
             trailer,
             revisions,
             sections: built.sections,
+            chain_cut: built.cut,
             linearized,
             page_hints: Mutex::new(HintState::Untried),
             page_index: Mutex::new(crate::pages::IndexSlot::default()),
@@ -1079,6 +1083,12 @@ impl CosDocument {
     /// The incremental-update revisions (7.5.6), newest first.
     pub fn revisions(&self) -> &[Revision] {
         &self.revisions
+    }
+
+    /// How many cross-reference sections the open read, by following `/Prev`
+    /// from the one `startxref` names.
+    pub(crate) fn sections(&self) -> usize {
+        self.sections
     }
 
     /// The symbol for `bytes` in this document's name table.

@@ -156,8 +156,9 @@ pub enum WarningKind {
     XrefPrevCycle,
     /// 7.5.6: a `/Prev` value was not a usable offset.
     XrefPrevBad,
-    /// [`limits::MAX_XREF_CHAIN`] `/Prev` links were followed; the rest of the
-    /// chain was ignored.
+    /// The chain of `/Prev` links went past [`limits::MAX_XREF_CHAIN`]
+    /// sections, or its sections together past the file's own length or
+    /// [`limits::MAX_XREF_DECODED`]; the rest of it was ignored.
     XrefChainCapHit,
     /// 7.5.8.4: the `/XRefStm` of a hybrid file was unreadable; the classic
     /// entries of that revision still apply.

@@ -50,10 +50,17 @@ pub const MAX_STREAM_EOL_SKIP: usize = 32;
 /// gigabytes of `Vec`.
 pub const MAX_XREF_SLOTS: usize = 1 << 20;
 
-/// Maximum `/Prev` links followed from the first cross-reference section
-/// (7.5.6). A cycle is caught by the visited-offset set; this bounds the
-/// acyclic-but-absurd chain as well.
-pub const MAX_XREF_CHAIN: u32 = 64;
+/// Maximum cross-reference sections read by following `/Prev` (7.5.6), one for
+/// each time a file was saved.
+///
+/// What the chain costs is bounded beside it: a cycle by the visited-offset
+/// set, sections that lie across each other by reading no more of them than the
+/// file is long, which sections that lie apart never come to, and what their
+/// streams decode to by [`MAX_XREF_DECODED`].
+pub const MAX_XREF_CHAIN: u32 = 4096;
+
+/// Maximum bytes the cross-reference streams of one chain decode to together.
+pub const MAX_XREF_DECODED: u64 = 64 * MAX_DECODED_STREAM as u64;
 
 /// Maximum `Ref → Ref → Ref` hops a resolve helper follows before giving up.
 /// Indirect references to indirect references are legal but never deep.

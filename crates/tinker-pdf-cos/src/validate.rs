@@ -1031,15 +1031,19 @@ impl Validator<'_> {
 
         let mut out = Vec::new();
         let mut visited: BTreeSet<u64> = BTreeSet::new();
+        let mut chained = 0;
         let mut next = Some(start);
         while let Some(at) = next {
             if !visited.insert(at) {
                 self.report(None, Some(at), DefectKind::PrevCycle);
                 break;
             }
-            if visited.len() > limits::MAX_XREF_CHAIN as usize {
+            // No further than one past the document's own walk, whose limits
+            // are then this one's: what stopped that walk is read here too.
+            if chained > self.doc.sections() {
                 break;
             }
+            chained += 1;
             let Some(section) = self.section_at(at) else {
                 self.report(None, Some(at), DefectKind::SectionUnreadable);
                 break;

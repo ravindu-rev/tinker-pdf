@@ -11,6 +11,7 @@
 //! validated against its `N G obj` header before a read uses it, which is the
 //! check that makes level 1 of the leniency ladder safe.
 
+use core::cell::RefCell;
 use core::ops::Range;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -198,6 +199,8 @@ pub(crate) struct XrefBuild {
     /// later incremental update is still found in the one that set it.
     pub trailer: Dict,
     pub sections: usize,
+    /// Whether the chain went on past what [`limits`] let the walk read.
+    pub cut: bool,
 }
 
 /// The `N G obj` header at `offset`, if there is one.
@@ -298,7 +301,8 @@ pub(crate) fn startxref(bytes: &Bytes<'_>, sink: &mut WarningSink) -> Option<u64
     None
 }
 
-/// Walks the cross-reference chain from `start`, newest section first.
+/// Walks the cross-reference chain from `start`, newest section first, to its
+/// end or as far as [`limits`] lets it.
 pub(crate) fn build(
     bytes: Bytes<'_>,
     start: u64,
@@ -306,7 +310,7 @@ pub(crate) fn build(
     names: &DocNames,
     sink: &mut WarningSink,
 ) -> XrefBuild {
-    build_limited(bytes, start, shift, names, sink, limits::MAX_XREF_CHAIN)
+    build_limited(bytes, start, shift, names, sink, u32::MAX)
 }
 
 /// [`build`], stopping after `max_sections` of the chain.
@@ -364,6 +368,10 @@ fn build_with(
         },
         table: XrefTable::new(),
         sections: Vec::new(),
+        cut: false,
+        unread: len,
+        undecoded: limits::MAX_XREF_DECODED,
+        searched: RefCell::default(),
     };
     walker.walk(start, max_sections, sink);
     let mut trailer = Dict::new();
@@ -377,12 +385,23 @@ fn build_with(
     XrefBuild {
         table: walker.table,
         sections: walker.sections.len(),
-        revisions: revisions_of(walker.sections),
+        cut: walker.cut,
+        revisions: revisions_of(walker.sections, len),
         trailer,
     }
 }
 
-/// A chain's sections, newest first, as the revisions they are of.
+/// A cross-reference section a walk read.
+struct Chained {
+    /// Where it was found.
+    at: u64,
+    /// Just past the `%%EOF` after it ([`Walker::marker_after`]).
+    end: Option<u64>,
+    trailer: Dict,
+}
+
+/// A chain's sections, newest first, as the revisions they are of, in a
+/// document `len` bytes long.
 ///
 /// An update is appended to what it updates (7.5.6), so a section of an earlier
 /// revision ends before a later one's begins. Sections that do not stand so
@@ -390,29 +409,40 @@ fn build_with(
 /// them does: a linearized file's two, the one `startxref` names being at the
 /// front (F.3.4), and a table in two sections before one `%%EOF`. The revision
 /// is chained to by the section read first, and its trailer is that one's.
-fn revisions_of(sections: Vec<Revision>) -> Vec<Revision> {
+///
+/// One whose end was not looked for far enough is such a front section, and
+/// ends where the one it leads to does; where none says, it is part of the
+/// revision after it, and a file's only revision is the file.
+fn revisions_of(sections: Vec<Chained>, len: u64) -> Vec<Revision> {
     // Each with where the first of its sections in the file begins.
-    let mut revisions: Vec<(Revision, u64)> = Vec::with_capacity(sections.len());
+    let mut joined: Vec<(Chained, u64)> = Vec::with_capacity(sections.len());
     for section in sections {
-        let mut begins = section.xref_at;
-        let mut joined = section;
-        while let Some((newer, at)) = revisions.pop() {
-            if joined.byte_range.end <= at {
-                revisions.push((newer, at));
+        let mut begins = section.at;
+        let mut revision = section;
+        while let Some((newer, at)) = joined.pop() {
+            if revision.end.is_none_or(|end| end <= at) {
+                joined.push((newer, at));
                 break;
             }
             begins = begins.min(at);
-            joined = Revision {
-                byte_range: 0..newer.byte_range.end.max(joined.byte_range.end),
+            revision = Chained {
+                end: newer.end.max(revision.end),
                 ..newer
             };
         }
-        revisions.push((joined, begins));
+        joined.push((revision, begins));
+    }
+    let mut revisions: Vec<Revision> = Vec::with_capacity(joined.len());
+    for (revision, _) in joined {
+        if revision.end.is_some() || revisions.is_empty() {
+            revisions.push(Revision {
+                byte_range: 0..revision.end.unwrap_or(len),
+                xref_at: revision.at,
+                trailer: revision.trailer,
+            });
+        }
     }
     revisions
-        .into_iter()
-        .map(|(revision, _)| revision)
-        .collect()
 }
 
 struct Walker<'a> {
@@ -429,8 +459,17 @@ struct Walker<'a> {
     /// read the tail of a small file to parse the front of it.
     first_window: u64,
     table: XrefTable,
-    /// Every section read, newest first, each as if it were a revision.
-    sections: Vec<Revision>,
+    /// Every section read, newest first.
+    sections: Vec<Chained>,
+    /// Whether the walk stopped at a limit with a section still to read.
+    cut: bool,
+    /// How many bytes of sections there may still be: sections that lie apart
+    /// are together no longer than the file.
+    unread: u64,
+    /// How many bytes cross-reference streams may still decode to.
+    undecoded: u64,
+    /// The searches made for an `%%EOF`: where each began, and what it found.
+    searched: RefCell<BTreeMap<u64, u64>>,
 }
 
 /// One subsection header: the first object number, and how many entries
@@ -443,8 +482,10 @@ struct Subsection {
 
 struct Section {
     trailer: Dict,
-    /// Just past the `%%EOF` after it, or end of buffer.
-    end: u64,
+    /// Just past the trailer, or the data of a cross-reference stream.
+    read_to: u64,
+    /// Just past the `%%EOF` after it ([`Walker::marker_after`]).
+    end: Option<u64>,
 }
 
 /// What one attempt at reading a section out of one window found.
@@ -470,14 +511,17 @@ impl Walker<'_> {
 
     fn walk(&mut self, start: u64, max_sections: u32, sink: &mut WarningSink) {
         let mut visited: BTreeSet<u64> = BTreeSet::new();
+        let mut hybrids: BTreeSet<u64> = BTreeSet::new();
         let mut next = Some(start);
         let mut depth = 0u32;
 
         while let Some(raw) = next.take() {
-            if depth >= max_sections.min(limits::MAX_XREF_CHAIN) {
-                if max_sections >= limits::MAX_XREF_CHAIN {
-                    sink.warn(raw, WarningKind::XrefChainCapHit);
-                }
+            if depth >= max_sections {
+                break;
+            }
+            if depth >= limits::MAX_XREF_CHAIN || self.unread == 0 || self.undecoded == 0 {
+                self.cut = true;
+                sink.warn(raw, WarningKind::XrefChainCapHit);
                 break;
             }
             depth += 1;
@@ -503,7 +547,10 @@ impl Walker<'_> {
 
             // 7.5.8.4: within one revision the classic entries are consulted
             // first, then /XRefStm, and only then /Prev.
-            if let Some(xref_stm) = nonnegative(section.trailer.get_int(Name::XREF_STM)) {
+            // An update that kept the trailer's keys names the one before's
+            // again, whose entries are in the table already.
+            let xref_stm = nonnegative(section.trailer.get_int(Name::XREF_STM));
+            if let Some(xref_stm) = xref_stm.filter(|at| hybrids.insert(*at)) {
                 let hit = self
                     .candidates(xref_stm)
                     .into_iter()
@@ -522,9 +569,9 @@ impl Walker<'_> {
                 None => {}
             }
 
-            self.sections.push(Revision {
-                byte_range: 0..section.end,
-                xref_at: found_at,
+            self.sections.push(Chained {
+                at: found_at,
+                end: section.end,
                 trailer: section.trailer,
             });
         }
@@ -533,6 +580,13 @@ impl Walker<'_> {
     fn section(&mut self, at: u64, sink: &mut WarningSink) -> Option<Section> {
         self.classic_section(at, sink)
             .or_else(|| self.xref_stream_section(at, sink))
+    }
+
+    /// `section`, found at `at`, taken off what is left to read.
+    fn counted(&mut self, at: u64, section: Section) -> Section {
+        let length = section.read_to.saturating_sub(at);
+        self.unread = self.unread.saturating_sub(length);
+        section
     }
 
     /// A classic table (7.5.4).
@@ -558,7 +612,7 @@ impl Walker<'_> {
                         self.table.insert_new(num, entry);
                     }
                     sink.extend(scratch.take());
-                    return Some(section);
+                    return Some(self.counted(at, section));
                 }
                 // The attempt is abandoned whole, diagnostics and all: they
                 // describe a window rather than a document.
@@ -604,7 +658,8 @@ impl Walker<'_> {
 
         let mut entries = Vec::new();
         let mut trailer = Dict::new();
-        let mut end = self.len;
+        let mut read_to = self.len;
+        let mut end = Some(self.len);
         loop {
             let save = lexer.offset();
             let token = lexer.next_token(scratch);
@@ -615,7 +670,8 @@ impl Walker<'_> {
                     if let Object::Dict(dict) = parsed.object {
                         trailer = dict;
                     }
-                    end = self.revision_end_from(window.abs(parsed.end_offset));
+                    read_to = window.abs(parsed.end_offset);
+                    end = self.marker_after(read_to);
                     break;
                 }
                 TokenKind::Eof => {
@@ -659,7 +715,11 @@ impl Walker<'_> {
         }
         Some(Attempt::Read {
             entries,
-            section: Section { trailer, end },
+            section: Section {
+                trailer,
+                read_to,
+                end,
+            },
         })
     }
 
@@ -810,7 +870,11 @@ impl Walker<'_> {
         let decoded = match filters::apply_chain(
             raw,
             &chain,
-            &filters::Limits::new(limits::MAX_DECODED_STREAM),
+            &filters::Limits::new(
+                usize::try_from(self.undecoded)
+                    .unwrap_or(usize::MAX)
+                    .min(limits::MAX_DECODED_STREAM),
+            ),
         ) {
             Ok(filters::ChainOutput::Bytes(decoded)) => {
                 for w in decoded.warnings {
@@ -828,11 +892,14 @@ impl Walker<'_> {
         // the walker, and applying entries needs it back.
         let data_end = data.abs(local_range.end);
         drop(data);
+        self.undecoded = self.undecoded.saturating_sub(decoded.len() as u64);
         self.apply_xref_stream(&stream.dict, &decoded, at, sink);
-        Some(Section {
+        let section = Section {
             trailer: stream.dict,
-            end: self.revision_end_from(data_end),
-        })
+            read_to: data_end,
+            end: self.marker_after(data_end),
+        };
+        Some(self.counted(at, section))
     }
 
     fn apply_xref_stream(&mut self, dict: &Dict, data: &[u8], at: u64, sink: &mut WarningSink) {
@@ -906,46 +973,65 @@ impl Walker<'_> {
         }
     }
 
-    /// Where this revision ends: just past the `%%EOF` that follows `from`.
+    /// Just past the first `%%EOF` after `from`, or the document's end where
+    /// there is none; `None` where it was not looked for so far.
     ///
-    /// On a streamed source the search window doubles until the marker is
-    /// found or the document runs out, which costs no transport it has not
-    /// already paid for -- the chunk cache holds what the shorter search read.
-    fn revision_end_from(&self, from: u64) -> u64 {
+    /// No byte is looked at twice for it, however the chain's sections lie: a
+    /// search that began before `from` and found nothing before there found
+    /// what this one would, and this one stops where one from after there
+    /// began.
+    fn marker_after(&self, from: u64) -> Option<u64> {
         if self.revision_is_the_document {
-            return self.len;
+            return Some(self.len);
         }
+        let length = EOF_MARKER.len() as u64;
+        let mut searched = self.searched.borrow_mut();
+        if let Some((_, end)) = searched.range(..=from).next_back() {
+            if end.saturating_sub(length) >= from {
+                return Some(*end);
+            }
+        }
+        let (until, after) = match searched.range(from..).next() {
+            Some((began, end)) => ((began + length - 1).min(self.len), *end),
+            None => (self.len, self.len),
+        };
         let mut want = limits::XREF_SECTION_WINDOW;
-        loop {
-            let Some(window) = self.bytes.window(from, want) else {
-                return self.len;
+        let end = loop {
+            // On a streamed source the window doubles until the marker is
+            // found or the bytes run out, which costs no transport it has not
+            // already paid for -- the chunk cache holds what the shorter
+            // search read.
+            let window = self
+                .bytes
+                .window(from, want.min(until.checked_sub(from)?))?;
+            let held = window.bytes();
+            let local = |at: u64| {
+                let at = window.local(at).and_then(|at| usize::try_from(at).ok());
+                at.unwrap_or(usize::MAX).min(held.len())
             };
+            if let Some(at) = find_from(held.get(..local(until))?, EOF_MARKER, local(from)) {
+                break window.abs(at as u64) + length;
+            }
+            if window.end() >= until {
+                break after;
+            }
             // The cap is what keeps a linearized file's first-page section
             // from reading the whole document to find the one `%%EOF` at the
             // end of it. A whole buffer never reaches it: its window is the
             // document, so the first pass either finds the marker or there is
             // none to find.
-            let reaches_end = window.end() >= self.len || want >= limits::REVISION_END_SCAN;
-            if let Some(found) = self.revision_end(&window, from, reaches_end) {
-                return found;
+            if want >= limits::REVISION_END_SCAN {
+                return None;
             }
             want = want.saturating_mul(2);
-        }
-    }
-
-    /// The `%%EOF` after `from` inside `window`, or `None` when the window
-    /// ended first and there are more bytes to fetch.
-    fn revision_end(&self, window: &Window<'_>, from: u64, reaches_end: bool) -> Option<u64> {
-        let local = usize::try_from(window.local(from)?)
-            .unwrap_or(usize::MAX)
-            .min(window.bytes().len());
-        match find_from(window.bytes(), b"%%EOF", local) {
-            Some(at) => Some(window.abs((at + b"%%EOF".len()) as u64)),
-            None if reaches_end => Some(self.len),
-            None => None,
-        }
+        };
+        searched.insert(from, end);
+        Some(end)
     }
 }
+
+/// What ends a file, and each update of it (7.5.5).
+const EOF_MARKER: &[u8] = b"%%EOF";
 
 /// `/W` as byte widths, or `None` when it cannot describe an entry.
 fn widths(dict: &Dict) -> Option<Vec<usize>> {
@@ -1100,7 +1186,7 @@ mod tests {
         // Each section as the chain reads it, newest first, by where it begins
         // and where the `%%EOF` after it ends; and each revision so.
         type Extents<'a> = &'a [(u64, u64)];
-        let cases: [(&str, Extents<'_>, Extents<'_>); 7] = [
+        let cases: [(&str, Extents<'_>, Extents<'_>); 11] = [
             (
                 "updates",
                 &[(900, 1000), (500, 600), (100, 200)],
@@ -1136,16 +1222,109 @@ mod tests {
                 &[(500, 600), (300, 400), (100, 200), (700, 800)],
                 &[(500, 800)],
             ),
+            ("one whose end is not known", &[(100, 0)], &[(100, 2000)]),
+            (
+                "a linearized file streamed, its front's end not known",
+                &[(100, 0), (900, 1000)],
+                &[(100, 1000)],
+            ),
+            (
+                "the same, updated",
+                &[(1500, 1600), (100, 0), (900, 1000)],
+                &[(1500, 1600), (100, 1000)],
+            ),
+            (
+                "an update of one whose end is not known",
+                &[(1500, 1600), (100, 0)],
+                &[(1500, 1600)],
+            ),
         ];
         for (what, sections, revisions) in cases {
-            let read = |&(begins, ends): &(u64, u64)| Revision {
-                byte_range: 0..ends,
-                xref_at: begins,
+            let chained = sections.iter().map(|&(at, end)| Chained {
+                at,
+                // Zero for one whose end was not found.
+                end: (end > 0).then_some(end),
                 trailer: Dict::new(),
-            };
-            let made: Vec<Revision> = sections.iter().map(read).collect();
-            let expected: Vec<Revision> = revisions.iter().map(read).collect();
-            assert_eq!(revisions_of(made), expected, "{what}");
+            });
+            let made: Vec<(u64, u64)> = revisions_of(chained.collect(), 2000)
+                .into_iter()
+                .map(|revision| (revision.xref_at, revision.byte_range.end))
+                .collect();
+            assert_eq!(made, revisions, "{what}");
+        }
+    }
+
+    fn walker<'a>(buf: &'a [u8], names: &'a DocNames) -> Walker<'a> {
+        Walker {
+            bytes: Bytes::Whole(buf),
+            len: buf.len() as u64,
+            shift: 0,
+            names,
+            revision_is_the_document: false,
+            first_window: limits::XREF_SECTION_WINDOW,
+            table: XrefTable::new(),
+            sections: Vec::new(),
+            cut: false,
+            unread: buf.len() as u64,
+            undecoded: limits::MAX_XREF_DECODED,
+            searched: RefCell::default(),
+        }
+    }
+
+    /// What the searches before it found spares a search for an `%%EOF` its
+    /// bytes and never changes its answer.
+    #[test]
+    fn the_marker_after_a_section_is_the_first_whatever_was_searched_before() {
+        let names = DocNames::new();
+        let mut buf = vec![b'%'; 300];
+        for at in [7, 40, 45, 51, 160, 161, 238, 295] {
+            buf[at..at + 5].copy_from_slice(b"%%EOF");
+        }
+        let first = |from: usize| {
+            let found = find_from(&buf, b"%%EOF", from);
+            Some(found.map_or(buf.len(), |at| at + 5) as u64)
+        };
+        // Forwards, backwards, and by steps that come to every offset.
+        for step in [1, 300, 7, 113, 151, 293] {
+            let walker = walker(&buf, &names);
+            for nth in 0..=300 {
+                let from = nth * step % 301;
+                assert_eq!(walker.marker_after(from as u64), first(from), "{from}");
+            }
+        }
+    }
+
+    /// A chain whose streams decode to more than the limit is cut there.
+    #[test]
+    fn a_chain_is_cut_at_what_its_streams_decode_to() {
+        let names = DocNames::new();
+        let mut buf = Vec::new();
+        let mut prev = String::new();
+        for _ in 0..5 {
+            let at = buf.len();
+            buf.extend_from_slice(
+                format!(
+                    "9 0 obj\n<< /Type /XRef /W [1 1 1] /Size 2 /Length 6 {prev}>>\n\
+                     stream\n\0\0\0\x01\x01\0\nendstream\nendobj\n%%EOF\n"
+                )
+                .as_bytes(),
+            );
+            prev = format!("/Prev {at} ");
+        }
+        let newest = prev.trim_start_matches("/Prev ").trim_end().parse();
+        let newest = newest.expect("the last one's offset");
+        for (undecoded, sections) in [(30, 5), (29, 5), (24, 4), (13, 3), (6, 1)] {
+            let mut sink = WarningSink::new();
+            let mut walker = walker(&buf, &names);
+            walker.undecoded = undecoded;
+            walker.walk(newest, limits::MAX_XREF_CHAIN, &mut sink);
+            assert_eq!(walker.sections.len(), sections, "{undecoded}");
+            assert_eq!(walker.cut, sections < 5, "{undecoded}");
+            let cut = sink
+                .take()
+                .iter()
+                .any(|w| w.kind == WarningKind::XrefChainCapHit);
+            assert_eq!(cut, walker.cut, "{undecoded}");
         }
     }
 

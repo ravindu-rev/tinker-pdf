@@ -761,6 +761,46 @@ fn a_broken_object_stream_header_still_yields_its_objects() {
 
 // ---- incremental updates, hybrids and /Prev ------------------------------
 
+/// A chain of more sections than any file is saved times is read as far as the
+/// limit, and says so.
+#[test]
+fn a_chain_past_its_limit_is_cut_and_says_so() {
+    let mut b = Builder::new();
+    b.obj(1, b"<< /Type /Catalog /Pages 2 0 R >>")
+        .obj(2, b"<< /Type /Pages /Count 0 /Kids [] >>");
+    let mut prev = b.at();
+    b.finish("/Root 1 0 R");
+    let mut at = |b: &mut Builder| {
+        let section = b.at();
+        b.raw(format!("xref\n0 0\ntrailer\n<< /Size 3 /Root 1 0 R /Prev {prev} >>\n").as_bytes());
+        b.raw(format!("startxref\n{section}\n%%EOF\n").as_bytes());
+        prev = section;
+    };
+    let limit = tinker_pdf_cos::limits::MAX_XREF_CHAIN as usize;
+    for _ in 1..limit {
+        at(&mut b);
+    }
+    let doc = CosDocument::open(b.buf.clone()).expect("opens");
+    assert_eq!(doc.revisions().len(), limit);
+    assert_eq!(doc.ladder_level(), LadderLevel::Trust);
+    assert_eq!(kinds(&doc), Vec::new());
+
+    at(&mut b);
+    let doc = CosDocument::open(b.buf.clone()).expect("opens");
+    assert_eq!(doc.revisions().len(), limit);
+    assert_eq!(
+        doc.ladder_level(),
+        LadderLevel::Rescan,
+        "the table is in the first"
+    );
+    assert!(
+        kinds(&doc).contains(&WarningKind::XrefChainCapHit),
+        "{:?}",
+        kinds(&doc)
+    );
+    assert!(!doc.get(ObjRef::new(1, 0)).expect("a read").is_null());
+}
+
 #[test]
 fn a_prev_chain_shadows_older_revisions() {
     let mut b = Builder::new();
