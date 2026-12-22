@@ -751,18 +751,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-44.7 | measure | A 10 000-row table streamed through the layout API onto ED-38's streaming writer, its peak memory held in an MS-05 band. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | The 10 000-row table's peak lies in the same committed MS-05 band as a 1 000-row table's. | ED-44.4, ED-38.3, MS-05 |
 | ED-44.8 | measure | The API's speed row and fingerprint, and its feature doc. | `crates/tinker-pdf/benches/layout.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/creation.md` | A 20-page generated layout runs in the benchmark set; its bytes are fingerprinted on every K-07 target. | ED-44.5, ED-44.6, MS-04, K-07 |
 
-## ED-45 — Shaped text on the builder
-
-**Shaped text on the builder**: text in any font and script shaped, embedded and subset in one call; simple fonts for Latin, Greek and Cyrillic encodings; a non-embedded CJK font with a predefined CMap; a text box filled with alignment and overflow reporting
-
-**Exit criterion.** extracted text equals the input in logical order for every committed shaping fixture's script; overflow reported exactly
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-45.4 | build | A text box filled with alignment (left, right, centred, justified) and overflow reported exactly. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/tests/builder_text.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `text_boxes_align_and_report_overflow`: line positions equal the test's for each alignment; overflow is reported exactly when the text exceeds the box; one box's bytes are fingerprinted on every K-07 target; in the default and `bundled-fonts` builds. | K-07 |
-
 ## ED-46 — Drawing helpers
 
 **Drawing helpers**: lines, polylines, rectangles, circles, ellipses, sectors, Bézier curves, zigzags, with stroke and fill options

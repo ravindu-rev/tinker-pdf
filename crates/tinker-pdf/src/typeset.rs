@@ -11,7 +11,9 @@
 //! built — [`SetText::set_text`] the three at once. What a caller drawing a
 //! header, a label, a contents entry or a field's value needs beyond the
 //! string is the line's width before it is drawn, so a line is a value of its
-//! own.
+//! own. A text of several lines is laid in a box the same way: measured by
+//! [`TextStyle::fill`], and drawn by [`TextBox::draw`], or the two in
+//! [`SetText::set_text_box`].
 //!
 //! # What is embedded
 //!
@@ -72,7 +74,10 @@ use tinker_pdf_shape::Shaper;
 
 use crate::font_metrics::{unpacked, FontMetricsError};
 use crate::shaping::{self, Placed, Setting};
-use crate::FontInstance;
+use crate::{Alignment, FontInstance};
+
+mod text_box;
+pub use text_box::{BoxLine, TextBox};
 
 const TAG_GLYF: u32 = u32::from_be_bytes(*b"glyf");
 const TAG_CFF: u32 = u32::from_be_bytes(*b"CFF ");
@@ -94,6 +99,9 @@ const IDEOGRAPH_DESCENT: f64 = 0.12;
 /// to an em Japanese is set with (JLREQ, *Line gap*), the glyphs filling
 /// their boxes.
 const IDEOGRAPH_GAP: f64 = 0.5;
+
+/// Where a word may be divided, and drawn as nothing where it is not.
+const SOFT_HYPHEN: char = '\u{AD}';
 
 /// A font text is set in: an OpenType face, read once, or a CJK font a
 /// document names.
@@ -466,6 +474,37 @@ impl Reader<'_> {
         }
         placed
     }
+
+    /// How far each glyph of the same part moves the pen, by the byte its
+    /// cluster starts at, in the text's order.
+    fn advances(&self, text: &str, run: &Run, part: Range<usize>, size: f64) -> Vec<(usize, f64)> {
+        let at = |cluster: u32| usize::try_from(cluster).unwrap_or(usize::MAX);
+        match self {
+            Reader::Program(program, Some(sfnt)) => {
+                let shaped = program.shaper(sfnt, size).shape_part(text, run, part);
+                let units = f64::from(shaped.units_per_em().max(1));
+                shaped
+                    .glyphs()
+                    .iter()
+                    .map(|glyph| {
+                        let advance = f64::from(glyph.x_advance) * size / units;
+                        (at(glyph.cluster), advance)
+                    })
+                    .collect()
+            }
+            Reader::Program(_, None) => Vec::new(),
+            Reader::Named(font) => {
+                let mut glyphs = self.place(text, run, part, size, &mut 0.0);
+                if run.level.is_rtl() {
+                    glyphs.reverse();
+                }
+                glyphs
+                    .iter()
+                    .map(|glyph| (at(glyph.cluster), font.advance(glyph.id) / 1000.0 * size))
+                    .collect()
+            }
+        }
+    }
 }
 
 /// [`Reader::place`] in a font the document names: a glyph a character, or a
@@ -555,6 +594,10 @@ pub struct TextStyle {
     /// resolves its embedding levels from. [`BaseDirection::Auto`], the first
     /// strong character's, unless it is set.
     pub direction: BaseDirection,
+    /// How far apart the baselines of two lines of a box are, in points:
+    /// `None`, unless it is set, for as far as the fonts drawn on them ask,
+    /// the descent and the gap of the upper and the ascent of the lower.
+    pub leading: Option<f64>,
 }
 
 impl TextStyle {
@@ -565,6 +608,7 @@ impl TextStyle {
             fonts: vec![font.clone()],
             size,
             direction: BaseDirection::Auto,
+            leading: None,
         }
     }
 
@@ -579,6 +623,13 @@ impl TextStyle {
     #[must_use]
     pub fn with_direction(mut self, direction: BaseDirection) -> TextStyle {
         self.direction = direction;
+        self
+    }
+
+    /// The same, with the baselines of a box's lines `points` apart.
+    #[must_use]
+    pub fn with_leading(mut self, points: f64) -> TextStyle {
+        self.leading = Some(points);
         self
     }
 
@@ -704,22 +755,59 @@ impl<'a> Runs<'a> {
         end
     }
 
+    /// The stretches `range` holds some of.
+    fn within(&self, range: &Range<usize>) -> impl Iterator<Item = &Stretch> {
+        let first = self
+            .runs
+            .partition_point(|stretch| stretch.text.end <= range.start);
+        let end = range.end;
+        self.runs
+            .iter()
+            .skip(first)
+            .take_while(move |stretch| stretch.text.start < end)
+    }
+
+    /// How far on the pen is at each cluster of `range`, set in the text's
+    /// order: the byte the cluster starts at and the pen there, and last the
+    /// end of `range` and the pen after it all.
+    fn pens(&self, range: Range<usize>) -> Vec<(usize, f64)> {
+        let mut pen = 0.0;
+        let mut pens = Vec::new();
+        for stretch in self.within(&range) {
+            let text = stretch.text.start.max(range.start)..stretch.text.end.min(range.end);
+            let Some(reader) = self.readers.get(stretch.font) else {
+                continue;
+            };
+            for (at, advance) in reader.advances(self.text, &stretch.run, text, self.style.size) {
+                pens.push((at, pen));
+                pen += advance;
+            }
+        }
+        pens.push((range.end, pen));
+        pens
+    }
+
     /// The line `range` of the paragraph, its runs laid in visual order.
     fn line(&self, range: Range<usize>) -> Line {
+        self.lay(range, false)
+    }
+
+    /// The line `range`, and where it is `divided`, ending at a soft hyphen
+    /// inside a word, with a hyphen drawn after its last letter.
+    fn lay(&self, range: Range<usize>, divided: bool) -> Line {
         let end = self.line_end(&range);
         let base = self.paragraph.base_level();
         let mut cut: Vec<Stretch> = Vec::new();
-        for stretch in &self.runs {
+        for stretch in self.within(&range) {
             let from = stretch.text.start.max(range.start);
             let to = stretch.text.end.min(range.end);
-            // The stretch whole where L1 leaves it at its level, and otherwise
-            // its text and the white space after it.
-            let level = stretch.run.level;
-            let split = if level == base { to } else { to.min(end) };
-            for (piece, level) in [(from..split, level), (from.max(split)..to, base)] {
-                if piece.start < piece.end {
+            // The stretch's text at its level, and what of the white space
+            // that ends the line is in it at the paragraph's (L1).
+            let split = end.clamp(from, to);
+            for (text, level) in [(from..split, stretch.run.level), (split..to, base)] {
+                if text.start < text.end {
                     cut.push(Stretch {
-                        text: piece,
+                        text,
                         run: Run {
                             level,
                             ..stretch.run.clone()
@@ -730,25 +818,102 @@ impl<'a> Runs<'a> {
             }
         }
         let levels: Vec<Level> = cut.iter().map(|stretch| stretch.run.level).collect();
-        let mut line = Line::empty(self.style, self.text.get(range).unwrap_or(""));
+        let mut line = Line::empty(self.style, self.text.get(range.clone()).unwrap_or(""));
+        line.rtl = base.is_rtl();
         for index in reorder(&levels) {
-            let Some(Stretch { text, run, font }) = cut.get(index) else {
+            let Some(stretch) = cut.get(index) else {
                 continue;
             };
-            let (Some(face), Some(reader)) = (self.style.fonts.get(*font), self.readers.get(*font))
-            else {
+            let (Some(face), Some(reader)) = (
+                self.style.fonts.get(stretch.font),
+                self.readers.get(stretch.font),
+            ) else {
                 continue;
             };
-            let placed = reader.place(
+            // The hyphen stands past the last letter, where its run ends.
+            let hyphen = (divided && index + 1 == cut.len())
+                .then(|| self.hyphen(stretch, range.end))
+                .flatten();
+            let rtl = stretch.run.level.is_rtl();
+            if let Some(hyphen) = hyphen.as_ref().filter(|_| rtl) {
+                line.add_after(hyphen);
+            }
+            let start = line.width;
+            let mut placed = reader.place(
                 self.text,
-                run,
-                text.clone(),
+                &stretch.run,
+                stretch.text.clone(),
                 self.style.size,
                 &mut line.width,
             );
+            if hyphen.is_some() {
+                release_soft_hyphen(&mut placed);
+            }
+            if stretch.text.start >= end {
+                line.ending.glyphs += placed.len();
+                line.ending.width += line.width - start;
+            }
             line.add(face, placed);
+            if let Some(hyphen) = hyphen.as_ref().filter(|_| !rtl) {
+                line.add_after(hyphen);
+            }
         }
         line
+    }
+
+    /// The hyphen drawn for the soft hyphen before `end`, which ends a line
+    /// in `stretch`: in its font, or the first that has one, and reading as
+    /// the soft hyphen. `None` where no font has a hyphen.
+    fn hyphen(&self, stretch: &Stretch, end: usize) -> Option<Hyphen<'a>> {
+        let (font, reader, hyphen) = core::iter::once(stretch.font)
+            .chain(0..self.readers.len())
+            .find_map(|font| {
+                let reader = self.readers.get(font)?;
+                let hyphen = ["-", "\u{2010}"]
+                    .into_iter()
+                    .find(|hyphen| reader.covers(hyphen))?;
+                Some((self.style.fonts.get(font)?, reader, hyphen))
+            })?;
+        let run = Run {
+            text: 0..hyphen.len(),
+            ..stretch.run.clone()
+        };
+        let mut width = 0.0;
+        let size = self.style.size;
+        let mut glyphs = reader.place(hyphen, &run, 0..hyphen.len(), size, &mut width);
+        let cluster = end.saturating_sub(SOFT_HYPHEN.len_utf8());
+        for (index, glyph) in glyphs.iter_mut().enumerate() {
+            glyph.cluster = u32::try_from(cluster).unwrap_or(u32::MAX);
+            glyph.text.clear();
+            if index == 0 {
+                glyph.text.push(SOFT_HYPHEN);
+            }
+        }
+        Some(Hyphen {
+            font,
+            glyphs,
+            width,
+        })
+    }
+}
+
+/// A hyphen drawn where a line divides a word, placed from its own origin.
+struct Hyphen<'a> {
+    font: &'a TextFont,
+    glyphs: Vec<Placed>,
+    width: f64,
+}
+
+/// Takes the soft hyphen that ends a line off the glyph of the letter before
+/// it, which stands for the characters drawn as nothing after its own: the
+/// hyphen drawn there stands for it.
+fn release_soft_hyphen(placed: &mut [Placed]) {
+    let last = placed
+        .iter_mut()
+        .filter(|glyph| glyph.text.ends_with(SOFT_HYPHEN))
+        .max_by_key(|glyph| glyph.cluster);
+    if let Some(glyph) = last {
+        glyph.text.pop();
     }
 }
 
@@ -788,7 +953,22 @@ pub struct Line {
     width: f64,
     ascent: f64,
     descent: f64,
+    /// The most any of its fonts asks for between this line and the next.
+    gap: f64,
+    /// Whether its paragraph reads right to left.
+    rtl: bool,
+    /// The white space that ends it, on the side it ends at.
+    ending: Ending,
     missing: Vec<char>,
+}
+
+/// The white space that ends a line: how many glyphs it is, the last a
+/// left-to-right line draws or the first a right-to-left one does, and how
+/// wide.
+#[derive(Clone, Copy, Debug, Default)]
+struct Ending {
+    glyphs: usize,
+    width: f64,
 }
 
 /// The glyphs of a line that one font draws in one go.
@@ -802,10 +982,9 @@ impl Line {
     /// A line of `text` in `style` with nothing in it yet: as high as its
     /// first font is.
     fn empty(style: &TextStyle, text: &str) -> Line {
-        let (ascent, descent) = style
-            .fonts
-            .first()
-            .map_or((0.0, 0.0), |font| (font.ascent(), font.descent()));
+        let (ascent, descent, gap) = style.fonts.first().map_or((0.0, 0.0, 0.0), |font| {
+            (font.ascent(), font.descent(), font.line_gap())
+        });
         Line {
             text: text.to_owned(),
             segments: Vec::new(),
@@ -813,6 +992,9 @@ impl Line {
             width: 0.0,
             ascent: ascent * style.size,
             descent: descent * style.size,
+            gap: gap * style.size,
+            rtl: false,
+            ending: Ending::default(),
             missing: Vec::new(),
         }
     }
@@ -834,6 +1016,7 @@ impl Line {
         }
         self.ascent = self.ascent.max(font.ascent() * self.size);
         self.descent = self.descent.max(font.descent() * self.size);
+        self.gap = self.gap.max(font.line_gap() * self.size);
         match self.segments.last_mut() {
             Some(last) if Arc::ptr_eq(&last.font.face, &font.face) => last.glyphs.extend(glyphs),
             _ => self.segments.push(Segment {
@@ -841,6 +1024,16 @@ impl Line {
                 glyphs,
             }),
         }
+    }
+
+    /// Adds a hyphen where the line's glyphs end so far.
+    fn add_after(&mut self, hyphen: &Hyphen<'_>) {
+        let mut glyphs = hyphen.glyphs.clone();
+        for glyph in &mut glyphs {
+            glyph.x += self.width;
+        }
+        self.width += hyphen.width;
+        self.add(hyphen.font, glyphs);
     }
 
     /// The text the line sets, and reads as: what was typed, a tab or a
@@ -1057,6 +1250,20 @@ pub trait SetText {
         y: f64,
         text: &str,
     ) -> Option<Line>;
+
+    /// Sets `text` in the box between the corners `(x0, y0)` and `(x1, y1)`
+    /// of `page`, from its top, its lines as [`TextStyle::fill`] breaks them
+    /// and `alignment` sets them. What was set, which says where the text the
+    /// box had no room for starts ([`TextBox::overflow`]); `None`, drawing
+    /// nothing, where [`Line::draw`] refuses a line.
+    fn set_text_box(
+        &mut self,
+        page: &mut PageBuilder,
+        style: &TextStyle,
+        corners: [f64; 4],
+        alignment: Alignment,
+        text: &str,
+    ) -> Option<TextBox>;
 }
 
 impl SetText for DocumentBuilder {
@@ -1071,6 +1278,21 @@ impl SetText for DocumentBuilder {
         let line = style.line(text);
         line.draw(self, page, [1.0, 0.0, 0.0, 1.0, x, y])
             .then_some(line)
+    }
+
+    fn set_text_box(
+        &mut self,
+        page: &mut PageBuilder,
+        style: &TextStyle,
+        [x0, y0, x1, y1]: [f64; 4],
+        alignment: Alignment,
+        text: &str,
+    ) -> Option<TextBox> {
+        let (left, top) = (x0.min(x1), y0.max(y1));
+        let filled = style.fill(text, (x1 - x0).abs(), (y1 - y0).abs(), alignment);
+        filled
+            .draw(self, page, [1.0, 0.0, 0.0, 1.0, left, top])
+            .then_some(filled)
     }
 }
 

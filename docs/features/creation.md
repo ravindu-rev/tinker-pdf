@@ -4,8 +4,9 @@
 pages, content, fonts, images, graphics state, patterns, shadings, links,
 metadata and an outline. Its own methods do no layout: they place what a
 caller already positioned. The facade composes over it, a line of text in any
-script (*Shaped text*, below) and a whole document from HTML. The
-container formats use it: a CBZ, XPS or EPUB becomes a PDF through exactly
+script and a box of them (*Shaped text*, below), and a whole document from
+HTML. The container formats use it: a CBZ, XPS or EPUB becomes a PDF through
+exactly
 this API, which is why it carries what those formats needed (CID fonts,
 ExtGStates, patterns, links, outlines) and nothing speculative.
 
@@ -177,6 +178,34 @@ drawn inside a `/Span` whose `/ActualText` is its text (14.9.4,
 drawn `.Page 5`, and nothing else on the page would say so. Lines are
 horizontal, and a colour face draws its outlines; `shaping::write_run` draws a
 run's colour glyphs.
+
+**A box of text.** `SetText::set_text_box(&mut page, &style, corners,
+alignment, text)` lays a text in the lines of a box, from its top, and answers
+the `TextBox` it set. `TextStyle::fill` makes the same box to be measured
+first — its lines, each with the bytes of the text it sets, its place, its
+baseline and its width, and the `width` and `height` they come to — and
+`TextBox::draw` and `TextBox::write` draw it as `Line`'s do a line.
+
+- **Lines.** A paragraph ends at UAX #9's paragraph separators, and is broken
+  into the longest lines the box holds, at UAX #14's opportunities as the
+  algorithm stands; a line separator, a vertical tab and a form feed end a
+  line as well, and a word wider than the box is broken between its grapheme
+  clusters. The white space a line ends with hangs outside the box and is not
+  measured. A line's height is what the fonts drawn on it ask for, unless
+  `TextStyle::with_leading` sets the baselines a distance apart.
+- **Hyphens.** A line that ends at a soft hyphen shows a hyphen there, which
+  reads as the soft hyphen it stands for (14.8.2.2.3), so a reader joins the
+  word again.
+- **Alignment.** `Alignment` sets each line at the left, at the right, in the
+  middle, or across the box: a justified line opens up by one amount at each
+  of its word separators and either side of an ideograph, a kana, or a letter
+  of a script written with no space between its words (`css-text-3` §6.4.5). A
+  line that ends its paragraph, or where the text says, is not opened up, and
+  stands at the side its paragraph starts at.
+- **Overflow.** A line whose descent the box does not reach is not in it.
+  `TextBox::overflow` is the byte at which the first such line starts, and
+  `TextStyle::fill_from` fills another box from there, in the direction the
+  paragraph has.
 
 **Colour glyphs.** `add_colour_font(resource, name, units_per_em)` registers
 a colour face, written as Type 3 fonts (9.6.4;
@@ -465,13 +494,15 @@ let pdf = b.finish();
 
 Text in a font of the caller's is `tinker_pdf::typeset`: `TextFont` (`new`,
 `at`, `name`, `ascent`, `descent`, `line_gap`, `covers`) and `TextFontError`,
-`TextStyle` (`new`, `or`, `with_direction`, `line`), `Line` (`text`, `width`,
-`ascent`, `descent`, `missing`, `draw`, `write`), `BaseDirection` and the
-trait `SetText`:
+`TextStyle` (`new`, `or`, `with_direction`, `with_leading`, `line`, `fill`,
+`fill_from`), `Line` (`text`, `width`, `ascent`, `descent`, `missing`, `draw`,
+`write`), `TextBox` (`lines`, `overflow`, `width`, `height`, `missing`,
+`draw`, `write`), `BoxLine` (`line`, `range`, `x`, `baseline`, `width`),
+`BaseDirection` and the trait `SetText` (`set_text`, `set_text_box`):
 
 ```rust
 use tinker_pdf::typeset::{SetText, TextFont, TextStyle};
-use tinker_pdf::DocumentBuilder;
+use tinker_pdf::{Alignment, DocumentBuilder};
 
 let latin = TextFont::new(std::fs::read("NotoSerif-Regular.ttf")?)?;
 let arabic = TextFont::new(std::fs::read("NotoNaskhArabic-Regular.ttf")?)?;
@@ -483,6 +514,20 @@ b.set_text(&mut page, &style, 72.0, 760.0, "Peace, سلام");
 let title = style.line("Set against the right margin");
 title.draw(&mut b, &mut page, [1.0, 0.0, 0.0, 1.0, 523.0 - title.width(), 730.0]);
 b.push_page(page);
+
+// A text in as many pages' boxes as it takes.
+let style = TextStyle::new(&latin, 11.0).with_leading(15.0);
+let mut from = Some(0);
+while let Some(at) = from {
+    let filled = style.fill_from(&text, at, 451.0, 698.0, Alignment::Justify);
+    if filled.lines().is_empty() {
+        break;
+    }
+    let mut page = b.begin_page(595.0, 842.0);
+    filled.draw(&mut b, &mut page, [1.0, 0.0, 0.0, 1.0, 72.0, 770.0]);
+    b.push_page(page);
+    from = filled.overflow();
+}
 let pdf = b.finish();
 ```
 
@@ -564,7 +609,6 @@ outside any `/AF` sequence, and the call answers `false`
 | What | How it shows | Why | See |
 | --- | --- | --- | --- |
 | Any image encoder but deflate | `Rgb8`/`Gray8` are deflated; JPEG and PNG-IDAT pass through; nothing is encoded to JPEG, CCITT, JBIG2 or JPX | `tinker-pdf-filters` has CCITT G4, JBIG2 generic-region, baseline JPEG and JPEG 2000 encoders, and this builder calls none of them. What is missing is not a coder. It is the decision of *when* a raster is better off lossy, or as a fax coding, than as deflate — and, per codec, the framing: for JBIG2 D.3's embedded-stream assembly, which the filter crate deliberately does not write, for JPEG the `/DCTDecode` XObject's own colour and `/Decode` agreement, and for JPX 7.4.9's rule that the image's own colour stands unless the XObject names a space over it | [filters](filters.md), [ROADMAP](../ROADMAP.md) |
-| Shaped text in a text box | `typeset` sets lines | `text` and `glyphs` run neither GSUB nor GPOS; `typeset::SetText` is the shaped call, and filling a box with it is a roadmap row | [fonts](fonts.md), [design/shaping.md](../design/shaping.md), [ROADMAP](../ROADMAP.md) ED-45 |
 | A `Target::Uri` outside 7-bit ASCII | `link` returns `false` | 12.6.4.7's `/URI` is ASCII; an unwritable target writes nothing rather than a plausible-and-wrong action | [ROADMAP](../ROADMAP.md) ED-47 |
 | Layout on the builder's own methods | none — positions are the caller's | a programmatic layout API is [ROADMAP](../ROADMAP.md) ED-44; [epub](epub.md)'s layout engine is a *consumer* of this API, and `FromHtml` is where a caller reaches it: a constructor in the facade, because ruling 8 keeps the layout engine out of `tinker-pdf-cos` | — |
 | A cascade or layout cap spent | `HtmlError::{StyleRefused, LayoutRefused}` | a book keeps the page as a placeholder; a creation call has no page count to keep, so it is refused by which half refused it | [epub](epub.md) |
@@ -598,7 +642,15 @@ outside any `/AF` sequence, and the call answers `false`
   one over the same embedded program; lines in one font on several pages embed
   it once, cut down; text belongs to the element open on a tagged page; a
   font is read from each of its containers and refused by name; and what
-  cannot be drawn draws nothing. Japanese, Chinese and Korean set in a font
+  cannot be drawn draws nothing. A box's lines, their places under each
+  alignment and its overflow at every width and height are held to the test's
+  own count of a face whose every character is one width
+  (`text_boxes_align_and_report_overflow`); right-to-left, Japanese, Thai and
+  Korean lines, a word divided at its soft hyphens, every character that ends
+  a line and a text that flows from box to box each have a test of their own;
+  and one box's document is fingerprinted on every target
+  (`determinism.rs`'s `a_filled_text_box_is_the_same_bytes_on_every_target`).
+  Japanese, Chinese and Korean set in a font
   the document only names read as typed with no `/ToUnicode` in it
   (`cjk_with_a_predefined_cmap`), as do a no-break space, a radical, a
   character the font has no glyph for and an ideograph past U+FFFF, and such a

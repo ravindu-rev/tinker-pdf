@@ -688,6 +688,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "places_on_maps_are_stable_across_targets",
     },
+    // ED-45.4: a justified text box, Latin, Hebrew and Japanese in an
+    // embedded face and a named one, written as a document.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_filled_text_box_is_the_same_bytes_on_every_target",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

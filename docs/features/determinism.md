@@ -572,6 +572,16 @@ of advance. Its text is set in the face it embeds, so a default build and a
 back and holds each edit's object to what the edit asked, so a page that lost an
 edit fails rather than becoming the pin.
 
+**A text box is pinned as a document.**
+`a_filled_text_box_is_the_same_bytes_on_every_target` fills one box, justified,
+with a Latin paragraph divided at a soft hyphen, a Hebrew one and a Japanese
+one ([creation](creation.md), *Shaped text*), in an embedded Liberation face
+and a font named by its character collection, both given by the test, and
+holds the document's SHA-256 to a committed value (`TEXT_BOX`): where each
+line breaks, where each glyph stands on it, and the fonts that draw it. Before
+it hashes, it holds the page to read as the lines the box says it set, one of
+them to end at a soft hyphen, and the overflow to be reported.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but
@@ -922,7 +932,8 @@ document search's hits,
 a full-text index's dictionary and answers,
 a search pattern's hits under every switch, a
 selection's hits, quads and copied text, the five word-box formats' bytes,
-the links written from a page's detected links, every annotation's text, the
+the links written from a page's detected links, a filled text box's document,
+every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
 formats, a page's vector data with its drawings and a template's values, a
 page's image listing and its images' files, the output of the JPEG 2000, JPEG

@@ -12042,3 +12042,82 @@ fn places_on_maps_are_stable_across_targets() {
          const MAP_PLACES: &str = \"{hash}\";\n"
     );
 }
+
+// ---- text set on pages (ED-45) --------------------------------------------------
+
+/// What `a_filled_text_box_is_the_same_bytes_on_every_target` hashes: the
+/// document, recorded from the first target it runs on, which prints the line
+/// to paste, and held on every other.
+const TEXT_BOX: &str = "9e549886db486e7e74991c985a3846ca3a4fd96dcc2ad480862a36fb3fa33101";
+
+/// **A filled text box is the same bytes on every target** (ED-45.4): a page
+/// with one box, justified, over three paragraphs — Latin divided at a soft
+/// hyphen, Hebrew right to left, and Japanese — in an embedded face and, for
+/// what it has no glyph for, a font named by its character collection, a last
+/// line past the box's foot left out. Its bytes hold where every line breaks
+/// and where each glyph stands on it. Before it hashes, it holds the page to
+/// read as the lines the box says it set, a hyphen shown and the overflow
+/// reported, so a box that stops filling fails rather than becoming the pin.
+#[test]
+fn a_filled_text_box_is_the_same_bytes_on_every_target() {
+    use tinker_pdf::typeset::{SetText, TextFont, TextStyle};
+    use tinker_pdf::{Alignment, CharacterCollection, CjkFont};
+
+    let latin = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf");
+    let latin = TextFont::new(latin.to_vec()).expect("a face");
+    let collection = CharacterCollection {
+        registry: "Adobe".to_owned(),
+        ordering: "Japan1".to_owned(),
+        supplement: Some(4),
+    };
+    let japanese = CjkFont::new("Mincho", &collection).expect("a collection with a CMap");
+    let japanese = TextFont::cjk(japanese);
+    let style = TextStyle::new(&latin, 10.5).or(&japanese);
+    let text = "A line ends at the last place it may, and each line that is \
+                jus\u{AD}ti\u{AD}fied is as wide as its box, the slack shared \
+                by its spaces.\n\
+                \u{5E9}\u{5D5}\u{5E8}\u{5D4} \u{5DE}\u{5D9}\u{5DE}\u{5D9}\u{5DF} \
+                \u{5DC}\u{5E9}\u{5DE}\u{5D0}\u{5DC} \u{5E2}\u{5DD} two words \
+                \u{5D1}\u{5EA}\u{5D5}\u{5DB}\u{5D4}.\n\
+                \u{65E5}\u{672C}\u{8A9E}\u{306E}\u{6587}\u{7AE0}\u{306F}\u{3001}\
+                \u{5B57}\u{3068}\u{5B57}\u{306E}\u{9593}\u{3092}\u{7B49}\u{3057}\
+                \u{304F}\u{958B}\u{3051}\u{308B}\u{3002}\nLeft out.";
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(180.0, 160.0);
+    let filled = builder
+        .set_text_box(
+            &mut page,
+            &style,
+            [20.0, 36.0, 160.0, 140.0],
+            Alignment::Justify,
+            text,
+        )
+        .expect("the box is drawn");
+    builder.push_page(page);
+    let bytes = built("the text box fingerprint's page", builder);
+
+    assert_eq!(filled.overflow(), text.find("Left out."));
+    let lines: Vec<&str> = filled
+        .lines()
+        .iter()
+        .map(|line| line.line().text().trim_end())
+        .collect();
+    assert!(
+        lines.iter().any(|line| line.ends_with('\u{AD}')),
+        "{lines:?}"
+    );
+    let document = Document::open(bytes.clone()).expect("it opens");
+    let read = document.page(0).expect("the page").text().plain_text();
+    // A soft hyphen inside a line is drawn as nothing, and reads as itself.
+    let read: Vec<&str> = read.lines().map(str::trim_end).collect();
+    assert_eq!(read, lines);
+
+    let hash = sha(&bytes);
+    assert_eq!(
+        hash, TEXT_BOX,
+        "the text box is not the bytes it was. If two targets disagree, this \
+         is a determinism bug; if how a box is filled or drawn changed on \
+         purpose, read the page first, then paste:\n\n\
+         const TEXT_BOX: &str = \"{hash}\";\n"
+    );
+}

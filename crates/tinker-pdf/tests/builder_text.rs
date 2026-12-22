@@ -7,7 +7,8 @@
 //! fixtures are shaped with, in the face each is shaped in, and reads the
 //! pages back. The others hold what a caller laying out a page takes from the
 //! call besides: a line's width, the font each character is set in, one font
-//! embedded however many lines draw in it, and the bytes a font is read from.
+//! embedded however many lines draw in it, the bytes a font is read from, and
+//! the lines a text makes in a box.
 
 mod embed_support;
 mod epub_support;
@@ -16,6 +17,7 @@ mod written_support;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
+use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -23,8 +25,9 @@ use epub_support::typeface::{Face, Form, Joining, Kern, Ligature};
 use tinker_pdf::shaping::{write_run, Run};
 use tinker_pdf::typeset::{BaseDirection, SetText, TextFont, TextFontError, TextStyle};
 use tinker_pdf::{
-    ArchivalLevel, ArchivalPart, ArchivalProfile, CharacterCollection, CjkFont, Document,
-    DocumentBuilder, FontCoordinate, FontInstance, FontKind, RenderOptions, TextOptions,
+    Alignment, ArchivalLevel, ArchivalPart, ArchivalProfile, CharacterCollection, CjkFont,
+    Document, DocumentBuilder, FontCoordinate, FontInstance, FontKind, PlainTextOptions,
+    RenderOptions, TextOptions,
 };
 use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice};
 use tinker_pdf_cos::DeviceSpace;
@@ -1092,4 +1095,452 @@ fn an_archival_document_sets_nothing_in_a_named_font() {
         .set_text(&mut page, &style, 20.0, 20.0, "日本")
         .is_none());
     assert_eq!(builder.refusals().len(), 1, "{:?}", builder.refusals());
+}
+
+/// A face of `letters` and a space, each 500 units wide, that reaches 800
+/// units over its baseline and 200 under it: at ten points every character is
+/// 5 wide and every line 10 high.
+fn columns_face(letters: &str) -> TextFont {
+    let face = Face::new("Fixture Columns", &format!("{letters} "));
+    TextFont::new(face.build()).expect("a face")
+}
+
+/// The lines `text`, single spaces between its words, makes in a box
+/// `columns` characters wide, worked out by counting them: the bytes of each,
+/// and whether its paragraph ends with it. A line takes each word that fits,
+/// the space that ends it outside the box, and a word longer than a line is
+/// cut.
+fn by_columns(text: &str, columns: usize) -> Vec<(Range<usize>, bool)> {
+    let mut lines = Vec::new();
+    let mut start = 0usize;
+    for paragraph in text.split('\n') {
+        let end = start + paragraph.len();
+        let mut at = start;
+        loop {
+            let rest = &text[at..end];
+            let longest = rest
+                .match_indices(' ')
+                .map(|(space, _)| space + 1)
+                .chain([rest.len()])
+                .take_while(|to| rest[..*to].trim_end().len() <= columns)
+                .last();
+            let to = at + longest.unwrap_or(columns);
+            lines.push((at..to, to == end));
+            at = to;
+            if at == end {
+                break;
+            }
+        }
+        start = end + 1;
+    }
+    lines
+}
+
+/// Each line of a page's text: its characters, and where each stands.
+fn placed_lines(doc: &Document) -> Vec<Vec<(String, f64, f64)>> {
+    let text = doc.page(0).expect("a page").text();
+    text.lines()
+        .iter()
+        .map(|line| {
+            line.chars
+                .iter()
+                .map(|c| (c.text.clone(), c.origin.0, c.origin.1))
+                .collect()
+        })
+        .collect()
+}
+
+/// **Text fills a box line by line, each set as the alignment says, and what
+/// the box has no room for is reported exactly.** Every character is 5 points
+/// wide and every line 10 high, so the lines, their places and the overflow
+/// are this test's own arithmetic: in a box of each width up to the text's,
+/// the lines are the longest that fit, wherever a character is cut by the
+/// box's edge; and in one of each height, those that reach its foot are not
+/// in it, and the overflow is where the first of them starts.
+#[test]
+fn text_boxes_align_and_report_overflow() {
+    let font = columns_face("abcdefghij");
+    let style = TextStyle::new(&font, 10.0);
+    let text = "abc de fghi j abcdefgh ij ab\nc def abcdefghij\n\nj";
+    let near = |one: f64, other: f64| (one - other).abs() < 1e-6;
+    for (columns, spare) in (1usize..=30).flat_map(|n| [(n, 0.0), (n, 2.5)]) {
+        let width = 5.0 * columns as f64 + spare;
+        let lines = by_columns(text, columns);
+        for alignment in [
+            Alignment::Left,
+            Alignment::Right,
+            Alignment::Center,
+            Alignment::Justify,
+        ] {
+            let label = format!("{alignment:?}, {width} points");
+            let whole = style.fill(text, width, f64::INFINITY, alignment);
+            assert_eq!(whole.overflow(), None, "{label}");
+            assert_eq!(whole.lines().len(), lines.len(), "{label}");
+            assert!(near(whole.height(), 10.0 * lines.len() as f64), "{label}");
+            for (at, (line, (range, last))) in whole.lines().iter().zip(&lines).enumerate() {
+                let label = format!("{label}, line {at}");
+                assert_eq!(line.range(), *range, "{label}");
+                assert_eq!(line.line().text(), &text[range.clone()], "{label}");
+                let shown = text[range.clone()].trim_end();
+                let long = 5.0 * shown.len() as f64;
+                let (x, long) = match alignment {
+                    Alignment::Left => (0.0, long),
+                    Alignment::Right => (width - long, long),
+                    Alignment::Center => ((width - long) / 2.0, long),
+                    Alignment::Justify if *last || !shown.contains(' ') => (0.0, long),
+                    Alignment::Justify => (0.0, width),
+                };
+                assert!(near(line.x(), x), "{label}: at {}, not {x}", line.x());
+                assert!(near(line.width(), long), "{label}: {} long", line.width());
+                let baseline = 8.0 + 10.0 * at as f64;
+                assert!(near(line.baseline(), baseline), "{label}");
+            }
+            for rows in 0..=lines.len() {
+                let starts = lines.get(rows).map(|(range, _)| range.start);
+                for (height, rows, starts) in [
+                    (10.0 * rows as f64, rows, starts),
+                    (10.0 * rows as f64 + 9.99, rows, starts),
+                ] {
+                    let filled = style.fill(text, width, height, alignment);
+                    assert_eq!(filled.lines().len(), rows, "{label}, {height} high");
+                    assert_eq!(filled.overflow(), starts, "{label}, {height} high");
+                }
+            }
+        }
+    }
+    // A box no character is as narrow as holds none of it.
+    let none = style.fill(text, 4.9, 100.0, Alignment::Left);
+    assert_eq!((none.lines().len(), none.overflow()), (0, Some(0)));
+
+    // On the page, a letter stands where the alignment puts it: the slack of
+    // a justified line is shared by its spaces, and the last line has none.
+    let (left, top, width) = (20.0, 90.0, 62.5);
+    let lines = by_columns(text, 12);
+    for alignment in [Alignment::Center, Alignment::Justify] {
+        let mut builder = DocumentBuilder::new();
+        let mut page = builder.begin_page(120.0, 110.0);
+        // The corners, whichever is given first.
+        let corners = [left + width, 10.0, left, top];
+        let set = builder
+            .set_text_box(&mut page, &style, corners, alignment, text)
+            .expect("the box is drawn");
+        assert_eq!(set.overflow(), None);
+        builder.push_page(page);
+        let doc = authored("a box", builder.finish());
+        let read = placed_lines(&doc);
+        let drawn = lines
+            .iter()
+            .enumerate()
+            .filter(|(_, (range, _))| !range.is_empty());
+        assert_eq!(read.len(), drawn.clone().count());
+        for (read, (row, (range, last))) in read.iter().zip(drawn) {
+            let line = &text[range.clone()];
+            let shown = line.trim_end();
+            let slack = width - 5.0 * shown.len() as f64;
+            let spaces = shown.matches(' ').count();
+            let (mut x, share) = match alignment {
+                Alignment::Justify if !last && spaces > 0 => (left, slack / spaces as f64),
+                Alignment::Justify => (left, 0.0),
+                _ => (left + slack / 2.0, 0.0),
+            };
+            let y = top - 8.0 - 10.0 * row as f64;
+            assert_eq!(read.len(), line.len(), "{read:?}");
+            for (at, ((letter, read_x, read_y), typed)) in read.iter().zip(line.chars()).enumerate()
+            {
+                assert_eq!(*letter, typed.to_string());
+                assert!(near(*read_x, x) && near(*read_y, y), "{line:?}: {read:?}");
+                x += 5.0;
+                if typed == ' ' && at < shown.len() {
+                    x += share;
+                }
+            }
+        }
+    }
+}
+
+/// **A right-to-left paragraph is set from the right**: the space that ends a
+/// line is left of the box, a justified line reaches both its sides, and one
+/// that ends its paragraph stands at the right; and a left-to-right paragraph
+/// of the same text beside it at the left.
+#[test]
+fn a_right_to_left_paragraph_fills_a_box_from_the_right() {
+    let font = columns_face("אבגדהab");
+    let style = TextStyle::new(&font, 10.0);
+    // Three lines of six columns, two of Hebrew and one of Latin.
+    let text = "אב גד הא\nab ab";
+    let filled = style.fill(text, 30.0, 100.0, Alignment::Justify);
+    let places: Vec<(f64, f64)> = filled
+        .lines()
+        .iter()
+        .map(|line| (line.x(), line.width()))
+        .collect();
+    assert_eq!(places, [(0.0, 30.0), (20.0, 10.0), (0.0, 25.0)]);
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(100.0, 60.0);
+    assert!(filled.draw(&mut builder, &mut page, [1.0, 0.0, 0.0, 1.0, 40.0, 50.0]));
+    builder.push_page(page);
+    let doc = authored("a box of Hebrew", builder.finish());
+    assert_eq!(line_of(&doc, 0), "אב גד \nהא\nab ab");
+    let of = |c: &str| {
+        let lines = placed_lines(&doc);
+        let found = lines[0].iter().find(|(text, ..)| text == c);
+        found.expect("a letter of the first line").1
+    };
+    // The first word's letters end at the box's right side, 70, and the
+    // second word's, over the slack of 5, begin at its left.
+    for (letter, x) in [("א", 65.0), ("ב", 60.0), ("ג", 45.0), ("ד", 40.0)] {
+        assert!((of(letter) - x).abs() < 1e-6, "{letter} at {}", of(letter));
+    }
+    // Centred and to the left, by what is seen of it.
+    for (alignment, x) in [
+        (Alignment::Left, 0.0),
+        (Alignment::Center, 2.5),
+        (Alignment::Right, 5.0),
+    ] {
+        let filled = style.fill(text, 30.0, 100.0, alignment);
+        let line = &filled.lines()[0];
+        assert_eq!((line.x(), line.width()), (x, 25.0), "{alignment:?}");
+    }
+}
+
+/// **Text no space parts is justified between its characters**: Japanese
+/// fills its lines an ideograph or a kana to the em, none of them begun by a
+/// comma or a full stop, and each but the last opens up by the same between
+/// every two; Thai between its grapheme clusters, no mark parted from its
+/// letter; and Korean at its spaces.
+#[test]
+fn text_without_spaces_is_justified_between_its_characters() {
+    let font = named("Mincho", "Japan1", 4);
+    let style = TextStyle::new(&font, 10.0);
+    let text =
+        "すべての人間は、生まれながらにして自由であり、かつ、尊厳と権利とについて平等である。";
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(200.0, 200.0);
+    let filled = builder
+        .set_text_box(
+            &mut page,
+            &style,
+            [20.0, 20.0, 128.0, 180.0],
+            Alignment::Justify,
+            text,
+        )
+        .expect("the box is drawn");
+    builder.push_page(page);
+    let doc = authored("a box of Japanese", builder.finish());
+    let read = placed_lines(&doc);
+    assert_eq!(read.len(), filled.lines().len());
+    let joined: String = read
+        .iter()
+        .flatten()
+        .map(|(text, ..)| text.as_str())
+        .collect();
+    assert_eq!(joined, text);
+    let (last, justified) = read.split_last().expect("some lines");
+    assert!(justified.len() > 2);
+    for line in justified {
+        assert!(!["、", "。"].contains(&line[0].0.as_str()), "{line:?}");
+        // From 20 to the last character's em, which ends at 128.
+        let apart = (128.0 - 10.0 - 20.0) / (line.len() - 1) as f64;
+        for (at, (_, x, _)) in line.iter().enumerate() {
+            assert!((x - (20.0 + apart * at as f64)).abs() < 1e-3, "{line:?}");
+        }
+    }
+    for (at, (_, x, _)) in last.iter().enumerate() {
+        assert!((x - (20.0 + 10.0 * at as f64)).abs() < 1e-3, "{last:?}");
+    }
+
+    // Each letter is 5 wide, a mark over it among them for want of a face
+    // that says otherwise, so four clusters of six characters are 30.
+    let thai = columns_face("\u{E01}\u{E34}\u{E19}\u{E49}\u{E33}");
+    let style = TextStyle::new(&thai, 10.0);
+    let text = "\u{E01}\u{E34}\u{E19}\u{E49}\u{E19}\u{E01} \u{E01}";
+    let filled = style.fill(text, 36.0, 100.0, Alignment::Justify);
+    assert_eq!(filled.lines().len(), 2);
+    assert_eq!(filled.lines()[0].width(), 36.0);
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(100.0, 60.0);
+    assert!(filled.draw(&mut builder, &mut page, [1.0, 0.0, 0.0, 1.0, 0.0, 50.0]));
+    builder.push_page(page);
+    let doc = authored("a box of Thai", builder.finish());
+    let x: Vec<f64> = placed_lines(&doc)[0].iter().map(|(_, x, _)| *x).collect();
+    let expected = [0.0, 5.0, 12.0, 17.0, 24.0, 31.0, 36.0];
+    assert_eq!(x.len(), expected.len(), "{x:?}");
+    for (x, expected) in x.iter().zip(expected) {
+        assert!((x - expected).abs() < 1e-6, "{x} for {expected}");
+    }
+
+    let korean = columns_face("가나다");
+    let filled =
+        TextStyle::new(&korean, 10.0).fill("가나 다가 나다", 27.0, 100.0, Alignment::Justify);
+    let line = filled.lines()[0].line().clone();
+    assert_eq!(
+        (filled.lines()[0].width(), line.text()),
+        (27.0, "가나 다가 ")
+    );
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(100.0, 60.0);
+    assert!(line.draw(&mut builder, &mut page, [1.0, 0.0, 0.0, 1.0, 0.0, 50.0]));
+    builder.push_page(page);
+    let doc = authored("a line of Korean", builder.finish());
+    let x: Vec<f64> = placed_lines(&doc)[0].iter().map(|(_, x, _)| *x).collect();
+    for (x, expected) in x.iter().zip([0.0, 5.0, 10.0, 17.0, 22.0]) {
+        assert!((x - expected).abs() < 1e-6, "{x} for {expected}");
+    }
+}
+
+/// **A word is divided at its soft hyphens, and shows a hyphen there**, which
+/// is part of the line's width and reads as the soft hyphen it stands for
+/// (14.8.2.2.3), so a reader joins the word again. A soft hyphen inside a
+/// line is drawn as nothing, and in a right-to-left word the hyphen is on the
+/// left.
+#[test]
+fn a_line_divided_at_a_soft_hyphen_shows_a_hyphen() {
+    let font = columns_face("abcdefg-אבגד");
+    let style = TextStyle::new(&font, 10.0);
+    let lines = |style: &TextStyle, text: &str, columns: usize| -> Vec<String> {
+        let filled = style.fill(text, 5.0 * columns as f64, 100.0, Alignment::Left);
+        assert_eq!(filled.overflow(), None);
+        let lines = filled.lines().iter();
+        lines.map(|line| line.line().text().to_owned()).collect()
+    };
+    let text = "ab\u{AD}cd\u{AD}efg";
+    assert_eq!(lines(&style, text, 7), [text]);
+    // Four letters and a hyphen are five columns: with room for the letters
+    // alone the word is divided before.
+    assert_eq!(lines(&style, text, 6), ["ab\u{AD}cd\u{AD}", "efg"]);
+    assert_eq!(lines(&style, text, 5), ["ab\u{AD}cd\u{AD}", "efg"]);
+    assert_eq!(lines(&style, text, 4), ["ab\u{AD}", "cd\u{AD}", "efg"]);
+    // A break the text states after one is not at it.
+    let filled = style.fill("ab\u{AD}\u{2028}cd", 50.0, 100.0, Alignment::Left);
+    assert_eq!(filled.lines()[0].width(), 10.0);
+    // A font with no hyphen shows none, and the word is divided all the same.
+    let plain = TextStyle::new(&columns_face("abcd"), 10.0);
+    assert_eq!(lines(&plain, "ab\u{AD}cd", 2), ["ab\u{AD}", "cd"]);
+
+    // Where the hyphen of the first line is drawn, in a box from 20 to 45.
+    for (text, whole, hyphen) in [
+        (text, "abcdefg", 40.0),
+        ("אב\u{AD}גד\u{AD}אבג", "אבגדאבג", 20.0),
+    ] {
+        let mut builder = DocumentBuilder::new();
+        let mut page = builder.begin_page(100.0, 60.0);
+        let corners = [20.0, 0.0, 45.0, 50.0];
+        assert!(builder
+            .set_text_box(&mut page, &style, corners, Alignment::Justify, text)
+            .is_some());
+        builder.push_page(page);
+        let doc = authored("a divided word", builder.finish());
+        let read = placed_lines(&doc);
+        let read: Vec<&(String, f64, f64)> = read[0].iter().collect();
+        let found = read.iter().filter(|(_, x, _)| (x - hyphen).abs() < 1e-6);
+        let found: Vec<&str> = found.map(|(text, ..)| text.as_str()).collect();
+        assert_eq!(found, ["\u{AD}"], "{read:?}");
+        let text = doc.page(0).expect("a page").text();
+        let joined = text.plain_text_with(&PlainTextOptions {
+            rejoin_hyphens: true,
+        });
+        assert_eq!(joined.text, format!("{whole}\n"));
+        assert_eq!(joined.hyphens.soft_joins, 1);
+    }
+}
+
+/// **A line ends where the text says it does**: at a separator, two of them
+/// a line with nothing on it, CR LF one; at a line separator, a vertical tab
+/// and a form feed; and the separator that ends the text begins no line. A
+/// grapheme cluster is never cut, however narrow the box.
+#[test]
+fn a_box_breaks_its_lines_where_the_text_does() {
+    let font = columns_face("abcdefghijk\u{301}");
+    let style = TextStyle::new(&font, 10.0);
+    let lines = |text: &str, width: f64| -> Vec<String> {
+        let filled = style.fill(text, width, f64::INFINITY, Alignment::Justify);
+        assert_eq!(filled.overflow(), None, "{text:?}");
+        let mut from = 0usize;
+        for line in filled.lines() {
+            assert!(line.range().start >= from, "{text:?}");
+            from = line.range().end;
+        }
+        let lines = filled.lines().iter();
+        lines.map(|line| line.line().text().to_owned()).collect()
+    };
+    let text = "a\u{2028}b\u{B}c\u{C}d\re\r\nf\u{2029}g\u{85}h\n\ni\u{2028}\nj\tk\n";
+    let expected = ["a", "b", "c", "d", "e", "f", "g", "h", "", "i", "", "j k"];
+    assert_eq!(lines(text, f64::INFINITY), expected);
+    assert_eq!(lines("\n\n", 100.0), ["", ""]);
+    assert!(lines("", 100.0).is_empty());
+    assert_eq!(lines("a\u{2028}", 100.0), ["a"]);
+    assert_eq!(lines("abca\u{301}bc", 10.0), ["ab", "c", "a\u{301}", "bc"]);
+    // A line that is broken and one that ends as the text says are not alike:
+    // the second is not justified.
+    let filled = style.fill("ab cd\u{2028}ab cd ab", 27.0, 100.0, Alignment::Justify);
+    let widths: Vec<f64> = filled.lines().iter().map(|line| line.width()).collect();
+    assert_eq!(widths, [25.0, 27.0, 10.0]);
+}
+
+/// **Text flows from box to box**: each takes it up where the one before had
+/// no room for more, and between them they set all of it, as one tall box
+/// does; a paragraph keeps its direction in the second though what is left of
+/// it starts with letters of the other. A style's leading sets its lines that
+/// far apart.
+#[test]
+fn text_flows_from_box_to_box() {
+    let font = TextFont::new(liberation("LiberationSans-Regular.ttf")).expect("a face");
+    let style = TextStyle::new(&font, 11.0).with_leading(14.0);
+    let text = format!(
+        "{}\n{}",
+        "The quick brown fox jumps over the lazy dog. ".repeat(12),
+        "\u{5E9}\u{5DC}\u{5D5}\u{5DD} five words and then six more of them, seven, eight."
+    );
+    let whole = style.fill(&text, 180.0, f64::INFINITY, Alignment::Justify);
+    assert!(whole.lines().len() > 15 && whole.overflow().is_none());
+    let mut flowed = Vec::new();
+    let mut from = Some(0);
+    while let Some(at) = from {
+        let filled = style.fill_from(&text, at, 180.0, 50.0, Alignment::Justify);
+        // The first line's em box is 10 and a little over 2 high.
+        assert!(filled.lines().len() <= 3, "{}", filled.lines().len());
+        assert_eq!(filled.lines()[0].range().start, at);
+        flowed.extend(filled.lines().to_vec());
+        from = filled.overflow();
+    }
+    assert_eq!(flowed.len(), whole.lines().len());
+    for (flowed, whole) in flowed.iter().zip(whole.lines()) {
+        assert_eq!(flowed.range(), whole.range());
+        assert_eq!((flowed.x(), flowed.width()), (whole.x(), whole.width()));
+    }
+    for pair in whole.lines().windows(2) {
+        assert!((pair[1].baseline() - pair[0].baseline() - 14.0).abs() < 1e-9);
+    }
+    // The last line is of the paragraph that starts in Hebrew.
+    let last = whole.lines().last().expect("a line");
+    assert!(
+        (last.x() + last.width() - 180.0).abs() < 1e-6,
+        "{}",
+        last.x()
+    );
+
+    // A box as wide and as high as the text is holds it.
+    let (width, height) = (whole.width(), whole.height());
+    let again = style.fill(&text, width, height, Alignment::Justify);
+    assert_eq!(
+        (again.lines().len(), again.overflow()),
+        (whole.lines().len(), None)
+    );
+    let short = style.fill(&text, width, height - 0.01, Alignment::Justify);
+    assert_eq!(short.overflow(), Some(last.range().start));
+
+    // Nothing is drawn of a box that cannot be.
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(200.0, 200.0);
+    let nothing = TextStyle::new(&font, 0.0);
+    let corners = [10.0, 10.0, 100.0, 100.0];
+    assert!(builder
+        .set_text_box(&mut page, &nothing, corners, Alignment::Left, "text")
+        .is_none());
+    let nowhere = builder
+        .set_text_box(&mut page, &style, [f64::NAN; 4], Alignment::Left, "text")
+        .expect("a box of nothing is drawn as nothing");
+    assert_eq!((nowhere.lines().len(), nowhere.overflow()), (0, Some(0)));
+    builder.push_page(page);
+    assert_eq!(line_of(&authored("nothing", builder.finish()), 0), "");
 }
