@@ -256,7 +256,7 @@ AN-10b.2, AN-10b.3, AN-10b.4.
 SU-12.31, SU-12.32, SU-12.33, SU-12.34, SU-12.4, SU-12.11, SU-12.35,
 SU-12.36, SU-12.37, SU-12.38, SU-12.39, SU-12.40, SU-12.22, SU-12.41,
 SU-12.42, SU-12.43, SU-12.44, SU-12.10, SU-12.45, SU-12.46, SU-12.47,
-SU-12.48, SU-12.50, SU-12.70.
+SU-12.48, SU-12.50, SU-12.70, SU-12.54.
 
 **The end phase.** First the full test and gate run on every target, each
 failure traced to the step that wrote it and each moved pin decided by
@@ -265,7 +265,7 @@ correctness (ruling 24). Then the long proofs, several lanes at once:
 MS-18.2, K-06.2, K-02.5, MS-13.2, MS-13.3, MS-13.4, MS-13.5b, K-04.12,
 RC-20.16, FT-01.7, FT-01.12, FT-11.10, FT-14.9, FT-30.7, FT-30.9,
 FT-31.2, FT-31.3, ED-04.5, ED-25.5, ED-38.4, ED-44.7, AN-01.2, K-04.11b,
-MS-22.2b, MS-25.2b, MS-27.2b, K-05.3b, RC-01.9b.
+MS-22.2b, MS-25.2b, MS-27.2b, K-05.3b, RC-01.9b, ED-01.7b, ED-01.17b.
 
 Then the timing runs, on the named machine with nothing else running:
 
@@ -278,8 +278,8 @@ MS-10.1b, MS-10.2b, P-07.9b, P-09.9b, P-10.4b, P-10.12b, P-15.10b, P-16.10b, P-1
 P-20.1b, RC-01.8b, RC-03.9b, RC-04.17b, RC-05.6b, RC-06.7b, RC-07.16b,
 RC-08.12b, RC-09.7b, RC-10.7b, RC-11.7b, RC-12.7b, RC-15.5b, RC-16.6b,
 RC-17.6b, RC-18.10b, RC-20.15b, FT-04c.9b, FT-04d.8b, FT-05.17b, FT-06.17b,
-FT-07a.7b, FT-07b.9b, FT-07e.8b, FT-08.18b, FT-14.5b, FT-32.7b, ED-02.16b,
-ED-26.14b; then P-07.10, after MS-10's `b` pieces, and MS-09.5b, after
+FT-07a.7b, FT-07b.9b, FT-07e.8b, FT-08.18b, FT-14.5b, FT-32.7b, ED-01.19b,
+ED-02.16b, ED-26.14b; then P-07.10, after MS-10's `b` pieces, and MS-09.5b, after
 P-15's.
 
 **After them**, the capability tiers in the order of the table above, then
