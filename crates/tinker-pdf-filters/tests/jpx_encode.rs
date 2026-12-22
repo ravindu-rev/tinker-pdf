@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 
 use bound::Bound;
 use tinker_pdf_filters::{
-    jpx_decode, jpx_encode, JpxCoding, JpxEncodeError, JpxImage, JpxOptions, JpxSource, JpxStep,
-    JpxSteps, Limits,
+    jpx_decode, jpx_encode, JpxCoding, JpxEncodeError, JpxGrid, JpxImage, JpxOptions, JpxSource,
+    JpxStep, JpxSteps, Limits,
 };
 
 // --- images ---------------------------------------------------------------
@@ -164,6 +164,87 @@ fn values_of(image: &JpxImage, precision: u8, signed: bool) -> Vec<i32> {
     }
 }
 
+/// What a decode of `picture` under `options` holds once every coded sample
+/// comes back as it went in: `picture` itself, unless a component is
+/// subsampled.
+///
+/// Such a component is coded at its own points of the reference grid (B.2),
+/// and a decode gives each grid point the sample at `floor(X / XRsiz)`,
+/// `floor(Y / YRsiz)`, or the nearest of the tile's own where that one is
+/// another tile's. `None` where a tile holds no sample of the component at
+/// all, for which a codestream says nothing.
+fn replicated(picture: &Picture, options: &JpxOptions) -> Vec<Option<i32>> {
+    let (xo, yo) = options.grid.image_offset;
+    let (tx, ty) = options.grid.tile_offset;
+    let (tw, th) = options
+        .grid
+        .tile_size
+        .unwrap_or((xo + picture.width - tx, yo + picture.height - ty));
+    // The grid column (or row) a point's sample stands at, along one axis:
+    // `image` is where the image area begins and ends, `tile` where the tile
+    // grid begins and how long a tile is.
+    let along = |at: u32, separation: u32, image: (u32, u32), tile: (u32, u32)| -> Option<u32> {
+        let index = (at - tile.0) / tile.1;
+        let (from, to) = (
+            (tile.0 + index * tile.1).max(image.0),
+            (tile.0 + (index + 1) * tile.1).min(image.1),
+        );
+        let (first, end) = (from.div_ceil(separation), to.div_ceil(separation));
+        (first < end).then(|| (at / separation).clamp(first, end - 1) * separation)
+    };
+    let mut out = Vec::with_capacity(picture.values.len());
+    for y in yo..yo + picture.height {
+        for x in xo..xo + picture.width {
+            for c in 0..usize::from(picture.components) {
+                let (dx, dy) = options.subsampling.get(c).copied().unwrap_or((1, 1));
+                let at = along(x, u32::from(dx), (xo, xo + picture.width), (tx, tw)).zip(along(
+                    y,
+                    u32::from(dy),
+                    (yo, yo + picture.height),
+                    (ty, th),
+                ));
+                out.push(at.map(|(x, y)| {
+                    let pixel = (y - yo) as usize * picture.width as usize + (x - xo) as usize;
+                    picture.values[pixel * usize::from(picture.components) + c]
+                }));
+            }
+        }
+    }
+    assert!(
+        !options.subsampling.is_empty()
+            || out
+                .iter()
+                .copied()
+                .eq(picture.values.iter().map(|&v| Some(v))),
+        "nothing is subsampled, so nothing is replicated"
+    );
+    out
+}
+
+/// A reversible encode of `picture` under `options` decodes to exactly what
+/// [`replicated`] says, and to `picture` itself where nothing is subsampled.
+/// Returns the codestream.
+fn round_trips(picture: &Picture, options: &JpxOptions, what: &str) -> Vec<u8> {
+    let codestream = picture
+        .encode(options)
+        .unwrap_or_else(|e| panic!("{what}: {e}"));
+    let image = decoded(&codestream, what);
+    assert_eq!(
+        (image.width, image.height, u16::from(image.components)),
+        (picture.width, picture.height, picture.components),
+        "{what}"
+    );
+    let got = values_of(&image, picture.precision, picture.signed);
+    let want = replicated(picture, options);
+    assert_eq!(got.len(), want.len(), "{what}");
+    for (k, (got, want)) in got.iter().zip(&want).enumerate() {
+        if let Some(want) = want {
+            assert_eq!(got, want, "{what}: sample {k}");
+        }
+    }
+    codestream
+}
+
 /// The decode of `codestream` is `picture`, its shape and every sample.
 fn assert_exact(codestream: &[u8], picture: &Picture, what: &str) {
     let image = decoded(codestream, what);
@@ -267,7 +348,8 @@ impl Quantisation {
 /// The most each component's samples may be off by in a decode of
 /// `codestream`, an irreversible encode of `picture`: [`Bound`]'s for the steps
 /// it carries, and what the ICT makes of three of them where its COD signals
-/// the component transform.
+/// the component transform. A tile is no longer than the image, nor a
+/// tile-component than its tile, so the image's extent serves for them all.
 fn allowed(codestream: &[u8], picture: &Picture) -> Vec<i32> {
     // Table A.14 and A.15's fields: Scod, the order, two bytes of layers, the
     // component transform, the levels.
@@ -283,22 +365,27 @@ fn allowed(codestream: &[u8], picture: &Picture) -> Vec<i32> {
     errors.into_iter().map(bound::whole).collect()
 }
 
-/// The decode of `codestream`, an irreversible encode of `picture`, is
-/// `picture`'s shape and each sample is within [`allowed`]. Returns the most
-/// any sample was allowed to be off by and the most one was.
-fn assert_within(codestream: &[u8], picture: &Picture, what: &str) -> (i32, i32) {
-    let allowed = allowed(codestream, picture);
+/// An irreversible encode of `picture` under `options` decodes to `picture`'s
+/// shape, each sample within [`allowed`] of what [`replicated`] says. Returns
+/// the most any sample was allowed to be off by and the most one was.
+fn stays_within(picture: &Picture, options: &JpxOptions, what: &str) -> (i32, i32) {
+    let codestream = picture
+        .encode(options)
+        .unwrap_or_else(|e| panic!("{what}: {e}"));
+    let allowed = allowed(&codestream, picture);
 
-    let image = decoded(codestream, what);
+    let image = decoded(&codestream, what);
     assert_eq!(
         (image.width, image.height, u16::from(image.components)),
         (picture.width, picture.height, picture.components),
         "{what}"
     );
     let got = values_of(&image, picture.precision, picture.signed);
-    assert_eq!(got.len(), picture.values.len(), "{what}");
+    let want = replicated(picture, options);
+    assert_eq!(got.len(), want.len(), "{what}");
     let mut furthest = 0;
-    for (k, (got, want)) in got.iter().zip(&picture.values).enumerate() {
+    for (k, (got, want)) in got.iter().zip(&want).enumerate() {
+        let Some(want) = want else { continue };
         let off = (got - want).abs();
         let allowed = allowed[k % allowed.len()];
         assert!(
@@ -537,10 +624,7 @@ fn irreversible_encodes_decode_within_the_bound_the_test_computes() {
             let components = [1, 3, 2, 1, 4][ran % 5];
             let picture = Picture::generated(&mut seed, size, components, precision, ran % 3 == 0);
             let what = format!("{size:?}, {components} of {precision} bits, {options:?}");
-            let codestream = picture
-                .encode(&options)
-                .unwrap_or_else(|e| panic!("{what}: {e}"));
-            assert_within(&codestream, &picture, &what);
+            stays_within(&picture, &options, &what);
             ran += 1;
         }
     }
@@ -565,8 +649,7 @@ fn the_finest_steps_decode_eight_bits_exactly_and_coarser_ones_do_not() {
                 ..JpxOptions::default()
             };
             let what = format!("exponent {exponent}, {levels} levels");
-            let codestream = picture.encode(&options).expect("it encodes");
-            let (allowed, furthest) = assert_within(&codestream, &picture, &what);
+            let (allowed, furthest) = stays_within(&picture, &options, &what);
             assert_eq!(allowed == 0, exact, "{what}: {allowed} allowed");
             assert!(furthest >= previous, "{what}: {furthest} after {previous}");
             previous = furthest;
@@ -653,14 +736,13 @@ fn rgb_through_the_rct_decodes_exactly() {
                 ..JpxOptions::default()
             };
             let what = format!("{components} components of {precision} bits, signed {signed}");
-            let codestream = picture.encode(&options).expect("it encodes");
+            let codestream = round_trips(&picture, &options, &what);
             assert_eq!(segment(&codestream, COD)[4], 1, "SGcod signals it");
             assert_eq!(
                 Quantisation::of(&codestream).steps[0].0,
                 precision + 1,
                 "{what}"
             );
-            assert_exact(&codestream, &picture, &what);
         }
     }
 }
@@ -682,12 +764,11 @@ fn rgb_through_the_ict_decodes_within_the_bound() {
                     component_transform: true,
                     levels,
                     code_block: CODE_BLOCKS[k],
+                    ..JpxOptions::default()
                 };
                 let what =
                     format!("signed {signed}, {components} of {precision} bits, {options:?}");
-                let codestream = picture.encode(&options).expect("it encodes");
-                assert_eq!(segment(&codestream, COD)[4], 1, "SGcod signals it");
-                assert_within(&codestream, &picture, &what);
+                stays_within(&picture, &options, &what);
             }
         }
     }
@@ -725,6 +806,168 @@ fn a_grey_picture_through_a_component_transform_is_nearly_one_component() {
     }
 }
 
+// --- tiles and subsampled components --------------------------------------
+
+/// Each tile-part of a codestream, `(Isot, TPsot, TNsot, its packets)`, to EOC.
+fn tile_parts(codestream: &[u8]) -> Vec<(u16, u8, u8, &[u8])> {
+    let word = |at: usize| u16::from_be_bytes([codestream[at], codestream[at + 1]]);
+    let headers: usize = segments(codestream)
+        .iter()
+        .map(|(_, body)| body.len() + 4)
+        .sum();
+    let mut at = 2 + headers;
+    let mut out = Vec::new();
+    while word(at) != 0xFFD9 {
+        assert_eq!((word(at), word(at + 2)), (0xFF90, 10), "SOT and Lsot");
+        let psot = usize::from(word(at + 6)) << 16 | usize::from(word(at + 8));
+        assert_eq!(word(at + 12), 0xFF93, "SOD");
+        out.push((
+            word(at + 4),
+            codestream[at + 10],
+            codestream[at + 11],
+            &codestream[at + 14..at + psot],
+        ));
+        at += psot;
+    }
+    assert_eq!(at + 2, codestream.len(), "EOC and nothing after it");
+    out
+}
+
+/// Image and tile grids, each an image's size, `XOsiz` and `YOsiz`, `XTsiz` and
+/// `YTsiz`, and `XTOsiz` and `YTOsiz`.
+type Pair = (u32, u32);
+const GRIDS: [(Pair, Pair, Pair, Pair); 8] = [
+    // Tiles that divide the image, and tiles that do not.
+    ((64, 48), (0, 0), (16, 16), (0, 0)),
+    ((61, 47), (0, 0), (20, 17), (0, 0)),
+    // A last column of tiles one sample wide and a last row one high.
+    ((65, 33), (0, 0), (32, 16), (0, 0)),
+    // A first column one sample wide and a first row one high, each standing
+    // at an odd coordinate: a line of one high-pass sample at every level.
+    ((50, 40), (31, 15), (32, 16), (0, 0)),
+    // An image offset and a tile offset, neither a multiple of anything.
+    ((70, 52), (37, 21), (25, 19), (30, 10)),
+    // Every tile one sample wide, at both parities, and every tile one high.
+    ((9, 13), (3, 2), (1, 5), (3, 0)),
+    ((13, 9), (2, 3), (5, 1), (0, 3)),
+    // A tile larger than the image, begun before it.
+    ((30, 20), (5, 5), (100, 100), (2, 3)),
+];
+
+/// **Every tile is coded on its own and every one decodes**: the grids above,
+/// at none to four levels, with components at one separation and at several,
+/// reversible exactly and irreversible within the bound.
+#[test]
+fn tiled_encodes_decode_exactly_and_within_the_bound() {
+    let separations: [&[(u8, u8)]; 5] = [
+        &[],
+        &[(1, 1), (2, 2), (2, 2)],
+        &[(2, 1), (1, 1), (1, 2)],
+        &[(3, 2), (1, 3), (4, 5)],
+        &[(2, 2), (2, 2), (2, 2)],
+    ];
+    let mut seed = 0x5449_4C45_535F_5F21;
+    for (k, (size, image_offset, tile_size, tile_offset)) in GRIDS.into_iter().enumerate() {
+        for (j, subsampling) in separations.into_iter().enumerate() {
+            let levels = ((k + j) % 5) as u8;
+            let precision = [8, 12, 5][(k + 2 * j) % 3];
+            let picture = Picture::generated(&mut seed, size, 3, precision, j % 2 == 1);
+            let options = JpxOptions {
+                // One separation is what a component transform needs.
+                component_transform: matches!(j, 0 | 4) && k % 2 == 0,
+                levels,
+                code_block: (3, 3),
+                grid: JpxGrid {
+                    image_offset,
+                    tile_size: Some(tile_size),
+                    tile_offset,
+                },
+                subsampling: subsampling.to_vec(),
+                ..JpxOptions::default()
+            };
+            let what = format!("{size:?}, {precision} bits, {options:?}");
+            let codestream = round_trips(&picture, &options, &what);
+
+            // One tile-part a tile, in index order, each saying it is whole.
+            let across = (image_offset.0 + size.0 - tile_offset.0).div_ceil(tile_size.0);
+            let down = (image_offset.1 + size.1 - tile_offset.1).div_ceil(tile_size.1);
+            let parts = tile_parts(&codestream);
+            assert_eq!(parts.len() as u32, across * down, "{what}");
+            for (t, &(isot, tpsot, tnsot, _)) in parts.iter().enumerate() {
+                assert_eq!((usize::from(isot), tpsot, tnsot), (t, 0, 1), "{what}");
+            }
+
+            for fine in [-2i8, 3, 14] {
+                let exponent = (precision as i8 + fine) as u8;
+                let options = JpxOptions {
+                    coding: JpxCoding::Irreversible(expounded(exponent, levels)),
+                    ..options.clone()
+                };
+                stays_within(&picture, &options, &format!("{size:?}, {options:?}"));
+            }
+        }
+    }
+}
+
+/// An image that stands away from the grid's origin in one tile, and one whose
+/// components share no factor: the same samples as at the origin.
+#[test]
+fn an_offset_image_decodes_exactly_in_one_tile() {
+    let mut seed = 0x4F46_4653_4554_5321;
+    for image_offset in [(0, 0), (1, 0), (0, 1), (1, 1), (6, 3), (1000, 77)] {
+        for tile_offset in [(0, 0), image_offset] {
+            let picture = Picture::generated(&mut seed, (43, 38), 2, 8, false);
+            let options = JpxOptions {
+                levels: 4,
+                grid: JpxGrid {
+                    image_offset,
+                    tile_size: None,
+                    tile_offset,
+                },
+                ..JpxOptions::default()
+            };
+            let what = format!("{options:?}");
+            let codestream = round_trips(&picture, &options, &what);
+            assert_eq!(tile_parts(&codestream).len(), 1, "{what}");
+        }
+    }
+}
+
+/// **A.5.1's 65 535 tiles, and not one more**: 255 by 257 one-sample tiles are
+/// exactly that many, each its own tile-part and the last of them `Isot`'s
+/// 65 534, and 256 by 256 are one too many.
+#[test]
+fn a_grid_past_a_5_1s_65535_tiles_is_refused_by_name() {
+    let mut seed = 0x3635_3533_355F_5F21;
+    let options = JpxOptions {
+        levels: 0,
+        grid: JpxGrid {
+            tile_size: Some((1, 1)),
+            ..JpxGrid::default()
+        },
+        ..JpxOptions::default()
+    };
+    let most = Picture::generated(&mut seed, (255, 257), 1, 8, false);
+    let codestream = most.encode(&options).expect("65 535 tiles");
+    let parts = tile_parts(&codestream);
+    assert_eq!(parts.len(), 65_535);
+    for (t, (isot, _, _, packets)) in parts.into_iter().enumerate() {
+        assert_eq!(usize::from(isot), t);
+        // One sample is one packet: empty where it is the mid-grey the level
+        // shift takes to zero, and a code-block's bytes otherwise.
+        assert_eq!(packets == [0], most.values[t] == 128, "tile {t}");
+    }
+
+    let over = Picture::generated(&mut seed, (256, 256), 1, 8, false);
+    assert_eq!(
+        over.encode(&options),
+        Err(JpxEncodeError::TooManyTiles {
+            across: 256,
+            down: 256
+        })
+    );
+}
+
 // --- refusals -------------------------------------------------------------
 
 /// The refusal's name. No wildcard: a variant added to the enum does not
@@ -739,7 +982,14 @@ fn name(error: &JpxEncodeError) -> &'static str {
         JpxEncodeError::SampleOutOfRange { .. } => "SampleOutOfRange",
         JpxEncodeError::BadLevels(_) => "BadLevels",
         JpxEncodeError::BadCodeBlock { .. } => "BadCodeBlock",
+        JpxEncodeError::PastGrid { .. } => "PastGrid",
+        JpxEncodeError::BadTileSize { .. } => "BadTileSize",
+        JpxEncodeError::BadTileOffset { .. } => "BadTileOffset",
+        JpxEncodeError::TooManyTiles { .. } => "TooManyTiles",
+        JpxEncodeError::SubsamplingCount { .. } => "SubsamplingCount",
+        JpxEncodeError::BadSubsampling { .. } => "BadSubsampling",
         JpxEncodeError::TransformComponents(_) => "TransformComponents",
+        JpxEncodeError::TransformSeparations => "TransformSeparations",
         JpxEncodeError::BadStep { .. } => "BadStep",
         JpxEncodeError::StepCount { .. } => "StepCount",
         JpxEncodeError::DerivedExponent { .. } => "DerivedExponent",
@@ -748,7 +998,7 @@ fn name(error: &JpxEncodeError) -> &'static str {
     }
 }
 
-const REFUSALS: [&str; 14] = [
+const REFUSALS: [&str; 21] = [
     "BadDimensions",
     "BadComponents",
     "BadPrecision",
@@ -757,7 +1007,14 @@ const REFUSALS: [&str; 14] = [
     "SampleOutOfRange",
     "BadLevels",
     "BadCodeBlock",
+    "PastGrid",
+    "BadTileSize",
+    "BadTileOffset",
+    "TooManyTiles",
+    "SubsamplingCount",
+    "BadSubsampling",
     "TransformComponents",
+    "TransformSeparations",
     "BadStep",
     "StepCount",
     "DerivedExponent",
@@ -804,6 +1061,21 @@ fn every_refusal_fires_by_its_own_name() {
         steps[5] = step;
         quantised(JpxSteps::Expounded(steps))
     };
+
+    // The image from (9, 4), so to (13, 7), over the tile grid named.
+    let on_grid = |tile_size: Option<(u32, u32)>, tile_offset: (u32, u32)| JpxOptions {
+        grid: JpxGrid {
+            image_offset: (9, 4),
+            tile_size,
+            tile_offset,
+        },
+        ..JpxOptions::default()
+    };
+    let separated = |subsampling: &[(u8, u8)]| JpxOptions {
+        subsampling: subsampling.to_vec(),
+        ..JpxOptions::default()
+    };
+    jpx_encode(&good, &on_grid(Some((5, 5)), (5, 0))).expect("a legal grid");
 
     let wide = 1 << 25;
     let cases: Vec<(JpxSource<'_>, JpxOptions, JpxEncodeError)> = vec![
@@ -957,10 +1229,84 @@ fn every_refusal_fires_by_its_own_name() {
         (
             good,
             JpxOptions {
+                grid: JpxGrid {
+                    image_offset: (0, u32::MAX - 2),
+                    ..JpxGrid::default()
+                },
+                ..defaults.clone()
+            },
+            JpxEncodeError::PastGrid {
+                offset: (0, u32::MAX - 2),
+            },
+        ),
+        (
+            good,
+            on_grid(Some((0, 5)), (5, 0)),
+            JpxEncodeError::BadTileSize {
+                width: 0,
+                height: 5,
+            },
+        ),
+        (
+            // (B-3): the tile grid begins a row below the image.
+            good,
+            on_grid(Some((5, 5)), (5, 5)),
+            JpxEncodeError::BadTileOffset { offset: (5, 5) },
+        ),
+        (
+            // (B-4): the first tile is columns 4 to 8, and the image starts at 9.
+            good,
+            on_grid(Some((5, 5)), (4, 0)),
+            JpxEncodeError::BadTileOffset { offset: (4, 0) },
+        ),
+        (
+            JpxSource {
+                width: 1 << 17,
+                height: 1,
+                stride: 1 << 18,
+                ..good
+            },
+            JpxOptions {
+                grid: JpxGrid {
+                    tile_size: Some((1, 1)),
+                    ..JpxGrid::default()
+                },
+                ..defaults.clone()
+            },
+            JpxEncodeError::TooManyTiles {
+                across: 1 << 17,
+                down: 1,
+            },
+        ),
+        (
+            good,
+            separated(&[(1, 1)]),
+            JpxEncodeError::SubsamplingCount { have: 1, need: 2 },
+        ),
+        (
+            good,
+            separated(&[(1, 1), (2, 0)]),
+            JpxEncodeError::BadSubsampling { component: 1 },
+        ),
+        (
+            good,
+            JpxOptions {
                 component_transform: true,
                 ..defaults.clone()
             },
             JpxEncodeError::TransformComponents(2),
+        ),
+        (
+            JpxSource {
+                width: 2,
+                components: 3,
+                ..good
+            },
+            JpxOptions {
+                component_transform: true,
+                ..separated(&[(1, 1), (1, 1), (1, 2)])
+            },
+            JpxEncodeError::TransformSeparations,
         ),
         (
             good,

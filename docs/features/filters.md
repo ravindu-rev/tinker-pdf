@@ -807,7 +807,12 @@ own. `JpxCoding` names the path:
 `component_transform` puts Annex G's transform over the first three
 components in front of either: the RCT, and with it an exact decode still, or
 the ICT, written as the inverse of the decoder's so that a grey pixel has no
-chrominance at all. The design lists what is never written, with the reasons.
+chrominance at all. `grid` places the image and its tiles on the reference
+grid, up to A.5.1's 65 535 of them, each coded on its own as one tile-part in
+index order, and `subsampling` gives each component its separation: such a
+component is coded from the raster's samples at its own grid points (B.2),
+with no filter, and the factors are the caller's to name, as `jpeg_encode`'s
+are. The design lists what is never written, with the reasons.
 
 **J.10 is what adjudicates it.** T.800's worked example publishes nine samples
 and the hundred bytes its encoder made of them, and `jpx_encode` makes the
@@ -1400,8 +1405,9 @@ wants the reason to survive it.
   exactly; irreversible ones at every level count, in both forms of QCD,
   decode within the bound `tests/jpx_support/bound.rs` works out from the
   codestream's own steps, T.800's filters and every rounding; RGB through the
-  RCT decodes exactly and through the ICT within the bound; and every refusal
-  fires by its own name with its own figures.
+  RCT decodes exactly and through the ICT within the bound; tiled, offset and
+  subsampled encodes do both, tiles one sample wide at either parity among
+  them; and every refusal fires by its own name with its own figures.
 - `crates/tinker-pdf-filters/tests/jpx_reference.rs` — the JPX decoder
   against committed reference decodes: codestreams made with `opj_compress`
   from this repository's own images, lossy references decoded once by

@@ -93,7 +93,9 @@ pub(crate) mod tier1;
 pub(crate) mod tier2;
 pub(crate) mod wavelet;
 
-pub use encode::{jpx_encode, JpxCoding, JpxEncodeError, JpxOptions, JpxSource, JpxStep, JpxSteps};
+pub use encode::{
+    jpx_encode, JpxCoding, JpxEncodeError, JpxGrid, JpxOptions, JpxSource, JpxStep, JpxSteps,
+};
 
 use crate::{Capability, FilterError, Limits, Warning};
 use std::sync::atomic::{AtomicUsize, Ordering};

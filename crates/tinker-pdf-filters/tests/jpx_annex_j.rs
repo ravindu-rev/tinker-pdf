@@ -246,6 +246,7 @@ fn j10_5s_samples_encode_to_j10s_published_codestream() {
             component_transform: false,
             levels: 1,
             code_block: (6, 6),
+            ..JpxOptions::default()
         },
     )
     .expect("J.10's image encodes");

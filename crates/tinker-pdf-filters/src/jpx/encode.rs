@@ -44,9 +44,15 @@ use super::tier2::{self, TileComponent};
 use super::wavelet::{
     analyse, forward_level_shift, from_samples, Analysis, Band, Exact, Fixed, Plane,
 };
-use super::{MAX_JPX_CODE_BLOCKS, MAX_JPX_COMPONENTS, MAX_JPX_LEVELS, MAX_JPX_PRECISION};
+use super::{
+    MAX_JPX_CODE_BLOCKS, MAX_JPX_COMPONENTS, MAX_JPX_LEVELS, MAX_JPX_PRECISION, MAX_JPX_TILES,
+};
 
 /// A raster to be encoded: the caller's buffer, and what is in it.
+///
+/// Its pixels are the points of T.800's reference grid that the image area
+/// covers (B.2), and it holds a sample of every component for each, whatever
+/// separation a component is given ([`JpxOptions::subsampling`]).
 ///
 /// A sample is one byte up to eight bits of precision and two, big-endian,
 /// above, and holds the value itself, not one scaled to fill the byte. That is
@@ -114,6 +120,24 @@ pub struct JpxStep {
     pub mantissa: u16,
 }
 
+/// Where the image and its tiles stand on the reference grid (T.800 B.2 and
+/// B.3, SIZ's offsets and tile size).
+///
+/// The default is an image at the grid's origin in one tile. A tile is coded
+/// on its own, so a reader of a part of a tiled image reads the tiles it
+/// needs; an offset puts the image where another codestream's grid has it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct JpxGrid {
+    /// The image area's top-left corner, `XOsiz` and `YOsiz`.
+    pub image_offset: (u32, u32),
+    /// A tile's width and height, `XTsiz` and `YTsiz`, or `None` for one tile
+    /// that covers the image.
+    pub tile_size: Option<(u32, u32)>,
+    /// The first tile's top-left corner, `XTOsiz` and `YTOsiz`: not past the
+    /// image's, and within a tile of it.
+    pub tile_offset: (u32, u32),
+}
+
 /// How to code it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct JpxOptions {
@@ -130,17 +154,30 @@ pub struct JpxOptions {
     /// Table A.18): 2 to 10 each, 12 together. It is made smaller where a
     /// precinct is ((B-17), (B-18)).
     pub code_block: (u8, u8),
+    pub grid: JpxGrid,
+    /// Each component's horizontal and vertical separation on the reference
+    /// grid, `XRsiz` and `YRsiz`, 1 to 255; empty is 1 and 1 for all of them.
+    ///
+    /// A component of separation 2 and 2 is coded at a quarter of the samples:
+    /// the raster's own at every second column and row of the grid, the points
+    /// B.2 puts them at. Nothing is averaged, so a caller who wants a filter
+    /// runs it first. The factors are named and never inferred, as
+    /// [`crate::JpegSampling`]'s are.
+    pub subsampling: Vec<(u8, u8)>,
 }
 
 impl Default for JpxOptions {
-    /// Reversible, no component transform, five levels and 64 by 64
-    /// code-blocks, the largest square Table A.18 allows.
+    /// Reversible, no component transform, five levels, 64 by 64 code-blocks,
+    /// the largest square Table A.18 allows, and one tile at the origin with
+    /// every component at full size.
     fn default() -> JpxOptions {
         JpxOptions {
             coding: JpxCoding::Reversible,
             component_transform: false,
             levels: 5,
             code_block: (6, 6),
+            grid: JpxGrid::default(),
+            subsampling: Vec::new(),
         }
     }
 }
@@ -171,8 +208,24 @@ pub enum JpxEncodeError {
     BadLevels(u8),
     /// A code-block Table A.18 does not allow, as its two exponents.
     BadCodeBlock { width: u8, height: u8 },
+    /// The image area ends past the reference grid's 2^32 - 1.
+    PastGrid { offset: (u32, u32) },
+    /// A tile with no width or no height.
+    BadTileSize { width: u32, height: u32 },
+    /// A tile grid that begins past the image's corner ((B-3)), or whose first
+    /// tile ends before it ((B-4)).
+    BadTileOffset { offset: (u32, u32) },
+    /// More tiles than A.5.1's 65 535.
+    TooManyTiles { across: u32, down: u32 },
+    /// Separations that are not one pair for each component.
+    SubsamplingCount { have: usize, need: usize },
+    /// A component separated by zero.
+    BadSubsampling { component: u16 },
     /// A component transform asked of fewer than three components.
     TransformComponents(u16),
+    /// A component transform asked of three components that are not all at one
+    /// separation, and so have no pixel in common (G.2, G.3).
+    TransformSeparations,
     /// A quantisation step whose exponent or mantissa is past what a QCD holds
     /// of either (Table A.30); `band` is its place among the steps.
     BadStep {
@@ -224,6 +277,25 @@ impl core::fmt::Display for JpxEncodeError {
             }
             Self::BadCodeBlock { width, height } => {
                 write!(f, "code-block exponents {width} and {height}")
+            }
+            Self::PastGrid { offset: (x, y) } => {
+                write!(f, "an image from ({x}, {y}) ends past the reference grid")
+            }
+            Self::BadTileSize { width, height } => write!(f, "tiles of {width} x {height}"),
+            Self::BadTileOffset { offset: (x, y) } => {
+                write!(f, "a tile grid from ({x}, {y}) whose first tile misses the image")
+            }
+            Self::TooManyTiles { across, down } => {
+                write!(f, "{across} x {down} tiles, of {MAX_JPX_TILES}")
+            }
+            Self::SubsamplingCount { have, need } => {
+                write!(f, "{have} separations for {need} components")
+            }
+            Self::BadSubsampling { component } => {
+                write!(f, "component {component} separated by zero")
+            }
+            Self::TransformSeparations => {
+                write!(f, "a component transform of components at different separations")
             }
             Self::TransformComponents(count) => {
                 write!(f, "a component transform of {count} components, not three")
@@ -319,7 +391,6 @@ impl Plan {
             height,
             components,
             precision,
-            signed,
             ..
         } = source;
         if width == 0 || height == 0 {
@@ -343,36 +414,22 @@ impl Plan {
                 height: cb_height,
             });
         }
+        let siz = image_and_tiles(source, options)?;
         let mct = options.component_transform;
-        if mct && components < 3 {
-            return Err(JpxEncodeError::TransformComponents(components));
+        if mct {
+            let [a, b, c, ..] = &siz.components[..] else {
+                return Err(JpxEncodeError::TransformComponents(components));
+            };
+            if [(b.dx, b.dy), (c.dx, c.dy)] != [(a.dx, a.dy); 2] {
+                return Err(JpxEncodeError::TransformSeparations);
+            }
         }
         let (qcd, steps) = quantisation(options, precision)?;
 
         let components = usize::from(components);
         let stream = Codestream {
             short_tiles: Vec::new(),
-            siz: Siz {
-                xsiz: width,
-                ysiz: height,
-                xosiz: 0,
-                yosiz: 0,
-                xtsiz: width,
-                ytsiz: height,
-                xtosiz: 0,
-                ytosiz: 0,
-                components: vec![
-                    Component {
-                        precision,
-                        signed,
-                        dx: 1,
-                        dy: 1,
-                    };
-                    components
-                ],
-                tiles_x: 1,
-                tiles_y: 1,
-            },
+            siz,
             cod: Cod {
                 progression: Progression::Lrcp,
                 layers: 1,
@@ -404,6 +461,85 @@ impl Plan {
     fn magnitude_planes(&self, band: usize) -> u32 {
         u32::from(self.stream.qcd.guard_bits) + u32::from(self.steps[band].0) - 1
     }
+}
+
+/// SIZ as the call asks for it: the image area and the tile grid under
+/// A.5.1's constraints, and each component's separation.
+pub(super) fn image_and_tiles(
+    source: &JpxSource<'_>,
+    options: &JpxOptions,
+) -> Result<Siz, JpxEncodeError> {
+    let JpxGrid {
+        image_offset,
+        tile_size,
+        tile_offset,
+    } = options.grid;
+    let past = JpxEncodeError::PastGrid {
+        offset: image_offset,
+    };
+    let xsiz = image_offset.0.checked_add(source.width).ok_or(past)?;
+    let ysiz = image_offset.1.checked_add(source.height).ok_or(past)?;
+
+    let misplaced = JpxEncodeError::BadTileOffset {
+        offset: tile_offset,
+    };
+    // (B-3): the grid's corner is not past the image's.
+    if tile_offset.0 > image_offset.0 || tile_offset.1 > image_offset.1 {
+        return Err(misplaced);
+    }
+    let (width, height) = tile_size.unwrap_or((xsiz - tile_offset.0, ysiz - tile_offset.1));
+    if width == 0 || height == 0 {
+        return Err(JpxEncodeError::BadTileSize { width, height });
+    }
+    // (B-4): the first tile holds some of the image.
+    if image_offset.0 - tile_offset.0 >= width || image_offset.1 - tile_offset.1 >= height {
+        return Err(misplaced);
+    }
+    // (B-5).
+    let across = (xsiz - tile_offset.0).div_ceil(width);
+    let down = (ysiz - tile_offset.1).div_ceil(height);
+    if u64::from(across) * u64::from(down) > MAX_JPX_TILES {
+        return Err(JpxEncodeError::TooManyTiles { across, down });
+    }
+
+    let components = usize::from(source.components);
+    let separations = match options.subsampling.len() {
+        0 => vec![(1, 1); components],
+        have if have == components => options.subsampling.clone(),
+        have => {
+            return Err(JpxEncodeError::SubsamplingCount {
+                have,
+                need: components,
+            })
+        }
+    };
+    let components = (0u16..)
+        .zip(separations)
+        .map(|(component, (dx, dy))| {
+            if dx == 0 || dy == 0 {
+                return Err(JpxEncodeError::BadSubsampling { component });
+            }
+            Ok(Component {
+                precision: source.precision,
+                signed: source.signed,
+                dx,
+                dy,
+            })
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(Siz {
+        xsiz,
+        ysiz,
+        xosiz: image_offset.0,
+        yosiz: image_offset.1,
+        xtsiz: width,
+        ytsiz: height,
+        xtosiz: tile_offset.0,
+        ytosiz: tile_offset.1,
+        components,
+        tiles_x: across,
+        tiles_y: down,
+    })
 }
 
 /// J.10's guard bits, and the fewest this encoder writes.
@@ -558,15 +694,20 @@ impl<'a> Raster<'a> {
         Ok(value)
     }
 
-    /// Component `c` of tile `t`: the raster at the component's own grid
-    /// points inside the tile (B.2, (B-12)).
+    /// Component `c` of tile `t`: the raster at the component's own points of
+    /// the reference grid inside the tile (B.2, (B-12)).
+    ///
+    /// Sample `(x, y)` of a component stands at `(XRsiz x, YRsiz y)`, and every
+    /// one from the tile-component's first to its last is a point of the tile.
     fn tile_component(&self, siz: &Siz, t: u32, c: usize) -> Result<Plane, JpxEncodeError> {
         let (x0, y0, x1, y1) = siz.tile_component_bounds(t, c);
         let (width, height) = (x1 - x0, y1 - y0);
+        let component = &siz.components[c];
+        let (dx, dy) = (u32::from(component.dx), u32::from(component.dy));
         let mut samples = Vec::with_capacity(width as usize * height as usize);
         for y in y0..y1 {
             for x in x0..x1 {
-                samples.push(self.sample(x, y, c)?);
+                samples.push(self.sample(x * dx - siz.xosiz, y * dy - siz.yosiz, c)?);
             }
         }
         Ok(Plane {
