@@ -427,9 +427,55 @@ mod tests {
         }
     }
 
+    /// The number of a `cm` from the one to the other that lands furthest from the one
+    /// asked for, where that is further than a few units in the last place of what is
+    /// composed: of the products each number is the sum of, which are far larger than
+    /// it where `from` is nearly flat.
+    fn misses(from: &Matrix, to: &Matrix) -> Option<String> {
+        let carried = carrying(from, to).expect("neither is singular");
+        let landed = carried.then(from);
+        let composed = |(x, y): (f64, f64), (m, n): (f64, f64), offset: f64| {
+            (x * m).abs() + (y * n).abs() + offset.abs()
+        };
+        let (across, up) = ((from.a, from.c), (from.b, from.d));
+        let first = (carried.a, carried.b);
+        let second = (carried.c, carried.d);
+        let last = (carried.e, carried.f);
+        let numbers = [
+            (landed.a, to.a, composed(first, across, 0.0)),
+            (landed.b, to.b, composed(first, up, 0.0)),
+            (landed.c, to.c, composed(second, across, 0.0)),
+            (landed.d, to.d, composed(second, up, 0.0)),
+            (landed.e, to.e, composed(last, across, from.e)),
+            (landed.f, to.f, composed(last, up, from.f)),
+        ];
+        let misses = numbers.into_iter().filter_map(|(is, was, of)| {
+            let times = (is - was).abs() / (f64::EPSILON * (of + was.abs()));
+            (times > 4.0).then(|| (times, format!("{is} for {was}, {times} units off")))
+        });
+        let furthest = misses.max_by(|(a, _), (b, _)| a.total_cmp(b));
+        furthest.map(|(_, miss)| miss)
+    }
+
+    /// Where a matrix is nearly flat a `cm` to another has large numbers, whose
+    /// products nearly cancel, and it lands as near as their last places let it.
+    #[test]
+    fn a_nearly_flat_matrix_is_carried_as_near_as_it_can_be() {
+        let flat = [
+            769.0584893583405,
+            -459.07099232706037,
+            656.9153889727006,
+            -392.1315744433449,
+            0.0,
+            0.0,
+        ];
+        let to = [0.0, 415.3133396130673, -833.4244453766901, 0.0, 0.0, 0.0];
+        assert_eq!(misses(&matrix(flat), &matrix(to)), None);
+    }
+
     proptest! {
-        /// Between any two matrices a page is drawn under, the carried one
-        /// lands within a few units in the last place of what is composed.
+        /// Between any two matrices a page is drawn under, the carried one lands
+        /// where it is asked to.
         #[test]
         fn a_carried_matrix_lands(
             from in proptest::array::uniform6(-900.0f64..900.0),
@@ -438,15 +484,7 @@ mod tests {
             let (from, to) = (matrix(from), matrix(to));
             let det = |m: &Matrix| (m.a * m.d - m.b * m.c).abs();
             prop_assume!(det(&from) > 1.0 && det(&to) > 1.0);
-            let carried = carrying(&from, &to).expect("neither is singular");
-            let landed = carried.then(&from);
-            let pairs = [
-                (landed.a, to.a), (landed.b, to.b), (landed.c, to.c),
-                (landed.d, to.d), (landed.e, to.e), (landed.f, to.f),
-            ];
-            for (is, was) in pairs {
-                prop_assert!((is - was).abs() < 1e-9, "{is} for {was}");
-            }
+            prop_assert_eq!(misses(&from, &to), None);
         }
     }
 }
