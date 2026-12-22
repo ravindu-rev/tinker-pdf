@@ -813,10 +813,10 @@ pub trait FontSource {
 /// bytes and at sixteen bits and their spaces' names, what each paints by
 /// colorant, the pen, the text state and its font's name, the alphas, the
 /// blend mode and the stored parameters — the text and line matrices, the
-/// current point and the subpath's start, a clip waiting for a path, the
-/// operands left on the stack before `Do`, how deep the form is and the
-/// streams running around it, which device spaces the scope in force remaps,
-/// and whether the device composites colorants, since a drawing recorded for
+/// current point and the subpath's start, a clip waiting for a path, how deep
+/// the form is and the streams running around it, which device spaces the
+/// scope in force remaps, and whether the device composites colorants, since a
+/// drawing recorded for
 /// one carries them in every state and one recorded for any other carries
 /// none. Every number is its bits, so two invocations are one key exactly
 /// when nothing a form could read differs. A state holding a function or a
@@ -1014,36 +1014,6 @@ impl Exact {
     fn matrix(&mut self, m: &Matrix) {
         for value in [m.a, m.b, m.c, m.d, m.e, m.f] {
             self.num(value);
-        }
-    }
-
-    fn token(&mut self, token: &Token) {
-        match token {
-            Token::Number(value) => {
-                self.0.push(0);
-                self.num(*value);
-            }
-            Token::String(bytes) => {
-                self.0.push(1);
-                self.bytes(bytes);
-            }
-            Token::Name(bytes) => {
-                self.0.push(2);
-                self.bytes(bytes);
-            }
-            Token::ArrayOpen => self.0.push(3),
-            Token::ArrayClose => self.0.push(4),
-            Token::DictOpen => self.0.push(5),
-            Token::DictClose => self.0.push(6),
-            Token::Bool(value) => {
-                self.0.push(7);
-                self.flag(*value);
-            }
-            Token::Null => self.0.push(8),
-            Token::Operator(bytes) => {
-                self.0.push(9);
-                self.bytes(bytes);
-            }
         }
     }
 
@@ -2105,6 +2075,11 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         // Type 3 glyph's, shown inside one — is not one of its own, and one
         // it leaves open ends with it.
         let outer = std::mem::replace(&mut self.in_text_object, false);
+        // Nor are the operands of the operator that ran it — a `Do`'s name, a
+        // string shown — which that operator has read by now: 7.8.2 has an
+        // operator take the operands immediately before it, and a nested
+        // stream's first has only its own.
+        self.stack.clear();
         self.run_stream(content);
         self.in_text_object = outer;
     }
@@ -3789,10 +3764,6 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             Some(false) => 1,
             Some(true) => 2,
         });
-        out.word(self.stack.len() as u64);
-        for token in &self.stack {
-            out.token(token);
-        }
         out.word(self.streams.len() as u64);
         for stream in &self.streams {
             out.word(*stream);
@@ -8417,6 +8388,63 @@ mod tests {
         interp.replay_form(&grouped);
         assert_eq!(interp.group_runs, 1);
         assert_eq!((interp.current, interp.start), ((7.0, 8.0), (7.0, 8.0)));
+    }
+
+    /// 7.8.2: an operator takes the operands immediately before it, so the
+    /// first of a nested stream takes none of the operator that ran the
+    /// stream: a form's `Tf` with a size and no name selects no font named
+    /// for the form, and its `gs` with no operand no state named for it; and
+    /// what a form leaves over is not the page's next operator's either.
+    #[test]
+    fn a_nested_stream_reads_no_operand_of_its_callers() {
+        struct Short;
+        impl FontSource for Short {
+            fn decode(&self, _font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
+                bytes
+                    .iter()
+                    .map(|&b| (u32::from(b), char::from(b).to_string(), 500.0))
+                    .collect()
+            }
+            fn vertical_metrics(&self, _font: &[u8], _code: u32) -> (f64, f64, f64) {
+                (0.0, 880.0, -1000.0)
+            }
+            fn form(&self, name: &[u8]) -> Option<Form> {
+                let content: &[u8] = match name {
+                    b"Sized" => b"30 Tf (a) Tj 9",
+                    b"Named" => b"gs (b) Tj",
+                    _ => return None,
+                };
+                Some(kept_form_of(content, 0, None))
+            }
+            fn ext_g_state(&self, _name: &[u8]) -> Option<Arc<StateParameters>> {
+                Some(Arc::new(StateParameters {
+                    fill_alpha: Some(0.5),
+                    ..StateParameters::default()
+                }))
+            }
+        }
+        let mut device = RecordingDevice::new();
+        interpret(
+            b"BT /F1 12 Tf ET /Sized Do w /Named Do (c) Tj",
+            Matrix::IDENTITY,
+            &mut device,
+            &Short,
+        );
+        let mut shown = String::new();
+        for event in device.of_kind(EventKind::ShowGlyph) {
+            let Event::ShowGlyph { glyph, state } = event else {
+                continue;
+            };
+            let state = state.as_ref().expect("the state was captured");
+            assert_eq!(
+                (state.text.font.as_deref(), glyph.size, state.fill_alpha),
+                (Some(b"F1".as_slice()), 12.0, 1.0),
+                "{:?} is shown as the page set it",
+                glyph.text
+            );
+            shown.push_str(&glyph.text);
+        }
+        assert_eq!(shown, "abc");
     }
 
     /// Each glyph a device is told of, and of a Type 3 glyph reported after
