@@ -1,4 +1,5 @@
-//! JPEG 2000 (ITU-T T.800 / ISO-IEC 15444-1), the decoder.
+//! JPEG 2000 (ITU-T T.800 / ISO-IEC 15444-1): the decoder, and in
+//! [`encode`] the encoder. This header is the decoder's.
 //!
 //! Scope, the three questions it was not allowed to start without, and the
 //! milestone order: gap 18a.
@@ -86,10 +87,13 @@
 pub(crate) mod boxes;
 pub(crate) mod codestream;
 pub(crate) mod colour;
+pub(crate) mod encode;
 pub(crate) mod passes;
 pub(crate) mod tier1;
 pub(crate) mod tier2;
 pub(crate) mod wavelet;
+
+pub use encode::{jpx_encode, JpxEncodeError, JpxOptions, JpxSource};
 
 use crate::{Capability, FilterError, Limits, Warning};
 use std::sync::atomic::{AtomicUsize, Ordering};

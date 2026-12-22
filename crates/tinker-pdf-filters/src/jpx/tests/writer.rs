@@ -1,10 +1,10 @@
 //! A test-only JPEG 2000 writer: JP2 boxes and Annex A marker segments.
 //!
-//! **Nothing ships this.** The engine reads PDFs; it does not write JPEG
-//! 2000. It exists for the same reason `mq::encoder` does — so that a test
-//! can put a known structure in and demand the decoder's reading of it back,
-//! on a small case whose expected answer is derived by arithmetic rather than
-//! by comparison with another decoder.
+//! **Nothing ships this**: what ships is [`crate::jpx_encode`], which writes
+//! whole images and only valid ones. This exists so that a test can put a
+//! known structure in and demand the decoder's reading of it back, on a small
+//! case whose expected answer is derived by arithmetic rather than by
+//! comparison with another decoder.
 //!
 //! It is deliberately *permissive*: [`Spec`] will happily emit a zero
 //! `XTsiz`, a `Csiz` that disagrees with `Lsiz`, or a marker Table A.2 does

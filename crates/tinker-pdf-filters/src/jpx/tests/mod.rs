@@ -1,12 +1,14 @@
-//! Tests for the JPEG 2000 decoder.
+//! Tests for JPEG 2000. The encoder's are [`analysis`], [`encode`],
+//! [`encode_tier1`] and [`encode_tier2`], and each header says what holds it.
 //!
-//! Four sources of test material, because the repository holds **zero JPX
-//! bytes** and ISO/IEC 15444-4's conformance codestreams are not freely
-//! redistributable, so no amount of wanting them makes them the answer:
+//! The decoder's draw on four sources of test material, because ISO/IEC
+//! 15444-4's conformance codestreams are not freely redistributable, so no
+//! amount of wanting them makes them the answer:
 //!
-//! a. [`writer`] — a test-only encoder for the container and the codestream
-//!    headers, the same shape and the same justification as `mq::encoder`.
-//!    Nothing in the shipped surface writes JPEG 2000.
+//! a. [`writer`] — a test-only writer of the container and the codestream
+//!    headers, which writes what the shipped encoder (`super::encode`) will
+//!    not: a header that is wrong. Its code-blocks and packets are the shipped
+//!    encoder's.
 //! b. The Annex D context tables, transcribed and asserted **one entry at a
 //!    time**. Gap 17 proved why this cannot be replaced by a round-trip: a
 //!    bijective relabelling of a context array is invisible to one, because
@@ -24,6 +26,7 @@ mod analysis;
 mod bounds;
 mod code_block_styles;
 mod colour;
+mod encode;
 mod encode_tier1;
 mod encode_tier2;
 mod headers;

@@ -293,7 +293,7 @@ pub(crate) struct Fixed(i32);
 
 impl Fixed {
     /// The plane entry itself, in Q12.
-    #[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
+    #[allow(dead_code, reason = "the irreversible path's quantiser reads it")]
     pub(crate) const fn q12(self) -> i32 {
         self.0
     }
@@ -2376,7 +2376,6 @@ fn plane_entry(v: i64) -> Fixed {
 
 /// One sub-band of a decomposed tile-component: its coefficients on the
 /// rectangle (B-15) gives it.
-#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
 pub(crate) struct Band<T> {
     pub(crate) orientation: Orientation,
     /// `n_b` of (B-15): the decomposition level the band is from, 1 for the
@@ -2385,11 +2384,29 @@ pub(crate) struct Band<T> {
     pub(crate) plane: Plane<T>,
 }
 
+impl<T: Copy> Band<T> {
+    /// The same band with `index` of each coefficient: what the entropy coder
+    /// codes of it.
+    pub(crate) fn indices(&self, index: impl Fn(T) -> i32) -> Band<i32> {
+        let plane = &self.plane;
+        Band {
+            orientation: self.orientation,
+            level: self.level,
+            plane: Plane {
+                x0: plane.x0,
+                y0: plane.y0,
+                width: plane.width,
+                height: plane.height,
+                samples: plane.samples.iter().map(|&v| index(v)).collect(),
+            },
+        }
+    }
+}
+
 /// F.4.1's FDWT: `levels` decompositions of a tile-component's samples, each
 /// taking the last one's LL apart, as sub-bands in F.3.1's order — the LL,
 /// then HL, LH and HH of each level from the lowest resolution up, which is
 /// the order a QCD marker's steps and the resolutions' bands come in.
-#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
 pub(crate) fn analyse<A: Analysis>(samples: Plane<A>, levels: u8) -> Vec<Band<A>> {
     let mut low = samples;
     let mut from_the_top = Vec::with_capacity(usize::from(levels));
@@ -2467,7 +2484,6 @@ fn halved(from: u32, count: u32, high: u32) -> (u32, u32, usize) {
 
 /// (G-1): G.1.1's forward DC level shift, half the range off every sample of
 /// an unsigned component. A signed one is already centred and is left alone.
-#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
 pub(crate) fn forward_level_shift(plane: &mut Plane, precision: u8, signed: bool) {
     if signed {
         return;
@@ -2480,7 +2496,6 @@ pub(crate) fn forward_level_shift(plane: &mut Plane, precision: u8, signed: bool
 
 /// Samples in the arithmetic their transform runs in: what [`into_samples`]
 /// undoes.
-#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
 pub(crate) fn from_samples<A: Arith>(plane: &Plane) -> Plane<A> {
     Plane {
         x0: plane.x0,

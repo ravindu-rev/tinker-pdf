@@ -571,7 +571,9 @@ pub(crate) fn layout_for_test(
 }
 
 /// B.5 to B.7 for one tile: resolutions, subbands, precincts, code-blocks.
-fn build_tile(
+/// The reader's geometry and the writer's: `encode_tier2.rs` holds it to
+/// partitions worked by hand, which a round trip through both cannot.
+pub(crate) fn build_tile(
     stream: &Codestream<'_>,
     t: u32,
     index: u16,
@@ -596,12 +598,22 @@ fn build_tile(
     Ok(Tile { index, components })
 }
 
-fn build_resolution(
-    style: &CodingStyle,
-    r: usize,
-    bounds: (u32, u32, u32, u32),
-    budget: &mut u64,
-) -> Result<Resolution, Refusal> {
+/// A rectangle in the coordinates B.5 and B.6 work in, `(x0, y0, x1, y1)`,
+/// signed because (B-15) subtracts half a sub-band before it divides.
+type Bounds = (i64, i64, i64, i64);
+
+/// One resolution of a tile-component before it is divided into code-blocks:
+/// (B-14)'s rectangle, (B-16)'s precinct grid and (B-15)'s sub-bands.
+struct Shape {
+    bounds: Bounds,
+    /// Precincts across and down.
+    grid: (u32, u32),
+    /// The decomposition level its sub-bands belong to.
+    level: u8,
+    bands: Vec<(Orientation, Bounds)>,
+}
+
+fn shape(style: &CodingStyle, r: usize, bounds: (u32, u32, u32, u32)) -> Shape {
     let (tcx0, tcy0, tcx1, tcy1) = (
         i64::from(bounds.0),
         i64::from(bounds.1),
@@ -621,7 +633,7 @@ fn build_resolution(
 
     let (ppx, ppy) = style.precinct_exponents(r);
     // B.6: precincts partition the *resolution* grid, anchored at the origin.
-    let (pw, ph) = if rx1 > rx0 && ry1 > ry0 {
+    let grid = if rx1 > rx0 && ry1 > ry0 {
         (
             (floor_div(rx1 - 1, 1i64 << ppx) - floor_div(rx0, 1i64 << ppx) + 1) as u32,
             (floor_div(ry1 - 1, 1i64 << ppy) - floor_div(ry0, 1i64 << ppy) + 1) as u32,
@@ -629,9 +641,7 @@ fn build_resolution(
     } else {
         (0, 0)
     };
-    charge(budget, u64::from(pw) * u64::from(ph))?;
 
-    let (cbw, cbh) = style.code_block_exponents(r);
     let orientations: &[Orientation] = if r == 0 {
         &[Orientation::Ll]
     } else {
@@ -645,48 +655,69 @@ fn build_resolution(
         style.levels - r as u8 + 1
     };
     let sub_nb = i64::from(level);
-
-    let mut bands = Vec::with_capacity(orientations.len());
-    for &orientation in orientations {
-        let (xob, yob) = orientation.offsets();
-        let denom = 1i64 << sub_nb;
-        let half = 1i64 << (sub_nb - 1).max(0);
-        // B.5 equation B-15. The subtraction is what makes `ceil_div`'s
-        // negative case reachable.
-        let (bx0, by0, bx1, by1) = if r == 0 {
-            (
-                ceil_div(tcx0, denom),
-                ceil_div(tcy0, denom),
-                ceil_div(tcx1, denom),
-                ceil_div(tcy1, denom),
-            )
-        } else {
-            (
+    let bands = orientations
+        .iter()
+        .map(|&orientation| {
+            let (xob, yob) = orientation.offsets();
+            let denom = 1i64 << sub_nb;
+            let half = 1i64 << (sub_nb - 1).max(0);
+            // B.5 equation B-15, whose offsets are zero for LL. The
+            // subtraction is what makes `ceil_div`'s negative case reachable.
+            let band = (
                 ceil_div(tcx0 - half * xob, denom),
                 ceil_div(tcy0 - half * yob, denom),
                 ceil_div(tcx1 - half * xob, denom),
                 ceil_div(tcy1 - half * yob, denom),
-            )
-        };
-        let precincts = build_precincts(
-            (bx0, by0, bx1, by1),
-            (rx0, ry0),
-            (pw, ph),
-            (ppx, ppy),
-            (cbw, cbh),
-            r,
-            budget,
-        )?;
-        bands.push(Subband {
-            orientation,
-            x0: clamp_u32(bx0),
-            y0: clamp_u32(by0),
-            x1: clamp_u32(bx1),
-            y1: clamp_u32(by1),
-            level,
-            precincts,
-        });
+            );
+            (orientation, band)
+        })
+        .collect();
+    Shape {
+        bounds: (rx0, ry0, rx1, ry1),
+        grid,
+        level,
+        bands,
     }
+}
+
+fn build_resolution(
+    style: &CodingStyle,
+    r: usize,
+    bounds: (u32, u32, u32, u32),
+    budget: &mut u64,
+) -> Result<Resolution, Refusal> {
+    let Shape {
+        bounds: (rx0, ry0, rx1, ry1),
+        grid: (pw, ph),
+        level,
+        bands,
+    } = shape(style, r, bounds);
+    charge(budget, u64::from(pw) * u64::from(ph))?;
+    let (ppx, ppy) = style.precinct_exponents(r);
+    let bands = bands
+        .into_iter()
+        .map(|(orientation, band)| {
+            let precincts = build_precincts(
+                band,
+                (rx0, ry0),
+                (pw, ph),
+                (ppx, ppy),
+                style.code_block_exponents(r),
+                r,
+                budget,
+            )?;
+            let (bx0, by0, bx1, by1) = band;
+            Ok(Subband {
+                orientation,
+                x0: clamp_u32(bx0),
+                y0: clamp_u32(by0),
+                x1: clamp_u32(bx1),
+                y1: clamp_u32(by1),
+                level,
+                precincts,
+            })
+        })
+        .collect::<Result<_, _>>()?;
 
     Ok(Resolution {
         x0: clamp_u32(rx0),
@@ -701,10 +732,39 @@ fn build_resolution(
     })
 }
 
+/// How many precincts and code-blocks tile `t` is divided into, which is what
+/// [`build_tile`] charges for it, counted without laying any of them out: what
+/// an encoder refuses a partition by before it has coded anything.
+///
+/// A sub-band's code-blocks are the cells of B.7's grid it touches. Its
+/// precincts cut none of them in two, since (B-17) and (B-18) keep a
+/// code-block no larger than a precinct and both grids start at the origin.
+pub(crate) fn partition_size(stream: &Codestream<'_>, t: u32) -> u64 {
+    let mut total = 0u64;
+    for c in 0..stream.siz.components.len() {
+        let style = stream.style_for(t as u16, c);
+        let bounds = stream.siz.tile_component_bounds(t, c);
+        for r in 0..=usize::from(style.levels) {
+            let Shape { grid, bands, .. } = shape(style, r, bounds);
+            total += u64::from(grid.0) * u64::from(grid.1);
+            let (cbx, cby) = style.code_block_exponents(r);
+            let cells = |from: i64, to: i64, exponent: u8| {
+                (floor_div(to - 1, 1i64 << exponent) - floor_div(from, 1i64 << exponent) + 1) as u64
+            };
+            total += bands
+                .iter()
+                .filter(|(_, (x0, y0, x1, y1))| x0 < x1 && y0 < y1)
+                .map(|&(_, (x0, y0, x1, y1))| cells(x0, x1, cbx) * cells(y0, y1, cby))
+                .sum::<u64>();
+        }
+    }
+    total
+}
+
 /// B.7: the code-blocks of every precinct of one subband.
 #[allow(clippy::too_many_arguments)]
 fn build_precincts(
-    band: (i64, i64, i64, i64),
+    band: Bounds,
     res_origin: (i64, i64),
     grid: (u32, u32),
     precinct: (u8, u8),
@@ -1677,7 +1737,6 @@ const fn floor_log2(n: u32) -> u32 {
 /// geometry the reader walks. What holds it is the standard's own bits —
 /// Figure B.12's tag tree, B.10.7.1's NOTE 1, Table B.5's two layers and
 /// J.10's two headers (`super::tests::encode_tier2`).
-#[allow(dead_code, reason = "its caller is `jpx_encode`")]
 pub(crate) mod encoder {
     use super::UNKNOWN;
 

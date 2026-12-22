@@ -711,7 +711,6 @@ impl Packed {
 /// itself (gap 17's lesson, this module's header), and
 /// `the_packed_contexts_are_the_transcribed_ones_at_every_coefficient` holds
 /// every context the packed state forms to this one's.
-#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
 pub(crate) struct Block {
     w: usize,
     h: usize,
@@ -740,7 +739,6 @@ pub(crate) struct Block {
     stripe_end: usize,
 }
 
-#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
 impl Block {
     pub(crate) fn new(w: usize, h: usize, orientation: Orientation) -> Block {
         let n = w * h;
@@ -1753,7 +1751,6 @@ fn block_at_mut(tiles: &mut [Tile], at: [usize; 6]) -> Option<&mut CodeBlock> {
 /// labels is the standard's own numbers — the tables asserted entry by entry
 /// in `super::tests::tier1`, and J.10.4's published decisions and bytes in
 /// `super::tests::encode_tier1`.
-#[allow(dead_code, reason = "its caller is `jpx_encode`")]
 pub(crate) mod encoder {
     use super::{
         Block, CodingStyle, Orientation, Pass, CONTEXTS, RUN_LENGTH, SEGMENTATION_SYMBOL, UNIFORM,

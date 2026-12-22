@@ -784,6 +784,27 @@ that decoder is adjudicated by nothing third-party either — every fixture in
 frame types without comparing a pixel — so the round-trip tests here say "round
 trip" and claim nothing else.
 
+**And a JPEG 2000 encoder.** `jpx_encode` takes a `JpxSource` — the same
+borrowed raster, explicit stride and plain numbers, of up to 64 interleaved
+components of 1 to 16 bits, signed or not — and `JpxOptions`, and writes a
+codestream of ITU-T T.800 ([design](../design/jpx-encoder.md)). It codes the
+reversible path: the 5/3 wavelet at the levels asked for, and every bit-plane
+of every coefficient, so a decode is the source sample for sample at every
+precision. A sample is one byte up to eight bits and two, big-endian, above,
+and holds its value unscaled; one the precision does not hold is refused, as
+is every other description that is not an encodable image, each by a
+`JpxEncodeError` of its own. The design lists what is never written, with the
+reasons.
+
+**J.10 is what adjudicates it.** T.800's worked example publishes nine samples
+and the hundred bytes its encoder made of them, and `jpx_encode` makes the
+same hundred bytes, so the marker order, the guard bits, the packet headers,
+the contexts and the arithmetic coder's ending are the standard's own rather
+than this crate's opinion of them. The parts a round trip through this crate's
+decoder could not see are each held by another published number: J.4's worked
+decomposition the wavelet, B.10's printed bits the packet headers, Tables
+J.22 and J.23's decisions the contexts.
+
 **TIFF** (TIFF 6.0) is the second container decoder, and the argument for it
 being here rather than in a reader is arithmetic: of the seven codings a TIFF
 strip can be in, **six were already written for a `/Filter` name**. Compression
@@ -1129,7 +1150,9 @@ file or a `PngEncodeError`), `PngWriter` (takes a `PngLayout`, or a
 `Jbig2GenericSource`, return the MQ bytes or the whole segment data, or a
 `Jbig2EncodeError`), with `MqEncoder` public beneath those two,
 `jpeg_encode` (takes a `JpegSource` and a `JpegOptions`, returns the whole
-interchange datastream or a `JpegEncodeError`), `netpbm_encode` (takes a
+interchange datastream or a `JpegEncodeError`), `jpx_encode` (takes a
+`JpxSource` and a `JpxOptions`, returns the codestream or a
+`JpxEncodeError`), `netpbm_encode` (takes a
 `NetpbmSource`, returns the file or a `NetpbmEncodeError`) and `NetpbmWriter`
 (takes a `NetpbmLayout`, then `NetpbmRows` a band at a time); the container
 half is `png_decode`, `png_scan`, `tiff_decode`, `tiff_scan`, `packbits_decode`,
@@ -1165,15 +1188,15 @@ score missing rows as a difference. `netpbm_encode` is projected the same way:
 `tinker_pdf::Bitmap::to_netpbm` re-expresses a bitmap's pixels in the member's
 layout and halftones PBM and the inkmap there, and hands this the rows.
 
-`ccitt_g4_encode`, `jbig2_generic_encode` and `jpeg_encode` have **no** facade
-counterpart, and
+`ccitt_g4_encode`, `jbig2_generic_encode`, `jpeg_encode` and `jpx_encode` have
+**no** facade counterpart, and
 that is the same ruling read the same way rather than an omission. Ruling 11
 makes `tinker_pdf` the surface for a *document*; a bilevel raster is not one,
 and nothing the facade hands a caller is one. `Bitmap::to_png` exists because a
 caller of the facade holds a rendered page; there is no equivalent thing to
 project here, and inventing an entry point to satisfy a ruling that does not ask
-for one would be the actual mistake. A caller who wants G4, JBIG2 or JPEG bytes
-depends on the leaf crate, which is what leaf crates are for. If a facade caller
+for one would be the actual mistake. A caller who wants G4, JBIG2, JPEG or
+JPEG 2000 bytes depends on the leaf crate, which is what leaf crates are for. If a facade caller
 ever wants a JPEG *of a rendered page*, that is a projection beside
 `Bitmap::to_png` and not a re-export of this one.
 
@@ -1356,7 +1379,12 @@ wants the reason to survive it.
   file also records a J.10 **erratum**: J.10.3's prose says the second packet
   header begins at octal 0134, while Table J.21 immediately below it lists
   `0xC0`, which is the byte at 0133 — and J.10.4's 0137 for the second body
-  agrees with 0133.
+  agrees with 0133. The nine samples encode to the hundred bytes in the same
+  file (`j10_5s_samples_encode_to_j10s_published_codestream`).
+- `crates/tinker-pdf-filters/tests/jpx_encode.rs` — `jpx_encode` read back
+  by the decoder: reversible encodes of one to four components at every
+  precision from 1 to 16 bits, signed and unsigned, decode to their source
+  exactly, and every refusal fires by its own name with its own figures.
 - `crates/tinker-pdf-filters/tests/jpx_reference.rs` — the JPX decoder
   against committed reference decodes: codestreams made with `opj_compress`
   from this repository's own images, lossy references decoded once by

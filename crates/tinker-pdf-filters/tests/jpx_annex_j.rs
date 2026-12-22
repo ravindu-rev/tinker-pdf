@@ -41,7 +41,9 @@
 //! its comments so a reader can check any line against the standard without
 //! converting anything.
 
-use tinker_pdf_filters::{jpx_decode, jpx_header, JpxColour, Limits};
+use tinker_pdf_filters::{
+    jpx_decode, jpx_encode, jpx_header, JpxColour, JpxOptions, JpxSource, Limits,
+};
 
 /// T.800 J.10's codestream, transcribed field by field from J.10.1 and
 /// J.10.2's annotated listings rather than from the raw hex dump.
@@ -214,6 +216,38 @@ fn annex_j10_decodes_to_the_samples_the_standard_publishes() {
         image.samples, &ANNEX_J10_SAMPLES,
         "T.800 J.10.5 publishes these nine samples"
     );
+}
+
+/// **The nine samples J.10.5 publishes encode to the hundred bytes J.10
+/// publishes**, under J.10.1's parameters: one component of eight unsigned
+/// bits, one decomposition level, 64 by 64 code-blocks and the reversible
+/// 5/3.
+///
+/// The decode above says this crate reads the standard's codestream. This
+/// says it writes it, byte for byte, which no round trip could: the marker
+/// order, `TNsot`, the guard bits and exponents, the packet headers, the
+/// passes, every context label and the way the arithmetic coder ends a
+/// code-block are all in these bytes, and all of them were chosen by whoever
+/// made the example.
+#[test]
+fn j10_5s_samples_encode_to_j10s_published_codestream() {
+    let encoded = jpx_encode(
+        &JpxSource {
+            width: 1,
+            height: 9,
+            components: 1,
+            precision: 8,
+            signed: false,
+            stride: 1,
+            data: &ANNEX_J10_SAMPLES,
+        },
+        &JpxOptions {
+            levels: 1,
+            code_block: (6, 6),
+        },
+    )
+    .expect("J.10's image encodes");
+    assert_eq!(encoded, ANNEX_J10, "T.800 J.10's own codestream");
 }
 
 /// The header read the comic path places a `.j2k` page on, against J.10.1's

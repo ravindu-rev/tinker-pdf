@@ -12,7 +12,7 @@ use super::tier2::FIGURE_B12;
 use super::writer::Spec;
 use crate::jpx::codestream::parse;
 use crate::jpx::tier2::encoder::{HeaderBits, PacketWriter, Share, TagTreeWriter};
-use crate::jpx::tier2::{decode_tiles, layout_for_test};
+use crate::jpx::tier2::{build_tile, decode_tiles, layout_for_test, partition_size};
 
 /// The bits `text` prints, its spaces dropped, packed into whole bytes from
 /// the high end, the last filled with zeros. None of these examples assembles
@@ -392,4 +392,55 @@ fn every_written_packet_reads_back_through_the_packet_reader() {
         }
     }
     assert!(stuffed, "no header was long enough to need stuffing");
+}
+
+/// A partition is counted as it is laid out: `partition_size` is what the
+/// geometry charges its budget for every precinct and code-block it builds,
+/// over tiles, subsampled components, precincts named and not, and
+/// code-blocks of every shape, some larger than their precinct.
+#[test]
+fn a_partition_is_counted_as_it_is_laid_out() {
+    let mut blocks = 0;
+    for (k, precincts) in [
+        None,
+        Some(vec![0x00, 0x11, 0x32, 0x57]),
+        Some(vec![0x53, 0x26, 0x66, 0x44]),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        for (xcb, ycb) in [(0, 0), (1, 3), (4, 4), (8, 0)] {
+            for (xosiz, yosiz) in [(0, 0), (5, 3), (17, 40)] {
+                let spec = Spec {
+                    xsiz: 150,
+                    ysiz: 121,
+                    xosiz,
+                    yosiz,
+                    xtsiz: 64,
+                    ytsiz: 47,
+                    components: vec![(8, false, 1, 1), (8, false, 2, 1), (8, false, 3, 2)],
+                    scod: u8::from(precincts.is_some()),
+                    precincts: precincts.clone().unwrap_or_default(),
+                    levels: 3,
+                    xcb,
+                    ycb,
+                    ..Spec::default()
+                };
+                let headers = spec.codestream(&[]);
+                let stream = parse(&headers).expect("the headers parse");
+                for t in 0..stream.siz.tiles_x * stream.siz.tiles_y {
+                    const BUDGET: u64 = 1 << 20;
+                    let mut budget = BUDGET;
+                    build_tile(&stream, t, t as u16, &mut budget).expect("the tile lays out");
+                    assert_eq!(
+                        partition_size(&stream, t),
+                        BUDGET - budget,
+                        "precincts {k}, code-blocks {xcb}x{ycb}, ({xosiz}, {yosiz}), tile {t}"
+                    );
+                    blocks += BUDGET - budget;
+                }
+            }
+        }
+    }
+    assert!(blocks > 10_000, "only {blocks} counted");
 }
