@@ -9,7 +9,6 @@
 //! [`BuiltInEncoding`] holds with the Unicode value the published glyph lists
 //! give each name (`docs/design/symbol-faces.md`).
 
-use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 /// The four base encodings a simple font may name (9.6.5).
@@ -1148,36 +1147,54 @@ const NAMED: [(&str, char); 72] = [
     ("hyphen", '-'),
 ];
 
-/// Every name Annex D gives a character, with the character the Adobe Glyph
-/// List has for it: D.5's Symbol set, whose table states each value, and D.2's
-/// standard Latin character set, by the codes MacRomanEncoding and
-/// WinAnsiEncoding give its names and by [`NAMED`] and [`ASCII_NAMES`], the
-/// later of them standing where two give one name: `space` and `hyphen`, which
-/// the encodings give second codes, are U+0020 and U+002D.
+/// The names in the lists [`listed`] reads, a name counted once for each list
+/// that has it.
+const NAMES: usize =
+    SYMBOL.len() + MAC_ROMAN_NAMES.len() + WIN_ANSI_NAMES.len() + NAMED.len() + ASCII_NAMES.len();
+
+/// The character the Adobe Glyph List has for a name Annex D gives one: D.5's
+/// Symbol set, whose table states each value, and D.2's standard Latin
+/// character set, by the codes MacRomanEncoding and WinAnsiEncoding give its
+/// names and by [`NAMED`] and [`ASCII_NAMES`], the later of them standing where
+/// two give one name: `space` and `hyphen`, which the encodings give second
+/// codes, are U+0020 and U+002D.
 ///
 /// ZapfDingbats' `a` names are of a list of their own, which
 /// [`BuiltInEncoding::unicode_of`] reads for the font they belong to.
-fn listed_names() -> &'static BTreeMap<&'static str, char> {
-    static LISTED: OnceLock<BTreeMap<&'static str, char>> = OnceLock::new();
-    LISTED.get_or_init(|| {
-        let mut names: BTreeMap<&'static str, char> = SYMBOL
+///
+/// The lists are put in one order the first time a name is looked up, where
+/// they stand: a look-up allocates nothing, that one among them.
+fn listed(name: &str) -> Option<char> {
+    /// A name, the place it was listed at, and its character.
+    type Entry = (&'static str, u16, Option<char>);
+    static LISTED: OnceLock<[Entry; NAMES]> = OnceLock::new();
+    let listed = LISTED.get_or_init(|| {
+        let encoded = |encoding: BaseEncoding, own: &'static [(u8, &'static str)]| {
+            own.iter()
+                .map(move |(code, name)| (*name, base_char(encoding, *code)))
+        };
+        let every = SYMBOL
             .iter()
-            .map(|entry| (entry.name, entry.unicode))
-            .collect();
-        for (encoding, own) in [
-            (BaseEncoding::MacRoman, &MAC_ROMAN_NAMES[..]),
-            (BaseEncoding::WinAnsi, &WIN_ANSI_NAMES[..]),
-        ] {
-            for &(code, name) in own {
-                if let Some(c) = base_char(encoding, code) {
-                    names.insert(name, c);
-                }
-            }
+            .map(|code| (code.name, Some(code.unicode)))
+            .chain(encoded(BaseEncoding::MacRoman, &MAC_ROMAN_NAMES))
+            .chain(encoded(BaseEncoding::WinAnsi, &WIN_ANSI_NAMES))
+            .chain(NAMED.iter().map(|(name, c)| (*name, Some(*c))))
+            .chain(
+                ASCII_NAMES
+                    .iter()
+                    .map(|(code, name)| (*name, Some(char::from(*code)))),
+            )
+            .filter(|(_, c)| c.is_some());
+        let mut listed = [("", 0, None); NAMES];
+        for ((entry, rank), (name, c)) in listed.iter_mut().zip(0..).zip(every) {
+            *entry = (name, rank, c);
         }
-        names.extend(NAMED);
-        names.extend(ASCII_NAMES.map(|(code, name)| (name, char::from(code))));
-        names
-    })
+        listed.sort_unstable();
+        listed
+    });
+    let past = listed.partition_point(|(known, ..)| *known <= name);
+    let (known, _, c) = listed.get(past.checked_sub(1)?)?;
+    (*known == name).then_some(*c)?
 }
 
 /// The glyph name a character is known by, the inverse of
@@ -1218,8 +1235,8 @@ pub fn glyph_name_for_char(c: char) -> Option<String> {
 /// StandardEncoding's 0x27 names it.
 #[must_use]
 pub fn glyph_name_to_char(name: &str) -> Option<char> {
-    if let Some(c) = listed_names().get(name) {
-        return Some(*c);
+    if let Some(c) = listed(name) {
+        return Some(c);
     }
 
     // AGL algorithmic names: uniXXXX, or uXXXX through uXXXXXX.
@@ -1453,6 +1470,11 @@ mod tests {
             ("cid7.vert", None),
             ("a9", None),
             (".notdef", None),
+            ("", None),
+            ("A", Some('A')),
+            ("a", Some('a')),
+            ("zz", None),
+            ("~", None),
         ] {
             assert_eq!(glyph_name_to_char(name), c, "{name}");
         }
