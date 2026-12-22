@@ -299,6 +299,41 @@ editor, and `import_page_as_form(source, page, matrix)` turns another
 document's page into one — its content joined, its crop box the `/BBox`, its
 resources deep-copied by the copy `import_page` uses.
 
+**Page objects** ([design](../design/page-objects.md)). `page_objects::read(&editor,
+page)` reads a page into the things its content draws, a `PageObject` each, in
+the order drawn: a path, what one text-showing operator shows, an image, an
+inline image, a shading, or a form with what it draws inside it. They are the
+interpreter's own grouping of the content
+([content and text](content-and-text.md), "Page objects"), read over the
+resources a render resolves names in, so a page reads as it draws, whether its
+content is one stream or an array cut between an operator and its operands
+(`a_built_page_reads_as_what_the_builder_drew`). Each says:
+
+- its **matrix**, from the space of the content it is written in — the page's,
+  or its form's — and its **placement**, the same to the page;
+- its **colours**, as the content writes them (`ObjectColor`: an operator's own
+  numbers, or a space's name with its components and its pattern) beside what
+  they resolve to, and its line, blend mode and whether a soft mask is in force;
+- for a run, its text, its glyphs with their codes and their boxes, its font's
+  name, object, `/BaseFont` and kind, its size, its text-state parameters and
+  the text matrix that places its first glyph;
+- its **box**, and what of it can **show**: cut to every clip it is drawn under
+  and to the crop box. The clips and the marked-content sequences are lists on
+  the page, each entry naming the one around it, and a form's `/BBox` is a clip
+  among them;
+- the layer that hides it, where one does.
+
+An object's name is its path, an `ObjectId`: its place on the page, or a form's
+place and its own inside the form, `4/0`. A page that asks for more than 64 MiB
+of objects keeps the first of them and says how many it draws
+(`PageObjects::drawn` beside `kept`). `Page::images` lists the same placements
+(`image_objects_are_the_placements_the_listing_gives`).
+
+Reading takes one view of the editor, whose cost is every edit made so far, so
+a caller reading several pages takes a `Reader`, whose one view serves them all.
+Nothing read borrows the editor, and an edit made after the view is not in what
+is read from it (`a_page_reads_as_its_editor_has_it`).
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted
@@ -917,6 +952,13 @@ if report.untouched.is_empty() {
 }
 ```
 
+`page_objects` reads a page of an editor into objects: `read(&editor, page)` for
+one page and `Reader::new(&editor)` with `page(index)` and `page_count()` for
+several, each handing back a `PageObjects` — `objects()`, `object(&ObjectId)`,
+`walk()`, `clips()`, `scopes()`, `index()`, `drawn()`, `kept()` — or a
+`ReadError`: `NoSuchPage`, or `Unreadable` where the edited document does not
+read back.
+
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `import_page` for every page of each
 later file, `split` is `keep_pages` per piece, `rotate` is `rotate_page`,
@@ -998,6 +1040,14 @@ encrypted input decrypted; whether the save doors refuse is
   update ([writing](writing.md) gives the cases); `edit/tests.rs`'s
   `the_changed_numbers_are_the_sections_objects` holds `changed_numbers` to
   the rows of the section `save_update` writes.
+- `crates/tinker-pdf/tests/page_objects.rs` — a page of one object of each kind
+  reads as what the builder wrote, field by field, and again with its content
+  cut before every operator; image objects match `Page::images`' placements; a
+  colour reads as an operator, a named space or a form's inheritance set it; a
+  composite font's run reads through its mapping, and a run whose font nothing
+  holds has no glyph; a hidden layer is named on what it hides, a form's
+  children among them; a page reads as its editor has it, moved and appended
+  to, and with the resources it inherits.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

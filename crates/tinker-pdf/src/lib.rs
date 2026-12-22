@@ -81,6 +81,7 @@ pub mod ocr;
 mod optional;
 mod outline_matches;
 mod output_intents;
+pub mod page_objects;
 mod parallel;
 mod patch;
 pub mod pdfa;

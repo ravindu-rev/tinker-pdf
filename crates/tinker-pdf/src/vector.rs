@@ -278,7 +278,7 @@ impl PathItem {
 }
 
 /// `line`'s width carried through `ctm`, as [`PathItem::page_width`] says.
-fn page_width(line: &LineState, ctm: &[f64; 6]) -> Option<f64> {
+pub(crate) fn page_width(line: &LineState, ctm: &[f64; 6]) -> Option<f64> {
     let [a, b, c, d, _, _] = *ctm;
     let width = line.width.abs() * (a * d - b * c).abs().sqrt();
     width.is_finite().then_some(width)
@@ -406,7 +406,7 @@ pub const FRAME_SHARE: f64 = 0.8;
 
 /// The facade's blend mode for the interpreter's, which names the same
 /// sixteen (11.3.5).
-fn blend(mode: tinker_pdf_content::BlendMode) -> BlendMode {
+pub(crate) fn blend(mode: tinker_pdf_content::BlendMode) -> BlendMode {
     use tinker_pdf_content::BlendMode as Content;
     match mode {
         Content::Normal => BlendMode::Normal,
@@ -429,7 +429,7 @@ fn blend(mode: tinker_pdf_content::BlendMode) -> BlendMode {
 }
 
 /// The fill's paint in `state`.
-fn fill_paint(state: &GraphicsState) -> Paint {
+pub(crate) fn fill_paint(state: &GraphicsState) -> Paint {
     let (light, wide) = (state.fill_color, state.fill_wide);
     Paint {
         light: [light.r, light.g, light.b],
@@ -443,7 +443,7 @@ fn fill_paint(state: &GraphicsState) -> Paint {
 }
 
 /// The stroke's paint in `state`.
-fn stroke_paint(state: &GraphicsState) -> Paint {
+pub(crate) fn stroke_paint(state: &GraphicsState) -> Paint {
     let (light, wide) = (state.stroke_color, state.stroke_wide);
     Paint {
         light: [light.r, light.g, light.b],
@@ -457,7 +457,7 @@ fn stroke_paint(state: &GraphicsState) -> Paint {
 }
 
 /// The line parameters in `state`.
-fn line_state(state: &GraphicsState) -> LineState {
+pub(crate) fn line_state(state: &GraphicsState) -> LineState {
     LineState {
         width: state.line_width,
         cap: state.line_cap,
@@ -470,7 +470,7 @@ fn line_state(state: &GraphicsState) -> LineState {
 
 /// The box of the finite points of `segments`, a curve's control points
 /// among them, or `None` where none is finite.
-fn points_box(segments: &[PathSegment]) -> Option<(f64, f64, f64, f64)> {
+pub(crate) fn points_box(segments: &[PathSegment]) -> Option<(f64, f64, f64, f64)> {
     let mut out: Option<(f64, f64, f64, f64)> = None;
     let mut add = |x: f64, y: f64| {
         if !(x.is_finite() && y.is_finite()) {

@@ -8464,6 +8464,14 @@ impl PageResources {
         self.font_by_id(font_id)?.object
     }
 
+    /// The font a resource name selects in this scope, a graphics state's
+    /// reserved name among them, and its object, `None` for one written into
+    /// the resources; or `None` where the scope holds no such font.
+    pub(crate) fn named_font(&self, name: &[u8]) -> Option<(Arc<cos_font::Font>, Option<ObjRef>)> {
+        let found = self.scope_font(name)?;
+        Some((Arc::clone(&found.font), found.object))
+    }
+
     /// The dictionary a font id stands for in this scope, as the scope's
     /// table holds it.
     ///

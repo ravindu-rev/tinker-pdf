@@ -1,0 +1,568 @@
+//! A page read into the objects it draws, and edited
+//! (`docs/design/page-objects.md`): what each reads as, held to what the
+//! builder that made the page wrote, and what each edit writes, held to a page
+//! built with the edit made.
+
+use tinker_pdf::page_objects::{
+    self, ClipShape, FillRule, ObjectColor, ObjectId, ObjectKind, PageObject, PageObjects,
+    ReadError, Reader, TextRun,
+};
+use tinker_pdf::{
+    BlendMode, DeviceSpace, Document, DocumentBuilder, ExtGState, FontKind, FormXObject, Function,
+    Glyph, ImageData, ImagePath, LineCap, Object, Shading, WriteOptions,
+};
+use tinker_pdf_content::interpret::skip_inline_image;
+use tinker_pdf_content::{Token, Tokenizer};
+use tinker_pdf_cos::StreamData;
+
+mod render_support;
+use render_support::curvy_font;
+mod written_support;
+use written_support::authored;
+
+/// A document with everything the pages here draw registered, and its embedded
+/// faces kept whole: `/F0`, a simple font; `/C0`, a composite one; `/Im0`, a
+/// four-pixel image; `/Sh0`, an axial shading; `/Fm0`, a form of a rectangle
+/// and a word at its own scale; and `/GS0`, half alpha multiplied.
+fn builder() -> DocumentBuilder {
+    let mut builder = DocumentBuilder::new();
+    builder.set_subset_fonts(false);
+    assert!(builder.add_embedded_font(b"F0", b"Curvy", &curvy_font()));
+    assert!(builder.add_cid_font(b"C0", b"CurvyCid", &curvy_font()));
+    let samples: [u8; 12] = [255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0];
+    assert!(builder.add_image(
+        b"Im0",
+        &ImageData::Rgb8 {
+            width: 2,
+            height: 2,
+            data: &samples,
+        }
+    ));
+    assert!(builder.add_shading(
+        b"Sh0",
+        &Shading::Axial {
+            color_space: DeviceSpace::Rgb,
+            coords: [200.0, 200.0, 260.0, 260.0],
+            function: Function::Exponential {
+                domain: [0.0, 1.0],
+                c0: vec![1.0, 0.0, 0.0],
+                c1: vec![0.0, 0.0, 1.0],
+                n: 1.0,
+            },
+            extend: (true, true),
+        }
+    ));
+    assert!(builder.add_form(
+        b"Fm0",
+        &FormXObject {
+            bbox: [0.0, 0.0, 60.0, 40.0],
+            matrix: Some([2.0, 0.0, 0.0, 2.0, 150.0, 20.0]),
+            group: None,
+            content: b"0 0.5 0 rg 5 5 20 10 re f BT /F0 8 Tf 5 25 Td (in form) Tj ET",
+        }
+    ));
+    assert!(builder.add_ext_gstate(
+        b"GS0",
+        &ExtGState {
+            fill_alpha: Some(0.5),
+            blend_mode: Some(BlendMode::Multiply),
+            ..ExtGState::default()
+        }
+    ));
+    builder
+}
+
+/// The page every kind of object is drawn on, in the order of [`KINDS`].
+fn each_kind() -> Vec<u8> {
+    let mut builder = builder();
+    builder.add_page(300.0, 300.0, |page| {
+        page.fill_rect(10.0, 10.0, 40.0, 20.0, 0.25);
+        page.raw(b"q 0 0 1 RG 3 w 1 J [6 2] 1 d 20 60 m 80 60 l S Q");
+        page.text(b"F0", 14.0, 30.0, 200.0, "Hand made");
+        page.image(b"Im0", 100.0, 100.0, 50.0, 40.0);
+        page.raw(b"q 200 200 60 60 re W n");
+        assert!(page.shading(b"Sh0"));
+        page.raw(b"Q");
+        assert!(page.form(b"Fm0"));
+        page.raw(
+            b"q 20 0 0 30 5 250 cm BI /W 2 /H 1 /BPC 8 /CS /G ID Q\x00 EI Q % the last of them",
+        );
+    });
+    builder.finish()
+}
+
+/// What the objects of [`each_kind`] are, in order.
+const KINDS: [&str; 7] = [
+    "path",
+    "path",
+    "text",
+    "image",
+    "shading",
+    "form",
+    "inline image",
+];
+
+fn kind(object: &PageObject) -> &'static str {
+    match &object.kind {
+        ObjectKind::Path { .. } => "path",
+        ObjectKind::Text(_) => "text",
+        ObjectKind::Image { .. } => "image",
+        ObjectKind::InlineImage => "inline image",
+        ObjectKind::Shading { .. } => "shading",
+        ObjectKind::Form { .. } => "form",
+        other => panic!("a kind this suite does not know: {other:?}"),
+    }
+}
+
+fn open(bytes: &[u8]) -> Document {
+    Document::open(bytes.to_vec()).expect("it opens")
+}
+
+/// Page `index` of `bytes`, read by an editor the read leaves as it was.
+fn objects(bytes: &[u8], index: u32) -> PageObjects {
+    let editor = open(bytes).editor();
+    let page = page_objects::read(&editor, index).expect("the page reads");
+    assert!(!editor.is_dirty(), "a read changes nothing");
+    page
+}
+
+fn run(object: &PageObject) -> &TextRun {
+    match &object.kind {
+        ObjectKind::Text(run) => run,
+        other => panic!("not a run: {other:?}"),
+    }
+}
+
+fn children(object: &PageObject) -> &[PageObject] {
+    match &object.kind {
+        ObjectKind::Form { children, .. } => children,
+        other => panic!("not a form: {other:?}"),
+    }
+}
+
+/// The first page of `bytes` with its content cut before every operator, so
+/// that each operator begins a stream of its own and its operands end the one
+/// before: 7.7.3.3 lets `/Contents` part anywhere between two tokens.
+fn split_at_every_operator(bytes: &[u8]) -> Vec<u8> {
+    let mut editor = open(bytes).editor();
+    let page = editor.page_ref(0).expect("the page");
+    let Some(Object::Dict(mut dict)) = editor.get(page) else {
+        panic!("a page is a dictionary");
+    };
+    let contents = editor.intern(b"Contents");
+    let whole = dict.get_ref(contents).expect("one stream");
+    let content = editor.stream_bytes(whole).expect("it decodes");
+
+    let mut cuts = vec![0];
+    let mut tokens = Tokenizer::new(&content);
+    while let Some(token) = tokens.next_token() {
+        let Token::Operator(operator) = token else {
+            continue;
+        };
+        cuts.push(tokens.position() - operator.len());
+        if operator == b"BI" {
+            let image = skip_inline_image(tokens.rest());
+            tokens.seek(tokens.position() + image);
+        }
+    }
+    cuts.push(content.len());
+    let parts: Vec<Object> = cuts
+        .windows(2)
+        .map(|cut| {
+            let part = editor.allocate();
+            editor.put_stream(
+                part,
+                StreamData {
+                    dict: tinker_pdf::Dict::new(),
+                    data: content[cut[0]..cut[1]].to_vec(),
+                },
+            );
+            Object::Ref(part)
+        })
+        .collect();
+    assert!(parts.len() > 20);
+    dict.insert(contents, Object::Array(parts));
+    editor.put(page, Object::Dict(dict));
+    editor.delete(whole);
+    editor.save(&WriteOptions::default())
+}
+
+/// **A page built with one object of each kind reads back as those objects**
+/// (ED-01.8): seven, in the order drawn, each with the colour, the matrix, the
+/// line, the font, the size and the text the builder wrote; the same seven with
+/// the content cut between every operator and its operands; and the editor they
+/// were read through unchanged.
+#[test]
+fn a_built_page_reads_as_what_the_builder_drew() {
+    let bytes = each_kind();
+    authored("a page of every kind", &bytes);
+    let page = objects(&bytes, 0);
+    let kinds: Vec<&str> = page.objects().iter().map(kind).collect();
+    assert_eq!(kinds, KINDS);
+    // The form's two are counted with them.
+    assert_eq!((page.drawn(), page.kept()), (9, 9));
+    let [filled, dashed, words, image, shading, form, inline] = page.objects() else {
+        unreachable!("seven, by their kinds");
+    };
+
+    const IDENTITY: [f64; 6] = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
+    assert_eq!(filled.fill.color, ObjectColor::Gray(0.25));
+    assert_eq!(filled.matrix, IDENTITY);
+    assert_eq!(filled.bbox, Some((10.0, 10.0, 50.0, 30.0)));
+    let ObjectKind::Path {
+        segments,
+        fill,
+        stroke,
+        clip,
+    } = &filled.kind
+    else {
+        unreachable!("a path, by its kind");
+    };
+    assert_eq!(segments.len(), 5);
+    assert_eq!(
+        (*fill, *stroke, *clip),
+        (Some(FillRule::NonZero), false, None)
+    );
+
+    assert!(matches!(
+        dashed.kind,
+        ObjectKind::Path {
+            fill: None,
+            stroke: true,
+            ..
+        }
+    ));
+    assert_eq!(dashed.stroke.color, ObjectColor::Rgb([0.0, 0.0, 1.0]));
+    assert_eq!(dashed.stroke.light, [0, 0, 255]);
+    assert_eq!(dashed.line.width, 3.0);
+    assert_eq!(dashed.line.cap, LineCap::Round);
+    assert_eq!(dashed.line.dashes, [6.0, 2.0]);
+    assert_eq!(dashed.line.dash_phase, 1.0);
+    assert_eq!(dashed.bbox, Some((18.5, 58.5, 81.5, 61.5)));
+
+    let shown = run(words);
+    assert_eq!(shown.text, "Hand made");
+    assert_eq!(shown.size, 14.0);
+    assert_eq!(shown.font.name.as_deref(), Some(&b"F0"[..]));
+    assert_eq!(shown.font.base_font.as_deref(), Some("Curvy"));
+    assert_eq!(shown.font.kind, Some(FontKind::TrueType));
+    assert!(shown.font.reference.is_some());
+    assert_eq!(shown.text_matrix, [1.0, 0.0, 0.0, 1.0, 30.0, 200.0]);
+    assert_eq!(shown.glyphs.len(), 9);
+    assert_eq!(shown.glyphs[0].quad.ll, (30.0, 200.0 - 0.2 * 14.0));
+
+    assert_eq!(image.matrix, [50.0, 0.0, 0.0, 40.0, 100.0, 100.0]);
+    assert_eq!(image.bbox, Some((100.0, 100.0, 150.0, 140.0)));
+    let ObjectKind::Image { name, reference } = &image.kind else {
+        unreachable!("an image, by its kind");
+    };
+    assert_eq!(name, b"Im0");
+    assert!(reference.is_some());
+
+    let ObjectKind::Shading { name } = &shading.kind else {
+        unreachable!("a shading, by its kind");
+    };
+    assert_eq!(name, b"Sh0");
+    // It paints what clips it.
+    assert_eq!(shading.bbox, None);
+    assert_eq!(shading.visible, Some((200.0, 200.0, 260.0, 260.0)));
+    let clip = &page.clips()[shading.clip.expect("a clip")];
+    assert!(matches!(
+        clip.shape,
+        ClipShape::Path {
+            rule: FillRule::NonZero,
+            form_box: false,
+            ..
+        }
+    ));
+
+    // The form's children are in its own space, and placed by its matrix.
+    let [rectangle, word] = children(form) else {
+        panic!("a rectangle and a word");
+    };
+    assert_eq!(form.matrix, IDENTITY);
+    let placed = [2.0, 0.0, 0.0, 2.0, 150.0, 20.0];
+    assert_eq!((rectangle.matrix, rectangle.placement), (IDENTITY, placed));
+    assert_eq!(rectangle.fill.color, ObjectColor::Rgb([0.0, 0.5, 0.0]));
+    assert_eq!(rectangle.bbox, Some((160.0, 30.0, 200.0, 50.0)));
+    assert_eq!((run(word).text.as_str(), run(word).size), ("in form", 8.0));
+    let boxed = &page.clips()[rectangle.clip.expect("the form's box")];
+    assert!(matches!(
+        boxed.shape,
+        ClipShape::Path { form_box: true, .. }
+    ));
+    assert_eq!(boxed.visible, Some((150.0, 20.0, 270.0, 100.0)));
+
+    assert_eq!(inline.matrix, [20.0, 0.0, 0.0, 30.0, 5.0, 250.0]);
+
+    // Named by their places, forms opened.
+    let names: Vec<String> = page.walk().iter().map(|(id, _)| id.to_string()).collect();
+    assert_eq!(names, ["0", "1", "2", "3", "4", "5", "5/0", "5/1", "6"]);
+    let inside = ObjectId::from(5).child(1);
+    assert_eq!(page.object(&inside), Some(word));
+    assert_eq!(page.object(&ObjectId::from(7)), None);
+    assert_eq!(page.object(&ObjectId::from(3).child(0)), None);
+
+    let cut = split_at_every_operator(&bytes);
+    authored("the same page in as many streams as operators", &cut);
+    let same = objects(&cut, 0);
+    assert_eq!(same.objects(), page.objects());
+    assert_eq!(same.clips(), page.clips());
+}
+
+/// Every image [`Page::images`](tinker_pdf::Page::images) lists the page's
+/// content placing is an object here with the same matrix, and no other image
+/// is: one drawn twice, one inside a form drawn twice, and an inline one.
+#[test]
+fn image_objects_are_the_placements_the_listing_gives() {
+    let mut builder = builder();
+    assert!(builder.add_form(
+        b"Fm1",
+        &FormXObject {
+            bbox: [0.0, 0.0, 100.0, 100.0],
+            matrix: Some([0.5, 0.25, -0.25, 0.5, 40.0, 30.0]),
+            group: None,
+            content: b"q 30 0 0 20 5 5 cm /Im0 Do Q",
+        }
+    ));
+    builder.add_page(300.0, 300.0, |page| {
+        page.image(b"Im0", 100.0, 100.0, 50.0, 40.0);
+        page.raw(b"q 0.7 0.1 -0.1 0.7 0 0 cm");
+        page.image(b"Im0", 10.0, 20.0, 30.0, 40.0);
+        assert!(page.form(b"Fm1"));
+        page.raw(b"Q");
+        assert!(page.form(b"Fm1"));
+        page.raw(b"q 20 0 0 30 5 250 cm BI /W 1 /H 1 /BPC 8 /CS /G ID x EI Q");
+    });
+    let bytes = builder.finish();
+    let document = open(&bytes);
+    let mut listed: Vec<[f64; 6]> = Vec::new();
+    for image in document.page(0).expect("the page").images() {
+        for (placement, path) in image.placements.iter().zip(&image.paths) {
+            assert!(matches!(path, ImagePath::Content));
+            listed.push(*placement);
+        }
+    }
+    let page = objects(&bytes, 0);
+    let mut drawn: Vec<[f64; 6]> = page
+        .walk()
+        .iter()
+        .filter(|(_, object)| {
+            matches!(
+                object.kind,
+                ObjectKind::Image { .. } | ObjectKind::InlineImage
+            )
+        })
+        .map(|(_, object)| object.placement)
+        .collect();
+    assert_eq!(drawn.len(), 5);
+    let order = |a: &[f64; 6], b: &[f64; 6]| a.partial_cmp(b).expect("finite");
+    listed.sort_by(order);
+    drawn.sort_by(order);
+    assert_eq!(drawn, listed);
+}
+
+/// A colour reads as it was written, whatever set it: an operator of a device
+/// space, a space the resources name, a pattern in one, and one inherited by a
+/// form from what drew it.
+#[test]
+fn a_colour_reads_as_it_was_written() {
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_separation_color_space(
+        b"Spot",
+        b"Reflex Blue",
+        DeviceSpace::Rgb,
+        &Function::Exponential {
+            domain: [0.0, 1.0],
+            c0: vec![1.0, 1.0, 1.0],
+            c1: vec![0.0, 0.0, 0.5],
+            n: 1.0,
+        },
+    ));
+    assert!(builder.add_form(
+        b"Fm0",
+        &FormXObject {
+            bbox: [0.0, 0.0, 50.0, 50.0],
+            matrix: None,
+            group: None,
+            content: b"0 0 9 9 re f 0 0 5 5 re S",
+        }
+    ));
+    builder.add_page(200.0, 200.0, |page| {
+        page.raw(b"0 0 9 9 re f");
+        page.raw(b"0.1 0.2 0.3 0.4 k 0 0 9 9 re f");
+        page.raw(b"/Spot cs 0.75 scn 0 0 9 9 re f");
+        assert!(page.form(b"Fm0"));
+        page.raw(b"/DeviceRGB cs 0.5 0.25 0.125 sc 0 0 9 9 re f");
+    });
+    let page = objects(&builder.finish(), 0);
+    let spot = ObjectColor::In {
+        space: b"Spot".to_vec(),
+        components: vec![0.75],
+        pattern: None,
+    };
+    let [initial, cmyk, named, form, device] = page.objects() else {
+        panic!("four rectangles and a form");
+    };
+    assert_eq!(initial.fill.color, ObjectColor::Gray(0.0));
+    assert_eq!(cmyk.fill.color, ObjectColor::Cmyk([0.1, 0.2, 0.3, 0.4]));
+    assert_eq!(cmyk.fill.ink, Some([26, 51, 77, 102]));
+    assert_eq!(named.fill.color, spot);
+    assert_eq!(named.fill.light, [64, 64, 159]);
+    let [filled, stroked] = children(form) else {
+        panic!("two rectangles");
+    };
+    assert_eq!(filled.fill.color, spot, "as it was at the `Do`");
+    assert_eq!(stroked.stroke.color, ObjectColor::Gray(0.0));
+    assert_eq!(
+        device.fill.color,
+        ObjectColor::In {
+            space: b"DeviceRGB".to_vec(),
+            components: vec![0.5, 0.25, 0.125],
+            pattern: None,
+        }
+    );
+}
+
+/// A run shown in a composite font reads its text through the font's own
+/// mapping, a code a glyph; and one with no font the resources hold reads as a
+/// run with no glyph, which is what a render draws of it.
+#[test]
+fn a_run_reads_through_its_font() {
+    let mut builder = builder();
+    builder.add_page(200.0, 200.0, |page| {
+        let glyphs = [
+            Glyph { id: 3, text: "o" },
+            Glyph { id: 4, text: "n" },
+            Glyph { id: 5, text: "e" },
+        ];
+        assert!(page.glyphs(b"C0", 12.0, 20.0, 30.0, &glyphs));
+        page.raw(b"BT /Gone 12 Tf (lost) Tj ET");
+    });
+    let page = objects(&builder.finish(), 0);
+    let [one, lost] = page.objects() else {
+        panic!("two runs");
+    };
+    let one = run(one);
+    assert_eq!(one.text, "one");
+    assert_eq!(one.font.kind, Some(FontKind::Type0));
+    let codes: Vec<u32> = one.glyphs.iter().map(|glyph| glyph.code).collect();
+    assert_eq!(codes, [3, 4, 5]);
+    let lost = run(lost);
+    assert_eq!((lost.text.as_str(), lost.glyphs.len()), ("", 0));
+    assert_eq!(lost.font.name.as_deref(), Some(&b"Gone"[..]));
+    assert_eq!((lost.font.reference, lost.font.kind), (None, None));
+}
+
+/// The layer that hides a sequence hides what stands in it, a form's children
+/// among them, and each object says which; and a sequence carries its
+/// identifier.
+#[test]
+fn what_hides_an_object_is_named() {
+    let mut builder = builder();
+    let shown = builder.add_layer("Shown", true).expect("a layer");
+    let hidden = builder.add_layer("Hidden", false).expect("a layer");
+    builder.add_page(300.0, 300.0, |page| {
+        page.tagged(b"P", |page| page.fill_rect(0.0, 0.0, 9.0, 9.0, 0.5));
+        assert!(page.optional(shown, |page| page.fill_rect(0.0, 0.0, 9.0, 9.0, 0.5)));
+        assert!(page.optional(hidden, |page| {
+            page.fill_rect(0.0, 0.0, 9.0, 9.0, 0.5);
+            assert!(page.form(b"Fm0"));
+        }));
+        page.fill_rect(0.0, 0.0, 9.0, 9.0, 0.5);
+    });
+    let page = objects(&builder.finish(), 0);
+    let hides: Vec<(String, Option<&str>)> = page
+        .walk()
+        .iter()
+        .map(|(id, object)| (id.to_string(), object.hidden_by.as_deref()))
+        .collect();
+    let hides: Vec<(&str, Option<&str>)> =
+        hides.iter().map(|(id, by)| (id.as_str(), *by)).collect();
+    assert_eq!(
+        hides,
+        [
+            ("0", None),
+            ("1", None),
+            ("2", Some("Hidden")),
+            ("3", Some("Hidden")),
+            ("3/0", Some("Hidden")),
+            ("3/1", Some("Hidden")),
+            ("4", None),
+        ]
+    );
+    let scope = |place: usize| page.objects()[place].scope.map(|at| &page.scopes()[at]);
+    let tagged = scope(0).expect("a sequence");
+    assert_eq!(tagged.tag, b"P");
+    assert_eq!(tagged.props.as_ref().and_then(|p| p.mcid), Some(0));
+    assert_eq!(scope(2).expect("a layer").tag, b"OC");
+    assert!(scope(4).is_none());
+}
+
+/// A page reads as its editor has it: what an edit before the read drew is
+/// among its objects, a page the editor moved reads under its new index, and
+/// one the document does not have is refused by how many it has.
+#[test]
+fn a_page_reads_as_its_editor_has_it() {
+    let mut builder = builder();
+    builder.add_page(300.0, 300.0, |page| page.fill_rect(0.0, 0.0, 9.0, 9.0, 0.5));
+    builder.add_page(300.0, 300.0, |page| {
+        page.text(b"F0", 9.0, 5.0, 5.0, "Second")
+    });
+    let mut editor = open(&builder.finish()).editor();
+    let before = Reader::new(&editor).expect("a reader");
+    assert!(editor.append_content(0, b"q 1 0 0 rg 5 5 20 20 re f Q"));
+    assert!(editor.move_page(1, 0));
+
+    let after = Reader::new(&editor).expect("a reader");
+    assert_eq!(after.page_count(), 2);
+    let first = after.page(0).expect("the page moved first");
+    assert_eq!(run(&first.objects()[0]).text, "Second");
+    let second = after.page(1).expect("the page moved second");
+    assert_eq!(second.index(), 1);
+    let kinds: Vec<&str> = second.objects().iter().map(kind).collect();
+    assert_eq!(kinds, ["path", "path"]);
+    assert_eq!(
+        second.objects()[1].fill.color,
+        ObjectColor::Rgb([1.0, 0.0, 0.0])
+    );
+    // A reader is the editor as it was when it was taken.
+    assert_eq!(before.page(0).expect("the page").objects().len(), 1);
+
+    let refused = after.page(2).expect_err("there is no third page");
+    assert_eq!(refused, ReadError::NoSuchPage { page: 2, pages: 2 });
+    assert_eq!(
+        refused.to_string(),
+        "there is no page 2: the document has 2"
+    );
+    assert!(page_objects::read(&editor, 7).is_err());
+}
+
+/// A page's inherited resources resolve its names, as they do in a render, and
+/// one with no content draws nothing.
+#[test]
+fn a_page_reads_with_the_resources_it_inherits() {
+    let content = "BT /F1 12 Tf 10 10 Td (inherited) Tj ET";
+    let pdf = format!(
+        "%PDF-1.7\n\
+         1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+         2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 6 0 R] /MediaBox [0 0 99 99] \
+         /Resources << /Font << /F1 4 0 R >> >> >>\nendobj\n\
+         3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>\nendobj\n\
+         4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n\
+         5 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n\
+         6 0 obj\n<< /Type /Page /Parent 2 0 R >>\nendobj\n\
+         7 0 obj\n[5 0 R]\nendobj\n\
+         trailer\n<< /Size 8 /Root 1 0 R >>\n%%EOF\n",
+        content.len()
+    );
+    let page = objects(pdf.as_bytes(), 0);
+    let [shown] = page.objects() else {
+        panic!("one run");
+    };
+    assert_eq!(run(shown).text, "inherited");
+    assert_eq!(run(shown).font.base_font.as_deref(), Some("Helvetica"));
+    let empty = objects(pdf.as_bytes(), 1);
+    assert!(empty.objects().is_empty());
+    assert_eq!((empty.drawn(), empty.kept()), (0, 0));
+}

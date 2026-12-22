@@ -13,6 +13,7 @@ use crate::store::MutexExt;
 use crate::warn::WarningKind;
 use crate::work::{Counter, Work};
 use std::collections::{HashMap, HashSet};
+use std::ops::Range;
 use std::sync::Arc;
 
 /// A rectangle in PDF units, normalized so the corners are ordered.
@@ -953,16 +954,39 @@ pub fn content_bytes(doc: &CosDocument, page: &Page) -> Vec<u8> {
 /// operation is counting.
 #[must_use]
 pub fn content_bytes_counted(doc: &CosDocument, page: &Page, work: Option<&Work>) -> Vec<u8> {
-    let mut out = Vec::new();
+    joined_contents(doc, page, work).bytes
+}
+
+/// A page's content as its readers read it, with where each of its streams
+/// stands in it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Contents {
+    /// The streams that decode, joined, a line feed after each: 7.7.3.3 has
+    /// the parts divide at lexical boundaries only if separated, and a
+    /// producer may end one with a token.
+    pub bytes: Vec<u8>,
+    /// Every stream `/Contents` names, in order, with the bytes of
+    /// [`Contents::bytes`] it decoded to, the line feed after them left out;
+    /// `None` for one that does not decode, which a page draws without.
+    pub parts: Vec<(ObjRef, Option<Range<usize>>)>,
+}
+
+/// [`content_bytes_counted`], keeping where each of the page's streams stands
+/// in the bytes.
+#[must_use]
+pub fn joined_contents(doc: &CosDocument, page: &Page, work: Option<&Work>) -> Contents {
+    let mut contents = Contents::default();
     for part in contents_counted(doc, page, work) {
-        if let Ok(bytes) = doc.stream_decoded_counted(part, work) {
-            out.extend_from_slice(&bytes);
-            // 7.7.3.3: the parts divide at lexical boundaries only if
-            // separated, and a producer may end one mid-token.
-            out.push(b'\n');
-        }
+        let span = doc.stream_decoded_counted(part, work).ok().map(|bytes| {
+            let start = contents.bytes.len();
+            contents.bytes.extend_from_slice(&bytes);
+            let end = contents.bytes.len();
+            contents.bytes.push(b'\n');
+            start..end
+        });
+        contents.parts.push((part, span));
     }
-    out
+    contents
 }
 
 #[cfg(test)]
@@ -1002,11 +1026,11 @@ mod tests {
     fn contents_reached_through_a_reference_are_what_it_names() {
         let stream =
             |text: &str| format!("<< /Length {} >>\nstream\n{text}\nendstream", text.len());
-        let read = |contents: &str| {
+        let read = |entry: &str| {
             let doc = CosDocument::open(pdf(&[
                 "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
                 "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
-                format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents {contents} >>"),
+                format!("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents {entry} >>"),
                 stream("1 g"),
                 stream("0 0 5 5 re f"),
                 "[4 0 R 5 0 R]".to_string(),
@@ -1015,8 +1039,15 @@ mod tests {
             ]))
             .expect("it opens");
             let page = at(&doc, 0).expect("the page");
-            let parts: Vec<u32> = contents_of(&doc, &page);
-            (parts, content_bytes(&doc, &page))
+            let joined = joined_contents(&doc, &page, None);
+            assert_eq!(content_bytes(&doc, &page), joined.bytes);
+            let named: Vec<ObjRef> = joined.parts.iter().map(|(part, _)| *part).collect();
+            assert_eq!(contents(&doc, &page), named);
+            for (part, span) in joined.parts {
+                let bytes = doc.stream_decoded(part).expect("it decodes");
+                assert_eq!(joined.bytes[span.expect("it stands there")], bytes);
+            }
+            (named.iter().map(|part| part.num).collect(), joined.bytes)
         };
         let both = (vec![4, 5], b"1 g\n0 0 5 5 re f\n".to_vec());
         assert_eq!(read("[4 0 R 5 0 R]"), both);
@@ -1027,8 +1058,28 @@ mod tests {
         assert_eq!(read("8 0 R"), one, "a stream behind two");
     }
 
-    fn contents_of(doc: &CosDocument, page: &Page) -> Vec<u32> {
-        contents(doc, page).iter().map(|part| part.num).collect()
+    /// A stream that does not decode is named and stands nowhere: the page
+    /// draws the others as though they met.
+    #[test]
+    fn a_part_that_does_not_decode_stands_nowhere() {
+        let doc = CosDocument::open(pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 9 9] /Contents [4 0 R 5 0 R 6 0 R] >>"
+                .to_string(),
+            "<< /Length 3 >>\nstream\n1 g\nendstream".to_string(),
+            "<< /Not /AStream >>".to_string(),
+            "<< /Length 1 >>\nstream\nf\nendstream".to_string(),
+        ]))
+        .expect("it opens");
+        let page = at(&doc, 0).expect("the page");
+        let joined = joined_contents(&doc, &page, None);
+        assert_eq!(joined.bytes, b"1 g\nf\n");
+        let at = |num: u32| ObjRef::new(num, 0);
+        assert_eq!(
+            joined.parts,
+            [(at(4), Some(0..3)), (at(5), None), (at(6), Some(4..5))]
+        );
     }
 
     /// What `/Pages` node `level` of a generated tree writes besides its kids:

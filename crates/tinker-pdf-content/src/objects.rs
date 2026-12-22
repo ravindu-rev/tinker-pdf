@@ -38,6 +38,7 @@ use std::sync::Arc;
 use crate::device::{Device, Glyph, ImageRef, MarkedProps, Operation, PathSegment};
 use crate::interpret::{matrix_operand, Group, MaskGroup};
 use crate::state::{GraphicsState, Matrix};
+use crate::text::{self, Quad};
 use crate::tokenizer::Token;
 
 /// The most one interpretation's objects may hold, in bytes as this module
@@ -302,6 +303,19 @@ pub struct RunGlyph {
     pub transform: Matrix,
     /// [`Glyph::advance`].
     pub advance: f64,
+}
+
+impl RunGlyph {
+    /// Its em box, as extraction measures it: the advance wide, from 0.2 of an
+    /// em below the baseline to 0.8 above, and for a run that writes
+    /// vertically an em wide and the advance high. `size` is the run's.
+    #[must_use]
+    pub fn em_box(&self, size: f64, vertical: bool) -> Quad {
+        text::em_box(
+            &self.transform,
+            text::em_extent(self.advance, size, vertical),
+        )
+    }
 }
 
 /// A text object: `BT` to `ET` (9.4.1).

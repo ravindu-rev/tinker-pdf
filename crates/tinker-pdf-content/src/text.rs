@@ -16,7 +16,7 @@ use std::sync::Arc;
 
 use crate::device::{Device, Glyph, GlyphQueries, MarkedProps, OutlineMatch, PathSegment};
 use crate::plain::{PlainText, PlainTextOptions};
-use crate::state::{GraphicsState, TextRenderMode};
+use crate::state::{GraphicsState, Matrix, TextRenderMode};
 use crate::words::{reads_right_to_left, word_break, WordBreak};
 
 /// Four corners, in device space (9.4.4).
@@ -817,6 +817,38 @@ impl CharBoxes {
             ul: t.apply(x0, y1),
             ur: t.apply(x1, y1),
         })
+    }
+}
+
+/// A glyph's advance in ems, `advance` and `size` as [`Glyph`] carries them:
+/// none where the advance is no number.
+fn em_advance(advance: f64, size: f64) -> f64 {
+    if advance.is_finite() {
+        advance / size.max(f64::MIN_POSITIVE)
+    } else {
+        0.0
+    }
+}
+
+/// The width and the height of a glyph's em box in its own space, where an em
+/// is one unit ([`CharBoxes::EmBox`]).
+pub(crate) fn em_extent(advance: f64, size: f64, vertical: bool) -> (f64, f64) {
+    let advance = em_advance(advance, size);
+    if vertical {
+        (1.0, advance.abs().max(0.001))
+    } else {
+        (advance.max(0.001), 1.0)
+    }
+}
+
+/// The em box `w` wide and `h` high of the glyph `transform` places.
+pub(crate) fn em_box(transform: &Matrix, (w, h): (f64, f64)) -> Quad {
+    let corner = |x: f64, y: f64| transform.apply(x, y);
+    Quad {
+        ll: corner(0.0, -0.2 * h),
+        lr: corner(w, -0.2 * h),
+        ul: corner(0.0, 0.8 * h),
+        ur: corner(w, 0.8 * h),
     }
 }
 
@@ -2513,24 +2545,8 @@ impl TextDevice {
         // device makes reads it, under every box option
         // (`docs/design/extraction-options.md`, "The em box").
         let t = &glyph.transform;
-        let advance = if glyph.advance.is_finite() {
-            glyph.advance / glyph.size.max(f64::MIN_POSITIVE)
-        } else {
-            0.0
-        };
-        let (w, h) = if glyph.vertical {
-            (1.0, advance.abs().max(0.001))
-        } else {
-            (advance.max(0.001), 1.0)
-        };
-
-        let corner = |x: f64, y: f64| t.apply(x, y);
-        let quad = Quad {
-            ll: corner(0.0, -0.2 * h),
-            lr: corner(w, -0.2 * h),
-            ul: corner(0.0, 0.8 * h),
-            ur: corner(w, 0.8 * h),
-        };
+        let (w, h) = em_extent(glyph.advance, glyph.size, glyph.vertical);
+        let quad = em_box(t, (w, h));
         if !quad.is_finite() {
             return;
         }
@@ -2748,7 +2764,8 @@ impl TextDevice {
                         0.0
                     };
                     let spacing = (state.text.char_spacing + tw) / glyph.size;
-                    let at = line.frame.along(corner(advance + spacing, 0.0));
+                    let advance = em_advance(glyph.advance, glyph.size);
+                    let at = line.frame.along(t.apply(advance + spacing, 0.0));
                     (at.is_finite() && at > line.pen).then_some(Stretch {
                         pen: at,
                         word_space: tw > 0.0,

@@ -1,0 +1,360 @@
+//! What a page draws, read as objects and edited (`docs/design/page-objects.md`,
+//! ROADMAP row ED-01).
+//!
+//! Feature documentation: `docs/features/editing.md`.
+//!
+//! [`read`] hands back a page of a [`DocumentEditor`] as the things its content
+//! draws — paths, text runs, images, shadings and forms with what they draw
+//! inside them — each with its matrix, its colours, its line, its clip and its
+//! marked content. [`Reader`] reads any number of pages from one view of the
+//! editor.
+//!
+//! The objects are the interpreter's own reading
+//! ([`tinker_pdf_content::objects`]), over the resources a render resolves
+//! names in, so a page reads here as it draws (ruling 7). Everything handed
+//! back is a value: nothing borrows the editor and nothing is left open.
+//!
+//! [`DocumentEditor`]: crate::DocumentEditor
+
+mod read;
+
+use std::fmt;
+
+use tinker_pdf_content::MarkedProps;
+use tinker_pdf_cos::{FontKind, ObjRef, OpenError};
+
+pub use read::{read, PageObjects, Reader};
+/// How a run's glyphs are painted (9.3.6): re-exported so a caller can name
+/// what it is handed (ruling 11).
+pub use tinker_pdf_content::TextRenderMode;
+
+use crate::vector::{ColorFamily, LineState, PathSegment};
+use crate::{BlendMode, Quad};
+
+/// Where an object stands on its page: its place among what the page's own
+/// content draws, or, for something a form draws, the form's place and then
+/// its own inside the form.
+///
+/// ```
+/// use tinker_pdf::page_objects::ObjectId;
+///
+/// // The first thing the page's fifth object draws.
+/// let inside = ObjectId::from(4).child(0);
+/// assert_eq!(inside.path(), [4, 0]);
+/// assert_eq!(inside.to_string(), "4/0");
+/// ```
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ObjectId(Vec<usize>);
+
+impl ObjectId {
+    /// The object at `place` among what this one, a form, draws.
+    #[must_use]
+    pub fn child(&self, place: usize) -> ObjectId {
+        let mut path = self.0.clone();
+        path.push(place);
+        ObjectId(path)
+    }
+
+    /// The form this is drawn inside; `None` for one of the page's own.
+    #[must_use]
+    pub fn parent(&self) -> Option<ObjectId> {
+        let (_, around) = self.0.split_last()?;
+        (!around.is_empty()).then(|| ObjectId(around.to_vec()))
+    }
+
+    /// The places, outermost first: never empty.
+    #[must_use]
+    pub fn path(&self) -> &[usize] {
+        &self.0
+    }
+}
+
+impl From<usize> for ObjectId {
+    /// One of the page's own objects, by its place among them.
+    fn from(place: usize) -> ObjectId {
+        ObjectId(vec![place])
+    }
+}
+
+impl fmt::Display for ObjectId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        for (index, place) in self.0.iter().enumerate() {
+            if index > 0 {
+                f.write_str("/")?;
+            }
+            write!(f, "{place}")?;
+        }
+        Ok(())
+    }
+}
+
+/// One thing a page draws, in the state it is drawn with.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct PageObject {
+    /// What it is.
+    pub kind: ObjectKind,
+    /// The matrix it is drawn under, `[a, b, c, d, e, f]`, from the space of
+    /// the content it is written in: the page's default user space, or its
+    /// form's, `/Matrix` applied.
+    pub matrix: [f64; 6],
+    /// The same to the page's default user space: [`PageObject::matrix`] for
+    /// one of the page's own.
+    pub placement: [f64; 6],
+    /// The box of what it draws, `(x0, y0, x1, y1)` in the page's default user
+    /// space: a path's points, its curves' control points among them, grown on
+    /// every side by half a stroke's width; a run's em boxes; an image's unit
+    /// square. `None` for a shading, which paints whatever clips it, for a
+    /// form, whose children have their own, and where no point is finite.
+    pub bbox: Option<(f64, f64, f64, f64)>,
+    /// [`PageObject::bbox`], or a shading's or a form's clip, cut to the box
+    /// of each clip in force: what can show of it. `None` where nothing can,
+    /// and for a shading or a form under no clip, which nothing bounds.
+    pub visible: Option<(f64, f64, f64, f64)>,
+    /// The colour it fills with, and `ca`.
+    pub fill: ObjectPaint,
+    /// The colour it strokes with, and `CA`.
+    pub stroke: ObjectPaint,
+    /// The line parameters in force.
+    pub line: LineState,
+    /// The blend mode in force (11.3.5): its own, inside any group.
+    pub blend: BlendMode,
+    /// Whether a soft mask is in force (11.6.5.1).
+    pub soft_masked: bool,
+    /// The innermost clip it is drawn under, by its index in
+    /// [`PageObjects::clips`].
+    pub clip: Option<usize>,
+    /// The innermost marked-content sequence it stands in, by its index in
+    /// [`PageObjects::scopes`].
+    pub scope: Option<usize>,
+    /// The layer that hides it, by name: its own `/OC`'s, or that of a
+    /// sequence around it (8.11.4.4).
+    pub hidden_by: Option<String>,
+}
+
+/// What an object is.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum ObjectKind {
+    /// A path filled, stroked or both (8.5.3).
+    Path {
+        /// Its segments, in the page's default user space.
+        segments: Vec<PathSegment>,
+        /// The rule it is filled by, where it is.
+        fill: Option<FillRule>,
+        /// Whether it is stroked.
+        stroke: bool,
+        /// The rule it goes on to clip by, where it does (8.5.4).
+        clip: Option<FillRule>,
+    },
+    /// What one text-showing operator shows (9.4.3).
+    Text(Box<TextRun>),
+    /// An image XObject (8.9.5).
+    Image {
+        /// Its resource name.
+        name: Vec<u8>,
+        /// The XObject; `None` where the resources name none so.
+        reference: Option<ObjRef>,
+    },
+    /// An image written in the content itself (8.9.7).
+    InlineImage,
+    /// A shading painted over the clip (8.7.4.2).
+    Shading {
+        /// Its resource name.
+        name: Vec<u8>,
+    },
+    /// A form XObject (8.10), with what it draws here.
+    Form {
+        /// Its resource name.
+        name: Vec<u8>,
+        /// The XObject.
+        reference: Option<ObjRef>,
+        /// What it draws, in order. Empty where it was passed over.
+        children: Vec<PageObject>,
+        /// Whether it was passed over, for nesting too deep, drawing itself or
+        /// asking for more work than a page may (8.10).
+        passed_over: bool,
+    },
+}
+
+/// Which points are inside a path (8.5.3.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum FillRule {
+    /// The nonzero winding number rule.
+    NonZero,
+    /// The even-odd rule.
+    EvenOdd,
+}
+
+/// A colour as content writes it (8.6.8).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum ObjectColor {
+    /// `g`, `G`: DeviceGray.
+    Gray(f64),
+    /// `rg`, `RG`: DeviceRGB.
+    Rgb([f64; 3]),
+    /// `k`, `K`: DeviceCMYK.
+    Cmyk([f64; 4]),
+    /// `cs` and `scn`: a colour of a space the resources name.
+    In {
+        /// The space's name, a resource's or a device space's.
+        space: Vec<u8>,
+        /// The components; for a pattern that brings its own colour, none.
+        components: Vec<f64>,
+        /// The pattern's resource name, where one is selected (8.7.3).
+        pattern: Option<Vec<u8>>,
+    },
+}
+
+/// A fill's or a stroke's paint: the colour as written, and as resolved.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ObjectPaint {
+    /// The colour, as the content sets it.
+    pub color: ObjectColor,
+    /// The same as light.
+    pub light: [u8; 3],
+    /// The same at sixteen bits a channel.
+    pub wide: [u16; 3],
+    /// Its own DeviceCMYK components, where it was set in DeviceCMYK.
+    pub ink: Option<[u8; 4]>,
+    /// The device family its values are in.
+    pub family: ColorFamily,
+    /// `ca` for a fill, `CA` for a stroke: the object's own, inside any group.
+    pub alpha: f64,
+}
+
+/// What one text-showing operator shows, and how.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct TextRun {
+    /// Its text, as extraction reads it.
+    pub text: String,
+    /// Its glyphs, in the order shown.
+    pub glyphs: Vec<ShownGlyph>,
+    /// The font it is shown in.
+    pub font: RunFont,
+    /// `Tf`'s size.
+    pub size: f64,
+    /// `Tc`.
+    pub char_spacing: f64,
+    /// `Tw`.
+    pub word_spacing: f64,
+    /// `Tz`, as a fraction: 1 for the 100 of the operator.
+    pub horizontal_scale: f64,
+    /// `Ts`.
+    pub rise: f64,
+    /// `Tr`.
+    pub render_mode: TextRenderMode,
+    /// Whether the font writes vertically (9.7.4.3).
+    pub vertical: bool,
+    /// The text matrix its first glyph is placed by (9.4.2).
+    pub text_matrix: [f64; 6],
+}
+
+/// One glyph a run shows.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ShownGlyph {
+    /// Its character code.
+    pub code: u32,
+    /// What it stands for; empty where nothing says.
+    pub text: String,
+    /// Its em box in the page's default user space, as extraction measures it:
+    /// the advance wide, from 0.2 of an em below the baseline to 0.8 above.
+    pub quad: Quad,
+}
+
+/// The font a run is shown in.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct RunFont {
+    /// Its resource name; `None` where a graphics state selected a font the
+    /// resources name nowhere, and where none was ever selected.
+    pub name: Option<Vec<u8>>,
+    /// The font's object; `None` for one written into the resources.
+    pub reference: Option<ObjRef>,
+    /// `/BaseFont`, where it states one.
+    pub base_font: Option<String>,
+    /// What kind of font it is; `None` where nothing resolves it.
+    pub kind: Option<FontKind>,
+}
+
+/// A clip something on the page is drawn under (8.5.4).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ObjectClip {
+    /// The clip it was made inside, by its index in [`PageObjects::clips`]:
+    /// what it bounds is bounded by that one too.
+    pub inside: Option<usize>,
+    /// What it clips to.
+    pub shape: ClipShape,
+    /// The box of what it and every clip around it let through, in the page's
+    /// default user space; `None` where that is nothing.
+    pub visible: Option<(f64, f64, f64, f64)>,
+}
+
+/// What a clip clips to.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum ClipShape {
+    /// A path marked by `W` or `W*`, or a form's `/BBox` (8.10.2).
+    Path {
+        /// Its segments, in the page's default user space.
+        segments: Vec<PathSegment>,
+        /// Its rule.
+        rule: FillRule,
+        /// Whether it is a form's `/BBox`, which no operator wrote.
+        form_box: bool,
+    },
+    /// The outlines of text shown in a mode that clips (9.3.6), which
+    /// [`ObjectClip::visible`] bounds by what is around them alone.
+    Text,
+    /// One past what a page's objects may hold, and not kept.
+    NotKept,
+}
+
+/// A marked-content sequence something on the page stands in (14.6).
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub struct ObjectScope {
+    /// The sequence around it, by its index in [`PageObjects::scopes`].
+    pub inside: Option<usize>,
+    /// Its tag.
+    pub tag: Vec<u8>,
+    /// What its property list says: its `/MCID`, its `/ActualText`.
+    pub props: Option<MarkedProps>,
+    /// The layer that hides it, by name, exactly where one does (8.11.3.2).
+    pub hidden_by: Option<String>,
+}
+
+/// Why a page could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ReadError {
+    /// The document has no such page.
+    NoSuchPage {
+        /// The page asked for.
+        page: u32,
+        /// How many there are.
+        pages: u32,
+    },
+    /// The editor's document could not be read back with its edits.
+    Unreadable(OpenError),
+}
+
+impl fmt::Display for ReadError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            ReadError::NoSuchPage { page, pages } => {
+                write!(f, "there is no page {page}: the document has {pages}")
+            }
+            ReadError::Unreadable(why) => {
+                write!(f, "the edited document does not read back: {why}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for ReadError {}
