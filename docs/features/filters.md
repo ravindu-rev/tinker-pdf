@@ -1439,7 +1439,12 @@ wants the reason to survive it.
   One image decodes to the same samples in all five progression orders, whose
   sequence the encoder sorts and the decoder walks, the two compared packet
   for packet; and a JP2 file is its boxes byte for byte around the bare
-  codestream.
+  codestream. Then the options are crossed: a sweep encodes a small image in
+  the whole product of both wavelets, one to four components with a component
+  transform and without, precisions, tiles, levels, precincts, code-blocks,
+  one layer and three, the five orders and both containers, decodes each
+  exactly or within its bound, and prints how many it ran. A configuration the
+  encoder refuses there is a failure and not a skip.
 - `crates/tinker-pdf-filters/tests/jpx_reference.rs` — the JPX decoder
   against committed reference decodes: codestreams made with `opj_compress`
   from this repository's own images, lossy references decoded once by

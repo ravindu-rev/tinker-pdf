@@ -12,6 +12,8 @@
 mod bound;
 
 use std::collections::BTreeSet;
+use std::panic::resume_unwind;
+use std::thread;
 
 use bound::Bound;
 use tinker_pdf_filters::{
@@ -229,12 +231,12 @@ fn replicated(picture: &Picture, options: &JpxOptions) -> Vec<Option<i32>> {
 
 /// A reversible encode of `picture` under `options` decodes to exactly what
 /// [`replicated`] says, and to `picture` itself where nothing is subsampled.
-/// Returns the codestream.
+/// Returns what was written.
 fn round_trips(picture: &Picture, options: &JpxOptions, what: &str) -> Vec<u8> {
-    let codestream = picture
+    let written = picture
         .encode(options)
         .unwrap_or_else(|e| panic!("{what}: {e}"));
-    let image = decoded(&codestream, what);
+    let image = decoded(&written, what);
     assert_eq!(
         (image.width, image.height, u16::from(image.components)),
         (picture.width, picture.height, picture.components),
@@ -248,7 +250,7 @@ fn round_trips(picture: &Picture, options: &JpxOptions, what: &str) -> Vec<u8> {
             assert_eq!(got, want, "{what}: sample {k}");
         }
     }
-    codestream
+    written
 }
 
 /// The decode of `codestream` is `picture`, its shape and every sample.
@@ -272,6 +274,23 @@ fn assert_exact(codestream: &[u8], picture: &Picture, what: &str) {
 }
 
 // --- what a codestream says of itself --------------------------------------
+
+/// The codestream of what [`jpx_encode`] wrote: all of it, or what a JP2 file's
+/// `jp2c` holds.
+fn codestream_of(written: &[u8]) -> &[u8] {
+    if written.starts_with(&[0xFF, 0x4F]) {
+        return written;
+    }
+    let mut at = 0;
+    loop {
+        let length = [0, 1, 2, 3].map(|k| written[at + k]);
+        let end = at + u32::from_be_bytes(length) as usize;
+        if written[at + 4..at + 8] == *b"jp2c" {
+            return &written[at + 8..end];
+        }
+        at = end;
+    }
+}
 
 /// A main header's marker segments, SOC's successor to the last before SOT,
 /// each its marker and its body after the length.
@@ -371,16 +390,25 @@ fn allowed(codestream: &[u8], picture: &Picture) -> Vec<i32> {
     errors.into_iter().map(bound::whole).collect()
 }
 
+/// What [`stays_within`] saw.
+struct Within {
+    /// What was written.
+    written: Vec<u8>,
+    /// The most any sample was allowed to be off by.
+    allowed: i32,
+    /// And the most one was.
+    furthest: i32,
+}
+
 /// An irreversible encode of `picture` under `options` decodes to `picture`'s
-/// shape, each sample within [`allowed`] of what [`replicated`] says. Returns
-/// the most any sample was allowed to be off by and the most one was.
-fn stays_within(picture: &Picture, options: &JpxOptions, what: &str) -> (i32, i32) {
-    let codestream = picture
+/// shape, each sample within [`allowed`] of what [`replicated`] says.
+fn stays_within(picture: &Picture, options: &JpxOptions, what: &str) -> Within {
+    let written = picture
         .encode(options)
         .unwrap_or_else(|e| panic!("{what}: {e}"));
-    let allowed = allowed(&codestream, picture);
+    let allowed = allowed(codestream_of(&written), picture);
 
-    let image = decoded(&codestream, what);
+    let image = decoded(&written, what);
     assert_eq!(
         (image.width, image.height, u16::from(image.components)),
         (picture.width, picture.height, picture.components),
@@ -400,7 +428,11 @@ fn stays_within(picture: &Picture, options: &JpxOptions, what: &str) -> (i32, i3
         );
         furthest = furthest.max(off);
     }
-    (allowed.into_iter().max().unwrap_or(0), furthest)
+    Within {
+        written,
+        allowed: allowed.into_iter().max().unwrap_or(0),
+        furthest,
+    }
 }
 
 // --- the reversible path --------------------------------------------------
@@ -656,7 +688,9 @@ fn the_finest_steps_decode_eight_bits_exactly_and_coarser_ones_do_not() {
                 ..JpxOptions::default()
             };
             let what = format!("exponent {exponent}, {levels} levels");
-            let (allowed, furthest) = stays_within(&picture, &options, &what);
+            let Within {
+                allowed, furthest, ..
+            } = stays_within(&picture, &options, &what);
             assert_eq!(allowed == 0, exact, "{what}: {allowed} allowed");
             assert!(furthest >= previous, "{what}: {furthest} after {previous}");
             previous = furthest;
@@ -1046,8 +1080,7 @@ fn precincts_change_no_sample_of_an_irreversible_decode() {
             precincts: precincts.to_vec(),
             ..JpxOptions::default()
         };
-        stays_within(&picture, &options, "precincts");
-        let codestream = picture.encode(&options).expect("it encodes");
+        let codestream = stays_within(&picture, &options, "precincts").written;
         (codestream.len(), decoded(&codestream, "precincts").samples)
     };
     let (whole, samples) = of(&[]);
@@ -1178,8 +1211,7 @@ fn layered_encodes_meet_their_budgets_and_decode_alike() {
             let codestream = if j == 0 {
                 round_trips(&picture, &options, &what)
             } else {
-                stays_within(&picture, &options, &what);
-                picture.encode(&options).expect("it encodes")
+                stays_within(&picture, &options, &what).written
             };
             let cod = segment(&codestream, COD);
             assert_eq!(cod[2..4], (layers as u16).to_be_bytes(), "SGcod");
@@ -1312,8 +1344,7 @@ fn every_progression_order_decodes_alike() {
             let codestream = if coding == JpxCoding::Reversible {
                 round_trips(&picture, &options, &what)
             } else {
-                stays_within(&picture, &options, &what);
-                picture.encode(&options).expect("it encodes")
+                stays_within(&picture, &options, &what).written
             };
             assert_eq!(segment(&codestream, COD)[1], value, "SGcod's order");
             let got = decoded(&codestream, &what).samples;
@@ -1429,6 +1460,247 @@ fn a_jp2_file_carries_its_boxes_where_annex_i_puts_them() {
         assert!(image.samples == alone.samples);
         assert_eq!(values_of(&image, precision, false), picture.values);
     }
+}
+
+// --- every configuration ---------------------------------------------------
+
+/// How many packets a layer of `picture` under `options` is: one for each
+/// precinct of each resolution of each tile-component, by (B-7) to (B-12),
+/// (B-14) and (B-16).
+fn packets(picture: &Picture, options: &JpxOptions) -> u64 {
+    let JpxGrid {
+        image_offset: (left, top),
+        tile_size,
+        tile_offset: (tiles_left, tiles_top),
+    } = options.grid;
+    let (right, bottom) = (left + picture.width, top + picture.height);
+    let (wide, high) = tile_size.unwrap_or((right - tiles_left, bottom - tiles_top));
+    let mut count = 0;
+    for y in (tiles_top..bottom).step_by(high as usize) {
+        for x in (tiles_left..right).step_by(wide as usize) {
+            let across = (x.max(left), (x + wide).min(right));
+            let down = (y.max(top), (y + high).min(bottom));
+            for c in 0..usize::from(picture.components) {
+                let (dx, dy) = options.subsampling.get(c).copied().unwrap_or((1, 1));
+                for r in 0..=options.levels {
+                    let precinct = options.precincts.get(usize::from(r));
+                    let (ppx, ppy) = precinct.copied().unwrap_or((15, 15));
+                    // The precincts along one axis, from a tile's edges on it.
+                    let along = |(from, to): (u32, u32), separation: u8, precinct: u8| {
+                        let [from, to] = [from, to].map(|at| {
+                            at.div_ceil(separation.into())
+                                .div_ceil(1 << (options.levels - r))
+                        });
+                        if to > from {
+                            u64::from(to.div_ceil(1 << precinct) - (from >> precinct))
+                        } else {
+                            0
+                        }
+                    };
+                    count += along(across, dx, ppx) * along(down, dy, ppy);
+                }
+            }
+        }
+    }
+    count
+}
+
+/// One configuration of the sweep, but for the wavelet and the layers: what its
+/// picture is, and how it is written.
+#[derive(Clone)]
+struct Cell {
+    components: u16,
+    precision: u8,
+    signed: bool,
+    options: JpxOptions,
+}
+
+/// `cells` at every one of `values`: one more axis of a product.
+fn at_each<V: Copy>(cells: &[Cell], values: &[V], set: impl Fn(&mut Cell, V)) -> Vec<Cell> {
+    let at = |cell: &Cell, value| {
+        let mut cell = cell.clone();
+        set(&mut cell, value);
+        cell
+    };
+    cells
+        .iter()
+        .flat_map(|cell| values.iter().map(move |&value| at(cell, value)))
+        .collect()
+}
+
+/// The whole product of the axes below, each at every value it has here.
+///
+/// It is whole but where there is no such file: the two colours Table I.10 lets
+/// a JP2 file name for a source here are of one component or three, unsigned.
+fn cells() -> Vec<Cell> {
+    let one = Cell {
+        components: 1,
+        precision: 8,
+        signed: false,
+        options: JpxOptions::default(),
+    };
+    let transformed = [
+        (1, false),
+        (2, false),
+        (3, false),
+        (3, true),
+        (4, false),
+        (4, true),
+    ];
+    let cells = at_each(&[one], &transformed, |cell, (components, transform)| {
+        cell.components = components;
+        cell.options.component_transform = transform;
+    });
+    let precisions = [(1, false), (8, false), (12, true), (16, false)];
+    let cells = at_each(&cells, &precisions, |cell, (precision, signed)| {
+        cell.precision = precision;
+        cell.signed = signed;
+    });
+    let containers = [JpxContainer::Codestream, JpxContainer::Jp2];
+    let mut cells = at_each(&cells, &containers, |cell, container| {
+        cell.options.container = container;
+    });
+    cells.retain(|cell| match cell.options.container {
+        JpxContainer::Codestream => true,
+        JpxContainer::Jp2 => cell.components % 2 == 1 && !cell.signed,
+    });
+    let grids = [
+        JpxGrid::default(),
+        // Two tiles by two, the first of them cut short by the image's corner.
+        JpxGrid {
+            image_offset: (5, 3),
+            tile_size: Some((10, 8)),
+            tile_offset: (2, 1),
+        },
+    ];
+    let cells = at_each(&cells, &grids, |cell, grid| cell.options.grid = grid);
+    // None, some, and more than the image can be halved.
+    let cells = at_each(&cells, &[0, 2, 5], |cell, levels| {
+        cell.options.levels = levels;
+    });
+    let cells = at_each(&cells, &[false, true], |cell, divided| {
+        cell.options.precincts = (0..=cell.options.levels)
+            .filter(|_| divided)
+            .map(|r| (2 + r % 2, 3 - r % 2))
+            .collect();
+    });
+    let cells = at_each(&cells, &[(6, 6), (2, 3)], |cell, code_block| {
+        cell.options.code_block = code_block;
+    });
+    at_each(&cells, &PROGRESSIONS, |cell, progression| {
+        cell.options.progression = progression;
+    })
+}
+
+/// Cell `number` through both wavelets, in one layer and in three: exactly
+/// where it is reversible, and within the bound its own QCD gives where it is
+/// not. Returns how many of each ran.
+///
+/// Its picture is the number's, and so is what no axis is of, the steps and
+/// their style and the separations of components no transform ties together: a
+/// cell that fails is the same one on its own.
+fn decodes(number: usize, cell: &Cell) -> [usize; 2] {
+    let Cell {
+        components,
+        precision,
+        signed,
+        ref options,
+    } = *cell;
+    let mut seed = 0x5357_4545_505F_5F21 ^ number as u64;
+    let picture = Picture::generated(&mut seed, (17, 13), components, precision, signed);
+    let turn = next(&mut seed) as usize;
+    let options = JpxOptions {
+        subsampling: if options.component_transform || turn % 2 == 0 {
+            Vec::new()
+        } else {
+            [(1, 1), (2, 1), (1, 2), (4, 2)][..usize::from(components)].to_vec()
+        },
+        ..options.clone()
+    };
+    let exponent = (i32::from(precision) + [-2, 0, 3, 7][turn / 2 % 4]).clamp(0, 26) as u8;
+    let steps = if turn / 8 % 2 == 0 {
+        expounded(exponent, options.levels)
+    } else {
+        // (E-5) takes one from the exponent a resolution.
+        JpxSteps::Derived(JpxStep {
+            exponent: exponent + options.levels,
+            mantissa: (turn >> 8) as u16 % 2048,
+        })
+    };
+
+    let mut ran = [0; 2];
+    for (coding, ran) in [JpxCoding::Reversible, JpxCoding::Irreversible(steps)]
+        .into_iter()
+        .zip(&mut ran)
+    {
+        let mut run = |layers: Vec<u64>| {
+            let options = JpxOptions {
+                coding: coding.clone(),
+                layers,
+                ..options.clone()
+            };
+            let what = format!(
+                "cell {number}, {components} components of {precision} bits, signed {signed}, \
+                 {options:?}"
+            );
+            *ran += 1;
+            match coding {
+                JpxCoding::Reversible => round_trips(&picture, &options, &what),
+                JpxCoding::Irreversible(_) => stays_within(&picture, &options, &what).written,
+            }
+        };
+        let written = run(Vec::new());
+
+        // Two budgets, each a third of the packets' bytes past the one each
+        // empty packet is.
+        let codestream = codestream_of(&written);
+        let parts = tile_parts(codestream);
+        let packed = parts.iter().map(|part| part.3.len() as u64).sum::<u64>();
+        let empty = packets(&picture, &options);
+        let least = codestream.len() as u64 - packed + empty;
+        let third = (packed - empty) / 3;
+        run(vec![least + third, least + empty + 2 * third]);
+    }
+    ran
+}
+
+/// **Every configuration decodes through this crate's decoder**: the product
+/// [`cells`] makes of components, precisions, containers, tiles, levels,
+/// precincts, code-blocks and progression orders, through both wavelets, in one
+/// layer and in three. None is skipped: one the encoder refuses fails, and so
+/// does a product that is not all here.
+#[test]
+fn every_configuration_decodes_through_the_in_tree_decoder_within_its_bound() {
+    let cells = cells();
+    // Six ways to have components at four precisions, and the three of odd
+    // counts at the three unsigned ones in a JP2 file too.
+    assert_eq!(cells.len(), (6 * 4 + 3 * 3) * 2 * 3 * 2 * 2 * 5);
+
+    // Thread `k` of `threads` takes cells `k`, `k + threads`, … and this one is
+    // the first.
+    let threads = thread::available_parallelism().map_or(1, usize::from);
+    let share = |k: usize| {
+        let mut ran = [0; 2];
+        for (number, cell) in cells.iter().enumerate().skip(k).step_by(threads) {
+            let [exact, within] = decodes(number, cell);
+            ran = [ran[0] + exact, ran[1] + within];
+        }
+        ran
+    };
+    let [exact, within] = thread::scope(|scope| {
+        let share = &share;
+        let others: Vec<_> = (1..threads)
+            .map(|k| scope.spawn(move || share(k)))
+            .collect();
+        let mut ran = share(0);
+        for other in others {
+            let [exact, within] = other.join().unwrap_or_else(|panic| resume_unwind(panic));
+            ran = [ran[0] + exact, ran[1] + within];
+        }
+        ran
+    });
+    println!("RAN {exact} reversible configurations and {within} irreversible ones");
+    assert_eq!([exact, within], [2 * cells.len(); 2]);
 }
 
 // --- refusals -------------------------------------------------------------
