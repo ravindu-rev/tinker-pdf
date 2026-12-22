@@ -625,10 +625,16 @@ does not encode, one of the fifteen ISO 32000-2 Table 113 adds to it, reads as
 Mac OS Roman reads it, the mapping of its own choosing 9.6.5.4 leaves a reader.
 A composite font's codes select CIDs (9.7.5), which no encoding names: a code
 its `/ToUnicode` leaves out reads as nothing, however low it is, as the later
-glyphs of a cluster a writer states once are left out; and where the font has
-no `/ToUnicode` that reads as a CMap, a code below 256 reads as the byte
-StandardEncoding gives it, a reading of last resort (`crates/tinker-pdf-cos`'s
-`a_composite_fonts_code_its_to_unicode_leaves_out_reads_as_nothing`).
+glyphs of a cluster a writer states once are left out (`crates/tinker-pdf-cos`'s
+`a_composite_fonts_code_its_to_unicode_leaves_out_reads_as_nothing`). Where the
+font has no `/ToUnicode` that reads as a CMap, a code reads through its
+descendant's character collection (9.10.2): as the character that reaches its
+CID in the registry's CMaps of Unicode codes, the one that is no radical or
+compatibility ideograph where several do
+(`a_composite_font_reads_through_its_character_collection`). Where the
+collection is none the registry publishes one of, `Identity` among them, or no
+character reaches the CID, a code below 256 reads as the byte StandardEncoding
+gives it, a reading of last resort.
 
 A glyph whose code no `/ToUnicode` entry and no encoding names stands for no
 text, and is dropped, but for the glyphs of an `/ActualText` span none of

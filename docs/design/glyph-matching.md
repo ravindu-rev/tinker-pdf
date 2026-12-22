@@ -309,10 +309,10 @@ by font, what was left for that:
   drawing is left out.
 - *A composite font of a published character collection*, or under a predefined
   CMap that is not an identity one. The document states the text of its codes
-  by the collection's `…-UCS2` map (9.10.2), which this engine does not read,
-  so its glyphs are matched. A `/ToUnicode` that stated the matched codes would
-  be found before that map, and would take the text of every other code from a
-  reader that has it.
+  by the collection (9.10.2), so only the glyphs of codes no character of it
+  reaches are matched. A `/ToUnicode` that stated the matched codes would be
+  found before the collection, and would take the text of every other code from
+  a reader that asks it.
 - *A font that is no object*, which no reference names, and of which only the
   name is given; one that does not read; and one that would state more than a
   `/ToUnicode` is written with.

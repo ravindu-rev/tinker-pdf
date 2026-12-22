@@ -6642,7 +6642,7 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     #[cfg(feature = "cmap-predefined")]
     (
         "substituted_cjk",
-        "8c7a44bf989a224f3556afc0638c96221300468356cc90f4844c561bbda24f03",
+        "ffb36f87d312a56af195955e462d711359fcc156efb1eb2927b662bcfba53a26",
     ),
     (
         "substituted_symbols",

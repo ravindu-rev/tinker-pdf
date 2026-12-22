@@ -1,5 +1,5 @@
 //! Text set on a page: shaped, measured, and drawn in fonts the document
-//! embeds.
+//! embeds or, for CJK text, names.
 //!
 //! Feature documentation: `docs/features/creation.md`, *Shaped text*.
 //!
@@ -23,6 +23,11 @@
 //! the first time a line draws in it, and every line after that, on any page,
 //! draws in the same one; the two embed one program between them, so a
 //! document embeds a font once and cuts it down to the glyphs its lines draw.
+//!
+//! A font may also be one the document names and does not embed, by the
+//! character collection its glyphs are numbered in ([`CjkFont`],
+//! [`TextFont::cjk`]): its text is set a character to a glyph, each as far on
+//! as the collection says, since there is no program to shape a run by.
 //!
 //! # A line in several fonts
 //!
@@ -54,11 +59,11 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice};
-use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PageBuilder};
+use tinker_pdf_cos::build::{CjkFont, DocumentBuilder, Glyph, PageBuilder};
 use tinker_pdf_font::{Cff, Sfnt, Type1};
 use tinker_pdf_layout::grapheme;
 pub use tinker_pdf_shape::bidi::BaseDirection;
-use tinker_pdf_shape::bidi::{reorder, Level, Paragraph};
+use tinker_pdf_shape::bidi::{mirror, reorder, Level, Paragraph};
 use tinker_pdf_shape::shape::{itemize, Plans, Run};
 use tinker_pdf_shape::unicode::{bidi_class, canonical_composite, default_ignorable, BidiClass};
 use tinker_pdf_shape::Shaper;
@@ -78,7 +83,18 @@ const TAG_HHEA: u32 = u32::from_be_bytes(*b"hhea");
 const PLAIN_ASCENT: f64 = 0.8;
 const PLAIN_DESCENT: f64 = 0.2;
 
-/// A font text is set in: an OpenType face, read once.
+/// The em box an ideograph is drawn in, in ems: 9.7.4.3 puts its top 880
+/// thousandths above the baseline.
+const IDEOGRAPH_ASCENT: f64 = 0.88;
+const IDEOGRAPH_DESCENT: f64 = 0.12;
+
+/// The gap between two lines of ideographs, in ems: the least of the half em
+/// to an em Japanese is set with (JLREQ, *Line gap*), the glyphs filling
+/// their boxes.
+const IDEOGRAPH_GAP: f64 = 0.5;
+
+/// A font text is set in: an OpenType face, read once, or a CJK font a
+/// document names.
 ///
 /// Cheap to clone, and its clones share what shaping a run in it resolves
 /// ([`Plans`]), so one is made for a face and kept for every line set in it.
@@ -89,15 +105,8 @@ pub struct TextFont {
 
 /// What a [`TextFont`] holds.
 struct Face {
-    /// The program a document embeds and a line is shaped against: an sfnt
-    /// with `glyf` or `CFF ` outlines, a variable face's static instance.
-    program: Arc<[u8]>,
-    /// Where in its design space the instance was written
-    /// ([`shaping::at_instance`]); empty for a face that does not vary.
-    coordinates: Vec<i16>,
-    /// The face's shaping plans, for every run set in it.
-    plans: Plans,
-    /// The `/BaseFont` it is embedded under.
+    source: Source,
+    /// The `/BaseFont` it is embedded under, or named by.
     base_font: Vec<u8>,
     /// How far the face reaches above its baseline and below it, and the gap
     /// it asks for between two lines, in ems, none negative.
@@ -106,12 +115,44 @@ struct Face {
     gap: f64,
 }
 
+/// What a [`Face`] draws its glyphs from.
+enum Source {
+    /// A program, embedded.
+    Program(Program),
+    /// The reader's own font of a character collection.
+    Named(CjkFont),
+}
+
+/// A program a document embeds and a line is shaped against.
+struct Program {
+    /// An sfnt with `glyf` or `CFF ` outlines, a variable face's static
+    /// instance.
+    bytes: Arc<[u8]>,
+    /// Where in its design space the instance was written
+    /// ([`shaping::at_instance`]); empty for a face that does not vary.
+    coordinates: Vec<i16>,
+    /// The face's shaping plans, for every run set in it.
+    plans: Plans,
+}
+
+/// A [`TextFont`] read for a call.
+enum Reader<'a> {
+    /// A program and its tables; none where they do not read, which
+    /// [`TextFont::at`] lets no font be.
+    Program(&'a Program, Option<Sfnt<'a>>),
+    /// A font of a character collection.
+    Named(&'a CjkFont),
+}
+
 impl fmt::Debug for TextFont {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.debug_struct("TextFont")
-            .field("name", &self.name())
-            .field("bytes", &self.face.program.len())
-            .finish_non_exhaustive()
+        let mut out = f.debug_struct("TextFont");
+        out.field("name", &self.name());
+        match &self.face.source {
+            Source::Program(program) => out.field("bytes", &program.bytes.len()),
+            Source::Named(font) => out.field("collection", &font.collection()),
+        };
+        out.finish_non_exhaustive()
     }
 }
 
@@ -235,15 +276,35 @@ impl TextFont {
         })
     }
 
+    /// The CJK font `font`, which a document names and does not embed: the
+    /// document is a few hundred bytes the larger for it, and its text is
+    /// drawn in the font of that name, or of that collection, its reader has.
+    ///
+    /// A character is set as one glyph, the pen moving as far as
+    /// [`CjkFont::advance`] says. No archival document can be drawn in one.
+    #[must_use]
+    pub fn cjk(font: CjkFont) -> TextFont {
+        TextFont {
+            face: Arc::new(Face {
+                base_font: font.name().as_bytes().to_vec(),
+                source: Source::Named(font),
+                ascent: IDEOGRAPH_ASCENT,
+                descent: IDEOGRAPH_DESCENT,
+                gap: IDEOGRAPH_GAP,
+            }),
+        }
+    }
+
     /// The name the font is embedded under: its PostScript name, or one made
-    /// of its family's where it states none.
+    /// of its family's where it states none. A CJK font's is the one it is
+    /// named by.
     #[must_use]
     pub fn name(&self) -> Cow<'_, str> {
         String::from_utf8_lossy(&self.face.base_font)
     }
 
     /// How far the font reaches above the baseline, in ems: `hhea`'s
-    /// ascender, else `OS/2`'s.
+    /// ascender, else `OS/2`'s, and a CJK font's em box.
     #[must_use]
     pub fn ascent(&self) -> f64 {
         self.face.ascent
@@ -256,7 +317,7 @@ impl TextFont {
     }
 
     /// The gap the font asks for between two lines, in ems: `hhea`'s
-    /// `lineGap`.
+    /// `lineGap`, and half an em for a CJK font.
     #[must_use]
     pub fn line_gap(&self) -> f64 {
         self.face.gap
@@ -267,13 +328,12 @@ impl TextFont {
     /// aside.
     #[must_use]
     pub fn covers(&self, text: &str) -> bool {
-        Sfnt::parse(&self.face.program).is_some_and(|sfnt| {
-            let mut from = 0usize;
-            grapheme::boundaries(text).into_iter().all(|to| {
-                let cluster = text.get(from..to).unwrap_or("");
-                from = to;
-                covers_cluster(&sfnt, cluster)
-            })
+        let reader = self.face.reader();
+        let mut from = 0usize;
+        grapheme::boundaries(text).into_iter().all(|to| {
+            let cluster = text.get(from..to).unwrap_or("");
+            from = to;
+            reader.covers(cluster)
         })
     }
 }
@@ -303,9 +363,11 @@ impl Face {
         let ascent = em(facts.ascent).unwrap_or(PLAIN_ASCENT).max(0.0);
         let descent = em(facts.descent).map_or(PLAIN_DESCENT, |depth| (-depth).max(0.0));
         Ok(Face {
-            program: program.into(),
-            coordinates,
-            plans: Plans::new(),
+            source: Source::Program(Program {
+                bytes: program.into(),
+                coordinates,
+                plans: Plans::new(),
+            }),
             base_font,
             ascent,
             descent,
@@ -313,7 +375,17 @@ impl Face {
         })
     }
 
-    /// A shaper over `sfnt`, this face's program read, at `size` points.
+    /// The face, read for a call.
+    fn reader(&self) -> Reader<'_> {
+        match &self.source {
+            Source::Program(program) => Reader::Program(program, Sfnt::parse(&program.bytes)),
+            Source::Named(font) => Reader::Named(font),
+        }
+    }
+}
+
+impl Program {
+    /// A shaper over `sfnt`, this program read, at `size` points.
     fn shaper<'a>(&'a self, sfnt: &'a Sfnt<'a>, size: f64) -> Shaper<'a> {
         let shaper = Shaper::new(sfnt).with_plans(&self.plans);
         let shaper = if self.coordinates.is_empty() {
@@ -342,14 +414,115 @@ fn name_from_family(sfnt: &Sfnt<'_>) -> Vec<u8> {
     }
 }
 
-/// Whether `sfnt` draws `cluster`, one grapheme cluster: each character of it
-/// that is drawn at all has a glyph, or the character canonically equivalent
-/// to the whole has, which the shaper maps such a cluster to.
-fn covers_cluster(sfnt: &Sfnt<'_>, cluster: &str) -> bool {
-    let has = |c: char| sfnt.glyph_for_char(c).is_some_and(|glyph| glyph != 0);
-    cluster.chars().all(|c| default_ignorable(c) || has(c)) || {
-        let whole: Vec<char> = cluster.chars().collect();
-        whole.len() > 1 && canonical_composite(&whole).is_some_and(has)
+impl Reader<'_> {
+    /// Whether the font has a glyph for `c`.
+    fn has(&self, c: char) -> bool {
+        match self {
+            Reader::Program(_, sfnt) => sfnt
+                .as_ref()
+                .and_then(|sfnt| sfnt.glyph_for_char(c))
+                .is_some_and(|glyph| glyph != 0),
+            Reader::Named(font) => font.glyph(c).is_some(),
+        }
+    }
+
+    /// Whether the font draws `cluster`, one grapheme cluster: each character
+    /// of it that is drawn at all has a glyph, or the character canonically
+    /// equivalent to the whole has, which such a cluster is drawn as.
+    fn covers(&self, cluster: &str) -> bool {
+        cluster.chars().all(|c| default_ignorable(c) || self.has(c)) || {
+            let whole: Vec<char> = cluster.chars().collect();
+            whole.len() > 1 && canonical_composite(&whole).is_some_and(|c| self.has(c))
+        }
+    }
+
+    /// Shapes `run` of `text` at `size` points and places its glyphs in the
+    /// order they are drawn, from `pen` on, which is left where the run ends.
+    fn place(&self, text: &str, run: &Run, size: f64, pen: &mut f64) -> Vec<Placed> {
+        let mut placed = Vec::new();
+        match self {
+            Reader::Program(program, Some(sfnt)) => {
+                let shaped = program.shaper(sfnt, size).shape(text, run);
+                shaping::place_as_drawn(text, &shaped, size, pen, &mut placed);
+            }
+            Reader::Program(_, None) => {}
+            Reader::Named(font) => place_named(font, text, run, size, pen, &mut placed),
+        }
+        placed
+    }
+}
+
+/// [`Reader::place`] in a font the document names: a glyph a character, or a
+/// grapheme cluster where one character is canonically the whole of it, each
+/// as far on as the font's collection says. A character the font has no glyph
+/// for is set as its `.notdef`.
+fn place_named(
+    font: &CjkFont,
+    text: &str,
+    run: &Run,
+    size: f64,
+    pen: &mut f64,
+    placed: &mut Vec<Placed>,
+) {
+    let slice = text.get(run.text.clone()).unwrap_or("");
+    let mut glyphs: Vec<Placed> = Vec::new();
+    let mut set = |id: u16, at: usize, drawn: &str| {
+        glyphs.push(Placed {
+            id,
+            text: drawn.to_owned(),
+            x: 0.0,
+            rise: 0.0,
+            inserted: false,
+            cluster: u32::try_from(run.text.start + at).unwrap_or(u32::MAX),
+        });
+    };
+    // Where the text no glyph was set for yet starts: characters drawn as
+    // nothing, which belong to the glyph before them, or to the first.
+    let mut from = 0usize;
+    for to in grapheme::boundaries(slice) {
+        let cluster = slice.get(from..to).unwrap_or("");
+        let whole: Vec<char> = cluster.chars().filter(|c| !default_ignorable(*c)).collect();
+        let composed = canonical_composite(&whole)
+            .filter(|_| whole.len() > 1)
+            .and_then(|c| font.glyph(c));
+        if let Some(id) = composed {
+            set(id, from, cluster);
+        } else {
+            for (at, c) in cluster
+                .char_indices()
+                .filter(|(_, c)| !default_ignorable(*c))
+            {
+                // Rule L4: a bracket is drawn as the other of its pair.
+                let id = font.glyph(mirror(c, run.level).unwrap_or(c)).unwrap_or(0);
+                set(id, from + at, c.encode_utf8(&mut [0; 4]));
+            }
+        }
+        from = to;
+    }
+    // Each glyph's text runs up to the next one's, and the first's from the
+    // start of the run.
+    let starts: Vec<usize> = glyphs
+        .iter()
+        .map(|glyph| usize::try_from(glyph.cluster).unwrap_or(usize::MAX))
+        .collect();
+    for (index, glyph) in glyphs.iter_mut().enumerate() {
+        let from = if index == 0 {
+            run.text.start
+        } else {
+            starts.get(index).copied().unwrap_or(run.text.end)
+        };
+        let to = starts.get(index + 1).copied().unwrap_or(run.text.end);
+        if let Some(own) = text.get(from..to) {
+            own.clone_into(&mut glyph.text);
+        }
+    }
+    if run.level.is_rtl() {
+        glyphs.reverse();
+    }
+    for mut glyph in glyphs {
+        glyph.x = *pen;
+        *pen += font.advance(glyph.id) / 1000.0 * size;
+        placed.push(glyph);
     }
 }
 
@@ -399,16 +572,13 @@ impl TextStyle {
     #[must_use]
     pub fn line(&self, text: &str) -> Line {
         let text = on_one_line(text);
-        let sfnts = self.sfnts();
-        Runs::of(self, &sfnts, &text).line(0..text.len())
+        let readers = self.readers();
+        Runs::of(self, &readers, &text).line(0..text.len())
     }
 
-    /// Each font's program, read.
-    fn sfnts(&self) -> Vec<Option<Sfnt<'_>>> {
-        self.fonts
-            .iter()
-            .map(|font| Sfnt::parse(&font.face.program))
-            .collect()
+    /// Each font, read for a call.
+    fn readers(&self) -> Vec<Reader<'_>> {
+        self.fonts.iter().map(|font| font.face.reader()).collect()
     }
 }
 
@@ -439,7 +609,7 @@ fn on_one_line(text: &str) -> Cow<'_, str> {
 /// font, each line of which is shaped from them.
 struct Runs<'a> {
     style: &'a TextStyle,
-    sfnts: &'a [Option<Sfnt<'a>>],
+    readers: &'a [Reader<'a>],
     text: &'a str,
     paragraph: Paragraph,
     /// The runs, in logical order, and the font each is set in, by its place
@@ -449,10 +619,10 @@ struct Runs<'a> {
 
 impl<'a> Runs<'a> {
     /// `text`, one paragraph with no separator in it, cut for `style`, whose
-    /// fonts' programs `sfnts` are.
-    fn of(style: &'a TextStyle, sfnts: &'a [Option<Sfnt<'a>>], text: &'a str) -> Runs<'a> {
+    /// fonts `readers` read.
+    fn of(style: &'a TextStyle, readers: &'a [Reader<'a>], text: &'a str) -> Runs<'a> {
         let paragraph = Paragraph::new(text, style.direction);
-        let fonts = font_runs(sfnts, text);
+        let fonts = font_runs(readers, text);
         let mut runs = Vec::new();
         let mut font = fonts.iter().peekable();
         for item in itemize(text, &paragraph) {
@@ -474,7 +644,7 @@ impl<'a> Runs<'a> {
         }
         Runs {
             style,
-            sfnts,
+            readers,
             text,
             paragraph,
             runs,
@@ -541,23 +711,11 @@ impl<'a> Runs<'a> {
             let Some((run, font)) = cut.get(index) else {
                 continue;
             };
-            let (Some(face), Some(Some(sfnt))) =
-                (self.style.fonts.get(*font), self.sfnts.get(*font))
+            let (Some(face), Some(reader)) = (self.style.fonts.get(*font), self.readers.get(*font))
             else {
                 continue;
             };
-            let shaped = face
-                .face
-                .shaper(sfnt, self.style.size)
-                .shape(self.text, run);
-            let mut placed = Vec::new();
-            shaping::place_as_drawn(
-                self.text,
-                &shaped,
-                self.style.size,
-                &mut line.width,
-                &mut placed,
-            );
+            let placed = reader.place(self.text, run, self.style.size, &mut line.width);
             line.add(face, placed);
         }
         line
@@ -565,9 +723,10 @@ impl<'a> Runs<'a> {
 }
 
 /// `text` cut where the font its clusters are set in changes: each grapheme
-/// cluster's the first of `sfnts` that draws it. One that is drawn as nothing
-/// takes the font of the one before it, and one no font draws the first.
-fn font_runs(sfnts: &[Option<Sfnt<'_>>], text: &str) -> Vec<(Range<usize>, usize)> {
+/// cluster's the first of `readers` that draws it. One that is drawn as
+/// nothing takes the font of the one before it, and one no font draws the
+/// first.
+fn font_runs(readers: &[Reader<'_>], text: &str) -> Vec<(Range<usize>, usize)> {
     let mut out: Vec<(Range<usize>, usize)> = Vec::new();
     let mut from = 0usize;
     for to in grapheme::boundaries(text) {
@@ -575,10 +734,7 @@ fn font_runs(sfnts: &[Option<Sfnt<'_>>], text: &str) -> Vec<(Range<usize>, usize
         let font = if cluster.chars().all(default_ignorable) {
             out.last().map(|(_, font)| *font)
         } else {
-            sfnts.iter().position(|sfnt| {
-                sfnt.as_ref()
-                    .is_some_and(|sfnt| covers_cluster(sfnt, cluster))
-            })
+            readers.iter().position(|reader| reader.covers(cluster))
         }
         .unwrap_or(0);
         match out.last_mut() {
@@ -699,8 +855,8 @@ impl Line {
     ///
     /// Returns false, drawing nothing, for a matrix or a size that is no
     /// number a content stream can carry, a page of another builder, and a
-    /// font the builder refuses (`DocumentBuilder::text_font`). A line of no
-    /// glyphs is drawn as nothing.
+    /// font the builder refuses (`DocumentBuilder::text_font`,
+    /// `DocumentBuilder::cjk_font`). A line of no glyphs is drawn as nothing.
     pub fn draw(
         &self,
         builder: &mut DocumentBuilder,
@@ -743,15 +899,21 @@ impl Line {
                     text,
                 })
                 .collect();
-            let (base_font, program) = (&face.base_font, &face.program);
-            let (resource, setting) =
-                if let Some(resource) = builder.simple_text_font(base_font, program, &glyphs) {
-                    (resource, Setting::Simple)
-                } else if let Some(resource) = builder.text_font(base_font, program) {
-                    (resource, Setting::Composite)
-                } else {
-                    return false;
-                };
+            // A named font's codes say what they draw as a simple font's do.
+            let found = match &face.source {
+                Source::Named(font) => builder.cjk_font(font).map(|name| (name, Setting::Simple)),
+                Source::Program(program) => builder
+                    .simple_text_font(&face.base_font, &program.bytes, &glyphs)
+                    .map(|name| (name, Setting::Simple))
+                    .or_else(|| {
+                        builder
+                            .text_font(&face.base_font, &program.bytes)
+                            .map(|name| (name, Setting::Composite))
+                    }),
+            };
+            let Some((resource, setting)) = found else {
+                return false;
+            };
             if !shaping::draw(
                 builder,
                 &mut written,

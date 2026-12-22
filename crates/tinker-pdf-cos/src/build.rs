@@ -19,9 +19,11 @@ use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::text_string::encode_text_string;
 use crate::write::{rewrite, ObjectSet, StreamData, WriteOptions};
 
+mod cjk;
 mod shown;
 mod text;
 
+pub use cjk::{CjkFont, CjkFontError};
 use text::{text_width, Code, SimpleFont, TextRun};
 
 /// Image data to embed.
@@ -2543,6 +2545,15 @@ pub fn written_number(value: f64) -> f64 {
     } else {
         rounded
     }
+}
+
+/// Each of `glyphs`' code and how far it moves the pen, as `shown` answers for
+/// it: `None` where it answers for one of them nothing.
+fn shown_by(
+    glyphs: &[PlacedGlyph<'_>],
+    shown: impl Fn(&Glyph<'_>) -> Option<(Code, f64)>,
+) -> Option<Vec<(Code, f64)>> {
+    glyphs.iter().map(|placed| shown(&placed.glyph)).collect()
 }
 
 /// Begins a text object that shows a font at a size under a text matrix:
@@ -5756,6 +5767,9 @@ pub struct DocumentBuilder {
     /// The simple fonts text is set in ([`DocumentBuilder::simple_text_font`]),
     /// written at `finish` for the same reason.
     simple_fonts: Vec<SimpleFont>,
+    /// The CJK fonts the document names and does not embed
+    /// ([`DocumentBuilder::cjk_font`]).
+    cjk_fonts: Vec<cjk::RegisteredCjk>,
     /// Glyphs drawn by [`DocumentBuilder::glyph_run`], into a content stream
     /// this builder does not own. Merged with every page's own record at
     /// `finish`; see that method for why the record is the document's.
@@ -5863,6 +5877,7 @@ impl DocumentBuilder {
             embedded: Vec::new(),
             cid_fonts: Vec::new(),
             simple_fonts: Vec::new(),
+            cjk_fonts: Vec::new(),
             drawn: BTreeMap::new(),
             silent: BTreeMap::new(),
             shown: BTreeMap::new(),
@@ -6615,7 +6630,7 @@ impl DocumentBuilder {
     /// the first number from the count of those registered that no font has.
     fn text_font_name(&self) -> Vec<u8> {
         let composite = self.cid_fonts.iter().filter(|font| font.text).count();
-        let mut number = composite + self.simple_font_count();
+        let mut number = composite + self.simple_font_count() + self.cjk_fonts.len();
         loop {
             let name = format!("Text.{number}").into_bytes();
             if !holds(&self.resources.fonts, &name) {
@@ -6709,10 +6724,16 @@ impl DocumentBuilder {
     /// reads otherwise*). A simple font text is set in
     /// ([`DocumentBuilder::simple_text_font`]) gives a glyph a code for each
     /// text it stands for, so there it is `text`, and the glyph's own
-    /// character for a `text` of nothing, where the font holds the two.
+    /// character for a `text` of nothing, where the font holds the two. A CJK
+    /// font the document names ([`DocumentBuilder::cjk_font`]) shows a glyph
+    /// by a character's code, so there it is that character: `text`, where
+    /// the font draws it by the glyph, or the glyph's own.
     /// `None`, deciding nothing, for a glyph and text it does not hold, and
     /// for a resource that is none of these fonts of this document.
     pub fn decide_glyph_text(&mut self, font: &[u8], id: u16, text: &str) -> Option<String> {
+        if let Some(cjk) = self.cjk(font) {
+            return cjk.text_of(&Glyph { id, text });
+        }
         if let Some(simple) = self.simple_font(font) {
             let glyph = Glyph { id, text };
             simple.code_of(&glyph)?;
@@ -6751,18 +6772,32 @@ impl DocumentBuilder {
     }
 
     /// How a reader of the finished document reads each of `glyphs`, drawn in
-    /// `font`, a composite font or a simple one text is set in
-    /// ([`DocumentBuilder::simple_text_font`]): the code
+    /// `font`, a composite font, a simple one text is set in
+    /// ([`DocumentBuilder::simple_text_font`]) or a CJK font the document
+    /// names ([`DocumentBuilder::cjk_font`]): the code
     /// [`DocumentBuilder::glyph_run`] shows it by, the text the document's
     /// runs have decided the code gives
     /// ([`DocumentBuilder::decide_glyph_text`]) — empty where none has — and
     /// the width stated for it. What a caller that reads its own content back,
     /// as one that states a line's text where a reader would order it
-    /// otherwise does, reads it with. `None` for a resource that is neither
-    /// font of this document, and for a glyph and text a simple font does not
-    /// hold.
+    /// otherwise does, reads it with. `None` for a resource that is no such
+    /// font of this document, and for a glyph and text a simple or a named
+    /// font has no code for.
     #[must_use]
     pub fn glyph_readings(&self, font: &[u8], glyphs: &[Glyph<'_>]) -> Option<Vec<GlyphReading>> {
+        if let Some(cjk) = self.cjk(font) {
+            return glyphs
+                .iter()
+                .map(|glyph| {
+                    let (code, width) = cjk.shown(glyph)?;
+                    Some(GlyphReading {
+                        code: code.bytes().to_vec(),
+                        text: cjk.text_of(glyph)?,
+                        width,
+                    })
+                })
+                .collect();
+        }
         if let Some(simple) = self.simple_font(font) {
             return glyphs
                 .iter()
@@ -6859,16 +6894,18 @@ impl DocumentBuilder {
     /// be extracted is exactly the half-answer this builder exists to make
     /// impossible.
     ///
-    /// `font` is a composite font, or a simple one text is set in, which draws
-    /// the glyphs [`DocumentBuilder::simple_text_font`] gave it by. In either
-    /// font text calls share the codes that follow each other are one string,
-    /// and the pen is corrected only where it is a twentieth of a thousandth
-    /// of an em or more from where the next glyph goes.
+    /// `font` is a composite font; a simple one text is set in, which draws
+    /// the glyphs [`DocumentBuilder::simple_text_font`] gave it by; or a CJK
+    /// font the document names, whose glyphs are CIDs
+    /// ([`DocumentBuilder::cjk_font`]). In any font text calls share the codes
+    /// that follow each other are one string, and the pen is corrected only
+    /// where it is a twentieth of a thousandth of an em or more from where the
+    /// next glyph goes.
     ///
-    /// Returns false, having written nothing, when `font` is neither, when a
-    /// simple font does not hold a glyph with its text, when there are no
-    /// glyphs, or when the size, the matrix or a placement is not a number a
-    /// content stream can carry.
+    /// Returns false, having written nothing, when `font` is none of these,
+    /// when a simple or a named font has no code for a glyph with its text,
+    /// when there are no glyphs, or when the size, the matrix or a placement
+    /// is not a number a content stream can carry.
     pub fn glyph_run(
         &mut self,
         out: &mut Vec<u8>,
@@ -6930,18 +6967,20 @@ impl DocumentBuilder {
                 .iter()
                 .all(|placed| (placed.x * 20_000.0 / size).is_finite())
         };
-        if let Some(simple) = self.simple_font(font) {
-            let codes: Option<Vec<(Code, f64)>> = glyphs
-                .iter()
-                .map(|placed| simple.shown(&placed.glyph))
-                .collect();
-            return match codes.filter(|_| correctable()) {
-                Some(codes) => {
-                    write(&codes, out);
-                    true
-                }
-                None => false,
+        // The fonts whose codes say what each glyph is drawn for.
+        let by_text = if let Some(simple) = self.simple_font(font) {
+            Some(shown_by(glyphs, |glyph| simple.shown(glyph)))
+        } else {
+            self.cjk(font)
+                .map(|cjk| shown_by(glyphs, |glyph| cjk.shown(glyph)))
+        };
+        if let Some(codes) = by_text {
+            let Some(codes) = codes.filter(|_| correctable()) else {
+                return false;
             };
+            self.record_cjk(font, glyphs);
+            write(&codes, out);
+            return true;
         }
         let Some(codes) = self.composite.get(font).cloned() else {
             return false;
@@ -8429,8 +8468,14 @@ impl DocumentBuilder {
     }
 
     /// A font descriptor (9.8.1 Table 120) stating `figures`, its program the
-    /// stream `file` names under the key 9.9 Table 126 gives it.
-    fn font_descriptor(&self, base_font: &[u8], figures: &Figures, file: (&[u8], ObjRef)) -> Dict {
+    /// stream `file` names under the key 9.9 Table 126 gives it, where the
+    /// document embeds one.
+    fn font_descriptor(
+        &self,
+        base_font: &[u8],
+        figures: &Figures,
+        file: Option<(&[u8], ObjRef)>,
+    ) -> Dict {
         let mut descriptor = Dict::new();
         descriptor.insert(
             Name::TYPE,
@@ -8457,7 +8502,9 @@ impl DocumentBuilder {
         ] {
             descriptor.insert(self.names.intern(key), Object::Int(value));
         }
-        descriptor.insert(self.names.intern(file.0), Object::Ref(file.1));
+        if let Some((key, file)) = file {
+            descriptor.insert(self.names.intern(key), Object::Ref(file));
+        }
         descriptor
     }
 
@@ -8560,7 +8607,7 @@ impl DocumentBuilder {
         let descriptor = self.font_descriptor(
             base_font,
             &Figures::assumed(NONSYMBOLIC),
-            (entry.0, font.file_ref),
+            Some((entry.0, font.file_ref)),
         );
         self.objects
             .insert(font.descriptor_ref.num, Object::Dict(descriptor));
@@ -8679,7 +8726,7 @@ impl DocumentBuilder {
         } else {
             Figures::assumed(SYMBOLIC)
         };
-        let descriptor = self.font_descriptor(base_font, &figures, (entry.0, font.file_ref));
+        let descriptor = self.font_descriptor(base_font, &figures, Some((entry.0, font.file_ref)));
         self.objects
             .insert(font.descriptor_ref.num, Object::Dict(descriptor));
 
@@ -10127,6 +10174,7 @@ impl DocumentBuilder {
         self.write_embedded_fonts(&used);
         self.write_cid_fonts(&drawn);
         self.write_simple_fonts();
+        self.write_cjk_fonts();
         self.write_colour_fonts();
 
         // 14.7.4.4: the `/ParentTree` entry for each page, and the elements

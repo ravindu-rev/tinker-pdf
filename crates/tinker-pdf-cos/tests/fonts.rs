@@ -1013,6 +1013,76 @@ fn a_composite_fonts_code_its_to_unicode_leaves_out_reads_as_nothing() {
     }
 }
 
+/// **A composite font with no `/ToUnicode` reads through its character
+/// collection** (9.10.2's second method): each code is a CID, and the CID the
+/// character the registry's own CMaps reach it from, whatever the font's
+/// codes are — Shift JIS, the CID itself, or a CMap of the document's. The
+/// collection is the descendant's, so one the registry publishes nothing of
+/// says nothing, and a `/ToUnicode` that is a CMap is the producer's own word
+/// and is read before it, for a code it leaves out too. What the collection
+/// says is the document's own statement of the text.
+#[test]
+fn a_composite_font_reads_through_its_character_collection() {
+    let type0 = |encoding: &str, descendant: u32, more: &str| {
+        format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /Fixture /Encoding {encoding} \
+             /DescendantFonts [{descendant} 0 R] {more} >>"
+        )
+        .into_bytes()
+    };
+    let descendant = |ordering: &str| {
+        format!(
+            "<< /Type /Font /Subtype /CIDFontType0 /BaseFont /Fixture /CIDSystemInfo \
+             << /Registry (Adobe) /Ordering ({ordering}) /Supplement 2 >> >>"
+        )
+        .into_bytes()
+    };
+    let doc = document(&[
+        descendant("Japan1"),
+        descendant("Nobody"),
+        stream(
+            b"1 begincodespacerange <00> <FF> endcodespacerange\n\
+              1 begincidchar <05> 1200 endcidchar",
+        ),
+        stream(
+            b"1 begincodespacerange <0000> <FFFF> endcodespacerange\n\
+              1 beginbfchar <04B0> <0061> endbfchar",
+        ),
+        type0("/90ms-RKSJ-H", 3, ""),
+        type0("/Identity-H", 3, ""),
+        type0("5 0 R", 3, ""),
+        type0("/Identity-H", 4, ""),
+        type0("/Identity-H", 3, "/ToUnicode 6 0 R"),
+    ]);
+    let read = |font: u32, codes: &[u8]| -> Vec<String> {
+        font_at(&doc, font)
+            .decode(codes)
+            .into_iter()
+            .map(|code| code.text)
+            .collect()
+    };
+    // \u{4E00} is CID 1200 of Japan1, and the A its CID 34 or, half an em
+    // wide, 264, which the Shift JIS CMap has.
+    assert_eq!(read(7, b"\x88\xEAA"), ["\u{4E00}", "A"]);
+    assert_eq!(read(8, &[0x04, 0xB0, 0x00, 0x22]), ["\u{4E00}", "A"]);
+    assert_eq!(read(9, &[0x05]), ["\u{4E00}"]);
+    assert_eq!(
+        read(10, &[0x04, 0xB0, 0x00, 0x22]),
+        ["", "\""],
+        "no such collection: the byte's reading, below 256"
+    );
+    assert_eq!(read(11, &[0x04, 0xB0, 0x00, 0x22]), ["a", ""]);
+
+    let stated = |font: u32, codes: [u32; 2]| {
+        let font = font_at(&doc, font);
+        codes.map(|code| font.stated_text(code))
+    };
+    let said = |text: &str| Some(text.to_owned());
+    assert_eq!(stated(8, [0x04B0, 0x22]), [said("\u{4E00}"), said("A")]);
+    assert_eq!(stated(10, [0x04B0, 0x22]), [None, None]);
+    assert_eq!(stated(11, [0x04B0, 0x22]), [said("a"), None]);
+}
+
 /// Every shape of `/UseCMap` a hostile file can write. None may panic
 /// (ruling 1), and none may leave the font unusable.
 #[test]
@@ -1247,8 +1317,10 @@ fn a_composite_fonts_character_collection_is_read() {
 /// **A font states the text of a code where an entry of the document says
 /// it**: its `/ToUnicode`, or, of a simple font, a name of `/Differences`, a
 /// base encoding it names, or, where it is not symbolic, the standard
-/// encoding that then holds. A symbolic font's other codes and a composite
-/// font's read as text by last resort alone, which is not stated.
+/// encoding that then holds. A symbolic font's other codes read as text by
+/// last resort alone, which is not stated, and so do those of a composite font
+/// with no `/ToUnicode` and no published collection; a code a composite font's
+/// `/ToUnicode` leaves out is no text at all.
 #[test]
 fn a_reading_of_last_resort_is_not_the_text_a_font_states() {
     // Object 4 is a symbolic font's descriptor, and 5 a `/ToUnicode` that
@@ -1300,12 +1372,18 @@ fn a_reading_of_last_resort_is_not_the_text_a_font_states() {
         [stated("Za"), last_resort("B"), last_resort("C")],
         "an empty text is none"
     );
+    let composite = |rest: &str| {
+        read(&format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /F /Encoding /Identity-H {rest} >>"
+        ))
+    };
     assert_eq!(
-        read(
-            "<< /Type /Font /Subtype /Type0 /BaseFont /F /Encoding /Identity-H \
-             /ToUnicode 5 0 R >>"
-        ),
-        [stated("Za"), last_resort("B"), last_resort("C")]
+        composite("/ToUnicode 5 0 R"),
+        [stated("Za"), nothing(), nothing()]
+    );
+    assert_eq!(
+        composite(""),
+        [last_resort("A"), last_resort("B"), last_resort("C")]
     );
 }
 

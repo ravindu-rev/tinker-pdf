@@ -101,9 +101,9 @@ pub use bmp_embed::bmp_image;
 pub use build::{
     is_language_tag, is_standard_namespace, is_standard_structure_type, jpeg_complemented,
     jpeg_shape, subset_tag, ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal,
-    BlendMode, CalculatorOp, CieSpace, ColourGlyph, CompressedImage, DeviceNAttributes,
-    DeviceSpace, DocumentBuilder, EmbeddedWhole, ExtGState, FileRelationship, FormXObject,
-    Function, Glyph, GlyphReading, ImageColorSpace, ImageData, ImageFilter, LayerId,
+    BlendMode, CalculatorOp, CieSpace, CjkFont, CjkFontError, ColourGlyph, CompressedImage,
+    DeviceNAttributes, DeviceSpace, DocumentBuilder, EmbeddedWhole, ExtGState, FileRelationship,
+    FormXObject, Function, Glyph, GlyphReading, ImageColorSpace, ImageData, ImageFilter, LayerId,
     LayoutWritingMode, MaskKind, NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry,
     PageBuilder, PieceText, PlacedGlyph, Shading, ShadingPattern, SoftMask, StateMask,
     StatedGlyphs, SubsetRefusal, TableAttributes, TableScope, Tag, Target, TextPiece,

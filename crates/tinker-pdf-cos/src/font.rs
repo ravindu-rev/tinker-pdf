@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use tinker_pdf_font::cmap::{CMap, CodespaceRange};
+use tinker_pdf_font::cmap::{collection_character, CMap, CodespaceRange};
 use tinker_pdf_font::{
     base_char, base_glyph_name, glyph_name_text, glyph_name_to_char, mac_os_roman_char,
     BaseEncoding, BuiltInEncoding, Standard14,
@@ -694,8 +694,10 @@ impl Font {
     /// gives it, or, for a simple font, the character its encoding gives it —
     /// through `/Differences`, through a base encoding the dictionary names,
     /// or through the standard encoding, which a font that is not symbolic is
-    /// read by where it names none (9.6.5.1, Table 112). `None` where none of
-    /// them gives any.
+    /// read by where it names none (9.6.5.1, Table 112) — or, for a composite
+    /// font with no `/ToUnicode` that reads as a CMap, the character its
+    /// descendant's collection gives the code's CID (9.10.2). `None` where none
+    /// of them gives any.
     ///
     /// Unlike [`Font::text_of`], a reading of last resort is not taken: a
     /// code of a symbolic font — by the descriptor's flag, or one of the
@@ -708,7 +710,9 @@ impl Font {
     pub fn stated_text(&self, code: u32) -> Option<String> {
         self.to_unicode_text(code).or_else(|| {
             if self.kind == FontKind::Type0 {
-                return None;
+                let spoken = self.to_unicode.as_ref().is_some_and(CMap::states_codes);
+                let own = (!spoken).then(|| self.collection_char(code)).flatten();
+                return own.map(String::from);
             }
             // All a name stands for, as [`Font::text_of`] reads it.
             if let Some(name) = self.differences.get(&code) {
@@ -776,6 +780,25 @@ impl Font {
         self.to_unicode.as_ref()?.code_for_unicode(c)
     }
 
+    /// The character a composite font's code stands for in its descendant's
+    /// character collection (9.10.2): the one that reaches the code's CID
+    /// through the collection's CMaps of Unicode codes, the better of two
+    /// where several do. `None` for a simple font, for a collection the
+    /// registry publishes no such CMap of, `Identity` among them, and for a
+    /// CID none of them reaches.
+    fn collection_char(&self, code: u32) -> Option<char> {
+        let collection = self.collection.as_ref()?;
+        let encoding = self.encoding_cmap.as_ref()?;
+        let [character, _] = collection_character(
+            &collection.registry,
+            &collection.ordering,
+            encoding.is_vertical(),
+            encoding.cid(code)?,
+        )?
+        .characters;
+        character
+    }
+
     /// The text a code stands for.
     ///
     /// `/ToUnicode` wins where it exists, because it is the producer's own
@@ -789,8 +812,11 @@ impl Font {
     /// however low it is: the later glyphs of a cluster a writer states once
     /// are such codes, and code 0x41 among them is the glyph at 65 and not an
     /// `A`. Where the font has no `/ToUnicode` that read as a CMap, a code
-    /// below 256 reads as the byte StandardEncoding gives it, 9.10.2's
-    /// character of a processor's own choosing.
+    /// reads as the character its CID stands for in the descendant's
+    /// character collection, where that is one the registry's CMaps say it of
+    /// (9.10.2's second method); and otherwise a code below 256 reads as the
+    /// byte StandardEncoding gives it, a character of a processor's own
+    /// choosing.
     #[must_use]
     pub fn text_of(&self, code: u32) -> String {
         if let Some(cmap) = &self.to_unicode {
@@ -802,6 +828,9 @@ impl Font {
             if self.kind == FontKind::Type0 && cmap.states_codes() {
                 return String::new();
             }
+        }
+        if let Some(c) = self.collection_char(code) {
+            return String::from(c);
         }
         // The whole of what the name stands for, which for a pointed Hebrew
         // letter's or an Arabic ligature's is more than one character.

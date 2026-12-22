@@ -1909,12 +1909,13 @@ character it stands for where a face the build carries draws that character or
 its script is reported: read as the code itself, the face would draw another
 character's glyph, Liberation's `A` for an Arabic letter a `/Differences`
 names at code 65 (`substitute_glyph_by_cmap`). The lookup is asked with the
-character the code stands for, `/ToUnicode`'s or the encoding's, and the
-font's character collection. It draws a glyph at a time at the producer's
-position, so the character is its own run: a `Common` or `Inherited` character
-asks the Latin face and then the symbol faces. Where a face the build carries
-covers the character, a script the reading path draws unshaped is drawn from
-that face, its outline over the em; a script it reports
+character the code stands for — `/ToUnicode`'s, the encoding's, or the one a
+composite font's collection gives its CID (9.10.2) — and the font's character
+collection. It draws a glyph at a time at the producer's position, so the
+character is its own run: a `Common` or `Inherited` character asks the Latin
+face and then the symbol faces. Where a face the build carries covers the
+character, a script the reading path draws unshaped is drawn from that face,
+its outline over the em; a script it reports
 ([design/fallback-faces.md](../design/fallback-faces.md), "The reading path,
 drawn and reported") is not drawn from it, the glyph is the font's `.notdef`
 as an unreached glyph's is, and the page reports

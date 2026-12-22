@@ -22,8 +22,8 @@ use epub_support::typeface::{Face, Kern, Ligature};
 use tinker_pdf::shaping::{write_run, Run};
 use tinker_pdf::typeset::{BaseDirection, SetText, TextFont, TextFontError, TextStyle};
 use tinker_pdf::{
-    ArchivalLevel, ArchivalPart, ArchivalProfile, Document, DocumentBuilder, FontCoordinate,
-    FontInstance, FontKind, RenderOptions, TextOptions,
+    ArchivalLevel, ArchivalPart, ArchivalProfile, CharacterCollection, CjkFont, Document,
+    DocumentBuilder, FontCoordinate, FontInstance, FontKind, RenderOptions, TextOptions,
 };
 use tinker_pdf_cos::DeviceSpace;
 use tinker_pdf_font::Sfnt;
@@ -839,4 +839,201 @@ fn collection_of(faces: &[Vec<u8>]) -> Vec<u8> {
     }
     out.extend_from_slice(&body);
     out
+}
+
+/// The CJK font `name`, of the collection `ordering` at `supplement`.
+fn named(name: &str, ordering: &str, supplement: u32) -> TextFont {
+    let collection = CharacterCollection {
+        registry: "Adobe".to_owned(),
+        ordering: ordering.to_owned(),
+        supplement: Some(supplement),
+    };
+    TextFont::cjk(CjkFont::new(name, &collection).expect("a collection"))
+}
+
+/// Text in each of the languages the predefined CMaps are for, with the font
+/// it is set in: the first article of the Universal Declaration of Human
+/// Rights, in Japanese, Chinese and Korean.
+const CJK: [(&str, &str, u32, &[&str]); 4] = [
+    (
+        "Mincho",
+        "Japan1",
+        2,
+        &[
+            "すべての人間は、生まれながらにして自由であり、かつ、",
+            "尊厳と権利とについて平等である。",
+            "（第1条）「人権」＝ﾋｭｰﾏﾝ ﾗｲﾂ, Human Rights 1948",
+        ],
+    ),
+    (
+        "Song",
+        "GB1",
+        4,
+        &[
+            "人人生而自由，在尊严和权利上一律平等。",
+            "他们赋有理性和良心，并应以兄弟关系的精神相对待。",
+            "《世界人权宣言》第1条, 1948年12月10日",
+        ],
+    ),
+    (
+        "Ming",
+        "CNS1",
+        3,
+        &[
+            "人人生而自由，在尊嚴和權利上一律平等。",
+            "他們賦有理性和良心，並應以兄弟關係的精神相對待。",
+            "《世界人權宣言》第1條, 1948年12月10日",
+        ],
+    ),
+    (
+        "Batang",
+        "Korea1",
+        1,
+        &[
+            "모든 인간은 태어날 때부터 자유로우며",
+            "그 존엄과 권리에 있어 동등하다.",
+            "세계 인권 선언 제1조, 1948년 (人權)",
+        ],
+    ),
+];
+
+/// The one font `doc` has: its dictionary, for the keys a reader finds its
+/// text by.
+fn only_font(doc: &Document) -> tinker_pdf_cos::object::Dict {
+    let fonts = doc.fonts();
+    let [font] = &fonts[..] else {
+        panic!("one font: {fonts:?}");
+    };
+    let font = doc
+        .cos()
+        .get(font.reference.expect("an object"))
+        .expect("the font");
+    font.as_dict().cloned().expect("a dictionary")
+}
+
+/// **CJK text in a font the document names and does not embed** (9.7.5.2):
+/// Japanese, Chinese and Korean are set through the predefined CMap of UTF-16
+/// codes over the font's character collection, and read as typed though the
+/// document says nothing of what its codes read as: a reader finds each
+/// code's CID in the CMap, and the CID's character in the collection.
+#[test]
+fn cjk_with_a_predefined_cmap() {
+    for (name, ordering, supplement, lines) in CJK {
+        let font = named(name, ordering, supplement);
+        let doc = authored(name, set_lines(&font, lines));
+        assert_eq!(line_of(&doc, 0), lines.join("\n"), "{name}");
+        assert_eq!(kinds_of(&doc), [FontKind::Type0], "{name}");
+        assert!(doc.fonts()[0].program.is_none(), "{name}: nothing embedded");
+        let cos = doc.cos();
+        let dict = only_font(&doc);
+        let cmap = cos.resolve_key(&dict, cos.intern(b"Encoding"));
+        let cmap = cmap.as_name().and_then(|cmap| cos.name_bytes(cmap));
+        assert!(
+            cmap.as_deref()
+                .is_some_and(|cmap| cmap.ends_with(b"-UTF16-H")),
+            "{name}: {cmap:?}"
+        );
+        let stated = cos.resolve_key(&dict, cos.intern(b"ToUnicode"));
+        assert!(stated.is_null(), "{name}: no more is said than has to be");
+        let text = doc.page(0).expect("a page").text();
+        for line in lines {
+            assert_eq!(text.search(line).len(), 1, "{line} is found");
+        }
+    }
+}
+
+/// **What the collection reads otherwise the font says itself**: a character
+/// that shares its glyph with another, one the font has no glyph for, and an
+/// ideograph past U+FFFF, whose code is a surrogate pair. A bracket in a
+/// right-to-left paragraph is drawn as the other of its pair, and a letter
+/// and its mark as the letter they make, and each reads as typed.
+#[test]
+fn cjk_text_reads_as_typed_whatever_glyph_draws_it() {
+    let font = named("Mincho", "Japan1", 4);
+    for (line, missing) in [
+        ("一\u{A0}二", vec![]),
+        ("⼀と一は別の字", vec![]),
+        ("𠮟る", vec![]),
+        ("5 ₽ です", vec!['₽']),
+        ("か\u{3099}き\u{3099}", vec![]),
+        ("葛\u{E0100}城", vec![]),
+    ] {
+        let style = TextStyle::new(&font, 12.0);
+        let mut builder = DocumentBuilder::new();
+        let mut page = builder.begin_page(300.0, 60.0);
+        let set = builder
+            .set_text(&mut page, &style, 20.0, 20.0, line)
+            .expect("the line is drawn");
+        assert_eq!(set.missing(), missing, "{line:?}");
+        builder.push_page(page);
+        let doc = authored(line, builder.finish());
+        assert_eq!(line_of(&doc, 0), line);
+    }
+
+    let hebrew = Arc::new(liberation("LiberationSans-Regular.ttf"));
+    let hebrew = TextFont::new(hebrew.to_vec()).expect("a face");
+    let style = TextStyle::new(&font, 12.0)
+        .or(&hebrew)
+        .with_direction(BaseDirection::RightToLeft);
+    let line = "שלום (日本) שלום";
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(300.0, 60.0);
+    let set = builder
+        .set_text(&mut page, &style, 20.0, 20.0, line)
+        .expect("the line is drawn");
+    assert!(set.missing().is_empty(), "{:?}", set.missing());
+    builder.push_page(page);
+    let doc = authored("brackets in Hebrew", builder.finish());
+    assert_eq!(line_of(&doc, 0), line);
+}
+
+/// **A line in a named font is as wide as its collection says**: an em an
+/// ideograph, half of one a half-width letter, and a Latin letter what the
+/// standard faces are drawn with; and beside a face the document embeds, each
+/// character is set in the first font that has it.
+#[test]
+fn a_named_font_measures_and_is_mixed_with_an_embedded_one() {
+    let font = named("Gothic", "Japan1", 4);
+    let style = TextStyle::new(&font, 10.0);
+    let width = |style: &TextStyle, text: &str| (style.line(text).width() * 100.0).round() / 100.0;
+    assert_eq!(width(&style, "日本語"), 30.0);
+    assert_eq!(width(&style, "ｶﾅ"), 10.0);
+    assert_eq!(width(&style, "AV"), 13.34);
+    let line = style.line("日本語");
+    assert!((line.ascent() - 8.8).abs() < 1e-9 && (line.descent() - 1.2).abs() < 1e-9);
+
+    let latin = TextFont::new(liberation("LiberationSans-Regular.ttf")).expect("a face");
+    let style = TextStyle::new(&latin, 10.0).or(&font);
+    let text = "Page 5: 日本語 and more";
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(300.0, 60.0);
+    builder
+        .set_text(&mut page, &style, 20.0, 20.0, text)
+        .expect("the line is drawn");
+    builder.push_page(page);
+    let doc = authored("two fonts", builder.finish());
+    assert_eq!(line_of(&doc, 0), text);
+    let mut kinds = kinds_of(&doc);
+    kinds.sort_unstable_by_key(|kind| format!("{kind:?}"));
+    assert_eq!(kinds, [FontKind::TrueType, FontKind::Type0]);
+}
+
+/// An archival document embeds every font, so a line in a named one is not
+/// drawn, and the refusal says why.
+#[test]
+fn an_archival_document_sets_nothing_in_a_named_font() {
+    let mut builder = DocumentBuilder::archival(ArchivalProfile {
+        part: ArchivalPart::Two,
+        level: Some(ArchivalLevel::B),
+        destination_profile: pdfa_support::srgb_like(),
+        destination_space: DeviceSpace::Rgb,
+        output_condition: "Custom".to_owned(),
+        language: None,
+    });
+    let mut page = builder.begin_page(200.0, 60.0);
+    let style = TextStyle::new(&named("Mincho", "Japan1", 4), 12.0);
+    assert!(builder
+        .set_text(&mut page, &style, 20.0, 20.0, "日本")
+        .is_none());
+    assert_eq!(builder.refusals().len(), 1, "{:?}", builder.refusals());
 }

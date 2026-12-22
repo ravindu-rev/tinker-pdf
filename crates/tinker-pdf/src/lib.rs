@@ -325,9 +325,9 @@ pub use tinker_pdf_cos::{
     MultipleMasterInstance, OutlineItem, Script, ScriptSummary, Trapped, Warning, WarningKind,
 };
 pub use tinker_pdf_cos::{
-    BlendMode, CieSpace, ColourGlyph, DeviceSpace, ExtGState, FormXObject, Function, Glyph,
-    GlyphReading, MaskKind, PieceText, PlacedGlyph, Shading, ShadingPattern, StateMask,
-    StatedGlyphs, TextPiece, TilingPattern, TilingType, TransparencyGroup,
+    BlendMode, CieSpace, CjkFont, CjkFontError, ColourGlyph, DeviceSpace, ExtGState, FormXObject,
+    Function, Glyph, GlyphReading, MaskKind, PieceText, PlacedGlyph, Shading, ShadingPattern,
+    StateMask, StatedGlyphs, TextPiece, TilingPattern, TilingType, TransparencyGroup,
 };
 /// Streaming open: where a document's bytes come from when they are not all
 /// in hand (`docs/design/streaming-open.md`).

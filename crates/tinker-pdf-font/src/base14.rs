@@ -608,16 +608,23 @@ impl Standard14 {
     /// is the published one rather than an approximation.
     #[must_use]
     pub fn advance(self, c: char) -> (u16, bool) {
-        match self {
-            Standard14::Courier => return (COURIER_ADVANCE, true),
-            Standard14::Symbol | Standard14::ZapfDingbats => {
-                return (SYMBOLIC_DEFAULT, false);
-            }
-            _ => {}
+        self.advance_of(c).unwrap_or_else(|| {
+            // A space-like or unknown character: the face's own space advance
+            // is the least wrong constant available.
+            let space = self.table().and_then(|table| table.first().copied());
+            (space.unwrap_or(SYMBOLIC_DEFAULT), false)
+        })
+    }
+
+    /// [`Standard14::advance`], and `None` where the face's metrics have
+    /// neither the character nor the letter it is built on: a caller with a
+    /// better guess than the space's advance makes it.
+    #[must_use]
+    pub fn advance_of(self, c: char) -> Option<(u16, bool)> {
+        if self == Standard14::Courier {
+            return Some((COURIER_ADVANCE, true));
         }
-        let Some(table) = self.table() else {
-            return (SYMBOLIC_DEFAULT, false);
-        };
+        let table = self.table()?;
 
         let index = |ch: char| -> Option<usize> {
             let code = u32::from(ch);
@@ -625,21 +632,15 @@ impl Standard14 {
         };
 
         if let Some(w) = index(c).and_then(|i| table.get(i).copied()) {
-            return (w, true);
+            return Some((w, true));
         }
 
         // Above ASCII, approximate from the base letter: an accented glyph
         // carries its base's advance in these faces.
-        if let Some(base) = base_letter(c) {
-            if let Some(w) = index(base).and_then(|i| table.get(i).copied()) {
-                return (w, false);
-            }
-        }
-
-        // A space-like or unknown character: the face's own space advance is
-        // the least wrong constant available.
-        let space = table.first().copied().unwrap_or(SYMBOLIC_DEFAULT);
-        (space, false)
+        let w = base_letter(c)
+            .and_then(index)
+            .and_then(|i| table.get(i).copied())?;
+        Some((w, false))
     }
 }
 

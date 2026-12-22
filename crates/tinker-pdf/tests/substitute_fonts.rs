@@ -1609,13 +1609,19 @@ fn a_glyph_the_substitute_lacks_is_drawn_from_its_scripts_face() {
 }
 
 /// The box, in pixels on a 1x render of a page `height` points tall, the
-/// glyph of `c` in FT-01's Simplified Chinese face fills at `size` points
-/// from `origin`: its CFF outline's points' extent.
-#[cfg(feature = "bundled-fonts")]
-fn han_box(c: char, size: f64, origin: (f64, f64), height: f64) -> [f64; 4] {
-    use tinker_pdf_font::bundled::{cjk_face, Region};
+/// glyph of `c` in FT-01's face for `region` fills at `size` points from
+/// `origin`: its CFF outline's points' extent.
+#[cfg(feature = "cjk-fonts")]
+fn han_box(
+    region: tinker_pdf_font::bundled::Region,
+    c: char,
+    size: f64,
+    origin: (f64, f64),
+    height: f64,
+) -> [f64; 4] {
+    use tinker_pdf_font::bundled::cjk_face;
     use tinker_pdf_font::{Cff, Segment, Sfnt};
-    let program = cjk_face(Region::SimplifiedChinese).expect("the region's face");
+    let program = cjk_face(region).expect("the region's face");
     let sfnt = Sfnt::parse(&program).expect("the face reads");
     let glyph = sfnt
         .glyph_for_char(c)
@@ -1658,6 +1664,23 @@ fn han_box(c: char, size: f64, origin: (f64, f64), height: f64) -> [f64; 4] {
     extent
 }
 
+/// Whether what `bitmap` inks is in the box `want` and fills most of it, and
+/// the two boxes.
+#[cfg(feature = "cjk-fonts")]
+fn fills(bitmap: &tinker_pdf::Bitmap, want: [f64; 4]) -> (bool, String) {
+    let drawn = ink_box(bitmap, 0, bitmap.width as usize).expect("the page inks");
+    let inside = drawn[0] as f64 >= want[0] - 1.0
+        && drawn[1] as f64 >= want[1] - 1.0
+        && drawn[2] as f64 <= want[2] + 1.0
+        && drawn[3] as f64 <= want[3] + 1.0;
+    let filling = (drawn[2] - drawn[0] + 1) as f64 >= 0.7 * (want[2] - want[0])
+        && (drawn[3] - drawn[1] + 1) as f64 >= 0.7 * (want[3] - want[1]);
+    (
+        inside && filling,
+        format!("inks {drawn:?}, the face {want:?}"),
+    )
+}
+
 /// **A character the substitute lacks is the lookup's, not its code's**
 /// (`docs/design/fallback-faces.md`, "The two paths"): an unembedded simple
 /// font whose `/Differences` names 日 at code 65, for which the bundled
@@ -1685,18 +1708,10 @@ fn a_character_the_substitute_lacks_is_drawn_from_the_lookups_face() {
         .render(&RenderOptions::default());
     assert!(bitmap.warnings.is_empty(), "{:?}", bitmap.warnings);
     let height = f64::from(bitmap.height);
-    let want = han_box('\u{65E5}', 24.0, (20.0, 40.0), height);
-    let drawn = ink_box(&bitmap, 0, bitmap.width as usize).expect("日 inks");
-    let inside = drawn[0] as f64 >= want[0] - 1.0
-        && drawn[1] as f64 >= want[1] - 1.0
-        && drawn[2] as f64 <= want[2] + 1.0
-        && drawn[3] as f64 <= want[3] + 1.0;
-    let filling = (drawn[2] - drawn[0] + 1) as f64 >= 0.7 * (want[2] - want[0])
-        && (drawn[3] - drawn[1] + 1) as f64 >= 0.7 * (want[3] - want[1]);
-    assert!(
-        inside && filling,
-        "日 is not drawn as Source Han Sans draws it: inks {drawn:?}, the face {want:?}"
-    );
+    let region = tinker_pdf_font::bundled::Region::SimplifiedChinese;
+    let want = han_box(region, '\u{65E5}', 24.0, (20.0, 40.0), height);
+    let (drawn, how) = fills(&bitmap, want);
+    assert!(drawn, "日 is not drawn as Source Han Sans draws it: {how}");
 }
 
 /// **A script the reading path refuses is reported by name**
@@ -1985,6 +2000,11 @@ fn a_substituted_face_draws_a_composite_font_by_character_not_by_cid() {
 /// glyph, which is the price ruling 23 takes. Each draws the face's
 /// `.notdef` and not the decoy at its CID's number. The same Identity font
 /// with a `/ToUnicode` naming `日` draws `日`'s box and reports nothing.
+///
+/// `字` is a character the document says it shows, by its CID's in the
+/// collection (9.10.2), so a build that carries a CJK face reaches it by one
+/// route more: the lookup's, which gives the Japanese face to draw it from
+/// (`docs/design/fallback-faces.md`, "The two paths").
 #[test]
 fn an_unreached_cid_draws_notdef_and_reports() {
     let japan1 = |code: &str| {
@@ -2001,8 +2021,21 @@ fn an_unreached_cid_draws_notdef_and_reports() {
     };
     let identity = "/CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >>";
     let to_unicode = to_unicode_body(&[(0x0001, '\u{65e5}')]);
+    let lacking = japan1("5B57");
+    #[cfg(all(feature = "cjk-fonts", feature = "cmap-predefined"))]
+    {
+        let bitmap = drawn_with(lacking.clone(), fallback_face(true, false));
+        assert!(!reports(&bitmap), "{:?}", bitmap.warnings);
+        let region = tinker_pdf_font::bundled::Region::Japan;
+        let (drawn, how) = fills(
+            &bitmap,
+            han_box(region, '\u{5B57}', CJK_SIZE, (20.0, 20.0), 120.0),
+        );
+        assert!(drawn, "字 is not drawn from the lookup's face: {how}");
+    }
     let unreached = [
-        ("a character the face does not have", japan1("5B57")),
+        #[cfg(not(all(feature = "cjk-fonts", feature = "cmap-predefined")))]
+        ("a character the face does not have", lacking),
         ("a code the CMap maps to no CID", japan1("FFFF")),
         (
             "an Identity font with no /ToUnicode",

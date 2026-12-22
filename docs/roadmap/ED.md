@@ -761,7 +761,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-45.3 | build | A non-embedded CJK font with a predefined CMap, named by registry, ordering and supplement. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/tests/builder_text.rs` (new) | `cjk_with_a_predefined_cmap`: Japanese, Chinese and Korean text extracts as the input through the vendored CMaps and validates strictly. | — |
 | ED-45.4 | build | A text box filled with alignment (left, right, centred, justified) and overflow reported exactly. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/tests/builder_text.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `text_boxes_align_and_report_overflow`: line positions equal the test's for each alignment; overflow is reported exactly when the text exceeds the box; one box's bytes are fingerprinted on every K-07 target; in the default and `bundled-fonts` builds. | K-07 |
 
 ## ED-46 — Drawing helpers

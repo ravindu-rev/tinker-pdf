@@ -94,7 +94,8 @@ call. A `TextFont` is a font read from its file: an OpenType face with `glyf`,
 `CFF ` or `CFF2` outlines, by itself or in a WOFF, WOFF 2.0 or Type 42
 container, one of a collection's faces by its index, a variable face at a
 `FontInstance` (`TextFont::at`); anything else is a `TextFontError` that says
-why. A `TextStyle` is the fonts text is set in, the first choice first, its
+why. It is also a CJK font the document only names (`TextFont::cjk`, below).
+A `TextStyle` is the fonts text is set in, the first choice first, its
 size and its direction, the first strong character's unless one is given.
 `SetText::set_text(&mut page, &style, x, y, text)`, implemented for the
 builder, sets one line with its baseline from `(x, y)` in the page's fill
@@ -136,6 +137,31 @@ given it with the content that names it (`DocumentBuilder::draw_on`). Under an
 `ArchivalProfile` of PDF/A-1, which lets a TrueType font have no
 `/Differences` (ISO 19005-1 6.3.7), the simple font holds what
 `WinAnsiEncoding` has.
+
+A CJK font can be named and left to the reader, which costs a document a few
+hundred bytes whatever it says. `CjkFont::new(name, &CharacterCollection)` is
+one: its name, and the registry, ordering and supplement of the character
+collection its glyphs are numbered in (9.7.3), which is one of the four a
+reader has predefined CMaps of UTF-16 codes over (9.7.5.2) — Adobe's GB1,
+CNS1, Japan1 and Korea1 — at a supplement the collection has; any other is a
+`CjkFontError`. `TextFont::cjk` sets text in it, by itself or among other
+fonts. There is no program to shape a run by, so each character is the glyph
+the CMap gives it (`CjkFont::glyph`, none for a character of a later
+supplement): a letter and its mark the letter they make where the collection
+has it, a bracket in right-to-left text the other of its pair, nothing kerned
+or joined. A line is as wide as the collection says (`CjkFont::advance`): an
+em an ideograph, a half, a third or a quarter of one a glyph the collection
+draws in that, and a Latin letter, whose width a collection leaves to the
+font, what Helvetica draws it with, or Times-Roman under
+`CjkFont::with_serifs`. `DocumentBuilder::cjk_font` writes the font: Type 0
+under the CMap's name, over a CIDFontType0 with no program, those widths in
+its `/W`, so that whatever font a reader draws with is spaced as the line was
+measured. Its codes are the text itself, and a reader finds what they read as
+through the collection (9.10.2): the font says so itself, in `/ToUnicode`,
+only where it draws a character the collection reads otherwise, as a no-break
+space is read as a space and a radical as its ideograph, or has no glyph for.
+An archival document embeds every font, so its builder refuses one
+(`ArchivalRefusal::UnembeddedFont`).
 
 The page reads as typed. A glyph's `/ToUnicode` text, and the span that states
 a character whose glyphs read otherwise, are `tinker_pdf::shaping`'s
@@ -538,7 +564,7 @@ outside any `/AF` sequence, and the call answers `false`
 | What | How it shows | Why | See |
 | --- | --- | --- | --- |
 | Any image encoder but deflate | `Rgb8`/`Gray8` are deflated; JPEG and PNG-IDAT pass through; nothing is encoded to JPEG, CCITT, JBIG2 or JPX | `tinker-pdf-filters` has CCITT G4, JBIG2 generic-region, baseline JPEG and JPEG 2000 encoders, and this builder calls none of them. What is missing is not a coder. It is the decision of *when* a raster is better off lossy, or as a fax coding, than as deflate — and, per codec, the framing: for JBIG2 D.3's embedded-stream assembly, which the filter crate deliberately does not write, for JPEG the `/DCTDecode` XObject's own colour and `/Decode` agreement, and for JPX 7.4.9's rule that the image's own colour stands unless the XObject names a space over it | [filters](filters.md), [ROADMAP](../ROADMAP.md) |
-| Shaped text in a CJK font the document does not embed, and in a text box | `typeset` sets lines, each font embedded | `text` and `glyphs` run neither GSUB nor GPOS; `typeset::SetText` is the shaped call, and these forms of it are a roadmap row | [fonts](fonts.md), [design/shaping.md](../design/shaping.md), [ROADMAP](../ROADMAP.md) ED-45 |
+| Shaped text in a text box | `typeset` sets lines | `text` and `glyphs` run neither GSUB nor GPOS; `typeset::SetText` is the shaped call, and filling a box with it is a roadmap row | [fonts](fonts.md), [design/shaping.md](../design/shaping.md), [ROADMAP](../ROADMAP.md) ED-45 |
 | A `Target::Uri` outside 7-bit ASCII | `link` returns `false` | 12.6.4.7's `/URI` is ASCII; an unwritable target writes nothing rather than a plausible-and-wrong action | [ROADMAP](../ROADMAP.md) ED-47 |
 | Layout on the builder's own methods | none — positions are the caller's | a programmatic layout API is [ROADMAP](../ROADMAP.md) ED-44; [epub](epub.md)'s layout engine is a *consumer* of this API, and `FromHtml` is where a caller reaches it: a constructor in the facade, because ruling 8 keeps the layout engine out of `tinker-pdf-cos` | — |
 | A cascade or layout cap spent | `HtmlError::{StyleRefused, LayoutRefused}` | a book keeps the page as a placeholder; a creation call has no page count to keep, so it is refused by which half refused it | [epub](epub.md) |
@@ -570,13 +596,21 @@ outside any `/AF` sequence, and the call answers `false`
   one over the same embedded program; lines in one font on several pages embed
   it once, cut down; text belongs to the element open on a tagged page; a
   font is read from each of its containers and refused by name; and what
-  cannot be drawn draws nothing. An archival document's Greek is in a
-  composite font under PDF/A-1 and a simple one under PDF/A-2
+  cannot be drawn draws nothing. Japanese, Chinese and Korean set in a font
+  the document only names read as typed with no `/ToUnicode` in it
+  (`cjk_with_a_predefined_cmap`), as do a no-break space, a radical, a
+  character the font has no glyph for and an ideograph past U+FFFF, and such a
+  line measures as its collection says and is mixed with an embedded face's.
+  An archival document's Greek is in a composite font under PDF/A-1 and a
+  simple one under PDF/A-2
   (`archival_text_is_set_in_the_font_its_part_allows`). `build.rs`'s unit tests
   hold `text_font`, `draw_on`, `glyph_readings`, `write_stated` and the
   descriptor's figures, and `build/text.rs`'s the simple font: which code and
   which name each character takes, what is refused whole, the ranges its
-  `/ToUnicode` is written in, and where a run moves its pen.
+  `/ToUnicode` is written in, and where a run moves its pen; `build/cjk.rs`'s
+  hold the named font to its collection: the supplements it can have, which
+  characters each holds, the widths its glyphs are drawn in, and when it says
+  what its codes read as.
 - `crates/tinker-pdf/tests/writer_layers.rs` reads every written layer back
   through `Document::layers()` with its name and default, renders a hidden
   layer unpainted until the editor shows it, renders an element in a hidden

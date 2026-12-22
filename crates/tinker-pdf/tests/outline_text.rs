@@ -825,12 +825,13 @@ fn a_text_that_would_draw_another_glyph_is_left_out() {
 }
 
 /// **A font of a published character collection is left as it is** (FT-35.5):
-/// the collection's map gives its codes their text (9.10.2), which a reader
-/// that finds a `/ToUnicode` need not ask for, so none is written into it and
-/// the outcome says why. The other font of the page is corrected.
+/// the collection gives its codes their text (9.10.2), which a reader that
+/// finds a `/ToUnicode` need not ask for, so none is written into it for the
+/// codes no character of the collection reaches, which are matched, and the
+/// outcome says why. The other font of the page is corrected.
 #[test]
 fn a_font_of_a_published_collection_is_left_as_it_is() {
-    let (mut published, first) = sans("Published", Reaching::Glyphs);
+    let (mut published, first) = sans("Published", Reaching::Mapped);
     published.ordering = "Japan1";
     let (other, second) = sans("Another", Reaching::Glyphs);
     let fonts = [published, other];
@@ -846,12 +847,10 @@ fn a_font_of_a_published_collection_is_left_as_it_is() {
         outcomes.values().collect::<Vec<_>>(),
         [&CorrectionOutcome::OfCollection, &another]
     );
-    let unread = read(&document, &TextOptions::default()).plain_text();
-    let first_line = unread.lines().next().expect("a line");
-    assert_eq!(
-        read(&saved, &TextOptions::default()).plain_text(),
-        format!("{first_line}\nAnother\n")
-    );
+    let page = read(&saved, &TextOptions::default());
+    assert_eq!(page.plain_text(), "Another\n");
+    let unread: Vec<TextWarning> = first.iter().map(|code| unmapped(*code)).collect();
+    assert_eq!(page.warnings, unread);
 }
 
 /// **A font no correction can be written to is named** (FT-35.5): one written

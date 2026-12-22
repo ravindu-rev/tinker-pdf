@@ -14,7 +14,8 @@
 //!   ([`DocumentBuilder::text_font`]), whose two-byte codes are the glyphs'
 //!   own numbers, for everything else.
 //!
-//! The two embed one program between them, cut down to what both draw.
+//! The two embed one program between them, cut down to what both draw. A CJK
+//! font may be named and not embedded instead ([`super::CjkFont`]).
 //!
 //! Which code draws which glyph is decided as a run is drawn and never after,
 //! so a content stream written early is right however much is drawn later. The
@@ -360,27 +361,40 @@ impl SimpleFont {
     }
 }
 
-/// `/ToUnicode` for a simple font's codes (9.10.3): codes in a row that read
-/// as characters in a row in one `bfrange`, and every other code by itself.
+/// `/ToUnicode` for a simple font's codes (9.10.3).
+fn to_unicode(codes: &BTreeMap<u8, SimpleCode>) -> Vec<u8> {
+    let texts = codes
+        .iter()
+        .map(|(code, held)| (Code::one(*code), held.text.as_str()));
+    to_unicode_stream(&[ONE_BYTE_CODES], &unicode_sections(texts))
+}
+
+/// The sections of a `/ToUnicode` CMap that give `codes`, in ascending order,
+/// the text each reads as (9.10.3): codes in a row that read as characters in
+/// a row in one `bfrange`, and every other code by itself.
 ///
 /// A range holds only codes the font gave, so it says of each what a `bfchar`
 /// would, and ends where the last byte of what it maps to would wrap.
-fn to_unicode(codes: &BTreeMap<u8, SimpleCode>) -> Vec<u8> {
+pub(super) fn unicode_sections<'a>(codes: impl Iterator<Item = (Code, &'a str)>) -> Vec<u8> {
     // Each stretch of codes, and the text of its first.
-    let mut stretches: Vec<(u8, u8, Vec<u16>)> = Vec::new();
-    for (code, held) in codes {
-        let units: Vec<u16> = held.text.encode_utf16().collect();
-        if let (Some((first, last, start)), [unit]) = (stretches.last_mut(), &units[..]) {
-            let on = u16::from(code - *first);
-            if last.checked_add(1) == Some(*code)
-                && matches!(start[..], [from] if from.checked_add(on) == Some(*unit)
-                    && from >> 8 == unit >> 8)
-            {
-                *last = *code;
+    let mut stretches: Vec<(Code, Code, Vec<u16>)> = Vec::new();
+    for (code, text) in codes {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        if let Some((first, last, start)) = stretches.last_mut() {
+            let reads_on = |on: u8| match (start.split_last(), units.split_last()) {
+                (Some((from, same)), Some((to, rest))) => {
+                    same == rest
+                        && from.checked_add(u16::from(on)) == Some(*to)
+                        && from >> 8 == to >> 8
+                }
+                _ => false,
+            };
+            if last.on_to(&code) == Some(1) && first.on_to(&code).is_some_and(reads_on) {
+                *last = code;
                 continue;
             }
         }
-        stretches.push((*code, *code, units));
+        stretches.push((code, code, units));
     }
     let hex = |units: &[u16]| {
         units
@@ -388,33 +402,40 @@ fn to_unicode(codes: &BTreeMap<u8, SimpleCode>) -> Vec<u8> {
             .map(|unit| format!("{unit:04X}"))
             .collect::<String>()
     };
+    let code_hex = |code: &Code| {
+        code.bytes()
+            .iter()
+            .map(|byte| format!("{byte:02X}"))
+            .collect::<String>()
+    };
     let mut sections = Vec::new();
     for ranges in [true, false] {
-        let of_kind: Vec<&(u8, u8, Vec<u16>)> = stretches
+        let of_kind: Vec<&(Code, Code, Vec<u16>)> = stretches
             .iter()
-            .filter(|(first, last, _)| (first != last) == ranges)
+            .filter(|(first, last, _)| (first.bytes() != last.bytes()) == ranges)
             .collect();
         let kind = if ranges { "bfrange" } else { "bfchar" };
         for chunk in of_kind.chunks(ENTRIES_PER_SECTION) {
             sections.extend_from_slice(format!("{} begin{kind}\n", chunk.len()).as_bytes());
             for (first, last, units) in chunk {
+                let first = code_hex(first);
                 let line = if ranges {
-                    format!("<{first:02X}> <{last:02X}> <{}>\n", hex(units))
+                    format!("<{first}> <{}> <{}>\n", code_hex(last), hex(units))
                 } else {
-                    format!("<{first:02X}> <{}>\n", hex(units))
+                    format!("<{first}> <{}>\n", hex(units))
                 };
                 sections.extend_from_slice(line.as_bytes());
             }
             sections.extend_from_slice(format!("end{kind}\n").as_bytes());
         }
     }
-    to_unicode_stream(&[ONE_BYTE_CODES], &sections)
+    sections
 }
 
 /// The bytes of a string that show one glyph.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Code {
-    bytes: [u8; 2],
+    bytes: [u8; 4],
     len: u8,
 }
 
@@ -422,21 +443,47 @@ impl Code {
     /// A simple font's.
     fn one(code: u8) -> Code {
         Code {
-            bytes: [code, 0],
+            bytes: [code, 0, 0, 0],
             len: 1,
         }
     }
 
     /// A composite font's, high byte first (9.7.6.2).
     pub(super) fn two(code: u16) -> Code {
+        let [high, low] = code.to_be_bytes();
         Code {
-            bytes: code.to_be_bytes(),
+            bytes: [high, low, 0, 0],
             len: 2,
+        }
+    }
+
+    /// One under a CMap of UTF-16 codes (9.7.5.2 Table 118): `c`'s, a
+    /// surrogate pair for a character past U+FFFF.
+    pub(super) fn utf16(c: char) -> Code {
+        let mut units = [0u16; 2];
+        match *c.encode_utf16(&mut units) {
+            [high, low] => {
+                let ([a, b], [c, d]) = (high.to_be_bytes(), low.to_be_bytes());
+                Code {
+                    bytes: [a, b, c, d],
+                    len: 4,
+                }
+            }
+            [unit, ..] => Code::two(unit),
+            [] => Code::two(0),
         }
     }
 
     pub(super) fn bytes(&self) -> &[u8] {
         self.bytes.get(..usize::from(self.len)).unwrap_or_default()
+    }
+
+    /// How far on `next` is from this code in the range one of 9.7.6.2's
+    /// maps, which only the last byte of a code moves along: `None` where it
+    /// is in none that holds this one.
+    fn on_to(&self, next: &Code) -> Option<u8> {
+        let ((last, same), (next, rest)) = (self.bytes().split_last()?, next.bytes().split_last()?);
+        (same == rest).then(|| next.checked_sub(*last)).flatten()
     }
 }
 
@@ -683,7 +730,7 @@ impl DocumentBuilder {
             };
 
             let figures = Figures::of(&font.program, NONSYMBOLIC);
-            let mut descriptor = self.font_descriptor(&base_font, &figures, (entry.0, file));
+            let mut descriptor = self.font_descriptor(&base_font, &figures, Some((entry.0, file)));
             if let Some(names) = self.char_set(&kind) {
                 descriptor.insert(
                     self.names.intern(b"CharSet"),
