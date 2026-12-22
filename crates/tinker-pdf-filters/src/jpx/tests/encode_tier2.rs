@@ -11,8 +11,12 @@
 use super::tier2::FIGURE_B12;
 use super::writer::Spec;
 use crate::jpx::codestream::parse;
+use crate::jpx::encode::{sequence, Place};
 use crate::jpx::tier2::encoder::{HeaderBits, PacketWriter, Share, TagTreeWriter};
-use crate::jpx::tier2::{build_tile, decode_tiles, layout_for_test, partition_size, Orientation};
+use crate::jpx::tier2::{
+    build_tile, decode_tiles, layout_cost_for_test, layout_for_test, partition_size, positions,
+    Orientation,
+};
 use crate::jpx::{jpx_encode, JpxGrid, JpxOptions, JpxSource};
 
 /// The bits `text` prints, its spaces dropped, packed into whole bytes from
@@ -604,10 +608,92 @@ fn the_written_precincts_are_b_6_and_b_7s_equations() {
     }
 }
 
+/// **The order the encoder writes packets in is the one the reader reads them
+/// in**, for each of Table A.16's five over tiles of several components,
+/// resolutions, precincts and layers, at an origin and off it.
+///
+/// The encoder sorts precincts by where they stand and the reader walks the
+/// reference grid for them (`tier2::packet_order`), so the two were written
+/// apart. The second set of separations is not of powers of two and so not in
+/// the two orders that need them to be (B.12.1.3, B.12.1.4).
+#[test]
+fn the_written_packet_sequence_is_the_one_packet_order_reads() {
+    let mut compared = 0;
+    let mut orders = std::collections::BTreeSet::new();
+    let binary = vec![(8, false, 1, 1), (8, false, 2, 1), (8, false, 4, 2)];
+    let other = vec![(8, false, 1, 1), (8, false, 3, 1), (8, false, 5, 6)];
+    let offsets = [(0, 0, 0, 0), (5, 3, 1, 2), (30, 17, 9, 17)];
+    let partitions = [
+        [0x15, 0x22, 0x43, 0x44],
+        [0x33, 0x33, 0x33, 0x33],
+        [0xFF, 0x4F, 0xF2, 0x55],
+    ];
+    for (components, progressions) in [(&binary, &[0u8, 1, 2, 3, 4][..]), (&other, &[0, 1, 4])] {
+        for (&progression, (xosiz, yosiz, xtosiz, ytosiz)) in progressions
+            .iter()
+            .flat_map(|p| offsets.map(|offset| (p, offset)))
+        {
+            for precincts in partitions {
+                let spec = Spec {
+                    xsiz: 150,
+                    ysiz: 121,
+                    xosiz,
+                    yosiz,
+                    xtsiz: 71,
+                    ytsiz: 52,
+                    xtosiz,
+                    ytosiz,
+                    components: components.clone(),
+                    scod: 1,
+                    precincts: precincts.to_vec(),
+                    progression,
+                    layers: 3,
+                    levels: 3,
+                    ..Spec::default()
+                };
+                let headers = spec.codestream(&[]);
+                let stream = parse(&headers).expect("the headers parse");
+                for t in 0..stream.siz.tiles_x * stream.siz.tiles_y {
+                    let (tile, read) = layout_for_test(&stream, t).expect("it lays out");
+                    let mut places = Vec::new();
+                    for (c, component) in tile.components.iter().enumerate() {
+                        for (r, resolution) in component.resolutions.iter().enumerate() {
+                            places.extend(
+                                (0..resolution.pw * resolution.ph)
+                                    .map(|p| Place::new(&stream.siz, t, (c, r), 3, resolution, p)),
+                            );
+                        }
+                    }
+                    let written: Vec<_> = sequence(stream.cod.progression, 3, &places)
+                        .into_iter()
+                        .map(|(layer, p)| {
+                            let at = &places[p];
+                            (layer, at.resolution, at.component, at.index)
+                        })
+                        .collect();
+                    assert_eq!(written, read, "tile {t} of {spec:?}");
+                    compared += written.len();
+                    if (t, xosiz) == (0, 0) && components == &binary {
+                        orders.insert(written);
+                    }
+                }
+            }
+        }
+    }
+    assert!(compared > 20_000, "only {compared} packets compared");
+    assert_eq!(
+        orders.len(),
+        5 * 3,
+        "each order its own over each partition"
+    );
+}
+
 /// A partition is counted as it is laid out: `partition_size` is what the
 /// geometry charges its budget for every precinct and code-block it builds,
 /// over tiles, subsampled components, precincts named and not, and
-/// code-blocks of every shape, some larger than their precinct.
+/// code-blocks of every shape, some larger than their precinct. And with a
+/// packet for each layer of each precinct and `positions` for the walk, it is
+/// what the reader's whole layout costs in each progression order.
 #[test]
 fn a_partition_is_counted_as_it_is_laid_out() {
     let mut blocks = 0;
@@ -639,10 +725,24 @@ fn a_partition_is_counted_as_it_is_laid_out() {
                 let headers = spec.codestream(&[]);
                 let stream = parse(&headers).expect("the headers parse");
                 for t in 0..stream.siz.tiles_x * stream.siz.tiles_y {
+                    let (precincts, code_blocks) = partition_size(&stream, t);
+                    for progression in 0..=4 {
+                        let headers = Spec {
+                            progression,
+                            layers: 3,
+                            ..spec.clone()
+                        }
+                        .codestream(&[]);
+                        let stream = parse(&headers).expect("the headers parse");
+                        assert_eq!(
+                            layout_cost_for_test(&stream, t),
+                            4 * precincts + code_blocks + positions(&stream, t),
+                            "precincts {k}, order {progression}, ({xosiz}, {yosiz}), tile {t}"
+                        );
+                    }
                     const BUDGET: u64 = 1 << 20;
                     let mut budget = BUDGET;
                     build_tile(&stream, t, t as u16, &mut budget).expect("the tile lays out");
-                    let (precincts, code_blocks) = partition_size(&stream, t);
                     assert_eq!(
                         precincts + code_blocks,
                         BUDGET - budget,

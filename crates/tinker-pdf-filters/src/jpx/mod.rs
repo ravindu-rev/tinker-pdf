@@ -95,7 +95,8 @@ pub(crate) mod tier2;
 pub(crate) mod wavelet;
 
 pub use encode::{
-    jpx_encode, JpxCoding, JpxEncodeError, JpxGrid, JpxOptions, JpxSource, JpxStep, JpxSteps,
+    jpx_encode, JpxCoding, JpxEncodeError, JpxGrid, JpxOptions, JpxProgression, JpxSource, JpxStep,
+    JpxSteps,
 };
 
 use crate::{Capability, FilterError, Limits, Warning};

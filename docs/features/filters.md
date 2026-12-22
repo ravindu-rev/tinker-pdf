@@ -817,7 +817,8 @@ index order, and `subsampling` gives each component its separation: such a
 component is coded from the raster's samples at its own grid points (B.2),
 with no filter, and the factors are the caller's to name, as `jpeg_encode`'s
 are. `precincts` divides each resolution into precincts, one packet each, in
-the decoder's own B.5 to B.7 geometry. The design lists what is never written,
+the decoder's own B.5 to B.7 geometry, and `progression` names which of Table
+A.16's five orders the packets go in. The design lists what is never written,
 with the reasons.
 
 **Quality layers have byte budgets.** `layers` names, for each layer but the
@@ -1432,6 +1433,9 @@ wants the reason to survive it.
   layer does; and every refusal fires by its own name with its own figures.
   `src/jpx/tests/encode_tier1.rs` recomputes each code-block's hull from the
   codestream and holds every layer's cut to a point of it and to one slope.
+  One image decodes to the same samples in all five progression orders, whose
+  sequence the encoder sorts and the decoder walks, the two compared packet
+  for packet.
 - `crates/tinker-pdf-filters/tests/jpx_reference.rs` — the JPX decoder
   against committed reference decodes: codestreams made with `opj_compress`
   from this repository's own images, lossy references decoded once by

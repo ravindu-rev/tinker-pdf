@@ -16,7 +16,7 @@ use std::collections::BTreeSet;
 use bound::Bound;
 use tinker_pdf_filters::{
     jpx_decode, jpx_decode_attributed, jpx_encode, JpxCoding, JpxEncodeError, JpxGrid, JpxImage,
-    JpxOptions, JpxRefusal, JpxSource, JpxStep, JpxSteps, Limits,
+    JpxOptions, JpxProgression, JpxRefusal, JpxSource, JpxStep, JpxSteps, Limits,
 };
 
 // --- images ---------------------------------------------------------------
@@ -1258,6 +1258,98 @@ fn a_layers_budget_may_hold_nothing_or_everything() {
     );
 }
 
+// --- progression orders ----------------------------------------------------
+
+const PROGRESSIONS: [JpxProgression; 5] = [
+    JpxProgression::Lrcp,
+    JpxProgression::Rlcp,
+    JpxProgression::Rpcl,
+    JpxProgression::Pcrl,
+    JpxProgression::Cprl,
+];
+
+/// **One image decodes to the same samples in each of the five progression
+/// orders** (Table A.16), exactly when it is reversible: three components, two
+/// of them subsampled, over tiles, precincts and layers off the grid's origin,
+/// so that every one of the four axes an order nests has something in it.
+///
+/// The packets are the same packets, so the five codestreams are one length and
+/// no two of them the same bytes.
+#[test]
+fn every_progression_order_decodes_alike() {
+    let mut seed = 0x5052_4F47_5245_5353;
+    let picture = Picture::generated(&mut seed, (93, 77), 3, 8, false);
+    for coding in [
+        JpxCoding::Reversible,
+        JpxCoding::Irreversible(expounded(9, 2)),
+    ] {
+        let mut written: Vec<Vec<u8>> = Vec::new();
+        let mut samples: Option<Vec<u8>> = None;
+        for (value, progression) in (0u8..).zip(PROGRESSIONS) {
+            let options = JpxOptions {
+                coding: coding.clone(),
+                levels: 2,
+                code_block: (3, 3),
+                precincts: vec![(3, 2), (3, 4), (5, 4)],
+                progression,
+                layers: vec![4000, 9000],
+                grid: JpxGrid {
+                    image_offset: (11, 6),
+                    tile_size: Some((50, 45)),
+                    tile_offset: (3, 6),
+                },
+                subsampling: vec![(1, 1), (2, 2), (4, 1)],
+                ..JpxOptions::default()
+            };
+            let what = format!("{progression:?}, {coding:?}");
+            let codestream = if coding == JpxCoding::Reversible {
+                round_trips(&picture, &options, &what)
+            } else {
+                stays_within(&picture, &options, &what);
+                picture.encode(&options).expect("it encodes")
+            };
+            assert_eq!(segment(&codestream, COD)[1], value, "SGcod's order");
+            let got = decoded(&codestream, &what).samples;
+            assert!(
+                samples.get_or_insert_with(|| got.clone()) == &got,
+                "{what}: not the samples of the first order"
+            );
+            written.push(codestream);
+        }
+        let lengths: BTreeSet<usize> = written.iter().map(Vec::len).collect();
+        assert_eq!(lengths.len(), 1, "the same packets: {lengths:?}");
+        let distinct: BTreeSet<Vec<u8>> = written.into_iter().collect();
+        assert_eq!(distinct.len(), 5, "in an order of its own each");
+    }
+}
+
+/// B.12.1.5 asks nothing of the separations, unlike B.12.1.3 and B.12.1.4, and
+/// nor do the two orders that nest no position.
+#[test]
+fn separations_of_three_and_five_decode_in_the_orders_that_allow_them() {
+    let mut seed = 0x5448_5245_455F_3521;
+    let picture = Picture::generated(&mut seed, (70, 64), 3, 8, true);
+    for progression in PROGRESSIONS {
+        let options = JpxOptions {
+            levels: 2,
+            code_block: (2, 2),
+            precincts: vec![(1, 1), (2, 3), (3, 2)],
+            progression,
+            subsampling: vec![(1, 2), (3, 1), (5, 6)],
+            ..JpxOptions::default()
+        };
+        match progression {
+            JpxProgression::Rpcl | JpxProgression::Pcrl => assert_eq!(
+                picture.encode(&options),
+                Err(JpxEncodeError::ProgressionSeparation { component: 1 })
+            ),
+            _ => {
+                round_trips(&picture, &options, &format!("{progression:?}"));
+            }
+        }
+    }
+}
+
 // --- refusals -------------------------------------------------------------
 
 /// The refusal's name. No wildcard: a variant added to the enum does not
@@ -1285,6 +1377,7 @@ fn name(error: &JpxEncodeError) -> &'static str {
         JpxEncodeError::BadStep { .. } => "BadStep",
         JpxEncodeError::StepCount { .. } => "StepCount",
         JpxEncodeError::DerivedExponent { .. } => "DerivedExponent",
+        JpxEncodeError::ProgressionSeparation { .. } => "ProgressionSeparation",
         JpxEncodeError::TooManyLayers(_) => "TooManyLayers",
         JpxEncodeError::LayerBelowLast { .. } => "LayerBelowLast",
         JpxEncodeError::LayerBudget { .. } => "LayerBudget",
@@ -1293,7 +1386,7 @@ fn name(error: &JpxEncodeError) -> &'static str {
     }
 }
 
-const REFUSALS: [&str; 26] = [
+const REFUSALS: [&str; 27] = [
     "BadDimensions",
     "BadComponents",
     "BadPrecision",
@@ -1315,6 +1408,7 @@ const REFUSALS: [&str; 26] = [
     "BadStep",
     "StepCount",
     "DerivedExponent",
+    "ProgressionSeparation",
     "TooManyLayers",
     "LayerBelowLast",
     "LayerBudget",
@@ -1700,6 +1794,14 @@ fn every_refusal_fires_by_its_own_name() {
         ),
         (
             good,
+            JpxOptions {
+                progression: JpxProgression::Pcrl,
+                ..separated(&[(2, 8), (1, 6)])
+            },
+            JpxEncodeError::ProgressionSeparation { component: 1 },
+        ),
+        (
+            good,
             layered(vec![0; 65_535]),
             JpxEncodeError::TooManyLayers(65_536),
         ),
@@ -1732,6 +1834,35 @@ fn every_refusal_fires_by_its_own_name() {
                 ..layered(vec![u64::MAX; 1_999])
             },
             JpxEncodeError::TooManyCodeBlocks,
+        ),
+        (
+            // Precincts two columns wide at one resolution and four rows of the
+            // grid high at the other: few of either, and 2^23 places to look
+            // for one at.
+            JpxSource {
+                width: 8192,
+                height: 8192,
+                ..good
+            },
+            JpxOptions {
+                progression: JpxProgression::Rpcl,
+                ..divided(&[(15, 1), (1, 15)])
+            },
+            JpxEncodeError::TooManyCodeBlocks,
+        ),
+        (
+            // The same in an order that does not look: it is the raster, which
+            // is not there, that is wrong.
+            JpxSource {
+                width: 8192,
+                height: 8192,
+                ..good
+            },
+            divided(&[(15, 1), (1, 15)]),
+            JpxEncodeError::ShortStride {
+                stride: 8,
+                row_bytes: 16_384,
+            },
         ),
         (
             // One row of 2^25 samples is about 2^23 code-blocks four wide.

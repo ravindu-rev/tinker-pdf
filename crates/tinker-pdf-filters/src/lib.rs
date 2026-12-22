@@ -113,7 +113,7 @@ pub use jpeg::{
 pub use jpx::{
     jpx_decode, jpx_decode_attributed, jpx_decode_counted, jpx_decode_on, jpx_decode_request,
     jpx_encode, jpx_header, JpxCoding, JpxColour, JpxCounts, JpxEncodeError, JpxGrid, JpxHeader,
-    JpxImage, JpxOptions, JpxRequest, JpxSource, JpxStep, JpxSteps, JpxWindow,
+    JpxImage, JpxOptions, JpxProgression, JpxRequest, JpxSource, JpxStep, JpxSteps, JpxWindow,
     Refusal as JpxRefusal,
 };
 pub use jxr::{

@@ -121,6 +121,28 @@ pub struct JpxStep {
     pub mantissa: u16,
 }
 
+/// The order a tile's packets are written in (T.800 Table A.16 and B.12.1).
+/// It changes what a reader who stops early has, and nothing of what one who
+/// reads it all does.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JpxProgression {
+    /// Layer, resolution, component, position: every sub-band a little better
+    /// at each layer.
+    #[default]
+    Lrcp,
+    /// Resolution, layer, component, position: the smaller sizes first, each
+    /// whole.
+    Rlcp,
+    /// Resolution, position, component, layer. Every separation has to be a
+    /// power of two (B.12.1.3).
+    Rpcl,
+    /// Position, component, resolution, layer: from the top of the tile down.
+    /// Every separation has to be a power of two (B.12.1.4).
+    Pcrl,
+    /// Component, position, resolution, layer.
+    Cprl,
+}
+
 /// Where the image and its tiles stand on the reference grid (T.800 B.2 and
 /// B.3, SIZ's offsets and tile size).
 ///
@@ -163,6 +185,7 @@ pub struct JpxOptions {
     /// A precinct is what one packet holds of a resolution, so small ones let a
     /// reader of a window read the packets it needs, at a header a precinct.
     pub precincts: Vec<(u8, u8)>,
+    pub progression: JpxProgression,
     /// The quality layers before the last, each as its byte budget (T.800 B.8):
     /// the most the codestream may come to when it is cut after that layer —
     /// the headers, the packets of the layers up to it, and EOC. Empty is one
@@ -189,8 +212,9 @@ pub struct JpxOptions {
 
 impl Default for JpxOptions {
     /// Reversible, no component transform, five levels, 64 by 64 code-blocks,
-    /// the largest square Table A.18 allows, no precincts named, one layer, and
-    /// one tile at the origin with every component at full size.
+    /// the largest square Table A.18 allows, no precincts named, one layer in
+    /// layer order, and one tile at the origin with every component at full
+    /// size.
     fn default() -> JpxOptions {
         JpxOptions {
             coding: JpxCoding::Reversible,
@@ -198,6 +222,7 @@ impl Default for JpxOptions {
             levels: 5,
             code_block: (6, 6),
             precincts: Vec::new(),
+            progression: JpxProgression::Lrcp,
             layers: Vec::new(),
             grid: JpxGrid::default(),
             subsampling: Vec::new(),
@@ -271,6 +296,9 @@ pub enum JpxEncodeError {
     /// A derived step whose exponent (E-5) would take below zero in the
     /// highest resolution: it needs at least one less than the levels.
     DerivedExponent { exponent: u8, levels: u8 },
+    /// A component whose separation is not a power of two in one of the two
+    /// progression orders that need it to be.
+    ProgressionSeparation { component: u16 },
     /// More layers than `SGcod`'s 65 535.
     TooManyLayers(usize),
     /// A layer whose budget is less than the layer's before it.
@@ -283,7 +311,8 @@ pub enum JpxEncodeError {
         need: u64,
     },
     /// The partition is into more than 4 194 304 precincts, code-blocks and
-    /// packets, more than this crate would lay out to read it back.
+    /// packets, and places a position-driven progression order looks for a
+    /// precinct at: more than this crate would lay out to read it back.
     TooManyCodeBlocks,
     /// A tile coded to more bytes than `Psot`'s 32 bits count (A.4.2).
     TileTooLong { tile: u32, bytes: u64 },
@@ -369,6 +398,11 @@ impl core::fmt::Display for JpxEncodeError {
             Self::DerivedExponent { exponent, levels } => {
                 write!(f, "a derived exponent of {exponent} over {levels} levels")
             }
+            Self::ProgressionSeparation { component } => write!(
+                f,
+                "component {component}'s separation is no power of two, which this progression \
+                 order needs"
+            ),
             Self::TooManyLayers(layers) => write!(f, "{layers} layers, of 65535"),
             Self::LayerBelowLast { layer } => {
                 write!(f, "layer {layer}'s budget is below the layer's before it")
@@ -430,21 +464,22 @@ pub fn jpx_encode(source: &JpxSource<'_>, options: &JpxOptions) -> Result<Vec<u8
     let mut out = main_header(&plan.stream);
     let packets = packets(&plan, &tiles, &budgets, headers);
     for ((t, tile), packets) in (0u32..).zip(&tiles).zip(&packets) {
-        tile_part(t, &sequence(&plan.stream, tile, packets), &mut out)?;
+        tile_part(t, &tile_data(&plan.stream.cod, tile, packets), &mut out)?;
     }
     out.extend_from_slice(&marker::EOC.to_be_bytes());
     Ok(out)
 }
 
-/// How many precincts the whole codestream has, once they, their code-blocks
-/// and their packets are all inside [`MAX_JPX_CODE_BLOCKS`].
+/// How many precincts the whole codestream has, once they, their code-blocks,
+/// their packets and the walk that orders those are all inside
+/// [`MAX_JPX_CODE_BLOCKS`], as a reader charges them.
 fn partition(stream: &Codestream<'_>, tiles: u32) -> Result<u64, JpxEncodeError> {
     let layers = u64::from(stream.cod.layers);
     let (mut precincts, mut total) = (0u64, 0u64);
     for t in 0..tiles {
         let (own, blocks) = tier2::partition_size(stream, t);
         precincts += own;
-        total += own + blocks + own * layers;
+        total += own + blocks + own * layers + tier2::positions(stream, t);
         if total > MAX_JPX_CODE_BLOCKS {
             return Err(JpxEncodeError::TooManyCodeBlocks);
         }
@@ -553,6 +588,16 @@ impl Plan {
                 return Err(JpxEncodeError::TransformSeparations);
             }
         }
+        if matches!(
+            options.progression,
+            JpxProgression::Rpcl | JpxProgression::Pcrl
+        ) {
+            for (component, at) in (0u16..).zip(&siz.components) {
+                if !at.dx.is_power_of_two() || !at.dy.is_power_of_two() {
+                    return Err(JpxEncodeError::ProgressionSeparation { component });
+                }
+            }
+        }
         let Some(layers) = u16::try_from(options.layers.len())
             .ok()
             .and_then(|budgeted| budgeted.checked_add(1))
@@ -566,7 +611,13 @@ impl Plan {
             short_tiles: Vec::new(),
             siz,
             cod: Cod {
-                progression: Progression::Lrcp,
+                progression: match options.progression {
+                    JpxProgression::Lrcp => Progression::Lrcp,
+                    JpxProgression::Rlcp => Progression::Rlcp,
+                    JpxProgression::Rpcl => Progression::Rpcl,
+                    JpxProgression::Pcrl => Progression::Pcrl,
+                    JpxProgression::Cprl => Progression::Cprl,
+                },
                 layers,
                 mct,
                 sop: false,
@@ -871,19 +922,106 @@ struct CodedBlock {
     candidates: Vec<Candidate>,
 }
 
-/// One precinct: where its packets come from, each sub-band's code-blocks
-/// across and down, and all of them, band after band and each band in raster
-/// order.
+/// One precinct: each sub-band's code-blocks across and down, and all of them,
+/// band after band and each band in raster order.
 struct CodedPrecinct {
-    component: u16,
-    resolution: u8,
-    index: u32,
+    place: Place,
     grids: Vec<(u32, u32)>,
     blocks: Vec<CodedBlock>,
 }
 
 /// A tile's precincts, by component, resolution and index.
 type CodedTile = Vec<CodedPrecinct>;
+
+/// Which precinct of a tile one is, and where it stands on the reference grid.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Place {
+    pub(super) component: u16,
+    pub(super) resolution: u8,
+    pub(super) index: u32,
+    /// The row and the column at which B.12.1.3 to B.12.1.5 come to it: its own
+    /// corner, or the tile's first row or column where the tile starts inside
+    /// it.
+    pub(super) at: (u32, u32),
+}
+
+impl Place {
+    /// Precinct `index` of `resolution`, the `r`th of component `c` of tile
+    /// `t`.
+    ///
+    /// B.6's precincts stand at multiples of `2^PPx` of the resolution's own
+    /// grid, a point of which is `XRsiz * 2^(NL - r)` points of the reference
+    /// grid. B.12.1.3's first condition is that of a precinct whose corner is
+    /// in the tile, and its second, the tile's first column where `trx0` is no
+    /// multiple of the precinct, that of one whose corner is not.
+    pub(super) fn new(
+        siz: &Siz,
+        t: u32,
+        (c, r): (usize, usize),
+        levels: u8,
+        resolution: &tier2::Resolution,
+        index: u32,
+    ) -> Place {
+        let (tx0, ty0, ..) = siz.tile_bounds(t);
+        let component = &siz.components[c];
+        let down = u32::from(levels) - r as u32;
+        let along = |k: u32, first: u32, exponent: u8, separation: u8, edge: u32| {
+            let corner = (u64::from(first >> exponent) + u64::from(k)) << exponent;
+            if corner < u64::from(first) {
+                edge
+            } else {
+                // A corner in the tile, so under its last row or column.
+                ((corner << down) * u64::from(separation)) as u32
+            }
+        };
+        let (across, over) = (index % resolution.pw, index / resolution.pw);
+        Place {
+            component: c as u16,
+            resolution: r as u8,
+            index,
+            at: (
+                along(over, resolution.y0, resolution.ppy, component.dy, ty0),
+                along(across, resolution.x0, resolution.ppx, component.dx, tx0),
+            ),
+        }
+    }
+
+    /// B.12.1's five loop nests as what they sort a packet by, the outermost
+    /// first. The position-driven three reach a precinct at [`Place::at`] and
+    /// the other two at its index.
+    fn key(&self, progression: Progression, layer: u16) -> [u32; 5] {
+        let (l, c, r) = (
+            u32::from(layer),
+            u32::from(self.component),
+            u32::from(self.resolution),
+        );
+        let (y, x) = self.at;
+        match progression {
+            Progression::Lrcp => [l, r, c, self.index, 0],
+            Progression::Rlcp => [r, l, c, self.index, 0],
+            Progression::Rpcl => [r, y, x, c, l],
+            Progression::Pcrl => [y, x, c, r, l],
+            Progression::Cprl => [c, y, x, r, l],
+        }
+    }
+}
+
+/// The order `layers` packets of each of `places` are written in, each as its
+/// layer and its precinct's place in the list.
+///
+/// A sort, where the reader walks the reference grid (`tier2::packet_order`):
+/// two ways to B.12.1's order, so that one wrong is not both.
+pub(super) fn sequence(
+    progression: Progression,
+    layers: u16,
+    places: &[Place],
+) -> Vec<(u16, usize)> {
+    let mut order: Vec<(u16, usize)> = (0..layers)
+        .flat_map(|layer| (0..places.len()).map(move |p| (layer, p)))
+        .collect();
+    crate::sort::by_key(&mut order, |&(layer, p)| places[p].key(progression, layer));
+    order
+}
 
 fn code_tile(plan: &Plan, raster: &Raster<'_>, t: u32) -> Result<CodedTile, JpxEncodeError> {
     if plan.stream.cod.style.reversible {
@@ -923,14 +1061,16 @@ fn code_tile_in<A: Analysis>(
         .enumerate()
         .zip(planes)
         .flat_map(|((c, layout), plane)| {
-            code_component(plan, c, layout, &analyse(plane, stream.cod.style.levels))
+            code_component(plan, t, c, layout, &analyse(plane, stream.cod.style.levels))
         })
         .collect())
 }
 
-/// Every code-block of component `c` coded, by resolution and precinct.
+/// Every code-block of component `c` of tile `t` coded, by resolution and
+/// precinct.
 fn code_component<A: Analysis>(
     plan: &Plan,
+    t: u32,
     c: usize,
     layout: &TileComponent,
     bands: &[Band<A>],
@@ -958,9 +1098,14 @@ fn code_component<A: Analysis>(
                     .map(|band| &band.precincts[p as usize])
             };
             out.push(CodedPrecinct {
-                component: c as u16,
-                resolution: r as u8,
-                index: p,
+                place: Place::new(
+                    &plan.stream.siz,
+                    t,
+                    (c, r),
+                    plan.stream.cod.style.levels,
+                    resolution,
+                    p,
+                ),
                 grids: own().map(|precinct| (precinct.w, precinct.h)).collect(),
                 blocks: coders
                     .iter()
@@ -1244,18 +1389,11 @@ fn packets(
         .collect()
 }
 
-/// A tile's packets in B.12.1.1's order: layer, resolution, component,
-/// precinct.
-fn sequence(stream: &Codestream<'_>, tile: &CodedTile, packets: &[Vec<Vec<u8>>]) -> Vec<u8> {
-    let mut order: Vec<(u16, usize)> = (0..stream.cod.layers)
-        .flat_map(|layer| (0..tile.len()).map(move |p| (layer, p)))
-        .collect();
-    crate::sort::by_key(&mut order, |&(layer, p)| {
-        let at = &tile[p];
-        (layer, at.resolution, at.component, at.index)
-    });
+/// A tile's packets, one after another in its progression order.
+fn tile_data(cod: &Cod, tile: &CodedTile, packets: &[Vec<Vec<u8>>]) -> Vec<u8> {
+    let places: Vec<Place> = tile.iter().map(|precinct| precinct.place).collect();
     let mut data = Vec::with_capacity(packets.iter().flatten().map(Vec::len).sum());
-    for (layer, p) in order {
+    for (layer, p) in sequence(cod.progression, cod.layers, &places) {
         data.extend_from_slice(&packets[p][usize::from(layer)]);
     }
     data
@@ -1319,9 +1457,16 @@ fn qcd_body(quant: &Quant) -> Vec<u8> {
 /// A.6.1's fields after `Lcod`.
 fn cod_body(cod: &Cod) -> Vec<u8> {
     let style = &cod.style;
-    // Scod: whether the precincts are named, no SOP and no EPH. Then the
-    // progression order.
-    let mut body = vec![u8::from(!style.precincts.is_empty()), 0];
+    // Scod: whether the precincts are named, no SOP and no EPH. Then Table
+    // A.16's progression order.
+    let order = match cod.progression {
+        Progression::Lrcp => 0,
+        Progression::Rlcp => 1,
+        Progression::Rpcl => 2,
+        Progression::Pcrl => 3,
+        Progression::Cprl => 4,
+    };
+    let mut body = vec![u8::from(!style.precincts.is_empty()), order];
     body.extend_from_slice(&cod.layers.to_be_bytes());
     body.push(u8::from(cod.mct));
     body.extend_from_slice(&[

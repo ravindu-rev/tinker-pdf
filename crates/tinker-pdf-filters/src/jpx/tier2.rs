@@ -49,6 +49,7 @@
 //! the packets of a tile must consume its data exactly.
 
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use super::codestream::{Codestream, CodingStyle, Packed, Poc, Progression};
 use super::passes::Schedule;
@@ -568,6 +569,18 @@ pub(crate) fn layout_for_test(
             .map(|p| (p.layer, p.resolution, p.component, p.precinct))
             .collect(),
     ))
+}
+
+/// What the reader charges its budget for tile `t`: its partition, the walk of
+/// its progression order and its packets.
+#[cfg(test)]
+pub(crate) fn layout_cost_for_test(stream: &Codestream<'_>, t: u32) -> u64 {
+    let mut budget = MAX_JPX_CODE_BLOCKS;
+    let index = t as u16;
+    let tile = build_tile(stream, t, index, &mut budget).expect("it lays out");
+    let cod = stream.cod_for(index).clone();
+    packet_order(stream, &tile, &cod, None, &mut budget).expect("it orders");
+    MAX_JPX_CODE_BLOCKS - budget
 }
 
 /// B.5 to B.7 for one tile: resolutions, subbands, precincts, code-blocks.
@@ -1202,22 +1215,6 @@ fn positional_order(
     let (vc0, vc1) = volume.components;
     let (vr0, vr1) = volume.resolutions;
 
-    // The projection of one precinct onto the reference grid, per
-    // (component, resolution).
-    let step = |c: usize, r: usize| -> Option<(u64, u64)> {
-        let comp = stream.siz.components.get(c)?;
-        let res = tile.components.get(c)?.resolutions.get(r)?;
-        let levels = tile.components.get(c)?.resolutions.len() as u32 - 1;
-        let shift_x = u32::from(res.ppx) + levels - r as u32;
-        let shift_y = u32::from(res.ppy) + levels - r as u32;
-        // The shift is bounded: PPx is at most 15 and the level count at most
-        // 32, so 47 bits on a `u64` that starts at 4.
-        Some((
-            u64::from(comp.dx) << shift_x.min(48),
-            u64::from(comp.dy) << shift_y.min(48),
-        ))
-    };
-
     // CPRL walks each component's own positions; RPCL and PCRL share one
     // walk across all of them, which is why the step is a minimum over
     // whichever components the order is about. With a POC in force the
@@ -1229,26 +1226,9 @@ fn positional_order(
     };
 
     for (c0, c1) in ranges {
-        let mut dx = u64::MAX;
-        let mut dy = u64::MAX;
-        for c in c0..c1 {
-            // The step is the finest precinct the volume will actually visit.
-            // Taking it over resolutions outside `RSpod..REpod` would step
-            // the walk in units no packet of this volume is anchored to, and
-            // the surplus positions would be dropped by `precinct_at`
-            // anyway — but a *coarser* step than the volume needs would skip
-            // precinct origins, so the minimum is over the volume's own
-            // resolutions and not over the tile's.
-            for r in vr0..vr1.min(tile.components[c].resolutions.len()) {
-                if let Some((sx, sy)) = step(c, r) {
-                    dx = dx.min(sx.max(1));
-                    dy = dy.min(sy.max(1));
-                }
-            }
-        }
-        if dx == u64::MAX || dy == u64::MAX {
+        let Some((dx, dy)) = walk_step(stream, tile.index, c0..c1, vr0..vr1) else {
             continue;
-        }
+        };
 
         let mut positions = Vec::new();
         let mut y = u64::from(ty0);
@@ -1305,6 +1285,64 @@ fn positional_order(
         }
     }
     Ok(())
+}
+
+/// How far apart the positions of B.12.1.3 to B.12.1.5's walk are, across and
+/// down, over `components` and `resolutions`: the finest precinct there is,
+/// projected onto the reference grid. `None` where there is none.
+///
+/// The step is the finest precinct the walk will actually visit. Taking it over
+/// resolutions outside a volume's `RSpod..REpod` would step the walk in units
+/// no packet of it is anchored to, and the surplus positions would be dropped by
+/// [`precinct_at`] anyway — but a *coarser* step than the volume needs would
+/// skip precinct origins, so the minimum is over the volume's own resolutions
+/// and not over the tile's.
+fn walk_step(
+    stream: &Codestream<'_>,
+    t: u16,
+    components: Range<usize>,
+    resolutions: Range<usize>,
+) -> Option<(u64, u64)> {
+    components
+        .filter_map(|c| Some((stream.siz.components.get(c)?, stream.style_for(t, c))))
+        .flat_map(|(component, style)| {
+            let levels = usize::from(style.levels);
+            (resolutions.start..resolutions.end.min(levels + 1)).map(move |r| {
+                let (ppx, ppy) = style.precinct_exponents(r);
+                // The shift is bounded: PPx is at most 15 and the level count
+                // at most 32, so 47 bits on a `u64` that starts at 8.
+                let span = |separation: u8, exponent: u8| {
+                    let shift = (usize::from(exponent) + levels - r).min(48);
+                    (u64::from(separation) << shift).max(1)
+                };
+                (span(component.dx, ppx), span(component.dy, ppy))
+            })
+        })
+        .reduce(|(dx, dy), (sx, sy)| (dx.min(sx), dy.min(sy)))
+}
+
+/// How many positions the walk of tile `t`'s progression order visits, where it
+/// is one of the three that walk: what [`positional_order`] charges for them,
+/// beside a packet for each layer of each precinct.
+pub(crate) fn positions(stream: &Codestream<'_>, t: u32) -> u64 {
+    let (x0, y0, x1, y1) = stream.siz.tile_bounds(t);
+    if x0 >= x1 || y0 >= y1 {
+        return 0;
+    }
+    let count = stream.siz.components.len();
+    let walks: Vec<Range<usize>> = match stream.cod.progression {
+        Progression::Lrcp | Progression::Rlcp => Vec::new(),
+        Progression::Rpcl | Progression::Pcrl => core::iter::once(0..count).collect(),
+        Progression::Cprl => (0..count).map(|c| c..c + 1).collect(),
+    };
+    // The first, and every multiple of the step past it.
+    let along =
+        |from: u32, to: u32, step: u64| (u64::from(to) - 1) / step - u64::from(from) / step + 1;
+    walks
+        .into_iter()
+        .filter_map(|components| walk_step(stream, t as u16, components, 0..usize::MAX))
+        .map(|(dx, dy)| along(x0, x1, dx) * along(y0, y1, dy))
+        .sum()
 }
 
 /// `(layer, precinct)` for every layer, if `(x, y)` is a precinct origin of
