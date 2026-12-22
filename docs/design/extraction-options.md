@@ -560,12 +560,14 @@ rule through `clip`.
 12. **The fingerprint and the speed row** (FT-17.13). Exit: `determinism.rs`'s
     `extraction_options_are_stable_across_targets`, the JSON of a built page
     read with every option on (`Unmapped::Glyph`, `CharBoxes::Outline`,
-    `TextClip::CropBox`, every `bool` true, and both writer options), entered
-    in `xtask/src/determinism.rs`'s roster, holds its hash under `cargo test`
-    on Linux and Windows and under `--target wasm32-wasip1`; `xtask/src/bench.rs`'s
-    `the_committed_baseline_agrees_with_the_tree` holds MS-04's text group's
-    two new operations, the 100 embedded-TrueType pages extracted with
-    `CharBoxes::Outline` and by default, in the bench file and
+    `TextClip::CropBox`, every other option's `bool` true, and both writer
+    options), in logical and in content order, entered in
+    `xtask/src/determinism.rs`'s roster, holds its hash under `cargo test`
+    on Linux and Windows and under `--target wasm32-wasip1`;
+    `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree` holds
+    MS-04's text group's `text of 5 dense pages, outline boxes`, the
+    embedded-TrueType pages extracted with `CharBoxes::Outline` beside the
+    `text of 5 dense pages` that reads them by default, in the bench file and
     `baseline.json`.
 
 ## Risks

@@ -8068,6 +8068,310 @@ fn word_box_formats_are_stable_across_targets() {
     );
 }
 
+// ---- the extraction options (FT-17.13) -----------------------------------------
+
+/// What `extraction_options_are_stable_across_targets` hashes: its page's JSON
+/// with every option on, in logical and in content order, recorded from the
+/// first target it runs on, which prints the line to paste, and held on every
+/// other.
+const EXTRACTION_OPTIONS: &str = "a6e05399212211b7b5aaeb9872cfb27be0e6b68a58f4784a91b6d31472b42f3c";
+
+/// The character whose glyph the options' page draws and maps to no text: one
+/// whose glyph stands past the codes a base encoding names, which a composite
+/// font's code otherwise reads as.
+const UNMAPPED: char = '\u{416}';
+
+/// One glyph of the options' page: the character whose glyph the face draws,
+/// the text it stands for, and how far past the last glyph's advance it
+/// stands, in thousandths of an em.
+type Drawn = (char, &'static str, i32);
+
+/// The page the extraction-options fingerprint reads, built here so the
+/// `wasm32-wasip1` leg needs no file: [`measured_face`], whose glyphs' boxes
+/// are fractions of an em, embedded whole as a composite font, drawing on a
+/// page whose crop box is inset what each option reads otherwise. A paragraph
+/// holds a glyph spelling two letters and one spelling U+FB02, a no-break
+/// space, a gap no space is drawn in and a line two operators draw; a second,
+/// at the same leading, opens on an indented line holding a glyph an
+/// `/ActualText` replaces and goes on to one whose code maps to nothing; and
+/// below them stand a Hebrew line drawn as the eye sees it, a word across the
+/// crop box's right edge, and an image turned and skewed.
+fn options_document() -> Document {
+    use tinker_pdf_cos::build::{Glyph, ImageData, PlacedGlyph, StatedGlyphs};
+
+    const SIZE: f64 = 10.0;
+    let program = measured_face();
+    let face = tinker_pdf_font::Sfnt::parse(&program).expect("the committed face parses");
+    let spelled = |text: &'static str| -> Vec<Drawn> {
+        text.char_indices()
+            .map(|(at, c)| (c, &text[at..at + c.len_utf8()], 0))
+            .collect()
+    };
+    // Each operator's glyphs, where its first stands, and the glyphs of it an
+    // `/ActualText` replaces.
+    type Shown = (
+        Vec<Drawn>,
+        (f64, f64),
+        Option<(std::ops::Range<usize>, &'static str)>,
+    );
+    let shown: [Shown; 9] = [
+        (
+            [
+                spelled("The "),
+                vec![('\u{FB01}', "fi", 0)],
+                spelled("rst "),
+                vec![('\u{FB02}', "\u{FB02}", 0)],
+                spelled("oor"),
+            ]
+            .concat(),
+            (40.0, 160.0),
+            None,
+        ),
+        (
+            [
+                spelled("runs"),
+                vec![('\u{A0}', "\u{A0}", 0)],
+                spelled("on"),
+                vec![('w', "w", 300)],
+                spelled("ide"),
+            ]
+            .concat(),
+            (40.0, 148.0),
+            None,
+        ),
+        (spelled("and "), (40.0, 136.0), None),
+        (spelled("ends."), (57.5, 136.0), None),
+        (spelled("Stated x"), (60.0, 124.0), Some((7..8, "st"))),
+        (
+            [spelled("unmapped "), vec![(UNMAPPED, "", 0)]].concat(),
+            (40.0, 112.0),
+            None,
+        ),
+        (spelled("again"), (40.0, 100.0), None),
+        (
+            spelled("\u{5DD}\u{5D5}\u{5DC}\u{5E9} \u{5DD}\u{5DC}\u{5D5}\u{5E2}"),
+            (40.0, 72.0),
+            None,
+        ),
+        (spelled("Overflowing"), (250.0, 44.0), None),
+    ];
+
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"F0", b"OptionsFingerprint", &program));
+    assert!(builder.set_info(b"CreationDate", "D:20260102030405Z"));
+    builder.set_subset_fonts(false);
+    let mut content = Vec::new();
+    for (glyphs, (x, y), stated) in &shown {
+        let mut pen = 0.0;
+        let placed: Vec<PlacedGlyph<'_>> = glyphs
+            .iter()
+            .map(|&(drawn, text, gap)| {
+                let id = face.glyph_for_char(drawn).expect("the face draws it");
+                let at = pen + f64::from(gap) * SIZE / 1000.0;
+                let advance = f64::from(face.advance(id).expect("an advance"));
+                pen = at + advance * SIZE / f64::from(face.units_per_em);
+                PlacedGlyph {
+                    glyph: Glyph { id, text },
+                    x: at,
+                    rise: 0.0,
+                }
+            })
+            .collect();
+        let stated: Vec<StatedGlyphs<'_>> = stated
+            .iter()
+            .map(|(glyphs, text)| StatedGlyphs {
+                glyphs: glyphs.clone(),
+                text,
+            })
+            .collect();
+        assert!(builder.glyph_run_stated(
+            &mut content,
+            b"F0",
+            SIZE,
+            [1.0, 0.0, 0.0, 1.0, *x, *y],
+            &placed,
+            &stated
+        ));
+    }
+    content.extend_from_slice(b"q 24 6 -5 18 200 60 cm /Im0 Do Q\n");
+    assert!(builder.add_image(
+        b"Im0",
+        &ImageData::Gray8 {
+            width: 2,
+            height: 2,
+            data: b"abcd",
+        }
+    ));
+    builder.add_page(300.0, 200.0, |page| {
+        page.set_crop_box(20.0, 20.0, 280.0, 180.0);
+        page.raw(&content);
+    });
+    Document::open(built("the options fingerprint's page", builder)).expect("it opens")
+}
+
+/// **The extraction options read alike on every target** (FT-17.13,
+/// `docs/design/extraction-options.md`): the JSON of a page read with every
+/// option on — unmapped codes as their glyphs, outline boxes, ligatures split,
+/// white space normalised, `/ActualText` ignored, spaces inserted, the text
+/// clipped to the crop box and blocks cut at an indent, spans kept unmerged
+/// and images written — in logical and in content order, hashed. A box is the
+/// face's outline through the glyph's transform, a letter's a share of its
+/// ligature's, so the arithmetic is in the bytes. Before it hashes, it holds
+/// the page to read as drawn and every option to be at work in it: the JSON
+/// with any one of them off is another.
+#[test]
+fn extraction_options_are_stable_across_targets() {
+    use tinker_pdf::{
+        CharBoxes, TextClip, TextFormat, TextOptions, TextWriter, Unmapped, WriterOptions,
+    };
+
+    let document = options_document();
+    let page = document.page(0).expect("a page");
+    let images = page.image_blocks();
+    let read = |options: &TextOptions, writer: WriterOptions| {
+        let mut writer = TextWriter::with_options(TextFormat::Json, writer);
+        writer.page_with_images(&page.text_frame(), &page.text_with(options), &images);
+        writer.finish()
+    };
+    let every = TextOptions {
+        unmapped: Unmapped::Glyph,
+        boxes: CharBoxes::Outline,
+        split_ligatures: true,
+        normalize_whitespace: true,
+        ignore_actual_text: true,
+        insert_spaces: true,
+        clip: TextClip::CropBox,
+        indent_breaks: true,
+        ..TextOptions::default()
+    };
+    let both = WriterOptions {
+        unmerged_spans: true,
+        image_blocks: true,
+    };
+    let written = read(&every, both);
+    let glyph = tinker_pdf_font::Sfnt::parse(&measured_face())
+        .and_then(|face| face.glyph_for_char(UNMAPPED))
+        .expect("the face draws it");
+    assert!(glyph > 0xFF, "past the codes a base encoding names");
+    let fallback = char::from_u32(0x10_0000 + u32::from(glyph)).expect("a private-use character");
+    assert_eq!(
+        page.text_with(&every).plain_text(),
+        format!(
+            "The first floor\nruns on wide\nand ends.\nStated x\nunmapped {fallback}\nagain\n\
+             \u{5E2}\u{5D5}\u{5DC}\u{5DD} \u{5E9}\u{5DC}\u{5D5}\u{5DD}\nOverflo\n"
+        ),
+        "the page under every option"
+    );
+    assert_eq!(
+        page.text().plain_text(),
+        "The first \u{FB02}oor\nruns\u{A0}onwide\nand ends.\nStated st\nunmapped \nagain\n\
+         \u{5E2}\u{5D5}\u{5DC}\u{5DD} \u{5E9}\u{5DC}\u{5D5}\u{5DD}\nOverflowing\n",
+        "the page under none"
+    );
+
+    let in_content_order = read(
+        &TextOptions {
+            content_order: true,
+            ..every
+        },
+        both,
+    );
+    for (off, options, writer) in [
+        (
+            "unmapped",
+            TextOptions {
+                unmapped: Unmapped::Drop,
+                ..every
+            },
+            both,
+        ),
+        (
+            "boxes",
+            TextOptions {
+                boxes: CharBoxes::EmBox,
+                ..every
+            },
+            both,
+        ),
+        (
+            "split_ligatures",
+            TextOptions {
+                split_ligatures: false,
+                ..every
+            },
+            both,
+        ),
+        (
+            "normalize_whitespace",
+            TextOptions {
+                normalize_whitespace: false,
+                ..every
+            },
+            both,
+        ),
+        (
+            "ignore_actual_text",
+            TextOptions {
+                ignore_actual_text: false,
+                ..every
+            },
+            both,
+        ),
+        (
+            "insert_spaces",
+            TextOptions {
+                insert_spaces: false,
+                ..every
+            },
+            both,
+        ),
+        (
+            "clip",
+            TextOptions {
+                clip: TextClip::None,
+                ..every
+            },
+            both,
+        ),
+        (
+            "indent_breaks",
+            TextOptions {
+                indent_breaks: false,
+                ..every
+            },
+            both,
+        ),
+        (
+            "unmerged_spans",
+            every,
+            WriterOptions {
+                unmerged_spans: false,
+                ..both
+            },
+        ),
+        (
+            "image_blocks",
+            every,
+            WriterOptions {
+                image_blocks: false,
+                ..both
+            },
+        ),
+    ] {
+        assert_ne!(read(&options, writer), written, "`{off}` off reads alike");
+    }
+    assert_ne!(in_content_order, written, "the Hebrew line's two orders");
+
+    let hash = sha(&[written, in_content_order].concat().into_bytes());
+    assert_eq!(
+        hash, EXTRACTION_OPTIONS,
+        "the page read under every extraction option is not the JSON it was. If \
+         two targets disagree, this is a determinism bug; if an option or the \
+         writer changed on purpose, read its output first, then paste:\n\n\
+         const EXTRACTION_OPTIONS: &str = \"{hash}\";\n"
+    );
+}
+
 // ---- link annotations from detected links (FT-36.2) ----------------------------
 
 /// What `created_links_are_the_same_bytes_on_every_target` hashes: the saved

@@ -717,6 +717,17 @@ difference between targets is another hash ([fonts](fonts.md)). A clone,
 and a second reading of the face whose last block of glyphs is read first,
 answer the same bytes.
 
+**The extraction options** are pinned by what the writer writes under them:
+`extraction_options_are_stable_across_targets` reads a page built in the test
+with every option on — unmapped codes as their glyphs, outline boxes,
+ligatures split, white space normalised, `/ActualText` ignored, spaces
+inserted, the text clipped to the crop box, blocks cut at an indent, spans
+unmerged and images written — and hashes its JSON in logical and in content
+order ([content and text](content-and-text.md)). The page embeds the same
+committed face, whose outlines are its characters' boxes, and holds something
+each option reads otherwise: with any one of them off the JSON is another,
+which the test holds before it hashes.
+
 Three fixtures carry guarantees of different kinds: one is synthesised
 rather than parsed, so it pins the writer and parser to each other; one is
 a package a third-party serialiser wrote, so it can disagree with this
@@ -763,7 +774,8 @@ hashes and its rewrite with embedded faces, the bytes the default save
 writes for a page over a Type 1 font it cuts down and the bytes a save asked
 to convert Type 1 programs writes for the same page, its program a cut CFF,
 the first-party sRGB
-profile's bytes, the ICC transforms' answers and the version 5 page, a
+profile's bytes, the ICC transforms' answers and the version 5 page, a page's
+JSON under every extraction option, a
 document search's hits,
 a full-text index's dictionary and answers,
 a search pattern's hits under every switch, a

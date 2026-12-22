@@ -1233,6 +1233,7 @@ and the figures their fifteen dispatches recorded until MS-04.10 retires them
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
 | `text/text of 5 dense pages` | pages · 5 | `dense(5, 0)`, every page's `text().plain_text()` by index, as `tpdf text` reads them (`tools/tpdf/src/main.rs:973-991`) | 37.6 → 5, rescaled from 100 pages' 751 → 100; 7.51× | in | built |
+| `text/text of 5 dense pages, outline boxes` | pages · 5 | the same pages, each read with `CharBoxes::Outline`, every character's box its glyph's outline, which reads the font programs the default read never opens (FT-17.13, [extraction options](extraction-options.md)); held before it is timed to read the default's text with other boxes; the planning baseline, which has no box to choose, reads the default's in its place (`paired_with`) | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 | `text/text of 20 standard-14 pages` | pages · 20 | `producer(20)` | the Item's; floor 1 | in | built |
 | `text/text of 1000 small pages` | pages · 2 × 1 000 | `small(1000)` | twin (CLI 350); floor 1 | ×2 | built |
 | `text/text of 4000 small pages` | pages · 4 000 | `small(4000)` | twin (CLI Θ(n²): 36 000 at 10 000 pages); floor 1 | in | built |
@@ -1258,7 +1259,9 @@ its time"): each makes its search's calls over its pages, so that
 `cargo xtask search-split` can hold the phases together to the search. No run
 has timed them, so the named machine's entry names the seven unmeasured, and
 their window is *untimed*: MS-04.10's fifteen runs size them as they size the
-set, and the split divides each by its own `calls`.
+set, and the split divides each by its own `calls`. The operations of the text
+layer's capabilities that tier P's table does not list have been timed by no
+run either, and MS-04.10's take their figures the same way.
 
 **analysis** — every relation's "text of the same pages" is the group's own
 text of the document the operation reads, so all six stay inside the group.

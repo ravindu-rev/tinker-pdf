@@ -160,6 +160,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "font_measurements_are_stable_across_targets",
     },
+    // A page read under every extraction option, its boxes its glyphs'
+    // outlines, written as JSON in logical and in content order (FT-17.13).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "extraction_options_are_stable_across_targets",
+    },
     // A document search's hits, their quads and texts, under every option
     // (FT-21.2).
     Fingerprint {

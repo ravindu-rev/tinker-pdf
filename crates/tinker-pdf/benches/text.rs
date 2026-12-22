@@ -34,7 +34,9 @@ use std::sync::Arc;
 use criterion::{criterion_group, criterion_main, Criterion};
 use support::cli::Cli;
 use support::{inputs, Group, Per};
-use tinker_pdf::{Document, Quad, SearchOptions, TextFormat, TextLine, TextPage, TextWriter};
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::{CharBoxes, TextOptions};
+use tinker_pdf::{Document, Page, Quad, SearchOptions, TextFormat, TextLine, TextPage, TextWriter};
 use tinker_pdf_content::{fold_diacritics, word_boundaries};
 
 fn text(c: &mut Criterion) {
@@ -94,6 +96,29 @@ fn text(c: &mut Criterion) {
     group.operation("text of 5 dense pages", |op| {
         op.per(Per::Pages(5));
         op.iter(|| black_box(every_page_text(&dense_5)));
+    });
+
+    // FT-17.13: the same pages read with each character's box its glyph's
+    // outline, the option that reads the font programs the default never
+    // opens.
+    group.operation("text of 5 dense pages, outline boxes", |op| {
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            let doc = Document::open(Arc::clone(&dense_5)).expect("it opens");
+            let page = doc.page(0).expect("a page");
+            let (em, outlined) = (page.text(), page.text_with(&outlined()));
+            assert_eq!(outlined.plain_text(), em.plain_text(), "one text");
+            let moved = em
+                .lines()
+                .iter()
+                .zip(outlined.lines())
+                .flat_map(|(a, b)| a.chars.iter().zip(&b.chars))
+                .filter(|(a, b)| a.quad != b.quad)
+                .count();
+            assert!(moved > 4_000, "{moved} characters boxed by their outlines");
+        }
+        op.per(Per::Pages(5));
+        op.iter(|| black_box(every_page_outlined(&dense_5)));
     });
 
     group.operation("text of 20 standard-14 pages", |op| {
@@ -569,14 +594,42 @@ impl<'p> Prepared<'p> {
 /// The document opened from `bytes`, and every page's text read, by index,
 /// as `tpdf text` reads it.
 fn every_page_text(bytes: &Arc<[u8]>) -> usize {
+    every_page_read(bytes, Page::text)
+}
+
+/// [`every_page_text`], each page's text read by `read`.
+fn every_page_read(bytes: &Arc<[u8]>, read: impl Fn(&Page) -> TextPage) -> usize {
     let doc = Document::open(Arc::clone(bytes)).expect("it opens");
-    let mut read = 0usize;
+    let mut length = 0usize;
     for index in 0..doc.page_count() {
         if let Some(page) = doc.page(index) {
-            read += page.text().plain_text().len();
+            length += read(&page).plain_text().len();
         }
     }
-    read
+    length
+}
+
+/// The options that report each character with the box of its glyph's outline
+/// (`docs/design/extraction-options.md`, option 6), the rest the defaults.
+#[cfg(not(tinker_planning_baseline))]
+fn outlined() -> TextOptions {
+    TextOptions {
+        boxes: CharBoxes::Outline,
+        ..TextOptions::default()
+    }
+}
+
+/// [`every_page_text`] under [`outlined`]'s options.
+#[cfg(not(tinker_planning_baseline))]
+fn every_page_outlined(bytes: &Arc<[u8]>) -> usize {
+    every_page_read(bytes, |page| page.text_with(&outlined()))
+}
+
+/// The planning baseline has no box to choose: its arm reads the text with
+/// its em boxes, the operation the gate pairs this one with.
+#[cfg(tinker_planning_baseline)]
+fn every_page_outlined(bytes: &Arc<[u8]>) -> usize {
+    every_page_text(bytes)
 }
 
 criterion_group! {

@@ -3157,7 +3157,10 @@ digested — held to `text_defaults.tsv` per build, a moved or unrecorded
 digest failing with its document and page; the table is written only by the
 command in its header, and a digest that moves is decided by ruling 24, the
 table written again only when the change that moved it is correct,
-[design](../design/extraction-options.md)),
+[design](../design/extraction-options.md)), `determinism.rs`'s
+`extraction_options_are_stable_across_targets` (a page read with every option
+on, written as JSON in logical and in content order, to one hash on every
+target, each option held to be at work in it),
 `words.rs` (the table compiled from the file, segments of contractions,
 decimals and abbreviations, combining marks, flag pairs, word boxes from a
 real content stream, a raised character widening its word's box, a turned
