@@ -2372,9 +2372,10 @@ fn a_character_the_font_cannot_draw_is_refused_by_name() {
     let simple = "BT /F0 20 Tf 20 200 Td [(node) -200 (s)] TJ ET";
     let unmapped = "BT /C0 20 Tf 20 200 Td <00010107> Tj ET";
     let gone = "BT /Gone 20 Tf 20 200 Td (nodes) Tj ET";
+    // As many operands as the interpreter lets the earliest go of.
     let long = format!(
         "BT /F0 20 Tf 20 200 Td [(no){}(des)] TJ ET",
-        " 1".repeat(600)
+        " 1".repeat(1 << 17)
     );
     let six = &GLYPHS[..6];
     let cases: Vec<(&str, Vec<Edit>, EditError, &str)> = vec![
@@ -3861,7 +3862,7 @@ fn what_ties_an_object_to_its_place_is_named() {
 /// own page does not have, and one whose colour was read only in part.
 #[test]
 fn a_copy_that_cannot_be_drawn_is_refused() {
-    let long = format!("/Spot cs {} scn 40 40 9 9 re f", "0.5 ".repeat(600));
+    let long = format!("/Spot cs {} scn 40 40 9 9 re f", "0.5 ".repeat(1 << 17));
     let bytes = pages_of(&[
         &[BEFORE, AFTER],
         &[

@@ -503,7 +503,7 @@ mod tests {
         ] {
             assert_eq!(check(content).err(), Some(at), "{content}");
         }
-        let long = format!("{} {drawn}", "1 ".repeat(crate::MAX_OPERANDS + 1));
+        let long = format!("{} {drawn}", "1 ".repeat(2 * crate::MAX_OPERANDS));
         assert_eq!(check(&long).err(), Some(0), "too many operands to read");
         assert!(check(drawn).is_ok());
     }

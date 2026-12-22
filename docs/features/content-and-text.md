@@ -218,7 +218,9 @@ once (`Device::nested_budget_spent`). The renderer and the SVG writer report
 the four as `NestedTooDeep`, `RecursiveContent`, `GroupBudgetSpent` and
 `NestedBudgetSpent`.
 Hostile streams meet bounds throughout — operand stack, save stack, path
-length — rather than allocation.
+length — rather than allocation. The operand stack keeps the latest 65 536
+operands at least (`MAX_OPERANDS`), an array's elements counted, so that the
+array of a `TJ` that places a line's every glyph reaches it whole.
 
 **Marked content and optional content.** `BMC`/`BDC`/`EMC` scopes reach the
 device with their tag, their own visibility and — when hidden — the layer's

@@ -1461,20 +1461,26 @@ pub(crate) fn matrix_operand(operands: &[Token]) -> Option<Matrix> {
 /// content opens none there.
 pub const MAX_SAVED_STATES: usize = 64;
 
-/// How many operands an operator is handed, brackets counted: its last this
-/// many. A longer list — a stream with no operators, or a `TJ` of a few
-/// hundred pieces — loses its earliest, so a writer of content keeps each
-/// operation inside it for all of it to be read here.
-pub const MAX_OPERANDS: usize = 512;
+/// How many operands an operator is handed at least, its latest, an array's
+/// brackets and elements and a dictionary's entries each counted (7.8.2).
+///
+/// The bound is a stream's with no operators, whose operands would otherwise
+/// be kept for none. An array an operator does take is inside it: `TJ`'s, one
+/// element for each glyph a justified or shaped line places and one for each
+/// adjustment between them, runs to thousands, and one that lost its first
+/// elements would draw the rest of its line from where the line starts. It is
+/// eight times the 8 191 elements ISO 32000-1 Annex C gives as a limit of
+/// arrays. A list twice as long loses its earliest, so a writer of content
+/// keeps each operation inside it for all of it to be read here.
+pub const MAX_OPERANDS: usize = 1 << 16;
 
 /// How many tokens of one flattened inline property list are examined
 /// (14.6.2, 7.8.2).
 ///
-/// The operand stack is already bounded to [`MAX_OPERANDS`], so
-/// this can never be the binding limit today. It is named anyway because the
-/// scan below is the only place in the interpreter that walks the stack
-/// *forwards* over an unbounded number of key/value pairs, and a later
-/// change to the stack bound must not silently make that walk unbounded.
+/// The operand stack holds [`MAX_OPERANDS`] and more, for `TJ`'s arrays, and
+/// a property list is a handful of entries; the scans for its start and over
+/// its key/value pairs are bounded apart, so that a long one costs an
+/// operator no more than this.
 const MAX_INLINE_PROPERTY_TOKENS: usize = 512;
 
 /// How many marked-content scopes may be open at once (14.6.2).
@@ -2203,9 +2209,10 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             let Token::Operator(op) = token else {
                 self.stack.push(token);
                 // A runaway operand list means a stream with no operators;
-                // bound it rather than accumulate forever.
-                if self.stack.len() > MAX_OPERANDS {
-                    self.stack.remove(0);
+                // bound it rather than accumulate forever. Cut back only once
+                // twice the bound is there, so that each token moves once.
+                if self.stack.len() >= 2 * MAX_OPERANDS {
+                    self.stack.drain(..self.stack.len() - MAX_OPERANDS);
                     dropped = true;
                 }
                 continue;
@@ -3222,9 +3229,9 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
     ///
     /// Scanned backwards with a depth counter, so a dictionary nested inside
     /// the list does not end the search early. `None` when the stack holds no
-    /// matching `<<` — which happens both for genuine damage and for a list
-    /// so long that [`Interpreter::run`]'s operand bound dropped its opening
-    /// brace, and both mean "no properties, visible scope".
+    /// matching `<<` in reach — which happens both for genuine damage and for
+    /// a list past [`MAX_INLINE_PROPERTY_TOKENS`], and both mean "no
+    /// properties, visible scope".
     fn inline_dict_start(&self) -> Option<usize> {
         let mut depth = 0usize;
         for (at, token) in self
@@ -5780,6 +5787,35 @@ mod tests {
         let d = run(b"BT /F0 10 Tf [(A) -1000 (B)] TJ ET");
         // -1000 thousandths at 10pt closes 10 points, so B lands at 5 + 10.
         assert_eq!(d.glyphs().nth(1).map(|g| g.transform.e), Some(15.0));
+    }
+
+    /// **Every element of a `TJ` array is shown, however many there are**
+    /// (9.4.3): a line of glyphs placed one by one is an element for each and
+    /// one for each adjustment, and the first is drawn where the line starts
+    /// and the last where the rest leave the pen — three thousand glyphs, at
+    /// 5 points each and 1 more for each adjustment between them.
+    #[test]
+    fn every_element_of_a_long_tj_array_is_shown() {
+        let elements = "(A) -100 ".repeat(3_000);
+        let d = run(format!("BT /F0 10 Tf [{elements}] TJ ET").as_bytes());
+        let drawn: Vec<f64> = d.glyphs().map(|g| g.transform.e).collect();
+        assert_eq!(drawn.len(), 3_000);
+        assert!(drawn
+            .iter()
+            .enumerate()
+            .all(|(at, x)| (x - 6.0 * at as f64).abs() < 1e-6));
+    }
+
+    /// **A run of operands no operator takes is bounded, and the operator
+    /// after it takes its own** (7.8.2): the latest are kept, so a glyph
+    /// drawn after three times the bound of numbers is drawn all the same,
+    /// and the stack holds less than twice the bound of them.
+    #[test]
+    fn a_runaway_operand_list_keeps_the_latest() {
+        let stray = "7 ".repeat(3 * MAX_OPERANDS);
+        let d = run(format!("BT /F0 10 Tf {stray} 30 40 Td (A) Tj ET").as_bytes());
+        let drawn: Vec<(f64, f64)> = d.glyphs().map(|g| (g.transform.e, g.transform.f)).collect();
+        assert_eq!(drawn, [(30.0, 40.0)]);
     }
 
     #[test]
@@ -9139,7 +9175,7 @@ mod tests {
     }
 
     /// A report says when its operands are not all its span writes: past the
-    /// 512 the stack keeps the earliest are gone, and the operations after it
+    /// what the stack holds the earliest are gone, and the operations after it
     /// are whole again. A nested stream's first operation is whole, holding
     /// none of the operands of the operator that ran it.
     #[test]
@@ -9149,12 +9185,12 @@ mod tests {
             content.extend_from_slice(b"w 2 w");
             ReadingOperations::new().read(&content, &Reported).reports
         };
-        let kept = long(512);
+        let kept = long(2 * MAX_OPERANDS - 1);
         assert!(kept[0].complete);
-        assert_eq!(kept[0].operands.len(), 512);
-        let past = long(513);
-        assert!(!past[0].complete, "the first of them was let go");
-        assert_eq!(past[0].operands.len(), 512);
+        assert_eq!(kept[0].operands.len(), 2 * MAX_OPERANDS - 1);
+        let past = long(2 * MAX_OPERANDS);
+        assert!(!past[0].complete, "the first of them were let go");
+        assert_eq!(past[0].operands.len(), MAX_OPERANDS);
         assert!(past[1].complete, "and the next operation starts again");
 
         let read = ReadingOperations::new().read(b"5 /Inner Do 1 w", &Reported);

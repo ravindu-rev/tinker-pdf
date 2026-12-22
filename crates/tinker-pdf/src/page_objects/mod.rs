@@ -650,7 +650,7 @@ pub enum EditError {
         object: ObjectId,
     },
     /// The run is written with more operands than the interpreter reads of one
-    /// operator, 512, so that all it shows is not known to show again.
+    /// operator, so that all it shows is not known to show again.
     PartlyRead {
         /// The run.
         object: ObjectId,

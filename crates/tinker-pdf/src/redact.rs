@@ -558,9 +558,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 
-use tinker_pdf_content::{
-    write_number, write_operation, write_token, Token, Tokenizer, MAX_OPERANDS,
-};
+use tinker_pdf_content::{write_number, write_operation, write_token, Token, Tokenizer};
 use tinker_pdf_cos::{
     font as cos_font, Dict, DocumentEditor, Font, Name, ObjRef, Object, Rect, Resolve, StreamData,
 };
@@ -4715,10 +4713,14 @@ enum Run {
     Gap(f64),
 }
 
+/// How many elements an array has at most: the limit ISO 32000-1 Annex C gives
+/// a reader, and one a document of PDF/A-1 keeps (ISO 19005-1 6.1.12).
+const MAX_ELEMENTS: usize = 8_191;
+
 /// Writes runs as a `TJ` array — or as several one after another, which show
-/// the same (9.4.3), where one would hold more than the [`MAX_OPERANDS`] this
-/// engine's interpreter hands an operator: a cut splits a string in two, and an
-/// array near the bound would otherwise lose its first pieces to the cut.
+/// the same (9.4.3), where one would hold more than [`MAX_ELEMENTS`]: a cut
+/// splits a string in two, and an array near the limit would otherwise be cut
+/// past it.
 ///
 /// Everything becomes `TJ` because that is the only showing operator that can
 /// express "move by this much without drawing", which is exactly what a
@@ -4771,8 +4773,7 @@ fn emit_array(out: &mut Vec<u8>, runs: &[Run], thousandth: f64) {
             }
         })
         .collect();
-    // The brackets are operands too.
-    let mut chunks = pieces.chunks(MAX_OPERANDS - 2);
+    let mut chunks = pieces.chunks(MAX_ELEMENTS);
     let mut chunk = chunks.next().unwrap_or_default();
     loop {
         let mut operands = Vec::with_capacity(chunk.len() + 2);
@@ -5130,6 +5131,24 @@ mod tests {
         Arc::new(CosDocument::open(pdf.into_bytes()).expect("it opens"))
     }
 
+    /// How many elements each array of the first page's content has.
+    fn arrays_shown(bytes: &[u8]) -> Vec<usize> {
+        let doc = CosDocument::open(bytes.to_vec()).expect("it reopens");
+        let page = tinker_pdf_cos::pages::at(&doc, 0).expect("the page");
+        let content = tinker_pdf_cos::pages::content_bytes(&doc, &page);
+        let mut tokens = Tokenizer::new(&content);
+        let (mut out, mut open) = (Vec::new(), None);
+        while let Some(token) = tokens.next_token() {
+            match (token, &mut open) {
+                (Token::ArrayOpen, _) => open = Some(0),
+                (Token::ArrayClose, _) => out.extend(open.take()),
+                (_, Some(elements)) => *elements += 1,
+                _ => {}
+            }
+        }
+        out
+    }
+
     /// Every string of the first page's content, as the redacted file holds it.
     fn strings_shown(bytes: &[u8]) -> Vec<Vec<u8>> {
         let doc = CosDocument::open(bytes.to_vec()).expect("it reopens");
@@ -5208,16 +5227,15 @@ mod tests {
         );
     }
 
-    /// An array this engine reads whole is still read whole after a cut, which
-    /// splits a string and adds a number to it: past the operands one operator
-    /// is handed, the rest is a `TJ` of its own, showing on from the last.
+    /// An array a reader takes is still one after a cut, which splits a string
+    /// and adds a number to it: past the elements an array may have, the rest
+    /// is a `TJ` of its own, showing on from the last.
     #[test]
     fn an_array_a_cut_makes_too_long_is_written_as_several() {
-        // A string and a number to a pair of glyphs, 510 pieces in all: with
-        // its brackets, as many operands as an operator is handed.
-        let mut array = String::from("BT /F0 0.5 Tf 10 50 Td [");
-        for at in 0..255u8 {
-            let letter = char::from(b'a' + at % 26);
+        // A string and a number to a pair of glyphs: as many pairs as leave
+        // room for one element more.
+        let mut array = String::from("BT /F0 0.05 Tf 10 50 Td [");
+        for (at, letter) in (0..MAX_ELEMENTS / 2).zip(('a'..='z').cycle()) {
             array.push_str(&format!("({letter}{letter}) {} ", 1 + at % 7));
         }
         array.push_str("] TJ (!) Tj ET");
@@ -5235,7 +5253,7 @@ mod tests {
         };
         let doc = raw_page("<< /Font << /F0 4 0 R >> >>", &array);
         let read = shown(doc.bytes().to_vec());
-        assert_eq!(read.len(), 511);
+        assert_eq!(read.len(), MAX_ELEMENTS);
         // The first glyph of three pairs, each cut leaving its pair a number
         // and a string.
         let cut = [20, 40, 300];
@@ -5243,18 +5261,23 @@ mod tests {
             let (x, y) = read[at].1;
             Redaction {
                 area: Rect {
-                    x0: x + 0.02,
+                    x0: x + 0.002,
                     y0: y,
-                    x1: x + 0.04,
-                    y1: y + 0.1,
+                    x1: x + 0.004,
+                    y1: y + 0.01,
                 },
                 mark: false,
             }
         });
         let (bytes, report) = redact(doc, &areas);
         assert_eq!(report.glyphs, 3);
+        assert_eq!(arrays_shown(&bytes), [MAX_ELEMENTS, 2]);
         let kept = shown(bytes);
-        assert_eq!(kept.len(), 508, "every other glyph is still shown");
+        assert_eq!(
+            kept.len(),
+            read.len() - 3,
+            "every other glyph is still shown"
+        );
         let expected = read.iter().enumerate().filter(|(at, _)| !cut.contains(at));
         for ((_, was), is) in expected.zip(&kept) {
             assert_eq!(was.0, is.0);

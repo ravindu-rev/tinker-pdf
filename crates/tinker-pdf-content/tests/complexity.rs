@@ -127,7 +127,8 @@ fn more_operators_cost_work_linear_in_their_count() {
     holds_the_law("operators", &operators(1_000), &operators(4_000));
 }
 
-/// One `d` after a dash array of `n` operands, inside the operand stack's 512.
+/// One `d` after a dash array of `n` operands, inside what the operand stack
+/// keeps.
 fn operand_run(n: usize) -> Measured {
     let content = format!("[{}] 0 d\n10 10 m 20 20 l S\n", "1 ".repeat(n));
     let measured = measure(&content, 0);
@@ -144,7 +145,7 @@ fn operand_run(n: usize) -> Measured {
 
 #[test]
 fn a_longer_run_of_operands_costs_work_linear_in_its_length() {
-    holds_the_law("operand run", &operand_run(100), &operand_run(400));
+    holds_the_law("operand run", &operand_run(1_000), &operand_run(4_000));
 }
 
 /// `n` nested `q`, then as many `Q`, inside the 64 states saved at once.
