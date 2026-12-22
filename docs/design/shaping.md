@@ -2294,9 +2294,11 @@ row here reads.
 17. **FT-07c.18, the fingerprint.** Exit: `fingerprints.rs`'s
     `aat_shaping_is_stable_across_targets`, on Linux, Windows and
     `wasm32-wasip1`.
-18. **FT-07c.19, the speed row.** Exit: `xtask/src/bench.rs`'s
-    `the_committed_baseline_agrees_with_the_tree` with the AAT paragraph in
-    MS-04's fonts group.
+18. **FT-07c.19, the speed row.** `shape a paragraph through an AAT face` in
+    MS-04's fonts group, through a face the benches generate whose chain runs
+    a subtable of every type, whose `kerx` holds one of every format and whose
+    `trak` tracks it at its size. Exit: `xtask/src/bench.rs`'s
+    `the_committed_baseline_agrees_with_the_tree` with the operation listed.
 19. **FT-07c.20, the count.** Exit:
     `every_state_machine_is_held_to_its_worked_examples` — two for
     contextual substitution, one for ligatures, and H-142's fixtures for

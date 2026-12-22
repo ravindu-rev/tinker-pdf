@@ -631,6 +631,89 @@ fn the_hyphenated_book_is_a_page_a_chapter_and_breaks_at_its_points() {
     }
 }
 
+/// The paragraph the fonts group shapes through an AAT face meets every
+/// subtable of its chain and of its `kerx`, and its `trak`: each does to a
+/// word of it what `aat_face` says it does, and the paragraph holds what each
+/// of them leaves, with nothing refused.
+#[test]
+fn the_aat_face_runs_every_subtable_type_over_its_paragraph() {
+    use tinker_pdf_font::Sfnt;
+    use tinker_pdf_shape::bidi::BaseDirection;
+    use tinker_pdf_shape::{ShapedGlyph, Shaper, Tag};
+
+    let text = inputs::aat_paragraph();
+    assert_eq!(text.chars().count(), 1000);
+    assert_eq!(text, inputs::aat_paragraph(), "seeded");
+    let bytes = inputs::aat_face();
+    assert_eq!(bytes, inputs::aat_face(), "by formula");
+    let face = Sfnt::parse(&bytes).expect("the face parses");
+    let shaped = |shaper: Shaper<'_>, text: &str| -> Vec<ShapedGlyph> {
+        let runs = shaper.shape_text(text, BaseDirection::Auto).1;
+        for run in &runs {
+            assert!(run.warnings().is_empty(), "{text}: {:?}", run.warnings());
+        }
+        runs.iter().flat_map(|run| run.glyphs().to_vec()).collect()
+    };
+    let of = |c: char| face.glyph_for_char(c).expect("a character the face maps");
+    // The forms after the characters' glyphs: three swashes, `fi`, `fl`, two
+    // alternates and the connector.
+    let form = |n: u16| of('\u{301}') + 1 + n;
+    let glyphs = |text: &str| -> Vec<u16> {
+        shaped(Shaper::new(&face), text)
+            .iter()
+            .map(|glyph| glyph.glyph)
+            .collect()
+    };
+    assert_eq!(glyphs("own"), [of('o'), form(1), of('n')], "contextual");
+    assert_eq!(glyphs("fi"), [form(3)], "ligature");
+    assert_eq!(glyphs("fl"), [form(4)], "ligature");
+    assert_eq!(glyphs("gy"), [form(5), form(6)], "noncontextual");
+    assert_eq!(glyphs("re"), [of('e'), of('r')], "rearrangement");
+    assert_eq!(glyphs("us"), [of('u'), form(7), of('s')], "insertion");
+
+    // What `kerx` moves each glyph's advance by, and where it stands a mark.
+    let unkerned = [(Tag::new(b"kern"), 0)];
+    let kerning = |text: &str| -> Vec<(i32, i32, i32)> {
+        let kerned = shaped(Shaper::new(&face), text);
+        let plain = shaped(Shaper::new(&face).with_settings(&unkerned), text);
+        kerned
+            .iter()
+            .zip(&plain)
+            .map(|(a, b)| {
+                (
+                    a.x_advance - b.x_advance,
+                    a.x_offset - b.x_offset,
+                    a.y_offset - b.y_offset,
+                )
+            })
+            .collect()
+    };
+    let along = |text: &str| -> i32 { kerning(text).iter().map(|&(x, _, _)| x).sum() };
+    assert_eq!(along("av"), -60, "ordered pairs");
+    assert_eq!(along("to"), -45, "classes");
+    assert_eq!(along("ox"), -25, "an index array");
+    assert_eq!(along("th"), -20, "context: both of its values");
+    assert_eq!(kerning("a\u{301}")[1].2, 540 - 520, "coordinates");
+
+    // The normal track at 12 points, on a glyph nothing else moves.
+    let advance = i32::from(face.advance(of('s')).expect("an advance"));
+    let tracked = shaped(Shaper::new(&face).with_size(12 << 16), "s");
+    assert_eq!(tracked[0].x_advance, advance + 20, "tracked");
+
+    let paragraph = shaped(Shaper::new(&face).with_size(12 << 16), &text);
+    assert!(paragraph.iter().all(|glyph| glyph.glyph != 0), "no .notdef");
+    let count = |of: &dyn Fn(&ShapedGlyph) -> bool| paragraph.iter().filter(|g| of(g)).count();
+    for n in 0..8 {
+        assert!(count(&|glyph| glyph.glyph == form(n)) > 0, "form {n}");
+    }
+    assert!(count(&|glyph| glyph.y_offset != 0) > 3, "marks attached");
+    let turned = paragraph
+        .windows(2)
+        .filter(|pair| pair[0].glyph == of('e') && pair[1].glyph == of('r'))
+        .count();
+    assert!(turned > 3, "{turned} rearranged");
+}
+
 /// The paragraph the fonts group shapes at a variable instance reads every
 /// part of the generated face's variation data there: letters taken to their
 /// `rvrn` alternates, `fi` joined, every advance moved by `HVAR`, pairs kerned

@@ -7,7 +7,8 @@
 //! paragraph shapes to glyphs and no `.notdef`, each Brahmic one through a
 //! face that declares its script, the column to runs standing
 //! upright and sideways, the varied one otherwise at its instance than the
-//! face as it stands, every face has its glyph count, every glyph of
+//! face as it stands and the AAT one through every table of its face, every
+//! face has its glyph count, every glyph of
 //! every program yields an outline, the hinted face runs nine in ten of its
 //! glyphs' programs and the hinted CFF and Type 1 programs fit every glyph
 //! that draws, the autohinter fits the count of the committed faces' glyphs
@@ -120,6 +121,25 @@ fn placed(runs: &[ShapedRun]) -> Vec<(u16, i32, i32, i32)> {
         .flat_map(|run| run.glyphs())
         .map(|glyph| (glyph.glyph, glyph.x_advance, glyph.x_offset, glyph.y_offset))
         .collect()
+}
+
+/// One call of the AAT operation: the paragraph shaped at 12 points through
+/// the face's kept [`Plans`], its `morx` chain run over each run, its `kerx`
+/// kerning it and its `trak` read at that size.
+#[cfg(not(tinker_planning_baseline))]
+fn shape_aat(face: &Sfnt<'_>, plans: &Plans, text: &str) -> Vec<ShapedRun> {
+    Shaper::new(face)
+        .with_plans(plans)
+        .with_size(12 << 16)
+        .shape_text(text, BaseDirection::Auto)
+        .1
+}
+
+/// The planning baseline runs no AAT table: its arm shapes the paragraph
+/// through the same face by its `cmap` and `hmtx` alone.
+#[cfg(tinker_planning_baseline)]
+fn shape_aat(face: &Sfnt<'_>, plans: &Plans, text: &str) -> Vec<ShapedRun> {
+    shape(face, plans, text)
 }
 
 /// `text` shaped in `face` holds glyphs, and none of them is `.notdef`.
@@ -669,6 +689,7 @@ fn fonts(c: &mut Criterion) {
     });
     let column = LazyCell::new(|| face("column-face.ttf", inputs::column_face));
     let varied = LazyCell::new(|| face("varied-face.ttf", inputs::varied_face));
+    let aat = LazyCell::new(|| face("aat-face.ttf", inputs::aat_face));
     let cff = LazyCell::new(|| inputs::store().set("cff-programs.bundle", inputs::cff_programs));
     let truetype =
         LazyCell::new(|| inputs::store().set("truetype-faces.bundle", inputs::truetype_faces));
@@ -803,6 +824,33 @@ fn fonts(c: &mut Criterion) {
         op.iter(move || {
             for _ in 0..100 {
                 black_box(shape_at(&face, &plans, &at, &varied_text));
+            }
+        });
+    });
+
+    // FT-07c.19: a paragraph through a generated face whose layout is Apple's,
+    // its chain running a subtable of every type, its `kerx` one of every
+    // format, and its `trak`.
+    group.operation("shape a paragraph through an AAT face", |op| {
+        let face = Sfnt::parse(&aat).expect("the AAT face parses");
+        let aat_text = inputs::store().text("aat-1000.txt", inputs::aat_paragraph);
+        let plans = Plans::new();
+        assert_shapes(&face, &plans, &aat_text, "AAT");
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            let runs = shape_aat(&face, &plans, &aat_text);
+            assert!(
+                runs.iter().all(|run| run.warnings().is_empty()),
+                "the face's AAT tables are run whole"
+            );
+            assert!(
+                placed(&runs) != placed(&shape(&face, &plans, &aat_text)),
+                "the paragraph is tracked at its size"
+            );
+        }
+        op.iter(move || {
+            for _ in 0..250 {
+                black_box(shape_aat(&face, &plans, &aat_text));
             }
         });
     });

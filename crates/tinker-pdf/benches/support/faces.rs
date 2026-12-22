@@ -475,3 +475,351 @@ pub fn varied_face() -> Vec<u8> {
     ]);
     sfnt_of(tables)
 }
+
+// ---- A paragraph through an AAT face (FT-07c.19) ---------------------------
+
+/// The characters [`aat_face`] maps: the space, the full stop, `a` to `z` and
+/// a combining acute, in the order of their glyphs from 1.
+const AAT_CHARS: &str = " .abcdefghijklmnopqrstuvwxyz\u{301}";
+
+/// How many glyphs stand after the characters': three swashes, two ligatures,
+/// two alternates and the connector the insertion subtable puts in.
+const AAT_FORMS: u16 = 8;
+
+/// The words of [`aat_paragraph`], between them met by every subtable of
+/// [`aat_face`]'s chain and of its `kerx`. Two hold a ligature, about as often
+/// as running English does: each ligature a run forms stays on its component
+/// stack, which is sixteen deep.
+const AAT_WORDS: [&str; 32] = [
+    "the",
+    "there",
+    "over",
+    "own",
+    "one",
+    "window",
+    "tower",
+    "grey",
+    "yarn",
+    "great",
+    "green",
+    "present",
+    "read",
+    "true",
+    "tree",
+    "sum",
+    "auto",
+    "user",
+    "avenue",
+    "have",
+    "text",
+    "box",
+    "tomb",
+    "ma\u{301}s",
+    "o\u{301}pera",
+    "this",
+    "with",
+    "order",
+    "string",
+    "young",
+    "field",
+    "flow",
+];
+
+/// 1 000 characters of lower-case Latin with combining acutes and full stops,
+/// from [`AAT_WORDS`], every one a character [`aat_face`] maps.
+pub fn aat_paragraph() -> String {
+    thousand(&AAT_WORDS, Some('.'), 7)
+}
+
+/// Big-endian `u32`s.
+fn be32s(values: &[u32]) -> Vec<u8> {
+    values
+        .iter()
+        .flat_map(|value| value.to_be_bytes())
+        .collect()
+}
+
+/// A length or an offset as the `uint32` a table stores it in.
+fn long(n: usize) -> u32 {
+    u32::try_from(n).expect("a small table")
+}
+
+/// `bytes` padded to a multiple of four.
+fn quads(mut bytes: Vec<u8>) -> Vec<u8> {
+    bytes.resize(bytes.len().next_multiple_of(4), 0);
+    bytes
+}
+
+/// An AAT lookup table of format 6: each glyph and its value, sorted, the
+/// binary-search fields the format states for them and the `0xFFFF` guard;
+/// four-byte values where `wide`.
+fn aat_lookup(pairs: &[(u16, u32)], wide: bool) -> Vec<u8> {
+    let mut sorted = pairs.to_vec();
+    sorted.sort_unstable();
+    let unit: u16 = if wide { 6 } else { 4 };
+    let units = short(sorted.len());
+    let power = 1u16 << units.ilog2();
+    let mut out = be16s(&[
+        6,
+        unit,
+        units,
+        unit * power,
+        short(units.ilog2() as usize),
+        unit * (units - power),
+    ]);
+    for (glyph, value) in sorted.into_iter().chain([(0xFFFF, 0)]) {
+        out.extend_from_slice(&glyph.to_be_bytes());
+        if wide {
+            out.extend_from_slice(&value.to_be_bytes());
+        } else {
+            out.extend_from_slice(&short(value as usize).to_be_bytes());
+        }
+    }
+    out
+}
+
+/// An extended state table: its header — the class count and the offsets of
+/// its three parts — and `words` more for the subtable to fill, then its class
+/// lookup, its lines of entry indices, one a state, and its entries. Class 4
+/// is `first`'s glyphs, 5 `second`'s, and a class the lookup does not name is
+/// out of bounds; states 0 and 1 are the start of the text and of a line.
+fn machine(
+    words: usize,
+    first: &[u16],
+    second: &[u16],
+    lines: &[[u16; 6]],
+    entries: &[&[u16]],
+) -> Vec<u8> {
+    let classes: Vec<(u16, u32)> = first
+        .iter()
+        .map(|&glyph| (glyph, 4))
+        .chain(second.iter().map(|&glyph| (glyph, 5)))
+        .collect();
+    let mut out = vec![0u8; 16 + 4 * words];
+    let class_at = long(out.len());
+    out.extend(quads(aat_lookup(&classes, false)));
+    let line_at = long(out.len());
+    out.extend(quads(lines.iter().flat_map(|line| be16s(line)).collect()));
+    let entry_at = long(out.len());
+    out.extend(quads(
+        entries.iter().flat_map(|entry| be16s(entry)).collect(),
+    ));
+    out[..16].copy_from_slice(&be32s(&[6, class_at, line_at, entry_at]));
+    out
+}
+
+/// `body`, a [`machine`] of at least one more header word, with `part` after
+/// it and that part's offset in word `word` after the header's four, `flags`
+/// in the bits above it.
+fn with_part(mut body: Vec<u8>, word: usize, flags: u32, part: &[u8]) -> Vec<u8> {
+    let at = 16 + 4 * word;
+    let offset = flags | long(body.len());
+    body[at..at + 4].copy_from_slice(&offset.to_be_bytes());
+    body.extend_from_slice(part);
+    body
+}
+
+/// The lines of a machine that acts where a class 5 glyph follows a class 4
+/// one: entry 1 in every state at class 4, which goes to state 2, and entry 2
+/// at class 5 in state 2.
+const PAIRING: [[u16; 6]; 3] = [[0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 1, 0], [0, 0, 0, 0, 1, 2]];
+
+/// No substitution, no list: the index an entry names for none.
+const NONE: u16 = 0xFFFF;
+
+/// The numbers [`aat_face`]'s `kerx` moves pairs by, a subtable a value: the
+/// ordered pairs of format 0, the classes of format 2, the index array of
+/// format 6, and the two values format 1's context gives `t` and `h`.
+const AAT_KERNS: [i16; 5] = [-60, -45, -25, -12, -8];
+
+/// A face whose layout is Apple's: a `morx` of one chain that runs a subtable
+/// of every type the manual defines, a `kerx` of one subtable of every format,
+/// and a `trak`; no `GSUB` and no `GPOS`, so every run of it is shaped through
+/// them.
+///
+/// The chain, in order: a contextual subtable (type 1) that swashes `v`, `w`
+/// and `n` after `o`; a ligature subtable (type 2) that joins `f` with `i` and
+/// with `l`; a noncontextual one (type 4) that takes `g` and `y` to an
+/// alternate; a rearrangement (type 0) that turns `re` about; and an insertion
+/// (type 5) that puts a connector after `u`. The `kerx` kerns `av` by ordered
+/// pairs (format 0), `t` before a round letter by classes (format 2), `ox`
+/// through an index array (format 6) and `th` by context (format 1), and
+/// stands the acute on `a` and `o` by coordinates (format 4). The `trak`'s
+/// normal track is 20 units at 12 points and 8 at 24.
+///
+/// It draws nothing: shaping reads no outline here. Every number is an
+/// integer, so every target writes the same bytes.
+pub fn aat_face() -> Vec<u8> {
+    let chars: Vec<char> = AAT_CHARS.chars().collect();
+    let glyph_of = |c: char| -> u16 {
+        let at = chars.iter().position(|&of| of == c);
+        short(at.expect("a character the face maps") + 1)
+    };
+    let of = |letters: &str| -> Vec<u16> { letters.chars().map(glyph_of).collect() };
+    let mapped: Vec<(char, u16)> = chars.iter().map(|&c| (c, glyph_of(c))).collect();
+    let form = |n: u16| short(chars.len()) + 1 + n;
+    let glyphs = form(AAT_FORMS);
+    let acute = glyph_of('\u{301}');
+    let advances: Vec<u16> = (0..glyphs)
+        .map(|glyph| match glyph {
+            _ if glyph == acute => 0,
+            _ if glyph == glyph_of(' ') => 250,
+            _ => 400 + (glyph * 37) % 220,
+        })
+        .collect();
+
+    // One `morx` subtable: its length, its coverage — for text either way up,
+    // of type `kind` — the chain's one flag, and its body.
+    let subtable = |kind: u32, body: Vec<u8>| -> Vec<u8> {
+        let body = quads(body);
+        let mut out = be32s(&[long(12 + body.len()), 0x2000_0000 | kind, 1]);
+        out.extend(body);
+        out
+    };
+    let swash = {
+        let forms: Vec<(u16, u32)> = of("vwn")
+            .into_iter()
+            .zip(0..)
+            .map(|(glyph, n)| (glyph, u32::from(form(n))))
+            .collect();
+        let entries: [&[u16]; 3] = [&[0, 0, NONE, NONE], &[2, 0, NONE, NONE], &[0, 0, NONE, 0]];
+        let table = machine(1, &of("o"), &of("vwn"), &PAIRING, &entries);
+        // The array of per-glyph tables' offsets, one of them, and the table.
+        let mut tables = be32s(&[4]);
+        tables.extend(aat_lookup(&forms, false));
+        subtable(1, with_part(table, 0, 0, &tables))
+    };
+    let ligature = {
+        let entries: [&[u16]; 3] = [&[0, 0, 0], &[2, 0x8000, 0], &[0, 0xA000, 0]];
+        let table = machine(3, &of("f"), &of("il"), &PAIRING, &entries);
+        // A component's action adds the glyph's index to a 30-bit offset for
+        // its place in the component table: `f` at 0, `i` to `l` from 1. The
+        // last popped, `f`, ends the list and stores.
+        let place = |at: u32, glyph: char| at.wrapping_sub(u32::from(glyph_of(glyph)));
+        let actions = be32s(&[
+            place(1, 'i') & 0x3FFF_FFFF,
+            0x8000_0000 | (place(0, 'f') & 0x3FFF_FFFF),
+        ]);
+        let table = with_part(table, 0, 0, &actions);
+        let table = with_part(table, 1, 0, &be16s(&[0, 0, 0, 0, 1]));
+        subtable(2, with_part(table, 2, 0, &be16s(&[form(3), form(4)])))
+    };
+    let alternate = subtable(
+        4,
+        aat_lookup(
+            &[
+                (glyph_of('g'), u32::from(form(5))),
+                (glyph_of('y'), u32::from(form(6))),
+            ],
+            false,
+        ),
+    );
+    let rearranged = {
+        // `r` marks the first glyph, `e` after it the last under verb 3,
+        // `AxD` to `DxA`.
+        let entries: [&[u16]; 3] = [&[0, 0], &[2, 0x8000], &[0, 0x2003]];
+        subtable(0, machine(0, &of("r"), &of("e"), &PAIRING, &entries))
+    };
+    let inserted = {
+        // One glyph after the current one, kashida-like.
+        let entries: [&[u16]; 2] = [&[0, 0, NONE, NONE], &[0, 0x2020, 0, NONE]];
+        let lines = [[0, 0, 0, 0, 1, 0]; 2];
+        let table = machine(1, &of("u"), &[], &lines, &entries);
+        subtable(5, with_part(table, 0, 0, &be16s(&[form(7)])))
+    };
+    let chain = [swash, ligature, alternate, rearranged, inserted];
+    let subtables = long(chain.len());
+    let chain = chain.concat();
+    let mut morx = be16s(&[2, 0]);
+    morx.extend(be32s(&[1, 1, long(16 + chain.len()), 0, subtables]));
+    morx.extend(chain);
+
+    // One `kerx` subtable of `format`, for a horizontal line and kerning
+    // along it, with no variation tuples.
+    let kerx_subtable = |format: u32, body: Vec<u8>| -> Vec<u8> {
+        let body = quads(body);
+        let mut out = be32s(&[long(12 + body.len()), format, 0]);
+        out.extend(body);
+        out
+    };
+    let ordered = {
+        let mut out = be32s(&[2, 12, 1, 0]);
+        for (left, right) in [('a', 'v'), ('v', 'e')] {
+            out.extend(be16s(&[glyph_of(left), glyph_of(right)]));
+            out.extend(signed(&[AAT_KERNS[0]]));
+        }
+        kerx_subtable(0, out)
+    };
+    let classed = {
+        // A row and a column a class as byte offsets in the array, every
+        // offset from the subtable's start: row 0 and column 0 are no class.
+        let rows = aat_lookup(&[(glyph_of('t'), 4)], false);
+        let columns: Vec<(u16, u32)> = of("eo").into_iter().map(|glyph| (glyph, 2)).collect();
+        let columns = aat_lookup(&columns, false);
+        let rows_at = 12 + 16;
+        let columns_at = rows_at + rows.len();
+        let mut out = be32s(&[
+            4,
+            long(rows_at),
+            long(columns_at),
+            long(columns_at + columns.len()),
+        ]);
+        out.extend(rows);
+        out.extend(columns);
+        out.extend(signed(&[0, 0, 0, AAT_KERNS[1]]));
+        kerx_subtable(2, out)
+    };
+    let indexed = {
+        // Four-byte values, a row's index multiplied by the column count.
+        let rows = aat_lookup(&[(glyph_of('o'), 2)], true);
+        let columns = aat_lookup(&[(glyph_of('x'), 1)], true);
+        let rows_at = 12 + 20;
+        let columns_at = rows_at + rows.len();
+        let mut out = be32s(&[1]);
+        out.extend(be16s(&[2, 2]));
+        out.extend(be32s(&[
+            long(rows_at),
+            long(columns_at),
+            long(columns_at + columns.len()),
+        ]));
+        out.extend(rows);
+        out.extend(columns);
+        for value in [0, 0, 0, i32::from(AAT_KERNS[2])] {
+            out.extend_from_slice(&value.to_be_bytes());
+        }
+        kerx_subtable(6, out)
+    };
+    let contextual = {
+        // `t` clears the stack and pushes itself; `h` after it pushes itself
+        // and pops both.
+        let entries: [&[u16]; 3] = [&[0, 0, NONE], &[2, 0xA000, NONE], &[0, 0x8000, 0]];
+        let table = machine(1, &of("t"), &of("h"), &PAIRING, &entries);
+        let mut values = signed(&AAT_KERNS[3..]);
+        values.extend(be16s(&[0xFFFF]));
+        kerx_subtable(1, with_part(table, 0, 0, &values))
+    };
+    let attached = {
+        // The base marks itself; the acute after it stands its point (60, 520)
+        // on the base's (230, 540), action type 2 in the offset's top bits.
+        let entries: [&[u16]; 3] = [&[0, 0, NONE], &[2, 0x8000, NONE], &[0, 0, 0]];
+        let table = machine(1, &of("ao"), &[acute], &PAIRING, &entries);
+        let points = signed(&[230, 540, 60, 520]);
+        kerx_subtable(4, with_part(table, 0, 2 << 30, &points))
+    };
+    let kerns = [ordered, classed, indexed, contextual, attached];
+    let mut kerx = be16s(&[2, 0]);
+    kerx.extend(be32s(&[long(kerns.len())]));
+    kerx.extend(kerns.concat());
+
+    // The normal track, 0, at its two sizes.
+    let mut trak = be32s(&[0x0001_0000]);
+    trak.extend(be16s(&[0, 12, 0, 0, 1, 2]));
+    trak.extend(be32s(&[28, 0]));
+    trak.extend(be16s(&[256, 36]));
+    trak.extend(be32s(&[12 << 16, 24 << 16]));
+    trak.extend(signed(&[20, 8]));
+
+    let mut tables = plain_tables(&mapped, &advances);
+    tables.extend([(*b"kerx", kerx), (*b"morx", morx), (*b"trak", trak)]);
+    sfnt_of(tables)
+}
