@@ -383,8 +383,8 @@ operators that set what changed, so nothing drawn after it sees the change:
 - **a matrix** is the one the object is to be drawn under, whatever is in force
   there. The `cm` written is it times the inverse of the one in force, its six
   numbers searched to the last place for the ones the interpreter composes back
-  to exactly the matrix asked for. The object's clip and its soft mask stay
-  where they are;
+  to exactly the matrix asked for, or the nearest where none do, a unit in the
+  last place from it. The object's clip and its soft mask stay where they are;
 - **a colour** is an `ObjectColor`: a device operator's numbers, or a space the
   resources of its stream name, with its components and its pattern;
 - **a blend mode** is a `gs` naming a graphics state that sets `/BM` and nothing
@@ -1310,6 +1310,7 @@ encrypted input decrypted; whether the save doors refuse is
 | Scaling or turning a **stroked** run that cannot leave its text object: one in marked content opened inside the object, or in an object that clips by its outlines | `EditError::SplitsSequence` and `ClippingText`, and nothing written (`a_run_that_cannot_be_set_apart_is_placed_or_refused`) | a text matrix scales no stroke (9.3.6 has its width in user space), and the CTM cannot be changed inside `BT`; ending the object there would cut the sequence in two, or clip what follows by less. Permanent | 8.2, 9.3.6, 14.6.1 |
 | Giving a run a character its font cannot show: one no code of it stands for, or one its own program has no glyph for, left out of a subset or never in the face | `EditError::NoCode` and `NoGlyph`, each naming the character and the font, and nothing written (`a_character_the_font_cannot_draw_is_refused_by_name`) | the run would draw `.notdef`, or a glyph that says something else. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-02 extends the subset, or shows the character in another face | 9.10.2, 9.6.6.4 |
 | Showing a run in another font where a glyph of it has no text, or in another font or size where it is written with more operands than are read | `EditError::NoText` and `PartlyRead`, and nothing written | what the run says is not known whole, so what would be shown again is not what it shows. Either may be given text instead | 9.10.2 |
+| Keeping a structure element's claim on what a form draws where an edit copies the form | the copy keeps the form's marked content, its `/MCID`s with it, and an `/MCR` whose `/Stm` names the form goes on naming it, so what the copy draws is claimed by no element (`a_copy_of_a_form_is_claimed_by_no_element`) | `page_objects::apply` writes no structure tree, and claiming the copy's sequences is an edit to it. **Not permanent**: [ROADMAP](../ROADMAP.md) SD-08 | 14.7.4.2 |
 | Paying for the walk on a save that changed one annotation | `FontPolicy::Keep` on `write::save`, or `DocumentEditor::save`, which does not subset | the pass is whole-document and order-dependent and costs a full interpretation of every page. The default is `Subset`, because forgetting costs a disclosure and paying costs time | [writing](writing.md) |
 
 ## Verified

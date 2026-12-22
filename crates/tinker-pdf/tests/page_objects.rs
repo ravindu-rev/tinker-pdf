@@ -4749,6 +4749,93 @@ fn a_form_shared_by_pages_is_the_last_ones_own() {
     }
 }
 
+/// Has an element of a structure tree claim the first sequence of the form page 0
+/// names `Held` (14.7.4.2).
+fn claimed(editor: &mut DocumentEditor) {
+    let page = editor.page_ref(0).expect("the page");
+    let form = form_named(editor, 0, "Held");
+    restream(editor, form, |editor, dict, _| {
+        dict.insert(editor.intern(b"StructParents"), Object::Int(0));
+    });
+    let (root, element) = (editor.allocate(), editor.allocate());
+    let name = |name: &str| Object::Name(editor.intern(name.as_bytes()));
+    let claim = [
+        ("Type", name("MCR")),
+        ("Pg", Object::Ref(page)),
+        ("Stm", Object::Ref(form)),
+        ("MCID", Object::Int(0)),
+    ];
+    let paragraph = [
+        ("Type", name("StructElem")),
+        ("S", name("P")),
+        ("P", Object::Ref(root)),
+        ("K", dictionary(editor, &claim)),
+    ];
+    let of_the_form = Object::Array(vec![Object::Ref(element)]);
+    let parents = [("Nums", Object::Array(vec![Object::Int(0), of_the_form]))];
+    let tree = [
+        ("Type", name("StructTreeRoot")),
+        ("K", Object::Ref(element)),
+        ("ParentTree", dictionary(editor, &parents)),
+        ("ParentTreeNextKey", Object::Int(1)),
+    ];
+    let paragraph = dictionary(editor, &paragraph);
+    let tree = dictionary(editor, &tree);
+    let marked = dictionary(editor, &[("Marked", Object::Bool(true))]);
+    let [tree_root, mark_info] =
+        ["StructTreeRoot", "MarkInfo"].map(|key| editor.intern(key.as_bytes()));
+    editor.put(element, paragraph);
+    editor.put(root, tree);
+    assert!(editor.update_catalog(|catalog| {
+        catalog.insert(tree_root, Object::Ref(root));
+        catalog.insert(mark_info, marked);
+    }));
+}
+
+/// The stream the element of [`claimed`] names, as `document` has it.
+fn claims(document: &Document) -> Option<ObjRef> {
+    let editor = document.editor();
+    let mut at = editor.catalog().expect("a catalog");
+    for key in ["StructTreeRoot", "K", "K"] {
+        let next = Resolve::resolve_key(&editor, &at, editor.intern(key.as_bytes()));
+        at = next.as_dict().expect("a dictionary").clone();
+    }
+    at.get_ref(editor.intern(b"Stm"))
+}
+
+/// **The structure tree goes on naming the form** (14.7.4.2): a copy keeps the
+/// marked content of the form it was made of, its `/MCID`s with it, and the
+/// element that claims the form's sequence claims the form's still. A form
+/// written itself is claimed as it was.
+#[test]
+fn a_copy_of_a_form_is_claimed_by_no_element() {
+    let sequence = "/P << /MCID 0 >> BDC 0 0 1 rg 20 20 100 60 re f EMC";
+    let once = "q 0.4 0 0 0.4 10 10 cm /Held Do Q";
+    let again = "q 0.4 0 0 0.4 150 150 cm /Held Do Q";
+    for (label, parts) in [("once", &[once][..]), ("twice", &[once, again])] {
+        let bytes = holding(&[("Held", false, &[sequence])], &[parts]);
+        let bytes = altered(&bytes, claimed);
+        let mut editor = open(&bytes).editor();
+        let form = form_named(&editor, 0, "Held");
+        assert_eq!(claims(&open(&bytes)), Some(form), "{label}");
+        let fill = Edit::Fill {
+            object: inside_of(0, &[0]),
+            color: ObjectColor::Rgb([0.0, 0.6, 0.0]),
+        };
+        let written = making(label, &mut editor, 0, &[fill]);
+        let is_copied = parts.len() > 1;
+        assert_eq!(
+            as_copies(&editor, &written)[0],
+            (form, is_copied),
+            "{label}"
+        );
+        let drawn = editor.stream_bytes(written[0]).expect("its content");
+        assert!(drawn.starts_with(b"/P << /MCID 0 >> BDC"), "{label}");
+        let is = saved(label, &bytes, &editor);
+        assert_eq!(claims(&is), Some(form), "{label}");
+    }
+}
+
 /// Of a list refused where what is drawn last is worked out, nothing is left:
 /// not the copy a form edited before would have been, nor the number it would
 /// have had.
