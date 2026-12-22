@@ -358,7 +358,12 @@ read of the dictionary: both call the one `OptionalContent::bind`, so the list
 and the painted page cannot disagree about the same file. A group with no
 `/Name` is listed with an empty one rather than dropped, because a caller
 toggling layers still has to see it. Most documents declare no optional
-content and get an empty list, which is an ordinary answer.
+content and get an empty list, which is an ordinary answer. However many
+groups there are, each is listed; what a listing copies of their names is
+bounded at 64 MiB over them all, since any number of groups may refer to one
+name, and a group past that is listed with an empty one, as it is in
+`layer_tree`, which then says it is `cut` (`layers.rs`'s
+`a_listing_copies_names_to_one_bound`).
 
 `Document::layer_configurations()` lists the alternate configurations, the
 entries of `/OCProperties /Configs` in their array's order (8.11.4.3 Table

@@ -1923,21 +1923,24 @@ than keeping a result (`display_list.rs`'s
 **Optional content** (8.11). The render's configuration — the catalog's
 `/OCProperties` `/D`, or the entry of `/Configs` `RenderOptions::layers`
 chooses — and the overrides it names are resolved once a render, by the
-render's operation, and every
-scope the render opens — the page's, each form's, each tiling cell's and each
-annotation appearance's — reads that one binding (`optional.rs`'s
+render's operation, and every scope the render opens — the page's, each
+form's, each tiling cell's and each annotation appearance's — reads that one
+binding (`optional.rs`'s
 `one_render_binds_one_configuration` and
 `a_chosen_configuration_is_bound_once_a_render`): `/BaseState` sets every
 group in `/OCGs` and `/ON`/`/OFF` name the exceptions (8.11.4.3 Table 101),
-the configuration's `/Intent` decides which groups count at all (8.11.2.3),
-OCMDs
-honour all four `/P` policies and `/VE` visibility expressions (8.11.2.3,
-capped at depth 16 and 256 operands), and `/OC` on both XObject kinds hides
-the whole XObject (8.11.4.4) — expressed as a scope around the `Do`, so a
-hidden image skips its decode. Suppression happens at the *paint*
-(8.11.3.2): hidden content still advances the pen, balances `q`/`Q`,
-installs clips and extracts as text, so the render device and the text
-device cannot disagree about what a page contains. Every fallback resolves
+each list read whole (`optional.rs`'s
+`a_layer_is_read_however_many_come_before_it`), the configuration's `/Intent`
+decides which groups count at all (8.11.2.3), OCMDs honour all four `/P`
+policies and `/VE` visibility expressions (8.11.2.3, capped at depth 16 and
+256 operands), a policy over more than 256 groups hiding only where the 256
+read settle it (`optional.rs`'s
+`a_long_membership_list_never_hides_by_what_it_did_not_read`), and `/OC` on
+both XObject kinds hides the whole XObject (8.11.4.4) — expressed as a scope
+around the `Do`, so a hidden image skips its decode. Suppression happens at
+the *paint* (8.11.3.2): hidden content still advances the pen, balances
+`q`/`Q`, installs clips and extracts as text, so the render device and the
+text device cannot disagree about what a page contains. Every fallback resolves
 to visible — a malformed `/VE`, an unknown `/P`, an unlisted group, a cycle
 — because content wrongly hidden is invisible to the reader while content
 wrongly shown is theirs to ignore. A hidden layer is reported by its `/Name`
@@ -1968,8 +1971,9 @@ the initial states, as a printing application's render of the document as
 opened, not view's first. What is malformed — an `/AS` or a `/Category` that
 is no array, an entry that is no dictionary or names no known `/Event`, a
 `/Usage` or a category that is no dictionary, a state that is neither `/ON`
-nor `/OFF` — recommends nothing and leaves its group as `/D` set it
-(`optional_content.rs`'s
+nor `/OFF` — recommends nothing and leaves its group as `/D` set it, and so
+does what lies past the 65 536 entries read of `/AS` and its groups together
+(`optional.rs`'s `nested_lists_of_groups_share_one_bound`, `optional_content.rs`'s
 `a_print_usage_render_of_an_ocmd_with_print_usage_is_its_d_twin`,
 `each_usage_and_state_category_renders_as_its_d_twin`,
 `recommendations_combine_and_what_is_malformed_leaves_d` and
@@ -2054,8 +2058,9 @@ collection is not turned off; each is reported once a render as
 reference, `12 0 R`, where it has none. The locks are the chosen
 configuration's own, never `/D`'s, and an unreadable configuration draws
 `/D`'s with `/D`'s locks. An override of a reference `/OCGs` does not list
-changes nothing, and a `/RBGroups` or `/Locked` this build cannot read
-constrains nothing. The overridden states reach every scope a render opens,
+changes nothing, and a `/RBGroups` or `/Locked` this build cannot read, or a
+collection past the 65 536 entries read of `/RBGroups` and its collections
+together, constrains nothing. The overridden states reach every scope a render opens,
 a form's kept drawing is keyed by them with the configuration, and a display
 list replays a render whose overrides come to its own states
 (`optional_content.rs`'s

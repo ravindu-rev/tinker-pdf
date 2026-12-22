@@ -129,9 +129,10 @@ dictionary that is not a dictionary, and a state that is neither `/ON` nor
 array, which "no groups shall be affected" (Table 101). A group an entry
 names that `/OCProperties /OCGs` does not list takes its recommendation as a
 listed one does — `/D`'s own `/ON` and `/OFF` already reach such a group — and
-everything else the module reads keeps its visible-first fallbacks. Every
-array is read a bounded way in, as `/ON` and `/OFF` are (`MAX_OPERANDS`), and
-every value where it lies.
+everything else the module reads keeps its visible-first fallbacks. The
+entries of `/AS` and the groups they name are read to one bound over them all
+(`MAX_NESTED`), since every entry may name one array by reference, and every
+value where it lies.
 
 **One binding a render.** The render's operation (`resources::Operation`)
 carries its usage, and binds the states at the first scope that asks:

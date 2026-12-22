@@ -39,8 +39,22 @@ use crate::{LayerOptions, LayerUser, Usage};
 /// walk and shows its content rather than hiding it.
 const MAX_EXPRESSION_DEPTH: u32 = 16;
 
-/// How many members of a `/VE` or `/OCGs` list are examined.
+/// How many members of a `/VE`, of a membership dictionary's `/OCGs` and of a
+/// list of names are examined: the first two are asked at every `BDC` naming
+/// them, of which a page may hold any number.
+///
+/// The lists of groups a configuration holds are read whole, each once a
+/// binding: `/OCProperties /OCGs`, `/ON`, `/OFF` and `/Locked` are as long as
+/// the parser let an array be, and a layer past any number is the document's
+/// as the first is.
 const MAX_OPERANDS: usize = 256;
+
+/// How many entries of the arrays a configuration nests in one another are
+/// read in all: its `/AS` entries and the groups each names, and its
+/// `/RBGroups` collections and theirs. Every entry of the outer array may
+/// name one inner array by reference, so what bounds each does not bound the
+/// two together.
+const MAX_NESTED: usize = 1 << 16;
 
 /// How many entries of `/OCProperties /Configs` are read: a configuration a
 /// render names past them renders as `/D`, as one past the array does, and
@@ -259,7 +273,8 @@ impl OptionalContent {
         // 8.11.2.3: "If there is no match, the group shall have no effect on
         // visibility", and an empty set of intents uses no group at all.
         let intents = configuration_intents(doc, applied);
-        states.retain(|reference, _| counts(doc, *reference, &intents));
+        let mut shared = BTreeMap::new();
+        states.retain(|reference, _| counts(doc, *reference, &intents, &mut shared));
 
         OptionalContent {
             states,
@@ -385,7 +400,8 @@ impl OptionalContent {
             return value;
         }
 
-        let groups = refs_of(doc, dict, b"OCGs");
+        let mut left = MAX_OPERANDS;
+        let Refs { groups, whole } = refs_within(doc, dict, b"OCGs", &mut left);
         // 8.11.2.2: a membership dictionary with no groups constrains
         // nothing, so what it encloses is visible.
         if groups.is_empty() {
@@ -413,11 +429,16 @@ impl OptionalContent {
         // construction lines' explanatory note — so implementing them as the
         // negation of the /AnyOn pair hides exactly the content that was
         // meant to appear when a layer was turned off.
+        //
+        // Of a list longer than is read, one group that is on says no more
+        // than that /AnyOn is met and /AllOff is not; where the groups read
+        // leave a policy open, a group past them may meet it, and what this
+        // build does not know is visible.
         match policy.as_deref() {
             // The default (Table 99), which is what a missing /P means.
-            None | Some(b"AnyOn") => states.iter().any(|on| *on),
+            None | Some(b"AnyOn") => !whole || states.iter().any(|on| *on),
             Some(b"AllOn") => states.iter().all(|on| *on),
-            Some(b"AnyOff") => states.iter().any(|on| !*on),
+            Some(b"AnyOff") => !whole || states.iter().any(|on| !*on),
             Some(b"AllOff") => states.iter().all(|on| !*on),
             // A policy from a later specification, or a typo. Falling back to
             // the /AnyOn default would be a guess that can hide content; this
@@ -551,22 +572,30 @@ fn apply_overrides(
 }
 
 /// A configuration's `/RBGroups` (Table 99): each array of it a collection of
-/// the groups it references, read [`MAX_OPERANDS`] collections in and as many
-/// members of each, an array reached by reference read where it lies; an
-/// entry that is no array, a member that is no reference and a value that is
-/// no array are passed over, so what this build cannot read constrains
-/// nothing.
+/// the groups it references, [`MAX_NESTED`] entries read of them all, an array
+/// reached by reference read where it lies; an entry that is no array, a
+/// member that is no reference and a value that is no array are passed over,
+/// so what this build cannot read constrains nothing.
 fn radio_collections(doc: &CosDocument, configuration: &Dict) -> Vec<Vec<ObjRef>> {
     read_key(doc, configuration, b"RBGroups", |value| {
         let Some(entries) = value.as_array() else {
             return Vec::new();
         };
-        entries
-            .iter()
-            .take(MAX_OPERANDS)
-            .filter_map(|entry| read_resolved(doc, entry, |entry| entry.as_array().map(collect)))
-            .filter(|collection| collection.len() > 1)
-            .collect()
+        let mut left = MAX_NESTED;
+        let mut collections = Vec::new();
+        for entry in entries {
+            let Some(rest) = left.checked_sub(1) else {
+                break;
+            };
+            left = rest;
+            let collection = read_resolved(doc, entry, |entry| {
+                entry
+                    .as_array()
+                    .map(|items| collect(items, &mut left).groups)
+            });
+            collections.extend(collection.filter(|groups| groups.len() > 1));
+        }
+        collections
     })
 }
 
@@ -601,11 +630,15 @@ fn configuration_at(doc: &CosDocument, properties: &Dict, index: usize) -> Optio
     })
 }
 
-/// The entries of `/OCProperties /Configs` in order, each a configuration
-/// dictionary or `None` for one that is not, read [`MAX_CONFIGURATIONS`] in;
-/// empty for a document with no `/Configs`. What a render takes the index
-/// into, so the listing and the render read one array.
-pub(crate) fn configurations(doc: &CosDocument) -> Vec<Option<Dict>> {
+/// What `read` makes of each entry of `/OCProperties /Configs` in order, a
+/// configuration dictionary read where it lies, or `None` for an entry that
+/// is not one, read [`MAX_CONFIGURATIONS`] in; empty for a document with no
+/// `/Configs`. What a render takes the index into, so the listing and the
+/// render read one array.
+pub(crate) fn configurations<T>(
+    doc: &CosDocument,
+    mut read: impl FnMut(&Dict) -> T,
+) -> Vec<Option<T>> {
     let Some(catalog) = doc.catalog() else {
         return Vec::new();
     };
@@ -620,7 +653,7 @@ pub(crate) fn configurations(doc: &CosDocument) -> Vec<Option<Dict>> {
                 entries
                     .iter()
                     .take(MAX_CONFIGURATIONS)
-                    .map(|entry| read_resolved(doc, entry, |entry| entry.as_dict().cloned()))
+                    .map(|entry| read_resolved(doc, entry, |entry| entry.as_dict().map(&mut read)))
                     .collect()
             })
             .unwrap_or_default()
@@ -678,7 +711,7 @@ enum Intents {
     All,
     /// The names stated, `/View` where the configuration states none; empty
     /// for an empty array, which uses no group at all.
-    Named(Vec<Vec<u8>>),
+    Named(BTreeSet<Vec<u8>>),
 }
 
 /// The names an `/Intent` value states: a name, or an array's names read
@@ -702,8 +735,8 @@ fn configuration_intents(doc: &CosDocument, configuration: &Dict) -> Intents {
         intent_names(doc, value)
     }) {
         Some(names) if names.iter().any(|name| name.as_slice() == b"All") => Intents::All,
-        Some(names) => Intents::Named(names),
-        None => Intents::Named(vec![b"View".to_vec()]),
+        Some(names) => Intents::Named(crate::sort::set(names)),
+        None => Intents::Named(crate::sort::set([b"View".to_vec()])),
     }
 }
 
@@ -711,8 +744,15 @@ fn configuration_intents(doc: &CosDocument, configuration: &Dict) -> Intents {
 /// `intents` (8.11.2.3): "If one or more of a group's intents is contained in
 /// the current configuration's set of intents, the group shall be used". A
 /// group's `/Intent` is `/View` by default (Table 98), and so is that of a
-/// reference that is no group dictionary.
-fn counts(doc: &CosDocument, reference: ObjRef, intents: &Intents) -> bool {
+/// reference that is no group dictionary. `shared` has the answer for each
+/// value of it that is an object of its own, which any number of groups may
+/// refer to.
+fn counts(
+    doc: &CosDocument,
+    reference: ObjRef,
+    intents: &Intents,
+    shared: &mut BTreeMap<ObjRef, bool>,
+) -> bool {
     let set = match intents {
         Intents::All => return true,
         Intents::Named(set) => set,
@@ -720,44 +760,65 @@ fn counts(doc: &CosDocument, reference: ObjRef, intents: &Intents) -> bool {
     if set.is_empty() {
         return false;
     }
-    let group = doc
-        .get(reference)
-        .ok()
-        .and_then(|object| {
-            object
-                .as_dict()
-                .map(|dict| read_key(doc, dict, b"Intent", |value| intent_names(doc, value)))
-        })
-        .flatten()
-        .unwrap_or_else(|| vec![b"View".to_vec()]);
-    group.iter().any(|intent| set.contains(intent))
+    let holds = |value: &Object| match intent_names(doc, value) {
+        Some(names) => names.iter().any(|intent| set.contains(intent)),
+        None => set.contains(b"View".as_slice()),
+    };
+    let group = doc.get(reference).ok();
+    let group = group.as_deref().and_then(Object::as_dict);
+    match group.and_then(|group| group.get(doc.intern(b"Intent"))) {
+        Some(value @ Object::Ref(at)) => *shared
+            .entry(*at)
+            .or_insert_with(|| holds(&doc.resolve(value))),
+        value => holds(value.unwrap_or(&Object::Null)),
+    }
 }
 
-/// The indirect references an array-valued key holds, deduplicated and
-/// bounded.
+/// The groups an array names, as far as it was read.
+#[derive(Debug, Default)]
+struct Refs {
+    /// The references, each once, in the array's order.
+    groups: Vec<ObjRef>,
+    /// Whether every entry of the array was read.
+    whole: bool,
+}
+
+/// The indirect references an array-valued key holds, each once, in order,
+/// the array read whole.
+fn refs_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Vec<ObjRef> {
+    let mut left = usize::MAX;
+    refs_within(doc, dict, key, &mut left).groups
+}
+
+/// [`refs_of`], no more than `left` entries of the array read, which are taken
+/// from it.
 ///
 /// A single reference where an array was expected is accepted: `/OCGs 5 0 R`
 /// is legal in a membership dictionary (8.11.2.2) and appears in the wild for
 /// the configuration arrays too.
 ///
 /// Read where it lies, never cloned: a membership dictionary's `/OCGs` is
-/// read at every `BDC` naming it, and only `MAX_OPERANDS` of it is looked
-/// at, so a copy was the whole array to read the head of it.
-fn refs_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Vec<ObjRef> {
+/// read at every `BDC` naming it, and only the head of it, which a copy would
+/// have copied the whole array for.
+fn refs_within(doc: &CosDocument, dict: &Dict, key: &[u8], left: &mut usize) -> Refs {
+    let none = Refs {
+        groups: Vec::new(),
+        whole: true,
+    };
     let Some(value) = dict.get(doc.intern(key)) else {
-        return Vec::new();
+        return none;
     };
     if let Some(reference) = value.as_objref() {
         // The key may point at the array indirectly, or *be* the one group.
         let resolved = doc.resolve(value);
         let Some(items) = resolved.as_array() else {
-            return vec![reference];
+            return collect(&[Object::Ref(reference)], left);
         };
-        return collect(items);
+        return collect(items, left);
     }
     match value.as_array() {
-        Some(items) => collect(items),
-        None => Vec::new(),
+        Some(items) => collect(items, left),
+        None => none,
     }
 }
 
@@ -817,8 +878,8 @@ impl Recommended {
 /// Whatever is malformed recommends nothing and so leaves its group as `/D`
 /// set it: an `/AS` that is not an array, an entry that is not a dictionary,
 /// an `/Event` that is none of the three, a `/Category` missing or not an
-/// array. Every array is read a bounded way in, and every value where it
-/// lies.
+/// array. The entries and the groups they name are read [`MAX_NESTED`] in
+/// all, and every value where it lies.
 fn recommendations(
     doc: &CosDocument,
     configuration: &Dict,
@@ -830,10 +891,15 @@ fn recommendations(
         let Some(entries) = entries.as_array() else {
             return;
         };
-        for entry in entries.iter().take(MAX_OPERANDS) {
+        let mut left = MAX_NESTED;
+        for entry in entries {
+            let Some(rest) = left.checked_sub(1) else {
+                break;
+            };
+            left = rest;
             read_resolved(doc, entry, |entry| {
                 if let Some(entry) = entry.as_dict() {
-                    recommend(doc, entry, usage, inputs, &mut recommended);
+                    recommend(doc, entry, usage, inputs, &mut left, &mut recommended);
                 }
             });
         }
@@ -842,12 +908,14 @@ fn recommendations(
 }
 
 /// One usage application dictionary's recommendations, added to
-/// `recommended`, where a group already recommended OFF stays OFF.
+/// `recommended`, where a group already recommended OFF stays OFF, for as
+/// many of its groups as `left` allows.
 fn recommend(
     doc: &CosDocument,
     entry: &Dict,
     usage: Usage,
     inputs: &Inputs<'_>,
+    left: &mut usize,
     recommended: &mut Recommended,
 ) {
     let event = read_key(doc, entry, b"Event", |event| name_of(doc, event));
@@ -867,7 +935,7 @@ fn recommend(
     };
     // Table 101: `/OCGs` defaults to "an empty array, indicating that no
     // groups shall be affected".
-    let groups = refs_of(doc, entry, b"OCGs");
+    let groups = refs_within(doc, entry, b"OCGs", left).groups;
     // The language category is decided over the entry's groups together.
     let languages = inputs
         .language
@@ -1151,17 +1219,21 @@ fn name_of(doc: &CosDocument, object: &Object) -> Option<Vec<u8>> {
         .map(|n| n.to_vec())
 }
 
-fn collect(items: &[Object]) -> Vec<ObjRef> {
+/// The references among as many of `items` as `left` allows, each once and in
+/// order, `left` less those read.
+fn collect(items: &[Object], left: &mut usize) -> Refs {
+    let read = items.len().min(*left);
+    *left -= read;
     let mut seen = BTreeSet::new();
-    let mut out = Vec::new();
-    for item in items.iter().take(MAX_OPERANDS) {
-        if let Some(reference) = item.as_objref() {
-            if seen.insert(reference) {
-                out.push(reference);
-            }
-        }
+    Refs {
+        groups: items
+            .iter()
+            .take(read)
+            .filter_map(Object::as_objref)
+            .filter(|reference| seen.insert(*reference))
+            .collect(),
+        whole: read == items.len(),
     }
-    out
 }
 
 #[cfg(test)]
@@ -1255,6 +1327,181 @@ trailer\n<< /Size 20 /Root 1 0 R >>\n%%EOF\n"
         assert_eq!(oc.layer_of(&doc, &objref(10), "MC0").label, "Alpha");
         // 99 0 R is not an object at all, so there is no /Name to read.
         assert_eq!(oc.layer_of(&doc, &objref(99), "MC0").label, "MC0");
+    }
+
+    /// References to the objects `numbers` names, as an array holds them.
+    fn refs(numbers: impl IntoIterator<Item = u32>) -> String {
+        numbers
+            .into_iter()
+            .map(|number| format!("{number} 0 R "))
+            .collect()
+    }
+
+    /// **A layer is the document's whatever its place in a list** (8.11.4.2,
+    /// 8.11.4.3): of a thousand groups the last is hidden by `/D`'s `/OFF`,
+    /// shown by a configuration's `/ON`, recommended a state by the last of a
+    /// thousand `/AS` entries, turned off with its radio button by the last
+    /// of as many collections, and kept by a `/Locked` that names it last.
+    #[test]
+    fn a_layer_is_read_however_many_come_before_it() {
+        let groups = 100..1100;
+        let last = 1099;
+        let mut extra = String::new();
+        for group in groups.clone() {
+            extra.push_str(&format!(
+                "{group} 0 obj\n<< /Type /OCG /Name (Layer {group}) \
+                 /Usage << /Print << /PrintState /OFF >> >> >>\nendobj\n"
+            ));
+        }
+        let entries: String = groups
+            .clone()
+            .map(|group| format!("<< /Event /Print /Category [/Print] /OCGs [{group} 0 R] >> "))
+            .collect();
+        let pairs: String = groups
+            .clone()
+            .map(|group| format!("[10 0 R {group} 0 R] "))
+            .collect();
+        let doc = document(
+            &format!(
+                "/OCProperties << /OCGs [10 0 R {all}] /D << /OFF [{all}] >> /Configs [\
+                 << /BaseState /OFF /ON [{all}] /AS [{entries}] /RBGroups [{pairs}] >> \
+                 << /RBGroups [{pairs}] /Locked [{all}] >>] >>",
+                all = refs(groups.clone()),
+            ),
+            &extra,
+        );
+
+        let d = OptionalContent::bind(&doc);
+        assert_eq!(d.listed().len(), 1001, "each is listed");
+        assert_eq!(state(&d, last), Some(false), "/D hides it");
+
+        let chosen = |usage, overrides: &[(u32, bool)]| {
+            let options = crate::LayerOptions {
+                overrides: overrides
+                    .iter()
+                    .map(|(group, on)| {
+                        (
+                            ObjRef {
+                                num: *group,
+                                gen: 0,
+                            },
+                            *on,
+                        )
+                    })
+                    .collect(),
+                ..configured(Some(usize::from(usage == Usage::View)))
+            };
+            OptionalContent::bind_with(&doc, Some(usage), &options, 1.0)
+        };
+        let shown = OptionalContent::bind_with(&doc, None, &configured(Some(0)), 1.0);
+        assert_eq!(state(&shown, last), Some(true), "/ON shows it");
+        assert_eq!(state(&chosen(Usage::Print, &[]), last), Some(false), "/AS");
+        let radio = chosen(Usage::Export, &[(10, true)]);
+        assert_eq!(state(&radio, last), Some(false), "its button is up");
+        let locked = chosen(Usage::View, &[(last, false)]);
+        assert_eq!(state(&locked, last), Some(true), "it is locked");
+        assert_eq!(locked.refused(), ["Layer 1099"]);
+    }
+
+    /// **A membership dictionary longer than is read hides only by what was
+    /// read of it** (8.11.2.2): 257 groups, of which the last alone meets
+    /// `/AnyOn` or `/AnyOff`, and content the 256 before it would hide by
+    /// `/AllOn` or `/AllOff` whatever the last says.
+    #[test]
+    fn a_long_membership_list_never_hides_by_what_it_did_not_read() {
+        for (policy, others, last, visible) in [
+            ("AnyOn", false, true, true),
+            ("AnyOff", true, false, true),
+            ("AllOn", false, true, false),
+            ("AllOff", true, false, false),
+            ("AllOn", true, false, true),
+            ("AllOff", false, true, true),
+        ] {
+            let off = match (others, last) {
+                (false, _) => refs(100..356),
+                _ => refs([356]),
+            };
+            let doc = document(
+                &format!(
+                    "/OCProperties << /OCGs [{}] /D << /OFF [{off}] >> >>",
+                    refs(100..357)
+                ),
+                &format!(
+                    "12 0 obj\n<< /Type /OCMD /P /{policy} /OCGs [{}] >>\nendobj\n",
+                    refs(100..357)
+                ),
+            );
+            let oc = OptionalContent::bind(&doc);
+            assert_eq!(state(&oc, 100), Some(others), "{policy}");
+            assert_eq!(state(&oc, 356), Some(last), "{policy}");
+            assert_eq!(
+                oc.layer_of(&doc, &objref(12), "?").visible,
+                visible,
+                "/{policy} over 256 groups {others} and one {last}"
+            );
+        }
+    }
+
+    /// 8.11.2.3: groups that refer to one value of `/Intent` each have it: a
+    /// configuration for `/Design` hides those of that intent alone.
+    #[test]
+    fn groups_that_share_an_intent_count_alike() {
+        let intents = [
+            (12, "/Intent 20 0 R"),
+            (13, "/Intent 21 0 R"),
+            (14, "/Intent 20 0 R"),
+            (15, "/Intent 21 0 R"),
+            (16, "/Intent /Design"),
+            (17, ""),
+        ];
+        let mut extra: String = intents
+            .iter()
+            .map(|(group, intent)| format!("{group} 0 obj\n<< /Type /OCG {intent} >>\nendobj\n"))
+            .collect();
+        extra.push_str("20 0 obj\n[/View /Design]\nendobj\n21 0 obj\n/View\nendobj\n");
+        let all = refs(12..18);
+        let doc = document(
+            &format!("/OCProperties << /OCGs [{all}] /D << /Intent /Design /OFF [{all}] >> >>"),
+            &extra,
+        );
+        let oc = OptionalContent::bind(&doc);
+        assert_eq!(
+            [12, 13, 14, 15, 16, 17].map(|group| state(&oc, group)),
+            [Some(false), None, Some(false), None, Some(false), None]
+        );
+    }
+
+    /// The arrays a configuration nests in one another are read to one bound
+    /// over them all: an entry past it recommends nothing, and what is within
+    /// it is read as it is alone.
+    #[test]
+    fn nested_lists_of_groups_share_one_bound() {
+        // Each entry names one array of 1 024 references, so sixty-three of
+        // them are read whole, and the sixty-fourth but for its last groups.
+        let long = refs(100..1124);
+        let entry = "<< /Event /Print /Category [/Print] /OCGs 13 0 R >> ";
+        let extra = |last: &str| {
+            format!(
+                "13 0 obj\n[{long}]\nendobj\n\
+                 10 0 obj\n<< /Type /OCG /Usage << /Print << /PrintState /OFF >> >> >>\nendobj\n\
+                 14 0 obj\n[{}{last}]\nendobj\n",
+                entry.repeat(63)
+            )
+        };
+        let last = "<< /Event /Print /Category [/Print] /OCGs [10 0 R] >>";
+        for (more, on) in [("", false), (entry, true)] {
+            let doc = document(
+                "/OCProperties << /OCGs [10 0 R] /D << /AS 14 0 R >> >>",
+                &extra(&format!("{more}{last}")),
+            );
+            let oc = OptionalContent::bind_for(&doc, Some(Usage::Print));
+            assert_eq!(
+                state(&oc, 10),
+                Some(on),
+                "{} entries before it",
+                63 + more.len() / entry.len()
+            );
+        }
     }
 
     /// The four `/P` policies of 8.11.2.2, over every arrangement of two
@@ -1837,7 +2084,7 @@ trailer\n<< /Size 11 /Root 1 0 R >>\n%%EOF\n",
             );
         }
         assert_eq!(
-            super::configurations(&doc)
+            super::configurations(&doc, |_| ())
                 .iter()
                 .map(Option::is_some)
                 .collect::<Vec<_>>(),

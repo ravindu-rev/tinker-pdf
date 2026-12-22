@@ -28,9 +28,15 @@
 
 use tinker_pdf_cos::{decode_text_string, CosDocument, ObjRef, Object};
 
+use crate::copies::Copies;
 use crate::optional::OptionalContent;
 use crate::resources::{read_key, read_resolved};
 use crate::LayerOptions;
+
+/// How many bytes of names one listing copies in all. A name is an object
+/// that any number of groups, configurations and entries of an `/Order` may
+/// refer to, and each is handed a copy of its own.
+const MAX_NAME_BYTES: usize = 64 << 20;
 
 /// One optional content group, as the catalog lists it (8.11.2.1).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -44,7 +50,9 @@ pub struct OptionalGroup {
     ///
     /// Required by the clause, and empty when a file omits it — which happens,
     /// and which is reported as an empty name rather than by dropping the
-    /// group, because a caller toggling layers still has to see it.
+    /// group, because a caller toggling layers still has to see it. Empty too
+    /// where the names listed before it have come to 64 MiB, which they do
+    /// only where groups share a name of great length.
     pub name: String,
     /// Whether the document's default configuration shows this group
     /// (8.11.4.3 Table 101).
@@ -69,6 +77,11 @@ pub struct OptionalGroup {
 /// Ruling 4 wants iteration order to be a decision rather than an accident,
 /// and this is the decision.
 pub(crate) fn of_document(doc: &CosDocument) -> Vec<OptionalGroup> {
+    named_within(doc, Copies::new(MAX_NAME_BYTES))
+}
+
+/// [`of_document`], the names copied within `names`.
+fn named_within(doc: &CosDocument, mut names: Copies) -> Vec<OptionalGroup> {
     let content = OptionalContent::bind(doc);
     let mut out = Vec::new();
     for reference in content.listed() {
@@ -78,14 +91,9 @@ pub(crate) fn of_document(doc: &CosDocument) -> Vec<OptionalGroup> {
         let Some(dict) = object.as_dict() else {
             continue;
         };
-        let name = doc
-            .resolve_key(dict, doc.intern(b"Name"))
-            .as_string()
-            .map(|s| decode_text_string(&s.bytes))
-            .unwrap_or_default();
         out.push(OptionalGroup {
             reference,
-            name,
+            name: names.text(doc, dict, b"Name").unwrap_or_default(),
             // **From the reader, never recomputed.** An inverted default
             // here — reporting `/OFF` as visible — is the injection
             // `a_group_turned_off_is_reported_off` catches, and the only way
@@ -105,11 +113,12 @@ pub(crate) fn of_document(doc: &CosDocument) -> Vec<OptionalGroup> {
 pub struct LayerConfiguration {
     /// `/Name`, decoded as a text string: "A name for the configuration,
     /// suitable for presentation in an interactive PDF processor's user
-    /// interface". `None` where the configuration has none.
+    /// interface". `None` where the configuration has none, and where the
+    /// texts listed before it have come to 64 MiB.
     pub name: Option<String>,
     /// `/Creator`, decoded as a text string: "Name of the application or
-    /// feature that created this configuration dictionary". `None` where it
-    /// has none.
+    /// feature that created this configuration dictionary". `None` as `name`
+    /// is.
     pub creator: Option<String>,
 }
 
@@ -119,22 +128,15 @@ pub struct LayerConfiguration {
 /// in the optional-content reader), so the two cannot disagree about an
 /// index.
 pub(crate) fn configurations_of(doc: &CosDocument) -> Vec<Option<LayerConfiguration>> {
-    crate::optional::configurations(doc)
-        .into_iter()
-        .map(|entry| {
-            entry.map(|dict| {
-                let text = |key: &[u8]| {
-                    doc.resolve_key(&dict, doc.intern(key))
-                        .as_string()
-                        .map(|s| decode_text_string(&s.bytes))
-                };
-                LayerConfiguration {
-                    name: text(b"Name"),
-                    creator: text(b"Creator"),
-                }
-            })
-        })
-        .collect()
+    configurations_within(doc, Copies::new(MAX_NAME_BYTES))
+}
+
+/// [`configurations_of`], the texts copied within `texts`.
+fn configurations_within(doc: &CosDocument, mut texts: Copies) -> Vec<Option<LayerConfiguration>> {
+    crate::optional::configurations(doc, |dict| LayerConfiguration {
+        name: texts.text(doc, dict, b"Name"),
+        creator: texts.text(doc, dict, b"Creator"),
+    })
 }
 
 /// How many arrays deep a configuration's `/Order` is read, the top-level
@@ -157,7 +159,8 @@ pub struct LayerTree {
     /// any user interface that uses the configuration".
     pub nodes: Vec<LayerNode>,
     /// Whether the tree is cut: an array nested more than sixteen deep, the
-    /// top level the first, or a node past the 4 096th, was not read, so
+    /// top level the first, or a node past the 4 096th, was not read, or a
+    /// name or a label is empty because those before it came to 64 MiB, so
     /// there is more in the file than here.
     pub cut: bool,
 }
@@ -211,6 +214,11 @@ pub enum LayerNode {
 /// every cycle read once and every entry that is no node passed over
 /// ([`OrderReader`]).
 pub(crate) fn tree_of(doc: &CosDocument, configuration: Option<usize>) -> LayerTree {
+    tree_within(doc, configuration, Copies::new(MAX_NAME_BYTES))
+}
+
+/// [`tree_of`], its names and labels copied within `names`.
+fn tree_within(doc: &CosDocument, configuration: Option<usize>, names: Copies) -> LayerTree {
     let order = crate::optional::order(doc, configuration);
     let states = OptionalContent::bind_with(
         doc,
@@ -224,6 +232,7 @@ pub(crate) fn tree_of(doc: &CosDocument, configuration: Option<usize>) -> LayerT
     let mut reader = OrderReader {
         doc,
         states: &states,
+        names,
         nodes: 0,
         cut: false,
         open: Vec::new(),
@@ -234,7 +243,7 @@ pub(crate) fn tree_of(doc: &CosDocument, configuration: Option<usize>) -> LayerT
         .unwrap_or_default();
     LayerTree {
         nodes,
-        cut: reader.cut,
+        cut: reader.cut || reader.names.refused() > 0,
     }
 }
 
@@ -260,6 +269,8 @@ struct OrderReader<'a> {
     doc: &'a CosDocument,
     /// The configuration's states, which give each group its `visible`.
     states: &'a OptionalContent,
+    /// What the names and the labels are copied within, each past it empty.
+    names: Copies,
     /// The nodes made so far.
     nodes: usize,
     /// Whether a bound stopped the reading.
@@ -359,15 +370,21 @@ impl OrderReader<'_> {
     }
 
     /// What `item` is, read where it lies.
-    fn entry(&self, item: &Object) -> Entry {
+    fn entry(&mut self, item: &Object) -> Entry {
         let doc = self.doc;
+        let names = &mut self.names;
         let reference = item.as_objref();
         read_resolved(doc, item, |resolved| {
             if resolved.as_array().is_some() {
                 return Entry::Array;
             }
             if let Some(text) = resolved.as_string() {
-                return Entry::Text(decode_text_string(&text.bytes));
+                let read = names.charge(text.bytes.len());
+                return Entry::Text(if read {
+                    decode_text_string(&text.bytes)
+                } else {
+                    String::new()
+                });
             }
             let (Some(reference), Some(dict)) = (reference, resolved.as_dict()) else {
                 return Entry::Other;
@@ -380,10 +397,7 @@ impl OrderReader<'_> {
             if !group {
                 return Entry::Other;
             }
-            let name = read_key(doc, dict, b"Name", |name| {
-                name.as_string().map(|s| decode_text_string(&s.bytes))
-            })
-            .unwrap_or_default();
+            let name = names.text(doc, dict, b"Name").unwrap_or_default();
             Entry::Group(reference, name)
         })
     }
@@ -405,6 +419,65 @@ mod tests {
 trailer\n<< /Size 30 /Root 1 0 R >>\n%%EOF\n"
         );
         crate::Document::open(bytes.into_bytes()).expect("it opens")
+    }
+
+    /// A name any number of groups refer to is copied for each only as far as
+    /// one listing copies names: the groups past it are listed, their names
+    /// empty, and a tree says it is cut.
+    #[test]
+    fn a_listing_copies_names_to_one_bound() {
+        let doc = document(
+            "/OCProperties << /OCGs [12 0 R 13 0 R 14 0 R 10 0 R] \
+             /D << /Order [12 0 R (Label) 13 0 R 14 0 R] >> \
+             /Configs [<< /Name 15 0 R /Creator 15 0 R >> << /Name 15 0 R >>] >>",
+            "12 0 obj\n<< /Type /OCG /Name 15 0 R >>\nendobj\n\
+             13 0 obj\n<< /Type /OCG /Name 15 0 R >>\nendobj\n\
+             14 0 obj\n<< /Type /OCG /Name 15 0 R >>\nendobj\n\
+             15 0 obj\n(Shared)\nendobj\n",
+        );
+        let doc = &doc.inner;
+        let listed = |names| {
+            named_within(doc, Copies::new(names))
+                .into_iter()
+                .map(|group| group.name)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(listed(23), ["Shared", "Shared", "Shared", "Alpha"]);
+        assert_eq!(listed(12), ["Shared", "Shared", "", ""]);
+
+        let shared = Some("Shared".to_string());
+        let configured = |name: &Option<String>, creator: &Option<String>| {
+            Some(LayerConfiguration {
+                name: name.clone(),
+                creator: creator.clone(),
+            })
+        };
+        assert_eq!(
+            configurations_within(doc, Copies::new(18)),
+            [configured(&shared, &shared), configured(&shared, &None)]
+        );
+        assert_eq!(
+            configurations_within(doc, Copies::new(17)),
+            [configured(&shared, &shared), configured(&None, &None)]
+        );
+
+        let tree = |names| tree_within(doc, None, Copies::new(names));
+        let named = |last: &str| {
+            vec![
+                group(12, "Shared", true, Vec::new()),
+                label("Label", Vec::new()),
+                group(13, "Shared", true, Vec::new()),
+                group(14, last, true, Vec::new()),
+            ]
+        };
+        assert_eq!(tree(23), whole(named("Shared")));
+        assert_eq!(
+            tree(22),
+            LayerTree {
+                nodes: named(""),
+                cut: true
+            }
+        );
     }
 
     /// The ordinary document: no `/OCProperties`, no layers, no error.
