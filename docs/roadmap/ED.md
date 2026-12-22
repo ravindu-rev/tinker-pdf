@@ -239,18 +239,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-13.7 | build | Optional content, output intents and viewer preferences: OCGs and configurations joined, an identical output intent kept once and a differing one warned, the first source's viewer preferences kept. | `crates/tinker-pdf/src/merge.rs` (new), `crates/tinker-pdf/tests/merge.rs` (new) | `layers_intents_and_preferences_merge`: each kind reads back as the design states, the warning typed. | ED-13.2 |
 | ED-13.8 | build | `tpdf merge` takes the renaming policy and the outline mode, and a fingerprint of one merged document. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/editing.md` | CLI tests merge two forms and two tagged documents to the facade's output; the fingerprint holds on every K-07 target. | ED-13.3, ED-13.4, ED-13.5, ED-13.6, ED-13.7, K-07 |
 
-## ED-16 — Watermarks and backgrounds that can be updated or removed
-
-**Watermarks and backgrounds that can be updated or removed**: text, image or page sources, rotation, opacity, front or behind, as a `/Watermark` annotation with `/FixedPrint` or as layered content
-
-**Exit criterion.** removal restores the original render; print/view usage honoured (RC-13); `tpdf watermark` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** ED-15
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-16.2 | build | Print and view usage honoured: a watermark marked for print only or view only drawn by RC-13's usage, and `tpdf watermark`. | `crates/tinker-pdf/src/watermark.rs` (new), `crates/tinker-pdf/tests/watermark.rs` (new), `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `usage_is_honoured`: a print-only watermark renders under print usage and not view, and the reverse; `tpdf watermark` runs over `testdata/` fixtures; a fingerprint holds on every K-07 target. | ED-16.1, RC-13, K-07 |
-
 ## ED-17 — Outline styling and document settings
 
 **Outline styling and document settings**: outline item colour and style (`/C`, `/F`) read and written; outline import and export as JSON and text; outlines generated from structure headings or font-size heuristics; `/Lang`, `/PageMode`, `/PageLayout` and `/MarkInfo` set on an existing document

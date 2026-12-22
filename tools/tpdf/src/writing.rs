@@ -1,7 +1,7 @@
 //! The write half: `merge`, `split`, `rotate`, `encrypt`, `decrypt`,
-//! `attach`, `stamp`, `sanitise`, `header-footer` and `bates` — the commands
-//! that write a document out again. The last two are in a module of their own,
-//! [`furniture`].
+//! `attach`, `stamp`, `sanitise`, `header-footer`, `bates` and `watermark` —
+//! the commands that write a document out again. The last three are in a module
+//! of their own, [`furniture`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
 //! the facade decides, the two refusals about an encrypted input included
@@ -88,7 +88,7 @@ use tinker_pdf::{
 use crate::{open, Options, Reads};
 
 mod furniture;
-pub(crate) use furniture::{bates, header_footer, Furniture};
+pub(crate) use furniture::{bates, header_footer, watermark, Furniture};
 
 /// Where `encrypt` reads its 48 bytes of randomness when `--entropy` names
 /// no file: the operating system's own source.
@@ -980,8 +980,9 @@ mod tests {
     use tinker_pdf::bates::BatesNumbering;
     use tinker_pdf::pagination::{BatesCounter, HeaderFooter, PageSet, Parity, Tokens};
     use tinker_pdf::typeset::{TextFont, TextStyle};
+    use tinker_pdf::watermark::{Carrier, Occasion, Scale, Watermark, WatermarkSource};
     use tinker_pdf::{
-        AuthLevel, Date, Dict, DocumentBuilder, ImageData, ObjRef, Object, PdfString,
+        Artwork, AuthLevel, Date, Dict, DocumentBuilder, ImageData, ObjRef, Object, PdfString,
         RenderOptions, Target, XrefEntry,
     };
 
@@ -1742,6 +1743,10 @@ mod tests {
                 "stamp",
                 stamp(&parse(&[&plain, "--stamp", &locked, "--out", &out])),
             ),
+            (
+                "watermark",
+                watermark(&parse(&[&plain, "--stamp", &locked, "--out", &out])),
+            ),
         ] {
             assert!(
                 refused
@@ -2246,6 +2251,7 @@ mod tests {
             (sanitise(&bare), "sanitise needs --out FILE"),
             (header_footer(&bare), "header-footer needs --out FILE"),
             (bates(&bare), "bates needs --out DIR"),
+            (watermark(&bare), "watermark needs --out FILE"),
         ] {
             assert_eq!(refused.err().as_deref(), Some(why));
         }
@@ -2828,7 +2834,8 @@ mod tests {
             assert_eq!(
                 header_footer(&parse(&args)).err(),
                 Some(format!(
-                    "{from} has no header or footer that header-footer put on these pages alone"
+                    "{from} has no header or footer that `tpdf header-footer` put on these \
+                     pages alone"
                 )),
                 "{given:?}"
             );
@@ -3017,6 +3024,298 @@ mod tests {
             let args = strings(&[one.as_str(), flag, value]);
             let why = format!("`{flag} {value}` is not {what}");
             assert_eq!(Options::parse(&args).err(), Some(why));
+        }
+    }
+
+    /// **`watermark` is the facade's own**: what it writes over each committed
+    /// file is what the same settings give through the facade, to the byte,
+    /// with a text and with a page of another file; `--update` changes what is
+    /// given and keeps what the watermark shows; and `--remove` leaves every
+    /// page as it looked.
+    #[test]
+    fn watermark_does_what_the_facade_does() {
+        let dir = scratch("watermark");
+        let font = write(&dir, "face.ttf", &face());
+        let style = TextStyle::new(&TextFont::new(face()).expect("a face"), 40.0);
+        let mut builder = DocumentBuilder::new();
+        builder.add_page(200.0, 100.0, |_| {});
+        builder.add_page(200.0, 100.0, |page| {
+            page.fill_rect(10.0, 60.0, 120.0, 30.0, 0.5);
+        });
+        let paper = builder.finish();
+        authored("a letterhead on a second page", &paper);
+        let paper = write(&dir, "paper.pdf", &paper);
+        let artwork = Artwork::page(&reopen(&paper, None), 1).expect("its second page");
+        let day = |day: u8| Date {
+            year: 2026,
+            month: 3,
+            day,
+            ..Date::default()
+        };
+        let text = WatermarkSource::Text {
+            text: "DRAFT\nof the day",
+            style: &style,
+            color: Some([0.8, 0.2, 0.0]),
+        };
+        let mut slanted = Watermark::new(day(9));
+        slanted.pages.parity = Parity::Odd;
+        slanted.scale = Scale::Within(0.8);
+        slanted.rotation = 45.0;
+        slanted.at = [0.5, 0.4];
+        slanted.offset = [3.0, -4.0];
+        slanted.opacity = 0.25;
+        slanted.occasion = Occasion::Viewed;
+        slanted.carrier = Carrier::Content {
+            placement: StampPlacement::Over,
+            layer: Some("Draft".to_string()),
+        };
+        let spoken = [
+            "--text",
+            "DRAFT\nof the day",
+            "--font",
+            &font,
+            "--size",
+            "40",
+            "--color",
+            "cc3300",
+            "--odd",
+            "--fit",
+            "0.8",
+            "--rotate",
+            "45",
+            "--at",
+            "0.5,0.4",
+            "--offset",
+            "3,-4",
+            "--opacity",
+            "0.25",
+            "--when",
+            "view",
+            "--layer",
+            "Draft",
+        ];
+        let headed = ["--stamp", &paper, "--stamp-page", "2", "--cover", "--under"];
+        let background = Watermark::background(day(9));
+        let ways: [(&str, &[&str], &Watermark, WatermarkSource<'_>); 2] = [
+            ("text", &spoken, &slanted, text),
+            (
+                "page",
+                &headed,
+                &background,
+                WatermarkSource::Artwork(&artwork),
+            ),
+        ];
+        for (name, (what, flags, settings, source)) in FURNISHED
+            .iter()
+            .flat_map(|name| ways.iter().map(move |way| (*name, *way)))
+        {
+            let from = fixture(name);
+            let original = reopen(&from, None);
+            let out = format!("{dir}/{what}-{name}");
+            let to = ["--date", "2026-03-09", "--out", &out];
+            let lines = watermark(&parse(&[&[from.as_str()], flags, &to].concat()));
+            let lines = lines.expect("it is put on");
+            let mut editor = original.editor();
+            let laid = settings.add(&mut editor, source).expect("it is put on");
+            let on = pages(laid.pages.len());
+            assert_eq!(lines[0], format!("  {from}: put on {on}"));
+            let bytes = std::fs::read(&out).expect("it is written");
+            assert!(bytes == facade(&mut editor), "{what} on {name}");
+            held("the marked file", (&from, None), &out, None);
+            let marked = reopen(&out, None);
+            assert!(
+                pictures(&marked) != pictures(&original),
+                "{what} on {name}: nothing is seen of it"
+            );
+
+            // What is not given stays, and what it shows among it.
+            let updated = format!("{dir}/updated-{what}-{name}");
+            let given = ["--annotation", "--when", "always", "--scale", "0.5"];
+            let to = ["--update", "--date", "2026-03-10", "--out", &updated];
+            let lines = watermark(&parse(&[&[out.as_str()], &given[..], &to].concat()));
+            let lines = lines.expect("it is changed");
+            assert_eq!(lines[0], format!("  {out}: changed on {on}"));
+            let mut changed = settings.clone();
+            changed.carrier = Carrier::Annotation;
+            changed.occasion = Occasion::Always;
+            changed.scale = Scale::Times(0.5);
+            changed.date = day(10);
+            let mut editor = marked.editor();
+            let recorded = Watermark::recorded(&editor).pop().expect("one");
+            recorded
+                .replace(&mut editor, &changed, None)
+                .expect("it is changed");
+            let bytes = std::fs::read(&updated).expect("it is written");
+            assert!(bytes == facade(&mut editor), "{what} on {name}, changed");
+            held("the updated file", (&out, None), &updated, None);
+
+            let restored = format!("{dir}/restored-{what}-{name}");
+            let lines = watermark(&parse(&[&updated, "--remove", "--out", &restored]));
+            let lines = lines.expect("it is taken off");
+            assert_eq!(lines[0], format!("  {updated}: taken off {on}"));
+            held("the restored file", (&updated, None), &restored, None);
+            let restored = reopen(&restored, None);
+            assert!(
+                pictures(&restored) == pictures(&original),
+                "{what} on {name}: something of it is left"
+            );
+            assert!(Watermark::recorded(&restored.editor()).is_empty());
+        }
+    }
+
+    /// A text that is there is set anew in what is given, with the rest of it as
+    /// it was, or gives way to a page.
+    #[test]
+    fn a_watermark_is_updated_in_what_it_shows() {
+        let dir = scratch("watermark-updated");
+        let font = write(&dir, "face.ttf", &face());
+        let from = fixture("simple-text.pdf");
+        let once = format!("{dir}/once.pdf");
+        let to = ["--out", &once, "--date", "2026-03-09"];
+        let set = ["--font", &font, "--size", "30", "--color", "ff0000"];
+        watermark(&parse(
+            &[&[from.as_str(), "--text", "First"], &set[..], &to].concat(),
+        ))
+        .expect("it is put on");
+        held("a file with a text over it", (&from, None), &once, None);
+        let shown = |given: &[&str]| {
+            let out = format!("{dir}/again.pdf");
+            let args = [&[once.as_str(), "--update", "--out", &out], given].concat();
+            watermark(&parse(&args)).expect("it is changed");
+            held("a file with another over it", (&once, None), &out, None);
+            let recorded = Watermark::recorded(&reopen(&out, None).editor());
+            let [recorded] = &recorded[..] else {
+                panic!("one watermark, and not {}", recorded.len());
+            };
+            recorded.shows.clone()
+        };
+        let said = |text: &str, size: f64, color: [f64; 3]| {
+            let mut style = TextStyle::new(&TextFont::new(face()).expect("a face"), size);
+            style.leading = None;
+            let mut editor = reopen(&from, None).editor();
+            let source = WatermarkSource::Text {
+                text,
+                style: &style,
+                color: Some(color),
+            };
+            let mark = Watermark::new(Date::default());
+            mark.add(&mut editor, source).expect("it is put on");
+            Watermark::recorded(&editor).remove(0).shows
+        };
+        let red = [1.0, 0.0, 0.0];
+        assert_eq!(shown(&["--opacity", "0.5"]), said("First", 30.0, red));
+        let anew = ["--text", "Second", "--font", &font];
+        assert_eq!(shown(&anew), said("Second", 30.0, red));
+        let anew = ["--font", &font, "--size", "12", "--color", "0000ff"];
+        assert_eq!(shown(&anew), said("First", 12.0, [0.0, 0.0, 1.0]));
+        assert_eq!(
+            format!("{:?}", shown(&["--stamp", &from])),
+            "Artwork",
+            "the text gives way"
+        );
+    }
+
+    /// What `watermark` is not given, or cannot do, it says, and writes
+    /// nothing.
+    #[test]
+    fn watermark_refuses_what_it_cannot_draw() {
+        let dir = scratch("watermark-refused");
+        let font = write(&dir, "face.ttf", &face());
+        let one = write(&dir, "one.pdf", &pages_saying(&["One"]));
+        let source = fixture("simple-text.pdf");
+        let out = format!("{dir}/out.pdf");
+        let said = ["--text", "x", "--font", &font, "--size", "9"];
+        for (args, why) in [
+            (&[][..], "watermark needs something to show"),
+            (&["--rotate", "45"], "watermark needs something to show"),
+            (
+                &["--text", "x", "--size", "9"],
+                "watermark needs --font FILE",
+            ),
+            (
+                &["--text", "x", "--font", &font],
+                "watermark needs --size N",
+            ),
+            (
+                &["--size", "9"],
+                "--font, --size and --color are for a text",
+            ),
+            (
+                &[&said[..], &["--stamp", &one]].concat(),
+                "--text, with --font, --size and --color, is one thing to show and --stamp another",
+            ),
+            (
+                &["--stamp-page", "1"],
+                "--stamp-page is a page of --stamp FILE",
+            ),
+            (
+                &["--stamp", &one, "--stamp-page", "2"],
+                &format!("{one} has 1 page, so there is no page 2"),
+            ),
+            (
+                &["--stamp", &one, "--under", "--annotation"],
+                "choose one of --over, --under and --annotation",
+            ),
+            (
+                &["--stamp", &one, "--annotation", "--layer", "Draft"],
+                "an annotation is in no layer",
+            ),
+            (
+                &[&said[..], &["--text", " "]].concat(),
+                &format!("{source}: there is nothing to draw as a watermark"),
+            ),
+            (
+                &[&said[..], &["--header-left", "x"]].concat(),
+                "watermark takes no --header-left",
+            ),
+            (&["--remove", "--text", "x"], "watermark takes no --text"),
+            (&["--remove"], &format!("{source} has no watermark that")),
+            (
+                &["--update", "--opacity", "0.5"],
+                &format!("{source} has no watermark that"),
+            ),
+        ] {
+            let args = [&[source.as_str(), "--out", &out], args].concat();
+            let refused = watermark(&parse(&args)).err().unwrap_or_default();
+            assert!(refused.starts_with(why), "{args:?}: {refused}");
+            assert!(!Path::new(&out).exists(), "{args:?}: nothing was written");
+        }
+        for (args, why) in [
+            (
+                &["--opacity", "2"][..],
+                "`--opacity 2` is not a part from 0 to 1",
+            ),
+            (
+                &["--at", "0.5"],
+                "`--at 0.5` is not two parts `X,Y` of the page, from 0 to 1",
+            ),
+            (
+                &["--at", "0.5,1.5"],
+                "`--at 0.5,1.5` is not two parts `X,Y` of the page, from 0 to 1",
+            ),
+            (
+                &["--offset", "x,1"],
+                "`--offset x,1` is not a way `X,Y` in points",
+            ),
+            (
+                &["--rotate", "left"],
+                "`--rotate left` is not a turn in degrees",
+            ),
+            (
+                &["--scale", "0"],
+                "`--scale 0` is not a number above nothing",
+            ),
+            (
+                &["--when", "never"],
+                "`--when never` is not `always`, `view` or `print`",
+            ),
+            (
+                &["--scale", "2", "--cover"],
+                "choose one of --scale, --fit and --cover",
+            ),
+        ] {
+            let args = strings(&[&[source.as_str()], args].concat());
+            assert_eq!(Options::parse(&args).err().as_deref(), Some(why));
         }
     }
 

@@ -5,10 +5,10 @@
 //! failure; it is the thing a corpus runner invokes, so every capability the
 //! runner needs has to be reachable from here; and its write half (`writing`)
 //! is how a person merges, splits, rotates, encrypts, decrypts, attaches to,
-//! stamps, sanitises and puts headers, footers and Bates numbers on a document
-//! without writing Rust either — each a wrapper over the facade (ruling 11),
-//! with the two refusals of its own that `writing`'s documentation names and
-//! the facade does not make yet — and
+//! stamps, sanitises and puts headers, footers, Bates numbers and watermarks on
+//! a document without writing Rust either — each a wrapper over the facade
+//! (ruling 11), with the two refusals of its own that `writing`'s documentation
+//! names and the facade does not make yet — and
 //! `barcode` is how one makes a symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
@@ -101,6 +101,15 @@ writing (each writes a new file, and takes --font-policy and the image flags):
                            [--from N] [the other flags of header-footer]
   tpdf bates <a.pdf> <b.pdf>... --out DIR --remove [--page N | --pages RANGE]
                            [--odd | --even]
+  tpdf watermark <file.pdf> --out FILE
+                           [--text TEXT --font FILE --size N [--color RRGGBB]
+                            | --stamp FILE [--stamp-page N]]
+                           [--scale X | --fit X | --cover] [--rotate DEGREES]
+                           [--at X,Y] [--offset X,Y] [--opacity X]
+                           [--over | --under | --annotation] [--layer NAME]
+                           [--when always|view|print] [--date DATE]
+                           [--page N | --pages RANGE] [--odd | --even]
+                           [--update | --remove]
 
 making (a page the size of one symbol, from the symbology's data):
   tpdf barcode <symbology> <data>... --out FILE [--scale S] [--text SIZE]
@@ -286,8 +295,9 @@ writing options:
                with attach, the file, the name it is filed under (default its
                own), its MIME type and its description
   --stamp FILE, --stamp-page N, --under
-               with stamp, the document whose page is drawn, which page
-               (default 1), and beneath the page's content rather than over it
+               with stamp and watermark, the document whose page is drawn,
+               which page (default 1), and beneath the page's content rather
+               than over it
   --javascript, --actions, --embedded-files, --metadata
                with sanitise, what to take out, at least one of them
   --all        with sanitise, all four
@@ -312,8 +322,9 @@ writing options:
                its colour (default black)
   --margins M  how much of the page is left free around it, in points: one
                number, or four, LEFT,BOTTOM,RIGHT,TOP (default 36)
-  --date DATE  what {date} stands for, YYYY-MM-DD, or with a time after a T,
-               hh:mm:ss (default the time it is, in UTC)
+  --date DATE  what {date} stands for, and when a watermark was put there,
+               YYYY-MM-DD, or with a time after a T, hh:mm:ss (default the
+               time it is, in UTC)
   --start N    the number of the first page (default its place in the file)
   --prefix TEXT, --suffix TEXT
                with bates, what stands before the digits and after them
@@ -322,13 +333,35 @@ writing options:
   --from N     with bates, the number of the first page (default 1). The
                numbers run on through the files in the order they are given,
                each of which is written to DIR under its own name
+  --text TEXT  with watermark, what it says, set in --font and --size
+  --scale X, --fit X, --cover
+               with watermark, how large it is: X times as large as by itself
+               (default 1), as large as fits in that part of the page, or as
+               large as covers the page
+  --rotate DEGREES
+               with watermark, how far it is turned about its middle, against
+               the clock
+  --at X,Y     with watermark, where on the page it stands, in parts of the
+               page's width and height: 0,0 is at its lower left corner, 1,1
+               at its upper right one, 0.5,0.5 in its middle (the default)
+  --offset X,Y with watermark, how far it is moved from there, in points
+  --opacity X  with watermark, how much of it is seen, from 0 to 1 (default 1)
+  --over, --annotation
+               with watermark, over the page's content (the default), or as an
+               annotation of the page, which is over it too
+  --layer NAME with watermark, the layer it is in, which a reader can hide; an
+               empty name is no layer
+  --when always|view|print
+               with watermark, when it is seen: always (the default), on a
+               screen alone, or on paper alone
   --odd, --even
                the pages at odd or at even places alone
-  --update     with header-footer, change what header-footer has put on the
-               file in what is given, and in nothing else; with pages given,
-               the headers and footers that are on none but those
-  --remove     with header-footer and bates, take off what that command has
-               put on the file; with pages given, what is on none but those
+  --update     with header-footer and watermark, change what that command has
+               put on the file in what is given, and in nothing else; with
+               pages given, what is on none but those
+  --remove     with header-footer, bates and watermark, take off what that
+               command has put on the file; with pages given, what is on none
+               but those
 
 barcode options:
   --scale S    what the bars' own dimensions are multiplied by (default 1, the
@@ -571,6 +604,7 @@ fn main() -> ExitCode {
         "sanitise" => writing::print(&options, writing::sanitise(&options)),
         "header-footer" => writing::print(&options, writing::header_footer(&options)),
         "bates" => writing::print(&options, writing::bates(&options)),
+        "watermark" => writing::print(&options, writing::watermark(&options)),
         other => Err(format!("unknown command `{other}`; try --help")),
     };
 
@@ -714,11 +748,12 @@ struct Options {
     mime: Option<String>,
     /// `--description TEXT`, for `attach`: the file specification's `/Desc`.
     description: Option<String>,
-    /// `--stamp FILE`, for `stamp`: the document whose page is drawn.
+    /// `--stamp FILE`, for `stamp` and `watermark`: the document whose page is
+    /// drawn.
     stamp: Option<String>,
-    /// `--stamp-page N`, for `stamp`: which of its pages, 0-based here.
+    /// `--stamp-page N`, for the two: which of its pages, 0-based here.
     stamp_page: u32,
-    /// `--under`, for `stamp`: beneath the page's content rather than over it.
+    /// `--under`, for the two: beneath the page's content rather than over it.
     under: bool,
     /// `--javascript`, `--actions`, `--embedded-files` and `--metadata`, for
     /// `sanitise`, each one field; `--all` is `Sanitise::ALL`.
@@ -750,8 +785,8 @@ struct Options {
     /// `--jpeg-optimised`, with `--images jpeg`: Huffman tables of each image's
     /// own symbols.
     jpeg_optimised: bool,
-    /// The flags of `header-footer` and `bates`: what is laid on a document's
-    /// pages.
+    /// The flags of `header-footer`, `bates` and `watermark`: what is laid on a
+    /// document's pages.
     furniture: writing::Furniture,
     /// `--files`, with `images --out`: each image written as the file the
     /// facade hands back (`Page::image_files`) rather than its samples;

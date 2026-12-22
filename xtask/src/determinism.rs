@@ -712,6 +712,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_numbered_page_is_the_same_on_every_target",
     },
+    // ED-16.2: a picture under a turned page, a text over it for paper and an
+    // SVG as an annotation for a screen, the saved file and the page's pixels
+    // for each of the two.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_watermarked_page_is_the_same_on_every_target",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

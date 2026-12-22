@@ -1,10 +1,11 @@
-//! `header-footer` and `bates`: what is laid on the pages of a document and can
-//! be changed there or taken off again.
+//! `header-footer`, `bates` and `watermark`: what is laid on the pages of a
+//! document and can be changed there or taken off again.
 //!
-//! The facade does it ([`tinker_pdf::pagination`], [`tinker_pdf::bates`]): it
-//! sets the texts, records what they were made from and finds them again. What
-//! this adds is what a host has and the engine asks its caller for: the bytes
-//! of the fonts, the name of the file that is written, and the time.
+//! The facade does it ([`tinker_pdf::pagination`], [`tinker_pdf::bates`],
+//! [`tinker_pdf::watermark`]): it draws what is laid, records what that was
+//! made from and finds it again. What this adds is what a host has and the
+//! engine asks its caller for: the bytes of the fonts and of the file a
+//! watermark shows, the name of the file that is written, and the time.
 
 use std::collections::BTreeSet;
 use std::path::Path;
@@ -17,7 +18,11 @@ use tinker_pdf::pagination::{
     RecordedHeaderFooter, RecordedStyle, Tokens,
 };
 use tinker_pdf::typeset::{TextFont, TextStyle};
-use tinker_pdf::{Date, Document};
+use tinker_pdf::watermark::{
+    Carrier, Occasion, RecordedSource, RecordedWatermark, Scale, Watermark, WatermarkError,
+    WatermarkSource, Watermarked,
+};
+use tinker_pdf::{Artwork, Date, Document, StampPlacement};
 
 use super::{
     check, needs_out, only_input, open_input, pages, plural, rewrite, save_to, takes, within,
@@ -52,6 +57,21 @@ pub(crate) struct Furniture {
     digits: Option<u8>,
     /// `--from N`: the Bates number of the first page.
     from: Option<u64>,
+    /// `--text TEXT`: what a watermark says.
+    text: Option<String>,
+    /// `--scale X`, `--fit X` or `--cover`.
+    scale: Option<Scale>,
+    /// `--rotate DEGREES`, against the clock.
+    rotate: Option<f64>,
+    /// `--at X,Y`, as parts of the page, and `--offset X,Y`, in points.
+    at: Option<[f64; 2]>,
+    offset: Option<[f64; 2]>,
+    /// `--opacity X`, from 0 to 1.
+    opacity: Option<f64>,
+    /// `--layer NAME`, an empty one for no layer.
+    layer: Option<String>,
+    /// `--when always|view|print`.
+    when: Option<Occasion>,
     /// `--update` or `--remove`.
     update: bool,
     remove: bool,
@@ -75,6 +95,29 @@ const LAID: [&str; 12] = [
 
 /// The flags that say how a Bates number is written.
 const NUMBERED: [&str; 4] = ["--prefix", "--suffix", "--digits", "--from"];
+
+/// The flags that say what a watermark shows, where and how.
+const MARKED: [&str; 19] = [
+    "--text",
+    "--font",
+    "--size",
+    "--color",
+    "--stamp",
+    "--stamp-page",
+    "--scale",
+    "--fit",
+    "--cover",
+    "--rotate",
+    "--at",
+    "--offset",
+    "--opacity",
+    "--over",
+    "--under",
+    "--annotation",
+    "--layer",
+    "--when",
+    "--date",
+];
 
 /// The flags that say on which pages.
 const PAGES: [&str; 4] = ["--page", "--pages", "--odd", "--even"];
@@ -114,6 +157,38 @@ impl Furniture {
             "--suffix" => self.suffix = Some(value()?),
             "--digits" => self.digits = Some(read(flag, &value()?, "a number of digits", parsed)?),
             "--from" => self.from = Some(read(flag, &value()?, "a Bates number", parsed)?),
+            "--text" => self.text = Some(value()?),
+            "--scale" | "--fit" | "--cover" => {
+                let what = "a number above nothing";
+                let scale = match flag {
+                    "--scale" => Scale::Times(read(flag, &value()?, what, size)?),
+                    "--fit" => Scale::Within(read(flag, &value()?, what, size)?),
+                    _ => Scale::Cover,
+                };
+                let kind = std::mem::discriminant(&scale);
+                let had = self.scale.as_ref().map(std::mem::discriminant);
+                if had.is_some_and(|had| had != kind) {
+                    return Err("choose one of --scale, --fit and --cover".to_string());
+                }
+                self.scale = Some(scale);
+            }
+            "--rotate" => self.rotate = Some(read(flag, &value()?, "a turn in degrees", finite)?),
+            "--at" => {
+                let what = "two parts `X,Y` of the page, from 0 to 1";
+                self.at = Some(read(flag, &value()?, what, |raw| pair(raw, part))?);
+            }
+            "--offset" => {
+                let what = "a way `X,Y` in points";
+                self.offset = Some(read(flag, &value()?, what, |raw| pair(raw, finite))?);
+            }
+            "--opacity" => self.opacity = Some(read(flag, &value()?, "a part from 0 to 1", part)?),
+            // Which of them was given is read with `--under`, which `stamp` has
+            // too.
+            "--over" | "--annotation" => {}
+            "--layer" => self.layer = Some(value()?),
+            "--when" => {
+                self.when = Some(read(flag, &value()?, "`always`, `view` or `print`", when)?);
+            }
             "--update" | "--remove" => {
                 self.update |= flag == "--update";
                 self.remove |= flag == "--remove";
@@ -202,6 +277,90 @@ impl Furniture {
         numbering
     }
 
+    /// What was given for the watermark that shows `had` now to show, or for a
+    /// new one: `None` for nothing, so that one there is shows what it does.
+    fn shows(
+        &self,
+        options: &Options,
+        command: &str,
+        had: Option<&RecordedSource>,
+    ) -> Result<Option<Shows>, String> {
+        let styled = !self.fonts.is_empty() || self.size.is_some() || self.color.is_some();
+        let Some(file) = &options.stamp else {
+            if options.given.iter().any(|flag| flag == "--stamp-page") {
+                return Err("--stamp-page is a page of --stamp FILE".to_string());
+            }
+            if self.text.is_none() && !styled {
+                return Ok(None);
+            }
+            let (text, style, color) = match had {
+                Some(RecordedSource::Text { text, style, color }) => {
+                    (Some(text), Some(style), *color)
+                }
+                _ => (None, None, None),
+            };
+            let text = self.text.as_ref().or(text);
+            let text = text.ok_or("--font, --size and --color are for a text: give --text")?;
+            return Ok(Some(Shows::Text {
+                text: text.clone(),
+                style: self.style(command, style)?,
+                color: self.color.or(color),
+            }));
+        };
+        if self.text.is_some() || styled {
+            return Err(
+                "--text, with --font, --size and --color, is one thing to show and --stamp \
+                 another: choose one"
+                    .to_string(),
+            );
+        }
+        let doc = open_input(file, options)?;
+        let page = options.stamp_page;
+        within(&[(page, page)], doc.page_count(), file)?;
+        let artwork = Artwork::page(&doc, page);
+        let artwork =
+            artwork.ok_or_else(|| format!("{file}: page {} is none to show", page + 1))?;
+        Ok(Some(Shows::Artwork(artwork)))
+    }
+
+    /// `settings`, but for what was given. The date is always that of the
+    /// change.
+    fn mark(&self, options: &Options, settings: &mut Watermark) -> Result<(), String> {
+        let given = |flag: &str| options.given.iter().any(|given| given == flag);
+        let (placement, layer) = match &settings.carrier {
+            Carrier::Content { placement, layer } => (Some(*placement), layer.clone()),
+            Carrier::Annotation => (None, None),
+        };
+        let placement = match ["--over", "--under", "--annotation"].map(given) {
+            [false, false, false] => placement,
+            [true, false, false] => Some(StampPlacement::Over),
+            [false, true, false] => Some(StampPlacement::Under),
+            [false, false, true] => None,
+            _ => return Err("choose one of --over, --under and --annotation".to_string()),
+        };
+        let layer = match &self.layer {
+            Some(name) => Some(name.clone()).filter(|name| !name.is_empty()),
+            None => layer,
+        };
+        settings.carrier = match placement {
+            Some(placement) => Carrier::Content { placement, layer },
+            None if self.layer.is_some() => {
+                return Err(
+                    "an annotation is in no layer: --layer is for --over and --under".into(),
+                )
+            }
+            None => Carrier::Annotation,
+        };
+        settings.occasion = self.when.unwrap_or(settings.occasion);
+        settings.scale = self.scale.unwrap_or(settings.scale);
+        settings.rotation = self.rotate.unwrap_or(settings.rotation);
+        settings.at = self.at.unwrap_or(settings.at);
+        settings.offset = self.offset.unwrap_or(settings.offset);
+        settings.opacity = self.opacity.unwrap_or(settings.opacity);
+        settings.date = self.date.unwrap_or_else(now);
+        Ok(())
+    }
+
     /// The document at `path`, which is to be written anew after `doing` what
     /// it is opened for, and the pages of it that are asked for.
     fn opened(
@@ -269,7 +428,8 @@ pub(crate) fn header_footer(options: &Options) -> Result<Vec<String>, String> {
     let laid = |laid: Result<Paginated, PaginationError>, done: &str| match laid {
         Ok(laid) => {
             let on = pages(laid.pages.len());
-            Ok(said(format!("  {path}: {done} {on}"), &laid))
+            let first = format!("  {path}: {done} {on}");
+            Ok(said(first, &laid.without_room, &laid.missing))
         }
         Err(e) => Err(format!("{path}: {e}")),
     };
@@ -277,7 +437,8 @@ pub(crate) fn header_footer(options: &Options) -> Result<Vec<String>, String> {
     let mut lines = Vec::new();
     if asked.update || asked.remove {
         let recorded = HeaderFooter::recorded(&editor);
-        for had in on_alone(recorded, set, path, "header or footer", COMMAND)? {
+        let on = |had: &RecordedHeaderFooter| had.pages.clone();
+        for had in on_alone(recorded, on, set, path, "header or footer", COMMAND)? {
             if asked.remove {
                 lines.push(format!("  {path}: taken off {}", pages(had.pages.len())));
                 had.remove(&mut editor);
@@ -331,7 +492,8 @@ pub(crate) fn bates(options: &Options) -> Result<Vec<String>, String> {
     let doing = "numbering its pages";
     let has = |doc: &Document, set, path| {
         let recorded = BatesNumbering::recorded(&doc.editor());
-        on_alone(recorded, set, path, "Bates number", COMMAND)
+        let on = |had: &RecordedHeaderFooter| had.pages.clone();
+        on_alone(recorded, on, set, path, "Bates number", COMMAND)
     };
     for (path, _) in &files {
         let (doc, set) = asked.opened(options, path, doing)?;
@@ -354,7 +516,9 @@ pub(crate) fn bates(options: &Options) -> Result<Vec<String>, String> {
                     numbering.texts.tokens.pages = set;
                     let range = numbering.number(&mut editor, style);
                     let range = range.map_err(|e| format!("{path}: {e}"))?;
-                    lines.extend(said(numbers(path, &range), &range.laid));
+                    let laid = &range.laid;
+                    let first = numbers(path, &range);
+                    lines.extend(said(first, &laid.without_room, &laid.missing));
                 }
                 None => {
                     for had in has(&doc, set, path)? {
@@ -423,35 +587,133 @@ fn each_into<'a>(dir: &str, files: &'a [String]) -> Result<Vec<(&'a str, String)
     into.collect()
 }
 
+/// What a watermark is to show.
+enum Shows {
+    Text {
+        text: String,
+        style: TextStyle,
+        color: Option<[f64; 3]>,
+    },
+    Artwork(Artwork),
+}
+
+impl Shows {
+    fn source(&self) -> WatermarkSource<'_> {
+        match self {
+            Shows::Text { text, style, color } => WatermarkSource::Text {
+                text,
+                style,
+                color: *color,
+            },
+            Shows::Artwork(artwork) => WatermarkSource::Artwork(artwork),
+        }
+    }
+}
+
+/// `tpdf watermark <file.pdf> --text TEXT --font FILE --size N --out FILE`, or
+/// with `--stamp FILE` a page of another document, an SVG or a picture: drawn
+/// over what the pages draw or under it, where and as large as the other flags
+/// say ([`Watermark`]).
+///
+/// `--update` changes those the file has in what is given and in nothing else,
+/// so that one shows what it did unless `--text` or `--stamp` is given, and
+/// `--remove` takes them off: every one there is, or those that are on none
+/// but the pages given. What the file has is what [`Watermark::recorded`]
+/// finds, as with [`header_footer`].
+pub(crate) fn watermark(options: &Options) -> Result<Vec<String>, String> {
+    const COMMAND: &str = "watermark";
+    let asked = &options.furniture;
+    match asked.remove {
+        true => takes(options, COMMAND, &[&PAGES[..], &["--remove"]].concat())?,
+        false => takes(
+            options,
+            COMMAND,
+            &[&MARKED[..], &PAGES, &["--update"]].concat(),
+        )?,
+    }
+    let out = needs_out(options, COMMAND, "FILE")?;
+    let path = only_input(options, COMMAND)?;
+    let doing = "changing its watermarks";
+    let (doc, set) = asked.opened(options, path, doing)?;
+    let mut editor = doc.editor();
+    let laid = |laid: Result<Watermarked, WatermarkError>, done: &str| match laid {
+        Ok(laid) => {
+            let on = pages(laid.pages.len());
+            Ok(said(format!("  {path}: {done} {on}"), &[], &laid.missing))
+        }
+        Err(e) => Err(format!("{path}: {e}")),
+    };
+
+    let mut lines = Vec::new();
+    if asked.update || asked.remove {
+        let recorded = Watermark::recorded(&editor);
+        let on = |had: &RecordedWatermark| had.pages.clone();
+        for had in on_alone(recorded, on, set, path, "watermark", COMMAND)? {
+            if asked.remove {
+                lines.push(format!("  {path}: taken off {}", pages(had.pages.len())));
+                had.remove(&mut editor);
+                continue;
+            }
+            let mut settings = had.settings.clone();
+            asked.mark(options, &mut settings)?;
+            let shows = asked.shows(options, COMMAND, Some(&had.shows))?;
+            let source = shows.as_ref().map(Shows::source);
+            lines.extend(laid(
+                had.replace(&mut editor, &settings, source),
+                "changed on",
+            )?);
+        }
+    } else {
+        let mut settings = Watermark::new(now());
+        settings.pages = set;
+        asked.mark(options, &mut settings)?;
+        let shows = asked.shows(options, COMMAND, None)?.ok_or_else(|| {
+            format!(
+                "{COMMAND} needs something to show: --text TEXT or --stamp FILE; or --update or \
+                 --remove"
+            )
+        })?;
+        lines.extend(laid(settings.add(&mut editor, shows.source()), "put on")?);
+    }
+    // An encrypted file was refused when it was opened, so what would be
+    // written decrypted now is what `--stamp` shows.
+    let stamp = options.stamp.as_deref().unwrap_or(path);
+    check(&editor, &rewrite(), &[(stamp, true)], doing)?;
+    lines.extend(save_to(options, &mut editor, out, rewrite())?);
+    Ok(lines)
+}
+
 /// Those of `recorded`, each a `what` that `command` puts on a file, that are
-/// on none but the pages of `set`. Refused where `path` has none.
-fn on_alone(
-    mut recorded: Vec<RecordedHeaderFooter>,
+/// `on` none but the pages of `set`. Refused where `path` has none.
+fn on_alone<T>(
+    mut recorded: Vec<T>,
+    on: impl Fn(&T) -> Vec<u32>,
     set: PageSet,
     path: &str,
     what: &str,
     command: &str,
-) -> Result<Vec<RecordedHeaderFooter>, String> {
-    recorded.retain(|had| had.pages.iter().all(|page| set.contains(*page)));
+) -> Result<Vec<T>, String> {
+    recorded.retain(|had| on(had).into_iter().all(|page| set.contains(page)));
     match recorded.is_empty() {
         true => Err(format!(
-            "{path} has no {what} that {command} put on these pages alone"
+            "{path} has no {what} that `tpdf {command}` put on these pages alone"
         )),
         false => Ok(recorded),
     }
 }
 
-/// `first`, what was done to a file's pages, and what could not be.
-fn said(first: String, laid: &Paginated) -> Vec<String> {
+/// `first`, what was done to a file's pages, and what could not be: the pages
+/// `without_room` for it, and the characters no font has.
+fn said(first: String, without_room: &[u32], missing: &[char]) -> Vec<String> {
     let mut lines = vec![first];
     let listed = |items: Vec<String>| items.join(", ");
-    if !laid.without_room.is_empty() {
-        let numbers = laid.without_room.iter().map(|page| (page + 1).to_string());
+    if !without_room.is_empty() {
+        let numbers = without_room.iter().map(|page| (page + 1).to_string());
         let numbers = listed(numbers.collect());
         lines.push(format!("  no room between the margins of page {numbers}"));
     }
-    if !laid.missing.is_empty() {
-        let named = laid.missing.iter();
+    if !missing.is_empty() {
+        let named = missing.iter();
         let named = named.map(|c| format!("`{c}` (U+{:04X})", u32::from(*c)));
         let named = listed(named.collect());
         lines.push(format!("  no --font has a glyph for {named}"));
@@ -528,6 +790,27 @@ fn margins(raw: &str) -> Option<[f64; 4]> {
     match read?.as_slice() {
         [all] => Some([*all; 4]),
         [left, bottom, right, top] => Some([*left, *bottom, *right, *top]),
+        _ => None,
+    }
+}
+
+/// A number from nothing to one.
+fn part(raw: &str) -> Option<f64> {
+    finite(raw).filter(|part| (0.0..=1.0).contains(part))
+}
+
+/// Two of what `reads` reads, with a comma between.
+fn pair(raw: &str, reads: impl Fn(&str) -> Option<f64>) -> Option<[f64; 2]> {
+    let (first, second) = raw.split_once(',')?;
+    Some([reads(first)?, reads(second)?])
+}
+
+/// When a watermark is seen.
+fn when(raw: &str) -> Option<Occasion> {
+    match raw {
+        "always" => Some(Occasion::Always),
+        "view" => Some(Occasion::Viewed),
+        "print" => Some(Occasion::Printed),
         _ => None,
     }
 }

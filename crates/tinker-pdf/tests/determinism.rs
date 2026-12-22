@@ -12411,3 +12411,113 @@ fn a_numbered_page_is_the_same_on_every_target() {
          const NUMBERED_PAGE: &str = \"{hash}\";\n"
     );
 }
+
+// ---- a page with watermarks (ED-16) -----------------------------------------------
+
+/// What `a_watermarked_page_is_the_same_on_every_target` hashes: the saved
+/// document and the pixels of its page for each occasion, recorded from the
+/// first target it runs on, which prints the line to paste, and held on every
+/// other.
+const WATERMARKED_PAGE: &str = "b621b67f2d9dc1e191317aa47d329efdd6b0d92a82c1ef66eb1cd8f305298ab0";
+
+/// **A watermarked page is the same bytes and the same pixels on every target**
+/// (ED-16.2): on a cropped page that is shown turned, a picture under all it
+/// draws, as large as covers it at an angle; a text of two lines in an embedded
+/// face, turned by no quarter, seen through and for paper alone; and an SVG as
+/// an annotation for a screen alone. The document is saved and the page
+/// rendered for paper and for a screen. What it holds is where each stands, by
+/// the turn's own sine and cosine and by what the letters cover, and the record
+/// of each. Before it hashes, it holds the two renders to be other pictures and
+/// the records to be read back.
+#[test]
+fn a_watermarked_page_is_the_same_on_every_target() {
+    use tinker_pdf::typeset::{TextFont, TextStyle};
+    use tinker_pdf::watermark::{Carrier, Occasion, Scale, Watermark, WatermarkSource};
+    use tinker_pdf::{Artwork, Date, ImageData, Usage};
+
+    let mut builder = DocumentBuilder::new();
+    let mut page = builder.begin_page(240.0, 160.0);
+    page.fill_rect(60.0, 50.0, 80.0, 30.0, 0.4);
+    page.set_crop_box(20.0, 10.0, 220.0, 150.0);
+    builder.push_page(page);
+    let input = built("the watermark fingerprint's document", builder);
+    let document = Document::open(input.clone()).expect("it opens");
+    let mut editor = document.editor();
+    assert!(editor.rotate_page(0, 90));
+
+    let day = Date {
+        year: 2026,
+        month: 3,
+        day: 9,
+        ..Date::default()
+    };
+    let shades: Vec<u8> = (0..48u8).map(|shade| 140 + shade * 2).collect();
+    let picture = ImageData::Rgb8 {
+        width: 4,
+        height: 4,
+        data: &shades,
+    };
+    let mut background = Watermark::background(day);
+    background.rotation = 12.5;
+    let laid = background.add(&mut editor, WatermarkSource::Image(&picture));
+    assert_eq!(laid.expect("a background").pages, [0]);
+
+    let face = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSerif-Italic.ttf");
+    let face = TextFont::new(face.to_vec()).expect("a face");
+    let mut text = Watermark::new(day);
+    text.scale = Scale::Within(0.75);
+    text.rotation = 33.0;
+    text.opacity = 0.4;
+    text.occasion = Occasion::Printed;
+    let draft = WatermarkSource::Text {
+        text: "\u{C9}bauche\nf\u{FC}r j",
+        style: &TextStyle::new(&face, 20.0),
+        color: Some([0.8, 0.1, 0.2]),
+    };
+    text.add(&mut editor, draft).expect("a text");
+
+    let seal = br#"<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30">
+        <path d="M4 26 L20 4 L36 26 Z" fill="teal" stroke="black" stroke-width="2"/></svg>"#;
+    let seal = Artwork::svg(seal).expect("an SVG");
+    let mut corner = Watermark::new(day);
+    corner.carrier = Carrier::Annotation;
+    corner.occasion = Occasion::Viewed;
+    corner.at = [1.0, 0.0];
+    corner.offset = [-6.0, 6.0];
+    corner
+        .add(&mut editor, WatermarkSource::Artwork(&seal))
+        .expect("a seal");
+
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    let made = written_support::rewritten("the watermark fingerprint's file", &input, &saved);
+    let recorded = Watermark::recorded(&made.editor());
+    let settings: Vec<_> = recorded.iter().map(|had| had.settings.clone()).collect();
+    for laid in [&background, &text, &corner] {
+        assert!(settings.contains(laid), "{laid:?} of {settings:?}");
+    }
+    let page = made.page(0).expect("the page");
+    let mut hashed = saved;
+    let mut pictures = Vec::new();
+    for usage in [Usage::Print, Usage::View] {
+        let bitmap = page.render(&RenderOptions {
+            scale: 2.0,
+            usage: Some(usage),
+            ..RenderOptions::default()
+        });
+        assert_eq!((bitmap.width, bitmap.height), (280, 400));
+        hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+        hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+        hashed.extend_from_slice(&bitmap.data);
+        pictures.push(bitmap.data);
+    }
+    assert_ne!(pictures[0], pictures[1], "paper and a screen differ");
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, WATERMARKED_PAGE,
+        "the watermarks are not what they were. If two targets disagree, this \
+         is a determinism bug; if how they are placed, written or drawn changed \
+         on purpose, read the page first, then paste:\n\n\
+         const WATERMARKED_PAGE: &str = \"{hash}\";\n"
+    );
+}

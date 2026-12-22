@@ -1733,7 +1733,9 @@ per page, `sanitise` is `sanitise` with each flag one `Sanitise` field and
 with `--update` or `--remove` the `replace` or the `remove` of what `recorded`
 finds, `bates` is one `BatesNumbering` over its files in the order they are
 given, or with `--remove` the `remove` of what its `recorded` finds in each,
-and `encrypt` and `decrypt` change only `WriteOptions::encryption`.
+`watermark` is one `Watermark` of a text or of a page of `--stamp`'s file,
+whatever the facade opens that as, changed and taken off as headers are, and
+`encrypt` and `decrypt` change only `WriteOptions::encryption`.
 `header-footer` and `bates` ask for the face and the size, `--font` and
 `--size`, since the facade has no default for either; an update keeps the
 recorded size, and everything else that is not given. They fill in what a host
@@ -1742,7 +1744,9 @@ in UTC, unless `--date` says another. With pages given, `--update` and
 `--remove` mean the sets that are on none but those pages. `bates` writes each
 file into a directory under its own name, opens every one before it writes any,
 since a set half of which is numbered is none, and prints each one's
-`BatesRange` and the number that is next.
+`BatesRange` and the number that is next. `watermark --update` keeps what the
+watermark shows unless `--text` or `--stamp` is given, and asks for the face
+where a text is set anew; the date it records is always that of the change.
 Every one saves through `write::save` as a rewrite and takes `--font-policy
 subset|keep`, defaulting to the facade's subset and printing the report
 above, a program left whole named with its reason; the image policy is there
@@ -1935,12 +1939,15 @@ encrypted input decrypted; whether the save doors refuse is
   annotation is where 12.5.6.22 has a reader put it on paper of another size; a
   removal leaves each page its content and the file its objects and its layers;
   what was put on is read back, changed where it is, and put on the one of a
-  page's places that was asked for; and what a document claims of itself holds
+  page's places that was asked for; one for paper alone is drawn by a render for
+  print and by none for a screen, and the other way about, in a layer and as an
+  annotation (`usage_is_honoured`); and what a document claims of itself holds
   after it or the watermark is refused
   (`a_watermark_keeps_what_the_document_claims`).
   `crates/tinker-pdf/src/watermark.rs`'s tests hold the geometry, and
   `crates/tinker-pdf-cos/src/edit/layers.rs`'s the layers that are added and
-  taken out.
+  taken out. The determinism suite holds the bytes and the pixels of a page with
+  three of them ([determinism](determinism.md)).
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,

@@ -26,8 +26,8 @@ use tinker_pdf::watermark::{
 };
 use tinker_pdf::{
     Alignment, ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, Artwork, Bitmap,
-    DeviceSpace, Document, DocumentBuilder, ImageData, Object, PageBuilder, SaveRefusal,
-    StampPlacement, Stamps, WriteMode, WriteOptions,
+    DeviceSpace, Document, DocumentBuilder, ImageData, Object, PageBuilder, RenderOptions,
+    SaveRefusal, StampPlacement, Stamps, Usage, WriteMode, WriteOptions,
 };
 use written_support::{authored, rewritten};
 
@@ -1049,5 +1049,59 @@ fn a_watermark_of_an_encrypted_document_is_known_for_it() {
             .expect("it is put on");
         let answer = editor.check_save(&WriteOptions::default());
         assert_eq!(answer.err(), refused);
+    }
+}
+
+/// **What is to be seen on one occasion alone is drawn by a render for that
+/// occasion and by no other**, a layer and an annotation alike, and what says
+/// nothing of occasions by all.
+#[test]
+fn usage_is_honoured() {
+    let plain = report("a page to view and to print", 1, false);
+    let render = |document: &Document, usage| {
+        let options = RenderOptions {
+            usage,
+            ..RenderOptions::default()
+        };
+        document.page(0).expect("the page").render(&options)
+    };
+    let layered = Carrier::Content {
+        placement: StampPlacement::Under,
+        layer: Some("For the printer".to_owned()),
+    };
+    for carrier in [over(), under(), layered, Carrier::Annotation] {
+        for (occasion, viewed, printed) in [
+            (Occasion::Always, true, true),
+            (Occasion::Viewed, true, false),
+            (Occasion::Printed, false, true),
+        ] {
+            let mark = Watermark {
+                carrier: carrier.clone(),
+                occasion,
+                scale: Scale::Times(4.0),
+                at: [0.0, 1.0],
+                ..Watermark::new(DATE)
+            };
+            let mut editor = plain.editor();
+            let source = WatermarkSource::Image(&IMAGE);
+            mark.add(&mut editor, source).expect("it is drawn");
+            for mode in [WriteMode::Rewrite, WriteMode::Incremental] {
+                let made = saved("the page marked", &plain, &editor, mode);
+                for (usage, seen) in [
+                    (Some(Usage::View), viewed),
+                    (Some(Usage::Print), printed),
+                    // One that is for no occasion is what a screen shows.
+                    (None, viewed),
+                ] {
+                    let what = format!("{carrier:?} {occasion:?} for {usage:?}");
+                    let (found, without) = (render(&made, usage), render(&plain, usage));
+                    if seen {
+                        assert!(apart(&found, &without) > 40, "{what} is not seen");
+                    } else {
+                        same_picture(found, without, &what);
+                    }
+                }
+            }
+        }
     }
 }

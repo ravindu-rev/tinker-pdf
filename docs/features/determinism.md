@@ -613,6 +613,18 @@ written, where it stands by its width, and what kind of artifact it is. Before
 it hashes, it holds each page to bear the number its document's range says is
 the last.
 
+**A watermarked page is pinned as a document and as pixels.**
+`a_watermarked_page_is_the_same_on_every_target` puts three watermarks on a
+built page that is cropped and shown turned ([editing](editing.md),
+*Watermarks and backgrounds*): a picture under all it draws, as large as covers
+it at an angle; a text of two lines in an embedded Liberation face the test
+gives, turned by no quarter and seen through, for paper alone; and an SVG as an
+annotation, for a screen alone. It saves the document, renders the page for
+paper and for a screen, and holds the SHA-256 of the file and the pixels to a
+committed value (`WATERMARKED_PAGE`): where each stands, by the turn's own sine
+and cosine and by what the letters cover. Before it hashes, it holds the two
+renders to be other pictures and the records to be read back.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but
@@ -966,7 +978,8 @@ selection's hits, quads and copied text, the five word-box formats' bytes,
 the links written from a page's detected links, a filled text box's document,
 a table of contents' document and its pages' pixels,
 a paginated document and one page's pixels, two numbered documents and a
-page's pixels of each,
+page's pixels of each, a watermarked page's document and its pixels for paper
+and for a screen,
 every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
 formats, a page's vector data with its drawings and a template's values, a
