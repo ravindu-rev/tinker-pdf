@@ -1376,12 +1376,32 @@ impl HeldBoxes {
         }
     }
 
-    /// Puts the held boxes into `page`: each character a glyph drew takes its
-    /// glyph's box, a character an `/ActualText` placed on its span's box
-    /// rather than on a glyph takes the union of its span's boxes, and every
-    /// line's and block's quad is made again from its characters', as
-    /// [`TextDevice::finish`] makes them. Nothing is done where nothing is
-    /// held, so a page read with the em box is left as it is, to the bit.
+    /// The box held for `c`: its glyph's, where a glyph drew it, and the union
+    /// of its span's where an `/ActualText` placed it on its span's box rather
+    /// than on a glyph. `None` where none was held, and for an inserted space,
+    /// which keeps the gap it spans: no glyph and no span's text stands there.
+    #[must_use]
+    pub fn of(&self, c: &TextChar) -> Option<Quad> {
+        match (c.glyph, c.stated) {
+            (Some(place), _) => self.glyphs.get(&place).copied(),
+            (None, Some(span)) if !c.inserted => self.of_span(span),
+            (None, _) => None,
+        }
+    }
+
+    /// The union of the boxes held for the glyphs of the `/ActualText` span
+    /// `span` ([`TextChar::stated`]): what one character that stands for
+    /// several glyphs is drawn as.
+    #[must_use]
+    pub fn of_span(&self, span: u32) -> Option<Quad> {
+        self.spans.get(&span).copied()
+    }
+
+    /// Puts the held boxes into `page`: each character takes the box held for
+    /// it ([`HeldBoxes::of`]), and every line's and block's quad is made again
+    /// from its characters', as [`TextDevice::finish`] makes them. Nothing is
+    /// done where nothing is held, so a page read with the em box is left as
+    /// it is, to the bit.
     pub fn apply(self, page: &mut TextPage) {
         if self.is_empty() {
             return;
@@ -1389,15 +1409,8 @@ impl HeldBoxes {
         for block in page.blocks_mut() {
             for line in &mut block.lines {
                 for c in &mut line.chars {
-                    // An inserted space keeps the gap it spans: no glyph and
-                    // no span's text stands where it does.
-                    let held = match (c.glyph, c.stated) {
-                        (Some(place), _) => self.glyphs.get(&place),
-                        (None, Some(span)) if !c.inserted => self.spans.get(&span),
-                        (None, _) => None,
-                    };
-                    if let Some(quad) = held {
-                        c.quad = *quad;
+                    if let Some(quad) = self.of(c) {
+                        c.quad = quad;
                     }
                 }
                 if let Some(quad) = enclosing(line.chars.iter().map(|c| c.quad)) {
@@ -5326,6 +5339,54 @@ mod tests {
                 assert_eq!(unread.lines().len(), *lines, "case {at}");
             }
         }
+    }
+
+    /// The box held for a character is asked for by the character: its
+    /// glyph's, its span's where no glyph drew it, and none for a space
+    /// nothing drew and for a page read with the em box.
+    #[test]
+    fn a_held_box_is_asked_for_by_its_character() {
+        let extent = GlyphExtent {
+            ascent_descent: None,
+            ink: Some((0.1, 0.0, 0.4, 0.6)),
+        };
+        let read = |boxes: CharBoxes| {
+            let mut d = boxed(boxes);
+            let state = GraphicsState::new(Matrix::IDENTITY);
+            let props = MarkedProps {
+                actual_text: Some("a".into()),
+                ..MarkedProps::default()
+            };
+            d.begin_marked_content(b"Span", true, None, Some(&props));
+            for (x, text) in [(0.0, "a"), (5.0, "b")] {
+                d.show_glyph(
+                    &with_extent(glyph(text, x, 700.0, 10.0), Some(extent)),
+                    &state,
+                );
+            }
+            d.end_marked_content();
+            d.finish_held()
+        };
+        let (page, held) = read(CharBoxes::Outline);
+        let drawn = page.lines()[0].chars[0].clone();
+        let span = drawn.stated.expect("in the span");
+        let whole = held.of_span(span).expect("the span's");
+        let (x0, y0, x1, y1) = whole.bounds();
+        assert!(near((x0, y0), (1.0, 700.0)) && near((x1, y1), (9.0, 706.0)));
+        assert_eq!(held.of_span(span + 1), None);
+
+        let mut on_glyph = drawn.clone();
+        on_glyph.glyph = Some(1);
+        let second = upright(5.0, (0.1, 0.0, 0.4, 0.6));
+        assert!(same_quad(&held.of(&on_glyph).expect("held"), &second));
+        let mut on_span = drawn;
+        on_span.glyph = None;
+        assert_eq!(held.of(&on_span), Some(whole));
+        on_span.inserted = true;
+        assert_eq!(held.of(&on_span), None);
+
+        let (page, held) = read(CharBoxes::EmBox);
+        assert_eq!(held.of(&page.lines()[0].chars[0]), None);
     }
 
     /// An `/ActualText` character placed on its span's box rather than on a

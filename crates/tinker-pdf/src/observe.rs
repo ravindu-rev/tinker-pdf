@@ -81,13 +81,22 @@
 //! call tells the collector that whatever fill it holds was not followed at
 //! once by a stroke of the same segments. The tables' and the regions'
 //! readings keep no path for the model.
+//!
+//! # What mathematics reads
+//!
+//! [`read_inked`] is the tee [`crate::Page::math`] reads: [`crate::Page::text`]'s
+//! page with the box of every glyph's outline held beside it, and the rules a
+//! formula draws, a fraction's and a radical's bars. A bar's weight is a share
+//! of the size it is set at, so one in a large formula is heavier than any
+//! rule a table is drawn with, and this reading keeps a filled rectangle or a
+//! stroke of any weight ([`Observer::thickest`]).
 
 use std::sync::Arc;
 
 use tinker_pdf_content::text::rectangles;
 use tinker_pdf_content::{
-    interpret, Clip, Device, Glyph, GlyphQueries, GraphicsState, HeldBoxes, ImageRef, MarkedProps,
-    Matrix, PathSegment, TextDevice, TextPage, TextWarning,
+    interpret, CharBoxes, Clip, Device, Glyph, GlyphQueries, GraphicsState, HeldBoxes, ImageRef,
+    MarkedProps, Matrix, PathSegment, TextDevice, TextPage, TextWarning,
 };
 
 use crate::stats::{self, Work};
@@ -260,6 +269,63 @@ pub(crate) fn read_model(page: &Page, options: &TextOptions) -> (TextPage, HeldB
     (text, held, painted)
 }
 
+/// What one interpretation of a page gives a reader of its mathematics
+/// ([`read_inked`]).
+pub(crate) struct Inked {
+    /// The page's text, [`Page::text`]'s character for character.
+    pub text: TextPage,
+    /// The box of each glyph's outline, beside it.
+    pub boxes: HeldBoxes,
+    /// The rules the page draws, of any weight; none when it drew more than
+    /// [`MAX_TABLE_RULES`].
+    pub bars: Vec<TableRule>,
+    /// How many rules it draws that `bars` does not hold: every one of them
+    /// past the cap, and those under a clip that is no rectangle.
+    pub bars_unread: usize,
+}
+
+/// The page interpreted once for its mathematics ([`crate::Page::math`]); see
+/// the module documentation.
+pub(crate) fn read_inked(page: &Page) -> Inked {
+    let options = TextOptions {
+        boxes: CharBoxes::Outline,
+        ..TextOptions::default()
+    };
+    let content = stats::content(&page.doc, &page.inner, None);
+    // `Page::text_with`'s own resources, as its interpretation makes them.
+    let resources = resources::PageResources::new_in(
+        &page.doc,
+        &page.inner,
+        None,
+        resources::Operation::new(None).reporting_no_glyphs(),
+    );
+    let mut observer = Observer::with(
+        TextDevice::with_options(&options.extraction(page.crop_box())),
+        None,
+    );
+    observer.thickest = f64::INFINITY;
+    interpret(&content, Matrix::IDENTITY, &mut observer, &resources);
+    let Observer {
+        text,
+        rules,
+        rules_drawn,
+        rules_unclipped,
+        ..
+    } = observer;
+    let (text, boxes) = text.finish_held();
+    let (bars, unread) = if rules_drawn > MAX_TABLE_RULES {
+        (Vec::new(), rules_drawn)
+    } else {
+        (rules, 0)
+    };
+    Inked {
+        text: page.text_in_order(text, &options),
+        boxes,
+        bars,
+        bars_unread: unread.saturating_add(rules_unclipped),
+    }
+}
+
 /// The tee: a [`TextDevice`] and the ink beside it.
 struct Observer {
     /// The text device, which keeps the clip both read
@@ -268,6 +334,9 @@ struct Observer {
     /// The model's collector, where the model is being built: every path the
     /// page paints goes to it ([`read_model`]).
     painted: Option<Painted>,
+    /// The heaviest ink kept as a rule: [`RULE_MAX_WIDTH`], but for
+    /// mathematics ([`read_inked`]).
+    thickest: f64,
     /// How many glyphs the text device has been handed — the next one's
     /// place, [`tinker_pdf_content::TextChar::glyph`] — counted as it counts
     /// them, every glyph shown and every Type 3 glyph reported.
@@ -318,6 +387,7 @@ impl Observer {
         Observer {
             text,
             painted,
+            thickest: RULE_MAX_WIDTH,
             shown: 0,
             forms: Vec::new(),
             forms_unrecorded: 0,
@@ -605,7 +675,7 @@ impl Device for Observer {
         let inked = !white(state);
         for (x0, y0, x1, y1) in rects {
             let (w, h) = (x1 - x0, y1 - y0);
-            if h <= RULE_MAX_WIDTH && w > h {
+            if h <= self.thickest && w > h {
                 self.rule(TableRule {
                     horizontal: true,
                     at: (y0 + y1) / 2.0,
@@ -613,7 +683,7 @@ impl Device for Observer {
                     to: x1,
                     width: h,
                 });
-            } else if w <= RULE_MAX_WIDTH && h > w {
+            } else if w <= self.thickest && h > w {
                 self.rule(TableRule {
                     horizontal: false,
                     at: (x0 + x1) / 2.0,
@@ -639,7 +709,7 @@ impl Device for Observer {
             return;
         }
         let width = state.line_width.abs() * state.ctm.expansion();
-        if !width.is_finite() || width > RULE_MAX_WIDTH {
+        if !width.is_finite() || width > self.thickest {
             return;
         }
         let mut start: Option<(f64, f64)> = None;
@@ -680,6 +750,33 @@ mod tests {
             PathSegment::LineTo { x: x0, y: y1 },
             PathSegment::Close,
         ]
+    }
+
+    /// A fraction's bar is as heavy as its formula is large: the reading of
+    /// mathematics keeps a rule no table is drawn with, and no other does.
+    #[test]
+    fn a_bar_of_any_weight_is_kept_for_mathematics() {
+        let kept = |thickest: Option<f64>| {
+            let mut observer = Observer::new(false);
+            if let Some(thickest) = thickest {
+                observer.thickest = thickest;
+            }
+            let mut state = GraphicsState::new(Matrix::IDENTITY);
+            observer.fill_path(&rect_path(10.0, 10.0, 210.0, 16.0), &state, false);
+            state.line_width = 5.0;
+            let line = [
+                PathSegment::MoveTo { x: 10.0, y: 50.0 },
+                PathSegment::LineTo { x: 90.0, y: 50.0 },
+            ];
+            observer.stroke_path(&line, &state);
+            observer
+                .rules
+                .iter()
+                .map(|rule| (rule.at, rule.width))
+                .collect::<Vec<(f64, f64)>>()
+        };
+        assert_eq!(kept(Some(f64::INFINITY)), [(13.0, 6.0), (50.0, 5.0)]);
+        assert_eq!(kept(None), []);
     }
 
     /// A rule under a clip that is no rectangle is refused and counted, and

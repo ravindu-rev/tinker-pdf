@@ -44,46 +44,120 @@ MathML.
 
 The page is read through the tee (`observe.rs`) the inference already uses:
 `Page::text()`'s characters, every one with its quad, origin, size and font,
-and the rules the tee keeps — horizontal and vertical strokes and thin filled
-rectangles, at most two points thick — which are the fraction bars and radical
-overbars a math layout draws. A tagged page that states a formula's MathML (a
-`Formula` element carrying it by namespace inclusion, as CD-04.8 writes it) is
-answered from the tree, the zone labelled `MathSource::Stated`; elsewhere, and
-everywhere under `MathOptions::hide_structure`, from geometry,
-`MathSource::Inferred`. So a guess is never preferred to a statement, as the
-inferred reading order is never preferred to a stated one, and the tests read
-CD-04's tagged formulas with the structure hidden, so it is the geometry they
-test.
+the box of its outline beside it, and the rules the tee keeps, which are the
+fraction bars and radical overbars a math layout draws. A bar's weight is a
+share of the size it is set at, so this reading keeps a filled rectangle or a
+stroke of any weight, where a table's stops at two points. A glyph of a face the
+file does not embed has no outline to measure, and what the standard face of its
+name draws (9.6.2.2) is known from that face's metrics; a character several
+glyphs draw, a delimiter built of parts under one `/ActualText`, is as large as
+all of them.
+
+A tagged page that states a formula's MathML (a `Formula` element carrying it by
+namespace inclusion, as CD-04.8 writes it) is answered from the tree, the zone
+labelled `MathSource::Stated`; elsewhere, and everywhere under
+`MathOptions::hide_structure`, from geometry, `MathSource::Inferred`. The
+characters a stated formula is drawn with are read for no other. So a guess is
+never preferred to a statement, as the inferred reading order is never preferred
+to a stated one, and the tests read CD-04's tagged formulas with the structure
+hidden, so it is the geometry they test.
+
+### Units (FT-34.2)
+
+A line of a page's text is what prose reads, and a formula has none: its
+exponent is a line of its own on one page and joined to its base on the next. So
+the characters are taken out of their lines and turned upright. A page's
+characters stand in one of four quarter turns, each a sheet of its own; text at
+another angle, drawn mirrored or set vertically is read for no formula. They are
+grouped only where they are one token whatever surrounds them:
+
+- a word's letters, of one font, no more than 0.12 em apart, and a function's
+  name (`sin`, `lim`, the names the LaTeX format sets upright as one operator);
+- a number's digits, with the point or the comma that stands between two;
+- the parts of a tall delimiter, a radical sign or a large operator, stacked on
+  one vertical and meeting or lapping, as the character they build. Unicode names
+  the parts (U+239B to U+23B3, U+23B7, U+23D0, U+2320, U+2321), and the Adobe
+  Glyph List's private characters U+F8E6 to U+F8FE stand for them.
+
+`²` is a two set small and raised, and every other raised or lowered character
+the character it is. A unit is then a number, a letter, a function's name, a
+word, a symbol, an operator, a sentence's punctuation (`, ; : . ?`, an operator
+where a space stands before it), a delimiter that opens, closes or does either,
+or **prose**: a word, what stands against one within 0.06 em (the bracket of
+`(see`, the `2` of `2nd`), a quotation mark, a bullet, `&`, `@`, and the letter of
+a scale of temperature. What is an operator or a delimiter is the operator
+dictionary's to say.
+
+Two kinds of face make a run of letters something else than a word of prose:
+
+- a **mathematical** face, whose program carries an OpenType `MATH` table or in
+  which the page draws letters of the Mathematical Alphanumeric Symbols, and
+  whose letters stand alone at least as often as in words. Its words are a
+  formula's. A page that sets its prose in such a face is a page of prose.
+- an **italic** one, by its name, its flags or its `/ItalicAngle`, whose runs of
+  more than three letters are no more than its letters alone. It is the face a
+  formula's letters are drawn in where the file has no styled letters, so a run
+  of up to three is as many letters and a longer one a name.
 
 ### Math zones (FT-34.2)
 
 A zone starts at a **seed**:
 
-- a glyph of a face whose embedded program carries an OpenType `MATH` table,
-  read once a font by CD-04.2's reader through the `/BaseFont` each character
-  carries;
-- a character of the Mathematical Alphanumeric Symbols block (U+1D400 to
-  U+1D7FF);
 - a character with Unicode's `Math` property (`DerivedCoreProperties.txt`,
-  which `tinker-pdf-unicode` vendors) outside Basic Latin and Latin-1, so
-  that `+`, `=`, `<`, `(` and `±`, which prose uses, seed nothing by
-  themselves, and `∑`, `≤`, `√` and `∫` do;
-- a glyph that is one of a stretched delimiter's or a radical's assembly pieces
-  (the Miscellaneous Technical block's U+239B to U+23B3 and U+23B7).
+  which `tinker-pdf-unicode` vendors) outside Basic Latin and Latin-1: the
+  Mathematical Alphanumeric Symbols, `∑`, `≤`, `√`, `∫`. `+`, `=`, `<`, `(` and
+  `±`, which prose uses, seed nothing by themselves, nor do `‖`, the fraction
+  slash, the geometric shapes and signs prose is decorated with (U+25A0 to
+  U+26FF), and a character that is itself raised or lowered, `²`;
+- a delimiter built of parts;
+- a number, a letter, a symbol, an operator or a delimiter set in a mathematical
+  face whose program carries a `MATH` table.
 
-A zone **grows** from its seeds over the glyphs that touch it — in its line,
-through characters within half an em of each other along the baseline, and
-across lines, through characters within an em of its box above or below whose
-boxes overlap its horizontal extent — while they are mathematical: digits;
-ASCII and Latin-1 operators and delimiters; a letter that is a word of one
-letter; the letters of a function name of the operator dictionary drawn
-upright (`sin`, `log`, `lim`, `max`, …); a glyph raised or lowered and smaller
-(a script, below); and the rules the tee kept within its extent. It stops at a
-word of two or more letters in a face without a `MATH` table that is not a
-function name, which is prose. A zone is **displayed** where no character of
-its lines is outside it — the formula stands alone — and **inline** otherwise.
-Zones that touch merge. A zone of more than `MAX_MATH_GLYPHS`, 4 096, glyphs
-is refused by name (`MathWarning::ZoneTooLarge`) rather than read in part.
+A zone is what its seeds reach through the ways a formula's glyphs touch. Each is
+a relation between two units, or between a bar and the units beside it, in ems of
+the row it is on; a delimiter, a radical sign and a large operator **grow**, by
+being set larger or built of parts, so their row is that of what they stand
+beside.
+
+| Relation | Holds where |
+| --- | --- |
+| Beside, on one row | the baselines agree to 0.07 em, or what grows covers the other's axis; and the gap is no more than 0.55 em beside an operator, 0.6 em between two and 0.2 em between two operands |
+| Script | the smaller is at most 0.86 and at least 0.3 of its base's size, raised or lowered, and starts within 0.34 em of its base's end, or ends as near before its start; nothing is the script after a delimiter that opens or before one that closes |
+| Limit | the smaller stands over or under its base: within 0.45 em of a large operator or a function's name, 0.35 em of what stretches along the line, and 0.3 em of anything else, on whose middle it is centred |
+| Accent | a mark, a brace, an arrow or a line stands over or under its base within 0.35 em, on the side its character is drawn on |
+| Radical | a bar starts at the top of a radical sign: everything between the bar and the sign's foot, and what is smaller over the sign's hook |
+| Bar | what stands within 0.65 em of a bar on both sides, no more than an em shorter than it, or on one side and as long as it; and what stands beside the bar on its axis |
+| Tall fences | everything between two delimiters taller than 1.2 em that stand as high as each other, words among it; and after one that opens and nothing closes, the rows within its height, their columns no more than 2 em apart |
+
+A gap on a row is measured last, between all that the one side holds and all that
+the other does, so that a limit wider than its sum parts nothing.
+
+What a line of text sets over another is told from what a formula stacks: what is
+a script on another row, or stands against the bar of a fraction its base is no
+part of, is no limit, and an arrow between two operands of its own row is no
+accent. A bar that meets a rule across the line, or goes on into another bar, is
+the edge of a frame or a ruled table, and nothing joins across it. A set of units
+with a seed and no operand is no formula, and neither are numbers with their
+signs, their units and their fractions alone, `−5 °C` and `5′ 10″`.
+
+A zone is **displayed** where nothing but formulas stands within 1.5 em of its
+ends on the lines it stands on, so an equation with its number at the margin is
+one, and a formula alone in a table's cell; and **inline** otherwise. An inline
+zone's ends are trimmed of what is the sentence's: its punctuation, a delimiter
+whose partner is not in the zone, and an operator with nothing on its other side,
+unless it hangs on something as its script, limit or accent.
+
+A zone of more than `MAX_MATH_GLYPHS`, 4 096, glyphs and bars is refused by name
+(`MathWarning::ZoneTooLarge`) rather than read in part. A unit is compared with
+what stands in the cells of the page near it, an em each, under a budget the
+page's glyphs give; a page that heaps its glyphs on one another past it is one
+zone refused the same way. A page whose bars were not read, for there being more
+than `MAX_TABLE_RULES` or for a clip that is no rectangle, says so on each of its
+zones (`MathWarning::RulesUnread`).
+
+**What stays a guess.** `(𝑥 ≤ 1)` set in a sentence reads its brackets as the
+formula's, whether the sentence or the formula opened them. A formula whose
+letters are upright and that holds nothing only mathematics uses is not found.
 
 ### The tree (FT-34.3 to FT-34.5)
 

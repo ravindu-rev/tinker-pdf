@@ -354,6 +354,12 @@ fn exercise(bytes: Vec<u8>) {
                 hide_structure: true,
             });
             let _ = (inferred.tables.len(), inferred.rules.len());
+            // And the formulas: the ones its structure tree states, and the
+            // ones its glyphs and bars say are there.
+            for hide_structure in [false, true] {
+                let formulas = page.math(&tinker_pdf::MathOptions { hide_structure });
+                let _ = formulas.iter().map(|zone| zone.chars.len()).sum::<usize>();
+            }
         }
 
         // Image extraction describes every image dictionary the page reaches

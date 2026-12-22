@@ -28,7 +28,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 
-use tinker_pdf_content::{PlainText, PlainTextOptions, TextChar, TextPage};
+use tinker_pdf_content::{PlainText, PlainTextOptions, TextChar, TextPage, TextPosition};
 use tinker_pdf_cos::{
     limits, number_tree, number_tree_lookup, CosDocument, Dict, Name, ObjRef, Object,
     PDF_1_7_NAMESPACE,
@@ -702,6 +702,59 @@ impl StructureTree {
         let mut out = BTreeSet::new();
         walk(&self.kids, index, self.page_count <= 1, &mut out);
         out
+    }
+
+    /// The characters of `page`, the text of page `index`, that each of
+    /// `elements` claims by the content references under it, in the page's
+    /// own order: which glyphs an element is drawn with, whatever it states
+    /// they say.
+    pub(crate) fn claimed_places(
+        &self,
+        elements: &[&StructElement],
+        index: u32,
+        page: &TextPage,
+    ) -> Vec<Vec<TextPosition>> {
+        fn claims(kids: &[StructKid], claim: &mut impl FnMut(Option<u32>, SequenceNamed)) {
+            for kid in kids {
+                match kid {
+                    StructKid::Content {
+                        page,
+                        mcid,
+                        stream,
+                        stream_owner,
+                    } => claim(*page, (*mcid, *stream, *stream_owner)),
+                    StructKid::Element(element) => claims(&element.kids, claim),
+                    StructKid::Object(_) => {}
+                }
+            }
+        }
+        let mut drawn: BTreeMap<SequenceKey, Vec<TextPosition>> = BTreeMap::new();
+        for (block, lines) in page.blocks().iter().enumerate() {
+            for (line, chars) in lines.lines.iter().enumerate() {
+                for (char, c) in chars.chars.iter().enumerate() {
+                    if let Some(mcid) = c.mcid {
+                        drawn
+                            .entry((0, c.stream, mcid))
+                            .or_default()
+                            .push(TextPosition { block, line, char });
+                    }
+                }
+            }
+        }
+        let unpaged_is_here = self.page_count <= 1;
+        elements
+            .iter()
+            .map(|element| {
+                let mut places = BTreeSet::new();
+                claims(&element.kids, &mut |page, (mcid, stream, owner)| {
+                    if page == Some(index) || (page.is_none() && unpaged_is_here) {
+                        let (key, _) = sequence_named(&drawn, mcid, stream, owner);
+                        places.extend(drawn.get(&key).into_iter().flatten().copied());
+                    }
+                });
+                places.into_iter().collect()
+            })
+            .collect()
     }
 
     /// The runs each of `elements` claims on page `index`, one list per
@@ -2170,6 +2223,10 @@ pub(crate) fn stream_id(reference: ObjRef) -> u64 {
 /// whatever else shares its number.
 type SequenceKey = (u64, u64, u32);
 
+/// What a content reference names a sequence by: its `/MCID`, its `/Stm` and
+/// its `/StmOwn`.
+type SequenceNamed = (u32, Option<ObjRef>, Option<ObjRef>);
+
 /// Every character of a page, and of the annotations' appearances in
 /// `owned`, grouped by the sequence it was shown in.
 fn chars_by_mcid(
@@ -2189,6 +2246,39 @@ fn chars_by_mcid(
         }
     }
     out
+}
+
+/// The sequence of a page a content reference names, among those `drawn`
+/// holds, and whether its stream had to be assumed ([`Join::resolve`]).
+fn sequence_named<T>(
+    drawn: &BTreeMap<SequenceKey, T>,
+    mcid: u32,
+    stream: Option<ObjRef>,
+    owner: Option<ObjRef>,
+) -> (SequenceKey, bool) {
+    let stated = (
+        owner.map_or(0, stream_id),
+        stream.map_or(0, stream_id),
+        mcid,
+    );
+    if stream.is_some() || drawn.contains_key(&stated) {
+        return (stated, false);
+    }
+
+    // The page's own streams only: a reference with no `/Stm` names the
+    // page's content, and an annotation's appearance is the annotation's.
+    let mut only = None;
+    for key in drawn.keys().filter(|key| key.0 == 0) {
+        if key.2 == mcid {
+            if only.is_some() {
+                // Two streams number a sequence the same way and the file
+                // did not say which. Left where the file left it.
+                return (stated, false);
+            }
+            only = Some(*key);
+        }
+    }
+    only.map_or((stated, false), |key| (key, true))
 }
 
 /// The run of content under one element, between two of its child elements.
@@ -2309,38 +2399,14 @@ impl Join<'_> {
     /// one stream on the page carries the identifier, that is not a guess
     /// between candidates but the only reading there is.
     fn resolve(&mut self, mcid: u32, stream: Option<ObjRef>, owner: Option<ObjRef>) -> SequenceKey {
-        let stated = (
-            owner.map_or(0, stream_id),
-            stream.map_or(0, stream_id),
-            mcid,
-        );
-        if stream.is_some() || self.by_mcid.contains_key(&stated) {
-            return stated;
+        let (key, assumed) = sequence_named(&self.by_mcid, mcid, stream, owner);
+        if assumed {
+            self.warn(StructureWarning::ContentStreamAssumed {
+                page: self.index,
+                mcid,
+            });
         }
-
-        // The page's own streams only: a reference with no `/Stm` names the
-        // page's content, and an annotation's appearance is the annotation's.
-        let mut only = None;
-        for key in self.by_mcid.keys().filter(|key| key.0 == 0) {
-            if key.2 == mcid {
-                if only.is_some() {
-                    // Two streams number a sequence the same way and the file
-                    // did not say which. Left where the file left it.
-                    return stated;
-                }
-                only = Some(*key);
-            }
-        }
-        match only {
-            Some(key) => {
-                self.warn(StructureWarning::ContentStreamAssumed {
-                    page: self.index,
-                    mcid,
-                });
-                key
-            }
-            None => stated,
-        }
+        key
     }
 
     fn content(
@@ -2970,6 +3036,66 @@ trailer\n<< /Size 400 /Root 1 0 R >>\n%%EOF\n"
 
     /// A document with no `/StructTreeRoot` — which is most of them — reports
     /// having none rather than an empty one.
+    /// An element claims the characters of its own sequences and of the ones
+    /// under its children, a sequence of a form's by the stream it names, and
+    /// one whose stream it does not name where no other carries the number.
+    #[test]
+    fn an_element_claims_the_characters_of_its_sequences() {
+        let stream = |dict: &str, content: &str| {
+            format!(
+                "<< {dict} /Length {} >>\nstream\n{content}\nendstream",
+                content.len()
+            )
+        };
+        let shown = |mcid: u32, y: u32, text: &str| {
+            format!("/P << /MCID {mcid} >> BDC BT /F 10 Tf 10 {y} Td ({text}) Tj ET EMC ")
+        };
+        let page =
+            shown(0, 180, "ab") + &shown(1, 160, "cd") + "/X Do BT /F 10 Tf 10 20 Td (e) Tj ET";
+        let form = shown(0, 140, "fg") + &shown(7, 120, "h");
+        let resources = "/Resources << /Font << /F 7 0 R >> /XObject << /X 6 0 R >> >>";
+        let bytes = format!(
+            "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 5 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Contents 4 0 R {resources} >>\nendobj\n\
+4 0 obj\n{}\nendobj\n\
+5 0 obj\n<< /Type /StructTreeRoot /K [10 0 R 11 0 R 12 0 R] >>\nendobj\n\
+6 0 obj\n{}\nendobj\n\
+7 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n\
+10 0 obj\n<< /S /P /Pg 3 0 R /K [13 0 R 0] >>\nendobj\n\
+11 0 obj\n<< /S /P /K << /Type /MCR /Pg 3 0 R /Stm 6 0 R /MCID 0 >> >>\nendobj\n\
+12 0 obj\n<< /S /P /Pg 3 0 R /K 7 >>\nendobj\n\
+13 0 obj\n<< /S /Span /Pg 3 0 R /K 1 >>\nendobj\n\
+trailer\n<< /Size 14 /Root 1 0 R >>\n%%EOF\n",
+            stream("", &page),
+            stream("/Type /XObject /Subtype /Form /BBox [0 0 200 200]", &form),
+        );
+        let doc = crate::Document::open(bytes.into_bytes()).expect("it opens");
+        let page = doc.page(0).expect("a page");
+        let (tree, text) = (bind(&page.doc).expect("a tree"), page.text());
+        let elements: Vec<&StructElement> = tree
+            .elements()
+            .into_iter()
+            .filter(|element| element.raw_type == "P")
+            .collect();
+        let read = |index: u32| -> Vec<String> {
+            tree.claimed_places(&elements, index, &text)
+                .iter()
+                .map(|places| {
+                    let of = |at: &TextPosition| {
+                        text.blocks()[at.block].lines[at.line].chars[at.char]
+                            .text
+                            .clone()
+                    };
+                    places.iter().map(of).collect()
+                })
+                .collect()
+        };
+        assert_eq!(read(0), ["abcd", "fg", "h"]);
+        assert_eq!(read(1), ["", "", ""]);
+    }
+
     #[test]
     fn an_untagged_document_has_no_tree_at_all() {
         let bytes = b"%PDF-1.7\n\

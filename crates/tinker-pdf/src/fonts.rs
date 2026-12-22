@@ -235,6 +235,29 @@ pub(crate) fn states_bold(doc: &CosDocument, font: &Dict) -> bool {
     described.bold || described.weight.is_some_and(|weight| weight >= 600)
 }
 
+/// Whether a font states that it is an italic: its request's
+/// [`FontRequest::italic`] — the `Italic` flag, or a name that says italic or
+/// oblique — or a descriptor's `/ItalicAngle` that is not zero (9.8.1), which
+/// a face of mathematics often states alone. Reads the dictionary and its
+/// descriptor alone.
+pub(crate) fn states_italic(doc: &CosDocument, font: &Dict) -> bool {
+    let descendants = doc.resolve_key(font, Name::DESCENDANT_FONTS);
+    let descendant = descendants
+        .as_array()
+        .and_then(<[Object]>::first)
+        .map(|first| doc.resolve(first));
+    let holder = descendant
+        .as_deref()
+        .and_then(Object::as_dict)
+        .unwrap_or(font);
+    let descriptor = doc.resolve_key(holder, Name::FONT_DESCRIPTOR);
+    FontRequest::described(doc, font).italic
+        || descriptor
+            .as_dict()
+            .and_then(|descriptor| descriptor.get_number(doc.intern(b"ItalicAngle")))
+            .is_some_and(|angle| angle.is_finite() && angle != 0.0)
+}
+
 /// The weight a font asks a substitute for, on `OS/2`'s scale
 /// (`docs/design/metric-substitution.md`, "What the font asks"): its
 /// descriptor's `/FontWeight` where it states one from 100 to 900
@@ -1052,6 +1075,34 @@ trailer\n<< /Size 4 /Root 1 0 R >>\n%%EOF\n"
         let request = FontRequest::read(&doc, &dict);
         assert!(request.bold, "from the name");
         assert!(request.italic, "oblique counts");
+    }
+
+    /// A face of mathematics often states its slant alone, under a name that
+    /// says nothing of it; a composite font's is its descendant's.
+    #[test]
+    fn a_slant_alone_states_an_italic() {
+        let states = |font: &str| {
+            let (doc, dict) = doc_with(font);
+            states_italic(&doc, &dict)
+        };
+        let descriptor = "/FontDescriptor << /ItalicAngle -14.04 >>";
+        assert!(states(&format!(
+            "<< /Type /Font /BaseFont /CMMI10 {descriptor} >>"
+        )));
+        assert!(states(&format!(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /CMMI10 \
+             /DescendantFonts [<< /Type /Font /BaseFont /CMMI10 {descriptor} >>] >>"
+        )));
+        assert!(states("<< /Type /Font /BaseFont /Times-Italic >>"));
+        assert!(states(
+            "<< /Type /Font /BaseFont /Plain /FontDescriptor << /Flags 64 >> >>"
+        ));
+        for upright in [
+            "<< /Type /Font /BaseFont /CMR10 /FontDescriptor << /ItalicAngle 0 >> >>",
+            "<< /Type /Font /BaseFont /CMR10 >>",
+        ] {
+            assert!(!states(upright), "{upright}");
+        }
     }
 
     #[test]

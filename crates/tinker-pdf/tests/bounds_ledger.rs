@@ -39,6 +39,16 @@
 //! a form until the count passes what is kept — and its yardsticks are the
 //! drawing of each path at an object's cost.
 //!
+//! *Amended, mathematics read off a page (FT-34.2).* **One more row,
+//! `MAX_MATH_GLYPHS`, the glyphs one formula is read from.** Reading a formula
+//! compares its parts with one another, so what one costs grows with the
+//! square of its glyphs, and a content stream shows a glyph a byte. Past the
+//! cap the formula is reported and not read, `MathWarning::ZoneTooLarge`, and
+//! so is the whole of a page whose glyphs lie heaped on one another. Its
+//! `fixtures` is the cap — the firing test draws a row of exactly the cap and
+//! one a glyph longer — its comic column a zero, a comic page being one image,
+//! and its fixed-document and book columns a derivation that fills its page.
+//!
 //! *Amended, the structured-text model's vector blocks (FT-18.8).* **One more
 //! row, `MAX_VECTOR_BLOCKS`, the blocks one page's model keeps.** Each path a
 //! page fills or strokes is a block the model holds, and merging the rules
@@ -748,6 +758,7 @@ use tinker_pdf::xps::{
 };
 use tinker_pdf::MAX_DOCUMENT_WORDS;
 use tinker_pdf::MAX_EDIT_DISTANCE;
+use tinker_pdf::MAX_MATH_GLYPHS;
 use tinker_pdf::MAX_PROXIMITY;
 use tinker_pdf::MAX_VECTOR_BLOCKS;
 use tinker_pdf::MAX_VECTOR_BYTES;
@@ -940,6 +951,10 @@ const THREE_D_WINDOW: &str = include_str!("../../tinker-pdf-3d/src/raster/window
 const THREE_D_TESTS: &str = include_str!("../../tinker-pdf-3d/src/u3d/tests.rs");
 const THREE_D_MESH_TESTS: &str = include_str!("../../tinker-pdf-3d/src/clod/tests.rs");
 const THREE_D_PICTURE_TESTS: &str = include_str!("../../tinker-pdf-3d/src/raster/tests.rs");
+/// The cap on what one formula is read from, declared beside its reading and
+/// fired by its suite.
+const MATH: &str = include_str!("../src/math.rs");
+const MATH_EXTRACTION_TESTS: &str = include_str!("math_extraction.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
 const FUZZ_LIMITS: &str = include_str!("../../../fuzz/limits.tsv");
 const FUZZ_ASCII_FILTERS: &str = include_str!("../../../fuzz/fuzz_targets/ascii_filters.rs");
@@ -3780,6 +3795,31 @@ fn ledger() -> Vec<Bound> {
             declared_in: THREE_D_BUDGET,
             fires_in: ("a_picture_stops_at_its_ceilings", THREE_D_PICTURE_TESTS),
         },
+        Bound {
+            name: "MAX_MATH_GLYPHS",
+            cap: MAX_MATH_GLYPHS as u128,
+            published: "4 096",
+            // The firing test draws a row as long as the cap, which is read,
+            // and one a glyph longer; every other formula of the fixtures is
+            // a few dozen.
+            fixtures: MAX_MATH_GLYPHS as u128,
+            // A comic page is one image and shows no glyph.
+            comic: 0,
+            // An aligned derivation that is the whole of its page: forty rows
+            // of sixty glyphs, a page of prose's lines at half its length.
+            document: 40 * 60,
+            book: 40 * 60,
+            // A string shows a glyph a byte, in a stream as long as the
+            // ceiling every stream decodes under.
+            reachable: tinker_pdf_cos::limits::MAX_DECODED_STREAM as u128,
+            reachable_because: "a `MAX_DECODED_STREAM` content stream that is one string of a \
+                                symbol face, one glyph per byte",
+            declared_in: MATH,
+            fires_in: (
+                "zones_are_found_on_generated_formulas",
+                MATH_EXTRACTION_TESTS,
+            ),
+        },
     ]
 }
 
@@ -3841,11 +3881,11 @@ fn segment_size() -> u128 {
 /// Gap 29's bounds table has five rows and its code has seven, because two of
 /// the plan's "per-item caps sit beside them" were built as named constants.
 /// Gap 30's milestone 2 adds four, its milestone 3 adds two and its milestone
-/// 6 adds three; gap 31's milestone 3 adds one, its milestone 4 adds three, its
-/// milestone 6 adds eight, its milestone 7 adds four and its milestone 10 adds
-/// the one milestone 7 argued would arrive with the multi-pass layout; tier 4's
-/// W-ARCHIVE milestone 1 adds the one `ComicInfo.xml` needs; tier 1's two
-/// ledger rows add the five that were fired but unrecorded — ICC's two and
+/// 6 adds three; gap 31's milestone 3 adds one, its milestone 4 adds three,
+/// its milestone 6 adds eight, its milestone 7 adds four and its milestone 10
+/// adds the one milestone 7 argued would arrive with the multi-pass layout;
+/// tier 4's W-ARCHIVE milestone 1 adds the one `ComicInfo.xml` needs; tier 1's
+/// two ledger rows add the five that were fired but unrecorded — ICC's two and
 /// JBIG2's three; and tier 0's memory row adds the two largest **runtime**
 /// bounds, `MAX_PAGE_PIXELS` and `MAX_DECODED_STREAM`; and Tier 2's custom
 /// code tables add `MAX_JBIG2_TABLE_LINES`; and the `jbig2` fuzz row adds
@@ -3855,43 +3895,43 @@ fn segment_size() -> u128 {
 /// `MAX_FORM_COPY_BYTES`; and the tier-4 archive row's BMP decoder adds
 /// `MAX_BMP_SAMPLES`; and the archive row's GIF decoder adds
 /// `MAX_GIF_SAMPLES`; and the archive row's WebP decoder adds
-/// `MAX_WEBP_SAMPLES`; and the review of the SVG writer adds
-/// `MAX_SVG_BYTES`; and the review of the retained page adds
-/// `MAX_DISPLAY_LIST_BYTES`; and tier 5's Markdown row adds
-/// `MAX_MARKDOWN_NESTING` and `MAX_MARKDOWN_REFERENCE_BYTES`; and the EPUB
-/// CSS row's shadows add `MAX_CSS_SHADOWS`; and the review of the
-/// tagged-writing lane adds `MAX_STRUCTURE_VALUES`, `MAX_STRUCTURE_BYTES`,
-/// `MAX_ASSOCIATED_FILE_BYTES` and `MAX_OUTPUT_INTENT_BYTES`; and tier 5's
-/// table-reconstruction row adds `MAX_TABLE_RULES`; and the review of tier
-/// 5's formats lane adds HTML's `MAX_HTML_ACTIVE_FORMATTING` and
-/// `MAX_HTML_CLONE_BYTES`; and the EPUB CSS row's font features add
-/// `MAX_CSS_FEATURE_SETTINGS`, and its gradients `MAX_CSS_GRADIENT_STOPS`;
-/// and the review of lane 8C adds `MAX_EMBEDDING_DEPTH`; and the `jbig2` fuzz
-/// sweep adds `MAX_JBIG2_WORK_MULTIPLE`; and the OCR import seam adds
+/// `MAX_WEBP_SAMPLES`; and the review of the SVG writer adds `MAX_SVG_BYTES`;
+/// and the review of the retained page adds `MAX_DISPLAY_LIST_BYTES`; and tier
+/// 5's Markdown row adds `MAX_MARKDOWN_NESTING` and
+/// `MAX_MARKDOWN_REFERENCE_BYTES`; and the EPUB CSS row's shadows add
+/// `MAX_CSS_SHADOWS`; and the review of the tagged-writing lane adds
+/// `MAX_STRUCTURE_VALUES`, `MAX_STRUCTURE_BYTES`, `MAX_ASSOCIATED_FILE_BYTES`
+/// and `MAX_OUTPUT_INTENT_BYTES`; and tier 5's table-reconstruction row adds
+/// `MAX_TABLE_RULES`; and the review of tier 5's formats lane adds HTML's
+/// `MAX_HTML_ACTIVE_FORMATTING` and `MAX_HTML_CLONE_BYTES`; and the EPUB CSS
+/// row's font features add `MAX_CSS_FEATURE_SETTINGS`, and its gradients
+/// `MAX_CSS_GRADIENT_STOPS`; and the review of lane 8C adds
+/// `MAX_EMBEDDING_DEPTH`; and the `jbig2` fuzz sweep adds
+/// `MAX_JBIG2_WORK_MULTIPLE`; and the OCR import seam adds
 /// `MAX_IMPORTED_WORDS`; and the formats-in tier's Netpbm decoder adds
-/// `MAX_NETPBM_SAMPLES`; and the hyphenation row adds
-/// `MAX_HYPHENATED_WORD`, and a formula's operators
-/// `MAX_MATH_ASSEMBLY_GLYPHS`; and the ICC engine's named colours add
-/// `MAX_NAMED_COLOURS`, its multi-process elements `MAX_MPE_ELEMENTS`, and
-/// its calculator `MAX_CALC_OPERATIONS`, `MAX_CALC_STACK`, `MAX_CALC_DEPTH`,
-/// `MAX_CALC_TEMPORARIES` and `MAX_CALC_WORK`, and its spectral connection
-/// space `MAX_SPECTRAL_STEPS`; and separations add the plate cap,
-/// `MAX_SPOT_PLATES`, and the plates' byte bound, `MAX_PLATE_BYTES`; and the
-/// document search's attached documents add `MAX_ATTACHMENT_DEPTH`,
-/// `MAX_ATTACHMENT_BYTES` and `MAX_SEARCHED_ATTACHMENTS`; and the search
-/// pattern parser adds `MAX_PATTERN_BYTES`, `MAX_PATTERN_NESTING` and
-/// `MAX_PATTERN_REPETITION`, and its matcher `MAX_PATTERN_STATES`; and
-/// vector graphics as data adds `MAX_VECTOR_BYTES`; and the text index adds
-/// `MAX_DOCUMENT_WORDS`, its queries `MAX_PROXIMITY` and its error-tolerant
-/// terms `MAX_EDIT_DISTANCE`; and the structured-text model's vector blocks
-/// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES` and
-/// its 3D annotations `MAX_ARTWORK_BYTES`; and the tables written out add
-/// `MAX_TABLE_SLOTS`, and those inside one another `MAX_TABLE_DEPTH`; and page
-/// objects add `MAX_OBJECT_BYTES` and `MAX_REPLACED_BYTES`; and 3D artwork
-/// adds `MAX_INSTANCES`, `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`, and
-/// pictures of it `MAX_DRAWN_SAMPLES`. All **one hundred and two** are here, and a bound added
-/// without a row fails this.
-/// without a row fails this.
+/// `MAX_NETPBM_SAMPLES`; and the hyphenation row adds `MAX_HYPHENATED_WORD`,
+/// and a formula's operators `MAX_MATH_ASSEMBLY_GLYPHS`; and the ICC engine's
+/// named colours add `MAX_NAMED_COLOURS`, its multi-process elements
+/// `MAX_MPE_ELEMENTS`, and its calculator `MAX_CALC_OPERATIONS`,
+/// `MAX_CALC_STACK`, `MAX_CALC_DEPTH`, `MAX_CALC_TEMPORARIES` and
+/// `MAX_CALC_WORK`, and its spectral connection space `MAX_SPECTRAL_STEPS`;
+/// and separations add the plate cap, `MAX_SPOT_PLATES`, and the plates' byte
+/// bound, `MAX_PLATE_BYTES`; and the document search's attached documents add
+/// `MAX_ATTACHMENT_DEPTH`, `MAX_ATTACHMENT_BYTES` and
+/// `MAX_SEARCHED_ATTACHMENTS`; and the search pattern parser adds
+/// `MAX_PATTERN_BYTES`, `MAX_PATTERN_NESTING` and `MAX_PATTERN_REPETITION`,
+/// and its matcher `MAX_PATTERN_STATES`; and vector graphics as data adds
+/// `MAX_VECTOR_BYTES`; and the text index adds `MAX_DOCUMENT_WORDS`, its
+/// queries `MAX_PROXIMITY` and its error-tolerant terms `MAX_EDIT_DISTANCE`;
+/// and the structured-text model's vector blocks add `MAX_VECTOR_BLOCKS`; and
+/// a page's viewports add `MAX_MEASURE_BYTES` and its 3D annotations
+/// `MAX_ARTWORK_BYTES`; and the tables written out add `MAX_TABLE_SLOTS`, and
+/// those inside one another `MAX_TABLE_DEPTH`; and page objects add
+/// `MAX_OBJECT_BYTES` and `MAX_REPLACED_BYTES`; and 3D artwork adds
+/// `MAX_INSTANCES`, `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`, and pictures
+/// of it `MAX_DRAWN_SAMPLES`; and the mathematics read off a page adds
+/// `MAX_MATH_GLYPHS`. All **one hundred and three** are here, and a bound
+/// added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -4000,6 +4040,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_DECODED_BYTES",
             "MAX_DECODE_STEPS",
             "MAX_DRAWN_SAMPLES",
+            "MAX_MATH_GLYPHS",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -4105,7 +4146,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 102, "the ledger is one hundred and two rows");
+    assert_eq!(measured, 103, "the ledger is one hundred and three rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4139,8 +4180,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        102,
-        "the ledger is one hundred and two rows"
+        103,
+        "the ledger is one hundred and three rows"
     );
 }
 
@@ -4468,6 +4509,7 @@ fn every_bound_names_a_test_that_exists() {
         THREE_D_TESTS,
         THREE_D_MESH_TESTS,
         THREE_D_PICTURE_TESTS,
+        MATH_EXTRACTION_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),

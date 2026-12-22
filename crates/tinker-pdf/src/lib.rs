@@ -79,6 +79,7 @@ mod links;
 pub mod markdown;
 mod marks;
 mod matching;
+pub mod math;
 pub mod mdp;
 pub mod measure;
 mod netpbm;
@@ -187,6 +188,9 @@ pub use layout_text::{
 /// [`Page::detected_links`], and [`create_links`], which writes them as link
 /// annotations through a [`DocumentEditor`].
 pub use links::{create_links, DetectedLink, DetectedLinkKind, LinkOutcome};
+/// A page's formulas, stated in its structure tree or read from what it
+/// draws, behind [`Page::math`] (`docs/design/math-extraction.md`).
+pub use math::{MathOptions, MathSource, MathWarning, MathZone, MAX_MATH_GLYPHS};
 /// Digital signatures, read (12.8), behind [`Document::signatures`].
 pub use mdp::{Change, Modification, Modifications, Touched};
 /// What a document's glyphs read as by their outlines, by font, behind

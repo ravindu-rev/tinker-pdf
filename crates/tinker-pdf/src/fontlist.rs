@@ -432,6 +432,44 @@ pub(crate) trait ScopeVisitor {
     }
 }
 
+/// Hands `each` every font one page can reach, by [`of_document`]'s walk of
+/// it alone: the font as the listing has it, and its dictionary.
+pub(crate) fn each_of_page(
+    doc: &Arc<CosDocument>,
+    page: &cos_pages::Page,
+    each: &mut dyn FnMut(&DocumentFont, &Dict),
+) {
+    struct Each<'a> {
+        fonts: Fonts,
+        each: &'a mut dyn FnMut(&DocumentFont, &Dict),
+    }
+    impl ScopeVisitor for Each<'_> {
+        fn full(&self) -> bool {
+            self.fonts.full()
+        }
+
+        fn font(
+            &mut self,
+            doc: &Arc<CosDocument>,
+            label: Option<String>,
+            reference: Option<ObjRef>,
+            dict: &Dict,
+        ) -> bool {
+            let listed = self.fonts.out.len();
+            let enter = self.fonts.font(doc, label, reference, dict);
+            if let Some(font) = self.fonts.out.get(listed) {
+                (self.each)(font, dict);
+            }
+            enter
+        }
+    }
+    let mut visitor = Each {
+        fonts: Fonts::default(),
+        each,
+    };
+    walk_page(doc, page, &mut BTreeSet::new(), &mut visitor);
+}
+
 /// The font listing's side of the walk: each font once, by [`Identity`],
 /// with every resource name it answers to.
 #[derive(Default)]

@@ -2817,6 +2817,40 @@ another; any other format is a usage error (`tools/tpdf/tests/text_tables.rs`'s
 `each_format_reads_back_to_both_grids`, `a_table_is_joined_over_the_pages_listed`
 and `a_format_no_table_is_written_in_is_a_usage_error`).
 
+### Mathematics
+
+`Page::math(&MathOptions)` answers a page's formulas
+([design](../design/math-extraction.md)), each a `MathZone`: whether it is
+`display`ed, standing alone on its lines, or set in one; the `quad` of all it
+draws; its `chars`, by their places in `Page::text()`'s page, where each has its
+box, its size and its baseline; its `source`; and its `warnings`. A formula the
+page's structure tree states, a `Formula` element holding a `math` element of the
+MathML namespace, is `MathSource::Stated` and holds the characters that element
+claims; every other is `MathSource::Inferred`, read from what the page draws, and
+`MathOptions::hide_structure` reads them all so.
+
+An inferred zone starts at a character only mathematics is written with — a letter
+of the Mathematical Alphanumeric Symbols, a character with Unicode's `Math`
+property outside Basic Latin and Latin-1, a delimiter built of parts — or at
+what a face with an OpenType `MATH` table draws, where the page sets no prose in
+that face. It holds what touches that character as a formula's glyphs touch: on
+its row, as a script, a limit or an accent, over and under a bar, under a
+radical's, and between two tall fences, words among them there alone. It stops at
+a word and at a ruled table's lines. So `x = 1 + 2` in a text face, a footnote's
+mark, `−5 °C` and a price are no formula, and neither is one whose letters are
+upright and that holds nothing but what prose uses: the page does not say that it
+is one. A page's formulas are read whichever quarter turn they stand at, and in a
+standard face the file does not embed as in one it does, whose bars are rules of
+any weight.
+
+`math_extraction.rs`'s `zones_are_found_on_generated_formulas` lays formulas out
+from their MathML, displayed and in a sentence, and reads each back with the
+structure hidden as the characters of its own element and no other, and reads
+none on a page of prose, of footnote marks, of measures and of `x = 1 + 2`.
+Beside it, a formula turned a quarter, delimiters stacked of a symbol face's
+parts, formulas in the cells of a ruled table, a face with a `MATH` table that
+draws plain letters, and a tagged page answered from its tree.
+
 ### The structured-text model
 
 `Page::text_model(&ModelOptions)` builds a page's model
@@ -3295,6 +3329,8 @@ crate has an API of its own; see [architecture](../architecture.md).
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
 | More than 16 384 images on a page whose regions are asked for | `InferenceWarning::TooManyImages { images }`, beside `MAX_TABLE_RULES` | the cap the interpretation holds a page's rules and fills to; past it no image is placed rather than an arbitrary first part, and the page says how many it drew | [design](../design/reading-order.md) |
 | More than 16 384 paths on a page whose model is asked for | `ModelWarning::TooManyVectorBlocks { drawn }`, beside `MAX_VECTOR_BLOCKS` | each painted path is a block the model holds and the rules among them are compared for merging; past the cap the page keeps no block rather than a first part of them, says how many it painted, and its text is read as ever | [design](../design/structured-text.md) |
+| A formula of more than 4 096 glyphs and bars, and the whole of the mathematics on a page that heaps its glyphs on one another | `MathWarning::ZoneTooLarge { glyphs }`, beside `MAX_MATH_GLYPHS` | reading a formula compares its parts with one another, so what one costs grows with the square of its glyphs; the zone is answered with its box and its characters and is not read | [design](../design/math-extraction.md) |
+| A formula on a page some of whose rules were not read: more than `MAX_TABLE_RULES`, or under a clip that is no rectangle | `MathWarning::RulesUnread { rules }`, on each inferred zone of the page | a fraction whose bar is one of them reads as two lines, so the page says how many it lacks (ruling 10) | [design](../design/math-extraction.md) |
 | A table attribute with a value Table 349 does not define — a `/Scope` that is not `/Row`, `/Column` or `/Both`, a span below one, a `/Headers` entry that is not a string — or an attribute a namespace owns that is an array, a dictionary or null | `StructureWarning::AttributeIgnored { element, owner, key }` | read as absent rather than guessed at; the element and its other attributes are read as usual, so a table whose headers head nothing stays distinguishable from one that said something this reader could not read | 14.8.5.7 |
 | More than 2^20 `/A`, `/Headers` and `/AF` entries across one structure tree (`MAX_STRUCTURE_VALUES`) | `StructureWarning::ValuesCapped`, once | a per-array cap does not bound them: one array shared by reference among every element is read once per element, 2^38 entries from a file of kilobytes (`shared_header_and_file_arrays_are_retained_within_one_budget`, `a_shared_attribute_array_is_visited_within_the_walks_values_budget`); every element is still read | ruling 1 |
 | More than 64 MiB of strings and names copied out of one structure tree (`MAX_STRUCTURE_BYTES`) | `StructureWarning::BytesCapped { element }`, once; the string reads as absent | one indirect `/NS`, `/ID`, `/Alt` or `/Headers` string may be named from every element and would be copied once per mention — a mebibyte `/NS` shared by 2^18 elements is a quarter of a terabyte (`a_shared_namespace_is_copied_within_the_walks_copy_budget`); every element and its type are still read | ruling 1 |
