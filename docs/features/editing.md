@@ -113,28 +113,28 @@ reopened document makes the next update ([writing](writing.md)).
 
 **Page surgery** (7.7.3). `delete_page`, `move_page`, `rotate_page` (any
 multiple of 90, stored as `/Rotate` and added to the turn the page has, its
-own or the page tree's; any other turn is refused and changes
-nothing — `a_turn_that_is_not_a_quarter_is_refused_and_changes_nothing`),
-`set_crop_box` (14.11.2, written as the
-caller states it and never clipped here — 14.11.2 lets a crop box and a media
-box disagree and the *reader* reconciles them; a rectangle of no area is
-refused), `insert_page` (a blank page of the
-given size), `import_page` (a page and its resource closure copied from
-another `CosDocument`, or from the edited document itself, which duplicates
-the page and records every object it copies as a copy of its source —
-`record_copy`, below), `import_pages` (several, in the order asked for, what
-two of them reach copied once), `keep_pages` (the complement of delete, in one
-call; a page kept twice is two pages), `part_page` (below), `append_content` (operators drawn after a page's content: `/Contents`
-becomes one new stream holding what its streams held between `q` and `Q`, then
-the operators between a `q` and `Q` of their own, and the page's old streams are
-left where they were) and
-`page_box` (the media box of the page the editor has at an index, its own or
-the page tree's). `page_contents` lists the streams a page's `/Contents` names, in
-order, as the editor has the page, whether the entry is one stream or an array
-and whether either stands behind a reference
-(`appended_content_keeps_what_an_indirect_array_draws`). Page operations apply to whichever object set the save mode
-builds — rewrite or incremental — so a reordered `/Kids` reaches the file
-either way.
+own or the page tree's; any other turn is refused and changes nothing —
+`a_turn_that_is_not_a_quarter_is_refused_and_changes_nothing`),
+`set_crop_box` (14.11.2, written as the caller states it and never clipped
+here — 14.11.2 lets a crop box and a media box disagree and the *reader*
+reconciles them; a rectangle of no area is refused), `insert_page` (a blank
+page of the given size), `import_page` (a page and its resource closure
+copied from another `CosDocument`, or from the edited document itself, which
+duplicates the page and records every object it copies as a copy of its
+source — `record_copy`, below), `import_pages` (several, in the order asked
+for, what two of them reach copied once), `keep_pages` (the complement of
+delete, in one call; a page kept twice is two pages), `part_page` (below),
+`append_content` (operators drawn after a page's content: `/Contents`
+becomes one new stream holding what its streams held between `q` and `Q`,
+then the operators between a `q` and `Q` of their own, and the page's old
+streams are left where they were) and `page_box` (the media box of the page
+the editor has at an index, its own or the page tree's). `page_contents`
+lists the streams a page's `/Contents` names, in order, as the editor has
+the page, whether the entry is one stream or an array and whether either
+stands behind a reference
+(`appended_content_keeps_what_an_indirect_array_draws`). Page operations
+apply to whichever object set the save mode builds — rewrite or incremental
+— so a reordered `/Kids` reaches the file either way.
 
 A page has one place in the page tree (7.7.3.2), but a document may name one at
 several, and what is changed on it is then changed at each. `part_page(index)`

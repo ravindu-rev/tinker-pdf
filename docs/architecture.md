@@ -144,13 +144,13 @@ attributes, `style=""` and `<style>` are all CSS values), and
 colour crate's matrices rather than a copy of them).
 
 **An edge into `math` is not counted as leaf-to-leaf**: `color → math`,
-`raster → math` and `svg → math` exist, as do `3d → math` for a mesh's normals,
-`content → math` for hOCR's `textangle`, `cos → math` for the builder's arcs and the facade's for metric
-matching's
-shear, and `tinker-pdf-math` is the bottom of the graph rather than a
-peer — `xtask`'s `ALLOWED` table calls the row above it *“nothing internal
-beyond the maths”* — so depending on it is the baseline every leaf starts
-from and not a coupling anyone has to argue for.
+`raster → math` and `svg → math` exist, as do `3d → math` for a mesh's
+normals, `content → math` for hOCR's `textangle`, `cos → math` for the
+builder's arcs and the facade's for metric matching's shear, and
+`tinker-pdf-math` is the bottom of the graph rather than a peer —
+`xtask`'s `ALLOWED` table calls the row above it *“nothing internal beyond
+the maths”* — so depending on it is the baseline every leaf starts from
+and not a coupling anyone has to argue for.
 
 **Three** of `cos`'s edges into a leaf need an argument — its full set is
 `filters`, `crypto`, `font`, `shape`, `pki`, `pool`, `unicode`, `math` — and

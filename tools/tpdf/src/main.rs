@@ -7,10 +7,9 @@
 //! is how a person merges, splits, rotates, encrypts, decrypts, attaches to,
 //! stamps, sanitises and puts headers, footers, Bates numbers and watermarks on
 //! a document, and makes one out of the text of its pages, without writing Rust
-//! either — each a wrapper over the facade (ruling 11), with the two refusals of
-//! its own that `writing`'s documentation names and the facade does not make
-//! yet — and
-//! `barcode` is how one makes a symbol.
+//! either — each a wrapper over the facade (ruling 11), with the two refusals
+//! of its own that `writing`'s documentation names and the facade does not make
+//! yet — and `barcode` is how one makes a symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
 //! sub-command plus flags, which needs no library.

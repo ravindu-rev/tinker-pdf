@@ -49,7 +49,6 @@ mod annots;
 mod artwork;
 mod associated_files;
 pub mod barcode;
-
 pub mod bates;
 mod bilevel;
 mod cache;
@@ -60,7 +59,6 @@ mod copies;
 mod display;
 mod document_search;
 mod drawers;
-
 mod elements;
 mod embed;
 pub mod epub;
@@ -90,7 +88,6 @@ mod optional;
 mod outline_matches;
 mod output_intents;
 pub mod page_objects;
-
 pub mod pagination;
 mod parallel;
 mod patch;
@@ -121,7 +118,6 @@ mod text_index;
 mod text_model;
 mod text_order;
 pub mod three_d;
-
 pub mod toc;
 pub mod typeset;
 mod vector;
@@ -566,7 +562,6 @@ pub use tinker_pdf_cos::FullOpen;
 ///
 /// `StreamCoding` is what [`WriteOptions::coding`] holds, and `BrotliLevel`
 /// what its Brotli arm does.
-
 ///
 /// `ContentTextError` is what `DocumentBuilder::add_content_text` refuses a
 /// text with, which names the line, and `ContentTextProblem` what is wrong
@@ -765,13 +760,12 @@ pub use tinker_pdf_cos::{
     XrefTable,
 };
 pub use tinker_pdf_cos::{EntropySource, PubSecError, PublicKeyEncryption, Recipient, SealError};
-/// What [`DocumentEditor::add_to_unicode`] did, and why it did nothing.
-pub use tinker_pdf_cos::{ToUnicodeAdded, ToUnicodeError};
-
 /// Lines, shapes and curves for [`PageBuilder::draw`]: a [`Path`] and the
 /// [`Stroke`] and [`Fill`] of its [`PathStyle`]. A stroke's ends and corners
 /// are the [`LineCap`] and [`LineJoin`] a page's drawings are read back with.
 pub use tinker_pdf_cos::{Fill, Path, PathStyle, Stroke, QUARTER_ARC};
+/// What [`DocumentEditor::add_to_unicode`] did, and why it did nothing.
+pub use tinker_pdf_cos::{ToUnicodeAdded, ToUnicodeError};
 pub use tinker_pdf_crypto::Permissions;
 /// 7.4.6 Table 11's `/CCITTFaxDecode` parameters, which
 /// [`ImageFilter::CcittFax`] carries and this facade would otherwise leave
