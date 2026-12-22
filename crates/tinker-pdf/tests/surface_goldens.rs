@@ -122,6 +122,16 @@ const SURFACES: &[Surface] = &[
         },
     },
     Surface {
+        name: "poster-looks",
+        clause: "ISO 32000-2 12.5.6.17, 12.5.6.18, 12.5.6.20, 12.5.6.24, 13.6.2, 13.7.2; \
+                 annotation-looks.md, Posters, A printer's mark, Icons",
+        golden: Kind::Raster {
+            draw: poster_looks,
+            // About half of what the page paints, 13 681 pixels.
+            least_ink: 6800,
+        },
+    },
+    Surface {
         name: "visible-signature",
         clause: "ISO 32000-1 12.7.4.5, 12.5.5",
         golden: Kind::Raster {
@@ -212,6 +222,7 @@ const UNREVIEWED: &[&str] = &[
     "stamp-looks",
     "icon-looks",
     "window-looks",
+    "poster-looks",
     "visible-signature",
     "epub-page",
     "html-page",
@@ -454,6 +465,83 @@ fn window_looks() -> Bitmap {
         }
     });
     drawn("window looks", &document)
+}
+
+/// Posters, and a printer's marks. The first row: a movie with no poster of its
+/// own, one whose image is turned a quarter clockwise, a screen's icon inside
+/// its border, and a screen turned a quarter counter-clockwise. The second: a 3D
+/// artwork in its view box, rich media that is a sound and one that is a 3D
+/// artwork, and a projection. The third: a registration target, a colour bar
+/// over a mark whose name is lettered, and a colour bar down a higher box.
+fn poster_looks() -> Bitmap {
+    let objects = [
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB \
+             /BitsPerComponent 8",
+            &[200, 30, 30, 30, 30, 200, 30, 150, 30, 240, 200, 40],
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 30 12]",
+            b"0.2 0.4 0.7 rg 0 0 30 12 re f 0.95 0.75 0.2 rg 2 2 m 14 6 l 2 10 l f",
+        ),
+    ];
+    let place = |x: u32, y: u32, width: u32, height: u32| {
+        format!("/Rect [{x} {y} {} {}]", x + width, y + height)
+    };
+    let (image, icon) = (FIRST_OBJECT, FIRST_OBJECT + 1);
+    let annotations = [
+        format!("/Subtype /Movie {}", place(2, 82, 42, 36)),
+        format!(
+            "/Subtype /Movie {} /Movie << /Poster {image} 0 R /Aspect [3 2] /Rotate 90 >>",
+            place(47, 82, 42, 36)
+        ),
+        format!(
+            "/Subtype /Screen {} /BS << /W 2 >> /MK << /BG [0.9 0.95 0.9] /BC [0 0.45 0.2] \
+             /I {icon} 0 R >>",
+            place(92, 82, 42, 36)
+        ),
+        format!(
+            "/Subtype /Screen {} /MK << /BG [0.95 0.9 0.8] /R 90 >>",
+            place(137, 82, 42, 36)
+        ),
+        format!(
+            "/Subtype /3D {} /3DV << /BG << /C [1 0.95 0.8] >> >> /3DB [-13 -18 21 14] \
+             /C [0.45 0.5 0.6]",
+            place(2, 42, 42, 36)
+        ),
+        format!(
+            "/Subtype /RichMedia {} /RichMediaContent << /Configurations [<< /Subtype /Sound >>] >>",
+            place(47, 42, 42, 36)
+        ),
+        format!(
+            "/Subtype /RichMedia {} /RichMediaContent << /Configurations [<< /Subtype /3D >>] >> \
+             /BS << /W 2 /S /D /D [4 2] >>",
+            place(92, 42, 42, 36)
+        ),
+        format!("/Subtype /Projection {}", place(140, 42, 36, 36)),
+        format!(
+            "/Subtype /PrinterMark {} /MN /RegistrationTarget",
+            place(2, 2, 36, 36)
+        ),
+        format!(
+            "/Subtype /PrinterMark {} /MN /ColorBar",
+            place(44, 24, 110, 12)
+        ),
+        format!(
+            "/Subtype /PrinterMark {} /MN /TrimMarks",
+            place(44, 4, 110, 12)
+        ),
+        format!(
+            "/Subtype /PrinterMark {} /MN /ColorBar",
+            place(164, 3, 10, 33)
+        ),
+    ]
+    .map(|entries| format!("<< /Type /Annot {entries} >>"));
+    let name = "poster looks";
+    drawn(
+        name,
+        &annotated(name, (180.0, 120.0), &objects, &annotations),
+    )
 }
 
 /// [`surface_support::visible_signature`]'s page, rendered with its widget.

@@ -1,6 +1,6 @@
 # The looks of annotations
 
-*For [ROADMAP](../ROADMAP.md) rows AN-02 to AN-05.* ISO 32000 says what most
+*For [ROADMAP](../ROADMAP.md) rows AN-04 and AN-05.* ISO 32000 says what most
 markup annotations look like by saying what is in them: a line is its two
 points, a highlight its quadrilaterals. For the rest it names a picture and
 draws none — a stamp is "Approved", a file is attached with a "PushPin", a
@@ -171,8 +171,9 @@ without a `/C`:
 
 **A projection** (ISO 32000-2 12.5.6.24), its body the note's yellow: a cube
 seen on its corner — (12, 22), (19, 18), (19, 10), (12, 6), (5, 10), (5, 18),
-its near corner at (12, 14) — over a dimension line from 5 to 19 at 2.5 with a
-tick 3 units high at each end, for the measurement such an annotation carries.
+its near corner at (12, 14) with an edge to (5, 18), to (19, 18) and to (12, 6)
+— over a dimension line from 5 to 19 at 2.5 with a tick 3 units high at each
+end, for the measurement such an annotation carries.
 
 The standard lets a producer name icons of its own. One this document does not
 draw is drawn as the entry's default: `Note`, `PushPin`, `Speaker`.
@@ -247,47 +248,60 @@ so it changes nothing here. A watermark with no text has no look.
 
 ## Posters
 
-The ground is `/Rect` filled, with a border just inside it at `/BS`'s or
-`/Border`'s width, and in the middle, on a square half the shorter side of
-`/Rect`, a mark in the colour that contrasts with the ground:
+A poster stands where a medium would play: a ground, a border just inside its
+edges, and in the middle the medium's own picture or a mark that says what plays
+there.
 
-- **play**: a ring of radius 10 at the square's centre and a filled triangle
-  (8.5, 6), (8.5, 18), (18.5, 12);
-- **speaker**: the sound icon's;
-- **cube**: the projection's, without its dimension line, 4 units lower.
+- **The ground** is `/Rect` filled with `/C`, a dark slate (0.20, 0.22, 0.26)
+  without one; an empty `/C` fills nothing.
+- **The border** is black, at the width and the dash `/BS` or `/Border` gives,
+  one unit and solid without either.
+- **The mark** is in the middle, in a square half the shorter side of `/Rect`,
+  and in one colour, the one that contrasts with the ground. *Play* is a ring of
+  radius 10 at the square's centre and a filled triangle (8.5, 6), (8.5, 18),
+  (18.5, 12). *Speaker* is the sound icon's, its cone filled. *Cube* is the
+  projection's, in outline, without its dimension line and 2 units lower, so
+  that it is in the middle.
 
-The ground is `/C`, a dark slate (0.20, 0.22, 0.26) without one, and the border
-black.
+What the dictionary has turned — a movie's `/Rotate`, clockwise, a screen's
+`/R`, counter-clockwise — turns the picture and the mark, and not the box.
 
-- **A movie** (12.5.6.17): the image of its movie dictionary's `/Poster`
-  (13.4), where that is one, turned by `/Rotate`, in `/Aspect`'s proportions or
-  its own and as large as fits. `true` asks for a still out of the movie file,
-  which no look can read, and `false`, the default, for none: both are the
-  play mark.
-- **A screen** (12.5.6.18): `/MK`'s `/BG` is the ground and `/BC` the border;
-  `/I`, "the icon used in generating the appearance", is drawn inside the
-  border as `/IF` fits it — `/SW` when to scale, `/S` in proportion or not,
-  `/A` where what is left over goes, `/FB` over the border too — and turned by
-  `/R`. Without an `/I`, the play mark.
-- **A 3D artwork** (13.6.2): the cube, on its default view's background colour
-  (`/3DV`, `/BG`) before `/C`.
-- **Rich media** (ISO 32000-2 13.7.2): the mark of its configuration's
-  `/Subtype` — the one its activation names, or the first: play for `Video` and
-  `Flash`, the speaker for `Sound`, the cube for `3D`, play where it says
-  nothing.
+- **A movie** (12.5.6.17): the image its movie dictionary's `/Poster` is (13.4),
+  as large as fits inside the border in `/Aspect`'s proportions, or in its own
+  where there is no `/Aspect`. `true` asks for a still out of the movie file,
+  which no look can read, and `false`, the default, for none: both are the play
+  mark.
+- **A screen** (12.5.6.18): `/MK`'s `/BG` is the ground before `/C`, and its
+  `/BC` the border. Its `/I`, "the icon used in generating the appearance", is
+  drawn as `/IF` fits it: scaled always, only when it is too large, only when it
+  is too small or never (`/SW`), in proportion or not (`/S`), what is left over
+  at its left and under it `/A`'s shares, and over the border too where `/FB`
+  says so. The icon is then the look: no ground and no border is drawn that `/BG`,
+  `/C` and `/BC` give no colour. Without an `/I`, the play mark.
+- **A 3D artwork** (13.6.2): the cube, in the middle of its view box (`/3DB`), on
+  the background of the view it opens with — `/3DV`, or the artwork's own `/DV`,
+  or the first of its `/VA` — where that view has a `/BG`: over the view box, or
+  over all of `/Rect` where `/EA` says so.
+- **Rich media** (ISO 32000-2 13.7.2): the mark of its configuration, the one its
+  activation names or the first: play for `Video` and `Flash`, the speaker for
+  `Sound`, the cube for `3D`, on the background of the view its activation names
+  or the first of its views. A configuration with no `/Subtype` is what its first
+  instance is, by that one's `/Subtype` or by the media type of its asset
+  (`audio/`, `model/`), and play where nothing says.
 
 ## A printer's mark
 
-14.11.3's two named marks, by `/MN`:
+14.11.3's two named marks, by `/MN`. A mark is ink on the sheet and not an icon,
+so its colour is the press's and `/C` is not read:
 
 - **`RegistrationTarget`**, and a mark with no `/MN`: in the square, a ring of
   radius 8 about its centre and a cross through it from edge to edge, a hundredth
   of the square thick and no thinner than 0.25, in the `All` colorant
   (8.6.6.4), so that every plate carries it.
-- **`ColorBar`**: `/Rect` divided along its longer side into eleven equal
-  patches in process colours: cyan, magenta, yellow, black; magenta with
-  yellow, cyan with yellow, cyan with magenta; the three together; black at
-  three quarters, a half and a quarter.
+- **`ColorBar`**: `/Rect` divided along its longer side, from the left or from
+  the top, into eleven equal patches in process colours: cyan, magenta, yellow,
+  black; magenta with yellow, cyan with yellow, cyan with magenta; the three
+  together; black at three quarters, a half and a quarter.
 
 Any other name is a mark this document has no picture of, and is lettered: its
 words on one line, as large as `/Rect` allows, in the `All` colorant.

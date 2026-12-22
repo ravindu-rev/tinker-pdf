@@ -123,6 +123,29 @@ pub(super) fn text_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Strin
     Ok(Some(crate::decode_text_string(&string.bytes)))
 }
 
+/// A dictionary entry, or a stream's dictionary: absent or null is `Ok(None)`,
+/// and anything else is [`Malformed`].
+pub(super) fn dict_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Dict> {
+    let value = doc.resolve_key(dict, doc.intern(key));
+    if value.is_null() {
+        return Ok(None);
+    }
+    value.as_dict().cloned().map(Some).ok_or(Malformed)
+}
+
+/// An array entry's elements as they stand there: absent or null is
+/// `Ok(None)`, and anything but an array is [`Malformed`].
+pub(super) fn items_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<Vec<Object>> {
+    let value = doc.resolve_key(dict, doc.intern(key));
+    if value.is_null() {
+        return Ok(None);
+    }
+    value
+        .as_array()
+        .map(|items| Some(items.to_vec()))
+        .ok_or(Malformed)
+}
+
 /// A boolean entry, false when it is absent; [`Malformed`] for anything else.
 pub(super) fn flag_in(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Result<bool, Malformed> {
     match *doc.resolve_key(dict, doc.intern(key)) {
@@ -165,9 +188,20 @@ pub(super) fn stroke_color_of(doc: &dyn Resolve, dict: &Dict) -> Entry<[f64; 3]>
 /// `/C` as a look's one colour: `default` when the entry is absent, and `None`
 /// when it is empty, 12.5.2's "transparent".
 pub(super) fn color_or(doc: &dyn Resolve, dict: &Dict, default: [f64; 3]) -> Entry<[f64; 3]> {
-    match *doc.resolve_key(dict, doc.intern(b"C")) {
-        Object::Null => Ok(Some(default)),
-        _ => color_of(doc, dict, b"C"),
+    color_at(doc, dict, b"C", Some(default))
+}
+
+/// A colour entry ([`color_of`]) that something else stands in for where it is
+/// absent: `default` then, and `None` where it is there and empty.
+pub(super) fn color_at(
+    doc: &dyn Resolve,
+    dict: &Dict,
+    key: &[u8],
+    default: Option<[f64; 3]>,
+) -> Entry<[f64; 3]> {
+    match *doc.resolve_key(dict, doc.intern(key)) {
+        Object::Null => Ok(default),
+        _ => color_of(doc, dict, key),
     }
 }
 

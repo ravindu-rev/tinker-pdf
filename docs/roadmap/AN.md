@@ -20,18 +20,6 @@ rows. Form JavaScript has its own tier, next.
 | --- | --- | --- | --- | --- | --- |
 | AN-01.2 | measure | Hold the per-family counts as floors in the census, and record them in the roadmap row's place in the feature doc. | `crates/tinker-pdf/tests/annotation_census.rs`, `docs/features/editing.md` | The census fails when a family's count falls below its committed floor and passes at AN-01.1's figures; the feature doc quotes them with the run. | MS-13.5b |
 
-## AN-02 — Appearances for the subtypes no dictionary determines
-
-**Appearances for the subtypes no dictionary determines** (redaction-and-editing clause (d)): `Stamp` (the fourteen standard stamp names and image stamps), `FileAttachment` and `Sound` icons, `Popup`, `Redact` (overlay), `Watermark`, `Screen`/`Movie`/`3D`/`RichMedia` posters, `PrinterMark`, `TrapNet`, `Projection`; and `Text`'s seven icon names
-
-**Exit criterion.** an `/AP` per further subtype, or the owner's ruling on which of the fourteen (and `Text`'s invented note) are refused; each appearance drawn is a reviewed golden family (K-08, H-66), and the dictionary entries that size and colour it are held to fixtures
-
-**Doc:** — · **Depends on:** H-12
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-02.5 | build | Posters for `Screen`, `Movie`, `3D` and `RichMedia`, and `PrinterMark`, `TrapNet` and `Projection`. *Note:* Only the subtypes H-12 rules drawn. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/annotation_appearances.rs` | `posters_and_print_marks_are_drawn`: each gets an `/AP` as fixtures hold; goldens awaiting H-66. | AN-02.1, K-08.2 |
-
 ## AN-03 — Free text completeness
 
 **Free text completeness**: a composite `/DA` font; callout lines (`/CL`, `/LE`), quadding, the typewriter intent

@@ -11,10 +11,12 @@
 //! whose interactive form's `/DR` holds a WinAnsi Helvetica as `/Helv`, a
 //! StandardEncoding one as `/Std`, a `/Differences` font as `/Dif` and a
 //! composite font as `/Cmp`, so a seed's `/DA` reaches every branch of the
-//! free text path. An input that is not a dictionary is skipped. The same
-//! dictionary is handed to `redaction_overlay` with its `/Rect`, or one of this
-//! target's where it has none, as a caller applying a redaction does: what is
-//! left under a repeated text is as long as the region has room for.
+//! free text path, and which holds an image as object 8 and a form XObject as
+//! object 9 for a movie's poster and a screen's icon. An input that is not a
+//! dictionary is skipped. The same dictionary is handed to `redaction_overlay`
+//! with its `/Rect`, or one of this target's where it has none, as a caller
+//! applying a redaction does: what is left under a repeated text is as long as
+//! the region has room for.
 //!
 //! # What this target checks
 //!
@@ -63,6 +65,10 @@ fn form() -> CosDocument {
          /Encoding << /BaseEncoding /WinAnsiEncoding /Differences [65 /B /C /quoteright] >> >>",
         "<< /Type /Font /Subtype /Type0 /BaseFont /Cmp /Encoding /Identity-H \
          /DescendantFonts [] >>",
+        "<< /Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceGray \
+         /BitsPerComponent 8 /Length 2 >>\nstream\n@@\nendstream",
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 40 20] /Matrix [0 1 -1 0 5 5] \
+         /Length 0 >>\nstream\n\nendstream",
     ];
     let mut out = b"%PDF-1.7\n".to_vec();
     let mut offsets = Vec::new();

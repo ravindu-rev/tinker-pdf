@@ -1835,7 +1835,7 @@ fn every_subtype_of_12_5_6_is_drawn_or_declined() {
         );
         drawn += usize::from(!declined);
     }
-    assert_eq!(drawn, 19, "what is drawn, and Link draws none");
+    assert_eq!(drawn, 25, "what is drawn, and Link draws none");
     assert_eq!(ALL.len(), drawn + 1 + UNDETERMINED_SUBTYPES.len());
 }
 
@@ -1870,7 +1870,22 @@ fn synthesis_never_panics_whatever_the_numbers() {
     use proptest::prelude::*;
     use proptest::test_runner::{Config, TestRunner};
 
-    let docs = [doc(), helvetica_form()];
+    let docs = [
+        doc(),
+        // An image, and forms of a size, of none, of every size there is and
+        // of one no matrix keeps.
+        form_doc(
+            "/Helv 4 0 R",
+            &[
+                HELVETICA,
+                "<< /Subtype /Image /Width 3 /Height 2 >>",
+                "<< /Subtype /Form /BBox [0 0 40 20] /Matrix [0 1 -1 0 5 5] >>",
+                "<< /Subtype /Form /BBox [5 5 5 5] >>",
+                "<< /Subtype /Form /BBox [-3e38 -3e38 3e38 3e38] >>",
+                "<< /Subtype /Form /BBox [0 0 9 9] /Matrix [0 0 0 0 1 1] >>",
+            ],
+        ),
+    ];
     const SUBTYPES: &[&[u8]] = &[
         b"Highlight",
         b"Underline",
@@ -1892,6 +1907,12 @@ fn synthesis_never_panics_whatever_the_numbers() {
         b"Popup",
         b"Watermark",
         b"Redact",
+        b"Movie",
+        b"Screen",
+        b"3D",
+        b"RichMedia",
+        b"PrinterMark",
+        b"Projection",
         b"Trapezium",
     ];
     let number = prop_oneof![
@@ -2000,6 +2021,52 @@ fn synthesis_never_panics_whatever_the_numbers() {
             );
         }
         dict.insert(doc.intern(b"Repeat"), Object::Bool(take % 2 == 0));
+        dict.insert(doc.intern(b"MN"), name(NAMES[take]));
+        // What a poster is drawn from: an image, an icon and how it is fitted,
+        // a view and its box.
+        let made = |entries: Vec<(&[u8], Object)>| {
+            let entries = entries.into_iter().map(|(k, v)| (doc.intern(k), v));
+            Object::Dict(entries.collect())
+        };
+        let object = |num: usize| Object::Ref(ObjRef::new(num as u32, 0));
+        let turn = Object::Int(90 * (take as i64 - 4));
+        let fit = made(vec![
+            (b"SW", name([&b"A"[..], b"B", b"S", b"N"][take % 4])),
+            (b"S", name([&b"A"[..], b"P"][take % 2])),
+            (b"FB", Object::Bool(take > 4)),
+        ]);
+        let view = made(vec![(
+            b"BG",
+            made(vec![
+                (b"C", array(3, 3)),
+                (b"EA", Object::Bool(take % 3 == 0)),
+            ]),
+        )]);
+        for (key, value) in [
+            (
+                &b"Movie"[..],
+                made(vec![
+                    (b"Poster", object(5)),
+                    (b"Rotate", turn.clone()),
+                    (b"Aspect", array(take, 2)),
+                ]),
+            ),
+            (
+                b"MK",
+                made(vec![
+                    (b"I", object(6 + take % 5)),
+                    (b"R", turn),
+                    (b"BG", array(1, take.min(5))),
+                    (b"IF", fit),
+                ]),
+            ),
+            (b"3DV", view),
+            (b"3DB", array(2, 4)),
+        ] {
+            if take != 9 {
+                dict.insert(doc.intern(key), value);
+            }
+        }
 
         let look = synthesize(doc, &dict).map(|stream| (stream, 64 << 10));
         // A repeated overlay is as long as its region has room for, up to the

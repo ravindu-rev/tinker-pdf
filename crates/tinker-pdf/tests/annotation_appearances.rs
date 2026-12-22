@@ -18,7 +18,9 @@
 //! picture and draws none: each is held to the geometry that document gives,
 //! computed again here from its numbers and the dictionary's entries.
 
-use tinker_pdf::{Document, ImageData, RenderOptions, RenderWarning, StampPlacement, Usage};
+use tinker_pdf::{
+    Document, ImageData, RenderOptions, RenderWarning, SeparationOptions, StampPlacement, Usage,
+};
 
 mod look_support;
 mod render_support;
@@ -637,9 +639,10 @@ use Shows::{Body, Line, Mark, Paper};
 /// lower left.
 type Pictured = (&'static str, &'static str, &'static [(f64, f64, Shows)]);
 
-/// Each icon of Tables 172, 184 and 185 but the note.
+/// Each icon of Tables 172, 184 and 185 but the note, and a projection's, which
+/// has no name for the one here to change.
 #[rustfmt::skip]
-const ICONS: [Pictured; 12] = [
+const ICONS: [Pictured; 13] = [
     ("Text", "Comment", &[
         // The box from (2, 7) to (22, 21), its corners of radius 3, and its tail.
         (2.0, 14.0, Line), (22.0, 14.0, Line), (12.0, 21.0, Line), (15.0, 7.0, Line),
@@ -713,10 +716,18 @@ const ICONS: [Pictured; 12] = [
         (12.0, 6.0, Line), (12.0, 8.0, Paper), (7.0506, 8.0506, Line), (12.0, 4.0, Line),
         (8.5, 2.5, Line), (15.5, 2.5, Line), (6.5, 18.0, Paper),
     ]),
+    ("Projection", "Unnamed", &[
+        // The cube's outline, its three faces and the edges between them.
+        (5.0, 14.0, Line), (19.0, 14.0, Line), (8.5, 20.0, Line), (15.5, 8.0, Line),
+        (12.0, 18.0, Body), (8.5, 12.0, Body), (15.5, 12.0, Body), (12.0, 10.0, Mark),
+        (8.5, 16.0, Mark), (15.5, 16.0, Mark), (5.0, 21.0, Paper), (19.0, 7.0, Paper),
+        // The dimension line and its ticks.
+        (12.0, 2.5, Line), (5.0, 1.5, Line), (19.0, 3.5, Line), (12.0, 4.5, Paper),
+    ]),
 ];
 
-/// **Icons** (12.5.6.4, .15 and .16, "Icons" of the design): each name Tables
-/// 172, 184 and 185 list gets an appearance whose body is its `/C`, or the
+/// **Icons** (12.5.6.4, .15 and .16 and ISO 32000-2's 12.5.6.24, "Icons" of the
+/// design): each name Tables 172, 184 and 185 list gets an appearance whose body is its `/C`, or the
 /// design's colour for its subtype, or nothing where `/C` is empty; whose
 /// outline is black and whose marks show on the body; drawn in the largest
 /// square its `/Rect` has room for, at the points the design gives.
@@ -727,6 +738,7 @@ fn icons_are_drawn() {
         ("Text", [1.0, 0.82, 0.0]),
         ("FileAttachment", steel),
         ("Sound", [0.62, 0.80, 0.62]),
+        ("Projection", [1.0, 0.82, 0.0]),
     ];
     // Rectangles that have room for a square 48 on a side: one that is it, one
     // wider and one higher.
@@ -1338,4 +1350,537 @@ fn a_watermark_lies_along_the_diagonal() {
         )
         .content
     );
+}
+
+/// The design's ground for a poster that names none.
+const SLATE: [f64; 3] = [0.20, 0.22, 0.26];
+
+/// An annotation of `subtype` in `rect` with the entries `entries`, alone on
+/// [`SHEET`], its appearance held to be the size of `rect`.
+fn alone(subtype: &str, rect: [f64; 4], objects: &[Vec<u8>], entries: &str) -> Look {
+    let [x0, y0, x1, y1] = rect;
+    let text =
+        format!("<< /Type /Annot /Subtype /{subtype} /Rect [{x0} {y0} {x1} {y1}] {entries} >>");
+    let look = Look::alone(SHEET, objects, &text);
+    assert_eq!(look.bbox, rect, "{subtype} {entries}: it is sized by /Rect");
+    look
+}
+
+/// A mark of the design's posters, by what it puts at points of its square, in
+/// twenty-fourths of its side.
+type Marked = &'static [(f64, f64, Shows)];
+
+#[rustfmt::skip]
+const PLAY: Marked = &[
+    (2.0, 12.0, Mark), (12.0, 22.0, Mark), (22.0, 12.0, Mark), (12.0, 2.0, Mark),
+    (9.0, 12.0, Mark), (17.0, 12.0, Mark), (9.0, 17.0, Mark), (9.0, 7.0, Mark),
+    (15.0, 17.0, Body), (15.0, 7.0, Body), (6.0, 12.0, Body), (20.0, 12.0, Body),
+    (0.5, 12.0, Body), (3.0, 3.0, Body),
+];
+#[rustfmt::skip]
+const SPEAKER: Marked = &[
+    (4.5, 12.0, Mark), (10.0, 12.0, Mark), (12.5, 5.0, Mark), (17.0, 12.0, Mark),
+    (21.0, 12.0, Mark), (15.0, 12.0, Body), (19.0, 12.0, Body), (4.5, 17.0, Body),
+];
+#[rustfmt::skip]
+const CUBE: Marked = &[
+    (5.0, 12.0, Mark), (19.0, 12.0, Mark), (8.5, 18.0, Mark), (15.5, 6.0, Mark),
+    (12.0, 8.0, Mark), (8.5, 14.0, Mark), (15.5, 14.0, Mark), (12.0, 16.0, Body),
+    (8.5, 10.0, Body), (15.5, 10.0, Body), (12.0, 2.0, Body), (3.0, 12.0, Body),
+];
+
+/// Reads `mark` in the middle of `within`, on a square half its shorter side,
+/// turned counter-clockwise by `quarters`, on `ground`.
+fn is_marked(
+    look: &Look,
+    mark: Marked,
+    within: [f64; 4],
+    quarters: u32,
+    ground: [f64; 3],
+    what: &str,
+) {
+    let [x0, y0, x1, y1] = within;
+    let unit = (x1 - x0).min(y1 - y0) / 48.0;
+    let light = 0.299 * ground[0] + 0.587 * ground[1] + 0.114 * ground[2] >= 0.5;
+    let ink = if light { [0u8; 3] } else { [255; 3] };
+    for &(x, y, shows) in mark {
+        let (mut dx, mut dy) = (x - 12.0, y - 12.0);
+        for _ in 0..quarters {
+            (dx, dy) = (-dy, dx);
+        }
+        let got = look.at((x0 + x1) / 2.0 + unit * dx, (y0 + y1) / 2.0 + unit * dy);
+        let want = if shows == Mark { ink } else { bytes(ground) };
+        assert!(
+            near(got, want, 2),
+            "{what}: ({x}, {y}) is {got:?}, not {want:?}"
+        );
+    }
+}
+
+/// Reads a poster's ground and the border just inside its edges, `width` thick
+/// in `edge`.
+fn is_framed(
+    look: &Look,
+    rect: [f64; 4],
+    ground: [f64; 3],
+    edge: [f64; 3],
+    width: f64,
+    what: &str,
+) {
+    let [x0, y0, x1, y1] = rect;
+    let (x, y) = (x0 + 7.0, y0 + 7.0);
+    for (at, want) in [
+        ((x, y0 + width / 2.0), edge),
+        ((x, y1 - width / 2.0), edge),
+        ((x0 + width / 2.0, y), edge),
+        ((x1 - width / 2.0, y), edge),
+        ((x, y0 + width + 0.5), ground),
+        ((x1 - width - 0.5, y), ground),
+        ((x0 - 0.5, y), [1.0; 3]),
+        ((x, y1 + 0.5), [1.0; 3]),
+    ] {
+        let got = look.at(at.0, at.1);
+        assert!(near(got, bytes(want), 1), "{what}: {at:?} is {got:?}");
+    }
+}
+
+/// **Posters and printer's marks** (12.5.6.17, .18 and .20, 13.6.2, and ISO
+/// 32000-2's 13.7.2, the design's sections of those names): each subtype gets an
+/// appearance from its dictionary's entries — a movie from its movie
+/// dictionary's `/Poster`, `/Aspect` and `/Rotate`; a screen from its `/MK`'s
+/// `/BG`, `/BC`, `/I`, `/IF` and `/R`; a 3D artwork from the view it opens with
+/// and its view box; rich media from its configuration; a printer's mark from
+/// `/MN` — and all of them from `/C`, `/BS` and `/Rect`.
+#[test]
+fn posters_and_print_marks_are_drawn() {
+    a_movie_shows_its_poster();
+    a_screen_shows_its_icon();
+    a_3d_artwork_shows_its_background();
+    rich_media_shows_what_it_plays();
+    a_printers_mark_is_ink_on_the_sheet();
+}
+
+fn a_movie_shows_its_poster() {
+    let rect = [20.0, 20.0, 140.0, 116.0];
+    for (entries, ground, quarters) in [
+        ("/Movie << /F (a.mpg) >>", SLATE, 0),
+        (
+            "/Movie << /F (a.mpg) /Poster true >> /C [0.9 0.9 0.8]",
+            [0.9, 0.9, 0.8],
+            0,
+        ),
+        // A quarter clockwise is three the other way.
+        ("/Movie << /F (a.mpg) /Rotate 90 >>", SLATE, 3),
+        ("/Movie << /F (a.mpg) /Rotate 180 >> /C []", [1.0; 3], 2),
+    ] {
+        let look = alone("Movie", rect, &[], entries);
+        is_framed(&look, rect, ground, [0.0; 3], 1.0, entries);
+        is_marked(&look, PLAY, rect, quarters, ground, entries);
+    }
+
+    // Two samples side by side, and what the border leaves: 112 by 88.
+    let samples = stream_object(
+        "/Type /XObject /Subtype /Image /Width 2 /Height 1 /ColorSpace /DeviceRGB \
+         /BitsPerComponent 8",
+        &[255, 0, 0, 0, 0, 255],
+    );
+    let samples = [samples];
+    let poster = |more: &str| {
+        let movie = format!("/Movie << /F (a.mpg) /Poster {FIRST_OBJECT} 0 R {more} >>");
+        alone("Movie", rect, &samples, &format!("{movie} /BS << /W 4 >>"))
+    };
+    let (red, blue) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let middle = (80.0, 68.0);
+    // (the entries, half its size on the page, and what is a quarter of the
+    // way in from its left, its right, its foot and its head)
+    let mixed = None;
+    for (more, half, left, right, foot, head) in [
+        ("", (56.0, 28.0), Some(red), Some(blue), mixed, mixed),
+        (
+            "/Aspect [1 1]",
+            (44.0, 44.0),
+            Some(red),
+            Some(blue),
+            mixed,
+            mixed,
+        ),
+        (
+            "/Aspect [112 22]",
+            (56.0, 11.0),
+            Some(red),
+            Some(blue),
+            mixed,
+            mixed,
+        ),
+        // On its end, its left at the head: 88 high and 44 across.
+        (
+            "/Rotate 90",
+            (22.0, 44.0),
+            mixed,
+            mixed,
+            Some(blue),
+            Some(red),
+        ),
+        (
+            "/Rotate 270",
+            (22.0, 44.0),
+            mixed,
+            mixed,
+            Some(red),
+            Some(blue),
+        ),
+        (
+            "/Rotate 180",
+            (56.0, 28.0),
+            Some(blue),
+            Some(red),
+            mixed,
+            mixed,
+        ),
+    ] {
+        let look = poster(more);
+        let what = format!("a poster {more}");
+        for ((dx, dy), want) in [
+            ((-0.5, 0.0), left),
+            ((0.5, 0.0), right),
+            ((0.0, -0.5), foot),
+            ((0.0, 0.5), head),
+        ] {
+            let got = look.at(middle.0 + dx * half.0, middle.1 + dy * half.1);
+            if let Some(want) = want {
+                assert_eq!(got, bytes(want), "{what}: at ({dx}, {dy})");
+            }
+        }
+        // Its edges: the picture inside them, and outside them the ground, or
+        // the border where it goes that far.
+        for (dx, dy, spare) in [
+            (half.0, 3.0, 56.0 - half.0),
+            (-half.0, 3.0, 56.0 - half.0),
+            (3.0, half.1, 44.0 - half.1),
+            (3.0, -half.1, 44.0 - half.1),
+        ] {
+            let at = |by: f64| {
+                let (sx, sy) = if dx.abs() == half.0 {
+                    (dx.signum(), 0.0)
+                } else {
+                    (0.0, dy.signum())
+                };
+                look.at(middle.0 + dx + by * sx, middle.1 + dy + by * sy)
+            };
+            let inside = at(-0.5);
+            assert!(
+                inside == bytes(red) || inside == bytes(blue),
+                "{what}: {inside:?}"
+            );
+            let outside = if spare > 1.0 { SLATE } else { [0.0; 3] };
+            assert_eq!(at(0.5), bytes(outside), "{what}: outside its edge");
+        }
+    }
+}
+
+fn a_screen_shows_its_icon() {
+    let rect = [20.0, 20.0, 140.0, 116.0];
+    // Without an icon: the characteristics' colours, and the mark turned
+    // counter-clockwise by /R.
+    let look = alone(
+        "Screen",
+        rect,
+        &[],
+        "/MK << /BG [0.9 0.8 0.7] /BC [0 0.5 0] /R 90 >> /BS << /W 3 >> /C [0 0 1]",
+    );
+    is_framed(
+        &look,
+        rect,
+        [0.9, 0.8, 0.7],
+        [0.0, 0.5, 0.0],
+        3.0,
+        "/BG and /BC",
+    );
+    is_marked(&look, PLAY, rect, 1, [0.9, 0.8, 0.7], "/R 90");
+    let look = alone("Screen", rect, &[], "");
+    is_framed(&look, rect, SLATE, [0.0; 3], 1.0, "a bare screen");
+    is_marked(&look, PLAY, rect, 0, SLATE, "a bare screen");
+
+    // An icon thirty by twelve whose left third is red and whose foot is green.
+    let icon = stream_object(
+        "/Type /XObject /Subtype /Form /BBox [100 100 130 112]",
+        b"0 0 1 rg 100 100 30 12 re f 1 0 0 rg 100 100 10 12 re f 0 1 0 rg 110 100 20 6 re f",
+    );
+    let icon = [icon];
+    let (red, green, blue) = ([255, 0, 0], [0, 255, 0], [0, 0, 255]);
+    // (/IF, /R, the rest of /MK, where the icon is, and the corner of it that
+    // its left and its foot meet at: 0 the lower left, and round from there)
+    let inside = [24.0, 24.0, 136.0, 112.0];
+    for (fit, turn, more, want) in [
+        // In proportion inside a border four thick: 112 by 44.8.
+        ("", 0, "/BC [0]", [24.0, 45.6, 136.0, 90.4]),
+        ("/S /A", 0, "/BC [0]", inside),
+        ("/S /A /FB true", 0, "/BC [0]", rect),
+        ("/SW /N", 0, "/BC [0]", [65.0, 62.0, 95.0, 74.0]),
+        ("/SW /B /A [0 0]", 0, "/BC [0]", [24.0, 24.0, 54.0, 36.0]),
+        ("/SW /S /A [1 1]", 0, "/BC [0]", [24.0, 67.2, 136.0, 112.0]),
+        // No border is drawn that /BC does not colour, and it takes no room.
+        ("/SW /N /A [1 0]", 0, "", [110.0, 20.0, 140.0, 32.0]),
+        // Turned, its left is at the foot and its foot at the right.
+        ("/SW /N /A [0 0]", 1, "", [128.0, 20.0, 140.0, 50.0]),
+        ("/SW /N", 2, "", [65.0, 62.0, 95.0, 74.0]),
+        ("/SW /N /A [0 0]", 3, "", [20.0, 86.0, 32.0, 116.0]),
+    ] {
+        let what = format!("/IF << {fit} >> /R {} {more}", 90 * turn);
+        let looks = format!(
+            "/MK << /I {FIRST_OBJECT} 0 R /IF << {fit} >> /R {} {more} >> /BS << /W 4 >>",
+            90 * turn
+        );
+        let look = alone("Screen", rect, &icon, &looks);
+        let coloured: Vec<[f64; 4]> = look
+            .pixels(rect)
+            .into_iter()
+            .filter(|(_, colour)| [red, green, blue].contains(colour))
+            .map(|((x, y), _)| [x - 0.125, y - 0.125, x + 0.125, y + 0.125])
+            .collect();
+        let covered = coloured.iter().copied().reduce(|a, b| {
+            [
+                a[0].min(b[0]),
+                a[1].min(b[1]),
+                a[2].max(b[2]),
+                a[3].max(b[3]),
+            ]
+        });
+        same_box(covered, want, &what);
+        // A sixth in from its left, and past the third its foot and its head.
+        let [x0, y0, x1, y1] = want;
+        let at = |along: f64, up: f64| {
+            let (fx, fy) = match turn {
+                0 => (along, up),
+                1 => (1.0 - up, along),
+                2 => (1.0 - along, 1.0 - up),
+                _ => (up, 1.0 - along),
+            };
+            look.at(x0 + (x1 - x0) * fx, y0 + (y1 - y0) * fy)
+        };
+        assert_eq!(at(1.0 / 6.0, 0.25), red, "{what}: its left");
+        assert_eq!(at(1.0 / 6.0, 0.75), red, "{what}: its left");
+        assert_eq!(at(2.0 / 3.0, 0.25), green, "{what}: its foot");
+        assert_eq!(at(2.0 / 3.0, 0.75), blue, "{what}: its head");
+        // Nothing is drawn round it that is not said.
+        let (outside, edge) = (look.at(26.0, 26.0), look.at(21.0, 100.0));
+        if more.is_empty() {
+            assert!([outside, edge]
+                .iter()
+                .all(|c| *c == WHITE || *c == red || *c == green));
+        } else if !fit.contains("/FB") {
+            assert_eq!(edge, [0; 3], "{what}: its border");
+        }
+    }
+}
+
+fn a_3d_artwork_shows_its_background() {
+    let rect = [20.0, 20.0, 140.0, 116.0];
+    let view = |name: &str, colour: &str, more: &str| {
+        format!("<< /Type /3DView /XN ({name}) /IN ({name}) /BG << /C [{colour}] {more} >> >>")
+    };
+    let artwork = stream_object(
+        &format!(
+            "/Type /3D /Subtype /U3D /DV 1 /VA [{} {} {}]",
+            view("front", "1 0.9 0.8", ""),
+            view("back", "0.1 0.3 0.2", ""),
+            view("whole", "0.8 0.9 1", "/EA true")
+        ),
+        b"U3D",
+    );
+    let artwork = [artwork];
+    let shown = |entries: &str| {
+        let entries = format!("/3DD {FIRST_OBJECT} 0 R {entries}");
+        alone("3D", rect, &artwork, &entries)
+    };
+    let (front, back, whole) = ([1.0, 0.9, 0.8], [0.1, 0.3, 0.2], [0.8, 0.9, 1.0]);
+    for (entries, ground) in [
+        ("", back),
+        ("/3DV 0", front),
+        ("/3DV (whole)", whole),
+        ("/3DV /L", whole),
+        ("/3DV << /BG << >> >>", [1.0; 3]),
+        ("/3DV << >> /C [0.4 0.4 0.4]", [0.4; 3]),
+        ("/3DV << >>", SLATE),
+    ] {
+        let look = shown(entries);
+        is_framed(&look, rect, ground, [0.0; 3], 1.0, entries);
+        is_marked(&look, CUBE, rect, 0, ground, entries);
+    }
+    // A view box of 60 by 60 whose middle is (-20, 10) from /Rect's.
+    let around = [30.0, 48.0, 90.0, 108.0];
+    let boxed = "/3DB [-50 -20 10 40]";
+    let look = shown(&format!("/3DV (front) {boxed} /C [0 0 0.6]"));
+    is_framed(&look, rect, [0.0, 0.0, 0.6], [0.0; 3], 1.0, boxed);
+    is_marked(&look, CUBE, around, 0, front, boxed);
+    for (x, y, want) in [
+        (30.5, 48.5, front),
+        (89.5, 107.5, front),
+        (29.5, 48.5, [0.0, 0.0, 0.6]),
+        (90.5, 107.5, [0.0, 0.0, 0.6]),
+    ] {
+        assert_eq!(look.at(x, y), bytes(want), "the view box at ({x}, {y})");
+    }
+    let look = shown(&format!("/3DV (whole) {boxed} /C [0 0 0.6]"));
+    is_framed(&look, rect, whole, [0.0; 3], 1.0, "/EA true");
+    is_marked(&look, CUBE, around, 0, whole, "/EA true");
+}
+
+fn rich_media_shows_what_it_plays() {
+    let rect = [20.0, 20.0, 140.0, 116.0];
+    let content = "/RichMediaContent << /Configurations [<< /Subtype /Sound >>] \
+                   /Views [<< /BG << /C [1 1 0.8] >> >>] >>";
+    let settings =
+        |entries: &str| format!("{content} /RichMediaSettings << /Activation << {entries} >> >>");
+    for (entries, mark, ground) in [
+        (content.to_owned(), SPEAKER, SLATE),
+        (settings("/Condition /XA"), SPEAKER, SLATE),
+        (
+            settings("/Configuration << /Subtype /Video >>"),
+            PLAY,
+            SLATE,
+        ),
+        (
+            settings("/Configuration << /Subtype /3D >>"),
+            CUBE,
+            [1.0, 1.0, 0.8],
+        ),
+        (
+            settings("/Configuration << /Subtype /3D >> /View << >>") + " /C [0.3 0 0]",
+            CUBE,
+            [0.3, 0.0, 0.0],
+        ),
+        (String::from("/C [0.8 1 0.8]"), PLAY, [0.8, 1.0, 0.8]),
+    ] {
+        let look = alone("RichMedia", rect, &[], &entries);
+        is_framed(&look, rect, ground, [0.0; 3], 1.0, &entries);
+        is_marked(&look, mark, rect, 0, ground, &entries);
+    }
+}
+
+fn a_printers_mark_is_ink_on_the_sheet() {
+    let black = [0u8; 3];
+    // A target: a square of 96 in the middle, a ring of radius 32 and a cross,
+    // 0.96 thick, whatever /C says.
+    let rect = [20.0, 20.0, 140.0, 116.0];
+    for entries in ["/MN /RegistrationTarget", "/C [1 0 0]"] {
+        let look = alone("PrinterMark", rect, &[], entries);
+        let diagonal = 32.0 * 0.5f64.sqrt();
+        for (dx, dy, want) in [
+            (32.0, 0.0, black),
+            (0.0, -32.0, black),
+            (diagonal, diagonal, black),
+            (-diagonal, diagonal, black),
+            (47.0, 0.0, black),
+            (-47.0, 0.0, black),
+            (0.0, 47.0, black),
+            (0.0, 0.0, black),
+            (10.0, 10.0, WHITE),
+            (30.0, 5.0, WHITE),
+            (40.0, 1.0, WHITE),
+            (49.0, 0.0, WHITE),
+        ] {
+            let got = look.at(80.0 + dx, 68.0 + dy);
+            assert!(near(got, want, 2), "{entries}: ({dx}, {dy}) is {got:?}");
+        }
+    }
+
+    // A colour bar, along its rectangle's longer side.
+    let patches = [
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+        [0.0, 1.0, 1.0, 0.0],
+        [1.0, 0.0, 1.0, 0.0],
+        [1.0, 1.0, 0.0, 0.0],
+        [1.0, 1.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 0.75],
+        [0.0, 0.0, 0.0, 0.5],
+        [0.0, 0.0, 0.0, 0.25],
+    ];
+    let across = alone(
+        "PrinterMark",
+        [10.0, 20.0, 230.0, 40.0],
+        &[],
+        "/MN /ColorBar",
+    );
+    let down = alone(
+        "PrinterMark",
+        [10.0, 10.0, 20.0, 131.0],
+        &[],
+        "/MN /ColorBar",
+    );
+    for (index, [c, m, y, k]) in patches.into_iter().enumerate() {
+        let want = bytes([c, m, y].map(|v| (1.0 - v) * (1.0 - k)));
+        let from = index as f64;
+        for part in [0.05, 0.95] {
+            let got = across.at(10.0 + 20.0 * (from + part), 30.0);
+            assert!(near(got, want, 1), "patch {index} across: {got:?}");
+            let got = down.at(15.0, 131.0 - 11.0 * (from + part));
+            assert!(near(got, want, 1), "patch {index} down: {got:?}");
+        }
+    }
+
+    // Any other name lettered: `CROP MARKS` is wider than it is high for these
+    // two, so it is as wide as the one and as high as the other.
+    for (rect, wide) in [
+        ([20.0, 20.0, 80.0, 60.0], true),
+        ([20.0, 20.0, 230.0, 30.0], false),
+    ] {
+        let look = alone("PrinterMark", rect, &[], "/MN /CropMarks");
+        let drawn = look.drawn_in(rect, WHITE).expect("its words are drawn");
+        let [x0, y0, x1, y1] = rect;
+        let filled = if wide {
+            (drawn[2] - drawn[0]) / (x1 - x0)
+        } else {
+            (drawn[3] - drawn[1]) / (y1 - y0)
+        };
+        assert!((0.97..=1.0).contains(&filled), "{rect:?}: {filled}");
+        let (cx, cy) = ((drawn[0] + drawn[2]) / 2.0, (drawn[1] + drawn[3]) / 2.0);
+        assert!((cx - (x0 + x1) / 2.0).abs() < 0.5 && (cy - (y0 + y1) / 2.0).abs() < 0.5);
+        assert!(look
+            .pixels(rect)
+            .iter()
+            .all(|(_, c)| between(*c, WHITE, black)));
+    }
+
+    // The target is on every plate the page has, a spot colorant's too.
+    let target = b"<< /Type /Annot /Subtype /PrinterMark /Rect [20 20 140 116] >>".to_vec();
+    let document = edited(
+        "a target on every plate",
+        page_file(SHEET, "", &[target]),
+        |editor| {
+            let tint = "<< /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [0 0.5 1 0] /N 1 >>";
+            let space = format!("[/Separation /Orange /DeviceCMYK {tint}]");
+            let mut sink = tinker_pdf_cos::WarningSink::new();
+            let space = tinker_pdf_cos::parse_object_at(
+                space.as_bytes(),
+                0,
+                editor.document().names_table(),
+                &mut sink,
+            );
+            let name = editor
+                .add_resource(0, b"ColorSpace", b"Or", space.object)
+                .expect("the page has the space");
+            let name = String::from_utf8(name).expect("a name of letters");
+            let square = format!("/{name} cs 1 scn 0 0 10 10 re f");
+            assert!(editor.append_content(0, square.as_bytes()));
+            let dict = unlooked(editor, FIRST_OBJECT);
+            editor.add_annotation(0, dict).expect("the mark is added");
+        },
+    );
+    let options = SeparationOptions {
+        render: RenderOptions::at_dpi(72.0 * Look::SCALE),
+        ..SeparationOptions::default()
+    };
+    let plates = document.page(0).expect("the page").separations(&options);
+    assert_eq!(plates.plates.len(), 5, "four process plates and a spot");
+    for plate in &plates.plates {
+        let name = String::from_utf8_lossy(&plate.name).into_owned();
+        let row = (plates.height as f64 - 68.0 * Look::SCALE) as usize;
+        let tint = |x: f64| plate.tints[row * plates.width as usize + (x * Look::SCALE) as usize];
+        assert_eq!(tint(40.0), 255, "{name}: the cross is solid ink");
+        assert_eq!(tint(15.0), 0, "{name}: and there is none beside it");
+    }
 }

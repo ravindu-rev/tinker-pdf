@@ -65,7 +65,7 @@ const IMAGE: &[u8] = b"Im0";
 
 /// An image XObject's size in samples, or `None` for an object that is not one
 /// (8.9.5 Table 89).
-fn size_of(doc: &dyn Resolve, image: ObjRef) -> Option<(f64, f64)> {
+pub(super) fn size_of(doc: &dyn Resolve, image: ObjRef) -> Option<(f64, f64)> {
     let object = doc.resolve(&Object::Ref(image));
     let dict = object.as_dict()?;
     if dict.get_name(doc.intern(b"Subtype")) != Some(doc.intern(b"Image")) {

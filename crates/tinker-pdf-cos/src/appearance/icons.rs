@@ -1,7 +1,8 @@
 //! The icons a `/Name` asks for and the standard does not draw — a text
 //! annotation's (12.5.6.4 Table 172), a file attachment's (12.5.6.15 Table 184)
-//! and a sound's (12.5.6.16 Table 185) — each by the design
-//! `docs/design/annotation-looks.md` states.
+//! and a sound's (12.5.6.16 Table 185) — a projection's (ISO 32000-2
+//! 12.5.6.24), and the marks a poster says what it plays with, each by the
+//! design `docs/design/annotation-looks.md` states.
 //!
 //! An icon is drawn in the largest square `/Rect` has room for, in units of a
 //! twenty-fourth of its side from its lower left, which are the numbers here
@@ -23,14 +24,16 @@ const ATTACHMENT: [f64; 3] = [0.55, 0.70, 0.86];
 const SOUND: [f64; 3] = [0.62, 0.80, 0.62];
 
 /// How many units the square is wide and high.
-const UNITS: f64 = 24.0;
+pub(super) const UNITS: f64 = 24.0;
 
 /// A picture while it is drawn, in the square's units: a body in `/C`, an
 /// outline in black, and marks on the body in black or in white, whichever
-/// shows on it.
+/// shows on it; or all of it in one colour ([`Picture::in_one`]).
 pub(super) struct Picture<'o> {
     out: &'o mut Vec<u8>,
     body: Option<[f64; 3]>,
+    /// The colour a mark on the body shows in.
+    mark: [f64; 3],
 }
 
 impl<'o> Picture<'o> {
@@ -42,26 +45,45 @@ impl<'o> Picture<'o> {
         let (width, height) = (rect.x1 - rect.x0, rect.y1 - rect.y0);
         let side = width.min(height);
         let unit = side / UNITS;
-        out.extend_from_slice(b"q\n");
-        op(
-            out,
-            &[
-                unit,
-                0.0,
-                0.0,
-                unit,
-                rect.x0 + (width - side) / 2.0,
-                rect.y0 + (height - side) / 2.0,
-            ],
-            b"cm",
+        let corner = (
+            rect.x0 + (width - side) / 2.0,
+            rect.y0 + (height - side) / 2.0,
         );
+        let matrix = [unit, 0.0, 0.0, unit, corner.0, corner.1];
+        Self::on(matrix, side, body, [0.0; 3], contrast(body), out)
+    }
+
+    /// Begins a picture all of one colour, `ink`, its body filled with it where
+    /// it is `filled`, in the square `matrix` carries the units to, whose side
+    /// is `side`.
+    pub(super) fn in_one(
+        matrix: [f64; 6],
+        side: f64,
+        ink: [f64; 3],
+        filled: bool,
+        out: &'o mut Vec<u8>,
+    ) -> Self {
+        Self::on(matrix, side, filled.then_some(ink), ink, ink, out)
+    }
+
+    fn on(
+        matrix: [f64; 6],
+        side: f64,
+        body: Option<[f64; 3]>,
+        outline: [f64; 3],
+        mark: [f64; 3],
+        out: &'o mut Vec<u8>,
+    ) -> Self {
+        out.extend_from_slice(b"q\n");
+        op(out, &matrix, b"cm");
         if let Some(body) = body {
             op(out, &body, b"rg");
         }
-        op(out, &[0.0, 0.0, 0.0], b"RG");
+        op(out, &outline, b"RG");
+        let unit = side / UNITS;
         op(out, &[(side / 20.0).clamp(0.4, 1.5) / unit], b"w");
         out.extend_from_slice(b"1 J\n1 j\n");
-        Self { out, body }
+        Self { out, body, mark }
     }
 
     /// A closed shape: filled with the body's colour, where there is one, by
@@ -72,21 +94,16 @@ impl<'o> Picture<'o> {
         self.out.extend_from_slice(paint);
     }
 
-    /// Strokes as thick and as black as the outline.
+    /// Strokes as thick as the outline and in its colour.
     fn wire(&mut self, steps: &[Step]) {
         trace(self.out, steps, (0.0, 0.0));
         self.out.extend_from_slice(b"S\n");
     }
 
-    /// The colour a mark on the body shows in.
-    fn mark(&self) -> [f64; 3] {
-        contrast(self.body)
-    }
-
     /// Horizontal strokes on the body, each from an x to an x at a y, as
     /// thick as the outline.
     fn rules(&mut self, rules: &[(f64, f64, f64)]) {
-        op(self.out, &self.mark(), b"RG");
+        op(self.out, &self.mark, b"RG");
         for &(from, to, y) in rules {
             op(self.out, &[from, y], b"m");
             op(self.out, &[to, y], b"l");
@@ -96,7 +113,7 @@ impl<'o> Picture<'o> {
 
     /// A shape filled in the colour that shows on the body.
     fn fill(&mut self, steps: &[Step]) {
-        op(self.out, &self.mark(), b"rg");
+        op(self.out, &self.mark, b"rg");
         trace(self.out, steps, (0.0, 0.0));
         self.out.extend_from_slice(b"f\n");
     }
@@ -232,7 +249,7 @@ pub(super) fn text(
         },
         Some(b"Help") => |icon| {
             icon.shape(&disc(12.0, 12.0, 10.0));
-            op(icon.out, &icon.mark(), b"RG");
+            op(icon.out, &icon.mark, b"RG");
             op(icon.out, &[2.0], b"w");
             icon.wire(&[
                 M(8.5, 15.5),
@@ -416,6 +433,56 @@ pub(super) fn speaker(icon: &mut Picture<'_>) {
     ]);
 }
 
+/// A projection's icon (ISO 32000-2 12.5.6.24): a cube over a dimension line.
+pub(super) fn projection(
+    doc: &dyn Resolve,
+    annotation: &Dict,
+    rect: Rect,
+    out: &mut Vec<u8>,
+) -> Option<()> {
+    let body = color_or(doc, annotation, NOTE).ok()?;
+    let mut icon = Picture::begin(rect, body, out);
+    icon.wire(&[
+        M(5.0, 2.5),
+        L(19.0, 2.5),
+        M(5.0, 1.0),
+        L(5.0, 4.0),
+        M(19.0, 1.0),
+        L(19.0, 4.0),
+    ]);
+    cube(&mut icon, 0.0);
+    icon.end();
+    Some(())
+}
+
+/// A cube seen on its corner, `down` units below where the projection's icon
+/// has it: its outline, and the three edges that meet at its near corner.
+pub(super) fn cube(icon: &mut Picture<'_>, down: f64) {
+    icon.shape(&[
+        M(12.0, 22.0 - down),
+        L(19.0, 18.0 - down),
+        L(19.0, 10.0 - down),
+        L(12.0, 6.0 - down),
+        L(5.0, 10.0 - down),
+        L(5.0, 18.0 - down),
+        Z,
+    ]);
+    op(icon.out, &icon.mark, b"RG");
+    icon.wire(&[
+        M(5.0, 18.0 - down),
+        L(12.0, 14.0 - down),
+        L(19.0, 18.0 - down),
+        M(12.0, 14.0 - down),
+        L(12.0, 6.0 - down),
+    ]);
+}
+
+/// What plays: a triangle in a ring.
+pub(super) fn play(icon: &mut Picture<'_>) {
+    icon.shape(&disc(12.0, 12.0, 10.0));
+    icon.fill(&[M(8.5, 6.0), L(8.5, 18.0), L(18.5, 12.0), Z]);
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{content_of, form_doc};
@@ -510,6 +577,19 @@ mod tests {
         assert!(clear.contains("0 0 0 RG\n6 16 m\n"));
         // The note fills /Rect, a unit in from each side.
         assert!(drawn("/C []").contains("\n101 201 58 22 re\nS\n"));
+    }
+
+    /// A projection is a cube over a dimension line, its near edges in the
+    /// colour that shows on its body.
+    #[test]
+    fn a_projection_is_a_cube_and_a_dimension() {
+        let light = icon("Projection", "").expect("it is drawn");
+        assert!(light.starts_with("q\n1 0 0 1 118 200 cm\n1 0.82 0 rg\n0 0 0 RG\n1.2 w\n"));
+        assert!(light.contains("\n5 2.5 m\n19 2.5 l\n5 1 m\n5 4 l\n19 1 m\n19 4 l\nS\n12 22 m\n"));
+        assert!(light.contains("h\nB*\n0 0 0 RG\n5 18 m\n12 14 l\n19 18 l\n12 14 m\n12 6 l\nS\n"));
+        let dark = icon("Projection", "/C [0 0 0.5]").expect("it is drawn");
+        assert!(dark.contains("h\nB*\n1 1 1 RG\n5 18 m\n"));
+        assert_eq!(icon("Projection", "/C [1 0]"), None);
     }
 
     /// The pilcrow is as high as asked and nine and a half sixteenths of that

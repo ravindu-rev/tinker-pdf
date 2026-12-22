@@ -41,6 +41,12 @@
 //! - `Redact` (12.5.6.23), stated looks: the mark, and as its rollover
 //!   appearance the overlay that is left once the redaction is applied
 //!   ([`redaction_overlay`]).
+//! - `Movie` (12.5.6.17), `Screen` (12.5.6.18), `3D` (13.6.2) and `RichMedia`
+//!   (ISO 32000-2 13.7.2), stated looks: a poster, which is the picture the
+//!   dictionary holds, or a mark that says what plays there.
+//! - `PrinterMark` (12.5.6.20), a stated look: the mark `/MN` names, in the
+//!   `All` colorant or in process colours.
+//! - `Projection` (ISO 32000-2 12.5.6.24), a stated look: its icon.
 //! - `Line` (12.5.6.7): `/L`, Table 176's endings, Figure 60's leader lines.
 //! - `Square` and `Circle` (12.5.6.8) read `/RD` too, and draw their border
 //!   dashed when `/BS` says so.
@@ -88,6 +94,8 @@ mod line;
 mod markup;
 mod paint;
 mod popup;
+mod poster;
+mod printer;
 mod redact;
 mod shapes;
 mod stamp;
@@ -102,18 +110,14 @@ pub(crate) use widget::{button, signature, ButtonStyle};
 
 use entries::{drawable, opacity_of, rect_of};
 
-/// The subtypes whose appearance their dictionary does not determine
-/// (12.5.6, and ISO 32000-2's additions), which [`synthesize`] declines as it
-/// declines a subtype it does not know: what each would show is a picture, a
-/// medium, a viewer's window or a computation, and none of it is in the
-/// dictionary.
+/// The subtypes whose appearance their dictionary does not determine and no
+/// design can state (12.5.6, and ISO 32000-2's additions), which [`synthesize`]
+/// declines as it declines a subtype it does not know.
 ///
 /// The list is the record of which subtypes are declined and why, kept
 /// beside the feature doc's refusal table and checked by
 /// `every_subtype_of_12_5_6_is_drawn_or_declined`; it changes nothing a
 /// caller sees.
-///
-/// Two are declined for what a clause says of them, and stay on it:
 ///
 /// - `Widget` (12.5.6.19): a field's, which the form filler builds from its
 ///   value (`fill.rs`), not from the annotation.
@@ -122,26 +126,10 @@ use entries::{drawable, opacity_of, rect_of};
 ///   out from the page and the inks it prints in, and printed over
 ///   everything; anything else drawn there is ink on the sheet.
 ///
-/// The rest are drawn from a design this repository states (ruling 23, H-12;
-/// `docs/design/annotation-looks.md`), and each leaves the list as it is
-/// drawn:
-///
-/// - `Movie` (12.5.6.17), `Screen` (12.5.6.18), `3D` (13.6.2) and
-///   `RichMedia` (ISO 32000-2 13.7.2): the medium's own frame, poster or
-///   view.
-/// - `PrinterMark` (12.5.6.20): a mark that exists only as the `/AP` its
-///   producer wrote.
-/// - `Projection` (ISO 32000-2 12.5.6.24), which adds no entry at all.
-pub const UNDETERMINED_SUBTYPES: &[&str] = &[
-    "Movie",
-    "Screen",
-    "3D",
-    "RichMedia",
-    "Widget",
-    "PrinterMark",
-    "TrapNet",
-    "Projection",
-];
+/// Every other subtype whose dictionary does not say what it looks like is
+/// drawn from a design this repository states (ruling 23, H-12;
+/// `docs/design/annotation-looks.md`).
+pub const UNDETERMINED_SUBTYPES: &[&str] = &["Widget", "TrapNet"];
 
 /// An appearance while it is drawn: its content, and what the content names.
 #[derive(Default)]
@@ -306,6 +294,12 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Stre
             look.resource(b"Font", &name, font);
         }
         b"Watermark" => watermark::watermark(doc, annotation, rect, &mut look)?,
+        b"Movie" => poster::movie(doc, annotation, rect, &mut look)?,
+        b"Screen" => poster::screen(doc, annotation, rect, &mut look)?,
+        b"3D" => poster::artwork(doc, annotation, rect, &mut look)?,
+        b"RichMedia" => poster::rich(doc, annotation, rect, &mut look)?,
+        b"PrinterMark" => printer::mark(doc, annotation, rect, &mut look)?,
+        b"Projection" => icons::projection(doc, annotation, rect, out)?,
         b"Redact" => redact::mark(doc, annotation, rect, out)?,
         // Table 170: an annotation's opacity is not its pop-up window's, so
         // the window reads none.

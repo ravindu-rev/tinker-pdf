@@ -1406,16 +1406,15 @@ quadrilaterals inside its `/Rect`, and its `/Rect` otherwise.
 `appearance.rs` synthesises an appearance stream for it where it has none, so
 a viewer that draws only `/AP` (most of them) shows the annotation: most
 subtypes from what their dictionaries say, and `Text`, `FileAttachment`,
-`Sound`, `Caret`, `Stamp`, `Watermark` and `Redact` from a look this repository
-states. What the standard
-names and does not draw — an
-icon, a stamp, a poster, a cloudy border — is drawn from such a design (ruling
-23), each look written down in
+`Sound`, `Caret`, `Stamp`, `Watermark`, `Redact`, `Movie`, `Screen`, `3D`,
+`RichMedia`, `PrinterMark` and `Projection` from a look this repository states.
+What the standard names and does not draw — an icon, a stamp, a poster — is
+drawn from such a design (ruling 23), each look written down in
 [annotation-looks](../design/annotation-looks.md) before it is drawn, and each a
-golden a person reads against it. The subtypes
-`appearance::UNDETERMINED_SUBTYPES` names are declined, as an unknown one is:
-those whose look is stated there and not drawn yet, and `Widget` and `TrapNet`,
-which have none (the refusal table below). What the
+golden a person reads against it. The two subtypes
+`appearance::UNDETERMINED_SUBTYPES` names, `Widget` and `TrapNet`, are declined,
+as an unknown one is: neither has a look its dictionary or a design can give
+(the refusal table below). What the
 dictionary refers to — coordinates in an array of their own, a font the form's
 `/DR` names — is read as the editor has it, so a font put and an annotation
 that uses it can be one edit
@@ -1557,11 +1556,12 @@ stated in [annotation-looks](../design/annotation-looks.md):
 - **Icons** — `Text` (12.5.6.4), `FileAttachment` (12.5.6.15) and `Sound`
   (12.5.6.16): the one `/Name` names, of Table 172's seven, Table 184's four and
   Table 185's two, and the entry's default — `Note`, `PushPin`, `Speaker` —
-  where it names none or one of a producer's own. Its body is `/C`: a yellow, a
-  steel blue or a green without one, and nothing where it is empty. It is drawn
-  in the largest square `/Rect` has room for, its outline black and its marks
-  in black or white, whichever shows on the body; the note fills `/Rect`
-  whatever its shape.
+  where it names none or one of a producer's own; and `Projection` (ISO
+  32000-2 12.5.6.24), which has one, a cube over a dimension line. Its body is
+  `/C`: a yellow, a steel blue or a green without one, and nothing where it is
+  empty. It is drawn in the largest square `/Rect` has room for, its outline
+  black and its marks in black or white, whichever shows on the body; the note
+  fills `/Rect` whatever its shape.
 - **`Stamp`** (12.5.6.12): the words of its `/Name`, lettered in capitals inside
   a double frame the size of `/Rect`, all in `/C` — a deep red without one, and
   no stamp for an empty one. The standard's fourteen names and any of a
@@ -1595,6 +1595,24 @@ stated in [annotation-looks](../design/annotation-looks.md):
   the overlay for a rectangle and any dictionary with a redaction's entries,
   whether or not a page has the annotation. Marking is not removing: the
   content goes by `redact::apply` (below).
+- **Posters** — what stands where a medium would play, on a ground of `/C`, or a
+  dark slate, with a black border at `/BS`'s or `/Border`'s width, and a mark in
+  the middle that says what plays: a triangle in a ring, a speaker or a cube.
+  **`Movie`** (12.5.6.17) is the image its movie dictionary's `/Poster` is, in
+  `/Aspect`'s proportions and turned by `/Rotate`, where that is an image; a
+  poster to be taken out of the movie file is not read, and is the mark.
+  **`Screen`** (12.5.6.18) is its `/MK`'s icon (`/I`) as its icon fit (`/IF`)
+  places it, turned by `/R`, over `/BG` and in a border of `/BC`, and the mark
+  where it has no icon. **`3D`** (13.6.2) is a cube in its view box (`/3DB`), on
+  the background of the view it opens with — `/3DV`, the artwork's own default,
+  or its first — and draws none of the model. **`RichMedia`** (ISO 32000-2
+  13.7.2) is the mark of the configuration its activation names, or of the
+  first.
+- **`PrinterMark`** (12.5.6.20): ink on the sheet for the press, so `/C` is not
+  read. `/MN` names a `ColorBar`, eleven patches of process colours along
+  `/Rect`; a `RegistrationTarget`, a ring and a cross in the `All` colorant and
+  so on every plate, which a mark with no name is too; or a mark of a producer's
+  own, whose words are lettered in that colorant.
 
 A window, a watermark and an overlay are text in a font, which 12.5.6 gives only
 the overlay a `/DA` to name: the annotation's `/DA` where it has one, the face
@@ -2250,13 +2268,12 @@ password that opens it.
 | A free text annotation's rich text (`/RC`), default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
 | An appearance for a `Widget` or a `TrapNet` annotation that has none | `add_annotation` inserts the dictionary and synthesises no `/AP`, so the annotation renders only if it carries its own (`the_subtypes_no_dictionary_determines_are_declined`; `every_subtype_of_12_5_6_is_drawn_or_declined` fails if a subtype is neither drawn nor named in `appearance::UNDETERMINED_SUBTYPES`) | a widget's look is its field's, which the form filler builds from the value (`fill.rs`, 12.7) and the annotation alone does not say; a trap network's appearance is its traps (14.11.6.2), worked out from the colours that meet on the page and the inks they print in and printed over everything, so a picture put in their place is ink on the sheet. Permanent, for both; making the traps is [ROADMAP](../ROADMAP.md) FO-24 | 12.5.6.19, 12.5.6.21 |
 | An appearance for a `Stamp` that has none, where its `/IT` is `StampImage` or `StampSnapshot`, or its `/Name` holds a character that is not printable ASCII or more than 127 bytes | `add_annotation` inserts the dictionary and synthesises no `/AP` (`a_stamp_says_its_name_or_is_not_drawn`); an image stamp's image goes to `add_image_stamp` | the dictionary of a stamp that is a picture does not say which picture, and a name past ASCII has no letterform in the design. Permanent | 12.5.6.12, Annex C |
-| An appearance for a `Movie`, `Screen`, `3D`, `RichMedia`, `PrinterMark` or `Projection` annotation that has none | `add_annotation` inserts the dictionary and synthesises no `/AP` | each look is stated in [annotation-looks](../design/annotation-looks.md) and not drawn. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-02 | 12.5.6 |
 | A distance, an area, an angle or a slope worked out through a measure, and the text its number formats make of one | none: the measure is handed back as the file states it, and the arithmetic is the caller's | **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-09 | 12.9 |
 | A place on a map whose coordinate system is stated by its EPSG code alone, by a definition with a projection the [design](../design/geospatial.md) does not list, or on a datum whose way to WGS 84 is a grid of differences | `GeoError::Code`, `Definition` or `NoTransformation` from the calls that need it; the system is handed back as the file states it, and what the file's own numbers answer is answered (`a_system_that_is_not_understood_says_so_and_answers_the_rest`) | the registry and the grids are data beside the document, under terms ruling 18 does not admit. Permanent | ISO 32000-2 12.10 |
 | Writing a measure of a subtype other than `/RL` and `/GEO` | `MeasureError::Invalid` with `Subtype`, nothing written; one the file has stays as it stands | a dictionary this engine cannot say the meaning of is one it cannot write | 12.9 |
 | A line's caption (`/Cap`, `/CP`, `/CO`) | the line is drawn, its caption is not | a caption is text, and a line annotation names no font to draw it in. **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-05 | 12.5.6.7 |
 | A caret's paragraph symbol (`/Sy /P`) | the caret is drawn and the symbol is not, exactly as for `/Sy /None` | 12.5.6.11 says a ¶ "shall be associated with the caret" and says nothing of where it goes or how large it is; a symbol put somewhere is an invention, and a producer that wants one writes its own `/AP`. **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-05 | 12.5.6.11 |
-| An annotation without `/AP` whose dictionary has an entry that is present and not what its table says — coordinates or colours that are not finite numbers within Annex C's real limit or not the count Table 175, 177, 178, 180 or 182 asks for, an `/RD` Table 177 forbids, a dash 8.4.3.6 refuses, a `/BS /S` Table 166 does not name, an `/LE` name Table 176 does not list, a negative `/LLE` or `/LLO`, a `/CA`, `/ca` or `/LL` that is not a number, a `/Q` other than 0, 1 or 2, a negative `/DA` size | no appearance is synthesised (`a_malformed_entry_declines_the_appearance`) | what would be drawn from what is left is a shape the producer did not write: one bad element of `/L` re-paired moves every later coordinate, and a forbidden `/RD` read past puts the shape somewhere else. Declining repairs nothing, so no warning is emitted; the annotation is left as it came | 12.5.6 |
+| An annotation without `/AP` whose dictionary has an entry that is present and not what its table says — coordinates or colours that are not finite numbers within Annex C's real limit or not the count Table 175, 177, 178, 180 or 182 asks for, an `/RD` Table 177 forbids, a dash 8.4.3.6 refuses, a `/BS /S` Table 166 does not name, an `/LE` name Table 176 does not list, a negative `/LLE` or `/LLO`, a `/CA`, `/ca` or `/LL` that is not a number, a `/Q` other than 0, 1 or 2, a negative `/DA` size, a movie's `/Rotate` or a screen's `/R` that is no quarter turn, a `/Poster` that refers to no image, an `/I` that is no form XObject with a size, an `/IF` name Table 247 does not list, a `/3DV` that names no view of its artwork | no appearance is synthesised (`a_malformed_entry_declines_the_appearance`) | what would be drawn from what is left is a shape the producer did not write: one bad element of `/L` re-paired moves every later coordinate, and a forbidden `/RD` read past puts the shape somewhere else. Declining repairs nothing, so no warning is emitted; the annotation is left as it came | 12.5.6 |
 | A synthesised border's **effect** (`/BE /S /C`, cloudy, on a square, circle, polygon or free text) and the **beveled, inset and underline** border styles (`/BS /S /B`, `/I`, `/U`) | the border is drawn solid, at its width and in its colour, as though `/BE` were absent and `/S` were `/S` | 12.5.4 says a cloudy border "shall appear cloudy" at an intensity from 0 to 2 and gives no geometry for a cloud; Table 166's beveled and inset styles are "simulated" embossing in shades nothing names, and the underline style draws a widget's bottom edge, which is not what a shape is. A producer that wants one of them writes its own `/AP`, and one it wrote is kept. **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-04. The corner radii of a legacy `/Border` are not drawn either | 12.5.4 |
 | Rewriting a Type 3 glyph's procedure when it draws under a rectangle | the **use** is removed whole and the procedure is left byte for byte (`a_glyph_whose_procedure_shows_text_under_a_rectangle_is_removed_at_that_use`), so a procedure that shows the covered words still says them in `/CharProcs` while any use of it is left; once none is, `subset::apply` — the default save — empties it (`a_procedure_whose_last_use_was_redacted_is_emptied_by_the_default_save`). What the procedure draws is left with it: a form it invokes is not cut, nor a soft mask's group it sets, and emptying the procedure removes neither from the file; a group is named `PatternOrMask` when it shows text or an image under a rectangle at a use, whatever removed the use (the soft mask row above), and a form is not named | the procedure is the font's: every use of the glyph on every page runs it, so cutting it would cut every use, and there is no copy to give the uncovered ones short of a new glyph in the font. Rewriting the procedure streams is [ROADMAP](../ROADMAP.md) ED-35 | 9.6.5 |
 | Measuring a glyph procedure that shows glyphs whose procedures show glyphs, past `MAX_PLACEMENTS` streams for one use | the use is removed as though covered, and `RedactionWarning::UnboundedProcedure` names the font and counts the uses (`a_glyph_procedure_that_shows_its_own_glyph_ends_and_errs_toward_removal`). It names the font as well whenever what the procedure draws past where the budget stopped is in no group named for it, whatever removed the use — the glyph's own box included (`a_covered_use_whose_measurement_ran_out_says_so`), since a group set there is not cut and was never read | a procedure can show its own glyph, and a face that branches makes the measurement exponential; the budget is per use (`every_use_of_a_glyph_has_a_budget_of_its_own`), so only such a face reaches it | ruling 1 |
@@ -2468,7 +2485,11 @@ password that opens it.
   `popups_redact_overlays_and_watermarks_are_drawn` a window's frame, bar, title,
   date and lines, a mark's outline and diagonals on level and turned regions, an
   overlay's fill and its text under each `/Q`, repeated, at a chosen size and
-  from `/RO`, and a watermark's every letter along the diagonal.
+  from `/RO`, and a watermark's every letter along the diagonal; and
+  `posters_and_print_marks_are_drawn` a movie's image at each `/Rotate` and
+  `/Aspect`, a screen's icon under each icon fit and turn, a 3D artwork's ground
+  for each way a view is named and its view box, each medium's mark, and a
+  registration target on every plate its page has.
 - `crates/tinker-pdf/tests/appearance_synthesis.rs` — one fixture per
   subtype, its annotation written as PDF text with no `/AP`: added through
   the editor, saved, reopened through the facade and rendered, and the page
