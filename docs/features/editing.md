@@ -1460,9 +1460,10 @@ the quad's height, its strokes at forty-five degrees and as thick as an
 underline's, and black when `/C` is absent or empty, as an underline is. It
 is drawn without a vertex per tooth: the band is clipped and each set of
 parallel strokes is the dashes of one wide diagonal line, so a quad costs the
-same fourteen operators however long it is, where a loop over teeth would let
+same thirteen operators however long it is, where a loop over teeth would let
 eight numbers — a quad a kilometre long on a point of text — ask for a
-million. The lines are diagonal in the quad's frame rather than straight
+million. The two lines are stroked as one path, so the zigzag is no darker
+where its strokes meet at an opacity under one. The lines are diagonal in the quad's frame rather than straight
 under a shear because a renderer that strokes in device space with one
 scale for the width squares a sheared dash back into a vertical bar; the
 diagonal construction stays clear of that under either reading and under

@@ -1004,8 +1004,8 @@ fn a_polylines_endings_face_along_its_end_segments() {
 
 /// A squiggly underline, quad by quad: the quad's own frame, the band
 /// clipped, and the falling and rising strokes as the dashes of two
-/// diagonal lines. A quad sixty high has a band ten high, 1.8 above its
-/// baseline, strokes 4.2 thick and ten times the square root of two
+/// diagonal lines, painted as one path. A quad sixty high has a band ten high,
+/// 1.8 above its baseline, strokes 4.2 thick and ten times the square root of two
 /// apart across them.
 #[test]
 fn a_squiggly_is_two_dashed_diagonals_a_quad() {
@@ -1020,9 +1020,10 @@ fn a_squiggly_is_two_dashed_diagonals_a_quad() {
     let head = "1 0 0 RG\nq\n1 0 0 1 10 20 cm\n0 1.8 80 10 re\nW n\n127.2792 w\n\
                 [4.2 9.9421] 0 d\n";
     assert!(content.starts_with(head), "{content}");
-    assert!(content.ends_with("S\nQ\n"), "{content}");
+    assert!(content.ends_with(" l\nS\nQ\n"), "{content}");
+    assert_eq!(content.matches("S\n").count(), 1, "{content}");
 
-    // The two lines, each `x y m`, `x y l`, `S`.
+    // The two lines, each `x y m`, `x y l`.
     let numbers: Vec<f64> = content[head.len()..]
         .split_whitespace()
         .filter_map(|word| word.parse().ok())

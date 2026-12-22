@@ -165,6 +165,10 @@ pub(super) fn quad_frame(quad: &[f64; 8]) -> Option<QuadFrame> {
 /// per quad whatever its length; how many dashes a line that long becomes
 /// is the renderer's to bound, as it is for any dashed line.
 ///
+/// The two lines are one path, each a subpath with the dashes from their
+/// start (8.4.3.6): at a crest, where a rising stroke meets a falling one, the
+/// zigzag is painted once, and is no darker there at an opacity under one.
+///
 /// The lines are diagonal in the quad's frame rather than straight under a
 /// shear — which would make the same dashes with less arithmetic — because
 /// a shear is not a similarity, and a renderer that strokes in device space
@@ -221,7 +225,6 @@ pub(super) fn squiggly(doc: &dyn Resolve, annotation: &Dict, out: &mut Vec<u8>) 
         let (s0, s1) = (low * K - thickness / 2.0, (length + high) * K + period);
         op(out, &[(s0 - across) * K, (s0 + across) * K], b"m");
         op(out, &[(s1 - across) * K, (s1 + across) * K], b"l");
-        out.extend_from_slice(b"S\n");
         // The rising strokes lie along x - y = 2k * band - low: the line
         // runs along (1, -1), measured by u = (x - y) / sqrt 2, its first
         // dash centred on the stroke that rises from the baseline at x = 0.

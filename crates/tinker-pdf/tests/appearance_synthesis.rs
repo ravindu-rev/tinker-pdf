@@ -644,6 +644,30 @@ fn a_squiggly_underline_zigzags_under_its_quad() {
     );
 }
 
+/// At half an opacity the zigzag is one line half there: a crest and a trough, where
+/// two of its strokes meet, are the colour the strokes are between them, half red over
+/// the white page.
+#[test]
+fn a_squiggly_underline_is_as_opaque_where_its_strokes_meet() {
+    let page = synthesized(
+        "<< /Type /Annot /Subtype /Squiggly /Rect [0 0 100 100] /C [1 0 0] /CA 0.5 \
+         /QuadPoints [10 80 90 80 10 20 90 20] >>",
+    );
+    assert_points(
+        &page.bitmap,
+        "half red, at crests, at troughs and along the strokes",
+        &[
+            (20.5, 30.5),
+            (40.5, 30.5),
+            (30.5, 22.5),
+            (50.5, 22.5),
+            (25.5, 26.5),
+            (34.5, 26.5),
+        ],
+        |[r, g, b]| r == 255 && g.abs_diff(128) <= 1 && b == g,
+    );
+}
+
 /// The same zigzag on a quad turned a quarter: text running up the page,
 /// its baseline the quad's right edge, x = 80, from y 10 to y 90, and its
 /// height leftward. The band is then x 68.2 to 78.2, and the crests are at
