@@ -412,7 +412,7 @@ No other encoder or decoder is asked (ruling 13).
 | Step | What lands | Exit test |
 | --- | --- | --- |
 | ED-26.2 | `tier1::encoder` shipped; `MqEncoder::terminate` | `jpx/tests/encode_tier1.rs` `j10_4s_coefficients_encode_to_j10s_code_block_bytes`; `mq.rs`'s Annex H.2 tests and the tier-1 round trips unchanged |
-| ED-26.4 | The forward wavelet and the DC level shift; the decoder's lone 9/7 sample | `jpx/tests/analysis.rs` `j10_5s_samples_analyse_to_j10_4s_coefficients`, `j_4s_tables_are_the_analysis_of_table_j_3`, `the_5_3_analysis_is_inverted_exactly_by_the_ladder`, `the_fixed_point_9_7_analysis_tracks_an_f64_reference` |
+| ED-26.4 | The forward wavelet and the DC level shift | `jpx/tests/analysis.rs` `j10_5s_samples_analyse_to_j10_4s_coefficients`, `j_4s_tables_are_the_analysis_of_table_j_3`, `the_5_3_analysis_is_inverted_exactly_by_the_ladder`, `the_fixed_point_9_7_analysis_tracks_an_f64_reference` |
 | ED-26.3 | The packet writer; the test-only tag-tree writer gone | `jpx/tests/encode_tier2.rs` `j10s_packet_headers_are_tables_j20_and_j21s_bytes`, `b10_7_1s_four_layers_are_the_printed_bits`, `b10_2s_worked_tag_tree_is_the_printed_bit_string`, `table_b_5s_two_layers_are_the_printed_bits` |
 | ED-26.5 | `jpx_encode`, reversible, one tile, one layer, LRCP | `tests/jpx_annex_j.rs` `j10_5s_samples_encode_to_j10s_published_codestream`; `tests/jpx_encode.rs` `reversible_encodes_decode_exactly`, `every_refusal_fires_by_its_own_name` |
 | ED-26.6 | The quantiser and QCD's two styles | `tests/jpx_encode.rs` `irreversible_encodes_decode_within_the_bound_the_test_computes`, `the_qcd_carries_the_steps_asked_for` |

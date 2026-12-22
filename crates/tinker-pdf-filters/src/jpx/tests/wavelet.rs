@@ -143,13 +143,14 @@ fn reference_97(y: &mut [f64], i0: u32) {
     let odd_first = i0 % 2 == 1;
     let is_even = |k: usize| (k % 2 == 0) != odd_first;
 
-    // F-8 and F-9: the low band by K, the high band by 2/K. Derived from K
+    // STEP1 and STEP2 of (F-7): the low band by K, the high band by 2/K, which
+    // is (F-7)'s 1/K and the gain the plane leaves out. Derived from K
     // rather than transcribed, so the reference states the relationship the
     // shipped `TWO_OVER_K` only stores the answer to.
     for (k, v) in y.iter_mut().enumerate() {
         *v *= if is_even(k) { F4_K } else { 2.0 / F4_K };
     }
-    // F-10 to F-13, all four subtracting, with Table F.4's signed values.
+    // STEP3 to STEP6, all four subtracting, with Table F.4's signed values.
     reference_lift(y, odd_first, true, -F4_DELTA);
     reference_lift(y, odd_first, false, -F4_GAMMA);
     reference_lift(y, odd_first, true, -F4_BETA);

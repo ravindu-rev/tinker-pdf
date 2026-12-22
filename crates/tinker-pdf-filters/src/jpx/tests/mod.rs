@@ -20,6 +20,7 @@
 //!    is all ruling 13 allows and all it ever was: nothing is invoked.
 //! d. Gap 23's nineteen real files, as milestone 8's acceptance number.
 
+mod analysis;
 mod bounds;
 mod code_block_styles;
 mod colour;
@@ -35,3 +36,7 @@ mod tier2;
 mod wavelet;
 mod window;
 pub(crate) mod writer;
+
+/// The irreversible bound's derivation, which `tests/jpx_encode.rs` takes too.
+#[path = "../../../tests/jpx_support/bound.rs"]
+mod irreversible;

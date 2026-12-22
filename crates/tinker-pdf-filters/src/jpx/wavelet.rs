@@ -1,4 +1,5 @@
-//! Dequantisation (T.800 E.1) and the inverse wavelet (Annex F).
+//! Dequantisation (T.800 E.1), the inverse wavelet (F.3) and the forward one
+//! (F.4).
 //!
 //! This is where a code-block's signed magnitudes stop being integers from an
 //! arithmetic coder and become a picture, and it is the first stage with an
@@ -78,6 +79,30 @@
 //! The tightest step-by-step figure is smaller still — the largest product any
 //! single step can form is 2^58.90, at the alpha step — and [`MAX_PRODUCT`]
 //! pins the plan's own conservative 2^59.96 in a `debug_assert`.
+//!
+//! # The analysis, and its own bound
+//!
+//! The encoder's forward transform ([`analyse`]) walks the same two
+//! arithmetics the other way, over the same constants and the same two row
+//! walks. Its input is a caller's samples, already held to their precision, so
+//! nothing here is clamped and the bound is a property of the filters:
+//!
+//! - a level-shifted sample of the 16 bits this codec takes is at most
+//!   2^27 in Q12, and so is what the ICT makes of three of them;
+//! - the low-pass filter's magnitudes sum to at most 1.3804 whichever level it
+//!   is iterated to, and the high-pass one's to 1.3127 without its band's gain,
+//!   so whatever enters a pass is at most 1.3804^2 * 2^27, which is 1.906 * 2^27
+//!   and inside [`PLANE_BOUND`];
+//! - inside a pass the four steps `X <- X - c*(A + B)` take a magnitude to at
+//!   most 4.173, 1.443, 6.719 and 7.402 times what entered, so no intermediate
+//!   passes 14.11 * 2^27, under 2^30.82: every line lifts in the plane's own
+//!   `i32`;
+//! - the largest product is that value's by `2/K` in the scaling, under 2^56,
+//!   far inside [`MAX_PRODUCT`].
+//!
+//! The 5/3's low-pass magnitudes sum to at most 1.716 at any level and its
+//! high-pass ones to 2.868, so a coefficient of 16 bits through the RCT is
+//! under 2^20.
 
 use super::codestream::{Codestream, Quant, QuantStyle, Roi};
 use super::colour;
@@ -265,6 +290,14 @@ pub(crate) struct Exact(i32);
 /// The irreversible 9/7's arithmetic: Q12 in `i32`, products in `i64` at Q36.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Fixed(i32);
+
+impl Fixed {
+    /// The plane entry itself, in Q12.
+    #[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
+    pub(crate) const fn q12(self) -> i32 {
+        self.0
+    }
+}
 
 impl Arith for Exact {
     fn dyadic(m: i64, e: i32) -> Self {
@@ -610,13 +643,13 @@ fn high_53(Exact(x): Exact, Exact(a): Exact, Exact(b): Exact) -> Exact {
     Exact(x.wrapping_add(a.wrapping_add(b).div_euclid(2)))
 }
 
-/// F.3.8.2's six steps along one line whose first sample sits at absolute
-/// index `i0`, over samples `wide` reads as `i64` and `narrow` writes back:
-/// STEP1 and STEP2 (F-8, F-9) scale the low band by `K` and the high band by
-/// `2/K`; STEP3 to STEP6 (F-10 to F-13) lift with delta, gamma, beta and
-/// alpha. Table F.4 gives alpha and beta as negative and gamma and delta as
-/// positive and all four equations subtract, so with the constants'
-/// magnitudes the two middle steps add.
+/// F.3.8.2's six steps (F-7) along one line whose first sample sits at
+/// absolute index `i0`, over samples `wide` reads as `i64` and `narrow` writes
+/// back: STEP1 and STEP2 scale the low band by `K` and the high band by `2/K`;
+/// STEP3 to STEP6 lift with delta, gamma, beta and alpha. Table F.4 gives
+/// alpha and beta as negative and gamma and delta as positive and all four
+/// equations subtract, so with the constants' magnitudes the last two steps
+/// add.
 ///
 /// **A line of one sample is left as it is**, at either parity. F.3.6 takes a
 /// lone sample at an even index as it stands and halves one at an odd index,
@@ -824,16 +857,14 @@ pub(crate) fn synthesise_97(y: &mut [i64], i0: u32) {
     // sample when `i0 + k` is even.
     let is_even = |k: usize| (k % 2 == 0) != odd_first;
 
-    // STEP1 and STEP2 (F-8, F-9): the low band by K, the high band by 2/K.
+    // STEP1 and STEP2 of (F-7): the low band by K, the high band by 2/K.
     for (k, v) in y.iter_mut().enumerate() {
         *v = mul_q24(*v, if is_even(k) { K } else { TWO_OVER_K });
     }
 
-    // STEP3 to STEP6 (F-10 to F-13). Table F.4 gives alpha and beta as
-    // negative and gamma and delta as positive, and all four equations
-    // *subtract*, so with magnitudes the signs come out as below. That is not
-    // a simplification: it is what OpenJPEG's own inverse does, and the two
-    // middle steps changing sign is the detail a transcription loses.
+    // STEP3 to STEP6. Table F.4 gives alpha and beta as negative and gamma
+    // and delta as positive, and all four equations *subtract*, so with
+    // magnitudes the last two add, which is the detail a transcription loses.
     lift(y, odd_first, true, -DELTA);
     lift(y, odd_first, false, -GAMMA);
     lift(y, odd_first, true, BETA);
@@ -2206,5 +2237,260 @@ pub(crate) fn level_shift(plane: &mut Plane, precision: u8, signed: bool) {
     };
     for sample in &mut plane.samples {
         *sample = (*sample + shift).clamp(lo, hi);
+    }
+}
+
+// --- the analysis (F.4) ---------------------------------------------------
+
+/// The encoder's half of an arithmetic: F.4's one-dimensional decomposition
+/// of the lines of a plane, in place.
+///
+/// Its two passes run through the walks the synthesis lifts with
+/// ([`step_line`], [`step_rows`]) and undo it: each lifting step takes away
+/// exactly what the synthesis's adds, on the same operands, so the 5/3 is
+/// inverted to the bit and the 9/7 to the roundings of its two scalings.
+pub(crate) trait Analysis: Arith {
+    /// F.4.3's VER_SD down every column of a plane's rows, the first of them
+    /// at absolute index `i0` of each column.
+    fn split_columns(rows: &mut [&mut [Self]], i0: u32);
+
+    /// F.4.4's HOR_SD along each of a plane's rows, the first sample of each
+    /// at absolute index `i0`.
+    fn split_rows(rows: &mut [&mut [Self]], i0: u32);
+}
+
+impl Analysis for Exact {
+    fn split_columns(rows: &mut [&mut [Self]], i0: u32) {
+        if rows.len() < 2 {
+            for line in rows.iter_mut() {
+                lone(line, i0, |Exact(v)| Exact(2 * v));
+            }
+            return;
+        }
+        let (low, high) = parities(i0);
+        step_rows(rows, high, split_high_53);
+        step_rows(rows, low, split_low_53);
+    }
+
+    fn split_rows(rows: &mut [&mut [Self]], i0: u32) {
+        let (low, high) = parities(i0);
+        for line in rows.iter_mut() {
+            let line: &mut [Self] = line;
+            if line.len() < 2 {
+                // F.4.6: a lone sample at an odd index is doubled, which is
+                // what F.3.6 halves.
+                lone(line, i0, |Exact(v)| Exact(2 * v));
+                continue;
+            }
+            step_line(line, high, split_high_53);
+            step_line(line, low, split_low_53);
+        }
+    }
+}
+
+impl Analysis for Fixed {
+    fn split_columns(rows: &mut [&mut [Self]], i0: u32) {
+        if rows.len() < 2 {
+            // Columns of one sample each, which stay as they are, as
+            // [`lift_97`] says of the way back.
+            return;
+        }
+        let (low, high) = parities(i0);
+        step_rows(rows, high, unlift(ALPHA));
+        step_rows(rows, low, unlift(BETA));
+        step_rows(rows, high, unlift(-GAMMA));
+        step_rows(rows, low, unlift(-DELTA));
+        for (j, line) in rows.iter_mut().enumerate() {
+            let c = if j % 2 == low { TWO_OVER_K } else { K };
+            for v in line.iter_mut() {
+                *v = halved_product(*v, c);
+            }
+        }
+    }
+
+    fn split_rows(rows: &mut [&mut [Self]], i0: u32) {
+        let (low, high) = parities(i0);
+        for line in rows.iter_mut() {
+            let line: &mut [Self] = line;
+            if line.len() < 2 {
+                continue;
+            }
+            step_line(line, high, unlift(ALPHA));
+            step_line(line, low, unlift(BETA));
+            step_line(line, high, unlift(-GAMMA));
+            step_line(line, low, unlift(-DELTA));
+            for v in line.iter_mut().skip(low).step_by(2) {
+                *v = halved_product(*v, TWO_OVER_K);
+            }
+            for v in line.iter_mut().skip(high).step_by(2) {
+                *v = halved_product(*v, K);
+            }
+        }
+    }
+}
+
+/// (F-9), a high-pass sample from its two neighbours, which are samples of
+/// the signal: `x - floor((a + b) / 2)`, what [`high_53`] adds.
+fn split_high_53(Exact(x): Exact, Exact(a): Exact, Exact(b): Exact) -> Exact {
+    Exact(x - (a + b).div_euclid(2))
+}
+
+/// (F-10), a low-pass sample from the two high-pass samples the first step
+/// wrote: `x + floor((a + b + 2) / 4)`, what [`low_53`] takes away.
+fn split_low_53(Exact(x): Exact, Exact(a): Exact, Exact(b): Exact) -> Exact {
+    Exact(x + (a + b + 2).div_euclid(4))
+}
+
+/// One of (F-11)'s four lifting steps, with the constant [`lift_97`] adds
+/// that step's product with, so what the synthesis adds is what is taken
+/// away here, rounding and all.
+fn unlift(c: i64) -> impl Fn(Fixed, Fixed, Fixed) -> Fixed {
+    move |Fixed(x), Fixed(a), Fixed(b)| {
+        plane_entry(i64::from(x) - mul_q24(i64::from(a) + i64::from(b), c))
+    }
+}
+
+/// (F-11)'s last two steps in the plane's scale: `v * c / 2`, rounded half
+/// up.
+///
+/// The standard scales a high-pass sample by `K` and a low-pass one by `1/K`.
+/// This plane holds a high-pass coefficient without its band's gain of two
+/// ([`K`]), so its scaling is `K / 2`, and `1/K` is half of the synthesis's
+/// `2/K`: both ways the constants are the two the synthesis scales with, one
+/// bit further down.
+fn halved_product(Fixed(v): Fixed, c: i64) -> Fixed {
+    let p = i64::from(v) * c;
+    debug_assert!(p.abs() <= MAX_PRODUCT, "the scaling formed {p}");
+    plane_entry((p + (1 << QC)) >> (QC + 1))
+}
+
+/// An intermediate of the analysis back in the plane's `i32`, which this
+/// module's header proves it fits for the samples an encoder takes.
+fn plane_entry(v: i64) -> Fixed {
+    debug_assert!(
+        i32::try_from(v).is_ok(),
+        "an analysis intermediate of {v} left the plane's i32"
+    );
+    Fixed(v as i32)
+}
+
+/// One sub-band of a decomposed tile-component: its coefficients on the
+/// rectangle (B-15) gives it.
+#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
+pub(crate) struct Band<T> {
+    pub(crate) orientation: Orientation,
+    /// `n_b` of (B-15): the decomposition level the band is from, 1 for the
+    /// highest resolution's three. The LL band's is the number of levels.
+    pub(crate) level: u8,
+    pub(crate) plane: Plane<T>,
+}
+
+/// F.4.1's FDWT: `levels` decompositions of a tile-component's samples, each
+/// taking the last one's LL apart, as sub-bands in F.3.1's order — the LL,
+/// then HL, LH and HH of each level from the lowest resolution up, which is
+/// the order a QCD marker's steps and the resolutions' bands come in.
+#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
+pub(crate) fn analyse<A: Analysis>(samples: Plane<A>, levels: u8) -> Vec<Band<A>> {
+    let mut low = samples;
+    let mut from_the_top = Vec::with_capacity(usize::from(levels));
+    for level in 1..=levels {
+        let [ll, hl, lh, hh] = split_2d(low);
+        from_the_top.push([
+            (Orientation::Hl, level, hl),
+            (Orientation::Lh, level, lh),
+            (Orientation::Hh, level, hh),
+        ]);
+        low = ll;
+    }
+    core::iter::once((Orientation::Ll, levels, low))
+        .chain(from_the_top.into_iter().rev().flatten())
+        .map(|(orientation, level, plane)| Band {
+            orientation,
+            level,
+            plane,
+        })
+        .collect()
+}
+
+/// F.4.2's 2D_SD: VER_SD, HOR_SD and 2D_DEINTERLEAVE, the columns first.
+///
+/// The order is the standard's and it is not free. Annex F's synthesis runs
+/// the rows first and the columns after, and the 5/3's floors do not commute,
+/// so an analysis in the other order would still give a plausible
+/// decomposition and lose the one property the reversible path has.
+///
+/// 2D_DEINTERLEAVE takes a sample's band from the parity of its **absolute**
+/// position, a low-pass one at an even index and a high-pass one at an odd
+/// one, so a tile that starts at an odd coordinate starts on a high-pass
+/// sample.
+fn split_2d<A: Analysis>(mut plane: Plane<A>) -> [Plane<A>; 4] {
+    let across = plane.width as usize;
+    if !plane.samples.is_empty() {
+        let mut rows: Vec<&mut [A]> = plane.samples.chunks_mut(across).collect();
+        A::split_columns(&mut rows, plane.y0);
+        A::split_rows(&mut rows, plane.x0);
+    }
+    let plane = &plane;
+    [(0, 0), (1, 0), (0, 1), (1, 1)].map(|(high_x, high_y)| {
+        let (x0, width, first_x) = halved(plane.x0, plane.width, high_x);
+        let (y0, height, first_y) = halved(plane.y0, plane.height, high_y);
+        let mut samples = Vec::with_capacity(width as usize * height as usize);
+        for y in 0..height as usize {
+            let start = (first_y + 2 * y) * across;
+            let row = plane.samples.get(start..start + across).unwrap_or_default();
+            samples.extend(row.iter().skip(first_x).step_by(2));
+        }
+        Plane {
+            x0,
+            y0,
+            width,
+            height,
+            samples,
+        }
+    })
+}
+
+/// (B-15) one level down along one axis: of the samples from absolute index
+/// `from` on, `count` of them, the ones of the band whose offset is `high` (0
+/// for a low-pass band, 1 for a high-pass one) — the first's index in the
+/// band's own coordinates, how many there are, and where in the line the first
+/// sits.
+fn halved(from: u32, count: u32, high: u32) -> (u32, u32, usize) {
+    let to = from + count;
+    let (start, end) = if high == 0 {
+        (from.div_ceil(2), to.div_ceil(2))
+    } else {
+        (from / 2, to / 2)
+    };
+    (start, end - start, ((from ^ high) & 1) as usize)
+}
+
+/// (G-1): G.1.1's forward DC level shift, half the range off every sample of
+/// an unsigned component. A signed one is already centred and is left alone.
+#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
+pub(crate) fn forward_level_shift(plane: &mut Plane, precision: u8, signed: bool) {
+    if signed {
+        return;
+    }
+    let half = 1i32 << (i32::from(precision) - 1);
+    for sample in &mut plane.samples {
+        *sample -= half;
+    }
+}
+
+/// Samples in the arithmetic their transform runs in: what [`into_samples`]
+/// undoes.
+#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
+pub(crate) fn from_samples<A: Arith>(plane: &Plane) -> Plane<A> {
+    Plane {
+        x0: plane.x0,
+        y0: plane.y0,
+        width: plane.width,
+        height: plane.height,
+        samples: plane
+            .samples
+            .iter()
+            .map(|&v| A::dyadic(i64::from(v), 0))
+            .collect(),
     }
 }
