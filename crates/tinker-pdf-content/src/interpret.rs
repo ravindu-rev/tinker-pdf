@@ -1436,10 +1436,16 @@ fn skip_container(body: &[Token], at: usize) -> usize {
     index
 }
 
+/// How many operands an operator is handed, brackets counted: its last this
+/// many. A longer list — a stream with no operators, or a `TJ` of a few
+/// hundred pieces — loses its earliest, so a writer of content keeps each
+/// operation inside it for all of it to be read here.
+pub const MAX_OPERANDS: usize = 512;
+
 /// How many tokens of one flattened inline property list are examined
 /// (14.6.2, 7.8.2).
 ///
-/// The operand stack is already bounded to 512 by [`Interpreter::run`], so
+/// The operand stack is already bounded to [`MAX_OPERANDS`], so
 /// this can never be the binding limit today. It is named anyway because the
 /// scan below is the only place in the interpreter that walks the stack
 /// *forwards* over an unbounded number of key/value pairs, and a later
@@ -2126,7 +2132,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 self.stack.push(token);
                 // A runaway operand list means a stream with no operators;
                 // bound it rather than accumulate forever.
-                if self.stack.len() > 512 {
+                if self.stack.len() > MAX_OPERANDS {
                     self.stack.remove(0);
                     dropped = true;
                 }

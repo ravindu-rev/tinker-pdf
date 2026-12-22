@@ -558,7 +558,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 
-use tinker_pdf_content::{Token, Tokenizer};
+use tinker_pdf_content::{
+    write_number, write_operation, write_token, Token, Tokenizer, MAX_OPERANDS,
+};
 use tinker_pdf_cos::{
     font as cos_font, Dict, DocumentEditor, Font, Name, ObjRef, Object, Rect, Resolve, StreamData,
 };
@@ -4798,9 +4800,10 @@ fn rewrite(
                         // of the run onto the previous line, which is a cut
                         // that is approximately right.
                         if op.as_slice() == b"\"" {
-                            let spacings =
-                                format!("{} Tw {} Tc\n", pen.word_spacing, pen.char_spacing);
-                            out.extend_from_slice(spacings.as_bytes());
+                            write_number(&mut out, pen.word_spacing);
+                            out.extend_from_slice(b" Tw ");
+                            write_number(&mut out, pen.char_spacing);
+                            out.extend_from_slice(b" Tc\n");
                         }
                         if op.as_slice() != b"Tj" {
                             out.extend_from_slice(b"T*\n");
@@ -4832,9 +4835,8 @@ fn rewrite(
                         Token::Number(v) if v.is_finite() => {
                             // 9.4.3: the number moves the pen *backwards* by
                             // its value in thousandths, along the baseline.
-                            let shift = -v / 1000.0 * local.thousandth();
-                            runs.push(Run::Gap(shift));
-                            local.along += shift;
+                            runs.push(Run::Adjustment(*v));
+                            local.along += -v / 1000.0 * local.thousandth();
                         }
                         _ => {}
                     }
@@ -4887,13 +4889,18 @@ fn rewrite(
 enum Run {
     /// Bytes that survived.
     Text(Vec<u8>),
+    /// A number the original `TJ` array already held, which is written back as
+    /// it was.
+    Adjustment(f64),
     /// Displacement along the baseline, in unscaled text space, where glyphs
-    /// used to be — or an adjustment that was already in the original `TJ`
-    /// array.
+    /// used to be.
     Gap(f64),
 }
 
-/// Writes runs as a single `TJ` array.
+/// Writes runs as a `TJ` array — or as several one after another, which show
+/// the same (9.4.3), where one would hold more than the [`MAX_OPERANDS`] this
+/// engine's interpreter hands an operator: a cut splits a string in two, and an
+/// array near the bound would otherwise lose its first pieces to the cut.
 ///
 /// Everything becomes `TJ` because that is the only showing operator that can
 /// express "move by this much without drawing", which is exactly what a
@@ -4930,27 +4937,36 @@ enum Run {
 /// scale draws a glyph box of zero area, so there is nothing whose position
 /// the lost gap could disturb.
 fn emit_array(out: &mut Vec<u8>, runs: &[Run], thousandth: f64) {
-    out.push(b'[');
-    for run in runs {
-        match run {
-            Run::Text(bytes) if bytes.is_empty() => {}
-            Run::Text(bytes) => {
-                out.push(b'(');
-                escape_into(out, bytes);
-                out.extend_from_slice(b") ");
-            }
+    let pieces: Vec<Token> = runs
+        .iter()
+        .filter_map(|run| match run {
+            Run::Text(bytes) => (!bytes.is_empty()).then(|| Token::String(bytes.clone())),
+            Run::Adjustment(number) => Some(Token::Number(*number)),
             Run::Gap(shift) => {
                 if thousandth.abs() <= f64::EPSILON || !shift.is_finite() {
-                    continue;
+                    return None;
                 }
-                let thousandths = -shift / thousandth * 1000.0;
-                if thousandths.abs() >= 0.0005 {
-                    out.extend_from_slice(format!("{thousandths:.3} ").as_bytes());
-                }
+                // To a thousandth of the unit the number is measured in, which
+                // is a millionth of the font's size.
+                let number = (-shift / thousandth * 1_000_000.0).round() / 1000.0;
+                (number != 0.0).then_some(Token::Number(number))
             }
+        })
+        .collect();
+    // The brackets are operands too.
+    let mut chunks = pieces.chunks(MAX_OPERANDS - 2);
+    let mut chunk = chunks.next().unwrap_or_default();
+    loop {
+        let mut operands = Vec::with_capacity(chunk.len() + 2);
+        operands.push(Token::ArrayOpen);
+        operands.extend_from_slice(chunk);
+        operands.push(Token::ArrayClose);
+        write_operation(out, &operands, b"TJ");
+        match chunks.next() {
+            Some(next) => chunk = next,
+            None => break,
         }
     }
-    out.extend_from_slice(b"] TJ\n");
 }
 
 /// The result of cutting one string.
@@ -5197,38 +5213,6 @@ fn encode_code(out: &mut Vec<u8>, code: u32, width: u8) {
     }
 }
 
-fn escape_into(out: &mut Vec<u8>, bytes: &[u8]) {
-    for &byte in bytes {
-        if matches!(byte, b'(' | b')' | b'\\') {
-            out.push(b'\\');
-        }
-        out.push(byte);
-    }
-}
-
-fn write_token(out: &mut Vec<u8>, token: &Token) {
-    match token {
-        Token::Number(v) => out.extend_from_slice(format!("{v}").as_bytes()),
-        Token::String(s) => {
-            out.push(b'(');
-            escape_into(out, s);
-            out.push(b')');
-        }
-        Token::Name(n) => {
-            out.push(b'/');
-            out.extend_from_slice(n);
-        }
-        Token::ArrayOpen => out.push(b'['),
-        Token::ArrayClose => out.push(b']'),
-        Token::DictOpen => out.extend_from_slice(b"<<"),
-        Token::DictClose => out.extend_from_slice(b">>"),
-        Token::Bool(true) => out.extend_from_slice(b"true"),
-        Token::Bool(false) => out.extend_from_slice(b"false"),
-        Token::Null => out.extend_from_slice(b"null"),
-        Token::Operator(o) => out.extend_from_slice(o),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -5326,6 +5310,141 @@ mod tests {
             content.len()
         );
         Arc::new(CosDocument::open(pdf.into_bytes()).expect("it opens"))
+    }
+
+    /// Every string of the first page's content, as the redacted file holds it.
+    fn strings_shown(bytes: &[u8]) -> Vec<Vec<u8>> {
+        let doc = CosDocument::open(bytes.to_vec()).expect("it reopens");
+        let page = tinker_pdf_cos::pages::at(&doc, 0).expect("the page");
+        let content = tinker_pdf_cos::pages::content_bytes(&doc, &page);
+        let mut tokens = Tokenizer::new(&content);
+        let mut out = Vec::new();
+        while let Some(token) = tokens.next_token() {
+            if let Token::String(shown) = token {
+                out.push(shown);
+            }
+        }
+        out
+    }
+
+    /// **A name the page spells with an escape is written back with one**
+    /// (7.3.5): a font whose resource name holds a space, a parenthesis or a
+    /// `#` still resolves after a redaction of the page, beside the run that
+    /// was cut and in it. Every operator of a redacted page is written again,
+    /// so a name written bare lost its text on any page a redaction touched.
+    #[test]
+    fn an_escaped_name_survives_the_rewrite() {
+        let doc = raw_page(
+            "<< /Font << /F#20A 4 0 R /F#28B 4 0 R /F#23#2F 4 0 R >> >>",
+            "BT /F#20A 12 Tf 10 50 Td (PUBLIC SECRET) Tj ET \
+             BT /F#28B 12 Tf 10 20 Td (KEPT) Tj /F#23#2F 9 Tf ( AS IT WAS) Tj ET",
+        );
+        let (bytes, report) = redact(doc, &[second_word()]);
+        assert_eq!(report.glyphs, 6, "SECRET, and nothing of the other fonts'");
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+
+        let page = crate::Document::open(bytes)
+            .expect("it opens")
+            .page(0)
+            .expect("the page");
+        let text = page.text();
+        assert!(text.warnings.is_empty(), "{:?}", text.warnings);
+        let plain = text.plain_text();
+        assert!(
+            plain.contains("PUBLIC") && plain.contains("KEPT AS IT WAS"),
+            "every font still resolves: {plain}"
+        );
+        assert!(!plain.contains("SECRET"));
+    }
+
+    /// **A code that is a carriage return is shown again as one** (7.3.4.2):
+    /// between parentheses a bare carriage return reads as a line feed, which
+    /// is another glyph, so it is written `\r` — in a run the rectangle leaves
+    /// alone, and in what is left of the one it cuts.
+    #[test]
+    fn a_carriage_return_code_survives_the_rewrite() {
+        let doc = raw_page(
+            "<< /Font << /F0 4 0 R >> >>",
+            "BT /F0 12 Tf 10 50 Td <0D505542> Tj 47 0 Td (SECRET) Tj ET \
+             BT /F0 12 Tf 10 20 Td <0D> Tj [<410D42> -20 <0D0A285C>] TJ ET",
+        );
+        let covered = Redaction {
+            // The first string's U ends at x = 30.0 and its B at 38.0: this
+            // takes the B, and the second string whole.
+            area: Rect {
+                x0: 31.0,
+                ..second_word().area
+            },
+            ..second_word()
+        };
+        let (bytes, report) = redact(doc, &[covered]);
+        assert_eq!(report.glyphs, 7, "B and SECRET");
+        assert_eq!(
+            strings_shown(&bytes),
+            [
+                b"\x0dPU".to_vec(),
+                b"\x0d".to_vec(),
+                b"\x41\x0d\x42".to_vec(),
+                b"\x0d\x0a(\\".to_vec(),
+            ]
+        );
+    }
+
+    /// An array this engine reads whole is still read whole after a cut, which
+    /// splits a string and adds a number to it: past the operands one operator
+    /// is handed, the rest is a `TJ` of its own, showing on from the last.
+    #[test]
+    fn an_array_a_cut_makes_too_long_is_written_as_several() {
+        // A string and a number to a pair of glyphs, 510 pieces in all: with
+        // its brackets, as many operands as an operator is handed.
+        let mut array = String::from("BT /F0 0.5 Tf 10 50 Td [");
+        for at in 0..255u8 {
+            let letter = char::from(b'a' + at % 26);
+            array.push_str(&format!("({letter}{letter}) {} ", 1 + at % 7));
+        }
+        array.push_str("] TJ (!) Tj ET");
+        let shown = |bytes: Vec<u8>| -> Vec<(String, (f64, f64))> {
+            let page = crate::Document::open(bytes)
+                .expect("it opens")
+                .page(0)
+                .expect("the page");
+            let text = page.text();
+            text.lines()
+                .into_iter()
+                .flat_map(|line| &line.chars)
+                .map(|c| (c.text.clone(), c.origin))
+                .collect()
+        };
+        let doc = raw_page("<< /Font << /F0 4 0 R >> >>", &array);
+        let read = shown(doc.bytes().to_vec());
+        assert_eq!(read.len(), 511);
+        // The first glyph of three pairs, each cut leaving its pair a number
+        // and a string.
+        let cut = [20, 40, 300];
+        let areas = cut.map(|at: usize| {
+            let (x, y) = read[at].1;
+            Redaction {
+                area: Rect {
+                    x0: x + 0.02,
+                    y0: y,
+                    x1: x + 0.04,
+                    y1: y + 0.1,
+                },
+                mark: false,
+            }
+        });
+        let (bytes, report) = redact(doc, &areas);
+        assert_eq!(report.glyphs, 3);
+        let kept = shown(bytes);
+        assert_eq!(kept.len(), 508, "every other glyph is still shown");
+        let expected = read.iter().enumerate().filter(|(at, _)| !cut.contains(at));
+        for ((_, was), is) in expected.zip(&kept) {
+            assert_eq!(was.0, is.0);
+            assert!(
+                (was.1 .0 - is.1 .0).abs() < 1e-5 && (was.1 .1 - is.1 .1).abs() < 1e-9,
+                "{was:?} is at {is:?}"
+            );
+        }
     }
 
     /// **Text whose font a `gs` set is redacted as text a `Tf` set** (8.4.5's

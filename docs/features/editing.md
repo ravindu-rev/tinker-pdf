@@ -511,7 +511,15 @@ to find. `redact::apply(&mut editor, page, &[Redaction { area, mark }])`
 rewrites the content stream itself: every text-showing operator whose
 glyphs fall inside a redaction rectangle has those glyphs removed and is
 re-emitted with a displacement in their place, so surviving text keeps its
-position. Deciding which glyphs a rectangle covers needs the whole `Tm` and
+position. The rest of the stream is written back operator by operator through
+the token writer ([content and text](content-and-text.md), "Writing tokens
+back"), so a name with an escape in it, a string holding a carriage return and
+a number all read back as they were
+(`an_escaped_name_survives_the_rewrite`,
+`a_carriage_return_code_survives_the_rewrite`); and a `TJ` array a cut makes
+longer than one operator is handed is written as several, which show the same
+(`an_array_a_cut_makes_too_long_is_written_as_several`). Deciding which glyphs a
+rectangle covers needs the whole `Tm` and
 `cm` matrices, not a translation — a scaled or rotated run measured as a
 translation cuts the wrong glyphs, which is the worst failure a redaction
 can have because it looks like it worked. Both matrices are carried whole,

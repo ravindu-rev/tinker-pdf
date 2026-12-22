@@ -284,9 +284,9 @@ pub struct Operation<'a> {
     /// The operands before it, as tokens: what the operator reads.
     pub operands: &'a [Token],
     /// Whether [`Operation::operands`] is every token its span writes. False
-    /// past the 512 the interpreter keeps, whose earliest it lets go: such an
-    /// operator did here what its last 512 operands say, and another reader
-    /// may read them all.
+    /// past the [`MAX_OPERANDS`](crate::MAX_OPERANDS) the interpreter keeps,
+    /// whose earliest it lets go: such an operator did here what the ones kept
+    /// say, and another reader may read them all.
     pub complete: bool,
     /// The text matrix before it (9.4.2).
     pub text_matrix: Matrix,
