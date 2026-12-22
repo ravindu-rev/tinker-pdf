@@ -71,8 +71,13 @@ impl Ellipsoid {
     }
 
     /// The square of the eccentricity of the ellipse.
-    fn squared_eccentricity(&self) -> f64 {
+    pub(super) fn squared_eccentricity(&self) -> f64 {
         self.flattening * (2.0 - self.flattening)
+    }
+
+    /// The third flattening, `(a − b)/(a + b)`, the series here are in.
+    pub(super) fn third_flattening(&self) -> f64 {
+        self.flattening / (2.0 - self.flattening)
     }
 
     /// `position` in metres from the earth's centre: along the axis through
