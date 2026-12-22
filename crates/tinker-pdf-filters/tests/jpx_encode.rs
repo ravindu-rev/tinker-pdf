@@ -788,6 +788,126 @@ fn rgb_through_the_rct_decodes_exactly() {
     }
 }
 
+/// The signs that make a line's second high-pass coefficient at two levels of
+/// the 5/3 as large as its samples let it be: those of the filter's own taps,
+/// F.4.8.1's two steps worked through both levels, whose magnitudes sum to 2.5.
+/// Outside them the sign is of no account.
+const HIGHEST: [i32; 16] = [1, 1, 1, -1, -1, 1, 1, 1, -1, -1, 1, 1, 1, 1, 1, 1];
+
+/// The high-pass and the low-pass half of one line's analysis.
+type Halves = (Vec<i32>, Vec<i32>);
+
+/// One line analysed by F.4.8.1's two steps.
+fn analysed(line: &[i32]) -> Halves {
+    let mut line = line.to_vec();
+    let last = line.len() - 1;
+    let at = |line: &[i32], k: isize| {
+        let k = k.unsigned_abs();
+        line[if k > last { 2 * last - k } else { k }]
+    };
+    for n in (1..line.len()).step_by(2) {
+        let n = n as isize;
+        line[n as usize] -= (at(&line, n - 1) + at(&line, n + 1)).div_euclid(2);
+    }
+    for n in (0..line.len()).step_by(2) {
+        let n = n as isize;
+        line[n as usize] += (at(&line, n - 1) + at(&line, n + 1) + 2).div_euclid(4);
+    }
+    let every = |from: usize| line.iter().skip(from).step_by(2).copied().collect();
+    (every(1), every(0))
+}
+
+/// **A region of interest changes no sample of a lossless picture** (H.1).
+///
+/// A picture that is all region is coded in the planes it was, whatever its
+/// shift `s`: Maxshift puts the `s` planes below them, none of which such a
+/// codestream carries, and H.1's third step takes the first `Mb` as they are.
+/// So an RGN marker for each component changes nothing a decode draws, of a
+/// generated picture and of the one whose chrominance makes the largest
+/// coefficient two levels can: blue against green in [`HIGHEST`]'s signs
+/// along both axes, 6.25 times the RCT's nine bits, past the `2^(R + 2)` an
+/// irreversible coefficient is held to.
+#[test]
+fn a_region_of_interest_over_a_lossless_picture_changes_no_sample() {
+    let mut highest = Picture {
+        width: 16,
+        height: 16,
+        components: 3,
+        precision: 8,
+        signed: false,
+        values: Vec::new(),
+    };
+    let mut chrominance = Vec::new();
+    for down in HIGHEST {
+        let mut row = Vec::new();
+        for across in HIGHEST {
+            let blue = down * across > 0;
+            let (green, blue) = if blue { (0, 255) } else { (255, 0) };
+            highest.values.extend([128, green, blue]);
+            row.push(blue - green);
+        }
+        chrominance.push(row);
+    }
+    // The largest of the second level's HH band, rows and then columns.
+    let mut plane = chrominance;
+    let mut largest = 0;
+    for level in 0..2 {
+        let by_row: Vec<Halves> = plane.iter().map(|row| analysed(row)).collect();
+        let columns = |half: fn(&Halves) -> &Vec<i32>| -> Vec<Halves> {
+            (0..half(&by_row[0]).len())
+                .map(|x| {
+                    let column: Vec<i32> = by_row.iter().map(|row| half(row)[x]).collect();
+                    analysed(&column)
+                })
+                .collect()
+        };
+        if level == 1 {
+            largest = columns(|row| &row.0)
+                .iter()
+                .flat_map(|(high, _)| high.iter().map(|v| v.abs()))
+                .max()
+                .expect("a band");
+        }
+        let low = columns(|row| &row.1);
+        plane = (0..low[0].1.len())
+            .map(|y| low.iter().map(|(_, low)| low[y]).collect())
+            .collect();
+    }
+    assert!(largest > 1 << (8 + 2), "the largest is {largest}");
+
+    let mut seed = 0x524F_495F_3533;
+    for (name, picture) in [
+        ("the largest coefficient", highest),
+        (
+            "generated",
+            Picture::generated(&mut seed, (39, 28), 3, 8, false),
+        ),
+        (
+            "sixteen bits",
+            Picture::generated(&mut seed, (39, 28), 3, 16, true),
+        ),
+    ] {
+        let options = JpxOptions {
+            component_transform: true,
+            levels: 2,
+            ..JpxOptions::default()
+        };
+        let whole = round_trips(&picture, &options, name);
+        let sot = whole
+            .windows(4)
+            .position(|bytes| bytes == [0xFF, 0x90, 0x00, 0x0A])
+            .expect("a tile-part");
+        for shift in [0u8, 1, 12, 37, 255] {
+            let mut regions = whole[..sot].to_vec();
+            for component in 0..3 {
+                regions.extend([0xFF, 0x5E, 0x00, 0x05, component, 0x00, shift]);
+            }
+            regions.extend_from_slice(&whole[sot..]);
+            assert_exact(&regions, &picture, &format!("{name}, a shift of {shift}"));
+        }
+    }
+}
+
 /// **RGB through the ICT decodes within the bound** (G.3, the irreversible
 /// path's), which gains what the forward and the inverse transform each round
 /// and combines the three components' errors by the inverse's rows.

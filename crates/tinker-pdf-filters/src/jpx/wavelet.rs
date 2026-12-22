@@ -968,12 +968,13 @@ fn step_for(quant: &Quant, band: usize) -> Result<(u8, u16), Refusal> {
 /// The plan's clamp, applied in the dyadic domain so that nothing has to be
 /// evaluated to find out whether it overflows.
 ///
-/// A coefficient is held to `+/- 2^bound` sample units, which is E.1's
-/// nominal dynamic range plus one guard bit. This is not tidiness: the
+/// An irreversible coefficient is held to `+/- 2^bound` sample units, which is
+/// E.1's nominal dynamic range plus one guard bit. This is not tidiness: the
 /// exponent and mantissa in a QCD marker are attacker-controlled and a
 /// hostile stream can otherwise ask for any magnitude at all, which is what
 /// turns the overflow figures in the module documentation from an assumption
-/// into a bound (ruling 1).
+/// into a bound (ruling 1). The 5/3's integers have no such figures to keep,
+/// and are held by their plane alone.
 fn clamp_dyadic(m: i64, e: i32, bound: i32, clamped: &mut bool) -> (i64, i32) {
     // |m * 2^e| <= 2^bound is |m| <= 2^(bound - e).
     let headroom = bound - e;
@@ -1174,7 +1175,6 @@ fn dequantise<A: Arith>(
     clamped: &mut bool,
 ) -> Result<Vec<A>, Refusal> {
     let quant = ctx.stream.quant_for(ctx.tile, ctx.component);
-    let bound = i32::from(ctx.precision) + 2;
     match quant.style {
         QuantStyle::None => {
             // (E-2) needs the band's exponent, which RGN's Maxshift cannot do
@@ -1225,16 +1225,18 @@ fn dequantise<A: Arith>(
                     } else {
                         (magnitude, e)
                     };
-                    let m = m * i64::from(v.signum());
-                    let (m, e) = match ctx.roi {
-                        None => (m, e),
-                        Some(_) => clamp_dyadic(m, e, bound, clamped),
-                    };
-                    A::dyadic(m, e)
+                    // Held to the plane and to nothing narrower. H.1 leaves a
+                    // coefficient under `2^Mb` in each of its branches, as
+                    // (E-2)'s planes do one of no region, and a legal one
+                    // passes the bound the irreversible path is held to: the
+                    // 5/3 takes the RCT's chrominances past it in its
+                    // high-pass bands.
+                    A::dyadic(m * i64::from(v.signum()), e)
                 })
                 .collect())
         }
         QuantStyle::Derived | QuantStyle::Expounded => {
+            let bound = i32::from(ctx.precision) + 2;
             let (exponent, mantissa) = step_for(quant, ctx.band)?;
             // E-2's Mb, and the bit-planes a truncated stream never sent.
             let mb = i32::from(quant.guard_bits) + i32::from(exponent) - 1;
