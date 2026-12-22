@@ -1,14 +1,14 @@
 # Benchmark inputs the tree cannot write
 
 Four files the decode group, the render group's JPEG 2000 page and
-`tests/peak_memory.rs`'s read. The tree writes baseline JPEG and no
-progressive JPEG or JPEG 2000 at all, so each was made once, outside the
-tree, from bytes the tree's own code writes; every other input of the set is
-written in memory by `support/inputs.rs` (`docs/design/performance.md`, "The
-inputs"). The three a benchmark reads are the size that brings its
-operations inside the set's 20-300 ms window on the hosted runner; the
-full-page codestream is the JPEG 2000 page whose peak `peak_memory.rs`
-holds.
+`tests/peak_memory.rs`'s read. The tree writes no progressive JPEG, and a
+decoder timed on the tree's own JPEG 2000 would be timed on one encoder's
+choices, so each was made once, outside the tree, from bytes the tree's own
+code writes; every other input of the set is written in memory by
+`support/inputs.rs` (`docs/design/performance.md`, "The inputs"). The three a
+benchmark reads are the size that brings its operations inside the set's
+20-300 ms window on the hosted runner; the full-page codestream is the JPEG
+2000 page whose peak `peak_memory.rs` holds.
 
 ## The inputs
 

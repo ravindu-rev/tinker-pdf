@@ -252,10 +252,10 @@ in the table; the entries' CRC-32 is what adjudicates the decoder instead.
 
 ## The JPEG 2000 ZIP
 
-`python-jpx.cbz` does not hold the five pages, and cannot usefully: nothing
-here writes a JPEG 2000 file, and a page this repository encoded would test
-its decoder against its own encoder. What it holds instead is the one JPEG 2000
-file whose decoded picture a standard publishes — T.800 Annex J.10's 100-byte
+`python-jpx.cbz` does not hold the five pages, and cannot usefully: a page
+this repository encoded would test its decoder against its own encoder. What it
+holds instead is the one JPEG 2000 file whose decoded picture a standard
+publishes — T.800 Annex J.10's 100-byte
 codestream, whose samples J.10.5 prints as 101, 103, 104, 105, 96, 97, 96, 102
 and 109 — twice: bare, as `page1.j2k`, and inside T.800 Annex I's JP2 boxes
 (signature, `ftyp`, a `jp2h` of `ihdr` and a greyscale `colr`, and `jp2c`), as

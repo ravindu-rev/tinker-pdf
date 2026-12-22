@@ -951,16 +951,15 @@ column, before MS-02.6 builds the run.
 
 ## MS-04 — The benchmark set, replacing the seven
 
-In this design, `cargo bench` times every operation of tier P's target
-table that the tree can run, and the row's own, in twelve groups of one file
-each, MS-09's `threads` among them: 193 operations over inputs the benches
-generate or the tree holds, each
-held by `cargo xtask bench-check --machine` to the band its machine's entry in
-`baseline.json` records, from a local `cargo bench -p tinker-pdf` on that
-machine. MS-02's paired run, MS-05's probe, MS-09's thread group, MS-10's wasm
-ratio and every P row's floor are built on this set, and each later capability
-row adds its operation
-to it in the commit that adds the capability.
+In this design, `cargo bench` times every operation of tier P's target table
+that the tree can run, and the row's own, in twelve groups of one file each,
+MS-09's `threads` among them, over inputs the benches generate or the tree
+holds. `baseline.json` lists the operations, and each is held by `cargo xtask
+bench-check --machine` to the band its machine's entry there records, from a
+local `cargo bench -p tinker-pdf` on that machine. MS-02's paired run, MS-05's
+probe, MS-09's thread group, MS-10's wasm ratio and every P row's floor are
+built on this set, and each later capability row adds its operation to it in
+the commit that adds the capability.
 
 ### Scope
 
@@ -1409,6 +1408,8 @@ as they take the set's.
 | `encode/deflate photo-like data` | bytes · 6 528 600 | `photo_like()`, the same | 28 → 40 MB/s (233 → 163); 1.4×; size likewise | in | built |
 | `encode/deflate page-like data, fast level` | bytes · 6 528 600 | `page_like()`, `deflate_at` at `DeflateLevel::Fast` (`deflate.rs:1297`); the planning baseline runs `deflate` in its place | ≥ 300 MB/s; 7.5×, paired with the baseline's deflate, at floor 1 until P-04.6 | untimed | built |
 | `encode/deflate photo-like data, fast level` | bytes · 6 528 600 | `photo_like()`, the same | ≥ 150 MB/s; 5.27×, paired likewise, at floor 1 until P-04.6 | untimed | built |
+| `encode/reversible JPEG 2000 of the 310x438 photo` | pixels · 310×438 | `photo(310, 438, 0)`, `jpx_encode` by the 5/3 behind the RCT, at the encoder's defaults otherwise; held before it is timed to decode to the photo; the planning baseline, which writes no JPEG 2000, decodes `data/reversible-310x438.jp2`, the same picture without loss, in its place | not in tier P's table; floor 1, against the planning baseline's decode of the same picture; a target is the owner's (H-77) | untimed | built |
+| `encode/irreversible JPEG 2000 of the 310x438 photo` | pixels · 310×438 | the same photo by the 9/7 behind the ICT, in derived steps, 256 over the range of each sub-band of the highest resolution and twice as many at each resolution below; held before it is timed to decode at a peak signal-to-noise ratio of 40 dB or more, and not to the photo itself; the planning baseline runs the same decode in its place | the same | untimed | built |
 | `encode/write a page's images as files` | pages · 1 | `kinds_of_image_page()`, `Page::image_files`: each image decoded for the list, then the JPEG, the fax in a TIFF and the JBIG2 segments passed through and the 16-bit RGB samples written as a PNG with their soft mask as its alpha (FT-29.10, [image files](image-files.md)); held before it is timed to a file of each kind that carries all its image says; the planning baseline, which writes no image file, lists the page's images with their samples in its place | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 
 The fast level's two operations take one call on the ratio level's inputs.
@@ -1416,6 +1417,13 @@ No run has timed them or the image files' operation (FT-29.10), whose images
 are sized by their pixels, so the named machine's entry names the three
 unmeasured, and their window is *untimed*: MS-04.10's fifteen runs size them
 as they size the set.
+
+The two JPEG 2000 encodes (ED-26.14a, `docs/design/jpx-encoder.md`) write one
+picture by the encoder's two paths. A decode is the nearest work the planning
+baseline has: the same picture's coefficients through the same coding passes
+and wavelet the other way. No run has timed them, so the named machine's
+entry names both unmeasured and their window is *untimed*: ED-26.14b takes
+their figures in the timing phase.
 
 **decode** — each through its `tinker-pdf-filters` entry point
 (`crates/tinker-pdf-filters/src/lib.rs:70-93`, `:721`, `:738`).
@@ -1665,15 +1673,17 @@ committed.
 
 #### Fixtures the tree cannot write
 
-The tree writes baseline JPEG, G4, JBIG2 generic regions, PNG and deflate. It
-writes no progressive JPEG
-(`crates/tinker-pdf-filters/src/jpeg/encode.rs:12-16`), no JPEG 2000 image
-(`crates/tinker-pdf-filters/src/jpx/tests/writer.rs` writes test headers) and
-no LZW that compresses, and it commits no face covering Devanagari. The two
-image kinds come as ruling 13 admits a third party's bytes: a picture this
-repository authored, turned into bytes once by an outside program, committed
-with its provenance and read like any fixture — no test runs the program, and
-every check on the result is first-party. It is the device
+The tree writes baseline JPEG, G4, JBIG2 generic regions, JPEG 2000, PNG and
+deflate. It writes no progressive JPEG
+(`crates/tinker-pdf-filters/src/jpeg/encode.rs:12-16`) and no LZW that
+compresses, and it commits no face covering Devanagari. Nor can it write
+another encoder's JPEG 2000, which is what the decodes are timed on: its own
+([design](jpx-encoder.md)) would move their figures whenever it changed, and
+would show the decoder one encoder's choices. The two image kinds come as
+ruling 13 admits a third party's bytes: a picture this repository authored,
+turned into bytes once by an outside program, committed with its provenance
+and read like any fixture — no test runs the program, and every check on the
+result is first-party. It is the device
 `crates/tinker-pdf-filters/tests/images/README.md` already uses.
 
 - **The progressive JPEG** is `baseline_jpeg_part(2)`'s coefficients
@@ -1829,28 +1839,12 @@ sampling, which criterion sets only on a group and which has no command-line
 flag, is the one setting each group makes itself.
 
 Sized into the window, every operation measures for about 4.7 s under this
-sampling, so the set's 189 measure for about fourteen and three-quarter
-minutes before anything is built, group after group in one local
-`cargo bench -p tinker-pdf`.
-Every
-relation tier P draws between two operations has both in one group — the
-analysis group carries its own text for that reason — so one bench binary
-measures both, in one process on one host (MS-10.1's note).
-
-| Group | Operations | Measurement |
-| --- | ---: | ---: |
-| render | 50 | 3.9 min |
-| layout | 41 | 3.2 min |
-| write | 22 | 1.7 min |
-| text | 20 | 1.6 min |
-| decode | 16 | 1.3 min |
-| analysis | 10 | 0.8 min |
-| open | 8 | 0.6 min |
-| fonts | 8 | 0.6 min |
-| encode | 6 | 0.5 min |
-| threads | 4 | 0.3 min |
-| sign | 3 | 0.2 min |
-| calibration | 1 | 0.1 min |
+sampling, so a group measures for that times the operations `baseline.json`
+lists in it, before anything is built, and one local
+`cargo bench -p tinker-pdf` takes the groups one after another. Every relation
+tier P draws between two operations has both in one group — the analysis group
+carries its own text for that reason — so one bench binary measures both, in
+one process on one host (MS-10.1's note).
 
 A run builds each group's bench in release, as `cargo bench` does, and builds
 `tpdf` in release first for the six groups with CLI operations. MS-02's
@@ -1942,7 +1936,7 @@ to.
 | A cache a later row adds turns a cold operation warm | An iteration opens its document from bytes; only an operation whose name says so starts from prebuilt state |
 | Two engines generating one input write different bytes, so a pair times two inputs | MS-02's paired run routes every input through the directory `TINKER_BENCH_FIXTURES` names, written by the head first |
 | An input an engine encoder writes moves when the encoder changes (P-04.7's deflate, the JPEG encoder) | The row that changes the encoder names the operations it moved in its commit; the two inputs the level-6 counts describe are formulas pinned by length and digest, so they never move |
-| A run of the set takes too long to make as a change's proof | Every operation sized into 20–300 ms, so the set measures for about eleven and a half minutes before a build |
+| A run of the set takes too long to make as a change's proof | Every operation sized into 20–300 ms, so an operation measures for about 4.7 s, and a group is run alone with `cargo bench -p tinker-pdf --bench <group>` |
 | Tier P's figures are the planning machine's, so the budget and the window's list are predictions | The set is sized from the hosted runner's own figures, and MS-04.10's fifteen runs hold every operation inside on every run before any figure is committed |
 | A repetition count and its committed `per_iteration` drift apart | Criterion records the list's figure, and the harness holds each operation's own declaration to it whenever the operation is defined |
 | A CLI operation times a failed child, or a stale `tpdf` | The exit status is checked on every call and a failure panics the bench; `tpdf` is resolved beside the bench binary and built from the same checkout in the same run |

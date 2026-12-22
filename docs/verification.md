@@ -1346,6 +1346,17 @@ holds it at 30 % of `the quarter-size JPEG page at 300 dpi`, the first
 render. The planning baseline keeps nothing past a render, so its arm
 decodes everything again.
 
+The encode group's two JPEG 2000 operations write one generated 310 × 438 RGB
+picture by the encoder's two paths ([design](design/jpx-encoder.md)): by the
+5/3 without loss, and by the 9/7 in steps of about one sample value. Each is
+held before its runs to what it wrote, decoded back: the first to the picture
+itself, the second to a peak signal-to-noise ratio of 40 dB or more. The
+planning baseline writes no JPEG 2000, so its arm of both decodes the
+committed lossless codestream of the same picture (`benches/data/README.md`),
+and a floor of 1 against that decode is their only gate: tier P sets them no
+target. No run has timed them, so the named machine's entry names both
+unmeasured.
+
 **An operation is defined when criterion first runs it.** The harness runs an
 operation's definition — what it builds and checks, its routine — the first
 time criterion calls the routine, outside the time criterion takes, and keeps

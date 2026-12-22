@@ -569,6 +569,10 @@
         { "name": "deflate photo-like data, fast level", "unit": "bytes",
           "per_iteration": 6528600, "calls": 1,
           "gate": { "floor": 1, "paired_with": "deflate photo-like data" } },
+        { "name": "reversible JPEG 2000 of the 310x438 photo", "unit": "pixels",
+          "per_iteration": 135780, "calls": 1, "gate": { "floor": 1 } },
+        { "name": "irreversible JPEG 2000 of the 310x438 photo", "unit": "pixels",
+          "per_iteration": 135780, "calls": 1, "gate": { "floor": 1 } },
         { "name": "write a page's images as files", "unit": "pages",
           "per_iteration": 1, "calls": 1, "gate": { "floor": 1 } }
       ]
@@ -955,6 +959,8 @@
         "encode/deflate photo-like data",
         "encode/deflate page-like data, fast level",
         "encode/deflate photo-like data, fast level",
+        "encode/reversible JPEG 2000 of the 310x438 photo",
+        "encode/irreversible JPEG 2000 of the 310x438 photo",
         "encode/write a page's images as files",
         "decode/inflate page-like data",
         "decode/inflate near-incompressible data",

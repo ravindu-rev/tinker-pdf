@@ -15,7 +15,7 @@ use support::{inputs, Group, Per};
 use tinker_pdf::{Bitmap, Document, Page, RenderOptions};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::{ImageFile, ImageFileKind, ImageFileRefusal};
-use tinker_pdf_filters::{inflate_raw, png_decode, Limits};
+use tinker_pdf_filters::{inflate_raw, jpx_decode, png_decode, Limits};
 
 /// The first page of `bytes` at 150 dpi.
 fn at_150(bytes: Vec<u8>) -> Bitmap {
@@ -36,6 +36,11 @@ fn png_round_trip(bitmap: &Bitmap) -> Vec<u8> {
         "the PNG is the bitmap's size"
     );
     png
+}
+
+/// The pixels of an image of `size`.
+fn area((width, height): (u32, u32)) -> Per {
+    Per::Pixels(u64::from(width) * u64::from(height))
 }
 
 /// `data` deflated by `code`, inflated back to itself.
@@ -117,6 +122,97 @@ fn holds_the_files(page: &Page) {
     assert_eq!(files_of(page), 4, "the page's images");
 }
 
+/// What the two JPEG 2000 operations read, at `size`: the samples of
+/// `photo(310, 438, 0)`, the picture the decode group's lossless codestream
+/// holds.
+#[cfg(not(tinker_planning_baseline))]
+fn jpeg_2000_input((width, height): (u32, u32)) -> Vec<u8> {
+    inputs::store().bytes("photo-310x438.rgb", || inputs::photo(width, height, 0))
+}
+
+/// The planning baseline reads that codestream itself.
+#[cfg(tinker_planning_baseline)]
+fn jpeg_2000_input(_size: (u32, u32)) -> Vec<u8> {
+    let name = "reversible-310x438.jp2";
+    inputs::store().bytes(name, || inputs::committed_data(name))
+}
+
+/// `photo`'s RGB as a JPEG 2000 codestream behind a component transform, at
+/// the encoder's defaults otherwise: by the 5/3 without loss, or by the 9/7 in
+/// 256 steps over the range of each sub-band of the highest resolution, one a
+/// sample value, and in twice as many at each resolution below it.
+#[cfg(not(tinker_planning_baseline))]
+fn jpeg_2000(photo: &[u8], (width, height): (u32, u32), reversible: bool) -> Vec<u8> {
+    use tinker_pdf_filters::{
+        jpx_encode, JpxCoding, JpxColour, JpxOptions, JpxSource, JpxStep, JpxSteps,
+    };
+    let source = JpxSource {
+        width,
+        height,
+        components: 3,
+        precision: 8,
+        signed: false,
+        colour: JpxColour::Srgb,
+        stride: 3 * width as usize,
+        data: photo,
+    };
+    let options = JpxOptions {
+        component_transform: true,
+        ..JpxOptions::default()
+    };
+    // An exponent is how many times a sub-band's range is halved, and (E-5)
+    // takes one from the lowest sub-band's at each resolution above the first.
+    let lowest = JpxStep {
+        exponent: source.precision + options.levels - 1,
+        mantissa: 0,
+    };
+    let coding = if reversible {
+        JpxCoding::Reversible
+    } else {
+        JpxCoding::Irreversible(JpxSteps::Derived(lowest))
+    };
+    jpx_encode(&source, &JpxOptions { coding, ..options }).expect("the photo encodes")
+}
+
+/// The planning baseline writes no JPEG 2000: its arm of both operations
+/// decodes the codestream it is handed, which is the same picture's
+/// coefficients through the same coding passes the other way.
+#[cfg(tinker_planning_baseline)]
+fn jpeg_2000(codestream: &[u8], _size: (u32, u32), _reversible: bool) -> Vec<u8> {
+    jpx_decode(codestream, &Limits::new(1 << 28), &mut Vec::new())
+        .expect("the codestream decodes")
+        .samples
+}
+
+/// `photo` written and decoded back: to itself where `reversible`, and
+/// otherwise at a peak signal-to-noise ratio of 40 dB or more, though not to
+/// itself.
+#[cfg(not(tinker_planning_baseline))]
+fn jpeg_2000_round_trip(photo: &[u8], size: (u32, u32), reversible: bool) {
+    let written = jpeg_2000(photo, size, reversible);
+    let mut warnings = Vec::new();
+    let image = jpx_decode(&written, &Limits::new(1 << 28), &mut warnings).expect("it decodes");
+    assert!(warnings.is_empty(), "{warnings:?}");
+    assert_eq!((image.width, image.height), size);
+    assert_eq!(image.samples.len(), photo.len());
+    let squares = image.samples.iter().zip(photo);
+    let error: u64 = squares.map(|(a, b)| u64::from(a.abs_diff(*b)).pow(2)).sum();
+    if reversible {
+        assert_eq!(error, 0, "the reversible codestream is the photo");
+    } else {
+        // 40 dB is a mean squared error of a ten-thousandth of 255 squared.
+        let most = 255 * 255 * photo.len() as u64 / 10_000;
+        assert!(
+            (1..=most).contains(&error),
+            "a squared error of {error}, of {most} at 40 dB"
+        );
+    }
+}
+
+/// The codestream the planning baseline decodes is one the decode group checks.
+#[cfg(tinker_planning_baseline)]
+fn jpeg_2000_round_trip(_codestream: &[u8], _size: (u32, u32), _reversible: bool) {}
+
 fn encode(c: &mut Criterion) {
     // A render's bitmap, which crosses a paired run as its pixels.
     let text = LazyCell::new(|| {
@@ -147,6 +243,9 @@ fn encode(c: &mut Criterion) {
         deflate_round_trip(&photo_like, deflate_ratio);
         photo_like
     });
+
+    let picture_size = inputs::scan_part(8);
+    let picture = LazyCell::new(|| jpeg_2000_input(picture_size));
 
     let mut group = Group::new(c, "encode");
 
@@ -181,6 +280,16 @@ fn encode(c: &mut Criterion) {
         deflate_round_trip(&photo_like, deflate_fast);
         op.per(Per::Bytes(photo_like.len() as u64));
         op.iter(|| black_box(deflate_fast(&photo_like)));
+    });
+    group.operation("reversible JPEG 2000 of the 310x438 photo", |op| {
+        jpeg_2000_round_trip(&picture, picture_size, true);
+        op.per(area(picture_size));
+        op.iter(|| black_box(jpeg_2000(&picture, picture_size, true)));
+    });
+    group.operation("irreversible JPEG 2000 of the 310x438 photo", |op| {
+        jpeg_2000_round_trip(&picture, picture_size, false);
+        op.per(area(picture_size));
+        op.iter(|| black_box(jpeg_2000(&picture, picture_size, false)));
     });
 
     // FT-29.10: a page's images handed back as files, each decoded for the
