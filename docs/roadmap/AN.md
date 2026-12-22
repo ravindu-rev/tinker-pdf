@@ -158,7 +158,7 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-11b.6 | build | A 3D annotation's view drawn into its rectangle when the page renders, and a determinism fingerprint of one. | `crates/tinker-pdf/src/three_d.rs`, `crates/tinker-pdf/tests/three_d.rs`, `crates/tinker-pdf/tests/determinism.rs` | `views_draw_into_the_page`: the page's pixels in the rectangle equal the scene's render; the fingerprint holds on every K-07 target. | AN-11a.5a, AN-11b.4, AN-11b.5, K-07 |
+| AN-11b.6b | build | A 3D annotation's view drawn into its rectangle when the page renders, and a determinism fingerprint of one. | `crates/tinker-pdf/src/three_d.rs`, `crates/tinker-pdf/tests/three_d.rs`, `crates/tinker-pdf/tests/determinism.rs` | `views_draw_into_the_page`: the page's pixels in the rectangle equal the scene's render; the fingerprint holds on every K-07 target. | AN-11a.5a, AN-11b.4, AN-11b.5, AN-11b.6a, K-07 |
 
 ## AN-11c — The 3D scripting API
 

@@ -941,7 +941,8 @@ fn geometry(kind: u32, fields: &mut Fields<'_>) -> Result<(Name, Geometry), Refu
                 layers: list(fields, Fields::u32)?,
                 original: fields.u32()?,
             })
-        })?,
+        })?
+        .into(),
         ..Geometry::default()
     };
     geometry.resolutions = match shape {

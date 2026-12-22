@@ -418,9 +418,10 @@ fn a_colour_takes_a_sample_for_each_thing_it_is_made_of() {
             let name = format!("lamp {lamp}");
             blocks.extend(Light::new(&name, 2, moved([0.0, 0.0, 9.0])).blocks());
         }
-        let mut budget = Budget::new();
-        let drawn = parsed(&blocks).draw(&shot, &mut budget).expect("draws");
-        assert_eq!(drawn.bare, []);
+        // With none of what a pixel has for nothing.
+        let mut budget = Budget::new().free(0);
+        let staged = parsed(&blocks).stage(&shot, &mut budget);
+        assert_eq!(staged.expect("draws").bare, []);
         Budget::new().samples() - budget.samples()
     };
     let one = taken(&["paint"], 0, 1, true);

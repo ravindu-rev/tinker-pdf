@@ -1,11 +1,12 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
-//! *Amended, 3D artwork drawn (AN-11b.2).* **One more row,
-//! `MAX_DRAWN_SAMPLES`**, what one picture of a scene may take, in samples:
-//! the size of a scene does not bound how often its faces go over the pixels of
-//! a picture. Past the cap the picture is refused by name. The firing test
-//! lowers the budget to one sample fewer than a picture takes; the `fixtures` is
-//! the picture of the crate's tests that takes the most.
+//! *Amended, 3D artwork drawn (AN-11b.2, AN-11b.6a).* **One more row,
+//! `MAX_DRAWN_SAMPLES`**, what one picture of a scene may take, in samples and
+//! past the 512 that are free for each of its pixels: the size of a scene does
+//! not bound how often its faces go over the pixels of a picture. Past the cap
+//! the picture is refused by name. The firing test lowers the budget to one
+//! sample fewer than a picture takes; the `fixtures` is the picture of the
+//! crate's tests that takes the most.
 //!
 //! *Amended, 3D artwork (AN-11a.2, AN-11a.3).* **Three more rows.** `MAX_INSTANCES` is
 //! the places a scene's nodes are listed at: a node stands once for each way to
@@ -921,6 +922,7 @@ const TEXT_MODEL_TESTS: &str = include_str!("text_model.rs");
 /// the scene's tests, the reader's and the pictures'.
 const THREE_D_SCENE: &str = include_str!("../../tinker-pdf-3d/src/scene.rs");
 const THREE_D_BUDGET: &str = include_str!("../../tinker-pdf-3d/src/budget.rs");
+const THREE_D_WINDOW: &str = include_str!("../../tinker-pdf-3d/src/raster/window.rs");
 const THREE_D_TESTS: &str = include_str!("../../tinker-pdf-3d/src/u3d/tests.rs");
 const THREE_D_MESH_TESTS: &str = include_str!("../../tinker-pdf-3d/src/clod/tests.rs");
 const THREE_D_PICTURE_TESTS: &str = include_str!("../../tinker-pdf-3d/src/raster/tests.rs");
@@ -3734,13 +3736,13 @@ fn ledger() -> Vec<Bound> {
             name: "MAX_DRAWN_SAMPLES",
             cap: u128::from(MAX_DRAWN_SAMPLES),
             published: "4 294 967 296",
-            fixtures: 487_258,
+            fixtures: 50_625_318,
             comic: 0,
             document: 0,
             book: 0,
-            reachable: 1 << 45,
-            reachable_because: "a picture of 2^25 pixels, sixteen samples each, all of which each \
-                                of 2^16 triangles goes over",
+            reachable: 1 << 58,
+            reachable_because: "a picture 2^19 pixels wide and high, sixteen samples each, all of \
+                                which each of 2^16 triangles goes over",
             declared_in: THREE_D_BUDGET,
             fires_in: ("a_picture_stops_at_its_ceilings", THREE_D_PICTURE_TESTS),
         },
@@ -6006,13 +6008,27 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                     Value(1 << 24),
                     1,
                     1,
-                    "a picture, its samples and the meshes in it, under the target's own budget \
-                     for one",
+                    "a picture and the meshes in it, under the target's own budget for one",
+                ),
+                buffer(
+                    Value(1 << 24),
+                    1,
+                    1,
+                    "the same meshes, of which the picture's windows are drawn",
+                ),
+                buffer(
+                    Value(1 << 18),
+                    // A layer's room, that of the list it is moved from as that
+                    // grows, and the samples of a window, whatever its size.
+                    3 * 80,
+                    1,
+                    "what a window holds as it is drawn, which is none of the budget's",
                 ),
             ],
             vec![
                 (FUZZ_U3D, "Budget::of(1 << 26, 1 << 24)"),
                 (FUZZ_U3D, "Budget::of(1 << 24, 1 << 22).drawing(1 << 22)"),
+                (THREE_D_WINDOW, "const LAYERS: usize = 1 << 18;"),
             ],
         ),
         written(

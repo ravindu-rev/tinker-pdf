@@ -1035,6 +1035,13 @@ JPEG and TIFF decoders, by what they are and not by what the artwork calls them
 since an image of it is in another file, breaks off or is in no format that is
 read, is left off the surface, and `Picture::bare` names it with the reason.
 
+`Scene::stage(&shot, &mut Budget::new())` makes the same picture ready and draws
+none of it, and `Staged::draw` draws any window of that, from as many threads as
+there are: a window is the picture's own pixels, byte for byte
+(`a_pixel_is_the_same_in_whatever_window_it_is_drawn`), and a picture may be up to
+524 288 pixels wide and high. One that takes more than a `Budget` allows is refused
+when it is made ready, whichever window is then asked for.
+
 `Shot::sections` cuts the scene open by planes, each a `Section` through a place
 with the turns of a cross-section dictionary (`a_cut_cube_shows_its_inside`), with
 the square that shows a plane and the lines it cuts the scene in where they are

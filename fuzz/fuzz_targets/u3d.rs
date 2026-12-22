@@ -20,7 +20,9 @@
 //!   what it lacks is a node or a texture of the scene, and nothing but its
 //!   budget keeps it from being drawn, whatever lights it, whichever view of the
 //!   scene's it is shown in, whatever is made of its nodes, with planes that cut
-//!   it open and without, and whether or not its images can be decoded.
+//!   it open and without, and whether or not its images can be decoded;
+//! - **a picture is one whatever windows it is drawn in**: put together from some
+//!   it has the same pixels, and lacks the same.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -42,7 +44,7 @@ use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_3d::{
     Budget, Content, Geometry, Image, ImageFormat, ImageSource, Instances, LightingScheme, Mesh,
-    Modifier, NodeOverride, Refused, RenderMode, RenderStyle, Scene, Section, Shot,
+    Modifier, NodeOverride, Picture, Refused, RenderMode, RenderStyle, Scene, Section, Shot,
     TextureChannels, View, Viewpoint, MAX_INSTANCES,
 };
 
@@ -116,6 +118,30 @@ fn nodes(scene: &Scene<'_>) -> Vec<NodeOverride> {
     nodes.to_vec()
 }
 
+/// What one picture may take.
+fn of_one() -> Budget {
+    Budget::of(1 << 24, 1 << 22).drawing(1 << 22)
+}
+
+/// Holds a picture to what it is drawn window by window.
+fn in_windows(scene: &Scene<'_>, shot: &Shot, picture: &Picture) {
+    let staged = scene.stage(shot, &mut of_one()).unwrap();
+    assert_eq!((&staged.lost, &staged.bare), (&picture.lost, &picture.bare));
+    let mut crowded = false;
+    for (down, rows) in picture.pixels.chunks(5 * 24).enumerate() {
+        for across in 0..3 {
+            let from = [across * 9, down as u32 * 5];
+            let mut window = [[7; 3]; 9 * 5];
+            crowded |= staged.draw(from, [9, 5], &mut window);
+            for (own, row) in window.chunks(9).zip(rows.chunks(24)) {
+                let row = &row[from[0] as usize..];
+                assert!(own.iter().zip(row).all(|(own, pixel)| own == pixel));
+            }
+        }
+    }
+    assert_eq!(crowded, picture.crowded);
+}
+
 /// Draws the scene from a place in some modes and lights, by turns in perspective
 /// as it is, and without cut open and with its nodes changed.
 fn draws(
@@ -135,8 +161,7 @@ fn draws(
         };
         shot.mode = RenderMode::new(style);
         shot.lighting = lighting;
-        let mut budget = Budget::of(1 << 24, 1 << 22).drawing(1 << 22);
-        match scene.draw(&shot, &mut budget) {
+        match scene.draw(&shot, &mut of_one()) {
             Ok(picture) => {
                 assert_eq!(picture.size, shot.size);
                 assert_eq!(picture.pixels.len(), 24 * 16);
@@ -147,6 +172,7 @@ fn draws(
                     assert!(scene.textures.find(texture).is_some());
                     assert!(!matches!(why, Refused::TooLarge | Refused::TooLong));
                 }
+                in_windows(scene, &shot, &picture);
             }
             Err(why) => assert!(matches!(why, Refused::TooLarge | Refused::TooLong)),
         }

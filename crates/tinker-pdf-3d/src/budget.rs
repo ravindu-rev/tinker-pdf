@@ -48,20 +48,28 @@ pub const MAX_DECODED_BYTES: u64 = 256 << 20;
 /// The zeros are [`MAX_DECODED_BYTES`]'s, and so are the tests.
 pub const MAX_DECODE_STEPS: u64 = 1 << 28;
 
-/// The most samples that drawing under one [`Budget`] may take: one for each
-/// sample of each pixel that a face or a line is laid on or that is shown, one
-/// for each corner, each face, each part of a model and each place along a line
-/// gone past, one more of these for each section it is held to, one for each
-/// shader, each light and each texture a colour is worked out from, and what
-/// putting the textures together takes.
+/// The most samples that drawing under one [`Budget`] may take past those that
+/// are free: one for each sample of each pixel that a face or a line is laid on or
+/// that is shown, one for each corner, each face, each part of a model and each
+/// place along a line gone past, one more of these for each section it is held to,
+/// one for each shader, each light and each texture a colour is worked out from,
+/// and what putting the textures together takes. What is seen through takes four
+/// times as many for each of its pixels, and as much again where it has to be
+/// counted first.
 ///
-/// What would pass the cap is refused, [`Refused::TooLong`], and with it the
-/// picture.
+/// 512 are free for each pixel of a picture, so that an artwork is drawn as well on
+/// a page seen very near as on the whole of it. They are free where the pixel is,
+/// in one of up to 256 by 256 parts of the picture, and not where others are. Going
+/// over what there is, to find where it lies, is not free.
+///
+/// All of it is worked out before anything is drawn. What would pass the cap is
+/// refused, [`Refused::TooLong`], and with it the picture.
 ///
 /// | | Samples |
 /// | --- | --- |
-/// | The most any fixture in this repository takes: a folded strip with its outlines on 200 pixels by 60 | 487 258 |
-/// | A million triangles that lie three deep on a sheet of A4 at 300 dots an inch | about 560 000 000 |
+/// | The most any fixture in this repository takes: twenty-four sheets one sees through, over 128 pixels by 128 | 50 625 318 |
+/// | A million triangles that lie three deep on a sheet of A4 at 300 dots an inch | about 2 100 000 |
+/// | The same, seen through | about 3 600 000 000 |
 /// | A 200-page comic archive | 0 |
 /// | A dense fixed document | 0 |
 /// | A 300-page reflowable book | 0 |
@@ -70,6 +78,9 @@ pub const MAX_DECODE_STEPS: u64 = 1 << 28;
 /// The zeros are [`MAX_DECODED_BYTES`]'s, and the test that fires it lowers the
 /// budget too.
 pub const MAX_DRAWN_SAMPLES: u64 = 1 << 32;
+
+/// How many samples are free for each pixel of a picture, at the most.
+const FREE_SAMPLES: u64 = 512;
 
 /// What decoding and drawing may still cost.
 ///
@@ -81,6 +92,7 @@ pub struct Budget {
     bytes: u64,
     steps: u64,
     samples: u64,
+    free: u64,
 }
 
 impl Default for Budget {
@@ -102,6 +114,7 @@ impl Budget {
             bytes: bytes.min(MAX_DECODED_BYTES),
             steps: steps.min(MAX_DECODE_STEPS),
             samples: MAX_DRAWN_SAMPLES,
+            free: FREE_SAMPLES,
         }
     }
 
@@ -109,6 +122,14 @@ impl Budget {
     #[must_use]
     pub fn drawing(mut self, samples: u64) -> Budget {
         self.samples = samples.min(MAX_DRAWN_SAMPLES);
+        self
+    }
+
+    /// The same budget with so many samples free for each pixel of a picture, and
+    /// no more than there are without this.
+    #[must_use]
+    pub fn free(mut self, samples: u64) -> Budget {
+        self.free = samples.min(FREE_SAMPLES);
         self
     }
 
@@ -129,6 +150,11 @@ impl Budget {
     /// answer with more.
     pub fn bytes(&self) -> u64 {
         self.bytes
+    }
+
+    /// How many samples are free for each pixel.
+    pub(crate) fn free_each(&self) -> u64 {
+        self.free
     }
 
     /// How many samples are left.

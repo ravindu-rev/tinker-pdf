@@ -9,8 +9,8 @@
 /// How many parts of a pixel there are across and down.
 pub(super) const PARTS: i64 = 256;
 /// How far a pixel's first sample is from its corner, and from the next.
-const FIRST: i64 = PARTS / 8;
-const NEXT: i64 = PARTS / 4;
+pub(super) const FIRST: i64 = PARTS / 8;
+pub(super) const NEXT: i64 = PARTS / 4;
 /// How many samples a pixel has in a row, and in all.
 pub(super) const ACROSS: usize = 4;
 pub(super) const SAMPLES: usize = ACROSS * ACROSS;
@@ -22,6 +22,95 @@ pub(super) const SAMPLES: usize = ACROSS * ACROSS;
 /// that twice an area is under 2^60 and none of what follows leaves sixty-four
 /// bits.
 pub(super) const REACH: f64 = 1_048_576.0;
+
+/// Some pixels: the columns and the rows from the first of each up to the second.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Extent {
+    pub(super) columns: [i32; 2],
+    pub(super) rows: [i32; 2],
+}
+
+impl Extent {
+    /// The pixels some places are in, and those that come so near one of them:
+    /// all in parts of a pixel.
+    pub(super) fn around<const N: usize>(places: [[i32; 2]; N], by: i64) -> Extent {
+        let [columns, rows] = [0, 1].map(|axis: usize| {
+            let along = places.map(|place| i64::from(place[axis]));
+            let least = along.iter().copied().min().unwrap_or(0) - by;
+            let most = along.iter().copied().max().unwrap_or(0) + by;
+            [least.div_euclid(PARTS), most.div_euclid(PARTS) + 1].map(|pixel| pixel as i32)
+        });
+        Extent { columns, rows }
+    }
+
+    /// These and so many more on every side.
+    pub(super) fn grown(&self, by: i64) -> Extent {
+        let grown = |[first, last]: [i32; 2]| [first - by as i32, last + by as i32];
+        Extent {
+            columns: grown(self.columns),
+            rows: grown(self.rows),
+        }
+    }
+
+    /// The pixels that are in another too.
+    pub(super) fn within(&self, other: &Extent) -> Extent {
+        let common = |one: [i32; 2], other: [i32; 2]| {
+            let first = one[0].max(other[0]);
+            [first, one[1].min(other[1]).max(first)]
+        };
+        Extent {
+            columns: common(self.columns, other.columns),
+            rows: common(self.rows, other.rows),
+        }
+    }
+
+    /// The fewest that have all of these and all of another.
+    pub(super) fn with(&self, other: &Extent) -> Extent {
+        let both = |one: [i32; 2], other: [i32; 2]| [one[0].min(other[0]), one[1].max(other[1])];
+        Extent {
+            columns: both(self.columns, other.columns),
+            rows: both(self.rows, other.rows),
+        }
+    }
+
+    /// Whether any pixel is in both.
+    pub(super) fn meets(&self, other: &Extent) -> bool {
+        let meet = |one: [i32; 2], other: [i32; 2]| one[0] < other[1] && other[0] < one[1];
+        meet(self.columns, other.columns) && meet(self.rows, other.rows)
+    }
+
+    /// How many columns and how many rows there are.
+    pub(super) fn sides(&self) -> [u64; 2] {
+        [self.columns, self.rows].map(|[first, last]| i64::from(last - first).max(0) as u64)
+    }
+
+    pub(super) fn pixels(&self) -> u64 {
+        let [wide, high] = self.sides();
+        wide * high
+    }
+
+    /// Where a pixel is among them, row by row from the first.
+    pub(super) fn place(&self, column: i64, row: i64) -> Option<usize> {
+        let [columns, rows] = [self.columns, self.rows].map(|ends| ends.map(i64::from));
+        let inside = column >= columns[0] && column < columns[1] && row >= rows[0] && row < rows[1];
+        inside.then(|| ((row - rows[0]) * (columns[1] - columns[0]) + column - columns[0]) as usize)
+    }
+
+    /// The halves of them, divided across the longer side.
+    pub(super) fn halves(&self) -> [Extent; 2] {
+        let [wide, high] = self.sides();
+        let middle = |[first, last]: [i32; 2]| first + (last - first) / 2;
+        let (mut one, mut other) = (*self, *self);
+        if wide > high {
+            one.columns[1] = middle(self.columns);
+            other.columns[0] = one.columns[1];
+        } else {
+            one.rows[1] = middle(self.rows);
+            other.rows[0] = one.rows[1];
+        }
+        [one, other]
+    }
+}
 
 /// A corner on the picture.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -83,11 +172,19 @@ impl Triangle {
         (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
     }
 
-    /// The first and the last row of pixels it can have a sample in.
-    pub(super) fn rows(&self) -> [i64; 2] {
-        let downs = self.spots.map(|spot| i64::from(spot.at[1]));
-        let [a, b, c] = downs;
-        [a.min(b).min(c), a.max(b).max(c)].map(|down| down.div_euclid(PARTS))
+    /// The pixels it can have a sample in.
+    pub(super) fn extent(&self) -> Extent {
+        Extent::around(self.spots.map(|spot| spot.at), 0)
+    }
+
+    /// How many pixels it has of those from its first row and column to its last,
+    /// or more: no more than there are of them within an extent, nor than its
+    /// area comes to with a pixel more all round.
+    pub(super) fn pixels(&self, within: &Extent) -> u64 {
+        let own = self.extent().within(within);
+        let [wide, high] = own.sides();
+        let whole = self.area().unsigned_abs() / (2 * PARTS * PARTS) as u64;
+        (wide * high).min(whole + 2 * (wide + high) + 4)
     }
 
     pub(super) fn edges(&self) -> Edges {
@@ -144,7 +241,7 @@ pub(super) struct Covered {
 }
 
 /// Where a pixel's sample is among them, in a row and down.
-fn place(sample: usize) -> [i64; 2] {
+pub(super) fn place(sample: usize) -> [i64; 2] {
     [(sample % ACROSS) as i64, (sample / ACROSS) as i64]
 }
 
@@ -158,24 +255,12 @@ impl Edges {
     /// The pixels of a row that may have a sample of it: none before the first
     /// or from the second on, of those from `columns[0]` up to `columns[1]`.
     pub(super) fn span(&self, row: i64, columns: [i64; 2]) -> [i64; 2] {
-        // From a pixel's first sample to its last.
-        self.pixels(row, columns, [FIRST, FIRST + (ACROSS as i64 - 1) * NEXT])
-    }
-
-    /// The pixels of a row that may have any place of it.
-    pub(super) fn reach(&self, row: i64, columns: [i64; 2]) -> [i64; 2] {
-        self.pixels(row, columns, [0, PARTS])
-    }
-
-    /// The pixels of a row that may have a place of it, of the places from the
-    /// one so many parts from their upper left corner, both ways, to the other.
-    fn pixels(&self, row: i64, columns: [i64; 2], [first, last]: [i64; 2]) -> [i64; 2] {
         let [mut from, mut to] = columns;
         for corner in 0..3 {
             let (across, down) = (self.across[corner], self.down[corner]);
-            let at_nought = across * first + down * (row * PARTS + first) + self.offset[corner];
-            // At the one that is farthest inside the edge.
-            let most = at_nought + (across.max(0) + down.max(0)) * (last - first);
+            let at_nought = across * FIRST + down * (row * PARTS + FIRST) + self.offset[corner];
+            // At the pixel's sample that is farthest inside the edge.
+            let most = at_nought + (across.max(0) + down.max(0)) * NEXT * (ACROSS as i64 - 1);
             // It has to be nought or more, and grows by this from a pixel to the
             // next.
             let wanted = -most;
@@ -232,24 +317,25 @@ impl Edges {
         part(0) + part(1) + part(2)
     }
 
-    /// How near it is at a place, in parts of a pixel, where that is in it or on
-    /// an edge of it.
-    pub(super) fn at(&self, place: [i32; 2]) -> Option<f64> {
-        let shares = self.shares(place);
-        if shares.iter().any(|share| *share < 0) {
-            return None;
-        }
-        let part = |corner: usize| shares[corner] as f64 * self.nears[corner];
-        Some(part(0) + part(1) + part(2))
+    /// How near the plane it lies in is at a place, in parts of a pixel.
+    pub(super) fn at(&self, place: [i32; 2]) -> f64 {
+        let [x, y] = place.map(i64::from);
+        let part = |corner: usize| {
+            let share = self.across[corner] * x + self.down[corner] * y + self.offset[corner];
+            share as f64 * self.nears[corner]
+        };
+        part(0) + part(1) + part(2)
     }
 
-    /// The shares of the three corners at a place, as they are on the picture and
-    /// up to a factor.
-    pub(super) fn shares(&self, place: [i32; 2]) -> [i64; 3] {
-        let [x, y] = place.map(i64::from);
-        [0, 1, 2].map(|corner: usize| {
-            self.across[corner] * x + self.down[corner] * y + self.offset[corner]
-        })
+    /// How near it is at the first of the samples of a pixel, and how much nearer
+    /// at the next in a row and at the next one down.
+    pub(super) fn plane(&self, covered: &Covered) -> [f64; 3] {
+        let part = |shares: &[i64; 3]| {
+            let part = |corner: usize| shares[corner] as f64 * self.nears[corner];
+            part(0) + part(1) + part(2)
+        };
+        let step = |steps: &[i64; 3]| part(&steps.map(|step| step * NEXT));
+        [part(&covered.first), step(&self.across), step(&self.down)]
     }
 
     /// The shares of the three corners a pixel to the right of a place that has

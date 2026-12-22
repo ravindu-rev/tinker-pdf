@@ -2,47 +2,51 @@
 //!
 //! What a camera sees is brought onto a picture a corner at a time, cut by the
 //! planes nothing beyond is seen of, and laid down as samples, sixteen to a
-//! pixel, each of which keeps what is nearest it. A picture is drawn some rows
-//! at a time, so that the samples cost memory for those and not for all of it.
-//! Which faces, edges and vertices of a model there are to be laid is its render
-//! mode's to say, and is found here before any row is drawn.
+//! pixel, each of which keeps what is nearest it. Which faces, edges and vertices
+//! of a model there are to be laid is its render mode's to say, and is found here
+//! before any pixel is drawn. The picture is then drawn a window at a time, any
+//! window by itself, so that the samples cost memory for that and not for all of
+//! it.
 //!
 //! All of it is in doubles, by the operations IEEE 754 defines to the bit, but
 //! for which samples a triangle has, which is in whole numbers. So a picture is
 //! the same wherever it is drawn.
 
 use std::collections::BTreeMap;
+use std::fmt;
 use std::sync::Arc;
 
 use tinker_pdf_math::{cos, to_radians};
 
 use crate::budget::Budget;
 use crate::clod::Mesh;
-use crate::facet::{cofactors, from_to, Eye, Facet};
+use crate::facet::{cofactors, from_to};
 use crate::lighting::{LightingScheme, Setting};
 use crate::mode::{Edges, Ink, Plan, RenderMode, RenderStyle};
 use crate::pose::{stances, NodeOverride, Stance};
-use crate::scene::{product, Instance, Name, Part, Refused, Scene, Shape, Sides, View};
+use crate::scene::{product, Instance, Name, Refused, Scene, Shape, Sides, View};
 use crate::shown::Placed;
 use crate::surface::{Paints, Shaders, Surface};
 
-mod band;
+mod account;
 mod cover;
 mod cut;
+mod item;
 mod marks;
+mod runs;
 mod section;
 mod stroke;
 #[cfg(test)]
 pub(crate) mod tests;
+mod window;
 
-use band::Band;
-use cover::{Spot, Triangle, PARTS, REACH};
-use cut::{cut, met, settle, Corner, Plane};
-use marks::{edges, elements, places, vertices, Mark, Side};
+use cover::{Extent, Spot, PARTS, REACH};
+use cut::Plane;
+use item::{Item, Seen};
+use marks::{edges, elements, places, vertices, Side};
+use runs::Runs;
 pub use section::Section;
-
-/// How many pixels are drawn at once, but for a row wider than that.
-const BAND: usize = 1 << 17;
+use window::What;
 
 /// The part of the way to the far end of what it sees that a perspective leaves
 /// out before the eye, where no near plane is stated. At the eye itself nothing
@@ -52,7 +56,7 @@ const NEAREST: f64 = 1e-6;
 /// How wide a line is on the plane of the picture, and how many pixels it has at
 /// least and at most.
 const LINE_WIDTH: f64 = 0.75;
-const LINE_PIXELS: [f64; 2] = [1.0, 256.0];
+const LINE_PIXELS: [f64; 2] = [1.0, 64.0];
 
 /// How many degrees short of the angle asked for an edge may fold and still be
 /// an outline: the file's numbers are rounded, and an edge is often folded by
@@ -210,6 +214,74 @@ pub struct Picture {
     ///
     /// [`MAX_INSTANCES`]: crate::MAX_INSTANCES
     pub cut: bool,
+    /// Whether a pixel of it has more faces that one sees through, one behind
+    /// another, than there is room for, and lacks some.
+    pub crowded: bool,
+}
+
+/// A view of a scene made ready, any window of which can be drawn by itself.
+///
+/// It has all that is shown and needs the scene no more, and several threads can
+/// draw from one. What cannot be drawn is refused before there is one, and what
+/// can has the same pixels whichever windows it is drawn in.
+pub struct Staged {
+    size: [u32; 2],
+    ground: [f64; 3],
+    /// What the picture is without, as [`Picture::lost`], [`Picture::bare`] and
+    /// [`Picture::cut`] have it.
+    pub lost: Vec<(Name, Refused)>,
+    pub bare: Vec<(Name, Refused)>,
+    pub cut: bool,
+    bytes: u64,
+    /// Nothing where nothing of the scene is before the camera.
+    contents: Option<Contents>,
+}
+
+impl fmt::Debug for Staged {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let mut out = f.debug_struct("Staged");
+        out.field("size", &self.size).field("bytes", &self.bytes);
+        out.field("lost", &self.lost).field("bare", &self.bare);
+        out.field("cut", &self.cut).finish_non_exhaustive()
+    }
+}
+
+impl Staged {
+    /// How many pixels wide and high the picture is.
+    pub fn size(&self) -> [u32; 2] {
+        self.size
+    }
+
+    /// How many bytes it holds, at the most.
+    pub fn bytes(&self) -> u64 {
+        self.bytes
+    }
+
+    /// Draws a window of the picture into `out`, row by row: so many pixels wide
+    /// and high, from the one so many to the right and down from the first.
+    ///
+    /// Those that are not in the picture have its background, and for those that
+    /// are not in `out` nothing is done. While it draws it holds up to some sixty
+    /// mebibytes that are not the budget's. It answers whether a pixel lacks
+    /// something for that, as [`Picture::crowded`] does.
+    pub fn draw(&self, from: [u32; 2], size: [u32; 2], out: &mut [[u16; 3]]) -> bool {
+        let [wide, high] = size.map(|side| side as usize);
+        let count = wide.saturating_mul(high).min(out.len());
+        let out = &mut out[..count];
+        out.fill(self.ground.map(sixteen));
+        let Some(contents) = &self.contents else {
+            return false;
+        };
+        let ends = |axis: usize| {
+            let last = from[axis].saturating_add(size[axis]);
+            [from[axis], last].map(|end| end.min(self.size[axis]) as i32)
+        };
+        let own = Extent {
+            columns: ends(0),
+            rows: ends(1),
+        };
+        contents.draw(own, from.map(i64::from), wide, out)
+    }
 }
 
 pub(crate) fn dot(a: &[f64; 3], b: &[f64; 3]) -> f64 {
@@ -457,233 +529,9 @@ impl Stage {
     }
 }
 
-/// A position of a mesh, before the camera and on the picture.
-#[derive(Clone, Copy, Debug)]
-struct Seen {
-    at: [f64; 3],
-    /// The planes it lies beyond. It has a spot where there are none.
-    beyond: u64,
-    spot: Spot,
-}
-
-/// A model where it stands, or its box, to be drawn; or what shows a section.
-struct Item<'s> {
-    mesh: Arc<Mesh>,
-    /// What the corners of each of its parts have.
-    parts: &'s [Part],
-    /// Takes a place of the mesh's to the world, and these a normal of it.
-    to_world: [f64; 16],
-    cofactors: [[f64; 3]; 3],
-    /// Which sides of its faces are drawn.
-    sides: Sides,
-    /// How many of the stage's planes it is cut by.
-    planes: usize,
-    /// Its positions.
-    seen: Vec<Seen>,
-    /// The rows of the picture it can be in, without the width of its lines.
-    rows: [i64; 2],
-    /// What draws the faces of each part, or nothing where no part's are.
-    faces: Vec<Option<Surface>>,
-    /// Its lines and its dots, what draws those of each part, and half of how
-    /// wide they are, in parts of a pixel.
-    marks: Vec<Mark>,
-    inks: Vec<Option<Surface>>,
-    half: i64,
-}
-
-/// One of the triangles a face comes down to.
-struct Piece {
-    face: usize,
-    triangle: Triangle,
-    shares: Shares,
-}
-
-/// How much of each corner of a face there is in each corner of a triangle of
-/// it.
-#[derive(Clone, Copy, Debug)]
-enum Shares {
-    /// The triangle is the face, and its corners are these of the face's.
-    Whole([u8; 3]),
-    Cut([[f64; 3]; 3]),
-}
-
-impl Item<'_> {
-    /// Whether it can be in some of these rows, or in so many above or below
-    /// them.
-    fn meets(&self, rows: [i64; 2], round: i64) -> bool {
-        self.rows[0] < rows[1] + round && self.rows[1] > rows[0] - round
-    }
-
-    /// The corners of a face, before the camera.
-    fn corners(&self, face: usize) -> Option<[&Seen; 3]> {
-        let at = |corner: usize| {
-            let corner = self.mesh.corner(face, corner)?;
-            self.seen.get(corner.position as usize)
-        };
-        Some([at(0)?, at(1)?, at(2)?])
-    }
-
-    /// Whether anything is drawn of a face, a line or a point of it.
-    fn draws(&self, element: usize) -> bool {
-        let part = self.mesh.part(element).unwrap_or(0) as usize;
-        let mut inks = [&self.faces, &self.inks].into_iter();
-        inks.any(|of| of.get(part).is_some_and(Option::is_some))
-    }
-
-    /// Where a plane that is so far out of its place meets a face, a line or a
-    /// point of it.
-    fn met(&self, element: usize, plane: &Plane, out: f64) -> Option<[[f64; 3]; 2]> {
-        let mut corners = [[0.0; 3]; 3];
-        let count = self.mesh.corners();
-        for (which, at) in corners.iter_mut().enumerate().take(count) {
-            let corner = self.mesh.corner(element, which)?;
-            let seen = self.seen.get(corner.position as usize)?;
-            if seen.beyond & NOWHERE != 0 {
-                return None;
-            }
-            *at = seen.at;
-        }
-        met(corners.get(..count)?, plane, out)
-    }
-
-    /// Whether the side of a face is drawn that is seen.
-    fn shows(&self, stage: &Stage, face: usize) -> bool {
-        let part = self.mesh.part(face).unwrap_or(0) as usize;
-        let drawn = self.faces.get(part).is_some_and(Option::is_some);
-        let corners = self.corners(face).filter(|_| drawn);
-        let front = corners.and_then(|corners| stage.front(&corners.map(|corner| corner.at)));
-        front.is_some_and(|front| self.sides.shows(front))
-    }
-
-    /// Goes over the triangles it shows of its faces, one face after another.
-    fn pieces(
-        &self,
-        stage: &Stage,
-        mut each: impl FnMut(Piece) -> Result<(), Refused>,
-    ) -> Result<(), Refused> {
-        let (mut left, mut room) = (Vec::new(), Vec::new());
-        for face in 0..self.mesh.len() {
-            let Some(corners) = self.corners(face) else {
-                continue;
-            };
-            let [a, b, c] = corners.map(|corner| corner.beyond);
-            let any = a | b | c;
-            // The planes that have none in common say nothing here.
-            let all = a & b & c & !(1 << LAST_PLANE);
-            if any & NOWHERE != 0 || all != 0 {
-                continue;
-            }
-            let Some(front) = stage.front(&corners.map(|corner| corner.at)) else {
-                continue;
-            };
-            if !self.sides.shows(front) {
-                continue;
-            }
-            if any == 0 {
-                if let Some((triangle, order)) = Triangle::new(corners.map(|corner| corner.spot)) {
-                    each(Piece {
-                        face,
-                        triangle,
-                        shares: Shares::Whole(order),
-                    })?;
-                }
-                continue;
-            }
-            left.clear();
-            left.extend(corners.iter().enumerate().map(|(which, corner)| Corner {
-                at: corner.at,
-                share: std::array::from_fn(|own| if own == which { 1.0 } else { 0.0 }),
-            }));
-            for (which, plane) in stage.planes.iter().enumerate().take(self.planes) {
-                if any >> which.min(LAST_PLANE) & 1 == 1 {
-                    cut(&mut left, plane, &mut room);
-                }
-            }
-            settle(&mut left);
-            let Some((first, rest)) = left.split_first() else {
-                continue;
-            };
-            for pair in rest.windows(2) {
-                let corners = [first, &pair[0], &pair[1]];
-                let Some((triangle, order)) =
-                    Triangle::new(corners.map(|corner| stage.spot(&corner.at)))
-                else {
-                    continue;
-                };
-                each(Piece {
-                    face,
-                    triangle,
-                    shares: Shares::Cut(order.map(|which| corners[usize::from(which)].share)),
-                })?;
-            }
-        }
-        Ok(())
-    }
-
-    /// The ends of a line of it on the picture, and how much of the mark's second
-    /// end there is in each: nought and one, but where the line is cut.
-    fn line(&self, stage: &Stage, mark: &Mark) -> Option<([Spot; 2], [f64; 2])> {
-        let end = |end: u8| {
-            let corner = self.mesh.corner(mark.element as usize, usize::from(end))?;
-            self.seen.get(corner.position as usize)
-        };
-        let ends = [end(mark.ends[0])?, end(mark.ends[1])?];
-        let [from, to] = ends;
-        if (from.beyond | to.beyond) & NOWHERE != 0 {
-            return None;
-        }
-        if from.beyond | to.beyond == 0 {
-            return Some((ends.map(|end| end.spot), [0.0, 1.0]));
-        }
-        let along = stage.within(ends.map(|end| &end.at), self.planes)?;
-        let spot = |share: f64| {
-            let part = |axis: usize| from.at[axis] + (to.at[axis] - from.at[axis]) * share;
-            stage.spot(&[part(0), part(1), part(2)])
-        };
-        Some((along.map(spot), along))
-    }
-
-    /// What draws a line of it.
-    fn ink(&self, mark: &Mark) -> Option<&Surface> {
-        let part = self.mesh.part(mark.element as usize)?;
-        self.inks.get(part as usize)?.as_ref()
-    }
-
-    /// Whether something behind a line of it is seen through that.
-    fn mark_seen_through(&self, mark: &Mark) -> bool {
-        self.ink(mark).is_some_and(Surface::seen_through)
-    }
-
-    /// One of its faces, lines or points as it stands in the world.
-    fn facet(&self, element: usize, eye: &Eye) -> Facet<'_> {
-        let part = self.mesh.part(element);
-        let part = part.and_then(|part| self.parts.get(part as usize));
-        let layers = part.map_or(&[][..], |part| &part.layers);
-        Facet::new(
-            &self.mesh,
-            element,
-            &self.to_world,
-            &self.cofactors,
-            layers,
-            eye,
-        )
-    }
-}
-
-impl Sides {
-    /// Whether a face is drawn that is seen from its front, or from its back.
-    fn shows(self, front: bool) -> bool {
-        match self {
-            Sides::Neither => false,
-            Sides::Front => front,
-            Sides::Back => !front,
-            Sides::Both => true,
-        }
-    }
-}
-
-/// How many pixels wide and high a picture may be.
-const MAX_SIDE: u32 = 1 << 16;
+/// How many pixels wide and high a picture may be: no more than half as many as
+/// there are places for.
+const MAX_SIDE: u32 = 1 << 19;
 
 /// A part of a colour as a pixel has it.
 fn sixteen(part: f64) -> u16 {
@@ -699,57 +547,66 @@ impl Scene<'_> {
     /// left out, and [`Picture::lost`] names it, and [`Picture::bare`] names a
     /// texture that is.
     pub fn draw(&self, shot: &Shot, budget: &mut Budget) -> Result<Picture, Refused> {
-        self.draw_by(shot, BAND, budget)
-    }
-
-    /// [`Scene::draw`], so many pixels at once.
-    fn draw_by(&self, shot: &Shot, band: usize, budget: &mut Budget) -> Result<Picture, Refused> {
         let before = budget.bytes();
-        let drawn = self.drawn(shot, band, budget);
-        let held = drawn
-            .as_ref()
-            .map_or(0, |drawn| size_of_val(&drawn.pixels[..]));
-        budget.settle(before, held as u64);
-        drawn
+        let drawn = budget.one(|budget| self.drawn(shot, budget))?;
+        budget.settle(before, size_of_val(&drawn.pixels[..]) as u64);
+        Ok(drawn)
     }
 
-    fn drawn(&self, shot: &Shot, band: usize, budget: &mut Budget) -> Result<Picture, Refused> {
-        let [width, height] = shot.size;
-        if width.max(height) > MAX_SIDE {
-            return Err(Refused::TooLarge);
-        }
-        let pixels = u64::from(width) * u64::from(height);
+    fn drawn(&self, shot: &Shot, budget: &mut Budget) -> Result<Picture, Refused> {
+        let pixels = pixels(shot.size)?;
         budget.hold(pixels * size_of::<[u16; 3]>() as u64)?;
-        let mut picture = Picture {
+        let staged = self.stage(shot, budget)?;
+        let mut pixels = vec![[0; 3]; pixels as usize];
+        let crowded = staged.draw([0; 2], shot.size, &mut pixels);
+        Ok(Picture {
             size: shot.size,
-            pixels: vec![shot.background.map(sixteen); pixels as usize],
+            pixels,
+            lost: staged.lost,
+            bare: staged.bare,
+            cut: staged.cut,
+            crowded,
+        })
+    }
+
+    /// Makes a view of the scene ready to be drawn, all of it or a part.
+    ///
+    /// Whatever can be refused is refused here, and as [`Scene::draw`] would: the
+    /// budget is for the meshes and the textures, for what is worked out of them,
+    /// and for the time that all of the picture takes. What is held is still taken
+    /// from the budget when this is done.
+    pub fn stage(&self, shot: &Shot, budget: &mut Budget) -> Result<Staged, Refused> {
+        pixels(shot.size)?;
+        let before = budget.bytes();
+        let mut staged = Staged {
+            size: shot.size,
+            ground: shot.background,
             lost: Vec::new(),
             bare: Vec::new(),
             cut: false,
+            bytes: 0,
+            contents: None,
         };
-        let Some(staged) = self.staged(shot, &mut picture, budget)? else {
-            return Ok(picture);
-        };
-
-        let [width, height] = [width, height].map(i64::from);
-        let rows = (band as i64 / width.max(1)).clamp(1, height.max(1));
-        budget.hold(Band::samples((rows * width) as u64))?;
-        let mut band = Band::new(&staged, shot.background, width);
-        let bands = picture.pixels.chunks_mut((rows * width).max(1) as usize);
-        for (top, out) in (0..).step_by(rows as usize).zip(bands) {
-            band.draw([top, (top + rows).min(height)], out, budget)?;
-        }
-        Ok(picture)
+        staged.contents = budget.one(|budget| {
+            let Some(mut contents) = self.staged(shot, &mut staged, budget)? else {
+                return Ok(None);
+            };
+            contents.sort(shot.size, budget)?;
+            Ok(Some(contents))
+        })?;
+        staged.bytes = before - budget.bytes();
+        Ok(staged)
     }
 
     /// The models of the scene as a shot has them, or nothing where nothing of
-    /// it is before the camera. What `picture` lacks of the scene is said there.
+    /// it is before the camera. What the picture lacks of the scene is said in
+    /// `picture`.
     fn staged(
         &self,
         shot: &Shot,
-        picture: &mut Picture,
+        picture: &mut Staged,
         budget: &mut Budget,
-    ) -> Result<Option<Staged<'_>>, Refused> {
+    ) -> Result<Option<Contents>, Refused> {
         let Some(from_world) = shot.viewpoint.world_to_camera() else {
             return Ok(None);
         };
@@ -799,8 +656,8 @@ impl Scene<'_> {
             };
             let to_camera = product(&from_world, &placed.to_world);
             let corners = corners(&bounds.map(|corner| corner.map(f64::from)));
-            let ends = corners.map(|corner| moved(&to_camera, &corner));
-            far_end = ends.iter().fold(far_end, |far, end| far.max(end[2]));
+            let ends = corners.map(|corner| moved(&to_camera, &corner)[2]);
+            far_end = ends.into_iter().fold(far_end, f64::max);
             found.push(Found {
                 mesh: mesh.clone(),
                 placed,
@@ -812,7 +669,6 @@ impl Scene<'_> {
                 passes: of(at),
                 bounds,
                 to_camera,
-                ends,
             });
         }
         let ends = || boxes.iter().flatten().copied();
@@ -820,8 +676,8 @@ impl Scene<'_> {
         squares.retain(|_| wide > 0.0);
         for (section, _) in &squares {
             let ends = section.corners(wide);
-            let ends = ends.map(|corner| moved(&from_world, &corner));
-            far_end = ends.iter().fold(far_end, |far, end| far.max(end[2]));
+            let ends = ends.map(|corner| moved(&from_world, &corner)[2]);
+            far_end = ends.into_iter().fold(far_end, f64::max);
         }
         if far_end <= 0.0 {
             return Ok(None);
@@ -867,11 +723,22 @@ impl Scene<'_> {
             ..
         } = maker;
         picture.bare = std::mem::take(&mut paints.bare);
-        Ok(Some(Staged {
+        let elements = |item: &Item| item.mesh.len().max(item.marks.len());
+        let elements = items.iter().map(elements).max().unwrap_or(0);
+        // A plane cuts a corner off, and leaves one triangle more.
+        if !What::numbers(items.len(), elements, stage.planes.len() + 1) {
+            return Err(Refused::TooLarge);
+        }
+        Ok(Some(Contents {
             stage,
             items,
             setting,
             paints,
+            ground: shot.background,
+            margin: 0,
+            opaque: Runs::default(),
+            through: Runs::default(),
+            lines: Runs::default(),
         }))
     }
 
@@ -897,12 +764,37 @@ impl Scene<'_> {
     }
 }
 
+/// How many pixels a picture so wide and high has, if there may be one.
+fn pixels([width, height]: [u32; 2]) -> Result<u64, Refused> {
+    let fits = width.max(height) <= MAX_SIDE;
+    let pixels = u64::from(width) * u64::from(height);
+    fits.then_some(pixels).ok_or(Refused::TooLarge)
+}
+
 /// What a shot has of a scene, ready to be drawn.
-struct Staged<'s> {
+struct Contents {
     stage: Stage,
-    items: Vec<Item<'s>>,
+    /// In the order they are drawn in.
+    items: Vec<Item>,
     setting: Setting,
     paints: Paints,
+    /// What is behind all of it.
+    ground: [f64; 3],
+    /// How many pixels round a window a line in it may have its middle in, where
+    /// there is anything that may hide it.
+    margin: i64,
+    /// The faces that show, those that are seen through by themselves, and the
+    /// lines.
+    opaque: Runs,
+    through: Runs,
+    lines: Runs,
+}
+
+impl Contents {
+    /// How near something is that lies a pixel's width before a place.
+    fn limit(&self, spot: &Spot) -> f64 {
+        spot.near + self.stage.slack(spot.near)
+    }
 }
 
 /// A model of the scene's that a shot may have something of.
@@ -916,9 +808,8 @@ struct Found<'s> {
     opacity: f64,
     /// [`Shaders::passes`].
     passes: Option<u32>,
-    /// The box round it, and where the corners of that are before the camera.
+    /// The box round it.
     bounds: [[f32; 3]; 2],
-    ends: [[f64; 3]; 8],
     to_camera: [f64; 16],
 }
 
@@ -936,11 +827,7 @@ struct Maker<'a, 's> {
 
 impl<'s> Maker<'_, 's> {
     /// A model, or its box, with what is drawn of it, if anything is.
-    fn item(
-        &mut self,
-        found: &Found<'s>,
-        budget: &mut Budget,
-    ) -> Result<Option<Item<'s>>, Refused> {
+    fn item(&mut self, found: &Found<'s>, budget: &mut Budget) -> Result<Option<Item>, Refused> {
         let Placed {
             shown, to_world, ..
         } = &found.placed;
@@ -954,13 +841,12 @@ impl<'s> Maker<'_, 's> {
         let faces = plan.faces.filter(|_| mesh.shape == Shape::Mesh);
         let ink = plan.marks(mesh.shape);
         let mut item = Item {
-            parts: &shown.model.geometry.parts,
+            parts: shown.model.geometry.parts.clone(),
             to_world: *to_world,
             cofactors: cofactors(to_world),
             sides,
             planes: self.stage.planes.len(),
             seen: Vec::new(),
-            rows: self.stage.rows(&found.ends, i64::from(self.shot.size[1])),
             faces: self.surfaces(found, &mesh, faces, budget)?,
             marks: Vec::new(),
             inks: self.surfaces(found, &mesh, ink, budget)?,
@@ -993,22 +879,18 @@ impl<'s> Maker<'_, 's> {
         places: &[[f64; 3]],
         planes: usize,
         budget: &mut Budget,
-    ) -> Result<Item<'s>, Refused> {
+    ) -> Result<Item, Refused> {
         budget.sample(places.len() as u64 * self.stage.cost())?;
         budget.hold((places.len() * size_of::<Seen>()) as u64)?;
-        let height = i64::from(self.shot.size[1]);
-        let rows = around(places.iter().copied())
-            .map_or([0, height], |box_| self.stage.rows(&corners(&box_), height));
         let seen = places.iter().map(|at| self.stage.seen(*at, planes));
         Ok(Item {
             mesh: Arc::new(mesh),
-            parts: &[],
+            parts: Arc::default(),
             to_world: [0.0; 16],
             cofactors: [[0.0; 3]; 3],
             sides: Sides::Both,
             planes,
             seen: seen.collect(),
-            rows,
             faces: Vec::new(),
             marks: Vec::new(),
             inks: Vec::new(),
@@ -1018,7 +900,7 @@ impl<'s> Maker<'_, 's> {
 
     /// Finds where the sections cut what is drawn of an item, whichever side of it
     /// is seen.
-    fn cut(&mut self, item: &Item<'_>, budget: &mut Budget) -> Result<(), Refused> {
+    fn cut(&mut self, item: &Item, budget: &mut Budget) -> Result<(), Refused> {
         let planes = self.stage.planes.iter().skip(self.stage.own);
         let sections = self.shot.sections.iter().zip(planes).zip(&mut self.cuts);
         for ((_, plane), cuts) in sections.filter(|((section, _), _)| section.lines.is_some()) {
@@ -1034,7 +916,7 @@ impl<'s> Maker<'_, 's> {
     }
 
     /// The lines in which the sections cut what is drawn.
-    fn lines(&self, budget: &mut Budget) -> Result<Vec<Item<'s>>, Refused> {
+    fn lines(&self, budget: &mut Budget) -> Result<Vec<Item>, Refused> {
         let mut items = Vec::new();
         for (section, ends) in self.shot.sections.iter().zip(&self.cuts) {
             let (Some(colour), false) = (section.lines, ends.is_empty()) else {
@@ -1095,7 +977,7 @@ impl<'s> Maker<'_, 's> {
     }
 
     /// Finds the lines and the dots an item has.
-    fn mark(&self, item: &mut Item<'_>, plan: &Plan, budget: &mut Budget) -> Result<(), Refused> {
+    fn mark(&self, item: &mut Item, plan: &Plan, budget: &mut Budget) -> Result<(), Refused> {
         let mesh = item.mesh.clone();
         let dots = plan.vertices.is_some() || mesh.shape == Shape::Points;
         item.half = if dots { 2 * self.half() } else { self.half() };
@@ -1124,7 +1006,7 @@ impl<'s> Maker<'_, 's> {
     }
 
     /// Which of the sides that lie on one another is drawn as an edge, if one is.
-    fn choose(&self, item: &Item<'_>, plan: &Plan, which: Edges, sides: &[Side]) -> Option<usize> {
+    fn choose(&self, item: &Item, plan: &Plan, which: Edges, sides: &[Side]) -> Option<usize> {
         if plan.boxes {
             // A box's sides are of two triangles each, and what divides those is
             // no edge of it: its ends differ in more than one of their axes.
@@ -1150,7 +1032,7 @@ impl<'s> Maker<'_, 's> {
     /// Faces go round an edge they share one each way where they are written as
     /// they should be. They are taken so whichever way they are written, so that
     /// a face turned about by mistake is not all outlines.
-    fn outlines(&self, item: &Item<'_>, crease: f64, sides: &[Side]) -> bool {
+    fn outlines(&self, item: &Item, crease: f64, sides: &[Side]) -> bool {
         let Some([a, b]) = sides.first().map(|side| side.places) else {
             return false;
         };
@@ -1199,30 +1081,5 @@ impl<'s> Maker<'_, 's> {
         let turned = dot(&normals[0], &normals[1]);
         let least = (crease - CREASE_ROUNDING).min(180.0);
         least <= 0.0 || turned <= cos(to_radians(least)) * (long * wide)
-    }
-}
-
-impl Stage {
-    /// The rows of a picture so high that something may be in, by the corners of
-    /// a box round it.
-    fn rows(&self, ends: &[[f64; 3]; 8], height: i64) -> [i64; 2] {
-        let whole = [0, height];
-        let before = self.planes.first();
-        if !before.is_some_and(|near| ends.iter().all(|end| near.of(end) >= 0.0)) {
-            return whole;
-        }
-        let downs = ends.map(|end| {
-            let over = if self.perspective { 1.0 / end[2] } else { 1.0 };
-            let [_, b, _, d, _, f] = self.to_pixels;
-            (end[0] * b + end[1] * d) * self.scale * over + f
-        });
-        if !downs.iter().all(|down| down.is_finite()) {
-            return whole;
-        }
-        // A row more either way, for the rounding of a corner's place.
-        let least = downs.iter().copied().fold(f64::INFINITY, f64::min);
-        let most = downs.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-        let row = |down: f64| (down.floor() as i64).clamp(0, height);
-        [row(least - 1.0), row(most + 2.0)]
     }
 }

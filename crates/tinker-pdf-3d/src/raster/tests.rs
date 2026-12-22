@@ -3,6 +3,7 @@
 //! edges are laid where the test's own distances have them.
 
 use super::cover::SAMPLES;
+use super::item::{Cutting, Piece};
 use super::*;
 use crate::budget::MAX_DRAWN_SAMPLES;
 use crate::scene::{Content, ImageFormat, Part, TextureChannels};
@@ -113,9 +114,9 @@ impl Block {
         (enters.0 < leaves.0).then_some([enters, leaves])
     }
 
-    /// Where a section cuts its sides, by each it does: from one place to another.
-    /// A side that lies in the plane or only touches it is not cut.
-    fn through(&self, section: &Section) -> Vec<(usize, [Vector; 2])> {
+    /// Where a section cuts its sides, from one place to another of each. A side
+    /// that lies in the plane or only touches it is not cut.
+    fn through(&self, section: &Section) -> Vec<[Vector; 2]> {
         let cut = |side: usize| {
             let axis = side / 2;
             let first = (side & 1) << axis;
@@ -140,7 +141,7 @@ impl Block {
                     places.push(plus(*one, plus(*other, *one, -1.0), share));
                 }
             }
-            Some((side, places.try_into().ok()?))
+            places.try_into().ok()
         };
         (0..6).filter_map(cut).collect()
     }
@@ -194,6 +195,9 @@ struct Met {
     block: usize,
     side: usize,
 }
+
+/// What the test finds of a place, or nothing where it is not sure.
+type Sure<T> = Option<T>;
 
 /// Two places on the picture and what is between them.
 type Between = [[f64; 2]; 2];
@@ -403,18 +407,89 @@ impl<'s> Truth<'s> {
         [near.unwrap_or(0.0), far.unwrap_or(f64::INFINITY)]
     }
 
-    /// The sides a ray through a place on the picture meets, the nearest first.
-    /// The place is in pixels.
-    fn met(&self, [x, y]: [f64; 2]) -> Vec<Met> {
+    /// The ray through a place on the picture, in pixels: where it begins, and
+    /// which way it goes. How far along it something is, is how far from the eye's
+    /// plane.
+    fn ray(&self, [x, y]: [f64; 2]) -> (Vector, Vector) {
         let [across, down] = self.middle();
         let [x, y] = [(x - across) / self.unit(), (down - y) / self.unit()];
         let off = plus(plus([0.0; 3], self.eye.right, x), self.eye.up, y);
-        // How far along the ray something is, is how far from the eye's plane.
-        let (from, along) = if self.shot.perspective {
+        if self.shot.perspective {
             (self.eye.from, plus(off, self.eye.forward, 1.0))
         } else {
             (plus(self.eye.from, off, 1.0), self.eye.forward)
+        }
+    }
+
+    /// How far the plane of a side is, along the ray through a place on the
+    /// picture, or nowhere where a camera has it behind.
+    fn plane(&self, Met { block, side, .. }: &Met, at: [f64; 2]) -> f64 {
+        let (from, along) = self.ray(at);
+        let far = if let Some(section) = block.checked_sub(self.blocks.len()) {
+            let Section { axes, centre, .. } = &self.shot.sections[section];
+            let middle = plus(*centre, axes[0], IN_PLANE);
+            dot(&axes[0], &plus(middle, from, -1.0)) / dot(&axes[0], &along)
+        } else {
+            let block = &self.blocks[*block];
+            let own = if side & 1 == 1 { 1.0 } else { -1.0 };
+            let from = block.own(plus(from, block.at, -1.0))[side / 2];
+            (own - from) / block.own(along)[side / 2]
         };
+        if self.shot.perspective && far <= 0.0 {
+            f64::INFINITY
+        } else {
+            far
+        }
+    }
+
+    /// Whether a side that a sample shows lies before a place beside it, so far
+    /// from the eye's plane: by a pixel's width, where the sample is and at the
+    /// place, as far as the side's plane is carried on.
+    fn is_before(&self, met: &Met, at: [f64; 2], far: f64) -> Sure<bool> {
+        let size = self.away(far) / self.unit();
+        let round = [[1.0, 1.0], [1.0, -1.0], [-1.0, 1.0], [-1.0, -1.0]];
+        let planes = round.map(|by| self.plane(met, beside(at, by.map(|by| by / 64.0))));
+        let most = planes.into_iter().fold(met.far, f64::max);
+        let least = planes.into_iter().fold(f64::INFINITY, f64::min);
+        if far - most > 2.0 * size {
+            Some(true)
+        } else if far - met.far < size / 2.0 || far - least < size / 2.0 {
+            Some(false)
+        } else {
+            None
+        }
+    }
+
+    /// What lies before a place of a line so far away, by what the four samples
+    /// round it show, or nothing where it is hidden: that is where at each of them
+    /// something opaque is before it. Else what is seen through is as at the first
+    /// of the others that has the least of it.
+    fn over_line(&self, seen: [&[Met]; 4], at: [f64; 2], far: f64) -> Sure<Option<Vec<Met>>> {
+        let mut best: Option<Vec<Met>> = None;
+        for seen in seen {
+            let opaque = |met: &Met| self.ink(met).is_some_and(|(_, opaque)| opaque == 1.0);
+            let last = seen.iter().position(opaque);
+            if let Some(last) = last {
+                if self.is_before(&seen[last], at, far)? {
+                    continue;
+                }
+            }
+            let mut before = Vec::new();
+            for met in &seen[..last.unwrap_or(seen.len())] {
+                if self.is_before(met, at, far)? {
+                    before.push(*met);
+                }
+            }
+            if best.as_ref().is_none_or(|best| before.len() < best.len()) {
+                best = Some(before);
+            }
+        }
+        Some(best)
+    }
+
+    /// The sides a ray through a place on the picture meets, the nearest first.
+    fn met(&self, at: [f64; 2]) -> Vec<Met> {
+        let (from, along) = self.ray(at);
         let [near, last] = self.planes();
         let within = |far: f64| far > near && far < last;
         let sections = &self.shot.sections;
@@ -522,11 +597,10 @@ impl<'s> Truth<'s> {
         let sections = self.shot.sections.iter().enumerate();
         let sections = sections.filter_map(|(which, own)| Some((which, own, own.lines?)));
         for (which, section, ink) in sections {
-            for (block, own) in self.blocks.iter().enumerate() {
-                for (side, ends) in own.through(section) {
+            for own in self.blocks {
+                for ends in own.through(section) {
                     let ends = self.kept(ends, Some(which));
-                    let line = |ends| self.line(ends, half, block, &[side], (ink, 1.0));
-                    laid.extend(ends.and_then(line));
+                    laid.extend(ends.and_then(|ends| self.line(ends, half, (ink, 1.0))));
                 }
             }
         }
@@ -544,8 +618,8 @@ impl<'s> Truth<'s> {
                 let side = sides.iter().min().copied().expect("a side");
                 let ink = (one.unwrap_or(colour(block, side)), opacity[block]);
                 let ends = corners.map(|corner| own.corner(corner));
-                let line = |ends| self.line(ends, half, block, &sides, ink);
-                laid.extend(self.kept(ends, None).and_then(line));
+                let ends = self.kept(ends, None);
+                laid.extend(ends.and_then(|ends| self.line(ends, half, ink)));
             }
         }
         laid
@@ -612,15 +686,8 @@ impl<'s> Truth<'s> {
         }
     }
 
-    /// A line of a block's on these of its sides, in a colour and so opaque.
-    fn line(
-        &self,
-        ends: [Vector; 2],
-        half: f64,
-        block: usize,
-        sides: &[usize],
-        (own, opacity): (Vector, f64),
-    ) -> Option<Laid> {
+    /// A line in a colour and so opaque.
+    fn line(&self, ends: [Vector; 2], half: f64, (own, opacity): (Vector, f64)) -> Option<Laid> {
         let ([a, b], [from, to]) = self.ends(ends)?;
         let whole = [to[0] - from[0], to[1] - from[1]];
         let count = (8.0 * whole[0].hypot(whole[1])).ceil().max(1.0);
@@ -629,7 +696,10 @@ impl<'s> Truth<'s> {
         let squares = self.shot.sections.iter().any(|own| own.square.is_some());
         assert!(opacity == 1.0 || (self.faces.is_none() && !squares));
         let own = under(self.shot.background, own, opacity);
-        let place = |which: u32| {
+        // What the samples show that places of the line have round them, where
+        // they are and as near that as rounding may move what they show.
+        let mut met: BTreeMap<[i64; 2], [Vec<Met>; 5]> = BTreeMap::new();
+        let mut place = |which: u32| {
             let share = (f64::from(which) + 0.5) / count;
             let at = [0, 1].map(|axis: usize| from[axis] + whole[axis] * share);
             // How far that is: by the place of the line itself that a camera
@@ -646,28 +716,44 @@ impl<'s> Truth<'s> {
                 x / (x - y)
             };
             let own_far = a[2] + (b[2] - a[2]) * part;
-            let size = self.away(own_far) / self.unit();
-            let before = |at: [f64; 2]| {
-                let mut met = self.met(at);
-                met.retain(|met| met.block != block || !sides.contains(&met.side));
-                met.retain(|met| own_far - met.far > size);
-                met
+            // The same is before it, whichever of the samples beside it are those
+            // round it and wherever rounding moves what they show.
+            let first = |at: [f64; 2]| at.map(|at| (at * 4.0 - 0.5).floor() as i64);
+            let mut firsts = vec![first(at)];
+            for by in BESIDE {
+                let first = first(beside(at, by));
+                if !firsts.contains(&first) {
+                    firsts.push(first);
+                }
+            }
+            let mut found: Vec<Sure<Option<Vec<Met>>>> = Vec::new();
+            for [across, down] in firsts {
+                let steps = [[0, 0], [1, 0], [0, 1], [1, 1]];
+                let round = steps.map(|[x, y]| [across + x, down + y]);
+                for sample in round {
+                    met.entry(sample).or_insert_with(|| {
+                        let at = sample.map(|step| (step as f64 + 0.5) / 4.0);
+                        let [a, b, c, d] = BESIDE.map(|by| self.met(beside(at, by)));
+                        [self.met(at), a, b, c, d]
+                    });
+                }
+                let seen = |moved: usize| round.map(|sample| &met[&sample][moved][..]);
+                found.extend((0..5).map(|moved| self.over_line(seen(moved), at, own_far)));
+            }
+            let alike = |one: &Sure<Option<Vec<Met>>>| match (one, &found[0]) {
+                (Some(Some(one)), Some(Some(other))) => same(one, other),
+                (Some(None), Some(None)) => true,
+                _ => false,
             };
-            let here = before(at);
-            let clear = here.iter().all(|met| own_far - met.far > 4.0 * size);
-            let sure = clear
-                && BESIDE
-                    .iter()
-                    .all(|by| same(&before(beside(at, *by)), &here));
-            let opaque = |met: &Met| self.ink(met).is_some_and(|(_, opaque)| opaque == 1.0);
-            let hidden = here.iter().any(opaque);
-            let colour = self.over(own, here.iter().rev());
-            (own_far, (!hidden).then_some(colour), sure)
+            let sure = found.iter().all(alike);
+            let over = found.swap_remove(0).flatten();
+            let colour = over.map(|over| self.over(own, over.iter().rev()));
+            (own_far, colour, sure)
         };
         Some(Laid {
             ends: [from, to],
             half,
-            places: (0..count as u32).map(place).collect(),
+            places: (0..count as u32).map(&mut place).collect(),
         })
     }
 
@@ -758,7 +844,17 @@ impl<'s> Truth<'s> {
     /// than one in so many may be left out as unsure.
     #[track_caller]
     pub(crate) fn holds(&self, picture: &Picture, one_in: usize) {
-        let width = self.shot.size[0] as usize;
+        assert_eq!(picture.size, self.shot.size);
+        let mixed = self.holds_from([0; 2], self.shot.size[0], &picture.pixels, one_in);
+        // There is something to see, and edges among it.
+        assert!(mixed > 50, "{mixed} pixels lie on an edge");
+    }
+
+    /// The same of a window of it, so wide and from the pixel at `from`. Says how
+    /// many of its pixels are of more than one colour.
+    #[track_caller]
+    fn holds_from(&self, from: [u32; 2], width: u32, pixels: &[[u16; 3]], one_in: usize) -> u32 {
+        let width = width as usize;
         let laid = self.laid();
         let mut edges = Vec::new();
         for block in self.blocks {
@@ -782,26 +878,26 @@ impl<'s> Truth<'s> {
             }
         }
         let (mut mixed, mut left_out) = (0, 0);
-        for (pixel, drawn) in picture.pixels.iter().enumerate() {
+        for (pixel, drawn) in pixels.iter().enumerate() {
             let corner = [pixel % width, pixel / width].map(|at| at as f64);
+            let corner = beside(corner, from.map(f64::from));
             let Some((colour, one)) = self.pixel(&edges, &laid, corner) else {
                 left_out += 1;
                 continue;
             };
-            mixed += usize::from(!one);
+            mixed += u32::from(!one);
             let wanted = colour.map(|part| (part * 65535.0).round() as i32);
             for (drawn, wanted) in drawn.iter().zip(wanted) {
                 let far = (i32::from(*drawn) - wanted).abs();
                 assert!(far <= 1, "at {corner:?}: {drawn}, and not {wanted}");
             }
         }
-        // There is something to see, edges among it, and little of it unsure.
-        assert!(mixed > 50, "{mixed} pixels lie on an edge");
-        let all = picture.pixels.len();
+        let all = pixels.len();
         assert!(
             left_out < all / one_in,
             "{left_out} of {all} pixels are unsure"
         );
+        mixed
     }
 }
 
@@ -1239,31 +1335,37 @@ pub(crate) fn near_to(drawn: &[u16; 3], wanted: Vector, by: f64) {
 fn laid_on(scene: &Scene<'_>, shot: &Shot) -> Vec<(u32, f64)> {
     let [width, height] = shot.size.map(i64::from);
     let mut out = vec![(0, 0.0); (width * height) as usize * SAMPLES];
-    let budget = &mut Budget::new();
-    let mut picture = drawn(scene, shot);
-    let staged = scene.staged(shot, &mut picture, budget).unwrap();
-    let Staged { stage, items, .. } = staged.expect("something before the camera");
-    for item in items {
-        let lay = |piece: Piece| {
-            let edges = piece.triangle.edges();
-            let [first, last] = piece.triangle.rows();
-            for row in first.max(0)..=last.min(height - 1) {
-                let [from, to] = edges.span(row, [0, width]);
-                for column in 0..width {
-                    let covered = edges.covered(column, row);
-                    // What is left out of a row has no sample in the triangle.
-                    assert!(covered.mask == 0 || (from..to).contains(&column));
-                    for sample in 0..SAMPLES {
-                        if covered.mask >> sample & 1 == 1 {
-                            let at = (row * width + column) as usize * SAMPLES + sample;
-                            out[at] = (out[at].0 + 1, edges.near(&covered, sample));
-                        }
+    let staged = scene.stage(shot, &mut Budget::new()).expect("draws");
+    let Contents { stage, items, .. } = staged.contents.expect("something before the camera");
+    let whole = Extent {
+        columns: [0, width as i32],
+        rows: [0, height as i32],
+    };
+    let mut lay = |piece: &Piece| {
+        let edges = piece.triangle.edges();
+        let own = piece.triangle.extent().within(&whole);
+        for row in 0..height {
+            let [from, to] = edges.span(row, [0, width]);
+            for column in 0..width {
+                let covered = edges.covered(column, row);
+                // What is left out of a row has no sample in the triangle, nor
+                // has what is left out of its rows and columns.
+                let within = own.place(column, row).is_some() && (from..to).contains(&column);
+                assert!(covered.mask == 0 || within);
+                for sample in 0..SAMPLES {
+                    if covered.mask >> sample & 1 == 1 {
+                        let at = (row * width + column) as usize * SAMPLES + sample;
+                        out[at] = (out[at].0 + 1, edges.near(&covered, sample));
                     }
                 }
             }
-            Ok(())
-        };
-        item.pieces(&stage, lay).unwrap();
+        }
+    };
+    for item in &items {
+        for face in 0..item.mesh.len() {
+            let cutting = &mut Cutting::default();
+            item.pieces(&stage, face, &whole, cutting, |_, piece| lay(piece));
+        }
     }
     out
 }
@@ -1544,63 +1646,576 @@ fn a_corners_colour_goes_with_the_face_and_not_with_the_picture() {
     }
 }
 
+/// A mesh of these faces in one paint.
+fn shaped(positions: Vec<[f32; 3]>, faces: &[[u32; 3]]) -> Shaped<'static> {
+    let mut mesh = cube("shape", 1.0, &[&["paint"]]);
+    mesh.positions = positions;
+    mesh.faces = faces.iter().map(|corners| (*corners, 0, 0)).collect();
+    mesh
+}
+
+/// A ball about the origin with so many faces round its middle, and turned, so
+/// that none of its edges is along a row or a column but by chance.
+fn ball(around: u32, radius: f64) -> Shaped<'static> {
+    let rings = around / 2;
+    let mut positions = Vec::new();
+    for ring in 0..=rings {
+        for step in 0..around {
+            let down = f64::from(ring) / f64::from(rings) * std::f64::consts::PI;
+            let round = f64::from(step) / f64::from(around) * std::f64::consts::TAU;
+            let [x, y, z] = [
+                down.sin() * round.cos(),
+                down.sin() * round.sin(),
+                down.cos(),
+            ];
+            let [y, z] = [0.6 * y - 0.8 * z, 0.8 * y + 0.6 * z];
+            let [x, z] = [0.28 * x - 0.96 * z, 0.96 * x + 0.28 * z];
+            positions.push([x, y, z].map(|part| (part * radius) as f32));
+        }
+    }
+    let mut faces = Vec::new();
+    for ring in 0..rings {
+        for step in 0..around {
+            let at = |ring: u32, step: u32| ring * around + step % around;
+            let [a, b] = [at(ring, step), at(ring + 1, step)];
+            let [c, d] = [at(ring + 1, step + 1), at(ring, step + 1)];
+            // At either end the corners of a ring are one.
+            if ring + 1 < rings {
+                faces.push([a, b, c]);
+            }
+            if ring > 0 {
+                faces.push([a, c, d]);
+            }
+        }
+    }
+    shaped(positions, &faces)
+}
+
+/// A sheet over the origin, so many squares wide and long, each in two faces, and
+/// where a function puts its places.
+fn put(across: u32, place: impl Fn([f64; 2]) -> Vector) -> Shaped<'static> {
+    let mut positions = Vec::new();
+    let mut faces = Vec::new();
+    for row in 0..=across {
+        for column in 0..=across {
+            let at = [column, row].map(|at| f64::from(at) / f64::from(across) - 0.5);
+            positions.push(place(at).map(|part| part as f32));
+        }
+    }
+    for at in (0..across).flat_map(|row| (0..across).map(move |at| row * (across + 1) + at)) {
+        let [a, b, c, d] = [at, at + 1, at + across + 2, at + across + 1];
+        faces.extend([[a, b, c], [a, c, d]]);
+    }
+    shaped(positions, &faces)
+}
+
+/// A scene of one mesh, of which these sides are seen.
+fn of_one(mesh: &Shaped<'_>, sides: u32) -> Scene<'static> {
+    let mut blocks = vec![model_from("shape", &[("", HERE)], "shape", sides)];
+    blocks.extend(mesh.blocks());
+    blocks.extend(Paint::new("paint", [1.0; 3]).blocks());
+    parsed(&blocks)
+}
+
 #[test]
-fn a_picture_is_the_same_however_much_is_drawn_at_once() {
-    let scene = scene(&BLOCKS, 3);
-    let eye = Eye::new([4.0, -6.0, 3.0], [0.4, -0.5, 0.2]);
-    let mut shot = Shot::new(SIZE, eye.viewpoints()[0]);
-    shot.near = Some(6.5);
-    // Lines and dots go over from one band into the next.
-    let modes = [
-        RenderStyle::Solid,
-        RenderStyle::TransparentWireframe,
-        RenderStyle::SolidOutline,
-        RenderStyle::Vertices,
+fn a_surface_hides_the_lines_behind_it_and_none_in_it() {
+    const RADIUS: f64 = 2.1;
+    let tilted = |degrees: f64| {
+        let (up, along) = degrees.to_radians().sin_cos();
+        put(9, move |[x, y]| {
+            [x + 0.3 * y, y - 0.3 * x * along, x * up].map(|part| part * 4.0)
+        })
+    };
+    // Folded up and down, each fold twenty times as deep as it is wide.
+    let folded = put(12, |[x, y]| {
+        let turned = (x * 12.0).round().rem_euclid(2.0);
+        [5.0 * x + 0.7 * y, 5.0 * y, 5.0 * turned]
+    });
+    let shapes = [
+        ("a ball", ball(12, RADIUS), true),
+        ("a finer ball", ball(32, RADIUS), true),
+        ("a sheet", tilted(20.0), true),
+        ("a steep one", tilted(84.0), true),
+        ("one all but upright", tilted(89.7), false),
+        ("folds", folded, false),
     ];
-    for style in modes {
-        shot.mode = RenderMode::new(style);
-        let whole = drawn(&scene, &shot);
-        for band in [0, 300, 1000] {
-            let picture = scene.draw_by(&shot, band, &mut Budget::new());
-            assert_eq!(picture, Ok(whole.clone()), "{style:?}, {band}");
+    let mode = RenderMode::new(RenderStyle::HiddenWireframe);
+    for (name, mesh, near) in shapes {
+        for (perspective, width) in [(false, 1.0), (false, 7.0), (true, 1.0), (true, 7.0)] {
+            // What lies steeper than the eye sees it is not all to be seen.
+            if perspective && !near {
+                continue;
+            }
+            let size = [61, 59];
+            let mut shot = above([0.05, -0.1], size, mode);
+            let [across, down] = size.map(|size| f64::from(size) / 2.0);
+            shot.to_pixels = [width / 0.75, 0.0, 0.0, -width / 0.75, across, down];
+            shot.scale = 7.5 / width;
+            shot.perspective = perspective;
+            if perspective {
+                shot.viewpoint.place[2] = 9.0;
+                shot.scale *= 9.0;
+            }
+            let hidden = drawn(&of_one(&mesh, 1), &shot);
+
+            // Every line of the faces that are seen is there, as without them.
+            let eye = shot.viewpoint.place;
+            let mut seen = Shaped {
+                positions: mesh.positions.clone(),
+                ..cube("shape", 1.0, &[&["paint"]])
+            };
+            seen.faces = mesh.faces.clone();
+            seen.faces.retain(|(corners, ..)| {
+                let at = corners.map(|at| mesh.positions[at as usize].map(f64::from));
+                let [one, other] = [1, 2].map(|which| plus(at[which], at[0], -1.0));
+                let to = if perspective {
+                    plus(eye, at[0], -1.0)
+                } else {
+                    [0.0, 0.0, 1.0]
+                };
+                dot(&cross(&one, &other), &to) > 0.0
+            });
+            assert!(seen.faces.len() > 40, "{}", seen.faces.len());
+            let mut bare = shot.clone();
+            bare.mode.style = RenderStyle::Wireframe;
+            let wanted = drawn(&of_one(&seen, 1), &bare);
+            let wrong = hidden.pixels.iter().zip(&wanted.pixels);
+            let wrong = wrong.filter(|(own, wanted)| own != wanted).count();
+            assert_eq!(wrong, 0, "{name}, {perspective}, {width}");
+
+            // Of the far side of a ball there is nothing, but where it ends.
+            if !name.contains("ball") {
+                continue;
+            }
+            let both = drawn(&of_one(&mesh, 3), &shot);
+            let pixels = both.pixels.iter().zip(&hidden.pixels).enumerate();
+            let mut inside = 0;
+            for (at, (own, near)) in pixels {
+                let at = [at % 61, at / 61].map(|at| at as f64 + 0.5);
+                let off = [at[0] - across + 0.5, at[1] - down - 1.0];
+                let out = off[0].hypot(off[1]) + width / 2.0 + 3.0;
+                if out < 10.0 * RADIUS {
+                    assert_eq!(own, near, "{name}, {perspective}, {width}, {at:?}");
+                    inside += 1;
+                }
+            }
+            assert!(inside > 500, "{inside}");
         }
     }
 }
 
 #[test]
-fn what_does_not_fit_at_once_is_drawn_in_halves() {
-    let scene = scene(&BLOCKS, 3);
-    let eye = Eye::new([4.0, -6.0, 3.0], [0.4, -0.5, 0.2]);
-    let mut shot = Shot::new(SIZE, eye.viewpoints()[0]);
-    shot.mode = RenderMode::new(RenderStyle::TransparentWireframe);
-    let mut budget = Budget::new();
-    let whole = scene.draw(&shot, &mut budget).expect("draws");
-    let taken = MAX_DRAWN_SAMPLES - budget.samples();
+fn a_line_is_there_however_narrow_or_steep_the_faces_it_is_between() {
+    // A ridge a tenth of a pixel wide, from which it falls away a hundred times as
+    // far down as to the side. The samples round a place of it show those slopes
+    // alone, whose planes go far over it there. Of the edges that run along it the
+    // ridge is folded by enough to be an outline, and no other.
+    let ends = [
+        (-0.4, -39.505),
+        (-0.005, -0.005),
+        (0.0, 0.0),
+        (0.005, -0.005),
+        (0.4, -39.505),
+    ];
+    let ridge = put(4, |[x, y]| {
+        let (off, high) = ends[((x + 0.5) * 4.0).round() as usize];
+        [0.05 + off, 4.0 * y, high]
+    });
+    let mode = RenderMode::new(RenderStyle::Illustration);
+    let mut shot = above([0.05, -0.1], [61, 59], mode);
+    let picture = drawn(&of_one(&ridge, 1), &shot);
+    for row in 10..48 {
+        let own = picture.pixels[row * 61 + 30];
+        assert_eq!(own, EDGE.map(sixteen), "{row}");
+    }
 
-    let (mut refused, mut halved, mut at_once) = (0, 0, 0);
-    for bytes in (1..40).map(|step| step * 50_000) {
-        let mut budget = Budget::of(bytes, u64::MAX);
-        match scene.draw(&shot, &mut budget) {
-            Ok(picture) => {
-                assert_eq!(picture, whole, "{bytes}");
-                // What is begun and does not fit is begun again.
-                let own = MAX_DRAWN_SAMPLES - budget.samples();
-                *(if own > taken {
-                    &mut halved
-                } else {
-                    &mut at_once
-                }) += 1;
-            }
-            Err(why) => {
-                assert_eq!((why, budget.bytes()), (Refused::TooLarge, bytes));
-                refused += 1;
+    // The edges of a gorge, thirteen pixels to the side and four thousand units
+    // down. The one at its bottom goes over a 256th of a pixel along a column of
+    // samples, so that a place of it that is rounded to the column has all the
+    // samples round it on one wall, and that wall right over it.
+    let gorge = put(2, |[x, y]| {
+        let high = 8000.0 * x.abs() - 4000.0;
+        [0.0125 + 2.6 * x + (y - 0.5) / 2560.0, 4.0 * y, high]
+    });
+    let scene = of_one(&gorge, 1);
+    shot.mode.style = RenderStyle::HiddenWireframe;
+    let hidden = drawn(&scene, &shot);
+    shot.mode.style = RenderStyle::Wireframe;
+    let every = drawn(&scene, &shot);
+    let wrong = hidden.pixels.iter().zip(&every.pixels);
+    assert_eq!(wrong.filter(|(own, wanted)| own != wanted).count(), 0);
+}
+
+#[test]
+fn a_line_lies_between_what_is_behind_it_and_what_is_before() {
+    // Sheets, each from one place on the first axis to another, so high, in a
+    // colour and so opaque, and a line as opaque as a part says.
+    type Sheet = ([f32; 2], f32, Vector, f32);
+    let scene = |sheets: &[Sheet], line: [[f32; 3]; 2], opacity: f32| {
+        let mut blocks = vec![model_from("line", &[("", HERE)], "line", 1)];
+        let set = Set {
+            name: "line",
+            positions: line.to_vec(),
+            lines: vec![[0, 1]],
+            shader: "line",
+        };
+        blocks.extend(set.blocks());
+        let mut paints = vec![("line".to_string(), LINE, opacity)];
+        for (at, ([from, to], high, colour, opacity)) in sheets.iter().enumerate() {
+            let name = format!("sheet {at}");
+            blocks.push(model(&name, &[("", HERE)], &name));
+            let corners = [[*from, -3.0], [*to, -3.0], [*to, 3.0], [*from, 3.0]];
+            let parts: [&[&str]; 1] = [&[&name]];
+            let mut mesh = cube(&name, 1.0, &parts);
+            mesh.positions = corners.map(|[x, y]| [x, y, *high]).to_vec();
+            mesh.faces = vec![([0, 1, 2], 0, 0), ([0, 2, 3], 0, 0)];
+            blocks.extend(mesh.blocks());
+            paints.push((name, *colour, *opacity));
+        }
+        for (name, colour, opacity) in &paints {
+            let mut paint = Paint::new(name, colour.map(|part| part as f32));
+            (paint.lit, paint.opacity) = (false, *opacity);
+            blocks.extend(paint.blocks());
+        }
+        parsed(&blocks)
+    };
+    let shot = above([0.0; 2], [61, 61], RenderMode::new(RenderStyle::Solid));
+    let at = |picture: &Picture, column: usize, row: usize| {
+        picture.pixels[row * 61 + column].map(f64::from)
+    };
+    let near = |own: [f64; 3], wanted: Vector| {
+        let wanted = wanted.map(|part| part * 65535.0);
+        let mut parts = own.iter().zip(wanted);
+        let near = parts.all(|(own, wanted)| (own - wanted).abs() <= 1.0);
+        assert!(near, "{own:?}, and not {wanted:?}");
+    };
+
+    // Seen through itself it is over all that is behind it, which to the left is
+    // opaque at last, and under what is before it.
+    let [floor, behind, before] = [[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [0.5, 0.0, 0.5]];
+    let sheets = [
+        ([-3.0, 0.0], 0.0, floor, 1.0),
+        ([-3.0, 3.0], 1.0, behind, 0.25),
+        ([-3.0, 3.0], 3.0, before, 0.75),
+    ];
+    let line = [[-2.5, 0.0, 2.0], [2.5, 0.0, 2.0]];
+    let picture = drawn(&scene(&sheets, line, 0.5), &shot);
+    for (column, last) in [(15, floor), (45, GROUND)] {
+        let bare = under(last, behind, 0.25);
+        near(at(&picture, column, 10), under(bare, before, 0.75));
+        let lined = under(bare, LINE, 0.5);
+        near(at(&picture, column, 30), under(lined, before, 0.75));
+    }
+
+    // Where two sheets meet right over it, between two columns of samples, it is
+    // seen through the first of them all along, and not here through one and there
+    // through the other.
+    let seam = 51.0 / 1024.0;
+    let sheets = [
+        ([-3.0, seam], 1.0, behind, 0.5),
+        ([seam, 3.0], 1.0, floor, 0.5),
+    ];
+    let line = [[seam, -2.0, 0.0], [seam, 2.0, 0.0]];
+    let picture = drawn(&scene(&sheets, line, 1.0), &shot);
+    for (column, row) in (29..32).flat_map(|at| (12..49).map(move |row| (at, row))) {
+        near(at(&picture, column, row), under(LINE, behind, 0.5));
+    }
+}
+
+/// A picture put together from windows so large, and whether any of them was
+/// crowded.
+fn in_windows(staged: &Staged, [wide, high]: [u32; 2]) -> (Vec<[u16; 3]>, bool) {
+    let [width, height] = staged.size();
+    let mut out = vec![[1, 2, 3]; (width * height) as usize];
+    let mut crowded = false;
+    // From the last to the first, so that none leans on another.
+    for top in (0..height.div_ceil(high)).rev().map(|at| at * high) {
+        for left in (0..width.div_ceil(wide)).rev().map(|at| at * wide) {
+            let size = [wide.min(width - left), high.min(height - top)];
+            let mut window = vec![[0; 3]; (size[0] * size[1]) as usize];
+            crowded |= staged.draw([left, top], size, &mut window);
+            for (row, pixels) in window.chunks(size[0] as usize).enumerate() {
+                let first = ((top as usize + row) * width as usize) + left as usize;
+                out[first..first + pixels.len()].copy_from_slice(pixels);
             }
         }
     }
-    assert!(
-        refused > 0 && halved > 0 && at_once > 0,
-        "{refused}, {halved}, {at_once}"
-    );
+    (out, crowded)
+}
+
+#[test]
+fn a_pixel_is_the_same_in_whatever_window_it_is_drawn() {
+    use RenderStyle as Style;
+    let scene = parsed(&of_blocks(&BLOCKS, 3, [1.0, 0.5], false));
+    let eye = Eye::new([4.0, -6.0, 3.0], [0.4, -0.5, 0.2]);
+    let mut section = Section::new([0.5, -0.5, 0.25], [None, Some(20.0), Some(35.0)]);
+    if let Some(section) = &mut section {
+        section.square = Some(([0.9, 0.1, 0.5], 0.5));
+        section.lines = Some([0.0, 0.5, 1.0]);
+    }
+    let modes = [
+        Style::Solid,
+        Style::Transparent,
+        Style::TransparentWireframe,
+        Style::SolidOutline,
+        Style::Vertices,
+        Style::ShadedVertices,
+    ];
+    let mut seen = 0;
+    for style in modes {
+        // The lines and the dots reach over from one window into the next, and
+        // are wider than some.
+        for (width, cut) in [(1.0, false), (9.0, false), (5.0, true)] {
+            let mut shot = Shot::new(SIZE, eye.viewpoints()[0]);
+            let [across, down] = SIZE.map(|size| f64::from(size) / 2.0);
+            shot.to_pixels = [width / 0.75, 0.0, 0.0, -width / 0.75, across, down];
+            shot.scale = 86.0 * 0.75 / width;
+            shot.background = GROUND;
+            shot.sections.extend(section.filter(|_| cut));
+            shot.mode = RenderMode::new(style);
+            shot.mode.edge_colour = EDGE;
+            let whole = drawn(&scene, &shot);
+            assert!(!whole.crowded);
+            let ground = GROUND.map(sixteen);
+            let colours = whole.pixels.iter().filter(|pixel| **pixel != ground);
+            seen += colours.count();
+            let staged = scene.stage(&shot, &mut Budget::new()).expect("stages");
+            for size in [[1, 1], [5, 3], [SIZE[0], 1], [1, SIZE[1]], [40, 40], SIZE] {
+                let (pixels, crowded) = in_windows(&staged, size);
+                assert!(pixels == whole.pixels, "{style:?}, {width}, {size:?}");
+                assert!(!crowded);
+            }
+
+            // Past its edge there is its background, and what `out` has no room
+            // for is left out.
+            let mut window = vec![[7; 3]; 30 * 20];
+            assert!(!staged.draw([50, 40], [30, 20], &mut window));
+            for (at, pixel) in window.iter().enumerate() {
+                let [column, row] = [50 + at % 30, 40 + at / 30];
+                let own = whole.pixels.get(row * 63 + column).filter(|_| column < 63);
+                assert_eq!(pixel, own.unwrap_or(&ground));
+            }
+            assert!(!staged.draw([63, 0], [30, 20], &mut window));
+            assert!(window.iter().all(|pixel| *pixel == ground));
+            assert!(!staged.draw([0, 0], [63, 47], &mut window));
+            assert!(window == whole.pixels[..window.len()]);
+            assert!(!staged.draw([u32::MAX; 2], [u32::MAX; 2], &mut window[..5]));
+            assert!(window[..5].iter().all(|pixel| *pixel == ground));
+        }
+    }
+    assert!(seen > 10_000, "{seen}");
+}
+
+#[test]
+fn a_picture_past_all_there_is_room_for_is_drawn_by_its_windows() {
+    // As many pixels wide and high as one may be, and drawn about a corner of the
+    // first block and an edge of the second, on several threads at once.
+    fn shared<T: Send + Sync + 'static>(it: &T) -> &T {
+        it
+    }
+    let scene = scene(&BLOCKS, 3);
+    let eye = Eye::new([4.0, -6.0, 3.0], [0.4, -0.5, 0.2]);
+    let mut shot = Shot::new([MAX_SIDE; 2], eye.viewpoints()[0]);
+    shot.scale = 700_000.0;
+    shot.background = [0.25, 0.5, 0.75];
+    let mut budget = Budget::new();
+    let staged = scene.stage(&shot, &mut budget).expect("stages");
+    assert!(staged.bytes() > 0 && staged.bytes() < 1 << 20);
+    assert_eq!(budget.bytes(), Budget::new().bytes() - staged.bytes());
+    let staged = shared(&staged);
+    let truth = Truth::new(&BLOCKS, 3, eye, &shot);
+    std::thread::scope(|scope| {
+        let mixed: Vec<_> = (0..16)
+            .map(|which| {
+                let truth = &truth;
+                let corner = BLOCKS[which / 8].corner(which % 8);
+                scope.spawn(move || {
+                    let (_, [at, _]) = truth.ends([corner; 2]).expect("before the eye");
+                    let from = [at[0] as u32 - 31, at[1] as u32 - 23];
+                    let mut window = vec![[0; 3]; 63 * 47];
+                    assert!(!staged.draw(from, SIZE, &mut window));
+                    truth.holds_from(from, 63, &window, 20)
+                })
+            })
+            .collect();
+        let mixed = mixed.into_iter().map(|own| own.join().expect("holds"));
+        let seen = mixed.filter(|mixed| *mixed > 20).count();
+        // The others are behind a block or within one.
+        assert!((6..16).contains(&seen), "{seen}");
+    });
+    // One more in either way is too many, however few that is the other way.
+    for size in [[MAX_SIDE + 1, 1], [1, MAX_SIDE + 1], [u32::MAX; 2]] {
+        shot.size = size;
+        let budget = &mut Budget::new();
+        assert_eq!(scene.draw(&shot, budget), Err(Refused::TooLarge));
+        let refused = scene.stage(&shot, budget).map(|staged| staged.size());
+        assert_eq!(refused, Err(Refused::TooLarge));
+        assert_eq!(budget.bytes(), Budget::new().bytes());
+    }
+}
+
+#[test]
+fn a_window_goes_past_most_of_what_is_not_in_it() {
+    // A sheet of small faces in no order, as a file may have them, and among them
+    // some that reach over all of the picture.
+    let mut mesh = hills(60, 30.0);
+    for high in [-3.0, -4.0, -5.0] {
+        let first = mesh.positions.len() as u32;
+        let round = [[-90.0, -30.0], [90.0, -30.0], [0.0, 120.0]];
+        mesh.positions.extend(round.map(|[x, y]| [x, y, high]));
+        mesh.faces.push(([first, first + 1, first + 2], 0, 0));
+    }
+    let mut noise = Noise(11);
+    for at in (1..mesh.faces.len()).rev() {
+        mesh.faces.swap(at, noise.under(at as u32 + 1) as usize);
+    }
+    let mut blocks = vec![model("hills", &[("", HERE)], "hills")];
+    blocks.extend(mesh.blocks());
+    blocks.extend(Paint::new("hills", [0.5; 3]).blocks());
+    let scene = parsed(&blocks);
+    for style in [RenderStyle::HiddenWireframe, RenderStyle::Transparent] {
+        let shot = above([0.0; 2], [320, 260], RenderMode::new(style));
+        let staged = scene.stage(&shot, &mut Budget::new()).expect("stages");
+        let contents = staged.contents.as_ref().expect("something to see");
+        let item = &contents.items[0];
+        let runs = match style {
+            RenderStyle::Transparent => &contents.through,
+            _ => &contents.opaque,
+        };
+        let mut all = 0;
+        for window in 0..16 {
+            let first = [window % 4 * 80, window / 4 * 65];
+            let window = Extent {
+                columns: [first[0], first[0] + 80],
+                rows: [first[1], first[1] + 65],
+            };
+            let mut offered = vec![false; mesh.faces.len()];
+            for (which, face) in runs.within(window) {
+                // Each once.
+                assert_eq!((which, offered[face]), (0, false));
+                offered[face] = true;
+            }
+            for (face, offered) in offered.iter().enumerate() {
+                let mut there = false;
+                let cutting = &mut Cutting::default();
+                item.pieces(&contents.stage, face, &window, cutting, |_, _| there = true);
+                assert!(*offered || !there, "{face}");
+            }
+            let offered = offered.iter().filter(|offered| **offered).count();
+            assert!(offered < mesh.faces.len() / 4, "{offered}");
+            all += offered;
+        }
+        assert!(all > mesh.faces.len(), "{all}");
+        if style == RenderStyle::HiddenWireframe {
+            let window = Extent {
+                columns: [0, 80],
+                rows: [0, 65],
+            };
+            let lines = contents.lines.within(window).count();
+            assert!((50..item.marks.len() / 3).contains(&lines), "{lines}");
+        }
+    }
+}
+
+/// Sheets one behind another, each a face so high and in one of some paints, by
+/// their colours and how opaque they are. The higher one is, the farther to the
+/// right it is.
+fn stacked(faces: &[(f32, u32)], paints: &[(Vector, f32)]) -> Scene<'static> {
+    let names: Vec<String> = (0..paints.len()).map(|at| format!("paint {at}")).collect();
+    let names: Vec<[&str; 1]> = names.iter().map(|name| [name.as_str()]).collect();
+    let parts: Vec<&[&str]> = names.iter().map(|name| &name[..]).collect();
+    let mut mesh = cube("stack", 1.0, &parts);
+    mesh.positions.clear();
+    mesh.faces.clear();
+    for (high, paint) in faces {
+        let first = mesh.positions.len() as u32;
+        let round = [[-90.0, -30.0], [90.0, -30.0], [0.0, 120.0]];
+        let round = round.map(|[x, y]| [x + 3.0 * high, y, *high]);
+        mesh.positions.extend(round);
+        mesh.faces.push(([first, first + 1, first + 2], 0, *paint));
+    }
+    let mut blocks = vec![model("stack", &[("", HERE)], "stack")];
+    blocks.extend(mesh.blocks());
+    for ([name], (colour, opacity)) in names.iter().zip(paints) {
+        let mut paint = Paint::new(name, colour.map(|part| part as f32));
+        (paint.lit, paint.opacity) = (false, *opacity);
+        blocks.extend(paint.blocks());
+    }
+    parsed(&blocks)
+}
+
+#[test]
+fn what_there_is_no_room_for_at_once_is_drawn_in_halves() {
+    // So many sheets over most of a window's pixels are more than there is room
+    // for. In a file they come in any order, and are over one another by how high
+    // they are.
+    let paints = [
+        ([1.0, 0.0, 0.25], 0.5),
+        ([0.0, 0.75, 0.0], 0.25),
+        ([0.25, 0.25, 1.0], 0.75),
+    ];
+    let faces = (0..24).map(|at| ((at * 7 % 24) as f32 / 12.0, at % 3));
+    let faces: Vec<(f32, u32)> = faces.collect();
+    let scene = stacked(&faces, &paints);
+    // To the right are their sides, with lines whose middles are in other pixels
+    // than most of what shows them, each seen through the sheets over it.
+    let side = window::TILE as u32;
+    let mut shot = above([0.0; 2], [side; 2], RenderMode::new(RenderStyle::Solid));
+    shot.mode = RenderMode::new(RenderStyle::TransparentWireframe);
+    shot.mode.opacity = 0.5;
+    shot.to_pixels = [16.0, 0.0, 0.0, -16.0, -346.0, 514.0];
+    shot.scale = 0.625;
+    let whole = drawn(&scene, &shot);
+    assert!(!whole.crowded);
+
+    let mut sorted = faces.clone();
+    sorted.sort_by(|one, other| one.0.total_cmp(&other.0));
+    let wanted = sorted.iter().fold(GROUND, |colour, (_, paint)| {
+        let (own, opacity) = paints[*paint as usize];
+        under(colour, own, f64::from(opacity) * 0.5)
+    });
+    let wanted = wanted.map(|part| f64::from(sixteen(part)));
+    let under_all = whole.pixels.iter().filter(|pixel| {
+        let mut parts = pixel.iter().zip(wanted);
+        parts.all(|(own, wanted)| (f64::from(*own) - wanted).abs() <= 1.0)
+    });
+    let laid = under_all.count() * faces.len();
+    assert!(laid > window::LAYERS, "{laid}");
+    let shown: std::collections::BTreeSet<_> = whole.pixels.iter().collect();
+    assert!(shown.len() > 100, "{}", shown.len());
+    let staged = scene.stage(&shot, &mut Budget::new()).expect("stages");
+    assert!(in_windows(&staged, [50, 30]) == (whole.pixels, false));
+}
+
+#[test]
+fn a_pixel_with_too_much_to_see_through_says_so() {
+    // The first are of the colour behind them all, and change nothing. What comes
+    // after as many as a pixel has room for is not there.
+    const DEEP: usize = 2048;
+    let paints = [(GROUND, 0.5), ([1.0, 0.0, 0.5], 0.5)];
+    for (many, crowded) in [(DEEP - 1, false), (DEEP, true)] {
+        let mut faces = vec![(0.0, 0); many];
+        faces.push((0.5, 1));
+        let scene = stacked(&faces, &paints);
+        let mut shot = above([0.0; 2], [3, 6], RenderMode::new(RenderStyle::Solid));
+        // Three rows are on them, and as many below.
+        shot.to_pixels[5] = 3.0 - 300.0;
+        let picture = drawn(&scene, &shot);
+        assert_eq!(picture.crowded, crowded);
+        let last = if crowded {
+            GROUND
+        } else {
+            under(GROUND, paints[1].0, 0.5)
+        };
+        let [on, below] = [last, GROUND].map(|colour| vec![colour.map(sixteen); 9]);
+        assert_eq!(picture.pixels, [on.clone(), below.clone()].concat());
+        let staged = scene.stage(&shot, &mut Budget::new()).expect("stages");
+        for (from, wanted, crowded) in [(0, on, crowded), (3, below, false)] {
+            let mut window = vec![[0; 3]; 9];
+            assert_eq!(staged.draw([0, from], [3, 3], &mut window), crowded);
+            assert_eq!(window, wanted);
+        }
+    }
 }
 
 #[test]
@@ -1691,32 +2306,43 @@ fn a_picture_stops_at_its_ceilings() {
     let held = size_of_val(&whole.pixels[..]) as u64;
     assert_eq!(budget.bytes(), Budget::new().bytes() - held);
 
-    // The samples it takes are enough, and one fewer are not.
-    let taken = MAX_DRAWN_SAMPLES - budget.samples();
-    assert!(taken > 63 * 47 * 16);
+    // The samples it takes are enough, and one fewer are not. So many are free
+    // for each of its pixels, but not what it takes to find what is on them.
     let of = |samples| Budget::new().drawing(samples);
-    assert_eq!(scene.draw(&shot, &mut of(taken)), Ok(whole.clone()));
-    for samples in [0, 1000, taken - 1] {
-        let refused = scene.draw(&shot, &mut of(samples));
-        assert_eq!(refused, Err(Refused::TooLong), "{samples}");
+    let mut most = [0; 2];
+    for (free, most) in [0, u64::MAX].into_iter().zip(&mut most) {
+        let mut budget = Budget::new().free(free);
+        let staged = scene.stage(&shot, &mut budget).expect("stages");
+        assert_eq!(budget.bytes(), Budget::new().bytes() - staged.bytes());
+        *most = MAX_DRAWN_SAMPLES - budget.samples();
+        assert!(scene.stage(&shot, &mut of(*most).free(free)).is_ok());
+        for samples in [0, 10, *most - 1] {
+            let mut budget = of(samples).free(free);
+            let refused = scene.stage(&shot, &mut budget);
+            let refused = refused.map(|staged| staged.size());
+            assert_eq!(refused, Err(Refused::TooLong), "{samples}");
+            assert_eq!(budget.bytes(), Budget::new().bytes());
+        }
     }
-    // Neither the pixels nor the samples, nor what is laid on them, is had for
-    // nothing.
-    for bytes in [0, held, held + 63 * 47 * 16 * 12] {
+    let [all, taken] = most;
+    assert!(all > 63 * 47 * 16 && taken < 200, "{all}, {taken}");
+    assert_eq!(scene.draw(&shot, &mut of(taken)), Ok(whole.clone()));
+    let refused = scene.draw(&shot, &mut of(taken - 1));
+    assert_eq!(refused, Err(Refused::TooLong));
+
+    // Neither the pixels, nor what is laid on them, is had for nothing.
+    let staged = scene.stage(&shot, &mut Budget::new()).expect("stages");
+    for bytes in [0, held - 1, held, held + staged.bytes() - 1] {
         let mut budget = Budget::of(bytes, u64::MAX);
         let refused = scene.draw(&shot, &mut budget);
         assert_eq!(refused, Err(Refused::TooLarge), "{bytes}");
         assert_eq!(budget.bytes(), bytes);
     }
-    let mut wide = shot.clone();
-    wide.size = [65_537, 1];
-    let refused = scene.draw(&wide, &mut Budget::new());
-    assert_eq!(refused, Err(Refused::TooLarge));
 
     // Nor are the parts a model states, whether or not it has a face of each.
     let mut scene = scene;
     let model = scene.models.find_mut(SHADERS[0][0]).expect("a model");
-    model.geometry.parts.resize(1 << 20, Part::default());
+    model.geometry.parts = vec![Part::default(); 1 << 20].into();
     let refused = scene.draw(&shot, &mut of(taken + (1 << 20) - 100));
     assert_eq!(refused, Err(Refused::TooLong));
     let refused = scene.draw(&shot, &mut Budget::of(1 << 24, u64::MAX));

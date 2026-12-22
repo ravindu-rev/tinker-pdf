@@ -9,7 +9,7 @@ use std::borrow::{Borrow, Cow};
 use std::collections::BTreeMap;
 use std::fmt;
 use std::ops::Range;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use crate::clod::Reading;
 use crate::texture::ImageDecoder;
@@ -547,7 +547,7 @@ pub struct Geometry {
     pub without_normals: bool,
     /// What the corners of each of its parts have, by the part's number. A
     /// part is what one list of shaders draws.
-    pub parts: Vec<Part>,
+    pub parts: Arc<[Part]>,
     /// The fewest and the most positions it can be had with.
     pub resolutions: [u32; 2],
     /// How finely positions, normals and texture coordinates were kept, on a

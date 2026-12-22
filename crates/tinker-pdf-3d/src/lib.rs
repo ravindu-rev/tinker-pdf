@@ -37,7 +37,7 @@ pub use clod::{Corner, Mesh};
 pub use lighting::LightingScheme;
 pub use mode::{RenderMode, RenderStyle};
 pub use pose::NodeOverride;
-pub use raster::{Picture, Section, Shot, Viewpoint};
+pub use raster::{Picture, Section, Shot, Staged, Viewpoint};
 pub use scene::{
     AlphaTest, Animation, Blend, Bone, BoneWeights, Bounds, Camera, Collision, Content, Extension,
     FileReference, Filter, Fog, FogCurve, Geometry, GlyphCommand, Glyphs, HeldImage, ImageFormat,

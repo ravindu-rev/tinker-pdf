@@ -689,7 +689,7 @@ struct Builder<'s> {
 
 impl<'s> Builder<'s> {
     fn new(geometry: &'s Geometry) -> Builder<'s> {
-        let parts = geometry.parts.as_slice();
+        let parts = &geometry.parts[..];
         Builder {
             parts,
             steps: geometry.steps,

@@ -765,7 +765,8 @@ fn a_texture_takes_from_the_budget_what_it_holds() {
         assert_eq!(refused, Err(Refused::TooLong), "{samples}");
     }
     // It is held beside whatever else the picture takes: four bytes a pixel, and
-    // a third as much again for all its halves.
+    // a third as much again for all its halves. The image it is made of, which is
+    // three bytes a pixel, is not held on, but there has to be room for it.
     let least = |scene: &Scene<'_>| {
         let mut sizes = (1..1000).map(|step| step * 1000);
         let fits = sizes.find(|bytes| {
@@ -776,11 +777,13 @@ fn a_texture_takes_from_the_budget_what_it_holds() {
             }
             drawn.is_ok()
         });
-        fits.expect("a megabyte is enough")
+        let staged = scene.stage(&shot, &mut Budget::new()).expect("stages");
+        [staged.bytes(), fits.expect("a megabyte is enough")]
     };
     let bare = parsed(&sheeted(&[], &paint(Vec::new()), &[]));
-    let more = least(&scene) - least(&bare);
-    // The image it is made of, which is three bytes a pixel, is not held on.
+    let ([held, room], [bare, _]) = (least(&scene), least(&bare));
     let sheet = 64 * 64 * 4 * 4 / 3;
-    assert!((sheet..sheet + 64 * 64).contains(&more), "{more}");
+    let more = held - bare;
+    assert!((sheet..sheet + 64 * 8).contains(&more), "{more}");
+    assert!(room > sheet + 64 * 64 * 3, "{room}");
 }

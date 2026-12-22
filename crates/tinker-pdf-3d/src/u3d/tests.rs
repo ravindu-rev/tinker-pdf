@@ -234,7 +234,7 @@ fn shapes_read_to_what_they_state() {
         specular: 6,
         texture: 7,
         without_normals: true,
-        parts: vec![
+        parts: [
             Part {
                 diffuse: true,
                 specular: true,
@@ -247,7 +247,8 @@ fn shapes_read_to_what_they_state() {
                 layers: vec![2, 3],
                 original: 4,
             },
-        ],
+        ]
+        .into(),
         resolutions: [3, 8],
         quality: [1000, 900, 800],
         steps: Steps {

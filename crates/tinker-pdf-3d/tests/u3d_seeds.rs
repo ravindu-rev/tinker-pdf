@@ -18,7 +18,8 @@
 //! Three pictures are drawn of every scene in every render mode, in the light of
 //! one scheme after another, and have all its models but those: one of all there
 //! is, one of what the scene's first view is shown, and one of a scene cut open
-//! in which something is made of each of its first nodes.
+//! in which something is made of each of its first nodes. One of the three, each
+//! in its turn, is drawn window by window too and is the same.
 
 use std::path::Path;
 
@@ -134,7 +135,8 @@ fn every_seed_does_what_its_name_says() {
             // In a colour there is nothing else of.
             shot.mode.face_colour = Some([0.5; 3]);
             shot.lighting = SCHEMES[at % SCHEMES.len()];
-            for (view, changed) in [(None, false), (first, false), (None, true)] {
+            let three = [(None, false), (first, false), (None, true)];
+            for (which, (view, changed)) in three.into_iter().enumerate() {
                 shot.view = view.cloned();
                 (shot.sections, shot.nodes) = if changed {
                     (vec![section], nodes.to_vec())
@@ -151,6 +153,25 @@ fn every_seed_does_what_its_name_says() {
                 let shows = picture.pixels.iter().any(|pixel| *pixel != [u16::MAX; 3]);
                 let whole = shows && picture.bare.is_empty();
                 assert!(whole || !of("seen"), "{name}, {style:?}");
+
+                if which != at % 3 {
+                    continue;
+                }
+                let staged = scene.stage(&shot, &mut Budget::new()).expect("stages");
+                assert_eq!((&staged.lost, &staged.bare), (&picture.lost, &picture.bare));
+                let mut crowded = false;
+                for (down, rows) in picture.pixels.chunks(5 * 24).enumerate() {
+                    for across in 0..3 {
+                        let from = [across * 9, down as u32 * 5];
+                        let mut window = [[7; 3]; 9 * 5];
+                        crowded |= staged.draw(from, [9, 5], &mut window);
+                        for (own, row) in window.chunks(9).zip(rows.chunks(24)) {
+                            let row = &row[from[0] as usize..];
+                            assert!(own.iter().zip(row).all(|(own, pixel)| own == pixel));
+                        }
+                    }
+                }
+                assert_eq!(crowded, picture.crowded, "{name}, {style:?}");
             }
         }
     }
