@@ -86,9 +86,11 @@ use crate::Page;
 /// Three codecs describe themselves rather than the dictionary, and their
 /// samples are what the decoder produces, as [`Self::codec`] says:
 ///
-/// - **`/DCTDecode`**: eight bits a component, the frame's own components —
-///   YCbCr already turned into RGB and an Adobe-inverted CMYK already turned
-///   back into ink values, which are the decoder's to undo;
+/// - **`/DCTDecode`**: eight bits a component, the frame's own components
+///   with the colour transform its marker or `/ColorTransform` states undone
+///   (Table 13) — YCbCr turned into RGB, YCCK into CMYK — and nothing else: a
+///   CMYK sample is as it is coded, and [`Self::decode`] says which end of it
+///   is ink;
 /// - **`/JPXDecode`**: the codestream's own components at its own precision,
 ///   8 or 16 bits (8.9.5.4 makes `/BitsPerComponent` meaningless here), an
 ///   opacity channel the file carried kept apart in [`Self::opacity`] and
@@ -970,8 +972,11 @@ pub enum NotCarried {
     /// A `/Decode` other than its space's default (8.9.5.2, Table 90),
     /// [`PageImage::decode`]: on a JPEG, on a JBIG2 image, on a PNG, whose
     /// samples are the stream's, and on a fax where it is no `[1 0]`, which
-    /// the TIFF's photometric carries. A JPEG 2000 image's is not named: the
-    /// page ignores it (8.9.5.4).
+    /// the TIFF's photometric carries. A JPEG file of four components under
+    /// Adobe's marker says itself that each is the complement of its ink
+    /// (ISO/IEC 10918-6, 6.5.3), so there a `/Decode` of `[1 0]` for each is
+    /// carried and any other, or none, is what this names. A JPEG 2000
+    /// image's is not named: the page ignores it (8.9.5.4).
     Decode,
     /// A colour space the file does not state: the space the samples are
     /// drawn in ([`PageImage::sample_space`]) where it is not the device
@@ -1089,7 +1094,7 @@ impl Listing<'_> {
             SampleCodec::Stream => return self.png(image),
         };
         let (dict, input) = self.coded(position, image, route)?;
-        let not_carried = self.not_carried(image, &dict, route);
+        let not_carried = self.not_carried(image, &dict, &input, route);
         let (kind, bytes) = match route {
             Route::Jpeg => (ImageFileKind::Jpeg, input),
             Route::Jpx => (jpx_kind(&input), input),
@@ -1170,9 +1175,15 @@ impl Listing<'_> {
         Ok((dict, input))
     }
 
-    /// What `image`'s dictionary, `dict`, says that its file on `route` does
-    /// not carry, in [`NotCarried`]'s order.
-    fn not_carried(&self, image: &PageImage, dict: &Dict, route: Route) -> Vec<NotCarried> {
+    /// What `image`'s dictionary, `dict`, says that its file on `route`, of
+    /// its codec's `input`, does not carry, in [`NotCarried`]'s order.
+    fn not_carried(
+        &self,
+        image: &PageImage,
+        dict: &Dict,
+        input: &[u8],
+        route: Route,
+    ) -> Vec<NotCarried> {
         let doc = &self.page.doc;
         let mut out = Vec::new();
         let decode = match route {
@@ -1180,6 +1191,11 @@ impl Listing<'_> {
             Route::Jpx => false,
             // The TIFF's photometric carries a reversal.
             Route::Fax => !decode_is_default(image) && !decode_reversed(image),
+            // The file itself says its four components are complements, which
+            // is a `/Decode` of `[1 0]` for each and no other.
+            Route::Jpeg if tinker_pdf_cos::jpeg_complemented(input) => {
+                image.decode.len() < 4 || image.decode.iter().any(|&pair| pair != (1.0, 0.0))
+            }
             Route::Jpeg | Route::Jbig2 => !decode_is_default(image),
         };
         if decode {

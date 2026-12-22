@@ -515,6 +515,10 @@ impl DocumentEditor {
                     4 => b"DeviceCMYK",
                     _ => b"DeviceRGB",
                 };
+                if crate::build::jpeg_complemented(bytes) {
+                    let decode = crate::build::complemented_decode();
+                    dict.insert(self.intern(b"Decode"), decode);
+                }
                 (width, height, space, bytes.clone())
             }
             SignatureImage::Gray8 {

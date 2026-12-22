@@ -219,8 +219,8 @@ pub(super) fn finish_planes(
     quant: &[[u16; 64]; 4],
     width: usize,
     height: usize,
-    adobe_seen: bool,
-    adobe_transform: Option<u8>,
+    adobe: Option<u8>,
+    converts: bool,
     precision: u8,
     max_output: usize,
     mut warnings: Vec<Warning>,
@@ -233,15 +233,8 @@ pub(super) fn finish_planes(
     let color = match components.len() {
         1 => JpegColor::Gray,
         3 => JpegColor::Rgb,
-        4 => {
-            // Adobe transform 2 is YCCK; 0 is plain CMYK. Photoshop writes
-            // CMYK inverted, which the Adobe marker's presence signals.
-            if adobe_seen {
-                JpegColor::CmykInverted
-            } else {
-                JpegColor::Cmyk
-            }
-        }
+        4 if adobe.is_some() => JpegColor::CmykInverted,
+        4 => JpegColor::Cmyk,
         _ => return Err(JpegError::UnsupportedComponents),
     };
 
@@ -354,6 +347,13 @@ pub(super) fn finish_planes(
                     *slot = plane.get(i).copied().unwrap_or(128);
                 }
             }
+            JpegColor::Rgb if !converts => {
+                for c in 0..3 {
+                    if let Some(slot) = out.get_mut(i * 3 + c) {
+                        *slot = planes.get(c).and_then(|p| p.get(i)).copied().unwrap_or(128);
+                    }
+                }
+            }
             JpegColor::Rgb => {
                 let y = f32::from(
                     planes
@@ -379,21 +379,20 @@ pub(super) fn finish_planes(
                 }
             }
             JpegColor::Cmyk | JpegColor::CmykInverted => {
-                let transform = adobe_transform.unwrap_or(0);
                 let raw: Vec<u8> = (0..4)
                     .map(|c| planes.get(c).and_then(|p| p.get(i)).copied().unwrap_or(0))
                     .collect();
 
-                // Transform 2 means the first three components are YCCK and
-                // need the same conversion as YCbCr before use.
-                let values = if transform == 2 {
+                // YCCK: the light three inks leave as YCbCr, the black beside
+                // it as it is.
+                let values = if converts {
                     let y = f32::from(raw.first().copied().unwrap_or(0));
                     let cb = f32::from(raw.get(1).copied().unwrap_or(128)) - 128.0;
                     let cr = f32::from(raw.get(2).copied().unwrap_or(128)) - 128.0;
                     [
-                        (y + 1.402 * cr).clamp(0.0, 255.0) as u8,
-                        (y - 0.344_136 * cb - 0.714_136 * cr).clamp(0.0, 255.0) as u8,
-                        (y + 1.772 * cb).clamp(0.0, 255.0) as u8,
+                        255 - (y + 1.402 * cr).clamp(0.0, 255.0) as u8,
+                        255 - (y - 0.344_136 * cb - 0.714_136 * cr).clamp(0.0, 255.0) as u8,
+                        255 - (y + 1.772 * cb).clamp(0.0, 255.0) as u8,
                         raw.get(3).copied().unwrap_or(0),
                     ]
                 } else {
@@ -407,13 +406,7 @@ pub(super) fn finish_planes(
 
                 for (c, value) in values.iter().enumerate() {
                     if let Some(slot) = out.get_mut(i * 4 + c) {
-                        // Adobe writes CMYK inverted; undo it so callers get
-                        // ink values that mean what they say.
-                        *slot = if color == JpegColor::CmykInverted {
-                            255 - *value
-                        } else {
-                            *value
-                        };
+                        *slot = *value;
                     }
                 }
             }

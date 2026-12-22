@@ -1196,15 +1196,10 @@ impl TiffScan<'_> {
                 for warning in image.warnings {
                     w.push(warning);
                 }
-                let mut data = image.data;
-                // Adobe's APP14 inverted CMYK: the samples are 255 less the
-                // ink, and a separated TIFF's are the ink itself (§16).
-                if image.color == jpeg::JpegColor::CmykInverted {
-                    for b in &mut data {
-                        *b = 255 - *b;
-                    }
-                }
-                Some((data, components))
+                // A separated TIFF's samples are the ink itself (§16), and a
+                // four-component frame's are handed out as they are coded,
+                // Adobe's marker or none.
+                Some((image.data, components))
             }
             Err(_) => {
                 w.push(Warning::TiffSegmentUndecodable);

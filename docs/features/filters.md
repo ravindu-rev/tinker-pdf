@@ -186,9 +186,21 @@ reaches the frame's first scan — the decode a renderer makes that sizes the
 image by the bytes rather than by what its dictionary says
 (`a_sized_decode_asks_its_scale_of_the_frames_own_size`). `jpeg_decode` is the
 full-size decode.
-`JpegColor` names what came out: greyscale, YCbCr already converted to RGB,
-and CMYK with the Adobe transform undone — including the inverted-CMYK
-convention, reported as its own variant.
+`JpegColor` names what came out: greyscale, RGB, or CMYK, with the frame's
+luminance transform undone — YCbCr into RGB, and YCCK into CMYK as T.872 clause
+7 defines it, the transform's red, green and blue the complements of the first
+three inks and its black as it is coded. Whether there is a transform is the
+stream's Adobe `APP14` marker's to say, by the twelfth byte of its segment
+(T.872 6.5.3), and where the stream has none, the carrier's: `JpegTransform`,
+which `jpeg_decode_as` and the strip and wide decodes take, is PDF's
+`/ColorTransform` (Table 13), and `Unstated` leaves it to the component count,
+three converted and four not (T.872 6.1)
+(`components_are_converted_as_the_marker_or_the_carrier_says`,
+`adobes_flag_is_the_twelfth_byte_of_its_segment`). A frame of four components
+is never turned over. A stand-alone file under Adobe's marker holds the
+complement of its ink, which is a fact about the file rather than about its
+samples, so it is reported as a variant of its own, `CmykInverted`, for a
+caller that opens the file as a picture.
 
 **The arithmetic coder is `qm.rs`, and it is not `mq.rs`.** T.81 Annex D and
 T.88 Annex E are cousins rather than the same coder: Table D.3 has 113 rows
@@ -989,8 +1001,9 @@ triples every other palette in this engine is.
 **Beyond that baseline**, each addition is its own decision in `tiff.rs`'s
 module note. `PhotometricInterpretation` 5 with
 `InkSet` 1 is read as `TiffColour::Cmyk` — ink amounts with zero as none, which
-is what `/DeviceCMYK` means by a component, so nothing is converted; an Adobe
-inverted CMYK JPEG strip is un-inverted to match. **BigTIFF** is read by the
+is what `/DeviceCMYK` means by a component, so nothing is converted, a
+four-component JPEG strip's samples among them, under Adobe's marker or none.
+**BigTIFF** is read by the
 same walk as the classic layout, with eight-byte counts and offsets and
 twenty-byte entries chosen once at the header. **`Compression` 34712** is a JPEG
 2000 codestream per strip or tile, decoded by `jpx` — and placed as

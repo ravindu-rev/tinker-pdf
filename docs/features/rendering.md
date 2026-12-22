@@ -707,9 +707,9 @@ components, through tables the transform builds once; an image of one
 component of up to eight bits, whatever its space and `/Decode`, reads a
 table of its `2^bpc` values' colours, each converted through its space the
 first time a sample holds it, a tint transform's outputs and a palette's entry
-in a buffer it keeps; an 8-bit DeviceCMYK image under `/Decode` absent
-or `[0 1]`, and a CMYK JPEG drawn in its own colour a strip at a time, reads a
-table of 8.6.4.4's `(1 − x)(1 − k)` for each ink byte against each black
+in a buffer it keeps; an 8-bit DeviceCMYK image under `/Decode` absent,
+`[0 1]` or `[1 0]` for each component, and a CMYK JPEG drawn in its own colour
+a strip at a time, reads a table of 8.6.4.4's `(1 − x)(1 − k)` for each ink byte against each black
 byte, each entry filled by the conversion of the pixel that first asks for
 it; and every other image converts each pixel through its space, its
 components and a tint transform's outputs in buffers it keeps, remembering
@@ -739,7 +739,16 @@ refused and named, and the codec's own colour drawn (the refusal table).
 `images.rs` and `jpx_images.rs` hold each to its twin
 (`a_jpeg_draws_in_the_space_its_dictionary_names`,
 `a_jpx_image_draws_in_the_space_its_dictionary_names` and their inline
-twins). **A JPEG is decoded straight into its image**: the decoder hands its
+twins). **A JPEG's samples** are its components with the luminance transform
+undone where there is one: the stream's Adobe marker says, then
+`/DecodeParms`' `/ColorTransform`, then the count, three components being
+YCbCr and four not (Table 13). A CMYK sample is ink as it is coded, whatever
+marker stands before it, and `/Decode` is what turns it over; `jpeg_colour.rs`
+holds each marker and entry, and the reversal, a partial one and a range in
+each device colour, to the same samples as a plain stream, at eight bits and
+at sixteen (`a_jpegs_components_are_read_as_its_marker_or_its_entry_says`,
+`a_decode_reads_a_jpeg_in_its_own_colour_as_it_reads_samples`). **A JPEG is
+decoded straight into its image**: the decoder hands its
 strips, one MCU row at a time, to a sink that converts each into the image's
 RGB as it arrives, so no whole decoded image and no second copy of its
 colour exist beside the image, for an image XObject and an inline image alike

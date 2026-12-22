@@ -31,6 +31,7 @@ use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_filters::{
     jpeg_decode, jpeg_decode_strips, jpeg_decode_wide, JpegLayout, JpegScale, JpegSink,
+    JpegTransform,
 };
 
 /// A sink that drops every strip it is handed: what a reduced decode paints
@@ -47,7 +48,7 @@ fuzz_target!(|data: &[u8]| {
     match JpegScale::ALL[data.len() % 4] {
         JpegScale::Full => {
             let _ = jpeg_decode(data, 1 << 22);
-            let _ = jpeg_decode_wide(data, 1 << 22);
+            let _ = jpeg_decode_wide(data, 1 << 22, JpegTransform::Unstated);
         }
         scale => {
             let _ = jpeg_decode_strips(data, 1 << 22, scale, &mut Dropped);

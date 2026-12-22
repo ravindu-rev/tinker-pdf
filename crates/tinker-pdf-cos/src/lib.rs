@@ -99,15 +99,16 @@ pub use accountant::{Accountant, Admitted, Entries, Ledger, NoEntries};
 pub use appearance::synthesize as synthesize_appearance;
 pub use bmp_embed::bmp_image;
 pub use build::{
-    is_language_tag, is_standard_namespace, is_standard_structure_type, jpeg_shape, subset_tag,
-    ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, BlendMode, CalculatorOp,
-    CieSpace, ColourGlyph, CompressedImage, DeviceNAttributes, DeviceSpace, DocumentBuilder,
-    EmbeddedWhole, ExtGState, FileRelationship, FormXObject, Function, Glyph, ImageColorSpace,
-    ImageData, ImageFilter, LayerId, LayoutWritingMode, MaskKind, NamespaceId, NewAssociatedFile,
-    NewOutputIntent, OutlineEntry, PageBuilder, PieceText, PlacedGlyph, Shading, ShadingPattern,
-    SoftMask, StateMask, StatedGlyphs, SubsetRefusal, TableAttributes, TableScope, Tag, Target,
-    TextPiece, TilingPattern, TilingType, TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
-    PDF_2_0_NAMESPACE, STANDARD_STRUCTURE_TYPES,
+    is_language_tag, is_standard_namespace, is_standard_structure_type, jpeg_complemented,
+    jpeg_shape, subset_tag, ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal,
+    BlendMode, CalculatorOp, CieSpace, ColourGlyph, CompressedImage, DeviceNAttributes,
+    DeviceSpace, DocumentBuilder, EmbeddedWhole, ExtGState, FileRelationship, FormXObject,
+    Function, Glyph, ImageColorSpace, ImageData, ImageFilter, LayerId, LayoutWritingMode, MaskKind,
+    NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder, PieceText,
+    PlacedGlyph, Shading, ShadingPattern, SoftMask, StateMask, StatedGlyphs, SubsetRefusal,
+    TableAttributes, TableScope, Tag, Target, TextPiece, TilingPattern, TilingType,
+    TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
+    STANDARD_STRUCTURE_TYPES,
 };
 // `calc::keystroke` and `calc::validate` are deliberately *not* re-exported
 // here: this root already has a `validate`, which is the strict structural

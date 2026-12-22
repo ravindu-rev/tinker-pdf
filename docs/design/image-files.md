@@ -62,7 +62,10 @@ pub enum ImageFileKind { Jpeg, Jp2, Jpf, J2c, Tiff, Jbig2, Png }
 
 `ImageFileKind::extension()` gives `jpg`, `jp2`, `jpf`, `j2c`, `tif`, `jb2`
 and `png`. `NotCarried` names, one variant each, a `/Decode` other than the
-default, a `/ColorSpace` the file's own does not state, an `/SMask`, a `/Mask`,
+file's own reading of its samples — the default, and for a JPEG of four
+components under Adobe's marker, whose file holds the complement of its ink
+(ISO/IEC 10918-6, 6.5.3), `[1 0]` for each —, a `/ColorSpace` the file's own
+does not state, an `/SMask`, a `/Mask`,
 a calibration (`/CalGray`, `/CalRGB`), a `/Matte`, a `/ColorTransform` in
 `/DecodeParms`, and a stencil's paint (an image mask's colour is the page's).
 A file with a non-empty `not_carried` is still the right bytes for what it
@@ -90,7 +93,8 @@ the JP2 signature box is a file of the JP2 family, `.jp2`, or `.jpf` where its
 file-type box's brand is `jpx ` (ISO/IEC 15444-2's extension); one that opens
 with the SOC marker is a codestream, `.j2c`. A `/ColorSpace` the image
 dictionary states over the JP2's own colour specification (7.4.9 lets it
-override) and `/SMaskInData` are named in `not_carried`, as is any `/Decode`.
+override) and `/SMaskInData` are named in `not_carried`, as is a JPEG's
+`/Decode` other than its file's own.
 
 ### A fax as a TIFF (FT-29.3)
 

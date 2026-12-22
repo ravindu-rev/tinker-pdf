@@ -581,6 +581,27 @@ fn a_jpeg_seal_is_placed_as_it_is() {
     assert_eq!(verdicts[0].document_digest, DocumentDigest::Matches);
 }
 
+/// A JPEG file of four components under Adobe's marker holds the complement of
+/// its ink (ISO/IEC 10918-6, 6.5.3), and the seal's image says so in its
+/// `/Decode`; one without the marker takes none.
+#[test]
+fn a_seal_of_complemented_ink_is_placed_under_its_decode() {
+    let marker = b"\xFF\xEE\x00\x0EAdobe\x00\x64\x00\x00\x00\x00\x00";
+    let frame = b"\xFF\xC0\x00\x14\x08\x00\x08\x00\x08\x04\
+                  \x01\x11\x00\x02\x11\x00\x03\x11\x00\x04\x11\x00\xFF\xD9";
+    for (segments, complemented) in [(&[&marker[..], frame][..], true), (&[frame], false)] {
+        let jpeg = [&b"\xFF\xD8"[..], &segments.concat()].concat();
+        let (bytes, _) = signed(SignatureAppearance::with_image(SignatureImage::Jpeg(jpeg)));
+        let text = String::from_utf8_lossy(&bytes);
+        assert!(text.contains("/ColorSpace /DeviceCMYK"));
+        assert_eq!(
+            text.contains("/Decode [1 0 1 0 1 0 1 0]"),
+            complemented,
+            "the marker or none"
+        );
+    }
+}
+
 /// Each refusal by name.
 #[test]
 fn a_seal_that_cannot_be_drawn_is_refused() {

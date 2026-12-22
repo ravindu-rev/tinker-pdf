@@ -107,11 +107,12 @@ pub use jbig2::{
     MAX_JBIG2_WORK_MULTIPLE,
 };
 pub use jpeg::{
-    decode as jpeg_decode, decode_counted as jpeg_decode_counted,
+    decode as jpeg_decode, decode_as as jpeg_decode_as, decode_counted as jpeg_decode_counted,
     decode_strips as jpeg_decode_strips, decode_strips_sized as jpeg_decode_strips_sized,
     decode_wide as jpeg_decode_wide, jpeg_encode, JpegColor, JpegEncodeError, JpegError, JpegFrame,
     JpegHeld, JpegHuffman, JpegImage, JpegLayout, JpegOptions, JpegPreset, JpegProcess,
-    JpegQuantisation, JpegSampling, JpegScale, JpegSink, JpegSource, JpegSourceColour, JpegWide,
+    JpegQuantisation, JpegSampling, JpegScale, JpegSink, JpegSource, JpegSourceColour,
+    JpegTransform, JpegWide,
 };
 pub use jpx::{
     jpx_decode, jpx_decode_attributed, jpx_decode_counted, jpx_decode_on, jpx_decode_request,

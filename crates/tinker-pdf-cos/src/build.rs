@@ -34,7 +34,9 @@ pub enum ImageData<'a> {
     ///
     /// Never re-encoded: recompression is generational quality loss the
     /// caller cannot undo, and one who wants different quality can decode and
-    /// re-add.
+    /// re-add. A file of four components under Adobe's marker holds the
+    /// complement of its ink (ISO/IEC 10918-6, 6.5.3), and is placed under
+    /// the `/Decode` that says so.
     Jpeg(&'a [u8]),
     /// Eight-bit RGB, three bytes per pixel, row-major from the top.
     Rgb8 {
@@ -361,7 +363,10 @@ impl CieSpace {
 /// written into the dictionary and the bytes are placed unchanged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ImageFilter {
-    /// `/DCTDecode`, which carries no `/DecodeParms`.
+    /// `/DCTDecode`, which carries no `/DecodeParms`: a JPEG file as it
+    /// stands. One of four components under Adobe's marker holds the
+    /// complement of its ink (ISO/IEC 10918-6, 6.5.3), and its image takes
+    /// the `/Decode` that turns it.
     Dct,
     /// `/FlateDecode` over the samples directly, with no `/DecodeParms`.
     Flate,
@@ -4702,6 +4707,27 @@ pub fn jpeg_shape(data: &[u8]) -> Option<(u32, u32, u8)> {
         return None;
     }
     let mut at = 2usize;
+    while let Some((marker, segment, next)) = jpeg_segment(data, at) {
+        // Any SOF marker; 0xC4, 0xC8 and 0xCC are tables, not frames.
+        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
+            let h = data.get(segment + 1..segment + 3)?;
+            let w = data.get(segment + 3..segment + 5)?;
+            let components = *data.get(segment + 5)?;
+            return Some((
+                u32::from(u16::from_be_bytes([w[0], w[1]])),
+                u32::from(u16::from_be_bytes([h[0], h[1]])),
+                components,
+            ));
+        }
+        at = next;
+    }
+    None
+}
+
+/// The first marker segment of a JPEG at or after `at`: its marker, where its
+/// bytes past the length begin, and where what follows it does. Markers that
+/// stand alone carry no segment and are passed over.
+fn jpeg_segment(data: &[u8], mut at: usize) -> Option<(u8, usize, usize)> {
     while at + 3 < data.len() {
         if data.get(at) != Some(&0xFF) {
             at += 1;
@@ -4709,28 +4735,48 @@ pub fn jpeg_shape(data: &[u8]) -> Option<(u32, u32, u8)> {
         }
         let marker = *data.get(at + 1)?;
         at += 2;
-        // Standalone markers carry no length.
         if matches!(marker, 0x01 | 0xD0..=0xD9 | 0xFF) {
             continue;
         }
         let length = data
             .get(at..at + 2)
             .map(|b| usize::from(u16::from_be_bytes([b[0], b[1]])))?;
-
-        // Any SOF marker; 0xC4, 0xC8 and 0xCC are tables, not frames.
-        if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
-            let h = data.get(at + 3..at + 5)?;
-            let w = data.get(at + 5..at + 7)?;
-            let components = *data.get(at + 7)?;
-            return Some((
-                u32::from(u16::from_be_bytes([w[0], w[1]])),
-                u32::from(u16::from_be_bytes([h[0], h[1]])),
-                components,
-            ));
-        }
-        at += length.max(2);
+        return Some((marker, at + 2, at + length.max(2)));
     }
     None
+}
+
+/// Whether a JPEG file holds the complement of its ink: four components under
+/// Adobe's `APP14` marker, whose values are 255 for no ink, where a file of
+/// four components without it means 0 (ISO/IEC 10918-6, 6.1, 6.5.3).
+///
+/// A `/DCTDecode` image is read as its samples stand (7.4.8), so a file placed
+/// as one here takes a `/Decode` of `[1 0]` for each component, which is what
+/// the file itself says of them.
+#[must_use]
+pub fn jpeg_complemented(data: &[u8]) -> bool {
+    if !matches!(jpeg_shape(data), Some((_, _, 4))) {
+        return false;
+    }
+    let mut at = 2usize;
+    while let Some((marker, segment, next)) = jpeg_segment(data, at) {
+        // The scans begin: nothing past the first is a header.
+        if marker == 0xDA {
+            return false;
+        }
+        let bytes = data.get(segment..next).unwrap_or_default();
+        if marker == 0xEE && bytes.starts_with(b"Adobe") && bytes.len() >= 12 {
+            return true;
+        }
+        at = next;
+    }
+    false
+}
+
+/// The `/Decode` that reads four components as their complements (8.9.5.2),
+/// which a file [`jpeg_complemented`] holds takes.
+pub(crate) fn complemented_decode() -> Object {
+    Object::Array([1, 0].repeat(4).into_iter().map(Object::Int).collect())
 }
 
 /// Where a link annotation or an outline entry goes.
@@ -8560,6 +8606,9 @@ impl DocumentBuilder {
                     })),
                 );
                 dict.insert(Name::FILTER, Object::Name(self.names.intern(b"DCTDecode")));
+                if jpeg_complemented(bytes) {
+                    dict.insert(self.names.intern(b"Decode"), complemented_decode());
+                }
                 bytes.to_vec()
             }
             ImageData::Rgb8 {
@@ -8805,6 +8854,9 @@ impl DocumentBuilder {
         dict.insert(self.names.intern(b"ColorSpace"), space);
         if let Some(filter) = image.filter {
             self.insert_filter(dict, filter);
+        }
+        if image.filter == Some(ImageFilter::Dct) && jpeg_complemented(image.data) {
+            dict.insert(self.names.intern(b"Decode"), complemented_decode());
         }
         if let Some(ranges) = image.color_key_mask {
             dict.insert(
@@ -11638,6 +11690,86 @@ mod image_tests {
             bytes.windows(jpeg.len()).any(|w| w == jpeg),
             "the JPEG data is embedded byte for byte"
         );
+    }
+
+    /// **A JPEG file of four components under Adobe's marker holds the
+    /// complement of its ink** (ISO/IEC 10918-6, 6.5.3), and its image's
+    /// `/Decode` says so, whether the caller names its space or the frame
+    /// does; without the marker, with other components, or with the marker's
+    /// name on a segment that holds no flag, it takes none.
+    #[test]
+    fn a_jpeg_of_complemented_ink_is_placed_under_its_decode() {
+        // Headers alone: this writer reads no further.
+        let header = |components: u8, app14: Option<&[u8]>| {
+            let mut jpeg = vec![0xFF, 0xD8];
+            // A segment of another application's before it.
+            jpeg.extend_from_slice(&[0xFF, 0xE1, 0x00, 0x06, b'A', b'd', b'o', b'b']);
+            if let Some(body) = app14 {
+                jpeg.extend_from_slice(&[0xFF, 0xEE, 0x00, body.len() as u8 + 2]);
+                jpeg.extend_from_slice(body);
+            }
+            jpeg.extend_from_slice(&[0xFF, 0xC0, 0x00, 8 + 3 * components, 8, 0, 3, 0, 4]);
+            jpeg.push(components);
+            for id in 1..=components {
+                jpeg.extend_from_slice(&[id, 0x11, 0]);
+            }
+            jpeg.extend_from_slice(&[0xFF, 0xD9]);
+            jpeg
+        };
+        let adobe: &[u8] = b"Adobe\x00\x64\x00\x00\x00\x00\x02";
+        for (components, app14, complemented) in [
+            (4u8, Some(adobe), true),
+            (4, Some(&adobe[..11]), false),
+            (4, Some(b"Ducky\x00\x64\x00\x00\x00\x00\x02"), false),
+            (4, None, false),
+            (3, Some(adobe), false),
+            (1, Some(adobe), false),
+        ] {
+            let jpeg = header(components, app14);
+            assert_eq!(jpeg_shape(&jpeg), Some((4, 3, components)));
+            assert_eq!(jpeg_complemented(&jpeg), complemented, "{components}");
+            let named = CompressedImage {
+                width: 4,
+                height: 3,
+                bits_per_component: 8,
+                color_space: match components {
+                    1 => ImageColorSpace::DeviceGray,
+                    3 => ImageColorSpace::DeviceRgb,
+                    _ => ImageColorSpace::DeviceCmyk,
+                },
+                filter: Some(ImageFilter::Dct),
+                data: &jpeg,
+                color_key_mask: None,
+                soft_mask: None,
+            };
+            for image in [ImageData::Jpeg(&jpeg), ImageData::Compressed(named)] {
+                let mut builder = DocumentBuilder::new();
+                assert!(builder.add_image(b"Im", &image));
+                builder.add_page(4.0, 3.0, |page| page.image(b"Im", 0.0, 0.0, 4.0, 3.0));
+                let doc = crate::written_support::authored(
+                    "a jpeg of complemented ink is placed under its decode",
+                    builder.finish(),
+                );
+                let dict = (1..20u32)
+                    .filter_map(|num| doc.get(ObjRef::new(num, 0)).ok())
+                    .filter_map(|o| o.as_dict().cloned())
+                    .find(|d| d.contains_key(Name::FILTER) && d.contains_key(doc.intern(b"Width")))
+                    .expect("the image");
+                let decode = dict.get(doc.intern(b"Decode")).and_then(Object::as_array);
+                let turned: Vec<Object> = [1, 0].repeat(4).into_iter().map(Object::Int).collect();
+                assert_eq!(
+                    decode,
+                    complemented.then_some(&turned[..]),
+                    "{components} components"
+                );
+            }
+        }
+        // A marker past the first scan's header is none of the file's headers.
+        let mut late = header(4, None);
+        late.truncate(late.len() - 2);
+        late.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xEE, 0x00, 14]);
+        late.extend_from_slice(adobe);
+        assert!(!jpeg_complemented(&late));
     }
 
     /// A JPEG 2000 file is placed as `/JPXDecode` with its own bytes, and

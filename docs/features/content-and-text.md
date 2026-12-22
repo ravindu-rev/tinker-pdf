@@ -269,8 +269,10 @@ stencil, a mask and a soft mask included; `sample_space()` answers whichever
 the samples are in. An XObject one scope draws under a default and another
 without one is listed once for each space, and a default its scope refused puts
 nothing in and is named in the `warnings` of an image drawn in its family. A
-JPEG's samples are the frame's own components (YCbCr and Adobe's inverted CMYK
-already undone by the decoder); a JPEG 2000 image's are the codestream's, at
+JPEG's samples are the frame's own components, YCbCr turned into RGB and YCCK
+into CMYK where its marker or `/ColorTransform` says so and a CMYK sample as it
+is coded, `/Decode` saying which end of it is ink; a JPEG 2000 image's are the
+codestream's, at
 its precision, its colour channels alone, as decoded; a fax or JBIG2 image's
 are one bit a pixel in PDF's polarity whatever the dictionary claims. A JPEG
 2000 image's own opacity channel, where its `cdef` box types one (T.800
@@ -412,7 +414,10 @@ evaluation. An inline image takes the same routes. `not_carried` names, in
 this order and each once: a `/Decode` other than its space's Table 90
 default — on a JPEG, on a JBIG2 image, on a PNG, whose samples are the
 stream's, and on a fax unless it is the `[1 0]` the photometric carries, never
-on a JPEG 2000 image, whose `/Decode` the page ignores (8.9.5.4); a space the
+on a JPEG 2000 image, whose `/Decode` the page ignores (8.9.5.4), and on a
+JPEG of four components under Adobe's marker any but `[1 0]` for each, since
+that file says itself that its samples are the complement of its ink (ISO/IEC
+10918-6, 6.5.3); a space the
 file does not state — the space the samples are drawn in where it is not the
 device space of the file's own grey, RGB or CMYK, any `/ColorSpace` over a
 JPEG 2000 file's own (7.4.9), and an `ICCBased` space whose profile would not

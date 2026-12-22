@@ -84,13 +84,50 @@ use crate::Warning;
 pub enum JpegColor {
     /// One component.
     Gray,
-    /// Three components, already converted from YCbCr.
+    /// Three components: RGB, converted from YCbCr where the frame is coded
+    /// so ([`JpegTransform`]).
     Rgb,
-    /// Four components. Adobe's transform, if any, has been undone.
+    /// Four components of a stream without Adobe's marker: CMYK, converted
+    /// from YCCK where the frame is coded so. A file standing alone means
+    /// 0 for no ink (T.872 6.1).
     Cmyk,
-    /// Four components, and the file marked them inverted — the Photoshop
-    /// convention that trips readers which assume otherwise.
+    /// Four components of a stream with Adobe's marker, handed out as it
+    /// codes them, as [`JpegColor::Cmyk`]'s are. A file standing alone holds
+    /// the ink's complement, 255 for no ink (T.872 6.5.3, clause 7), and
+    /// turning it is the caller's: what carries the stream may say otherwise.
     CmykInverted,
+}
+
+/// Whether a frame's components are converted from a luminance coding — YCbCr
+/// into RGB for three, YCCK into CMYK for four; one and two are never — where
+/// the stream itself does not say.
+///
+/// The stream says so in the transform flag of an Adobe `APP14` marker
+/// (T.872 6.5.3), 0 for components coded as they are and anything else for a
+/// luminance coding, and that outranks this.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JpegTransform {
+    /// Nothing says so, and T.872 6.1's reading stands: three components are
+    /// YCbCr and four are CMYK.
+    #[default]
+    Unstated,
+    /// The components are coded as they are: RGB, or CMYK.
+    None,
+    /// The components are a luminance coding: YCbCr, or YCCK.
+    Luminance,
+}
+
+impl JpegTransform {
+    /// Whether a frame of `components` components is converted, `flag` being
+    /// the transform flag of the stream's Adobe marker where it has one.
+    fn converts(self, components: usize, flag: Option<u8>) -> bool {
+        match (components, flag, self) {
+            (3 | 4, Some(flag), _) => flag != 0,
+            (3 | 4, None, JpegTransform::Luminance) => true,
+            (3, None, JpegTransform::Unstated) => true,
+            _ => false,
+        }
+    }
 }
 
 /// A decoded image.
@@ -930,21 +967,37 @@ fn the_rest_is_inert(data: &[u8], mut at: usize, steps: &mut u64) -> bool {
 
 /// The colour a frame's components mean, or `None` for a count no colour
 /// model covers.
-fn colour_of(components: usize, adobe_seen: bool) -> Option<JpegColor> {
+fn colour_of(components: usize, marked: bool) -> Option<JpegColor> {
     match components {
         1 => Some(JpegColor::Gray),
         3 => Some(JpegColor::Rgb),
-        // Adobe transform 2 is YCCK; 0 is plain CMYK. Photoshop writes CMYK
-        // inverted, which the Adobe marker's presence signals.
-        4 if adobe_seen => Some(JpegColor::CmykInverted),
+        4 if marked => Some(JpegColor::CmykInverted),
         4 => Some(JpegColor::Cmyk),
         _ => None,
     }
 }
 
+/// The transform flag of an `APP14` segment that is Adobe's: the twelfth byte
+/// of one that opens with its name (T.872 6.5.3), whatever follows it.
+fn adobe_flag(segment: &[u8]) -> Option<u8> {
+    segment
+        .starts_with(b"Adobe")
+        .then(|| segment.get(11).copied())
+        .flatten()
+}
+
 /// Decodes a JPEG, at full size.
 pub fn decode(data: &[u8], max_output: usize) -> Result<JpegImage, JpegError> {
-    decode_counted(data, max_output).0
+    decode_as(data, max_output, JpegTransform::Unstated)
+}
+
+/// [`decode`] of a stream whose carrier says `transform` of its components.
+pub fn decode_as(
+    data: &[u8],
+    max_output: usize,
+    transform: JpegTransform,
+) -> Result<JpegImage, JpegError> {
+    decode_counted_as(data, max_output, transform).0
 }
 
 /// A JPEG decoded at its frame's own precision ([`decode_wide`]).
@@ -974,22 +1027,28 @@ pub struct JpegWide {
 /// transform's own level, each component's replicated over the image columns
 /// and rows it covers as [`decode`]'s are, and YCbCr converted to RGB by the
 /// same expressions about the frame's own level shift `2^(P−1)` and ceiling
-/// `2^P − 1` (`docs/design/sixteen-bit.md`, "Images and image runs").
-pub fn decode_wide(data: &[u8], max_output: usize) -> Result<JpegWide, JpegError> {
-    let scanned = scan_frame(data, max_output, JpegScale::Full, None)?;
+/// `2^P − 1` (`docs/design/sixteen-bit.md`, "Images and image runs"), where
+/// the stream's marker or `transform` has it coded so.
+pub fn decode_wide(
+    data: &[u8],
+    max_output: usize,
+    transform: JpegTransform,
+) -> Result<JpegWide, JpegError> {
+    let full = |_, _| JpegScale::Full;
+    let scanned = scan_frame_counted(data, max_output, transform, &full, None, &mut 0)?;
     finish_wide(scanned, max_output)
 }
 
 /// Paints a frame's coefficients at full size and at its own precision, the
 /// image whole: [`decode_wide`]'s end.
 fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegError> {
+    let converts = scanned.converts();
     let Scanned {
         components,
         quant,
         width,
         height,
-        adobe_seen,
-        adobe_transform,
+        adobe,
         precision,
         warnings,
         ..
@@ -997,7 +1056,7 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
     if width == 0 || height == 0 || components.is_empty() {
         return Err(JpegError::Truncated);
     }
-    let Some(color) = colour_of(components.len(), adobe_seen) else {
+    let Some(color) = colour_of(components.len(), adobe.is_some()) else {
         return Err(JpegError::UnsupportedComponents);
     };
     if width
@@ -1062,7 +1121,6 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
             (y + 1.772 * cb).clamp(0.0, ceiling) as u16,
         ]
     };
-    let transform = adobe_transform.unwrap_or(0);
     let top = ((1u32 << precision) - 1) as u16;
     let at = |plane: usize, i: usize| {
         planes
@@ -1073,24 +1131,19 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
     };
     let mut samples = Vec::with_capacity(width * height * color.components());
     for i in 0..width * height {
-        match color {
-            JpegColor::Gray => samples.push(at(0, i)),
-            JpegColor::Rgb => samples.extend_from_slice(&ycc(at(0, i), at(1, i), at(2, i))),
-            JpegColor::Cmyk | JpegColor::CmykInverted => {
-                // Transform 2 is YCCK; Adobe writes CMYK inverted.
-                let values = if transform == 2 {
-                    let [r, g, b] = ycc(at(0, i), at(1, i), at(2, i));
-                    [r, g, b, at(3, i)]
-                } else {
-                    [at(0, i), at(1, i), at(2, i), at(3, i)]
-                };
-                for value in values {
-                    samples.push(if color == JpegColor::CmykInverted {
-                        top - value
-                    } else {
-                        value
-                    });
-                }
+        let coded = [at(0, i), at(1, i), at(2, i), at(3, i)];
+        let [first, second, third, fourth] = coded;
+        match (color, converts) {
+            (JpegColor::Gray, _) => samples.push(first),
+            (JpegColor::Rgb, false) => samples.extend_from_slice(&[first, second, third]),
+            (JpegColor::Rgb, true) => samples.extend_from_slice(&ycc(first, second, third)),
+            (JpegColor::Cmyk | JpegColor::CmykInverted, false) => {
+                samples.extend_from_slice(&coded);
+            }
+            // [`convert`]'s reading of YCCK, about this frame's ceiling.
+            (JpegColor::Cmyk | JpegColor::CmykInverted, true) => {
+                let [r, g, b] = ycc(first, second, third);
+                samples.extend_from_slice(&[top - r, top - g, top - b, fourth]);
             }
         }
     }
@@ -1114,11 +1167,22 @@ fn finish_wide(scanned: Scanned, max_output: usize) -> Result<JpegWide, JpegErro
 /// many scans over a large image costs blocks times scans: the block count is
 /// where that repeats, and it is counted there.
 pub fn decode_counted(data: &[u8], max_output: usize) -> (Result<JpegImage, JpegError>, u64) {
+    decode_counted_as(data, max_output, JpegTransform::Unstated)
+}
+
+/// [`decode_counted`] of a stream whose carrier says `transform` of its
+/// components.
+fn decode_counted_as(
+    data: &[u8],
+    max_output: usize,
+    transform: JpegTransform,
+) -> (Result<JpegImage, JpegError>, u64) {
     let mut steps = 0u64;
     let mut image = Collected::default();
     let decoded = scan_frame_counted(
         data,
         max_output,
+        transform,
         &|_, _| JpegScale::Full,
         Some(&mut image),
         &mut steps,
@@ -1176,10 +1240,13 @@ pub fn decode_strips(
 /// — where the frame's coefficients are sized — and never for a stream that
 /// has no scan, which fails as [`decode_strips`] fails it. What it answers is
 /// the layout's [`JpegLayout::scale`]; the strips are then the ones
-/// [`decode_strips`] hands out at that scale, byte for byte.
+/// [`decode_strips`] hands out at that scale, byte for byte, where what
+/// carries the stream says nothing of its components; `transform` is what it
+/// says.
 pub fn decode_strips_sized(
     data: &[u8],
     max_output: usize,
+    transform: JpegTransform,
     choose: &dyn Fn(u32, u32) -> JpegScale,
     sink: &mut dyn JpegSink,
 ) -> Result<JpegFrame, JpegError> {
@@ -1188,7 +1255,14 @@ pub fn decode_strips_sized(
         strip: Vec::new(),
         held: 0,
     };
-    let scanned = scan_frame_counted(data, max_output, choose, Some(&mut forwarded), &mut 0)?;
+    let scanned = scan_frame_counted(
+        data,
+        max_output,
+        transform,
+        choose,
+        Some(&mut forwarded),
+        &mut 0,
+    )?;
     finish(scanned, max_output, &mut forwarded)
 }
 
@@ -1198,8 +1272,10 @@ struct Scanned {
     quant: [[u16; 64]; 4],
     width: usize,
     height: usize,
-    adobe_seen: bool,
-    adobe_transform: Option<u8>,
+    /// The transform flag of the stream's last Adobe marker, where it has one.
+    adobe: Option<u8>,
+    /// What the stream's carrier says of its components.
+    transform: JpegTransform,
     /// T.81 B.2.2's `P`.
     precision: u8,
     /// The scale the image is painted at.
@@ -1209,6 +1285,13 @@ struct Scanned {
     /// What a frame that streamed left: its strips were painted as its scan
     /// was decoded.
     streamed: Option<Streamed>,
+}
+
+impl Scanned {
+    /// Whether the frame's components are converted from a luminance coding.
+    fn converts(&self) -> bool {
+        self.transform.converts(self.components.len(), self.adobe)
+    }
 }
 
 /// A streamed frame's layout, what it held and the samples it transformed.
@@ -1249,10 +1332,12 @@ fn scan_frame(
     scale: JpegScale,
     stream: Option<&mut dyn Rows>,
 ) -> Result<Scanned, JpegError> {
-    scan_frame_counted(data, max_output, &|_, _| scale, stream, &mut 0)
+    let unstated = JpegTransform::Unstated;
+    scan_frame_counted(data, max_output, unstated, &|_, _| scale, stream, &mut 0)
 }
 
-/// [`scan_frame`] at the scale `choose` picks from the frame's width and
+/// [`scan_frame`] of a stream whose carrier says `transform` of its
+/// components, at the scale `choose` picks from the frame's width and
 /// height as the walk has them at the frame's first scan, where its
 /// coefficients are sized, adding the steps it took to `steps`: what
 /// [`decode_counted`] names, but for the transform and the image, which the
@@ -1260,6 +1345,7 @@ fn scan_frame(
 fn scan_frame_counted(
     data: &[u8],
     max_output: usize,
+    transform: JpegTransform,
     choose: &dyn Fn(u32, u32) -> JpegScale,
     mut stream: Option<&mut dyn Rows>,
     steps: &mut u64,
@@ -1275,8 +1361,7 @@ fn scan_frame_counted(
     let mut components: Vec<Component> = Vec::new();
     let (mut width, mut height) = (0usize, 0usize);
     let mut restart_interval = 0usize;
-    let mut adobe_transform: Option<u8> = None;
-    let mut adobe_seen = false;
+    let mut adobe: Option<u8> = None;
     let mut progressive = false;
     let mut arithmetic = false;
     let mut conditioning = arith::Conditioning::default();
@@ -1461,12 +1546,7 @@ fn scan_frame_counted(
             }
 
             // APP14: Adobe's colour transform marker.
-            0xEE => {
-                if segment.starts_with(b"Adobe") {
-                    adobe_seen = true;
-                    adobe_transform = segment.last().copied();
-                }
-            }
+            0xEE => adobe = adobe_flag(segment).or(adobe),
 
             // SOS: one scan, of which a progressive file has many.
             0xDA => {
@@ -1512,14 +1592,14 @@ fn scan_frame_counted(
                     };
                     mcus = grid;
                     allocated = true;
-                    let colour = colour_of(components.len(), adobe_seen);
+                    let colour = colour_of(components.len(), adobe.is_some());
                     if let (true, Some(colour), Some(target)) =
                         (streams, colour, stream.as_deref_mut())
                     {
                         let layout = layout_at(width, height, colour, sample_precision, scale);
                         target.begin(layout);
-                        let painter =
-                            Painter::new(&components, layout, adobe_transform.unwrap_or(0));
+                        let converts = transform.converts(components.len(), adobe);
+                        let painter = Painter::new(&components, layout, converts);
                         painting = Some((painter, layout));
                     }
                 }
@@ -1643,8 +1723,8 @@ fn scan_frame_counted(
         quant,
         width,
         height,
-        adobe_seen,
-        adobe_transform,
+        adobe,
+        transform,
         precision: sample_precision,
         scale,
         warnings,
@@ -2270,17 +2350,18 @@ fn finish(
     max_output: usize,
     target: &mut dyn Rows,
 ) -> Result<JpegFrame, JpegError> {
+    let converts = scanned.converts();
     let Scanned {
         components,
         quant,
         width,
         height,
-        adobe_seen,
-        adobe_transform,
+        adobe,
         precision,
         scale,
         mut warnings,
         streamed,
+        ..
     } = scanned;
     if let Some(Streamed {
         layout,
@@ -2303,7 +2384,7 @@ fn finish(
         return Err(JpegError::Truncated);
     }
 
-    let Some(color) = colour_of(components.len(), adobe_seen) else {
+    let Some(color) = colour_of(components.len(), adobe.is_some()) else {
         return Err(JpegError::UnsupportedComponents);
     };
 
@@ -2323,7 +2404,7 @@ fn finish(
 
     let layout = layout_at(width, height, color, precision, scale);
     target.begin(layout);
-    let mut painter = Painter::new(&components, layout, adobe_transform.unwrap_or(0));
+    let mut painter = Painter::new(&components, layout, converts);
     for strip in 0..painter.strips() {
         painter.paint(strip, &components, &quant, target);
     }
@@ -2411,8 +2492,8 @@ struct Painter {
     width: usize,
     height: usize,
     color: JpegColor,
-    /// The Adobe marker's transform, 2 for YCCK.
-    transform: u8,
+    /// Whether the components are converted from a luminance coding.
+    converts: bool,
     precision: u8,
     /// The scale the blocks are transformed at.
     scale: JpegScale,
@@ -2429,9 +2510,9 @@ struct Painter {
 }
 
 impl Painter {
-    /// The painter of `layout`'s image from `components`, `transform` being
-    /// the Adobe marker's.
-    fn new(components: &[Component], layout: JpegLayout, transform: u8) -> Painter {
+    /// The painter of `layout`'s image from `components`, which `converts`
+    /// says are converted from a luminance coding.
+    fn new(components: &[Component], layout: JpegLayout, converts: bool) -> Painter {
         let (width, height) = (layout.width as usize, layout.height as usize);
         let n = layout.scale.block_samples() as usize;
         let h_max = components.iter().map(|c| c.h).max().unwrap_or(1).max(1);
@@ -2468,7 +2549,7 @@ impl Painter {
             width,
             height,
             color: layout.color,
-            transform,
+            converts,
             precision: layout.precision,
             scale: layout.scale,
             span: kept_span(n),
@@ -2545,7 +2626,7 @@ impl Painter {
             for (slot, plane) in lines.iter_mut().zip(&self.planes) {
                 *slot = plane.line(y, width).unwrap_or(self.grey.as_slice());
             }
-            convert(self.color, self.transform, &lines, line);
+            convert(self.color, self.converts, &lines, line);
         }
         target.painted(top, rows, row_bytes);
     }
@@ -2727,9 +2808,14 @@ fn ycc_to_rgb(y: u8, cb: u8, cr: u8) -> [u8; 3] {
     ]
 }
 
-/// Interleaves one image row from the components' lines into `out`,
-/// converting colour where the model calls for it.
-fn convert(color: JpegColor, transform: u8, lines: &[&[u8]; 4], out: &mut [u8]) {
+/// Interleaves one image row from the components' lines into `out`, each
+/// pixel converted from the luminance coding where `converts` says so.
+///
+/// YCCK codes the ink's C, M and Y as T.871 codes R, G and B, and its K is the
+/// complement of the black (T.872 clause 7). What comes out is the complement
+/// of all four, which is what the four components of a stream under Adobe's
+/// marker are where they are not converted (T.872 6.5.3).
+fn convert(color: JpegColor, converts: bool, lines: &[&[u8]; 4], out: &mut [u8]) {
     let [first, second, third, fourth] = *lines;
     match color {
         JpegColor::Gray => {
@@ -2738,11 +2824,15 @@ fn convert(color: JpegColor, transform: u8, lines: &[&[u8]; 4], out: &mut [u8]) 
             }
         }
         JpegColor::Rgb => {
-            for (pixel, ((&y, &cb), &cr)) in out
+            for (pixel, ((&a, &b), &c)) in out
                 .chunks_exact_mut(3)
                 .zip(first.iter().zip(second).zip(third))
             {
-                pixel.copy_from_slice(&ycc_to_rgb(y, cb, cr));
+                pixel.copy_from_slice(&if converts {
+                    ycc_to_rgb(a, b, c)
+                } else {
+                    [a, b, c]
+                });
             }
         }
         JpegColor::Cmyk | JpegColor::CmykInverted => {
@@ -2750,23 +2840,12 @@ fn convert(color: JpegColor, transform: u8, lines: &[&[u8]; 4], out: &mut [u8]) 
                 .chunks_exact_mut(4)
                 .zip(first.iter().zip(second).zip(third).zip(fourth))
             {
-                // Transform 2 means the first three components are YCCK and
-                // need the same conversion as YCbCr before use.
-                let values = if transform == 2 {
+                pixel.copy_from_slice(&if converts {
                     let [r, g, b] = ycc_to_rgb(a, b, c);
-                    [r, g, b, k]
+                    [255 - r, 255 - g, 255 - b, k]
                 } else {
                     [a, b, c, k]
-                };
-                for (slot, value) in pixel.iter_mut().zip(values) {
-                    // Adobe writes CMYK inverted; undo it so callers get ink
-                    // values that mean what they say.
-                    *slot = if color == JpegColor::CmykInverted {
-                        255 - value
-                    } else {
-                        value
-                    };
-                }
+                });
             }
         }
     }
@@ -3403,6 +3482,11 @@ mod tests {
         out
     }
 
+    /// [`decode_wide`] of a stream nothing else is said of.
+    fn wide_of(data: &[u8]) -> Result<JpegWide, JpegError> {
+        decode_wide(data, 1 << 20, JpegTransform::Unstated)
+    }
+
     /// **A twelve-bit frame hands back twelve bits when asked** (RC-07.13):
     /// [`decode_wide`] answers a twelve-bit frame's sample at twelve bits,
     /// unnarrowed and with nothing reported narrowed, and narrowing it as
@@ -3414,7 +3498,7 @@ mod tests {
             (tiny_gray_at(0xC1, 12), "a flat frame"),
             (tiny_gray_dc56(0xC1, 12), "a frame of DC 56"),
         ] {
-            let wide = decode_wide(&frame, 1 << 20).expect("SOF1 at twelve bits decodes");
+            let wide = wide_of(&frame).expect("SOF1 at twelve bits decodes");
             let today = decode(&frame, 1 << 20).expect("and decodes narrowed");
             assert_eq!(
                 (wide.width, wide.height, wide.precision),
@@ -3437,13 +3521,13 @@ mod tests {
             let narrowed: Vec<u8> = wide.samples.iter().map(|&s| (s >> 4) as u8).collect();
             assert_eq!(narrowed, today.data, "{what}: narrowed, today's bytes");
         }
-        let flat = decode_wide(&tiny_gray_at(0xC1, 12), 1 << 20).expect("it decodes");
+        let flat = wide_of(&tiny_gray_at(0xC1, 12)).expect("it decodes");
         assert_eq!(
             flat.samples,
             vec![2048],
             "A.3.1's level shift at twelve bits"
         );
-        let deep = decode_wide(&tiny_gray_dc56(0xC1, 12), 1 << 20).expect("it decodes");
+        let deep = wide_of(&tiny_gray_dc56(0xC1, 12)).expect("it decodes");
         let k0 = i64::from(KERNEL.k0);
         let six = (((56 * k0) >> 14) * k0) >> 14;
         assert_eq!(six, 6, "the DC's two floored products");
@@ -3452,7 +3536,7 @@ mod tests {
         assert_ne!(deep.samples[0] & 0xF, 0, "low bits a narrowing drops");
 
         let eight = tiny_gray_dc56(0xC1, 8);
-        let wide = decode_wide(&eight, 1 << 20).expect("SOF1 at eight bits decodes");
+        let wide = wide_of(&eight).expect("SOF1 at eight bits decodes");
         let today = decode(&eight, 1 << 20).expect("it decodes");
         let bytes: Vec<u8> = wide.samples.iter().map(|&s| s as u8).collect();
         assert_eq!(
@@ -3460,6 +3544,184 @@ mod tests {
             "an eight-bit frame's samples are its bytes"
         );
         assert_eq!(wide.precision, 8);
+    }
+
+    /// An `APP14` segment that is Adobe's, its transform flag `flag`: the
+    /// name, a version, two flag words and the flag (T.872 6.5.3).
+    fn adobe(flag: u8) -> Vec<u8> {
+        [&b"Adobe\x00\x64\x00\x00\x00\x00"[..], &[flag]].concat()
+    }
+
+    /// An 8×8 frame of `precision` bits whose components are flat at
+    /// `levels`, under the `APP14` segments `marked` — in one interleaved
+    /// scan, which streams, or with every component in a scan of its own,
+    /// which does not.
+    fn flat(levels: &[u16], precision: u8, marked: &[Vec<u8>], alone: bool) -> Vec<u8> {
+        let segment = |out: &mut Vec<u8>, code: u8, body: &[u8]| {
+            out.extend_from_slice(&[0xFF, code]);
+            out.extend_from_slice(&((body.len() + 2) as u16).to_be_bytes());
+            out.extend_from_slice(body);
+        };
+        let mut out = vec![0xFF, 0xD8];
+        for body in marked {
+            segment(&mut out, 0xEE, body);
+        }
+        segment(&mut out, 0xDB, &[&[0u8][..], &[1; 64]].concat());
+        let mut frame = vec![precision, 0, 8, 0, 8, levels.len() as u8];
+        for id in 1..=levels.len() as u8 {
+            frame.extend_from_slice(&[id, 0x11, 0]);
+        }
+        segment(&mut out, 0xC1, &frame);
+        // Every DC category in four bits, and the end of a block in one.
+        let mut counts = [0u8; 16];
+        counts[3] = 15;
+        let categories: Vec<u8> = (0..15).collect();
+        segment(
+            &mut out,
+            0xC4,
+            &[&[0x00], &counts[..], &categories].concat(),
+        );
+        counts = [0; 16];
+        counts[0] = 1;
+        segment(&mut out, 0xC4, &[&[0x10], &counts[..], &[0]].concat());
+
+        let coded: Vec<String> = levels
+            .iter()
+            .map(|&level| {
+                let dc = (-(1 << 15)..1 << 15)
+                    .find(|&dc| dc_wide(dc, precision) == i64::from(level))
+                    .expect("a DC gives every level");
+                // F.1.2.1.1: the category, then its low bits, one less for a
+                // negative difference.
+                let size = 32 - i32::unsigned_abs(dc).leading_zeros();
+                let bits = (if dc < 0 { dc - 1 } else { dc }) & ((1 << size) - 1);
+                let field = (0..size).rev().map(|bit| ((bits >> bit) & 1).to_string());
+                format!("{size:04b}{}0", field.collect::<String>())
+            })
+            .collect();
+        let scans: Vec<Vec<usize>> = if alone {
+            (0..levels.len()).map(|c| vec![c]).collect()
+        } else {
+            vec![(0..levels.len()).collect()]
+        };
+        for scan in scans {
+            let mut header = vec![scan.len() as u8];
+            for &c in &scan {
+                header.extend_from_slice(&[c as u8 + 1, 0x00]);
+            }
+            header.extend_from_slice(&[0, 63, 0]);
+            segment(&mut out, 0xDA, &header);
+            let mut bits: String = scan.iter().map(|&c| coded[c].as_str()).collect();
+            while bits.len() % 8 != 0 {
+                bits.push('1');
+            }
+            for byte in bits.as_bytes().chunks(8) {
+                let byte = byte.iter().fold(0u8, |v, b| (v << 1) | (b - b'0'));
+                out.push(byte);
+                if byte == 0xFF {
+                    out.push(0);
+                }
+            }
+        }
+        out.extend_from_slice(&[0xFF, 0xD9]);
+        out
+    }
+
+    /// **A frame's components are converted as its marker says, and as its
+    /// carrier says where it has none** (T.872 6.1, 6.5.3): YCbCr into RGB,
+    /// YCCK into CMYK, and components coded as they are left alone — the same
+    /// from the strips at every scale, from the whole-image coefficients and
+    /// at the frame's own precision.
+    ///
+    /// The levels are worked by T.871's inverse at Y 100, Cb 90 and Cr 200:
+    /// R = 100 + 1.402·72 = 200.9, G = 100 + 0.344136·38 − 0.714136·72 = 61.7
+    /// and B = 100 − 1.772·38 = 32.7, each cut to the level below, whose
+    /// complements are YCCK's C, M and Y beside its black as it is coded.
+    #[test]
+    fn components_are_converted_as_the_marker_or_the_carrier_says() {
+        use JpegTransform::{Luminance, None as Coded, Unstated};
+        let converted: [&[u8]; 2] = [&[200, 61, 32], &[55, 194, 223, 77]];
+        // Whether a frame of three components, and one of four, is converted.
+        for (flag, transform, expect) in [
+            (None, Unstated, [true, false]),
+            (None, Coded, [false, false]),
+            (None, Luminance, [true, true]),
+            (Some(0), Unstated, [false, false]),
+            (Some(0), Luminance, [false, false]),
+            (Some(1), Unstated, [true, true]),
+            (Some(1), Coded, [true, true]),
+            (Some(2), Unstated, [true, true]),
+            (Some(2), Coded, [true, true]),
+        ] {
+            for ((n, converts), alone) in [3usize, 4]
+                .into_iter()
+                .zip(expect)
+                .flat_map(|case| [(case, false), (case, true)])
+            {
+                let marked: Vec<Vec<u8>> = flag.map(adobe).into_iter().collect();
+                let levels = &[100u16, 90, 200, 77][..n];
+                let label = format!("{n} components, {flag:?}, {transform:?}, alone {alone}");
+                let coded: Vec<u8> = levels.iter().map(|&level| level as u8).collect();
+                let pixel = if converts { converted[n - 3] } else { &coded };
+                let frame = flat(levels, 8, &marked, alone);
+
+                let image = decode_as(&frame, 1 << 20, transform).expect("it decodes");
+                assert_eq!(image.data, pixel.repeat(64), "{label}");
+                assert!(image.warnings.is_empty(), "{label}");
+                let color = match (n, flag) {
+                    (3, _) => JpegColor::Rgb,
+                    (_, None) => JpegColor::Cmyk,
+                    _ => JpegColor::CmykInverted,
+                };
+                assert_eq!(image.color, color, "{label}");
+                for scale in [JpegScale::Half, JpegScale::Quarter, JpegScale::Eighth] {
+                    let mut kept = Kept::default();
+                    decode_strips_sized(&frame, 1 << 20, transform, &|_, _| scale, &mut kept)
+                        .expect("it decodes");
+                    let samples = scale.block_samples() as usize;
+                    assert_eq!(kept.data, pixel.repeat(samples * samples), "{label}");
+                }
+                let wide = decode_wide(&frame, 1 << 20, transform).expect("it decodes");
+                let bytes: Vec<u8> = wide.samples.iter().map(|&s| s as u8).collect();
+                assert_eq!((wide.color, bytes), (color, pixel.repeat(64)), "{label}");
+            }
+        }
+
+        // At twelve bits about the frame's own middle level and ceiling:
+        // R = 1600 + 1.402·1152 = 3215.1, G = 1600 + 0.344136·608 −
+        // 0.714136·1152 = 986.5 and B = 1600 − 1.772·608 = 522.6.
+        let deep = [1600u16, 1440, 3200, 1234];
+        let wide = |flag: u8, n: usize| {
+            let frame = flat(&deep[..n], 12, &[adobe(flag)], false);
+            let decoded = decode_wide(&frame, 1 << 20, Unstated).expect("it decodes");
+            decoded.samples[..n].to_vec()
+        };
+        assert_eq!(wide(0, 3), deep[..3]);
+        assert_eq!(wide(1, 3), [3215, 986, 522]);
+        assert_eq!(wide(0, 4), deep);
+        assert_eq!(wide(2, 4), [4095 - 3215, 4095 - 986, 4095 - 522, 1234]);
+    }
+
+    /// Adobe's flag is the twelfth byte of its segment, whatever follows it,
+    /// and a segment that ends before it is no marker (T.872 6.5.3).
+    #[test]
+    fn adobes_flag_is_the_twelfth_byte_of_its_segment() {
+        let levels = [100u16, 90, 200, 77];
+        let coded: Vec<u8> = vec![100, 90, 200, 77];
+        let read = |marked: &[Vec<u8>]| {
+            let image = decode(&flat(&levels, 8, marked, false), 1 << 20).expect("it decodes");
+            (image.color, image.data[..4].to_vec())
+        };
+        let longer = [adobe(0), vec![2]].concat();
+        assert_eq!(
+            read(&[longer]),
+            (JpegColor::CmykInverted, coded.clone()),
+            "a byte past the flag is not the flag"
+        );
+        let shorter = adobe(2)[..11].to_vec();
+        assert_eq!(read(&[shorter]), (JpegColor::Cmyk, coded.clone()));
+        let another = b"Ducky\x00\x64\x00\x00\x00\x00\x02".to_vec();
+        assert_eq!(read(&[another]), (JpegColor::Cmyk, coded));
     }
 
     /// **B.2.2 allows twelve bits, and only outside the baseline frame.**
@@ -5936,8 +6198,8 @@ mod tests {
             &scanned.quant,
             scanned.width,
             scanned.height,
-            scanned.adobe_seen,
-            scanned.adobe_transform,
+            scanned.adobe,
+            scanned.converts(),
             scanned.precision,
             max_output,
             scanned.warnings,
@@ -6636,12 +6898,7 @@ mod tests {
                 for (slot, plane) in lines.iter_mut().zip(&planes) {
                     *slot = &plane[y * width..(y + 1) * width];
                 }
-                convert(
-                    layout.color,
-                    scanned.adobe_transform.unwrap_or(0),
-                    &lines,
-                    line,
-                );
+                convert(layout.color, scanned.converts(), &lines, line);
             }
             assert!(
                 kept.data == expected,
@@ -7188,7 +7445,8 @@ mod tests {
                     answer
                 };
                 let mut sized = Kept::default();
-                let by_size = decode_strips_sized(bytes, CEILING, &choose, &mut sized);
+                let unstated = JpegTransform::Unstated;
+                let by_size = decode_strips_sized(bytes, CEILING, unstated, &choose, &mut sized);
                 let mut fixed = Kept::default();
                 let at_scale = decode_strips(bytes, CEILING, answer, &mut fixed);
                 match (by_size, at_scale) {
@@ -7231,6 +7489,7 @@ mod tests {
         let quarter = decode_strips_sized(
             &encoded,
             CEILING,
+            JpegTransform::Unstated,
             &|width, height| {
                 asked.borrow_mut().push((width, height));
                 JpegScale::Quarter
@@ -7259,7 +7518,8 @@ mod tests {
             (&b"not a JPEG"[..], JpegError::NotJpeg),
             (&encoded[..sos], JpegError::Truncated),
         ] {
-            let got = decode_strips_sized(cut, CEILING, &never, &mut Kept::default())
+            let unstated = JpegTransform::Unstated;
+            let got = decode_strips_sized(cut, CEILING, unstated, &never, &mut Kept::default())
                 .map(|frame| frame.layout);
             assert_eq!(got, Err(refusal));
             assert_eq!(

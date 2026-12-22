@@ -181,7 +181,7 @@ each sample is replicated across the image's width as it is written — the
 plane is that many component rows of `width` bytes. Image row `y` reads plane
 row `y / (Vmax / V)` of each component, and is converted into the strip with
 today's `f32` expressions in today's order (T.871's YCbCr, YCCK's three and its
-`K`, Adobe's inversion), so every byte is today's. A pixel no block covers —
+`K`), so every byte is today's. A pixel no block covers —
 possible only where a ratio does not divide — keeps the 128 today's plane was
 filled with.
 

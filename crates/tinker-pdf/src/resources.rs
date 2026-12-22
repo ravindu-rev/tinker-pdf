@@ -19,9 +19,9 @@ use tinker_pdf_cos::{
     ObjRef, Object, ProgramKey, WarningKind,
 };
 use tinker_pdf_filters::{
-    ccitt_decode, jbig2_decode, jpeg_decode, jpeg_decode_strips_sized, jpeg_decode_wide,
-    CcittParams, Jbig2Params, JpegColor, JpegLayout, JpegScale, JpegSink, Warning as FilterWarning,
-    MAX_JBIG2_SYMBOL_PIXELS, MAX_JBIG2_WORK_MULTIPLE,
+    ccitt_decode, jbig2_decode, jpeg_decode_as, jpeg_decode_strips_sized, jpeg_decode_wide,
+    CcittParams, Jbig2Params, JpegColor, JpegLayout, JpegScale, JpegSink, JpegTransform,
+    Warning as FilterWarning, MAX_JBIG2_SYMBOL_PIXELS, MAX_JBIG2_WORK_MULTIPLE,
 };
 use tinker_pdf_font::autohint::{self, FaceAnalysis};
 use tinker_pdf_font::cmap::collection_character;
@@ -1825,28 +1825,30 @@ pub struct PageResources {
     op: Operation,
 }
 
-/// Applies `/Decode [1 0]` to already-decoded samples.
-///
-/// The general `/Decode` machinery works on raw samples before colour
-/// conversion, which the JPEG and CCITT paths have already done by the time
-/// they return. Reversal is the only form either of them meets in practice —
-/// `/Decode [1 0]` on a fax, `[1 0 1 0 1 0]` on a JPEG — and inverting the
-/// output is exactly equivalent for those. Any other range is left alone
-/// rather than approximated.
-fn invert_if_decode_reverses(decode: &[(f64, f64)], rgb: &mut [u8]) {
-    if !decode_reverses(decode) {
-        return;
-    }
-    for value in rgb.iter_mut() {
-        *value = 255 - *value;
-    }
+/// What a `/Decode` array does to the `n` components of a sample whose
+/// default pairs are `[0 1]` (8.9.5.2, Table 90).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Ranges {
+    /// Every pair is `[0 1]` or absent: a sample is read as it is.
+    AsWritten,
+    /// Every pair is `[1 0]`: a sample `v` is read as its largest value less
+    /// `v`.
+    Reversed,
+    /// Anything else.
+    Other,
 }
 
-/// Whether every pair of a `/Decode` array runs downward, which
-/// [`invert_if_decode_reverses`] reads as an image drawn in its codec's own
-/// colour turned negative.
-fn decode_reverses(decode: &[(f64, f64)]) -> bool {
-    !decode.is_empty() && decode.iter().all(|(a, b)| *a > *b)
+impl Ranges {
+    fn of(decode: &[(f64, f64)], n: usize) -> Ranges {
+        let read = decode.get(..n).unwrap_or(decode);
+        if read.iter().all(|&(low, high)| low == 0.0 && high == 1.0) {
+            Ranges::AsWritten
+        } else if read.len() == n && read.iter().all(|&(low, high)| low == 1.0 && high == 0.0) {
+            Ranges::Reversed
+        } else {
+            Ranges::Other
+        }
+    }
 }
 
 /// Each colour of `rgb`, light read as sRGB three bytes a sample, as the
@@ -1892,15 +1894,21 @@ pub(crate) enum InlineSamples {
     Jpx(Vec<u8>),
 }
 
-/// A JPEG's samples, decoded and **not** converted: one byte a component, in
-/// the components the frame carries — YCbCr already turned into RGB and an
-/// Adobe-inverted CMYK already turned back into ink values, which are the
-/// decoder's to undo, and nothing else (7.4.8).
+/// A JPEG's samples as `/DCTDecode` delivers them (7.4.8): one byte a
+/// component, in the components the frame carries, with the colour transform
+/// Table 13 gives the filter undone — YCbCr turned into RGB and YCCK into CMYK,
+/// as the stream's own marker or `transform`, its `/ColorTransform`, says —
+/// and nothing else. A frame of four components comes back as it is coded,
+/// whatever marker it carries: which end of a CMYK sample is ink is
+/// `/Decode`'s to say (8.9.5.2).
 ///
 /// The decode [`crate::Page::images`] makes, under the ceiling
 /// [`PageResources::jpeg_image`]'s strips are decoded under.
-fn jpeg_samples(raw: &[u8]) -> Result<tinker_pdf_filters::JpegImage, String> {
-    jpeg_decode(raw, JPEG_CEILING).map_err(|e| format!("{e:?}"))
+fn jpeg_samples(
+    raw: &[u8],
+    transform: JpegTransform,
+) -> Result<tinker_pdf_filters::JpegImage, String> {
+    jpeg_decode_as(raw, JPEG_CEILING, transform).map_err(|e| format!("{e:?}"))
 }
 
 /// The output ceiling every JPEG decode is handed.
@@ -1912,6 +1920,16 @@ fn jpeg_components(color: JpegColor) -> u8 {
         JpegColor::Gray => 1,
         JpegColor::Rgb => 3,
         JpegColor::Cmyk | JpegColor::CmykInverted => 4,
+    }
+}
+
+/// The device space of a decoded JPEG's components: its own colour, which it
+/// is drawn in where its dictionary names no other space.
+fn jpeg_space(color: JpegColor) -> ColorSpace {
+    match color {
+        JpegColor::Gray => ColorSpace::DeviceGray,
+        JpegColor::Rgb => ColorSpace::DeviceRgb,
+        JpegColor::Cmyk | JpegColor::CmykInverted => ColorSpace::DeviceCmyk,
     }
 }
 
@@ -2590,13 +2608,21 @@ enum Arm {
         scratch: Vec<f64>,
     },
     /// 8-bit DeviceCMYK, or a profile approximated as it, with `/Decode`
-    /// absent or `[0 1]`: 8.6.4.4's `(1 − x)(1 − k)` as a byte for each ink
-    /// byte `x` against each black byte `k`, at `x · 256 + k`, read for each of
-    /// C, M and Y against K. `to_rgb` gives each channel by that one relation
-    /// of its ink and black alone, so a pixel's conversion fills its three
-    /// entries at once, and an entry is that relation's byte whichever ink
-    /// filled it.
-    Cmyk(Vec<u16>),
+    /// absent, `[0 1]` or `[1 0]` for every component: 8.6.4.4's
+    /// `(1 − x)(1 − k)` as a byte for each ink byte `x` against each black
+    /// byte `k`, at `x · 256 + k`, read for each of C, M and Y against K.
+    /// `to_rgb` gives each channel by that one relation of its ink and black
+    /// alone, so a pixel's conversion fills its three entries at once, and an
+    /// entry is that relation's byte whichever ink filled it.
+    Cmyk {
+        light: Vec<u16>,
+        /// `[1 0]`, under which a sample `v` is the ink byte `255 − v`. The
+        /// loop would read it as `1 − v / 255`, within an ulp of that byte's
+        /// `(255 − v) / 255`, and the relation's byte rounds `a·b / 255` of
+        /// two integers, which no half lies nearer to than 1/510: both read
+        /// one byte.
+        reversed: bool,
+    },
     /// Everything else: the components read through `/Decode` into one
     /// buffer the image keeps, converted through a second it keeps for a tint
     /// transform's outputs, with what was converted remembered where a
@@ -2696,20 +2722,22 @@ impl Converter {
                     }
                 }
             }
-            Arm::Cmyk(light) => {
-                let k = value(3) & 0xFF;
-                let at = |x: u32| (((x & 0xFF) << 8) | k) as usize;
-                let held = [0, 1, 2].map(|c| light.get(at(value(c))).copied());
+            Arm::Cmyk { light, reversed } => {
+                let turned = if *reversed { 0xFF } else { 0 };
+                let ink = |c: usize| (value(c) & 0xFF) ^ turned;
+                let k = ink(3);
+                let at = |x: u32| ((x << 8) | k) as usize;
+                let held = [0, 1, 2].map(|c| light.get(at(ink(c))).copied());
                 if let [Some(r), Some(g), Some(b)] = held {
                     if r != UNFILLED_BYTE && g != UNFILLED_BYTE && b != UNFILLED_BYTE {
                         return (r as u8, g as u8, b as u8);
                     }
                 }
-                let components = [0, 1, 2, 3].map(|c| f64::from(value(c) & 0xFF) / 255.0);
+                let components = [0, 1, 2, 3].map(|c| f64::from(ink(c)) / 255.0);
                 let (r, g, b) = converted(space, &components, conversion, proof);
                 self.converted += 1;
                 for (c, channel) in [r, g, b].into_iter().enumerate() {
-                    if let Some(slot) = light.get_mut(at(value(c))) {
+                    if let Some(slot) = light.get_mut(at(ink(c))) {
                         *slot = u16::from(channel);
                     }
                 }
@@ -2854,10 +2882,8 @@ impl Arm {
     fn choose(space: &ColorSpace, n: usize, bpc: u32, decode: &[(f64, f64)], keyed: bool) -> Arm {
         // Every `/Decode` pair the components read `[0 1]` or absent, so a
         // sample `v` of eight bits reads as `v / 255` exactly.
-        let plain = decode
-            .iter()
-            .take(n)
-            .all(|&(low, high)| low == 0.0 && high == 1.0);
+        let ranges = Ranges::of(decode, n);
+        let plain = ranges == Ranges::AsWritten;
         let eight = bpc == 8;
         // The device space a space converts as: a refused profile is
         // approximated by its component count as that device space
@@ -2886,8 +2912,11 @@ impl Arm {
                 scratch: Vec::new(),
             };
         }
-        if ours && eight && plain && n == 4 {
-            return Arm::Cmyk(vec![UNFILLED_BYTE; CMYK_PAIRS]);
+        if ours && eight && ranges != Ranges::Other && n == 4 {
+            return Arm::Cmyk {
+                light: vec![UNFILLED_BYTE; CMYK_PAIRS],
+                reversed: ranges == Ranges::Reversed,
+            };
         }
         Arm::General {
             remembered: Remembered::for_image(space, n, bpc),
@@ -2971,13 +3000,12 @@ struct JpegInto<'r, 'd> {
     /// How the samples' colours convert where they are drawn in the
     /// dictionary's space: in the intent the image's colours take.
     conversion: icc::Conversion,
-    /// The space the samples are drawn in, when it is not the codec's own
-    /// colour, and its converter.
+    /// The space the samples are drawn in and its converter, or `None` for
+    /// the grey or RGB of the codec's own colour copied into the image.
     space: Option<(ColorSpace, SpaceSamples<'d>)>,
-    /// A CMYK JPEG's converter where it is drawn in its own colour, which is
-    /// DeviceCMYK's (8.6.4.4) with no `/Decode`, that applying to the
-    /// converted strip instead.
-    own: Option<Converter>,
+    /// Whether what is copied is turned negative, which is a `/Decode` that
+    /// reverses every component.
+    reversed: bool,
     color: JpegColor,
     width: usize,
     rgb: Vec<u8>,
@@ -2987,8 +3015,7 @@ struct JpegInto<'r, 'd> {
     /// through one.
     proof: Option<&'d Arc<icc::Proof>>,
     /// Each sample's tints on the plan's plates, worked out by the space
-    /// the samples are drawn in — the dictionary's, or DeviceCMYK for a CMYK
-    /// JPEG drawn in its own colour — where that space names colorants.
+    /// the samples are drawn in, where that space names colorants.
     tints: Option<(ImageTints<'d>, ColorSpace)>,
     /// Whether that space names only `/None`, so the image paints nothing.
     nothing: bool,
@@ -3002,9 +3029,6 @@ impl JpegInto<'_, '_> {
         if let Some((_, converter)) = self.space.as_mut() {
             converter.count_into(work);
         }
-        if let Some(own) = self.own.as_mut() {
-            own.count_into(work);
-        }
     }
 }
 
@@ -3015,15 +3039,16 @@ impl JpegSink for JpegInto<'_, '_> {
         let pixels = self.width.saturating_mul(layout.height as usize);
         self.rgb = Vec::with_capacity(pixels.saturating_mul(3));
         let components = usize::from(jpeg_components(layout.color));
-        // Through a soft proof the codec's own colour is drawn as the device
-        // space of its components, so each sample is taken to the proof
-        // device from its own components, `/Decode` read before the space
-        // as the loop reads it.
-        let own = self.proof.map(|_| match layout.color {
-            JpegColor::Gray => ColorSpace::DeviceGray,
-            JpegColor::Rgb => ColorSpace::DeviceRgb,
-            JpegColor::Cmyk | JpegColor::CmykInverted => ColorSpace::DeviceCmyk,
-        });
+        // The codec's own colour is the device space of its components, read
+        // as the loop reads one. A grey or RGB sample there is its own light,
+        // so it is copied, and turned negative where `/Decode` reverses it:
+        // `255 − v` is what the loop makes of `v` under `[1 0]`. Through a
+        // soft proof each sample is taken to the proof device from its
+        // components, whatever they are.
+        let ranges = Ranges::of(self.decode, components);
+        self.reversed = ranges == Ranges::Reversed;
+        let copied = components != 4 && ranges != Ranges::Other && self.proof.is_none();
+        let own = (!copied).then(|| jpeg_space(layout.color));
         self.space = self
             .resources
             .codec_space(self.named.take(), components, self.name)
@@ -3033,14 +3058,8 @@ impl JpegSink for JpegInto<'_, '_> {
                     SpaceSamples::new(&space, 8, self.decode, self.conversion, self.proof);
                 (space, converter)
             });
-        // The space the samples' tints are read in: the one they are drawn
-        // in, or a CMYK JPEG's own ink.
-        let tinted = match (&self.space, layout.color) {
-            (Some((space, _)), _) => Some(space.clone()),
-            (None, JpegColor::Cmyk | JpegColor::CmykInverted) => Some(ColorSpace::DeviceCmyk),
-            (None, JpegColor::Gray | JpegColor::Rgb) => None,
-        };
-        if let (Some(plan), Some(space)) = (self.plates, tinted) {
+        if let (Some(plan), Some((space, _))) = (self.plates, &self.space) {
+            let space = space.clone();
             match ImagePlating::drawn(&space, plan, self.proof, self.conversion.intent) {
                 Some(ImagePlating::Tints(tints)) => {
                     self.plate_tints = Vec::with_capacity(pixels.saturating_mul(tints.channels()));
@@ -3050,19 +3069,6 @@ impl JpegSink for JpegInto<'_, '_> {
                 None => {}
             }
         }
-        self.own = (self.space.is_none()
-            && matches!(layout.color, JpegColor::Cmyk | JpegColor::CmykInverted))
-        .then(|| {
-            Converter::new(
-                &ColorSpace::DeviceCmyk,
-                4,
-                8,
-                &[],
-                icc::Conversion::default(),
-                false,
-                None,
-            )
-        });
     }
 
     fn strip(&mut self, _: u32, rows: u32, data: &[u8]) {
@@ -3094,23 +3100,24 @@ impl JpegInto<'_, '_> {
     /// The light of a strip of `pixels` samples, `data`, appended.
     fn convert_strip(&mut self, data: &[u8], pixels: usize) {
         match self.space.as_mut() {
-            // Drawn in its dictionary's space, a sample takes `/Decode`
-            // before the space, as the sample loop's does.
+            // A sample takes `/Decode` before the space, as the sample loop's
+            // does.
             Some((space, converter)) => converter.extend(space, data, pixels, &mut self.rgb),
-            // Drawn in its own colour, `/Decode` is applied to the converted
-            // strip instead.
             None => {
                 let start = self.rgb.len();
-                match self.own.as_mut() {
-                    Some(own) => {
-                        own.extend(&ColorSpace::DeviceCmyk, &[], data, pixels, &mut self.rgb);
+                self.rgb.reserve(pixels.saturating_mul(3));
+                if self.color == JpegColor::Gray {
+                    for &v in data.iter().take(pixels) {
+                        self.rgb.extend_from_slice(&[v, v, v]);
                     }
-                    None => jpeg_rgb(self.color, data, pixels, &mut self.rgb),
+                } else {
+                    self.rgb.extend_from_slice(data);
                 }
-                invert_if_decode_reverses(
-                    self.decode,
-                    self.rgb.get_mut(start..).unwrap_or_default(),
-                );
+                if self.reversed {
+                    for value in self.rgb.get_mut(start..).unwrap_or_default() {
+                        *value = 255 - *value;
+                    }
+                }
             }
         }
     }
@@ -9845,9 +9852,24 @@ impl PageResources {
         (!own).then_some(space)
     }
 
-    /// A JPEG's pixels, ready to blit (7.4.8), in `named`, the space its
-    /// dictionary's `/ColorSpace` was read as, converted as `conversion`
-    /// says.
+    /// The `/ColorTransform` a `/DCTDecode` image's `/DecodeParms` states
+    /// (7.4.8, Table 13), which its stream's own marker outranks: whether the
+    /// components are a luminance coding, or [`JpegTransform::Unstated`] for an
+    /// entry that is absent or neither of the two codes the table gives.
+    fn jpeg_transform(&self, dict: &Dict) -> JpegTransform {
+        let parms = self.decode_parms(dict).unwrap_or_default();
+        let stated = self.doc.resolve_key(&parms, self.name(b"ColorTransform"));
+        match stated.as_int() {
+            Some(0) => JpegTransform::None,
+            Some(1) => JpegTransform::Luminance,
+            _ => JpegTransform::Unstated,
+        }
+    }
+
+    /// A JPEG's pixels, ready to blit (7.4.8), its components read as
+    /// `transform`, its `/ColorTransform`, says where the stream does not, in
+    /// `named`, the space its dictionary's `/ColorSpace` was read as,
+    /// converted as `conversion` says.
     ///
     /// Shared by the XObject path and the inline one so the two differ in
     /// nothing but where the still-coded bytes came from and the scope their
@@ -9855,11 +9877,10 @@ impl PageResources {
     /// included.
     ///
     /// A JPEG carries its own dimensions and its own components, so it never
-    /// joins the generic sample loop. Drawn in its dictionary's space, its
-    /// samples take `/Decode` before the space, as the loop's do
-    /// ([`samples_in_space`]); drawn in its own colour, `/Decode` is applied
-    /// to the converted output instead, which is what
-    /// [`invert_if_decode_reverses`] is for.
+    /// joins the generic sample loop. Its samples take `/Decode` before the
+    /// space they are drawn in, as the loop's do ([`samples_in_space`]),
+    /// whether that is its dictionary's or the device space of its own
+    /// components.
     ///
     /// The decode hands its strips to [`JpegInto`], which writes each into
     /// the image's RGB, so the decode holds a strip and its coefficients
@@ -9873,7 +9894,7 @@ impl PageResources {
     /// budget too.
     fn jpeg_image(
         &self,
-        raw: &[u8],
+        (raw, transform): (&[u8], JpegTransform),
         decode: &[(f64, f64)],
         interpolate: bool,
         named: Option<ColorSpace>,
@@ -9901,7 +9922,7 @@ impl PageResources {
             decode,
             conversion,
             space: None,
-            own: None,
+            reversed: false,
             color: JpegColor::Gray,
             width: 0,
             rgb: Vec::new(),
@@ -9916,7 +9937,7 @@ impl PageResources {
         // frame, so it is sized by the bytes rather than by what the
         // dictionary says they hold.
         let choose = |width: u32, height: u32| jpeg_scale_within((width, height), request, room);
-        let decoded = jpeg_decode_strips_sized(raw, JPEG_CEILING, &choose, &mut into);
+        let decoded = jpeg_decode_strips_sized(raw, JPEG_CEILING, transform, &choose, &mut into);
         let work = self.op.work.as_deref();
         // What the strips' converters asked of a conversion, whether or not
         // the decode reached its end.
@@ -9926,16 +9947,13 @@ impl PageResources {
         stats::jpeg_transformed(work, frame.transformed);
         let layout = frame.layout;
         let pixels = (layout.width as usize) * (layout.height as usize);
-        // The family of the space the samples are drawn in: the dictionary's,
-        // or the codec's own colour where it is drawn in that.
-        let family = match (&into.space, into.color) {
-            (Some((space, _)), _) => tinker_pdf_render::color_family(space),
-            (None, JpegColor::Gray) => tinker_pdf_content::ColorFamily::Gray,
-            (None, JpegColor::Rgb) => tinker_pdf_content::ColorFamily::Rgb,
-            (None, JpegColor::Cmyk | JpegColor::CmykInverted) => {
-                tinker_pdf_content::ColorFamily::Cmyk
-            }
-        };
+        // The space the samples are drawn in: the dictionary's, or the device
+        // space of the codec's own components.
+        let drawn = into
+            .space
+            .as_ref()
+            .map_or_else(|| jpeg_space(into.color), |(space, _)| space.clone());
+        let family = tinker_pdf_render::color_family(&drawn);
         let mut rgb = into.rgb;
         rgb.resize(pixels * 3, 255);
         // A strip the decode stopped short of is no ink, as its light is
@@ -9977,8 +9995,7 @@ impl PageResources {
             && plates.is_none();
         let wide = sixteen.then(|| DecodedWide {
             rgb: if deep {
-                let drawn = into.space.as_ref().map(|(space, _)| space);
-                Self::jpeg_light16(raw, drawn, decode, conversion, &rgb)
+                Self::jpeg_light16((raw, transform), &drawn, decode, conversion, &rgb)
             } else {
                 Vec::new()
             },
@@ -10003,21 +10020,19 @@ impl PageResources {
 
     /// A JPEG frame above eight bits, at its own precision, as the light at
     /// sixteen bits of the image whose bytes `rgb` holds: the frame decoded
-    /// again whole and unnarrowed ([`jpeg_decode_wide`]), each sample read in
-    /// `drawn`, the space the strips were drawn in, under `/Decode`, or in its
-    /// own colour's device space with `/Decode` turning the light negative as
-    /// [`invert_if_decode_reverses`] turns the bytes — each channel held to
-    /// its byte (`docs/design/sixteen-bit.md`, "Images and image runs").
-    /// Empty, the bytes widened, where the frame does not decode again to
-    /// the bytes' size.
+    /// again whole and unnarrowed ([`jpeg_decode_wide`]), each sample read
+    /// through `/Decode` in `drawn`, the space the strips were drawn in, each
+    /// channel held to its byte (`docs/design/sixteen-bit.md`, "Images and
+    /// image runs"). Empty, the bytes widened, where the frame does not decode
+    /// again to the bytes' size.
     fn jpeg_light16(
-        raw: &[u8],
-        drawn: Option<&ColorSpace>,
+        (raw, transform): (&[u8], JpegTransform),
+        drawn: &ColorSpace,
         decode: &[(f64, f64)],
         conversion: icc::Conversion,
         rgb: &[u8],
     ) -> Vec<u16> {
-        let Ok(frame) = jpeg_decode_wide(raw, JPEG_CEILING) else {
+        let Ok(frame) = jpeg_decode_wide(raw, JPEG_CEILING, transform) else {
             return Vec::new();
         };
         let pixels = (frame.width as usize).saturating_mul(frame.height as usize);
@@ -10028,39 +10043,7 @@ impl PageResources {
         }
         let max = f64::from((1u32 << frame.precision) - 1);
         let raw = |at: usize| u32::from(frame.samples.get(at).copied().unwrap_or(0));
-        match drawn {
-            Some(space) => light_of(space, pixels, n, decode, conversion, rgb, (max, raw)),
-            None => {
-                let own = match frame.color {
-                    JpegColor::Gray => ColorSpace::DeviceGray,
-                    JpegColor::Rgb => ColorSpace::DeviceRgb,
-                    JpegColor::Cmyk | JpegColor::CmykInverted => ColorSpace::DeviceCmyk,
-                };
-                // The bytes were turned after their conversion, so the light
-                // is held to the bytes as they were before it, then turned.
-                let reverses = decode_reverses(decode);
-                let before: Vec<u8> = if reverses {
-                    rgb.iter().map(|&b| 255 - b).collect()
-                } else {
-                    rgb.to_vec()
-                };
-                let mut light = light_of(
-                    &own,
-                    pixels,
-                    n,
-                    &[],
-                    icc::Conversion::default(),
-                    &before,
-                    (max, raw),
-                );
-                if reverses {
-                    for value in &mut light {
-                        *value = 65_535 - *value;
-                    }
-                }
-                light
-            }
-        }
+        light_of(drawn, pixels, n, decode, conversion, rgb, (max, raw))
     }
 
     /// A JPEG 2000 image's pixels, ready to blit (8.9.5.4), in `named`, the
@@ -10659,7 +10642,8 @@ impl PageResources {
                 .image_input(reference, name)
                 .map_err(|_| "DCTDecode".to_string())?;
             let named = self.image_space(&dict, name);
-            return self.jpeg_image(&raw, &decode, interpolate, named, name, ask);
+            let coded = (raw.as_slice(), self.jpeg_transform(&dict));
+            return self.jpeg_image(coded, &decode, interpolate, named, name, ask);
         }
         if matches!(last_filter.as_deref(), Some(b"JPXDecode")) {
             // Like a JPEG and unlike a fax, a JPX codestream carries its own
@@ -11012,7 +10996,7 @@ impl PageResources {
                 // kept under, so no budget reaches it.
                 let named = self.inline_space(dict);
                 return self.jpeg_image(
-                    &data,
+                    (&data, self.jpeg_transform(dict)),
                     &decode,
                     interpolate,
                     named,
@@ -11258,7 +11242,7 @@ impl PageResources {
                 let decoded = self
                     .image_input(reference, name)
                     .map_err(|_| "DCTDecode".to_string())
-                    .and_then(|raw| jpeg_samples(&raw));
+                    .and_then(|raw| jpeg_samples(&raw, self.jpeg_transform(dict)));
                 match decoded {
                     Ok(jpeg) => take_jpeg(&mut image, jpeg),
                     Err(why) => image.refused = Some(why),
@@ -11401,7 +11385,7 @@ impl PageResources {
                 }
                 Ok(InlineSamples::Jpeg(bytes)) => {
                     image.codec = crate::SampleCodec::Dct;
-                    match jpeg_samples(&bytes) {
+                    match jpeg_samples(&bytes, self.jpeg_transform(dict)) {
                         Ok(jpeg) => take_jpeg(&mut image, jpeg),
                         Err(why) => image.refused = Some(why),
                     }
@@ -12355,30 +12339,6 @@ fn sample_transfer(function: &Function) -> [u8; 256] {
         *slot = (value.clamp(0.0, 1.0) * 255.0).round() as u8;
     }
     table
-}
-
-/// A JPEG's own colour for `pixels` pixels of its samples, onto the end of
-/// `rgb`: a grey replicated to three, RGB as it is, CMYK through
-/// `DeviceCmyk`'s conversion.
-fn jpeg_rgb(color: JpegColor, samples: &[u8], pixels: usize, rgb: &mut Vec<u8>) {
-    rgb.reserve(pixels.saturating_mul(3));
-    match color {
-        JpegColor::Gray => {
-            for i in 0..pixels {
-                let v = samples.get(i).copied().unwrap_or(0);
-                rgb.extend_from_slice(&[v, v, v]);
-            }
-        }
-        JpegColor::Rgb => rgb.extend_from_slice(samples),
-        JpegColor::Cmyk | JpegColor::CmykInverted => {
-            let space = ColorSpace::DeviceCmyk;
-            for i in 0..pixels {
-                let at = |c: usize| f64::from(samples.get(i * 4 + c).copied().unwrap_or(0)) / 255.0;
-                let (r, g, b) = space.to_rgb(&[at(0), at(1), at(2), at(3)]);
-                rgb.extend_from_slice(&[r, g, b]);
-            }
-        }
-    }
 }
 
 /// Which glyph a substituted face draws for a code, and how its reading
@@ -13738,9 +13698,13 @@ mod tests {
                     assert_eq!(colours.len(), 1 << bpc.max(1), "a value a table entry");
                     "values"
                 }
-                Arm::Cmyk(table) => {
-                    assert_eq!(table.len(), 1 << 16, "an entry an ink and black byte");
-                    "cmyk"
+                Arm::Cmyk { light, reversed } => {
+                    assert_eq!(light.len(), 1 << 16, "an entry an ink and black byte");
+                    if reversed {
+                        "cmyk reversed"
+                    } else {
+                        "cmyk"
+                    }
                 }
                 Arm::General { .. } => "general",
             }
@@ -13829,6 +13793,14 @@ mod tests {
                 8,
                 &inverted[..],
                 false,
+                "cmyk reversed",
+            ),
+            (
+                ColorSpace::DeviceCmyk,
+                4,
+                8,
+                &inverted[..3],
+                false,
                 "general",
             ),
             (ColorSpace::DeviceCmyk, 4, 16, none, false, "general"),
@@ -13870,13 +13842,13 @@ mod tests {
     /// most what its table holds.** Each one-component space's every value at
     /// 1, 2, 4 and 8 bits under three `/Decode`s, a value a pixel twice over;
     /// DeviceCMYK's every pair of an ink byte and a black byte in each of C,
-    /// M and Y; the copies' every byte in every channel; the row path over a
-    /// run of every byte in each channel; and the general arm over a `/Lab`
-    /// image at sixteen bits — each pixel, run a pixel at a time and whole,
-    /// equal to [`by_to_rgb`]. A table arm asks at most its entries of the
-    /// conversion however many times its pixels repeat them, the copy and the
-    /// row path none, and the general arm once a pixel no remembered colour
-    /// answers.
+    /// M and Y, as written and reversed; the copies' every byte in every
+    /// channel; the row path over a run of every byte in each channel; and the
+    /// general arm over a `/Lab` image at sixteen bits — each pixel, run a
+    /// pixel at a time and whole, equal to [`by_to_rgb`]. A table arm asks at
+    /// most its entries of the conversion however many times its pixels repeat
+    /// them, the copy and the row path none, and the general arm once a pixel
+    /// no remembered colour answers.
     #[test]
     fn every_arm_converts_as_to_rgb_does() {
         use super::{Converter, SAMPLE_CONVERSIONS};
@@ -13960,13 +13932,9 @@ mod tests {
         runs(&ColorSpace::DeviceCmyk, 8, &[], &pairs, 1 << 16);
         let mut twice = pairs.clone();
         twice.extend(pairs.iter().cloned());
-        runs(
-            &ColorSpace::DeviceCmyk,
-            8,
-            &[(0.0, 1.0); 4],
-            &twice,
-            1 << 16,
-        );
+        for decode in [[(0.0, 1.0); 4], [(1.0, 0.0); 4]] {
+            runs(&ColorSpace::DeviceCmyk, 8, &decode, &twice, 1 << 16);
+        }
 
         let grey: Vec<Vec<u32>> = (0..256).map(|v| vec![v]).collect();
         let colours: Vec<Vec<u32>> = (0..256).map(|v| vec![v, (v * 3) % 256, 255 - v]).collect();
@@ -14024,9 +13992,10 @@ mod tests {
     /// **A CMYK JPEG drawn in its own colour converts through DeviceCMYK's
     /// table**: strips handed to the image's sink one MCU row at a time, as
     /// the decoder hands them, come out as `to_rgb` gives each pixel's inks,
-    /// the strips sharing one table, so what the image asks of the conversion
-    /// is counted once across them and is at most the table's entries; an RGB
-    /// JPEG's strips are copied and ask nothing.
+    /// whichever marker its stream carries and turned under a reversing
+    /// `/Decode`, the strips sharing one table, so what the image asks of the
+    /// conversion is counted once across them and is at most the table's
+    /// entries; an RGB JPEG's strips are copied, or turned, and ask nothing.
     #[test]
     fn a_cmyk_jpeg_in_its_own_colour_converts_through_one_table() {
         use super::{JpegInto, Work};
@@ -14035,16 +14004,23 @@ mod tests {
         let resources = resources_of("");
         let (width, height) = (256u32, 64u32);
         let inks = |x: u32, y: u32| [x, (x + y) % 256, (x * y) % 256, (y * 4) % 256];
-        for color in [JpegColor::Cmyk, JpegColor::CmykInverted, JpegColor::Rgb] {
+        let reversed = [(1.0, 0.0); 4];
+        for (color, decode) in [
+            (JpegColor::Cmyk, &[][..]),
+            (JpegColor::CmykInverted, &[]),
+            (JpegColor::CmykInverted, &reversed),
+            (JpegColor::Rgb, &[]),
+            (JpegColor::Rgb, &reversed[..3]),
+        ] {
             let n = if color == JpegColor::Rgb { 3 } else { 4 };
             let mut into = JpegInto {
                 resources: &resources,
                 named: None,
                 name: b"Im0",
-                decode: &[],
+                decode,
                 conversion: Default::default(),
                 space: None,
-                own: None,
+                reversed: false,
                 color: JpegColor::Gray,
                 width: 0,
                 rgb: Vec::new(),
@@ -14078,7 +14054,8 @@ mod tests {
             for y in 0..height {
                 for x in 0..width {
                     let at = ((y * width + x) * 3) as usize;
-                    let ink = inks(x, y);
+                    let turned = |v: u32| if decode.is_empty() { v } else { 255 - v };
+                    let ink = inks(x, y).map(turned);
                     let want = if n == 4 {
                         let unit = |v: u32| f64::from(v) / 255.0;
                         ColorSpace::DeviceCmyk.to_rgb(&ink.map(unit))
@@ -14088,7 +14065,7 @@ mod tests {
                     assert_eq!(
                         (into.rgb[at], into.rgb[at + 1], into.rgb[at + 2]),
                         want,
-                        "{color:?} at ({x}, {y})"
+                        "{color:?} under {decode:?} at ({x}, {y})"
                     );
                 }
             }
