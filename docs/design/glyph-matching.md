@@ -16,7 +16,7 @@ reads without matching.
 
 - **The normal form** of an outline (FT-35.2): scale, origin, curves, contour
   order and direction, composite glyphs flattened.
-- **The distance** and the thresholds that call two outlines one glyph, and the
+- **The distance** and the tolerance that calls two outlines one glyph, and the
   refusal of an ambiguous match (FT-35.2).
 - **The known faces** and the index over them (FT-35.3).
 - **How a match reaches extraction** (FT-35.4) and **a saved `/ToUnicode`**
@@ -56,48 +56,77 @@ entry), and makes a `GlyphForm`:
   where it is along `y`, so a side bearing a subset or a conversion moved
   changes nothing and the glyph's place on the baseline still tells a comma
   from an apostrophe and a hyphen from an underscore.
-- **Curves**: each quadratic and cubic segment flattened into eight straight
-  pieces by de Casteljau's subdivision at fixed parameters, so a TrueType
-  design and its CFF form, whose control points differ, flatten to polylines a
-  hair apart.
-- **Contours, their order and their direction** do not enter: the form is
-  read through the nonzero winding rule (below), which every outline format
-  here fills by and which no contour order, starting point or direction moves.
+- **Curves**: each quadratic and cubic segment flattened into as many equal
+  steps of its parameter as keep its straight pieces within a sixteenth of the
+  tolerance below of the curve, which its second differences bound, so a
+  TrueType design and its CFF form, whose curves are cut in other places,
+  flatten to polylines a hair apart.
+- **Contours, their order and their direction** do not enter: a form is
+  compared by where its edges lie and by what the nonzero winding rule, which
+  every outline format here fills by, fills between them.
+
+Beside the outline a form keeps a **sketch** of it, which says cheaply that two
+forms are not one glyph:
+
 - **The box**: `(w, y0, y1)`, the flattened outline's width and its lowest
   and highest `y`, in ems.
-- **The shape**: a 16 × 16 bit grid over the flattened outline's own box, a
-  cell set where its centre is inside by the nonzero rule — found row by row
-  from the crossings of the row's centre line with the polylines, so the cost
-  is the rows times the edges, with no rasterizer and no transcendental
-  (ruling 4).
+- **The cells**: a 16 × 16 grid over the box, and for each cell whether the
+  form surely fills it or surely leaves it empty: whether its centre and eight
+  points two and a half tolerances about it are all inside by the nonzero
+  rule, or all outside. The same cell of two forms within the tolerance of
+  each other is never surely filled in one and surely empty in the other,
+  however an edge falls across a row of centres. The cells are found from the
+  crossings of three lines a row with the polylines near them, with no
+  rasterizer and no transcendental (ruling 4).
 
 An outline that draws nothing (a space) has no form and is never matched, and
-an outline of more segments than the font crate's own cap is read no further
-than the cap, as every outline is.
+neither has one that flattens to more straight edges than any glyph of a text
+face, or that a comparison would measure at more points than any needs: the two
+bounds on what comparing two forms costs.
 
 ### The distance, and when two forms are one glyph
 
-Two forms are **one glyph** where both hold:
+**The distance** between two forms is the farthest any edge of what one draws
+lies from the other's outline, taken both ways: each edge is measured at its
+corners and at points along it no more than a hundredth of an em apart, and
+each point's distance is to the nearest edge of the other. An edge inside what
+its form fills, as where two contours overlap, is no edge of what it draws and
+is not measured, so a drawing and the same drawing with its overlaps merged are
+one. Two forms are **one glyph** where the distance is at most **a
+three-hundredth of an em** and no cell is surely filled in one and surely empty
+in the other, which is what tells two glyphs of one outline apart that fill
+another side of it, such as a circle's two halves.
 
-- their boxes agree to **0.01 em** in each of `w`, `y0` and `y1`;
-- their shapes differ in at most **6** of the 256 cells.
+*Why this measure.* Two glyphs of a face can be one shape but for a small part
+of it: `À` and `Á` in an accent, two Greek letters in a breathing, two Hebrew
+ones in a point. Their boxes agree and most of any grid over them does, so a
+count of what differs calls them one, or calls one design two. The farthest
+edge says how far the part that differs moved, however small a part it is.
 
-*Why these numbers.* A design's TrueType and CFF forms, and two subsets of one
-face, differ by curve approximation and rounding of well under a hundredth of
-an em, which moves a box by less than 0.01 em and flips only cells an edge
-crosses — a handful along the outline's length. Two distinct glyphs of a text
-face differ by more: in their boxes, by the difference between a capital's and
-an ascender's height or a figure's width, a few hundredths of an em at least;
-or in their shapes, by a stroke, about 0.08 em, which is a column or a row of
-cells or more of a glyph's grid.
+*Why this number.* It is what converting one design can move its edges, and
+nothing more. Rounding to a thousand units an em, the coarsest a text face is
+commonly written in, moves a point by half a unit up or down and by one unit
+along the line, half its own and half the left edge's; two conversions, each
+rounding, move it by twice as much, under 0.0023 em. A curve approximated by
+quadratics to a thousandth of an em, and then rounded, moves by as much, a font
+matrix written to six decimals by up to 0.0006 em more, and the two forms'
+flattening by a sixteenth of the tolerance each. Two glyphs that are not one
+picture are farther apart than that: two marks by the width of a stroke, a
+small letter's stem and a capital's by what the design sets between their
+heights or their weights.
+
+**One drawing** is what a face draws twice nearer than that: the same points
+under two characters, as `A` and the Greek and the Cyrillic letter are, or the
+same picture placed a few of its units apart, as `Ä` and the Cyrillic `Ӓ` may
+be. No outline tells the two apart once it has been converted, so they are one
+to the matcher, and the rule below says which character they stand for.
 
 **An ambiguous match is no match.** A glyph is matched to the nearest known
-form within the thresholds — nearest by the larger of its box difference over
-0.01 em and its cell difference over 6 — only where no known form standing for
-another character is also within them; otherwise it is left unmapped and the
-ambiguity is reported (`TextWarning::OutlineAmbiguous { code }`). A wrong
-character is worse than none (ruling 10), so where two drawings could each be
-it, neither is taken.
+form within the tolerance only where no known form standing for another
+character is also within it; otherwise it is left unmapped and the ambiguity is
+reported (`TextWarning::OutlineAmbiguous { code }`). A wrong character is worse
+than none (ruling 10), so where two drawings could each be it, neither is
+taken.
 
 ### The known faces (FT-35.3)
 
@@ -167,22 +196,25 @@ the saved file renders as before and reads its text with no matching and no
 ### The false-match risk, and its fixture
 
 A match presents a character as the page's, so a false one is the failure that
-matters. The guards are the two thresholds, the ambiguity refusal, the order of
-the known faces — a document's own faces first, whose glyphs are the page's
-own design — and that no face is matched that no known face draws. The fixture
-is a face built in the test with two glyphs drawn alike but for a few
-hundredths of an em — an `l` and an `I` of one stem, at an ascender's and a
-capital's height — and a third drawn as one of them shifted by less than the
-threshold: the first two stay distinct, the third is matched to its twin, and
-a glyph within the thresholds of both is refused as ambiguous.
+matters. The guards are the tolerance, which holds no more than a conversion
+moves, the ambiguity refusal, the order of the known faces — a document's own
+faces first, whose glyphs are the page's own design — and that no face is
+matched that no known face draws: a page's `I` in a design whose capitals stand
+nearly as high as another's ascenders is not that design's `l`. The fixture is
+two glyphs drawn alike but for half a hundredth of an em — an `l` and an `I` of
+one stem, at an ascender's and a capital's height — and a third drawn as one
+of them shifted by less than the tolerance: the first two stay distinct, the
+third is matched to its twin, and a glyph within the tolerance of both is
+refused as ambiguous.
 
 ## Milestones
 
 1. **FT-35.2, the form and the distance.** Exit: `outline_match` unit tests:
    one glyph at several units per em and horizontal offsets, and as TrueType
-   and CFF from one design, compares within the thresholds; every pair of a
-   committed face's glyphs that are not one drawing compares outside them;
-   `a_near_miss_is_not_a_match`, the fixture above.
+   and CFF from one design, compares within the tolerance; every pair of a
+   committed face's glyphs that are not one drawing compares outside it, the
+   pairs it draws from other points and within the tolerance named in the test
+   one by one; `a_near_miss_is_not_a_match`, the fixture above.
 2. **FT-35.3, the index.** Exit: a unit test: each glyph of a committed face,
    handed in as a caller's face in the default build and read from the bundled
    faces with `bundled-fonts`, looked up by its outline, returns the character
@@ -204,8 +236,9 @@ a glyph within the thresholds of both is refused as ambiguous.
 
 | Risk | Mitigation |
 | --- | --- |
-| A false match puts a wrong character in the text | Two thresholds, an ambiguity refusal, the page's own faces read first, no guess at an unknown design, and a typed warning on every match; matching is opt-in |
-| Two drawings of one face are alike, `l` and `I` | Their boxes differ in height; the fixture holds such a pair apart, and a glyph near both is refused |
+| A false match puts a wrong character in the text | A tolerance no wider than a conversion needs, an ambiguity refusal, the page's own faces read first, no guess at an unknown design, and a typed warning on every match; matching is opt-in |
+| Two drawings of one face are alike, `l` and `I` | They differ in height by more than the tolerance; the fixture holds such a pair apart, and a glyph near both is refused |
+| Comparing outlines is slow, or a hostile outline makes it so | The sketch rules out nearly every pair before an outline is compared, a point is compared with the edges near its height alone, and an outline past the bounds on edges and points has no form |
 | The index of every CJK glyph is slow to build | A face's index is built only when a glyph is matched against it, once a process, and a CJK face only for a composite font of its region |
 | A hostile document's fonts make the document's index huge | `MAX_MATCH_FONTS` and the font crate's own caps on glyphs and segments bound it, and a capped document says so |
 | A saved `/ToUnicode` changes what renders | Only the `/ToUnicode` is written; the font's program, encoding and widths are untouched, and the strict validator reads the result |
