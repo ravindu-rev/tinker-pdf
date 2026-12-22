@@ -1,0 +1,395 @@
+//! The packet writer against what T.800 publishes for it.
+//!
+//! Annex B prints four things it has to write: a tag tree's code (B.10.2's
+//! NOTE, on Figure B.12), a code-block's lengths over four layers (B.10.7.1's
+//! NOTE 1), a precinct's packet header in each of two layers (Figure B.13 and
+//! Table B.5), and, in J.10.3, the headers of J.10's two packets. The bits
+//! come from the standard and so does everything put in. Then whatever the
+//! writer writes the reader reads, over precincts, bands, code-blocks and
+//! layers the standard prints nothing for.
+
+use super::tier2::FIGURE_B12;
+use super::writer::Spec;
+use crate::jpx::codestream::parse;
+use crate::jpx::tier2::encoder::{HeaderBits, PacketWriter, Share, TagTreeWriter};
+use crate::jpx::tier2::{decode_tiles, layout_for_test};
+
+/// The bits `text` prints, its spaces dropped, packed into whole bytes from
+/// the high end, the last filled with zeros. None of these examples assembles
+/// a 0xFF, so there is no bit of B.10.1's to stuff, which this holds.
+fn packed(text: &str) -> Vec<u8> {
+    let bits: Vec<u8> = text
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .map(|c| match c {
+            '0' => 0,
+            '1' => 1,
+            other => panic!("{other} is not a bit"),
+        })
+        .collect();
+    let bytes: Vec<u8> = bits
+        .chunks(8)
+        .map(|byte| {
+            let value = byte.iter().fold(0u8, |v, &bit| v << 1 | bit);
+            value << (8 - byte.len())
+        })
+        .collect();
+    assert!(!bytes.contains(&0xFF), "{text} would be stuffed");
+    bytes
+}
+
+/// **J.10's two packet headers**, Tables J.20 and J.21, from what J.10.3 says
+/// they carry: one code-block of sixteen passes and three zero bit-planes in
+/// six bytes, and one of seven passes and seven zero bit-planes in three.
+#[test]
+fn j10s_packet_headers_are_tables_j20_and_j21s_bytes() {
+    let first = [0x01, 0x8F, 0x0D, 0xC8, 0x75, 0x5D];
+    let mut out = Vec::new();
+    // Resolution 0: the LL band, one code-block.
+    PacketWriter::new(&[(1, 1)], &[3]).write(
+        0,
+        &[Share {
+            passes: 16,
+            bytes: &first,
+        }],
+        &mut out,
+    );
+    assert_eq!(out[..3], [0xC7, 0xD4, 0x0C], "Table J.20");
+    assert_eq!(out[3..], first, "and the body after it");
+
+    // Resolution 1: HL and HH hold nothing, the image being one sample wide,
+    // and say nothing.
+    let second = [0x0F, 0xB1, 0x76];
+    let mut out = Vec::new();
+    PacketWriter::new(&[(0, 0), (1, 1), (0, 0)], &[7]).write(
+        0,
+        &[Share {
+            passes: 7,
+            bytes: &second,
+        }],
+        &mut out,
+    );
+    assert_eq!(out[..4], [0xC0, 0x7C, 0x21, 0x80], "Table J.21");
+    assert_eq!(out[4..], second, "and the body after it");
+}
+
+/// **B.10.7.1's NOTE 1**: "say that in successive layers a code-block has 6
+/// bytes, 31 bytes, 44 bytes and 134 bytes respectively. Further assume that
+/// the number of coding passes is 1, 9, 2 and 5. The code for each would be
+/// 0 110 ..., 0011111 ..., 11 0 101100 ..., and 1 0 10000110".
+#[test]
+fn b10_7_1s_four_layers_are_the_printed_bits() {
+    let layers = [
+        (6, 1, "0 110"),
+        (31, 9, "0 011111"),
+        (44, 2, "11 0 101100"),
+        (134, 5, "1 0 10000110"),
+    ];
+    // `Lblock` is the code-block's and lasts from layer to layer, so the four
+    // are one string.
+    let mut bits = HeaderBits::default();
+    let mut lblock = 3;
+    for (length, passes, _) in layers {
+        bits.length(&mut lblock, passes, length);
+    }
+    let printed: String = layers.iter().map(|layer| layer.2).collect();
+    assert_eq!(bits.finish(), packed(&printed));
+    assert_eq!(
+        lblock, 6,
+        "two steps in the third layer and one in the last"
+    );
+}
+
+/// **B.10.2's NOTE**, on Figure B.12: "the coding for the number at q3(0, 0)
+/// would be 01111 ... Thus, the bits coded are 001 ... the code bits for
+/// q3(2, 0) will be 101. ... This process continues for the entire array".
+#[test]
+fn b10_2s_worked_tag_tree_is_the_printed_bit_string() {
+    let mut tree = TagTreeWriter::new(6, 3);
+    for (y, row) in (0u32..).zip(FIGURE_B12) {
+        for (x, value) in (0u32..).zip(row) {
+            tree.set(x, y, value);
+        }
+    }
+    let mut bits = HeaderBits::default();
+    for (x, value) in (0u32..).zip(&FIGURE_B12[0][..3]) {
+        tree.code(&mut bits, x, 0, value + 1);
+    }
+    assert_eq!(bits.finish(), packed("01111 001 101"));
+}
+
+/// **Table B.5**, "Example packet header bit stream", from Figure B.13's
+/// "information known to the encoder": one sub-band of three code-blocks by
+/// two, over its first two layers. Every row of the table is here in order.
+///
+/// One row is the standard's own choice and not the least: it raises
+/// code-block (1, 0)'s `Lblock` by one to say four bytes in five bits, and
+/// notes "while this is a legitimate entry, it is not minimal in code
+/// length". This writer takes the fewest steps, as J.10's encoder did, so
+/// those two rows, `10` and `00100`, are `0` and `0100` here.
+#[test]
+fn table_b_5s_two_layers_are_the_printed_bits() {
+    /// `passes` of a layer in a body of `length` bytes.
+    fn share(passes: u32, length: usize) -> Share<'static> {
+        Share {
+            passes,
+            bytes: &[0xA5; 16][..length],
+        }
+    }
+    let out_of_it = Share::default();
+    // Figure B.13's zero bit-planes.
+    let mut precinct = PacketWriter::new(&[(3, 2)], &[3, 4, 7, 3, 3, 6]);
+
+    let mut layer = Vec::new();
+    let shares = [
+        share(3, 4),
+        share(2, 4),
+        out_of_it,
+        out_of_it,
+        out_of_it,
+        out_of_it,
+    ];
+    precinct.write(0, &shares, &mut layer);
+    let printed = packed(
+        "1 \
+         111 000111 1100 0 0100 \
+         1 01 10 0 0100 \
+         0 \
+         0 \
+         0",
+    );
+    assert_eq!(layer[..printed.len()], printed, "layer 0");
+    assert_eq!(layer.len(), printed.len() + 4 + 4, "and its body");
+
+    let mut layer = Vec::new();
+    let shares = [
+        share(3, 10),
+        out_of_it,
+        out_of_it,
+        out_of_it,
+        share(1, 1),
+        share(1, 2),
+    ];
+    precinct.write(1, &shares, &mut layer);
+    let printed = packed(
+        "1 \
+         1 1100 0 1010 \
+         0 \
+         10 \
+         0 \
+         1 1 0 0 001 \
+         1 00011 0 0 010",
+    );
+    assert_eq!(layer[..printed.len()], printed, "layer 1");
+    assert_eq!(layer.len(), printed.len() + 10 + 1 + 2, "and its body");
+}
+
+/// Table B.4's codewords, a row at a time, at the ends of each.
+#[test]
+fn table_b_4s_codewords_entry_by_entry() {
+    for (passes, codeword) in [
+        (1, "0"),
+        (2, "10"),
+        (3, "1100"),
+        (4, "1101"),
+        (5, "1110"),
+        (6, "1111 0000 0"),
+        (36, "1111 1111 0"),
+        (37, "1111 1111 1000 0000"),
+        (164, "1111 1111 1111 1111"),
+    ] {
+        let mut bits = HeaderBits::default();
+        // A zero before it, so that no codeword is a byte of ones and none is
+        // stuffed: what is asked is the codeword.
+        bits.bit(false);
+        bits.pass_count(passes);
+        let got = bits.finish();
+        let want: Vec<u8> = format!("0{codeword}")
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .map(|c| c as u8 - b'0')
+            .collect();
+        // The last of the table's codewords assembles a 0xFF and is stuffed,
+        // so it is read back bit by bit through the reader's own rule.
+        let mut reader = crate::jpx::tier2::PacketBits::new(&got);
+        for (k, bit) in want.iter().enumerate() {
+            assert_eq!(
+                reader.bit().expect("the codeword"),
+                *bit,
+                "{passes} passes: bit {k}"
+            );
+        }
+    }
+}
+
+/// B.10.1's end of a header: "The last byte in the packet header shall not be
+/// an 0xFF value (thus the single zero bit stuffed after a byte with 0xFF must
+/// be included even if the 0xFF would otherwise have been the last byte)."
+#[test]
+fn a_header_never_ends_on_ff_and_stuffs_the_byte_after_one() {
+    let of = |ones: u32| {
+        let mut bits = HeaderBits::default();
+        for _ in 0..ones {
+            bits.bit(true);
+        }
+        bits.finish()
+    };
+    assert_eq!(of(7), [0xFE]);
+    assert_eq!(
+        of(8),
+        [0xFF, 0x00],
+        "the stuffed byte is there all the same"
+    );
+    assert_eq!(
+        of(9),
+        [0xFF, 0x40],
+        "seven bits, the first of them the ninth"
+    );
+    assert_eq!(of(15), [0xFF, 0x7F]);
+    assert_eq!(of(16), [0xFF, 0x7F, 0x80], "and eight again after it");
+}
+
+/// **Every packet written reads back**, through `tier2`'s own reader, as what
+/// was put into it: each code-block's zero bit-planes, passes and bytes, over
+/// two components, three resolutions, several precincts of several
+/// code-blocks, and seven layers that some code-blocks join late, skip, or
+/// never join, and that leave whole packets empty.
+///
+/// The reader refuses a tile whose packets do not end where its data does, so
+/// a header a bit too long or too short does not reach the comparison.
+#[test]
+fn every_written_packet_reads_back_through_the_packet_reader() {
+    fn next(seed: &mut u64) -> u32 {
+        *seed ^= *seed << 13;
+        *seed ^= *seed >> 7;
+        *seed ^= *seed << 17;
+        (*seed >> 32) as u32
+    }
+    const LAYERS: u16 = 7;
+    let mut seed = 0x5041_434B_4554_5321;
+    let mut stuffed = false;
+    for round in 0..40 {
+        let spec = Spec {
+            xsiz: 83,
+            ysiz: 61,
+            xosiz: round % 5,
+            yosiz: round % 3,
+            xtsiz: 83,
+            ytsiz: 61,
+            components: vec![(8, false, 1, 1), (8, false, 2, 1)],
+            // Precincts named, so that a precinct holds several code-blocks
+            // and a resolution several precincts.
+            scod: 1,
+            precincts: vec![0x33, 0x44, 0x45],
+            progression: (round % 5) as u8,
+            layers: LAYERS,
+            levels: 2,
+            xcb: 0,
+            ycb: 1,
+            ..Spec::default()
+        };
+        let headers = spec.codestream(&[]);
+        let stream = parse(&headers).expect("the headers parse");
+        let (mut tile, order) = layout_for_test(&stream, 0).expect("the tile lays out");
+
+        // What each code-block is to carry: its zero bit-planes, and a share
+        // of each layer.
+        struct Planned {
+            packets: PacketWriter,
+            shares: Vec<[(u32, Vec<u8>); LAYERS as usize]>,
+        }
+        let mut planned: Vec<Vec<Vec<Planned>>> = Vec::new();
+        for component in &mut tile.components {
+            let mut by_resolution = Vec::new();
+            for resolution in &mut component.resolutions {
+                let mut by_precinct = Vec::new();
+                for p in 0..(resolution.pw * resolution.ph) as usize {
+                    let (mut grids, mut zero_planes, mut shares) = (vec![], vec![], vec![]);
+                    // A precinct in four puts nothing into any layer.
+                    let silent = next(&mut seed) % 4 == 0;
+                    for band in &mut resolution.bands {
+                        let precinct = &mut band.precincts[p];
+                        grids.push((precinct.w, precinct.h));
+                        for block in &mut precinct.blocks {
+                            let zero = next(&mut seed) % 12;
+                            zero_planes.push(zero);
+                            let joins = next(&mut seed) % u32::from(LAYERS + 3);
+                            let share = std::array::from_fn(|layer| {
+                                if silent || (layer as u32) < joins || next(&mut seed) % 3 == 0 {
+                                    return (0, Vec::new());
+                                }
+                                let passes = 1 + next(&mut seed) % 12;
+                                // Mostly short, some past every width the
+                                // passes and `Lblock` start with, some none.
+                                let length = match next(&mut seed) % 8 {
+                                    0 => 0,
+                                    1 => next(&mut seed) % 5000,
+                                    _ => next(&mut seed) % 40,
+                                };
+                                let bytes = (0..length).map(|_| next(&mut seed) as u8).collect();
+                                (passes, bytes)
+                            });
+                            // The tile read back is compared with this one.
+                            block.passes = share.iter().map(|s| s.0).sum();
+                            block.zero_planes = if block.passes > 0 { zero as u8 } else { 0 };
+                            shares.push(share);
+                        }
+                    }
+                    by_precinct.push(Planned {
+                        packets: PacketWriter::new(&grids, &zero_planes),
+                        shares,
+                    });
+                }
+                by_resolution.push(by_precinct);
+            }
+            planned.push(by_resolution);
+        }
+
+        let mut data = Vec::new();
+        for (layer, r, c, p) in order {
+            let at = &mut planned[usize::from(c)][usize::from(r)][p as usize];
+            let shares: Vec<Share<'_>> = at
+                .shares
+                .iter()
+                .map(|layers| {
+                    let (passes, bytes) = &layers[usize::from(layer)];
+                    Share {
+                        passes: *passes,
+                        bytes,
+                    }
+                })
+                .collect();
+            let from = data.len();
+            at.packets.write(layer, &shares, &mut data);
+            let body: usize = shares.iter().map(|share| share.bytes.len()).sum();
+            stuffed |= data[from..data.len() - body].contains(&0xFF);
+        }
+
+        let whole = spec.codestream(&[(0, &data)]);
+        let read = decode_tiles(&parse(&whole).expect("it parses"))
+            .unwrap_or_else(|e| panic!("round {round}: the packets do not read: {e:?}"));
+        for (c, component) in read[0].components.iter().enumerate() {
+            for (r, resolution) in component.resolutions.iter().enumerate() {
+                for (p, at) in planned[c][r].iter().enumerate() {
+                    let blocks = resolution.bands.iter().flat_map(|b| &b.precincts[p].blocks);
+                    let wanted = tile.components[c].resolutions[r]
+                        .bands
+                        .iter()
+                        .flat_map(|b| &b.precincts[p].blocks);
+                    for ((got, want), layers) in blocks.zip(wanted).zip(&at.shares) {
+                        assert_eq!(
+                            (got.passes, got.zero_planes),
+                            (want.passes, want.zero_planes),
+                            "round {round}: component {c}, resolution {r}, precinct {p}"
+                        );
+                        let sent: Vec<u8> = layers.iter().flat_map(|s| s.1.clone()).collect();
+                        let read: Vec<u8> =
+                            got.segments.iter().flat_map(|s| s.bytes.clone()).collect();
+                        assert!(read == sent, "round {round}: the bytes");
+                    }
+                }
+            }
+        }
+    }
+    assert!(stuffed, "no header was long enough to need stuffing");
+}

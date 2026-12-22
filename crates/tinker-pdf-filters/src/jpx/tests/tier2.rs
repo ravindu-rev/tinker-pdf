@@ -18,27 +18,47 @@
 use super::writer::{segment, tile_part, Spec};
 use crate::jpx::codestream::Progression;
 use crate::jpx::tier2;
+use crate::jpx::tier2::encoder::{HeaderBits, TagTreeWriter};
 use crate::jpx::{codestream, Refusal};
 
-/// B.10.2's worked example, in the standard's own words.
-///
-/// A 3 x 2 grid of leaves whose values are
-///
-/// ```text
-///     1 3 2
-///     2 3 1
-/// ```
-///
-/// and whose quadtree of minima therefore has 1 at the root. T.800 gives the
-/// bit string this encodes to and the order the nodes are visited in; the
-/// assertions here are that each leaf reads back its own number and that the
-/// reader consumed the example's bits rather than a number of its own.
+/// Figure B.12 a), B.10.2's worked example: a grid of leaves six wide and
+/// three high, whose quadtree of minima has 1 at the root.
+pub(super) const FIGURE_B12: [[u32; 6]; 3] = [
+    [1, 3, 2, 3, 2, 3], //
+    [2, 2, 1, 4, 3, 2],
+    [2, 2, 2, 2, 1, 2],
+];
+
+/// `leaves` as B.10.2 codes them: each leaf to its value, in raster order,
+/// by the shipped tag-tree writer. `encode_tier2.rs` holds that writer to the
+/// bits B.10.2's NOTE prints for the figure above.
+fn coded_leaves<const W: usize>(leaves: &[[u32; W]]) -> Vec<u8> {
+    let mut tree = TagTreeWriter::new(W as u32, leaves.len() as u32);
+    let mut bits = HeaderBits::default();
+    let places = || {
+        leaves.iter().enumerate().flat_map(|(y, row)| {
+            row.iter()
+                .enumerate()
+                .map(move |(x, &value)| (x as u32, y as u32, value))
+        })
+    };
+    for (x, y, value) in places() {
+        tree.set(x, y, value);
+    }
+    for (x, y, value) in places() {
+        tree.code(&mut bits, x, y, value + 1);
+    }
+    bits.finish()
+}
+
+/// B.10.2's worked example reads back: each leaf its own number, whatever
+/// the bits before it were spent on.
 #[test]
 fn the_worked_tag_tree_example_reads_back_its_own_leaves() {
-    let leaves = [[1u32, 3, 2], [2, 3, 1]];
+    let leaves = FIGURE_B12;
 
-    let mut tree = tier2::TagTree::new(3, 2);
-    let encoded = tier2::encode_tag_tree_for_test(&leaves);
+    let mut tree = tier2::TagTree::new(6, 3);
+    let encoded = coded_leaves(&leaves);
     let mut bits = tier2::PacketBits::new(&encoded);
 
     for (y, row) in leaves.iter().enumerate() {
@@ -71,9 +91,9 @@ fn the_worked_tag_tree_example_reads_back_its_own_leaves() {
 /// integers for the leaves, and this is the assertion that notices.
 #[test]
 fn the_tag_tree_root_is_the_minimum_of_the_leaves() {
-    let leaves = [[1u32, 3, 2], [2, 3, 1]];
-    let mut tree = tier2::TagTree::new(3, 2);
-    let encoded = tier2::encode_tag_tree_for_test(&leaves);
+    let leaves = FIGURE_B12;
+    let mut tree = tier2::TagTree::new(6, 3);
+    let encoded = coded_leaves(&leaves);
     let mut bits = tier2::PacketBits::new(&encoded);
 
     // Resolving one leaf resolves every node on its path to the root, which
@@ -101,7 +121,7 @@ fn the_tag_tree_root_is_the_minimum_of_the_leaves() {
 fn a_single_node_tag_tree_resolves_without_recursing() {
     let leaves = [[7u32]];
     let mut tree = tier2::TagTree::new(1, 1);
-    let encoded = tier2::encode_tag_tree_for_test(&leaves);
+    let encoded = coded_leaves(&leaves);
     let mut bits = tier2::PacketBits::new(&encoded);
 
     let mut threshold = 0;

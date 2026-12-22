@@ -394,120 +394,6 @@ impl TagTree {
     }
 }
 
-/// Encodes a rectangular grid of leaf values as B.10.2 codes them.
-///
-/// Test-only, and the mirror of [`TagTree::decode`] rather than an
-/// independent implementation -- which is a limitation worth stating plainly:
-/// a round trip through this cannot catch a defect the two share. It exists
-/// so the *standard's own* worked example can be fed to the decoder, and the
-/// numbers in that example are the evidence. Nothing in the shipped surface
-/// writes JPEG 2000.
-#[cfg(test)]
-pub(crate) fn encode_tag_tree_for_test<R: AsRef<[u32]>>(rows: &[R]) -> Vec<u8> {
-    let rows: Vec<Vec<u32>> = rows.iter().map(|r| r.as_ref().to_vec()).collect();
-    encode_grid_for_test(&rows)
-}
-
-/// The general shape, over a `Vec` of rows.
-#[cfg(test)]
-fn encode_grid_for_test(rows: &[Vec<u32>]) -> Vec<u8> {
-    let h = rows.len() as u32;
-    let w = rows.first().map_or(0, |r| r.len()) as u32;
-
-    // Build the quadtree of minima, the same shape `TagTree::new` builds.
-    let mut levels: Vec<(u32, u32, Vec<u32>)> = Vec::new();
-    let (mut lw, mut lh) = (w, h);
-    let mut current: Vec<u32> = rows.iter().flatten().copied().collect();
-    loop {
-        levels.push((lw, lh, current.clone()));
-        if lw == 1 && lh == 1 {
-            break;
-        }
-        let (nw, nh) = (lw.div_ceil(2), lh.div_ceil(2));
-        let mut next = vec![u32::MAX; (nw as usize) * (nh as usize)];
-        for y in 0..lh {
-            for x in 0..lw {
-                let v = current[(y as usize) * (lw as usize) + (x as usize)];
-                let slot = &mut next[((y / 2) as usize) * (nw as usize) + ((x / 2) as usize)];
-                *slot = (*slot).min(v);
-            }
-        }
-        current = next;
-        lw = nw;
-        lh = nh;
-    }
-
-    // Emit, leaf by leaf, root to leaf, carrying `low` down exactly as the
-    // decoder does and remembering which nodes have already been resolved.
-    let mut out = BitWriter::default();
-    let mut state: Vec<Vec<(u32, bool)>> = levels
-        .iter()
-        .map(|(_, _, vals)| vals.iter().map(|_| (0u32, false)).collect())
-        .collect();
-
-    for y in 0..h {
-        for x in 0..w {
-            let mut low = 0u32;
-            for level in (0..levels.len()).rev() {
-                let shift = level as u32;
-                let (lw, _, vals) = &levels[level];
-                let idx = ((y >> shift) as usize) * (*lw as usize) + ((x >> shift) as usize);
-                let value = vals[idx];
-                let (ref mut node_low, ref mut known) = state[level][idx];
-                if *node_low < low {
-                    *node_low = low;
-                }
-                while !*known {
-                    if *node_low < value {
-                        out.bit(0);
-                        *node_low += 1;
-                    } else {
-                        out.bit(1);
-                        *known = true;
-                    }
-                }
-                low = *node_low;
-            }
-        }
-    }
-    out.finish()
-}
-
-/// A bit writer with B.10.1's stuffing rule, so what it emits is what
-/// [`PacketBits`] expects to read.
-#[cfg(test)]
-#[derive(Default)]
-struct BitWriter {
-    out: Vec<u8>,
-    acc: u8,
-    filled: u32,
-}
-
-#[cfg(test)]
-impl BitWriter {
-    fn bit(&mut self, b: u8) {
-        // After a 0xFF the next byte carries seven bits, so the accumulator
-        // fills to seven rather than eight.
-        let capacity = if self.out.last() == Some(&0xFF) { 7 } else { 8 };
-        self.acc = (self.acc << 1) | (b & 1);
-        self.filled += 1;
-        if self.filled == capacity {
-            self.out.push(self.acc);
-            self.acc = 0;
-            self.filled = 0;
-        }
-    }
-
-    fn finish(mut self) -> Vec<u8> {
-        if self.filled > 0 {
-            let capacity = if self.out.last() == Some(&0xFF) { 7 } else { 8 };
-            self.acc <<= capacity - self.filled;
-            self.out.push(self.acc);
-        }
-        self.out
-    }
-}
-
 // --- the packet header bit reader (B.10.1) ------------------------------
 
 /// A bit reader over a packet header, with T.800 B.10.1's stuffing rule.
@@ -1780,4 +1666,313 @@ pub(crate) fn read_pass_count(bits: &mut PacketBits<'_>) -> Result<u32, Refusal>
 /// to `Lblock` for a code-block contributing several passes.
 const fn floor_log2(n: u32) -> u32 {
     31 - n.leading_zeros()
+}
+
+// --- writing packets (B.9, B.10) ----------------------------------------
+
+/// The packet writer: B.10's header and the body after it.
+///
+/// It is the reader above from the other side and not a second layout: what
+/// precincts, bands and code-blocks there are is the caller's, from the same
+/// geometry the reader walks. What holds it is the standard's own bits —
+/// Figure B.12's tag tree, B.10.7.1's NOTE 1, Table B.5's two layers and
+/// J.10's two headers (`super::tests::encode_tier2`).
+#[allow(dead_code, reason = "its caller is `jpx_encode`")]
+pub(crate) mod encoder {
+    use super::UNKNOWN;
+
+    /// B.10.7.1: "The value of Lblock is initially set to three."
+    const LBLOCK: u32 = 3;
+
+    /// A packet header's bits, packed into bytes by B.10.1.
+    #[derive(Clone, Default)]
+    pub(crate) struct HeaderBits {
+        out: Vec<u8>,
+        /// The byte being filled, from its low end, and the bits in it.
+        partial: u8,
+        filled: u32,
+    }
+
+    impl HeaderBits {
+        /// How many bits the byte being filled takes: seven after a 0xFF,
+        /// whose follower's top bit is stuffed with a zero.
+        fn capacity(&self) -> u32 {
+            if self.out.last() == Some(&0xFF) {
+                7
+            } else {
+                8
+            }
+        }
+
+        pub(crate) fn bit(&mut self, bit: bool) {
+            self.partial = (self.partial << 1) | u8::from(bit);
+            self.filled += 1;
+            if self.filled == self.capacity() {
+                self.out.push(self.partial);
+                self.partial = 0;
+                self.filled = 0;
+            }
+        }
+
+        /// The low `count` bits of `value`, the highest of them first.
+        pub(crate) fn bits(&mut self, value: u32, count: u32) {
+            for shift in (0..count).rev() {
+                self.bit((value >> shift) & 1 == 1);
+            }
+        }
+
+        /// Table B.4's codeword for `passes` coding passes, 1 to 164.
+        pub(crate) fn pass_count(&mut self, passes: u32) {
+            debug_assert!((1..=164).contains(&passes), "{passes} coding passes");
+            match passes {
+                0 | 1 => self.bits(0b0, 1),
+                2 => self.bits(0b10, 2),
+                3..=5 => self.bits(0b1100 | (passes - 3), 4),
+                6..=36 => self.bits(0b1111 << 5 | (passes - 6), 9),
+                _ => self.bits(0b1_1111_1111 << 7 | (passes - 37), 16),
+            }
+        }
+
+        /// B.10.7.1's length of one codeword segment of `passes` coding
+        /// passes: a one for each step `lblock` goes up by, a zero, and the
+        /// length in (B-19)'s `Lblock + floor(log2(passes))` bits. `Lblock`
+        /// goes up by the fewest steps that hold the length, as J.10's does.
+        pub(crate) fn length(&mut self, lblock: &mut u32, passes: u32, length: usize) {
+            let extra = passes.max(1).ilog2();
+            let needed = usize::BITS - length.leading_zeros();
+            while *lblock + extra < needed {
+                self.bit(true);
+                *lblock += 1;
+            }
+            self.bit(false);
+            for shift in (0..*lblock + extra).rev() {
+                self.bit(length.checked_shr(shift).unwrap_or(0) & 1 == 1);
+            }
+        }
+
+        /// The header, its last byte filled up with zeros. A header cannot
+        /// end on 0xFF, so one that would is followed by the byte its stuffed
+        /// bit is in.
+        pub(crate) fn finish(mut self) -> Vec<u8> {
+            if self.filled > 0 {
+                let missing = self.capacity() - self.filled;
+                self.out.push(self.partial << missing);
+            }
+            if self.out.last() == Some(&0xFF) {
+                self.out.push(0);
+            }
+            self.out
+        }
+    }
+
+    /// B.10.2's tag tree being written.
+    ///
+    /// Each node is the least value under it, how far it has been counted up
+    /// to, and whether that has been fixed; and all three outlive a packet,
+    /// because a bit already sent is not sent again. A leaf nobody has given
+    /// a value holds [`UNKNOWN`], past every threshold, which is how an
+    /// inclusion tree says "not in this layer" of a code-block whose layer
+    /// has not been decided yet.
+    #[derive(Clone)]
+    pub(crate) struct TagTreeWriter {
+        nodes: Vec<Node>,
+        /// `(width, offset)` a level, the leaves first.
+        levels: Vec<(u32, usize)>,
+    }
+
+    #[derive(Clone, Copy)]
+    struct Node {
+        least: u32,
+        counted: u32,
+        fixed: bool,
+    }
+
+    impl TagTreeWriter {
+        /// A tree over `w` by `h` leaves, none of them given a value.
+        pub(crate) fn new(w: u32, h: u32) -> TagTreeWriter {
+            let mut levels = Vec::new();
+            let mut nodes = 0usize;
+            let (mut across, mut down) = (w, h);
+            while across > 0 && down > 0 {
+                levels.push((across, nodes));
+                nodes += across as usize * down as usize;
+                if across == 1 && down == 1 {
+                    break;
+                }
+                (across, down) = (across.div_ceil(2), down.div_ceil(2));
+            }
+            TagTreeWriter {
+                nodes: vec![
+                    Node {
+                        least: UNKNOWN,
+                        counted: 0,
+                        fixed: false,
+                    };
+                    nodes
+                ],
+                levels,
+            }
+        }
+
+        /// Leaf `(x, y)`'s value, and the minima above it.
+        pub(crate) fn set(&mut self, x: u32, y: u32, value: u32) {
+            for (level, &(across, offset)) in self.levels.iter().enumerate() {
+                let at = offset + ((y >> level) * across + (x >> level)) as usize;
+                self.nodes[at].least = self.nodes[at].least.min(value);
+            }
+        }
+
+        /// The bits that settle whether leaf `(x, y)` is below `threshold`,
+        /// from the root down, leaving out every one already sent.
+        pub(crate) fn code(&mut self, bits: &mut HeaderBits, x: u32, y: u32, threshold: u32) {
+            let mut low = 0;
+            for (level, &(across, offset)) in self.levels.iter().enumerate().rev() {
+                let at = offset + ((y >> level) * across + (x >> level)) as usize;
+                let node = &mut self.nodes[at];
+                node.counted = node.counted.max(low);
+                while !node.fixed && node.counted < threshold {
+                    node.fixed = node.counted == node.least;
+                    bits.bit(node.fixed);
+                    if !node.fixed {
+                        node.counted += 1;
+                    }
+                }
+                low = node.counted;
+            }
+        }
+    }
+
+    /// What one code-block puts into one packet: its next coding passes, and
+    /// the bytes they are. No pass leaves it out.
+    #[derive(Clone, Copy, Debug, Default)]
+    pub(crate) struct Share<'a> {
+        pub(crate) passes: u32,
+        pub(crate) bytes: &'a [u8],
+    }
+
+    /// One sub-band of a precinct, as its packets have it so far.
+    #[derive(Clone)]
+    struct BandState {
+        across: u32,
+        inclusion: TagTreeWriter,
+        zero_planes: TagTreeWriter,
+        blocks: Vec<BlockState>,
+    }
+
+    #[derive(Clone, Copy)]
+    struct BlockState {
+        zero_planes: u32,
+        /// Whether an earlier layer included it (B.10.4).
+        included: bool,
+        lblock: u32,
+    }
+
+    /// The packets of one precinct, a layer at a time from the first: the
+    /// state B.10 keeps from one to the next, which is each band's two tag
+    /// trees and each code-block's `Lblock` and whether it has been included.
+    #[derive(Clone)]
+    pub(crate) struct PacketWriter {
+        bands: Vec<BandState>,
+    }
+
+    impl PacketWriter {
+        /// A precinct whose sub-bands, in F.3.1's order, hold `grids` of
+        /// code-blocks, so many across and so many down; `zero_planes` is
+        /// every code-block's zero bit-planes (B.10.5), band after band and
+        /// each band in raster order.
+        ///
+        /// A code-block that is never included still stands in its band's
+        /// zero bit-plane tree, whose minima its value could only lower, so
+        /// it is given the most there can be.
+        pub(crate) fn new(grids: &[(u32, u32)], zero_planes: &[u32]) -> PacketWriter {
+            let mut rest = zero_planes;
+            let bands = grids
+                .iter()
+                .map(|&(across, down)| {
+                    let (own, others) = rest.split_at((across * down) as usize);
+                    rest = others;
+                    let mut tree = TagTreeWriter::new(across, down);
+                    for (i, &value) in (0u32..).zip(own) {
+                        tree.set(i % across, i / across, value);
+                    }
+                    BandState {
+                        across,
+                        inclusion: TagTreeWriter::new(across, down),
+                        zero_planes: tree,
+                        blocks: own
+                            .iter()
+                            .map(|&zero_planes| BlockState {
+                                zero_planes,
+                                included: false,
+                                lblock: LBLOCK,
+                            })
+                            .collect(),
+                    }
+                })
+                .collect();
+            PacketWriter { bands }
+        }
+
+        /// The precinct's packet of layer `layer`, appended to `out`: its
+        /// header, then its body. `shares` is every code-block's, in the
+        /// order [`PacketWriter::new`] took them.
+        ///
+        /// A packet nothing is in is the one bit of B.10.3, and leaves the
+        /// trees where they were: what they would have said about this layer
+        /// is said in the first packet that is not empty.
+        pub(crate) fn write(&mut self, layer: u16, shares: &[Share<'_>], out: &mut Vec<u8>) {
+            let mut bits = HeaderBits::default();
+            let any = shares.iter().any(|share| share.passes > 0);
+            bits.bit(any);
+            if any {
+                let mut rest = shares;
+                for band in &mut self.bands {
+                    let (own, others) = rest.split_at(band.blocks.len());
+                    band.header(&mut bits, u32::from(layer), own);
+                    rest = others;
+                }
+            }
+            out.append(&mut bits.finish());
+            for share in shares.iter().filter(|share| share.passes > 0) {
+                out.extend_from_slice(share.bytes);
+            }
+        }
+    }
+
+    impl BandState {
+        /// B.10.8's order for the code-blocks of one sub-band, whose shares of
+        /// layer `layer` are `shares`.
+        fn header(&mut self, bits: &mut HeaderBits, layer: u32, shares: &[Share<'_>]) {
+            let place = |i: u32| (i % self.across, i / self.across);
+            // The band's first inclusions before any is coded: a node above
+            // two code-blocks holds the lesser of their layers, whichever of
+            // the two comes first.
+            for ((i, block), share) in (0u32..).zip(&self.blocks).zip(shares) {
+                if share.passes > 0 && !block.included {
+                    let (x, y) = place(i);
+                    self.inclusion.set(x, y, layer);
+                }
+            }
+            for ((i, block), share) in (0u32..).zip(&mut self.blocks).zip(shares) {
+                let (x, y) = place(i);
+                if block.included {
+                    bits.bit(share.passes > 0);
+                } else {
+                    // B.10.4: only as much of the tree as says whether it is
+                    // in this layer.
+                    self.inclusion.code(bits, x, y, layer + 1);
+                }
+                if share.passes == 0 {
+                    continue;
+                }
+                if !block.included {
+                    // B.10.5: down to the value itself.
+                    self.zero_planes.code(bits, x, y, block.zero_planes + 1);
+                    block.included = true;
+                }
+                bits.pass_count(share.passes);
+                bits.length(&mut block.lblock, share.passes, share.bytes.len());
+            }
+        }
+    }
 }

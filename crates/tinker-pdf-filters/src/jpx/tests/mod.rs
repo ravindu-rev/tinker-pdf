@@ -25,6 +25,7 @@ mod bounds;
 mod code_block_styles;
 mod colour;
 mod encode_tier1;
+mod encode_tier2;
 mod headers;
 mod packed;
 mod parallel;
