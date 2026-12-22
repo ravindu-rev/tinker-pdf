@@ -13,4 +13,75 @@
 
 #![forbid(unsafe_code)]
 
+pub mod postal;
 pub mod reed_solomon;
+mod symbol;
+
+use std::fmt;
+
+pub use symbol::{Bar, ClearSpace, FourStateBars, Modules, Place, Rectangle, Symbol, Text};
+
+/// Why data makes no symbol: the rule of its symbology it breaks.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum BarcodeError {
+    /// A character its field cannot hold there, `position` characters in.
+    Character {
+        field: &'static str,
+        position: usize,
+        character: char,
+    },
+    /// A field of a length it does not take.
+    Length {
+        field: &'static str,
+        characters: usize,
+        takes: &'static str,
+    },
+    /// A field that comes to more bars than the format has for it.
+    TooLong {
+        field: &'static str,
+        bars: usize,
+        holds: usize,
+    },
+    /// Words the error-correction code refused.
+    Code(reed_solomon::CodeError),
+}
+
+impl fmt::Display for BarcodeError {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            BarcodeError::Character {
+                field,
+                position,
+                character,
+            } => write!(
+                out,
+                "the {field} cannot hold {character:?} as its character {}",
+                position + 1
+            ),
+            BarcodeError::Length {
+                field,
+                characters,
+                takes,
+            } => write!(
+                out,
+                "the {field} has {characters} digits, and takes {takes}"
+            ),
+            BarcodeError::TooLong { field, bars, holds } => {
+                write!(
+                    out,
+                    "the {field} comes to {bars} bars, and the format holds {holds}"
+                )
+            }
+            BarcodeError::Code(error) => write!(out, "the error correction refused {error}"),
+        }
+    }
+}
+
+impl std::error::Error for BarcodeError {}
+
+impl From<reed_solomon::CodeError> for BarcodeError {
+    fn from(error: reed_solomon::CodeError) -> BarcodeError {
+        BarcodeError::Code(error)
+    }
+}

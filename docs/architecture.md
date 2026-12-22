@@ -234,7 +234,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-color` | colour spaces and functions | [rendering](features/rendering.md) | `icc_profile` |
 | `tinker-pdf-math` | pinned transcendentals, `no_std` | [determinism](features/determinism.md) | — |
 | `tinker-pdf-pool` | the engine's thread pool: `Parallelism`, `Executor`, index-ordered `map` and `waves`, serial on the caller where no thread starts | [design/parallelism.md](design/parallelism.md) | — (no untrusted input) |
-| `tinker-pdf-barcode` | barcode symbologies: the Reed-Solomon coding they share | [design/barcodes.md](design/barcodes.md) | — (no untrusted input) |
+| `tinker-pdf-barcode` | barcode symbologies: the postal codes whose posts publish them freely, and the Reed-Solomon coding the symbologies share | [design/barcodes.md](design/barcodes.md) | — (no untrusted input) |
 | `tinker-pdf-zip` | ZIP reader | [cbz](features/cbz.md) | `zip_archive` |
 | `tinker-pdf-archive` | the containers that are not ZIP: tar, 7z, RAR | [cbz](features/cbz.md), [design/comic-archives.md](design/comic-archives.md) | `tar`, `sevenz`, `rar`, `bzip2`, `ppmd`, `zstd` |
 | `tinker-pdf-xml` | XML pull parser; WHATWG HTML tokenizer and tree builder; the Encoding Standard's single-byte decoders | [xps](features/xps.md), [opening](features/opening.md) | `xml`, `html` |
