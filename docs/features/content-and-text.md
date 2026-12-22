@@ -298,7 +298,8 @@ narrowed to eight are no damage and are not named.
 
 **One image's samples, for a writer.** `Document::image_samples` reads one
 image XObject by its reference, whether or not a page draws it, and hands back
-what a writer that codes it again needs (`ImageSamples`): its samples as the
+what a writer that codes it again needs (`ImageSamples`), as a save's image pass
+does ([writing](writing.md)): its samples as the
 codec coded them, in exactly the rows its geometry asks for, by the functions
 the listing and the renderer read by; the geometry, components and depth the
 codec's own where it has them; the space each value is in, and whether the

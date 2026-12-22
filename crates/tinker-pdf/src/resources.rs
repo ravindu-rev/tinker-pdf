@@ -11371,11 +11371,19 @@ impl PageResources {
 
     /// An image XObject's samples in its own colour space, or why there are
     /// none for a writer to have ([`crate::Document::image_samples`]).
-    pub(crate) fn image_samples(
+    ///
+    /// `wanted` is asked before a sample is decoded, of the image as its
+    /// dictionary and its codec's own header state it — everything but its
+    /// samples, its opacity and what its decoder tolerates — and its refusal
+    /// ends the read there. A header is read for a frame's size, count and
+    /// depth of eight bits or sixteen, and a JPEG's of twelve is found at its
+    /// decode, so a caller asks the same of the image it is handed.
+    pub(crate) fn image_samples_if<E: From<crate::SampleRefusal>>(
         &self,
         reference: ObjRef,
-    ) -> Result<crate::ImageSamples, crate::SampleRefusal> {
-        use crate::{SampleCodec, SampleRefusal};
+        wanted: impl FnOnce(&crate::ImageSamples) -> Result<(), E>,
+    ) -> Result<crate::ImageSamples, E> {
+        use crate::SampleRefusal;
         let object = self
             .doc
             .get(reference)
@@ -11394,8 +11402,71 @@ impl PageResources {
                     == Some(b"Image".as_slice())
             })
             .ok_or(SampleRefusal::NotAnImage)?;
-        let codec = self.sample_codec(dict)?;
+        let mut image = self.stated_samples(dict)?;
+        // No warning here is any page's: the captures keep what is said.
+        let name = b"";
+        let (input, mut warnings) = self.capturing(|| match image.codec {
+            crate::SampleCodec::Stream => Ok(Vec::new()),
+            _ => self.image_input(reference, name),
+        });
+        let input = input.map_err(|_| SampleRefusal::Samples)?;
+        stated_frame(&input, &mut image);
+        wanted(&image)?;
 
+        self.count(Counter::ImagesDecoded);
+        let (read, tolerated) =
+            self.capturing(|| self.read_samples(dict, reference, &input, &mut image));
+        for warning in tolerated {
+            if !warnings.contains(&warning) {
+                warnings.push(warning);
+            }
+        }
+        let own = match read {
+            // A JBIG2 stream none of whose regions decoded says why only in
+            // what it named on the way.
+            Err(SampleRefusal::Codec { codec, why }) if why.is_empty() => {
+                return Err(SampleRefusal::Codec {
+                    codec,
+                    why: warnings.join(", "),
+                }
+                .into());
+            }
+            read => read?,
+        };
+        image.warnings = warnings;
+
+        let row = u64::from(image.width)
+            .saturating_mul(u64::from(image.components))
+            .saturating_mul(u64::from(image.bits_per_component))
+            .div_ceil(8);
+        match usize::try_from(row.saturating_mul(u64::from(image.height))) {
+            Ok(wanted) if image.samples.len() >= wanted => image.samples.truncate(wanted),
+            _ => return Err(SampleRefusal::Samples.into()),
+        }
+        let count = image
+            .color_space
+            .as_ref()
+            .and_then(crate::samples::space_components);
+        match count {
+            Some(space) if space != image.components => {
+                return Err(SampleRefusal::Components {
+                    space,
+                    samples: image.components,
+                }
+                .into());
+            }
+            None if !image.stencil => {
+                image.color_space = Some(own_device_space(own, image.components)?);
+            }
+            _ => {}
+        }
+        Ok(image)
+    }
+
+    /// What an image's dictionary states of its samples, none of them read.
+    fn stated_samples(&self, dict: &Dict) -> Result<crate::ImageSamples, crate::SampleRefusal> {
+        use crate::{SampleCodec, SampleRefusal};
+        let codec = self.sample_codec(dict)?;
         let int = |key: &[u8]| self.doc.resolve_key(dict, self.name(key)).as_int();
         let bilevel = matches!(codec, SampleCodec::CcittFax | SampleCodec::Jbig2);
         // Any positive 32-bit size but a bilevel codec's, whose decoders are
@@ -11439,7 +11510,7 @@ impl PageResources {
             }
             None => None,
         };
-        let mut image = crate::ImageSamples {
+        Ok(crate::ImageSamples {
             width,
             height,
             components: match codec {
@@ -11459,42 +11530,7 @@ impl PageResources {
             codec,
             opacity: None,
             warnings: Vec::new(),
-        };
-        let (read, warnings) = self.capturing(|| self.read_samples(dict, reference, &mut image));
-        let own = match read {
-            // A JBIG2 stream none of whose regions decoded says why only in
-            // what it named on the way.
-            Err(SampleRefusal::Codec { codec, why }) if why.is_empty() => {
-                return Err(SampleRefusal::Codec {
-                    codec,
-                    why: warnings.join(", "),
-                });
-            }
-            read => read?,
-        };
-        image.warnings = warnings;
-
-        let row = u64::from(image.width)
-            .saturating_mul(u64::from(image.components))
-            .saturating_mul(u64::from(image.bits_per_component))
-            .div_ceil(8);
-        match usize::try_from(row.saturating_mul(u64::from(image.height))) {
-            Ok(wanted) if image.samples.len() >= wanted => image.samples.truncate(wanted),
-            _ => return Err(SampleRefusal::Samples),
-        }
-        match count {
-            Some(space) if space != image.components => {
-                return Err(SampleRefusal::Components {
-                    space,
-                    samples: image.components,
-                });
-            }
-            None if !stencil => {
-                image.color_space = Some(own_device_space(own, image.components)?);
-            }
-            _ => {}
-        }
-        Ok(image)
+        })
     }
 
     /// The decoder an image's `/Filter` ends in, or the first name of it that
@@ -11540,17 +11576,17 @@ impl PageResources {
         Ok(codec)
     }
 
-    /// Reads `image`'s samples through its codec, taking the frame's own
-    /// geometry, components and depth where the codec has them, and answers
-    /// the colour a JPEG 2000 file says its own are in.
+    /// Reads `image`'s samples through its codec, whose input `raw` is, taking
+    /// the frame's own geometry, components and depth where the codec has
+    /// them, and answers the colour a JPEG 2000 file says its own are in.
     fn read_samples(
         &self,
         dict: &Dict,
         reference: ObjRef,
+        raw: &[u8],
         image: &mut crate::ImageSamples,
     ) -> Result<tinker_pdf_filters::JpxColour, crate::SampleRefusal> {
         use crate::{SampleCodec, SampleRefusal};
-        // No warning here is any page's: the capture keeps what is said.
         let name = b"";
         let codec = image.codec;
         let refused = |why: String| SampleRefusal::Codec { codec, why };
@@ -11560,13 +11596,10 @@ impl PageResources {
                 .map_err(|_| SampleRefusal::Samples)?;
             return Ok(tinker_pdf_filters::JpxColour::Unstated);
         }
-        let raw = self
-            .image_input(reference, name)
-            .map_err(|_| SampleRefusal::Samples)?;
         match codec {
             SampleCodec::Dct => {
                 let transform = self.jpeg_transform(dict);
-                let jpeg = jpeg_samples(&raw, transform).map_err(refused)?;
+                let jpeg = jpeg_samples(raw, transform).map_err(refused)?;
                 self.report_damaged_jpeg(name, &jpeg.warnings);
                 image.width = jpeg.width;
                 image.height = jpeg.height;
@@ -11577,7 +11610,7 @@ impl PageResources {
                     .warnings
                     .contains(&FilterWarning::JpegPrecisionNarrowed)
                 {
-                    let wide = jpeg_decode_wide(&raw, JPEG_CEILING, transform)
+                    let wide = jpeg_decode_wide(raw, JPEG_CEILING, transform)
                         .map_err(|why| refused(format!("{why:?}")))?;
                     image.bits_per_component = 16;
                     image.precision = wide.precision;
@@ -11587,9 +11620,9 @@ impl PageResources {
             SampleCodec::Jpx => {
                 let mut tolerated = Vec::new();
                 let decoded = Self::jpx_samples(
-                    &raw,
+                    raw,
                     &tinker_pdf_filters::JpxRequest::default(),
-                    &Parallelism::Serial,
+                    &self.op.parallelism,
                     &mut tolerated,
                 );
                 for warning in tolerated {
@@ -11614,13 +11647,13 @@ impl PageResources {
                 return Ok(jpx.colour);
             }
             SampleCodec::CcittFax => {
-                image.samples = self.ccitt_samples(dict, &raw, image.width, image.height, name);
+                image.samples = self.ccitt_samples(dict, raw, image.width, image.height, name);
             }
             // The last codec there is, and its refusal's reason is in what it
             // named.
             _ => {
                 image.samples = self
-                    .jbig2_samples(dict, &raw, image.width, image.height, name)
+                    .jbig2_samples(dict, raw, image.width, image.height, name)
                     .ok_or_else(|| refused(String::new()))?;
             }
         }
@@ -12383,6 +12416,35 @@ fn take_jpx(
         _ => jpx.samples,
     };
     take_samples(image, samples, bits);
+}
+
+/// Takes into `image` what its codec's own header, at the front of `raw`, says
+/// of its frame before a sample is decoded: the size and the count, and a
+/// JPEG 2000 image's depth. A fax and a JBIG2 page are the size their
+/// dictionary states, and a header that would not read leaves what it says.
+fn stated_frame(raw: &[u8], image: &mut crate::ImageSamples) {
+    let (width, height, components) = match image.codec {
+        crate::SampleCodec::Dct => match tinker_pdf_cos::jpeg_shape(raw) {
+            Some(shape) => shape,
+            None => return,
+        },
+        crate::SampleCodec::Jpx => match tinker_pdf_filters::jpx_header(raw, &jpx_limits()) {
+            Ok(header) => {
+                image.bits_per_component = header.precision;
+                image.precision = header.precision;
+                (header.width, header.height, header.components)
+            }
+            Err(_) => return,
+        },
+        _ => return,
+    };
+    // T.81 B.2.5: a frame of no lines says how many in a DNL segment.
+    for (stated, own) in [(&mut image.width, width), (&mut image.height, height)] {
+        if own > 0 {
+            *stated = own;
+        }
+    }
+    image.components = components;
 }
 
 /// The device space an image's samples are in where its dictionary names no

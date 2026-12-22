@@ -1210,6 +1210,135 @@ fn tables_in(jpeg: &[u8]) -> (Vec<(u8, [u8; 64])>, Vec<u8>) {
     (tables, components)
 }
 
+/// Holds the JPEG `coded` to `luminance` — its one table exactly — and every
+/// sample of it to the bound the table puts on the grey samples `original`,
+/// `width` by `height` in whole blocks; and answers the largest error.
+fn grey_within(
+    coded: &[u8],
+    original: &[u8],
+    (width, height): (usize, usize),
+    luminance: &[u8; 64],
+) -> f64 {
+    let (written, components) = tables_in(coded);
+    assert_eq!(components, vec![0]);
+    assert_eq!(
+        written,
+        vec![(0, *luminance)],
+        "the caller's table, exactly"
+    );
+    let decoded = tinker_pdf_filters::jpeg_decode(coded, 1 << 20).expect("decodes");
+    let plane: Vec<f64> = original.iter().map(|&v| f64::from(v)).collect();
+    let mut worst = 0.0f64;
+    for by in 0..height / 8 {
+        for bx in 0..width / 8 {
+            let bound = plane_bound(luminance, &block(&plane, width, bx, by), 0.0);
+            for y in 0..8 {
+                for x in 0..8 {
+                    let i = (by * 8 + y) * width + bx * 8 + x;
+                    let error = (f64::from(decoded.data[i]) - plane[i]).abs();
+                    assert!(
+                        error <= bound[y][x],
+                        "grey ({}, {}): {error} past the bound {}",
+                        bx * 8 + x,
+                        by * 8 + y,
+                        bound[y][x]
+                    );
+                    worst = worst.max(error);
+                }
+            }
+        }
+    }
+    worst
+}
+
+/// The same for a colour JPEG at 4:4:4 and the RGB samples `original`, `Y`
+/// through the luminance table and `Cb` and `Cr` through the chrominance one,
+/// the bounds carried through T.871 clause 7's exact transform.
+fn rgb_within(coded: &[u8], original: &[u8], (width, height): (usize, usize), tables: &JpegTables) {
+    let JpegTables {
+        luminance,
+        chrominance,
+        ..
+    } = tables;
+    let (written, components) = tables_in(coded);
+    let table = |id: u8| written.iter().find(|(d, _)| *d == id).map(|(_, t)| *t);
+    assert_eq!(components.len(), 3);
+    assert_eq!(
+        table(components[0]),
+        Some(*luminance),
+        "Y through the luminance table"
+    );
+    assert_eq!(
+        table(components[1]),
+        Some(*chrominance),
+        "Cb through the chrominance table"
+    );
+    assert_eq!(table(components[2]), Some(*chrominance), "Cr likewise");
+    let decoded = tinker_pdf_filters::jpeg_decode(coded, 1 << 20).expect("decodes");
+    let pixel = |i: usize| {
+        (
+            f64::from(original[i * 3]),
+            f64::from(original[i * 3 + 1]),
+            f64::from(original[i * 3 + 2]),
+        )
+    };
+    let luma = |(r, g, b): (f64, f64, f64)| 0.299 * r + 0.587 * g + 0.114 * b;
+    let count = width * height;
+    let planes: [Vec<f64>; 3] = [
+        (0..count).map(|i| luma(pixel(i))).collect(),
+        (0..count)
+            .map(|i| (pixel(i).2 - luma(pixel(i))) / 1.772 + 128.0)
+            .collect(),
+        (0..count)
+            .map(|i| (pixel(i).0 - luma(pixel(i))) / 1.402 + 128.0)
+            .collect(),
+    ];
+    // The encoder rounds each plane to a byte (half a level) in fixed point
+    // (a hundredth more is generous), and clamps, which only moves a value
+    // towards the range the original is in.
+    let margin = 0.51;
+    for by in 0..height / 8 {
+        for bx in 0..width / 8 {
+            let b: Vec<[[f64; 8]; 8]> = (0..3)
+                .map(|k| {
+                    let q = if k == 0 { luminance } else { chrominance };
+                    plane_bound(q, &block(&planes[k], width, bx, by), margin)
+                })
+                .collect();
+            for y in 0..8 {
+                for x in 0..8 {
+                    let i = (by * 8 + y) * width + bx * 8 + x;
+                    let (dy, dcb, dcr) = (
+                        b[0][y][x] + margin,
+                        b[1][y][x] + margin,
+                        b[2][y][x] + margin,
+                    );
+                    // T.871: R = Y + 1.402 (Cr - 128), G = Y - 0.344136 (Cb -
+                    // 128) - 0.714136 (Cr - 128), B = Y + 1.772 (Cb - 128);
+                    // and a decoder that truncates to a byte loses up to one
+                    // level more (a thousandth for its arithmetic).
+                    let limits = [
+                        dy + 1.402 * dcr + 1.001,
+                        dy + 0.344_137 * dcb + 0.714_137 * dcr + 1.001,
+                        dy + 1.772 * dcb + 1.001,
+                    ];
+                    let (r, g, bl) = pixel(i);
+                    for (k, original) in [r, g, bl].into_iter().enumerate() {
+                        let error = (f64::from(decoded.data[i * 3 + k]) - original).abs();
+                        assert!(
+                            error <= limits[k],
+                            "RGB ({}, {}) component {k}: {error} past {}",
+                            bx * 8 + x,
+                            by * 8 + y,
+                            limits[k]
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A textured plane — noise over a ramp, which a coarse table would visibly
 /// get wrong — so a bound computed from a fine table is a real constraint.
 fn textured(width: usize, height: usize, seed: u64) -> Vec<u8> {
@@ -1277,117 +1406,15 @@ fn jpeg_decodes_within_the_bound_the_callers_tables_give() {
     assert!(report.recoded.iter().all(|r| r.coding == ImageCoding::Jpeg));
     let cos = document.cos();
 
-    // The grey image.
     let jpeg = cos.stream_raw(ObjRef::new(5, 0)).expect("bytes");
     assert_eq!(
         name_of(cos, &dict_of(cos, 5), b"Filter").as_deref(),
         Some("DCTDecode")
     );
-    let (written, components) = tables_in(&jpeg);
-    assert_eq!(components, vec![0]);
-    assert_eq!(written, vec![(0, luminance)], "the caller's table, exactly");
-    let decoded = tinker_pdf_filters::jpeg_decode(&jpeg, 1 << 20).expect("decodes");
-    let plane: Vec<f64> = g.iter().map(|&v| f64::from(v)).collect();
-    let mut worst = 0.0f64;
-    for by in 0..8 {
-        for bx in 0..8 {
-            let bound = plane_bound(&luminance, &block(&plane, 64, bx, by), 0.0);
-            for y in 0..8 {
-                for x in 0..8 {
-                    let i = (by * 8 + y) * 64 + bx * 8 + x;
-                    let error = (f64::from(decoded.data[i]) - plane[i]).abs();
-                    assert!(
-                        error <= bound[y][x],
-                        "grey ({}, {}): {error} past the bound {}",
-                        bx * 8 + x,
-                        by * 8 + y,
-                        bound[y][x]
-                    );
-                    worst = worst.max(error);
-                }
-            }
-        }
-    }
+    let worst = grey_within(&jpeg, &g, (64, 64), &luminance);
     assert!(worst > 0.0, "it is lossy: this is a JPEG and not a copy");
-
-    // The RGB image, through T.871 clause 7's exact transform.
     let jpeg = cos.stream_raw(ObjRef::new(6, 0)).expect("bytes");
-    let (written, components) = tables_in(&jpeg);
-    let table = |id: u8| written.iter().find(|(d, _)| *d == id).map(|(_, t)| *t);
-    assert_eq!(components.len(), 3);
-    assert_eq!(
-        table(components[0]),
-        Some(luminance),
-        "Y through the luminance table"
-    );
-    assert_eq!(
-        table(components[1]),
-        Some(chrominance),
-        "Cb through the chrominance table"
-    );
-    assert_eq!(table(components[2]), Some(chrominance), "Cr likewise");
-    let decoded = tinker_pdf_filters::jpeg_decode(&jpeg, 1 << 20).expect("decodes");
-    let pixel = |i: usize| {
-        (
-            f64::from(c[i * 3]),
-            f64::from(c[i * 3 + 1]),
-            f64::from(c[i * 3 + 2]),
-        )
-    };
-    let luma = |(r, g, b): (f64, f64, f64)| 0.299 * r + 0.587 * g + 0.114 * b;
-    let planes: [Vec<f64>; 3] = [
-        (0..4096).map(|i| luma(pixel(i))).collect(),
-        (0..4096)
-            .map(|i| (pixel(i).2 - luma(pixel(i))) / 1.772 + 128.0)
-            .collect(),
-        (0..4096)
-            .map(|i| (pixel(i).0 - luma(pixel(i))) / 1.402 + 128.0)
-            .collect(),
-    ];
-    // The encoder rounds each plane to a byte (half a level) in fixed point
-    // (a hundredth more is generous), and clamps, which only moves a value
-    // towards the range the original is in.
-    let margin = 0.51;
-    for by in 0..8 {
-        for bx in 0..8 {
-            let b: Vec<[[f64; 8]; 8]> = (0..3)
-                .map(|k| {
-                    let q = if k == 0 { &luminance } else { &chrominance };
-                    plane_bound(q, &block(&planes[k], 64, bx, by), margin)
-                })
-                .collect();
-            for y in 0..8 {
-                for x in 0..8 {
-                    let i = (by * 8 + y) * 64 + bx * 8 + x;
-                    let (dy, dcb, dcr) = (
-                        b[0][y][x] + margin,
-                        b[1][y][x] + margin,
-                        b[2][y][x] + margin,
-                    );
-                    // T.871: R = Y + 1.402 (Cr - 128), G = Y - 0.344136 (Cb -
-                    // 128) - 0.714136 (Cr - 128), B = Y + 1.772 (Cb - 128);
-                    // and a decoder that truncates to a byte loses up to one
-                    // level more (a thousandth for its arithmetic).
-                    let limits = [
-                        dy + 1.402 * dcr + 1.001,
-                        dy + 0.344_137 * dcb + 0.714_137 * dcr + 1.001,
-                        dy + 1.772 * dcb + 1.001,
-                    ];
-                    let (r, g, bl) = pixel(i);
-                    for (k, original) in [r, g, bl].into_iter().enumerate() {
-                        let error = (f64::from(decoded.data[i * 3 + k]) - original).abs();
-                        assert!(
-                            error <= limits[k],
-                            "RGB ({}, {}) component {k}: {error} past {}",
-                            bx * 8 + x,
-                            by * 8 + y,
-                            limits[k]
-                        );
-                    }
-                }
-            }
-        }
-    }
+    rgb_within(&jpeg, &c, (64, 64), &tables);
 }
 
 /// **A preset's tables are taken by its name, and how a JPEG is laid out
@@ -1480,30 +1507,507 @@ fn a_jpeg_takes_a_preset_by_name_and_its_layout_changes_no_sample() {
 }
 
 // ---------------------------------------------------------------------------
+// Images stored through an image codec.
+// ---------------------------------------------------------------------------
+
+/// An image XObject of `keys` whose data, as `filter` codes it, is written in
+/// hexadecimal twice over: four bytes for each of the codec's, so that no
+/// coding of an image this small is refused for its weight.
+fn padded(keys: &str, filter: &str, data: &[u8]) -> Vec<u8> {
+    let hex = |data: &[u8]| {
+        let mut digits: Vec<u8> = data
+            .iter()
+            .flat_map(|b| format!("{b:02X}").into_bytes())
+            .collect();
+        digits.push(b'>');
+        digits
+    };
+    image(
+        &format!("{keys} /Filter [/ASCIIHexDecode /ASCIIHexDecode /{filter}]"),
+        &hex(&hex(data)),
+    )
+}
+
+/// `/DecodeParms` of [`padded`]'s codec: the two filters before it have none.
+fn padded_parms(parms: &str) -> String {
+    format!("/DecodeParms [null null << {parms} >>]")
+}
+
+/// Object 5, `size` samples drawn a sample a pixel over a colour, `others`
+/// numbered from 6 beside it.
+fn drawn_one_to_one(object: Vec<u8>, size: (u32, u32), others: &[Vec<u8>]) -> Vec<u8> {
+    let content = format!(
+        "0.9 0.3 0.1 rg 0 0 72 72 re f 0 0.2 0.8 rg q {} 0 0 {} 4 5 cm /Im Do Q",
+        size.0, size.1
+    );
+    let mut objects = vec![object];
+    objects.extend_from_slice(others);
+    pdf(&content, 72, 72, "<< /XObject << /Im 5 0 R >> >>", &objects)
+}
+
+/// The values of `components` planes, one of them the opacity beside the
+/// colours it is `last` for, as a JP2 file of eight bits says them.
+fn with_opacity(colours: &[u8], opacity: &[u8], size: (usize, usize), last: Last) -> Vec<u8> {
+    let components = colours.len() / opacity.len();
+    let together: Vec<u8> = colours
+        .chunks(components)
+        .zip(opacity)
+        .flat_map(|(pixel, alpha)| pixel.iter().chain([alpha]).copied().collect::<Vec<u8>>())
+        .collect();
+    let coded = codestream(&together, size, components + 1, 8);
+    // T.800 Table I.10: 16 is sRGB and 17 a grey of the same curve.
+    let space = if components == 1 { 17 } else { 16 };
+    jp2(
+        &coded,
+        (size.0 as u32, size.1 as u32),
+        (components as u16 + 1, 8),
+        space,
+        last,
+    )
+}
+
+/// **An image stored through an image codec is recoded as any other is.**
+/// Under a lossless coding the samples that come back are the ones its codec
+/// held — what a JPEG's frame decodes to, and what this file coded as a
+/// JPEG 2000 image, a fax or a JBIG2 page — in the space, at the size and under
+/// the `/Decode` the image was read in, and the page draws the same pixels.
+/// The dictionary says what the codec said: a size that is its frame's, a depth
+/// and a space it left out, and as a soft mask the opacity a JPEG 2000 image
+/// was masked by.
+#[test]
+fn codec_images_recode() {
+    let (w, h) = (24usize, 16usize);
+    let size = "/Width 24 /Height 16";
+    let (tones, colours, ink) = (grey(w, h), rgb(w, h), bilevel(37, 20));
+    let frame = |data: &[u8]| {
+        let decoded = tinker_pdf_filters::jpeg_decode(data, 1 << 20);
+        decoded.expect("it decodes").data
+    };
+    let (shades, photo) = (jpeg(&tones, w, h, 1), jpeg(&colours, w, h, 3));
+    let ycck = flat_jpeg(&[40, -30, 20, -50], 8, Some(2));
+    let wide = |count: usize| -> Vec<u8> {
+        (0..count as u32)
+            .flat_map(|i| ((i * 40_503 % 65_536) as u16).to_be_bytes())
+            .collect()
+    };
+    let (inks, deep) = (wide(w * h * 4), wide(w * h * 3));
+    let indices: Vec<u8> = (0..w * h).map(|i| (i % 16) as u8).collect();
+    let palette: String = (0..16).map(|i| format!("{:06x}", i * 0x10_20_0F)).collect();
+    let alpha: Vec<u8> = (0..w * h).map(|i| (i * 37 % 256) as u8).collect();
+    let masked = with_opacity(&colours, &alpha, (w, h), Last::Opacity);
+    let spot = "[/Separation /Gold /DeviceCMYK << /FunctionType 2 /Domain [0 1] \
+                /C0 [0 0 0 0] /C1 [0 0.2 0.7 0.1] /N 1 >>]";
+    let calibrated = "[/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [1.8 1.8 1.8] >>]";
+    let two = "[/Indexed /DeviceRGB 1 <c0102000a0f0>]";
+    let coded =
+        |samples: &[u8], components, precision| codestream(samples, (w, h), components, precision);
+
+    /// An image, and what its codec holds.
+    struct Case<'a> {
+        what: &'a str,
+        object: Vec<u8>,
+        size: (u32, u32),
+        samples: &'a [u8],
+        /// The opacity the page masks it by.
+        opacity: Option<&'a [u8]>,
+    }
+    let case = |what, object, samples| Case {
+        what,
+        object,
+        size: (w as u32, h as u32),
+        samples,
+        opacity: None,
+    };
+    let (shades_read, photo_read, ycck_read) = (frame(&shades), frame(&photo), frame(&ycck));
+    let continuous = [
+        case(
+            "a grey JPEG of a spot colour, turned over",
+            padded(
+                &format!("{size} /BitsPerComponent 8 /ColorSpace {spot} /Decode [1 0]"),
+                "DCTDecode",
+                &shades,
+            ),
+            &shades_read,
+        ),
+        case(
+            "a colour JPEG that names no space",
+            padded(size, "DCTDecode", &photo),
+            &photo_read,
+        ),
+        Case {
+            size: (8, 8),
+            ..case(
+                "a YCCK JPEG that is its frame's size and not its dictionary's",
+                padded(
+                    &format!("{size} /ColorSpace /DeviceCMYK /Decode [1 0 1 0 1 0 1 0]"),
+                    "DCTDecode",
+                    &ycck,
+                ),
+                &ycck_read,
+            )
+        },
+        case(
+            "a grey codestream, of which a /Decode says nothing",
+            padded(
+                &format!("{size} /ColorSpace /DeviceGray /Decode [1 0]"),
+                "JPXDecode",
+                &coded(&tones, 1, 8),
+            ),
+            &tones,
+        ),
+        case(
+            "a colour codestream that names no space",
+            padded(size, "JPXDecode", &coded(&colours, 3, 8)),
+            &colours,
+        ),
+        case(
+            "a codestream of four-bit indices",
+            padded(
+                &format!("{size} /ColorSpace [/Indexed /DeviceRGB 15 <{palette}>]"),
+                "JPXDecode",
+                &coded(&indices, 1, 4),
+            ),
+            &indices,
+        ),
+        case(
+            "a codestream of sixteen-bit inks",
+            padded(
+                &format!("{size} /ColorSpace /DeviceCMYK"),
+                "JPXDecode",
+                &coded(&inks, 4, 16),
+            ),
+            &inks,
+        ),
+        case(
+            "a codestream of sixteen bits in a calibrated space",
+            padded(
+                &format!("{size} /ColorSpace {calibrated}"),
+                "JPXDecode",
+                &coded(&deep, 3, 16),
+            ),
+            &deep,
+        ),
+        Case {
+            opacity: Some(&alpha),
+            ..case(
+                "a JP2 file masked by its own opacity",
+                padded(
+                    &format!("{size} /ColorSpace /DeviceRGB /SMaskInData 1"),
+                    "JPXDecode",
+                    &masked,
+                ),
+                &colours,
+            )
+        },
+        case(
+            "a JP2 file whose opacity the page passes over",
+            padded(
+                &format!("{size} /ColorSpace /DeviceRGB"),
+                "JPXDecode",
+                &masked,
+            ),
+            &colours,
+        ),
+    ];
+    let fax_parms = padded_parms("/K -1 /Columns 37 /Rows 20");
+    let scan = |what, object| Case {
+        size: (37, 20),
+        ..case(what, object, &ink)
+    };
+    let one_bit = [
+        scan(
+            "a fax, turned over",
+            padded(
+                &format!("/Width 37 /Height 20 /ColorSpace /DeviceGray /Decode [1 0] {fax_parms}"),
+                "CCITTFaxDecode",
+                &fax(&ink, 37, 20),
+            ),
+        ),
+        scan(
+            "a fax that is a stencil",
+            padded(
+                &format!("/Width 37 /Height 20 /ImageMask true {fax_parms}"),
+                "CCITTFaxDecode",
+                &fax(&ink, 37, 20),
+            ),
+        ),
+        scan(
+            "a JBIG2 page of two colours",
+            padded(
+                &format!("/Width 37 /Height 20 /BitsPerComponent 1 /ColorSpace {two}"),
+                "JBIG2Decode",
+                &jbig2(&ink, 37, 20),
+            ),
+        ),
+        scan(
+            "a JBIG2 page that is a stencil, turned over",
+            padded(
+                "/Width 37 /Height 20 /ImageMask true /Decode [1 0]",
+                "JBIG2Decode",
+                &jbig2(&ink, 37, 20),
+            ),
+        ),
+    ];
+    let policies = |bilevel: bool| -> Vec<(SaveOptions, ImageCoding)> {
+        if !bilevel {
+            let flate = recode(ContinuousCodec::Flate, BilevelCodec::Keep);
+            return vec![(flate, ImageCoding::Flate)];
+        }
+        [
+            (BilevelCodec::Flate, ImageCoding::Flate),
+            (BilevelCodec::CcittG4, ImageCoding::CcittG4),
+            (BilevelCodec::Jbig2Generic, ImageCoding::Jbig2Generic),
+        ]
+        .map(|(codec, coding)| (recode(ContinuousCodec::Keep, codec), coding))
+        .to_vec()
+    };
+    let five = ObjRef::new(5, 0);
+    for (case, bilevel) in continuous
+        .iter()
+        .map(|case| (case, false))
+        .chain(one_bit.iter().map(|case| (case, true)))
+    {
+        let source = drawn_one_to_one(case.object.clone(), case.size, &[]);
+        let before = Document::open(source.clone()).expect("it opens");
+        let was = before.image_samples(five).expect("samples");
+        let page = render(&before);
+        for (options, coding) in policies(bilevel) {
+            let what = format!("{} as {coding:?}", case.what);
+            let (document, report) = saved(source.clone(), &options);
+            assert_eq!(report.recoded.len(), 1, "{what}: {report:?}");
+            let done = &report.recoded[0];
+            assert_eq!(done.coding, coding, "{what}");
+            assert_eq!((done.size, done.resized), (case.size, case.size), "{what}");
+            let is = document.image_samples(five).expect("samples");
+            // A row of one-bit samples ends in bits that are no sample.
+            if bilevel {
+                assert_eq!(
+                    bits(&is.samples, 37, 20),
+                    bits(case.samples, 37, 20),
+                    "{what}: the samples it held"
+                );
+            } else {
+                assert_eq!(is.samples, case.samples, "{what}: the samples it held");
+            }
+            assert_eq!((is.width, is.height), case.size, "{what}");
+            assert_eq!(is.components, was.components, "{what}");
+            assert_eq!(is.bits_per_component, was.bits_per_component, "{what}");
+            assert_eq!(is.color_space, was.color_space, "{what}");
+            assert_eq!(is.decode, was.decode, "{what}");
+            assert_eq!(is.stencil, was.stencil, "{what}");
+            assert!(is.space_stated || is.stencil, "{what}: a stream says all");
+            assert!(is.warnings.is_empty(), "{what}: {:?}", is.warnings);
+            let cos = document.cos();
+            let dict = dict_of(cos, 5);
+            assert_eq!(int_of(cos, &dict, b"SMaskInData"), None, "{what}");
+            assert_eq!(
+                dict.get_ref(cos.intern(b"SMask")),
+                done.soft_mask,
+                "{what}: the mask the report names"
+            );
+            let mask = done.soft_mask.map(|mask| {
+                let mask = document.image_samples(mask).expect("the mask's samples");
+                assert_eq!(mask.color_space, Some(ImageSpace::DeviceGray), "{what}");
+                assert_eq!((mask.width, mask.height), case.size, "{what}");
+                assert_eq!(mask.codec, SampleCodec::Stream, "{what}: losslessly");
+                mask.samples
+            });
+            assert_eq!(mask.as_deref(), case.opacity, "{what}: its opacity");
+            assert!(
+                render(&document) == page,
+                "{what}: the page draws the same pixels"
+            );
+        }
+    }
+}
+
+/// **As a JPEG, an image codec's image is within the bound of the tables the
+/// caller names, and averaged it is the means of the samples it held** — a
+/// JPEG 2000 image's own opacity coded losslessly beside it and averaged as it
+/// is.
+#[test]
+fn a_codecs_image_is_coded_as_a_jpeg_and_averaged_as_any_other() {
+    let (w, h) = (32usize, 24usize);
+    let size = "/Width 32 /Height 24";
+    let tones = textured(w, h, 0x2545_F491);
+    let colours: Vec<u8> = textured(w, h, 0x51ED_2701)
+        .into_iter()
+        .zip(textured(w, h, 0x1F12_3BB5))
+        .zip(textured(w, h, 0x0BAD_F00D))
+        .flat_map(|((r, g), b)| [r, g, b])
+        .collect();
+    let alpha: Vec<u8> = (0..w * h).map(|i| (i * 37 % 256) as u8).collect();
+    let photo = jpeg(&colours, w, h, 3);
+    let photo_read = tinker_pdf_filters::jpeg_decode(&photo, 1 << 20).expect("it decodes");
+    let objects = [
+        padded(
+            &format!("{size} /ColorSpace /DeviceRGB"),
+            "DCTDecode",
+            &photo,
+        ),
+        padded(
+            &format!("{size} /ColorSpace /DeviceGray"),
+            "JPXDecode",
+            &codestream(&tones, (w, h), 1, 8),
+        ),
+        padded(
+            &format!("{size} /SMaskInData 1"),
+            "JPXDecode",
+            &with_opacity(&colours, &alpha, (w, h), Last::Opacity),
+        ),
+    ];
+    // A sample a point, so 72 to the inch.
+    let bytes = pdf(
+        "q 32 0 0 24 0 0 cm /A Do 1 0 0 1 1 0 cm /B Do 1 0 0 1 1 0 cm /C Do Q",
+        100,
+        30,
+        "<< /XObject << /A 5 0 R /B 6 0 R /C 7 0 R >> >>",
+        &objects,
+    );
+    let mut tables = JpegTables {
+        luminance: [0; 64],
+        chrominance: [0; 64],
+        subsampled: false,
+    };
+    for k in 0..64 {
+        tables.luminance[k] = (2 + k % 8 + k / 8) as u8;
+        tables.chrominance[k] = (3 + 2 * (k % 8 + k / 8)) as u8;
+    }
+    let object = |number| ObjRef::new(number, 0);
+
+    let (document, report) = saved(
+        bytes.clone(),
+        &recode(ContinuousCodec::Jpeg(tables), BilevelCodec::Keep),
+    );
+    assert_eq!(report.recoded.len(), 3, "{report:?}");
+    assert!(report.recoded.iter().all(|r| r.coding == ImageCoding::Jpeg));
+    let cos = document.cos();
+    let stored = |number| cos.stream_raw(object(number)).expect("bytes");
+    rgb_within(&stored(5), &photo_read.data, (w, h), &tables);
+    grey_within(&stored(6), &tones, (w, h), &tables.luminance);
+    rgb_within(&stored(7), &colours, (w, h), &tables);
+    let mask = report.recoded[2].soft_mask.expect("a soft mask");
+    assert_eq!(cos.stream_decoded(mask).expect("it decodes"), alpha);
+
+    // 72 to the inch at no more than 24: three by three.
+    let options = SaveOptions {
+        images: ImagePolicy::Recode(
+            ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep).with_max_ppi(24.0),
+        ),
+        ..SaveOptions::default()
+    };
+    let (document, report) = saved(bytes, &options);
+    assert_eq!(report.recoded.len(), 3, "{report:?}");
+    let averaged = |samples: &[u8], n| means(samples, w, h, n, (3, 3)).0;
+    for (done, want) in report.recoded.iter().zip([
+        averaged(&photo_read.data, 3),
+        averaged(&tones, 1),
+        averaged(&colours, 3),
+    ]) {
+        assert_eq!((done.size, done.resized), ((32, 24), (11, 8)), "{done:?}");
+        assert_eq!(done.coding, ImageCoding::Flate, "{done:?}");
+        let got = document.image_samples(done.image).expect("samples");
+        assert_eq!(got.samples, want, "{done:?}: the box filter's means");
+    }
+    let mask = report.recoded[2].soft_mask.expect("a soft mask");
+    let mask = document.image_samples(mask).expect("samples");
+    assert_eq!((mask.width, mask.height), (11, 8), "the image's new size");
+    assert_eq!(mask.samples, averaged(&alpha, 1), "and its means");
+}
+
+/// **An image the policy has nothing to do with is not decoded to find it so**
+/// (`Stats::images_decoded`): its dictionary says its kind, and a codec's own
+/// header the size a resolution is measured by, whatever size the dictionary
+/// states.
+#[test]
+fn an_image_nothing_is_asked_of_is_not_decoded() {
+    let (tones, ink) = (grey(24, 16), bilevel(37, 20));
+    let objects = [
+        // A frame of 24 by 16 samples whose dictionary says it is one.
+        padded(
+            "/Width 1 /Height 1 /ColorSpace /DeviceGray",
+            "DCTDecode",
+            &jpeg(&tones, 24, 16, 1),
+        ),
+        padded(
+            "/Width 1 /Height 1 /ColorSpace /DeviceGray",
+            "JPXDecode",
+            &codestream(&tones, (24, 16), 1, 8),
+        ),
+        padded(
+            &format!(
+                "/Width 37 /Height 20 /ImageMask true {}",
+                padded_parms("/K -1 /Columns 37 /Rows 20")
+            ),
+            "CCITTFaxDecode",
+            &fax(&ink, 37, 20),
+        ),
+        hex_image(
+            "/Width 24 /Height 16 /ColorSpace /DeviceGray /BitsPerComponent 8",
+            &tones,
+        ),
+    ];
+    let bytes = pdf(
+        "q 24 0 0 16 0 0 cm /A Do 2 0 0 2 0 0 cm /B Do /C Do /D Do Q",
+        100,
+        50,
+        "<< /XObject << /A 5 0 R /B 6 0 R /C 7 0 R /D 8 0 R >> >>",
+        &objects,
+    );
+    let (keep, flate) = (ContinuousCodec::Keep, ContinuousCodec::Flate);
+    let as_stored = UntouchedImageReason::NotAsked;
+    let cases = [
+        (ImageRecoding::new(keep, BilevelCodec::Keep), 0),
+        (ImageRecoding::new(keep, BilevelCodec::CcittG4), 1),
+        (ImageRecoding::new(flate, BilevelCodec::Keep), 3),
+        // The first is drawn at 72 to the inch and the others at 36.
+        (
+            ImageRecoding::new(keep, BilevelCodec::Keep).with_max_ppi(72.0),
+            0,
+        ),
+        (
+            ImageRecoding::new(keep, BilevelCodec::Keep).with_max_ppi(36.0),
+            1,
+        ),
+    ];
+    for (recoding, decoded) in cases {
+        let document = Document::open(bytes.clone()).expect("it opens");
+        let options = SaveOptions {
+            images: ImagePolicy::Recode(recoding.clone()),
+            stats: true,
+            ..SaveOptions::default()
+        };
+        let out = save(&mut document.editor(), &options);
+        let stats = out.stats.expect("it was asked to count");
+        assert_eq!(stats.images_decoded, decoded, "{recoding:?}");
+        let report = out.images.report().expect("the pass ran").clone();
+        assert_eq!(report.recoded.len() as u64, decoded, "{recoding:?}");
+        for image in &report.untouched {
+            let why = if recoding.max_ppi.is_some() && image.image.num == 7 {
+                &UntouchedImageReason::Bilevel
+            } else {
+                &as_stored
+            };
+            assert_eq!(&image.reason, why, "{recoding:?}: {image}");
+        }
+        rewritten("a document of codecs' images", &bytes, out.bytes);
+    }
+}
+
+// ---------------------------------------------------------------------------
 // What is left whole.
 // ---------------------------------------------------------------------------
 
 /// **What a coding or a resample cannot keep is left whole and named by
-/// object reference**, and what can be kept is: a JPEG-coded original (its
-/// codec is not decoded here), a colour-key mask, an indexed image, a CMYK
-/// image and a sixteen-bit one, each asked for JPEG; a soft mask asked for
+/// object reference**, and what can be kept is: an image through a filter
+/// nobody here knows, a colour-key mask, an indexed image, a CMYK image and a
+/// sixteen-bit one, each asked for JPEG; a soft mask asked for
 /// JPEG, which is coded losslessly instead; a `/Matte` pair and an image only
 /// a tiling pattern draws, asked to downsample, recoded at their own
 /// resolution and saying why; and an image already deflated, which deflates
 /// to no smaller.
 #[test]
 fn what_cannot_be_kept_is_left_whole_by_name() {
-    let jpeg = tinker_pdf_filters::jpeg_encode(
-        &tinker_pdf_filters::JpegSource {
-            width: 16,
-            height: 8,
-            colour: tinker_pdf_filters::JpegSourceColour::Gray,
-            stride: 16,
-            data: &grey(16, 8),
-        },
-        &tinker_pdf_filters::JpegOptions::default(),
-    )
-    .expect("a JPEG");
     let deflated = tinker_pdf_filters::zlib_compress(&grey(64, 48));
     let cell = stream(
         "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] /XStep 10 /YStep 10 \
@@ -1511,11 +2015,10 @@ fn what_cannot_be_kept_is_left_whole_by_name() {
         b"q 10 0 0 10 0 0 cm /T Do Q",
     );
     let objects = vec![
-        // 5: a JPEG original.
-        stream(
-            "/Type /XObject /Subtype /Image /Width 16 /Height 8 /ColorSpace /DeviceGray \
-             /BitsPerComponent 8 /Filter /DCTDecode",
-            &jpeg,
+        // 5: a filter of somebody's own.
+        image(
+            "/Width 16 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /OursDecode",
+            &grey(16, 8),
         ),
         // 6: a colour-key mask.
         hex_image(
@@ -1608,7 +2111,7 @@ fn what_cannot_be_kept_is_left_whole_by_name() {
     assert_eq!(
         reason(&report, 5),
         Some(UntouchedImageReason::Filter {
-            name: "DCTDecode".into()
+            name: "OursDecode".into()
         })
     );
     assert_eq!(
@@ -1685,6 +2188,291 @@ fn what_cannot_be_kept_is_left_whole_by_name() {
         recoded(&report, 10).map(|r| r.coding),
         Some(ImageCoding::Flate)
     );
+}
+
+/// **What a codec's image says that a stream of its samples would not is left
+/// whole and named**: an image is never coded into one the page draws
+/// otherwise, and samples that are partly this reader's way past damage are
+/// not written down as the picture.
+#[test]
+fn what_a_stream_cannot_say_of_a_codecs_image_is_left_whole() {
+    let size = "/Width 24 /Height 16";
+    let (tones, colours) = (grey(24, 16), rgb(24, 16));
+    let alpha: Vec<u8> = (0..24 * 16).map(|i| (i * 37 % 256) as u8).collect();
+    let (shades, photo) = (jpeg(&tones, 24, 16, 1), jpeg(&colours, 24, 16, 3));
+    let deep: Vec<u8> = (0..24 * 16 * 3u32)
+        .flat_map(|i| ((i * 40_503 % 65_536) as u16).to_be_bytes())
+        .collect();
+    let opaque = with_opacity(&colours, &alpha, (24, 16), Last::Opacity);
+    let multiplied = with_opacity(&colours, &alpha, (24, 16), Last::Premultiplied);
+    let plain = codestream(&colours, (24, 16), 3, 8);
+    // Its headers, and half of what its one scan codes.
+    let scan = photo.windows(2).position(|marker| marker == [0xFF, 0xDA]);
+    let scan = scan.expect("a scan");
+    let half_a_photo = &photo[..scan + (photo.len() - scan) / 2];
+    let mask = hex_image(
+        &format!("{size} /ColorSpace /DeviceGray /BitsPerComponent 8"),
+        &alpha,
+    );
+    let ink = bilevel(37, 20);
+    let page = fax(&ink, 37, 20);
+    let depth = |bits| UntouchedImageReason::Depth { bits };
+    let filter = |name: &str| UntouchedImageReason::Filter { name: name.into() };
+    let cut = || UntouchedImageReason::Damaged {
+        warnings: vec!["truncated-input".into()],
+    };
+    let cases = [
+        (
+            "a JPEG under a colour key, which a page passes over there",
+            padded(
+                &format!("{size} /ColorSpace /DeviceGray /Mask [0 90]"),
+                "DCTDecode",
+                &shades,
+            ),
+            UntouchedImageReason::ColourKeyMask,
+        ),
+        (
+            "a codestream under one",
+            padded(
+                &format!("{size} /ColorSpace /DeviceRGB /Mask [0 90 0 90 0 90]"),
+                "JPXDecode",
+                &plain,
+            ),
+            UntouchedImageReason::ColourKeyMask,
+        ),
+        (
+            "a JPEG of twelve bits",
+            padded(
+                "/Width 8 /Height 8 /ColorSpace /DeviceGray",
+                "DCTDecode",
+                &flat_jpeg(&[300], 12, None),
+            ),
+            depth(12),
+        ),
+        (
+            "a codestream of sixteen bits in a device space",
+            padded(
+                &format!("{size} /ColorSpace /DeviceRGB"),
+                "JPXDecode",
+                &codestream(&deep, (24, 16), 3, 16),
+            ),
+            depth(16),
+        ),
+        (
+            "the same, that names none",
+            padded(size, "JPXDecode", &codestream(&deep, (24, 16), 3, 16)),
+            depth(16),
+        ),
+        (
+            "colours multiplied by the opacity they are masked by",
+            padded(
+                &format!("{size} /ColorSpace /DeviceRGB /SMaskInData 1"),
+                "JPXDecode",
+                &multiplied,
+            ),
+            UntouchedImageReason::Opacity,
+        ),
+        (
+            "the same, as the dictionary says it",
+            padded(
+                &format!("{size} /ColorSpace /DeviceRGB /SMaskInData 2"),
+                "JPXDecode",
+                &opaque,
+            ),
+            UntouchedImageReason::Opacity,
+        ),
+        (
+            "an opacity beside a soft mask",
+            padded(
+                &format!("{size} /ColorSpace /DeviceRGB /SMaskInData 1 /SMask 6 0 R"),
+                "JPXDecode",
+                &opaque,
+            ),
+            UntouchedImageReason::Opacity,
+        ),
+        (
+            "a JPEG cut short",
+            padded(
+                &format!("{size} /ColorSpace /DeviceRGB"),
+                "DCTDecode",
+                half_a_photo,
+            ),
+            cut(),
+        ),
+        (
+            "a fax cut short",
+            padded(
+                &format!(
+                    "/Width 37 /Height 20 /ImageMask true {}",
+                    padded_parms("/K -1 /Columns 37 /Rows 20")
+                ),
+                "CCITTFaxDecode",
+                &page[..page.len() / 2],
+            ),
+            cut(),
+        ),
+        (
+            "a stencil stored as a JPEG",
+            padded(&format!("{size} /ImageMask true"), "DCTDecode", &shades),
+            UntouchedImageReason::Stencil,
+        ),
+        (
+            "three components in a space of one",
+            padded(
+                &format!("{size} /ColorSpace /DeviceGray"),
+                "DCTDecode",
+                &photo,
+            ),
+            UntouchedImageReason::SpaceMismatch {
+                space: 1,
+                samples: 3,
+            },
+        ),
+        (
+            "a JP2 file in a colour of its own",
+            // T.800 Table I.10: 18 is sYCC.
+            padded(
+                size,
+                "JPXDecode",
+                &jp2(&plain, (24, 16), (3, 8), 18, Last::Colour),
+            ),
+            UntouchedImageReason::CodestreamColour,
+        ),
+        (
+            "a JPEG another filter follows",
+            image(
+                &format!("{size} /ColorSpace /DeviceGray /Filter [/DCTDecode /FlateDecode]"),
+                &shades,
+            ),
+            filter("DCTDecode"),
+        ),
+        (
+            "a JPEG through a security handler's filter",
+            image(
+                &format!("{size} /ColorSpace /DeviceGray /Filter [/Crypt /DCTDecode]"),
+                &shades,
+            ),
+            filter("Crypt"),
+        ),
+    ];
+    let options = recode(ContinuousCodec::Flate, BilevelCodec::Flate);
+    let five = ObjRef::new(5, 0);
+    let untouched = |report: &ImageReport, number| {
+        let row = report.untouched.iter().find(|row| row.image.num == number);
+        row.map(|row| row.reason.clone())
+    };
+    for (what, object, reason) in cases {
+        let source = drawn_one_to_one(object, (24, 16), std::slice::from_ref(&mask));
+        let stored = Document::open(source.clone()).expect("it opens");
+        let (document, report) = saved(source, &options);
+        assert_eq!(untouched(&report, 5), Some(reason), "{what}: {report:?}");
+        assert_eq!(
+            document.cos().stream_raw(five).expect("bytes"),
+            stored.cos().stream_raw(five).expect("bytes"),
+            "{what}: the file's own bytes"
+        );
+    }
+
+    // A codec's own refusal is its reason.
+    let refused = padded(
+        &format!("{size} /ColorSpace /DeviceGray"),
+        "JPXDecode",
+        b"no codestream",
+    );
+    let (_, report) = saved(drawn_one_to_one(refused, (24, 16), &[]), &options);
+    let reason = untouched(&report, 5).expect("it is left");
+    assert!(
+        matches!(&reason, UntouchedImageReason::Codec { codec: SampleCodec::Jpx, why } if !why.is_empty()),
+        "{reason:?}"
+    );
+
+    // An opacity on an image that is itself a mask, which has no soft mask to
+    // give it to.
+    let parent = hex_image(
+        &format!("{size} /ColorSpace /DeviceGray /BitsPerComponent 8 /SMask 6 0 R"),
+        &tones,
+    );
+    let mask = padded(
+        &format!("{size} /ColorSpace /DeviceGray /SMaskInData 1"),
+        "JPXDecode",
+        &with_opacity(&tones, &alpha, (24, 16), Last::Opacity),
+    );
+    let (_, report) = saved(drawn_one_to_one(parent, (24, 16), &[mask]), &options);
+    assert_eq!(untouched(&report, 5), None, "{report:?}");
+    assert_eq!(
+        untouched(&report, 6),
+        Some(UntouchedImageReason::Opacity),
+        "{report:?}"
+    );
+
+    // 8.6.5.6: a default takes the place of a space an image names. The first
+    // image names none and is drawn in its own; the second names it.
+    let bytes = pdf(
+        "q 24 0 0 16 0 0 cm /A Do /B Do Q",
+        72,
+        72,
+        "<< /XObject << /A 5 0 R /B 6 0 R >> /ColorSpace << /DefaultRGB \
+         [/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [3 3 3] >>] >> >>",
+        &[
+            padded(size, "DCTDecode", &photo),
+            padded(
+                &format!("{size} /ColorSpace /DeviceRGB"),
+                "DCTDecode",
+                &photo,
+            ),
+        ],
+    );
+    let page = render(&Document::open(bytes.clone()).expect("it opens"));
+    let (document, report) = saved(bytes, &options);
+    assert_eq!(
+        untouched(&report, 5),
+        Some(UntouchedImageReason::UnstatedSpace)
+    );
+    assert_eq!(untouched(&report, 6), None, "{report:?}");
+    assert!(render(&document) == page, "the page draws the same pixels");
+}
+
+/// **A coding's parameters go with it, under whichever name they are written**:
+/// a predictor under `/DP`, which a reader takes for `/DecodeParms` where that
+/// is missing, says nothing of the samples the pass deflates.
+#[test]
+fn the_parameters_of_the_old_coding_go_with_it() {
+    let tones = grey(24, 16);
+    // 7.4.4.4: each row behind the tag of the PNG filter it takes, here none.
+    let rows: Vec<u8> = tones
+        .chunks(24)
+        .flat_map(|row| [&[0u8][..], row].concat())
+        .collect();
+    // RFC 1950 and 1951: one block stored as it is, so that deflating it is
+    // worth doing.
+    let length = rows.len() as u16;
+    let (low, high) = rows.iter().fold((1u32, 0u32), |(low, high), byte| {
+        let low = (low + u32::from(*byte)) % 65_521;
+        (low, (high + low) % 65_521)
+    });
+    let deflated = [
+        &[0x78, 0x01, 0x01][..],
+        &length.to_le_bytes(),
+        &(!length).to_le_bytes(),
+        &rows,
+        &(high << 16 | low).to_be_bytes(),
+    ]
+    .concat();
+    let source = drawn_one_to_one(
+        image(
+            "/Width 24 /Height 16 /ColorSpace /DeviceGray /BitsPerComponent 8 \
+             /Filter /FlateDecode /DP << /Predictor 12 /Colors 1 /Columns 24 >>",
+            &deflated,
+        ),
+        (24, 16),
+        &[],
+    );
+    let page = render(&Document::open(source.clone()).expect("it opens"));
+    let (document, report) = saved(source, &recode(ContinuousCodec::Flate, BilevelCodec::Keep));
+    assert_eq!(report.recoded.len(), 1, "{report:?}");
+    let decoded = document.cos().stream_decoded(ObjRef::new(5, 0));
+    assert_eq!(decoded.expect("it decodes"), tones);
+    assert!(render(&document) == page, "the page draws the same pixels");
 }
 
 /// **An appended save says the originals are still in the file**, as the
@@ -1826,15 +2614,40 @@ fn a_hostile_document_never_panics_the_pass() {
                 &rgb(3, 2),
             )],
         ),
+        pdf(
+            "q 72 0 0 36 0 0 cm /A Do /B Do /C Do /D Do Q",
+            100,
+            50,
+            "<< /XObject << /A 5 0 R /B 6 0 R /C 7 0 R /D 8 0 R >> >>",
+            &[
+                image(
+                    "/Width 24 /Height 16 /ColorSpace /DeviceRGB /Filter /DCTDecode",
+                    &jpeg(&rgb(24, 16), 24, 16, 3),
+                ),
+                image(
+                    "/Width 24 /Height 16 /SMaskInData 1 /Filter /JPXDecode",
+                    &with_opacity(&rgb(24, 16), &grey(24, 16), (24, 16), Last::Opacity),
+                ),
+                image(
+                    "/Width 37 /Height 20 /ImageMask true /Filter /CCITTFaxDecode \
+                     /DecodeParms << /K -1 /Columns 37 /Rows 20 >>",
+                    &fax(&bilevel(37, 20), 37, 20),
+                ),
+                image(
+                    "/Width 37 /Height 20 /ColorSpace /DeviceGray /Filter /JBIG2Decode",
+                    &jbig2(&bilevel(37, 20), 37, 20),
+                ),
+            ],
+        ),
     ];
-    let mut jpeg = [1u8; 64];
-    jpeg[63] = 0;
+    let mut chrominance = [1u8; 64];
+    chrominance[63] = 0;
     let policies = [
         ImageRecoding::new(ContinuousCodec::Flate, BilevelCodec::CcittG4).with_max_ppi(3.0),
         ImageRecoding::new(
             ContinuousCodec::Jpeg(JpegTables {
                 luminance: [3; 64],
-                chrominance: jpeg,
+                chrominance,
                 subsampled: true,
             }),
             BilevelCodec::Jbig2Generic,

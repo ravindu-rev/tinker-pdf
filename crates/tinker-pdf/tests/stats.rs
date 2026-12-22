@@ -1359,18 +1359,24 @@ fn image_stats_count_the_decodes_made() {
 /// counts is its passes': the font pass walks the page tree, reads each
 /// font a page's content selects, and selects a glyph in the
 /// program of each glyph a font that is an object shows; the image pass walks
-/// the tree when a resolution limit asks it to find placements.
+/// the tree when a resolution limit asks it to find placements, and decodes an
+/// image where the limit asks something of it and not to find that it asks
+/// nothing.
 #[test]
 fn save_stats_are_none_unless_asked() {
     let document = Document::open(glyphs_and_an_image_page()).expect("the fixture opens");
     let plain = SaveOptions::default();
     assert!(!plain.stats, "stats are off by default");
-    let downsampling = ImagePolicy::Recode(
-        ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep).with_max_ppi(72.0),
-    );
-    for (what, images, image_walks) in [
-        ("the default passes", ImagePolicy::Keep, 0),
-        ("a resolution limit", downsampling, 1),
+    // The image is two samples over twenty points: 7.2 to the inch.
+    let limit = |ppi| {
+        ImagePolicy::Recode(
+            ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep).with_max_ppi(ppi),
+        )
+    };
+    for (what, images, image_walks, decoded) in [
+        ("the default passes", ImagePolicy::Keep, 0, 0),
+        ("a resolution nothing is finer than", limit(72.0), 1, 0),
+        ("a resolution the image is finer than", limit(4.0), 1, 1),
     ] {
         let unasked = SaveOptions {
             images,
@@ -1392,16 +1398,17 @@ fn save_stats_are_none_unless_asked() {
         same_save(&counted, &plain, what);
         // The font pass decodes the content and `F1`'s program, at its first
         // glyph, and its cut reads the program from that decode; an image
-        // pass that walks decodes the content again, and the image's samples
-        // to weigh them.
+        // pass that walks decodes the content again, and the samples of the
+        // image it averages.
         let mut expected = decoding(
             Stats::default(),
             &[
                 (4, 1 + image_walks, glyphs_and_an_image_content().len()),
                 (7, 1, program_len()),
-                (8, image_walks, SAMPLES.len()),
+                (8, decoded, SAMPLES.len()),
             ],
         );
+        expected.images_decoded = decoded;
         // Each walk reads the root and the one page.
         expected.page_walks = 1 + image_walks;
         expected.page_nodes_visited = 2 * expected.page_walks;

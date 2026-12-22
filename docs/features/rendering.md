@@ -2905,7 +2905,7 @@ names and never selects is not read, a glyph asks the font its scope read
 whether it is a Type 3 font, and a substitute is asked for from the
 dictionary read;
 `images_decoded`, an image XObject's decode on a cache miss and every inline
-image's; `image_colours_converted`, each colour an image's converter asked of
+image's, and each image a save decodes to code again; `image_colours_converted`, each colour an image's converter asked of
 its space's conversion — a table entry filled, or a pixel no copy, table, row
 path or remembered colour answered; `tiling_cells_rasterised`, each tiling
 pattern's cell rasterised for a fill no kept cell answered; and a `_hits` and

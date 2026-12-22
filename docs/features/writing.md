@@ -462,13 +462,14 @@ names a coding per image kind and, optionally, a resolution
   its own symbols, neither unless asked: both leave every sample as it is, and
   what they change is the order a reader gets the image in and how many bytes
   it takes;
-- a **bilevel** image (one bit, one component, `/ImageMask` included) as
-  `BilevelCodec::Keep`, `Flate`, `CcittG4` (`/K -1`, `BlackIs1` false, so a
-  sample's bits go through as they are) or `Jbig2Generic` (D.3's embedded
-  organisation: a page information segment, one immediate lossless generic
-  region at template 0 with TPGDON and the nominal AT pixels, an end of
-  page — the assembly the filter crate deliberately leaves to its caller —
-  with the samples inverted, because T.88 codes 1 for black);
+- a **bilevel** image (one bit, one component: an `/ImageMask`, a fax and a
+  JBIG2 page included) as `BilevelCodec::Keep`, `Flate`, `CcittG4` (`/K -1`,
+  `BlackIs1` false, so a sample's bits go through as they are) or
+  `Jbig2Generic` (D.3's embedded organisation: a page information segment, one
+  immediate lossless generic region at template 0 with TPGDON and the nominal
+  AT pixels, an end of page — the assembly the filter crate deliberately
+  leaves to its caller — with the samples inverted, because T.88 codes 1 for
+  black);
 - `max_ppi`: an **integer box filter**, one whole factor per axis, chosen so
   that no placement of the image is finer than that on either axis. Placements
   come from interpreting every page, every form XObject it draws at any depth
@@ -483,6 +484,36 @@ names a coding per image kind and, optionally, a resolution
   rounded half up, a partial block at the right or bottom edge the mean of
   what it holds. An image's `/SMask` or `/Mask` is placed wherever the image
   is.
+
+**Whatever codec stored it.** The pass reads an image by
+`Document::image_samples`'s reader ([content and text](content-and-text.md)),
+which is the functions the renderer decodes by, so a JPEG, a JPEG 2000 image, a
+fax and a JBIG2 page are recoded and averaged as a plain stream is: from the
+samples in the image's own colour space, once a JPEG's own colour transform is
+undone and before anything else is done to them, at the frame's own size and
+depth. What the codec said and a stream does not, the dictionary says after:
+`/Width`, `/Height` and `/BitsPerComponent` as the frame has them; a
+`/ColorSpace`, where the image names none and is in the device space of its own
+components; and, for a JPEG 2000 image the page masks by its own opacity
+(`/SMaskInData 1`), a new deflated `/SMask` image, averaged as the image is,
+named in `Recoded::soft_mask` and weighed with it. What spoke of the codec goes
+with it: `/DecodeParms`, and on a JPEG 2000 image `/SMaskInData` and the
+`/Decode` a page passes over there. An opacity the page passes over is not
+carried. A `/JBIG2Globals` stream nothing names any more is an unreachable
+object like any other, which a rewrite drops where
+`WriteOptions::garbage_collect` asks it to.
+
+A lossless coding leaves the page as it was drawn, and two draws that ask more
+of a codec than its samples are the exception. An image drawn smaller than its
+samples may be decoded by its codec at a reduced size — a JPEG's scaled
+transform, a JPEG 2000 image's dropped levels — where a stream is filtered down
+from all of them. And a soft proof and a page of plates read a codec's own grey
+and RGB as light, and a space the recoded image names as that space.
+
+**An image the policy has nothing to do with is not decoded** to find it so:
+its dictionary and the header of a codec with a frame of its own say its kind,
+its size and its depth, and a report's `NotAsked`, `Bilevel` or `Unplaced` is
+read off those.
 
 An image that is another's soft or stencil mask is coded losslessly whatever
 the continuous codec, since a quantiser's ringing on an edge of alpha is a
@@ -614,8 +645,9 @@ stream they decode — the content each walk reads, and once the font pass each
 stream its scopes read, a font's program and CMaps at the first page that
 reads them and a form, a procedure or a cell however many pages draw it, the
 cut reading each program from the walk's decode ([editing](editing.md)), and
-each image's samples the image pass weighs — and each stream the serializer
-decodes to compare when a rewrite deduplicates streams; and a save that
+the samples of each image the image pass codes again, one `images_decoded`
+each — and each stream the serializer decodes to compare when a rewrite
+deduplicates streams; and a save that
 encrypts counts the passes of the AES core its streams were sealed side by
 side in (`stream_seal_passes`), a rewrite's and an update's under an
 inherited `/AESV3` key. A stream the editor
@@ -678,7 +710,11 @@ of the page before the edit, by the rectangle the edit changed
 | A font-subsetting switch on `WriteOptions` | none, and deliberately — the field does not exist and `WriteOptions`' own doc comment says why | the pass is driven by the interpreter, which `tinker-pdf-cos` is below; a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts` | [fonts](fonts.md) |
 | Subsetting that *removes* anything on an incremental save | `SubsetOutcome::CutButTheOriginalsRemain`, and `removed()` is false | 7.5.6: the output starts with the original bytes, the original font programs among them. The pass still runs, because the smaller programs are what a reader resolves — but nothing has left the file | 7.5.6 |
 | An image switch on `WriteOptions` | none, and deliberately; the switch is `SaveOptions::images` | a resolution is where an image is drawn, which only the interpreter's walk knows, and `WriteOptions`' writer promises never to re-encode image bytes | [ROADMAP](../ROADMAP.md) |
-| Recoding an image stored through an image codec (`DCTDecode`, `JPXDecode`, `CCITTFaxDecode`, `JBIG2Decode`), `Crypt`, an unknown filter or an external `/F` | `UntouchedImageReason::Filter { name }` | the pass reads samples through the general filters only; a codec's samples *in their own colour space* are the read side's images row, and a second decoder here would be a second answer to what those bytes mean | [ROADMAP](../ROADMAP.md) |
+| Recoding an image stored through `Crypt`, a filter this build does not know, an image codec another filter follows, or an external `/F`; one its codec's decoder refuses; a stencil mask stored as a JPEG or a JPEG 2000 image | `UntouchedImageReason::Filter { name }`, `Codec { codec, why }`, `Stencil` (`what_a_stream_cannot_say_of_a_codecs_image_is_left_whole`) | there are no samples to code again | 7.4, 8.9.6.2 |
+| Recoding an image codec's image whose decoder named damage | `UntouchedImageReason::Damaged { warnings }` | the decoder fills in every sample it could not read, and a recoding would write that down as the picture and drop the bytes a better reader could use | — |
+| Recoding an image codec's image that names no `/ColorSpace` in a document defining a default for the device space its samples are in, a JPEG 2000 image in a colour of its file's own, or one whose space has another number of components than its samples | `UntouchedImageReason::UnstatedSpace`, `CodestreamColour`, `SpaceMismatch { space, samples }` | a stream has to name its space, and none it could name is the one the page draws the image in | 8.6.5.6, 7.4.9 |
+| Recoding a JPEG 2000 image masked by an opacity its colours are multiplied by, or that also names an `/SMask`, or that is itself a mask | `UntouchedImageReason::Opacity` | no soft mask alone says what the page does with it: it divides the colours, or applies two masks | Table 89 |
+| Recoding a JPEG of twelve bits, a JPEG 2000 image of sixteen in DeviceGray or DeviceRGB, or either codec's image under a colour-key `/Mask` | `UntouchedImageReason::Depth { bits }`, `ColourKeyMask` | the page would change: no stream has twelve bits a component, a codestream's sixteen are drawn by their high byte and a stream's by the nearest, and a colour key is passed over on these two codecs and honoured on a stream | 8.9.5.1, 8.9.6.4 |
 | A lossy coding or a resample of an image with a colour-key `/Mask`; a resample of a `/Matte` soft mask or its image, an `/Indexed` image, one not at eight bits, a bilevel one, or one no walked stream draws | `UntouchedImageReason::ColourKeyMask`, `Matte`, `Indexed`, `Depth { bits }`, `Bilevel`, `Unplaced` — on `untouched`, or on `Recoded::resolution_kept` when a lossless coding still ran | each would change what the page shows: masked pixels decided by exact equality, a matte relation that needs equal dimensions, palette indices, grey from black and white, or a resolution with nothing to measure it by (a tiling pattern's cell, a Type 3 glyph and a soft mask's group are not walked) | 8.9.6.4, 11.6.5.3 |
 | JPEG for four components or an image that is not eight bits | `UntouchedImageReason::Components { count }`, `Depth { bits }` | T.81 as `jpeg_encode` writes it: one or three components, eight bits | [filters](filters.md) |
 | A recoding no smaller than what the file stored | `UntouchedImageReason::NotSmaller` | the stored stream is both smaller and the producer's own | — |
@@ -838,10 +874,19 @@ RGB carried through T.871's inverse with the encoder's rounding and the
 decoder's truncation. `a_jpeg_takes_a_preset_by_name_and_its_layout_changes_no_sample`
 finds each preset's tables in the DQT segments, and the same samples and the
 same page under either process and on either Huffman tables.
-`what_cannot_be_kept_is_left_whole_by_name` reaches
-every `UntouchedImageReason` a page can, and
-`a_hostile_document_never_panics_the_pass` saves mutated documents under three
-policies.
+`codec_images_recode` codes JPEGs, JPEG 2000 images, faxes and JBIG2 pages — a
+spot colour, a YCCK frame of another size than its dictionary's, four-bit
+indices, sixteen-bit inks, an opacity of the codestream's own, stencils —
+under every lossless coding their kind takes, and holds each to the samples,
+the space and the `/Decode` it was read with and the page to the same pixels;
+`a_codecs_image_is_coded_as_a_jpeg_and_averaged_as_any_other` holds them to
+the caller's tables' bound as JPEGs and to the box filter's means when
+averaged, and `an_image_nothing_is_asked_of_is_not_decoded` counts the decodes.
+`what_cannot_be_kept_is_left_whole_by_name` and
+`what_a_stream_cannot_say_of_a_codecs_image_is_left_whole` reach every
+`UntouchedImageReason` a page can, and
+`a_hostile_document_never_panics_the_pass` saves mutated documents, codecs'
+images among them, under three policies.
 
 The embedding pass is `crates/tinker-pdf/tests/embed_missing.rs`, over faces
 `tests/embed_support` builds byte by byte, each glyph a box of its own size so

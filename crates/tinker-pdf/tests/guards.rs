@@ -1053,13 +1053,14 @@ fn the_tally_counts_the_same_on_every_target() {
     );
 
     // The image pass alone, which walks the tree to place the image, reads
-    // the content to find it, and reads the samples to weigh them.
+    // the content to find it, and reads the samples to average them: two over
+    // twenty points are seven to the inch, and four are asked for.
     let saved = held_save(
         &mut document.editor(),
         &SaveOptions {
             fonts: FontPolicy::Keep,
             images: ImagePolicy::Recode(
-                ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep).with_max_ppi(72.0),
+                ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep).with_max_ppi(4.0),
             ),
             stats: true,
             ..SaveOptions::default()

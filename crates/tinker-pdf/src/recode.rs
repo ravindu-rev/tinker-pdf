@@ -31,10 +31,15 @@
 //!
 //! Every image XObject the document holds — swept from the cross-reference
 //! table of [`tinker_pdf_cos::DocumentEditor::view`], so an image this editor
-//! added is found too — is one of two kinds:
+//! added is found too — is read through [`crate::Document::image_samples`]'s
+//! reader, which is the functions the renderer decodes by, so an image stored
+//! as a JPEG, a JPEG 2000 image, a fax or a JBIG2 page is coded again from the
+//! samples a page draws, in the image's own colour space. It is one of two
+//! kinds:
 //!
 //! - **Bilevel**: one component at one bit (an `/ImageMask`, a one-bit
-//!   `DeviceGray`, a one-bit `/Indexed`), coded as [`BilevelCodec`] says:
+//!   `DeviceGray`, a one-bit `/Indexed`, a fax, a JBIG2 page), coded as
+//!   [`BilevelCodec`] says:
 //!   deflate, ITU-T T.6 (`/CCITTFaxDecode` with `/K -1`), or a T.88 generic
 //!   region (`/JBIG2Decode`, an embedded stream of three segments). All three
 //!   are lossless, so the samples come back bit for bit, and none is ever
@@ -69,19 +74,42 @@
 //! **The result is kept only if it is smaller** than the stream the file
 //! stored, as the font pass keeps a face whose subset came out no smaller.
 //!
+//! **An image there is nothing to do with is not decoded to find it so.** Its
+//! dictionary, and the header of a codec that states its own frame, say its
+//! kind, its size and its depth, which is all the policy asks.
+//!
+//! What a codec said of its samples and a stream does not, the dictionary says
+//! instead: the frame's own `/Width`, `/Height` and `/BitsPerComponent`, a
+//! `/ColorSpace` where a JPEG or a JPEG 2000 image names none and is in the
+//! device space of its own components, and an `/SMask` for the opacity a
+//! JPEG 2000 image is masked by under `/SMaskInData 1`
+//! ([`Recoded::soft_mask`]). The keys that said something of the codec alone
+//! go with it, `/Decode` on a JPEG 2000 image among them, which a page passes
+//! over there (8.9.5.4) and would apply to a stream.
+//!
 //! # What is left whole, by name
 //!
 //! Every image the pass does not rewrite is in [`ImageReport::untouched`]
 //! with an [`UntouchedImageReason`], and an image rewritten without the
 //! downsampling asked for says why in [`Recoded::resolution_kept`]:
 //!
-//! - **Stored with an image codec** — `DCTDecode`, `JPXDecode`,
-//!   `CCITTFaxDecode`, `JBIG2Decode` — or a filter this pass does not decode
-//!   (`Crypt`, a name it does not know). This pass reads samples through the
-//!   general filters only (7.4.2 to 7.4.5 and the predictors); decoding a
-//!   codec's samples *in their own colour space* is the read side's image row,
-//!   and a second decoder here would be a second answer to what those bytes
-//!   mean.
+//! - **No samples to code**: a filter that gives none here (`Crypt`, a name
+//!   this build does not know, a codec another filter follows, a stream whose
+//!   bytes are in another file), a codec's own refusal, or a stencil mask
+//!   stored through a codec read for colour.
+//! - **Samples that are partly this reader's**: an image codec that gave every
+//!   sample and named the damage it stepped over to do it. The picture the
+//!   file still holds is left for a reader that makes more of it, and not
+//!   written down as whole.
+//! - **What only the codec says**: a JPEG 2000 image whose own opacity its
+//!   colours are multiplied by, or that stands beside an `/SMask`; one in a
+//!   colour its file specifies and no device space is; one of no `/ColorSpace`
+//!   in a document that defines a default for the device space it is in
+//!   (8.6.5.6), which remaps a space an image names and not one it leaves out;
+//!   a JPEG of twelve bits, and a JPEG 2000 image of sixteen in DeviceGray or
+//!   DeviceRGB, whose bytes on a page are not the ones a stream's would be;
+//!   and a colour-key `/Mask` on either, which a page passes over there and
+//!   honours on a stream.
 //! - **A colour-key `/Mask`** (8.9.6.4) under a lossy coding or a resample:
 //!   which pixels are masked is decided by exact sample equality, and neither
 //!   preserves it. A lossless coding does, and is allowed.
@@ -105,6 +133,8 @@
 //!
 //! Inline images (8.9.7) are part of a content stream and are not touched.
 
+use std::borrow::Cow;
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
@@ -113,6 +143,11 @@ use tinker_pdf_cos::{
     CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, StreamData, XrefEntry,
 };
 pub use tinker_pdf_filters::{JpegHuffman, JpegPreset, JpegProcess};
+
+use crate::images::{ImageOpacity, ImageSpace, SampleCodec};
+use crate::resources::{Operation, PageResources};
+use crate::samples::{ImageSamples, SampleRefusal};
+use crate::Parallelism;
 
 /// What a save does to the document's images. See [`crate::write::SaveOptions::images`].
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -258,32 +293,74 @@ pub enum ImageCoding {
 pub enum UntouchedImageReason {
     /// The policy asks nothing of this kind of image.
     NotAsked,
-    /// Stored through a filter this pass does not decode to samples — an
-    /// image codec (`DCTDecode`, `JPXDecode`, `CCITTFaxDecode`,
-    /// `JBIG2Decode`), `Crypt`, or a name it does not know.
+    /// Stored through a filter that gives no samples: `Crypt`, a name this
+    /// build does not know, an image codec another filter follows, or `F` for
+    /// a stream whose bytes are in another file (7.3.8.2).
     Filter {
         /// The filter's name, as the file writes it.
         name: String,
     },
-    /// The general filters failed, or produced fewer bytes than `/Width`,
-    /// `/Height`, the components and `/BitsPerComponent` promise — or the
-    /// dictionary states no positive 32-bit `/Width`, `/Height` or a depth
-    /// 8.9.5.1 allows. A size is never refused for being large: what it costs
-    /// is samples, and those are bounded where every stream is decoded.
+    /// The filters failed, or produced fewer bytes than the image's size, its
+    /// components and its depth promise — or the dictionary states no positive
+    /// 32-bit `/Width`, `/Height` or a depth 8.9.5.1 allows, or for a fax or a
+    /// JBIG2 page a side past the 65 536 those are read to. No other size is
+    /// refused for being large: what it costs is samples, and those are
+    /// bounded where every stream is decoded.
     Undecodable,
+    /// The image codec's own decoder refused the stream.
+    Codec {
+        /// Which.
+        codec: SampleCodec,
+        /// Its reason.
+        why: String,
+    },
+    /// The image codec's decoder gave every sample and tolerated damage to do
+    /// it, so that some of them are its own way past it and not the picture.
+    Damaged {
+        /// What it tolerated, by the names [`crate::PageImage::warnings`]
+        /// gives them.
+        warnings: Vec<String>,
+    },
     /// A `/ColorSpace` whose component count this pass cannot read.
     UnknownColourSpace,
+    /// The `/ColorSpace` has another number of components than the image
+    /// codec's samples.
+    SpaceMismatch {
+        /// The space's.
+        space: u8,
+        /// The samples'.
+        samples: u8,
+    },
+    /// An image codec's image that names no `/ColorSpace`, in a document that
+    /// defines a default colour space (8.6.5.6) for the device space its
+    /// samples are in: a stream has to name that space, and the default would
+    /// take the name's place.
+    UnstatedSpace,
+    /// A JPEG 2000 image that names no `/ColorSpace` and whose own colour
+    /// specification (7.4.9) is one no device space is.
+    CodestreamColour,
+    /// A stencil mask (8.9.6.2) stored as a JPEG or as a JPEG 2000 image, the
+    /// codecs read for colour.
+    Stencil,
+    /// A JPEG 2000 image the page masks by its own opacity (Table 89's
+    /// `/SMaskInData`) where no soft mask says the same: its colours are
+    /// multiplied by that opacity, it names an `/SMask` as well, or it is
+    /// itself another image's mask.
+    Opacity,
     /// A colour-key `/Mask` (8.9.6.4), which a lossy coding or a resample
-    /// would change the masked pixels of.
+    /// would change the masked pixels of, and any coding of a JPEG or a
+    /// JPEG 2000 image, which a page draws with no regard to one.
     ColourKeyMask,
     /// A soft mask carrying `/Matte`, or the image it masks (11.6.5.3): the
     /// two must keep the same dimensions.
     Matte,
     /// `/Indexed`: palette indices, which no quantiser or mean applies to.
     Indexed,
-    /// A depth the coding or the resample cannot carry.
+    /// A depth the coding or the resample cannot carry, or no stream says as
+    /// its codec did: a JPEG of twelve bits, and a JPEG 2000 image of sixteen
+    /// in DeviceGray or DeviceRGB.
     Depth {
-        /// `/BitsPerComponent`.
+        /// Bits a sample has: `/BitsPerComponent`, or the codec's own.
         bits: u8,
     },
     /// A component count the JPEG coding cannot carry (it codes one or three).
@@ -307,11 +384,34 @@ impl core::fmt::Display for UntouchedImageReason {
         match self {
             UntouchedImageReason::NotAsked => f.write_str("the policy asks nothing of it"),
             UntouchedImageReason::Filter { name } => {
-                write!(f, "stored through /{name}, which this pass does not decode")
+                write!(f, "stored through /{name}, which gives no samples here")
             }
             UntouchedImageReason::Undecodable => f.write_str("its samples would not decode"),
+            UntouchedImageReason::Codec { codec, why } => {
+                write!(f, "the {codec:?} decoder refused: {why}")
+            }
+            UntouchedImageReason::Damaged { warnings } => {
+                write!(f, "it is damaged: {}", warnings.join(", "))
+            }
             UntouchedImageReason::UnknownColourSpace => {
                 f.write_str("its colour space's components cannot be counted")
+            }
+            UntouchedImageReason::SpaceMismatch { space, samples } => write!(
+                f,
+                "its colour space has {space} components and its samples {samples}"
+            ),
+            UntouchedImageReason::UnstatedSpace => f.write_str(
+                "it names no colour space, and the document defines a default for the one \
+                 a stream would name (8.6.5.6)",
+            ),
+            UntouchedImageReason::CodestreamColour => {
+                f.write_str("its codestream's own colour is no device space")
+            }
+            UntouchedImageReason::Stencil => {
+                f.write_str("a stencil mask stored through a codec read for colour")
+            }
+            UntouchedImageReason::Opacity => {
+                f.write_str("no soft mask says what its own opacity does (/SMaskInData)")
             }
             UntouchedImageReason::ColourKeyMask => {
                 f.write_str("a colour-key /Mask decides by exact sample (8.9.6.4)")
@@ -332,6 +432,25 @@ impl core::fmt::Display for UntouchedImageReason {
     }
 }
 
+/// An image the reader has no samples of is left as stored, for its reason.
+impl From<SampleRefusal> for UntouchedImageReason {
+    fn from(refusal: SampleRefusal) -> UntouchedImageReason {
+        match refusal {
+            SampleRefusal::NotAnImage | SampleRefusal::Geometry | SampleRefusal::Samples => {
+                UntouchedImageReason::Undecodable
+            }
+            SampleRefusal::Filter { name } => UntouchedImageReason::Filter { name },
+            SampleRefusal::Codec { codec, why } => UntouchedImageReason::Codec { codec, why },
+            SampleRefusal::ColorSpace => UntouchedImageReason::UnknownColourSpace,
+            SampleRefusal::Components { space, samples } => {
+                UntouchedImageReason::SpaceMismatch { space, samples }
+            }
+            SampleRefusal::Stencil => UntouchedImageReason::Stencil,
+            SampleRefusal::CodestreamColour => UntouchedImageReason::CodestreamColour,
+        }
+    }
+}
+
 /// One image the pass rewrote.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Recoded {
@@ -339,16 +458,21 @@ pub struct Recoded {
     pub image: ObjRef,
     /// What it is coded as now.
     pub coding: ImageCoding,
-    /// `/Width` and `/Height` before.
+    /// Samples across and down before: `/Width` and `/Height`, or the own
+    /// size of a JPEG's or a JPEG 2000 image's frame.
     pub size: (u32, u32),
     /// `/Width` and `/Height` after, which differ when it was resampled.
     pub resized: (u32, u32),
     /// The stream's stored bytes before.
     pub before: usize,
-    /// And after.
+    /// And after, those of [`Recoded::soft_mask`] among them.
     pub after: usize,
     /// Downsampling was asked for and not done to this image, and why.
     pub resolution_kept: Option<UntouchedImageReason>,
+    /// The `/SMask` image written for the opacity a JPEG 2000 image carried
+    /// within its own codestream and was masked by (Table 89's
+    /// `/SMaskInData 1`), deflated.
+    pub soft_mask: Option<ObjRef>,
 }
 
 /// One image written through as the file stored it.
@@ -402,17 +526,22 @@ impl ImageReport {
 /// `work` is the save door's tally, when it is counting: the walk that finds
 /// each image's placements counts into it, and so does every stream the pass
 /// decodes — the pages' and appearances' content, each form the walk enters,
-/// and each image's samples.
+/// and the samples of each image it recodes. `parallelism` is the threads a
+/// JPEG 2000 image is decoded on.
 pub(crate) fn apply(
     editor: &mut DocumentEditor,
     recoding: &ImageRecoding,
     work: Option<&Arc<crate::stats::Work>>,
+    parallelism: Parallelism,
 ) -> ImageReport {
     // The editor's own objects resolve in the view, so an image or a page it
     // added is swept and walked like one the file had. A view that will not
     // open is a defect in the writer or the reader rather than in the input;
-    // the file as opened is the fallback, and its images are still swept.
-    let view = editor.view().unwrap_or_else(|_| editor.shared_document());
+    // the file as opened is the fallback, and its images are still swept, all
+    // but those the editor changed, whose samples that file does not have.
+    let view = editor.view();
+    let whole = view.is_ok();
+    let view = view.unwrap_or_else(|_| editor.shared_document());
     let max_ppi = recoding.max_ppi.filter(|ppi| ppi.is_finite() && *ppi > 0.0);
     let placements = if max_ppi.is_some() {
         walk(&view, work)
@@ -422,6 +551,13 @@ pub(crate) fn apply(
 
     let images = sweep(editor, &view);
     let masks = mask_targets(editor, &images);
+    let pass = Pass {
+        recoding,
+        max_ppi,
+        reader: PageResources::unscoped(&view, Operation::new(work.cloned()).on(parallelism)),
+        view,
+        defaults: OnceCell::new(),
+    };
     let mut report = ImageReport::default();
     for image in &images {
         let mut placed = placements.get(&image.reference.num).copied();
@@ -441,13 +577,17 @@ pub(crate) fn apply(
             placed,
             is_mask: masks.parents.contains_key(&image.reference.num),
             matte: masks.matte.contains(&image.reference.num),
-            max_ppi,
         };
-        match recode_one(editor, &view, recoding, &job, work) {
-            Outcome::Recoded(recoded) => report.recoded.push(recoded),
-            Outcome::Untouched(reason) => report.untouched.push(UntouchedImage {
+        let outcome = if whole || !editor.has_changed(image.reference) {
+            recode_one(editor, &pass, &job)
+        } else {
+            Err(UntouchedImageReason::Undecodable)
+        };
+        match outcome {
+            Ok(recoded) => report.recoded.push(recoded),
+            Err(reason) => report.untouched.push(UntouchedImage {
                 image: image.reference,
-                bytes: stored_len(&view, image.reference),
+                bytes: stored_len(&pass.view, image.reference),
                 reason,
             }),
         }
@@ -465,24 +605,52 @@ struct Found {
     dict: Dict,
 }
 
-/// Every image XObject in the view's cross-reference table, read through the
-/// editor so its names are the editor's.
-fn sweep(editor: &DocumentEditor, view: &CosDocument) -> Vec<Found> {
-    let numbers: Vec<(u32, u16)> = view
-        .xref()
+/// Every object in the view's cross-reference table, as far as a sweep goes.
+fn objects(view: &CosDocument) -> Vec<ObjRef> {
+    view.xref()
         .iter()
         .filter_map(|(number, entry)| match entry {
             XrefEntry::Free { .. } => None,
-            XrefEntry::Offset { gen, .. } => Some((number, gen)),
-            XrefEntry::InStream { .. } => Some((number, 0)),
+            XrefEntry::Offset { gen, .. } => Some(ObjRef::new(number, gen)),
+            XrefEntry::InStream { .. } => Some(ObjRef::new(number, 0)),
         })
         .take(crate::subset::MAX_SWEPT_OBJECTS)
-        .collect();
+        .collect()
+}
+
+/// Which of DeviceGray, DeviceRGB and DeviceCMYK a dictionary anywhere in the
+/// document names a default for (8.6.5.6). The key means that in the
+/// `/ColorSpace` of a resource dictionary and nothing anywhere else, so where
+/// it stands is not asked, nor which page draws in it.
+fn default_spaces(view: &CosDocument) -> [bool; 3] {
+    let names = [&b"DefaultGray"[..], b"DefaultRGB", b"DefaultCMYK"].map(|name| view.intern(name));
+    let mut found = [false; 3];
+    for reference in objects(view) {
+        let Ok(object) = view.get(reference) else {
+            continue;
+        };
+        let mut within: Vec<&Object> = vec![&object];
+        while let Some(object) = within.pop() {
+            if let Some(dict) = object.as_dict() {
+                for (found, name) in found.iter_mut().zip(names) {
+                    *found |= dict.contains_key(name);
+                }
+                within.extend(dict.iter().map(|(_, value)| value));
+            } else if let Some(items) = object.as_array() {
+                within.extend(items);
+            }
+        }
+    }
+    found
+}
+
+/// Every image XObject in the view's cross-reference table, read through the
+/// editor so its names are the editor's.
+fn sweep(editor: &DocumentEditor, view: &CosDocument) -> Vec<Found> {
     let doc = editor.document();
     let subtype = doc.intern(b"Subtype");
     let mut found = Vec::new();
-    for (number, gen) in numbers {
-        let reference = ObjRef::new(number, gen);
+    for reference in objects(view) {
         let Some(object) = editor.get(reference) else {
             continue;
         };
@@ -919,30 +1087,80 @@ fn appearance_matrix(rect: [f64; 4], bbox: [f64; 4], matrix: &Matrix) -> Option<
 // One image.
 // ---------------------------------------------------------------------------
 
+/// What every image of a pass is recoded by.
+struct Pass<'a> {
+    recoding: &'a ImageRecoding,
+    /// The resolution asked for, where one that can be given was.
+    max_ppi: Option<f64>,
+    /// The document as the editor has it.
+    view: Arc<CosDocument>,
+    /// The reader of every image, one operation's, so that a profile or a
+    /// globals stream two images share is decoded once.
+    reader: PageResources,
+    /// Which device spaces a dictionary of the document defines a default
+    /// for ([`default_spaces`]), looked for at the first image that names no
+    /// space of its own.
+    defaults: OnceCell<[bool; 3]>,
+}
+
+impl Pass<'_> {
+    /// Whether the document defines a default colour space for the device
+    /// space of `components` components.
+    fn remaps(&self, components: u8) -> bool {
+        let defaults = self.defaults.get_or_init(|| default_spaces(&self.view));
+        match components {
+            1 => defaults[0],
+            3 => defaults[1],
+            _ => defaults[2],
+        }
+    }
+}
+
 struct Job<'a> {
     image: &'a Found,
     placed: Option<Shortest>,
     is_mask: bool,
     matte: bool,
-    max_ppi: Option<f64>,
 }
 
-enum Outcome {
-    Recoded(Recoded),
-    Untouched(UntouchedImageReason),
-}
-
-/// What the image dictionary says its samples are.
+/// What an image's samples are, and how its rows lie.
 struct Layout {
     width: u32,
     height: u32,
+    /// Bits a sample takes.
     bits: u8,
+    /// Bits of it that are the image's: fewer than `bits` for a JPEG of
+    /// twelve.
+    precision: u8,
     components: u8,
     indexed: bool,
     colour_key: bool,
 }
 
 impl Layout {
+    fn of(image: &ImageSamples, colour_key: bool) -> Layout {
+        Layout {
+            width: image.width,
+            height: image.height,
+            bits: image.bits_per_component,
+            precision: image.precision,
+            components: image.components,
+            indexed: matches!(image.color_space, Some(ImageSpace::Indexed { .. })),
+            // 8.9.6.4: a stencil has no colours to key.
+            colour_key: colour_key && !image.stencil,
+        }
+    }
+
+    /// An image's own opacity, one value a pixel beside its samples.
+    fn of_opacity(&self) -> Layout {
+        Layout {
+            components: 1,
+            indexed: false,
+            colour_key: false,
+            ..*self
+        }
+    }
+
     /// Bytes in one row, 8.9.3: rows start on byte boundaries.
     fn stride(&self) -> usize {
         (self.width as usize)
@@ -956,40 +1174,30 @@ impl Layout {
     }
 }
 
-fn recode_one(
-    editor: &mut DocumentEditor,
-    view: &CosDocument,
-    recoding: &ImageRecoding,
-    job: &Job<'_>,
-    work: Option<&Arc<crate::stats::Work>>,
-) -> Outcome {
-    let reference = job.image.reference;
-    let dict = &job.image.dict;
-    if let Some(name) = unreadable_filter(editor, dict) {
-        return Outcome::Untouched(UntouchedImageReason::Filter { name });
-    }
-    let layout = match layout(editor, dict) {
-        Ok(layout) => layout,
-        Err(reason) => return Outcome::Untouched(reason),
-    };
-    let Some(samples) = editor.stream_bytes_counted(reference, work.map(|work| &**work)) else {
-        return Outcome::Untouched(UntouchedImageReason::Undecodable);
-    };
-    let expected = layout.stride().saturating_mul(layout.height as usize);
-    let Some(samples) = samples.get(..expected) else {
-        return Outcome::Untouched(UntouchedImageReason::Undecodable);
-    };
+/// What the pass does to an image.
+struct Plan {
+    target: Target,
+    /// The whole factor per axis its samples are averaged by.
+    factors: (u32, u32),
+    /// Why the resolution asked for was not given to it.
+    resolution_kept: Option<UntouchedImageReason>,
+}
 
+/// What the recoding does to an image whose samples are as `layout` says, or
+/// why it does nothing.
+fn plan(pass: &Pass<'_>, job: &Job<'_>, layout: &Layout) -> Result<Plan, UntouchedImageReason> {
     // The resolution: a factor per axis, or why there is none.
     let mut resolution_kept = None;
     let mut factors = (1u32, 1u32);
-    if let Some(max_ppi) = job.max_ppi {
+    if let Some(max_ppi) = pass.max_ppi {
         let refusal = if layout.bilevel() {
             Some(UntouchedImageReason::Bilevel)
         } else if layout.indexed {
             Some(UntouchedImageReason::Indexed)
         } else if layout.bits != 8 {
-            Some(UntouchedImageReason::Depth { bits: layout.bits })
+            Some(UntouchedImageReason::Depth {
+                bits: layout.precision,
+            })
         } else if layout.colour_key {
             Some(UntouchedImageReason::ColourKeyMask)
         } else if job.matte {
@@ -1000,82 +1208,210 @@ fn recode_one(
         match (refusal, job.placed) {
             (Some(reason), _) => resolution_kept = Some(reason),
             (None, None) => resolution_kept = Some(UntouchedImageReason::Unplaced),
-            (None, Some(placed)) => factors = reduction(&layout, placed, max_ppi),
+            (None, Some(placed)) => factors = reduction(layout, placed, max_ppi),
         }
     }
     let resampled = factors != (1, 1);
 
     // The coding.
-    let coding = if layout.bilevel() {
-        match recoding.bilevel {
+    let target = if layout.bilevel() {
+        match pass.recoding.bilevel {
             BilevelCodec::Keep => None,
             BilevelCodec::Flate => Some(Target::Flate),
             BilevelCodec::CcittG4 => Some(Target::CcittG4),
             BilevelCodec::Jbig2Generic => Some(Target::Jbig2),
         }
     } else {
-        match recoding.continuous {
+        match pass.recoding.continuous {
             ContinuousCodec::Keep => resampled.then_some(Target::Flate),
             ContinuousCodec::Flate => Some(Target::Flate),
             // Coverage is coded losslessly whatever the picture codec is.
             ContinuousCodec::Jpeg(_) if job.is_mask => Some(Target::Flate),
             ContinuousCodec::Jpeg(tables) => {
                 if layout.indexed {
-                    return Outcome::Untouched(UntouchedImageReason::Indexed);
+                    return Err(UntouchedImageReason::Indexed);
                 }
                 if layout.bits != 8 {
-                    return Outcome::Untouched(UntouchedImageReason::Depth { bits: layout.bits });
+                    return Err(UntouchedImageReason::Depth {
+                        bits: layout.precision,
+                    });
                 }
                 if !matches!(layout.components, 1 | 3) {
-                    return Outcome::Untouched(UntouchedImageReason::Components {
+                    return Err(UntouchedImageReason::Components {
                         count: layout.components,
                     });
                 }
                 if layout.colour_key {
-                    return Outcome::Untouched(UntouchedImageReason::ColourKeyMask);
+                    return Err(UntouchedImageReason::ColourKeyMask);
                 }
                 Some(Target::Jpeg {
                     tables,
-                    process: recoding.jpeg_process,
-                    huffman: recoding.jpeg_huffman,
+                    process: pass.recoding.jpeg_process,
+                    huffman: pass.recoding.jpeg_huffman,
                 })
             }
         }
     };
-    let Some(target) = coding else {
+    match target {
+        Some(target) => Ok(Plan {
+            target,
+            factors,
+            resolution_kept,
+        }),
         // Nothing to code it as: a resample that was asked for and refused
         // is the answer, and `NotAsked` only when nothing was.
-        return Outcome::Untouched(resolution_kept.unwrap_or(UntouchedImageReason::NotAsked));
-    };
+        None => Err(resolution_kept.unwrap_or(UntouchedImageReason::NotAsked)),
+    }
+}
 
-    let (width, height, samples) = if resampled {
-        box_filter(&layout, samples, factors)
-    } else {
-        (layout.width, layout.height, samples.to_vec())
+/// Why an image an image codec coded has to stay in it: what the page reads of
+/// the codec's own that no stream of samples says, or reads another way of a
+/// stream than of the codec.
+fn held_by_its_codec(
+    pass: &Pass<'_>,
+    image: &ImageSamples,
+    layout: &Layout,
+) -> Result<(), UntouchedImageReason> {
+    let device = matches!(
+        image.color_space,
+        None | Some(ImageSpace::DeviceGray | ImageSpace::DeviceRgb)
+    );
+    match image.codec {
+        // A page passes over a colour key on an image of a codec's own frame,
+        // and honours it on a stream.
+        SampleCodec::Dct | SampleCodec::Jpx if layout.colour_key => {
+            return Err(UntouchedImageReason::ColourKeyMask);
+        }
+        // 8.9.5.1 has no depth of twelve bits.
+        SampleCodec::Dct if layout.bits != 8 => {
+            return Err(UntouchedImageReason::Depth {
+                bits: layout.precision,
+            });
+        }
+        // A codestream's sixteen bits in a device space are drawn by their
+        // high byte, and a stream's by the byte nearest them.
+        SampleCodec::Jpx if layout.bits == 16 && device && layout.components != 4 => {
+            return Err(UntouchedImageReason::Depth { bits: 16 });
+        }
+        _ => {}
+    }
+    if !image.space_stated && !image.stencil && pass.remaps(layout.components) {
+        return Err(UntouchedImageReason::UnstatedSpace);
+    }
+    Ok(())
+}
+
+/// The opacity a JPEG 2000 image brings that the page masks it by
+/// ([`ImageOpacity::smask_in_data`]), where a soft mask says the same.
+fn own_opacity<'a>(
+    editor: &DocumentEditor,
+    job: &Job<'_>,
+    image: &'a ImageSamples,
+) -> Result<Option<&'a ImageOpacity>, UntouchedImageReason> {
+    let Some(opacity) = &image.opacity else {
+        return Ok(None);
     };
-    let resized = Layout {
+    let read = match opacity.smask_in_data {
+        // Table 89: the page passes over it.
+        None | Some(0) => return Ok(None),
+        Some(read) => read,
+    };
+    // Colour multiplied by its opacity already is divided by it again, which
+    // a stream's is not; an image masked by a soft mask of its own as well is
+    // drawn through both, and one that is a mask has no soft mask to take.
+    let masked = matches!(
+        resolve(
+            editor,
+            job.image
+                .dict
+                .get(editor.intern(b"SMask"))
+                .unwrap_or(&Object::Null)
+        ),
+        Object::Dict(_) | Object::Stream(_)
+    );
+    if read == 2 || opacity.premultiplied || masked || job.is_mask {
+        return Err(UntouchedImageReason::Opacity);
+    }
+    Ok(Some(opacity))
+}
+
+/// The samples as they are coded: averaged by `factors`, or as they are where
+/// there is nothing to average.
+fn reduced<'a>(layout: &Layout, samples: &'a [u8], factors: (u32, u32)) -> (Layout, Cow<'a, [u8]>) {
+    if factors == (1, 1) {
+        return (Layout { ..*layout }, Cow::Borrowed(samples));
+    }
+    let (width, height, samples) = box_filter(layout, samples, factors);
+    let layout = Layout {
         width,
         height,
-        ..layout
+        ..*layout
     };
-    let coded = match encode(editor, &resized, &samples, target) {
-        Ok(coded) => coded,
-        Err(reason) => return Outcome::Untouched(reason),
-    };
-    let before = stored_len(view, reference);
-    let after = coded.data.len();
-    if after >= before {
-        return Outcome::Untouched(UntouchedImageReason::NotSmaller);
+    (layout, Cow::Owned(samples))
+}
+
+fn recode_one(
+    editor: &mut DocumentEditor,
+    pass: &Pass<'_>,
+    job: &Job<'_>,
+) -> Result<Recoded, UntouchedImageReason> {
+    let reference = job.image.reference;
+    let colour_key = matches!(
+        resolve(
+            editor,
+            job.image
+                .dict
+                .get(editor.intern(b"Mask"))
+                .unwrap_or(&Object::Null)
+        ),
+        Object::Array(_)
+    );
+    // What the dictionary and a codec's own header say of an image is enough
+    // to tell one there is nothing to do with, and none is decoded to tell it.
+    let image = pass.reader.image_samples_if(reference, |frame| {
+        let layout = Layout::of(frame, colour_key);
+        plan(pass, job, &layout)?;
+        held_by_its_codec(pass, frame, &layout)
+    })?;
+    let layout = Layout::of(&image, colour_key);
+    let Plan {
+        target,
+        factors,
+        resolution_kept,
+    } = plan(pass, job, &layout)?;
+    held_by_its_codec(pass, &image, &layout)?;
+    if image.codec != SampleCodec::Stream && !image.warnings.is_empty() {
+        return Err(UntouchedImageReason::Damaged {
+            warnings: image.warnings,
+        });
     }
-    write(editor, reference, dict, &resized, coded);
-    Outcome::Recoded(Recoded {
+    let opacity = own_opacity(editor, job, &image)?;
+
+    let (resized, samples) = reduced(&layout, &image.samples, factors);
+    let coded = encode(editor, &resized, &samples, target)?;
+    // Coverage, coded losslessly beside whatever the picture is coded as.
+    let mask = match opacity {
+        Some(opacity) => {
+            let (layout, samples) = reduced(&layout.of_opacity(), &opacity.samples, factors);
+            Some(encode(editor, &layout, &samples, Target::Flate)?)
+        }
+        None => None,
+    };
+    let before = stored_len(&pass.view, reference);
+    let after = coded.data.len() + mask.as_ref().map_or(0, |mask| mask.data.len());
+    if after >= before {
+        return Err(UntouchedImageReason::NotSmaller);
+    }
+    let soft_mask = write(editor, job.image, &image, &resized, coded, mask);
+    Ok(Recoded {
         image: reference,
         coding: target.coding(),
         size: (layout.width, layout.height),
-        resized: (width, height),
+        resized: (resized.width, resized.height),
         before,
         after,
         resolution_kept,
+        soft_mask,
     })
 }
 
@@ -1102,52 +1438,6 @@ impl Target {
     }
 }
 
-/// The first filter in the chain this pass will not decode to samples.
-fn unreadable_filter(editor: &DocumentEditor, dict: &Dict) -> Option<String> {
-    let doc = editor.document();
-    let names: Vec<Name> = match dict.get(Name::FILTER).map(|f| resolve(editor, f)) {
-        None | Some(Object::Null) => Vec::new(),
-        Some(Object::Name(name)) => vec![name],
-        Some(Object::Array(items)) => {
-            let mut names = Vec::new();
-            for item in items {
-                match resolve(editor, &item) {
-                    Object::Name(name) => names.push(name),
-                    _ => return Some("?".to_string()),
-                }
-            }
-            names
-        }
-        Some(_) => return Some("?".to_string()),
-    };
-    // A stream whose data lives in another file (7.3.8.2's `/F`) has no bytes
-    // here to recode.
-    if dict.contains_key(doc.intern(b"F")) {
-        return Some("F".to_string());
-    }
-    for name in names {
-        let bytes = doc.name_bytes(name).unwrap_or_else(|| Arc::from(&b"?"[..]));
-        let general = matches!(
-            bytes.as_ref(),
-            b"FlateDecode"
-                | b"Fl"
-                | b"LZWDecode"
-                | b"LZW"
-                | b"BrotliDecode"
-                | b"RunLengthDecode"
-                | b"RL"
-                | b"ASCIIHexDecode"
-                | b"AHx"
-                | b"ASCII85Decode"
-                | b"A85"
-        );
-        if !general {
-            return Some(String::from_utf8_lossy(&bytes).into_owned());
-        }
-    }
-    None
-}
-
 /// Follows references through the editor, a few deep.
 fn resolve(editor: &DocumentEditor, object: &Object) -> Object {
     let mut current = object.clone();
@@ -1158,118 +1448,6 @@ fn resolve(editor: &DocumentEditor, object: &Object) -> Object {
         }
     }
     Object::Null
-}
-
-/// What the dictionary says about the samples.
-fn layout(editor: &DocumentEditor, dict: &Dict) -> Result<Layout, UntouchedImageReason> {
-    let doc = editor.document();
-    let int = |key: &[u8]| match resolve(editor, dict.get(doc.intern(key)).unwrap_or(&Object::Null))
-    {
-        Object::Int(value) => Some(value),
-        _ => None,
-    };
-    // Any positive 32-bit size, and no cap of this pass's own in front of it.
-    // The samples are what the size costs, and they are bounded already: they
-    // decode under the ceiling every stream decodes under, a size they do not
-    // fill is `Undecodable` when they are read, and every encoder this pass
-    // calls checks the size against the samples and refuses in its own words —
-    // a JPEG frame, which states each side in sixteen bits, among them. A
-    // `1 << 16` that stood here reported a valid 70 000-sample-wide image as
-    // samples that would not decode.
-    let side = |value: Option<i64>| {
-        value
-            .and_then(|v| u32::try_from(v).ok())
-            .filter(|v| *v >= 1)
-            .ok_or(UntouchedImageReason::Undecodable)
-    };
-    let width = side(int(b"Width"))?;
-    let height = side(int(b"Height"))?;
-    let image_mask = matches!(
-        resolve(
-            editor,
-            dict.get(doc.intern(b"ImageMask")).unwrap_or(&Object::Null)
-        ),
-        Object::Bool(true)
-    );
-    let colour_key = matches!(
-        resolve(
-            editor,
-            dict.get(doc.intern(b"Mask")).unwrap_or(&Object::Null)
-        ),
-        Object::Array(_)
-    );
-    if image_mask {
-        // 8.9.6.2: a stencil is one bit, and has no colour space.
-        return Ok(Layout {
-            width,
-            height,
-            bits: 1,
-            components: 1,
-            indexed: false,
-            colour_key: false,
-        });
-    }
-    let bits = match int(b"BitsPerComponent") {
-        Some(b @ (1 | 2 | 4 | 8 | 16)) => b as u8,
-        _ => return Err(UntouchedImageReason::Undecodable),
-    };
-    let space = resolve(
-        editor,
-        dict.get(doc.intern(b"ColorSpace")).unwrap_or(&Object::Null),
-    );
-    let (components, indexed) =
-        components(editor, &space).ok_or(UntouchedImageReason::UnknownColourSpace)?;
-    Ok(Layout {
-        width,
-        height,
-        bits,
-        components,
-        indexed,
-        colour_key,
-    })
-}
-
-/// A colour space's component count, and whether it is `/Indexed` (8.6).
-fn components(editor: &DocumentEditor, space: &Object) -> Option<(u8, bool)> {
-    let doc = editor.document();
-    let name = |object: &Object| match resolve(editor, object) {
-        Object::Name(n) => doc.name_bytes(n),
-        _ => None,
-    };
-    match space {
-        Object::Name(_) => match name(space)?.as_ref() {
-            b"DeviceGray" | b"CalGray" => Some((1, false)),
-            b"DeviceRGB" | b"CalRGB" | b"Lab" => Some((3, false)),
-            b"DeviceCMYK" => Some((4, false)),
-            _ => None,
-        },
-        Object::Array(items) => {
-            let family = name(items.first()?)?;
-            match family.as_ref() {
-                b"DeviceGray" | b"CalGray" | b"Separation" => Some((1, false)),
-                b"DeviceRGB" | b"CalRGB" | b"Lab" => Some((3, false)),
-                b"DeviceCMYK" => Some((4, false)),
-                b"Indexed" | b"I" => Some((1, true)),
-                b"DeviceN" => match resolve(editor, items.get(1)?) {
-                    Object::Array(names) => u8::try_from(names.len())
-                        .ok()
-                        .filter(|n| *n > 0)
-                        .map(|n| (n, false)),
-                    _ => None,
-                },
-                b"ICCBased" => {
-                    let stream = resolve(editor, items.get(1)?);
-                    let n = match resolve(editor, stream.as_dict()?.get(Name::N)?) {
-                        Object::Int(n @ (1 | 3 | 4)) => n as u8,
-                        _ => return None,
-                    };
-                    Some((n, false))
-                }
-                _ => None,
-            }
-        }
-        _ => None,
-    }
 }
 
 /// The whole factor per axis that leaves no placement finer than `max_ppi`.
@@ -1486,31 +1664,89 @@ fn embedded_jbig2(width: u32, height: u32, region: &[u8]) -> Vec<u8> {
     out
 }
 
-/// Replaces the image's stream, keeping every key that still describes it.
+/// Replaces the image's stream, keeping every key that still describes it,
+/// and answers the soft mask `mask` was written as.
 fn write(
     editor: &mut DocumentEditor,
-    reference: ObjRef,
-    old: &Dict,
+    found: &Found,
+    image: &ImageSamples,
     layout: &Layout,
     coded: Coded,
-) {
-    let doc = editor.document();
-    // What the new bytes make stale: the coding, its parameters, the stored
-    // length (written for the stream) and the decoded length hint, and the
-    // dimensions, which are written again below.
-    let stale = [
+    mask: Option<Coded>,
+) -> Option<ObjRef> {
+    // What the new bytes make stale: the coding, its parameters under either
+    // name a reader takes them by, the stored length (written for the stream)
+    // and the decoded length hint, and the dimensions, which are written again
+    // below.
+    let mut stale = vec![
         Name::FILTER,
         Name::DECODE_PARMS,
         Name::LENGTH,
-        doc.intern(b"DL"),
-        doc.intern(b"Width"),
-        doc.intern(b"Height"),
+        editor.intern(b"DP"),
+        editor.intern(b"DL"),
+        editor.intern(b"Width"),
+        editor.intern(b"Height"),
     ];
-    let mut dict: Dict = old
+    // Table 89: on a JPEG 2000 image `/Decode` says nothing, and
+    // `/SMaskInData` is said of no other.
+    if image.codec == SampleCodec::Jpx {
+        stale.extend([editor.intern(b"Decode"), editor.intern(b"SMaskInData")]);
+    }
+    let mut dict: Dict = found
+        .dict
         .iter()
         .filter(|(key, _)| !stale.contains(key))
         .cloned()
         .collect();
+    // An image codec states its own depth and may leave its space to its
+    // reader, and a stream says neither.
+    if image.codec != SampleCodec::Stream {
+        dict.insert(
+            editor.intern(b"BitsPerComponent"),
+            Object::Int(i64::from(layout.bits)),
+        );
+        if !image.space_stated && !image.stencil {
+            let space: &[u8] = match layout.components {
+                1 => b"DeviceGray",
+                3 => b"DeviceRGB",
+                _ => b"DeviceCMYK",
+            };
+            dict.insert(Name::COLOR_SPACE, Object::Name(editor.intern(space)));
+        }
+    }
+    let soft_mask = mask.map(|coded| {
+        let reference = editor.allocate();
+        let mut dict = Dict::new();
+        for (key, name) in [
+            (Name::TYPE, &b"XObject"[..]),
+            (Name::SUBTYPE, b"Image"),
+            (Name::COLOR_SPACE, b"DeviceGray"),
+        ] {
+            dict.insert(key, Object::Name(editor.intern(name)));
+        }
+        dict.insert(
+            editor.intern(b"BitsPerComponent"),
+            Object::Int(i64::from(layout.bits)),
+        );
+        put(editor, reference, dict, layout, coded);
+        reference
+    });
+    if let Some(mask) = soft_mask {
+        dict.insert(editor.intern(b"SMask"), Object::Ref(mask));
+    }
+    put(editor, found.reference, dict, layout, coded);
+    soft_mask
+}
+
+/// Writes an image's stream: `dict`, the size `layout` says and the filter
+/// that reads `coded`.
+fn put(
+    editor: &mut DocumentEditor,
+    reference: ObjRef,
+    mut dict: Dict,
+    layout: &Layout,
+    coded: Coded,
+) {
     dict.insert(
         editor.intern(b"Width"),
         Object::Int(i64::from(layout.width)),
@@ -1541,6 +1777,7 @@ mod tests {
             width,
             height,
             bits: 8,
+            precision: 8,
             components: 1,
             indexed: false,
             colour_key: false,
@@ -1629,6 +1866,51 @@ mod tests {
         let doubled = placed.on_page(2.0).expect("a placement");
         assert_eq!(reduction(&layout, doubled, 40.0), (2, 2));
         assert_eq!(placed.on_page(f64::INFINITY), None, "no length on no page");
+    }
+
+    /// A document of `objects`, numbered from 3 after a catalog and an empty
+    /// page tree.
+    fn document(objects: &[&str]) -> crate::Document {
+        let fixed = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [] /Count 0 >>",
+        ];
+        let mut out = b"%PDF-1.7\n".to_vec();
+        let mut rows = String::from("0000000000 65535 f \n");
+        let bodies = fixed.iter().chain(objects);
+        let count = 1 + fixed.len() + objects.len();
+        for (number, body) in (1..).zip(bodies) {
+            rows.push_str(&format!("{:010} 00000 n \n", out.len()));
+            out.extend(format!("{number} 0 obj\n{body}\nendobj\n").bytes());
+        }
+        let xref = out.len();
+        let end = format!(
+            "xref\n0 {count}\n{rows}trailer\n<< /Size {count} /Root 1 0 R >>\n\
+             startxref\n{xref}\n%%EOF\n"
+        );
+        out.extend(end.bytes());
+        crate::Document::open(out).expect("the document opens")
+    }
+
+    /// 8.6.5.6's keys are found in whatever holds a resource dictionary: an
+    /// object of its own, a page's, a form's, one within an array.
+    #[test]
+    fn a_default_colour_space_is_found_wherever_a_dictionary_names_it() {
+        let found = |objects: &[&str]| default_spaces(document(objects).cos());
+        assert_eq!(
+            found(&["<< /ColorSpace << /Named /DeviceRGB >> >>", "[/DefaultRGB]"]),
+            [false; 3],
+            "a space of another name, and the name where it names nothing"
+        );
+        let grey = "<< /DefaultGray [/CalGray << /WhitePoint [0.95 1 1.09] >>] >>";
+        assert_eq!(found(&[grey]), [true, false, false]);
+        let form = "<< /Subtype /Form /BBox [0 0 1 1] /Length 0 /Resources \
+                    << /ColorSpace << /DefaultRGB 3 0 R >> >> >>\nstream\n\nendstream";
+        assert_eq!(found(&["[/CalRGB << >>]", form]), [false, true, false]);
+        assert_eq!(
+            found(&["[1 [<< /ColorSpace << /DefaultCMYK 4 0 R >> >>]]", grey]),
+            [true, false, true]
+        );
     }
 
     /// 12.5.5: a box mapped onto a rectangle twice its size and elsewhere.

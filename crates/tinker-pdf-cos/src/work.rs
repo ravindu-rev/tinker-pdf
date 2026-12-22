@@ -103,7 +103,8 @@ pub struct Stats {
     /// Image decoders run. In a render, an image XObject's on a cache miss,
     /// and every inline image's, which is never cached; in an image
     /// extraction, one for each entry it lists — an image's masks part of
-    /// its decode — and every inline image's.
+    /// its decode — and every inline image's; in a save's image pass, one for
+    /// each image it decodes to code again.
     ///
     /// Counted by the facade's resource scopes.
     pub images_decoded: u64,

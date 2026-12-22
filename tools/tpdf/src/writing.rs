@@ -690,6 +690,12 @@ fn image_lines(outcome: &ImageOutcome) -> Vec<String> {
             done.before,
             done.after
         );
+        if let Some(mask) = &done.soft_mask {
+            line.push_str(&format!(
+                "; its own opacity as the soft mask {} {} R",
+                mask.num, mask.gen
+            ));
+        }
         if let Some(why) = &done.resolution_kept {
             line.push_str(&format!("; its resolution kept: {why}"));
         }
@@ -2281,6 +2287,35 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    /// A soft mask the image pass writes, for the opacity a codestream carried
+    /// within itself, is an object the file did not have, and is on its
+    /// image's line.
+    #[test]
+    fn a_soft_mask_the_image_pass_writes_is_named_on_its_images_line() {
+        let done = |soft_mask| tinker_pdf::Recoded {
+            image: ObjRef::new(7, 0),
+            coding: tinker_pdf::ImageCoding::Flate,
+            size: (24, 16),
+            resized: (12, 8),
+            before: 900,
+            after: 300,
+            resolution_kept: None,
+            soft_mask,
+        };
+        let outcome = ImageOutcome::Recoded(tinker_pdf::ImageReport {
+            recoded: vec![done(Some(ObjRef::new(9, 0))), done(None)],
+            untouched: Vec::new(),
+        });
+        let line = "  images: image 7 0 R recoded as Flate, 24x16 to 12x8, 900 bytes to 300";
+        assert_eq!(
+            image_lines(&outcome)[1..],
+            [
+                format!("{line}; its own opacity as the soft mask 9 0 R"),
+                line.to_string(),
+            ]
+        );
     }
 
     /// The image policy is on the shared save path, so every writer takes it;

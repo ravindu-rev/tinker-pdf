@@ -176,7 +176,8 @@ impl Document {
     /// [`SampleRefusal`], by reason, for an image whose samples, space or
     /// geometry a writer would have to guess at.
     pub fn image_samples(&self, image: ObjRef) -> Result<ImageSamples, SampleRefusal> {
-        PageResources::unscoped(&self.inner, Operation::new(None)).image_samples(image)
+        let reader = PageResources::unscoped(&self.inner, Operation::new(None));
+        reader.image_samples_if(image, |_| Ok(()))
     }
 }
 

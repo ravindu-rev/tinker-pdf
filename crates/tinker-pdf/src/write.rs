@@ -278,11 +278,11 @@ pub struct SaveOptions {
     /// metric-matched asks for it as the document was opened.
     pub metric_matching: bool,
     /// Count what the save does and hand it back as [`Saved::stats`]: the
-    /// image and font passes' walks of the page tree, the font dictionaries
-    /// and forms' scopes the font pass reads, and every stream the passes and
-    /// the serializer decode. On an editor [`DocumentEditor::count_work`]
-    /// asked to count, the count is everything counted over the editor since,
-    /// this save included.
+    /// image and font passes' walks of the page tree, the images the image
+    /// pass decodes, the font dictionaries and forms' scopes the font pass
+    /// reads, and every stream the passes and the serializer decode. On an
+    /// editor [`DocumentEditor::count_work`] asked to count, the count is
+    /// everything counted over the editor since, this save included.
     ///
     /// Off by default. A counted save writes the same bytes and reports the
     /// same passes as an uncounted one.
@@ -293,7 +293,8 @@ pub struct SaveOptions {
     /// page and its annotation appearances are walked on a thread of the
     /// engine's own pool, and what they show is folded in page order, so the
     /// programs cut, the [`SubsetReport`] and every saved byte are the serial
-    /// save's. A counted save then counts where each page was walked
+    /// save's; and on the decode of each JPEG 2000 image the image pass
+    /// recodes. A counted save then counts where each page was walked
     /// ([`crate::Stats::pool_items_on_workers`]); a save asked for no threads
     /// walks on the calling thread and counts no part. Handed to the writer
     /// too, in place of [`WriteOptions::parallelism`], which then compresses
@@ -481,7 +482,7 @@ pub fn save(editor: &mut DocumentEditor, options: &SaveOptions) -> Saved {
     let images = match &options.images {
         ImagePolicy::Keep => ImageOutcome::Kept,
         ImagePolicy::Recode(recoding) => {
-            let report = crate::recode::apply(editor, recoding, work.as_ref());
+            let report = crate::recode::apply(editor, recoding, work.as_ref(), options.parallelism);
             match options.write.mode {
                 WriteMode::Rewrite => ImageOutcome::Recoded(report),
                 WriteMode::Incremental => ImageOutcome::RecodedButTheOriginalsRemain(report),
