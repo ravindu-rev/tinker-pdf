@@ -31,7 +31,7 @@ each mechanism, the invariant they all keep, and the order they land in.
 ## Non-goals
 
 - **JPEG 2000 Part 2** (FI-13): its markers stay refused by name.
-- **The encoder** (ED-26). The test-only writers stay test-only.
+- **The encoder** (ED-26, [its own design](jpx-encoder.md)).
 - **`unsafe` and SIMD intrinsics** (H-16's default). Speed comes from loops
   the compiler can vectorise over plain slices, and from cores.
 - **A new arithmetic.** The plane format is the one gap 18a settled before
@@ -100,8 +100,8 @@ the code-block's words bordered by one on every side so an edge needs no
 check. Magnitudes and the known plane stay per coefficient, since they are
 values, not flags. Under the vertically causal mode a stripe's first row sets
 nothing in the words of the stripe above, whose row below then reads
-insignificant, so causal and not are one table. The test-only encoder keeps
-the transcribed `Block`, so a round trip pits the packed decoder against an
+insignificant, so causal and not are one table. The encoder keeps the
+transcribed `Block`, so a round trip pits the packed decoder against an
 independent state rather than against itself (gap 17's lesson, `tier1.rs`'s
 header).
 
@@ -426,7 +426,7 @@ under 140 MB (P-10.13).
 | --- | --- |
 | A speed mechanism moves a sample, which a 9/7 tolerance cannot see | `jpx_decodes.rs` pins every committed decode's CRC-32 at a full request before anything lands; a speed mechanism moves none, so a pin one moves is a bug in it, never recorded again (ruling 24) |
 | The plane format drifts — a wider plane, a narrower constant, a reordered product — and the overflow proof or the error analysis stops holding | Planes stay `i32` at Q0 and Q12, constants `i64` at Q24, products `i64` at Q36 with `mul_q24`'s rounding, in today's order; `the_fixed_point_97_tracks_an_f64_reference_of_f382` and `the_lifting_stays_inside_the_i64_product_bound` keep running |
-| Packed tier-1 state agrees with a round trip that shares its mistake | The test encoder keeps the transcribed `Block`; the packed contexts are compared with the transcribed ones at every coefficient, and the Annex D tables entry by entry |
+| Packed tier-1 state agrees with a round trip that shares its mistake | The encoder keeps the transcribed `Block`; the packed contexts are compared with the transcribed ones at every coefficient, and the Annex D tables entry by entry |
 | The register MQ decoder counts decisions differently and moves JBIG2's budget | `take_decisions` is asserted equal to the struct decoder's over noise streams with markers and truncation; JBIG2's Annex H tests and fingerprint unmoved |
 | A reduced or windowed decode is right only where it agrees with itself | Both are held to the full decode — of the reduced codestream, or cropped — and the full decode to the reference decodes and the annexes |
 | A discard past some tile-component's levels | Clamped to the fewest levels in the codestream, reported in `JpxImage::discard`; the fuzz target draws discards past every level count |

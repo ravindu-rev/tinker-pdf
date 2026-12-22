@@ -871,7 +871,7 @@ fn style_for(case: usize, causal: bool) -> CodingStyle {
 /// **The packed state forms every context the transcribed one does**, at
 /// every coefficient, after every pass.
 ///
-/// The test encoder codes each noise block from the transcribed `Block`, a
+/// The encoder codes each noise block from the transcribed `Block`, a
 /// flag a coefficient and eight neighbours read flag by flag, and hands its
 /// state over after each pass; the decoder hands over its packed one after
 /// the same pass. At every coefficient the two hold the same σ, sign, π and

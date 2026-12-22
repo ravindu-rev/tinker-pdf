@@ -7,10 +7,10 @@
 //! same coder serves JBIG2's generic regions (T.88 6.2) and JPEG 2000's
 //! code-block coder (T.800 Annex D), per gap 18a.
 //!
-//! The one thing the two codecs do *not* share is where a context starts.
-//! T.88 E.3.6 starts all of them at zero; T.800 Table D.7 fixes three. See
-//! [`MqContexts::set_state`], which is the only part of this module written
-//! for the second caller.
+//! The two codecs differ in two places. One is where a context starts: T.88
+//! E.3.6 starts all of them at zero and T.800 Table D.7 fixes three, which is
+//! what [`MqContexts::set_state`] is for. The other is how a coded segment
+//! ends: [`encoder::MqEncoder`] has an ending for each.
 //!
 //! **This is a module of its own from the first commit, deliberately.** T.88
 //! Annex E and T.800 Annex C are the same coder with different prose around
@@ -579,24 +579,20 @@ impl Drop for MqRun<'_, '_> {
     }
 }
 
-/// The MQ *encoder* (T.88 E.3.7 and E.3.8).
+/// The MQ *encoder* (T.88 E.3.7 and E.3.8, which are T.800 C.2).
 ///
-/// **It was `#[cfg(test)]` until September 2026** and its old header said so:
-/// "nothing ships this: the engine reads PDFs, it does not write JBIG2". It
-/// existed so a generic-region test could put a picture in and demand the same
-/// picture back, which is the only way to exercise a template against a bitmap
-/// the standard does not happen to publish.
+/// [`crate::jbig2_generic_encode`] is built on it, and so is JPEG 2000's
+/// tier-1 encoder (`jpx::tier1::encoder`). The two standards code a decision
+/// alike and end a run of them differently, so there are two endings:
+/// [`encoder::MqEncoder::flush`] is T.88's, with the marker JBIG2 wants, and
+/// [`encoder::MqEncoder::terminate`] is T.800's.
 ///
-/// What changed is that [`crate::jbig2_generic_encode`] is built on it, so the
-/// roadmap's image-encoder row could name something that exists rather than
-/// something a test could reach. Nothing about the coder itself moved: the
-/// three procedures below are the same bytes they were, and the test that
-/// pinned them is still the test that pins them.
-///
-/// **It is pinned against published data itself**, in
-/// [`tests::annex_h2_re_encodes_to_the_published_bytes`]: Annex H.2's 256
-/// decisions encode to Annex H.2's thirty bytes. Without that, a round-trip
-/// would only prove the two halves of one misunderstanding agree.
+/// **It is pinned against published data itself**, on both sides: Annex H.2's
+/// 256 decisions encode to Annex H.2's thirty bytes
+/// ([`tests::annex_h2_re_encodes_to_the_published_bytes`]), and the decisions
+/// T.800 prints in Tables J.22 and J.23 to J.10.4's nine
+/// ([`tests::tables_j22_and_j23_terminate_to_j10_4s_bytes`]). Without that, a
+/// round-trip would only prove the two halves of one misunderstanding agree.
 pub mod encoder {
     use super::QE;
 
@@ -751,6 +747,39 @@ pub mod encoder {
             self.out.remove(0);
             self.out
         }
+
+        /// T.800 D.4.2's termination: the end of a JPEG 2000 codeword segment,
+        /// with no marker after it.
+        ///
+        /// D.4.2's own steps, in C.2's registers. `k = (11 - CT) + 1` bits of
+        /// `C` are what places the interval, whose width is at least `2^15`,
+        /// for a decoder that fills with ones; they are pushed out a byte at a
+        /// time, and then the byte buffer, unless it holds 0xFF. That byte is
+        /// left out because the decoder supplies it (D.4.1) and no code-block's
+        /// contribution may end on it (B.10.7).
+        ///
+        /// **It is not C.2.9's FLUSH with the marker dropped.** SETBITS fills
+        /// `C` with ones, so FLUSH ends J.10.4's first code-block in 0x7F where
+        /// the standard prints 0x5D. D.4.2 requires these steps only where
+        /// predictable termination is signalled, and J.10 signals none; its
+        /// published bytes are what says they are used all the same.
+        #[must_use]
+        pub fn terminate(mut self) -> Vec<u8> {
+            let mut k = (11 - self.ct) + 1;
+            while k > 0 {
+                self.c <<= self.ct;
+                self.ct = 0;
+                // Sets `CT` to the bits it cleared out of `C`: eight, or seven
+                // after a 0xFF.
+                self.byte_out();
+                k -= self.ct;
+            }
+            if self.out[self.bp] == 0xFF {
+                self.out.pop();
+            }
+            self.out.remove(0);
+            self.out
+        }
     }
 }
 
@@ -835,6 +864,137 @@ mod tests {
             "T.88 Annex H.2 did not re-encode; the test encoder is not the \
              standard's and no round-trip built on it means anything"
         );
+    }
+
+    /// T.800 Table J.22, "Arithmetic decode of first code-block": each row's
+    /// context label and bit, in the table's order.
+    const TABLE_J22: [(usize, u8); 34] = [
+        (17, 1),
+        (18, 1),
+        (18, 1),
+        (9, 1),
+        (3, 0),
+        (3, 1),
+        (10, 0),
+        (3, 1),
+        (10, 0),
+        (15, 0),
+        (0, 1),
+        (9, 1),
+        (4, 1),
+        (10, 0),
+        (15, 1),
+        (15, 0),
+        (15, 1),
+        (16, 0),
+        (15, 0),
+        (16, 0),
+        (16, 1),
+        (16, 1),
+        (16, 0),
+        (16, 0),
+        (16, 1),
+        (16, 1),
+        (16, 1),
+        (16, 0),
+        (16, 1),
+        (16, 0),
+        (16, 0),
+        (16, 0),
+        (16, 0),
+        (16, 1),
+    ];
+
+    /// T.800 Table J.23, "Arithmetic decode of second code-block".
+    const TABLE_J23: [(usize, u8); 16] = [
+        (17, 1),
+        (18, 0),
+        (18, 1),
+        (9, 0),
+        (3, 0),
+        (0, 0),
+        (3, 0),
+        (3, 0),
+        (14, 0),
+        (0, 0),
+        (3, 1),
+        (10, 0),
+        (3, 1),
+        (10, 0),
+        (3, 0),
+        (16, 1),
+    ];
+
+    /// An encoder of nineteen contexts in Table D.7's states.
+    fn at_table_d7() -> MqEncoder {
+        let mut encoder = MqEncoder::new(19);
+        for (context, state) in [(0, 4), (17, 3), (18, 46)] {
+            encoder.set_state(context, state, 0);
+        }
+        encoder
+    }
+
+    /// **The decisions T.800 prints, ended as T.800 ends them**: Tables J.22
+    /// and J.23 name every decision of J.10's two code-blocks by its context
+    /// and its bit, and J.10.4 prints the bytes they were decoded from. The
+    /// standard's decisions in, the standard's bytes out, and no context
+    /// formation in between.
+    #[test]
+    fn tables_j22_and_j23_terminate_to_j10_4s_bytes() {
+        for (table, published) in [
+            (&TABLE_J22[..], &[0x01, 0x8F, 0x0D, 0xC8, 0x75, 0x5D][..]),
+            (&TABLE_J23[..], &[0x0F, 0xB1, 0x76][..]),
+        ] {
+            let mut encoder = at_table_d7();
+            let mut flushed = at_table_d7();
+            for &(context, bit) in table {
+                encoder.encode_at(context, bit);
+                flushed.encode_at(context, bit);
+            }
+            assert_eq!(encoder.terminate(), published);
+            // T.88's ending of the same decisions is another last byte, so
+            // these bytes tell the two endings apart.
+            assert_ne!(flushed.flush()[..published.len()], *published);
+        }
+    }
+
+    /// A terminated segment decodes to every decision coded into it, whatever
+    /// they were and wherever in a byte they stopped, and never ends on 0xFF
+    /// (B.10.7). A coder that made no decision is no bytes at all.
+    #[test]
+    fn a_terminated_segment_decodes_whole_and_never_ends_in_ff() {
+        assert!(at_table_d7().terminate().is_empty(), "no decision, no byte");
+        let mut seed = 0x5445_524D;
+        let mut lengths = std::collections::BTreeSet::new();
+        for length in 1..600usize {
+            // Contexts drawn unevenly and bits skewed by context, so states
+            // walk to both ends of Table E.1.
+            let decisions: Vec<(usize, u8)> = (0..length)
+                .map(|_| {
+                    let roll = next(&mut seed);
+                    let context = (roll % 19) as usize;
+                    let skew = 1 + (context as u64 % 7) * 9;
+                    (context, u8::from((roll >> 32) % (skew + 1) == 0))
+                })
+                .collect();
+            let mut encoder = at_table_d7();
+            for &(context, bit) in &decisions {
+                encoder.encode_at(context, bit);
+            }
+            let coded = encoder.terminate();
+            assert_ne!(coded.last(), Some(&0xFF), "{length} decisions");
+            lengths.insert(coded.len());
+            let mut decoder = MqDecoder::new(&coded);
+            let mut contexts = contexts_for_noise();
+            for (at, &(context, bit)) in decisions.iter().enumerate() {
+                assert_eq!(
+                    decoder.decode_at(&mut contexts, context),
+                    bit,
+                    "{length} decisions: decision {at}"
+                );
+            }
+        }
+        assert!(lengths.len() > 30, "only {} lengths met", lengths.len());
     }
 
     /// Every NMPS and NLPS names a row that exists, and the three rows with

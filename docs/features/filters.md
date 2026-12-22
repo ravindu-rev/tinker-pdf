@@ -364,7 +364,7 @@ reads, and the four coefficients' π and refined flags. So each context of
 Tables D.1, D.3 and D.4 is a mask and a lookup, in tables the crate builds
 at first use from its transcriptions of those tables, and a coefficient
 that becomes significant sets its bits in the words around it; magnitudes
-and the plane each coefficient is known to stay one a coefficient. The test
+and the plane each coefficient is known to stay one a coefficient. The
 encoder keeps the transcribed state, a flag a coefficient, and the packed one
 is held to it at every coefficient after every pass and at every
 neighbourhood a word can hold ([design](../design/jpx-speed.md)). Both

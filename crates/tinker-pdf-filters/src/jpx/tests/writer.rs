@@ -313,7 +313,7 @@ type Coded = Option<(Vec<u8>, u32, u32)>;
 type BandTrees = (TagWriter, TagWriter);
 
 /// `spec`'s codestream with every code-block carrying the coefficients
-/// `value` names: each block coded by tier-1's test encoder to the bottom
+/// `value` names: each block coded by tier-1's encoder to the bottom
 /// plane in the code-block style its component's header names
 /// ([`tier1_style`]), its packet headers written for one layer in the order
 /// the decoder reads them, and a block whose coefficients are all zero left

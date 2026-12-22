@@ -703,16 +703,15 @@ impl Packed {
     }
 }
 
-/// One code-block's state as D.2 describes it, a flag a coefficient and a
-/// neighbourhood of eight read flag by flag: the transcription the decoder's
-/// [`Packed`] state replaced, kept for tests only.
+/// One code-block's state as D.3 describes it, a flag a coefficient and a
+/// neighbourhood of eight read flag by flag: the encoder's own.
 ///
-/// The test encoder forms its contexts from it, so a round trip pits the
-/// packed decoder against an independent state rather than against itself
-/// (gap 17's lesson, this module's header), and
+/// [`encoder`] forms its contexts from it and the decoder from [`Packed`], so
+/// a round trip pits two states against each other rather than one against
+/// itself (gap 17's lesson, this module's header), and
 /// `the_packed_contexts_are_the_transcribed_ones_at_every_coefficient` holds
 /// every context the packed state forms to this one's.
-#[cfg(test)]
+#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
 pub(crate) struct Block {
     w: usize,
     h: usize,
@@ -741,7 +740,7 @@ pub(crate) struct Block {
     stripe_end: usize,
 }
 
-#[cfg(test)]
+#[allow(dead_code, reason = "the encoder's, whose caller is `jpx_encode`")]
 impl Block {
     pub(crate) fn new(w: usize, h: usize, orientation: Orientation) -> Block {
         let n = w * h;
@@ -856,6 +855,7 @@ impl Block {
 
     /// `(σ, χ, π, refined)` at `(x, y)`, χ being the sign flag, true for
     /// negative and set only beside σ.
+    #[cfg(test)]
     pub(crate) fn flags_at(&self, x: usize, y: usize) -> (bool, bool, bool, bool) {
         let i = self.at(x, y);
         (
@@ -869,6 +869,7 @@ impl Block {
     /// The three contexts at `(x, y)` as a pass coding `(x, y)`'s stripe
     /// forms them: Table D.1's, Tables D.2 and D.3's with the XOR bit, and
     /// Table D.4's.
+    #[cfg(test)]
     pub(crate) fn contexts_at(&mut self, x: usize, y: usize) -> (usize, (usize, u8), usize) {
         self.enter_stripe(y - y % 4);
         (
@@ -878,17 +879,30 @@ impl Block {
         )
     }
 
-    /// Every `(x, y)` in D.2's scan order: stripes of four rows, column by
-    /// column within a stripe, top to bottom within a column.
+    /// Every column of every stripe in D.1's scan order — stripes of four
+    /// rows, column by column within a stripe — as `(top, rows, x)`, the
+    /// stripe's first row, the rows it has and the column.
     ///
     /// Written once because all three passes share it, and because a pass
-    /// that scanned row-major instead would still decode every coefficient,
-    /// still consume every bit and still produce a picture.
-    fn stripes(&self) -> impl Iterator<Item = (usize, usize, usize)> + '_ {
+    /// that scanned row-major instead would still code every coefficient,
+    /// still read back through a decoder that did the same, and be no
+    /// JPEG 2000. It borrows nothing, so a pass may write the state it walks.
+    fn stripes(&self) -> impl Iterator<Item = (usize, usize, usize)> + use<> {
         let (w, h) = (self.w, self.h);
         (0..h).step_by(4).flat_map(move |top| {
             let rows = (h - top).min(4);
             (0..w).map(move |x| (top, rows, x))
+        })
+    }
+
+    /// Whether the column of four at `(x, top)` is one D.3.4 codes as a run:
+    /// none of the four significant, none coded by this plane's significance
+    /// propagation pass, and every one of them in the context of label 0,
+    /// which is no significant neighbour (Table D.1).
+    fn is_quiet(&self, x: usize, top: usize) -> bool {
+        (top..top + 4).all(|y| {
+            let i = self.at(x, y);
+            !self.sigma[i] && !self.visited[i] && self.neighbours(x, y) == (0, 0, 0)
         })
     }
 }
@@ -1275,7 +1289,7 @@ pub(crate) fn decode_code_block_observed(
     // `passes.div_ceil(3)` is the plausible-looking wrong answer and it was
     // here until milestone 6. It agrees for `passes = 1, 4, 7, ...` — a
     // code-block that ends on a cleanup pass, which is every code-block the
-    // in-tree test encoder writes, because it encodes `3 * planes - 2` passes
+    // in-tree encoder writes, because it encodes `3 * planes - 2` passes
     // by construction. For every other count it is one plane short, and
     // `pass_at` then subtracts past zero: a panic in a debug build and, in a
     // release one, a shift masked to `plane & 31` writing a coefficient bit
@@ -1723,47 +1737,222 @@ fn block_at_mut(tiles: &mut [Tile], at: [usize; 6]) -> Option<&mut CodeBlock> {
         .get_mut(k)
 }
 
-/// The tier-1 *encoder*, for tests only (T.800 D.2, from the other side).
+/// Tier-1's encoder: Annex D from the other side.
 ///
-/// Nothing ships this: the engine reads PDFs, it does not write JPEG 2000. It
-/// exists so a code-block whose coefficients are known by construction can be
-/// put in and demanded back, which is the only way to exercise the three
-/// passes over a code-block the standard does not happen to publish.
+/// It codes a code-block's magnitudes from the first plane that holds a one
+/// down to plane 0, one cleanup pass and then three passes a plane, which is
+/// what T.800 J.10 does: its two code-blocks carry sixteen passes for six
+/// planes and seven for three, the passes that code nothing included.
 ///
-/// **And its limit is stated rather than discovered.** It shares this
-/// module's context formation deliberately, so a round trip through it cannot
-/// see a relabelling of the Annex D tables — every adaptive state starts
-/// identical bar three, and an encoder's slot histories and a decoder's stay
-/// in step under any permutation. That is gap 17's finding, and it is why the
-/// tables are asserted against the standard's own numbers instead.
-#[cfg(test)]
+/// **What shares and what does not.** Its state is [`Block`], a flag a
+/// coefficient, where the decoder's is [`Packed`]. Its contexts are formed by
+/// the functions the decoder's tables are built from, so a round trip through
+/// the two cannot see a relabelling of Annex D's tables: every adaptive state
+/// starts identical bar three, and an encoder's histories and a decoder's stay
+/// in step under any permutation. That is gap 17's finding, and what holds the
+/// labels is the standard's own numbers — the tables asserted entry by entry
+/// in `super::tests::tier1`, and J.10.4's published decisions and bytes in
+/// `super::tests::encode_tier1`.
+#[allow(dead_code, reason = "its caller is `jpx_encode`")]
 pub(crate) mod encoder {
     use super::{
-        magnitude_refinement_context, zero_coding_context, Orientation, Pass, RUN_LENGTH,
-        SEGMENTATION_SYMBOL, UNIFORM,
+        Block, CodingStyle, Orientation, Pass, CONTEXTS, RUN_LENGTH, SEGMENTATION_SYMBOL, UNIFORM,
+        ZERO_CODING,
     };
     use crate::mq::encoder::MqEncoder;
 
-    /// Table D.7's initial states, which the coder starts from and which
-    /// `RESET` returns to at every coding pass boundary.
-    fn initial_states(mq: &mut MqEncoder) {
-        for index in 0..super::CONTEXTS {
-            mq.set_state(index, 0, 0);
+    /// Where the passes' decisions go: the MQ coder, or, for the tests that
+    /// hold them to Tables J.22 and J.23, a record of them.
+    pub(crate) trait Decisions {
+        /// One decision in `context`.
+        fn decide(&mut self, context: usize, decision: u8);
+
+        /// Every context back in Table D.7's state: where a code-block
+        /// starts, and where Table A.19's bit 1 returns to after each pass.
+        fn restart(&mut self);
+    }
+
+    impl Decisions for MqEncoder {
+        fn decide(&mut self, context: usize, decision: u8) {
+            self.encode_at(context, decision);
         }
-        for (index, state_) in [(super::ZERO_CODING, 4u8), (RUN_LENGTH, 3), (UNIFORM, 46)] {
-            mq.set_state(index, state_, 0);
+
+        fn restart(&mut self) {
+            for context in 0..CONTEXTS {
+                self.set_state(context, 0, 0);
+            }
+            for (context, state) in [(ZERO_CODING, 4), (RUN_LENGTH, 3), (UNIFORM, 46)] {
+                self.set_state(context, state, 0);
+            }
         }
     }
 
-    /// Encodes `values` — signed coefficients whose magnitudes fit `planes`
-    /// bits — as `3 * planes - 2` coding passes.
+    /// A code-block part way through its passes.
+    struct Coder<'m, D> {
+        block: Block,
+        /// The magnitudes and the signs, true for negative, a coefficient
+        /// each in raster order.
+        magnitude: Vec<u32>,
+        negative: Vec<bool>,
+        to: &'m mut D,
+    }
+
+    impl<D: Decisions> Coder<'_, D> {
+        /// The bit of `(x, y)`'s magnitude in plane `plane`.
+        fn bit(&self, x: usize, y: usize, plane: u32) -> u8 {
+            ((self.magnitude[self.block.at(x, y)] >> plane) & 1) as u8
+        }
+
+        /// D.3.2: the sign of `(x, y)`, which has just become significant,
+        /// and its significance.
+        fn sign(&mut self, x: usize, y: usize) {
+            let negative = self.negative[self.block.at(x, y)];
+            let (context, xorbit) = self.block.sign_coding(x, y);
+            self.to.decide(context, u8::from(negative) ^ xorbit);
+            self.block.set_significant(x, y, negative);
+        }
+
+        /// Whether `(x, y)` becomes significant in `plane`, in Table D.1's
+        /// context, and its sign when it does.
+        fn significance(&mut self, x: usize, y: usize, plane: u32) {
+            let bit = self.bit(x, y, plane);
+            self.to.decide(self.block.zero_coding(x, y), bit);
+            if bit == 1 {
+                self.sign(x, y);
+            }
+        }
+
+        /// D.3.1: every insignificant coefficient with a significant
+        /// neighbour.
+        fn significance_pass(&mut self, plane: u32) {
+            for (top, rows, x) in self.block.stripes() {
+                self.block.enter_stripe(top);
+                for y in top..top + rows {
+                    let at = self.block.at(x, y);
+                    if self.block.sigma[at] || self.block.neighbours(x, y) == (0, 0, 0) {
+                        continue;
+                    }
+                    self.block.visited[at] = true;
+                    self.significance(x, y, plane);
+                }
+            }
+        }
+
+        /// D.3.3: every coefficient that was significant before this plane's
+        /// significance propagation pass.
+        fn refinement_pass(&mut self, plane: u32) {
+            for (top, rows, x) in self.block.stripes() {
+                self.block.enter_stripe(top);
+                for y in top..top + rows {
+                    let at = self.block.at(x, y);
+                    if !self.block.sigma[at] || self.block.visited[at] {
+                        continue;
+                    }
+                    self.to
+                        .decide(self.block.refinement(x, y), self.bit(x, y, plane));
+                    self.block.set_refined(x, y);
+                }
+            }
+        }
+
+        /// D.3.4: everything the other two passes left, a quiet column of
+        /// four as a run.
+        fn cleanup_pass(&mut self, plane: u32, segmentation_symbols: bool) {
+            for (top, rows, x) in self.block.stripes() {
+                self.block.enter_stripe(top);
+                let mut from = top;
+                if rows == 4 && self.block.is_quiet(x, top) {
+                    let first = (top..top + 4).find(|&y| self.bit(x, y, plane) == 1);
+                    self.to.decide(RUN_LENGTH, u8::from(first.is_some()));
+                    let Some(y) = first else {
+                        continue;
+                    };
+                    // Table D.5: which of the four, most significant bit
+                    // first.
+                    let skipped = y - top;
+                    self.to.decide(UNIFORM, (skipped >> 1) as u8);
+                    self.to.decide(UNIFORM, (skipped & 1) as u8);
+                    self.sign(x, y);
+                    from = y + 1;
+                }
+                for y in from..top + rows {
+                    let at = self.block.at(x, y);
+                    if !self.block.sigma[at] && !self.block.visited[at] {
+                        self.significance(x, y, plane);
+                    }
+                }
+            }
+            // π is per bit-plane, and this is where the plane ends.
+            self.block.visited.fill(false);
+            if segmentation_symbols {
+                for shift in (0..4).rev() {
+                    self.to.decide(UNIFORM, (SEGMENTATION_SYMBOL >> shift) & 1);
+                }
+            }
+        }
+    }
+
+    /// Runs the `3 * planes - 2` passes of a block of `values` into `to`,
+    /// handing `after_pass` the state after each with the pass's index, and
+    /// returns how many there were: none for a block of no planes, whose every
+    /// value is zero, and which a packet leaves out rather than codes.
+    ///
+    /// `values` are the block's coefficients in raster order, `w` by `h` of
+    /// them, their magnitudes within `planes` bits.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the block, its shape and its style"
+    )]
+    pub(crate) fn run_passes<D: Decisions>(
+        values: &[i32],
+        w: usize,
+        h: usize,
+        planes: u32,
+        orientation: Orientation,
+        style: CodingStyle,
+        to: &mut D,
+        mut after_pass: impl FnMut(u32, &mut Block),
+    ) -> u32 {
+        if planes == 0 {
+            return 0;
+        }
+        let mut block = Block::new(w, h, orientation);
+        // The contexts are formed from the neighbourhood the decoder will
+        // read, so a style that changes it is set here as it is there.
+        block.set_causal(style.vertically_causal);
+        to.restart();
+        let mut coder = Coder {
+            block,
+            magnitude: values.iter().map(|v| v.unsigned_abs()).collect(),
+            negative: values.iter().map(|v| *v < 0).collect(),
+            to,
+        };
+        let passes = 3 * planes - 2;
+        for i in 0..passes {
+            let (pass, plane) = super::pass_at(i, planes);
+            match pass {
+                Pass::Significance => coder.significance_pass(plane),
+                Pass::Refinement => coder.refinement_pass(plane),
+                Pass::Cleanup => coder.cleanup_pass(plane, style.segmentation_symbols),
+            }
+            if style.reset_contexts {
+                coder.to.restart();
+            }
+            after_pass(i, &mut coder.block);
+        }
+        passes
+    }
+
+    /// Codes `values` — signed coefficients whose magnitudes fit `planes`
+    /// bits — to plane 0, as one codeword segment ended by D.4.2's
+    /// termination: its bytes, and its coding passes.
     pub(crate) fn encode_code_block(
         values: &[i32],
         w: usize,
         h: usize,
         planes: u32,
         orientation: Orientation,
-        style: super::CodingStyle,
+        style: CodingStyle,
     ) -> (Vec<u8>, u32) {
         encode_code_block_observed(values, w, h, planes, orientation, style, |_, _| {})
     }
@@ -1777,128 +1966,20 @@ pub(crate) mod encoder {
         h: usize,
         planes: u32,
         orientation: Orientation,
-        style: super::CodingStyle,
-        mut after_pass: impl FnMut(u32, &mut super::Block),
+        style: CodingStyle,
+        after_pass: impl FnMut(u32, &mut Block),
     ) -> (Vec<u8>, u32) {
-        let segmentation_symbols = style.segmentation_symbols;
-        let mut state = super::Block::new(w, h, orientation);
-        // The encoder forms its contexts from the same neighbourhood the
-        // decoder will, so a mode that changes context formation has to be
-        // mirrored here or the round trip proves only that both are wrong in
-        // the same way.
-        state.set_causal(style.vertically_causal);
-        let mut mq = MqEncoder::new(super::CONTEXTS);
-        initial_states(&mut mq);
-
-        let magnitude: Vec<u32> = values.iter().map(|v| v.unsigned_abs()).collect();
-        let negative: Vec<bool> = values.iter().map(|v| *v < 0).collect();
-        let passes = 3 * planes - 2;
-
-        for i in 0..passes {
-            let (pass, plane) = super::pass_at(i, planes);
-            match pass {
-                Pass::Significance => {
-                    for (top, rows, x) in state.stripes().collect::<Vec<_>>() {
-                        state.enter_stripe(top);
-                        for y in top..top + rows {
-                            let at = state.at(x, y);
-                            if state.sigma[at] {
-                                continue;
-                            }
-                            let (nh, nv, nd) = state.neighbours(x, y);
-                            if nh + nv + nd == 0 {
-                                continue;
-                            }
-                            state.visited[at] = true;
-                            let context = zero_coding_context(orientation, nh, nv, nd);
-                            let bit = (magnitude[at] >> plane) & 1;
-                            mq.encode_at(context, bit as u8);
-                            if bit == 1 {
-                                let (sc, xorbit) = state.sign_coding(x, y);
-                                mq.encode_at(sc, u8::from(negative[at]) ^ xorbit);
-                                state.sigma[at] = true;
-                                state.negative[at] = negative[at];
-                            }
-                        }
-                    }
-                }
-                Pass::Refinement => {
-                    for (top, rows, x) in state.stripes().collect::<Vec<_>>() {
-                        state.enter_stripe(top);
-                        for y in top..top + rows {
-                            let at = state.at(x, y);
-                            if !state.sigma[at] || state.visited[at] {
-                                continue;
-                            }
-                            let (nh, nv, nd) = state.neighbours(x, y);
-                            let context =
-                                magnitude_refinement_context(nh + nv + nd, !state.refined[at]);
-                            mq.encode_at(context, ((magnitude[at] >> plane) & 1) as u8);
-                            state.refined[at] = true;
-                        }
-                    }
-                }
-                Pass::Cleanup => {
-                    for (top, rows, x) in state.stripes().collect::<Vec<_>>() {
-                        state.enter_stripe(top);
-                        let mut y = top;
-                        if rows == 4
-                            && (top..top + 4).all(|y| {
-                                let at = state.at(x, y);
-                                let (nh, nv, nd) = state.neighbours(x, y);
-                                !state.sigma[at] && !state.visited[at] && nh + nv + nd == 0
-                            })
-                        {
-                            let first = (top..top + 4)
-                                .find(|&y| (magnitude[state.at(x, y)] >> plane) & 1 == 1);
-                            match first {
-                                None => {
-                                    mq.encode_at(RUN_LENGTH, 0);
-                                    continue;
-                                }
-                                Some(fy) => {
-                                    mq.encode_at(RUN_LENGTH, 1);
-                                    let k = fy - top;
-                                    mq.encode_at(UNIFORM, ((k >> 1) & 1) as u8);
-                                    mq.encode_at(UNIFORM, (k & 1) as u8);
-                                    let at = state.at(x, fy);
-                                    let (sc, xorbit) = state.sign_coding(x, fy);
-                                    mq.encode_at(sc, u8::from(negative[at]) ^ xorbit);
-                                    state.sigma[at] = true;
-                                    state.negative[at] = negative[at];
-                                    y = fy + 1;
-                                }
-                            }
-                        }
-                        for y in y..top + rows {
-                            let at = state.at(x, y);
-                            if state.sigma[at] || state.visited[at] {
-                                continue;
-                            }
-                            let context = state.zero_coding(x, y);
-                            let bit = (magnitude[at] >> plane) & 1;
-                            mq.encode_at(context, bit as u8);
-                            if bit == 1 {
-                                let (sc, xorbit) = state.sign_coding(x, y);
-                                mq.encode_at(sc, u8::from(negative[at]) ^ xorbit);
-                                state.sigma[at] = true;
-                                state.negative[at] = negative[at];
-                            }
-                        }
-                    }
-                    state.visited.iter_mut().for_each(|v| *v = false);
-                    if segmentation_symbols {
-                        for shift in (0..4).rev() {
-                            mq.encode_at(UNIFORM, (SEGMENTATION_SYMBOL >> shift) & 1);
-                        }
-                    }
-                }
-            }
-            if style.reset_contexts {
-                initial_states(&mut mq);
-            }
-            after_pass(i, &mut state);
-        }
-        (mq.flush(), passes)
+        let mut mq = MqEncoder::new(CONTEXTS);
+        let passes = run_passes(
+            values,
+            w,
+            h,
+            planes,
+            orientation,
+            style,
+            &mut mq,
+            after_pass,
+        );
+        (mq.terminate(), passes)
     }
 }
