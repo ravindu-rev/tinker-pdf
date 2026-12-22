@@ -136,6 +136,11 @@ pub struct Glyph {
     /// takes the absolute value; one that assumes a positive number gets a
     /// column running the wrong way, which looks plausible enough to ship.
     pub advance: f64,
+    /// Whether the word spacing in effect moves the pen on after it as well: its
+    /// code is a single byte 32 (9.3.3, [`crate::FontSource::code_lengths`]).
+    /// `false` where there is no word spacing. A command stream does not say how
+    /// long a code is, so of a glyph read back from one the code alone decides.
+    pub word_spaced: bool,
     /// The font size in effect.
     pub size: f64,
     /// Whether the font's writing mode is vertical.

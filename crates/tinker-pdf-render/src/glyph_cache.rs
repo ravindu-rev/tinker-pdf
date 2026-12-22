@@ -465,6 +465,7 @@ mod tests {
             text: "A".into(),
             baseline: None,
             advance: 1.0,
+            word_spaced: false,
             size: 20.0,
             vertical: false,
             font_name: None,

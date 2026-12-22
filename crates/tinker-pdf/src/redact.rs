@@ -4222,37 +4222,29 @@ impl Pen {
     /// than the axis:
     ///
     /// - horizontal, `tx = (w0 · Tfs / 1000 + Tc + Tw) · Th`;
-    /// - vertical, `ty = w1 · Tfs / 1000 + Tc`, where `w1` is the CID's
+    /// - vertical, `ty = w1 · Tfs / 1000 + Tc + Tw`, where `w1` is the CID's
     ///   `/W2` entry (or `/DW2`'s) and is **signed** — a run that goes down
     ///   the page has a negative one, added rather than subtracted — and
     ///   there is no `Th`, because horizontal scaling scales horizontal
     ///   motion and a vertical run has none.
-    ///
-    /// Word spacing is left out of the vertical branch because this engine's
-    /// interpreter leaves it out (`interpret.rs`, the glyph loop of `show`),
-    /// and a cut is measured where the renderer draws. It can only matter for
-    /// a single-byte code 32, which a vertical CMap — two bytes a code for
-    /// `Identity-V` and every predefined one — does not produce.
     ///
     /// `w0` is in thousandths of text space for every font but a Type 3 one,
     /// whose `/Widths` are in its own glyph space: there the width in text
     /// space is `w0 · a`, the horizontal component of the width carried
     /// through `/FontMatrix` ([`GlyphSpace`]).
     fn advance(&self, code: &tinker_pdf_cos::DecodedCode) -> f64 {
+        let word = if code.takes_word_spacing() {
+            self.word_spacing
+        } else {
+            0.0
+        };
         if let Some(selected) = self.font.as_ref().filter(|f| f.font.is_vertical()) {
             let (_, _, w1) = selected.font.vertical_metrics(code.cid);
-            return w1 / 1000.0 * self.size + self.char_spacing;
+            return w1 / 1000.0 * self.size + self.char_spacing + word;
         }
         let width = match self.font.as_ref().and_then(|f| f.glyph_space) {
             Some(space) => code.width * space.matrix.a,
             None => code.width / 1000.0,
-        };
-        // Word spacing applies to single-byte code 32 only — the classic bug
-        // is applying it to a two-byte CID that happens to equal 32.
-        let word = if code.code == 32 && code.bytes == 1 {
-            self.word_spacing
-        } else {
-            0.0
         };
         (width * self.size + self.char_spacing + word) * self.horizontal_scale
     }
@@ -8063,6 +8055,37 @@ mod vertical_runs {
 
         let after = extracted(after_bytes);
         assert_same_places(&after, &kept_positions(&before, "PUBCSECRET"));
+    }
+
+    /// **A word space moves a column on as it is drawn** (9.3.3, 9.4.4): in a
+    /// font whose CMap reads one byte a code, the pen goes on by `Tw` after a
+    /// code 32, and what follows is cut where that puts it.
+    ///
+    /// `PUBLIC` takes fifty-five points and the space ten, so at `-7 Tw` the `S`
+    /// is y 98..108, its box, and the band (99..107) takes it alone: a pen that
+    /// left the word spacing out would find it at 105..115 and the `E` at
+    /// 95..105, and take both. The space itself reads as nothing: the font's
+    /// `/ToUnicode` has the letters alone.
+    #[test]
+    fn a_word_space_moves_a_vertical_run_as_it_is_drawn() {
+        let content = "BT /F0 10 Tf -7 Tw 100 180 Td (PUBLIC SECRET) Tj ET";
+        let cmap = stream_object(
+            8,
+            "/WMode 1 def\n1 begincodespacerange <00> <FF> endcodespacerange\n\
+             1 begincidrange <00> <FF> 0 endcidrange",
+        );
+        let bytes = String::from_utf8(cid_vertical_document(content)).expect("it is text");
+        let bytes = bytes
+            .replace("/Encoding /Identity-V", "/Encoding 8 0 R")
+            .replace("trailer\n<< /Size 8", &format!("{cmap}trailer\n<< /Size 9"));
+        let before = extracted(bytes.clone().into_bytes());
+
+        let (after_bytes, report) =
+            redact(open(bytes.into_bytes()), &[band(90.0, 99.0, 110.0, 107.0)]);
+        assert_eq!(report.glyphs, 1, "the S alone");
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        let after = extracted(after_bytes);
+        assert_same_places(&after, &kept_positions(&before, "PUBLICECRET"));
     }
 
     /// A `TJ` number in a vertical run displaces **down** the column, and one

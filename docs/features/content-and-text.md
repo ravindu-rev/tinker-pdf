@@ -67,8 +67,10 @@ value of a type the table does not give is read as absent. The complete text
 state — `Tf` `Tc` `Tw` `Tz` `TL` `Ts`
 `Tr` (9.3) — positioning `Td` `TD` `Tm` `T*` (9.4.2) and showing `Tj` `TJ`
 `'` `"` (9.4.3), with glyph placement built exactly per 9.4.4. Word spacing
-applies to the single-byte code 32 and never to a byte 32 inside a two-byte
-CID (9.3.3). Vertical writing displaces the pen by 9.7.4.3's signed `w1` and
+applies to a code 32 of a single byte, in either writing mode, and never to a
+code of two bytes that is 32 nor to a byte 32 inside one (9.3.3): how long a
+code is, the font's CMap says (`FontSource::code_lengths`). Vertical writing
+displaces the pen by 9.7.4.3's signed `w1` and
 places the glyph by minus the position vector `v`, with `TJ` adjustments
 running along the writing direction. All eight text render modes of 9.3.6
 are carried, including `Tr 3` — invisible text is still text, extracted and
@@ -882,12 +884,10 @@ next cell's `[` into its Hebrew. A gap no spacing accounts for — a table
 cell's or a column's — ends the word as white space does, so a right-to-left
 cell's own word carries the pen across its stretched space as any other
 does, and the cell is one line to the device whether or not a moved glyph
-closes the gap. `Tw` is taken after a code 32 the font decodes to white
-space — a two-byte one too, as the interpreter moves the pen, though 9.3.3
-applies it to a single-byte one alone — so the device is carried to where the
-interpreter drew the next glyph; after a code 32 that decodes to anything
-else, a letter such as the overflow font's, the interpreter moves the pen on
-by `Tw` all the same and the device takes no `Tw` from it.
+closes the gap. `Tw` is taken after a glyph the interpreter moved the pen on by
+it, a code 32 of a single byte, where that decodes to white space; after one that
+decodes to anything else, a letter such as the overflow font's, the interpreter
+moves the pen on by `Tw` all the same and the device takes no `Tw` from it.
 
 A cut the device makes after such a word space, for the slack alone and
 where the next glyph starts at the pen the stretch left, is mended once the

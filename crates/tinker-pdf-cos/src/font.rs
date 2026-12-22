@@ -109,6 +109,15 @@ pub struct DecodedCode {
     pub width_is_exact: bool,
 }
 
+impl DecodedCode {
+    /// Whether word spacing moves the pen after it: 9.3.3 applies it to a code
+    /// 32 of a single byte, and not to one of more that is 32.
+    #[must_use]
+    pub fn takes_word_spacing(&self) -> bool {
+        self.code == 32 && self.bytes == 1
+    }
+}
+
 /// The character collection a CIDFont numbers its glyphs in (9.7.3): who
 /// registered it, which ordering, and which supplement — Table 114's
 /// `/CIDSystemInfo`, as `Adobe`, `Japan1` and `7`.
@@ -289,6 +298,14 @@ impl Font {
                 }
             })
             .collect()
+    }
+
+    /// How many bytes each code of `bytes` takes, in the order
+    /// [`Font::decode`] gives them; `None` where each byte is a code.
+    #[must_use]
+    pub fn code_lengths(&self, bytes: &[u8]) -> Option<Vec<u8>> {
+        let codes = self.coding()?.decode_codes(bytes);
+        Some(codes.into_iter().map(|(_, length)| length).collect())
     }
 
     /// The CMap that splits the font's strings into codes, a composite

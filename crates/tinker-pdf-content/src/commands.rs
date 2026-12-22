@@ -3152,6 +3152,10 @@ impl EventReader {
                     },
                     baseline,
                     advance: advances[at],
+                    word_spaced: code == 32
+                        && state
+                            .as_ref()
+                            .is_some_and(|state| state.text.word_spacing != 0.0),
                     size,
                     vertical,
                     font_id,
@@ -3610,6 +3614,7 @@ mod tests {
             },
             baseline,
             advance: -0.5,
+            word_spaced: false,
             size: 12.0,
             vertical: font == 2,
             font_id: font,

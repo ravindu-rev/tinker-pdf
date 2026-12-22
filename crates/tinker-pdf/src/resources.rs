@@ -5662,6 +5662,10 @@ impl FontSource for PageResources {
             .collect()
     }
 
+    fn code_lengths(&self, font: &[u8], bytes: &[u8]) -> Option<Vec<u8>> {
+        self.font(font)?.code_lengths(bytes)
+    }
+
     fn is_vertical(&self, font: &[u8]) -> bool {
         self.font(font).is_some_and(|f| f.is_vertical())
     }

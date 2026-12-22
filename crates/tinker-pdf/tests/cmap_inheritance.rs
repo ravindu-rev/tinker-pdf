@@ -195,10 +195,16 @@ fn stream(prefix: &str, data: &[u8]) -> Vec<u8> {
     out
 }
 
-/// A page drawing `codes` at 48 point through a Type 0 font whose `/Encoding`
-/// is the CMap streams given: object 9 is the child, and objects past it are
-/// whatever it references.
+/// A page drawing `codes` at 48 point in the font of [`page_showing`].
 fn page(cmaps: &[Vec<u8>], codes: &[u16]) -> Vec<u8> {
+    let hex: String = codes.iter().map(|c| format!("{c:04X}")).collect();
+    page_showing(cmaps, &format!("BT /F0 48 Tf 20 30 Td <{hex}> Tj ET"))
+}
+
+/// A page of `content`, whose `/F0` is a Type 0 font whose `/Encoding` is the
+/// CMap streams given: object 9 is the child, and objects past it are whatever
+/// it references.
+fn page_showing(cmaps: &[Vec<u8>], content: &str) -> Vec<u8> {
     let mut objects = vec![
         b"<< /Type /Font /Subtype /Type0 /BaseFont /Fixture /Encoding 9 0 R\n\
           /DescendantFonts [8 0 R] >>"
@@ -211,8 +217,7 @@ fn page(cmaps: &[Vec<u8>], codes: &[u16]) -> Vec<u8> {
             .to_vec(),
     ];
     objects.extend_from_slice(cmaps);
-    let hex: String = codes.iter().map(|c| format!("{c:04X}")).collect();
-    document(&objects, &format!("BT /F0 48 Tf 20 30 Td <{hex}> Tj ET"))
+    document(&objects, content)
 }
 
 // ---------------------------------------------------------------------------
@@ -384,6 +389,48 @@ fn a_body_usecmap_inherits_from_a_predefined_parent() {
 
     let overridden = render(page(&[stream("/Type /CMap", cmap)], &[0x0004]));
     drew_box(&overridden, 900.0, "the child's own entry, CID 2");
+}
+
+/// **Whether word spacing moves what follows a code 32 is the CMap's to say**
+/// (9.3.3): it does after one of a single byte, and not after one of two that is
+/// 32, along a line and down a column (9.4.4).
+///
+/// CID 1 is the 300-unit box and CID 3 the 600-unit one. Along the line the
+/// second stands an advance of 700 after the first at 48 point, and down the
+/// column one of 1000 below it at 20 point, each a half of its width to the left
+/// of the pen.
+#[test]
+fn a_cmap_says_whether_word_spacing_applies_to_a_code_32() {
+    for (codespace, codes, shown, applies) in [
+        ("<00> <7F>", "<20> 1 <21> 3", "<2021>", true),
+        ("<0000> <FFFF>", "<0020> 1 <0021> 3", "<00200021>", false),
+    ] {
+        let drawn = |mode: u8, set: &str| {
+            let cmap = format!(
+                "/WMode {mode} def 1 begincodespacerange {codespace} endcodespacerange\n\
+                 2 begincidchar {codes} endcidchar"
+            );
+            let cmap = stream("/Type /CMap", cmap.as_bytes());
+            let content = format!("BT /F0 {set} Td {shown} Tj ET");
+            let bitmap = render(page_showing(&[cmap], &content));
+            assert!(bitmap.warnings.is_empty(), "{:?}", bitmap.warnings);
+            ink_box(&bitmap)
+        };
+        let moved = if applies { 30.0 } else { 0.0 };
+        let (along, _) = drawn(0, "48 Tf 30 Tw 20 30");
+        let expected = (700.0 + 600.0) / 1000.0 * 48.0 + moved;
+        assert!(
+            (along - expected).abs() <= 2.0,
+            "{shown} along a line spans {along}, not {expected}"
+        );
+        // From the top of the first box to the foot of the second.
+        let (_, down) = drawn(1, "20 Tf -30 Tw 100 90");
+        let expected = (1000.0 + 300.0) / 1000.0 * 20.0 + moved;
+        assert!(
+            (down - expected).abs() <= 2.0,
+            "{shown} down a column spans {down}, not {expected}"
+        );
+    }
 }
 
 /// Ruling 1 at the rendering level: a `/UseCMap` chain that closes on itself

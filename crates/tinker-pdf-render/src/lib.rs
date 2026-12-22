@@ -12360,6 +12360,7 @@ mod tests {
                     },
                     baseline: None,
                     advance: 0.6,
+                    word_spaced: false,
                     size: 12.0,
                     vertical: false,
                     font_id: 1,

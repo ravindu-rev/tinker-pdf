@@ -1261,6 +1261,10 @@ impl FontSource for Recorded {
         self.inner.decode(font, bytes)
     }
 
+    fn code_lengths(&self, font: &[u8], bytes: &[u8]) -> Option<Vec<u8>> {
+        self.inner.code_lengths(font, bytes)
+    }
+
     fn is_vertical(&self, font: &[u8]) -> bool {
         self.inner.is_vertical(font)
     }

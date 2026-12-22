@@ -45,9 +45,10 @@ pub(super) fn written(run: &TextRun, state: &TextState, font: &Font) -> Option<V
                 for read in font.decode(bytes) {
                     let glyph = shown.next().filter(|glyph| glyph.code == read.code)?;
                     let end = at + usize::from(read.bytes);
+                    let spaced = read.takes_word_spacing();
                     let to = match procedures {
-                        true => state.advanced_by_procedure(&pen, glyph.code, glyph.advance),
-                        false => state.advanced(&pen, glyph.code, glyph.advance, run.vertical),
+                        true => state.advanced_by_procedure(&pen, spaced, glyph.advance),
+                        false => state.advanced(&pen, spaced, glyph.advance, run.vertical),
                     };
                     out.push(Written {
                         string,

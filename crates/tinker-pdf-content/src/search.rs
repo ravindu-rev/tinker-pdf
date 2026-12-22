@@ -797,6 +797,7 @@ mod tests {
                         },
                         baseline: None,
                         advance: 5.0,
+                        word_spaced: false,
                         size: 10.0,
                         vertical: false,
                         font_id: 1,

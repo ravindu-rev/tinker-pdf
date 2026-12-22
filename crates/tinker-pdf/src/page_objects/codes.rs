@@ -36,6 +36,13 @@ pub(super) struct Spelled {
     pub(super) reads: String,
 }
 
+impl Spelled {
+    /// Whether word spacing moves the pen after it (9.3.3).
+    pub(super) fn takes_word_spacing(&self) -> bool {
+        self.code == 32 && self.bytes.len() == 1
+    }
+}
+
 /// How a font shows each text asked of it, looked for once.
 pub(super) struct Finds {
     /// Whether what shows it is to draw it as well.

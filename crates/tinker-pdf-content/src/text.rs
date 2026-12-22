@@ -2999,19 +2999,14 @@ impl TextDevice {
             }
             line.stretched = match wmode {
                 // 9.4.4: `tx = (w0 × Tfs + Tc + Tw) × Th`, which is
-                // `w0 + (Tc + Tw) / Tfs` in glyph space; `Tw` only after a
-                // code 32 that decodes to white space — not after a letter a
-                // font draws at code 32, after which the interpreter moves
-                // the pen on by `Tw` all the same — and only horizontally. As
-                // the interpreter moves the pen otherwise:
-                // [`crate::FontSource::decode`] does not say how many bytes a
-                // code took, so a two-byte code 32 of a Type 0 font is moved
-                // by `Tw` there too, which 9.3.3 applies to a single-byte code
-                // alone — and the pen is carried to where the interpreter drew
-                // the next glyph.
+                // `w0 + (Tc + Tw) / Tfs` in glyph space; `Tw` where the
+                // interpreter moves the pen by it, after a single byte 32
+                // (9.3.3), and only where that decodes to white space — not
+                // after a letter a font draws at code 32, after which the pen
+                // moves on by `Tw` all the same.
                 WritingMode::Horizontal if line.word.is_some() => {
                     let (tc, tw) = shown.spacing;
-                    let tw = if glyph.code == 32 && blank { tw } else { 0.0 };
+                    let tw = if glyph.word_spaced && blank { tw } else { 0.0 };
                     let spacing = (tc + tw) / glyph.size;
                     let advance = em_advance(glyph.advance, glyph.size);
                     let at = line.frame.along(t.apply(advance + spacing, 0.0));
@@ -3244,6 +3239,7 @@ mod tests {
             },
             baseline: None,
             advance: size * 0.5,
+            word_spaced: text.starts_with(' '),
             size,
             vertical: false,
             font_id: 1,
@@ -3491,27 +3487,33 @@ mod tests {
         assert_eq!(justified(&pieces, 8.0), ["\u{5D0}. \u{5D1}"]);
     }
 
-    /// **`Tw` is carried only after a code 32** (9.3.3). A space a font draws
-    /// with another code — a Type 0 font's CID 3, which its `/ToUnicode`
-    /// names a space — is not moved by `Tw`, so a gap after it is a gap the
-    /// content stream drew, and the line is cut there. (A two-byte code 32 is
-    /// moved by `Tw` as the interpreter moves it; see `show_glyph`.)
+    /// **`Tw` is carried only after a space it moves the pen after** (9.3.3). A
+    /// space a font draws with another code than a single byte 32 — a Type 0
+    /// font's two bytes, whether they are 32 or its `/ToUnicode` names CID 3 a
+    /// space — is not moved by `Tw`, so a gap after it is a gap the content
+    /// stream drew, and the line is cut there.
     #[test]
-    fn word_spacing_carries_the_pen_only_after_a_code_32() {
-        let mut device = TextDevice::new();
-        let mut state = GraphicsState::new(Matrix::IDENTITY);
-        state.text.word_spacing = 8.0;
-        let mut space = glyph(" ", 5.0, 700.0, 10.0);
-        space.code = 3;
-        for shown in [
-            glyph("\u{5D0}", 0.0, 700.0, 10.0),
-            space,
-            glyph("\u{5D1}", 18.0, 700.0, 10.0),
-        ] {
-            device.show_glyph(&shown, &state);
-            device.end_text();
+    fn word_spacing_carries_the_pen_only_after_a_space_it_moves() {
+        for (code, word_spaced, lines) in [(32, true, 1), (32, false, 2), (3, false, 2)] {
+            let mut device = TextDevice::new();
+            let mut state = GraphicsState::new(Matrix::IDENTITY);
+            state.text.word_spacing = 8.0;
+            let space = Glyph {
+                code,
+                word_spaced,
+                ..glyph(" ", 5.0, 700.0, 10.0)
+            };
+            for shown in [
+                glyph("\u{5D0}", 0.0, 700.0, 10.0),
+                space,
+                glyph("\u{5D1}", 18.0, 700.0, 10.0),
+            ] {
+                device.show_glyph(&shown, &state);
+                device.end_text();
+            }
+            let read = device.finish().lines().len();
+            assert_eq!(read, lines, "code {code}, moved by it: {word_spaced}");
         }
-        assert_eq!(device.finish().lines().len(), 2);
     }
 
     /// The lines of a page whose text objects are `objects`, each its glyphs

@@ -386,6 +386,17 @@ pub trait FontSource {
     /// Splits a string into `(code, text, advance in 1/1000 em)`.
     fn decode(&self, font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)>;
 
+    /// How many bytes each code [`FontSource::decode`] splits a string into
+    /// takes, in its order; `None` — the default — where each takes one, as in a
+    /// simple font.
+    ///
+    /// Asked only where a word spacing is in effect, which moves the pen after a
+    /// code 32 of one byte and not after one of more (9.3.3).
+    fn code_lengths(&self, font: &[u8], bytes: &[u8]) -> Option<Vec<u8>> {
+        let _ = (font, bytes);
+        None
+    }
+
     /// Whether the named font writes vertically.
     fn is_vertical(&self, font: &[u8]) -> bool {
         let _ = font;
@@ -4499,9 +4510,20 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         } else {
             None
         };
+        let lengths = (self.gs.text.word_spacing != 0.0)
+            .then(|| self.fonts.code_lengths(&font_name, bytes))
+            .flatten();
+        let shown = self.fonts.decode(&font_name, bytes);
 
-        for (code, text, width) in self.fonts.decode(&font_name, bytes) {
+        for (at, (code, text, width)) in shown.into_iter().enumerate() {
             let ts = self.gs.text.clone();
+            // 9.3.3: word spacing applies "to every occurrence of the single-byte
+            // character code 32", and not to a code of more bytes that is 32.
+            let word_spaced = ts.word_spacing != 0.0
+                && code == 32
+                && lengths
+                    .as_ref()
+                    .is_none_or(|lengths| lengths.get(at) == Some(&1));
 
             // 9.4.4: the glyph is placed by the text matrix scaled by the font
             // size, horizontal scaling and rise.
@@ -4673,6 +4695,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                         transform,
                         baseline,
                         advance: width * font_matrix.a * ts.size,
+                        word_spaced,
                         size: ts.size,
                         vertical: false,
                         font_id,
@@ -4692,7 +4715,8 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 // The advance still comes from /Widths, which are in glyph
                 // space and so scale by the font matrix rather than by 1/1000.
                 let advance = width * font_matrix.a * ts.size;
-                self.text_matrix = ts.advanced_by_procedure(&self.text_matrix, code, advance);
+                self.text_matrix =
+                    ts.advanced_by_procedure(&self.text_matrix, word_spaced, advance);
                 self.set_text(false);
                 continue;
             }
@@ -4737,6 +4761,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                     true => w1_y / 1000.0 * ts.size,
                     false => across,
                 },
+                word_spaced,
                 size: ts.size,
                 vertical,
                 font_id,
@@ -4763,7 +4788,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 self.device.show_glyph(&glyph, &self.gs);
             }
 
-            self.text_matrix = ts.advanced(&self.text_matrix, code, glyph.advance, vertical);
+            self.text_matrix = ts.advanced(&self.text_matrix, word_spaced, glyph.advance, vertical);
             self.set_text(false);
         }
     }
@@ -6356,6 +6381,87 @@ mod tests {
         assert_eq!(xs.first(), Some(&0.0), "A");
         assert_eq!(xs.get(1), Some(&5.0), "the space itself is not shifted");
         assert_eq!(xs.get(2), Some(&110.0), "B follows the word space");
+    }
+
+    /// A font of codes of one byte and of two, those from 0x81 up beginning one of
+    /// two and 0x00 as well; `/V0` writes down a column.
+    struct Mixed;
+
+    impl Mixed {
+        fn codes(mut bytes: &[u8]) -> Vec<(u32, u8)> {
+            let mut out = Vec::new();
+            loop {
+                let (code, length) = match bytes {
+                    [first @ (0 | 0x81..), second, ..] => {
+                        (u32::from(*first) << 8 | u32::from(*second), 2)
+                    }
+                    [first, ..] => (u32::from(*first), 1),
+                    [] => return out,
+                };
+                out.push((code, length));
+                bytes = &bytes[usize::from(length)..];
+            }
+        }
+    }
+
+    impl FontSource for Mixed {
+        fn decode(&self, _font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
+            let codes = Mixed::codes(bytes).into_iter();
+            codes.map(|(code, _)| (code, "x".into(), 500.0)).collect()
+        }
+        fn code_lengths(&self, _font: &[u8], bytes: &[u8]) -> Option<Vec<u8>> {
+            Some(
+                Mixed::codes(bytes)
+                    .into_iter()
+                    .map(|(_, length)| length)
+                    .collect(),
+            )
+        }
+        fn is_vertical(&self, font: &[u8]) -> bool {
+            font == b"V0"
+        }
+        fn vertical_metrics(&self, _font: &[u8], _code: u32) -> (f64, f64, f64) {
+            (0.0, 0.0, -1000.0)
+        }
+    }
+
+    /// **Word spacing moves the pen after a code 32 of one byte and not after one
+    /// of two** (9.3.3), whichever stand beside it in the string, along a line and
+    /// down a column alike (9.4.4), and each glyph says whether it did.
+    #[test]
+    fn word_spacing_applies_to_a_code_32_of_a_single_byte() {
+        let shown = |font: &str, spacing: f64| -> Vec<(u32, bool, (f64, f64))> {
+            // 32 of two bytes, 32 of one, a code of two and 32 of one again.
+            let content =
+                format!("BT /{font} 10 Tf {spacing} Tw <00202081402041> Tj ET").into_bytes();
+            let mut device = RecordingDevice::new();
+            interpret(&content, Matrix::IDENTITY, &mut device, &Mixed);
+            let glyphs = device.glyphs();
+            let at = |glyph: &Glyph| (glyph.transform.e, glyph.transform.f);
+            glyphs.map(|g| (g.code, g.word_spaced, at(g))).collect()
+        };
+        assert_eq!(
+            shown("F0", 100.0),
+            [
+                (32, false, (0.0, 0.0)),
+                (32, true, (5.0, 0.0)),
+                (0x8140, false, (110.0, 0.0)),
+                (32, true, (115.0, 0.0)),
+                (65, false, (220.0, 0.0)),
+            ]
+        );
+        assert_eq!(
+            shown("V0", -100.0),
+            [
+                (32, false, (0.0, 0.0)),
+                (32, true, (0.0, -10.0)),
+                (0x8140, false, (0.0, -120.0)),
+                (32, true, (0.0, -130.0)),
+                (65, false, (0.0, -240.0)),
+            ]
+        );
+        let none = shown("F0", 0.0).into_iter().map(|(_, spaced, _)| spaced);
+        assert_eq!(none.collect::<Vec<_>>(), [false; 5]);
     }
 
     // -----------------------------------------------------------------------

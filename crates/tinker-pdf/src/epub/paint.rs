@@ -3127,6 +3127,9 @@ impl<'a> Fonts<'a> {
                     } else {
                         measured
                     } * PX_TO_PT;
+                    // 9.3.3: after a code 32 of a single byte, which a
+                    // composite font's is not.
+                    let word_spaced = code == 32 && !segment.composite;
                     let text = segment.read_as(ch, code, self);
                     let glyph = tinker_pdf_content::Glyph {
                         code,
@@ -3144,6 +3147,7 @@ impl<'a> Fonts<'a> {
                         .then(&page),
                         baseline: None,
                         advance,
+                        word_spaced: word_spaced && spacing != 0.0,
                         size,
                         vertical: false,
                         font_id,
@@ -3155,13 +3159,7 @@ impl<'a> Fonts<'a> {
                         bold: false,
                     };
                     tinker_pdf_content::Device::show_glyph(device, &glyph, &state);
-                    pen += advance
-                        + letters
-                        + if code == 32 && !segment.composite {
-                            spacing
-                        } else {
-                            0.0
-                        };
+                    pen += advance + letters + if word_spaced { spacing } else { 0.0 };
                 }
                 if segment.stated.is_some() {
                     tinker_pdf_content::Device::end_marked_content(device);
@@ -6422,6 +6420,7 @@ fn feed_shaped(
             transform: scale.then(&matrix).then(&page),
             baseline,
             advance: width / 1000.0 * read_size,
+            word_spaced: false,
             size: read_size,
             vertical: false,
             font_id,

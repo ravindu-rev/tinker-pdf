@@ -111,8 +111,8 @@ fn ems(after: &Matrix, set: &[SetGlyph], text: &TextState, vertical: bool) -> f6
         true => -after.f,
         false => after.e / text.horizontal_scale,
     };
-    let last = set.last().map_or(0, |glyph| glyph.code.code);
-    let word = if last == 32 && !vertical {
+    let last = set.last();
+    let word = if last.is_some_and(|glyph| glyph.code.takes_word_spacing()) {
         text.word_spacing
     } else {
         0.0
