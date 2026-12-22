@@ -1,0 +1,419 @@
+# Page objects
+
+`DocumentEditor` can append operators to a page, stamp a form over it and,
+through redaction, cut its text. It cannot change what a page already draws: no
+call moves an image, recolours a path or replaces a word. This design is that
+model (ROADMAP row ED-01): a page is read into the **objects** its content
+draws, each with the operators that draw it and the state it is drawn with, and
+an edit to one is written back by replacing those operators and copying every
+other byte of the stream as it stands.
+
+The operators and the state come from the interpreter's own walk, reported
+through the `Device` seam, so ruling 7 holds: nothing here parses a content
+stream a second time. The rows that wait on this one — text editing (ED-02),
+placeholders (ED-03), cleaning (ED-04) and the redaction modes (ED-35, ED-36a,
+ED-36b) — are built on four seams it settles: the operation report, the state
+in force at each object, the token writer and the splice.
+
+## Scope
+
+- **Operation reports** (ED-01.4): each operator the interpreter runs, with the
+  bytes it was written in, its operands, its stream and the state before it.
+- **The token writer** (ED-01.2) and the **splice** (ED-01.6): operators
+  written so that they read back as the tokens given, and a stream rebuilt with
+  some of its spans replaced and every other byte copied.
+- **Objects** (ED-01.5, ED-01.8): paths, text runs, images, inline images,
+  shadings and forms with their children, in drawing order, with their state.
+- **Edits** (ED-01.9 to ED-01.15): remove; matrix, colour, blend and dash; text
+  and font; insert and reorder; and all of them inside a form.
+- The caps, the counted work, the fingerprint, the fuzz targets and the speed
+  row.
+
+## Non-goals
+
+- **Reflow, shaping, subset extension and font fallback.** A run given new text
+  keeps its place and its font's glyphs; a character the font cannot draw is
+  refused. [ROADMAP](../ROADMAP.md) ED-02, whose `text-editing.md` builds on
+  this document.
+- **Placeholders** found and aligned across runs: ED-03.
+- **Cleaning** a stream, and the content filter as a public pipeline: ED-04.
+- **Another document's objects.** An object is copied between pages of one
+  document; one from another needs its resources grafted, ED-30's graft map.
+- **The bindings.** The facade's shape is one that crosses
+  ([bindings-write](bindings-write.md)); the projections are SU-12.49's.
+- **Annotations' appearances, tiling cells, soft masks' groups and Type 3
+  procedures as objects.** Each is a stream the page's content does not hold;
+  an operation report names the stream it comes from, so ED-04 and ED-35 reach
+  them through the same seams.
+
+## Design
+
+### The operation report
+
+`Device::operation(&Operation, &GraphicsState)` is called once for each
+operator, before it runs, and does nothing by default. A device that wants it
+answers `Device::reads_operations`, asked once as an interpretation starts, as
+`composites_colorants` and `glyph_queries` are, so every other device pays
+nothing.
+
+| `Operation` | Is |
+| --- | --- |
+| `span` | the bytes it was written in: from the end of the operation before it — white space, comments and stray delimiters included — to the end of its operator, or of `EI` for an inline image |
+| `operator`, `operands` | the operator's bytes, and the tokens of its span the interpreter reads |
+| `complete` | whether `operands` is every operand on the stack and every one the span writes. False past the 512-operand cap, and for the first operation of a nested stream begun with operands left on the stack: such an operator's bytes do not say all it did |
+| `stream`, `depth` | which stream it was written in — 0 for the page, and a form's, a mask group's or a glyph procedure's packed reference — and how many streams are running around it |
+| `text_matrix`, `line_matrix` | 9.4.2's two matrices before it |
+
+The spans of one stream **partition** it. What follows the last operator is
+reported too, as an operation with an empty `operator`: it closes the partition
+and says the stream has ended, which is how a device tells a Type 3 procedure's
+operators, which no other call brackets, from the text that shows them. A
+cancelled interpretation reports no end. The state handed over is the one in
+force **before** the operator; the one after it is the next report's at the same
+depth. Everything a device hears between two reports of one depth is what the
+first operator did, a form's whole content included.
+
+The report is not taped: a recording of a form's drawing keeps none of it, and
+the interpreter replays no recording to a device that reads operations, as it
+replays none to one that asks something of a glyph.
+
+### The token writer
+
+`emit.rs` writes tokens the tokenizer reads back as the tokens given. Names and
+strings go through `tinker-pdf-cos`'s `write_name` and `write_string`, made
+public for it. A number is the shortest plain decimal that parses back to the
+same `f64`, never an exponent (7.3.3); a whole number past 32 bits keeps its
+point, since digits alone are an integer and a reader may hold one in 32 bits
+(Annex C); a value that is not finite has no spelling and is written `0`, as
+the tokenizer reads one. The COS writer's six decimals would not do: a text
+matrix put back through them would move every glyph after it. An operation is
+its operands, a space between each, its operator and a line feed.
+
+### Objects
+
+A device over the reports and the drawing calls groups each stream's operators:
+
+| Object | Its operators |
+| --- | --- |
+| Path | the construction operators since the last path ended, `W` or `W*` where it also clips, and the operator that paints it |
+| Text run | one `Tj`, `TJ`, `'` or `"` that shows a string, with the `BT` … `ET` it stands in |
+| Image | a `Do` that reaches an image, or names nothing the resources hold |
+| Inline image | `BI` through `EI` |
+| Shading | `sh` |
+| Form | a `Do` that reaches a form; what the form draws is its **children**, in its own stream and frame |
+
+- **What is no object.** A path ended by `n` paints nothing: with `W` it is a
+  clip, kept with the clips below, and without it nothing at all. So is a
+  painting operator over no path, and a showing operator with no string or an
+  empty one, which only moves the pen.
+- **Operators written inside a path.** 8.2 admits none, and producers write
+  `re 1 0 0 rg f`. The object's spans are its own operators', and the others
+  stay where they are.
+- **A form** is one object however much it draws. Its `/OC`, its `/Matrix` and
+  its box are the form's; a form passed over for depth, a cycle or a budget is
+  an object with no children that says so.
+- **A Type 3 glyph** is its run's: what its procedure draws, and the forms the
+  procedure draws, are no objects of the page. The text of a run is what
+  extraction reads of it, a procedure's own text included.
+
+Objects stand in **drawing order**, and an object's identity is its place in
+its list after the place of each form it is drawn inside: `[3]`, or `[4, 0]`
+for the first thing the page's fifth object draws.
+
+### The state
+
+Each object carries the state the renderer applies: the device accepts
+transparency groups, as the renderer does, so an object inside one reports its
+own alphas and blend mode and the form reports the ones at its `Do` (11.6.6);
+and it declines soft masks, whose groups draw no part of the page, so that one
+is in force is a flag.
+
+- **The matrix** is the CTM from the frame of the stream the object is written
+  in — the page's default user space, or the form's — kept exactly, by
+  composing each `cm` as the interpreter composes it. A form reports the matrix
+  that carries its children's frame to its own.
+- **A run's text matrix** is the one its first glyph is placed by: after the
+  line feed of a `'` or a `"`.
+- **A colour** is reported resolved — its light at 8 and 16 bits, its ink, its
+  family — and **as written**: its space, its components and its pattern.
+- **The clips** are a list, outermost first, each with its path, its rule and
+  its operators.
+- **The marked-content scopes** are a list, outermost first, each with its tag,
+  its property list, its visibility and its layer.
+
+**The live operators.** Beside the state's values each object knows the
+operators that made them: every state operator of its stream still in force —
+`cm`, each clip, the colour, line, text-state and intent operators, `gs` — in
+order, a `q` marking the list and its `Q` cutting it back. It is one tree of
+operators to a stream, an object holding its place in it. This is what lets an
+edit put a colour back as it was written, which for a `/Separation` or an ICC
+space the resolved colour cannot, and lets an object be drawn elsewhere by the
+operators that set it up rather than by numbers read out of the state.
+
+**The gaps.** Between two objects, before the first and after the last, the
+stream has a place where a new one can be drawn. The gap kept is the boundary
+between operations that is least enclosed — outside a text object, a path and a
+marked-content scope before inside one, then at the least `q` depth, then the
+first — with the state, the live operators, the clips and the scopes there.
+
+### Reading a page, and the one view
+
+`PageResources` resolves names over a document, and an editor's own objects
+resolve only in its `view()`, whose cost is every change made so far. A view a
+page would make editing every page of a document quadratic. So reading is a
+value of its own:
+
+```rust
+pub struct Reader { .. }                       // one view of an editor, for any number of pages
+impl Reader {
+    pub fn new(editor: &DocumentEditor) -> Result<Reader, ReadError>;
+    pub fn page(&self, index: u32) -> Result<PageObjects, ReadError>;
+}
+pub fn read(editor: &DocumentEditor, index: u32) -> Result<PageObjects, ReadError>;  // one page's
+pub fn apply(editor: &mut DocumentEditor, page: &PageObjects, edits: &[Edit])
+    -> Result<Applied, EditError>;
+```
+
+The view is taken once, whatever the pages read, and of an untouched editor it
+is the document itself. **An edit takes no view**: `apply` works from the
+`PageObjects` it is handed, which holds the bytes it was read from, and refuses
+as `Stale` a page whose streams the editor has since changed. So one `Reader`
+serves a whole document edited page by page, and what the edits cost is
+proportional to the pages. Two facts are the document's rather than a page's —
+which content streams and which forms something else draws — and the reader
+works out each once, the first time an edit needs it.
+
+Everything is a value: no closure, no borrow of the editor and no open state,
+so the shape crosses to the bindings as it is (ruling 11). An `Edit` is an enum,
+a list of them applies whole or not at all, and a caller that wants several
+pages to stand or fall together has `checkpoint` and `restore`.
+
+### An edit list
+
+Each edit names objects as the page was read, whatever comes before it in the
+list. Of two edits that set one thing of one object the later wins; an edit to
+an object the list has removed is refused; and an edit that restates what is
+already in force is no edit. The list is planned whole before anything is
+written, so a refusal leaves the editor as it was.
+
+**Remove.**
+
+| Object | Is replaced by |
+| --- | --- |
+| Path | nothing; or, where it also clips, its construction and `W` with `n` for its paint |
+| Image, inline image, shading, form | nothing |
+| Text run | the displacement of its advance, `[n] TJ`, where a later run of its text object reads the pen; after the `T*` of a `'`, and the `Tw`, `Tc` and `T*` of a `"` |
+
+Marked-content brackets are no object's, so a sequence whose content has gone
+still exists for the structure tree to name (14.7.4.2). A path is removed as
+`n`, too, where a later path reads the current point it leaves, which only a
+malformed stream does.
+
+**Matrix, colour, blend and dash**, for everything but text: the object's
+operators inside `q` … `Q`, behind the operators that set what changed. The
+matrix asked for is the CTM the object is to be drawn under, so the `cm` is it
+times the inverse of the one in force, its six numbers searched to the last
+place for the ones the interpreter composes back to exactly the matrix asked
+for. The clip and the soft mask in force stay where they are. A colour is
+operators of Table 74; a blend mode is a `gs` naming an `/ExtGState` that sets
+`/BM` alone, registered by `add_resource`, or one the page already has. A path
+that also clips is painted inside the `q` without its `W`, and clips after the
+`Q` by its own construction and `n`, since 8.5.4 has a clip take effect after
+the paint. State operators written inside a path move to just before it; one
+with a `cm` or anything else that is no state operator among them is refused.
+
+**The same for a text run.** 8.2 admits no `q` inside `BT`, so the new state is
+set before the run and the old put back after it: a colour by the bytes of the
+operators that set it, a dash and a blend mode by their values. Where the old
+colour was not set in this stream — inherited by a form from what invoked it, or
+initial where the scope remaps DeviceGray — and for a **matrix**, the run is
+**set apart**: the text object ends before it, the run stands in one of its own
+inside `q` … `Q`, and another opens after it.
+
+A text object that opens must stand where the one that ended stood, and 9.4.2
+has two matrices to put back. `Tm` sets both, so the text matrix is put back
+where the next operator shows, and the line matrix just before the first
+operator that reads it — `Td`, `TD`, `T*`, `'` or `"` — each by a `Tm` whose six
+numbers read back bit for bit. Nothing is put back that nothing reads.
+
+**Text and font.** Each character of the new text is written as the code the
+font's own mapping gives it: read backwards from `/ToUnicode` or the encoding,
+checked forwards — the code decodes to that character — and its glyph looked up
+in the embedded program. A character that fails either is refused by name. The
+run becomes one `TJ` of the new codes and a number that takes up the change of
+advance, so the pen ends where it ended. The advance is not computed beside the
+interpreter: the new operator is run from the run's own state, and the number is
+the one that leaves the interpreter's pen, bit for bit, where the old operator
+left it. Another font is a `Tf` before the run and the old one after it. The
+adjustments inside an old `TJ` go with the text they spaced.
+
+**Insert.** An object read from any page of the document, or operators the
+caller writes, is drawn in a gap as one unit: `q`, the operators that take the
+state in the gap to the object's, its own operators, `Q`, a run in a text object
+of its own. The state is rebuilt from the object's live operators past the ones
+the gap shares, copied byte for byte; what the gap has that the object does not
+is first put back by value. A resource name is kept where the page binds it to
+the same object and otherwise registered afresh through `add_resource`, the
+operand written following it. A caller's operators must read as whole objects
+over the page's resources: one at least, with every `q`, `BT` and marked-content
+scope they open closed and nothing else closed, no path or operand left over.
+
+A copy carries the layers and artifact scopes it was drawn in, and no `/MCID`:
+14.7.4.2 has an identifier name one sequence of a stream, and which element
+claims the copy is the structure tree's to say.
+
+**Reorder** is that insertion at the new place and the removal at the old. The
+object takes its marked-content scopes with it: a scope with no identifier is
+written again, and a sequence with one **moves whole**, brackets and all, where
+the object is all it holds, so the structure element that claimed it still does.
+
+**Places refused**, for an insertion and a reorder alike:
+
+| Place | Why |
+| --- | --- |
+| Under a clip the object is not drawn under, unless the clip is a rectangle holding the page or the object's own box | no operator enlarges a clip (8.5.4), so the object would be cut |
+| Inside a hidden layer the object is not in | it would be drawn nowhere |
+| Inside a text object that clips | its outlines clip together at `ET` (9.3.6), so ending it early changes what follows |
+| Inside a path under construction, or after an inline image the stream ends inside | nothing can be written there that is read as written |
+| Anywhere out of a tagged sequence the object shares with others | the sequence cannot be written twice nor split without the structure tree |
+
+### Inside a form
+
+A form's children are read as it is drawn: in its own frame, under the scope the
+interpreter gives it (8.10.1) and the state in force at its `Do`. Every edit
+above opens to them. The form's stream is then what is rewritten, and one stream
+draws every placement of the form, so:
+
+- where this placement is the only one — on this page, by the page's own read,
+  and in the document, by the scan redaction makes of what draws a form
+  elsewhere, which moves to where both reach it — the stream is rewritten in
+  place;
+- otherwise the form is **copied**: the copy, recorded by `record_copy`,
+  registered under a new name in the scope that draws it, and this placement's
+  `Do` renamed to it, which is an edit to the stream around it, handled the same
+  way outwards to the page.
+
+Placements edited alike share a copy, and the form's own object keeps the
+content anything still draws; where nothing does, the first placement edited
+takes it, so no stream is left holding what no page draws.
+
+### Writing a page back
+
+The page's `/Contents` parts are decoded and joined with a line feed between, as
+every reader here joins them, their boundaries kept. The splice gives the joined
+stream; each part then holds the bytes between its own boundaries, a replacement
+going to the part its span starts in.
+
+- **Only the parts whose bytes changed are written**, each at its own object, so
+  an incremental save carries them and nothing else. An operation whose operands
+  end one part and whose operator begins the next rewrites both.
+- **A part something else draws** — another page, or a second place in the same
+  array — is copied for this page, and the page's `/Contents` names the copy.
+- **A page with no content** gets a stream when something is inserted on it.
+- **A result equal to what was read writes nothing**, and the editor is not
+  dirtied by it.
+
+**What "where possible" still rewrites.** A changed part is written as plain
+operators, its filter gone, and compressed again only by a save asked to
+compress; inside it every operator no edit touched keeps its bytes, its white
+space and its comments. What does not is each edited object's own replacement,
+the state operators moved out of a path's construction, and a resource name that
+had to change.
+
+### The caps
+
+- **`MAX_OBJECT_BYTES`** (64 MiB, the display list's budget): what one page's
+  objects may hold. An object costs a fixed amount and one for each path
+  segment, glyph, clip, scope and live operator, the same on every target, so a
+  page is cut at the same object everywhere. A form may draw a stream thousands
+  of times, so without it a few kilobytes would ask for gigabytes. Past it
+  objects are counted and not kept, the page says so, and what was kept can
+  still be edited; the end of the page is still a gap.
+- **`MAX_REPLACED_BYTES`** (64 MiB): what the replacements of one stream may
+  write. A colour put back by its bytes is as long as the producer made it, and
+  an edit list may put it back many times. Past it the edit is refused.
+- **The interpreter's own**: a `q` past 64 deep is ignored by it, so an edit
+  that would need one is refused as `TooDeep`.
+
+`bounds_ledger.rs` holds both rows, each with the test that crosses it.
+
+### Counted work and determinism
+
+`Reader` and `apply` count into the tally `DocumentEditor::count_work` starts —
+streams decoded, tokens and operators read — and the save after them reports it
+with its own. The numbers an edit computes are IEEE 754's four operations and
+steps of one unit in the last place, with no transcendental among them (ruling
+4), so an edited document is the same bytes on every target.
+
+### What the rows that wait on this one take from it
+
+| Row | Takes |
+| --- | --- |
+| ED-02 | text runs with their scopes, `/MCID`s, matrices and glyphs; the run set apart; text written in a font's own codes |
+| ED-03 | runs in order with their text by glyph; the displacement that takes up a change of advance |
+| ED-04 | the operation report as a filter's input, the writer and the splice as its output |
+| ED-35 | the report's `stream` and `depth`, which tell a glyph procedure's operators from the page's and name the stream to rewrite |
+| ED-36a, ED-36b | each object's box, segments and clips, and its removal |
+
+## Milestones
+
+1. **ED-01.2, the token writer.** `emit.rs`: `every_token_rereads_as_itself`
+   over every byte in a name and a string and the extremes of `f64` and Annex C;
+   `an_operation_rereads_as_its_tokens`.
+2. **ED-01.3, redaction on it.** `redact.rs`:
+   `an_escaped_name_survives_the_rewrite`,
+   `a_carriage_return_code_survives_the_rewrite`.
+3. **ED-01.4, the operation report.** `interpret.rs`:
+   `operator_spans_partition_the_stream`,
+   `a_device_without_the_method_sees_what_it_saw`; every render fingerprint
+   holds.
+4. **ED-01.5, objects.** `objects.rs`:
+   `every_kind_is_enumerated_with_its_spans`,
+   `an_objects_state_is_the_state_it_was_drawn_with`, and the cap's row and test
+   in `bounds_ledger.rs`.
+5. **ED-01.6, the splice.** `splice.rs`:
+   `no_replacement_returns_the_stream_unchanged`,
+   `a_replacement_changes_only_its_span`, `overlapping_replacements_are_refused`.
+6. **ED-01.7, the content fuzz target.** `cargo xtask fuzz` with
+   `content_objects`, its header and its seeds; the twenty-second run is
+   ED-01.7's end-phase piece.
+7. **ED-01.8, the facade's read.** `page_objects.rs`:
+   `a_built_page_reads_as_what_the_builder_drew`, whole and with its content
+   split.
+8. **ED-01.9, write-back.** `a_no_op_edit_writes_nothing`,
+   `a_replacement_rewrites_only_its_own_part`,
+   `the_grammar_harness_rejects_what_8_2_forbids`: the harness holds 8.2's
+   object states over every stream a later step writes.
+9. **ED-01.10, remove.** `removing_an_object_renders_as_the_page_built_without_it`.
+10. **ED-01.11, state.** `a_state_edit_renders_as_the_page_built_with_that_state`.
+11. **ED-01.12, a run's state.** `a_text_run_state_edit_renders_as_built`.
+12. **ED-01.13, text and font.** `a_run_given_new_text_renders_as_built`,
+    `a_run_given_another_font_renders_as_built`,
+    `a_character_the_font_cannot_draw_is_refused_by_name`.
+13. **ED-01.14, insert and reorder.** `inserting_renders_as_the_page_built_with_it`,
+    `reordering_renders_as_the_page_built_in_that_order`, and each refused place
+    by its name.
+14. **ED-01.15, forms.** `an_edit_inside_a_form_renders_as_the_form_built_so`,
+    `a_form_drawn_twice_is_copied_for_the_placement_edited`.
+15. **ED-01.16, counted work.** `editing_every_page_is_linear`: 4 000 pages cost
+    at most 4.4 times 1 000.
+16. **ED-01.17, the facade fuzz target.** `cargo xtask fuzz` with
+    `page_objects`, its header and its seeds; the twenty-second run is its
+    end-phase piece.
+17. **ED-01.18, the fingerprint.** `determinism.rs`:
+    `an_edited_document_is_the_same_bytes_on_every_target`, and the edited page
+    in `GOLDEN`.
+18. **ED-01.19, the speed row.** The write group's operation in
+    `benches/write.rs`, held by `the_committed_baseline_agrees_with_the_tree`.
+
+## Risks
+
+| Risk | Mitigation |
+| --- | --- |
+| The model inherits the interpreter's leniencies: a `q` past 64 deep and a `cm` that is not finite are ignored, a stray `Q` restores nothing, a path outlives a `q` | Every one is read off the interpreter's own reports and calls, never decided again beside it; an edit that would lean on one is refused by name |
+| A stream another reader reads otherwise — operands past the 512 cap, operands left over for a form's first operator | The report says its operands are not `complete`; such an operator is never copied elsewhere as the thing that set a state, and a run it shows is not re-encoded |
+| A matrix put back is a unit in the last place off, and a glyph crosses a pixel | Text and line matrices are written as numbers that read back bit for bit; a displacement and a `cm` are searched for the numbers the interpreter lands exactly with, and the nearest is taken only where none does |
+| An edit changes an object it does not name | Changes stand inside `q` … `Q` or are put back by the operators that made them; every edit's test compares the page with the one built that way, byte for byte, and holds the other operators' bytes |
+| Setting a run apart divides a text object that knocks out as one (9.3.8) | Colour, blend and dash are set in place, and only a matrix, or a colour that cannot be put back in place, sets a run apart; where glyphs of its text object overlap under transparency they then composite as separate objects |
+| A page edited changes another page | Content parts, forms and resources something else draws are copied, never written; the scan of what draws what is one a reader |
+| A page edited twice from one reading undoes the first edit | `apply` compares the streams it would replace with what was read and refuses as `Stale` |
