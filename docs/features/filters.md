@@ -1444,7 +1444,9 @@ wants the reason to survive it.
   transform and without, precisions, tiles, levels, precincts, code-blocks,
   one layer and three, the five orders and both containers, decodes each
   exactly or within its bound, and prints how many it ran. A configuration the
-  encoder refuses there is a failure and not a skip.
+  encoder refuses there is a failure and not a skip. Two files it writes, one
+  by each wavelet, are pinned byte for byte on every target beside the
+  engine's other fingerprints ([determinism](determinism.md)).
 - `crates/tinker-pdf-filters/tests/jpx_reference.rs` — the JPX decoder
   against committed reference decodes: codestreams made with `opj_compress`
   from this repository's own images, lossy references decoded once by

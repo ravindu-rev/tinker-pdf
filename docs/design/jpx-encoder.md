@@ -49,9 +49,9 @@ tables are T.800's (11/2015) unless named otherwise.
 - **A quality number**, for `jpeg_encode`'s reason: no published document
   says what one means. The caller names the steps.
 - **Part 2** (FI-13).
-- **Any caller outside the tests.** Choosing JPEG 2000 for a picture is a
-  policy its caller names (ruling 23, H-20), and a facade door comes with the
-  row that needs one (FO-06, OC-12; ruling 11).
+- **Any caller outside the tests and the benches.** Choosing JPEG 2000 for a
+  picture is a policy its caller names (ruling 23, H-20), and a facade door
+  comes with the row that needs one (FO-06, OC-12; ruling 11).
 - **Encoding on threads.** Code-blocks are independent here as they are in
   the decoder, so the seam exists; no row asks for it yet.
 
