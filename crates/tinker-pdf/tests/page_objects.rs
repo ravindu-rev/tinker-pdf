@@ -4,12 +4,13 @@
 //! built with the edit made.
 
 use tinker_pdf::page_objects::{
-    self, Applied, ClipShape, FillRule, ObjectColor, ObjectId, ObjectKind, PageObject, PageObjects,
-    ReadError, Reader, TextRun,
+    self, Applied, ClipShape, Edit, EditError, FillRule, ObjectColor, ObjectId, ObjectKind,
+    PageObject, PageObjects, ReadError, Reader, TextRun,
 };
 use tinker_pdf::{
-    BlendMode, DeviceSpace, Document, DocumentBuilder, ExtGState, FontKind, FormXObject, Function,
-    Glyph, ImageData, ImagePath, LineCap, Object, Shading, WriteOptions,
+    Bitmap, BlendMode, DeviceSpace, Document, DocumentBuilder, ExtGState, FontKind, FormXObject,
+    Function, Glyph, ImageData, ImagePath, LineCap, Object, RenderOptions, Shading, WriteMode,
+    WriteOptions,
 };
 use tinker_pdf_content::interpret::skip_inline_image;
 use tinker_pdf_content::{Token, Tokenizer};
@@ -17,9 +18,9 @@ use tinker_pdf_cos::StreamData;
 
 mod content_grammar_support;
 mod render_support;
-use render_support::curvy_font;
+use render_support::{curvy_font, same_picture};
 mod written_support;
-use written_support::authored;
+use written_support::{authored, Handed};
 
 /// A document with everything the pages here draw registered, and its embedded
 /// faces kept whole: `/F0`, a simple font; `/C0`, a composite one; `/Im0`, a
@@ -670,4 +671,296 @@ fn the_grammar_harness_rejects_what_8_2_forbids() {
     content_grammar_support::holds("every kind", &open(&kinds), 0);
     let cut = split_at_every_operator(&kinds);
     content_grammar_support::holds("every kind, in parts", &open(&cut), 0);
+}
+
+/// A page's content, its streams joined.
+fn content(document: &Document, index: u32) -> Vec<u8> {
+    let page = tinker_pdf_cos::pages::at(document.cos(), index).expect("the page");
+    tinker_pdf_cos::pages::content_bytes(document.cos(), &page)
+}
+
+/// Page 0 of `bytes`, a document this engine built, with `edits` made to it:
+/// saved whole and as an update, each held by the strict validator and to 8.2's
+/// grammar, and both drawing one picture. Hands back the one saved whole.
+#[track_caller]
+fn edited(label: &str, bytes: &[u8], edits: &[Edit]) -> Document {
+    let mut editor = open(bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    let applied = page_objects::apply(&mut editor, &page, edits)
+        .unwrap_or_else(|refused| panic!("{label}: {refused}"));
+    assert!(!applied.written.is_empty(), "{label}: something is written");
+    let written = |mode| {
+        let options = WriteOptions {
+            mode,
+            ..WriteOptions::default()
+        };
+        let saved = editor.save(&options);
+        let document = authored(label, Handed::from(saved).with_copies(editor.copies()));
+        content_grammar_support::holds(label, &document, 0);
+        document
+    };
+    let update = written(WriteMode::Incremental);
+    let whole = written(WriteMode::Rewrite);
+    assert_eq!(content(&update, 0), content(&whole, 0), "{label}");
+    whole
+}
+
+/// Page `index` of `document` drawn at one pixel a point and at a scale that
+/// puts no edge on a pixel's.
+fn pictures(document: &Document, index: u32) -> [Bitmap; 2] {
+    [1.0, 1.37].map(|scale| {
+        let page = document.page(index).expect("the page");
+        page.render(&RenderOptions {
+            scale,
+            ..RenderOptions::default()
+        })
+    })
+}
+
+/// Asserts page 0 of `document` draws what page 0 of `built` does, to the byte,
+/// and that there is something to see.
+#[track_caller]
+fn draws_as(label: &str, document: &Document, built: &[u8]) {
+    let built = open(built);
+    for (was, is) in pictures(&built, 0).into_iter().zip(pictures(document, 0)) {
+        assert!(render_support::ink(&was) > 0, "{label}: a blank page");
+        same_picture(was, is, label);
+    }
+}
+
+/// Every character page 0 of `document` shows, with where it is, in reading
+/// order.
+fn characters(document: &Document) -> Vec<(String, (f64, f64))> {
+    let text = document.page(0).expect("the page").text();
+    text.lines()
+        .into_iter()
+        .flat_map(|line| &line.chars)
+        .map(|c| (c.text.clone(), c.origin))
+        .collect()
+}
+
+/// The content `edited` holds is `original`'s with the bytes from `from` to
+/// `to` of it replaced: every operator before and after them kept.
+#[track_caller]
+fn keeps_the_rest(label: &str, original: &[u8], edited: &[u8], from: &str, to: &str) {
+    let find = |needle: &str| {
+        original
+            .windows(needle.len())
+            .position(|window| window == needle.as_bytes())
+            .unwrap_or_else(|| panic!("{label}: the content writes {needle:?}"))
+    };
+    let (before, after) = (&original[..find(from)], &original[find(to)..]);
+    let text = String::from_utf8_lossy(edited);
+    assert!(edited.starts_with(before), "{label}: before it, {text}");
+    assert!(edited.ends_with(after), "{label}: after it, {text}");
+}
+
+/// One thing a page draws, as the operators of a page of its own.
+type Draw = (&'static str, &'static str);
+
+/// Things of every kind to draw between two others, each where a page builds it
+/// alone. Every one of them but the last two is one object.
+const EACH: [Draw; 9] = [
+    ("a filled path", "0 0.5 0 rg 100 60 60 40 re f"),
+    (
+        "a stroked path",
+        "0.5 0 0 RG 5 w 110 60 m 160 120 l 180 70 l s",
+    ),
+    (
+        "a filled and stroked path",
+        "0 1 1 rg 0 0 1 RG 4 w [6 3] 0 d 100 60 60 40 re B*",
+    ),
+    ("a run", "BT /F0 20 Tf 100 60 Td (Drawn) Tj ET"),
+    ("an image", "q 60 0 0 40 100 60 cm /Im0 Do Q"),
+    ("a shading", "q 200 200 60 60 re W n /Sh0 sh Q"),
+    ("a form", "/Fm0 Do"),
+    (
+        "an inline image",
+        "q 60 0 0 40 100 60 cm BI /W 2 /H 1 /BPC 8 /CS /G ID a~ EI Q",
+    ),
+    (
+        "a run of a composite font",
+        "BT /C0 20 Tf 100 60 Td <000300040005> Tj ET",
+    ),
+];
+
+const BEFORE: &str = "1 0 0 rg 20 20 100 60 re f BT /F0 16 Tf 20 150 Td (Before) Tj ET";
+const AFTER: &str = "0 0 1 rg 150 90 100 60 re f BT /F0 16 Tf 20 250 Td (After) Tj ET";
+
+/// A 300-point page drawing `parts`, one after another.
+fn page_of(parts: &[&str]) -> Vec<u8> {
+    let mut builder = builder();
+    builder.add_page(300.0, 300.0, |page| {
+        for part in parts {
+            page.raw(part.as_bytes());
+        }
+    });
+    builder.finish()
+}
+
+/// **A page with an object removed draws as the page built without it**
+/// (ED-01.10), whatever kind of object it is, drawn over one thing and under
+/// another: the same picture to the byte, every other operator's bytes kept, and
+/// the text of what is left where it was.
+#[test]
+fn removing_an_object_renders_as_the_page_built_without_it() {
+    for (label, drawn) in EACH {
+        let bytes = page_of(&[BEFORE, drawn, AFTER]);
+        // Its place on the page: after a rectangle and a run.
+        let page = objects(&bytes, 0);
+        assert_eq!(page.objects().len(), 5, "{label}");
+        let removed = edited(label, &bytes, &[Edit::Remove { object: 2.into() }]);
+        let without = page_of(&[BEFORE, AFTER]);
+        draws_as(label, &removed, &without);
+        assert_ne!(
+            pictures(&removed, 0)[0].data,
+            pictures(&open(&bytes), 0)[0].data,
+            "{label}: it was to be seen"
+        );
+        assert_eq!(characters(&removed), characters(&open(&without)), "{label}");
+        let (was, is) = (content(&open(&bytes), 0), content(&removed, 0));
+        keeps_the_rest(label, &was, &is, drawn, AFTER);
+        assert_eq!(objects(&page_of(&[BEFORE, AFTER]), 0).objects().len(), 4);
+    }
+}
+
+/// A run taken out of a text object leaves the ones after it where they were:
+/// by a displacement of its advance, after what a `'` and a `"` do besides
+/// showing, and by nothing where nothing shows from where it stood.
+#[test]
+fn a_run_removed_leaves_the_others_where_they_were() {
+    let around = |run: &str| {
+        format!("BT /F0 14 Tf 0.5 Tc 1 Tw 90 Tz 17 TL 20 200 Td (one ) Tj {run} (three ) Tj T* (four) Tj ET")
+    };
+    for (label, run, left, first) in [
+        ("Tj", "(two ) Tj", "] TJ", "one "),
+        ("TJ", "[-250 (tw) 120 (o ) 40] TJ", "] TJ", "one "),
+        ("'", "(two ) '", "T*\n[", "one "),
+        ("\"", "3 0.25 (two ) \"", "3 Tw\n0.25 Tc\nT*\n[", "one "),
+    ] {
+        let bytes = page_of(&[&around(run)]);
+        let page = objects(&bytes, 0);
+        let two = page
+            .objects()
+            .iter()
+            .position(|object| run_text(object) == Some("two "))
+            .expect("the run");
+        let removed = edited(label, &bytes, &[Edit::Remove { object: two.into() }]);
+        let was = characters(&open(&bytes));
+        let is = characters(&removed);
+        let kept: Vec<_> = was
+            .iter()
+            .filter(|(_, at)| !page.objects()[two].bbox.is_some_and(|b| inside(b, *at)))
+            .cloned()
+            .collect();
+        assert_eq!(is, kept, "{label}: to the bit");
+        assert_eq!(
+            is.first().map(|(c, _)| c.as_str()),
+            first.get(..1),
+            "{label}"
+        );
+        let text = String::from_utf8(content(&removed, 0)).expect("ASCII");
+        assert!(text.contains(left), "{label}: {text}");
+        assert!(!text.contains("tw"), "{label}: {text}");
+    }
+
+    // The last to show from the pen leaves it where it stood.
+    for (label, tail) in [
+        ("the last", "ET"),
+        ("before a Td", "0 -20 Td (three) Tj ET"),
+    ] {
+        let bytes = page_of(&[&format!(
+            "BT /F0 14 Tf 20 200 Td (one ) Tj (two ) Tj {tail}"
+        )]);
+        let removed = edited(label, &bytes, &[Edit::Remove { object: 1.into() }]);
+        let text = String::from_utf8(content(&removed, 0)).expect("ASCII");
+        assert!(!text.contains("TJ"), "{label}: {text}");
+        let without = page_of(&[&format!("BT /F0 14 Tf 20 200 Td (one ) Tj {tail}")]);
+        assert_eq!(characters(&removed), characters(&open(&without)), "{label}");
+        draws_as(label, &removed, &without);
+    }
+
+    // Two next to each other, and the first of all.
+    let bytes = page_of(&[&around("(two ) Tj")]);
+    let remove = |object: usize| Edit::Remove {
+        object: object.into(),
+    };
+    let removed = edited("two of four", &bytes, &[remove(0), remove(1)]);
+    let was = characters(&open(&bytes));
+    assert_eq!(characters(&removed), was[8..], "to the bit");
+}
+
+fn run_text(object: &PageObject) -> Option<&str> {
+    match &object.kind {
+        ObjectKind::Text(run) => Some(&run.text),
+        _ => None,
+    }
+}
+
+fn inside((x0, y0, x1, y1): (f64, f64, f64, f64), (x, y): (f64, f64)) -> bool {
+    x0 <= x && x < x1 && y0 <= y && y <= y1
+}
+
+/// A path that also clips goes on clipping once it is removed, what a path
+/// was built among stays where it was, and the brackets of the sequence an
+/// object stood in stay for the structure element that names them.
+#[test]
+fn what_an_object_did_besides_draw_stays() {
+    let clipped = "q 0 1 0 rg 60 60 100 100 re W* B 1 0 0 rg 20 20 300 100 re f Q";
+    let bytes = page_of(&[clipped, AFTER]);
+    let removed = edited("a clip", &bytes, &[Edit::Remove { object: 0.into() }]);
+    let without = "q 60 60 100 100 re W* n 1 0 0 rg 20 20 300 100 re f Q";
+    draws_as("a clip", &removed, &page_of(&[without, AFTER]));
+
+    let sequence = "/P <</MCID 0>> BDC 0 0 1 rg 20 20 90 90 re f EMC";
+    let bytes = page_of(&[sequence, AFTER]);
+    let removed = edited("a sequence", &bytes, &[Edit::Remove { object: 0.into() }]);
+    let text = String::from_utf8(content(&removed, 0)).expect("ASCII");
+    assert!(
+        text.starts_with("/P <</MCID 0>> BDC 0 0 1 rg EMC"),
+        "{text}"
+    );
+}
+
+/// An object named twice, one the page does not draw, one inside a form and one
+/// that cannot be taken apart are refused by name, and nothing is written.
+#[test]
+fn an_edit_refused_writes_nothing() {
+    let bytes = page_of(&[BEFORE, "/Fm0 Do", "10 10 50 50 re f 60 60 70 70 v S"]);
+    let mut editor = open(&bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    let remove = |object: ObjectId| Edit::Remove { object };
+    let child = ObjectId::from(2).child(0);
+    for (edits, refused, said) in [
+        (
+            vec![remove(9.into())],
+            EditError::NoSuchObject { object: 9.into() },
+            "the page draws no object 9",
+        ),
+        (
+            vec![remove(0.into()), remove(0.into())],
+            EditError::Removed { object: 0.into() },
+            "object 0 is removed earlier in the list",
+        ),
+        (
+            vec![remove(0.into()), remove(child.clone())],
+            EditError::InsideForm { object: child },
+            "object 2/0 is drawn inside a form",
+        ),
+    ] {
+        assert_eq!(refused.to_string(), said);
+        assert_eq!(
+            page_objects::apply(&mut editor, &page, &edits),
+            Err(refused)
+        );
+        assert!(!editor.is_dirty(), "{said}");
+    }
+
+    // 8.5.2.1: the stroke begins at the point the rectangle leaves, which goes
+    // on being left: the rectangle is ended and not painted.
+    let applied = page_objects::apply(&mut editor, &page, &[remove(3.into())]);
+    assert!(applied.is_ok());
+    let left = editor.stream_bytes(editor.page_contents(editor.page_ref(0).expect("a page"))[0]);
+    let left = String::from_utf8(left.expect("a stream")).expect("ASCII");
+    assert!(left.contains("10 10 50 50 re\nn 60 60 70 70 v S"), "{left}");
 }

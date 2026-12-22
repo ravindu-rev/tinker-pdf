@@ -18,6 +18,7 @@
 //! [`DocumentEditor`]: crate::DocumentEditor
 
 mod read;
+mod remove;
 mod write;
 
 use std::fmt;
@@ -363,9 +364,48 @@ impl fmt::Display for ReadError {
 impl std::error::Error for ReadError {}
 
 /// One change to a page that was read, for [`apply`].
+///
+/// ```
+/// use tinker_pdf::page_objects::{self, Edit};
+/// use tinker_pdf::{Document, DocumentBuilder};
+///
+/// let mut builder = DocumentBuilder::new();
+/// builder.add_page(200.0, 100.0, |page| {
+///     page.raw(b"1 0 0 rg 10 20 50 30 re f");
+///     page.raw(b"0 0 1 rg 80 20 50 30 re f");
+/// });
+/// let mut editor = Document::open(builder.finish())?.editor();
+///
+/// let page = page_objects::read(&editor, 0)?;
+/// let red = Edit::Remove { object: 0.into() };
+/// page_objects::apply(&mut editor, &page, &[red])?;
+///
+/// let page = page_objects::read(&editor, 0)?;
+/// assert_eq!(page.objects().len(), 1);
+/// # Ok::<(), Box<dyn std::error::Error>>(())
+/// ```
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
-pub enum Edit {}
+pub enum Edit {
+    /// Takes an object off the page, and leaves everything else drawn where it
+    /// was: a path that also clips goes on clipping, and what shows after a run
+    /// in its text object stays in its place. The marked content it stood in
+    /// stays, so a structure element's sequence still exists.
+    Remove {
+        /// The object.
+        object: ObjectId,
+    },
+}
+
+impl Edit {
+    /// The object it changes.
+    #[must_use]
+    pub fn object(&self) -> &ObjectId {
+        match self {
+            Edit::Remove { object } => object,
+        }
+    }
+}
 
 /// What [`apply`] wrote.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -393,9 +433,29 @@ pub enum EditError {
         /// How many bytes they would write.
         bytes: usize,
     },
-    /// Two edits would replace one operator, which only content written as 8.2
-    /// does not admit can ask of them.
-    Entangled,
+    /// The page draws no such object.
+    NoSuchObject {
+        /// The name that names none.
+        object: ObjectId,
+    },
+    /// An edit names an object an edit before it in the list removed.
+    Removed {
+        /// The object.
+        object: ObjectId,
+    },
+    /// The object is drawn inside a form, whose stream is not the page's.
+    InsideForm {
+        /// The object.
+        object: ObjectId,
+    },
+    /// The object cannot be taken apart from what is drawn around it, its
+    /// content written as 8.2 does not admit: another object's operators stand
+    /// inside its path, or what follows takes from it the point its own path
+    /// begins at, or a clip it left waiting.
+    Entangled {
+        /// The object.
+        object: ObjectId,
+    },
 }
 
 impl fmt::Display for EditError {
@@ -407,9 +467,17 @@ impl fmt::Display for EditError {
             EditError::TooLarge { bytes } => {
                 write!(f, "the edits write {bytes} bytes into one stream")
             }
-            EditError::Entangled => {
-                f.write_str("two edits replace one operator of malformed content")
+            EditError::NoSuchObject { object } => write!(f, "the page draws no object {object}"),
+            EditError::Removed { object } => {
+                write!(f, "object {object} is removed earlier in the list")
             }
+            EditError::InsideForm { object } => {
+                write!(f, "object {object} is drawn inside a form")
+            }
+            EditError::Entangled { object } => write!(
+                f,
+                "object {object} cannot be taken apart from what is drawn around it"
+            ),
         }
     }
 }

@@ -353,6 +353,20 @@ it is, and written back stream by stream:
   as clean as it was (`a_no_op_edit_writes_nothing`, over every page of every
   document committed here).
 
+`Edit::Remove` takes an object off the page, and what is left draws as on the
+page built without it (`removing_an_object_renders_as_the_page_built_without_it`,
+over every kind). Its operators go and nothing else: the state set for it, the
+clip it was drawn under and the brackets of its marked content stay, so a
+structure element's sequence still exists. A path that also clips keeps its
+construction and its `W` and is ended by `n` in place of its paint. A run is
+replaced by the displacement of its advance, `[n] TJ`, its number the one that
+leaves the interpreter's pen where the run left it to the bit, wherever a later
+operator shows from there, after what a `'` and a `"` do besides showing
+(`a_run_removed_leaves_the_others_where_they_were`); where nothing does, by
+nothing. An object that content written as 8.2 does not admit ties to what is
+around it — a form whose last point a later path begins at — is refused as
+`Entangled`.
+
 `Applied::written` lists the objects written. A page is read again to be edited
 again: `page` is what it was, and applying to one whose content has changed since
 is refused as `Stale`, one the editor no longer has as `PageGone`, and one read
@@ -1079,7 +1093,9 @@ encrypted input decrypted; whether the save doors refuse is
   of every committed document untouched. `content_grammar_support` is 8.2
   transcribed — which operators each graphics object admits, their operands, and
   what has to be closed — and every stream an edit writes is held to it, with
-  the strict validator beside it.
+  the strict validator beside it. A page with an object of each kind removed is
+  the page built without it to the byte, at two scales, with every other
+  operator's bytes kept and the text left where it was.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

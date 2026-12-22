@@ -4,16 +4,18 @@
 //! nothing else.
 
 use std::borrow::Cow;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use tinker_pdf_content::objects::{StreamObjects, TextPlace, TextReads, TextRun};
 use tinker_pdf_content::splice::{self, splice, Replacement, SpliceError};
+use tinker_pdf_content::{write_operation, Matrix, Token};
 use tinker_pdf_cos::pages::Contents;
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, StreamData};
 
 use super::read::Source;
-use super::{Applied, Edit, EditError, PageObjects};
+use super::{remove, Applied, Edit, EditError, ObjectId, PageObjects};
 use crate::redact::plain_stream_dict;
 use crate::DocumentEditor;
 
@@ -47,16 +49,149 @@ pub fn apply(
         return Err(EditError::OtherDocument);
     }
     unchanged(editor, source)?;
-    let replacements = plan(page, edits)?;
-    write(editor, source, &replacements)
+    let mut rewrite = Rewrite::new(&source.read.page);
+    for (index, wanted) in wanted(page, edits)? {
+        if wanted.removed {
+            remove::remove(&mut rewrite, index)?;
+        }
+    }
+    write(editor, source, &rewrite.finish()?)
 }
 
-/// The replacements `edits` make in the page's own content.
-fn plan(_page: &PageObjects, edits: &[Edit]) -> Result<Vec<Replacement>, EditError> {
-    match edits.first() {
-        None => Ok(Vec::new()),
-        Some(edit) => match *edit {},
+/// What an edit list asks of one object.
+#[derive(Clone, Debug, Default)]
+struct Wanted {
+    removed: bool,
+}
+
+/// What `edits` ask of each object of the page's own content, by its place.
+fn wanted(page: &PageObjects, edits: &[Edit]) -> Result<BTreeMap<usize, Wanted>, EditError> {
+    let mut wanted: BTreeMap<usize, Wanted> = BTreeMap::new();
+    for edit in edits {
+        let object = edit.object().clone();
+        if page.object(&object).is_none() {
+            return Err(EditError::NoSuchObject { object });
+        }
+        let &[index] = object.path() else {
+            return Err(EditError::InsideForm { object });
+        };
+        let asked = wanted.entry(index).or_default();
+        if asked.removed {
+            return Err(EditError::Removed { object });
+        }
+        match edit {
+            Edit::Remove { .. } => asked.removed = true,
+        }
     }
+    Ok(wanted)
+}
+
+/// One stream's content being rewritten: what stands in place of what in it.
+pub(super) struct Rewrite<'r> {
+    /// What it was read as, whose spans are of its bytes.
+    pub(super) read: &'r StreamObjects,
+    /// What puts a text object's matrices back, before the operator there that
+    /// reads one.
+    places: BTreeMap<usize, Matrix>,
+    /// The spans replaced, each with the object it is of.
+    replaced: Vec<(usize, Replacement)>,
+}
+
+impl<'r> Rewrite<'r> {
+    fn new(read: &'r StreamObjects) -> Rewrite<'r> {
+        Rewrite {
+            read,
+            places: BTreeMap::new(),
+            replaced: Vec::new(),
+        }
+    }
+
+    /// What the object at `index` here is called.
+    pub(super) fn id(&self, index: usize) -> ObjectId {
+        ObjectId::from(index)
+    }
+
+    /// Puts `with` in place of `span`, which is of the object at `index`.
+    pub(super) fn replace(&mut self, index: usize, span: Range<usize>, with: Vec<u8>) {
+        self.replaced.push((index, Replacement { span, with }));
+    }
+
+    pub(super) fn no_such_object(&self, index: usize) -> EditError {
+        let object = self.id(index);
+        EditError::NoSuchObject { object }
+    }
+
+    pub(super) fn entangled(&self, index: usize) -> EditError {
+        let object = self.id(index);
+        EditError::Entangled { object }
+    }
+
+    /// Where the operators after `run` in its text object first show from the
+    /// pen and first move from the line matrix. A run in no text object that
+    /// was kept may be followed by either.
+    pub(super) fn reads_after(&self, run: &TextRun) -> TextReads {
+        let text = run.inside.and_then(|inside| self.read.texts.get(inside));
+        match text.filter(|text| !text.cut) {
+            Some(text) => text.reads_after(run.span.end),
+            None => TextReads {
+                pen: Some(run.span.end),
+                line: Some(run.span.end),
+            },
+        }
+    }
+
+    /// Has the text object go on from `place` after `at`, its matrices no
+    /// longer what the operators there left them: the text matrix is put back
+    /// where the next operator shows from it, and the line matrix where the
+    /// next moves from it (9.4.2), each by a `Tm`, which sets both. What
+    /// nothing reads is not put back.
+    pub(super) fn put_back(&mut self, reads: TextReads, place: &TextPlace) {
+        if let Some(at) = reads.pen {
+            self.places.insert(at, place.text);
+        }
+        if let Some(at) = reads.line {
+            self.places.insert(at, place.line);
+        }
+    }
+
+    /// Every replacement, in the order of the stream: at one place what puts the
+    /// matrices back first, then what stands for the operator that reads them.
+    ///
+    /// # Errors
+    ///
+    /// Where two objects' replacements are of one operator, which content that
+    /// draws one inside another's path could ask.
+    fn finish(self) -> Result<Vec<Replacement>, EditError> {
+        let mut list: Vec<(usize, Replacement)> = self
+            .places
+            .iter()
+            .map(|(at, matrix)| {
+                let mut with = vec![b'\n'];
+                write_matrix(&mut with, matrix, b"Tm");
+                let span = *at..*at;
+                (usize::MAX, Replacement { span, with })
+            })
+            .collect();
+        list.extend(self.replaced.iter().cloned());
+        crate::sort::by_key(&mut list, |(_, r)| (r.span.start, r.span.end));
+        let mut end = 0;
+        for (index, replacement) in &list {
+            if replacement.span.start < end {
+                return Err(self.entangled(*index));
+            }
+            end = replacement.span.end;
+        }
+        Ok(list
+            .into_iter()
+            .map(|(_, replacement)| replacement)
+            .collect())
+    }
+}
+
+/// `matrix` as an operator's six operands.
+pub(super) fn write_matrix(out: &mut Vec<u8>, matrix: &Matrix, operator: &[u8]) {
+    let Matrix { a, b, c, d, e, f } = *matrix;
+    write_operation(out, &[a, b, c, d, e, f].map(Token::Number), operator);
 }
 
 /// Refuses a page the editor no longer has, or whose content is not what was
@@ -262,7 +397,9 @@ fn stream_dict(editor: &DocumentEditor, stream: ObjRef) -> Dict {
 fn refused(error: SpliceError) -> EditError {
     match error {
         SpliceError::TooLarge { bytes } => EditError::TooLarge { bytes },
-        _ => EditError::Entangled,
+        // The spans are of these bytes and apart, or this is not the reading
+        // they were planned over.
+        _ => EditError::Stale,
     }
 }
 
