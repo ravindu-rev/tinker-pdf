@@ -999,7 +999,9 @@ names without embedding are the text's characters in UTF-16, whose widths `/W`
 states. Content that shows text before it selects a font of its own shows it in
 whatever font is current where it is drawn, so then every embedded font keeps
 every glyph its codes reach, and every such CJK font measures that text's
-characters.
+characters. All of it is kept by the font and not by its resource name: a name
+given to another font stands for that one on the pages begun after, and each
+of the two is cut to, and read as, what its own pages draw.
 
 The 9.6.4 six-letter tag is prefixed to `/BaseFont`. A face that is not cut
 down is embedded whole — larger and correct (ruling 2) — and

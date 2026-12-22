@@ -670,12 +670,15 @@ impl DocumentBuilder {
         if !font.give_codes(glyphs, part_one && truetype) {
             return None;
         }
-        if let Some((resource, _)) = &font.registered {
-            return Some(resource.clone());
-        }
-        let resource = self.text_font_name();
-        let font_ref = self.allocate();
-        self.resources.fonts.push((resource.clone(), font_ref));
+        let (resource, font_ref) = match font.registered.clone() {
+            Some((resource, font_ref)) => (self.name_of_font(&resource, font_ref, None), font_ref),
+            None => {
+                let resource = self.text_font_name();
+                let font_ref = self.allocate();
+                self.name_font(&resource, font_ref, None);
+                (resource, font_ref)
+            }
+        };
         self.simple_fonts.get_mut(at)?.registered = Some((resource.clone(), font_ref));
         Some(resource)
     }
@@ -687,12 +690,16 @@ impl DocumentBuilder {
             .is_some_and(|profile| profile.part == ArchivalPart::One)
     }
 
-    /// The simple font registered as `resource`.
+    /// The simple font text is set in that `resource` stands for.
     pub(super) fn simple_font(&self, resource: &[u8]) -> Option<&SimpleFont> {
+        if self.simple_fonts.is_empty() {
+            return None;
+        }
+        let number = self.resources.font(resource)?;
         self.simple_fonts.iter().find(|font| {
             font.registered
                 .as_ref()
-                .is_some_and(|(name, _)| name == resource)
+                .is_some_and(|(_, font_ref)| font_ref.num == number)
         })
     }
 

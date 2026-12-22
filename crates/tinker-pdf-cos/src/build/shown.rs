@@ -1,6 +1,6 @@
 //! What the text-showing operators of content a caller wrote show (9.3.1,
-//! 9.4.3): the codes each font resource is asked to draw, so that an embedded
-//! program keeps every glyph that content draws.
+//! 9.4.3): the codes each font is asked to draw, so that an embedded program
+//! keeps every glyph that content draws.
 //!
 //! The builder records what its own text calls place as it writes them. The
 //! operators a caller writes itself — [`super::PageBuilder::raw`], a form's,
@@ -15,6 +15,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
+use super::FontNumber;
 use crate::lexer::{Lexer, TokenKind};
 use crate::operators::inline_image_end;
 use crate::warn::WarningSink;
@@ -38,15 +39,15 @@ pub(super) enum Read<'a> {
 /// The font text is shown in at a point of a stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Current {
-    /// None selected.
+    /// None selected, or a name that stands for none.
     Unset,
     /// The font the stream is drawn in.
     Inherited,
-    /// The font resource a `Tf` named, by its place in the names read.
+    /// The font a `Tf` named, by its place among those read.
     Font(usize),
 }
 
-/// How a font resource's strings are read as codes.
+/// How a font's strings are read as codes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Strings {
     /// A byte is a code (9.4.3): a simple font's.
@@ -78,26 +79,31 @@ impl Strings {
 /// What a stream's text-showing operators showed.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(super) struct Shown {
-    /// What each font resource was asked to draw, as its strings are read
+    /// What each font was asked to draw, as its strings are read
     /// ([`Strings`]).
-    pub(super) codes: BTreeMap<Vec<u8>, BTreeSet<u32>>,
+    pub(super) codes: BTreeMap<FontNumber, BTreeSet<u32>>,
     /// Where text was shown in the font the stream is drawn in, the
     /// characters it is in a font of UTF-16 codes.
     pub(super) inherited: Option<BTreeSet<u32>>,
 }
 
-/// Reads `content` as [`Read`] says, `strings` answering how each font
-/// resource's strings are read.
-pub(super) fn shown(content: &[u8], read: Read<'_>, strings: impl Fn(&[u8]) -> Strings) -> Shown {
+/// Reads `content` as [`Read`] says, `named` answering which font each
+/// resource name stands for there and how its strings are read: none for a name
+/// that stands for no font, in which nothing is recorded.
+pub(super) fn shown(
+    content: &[u8],
+    read: Read<'_>,
+    named: impl Fn(&[u8]) -> Option<(FontNumber, Strings)>,
+) -> Shown {
     let (spans, mut current) = match read {
         Read::Page(spans) => (Some(spans), Current::Unset),
         Read::Whole => (None, Current::Inherited),
     };
-    // Each font named once, with how its strings are read and the codes shown
-    // in it, so a saved state is a number rather than a name; and each name's
-    // number.
-    let mut fonts: Vec<(Vec<u8>, Strings, BTreeSet<u32>)> = Vec::new();
-    let mut numbers: BTreeMap<Vec<u8>, usize> = BTreeMap::new();
+    // Each font named, once, with how its strings are read and the codes shown
+    // in it; and where each name's font is, so a saved state is a number
+    // rather than a name.
+    let mut fonts: Vec<(FontNumber, Strings, BTreeSet<u32>)> = Vec::new();
+    let mut places: BTreeMap<Vec<u8>, Current> = BTreeMap::new();
     let mut inherited: Option<BTreeSet<u32>> = None;
     let mut saved: Vec<Current> = Vec::new();
     // The operands since the last operator that an operator here reads: the
@@ -120,17 +126,17 @@ pub(super) fn shown(content: &[u8], read: Read<'_>, strings: impl Fn(&[u8]) -> S
                 let operator = content.get(start..end).unwrap_or_default();
                 match operator {
                     b"Tf" => {
-                        if let Some(font) = name.take() {
-                            let at = match numbers.get(&font) {
-                                Some(&at) => at,
-                                None => {
-                                    let read = strings(&font);
-                                    numbers.insert(font.clone(), fonts.len());
-                                    fonts.push((font, read, BTreeSet::new()));
+                        if let Some(name) = name.take() {
+                            current = *places.entry(name).or_insert_with_key(|name| {
+                                let Some((font, strings)) = named(name) else {
+                                    return Current::Unset;
+                                };
+                                let held = fonts.iter().position(|(held, ..)| *held == font);
+                                Current::Font(held.unwrap_or_else(|| {
+                                    fonts.push((font, strings, BTreeSet::new()));
                                     fonts.len() - 1
-                                }
-                            };
-                            current = Current::Font(at);
+                                }))
+                            });
                         }
                     }
                     b"q" => saved.push(current),
@@ -200,26 +206,31 @@ pub(super) fn shown(content: &[u8], read: Read<'_>, strings: impl Fn(&[u8]) -> S
 mod tests {
     use super::*;
 
-    /// How the fonts of these tests read their strings: `C0` in codes of two
-    /// bytes, `U0` in UTF-16, and any other a byte a code.
-    fn strings(font: &[u8]) -> Strings {
-        match font {
-            b"C0" => Strings::Pairs,
-            b"U0" => Strings::Utf16,
-            _ => Strings::Bytes,
+    /// The fonts of these tests: `F0`, which is `Same` too, and `F1`, a byte a
+    /// code; `C0`, whose codes are two bytes; and `U0`, whose strings are
+    /// UTF-16.
+    fn named(name: &[u8]) -> Option<(FontNumber, Strings)> {
+        match name {
+            b"F0" | b"Same" => Some((10, Strings::Bytes)),
+            b"F1" => Some((11, Strings::Bytes)),
+            b"C0" => Some((20, Strings::Pairs)),
+            b"U0" => Some((30, Strings::Utf16)),
+            _ => None,
         }
     }
 
     /// `content` read whole.
     fn whole(content: &[u8]) -> Shown {
-        shown(content, Read::Whole, strings)
+        shown(content, Read::Whole, named)
     }
 
-    fn codes(pairs: &[(&[u8], &[u32])]) -> BTreeMap<Vec<u8>, BTreeSet<u32>> {
-        pairs
-            .iter()
-            .map(|(font, codes)| (font.to_vec(), codes.iter().copied().collect()))
-            .collect()
+    fn codes(pairs: &[(&[u8], &[u32])]) -> BTreeMap<FontNumber, BTreeSet<u32>> {
+        let mut found: BTreeMap<FontNumber, BTreeSet<u32>> = BTreeMap::new();
+        for (name, codes) in pairs {
+            let (font, _) = named(name).expect("one of these tests' fonts");
+            found.entry(font).or_default().extend(*codes);
+        }
+        found
     }
 
     /// **Each text-showing operator shows its strings in the font `Tf` left
@@ -250,7 +261,7 @@ mod tests {
     fn the_font_is_saved_and_restored_with_the_graphics_state() {
         let found = whole(
             b"/F0 12 Tf q /F1 12 Tf (a) Tj Q (b) Tj Q (c) Tj \
-              q q /F2 1 Tf Q (d) Tj Q",
+              q q /C0 1 Tf Q (d) Tj Q",
         );
         assert_eq!(
             found.codes,
@@ -269,7 +280,7 @@ mod tests {
         assert_eq!(found.inherited, Some([0x4EBA, 0x41].into()));
         assert!(found.codes.is_empty());
         let all = 0..content.len();
-        let page = shown(content, Read::Page(std::slice::from_ref(&all)), strings);
+        let page = shown(content, Read::Page(std::slice::from_ref(&all)), named);
         assert_eq!(page, Shown::default(), "a page's first font is none");
         // A `Q` past everything saved leaves the font as it is.
         assert!(whole(b"q /F0 1 Tf Q Q (x) Tj").inherited.is_some());
@@ -301,11 +312,7 @@ mod tests {
         let mut content = builder.to_vec();
         content.extend_from_slice(raw);
         let raw_span = builder.len()..content.len();
-        let found = shown(
-            &content,
-            Read::Page(std::slice::from_ref(&raw_span)),
-            strings,
-        );
+        let found = shown(&content, Read::Page(std::slice::from_ref(&raw_span)), named);
         assert_eq!(found.codes, codes(&[(b"F0", &[66])]));
         assert_eq!(found.inherited, None);
     }
@@ -319,5 +326,14 @@ mod tests {
         // `Tf` with no name operand selects nothing new.
         let found = whole(b"/F0 12 Tf 12 Tf (z) Tj");
         assert_eq!(found.codes, codes(&[(b"F0", &[122])]));
+    }
+
+    /// **A font is one font by whatever name it is selected**, and a name that
+    /// stands for none selects none, not the font before it.
+    #[test]
+    fn a_font_is_the_one_its_name_stands_for() {
+        let found = whole(b"/F0 12 Tf (a) Tj /Same 12 Tf (b) Tj /None 12 Tf (c) Tj");
+        assert_eq!(found.codes, codes(&[(b"F0", &[97, 98])]));
+        assert_eq!(found.inherited, None);
     }
 }

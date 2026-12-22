@@ -438,7 +438,9 @@ one source that share them, and a page placed under two names is one form
 **A resource name may be any bytes.** Every operator that names one — `Tf`,
 `Do`, `gs`, `sh`, `cs`/`CS` and the pattern `scn`/`SCN` — writes it through
 the same 7.3.5 escaper the dictionary keys go through, so a delimiter, white
-space, `#` or a byte outside `!`..`~` is a `#xx` escape on both sides.
+space, `#` or a byte outside `!`..`~` is a `#xx` escape on both sides. A font
+registered under a name another font has takes it over for the pages begun
+after; what each page draws stays with the font its name stood for there.
 
 **Barcodes.** `tinker_pdf::barcode` encodes a caller's data and draws the
 symbol as vector paths ([design/barcodes.md](../design/barcodes.md)).

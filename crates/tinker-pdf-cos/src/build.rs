@@ -1453,6 +1453,14 @@ struct ColourFont {
     texts: BTreeMap<u16, String>,
 }
 
+impl ColourFont {
+    /// The face by the number of its first font, which its resource name
+    /// stands for.
+    fn number(&self) -> FontNumber {
+        self.parts.first().map_or(0, |part| part.font_ref.num)
+    }
+}
+
 /// One glyph's procedure, as the face holds it until `finish` writes the
 /// glyphs its runs drew.
 struct ColourProcedure {
@@ -1612,6 +1620,21 @@ impl ResourceSet {
         }
     }
 }
+
+impl ResourceSet {
+    /// The font `resource` stands for: the last it was given, which is the
+    /// one [`ResourceSet::dict`] writes.
+    fn font(&self, resource: &[u8]) -> Option<FontNumber> {
+        let mut named = self.fonts.iter().rev();
+        let (_, font) = named.find(|(name, _)| name == resource)?;
+        Some(font.num)
+    }
+}
+
+/// A font of the document, by the number of its object. What is drawn in a
+/// font is kept by this and not by the resource name it was drawn under,
+/// which a caller may give to another font for the pages after.
+type FontNumber = u32;
 
 /// Whether a resource name is already registered in a list.
 fn holds(entries: &[(Vec<u8>, ObjRef)], resource: &[u8]) -> bool {
@@ -1872,6 +1895,8 @@ struct CidFont {
     resource: Vec<u8>,
     base_font: Vec<u8>,
     program: Arc<[u8]>,
+    /// The code each of its glyphs is drawn by.
+    codes: Codes,
     file_ref: ObjRef,
     descriptor_ref: ObjRef,
     descendant_ref: ObjRef,
@@ -2297,8 +2322,9 @@ fn written_width(width: f64, text: bool) -> f64 {
 /// glyph needs is the CID the charset gives it — a different number, which is
 /// what `cids` holds.
 ///
-/// Computed once, when the font is registered, and copied into every page:
-/// [`PageBuilder::glyphs`] has no handle on the program and needs none.
+/// Computed once, when the font is registered, and copied into every page
+/// ([`Composite`]): [`PageBuilder::glyphs`] has no handle on the program and
+/// needs none.
 #[derive(Clone, Debug, Default)]
 struct Codes {
     /// Glyph index to CID, for a CID-keyed CFF; `None` for the identity.
@@ -2325,6 +2351,14 @@ impl Codes {
             .map(|glyph| format!("{:04X}", self.code(glyph)))
             .collect()
     }
+}
+
+/// A composite font as a page draws in it: which one its name stands for, and
+/// the code each of its glyphs is drawn by.
+#[derive(Clone, Debug)]
+struct Composite {
+    font: FontNumber,
+    codes: Codes,
 }
 
 /// Why a font program was embedded whole rather than cut down.
@@ -2659,13 +2693,14 @@ pub struct PageBuilder {
     /// Which font resources are composite, so [`PageBuilder::glyphs`] can tell
     /// a font whose codes are two bytes from one whose codes are one — and
     /// which code each glyph of one is drawn by.
-    composite: BTreeMap<Vec<u8>, Codes>,
-    /// Characters drawn with each font resource, for subsetting.
+    composite: BTreeMap<Vec<u8>, Composite>,
+    /// Characters drawn with each font resource, for subsetting: a name of the
+    /// page's, which stands for one font on it.
     used: BTreeMap<Vec<u8>, BTreeSet<char>>,
-    /// Glyphs drawn with each composite font resource, and the text each
-    /// stands for. `/W` comes from the first and `/ToUnicode` from the second,
-    /// and they are two independent statements about one glyph.
-    drawn: BTreeMap<Vec<u8>, BTreeMap<u16, String>>,
+    /// Glyphs drawn with each composite font, and the text each stands for.
+    /// `/W` comes from the first and `/ToUnicode` from the second, and they
+    /// are two independent statements about one glyph.
+    drawn: BTreeMap<FontNumber, BTreeMap<u16, String>>,
     /// Where in `content` the operators [`PageBuilder::raw`] appended lie, in
     /// order: what they show is read from there as the page is pushed, since
     /// nothing else records it.
@@ -4433,12 +4468,12 @@ impl PageBuilder {
                     self.content.extend_from_slice(b") Tj");
                 }
                 PieceText::Glyphs(glyphs) => {
-                    let hex = self
-                        .composite
-                        .get(piece.font)
-                        .map(|codes| codes.hex(glyphs.iter().map(|glyph| glyph.id)))
-                        .unwrap_or_default();
-                    let mapping = self.drawn.entry(piece.font.to_vec()).or_default();
+                    // Each piece kept above names a composite font.
+                    let Some(composite) = self.composite.get(piece.font) else {
+                        continue;
+                    };
+                    let hex = composite.codes.hex(glyphs.iter().map(|glyph| glyph.id));
+                    let mapping = self.drawn.entry(composite.font).or_default();
                     for glyph in glyphs {
                         let text = mapping.entry(glyph.id).or_default();
                         if text.is_empty() && !glyph.text.is_empty() {
@@ -4761,10 +4796,10 @@ impl PageBuilder {
     /// — which would draw the wrong glyphs at the wrong widths and look like a
     /// font problem rather than an encoding one.
     pub fn glyphs(&mut self, font: &[u8], size: f64, x: f64, y: f64, glyphs: &[Glyph<'_>]) -> bool {
-        let Some(codes) = self.composite.get(font) else {
+        let Some(composite) = self.composite.get(font) else {
             return false;
         };
-        let hex = codes.hex(glyphs.iter().map(|glyph| glyph.id));
+        let hex = composite.codes.hex(glyphs.iter().map(|glyph| glyph.id));
 
         // Recorded so `finish` can write `/W` from the font's own `hmtx` for
         // the glyphs the document drew, and a `/ToUnicode` from the text they
@@ -4772,7 +4807,7 @@ impl PageBuilder {
         // `/ToUnicode` is a function from code to text, so a glyph drawn twice
         // with two meanings has to resolve to one, and taking the first keeps
         // the answer the same however many times the document is written.
-        let mapping = self.drawn.entry(font.to_vec()).or_default();
+        let mapping = self.drawn.entry(composite.font).or_default();
         for glyph in glyphs {
             let text = mapping.entry(glyph.id).or_default();
             if text.is_empty() && !glyph.text.is_empty() {
@@ -5781,7 +5816,7 @@ pub struct DocumentBuilder {
     placed: Vec<placed::Placed>,
     /// Which font resources are composite, and the code each one's glyphs are
     /// drawn by.
-    composite: BTreeMap<Vec<u8>, Codes>,
+    composite: BTreeMap<Vec<u8>, Composite>,
     /// Fonts whose programs are embedded, written at `finish` once the
     /// characters they are asked to draw are known.
     embedded: Vec<Embedded>,
@@ -5797,17 +5832,17 @@ pub struct DocumentBuilder {
     /// Glyphs drawn by [`DocumentBuilder::glyph_run`], into a content stream
     /// this builder does not own. Merged with every page's own record at
     /// `finish`; see that method for why the record is the document's.
-    drawn: BTreeMap<Vec<u8>, BTreeMap<u16, String>>,
+    drawn: BTreeMap<FontNumber, BTreeMap<u16, String>>,
     /// The glyphs of each composite or colour font a run decided stand for no
     /// text ([`DocumentBuilder::decide_glyph_text`]): `/ToUnicode` maps none
     /// of them, whatever a later drawing gives one.
-    silent: BTreeMap<Vec<u8>, BTreeSet<u16>>,
+    silent: BTreeMap<FontNumber, BTreeSet<u16>>,
     /// The codes the operators a caller wrote itself showed in each font
-    /// resource ([`shown`]): every page's [`PageBuilder::raw`] content, read
-    /// as the page is pushed; every form's and tiling pattern's content, read
-    /// as it is added; and the procedure of every colour glyph a run drew,
-    /// read at `finish`. Joined there to what the builder's own calls drew.
-    shown: BTreeMap<Vec<u8>, BTreeSet<u32>>,
+    /// ([`shown`]): every page's [`PageBuilder::raw`] content, read as the
+    /// page is pushed; every form's and tiling pattern's content, read as it
+    /// is added; and the procedure of every colour glyph a run drew, read at
+    /// `finish`. Joined there to what the builder's own calls drew.
+    shown: BTreeMap<FontNumber, BTreeSet<u32>>,
     /// Where such content showed text before selecting a font of its own,
     /// the characters that text is in UTF-16: a form, pattern or glyph
     /// procedure is drawn in whatever font is current where it is drawn,
@@ -6376,8 +6411,38 @@ impl DocumentBuilder {
             );
         }
         self.objects.insert(r.num, Object::Dict(dict));
-        self.resources.fonts.push((resource.to_vec(), r));
+        self.name_font(resource, r, None);
         true
+    }
+
+    /// Has `resource` stand for `font` from here on, whatever font it stood
+    /// for: for a composite font, with the code each of its glyphs is drawn by.
+    fn name_font(&mut self, resource: &[u8], font: ObjRef, composite: Option<Codes>) {
+        match composite {
+            Some(codes) => {
+                let held = Composite {
+                    font: font.num,
+                    codes,
+                };
+                self.composite.insert(resource.to_vec(), held);
+            }
+            None => {
+                self.composite.remove(resource);
+            }
+        }
+        self.resources.fonts.push((resource.to_vec(), font));
+    }
+
+    /// A name that stands for `font`, which was registered as `resource`: that
+    /// one, while it does, and otherwise one of the builder's own choice, given
+    /// now ([`DocumentBuilder::text_font_name`]).
+    fn name_of_font(&mut self, resource: &[u8], font: ObjRef, composite: Option<Codes>) -> Vec<u8> {
+        if self.resources.font(resource) == Some(font.num) {
+            return resource.to_vec();
+        }
+        let name = self.text_font_name();
+        self.name_font(&name, font, composite);
+        name
     }
 
     /// Registers one of the standard 14 under an `/Encoding` the caller wrote
@@ -6467,7 +6532,7 @@ impl DocumentBuilder {
         );
 
         self.objects.insert(r.num, Object::Dict(dict));
-        self.resources.fonts.push((resource.to_vec(), r));
+        self.name_font(resource, r, None);
         true
     }
 
@@ -6558,7 +6623,7 @@ impl DocumentBuilder {
             descriptor_ref,
             font_ref,
         });
-        self.resources.fonts.push((resource.to_vec(), font_ref));
+        self.name_font(resource, font_ref, None);
         true
     }
 
@@ -6649,13 +6714,21 @@ impl DocumentBuilder {
     /// for one whose outlines are only in `CFF2`, which no document embeds: a
     /// caller hands an instance of it instead.
     pub fn text_font(&mut self, base_font: &[u8], program: &Arc<[u8]>) -> Option<Vec<u8>> {
-        if let Some(font) = self
+        let held = self
             .cid_fonts
             .iter()
-            .find(|font| Arc::ptr_eq(&font.program, program))
-            .or_else(|| self.cid_fonts.iter().find(|font| font.program == *program))
-        {
-            return Some(font.resource.clone());
+            .position(|font| Arc::ptr_eq(&font.program, program))
+            .or_else(|| {
+                self.cid_fonts
+                    .iter()
+                    .position(|font| font.program == *program)
+            });
+        if let Some(at) = held {
+            let font = self.cid_fonts.get(at)?;
+            let (resource, codes) = (font.resource.clone(), font.codes.clone());
+            let resource = self.name_of_font(&resource, font.font_ref, Some(codes));
+            self.cid_fonts.get_mut(at)?.resource.clone_from(&resource);
+            return Some(resource);
         }
         let resource = self.text_font_name();
         self.register_cid_font(&resource, base_font, Arc::clone(program), true)
@@ -6731,6 +6804,7 @@ impl DocumentBuilder {
             resource: resource.to_vec(),
             base_font: base_font.to_vec(),
             program,
+            codes: codes.clone(),
             file_ref,
             descriptor_ref,
             descendant_ref,
@@ -6738,8 +6812,7 @@ impl DocumentBuilder {
             to_unicode_ref,
             text,
         });
-        self.resources.fonts.push((resource.to_vec(), font_ref));
-        self.composite.insert(resource.to_vec(), codes);
+        self.name_font(resource, font_ref, Some(codes));
         true
     }
 
@@ -6775,34 +6848,37 @@ impl DocumentBuilder {
             simple.code_of(&glyph)?;
             return simple.text_of(&glyph).map(str::to_owned);
         }
-        let decided = if self.composite.contains_key(font) {
-            self.drawn.get(font).and_then(|glyphs| glyphs.get(&id))
-        } else {
-            self.colour_fonts
-                .iter()
-                .find(|face| face.resource == font)?
-                .texts
-                .get(&id)
+        // Where the font's texts are kept: with a colour face, and otherwise
+        // with what the document's runs drew.
+        let (number, colour) = match self.composite.get(font) {
+            Some(composite) => (composite.font, None),
+            None => {
+                let at = self.colour_font(font)?;
+                (self.colour_fonts.get(at)?.number(), Some(at))
+            }
+        };
+        let decided = match colour {
+            None => self.drawn.get(&number).and_then(|glyphs| glyphs.get(&id)),
+            Some(at) => self.colour_fonts.get(at).and_then(|f| f.texts.get(&id)),
         };
         if let Some(decided) = decided.filter(|decided| !decided.is_empty()) {
             return Some(decided.clone());
         }
         if self
             .silent
-            .get(font)
+            .get(&number)
             .is_some_and(|silent| silent.contains(&id))
         {
             return Some(String::new());
         }
         if text.is_empty() {
-            self.silent.entry(font.to_vec()).or_default().insert(id);
-        } else if self.composite.contains_key(font) {
-            self.drawn
-                .entry(font.to_vec())
-                .or_default()
-                .insert(id, text.to_owned());
-        } else if let Some(face) = self.colour_fonts.iter_mut().find(|f| f.resource == font) {
+            self.silent.entry(number).or_default().insert(id);
+        } else if let Some(at) = colour {
+            let face = self.colour_fonts.get_mut(at)?;
             face.texts.insert(id, text.to_owned());
+        } else {
+            let glyphs = self.drawn.entry(number).or_default();
+            glyphs.insert(id, text.to_owned());
         }
         Some(text.to_owned())
     }
@@ -6847,10 +6923,10 @@ impl DocumentBuilder {
                 })
                 .collect();
         }
-        let codes = self.composite.get(font)?;
-        let (program, text) = self.composite_program(font);
+        let Composite { font: held, codes } = self.composite.get(font)?;
+        let (program, text) = self.composite_program(*held);
         let kind = program.as_deref().and_then(FontProgram::parse);
-        let drawn = self.drawn.get(font);
+        let drawn = self.drawn.get(held);
         Some(
             glyphs
                 .iter()
@@ -6869,12 +6945,12 @@ impl DocumentBuilder {
         )
     }
 
-    /// The program registered as the composite font `font`, and whether the
-    /// font is one text is set in ([`DocumentBuilder::text_font`]).
-    fn composite_program(&self, font: &[u8]) -> (Option<Arc<[u8]>>, bool) {
+    /// The composite font `font`'s program, and whether the font is one text
+    /// is set in ([`DocumentBuilder::text_font`]).
+    fn composite_program(&self, font: FontNumber) -> (Option<Arc<[u8]>>, bool) {
         self.cid_fonts
             .iter()
-            .find(|held| held.resource == font)
+            .find(|held| held.font_ref.num == font)
             .map_or((None, false), |held| {
                 (Some(Arc::clone(&held.program)), held.text)
             })
@@ -7018,10 +7094,10 @@ impl DocumentBuilder {
             write(&codes, out);
             return true;
         }
-        let Some(codes) = self.composite.get(font).cloned() else {
+        let Some(Composite { font: held, codes }) = self.composite.get(font).cloned() else {
             return false;
         };
-        let (program, text) = self.composite_program(font);
+        let (program, text) = self.composite_program(held);
         if text && !correctable() {
             return false;
         }
@@ -7036,8 +7112,8 @@ impl DocumentBuilder {
         // The first non-empty text a glyph is drawn with stands, but for a
         // glyph a run decided stands for none
         // ([`DocumentBuilder::decide_glyph_text`]).
-        let silent = self.silent.get(font);
-        let mapping = self.drawn.entry(font.to_vec()).or_default();
+        let silent = self.silent.get(&held);
+        let mapping = self.drawn.entry(held).or_default();
         for placed in glyphs {
             let text = mapping.entry(placed.glyph.id).or_default();
             if text.is_empty()
@@ -7159,8 +7235,19 @@ impl DocumentBuilder {
             codes: BTreeMap::new(),
             texts: BTreeMap::new(),
         });
-        self.resources.fonts.push((resource.to_vec(), font_ref));
+        self.name_font(resource, font_ref, None);
         true
+    }
+
+    /// Where the colour face `font` stands for is held.
+    fn colour_font(&self, font: &[u8]) -> Option<usize> {
+        if self.colour_fonts.is_empty() {
+            return None;
+        }
+        let number = self.resources.font(font)?;
+        self.colour_fonts
+            .iter()
+            .position(|face| face.number() == number)
     }
 
     /// Adds one glyph's procedure to the colour face registered under `font`.
@@ -7182,7 +7269,8 @@ impl DocumentBuilder {
     /// when the content is not empty and its box encloses no area.
     pub fn add_colour_glyph(&mut self, font: &[u8], glyph: &ColourGlyph<'_>) -> bool {
         let resources = self.resources.dict(&self.names);
-        let Some(face) = self.colour_fonts.iter_mut().find(|f| f.resource == font) else {
+        let at = self.colour_font(font);
+        let Some(face) = at.and_then(|at| self.colour_fonts.get_mut(at)) else {
             return false;
         };
         if face.glyphs.contains_key(&glyph.id) || !glyph.advance.is_finite() {
@@ -7214,9 +7302,9 @@ impl DocumentBuilder {
     /// glyph `id`.
     #[must_use]
     pub fn has_colour_glyph(&self, font: &[u8], id: u16) -> bool {
-        self.colour_fonts
-            .iter()
-            .any(|face| face.resource == font && face.glyphs.contains_key(&id))
+        self.colour_font(font)
+            .and_then(|at| self.colour_fonts.get(at))
+            .is_some_and(|face| face.glyphs.contains_key(&id))
     }
 
     /// Writes one run of a colour face's glyphs into a content stream the
@@ -7270,7 +7358,7 @@ impl DocumentBuilder {
         glyphs: &[PlacedGlyph<'_>],
         stated: &[StatedGlyphs<'_>],
     ) -> bool {
-        let Some(at) = self.colour_fonts.iter().position(|f| f.resource == font) else {
+        let Some(at) = self.colour_font(font) else {
             return false;
         };
         if glyphs.is_empty() || !size.is_finite() || size <= 0.0 || !all_finite(&matrix) {
@@ -7303,7 +7391,7 @@ impl DocumentBuilder {
                 let place = self.colour_fonts[at].parts.len();
                 let resource = self.spilled_font_name(font, place);
                 let font_ref = self.allocate();
-                self.resources.fonts.push((resource.clone(), font_ref));
+                self.name_font(&resource, font_ref, None);
                 self.colour_fonts[at].parts.push(ColourPart {
                     resource,
                     font_ref,
@@ -7331,7 +7419,7 @@ impl DocumentBuilder {
             }
         }
 
-        let silent = self.silent.get(font);
+        let silent = self.silent.get(&self.colour_fonts[at].number());
         let face = &mut self.colour_fonts[at];
         for placed in glyphs {
             let text = face.texts.entry(placed.glyph.id).or_default();
@@ -8394,8 +8482,8 @@ impl DocumentBuilder {
     /// every code, and every CJK font its characters.
     fn join_shown(
         &mut self,
-        used: &mut BTreeMap<Vec<u8>, BTreeSet<char>>,
-        drawn: &mut BTreeMap<Vec<u8>, BTreeMap<u16, String>>,
+        used: &mut BTreeMap<FontNumber, BTreeSet<char>>,
+        drawn: &mut BTreeMap<FontNumber, BTreeMap<u16, String>>,
     ) {
         let shown = std::mem::take(&mut self.shown);
         let inherited = self.shown_inherited.take();
@@ -8404,11 +8492,11 @@ impl DocumentBuilder {
         let win_ansi =
             |code: u8| tinker_pdf_font::base_char(tinker_pdf_font::BaseEncoding::WinAnsi, code);
         for font in &self.embedded {
-            let codes = shown.get(&font.resource);
+            let codes = shown.get(&font.font_ref.num);
             if codes.is_none() && !every {
                 continue;
             }
-            let characters = used.entry(font.resource.clone()).or_default();
+            let characters = used.entry(font.font_ref.num).or_default();
             if every {
                 characters.extend((0..=u8::MAX).filter_map(win_ansi));
             } else if let Some(codes) = codes {
@@ -8417,7 +8505,7 @@ impl DocumentBuilder {
             }
         }
         for font in &self.cid_fonts {
-            let codes = shown.get(&font.resource);
+            let codes = shown.get(&font.font_ref.num);
             if codes.is_none() && !every {
                 continue;
             }
@@ -8425,7 +8513,7 @@ impl DocumentBuilder {
                 continue;
             };
             let count = u16::try_from(kind.glyph_count()).unwrap_or(u16::MAX);
-            let glyphs = drawn.entry(font.resource.clone()).or_default();
+            let glyphs = drawn.entry(font.font_ref.num).or_default();
             if every {
                 for glyph in 0..count {
                     glyphs.entry(glyph).or_default();
@@ -8444,12 +8532,12 @@ impl DocumentBuilder {
 
     /// Writes the font dictionaries, cutting each program down to the
     /// characters the pages drew with it.
-    fn write_embedded_fonts(&mut self, used: &BTreeMap<Vec<u8>, BTreeSet<char>>) {
+    fn write_embedded_fonts(&mut self, used: &BTreeMap<FontNumber, BTreeSet<char>>) {
         let embedded = std::mem::take(&mut self.embedded);
         let empty = BTreeSet::new();
 
         for font in embedded {
-            let characters = used.get(&font.resource).unwrap_or(&empty);
+            let characters = used.get(&font.font_ref.num).unwrap_or(&empty);
             let text: String = characters.iter().copied().collect();
 
             // A subset that cannot be built is not a reason to fail the
@@ -8683,7 +8771,7 @@ impl DocumentBuilder {
 
     /// Writes the composite font dictionaries (9.7.6, 9.7.4).
     ///
-    /// `drawn` is every glyph every page drew with each composite resource,
+    /// `drawn` is every glyph every page drew with each composite font,
     /// and the text it stood for. Three independent things come out of it and
     /// they are written from three different places: the **subset** from the
     /// glyph ids, `/W` from the *original* program's `hmtx` for those ids, and
@@ -8691,12 +8779,12 @@ impl DocumentBuilder {
     ///
     /// A simple font text was set in over the same program draws from the same
     /// stream, so the subset keeps its glyphs too.
-    fn write_cid_fonts(&mut self, drawn: &BTreeMap<Vec<u8>, BTreeMap<u16, String>>) {
+    fn write_cid_fonts(&mut self, drawn: &BTreeMap<FontNumber, BTreeMap<u16, String>>) {
         let fonts = std::mem::take(&mut self.cid_fonts);
         let empty = BTreeMap::new();
 
         for font in fonts {
-            let mapping = drawn.get(&font.resource).unwrap_or(&empty);
+            let mapping = drawn.get(&font.font_ref.num).unwrap_or(&empty);
 
             // 9.7.4.2: glyph 0 is `.notdef` and a font without it is a font a
             // reader cannot fall back through.
@@ -9621,24 +9709,32 @@ impl DocumentBuilder {
         self.carried_refused = refused;
         // What `raw` drew, which no call recorded: the content is whole now.
         if !page.raw_spans.is_empty() {
-            let found = shown::shown(&page.content, shown::Read::Page(&page.raw_spans), |font| {
-                self.strings_of(&page.composite, font)
-            });
+            let read = shown::Read::Page(&page.raw_spans);
+            let found = self.shown_in(&page.content, read, |name| page.resources.font(name));
             self.note_shown(found);
         }
         self.pages.push(page);
     }
 
-    /// How the strings shown in `font`, a font resource, are read where
-    /// `composite` are the composite ones.
-    fn strings_of(&self, composite: &BTreeMap<Vec<u8>, Codes>, font: &[u8]) -> shown::Strings {
-        if self.cjk(font).is_some() {
-            shown::Strings::Utf16
-        } else if composite.contains_key(font) {
-            shown::Strings::Pairs
-        } else {
-            shown::Strings::Bytes
-        }
+    /// What `content` shows, which a caller wrote, `named` answering which font
+    /// each resource name stands for there.
+    fn shown_in(
+        &self,
+        content: &[u8],
+        read: shown::Read<'_>,
+        named: impl Fn(&[u8]) -> Option<FontNumber>,
+    ) -> shown::Shown {
+        shown::shown(content, read, |name| {
+            let font = named(name)?;
+            let strings = if self.cjk_fonts.iter().any(|held| held.is(font)) {
+                shown::Strings::Utf16
+            } else if self.cid_fonts.iter().any(|held| held.font_ref.num == font) {
+                shown::Strings::Pairs
+            } else {
+                shown::Strings::Bytes
+            };
+            Some((font, strings))
+        })
     }
 
     /// Joins what [`shown::shown`] read in content a caller wrote to the
@@ -9658,8 +9754,8 @@ impl DocumentBuilder {
     /// whole, shows, read in the fonts registered so far — the ones its
     /// `/Resources` can name.
     fn note_shown_whole(&mut self, content: &[u8]) {
-        let found = shown::shown(content, shown::Read::Whole, |font| {
-            self.strings_of(&self.composite, font)
+        let found = self.shown_in(content, shown::Read::Whole, |name| {
+            self.resources.font(name)
         });
         self.note_shown(found);
     }
@@ -10180,26 +10276,30 @@ impl DocumentBuilder {
                 .filter(|(_, (index, _))| (*index as usize) < page_refs.len()),
         );
 
-        // Every character every page drew, per font resource. Gathered before
+        // Every character every page drew, per font. Gathered before
         // anything is written because the embedded programs are subset to it.
-        let mut used: BTreeMap<Vec<u8>, BTreeSet<char>> = BTreeMap::new();
+        let mut used: BTreeMap<FontNumber, BTreeSet<char>> = BTreeMap::new();
         // The runs written into streams this builder does not own go in first,
         // so that first-non-empty-wins is decided by the order the caller drew
         // them in and not by whether a run happened to reach a `PageBuilder`.
-        let mut drawn: BTreeMap<Vec<u8>, BTreeMap<u16, String>> = std::mem::take(&mut self.drawn);
+        let mut drawn: BTreeMap<FontNumber, BTreeMap<u16, String>> =
+            std::mem::take(&mut self.drawn);
         for page in &pages {
             for (resource, characters) in &page.used {
-                used.entry(resource.clone())
-                    .or_default()
-                    .extend(characters.iter().copied());
+                // A page draws nothing in a font it does not name.
+                if let Some(font) = page.resources.font(resource) {
+                    used.entry(font)
+                        .or_default()
+                        .extend(characters.iter().copied());
+                }
             }
             // The first non-empty text a glyph is drawn with stands, across
             // the document as well as within a page — `/ToUnicode` is one
             // function from code to text and a glyph drawn twice with two
             // meanings has to resolve to one of them.
-            for (resource, glyphs) in &page.drawn {
-                let silent = self.silent.get(resource);
-                let into = drawn.entry(resource.clone()).or_default();
+            for (font, glyphs) in &page.drawn {
+                let silent = self.silent.get(font);
+                let into = drawn.entry(*font).or_default();
                 for (id, text) in glyphs {
                     let slot = into.entry(*id).or_default();
                     if slot.is_empty()
@@ -10219,8 +10319,13 @@ impl DocumentBuilder {
             .iter()
             .flat_map(|face| face.codes.keys().filter_map(|id| face.glyphs.get(id)))
             .map(|procedure| {
-                shown::shown(&procedure.content, shown::Read::Whole, |font| {
-                    self.strings_of(&self.composite, font)
+                // In the fonts there were when the glyph was added, which its
+                // `/Resources` name.
+                let fonts = procedure.resources.get(self.names.intern(b"Font"));
+                let fonts = fonts.and_then(Object::as_dict);
+                self.shown_in(&procedure.content, shown::Read::Whole, |name| {
+                    let font = fonts?.get_ref(self.names.intern(name))?;
+                    Some(font.num)
                 })
             })
             .collect();
@@ -14630,6 +14735,33 @@ mod graphics_tests {
         let none: Arc<[u8]> = b"not a font".to_vec().into();
         assert_eq!(builder.text_font(b"None", &none), None);
         assert_eq!(builder.resources.fonts.len(), fonts);
+    }
+
+    /// **A name given again is the last font's**: glyphs are measured by the
+    /// font their name stands for, and a program whose font's name another has
+    /// taken since is found all the same, under a name of its own.
+    #[test]
+    fn a_font_is_found_by_its_name_only_while_it_has_it() {
+        let mut builder = DocumentBuilder::new();
+        let program: Arc<[u8]> = metric_font(1000, true).into();
+        assert!(builder.add_cid_font(b"Mine", b"Metric", &program));
+        assert_eq!(
+            builder.text_font(b"Metric", &program).as_deref(),
+            Some(&b"Mine"[..])
+        );
+        assert!(builder.add_cid_font(b"Mine", b"Metric", &metric_font(500, true)));
+        let glyphs = [Glyph { id: 2, text: "A" }];
+        let readings = builder.glyph_readings(b"Mine", &glyphs).expect("a font");
+        assert_eq!(readings[0].width, 1600.0, "800 of 500 units an em");
+        for _ in 0..2 {
+            assert_eq!(
+                builder.text_font(b"Metric", &program).as_deref(),
+                Some(&b"Text.0"[..])
+            );
+        }
+        let readings = builder.glyph_readings(b"Text.0", &glyphs).expect("a font");
+        assert_eq!(readings[0].width, 800.0);
+        assert_eq!(builder.cid_fonts.len(), 2, "no program is embedded again");
     }
 
     /// **Symbol and ZapfDingbats keep the encodings they are built with**: a

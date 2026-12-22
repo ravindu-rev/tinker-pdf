@@ -742,15 +742,25 @@ fn length1_describes_the_subset_and_not_the_original() {
     );
 }
 
+/// The font page `at` names `resource`.
+fn font_on(doc: &CosDocument, at: usize, resource: &[u8]) -> Dict {
+    let collected = pages::collect(doc);
+    let resources = collected[at].resources.as_ref().expect("resources");
+    let fonts = doc.resolve_key(resources, doc.intern(b"Font"));
+    let font = doc.resolve_key(fonts.as_dict().expect("a font table"), doc.intern(resource));
+    font.as_dict().cloned().expect("the font")
+}
+
 /// The program embedded for the font the first page names `resource`, and the
 /// font dictionary its descriptor hangs off: the descendant, for a composite
 /// font.
 fn program_of(doc: &CosDocument, resource: &[u8]) -> (Vec<u8>, Dict) {
-    let collected = pages::collect(doc);
-    let resources = collected[0].resources.as_ref().expect("resources");
-    let fonts = doc.resolve_key(resources, doc.intern(b"Font"));
-    let font = doc.resolve_key(fonts.as_dict().expect("a font table"), doc.intern(resource));
-    let mut font = font.as_dict().cloned().expect("the font");
+    program_on(doc, 0, resource)
+}
+
+/// [`program_of`] for page `at`.
+fn program_on(doc: &CosDocument, at: usize, resource: &[u8]) -> (Vec<u8>, Dict) {
+    let mut font = font_on(doc, at, resource);
     let descendants = doc.resolve_key(&font, doc.intern(b"DescendantFonts"));
     if let Some(first) = descendants.as_array().and_then(<[Object]>::first) {
         font = doc
@@ -884,6 +894,66 @@ fn a_composite_face_drawn_through_raw_keeps_and_measures_its_glyphs() {
         widths(&doc, &descendant),
         [0.0, 500.0, 3.0, 503.0, 5.0, 505.0]
     );
+}
+
+/// **A font name given again stands for the last font it was given**, for the
+/// strings `raw` shows as for a reader: a byte is a code where a simple font has
+/// taken a composite one's name, and two are where it is the other way round.
+#[test]
+fn a_font_name_given_again_stands_for_the_last_font() {
+    let program = subsettable_font(64);
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_cid_font(b"F0", b"Boxy", &program));
+    assert!(builder.add_embedded_font(b"F0", b"Boxy", &program));
+    assert!(builder.add_embedded_font(b"F1", b"Boxy", &program));
+    assert!(builder.add_cid_font(b"F1", b"Boxy", &program));
+    builder.add_page(200.0, 100.0, |page| {
+        page.raw(b"BT /F0 12 Tf 10 50 Td (AC) Tj /F1 12 Tf <00030005> Tj ET");
+    });
+    let doc = CosDocument::open(built(
+        "a font name given again stands for the last font",
+        builder,
+    ))
+    .expect("it opens");
+    assert_eq!(
+        drawn_letters(&program_of(&doc, b"F0").0, "ABCDEFGHIYZ"),
+        "AC"
+    );
+    let (embedded, descendant) = program_of(&doc, b"F1");
+    for (glyph, kept) in [(3, true), (4, false), (5, true)] {
+        assert_eq!(draws(&embedded, glyph), kept, "glyph {glyph}");
+    }
+    assert_eq!(widths(&doc, &descendant), [3.0, 503.0, 5.0, 505.0]);
+}
+
+/// **A name given to another font for the pages after shares nothing with the
+/// first**: each program keeps what its own pages draw, however they draw it,
+/// and a glyph reads as what it was drawn for in its own font.
+#[test]
+fn a_name_given_to_another_font_shares_nothing_with_the_first() {
+    let program = subsettable_font(64);
+    let mut builder = DocumentBuilder::new();
+    let pages = [("A", &b"(B) Tj"[..], "one"), ("C", b"(D) Tj", "two")];
+    for (letter, raw, text) in pages {
+        assert!(builder.add_embedded_font(b"F0", b"Boxy", &program));
+        assert!(builder.add_cid_font(b"C0", b"Boxy", &program));
+        builder.add_page(200.0, 100.0, |page| {
+            page.text(b"F0", 12.0, 10.0, 50.0, letter);
+            page.raw(&[b"BT /F0 12 Tf ", raw, b" ET"].concat());
+            assert!(page.glyphs(b"C0", 12.0, 10.0, 20.0, &[Glyph { id: 3, text }]));
+        });
+    }
+    let doc = CosDocument::open(built(
+        "a name given to another font shares nothing with the first",
+        builder,
+    ))
+    .expect("it opens");
+    for (at, (kept, reads)) in [("AB", "one"), ("CD", "two")].into_iter().enumerate() {
+        let (embedded, _) = program_on(&doc, at, b"F0");
+        assert_eq!(drawn_letters(&embedded, "ABCDEZ"), kept, "page {at}");
+        let font = tinker_pdf_cos::font::read(&doc, &font_on(&doc, at, b"C0"));
+        assert_eq!(font.decode(&[0, 3])[0].text, reads, "page {at}");
+    }
 }
 
 /// **A form's, a tiling pattern's and a drawn colour glyph's content keep what

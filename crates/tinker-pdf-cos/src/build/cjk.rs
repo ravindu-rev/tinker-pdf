@@ -21,8 +21,8 @@ use tinker_pdf_font::cmap::{collection_character, CMap, CodespaceRange};
 
 use super::text::{unicode_sections, Code};
 use super::{
-    to_unicode_stream, Dict, DocumentBuilder, Figures, Glyph, Name, ObjRef, Object, PdfString,
-    PlacedGlyph, StreamData, SERIF, SYMBOLIC,
+    to_unicode_stream, Dict, DocumentBuilder, Figures, FontNumber, Glyph, Name, ObjRef, Object,
+    PdfString, PlacedGlyph, StreamData, SERIF, SYMBOLIC,
 };
 use crate::font::CharacterCollection;
 
@@ -362,6 +362,13 @@ pub(super) struct RegisteredCjk {
     drawn: BTreeMap<u32, char>,
 }
 
+impl RegisteredCjk {
+    /// Whether `font` is this one.
+    pub(super) fn is(&self, font: FontNumber) -> bool {
+        self.font_ref.num == font
+    }
+}
+
 impl DocumentBuilder {
     /// The composite font `font` names, registered the first time it is asked
     /// for, and its resource name: unembedded, under the predefined CMap of
@@ -377,15 +384,20 @@ impl DocumentBuilder {
     /// `None`, registering nothing, under an [`super::ArchivalProfile`]: ISO
     /// 19005 has every font embedded. [`DocumentBuilder::refusals`] says so.
     pub fn cjk_font(&mut self, font: &CjkFont) -> Option<Vec<u8>> {
-        if let Some(held) = self.cjk_fonts.iter().find(|held| held.font == *font) {
-            return Some(held.resource.clone());
+        let held = self.cjk_fonts.iter().position(|held| held.font == *font);
+        if let Some(at) = held {
+            let held = self.cjk_fonts.get(at)?;
+            let resource = held.resource.clone();
+            let resource = self.name_of_font(&resource, held.font_ref, None);
+            self.cjk_fonts.get_mut(at)?.resource.clone_from(&resource);
+            return Some(resource);
         }
         let resource = self.text_font_name();
         if self.refuses_unembedded_font(&resource) {
             return None;
         }
         let font_ref = self.allocate();
-        self.resources.fonts.push((resource.clone(), font_ref));
+        self.name_font(&resource, font_ref, None);
         self.cjk_fonts.push(RegisteredCjk {
             font: font.clone(),
             resource: resource.clone(),
@@ -395,21 +407,25 @@ impl DocumentBuilder {
         Some(resource)
     }
 
-    /// The CJK font registered as `resource`.
+    /// Where the CJK font `resource` stands for is held.
+    fn cjk_at(&self, resource: &[u8]) -> Option<usize> {
+        if self.cjk_fonts.is_empty() {
+            return None;
+        }
+        let font = self.resources.font(resource)?;
+        self.cjk_fonts.iter().position(|held| held.is(font))
+    }
+
+    /// The CJK font `resource` stands for.
     pub(super) fn cjk(&self, resource: &[u8]) -> Option<&CjkFont> {
-        self.cjk_fonts
-            .iter()
-            .find(|held| held.resource == resource)
-            .map(|held| &held.font)
+        let held = self.cjk_fonts.get(self.cjk_at(resource)?)?;
+        Some(&held.font)
     }
 
     /// Records what a run in `resource` draws, where that is a CJK font.
     pub(super) fn record_cjk(&mut self, resource: &[u8], glyphs: &[PlacedGlyph<'_>]) {
-        let Some(held) = self
-            .cjk_fonts
-            .iter_mut()
-            .find(|held| held.resource == resource)
-        else {
+        let at = self.cjk_at(resource);
+        let Some(held) = at.and_then(|at| self.cjk_fonts.get_mut(at)) else {
             return;
         };
         for placed in glyphs {
@@ -420,15 +436,15 @@ impl DocumentBuilder {
     }
 
     /// Records what operators a caller wrote itself show in the CJK fonts:
-    /// each font resource's characters, and those shown in whatever font the
-    /// content is drawn in, which may be any of these.
+    /// each font's characters, and those shown in whatever font the content is
+    /// drawn in, which may be any of these.
     pub(super) fn join_shown_cjk(
         &mut self,
-        shown: &BTreeMap<Vec<u8>, BTreeSet<u32>>,
+        shown: &BTreeMap<FontNumber, BTreeSet<u32>>,
         inherited: &BTreeSet<u32>,
     ) {
         for held in &mut self.cjk_fonts {
-            let own = shown.get(&held.resource).into_iter().flatten();
+            let own = shown.get(&held.font_ref.num).into_iter().flatten();
             let characters = own.chain(inherited).copied().filter_map(char::from_u32);
             held.drawn.extend(characters.map(|c| (utf16_code(c), c)));
         }
