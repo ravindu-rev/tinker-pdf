@@ -248,7 +248,7 @@ AN-06.4, AN-06.5, AN-07.1, AN-07.2, AN-07.3, AN-07.4, AN-09.2, AN-09.3.
 SU-12.31, SU-12.32, SU-12.33, SU-12.34, SU-12.4, SU-12.11, SU-12.35,
 SU-12.36, SU-12.37, SU-12.38, SU-12.39, SU-12.40, SU-12.22, SU-12.41,
 SU-12.42, SU-12.43, SU-12.44, SU-12.10, SU-12.45, SU-12.46, SU-12.47,
-SU-12.48, SU-12.50, SU-12.70, SU-12.54, SU-12.74.
+SU-12.48, SU-12.50, SU-12.70, SU-12.54, SU-12.74, SU-12.56.
 
 **The end phase.** First the full test and gate run on every target, each
 failure traced to the step that wrote it and each moved pin decided by
@@ -257,7 +257,8 @@ correctness (ruling 24). Then the long proofs, several lanes at once:
 MS-18.2, K-06.2, K-02.5, MS-13.2, MS-13.3, MS-13.4, MS-13.5b, K-04.12,
 RC-20.16, FT-01.7, FT-01.12, FT-11.10, FT-14.9, FT-30.7, FT-30.9,
 FT-31.2, FT-31.3, ED-04.5, ED-25.5, ED-38.4, ED-44.7, AN-01.2, K-04.11b,
-MS-22.2b, MS-25.2b, MS-27.2b, K-05.3b, RC-01.9b, ED-01.7b, ED-01.17b.
+MS-22.2b, MS-25.2b, MS-27.2b, K-05.3b, RC-01.9b, ED-01.7b, ED-01.17b,
+ED-51.1b.
 
 Then the timing runs, on the named machine with nothing else running:
 
