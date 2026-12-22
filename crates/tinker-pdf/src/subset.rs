@@ -671,13 +671,15 @@ pub(crate) const MAX_DRAWN_CODES: usize = 1 << 16;
 pub(crate) struct Usage {
     /// The glyphs shown through each font object.
     glyphs: BTreeMap<ObjRef, BTreeSet<u16>>,
-    /// Whether the walk records [`Usage::codes`] and
-    /// [`Usage::direct_shown`], which only the embedding pass reads: a walk
-    /// for the font pass alone does no bookkeeping it does not use.
+    /// Whether the walk records [`Usage::codes`], [`Usage::direct_shown`]
+    /// and [`Usage::direct_unstated`], which the font pass does not read: a
+    /// walk for it alone does no bookkeeping it does not use.
     wants_codes: bool,
     /// The codes shown through each font object, embedded or not: what the
     /// save door's embedding pass reads a font with no program by
-    /// (`crate::embed`). At most [`MAX_DRAWN_CODES`] a font.
+    /// (`crate::embed`), and what is looked up by its outline of a document
+    /// whose fonts do not say what their glyphs are
+    /// (`crate::outline_matches`). At most [`MAX_DRAWN_CODES`] a font.
     pub(crate) codes: BTreeMap<ObjRef, BTreeSet<u32>>,
     /// The font objects shown more than [`MAX_DRAWN_CODES`] distinct codes,
     /// whose [`Usage::codes`] is therefore not all of them.
@@ -687,6 +689,11 @@ pub(crate) struct Usage {
     /// first dictionary met under that name. They have no object, so neither
     /// pass can address them; the embedding pass names each it leaves.
     pub(crate) direct_shown: BTreeMap<Vec<u8>, Dict>,
+    /// The `/BaseFont`s of those that embed the program their glyphs are
+    /// drawn from and showed a code the document states no text for
+    /// ([`PageResources::shows_unstated`]): what no correction of the text
+    /// can be written to.
+    pub(crate) direct_unstated: BTreeSet<Vec<u8>>,
     /// Every font object a walked resource dictionary named.
     seen: BTreeSet<ObjRef>,
     /// Fonts this pass will not bound, and why.
@@ -754,6 +761,7 @@ impl Usage {
         for (base_font, dict) in page.direct_shown {
             self.direct_shown.entry(base_font).or_insert(dict);
         }
+        self.direct_unstated.extend(page.direct_unstated);
         self.seen.extend(page.seen);
         for (font, reason) in page.unbounded {
             self.refuse(font, reason);
@@ -811,8 +819,9 @@ impl Usage {
 ///
 /// `codes` asks the walk to record the codes shown through each font, and the
 /// fonts written into a resource dictionary it shows through, as well
-/// ([`Usage::codes`], [`Usage::direct_shown`]): what the embedding pass
-/// reads, and nothing the font pass does.
+/// ([`Usage::codes`], [`Usage::direct_shown`], [`Usage::direct_unstated`]):
+/// what the embedding pass and the matching of a document's glyphs by their
+/// outlines read, and nothing the font pass does.
 pub(crate) fn collect(
     doc: &Arc<CosDocument>,
     op: &Operation,
@@ -1457,6 +1466,9 @@ fn show(usage: &mut Usage, doc: &CosDocument, scope: &PageResources, font_id: u6
                 .and_then(|n| doc.name_bytes(n))
                 .map(|b| b.to_vec())
                 .unwrap_or_default();
+            if scope.shows_unstated(font_id, code) {
+                usage.direct_unstated.insert(base_font.clone());
+            }
             usage.direct_shown.entry(base_font).or_insert(dict);
         }
         return;

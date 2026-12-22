@@ -127,6 +127,7 @@ pub use edit::{
     annot, AddFieldError, DocumentEditor, EditCheckpoint, FillError, FillRejection, NewField,
     NewFieldKind, RadioButton, SkippedWidget, WidgetDefect,
 };
+pub use edit::{ToUnicodeAdded, ToUnicodeError};
 // Document operations on the editor: page labels, embedded files and
 // metadata, each read back by the readers in `outline`.
 pub use edit::{

@@ -15,7 +15,7 @@
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
 
-use tinker_pdf_font::cmap::CMap;
+use tinker_pdf_font::cmap::{CMap, CodespaceRange};
 use tinker_pdf_font::{
     base_char, base_glyph_name, glyph_name_to_char, mac_os_roman_char, BaseEncoding,
     BuiltInEncoding, Standard14,
@@ -267,9 +267,9 @@ impl Font {
     /// byte at a time.
     #[must_use]
     pub fn decode(&self, bytes: &[u8]) -> Vec<DecodedCode> {
-        let raw: Vec<(u32, u8)> = match (&self.encoding_cmap, self.kind) {
-            (Some(cmap), FontKind::Type0) => cmap.decode_codes(bytes),
-            _ => bytes.iter().map(|&b| (u32::from(b), 1u8)).collect(),
+        let raw: Vec<(u32, u8)> = match self.coding() {
+            Some(cmap) => cmap.decode_codes(bytes),
+            None => bytes.iter().map(|&b| (u32::from(b), 1u8)).collect(),
         };
 
         raw.into_iter()
@@ -285,6 +285,36 @@ impl Font {
                 }
             })
             .collect()
+    }
+
+    /// The CMap that splits the font's strings into codes, a composite
+    /// font's encoding; `None` where each byte is a code, in a simple font
+    /// and in a composite one whose encoding did not read.
+    fn coding(&self) -> Option<&CMap> {
+        self.encoding_cmap
+            .as_ref()
+            .filter(|_| self.kind == FontKind::Type0)
+    }
+
+    /// The codespace ranges the font's codes lie in, which 9.10.3 has its
+    /// `/ToUnicode` declare: those of its encoding ([`CMap::codespaces`]),
+    /// and every code of one byte where each byte is a code.
+    pub(crate) fn codespaces(&self) -> Vec<CodespaceRange> {
+        let byte = CodespaceRange {
+            bytes: 1,
+            low: 0,
+            high: 0xFF,
+        };
+        self.coding().map_or_else(|| vec![byte], CMap::codespaces)
+    }
+
+    /// How many bytes a string of the font's shows `code` with
+    /// ([`CMap::code_width`]); `None` for a code no string can show.
+    pub(crate) fn code_width(&self, code: u32) -> Option<u8> {
+        match self.coding() {
+            Some(cmap) => cmap.code_width(code),
+            None => (code <= 0xFF).then_some(1),
+        }
     }
 
     /// The CID a code selects, through the encoding CMap (9.7.4).

@@ -320,8 +320,7 @@ impl CMap {
         // No codespace at all: a simple font's `/Encoding` is one byte per
         // code, and an identity CMap that lost its ranges is still two.
         if self.codespaces.is_empty() {
-            let want = if self.identity { 2 } else { 1 };
-            let len = want.min(rest.len());
+            let len = usize::from(self.assumed_width()).min(rest.len());
             return (be(&rest[..len]), len as u8);
         }
 
@@ -662,20 +661,56 @@ impl CMap {
             .find_map(|code| Some((code, self.code_width(code)?)))
     }
 
+    /// How many bytes every code has of a CMap that declares no codespace,
+    /// the assumption [`CMap::next_code`] makes with nothing to go on: two of
+    /// an identity CMap's, one of any other's.
+    fn assumed_width(&self) -> u8 {
+        if self.identity {
+            2
+        } else {
+            1
+        }
+    }
+
+    /// The codespace ranges this CMap's codes lie in (9.7.6.2): those it
+    /// declares and those it inherited, each once, the shorter codes' first
+    /// and then ascending; and, where there are none, the one its strings are
+    /// split by all the same, every code of two bytes for an identity CMap
+    /// and every code of one for any other. What a CMap over the same codes
+    /// declares, a font's `/ToUnicode` for one (9.10.3).
+    #[must_use]
+    pub fn codespaces(&self) -> Vec<CodespaceRange> {
+        if self.codespaces.is_empty() {
+            let bytes = self.assumed_width();
+            let high = if bytes == 2 { 0xFFFF } else { 0xFF };
+            return vec![CodespaceRange {
+                bytes,
+                low: 0,
+                high,
+            }];
+        }
+        let mut ranges = self.codespaces.clone();
+        crate::sort::by_key(&mut ranges, |range| (range.bytes, range.low, range.high));
+        ranges.dedup();
+        ranges
+    }
+
     /// How many bytes a code occupies under this CMap's codespaces (9.7.6.2).
     ///
     /// The shortest declared width that admits the code, byte by byte, which
-    /// is the same test [`CMap::next_code`] applies when reading. A code no
-    /// codespace admits has no encoding here and answers `None` rather than a
-    /// plausible two.
+    /// is the same test [`CMap::decode_codes`] applies when reading. A code
+    /// no codespace admits has no encoding here and answers `None` rather
+    /// than a plausible two, as does one too great for the width assumed
+    /// where none is declared.
     ///
     /// This half is available in **every** build: the codespace tables are
     /// about ten kilobytes and always compiled in, and it is the code-to-CID
     /// megabyte that `cmap-predefined` gates.
-    fn code_width(&self, code: u32) -> Option<u8> {
+    #[must_use]
+    pub fn code_width(&self, code: u32) -> Option<u8> {
         if self.codespaces.is_empty() {
-            // The same assumption `next_code` makes with nothing to go on.
-            return Some(if self.identity { 2 } else { 1 });
+            let width = self.assumed_width();
+            return (code >> (u32::from(width) * 8) == 0).then_some(width);
         }
         for len in 1..=4u8 {
             // A code that does not fit in `len` bytes is not this width's,
@@ -1502,6 +1537,50 @@ mod tests {
             "a destination may be more than one character"
         );
         assert_eq!(cmap.to_unicode_string(0x43), None);
+    }
+
+    /// **A CMap says which codespaces its codes lie in and how wide each
+    /// is** (9.7.6.2), what a CMap over the same codes has to declare: its own
+    /// and its parent's ranges, each once; and, where neither declares one,
+    /// the range its strings are split by all the same.
+    #[test]
+    fn a_cmaps_codespaces_are_its_own_and_its_parents() {
+        let range = |bytes, low, high| CodespaceRange { bytes, low, high };
+        let mut child = parse(
+            b"2 begincodespacerange <8140> <9FFC> <00> <80> endcodespacerange\n\
+              1 begincidrange <8140> <8141> 7 endcidrange",
+        );
+        let parent =
+            parse(b"3 begincodespacerange <00> <80> <A0> <DF> <E040> <FCFC> endcodespacerange");
+        child.inherit_from(&parent);
+        assert_eq!(
+            child.codespaces(),
+            [
+                range(1, 0x00, 0x80),
+                range(1, 0xA0, 0xDF),
+                range(2, 0x8140, 0x9FFC),
+                range(2, 0xE040, 0xFCFC),
+            ]
+        );
+        for (code, width) in [
+            (0x41, Some(1)),
+            (0x8140, Some(2)),
+            // Its second byte is under the range's.
+            (0x8230, None),
+            (0x90, None),
+            (0x0001_0041, None),
+        ] {
+            assert_eq!(child.code_width(code), width, "{code:#X}");
+        }
+
+        let undeclared = parse(b"1 beginbfchar <41> <0041> endbfchar");
+        assert_eq!(undeclared.codespaces(), [range(1, 0, 0xFF)]);
+        assert_eq!(undeclared.code_width(0xFF), Some(1));
+        assert_eq!(undeclared.code_width(0x100), None);
+        let identity = CMap::predefined(b"Identity-H").expect("it is built in");
+        assert_eq!(identity.codespaces(), [range(2, 0, 0xFFFF)]);
+        assert_eq!(identity.code_width(0x41), Some(2));
+        assert_eq!(identity.code_width(0x0001_0000), None);
     }
 
     /// A code read backwards is checked forwards (review of lane 6C).

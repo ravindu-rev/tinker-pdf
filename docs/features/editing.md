@@ -350,6 +350,17 @@ box of no area, a decimal's precision that is no multiple of ten. So is a value
 that was itself read incompletely, since writing it would take away what the
 reader left out.
 
+**A font's text** (9.10.3). `add_to_unicode(font, texts)` has a font state the
+text of codes it states none of. The font is given a `/ToUnicode` CMap of its
+own, since another may name the one it had, in the codespace of its encoding;
+and the CMap holds what the font stated already, by its `/ToUnicode` and, for a
+simple font, by its encoding, since a reader that finds one need look no
+further (9.10.2). A code that has a text keeps it. `ToUnicodeAdded` says which
+codes the font states now and did not before, and which no string of it can
+show (9.7.6.2), and where no code is added nothing is written. The facade's
+`write_matched_to_unicode` calls it with what glyphs read as by their outlines
+([content-and-text.md](content-and-text.md)).
+
 **Annotations** (12.5). Reading and rendering of existing `/AP` appearance
 streams is the [renderer](rendering.md)'s job; the editor adds and removes.
 `add_uri_link` builds a link annotation that opens a URI (12.6.4.7) from
@@ -814,7 +825,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `import_page()`,
 `keep_pages()`, `append_content()`, `add_resource()`, `add_form()`,
 `import_page_as_form()`, `stamp()`, `page_box()`, `flatten_annotations()`,
-`add_annotation()`, `add_uri_link()`, `link_regions()`, `set_page_boundary()`, `set_trim_box()`, `set_art_box()`,
+`add_annotation()`, `add_uri_link()`, `link_regions()`, `add_to_unicode()`,
+`set_page_boundary()`, `set_trim_box()`, `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `attach_file()`, `set_outline()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,
@@ -823,9 +835,10 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `save(&WriteOptions) -> Vec<u8>`. The document operations' types are on the
 facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`,
 `EmbeddedFile`, `AttachError`, `MetadataSync`, `ViewerPreferences` and its
-enums, `PageBoundary`, `TreeWriteError`, and for sanitising `Sanitise`,
-`SanitiseReport`, `RemovedEntry`, `DeletedObject`, `EntryHolder`, `PathStep`
-and `Removal`. `redact::{Redaction, RedactionReport, RedactionWarning, apply}`
+enums, `PageBoundary`, `TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`,
+and for sanitising `Sanitise`, `SanitiseReport`, `RemovedEntry`,
+`DeletedObject`, `EntryHolder`, `PathStep` and `Removal`.
+`redact::{Redaction, RedactionReport, RedactionWarning, apply}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` returns `Option<RedactionReport>`, `None` for a page that does not
 exist; the report counts `operations`, `glyphs` and `images`, and carries
@@ -952,6 +965,7 @@ encrypted input decrypted; whether the save doors refuse is
 | Dropping every reference to a page `keep_pages` or `delete_page` removed | the page leaves the page tree and nothing else: an outline item, a named destination, a link, the structure tree or `/OpenAction` that names it still does, so a rewrite keeps the page and its content outside the tree, and `garbage_collect` keeps them too, because they are reached — page 6 of `outline-3level.pdf` kept alone still carries the four pages its outline names (`tools/tpdf/src/writing.rs`'s `a_page_the_outline_names_stays_in_a_piece_that_dropped_it`) | which references to null and which entries to drop — an outline item, a link annotation, a structure element — is a sweep over every object the editor has with a decision per kind, and none is made. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-34. A document cut down with `keep_pages` is not a redaction | 7.7.3, 12.3 |
 | Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
+| Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |
 | A second attachment under a name already filed | `AttachError::NameTaken`, nothing written | two entries under one key is a tree a reader resolves by whichever it reaches first | 7.9.6 |
 | A MIME type that cannot be a name, or a date 7.9.4 cannot spell | `AttachError::MimeType`, `AttachError::Date`; `set_creation_date` returns `None` | a `/Subtype` with a space in it is not a MIME type, and a year of five digits is not a PDF date | 7.9.4 |
 | A viewer preference page range from page 0 or backwards, or zero copies | `set_viewer_preferences` returns false (`ViewerPreferences::is_writable`) | Table 147 numbers pages from 1; which of two numbers the caller meant is theirs to say | 12.2 |
@@ -984,6 +998,10 @@ encrypted input decrypted; whether the save doors refuse is
   is clean under the strict validator.
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — delete, move, rotate,
   insert, import, keep, append; each saved in both modes.
+- `crates/tinker-pdf-cos/tests/editor_to_unicode.rs` — text added to a simple
+  font keeps its encoding's and its `/ToUnicode`'s, and to a composite one is
+  written in the widths of its codes; a code no string shows is named and left;
+  adding nothing writes nothing; and each refusal writes nothing.
 - `crates/tinker-pdf-cos/tests/form_transactions.rs` — `transaction`
   restores the first four fields (the fifth, the trailer entries, is
   `trailer_overlay.rs`'s).

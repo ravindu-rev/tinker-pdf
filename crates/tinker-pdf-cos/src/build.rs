@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::Arc;
 
 use tinker_pdf_filters::CcittParams;
+use tinker_pdf_font::cmap::CodespaceRange;
 use tinker_pdf_font::variation::Instance;
 
 use crate::dest::DestKind;
@@ -1596,12 +1597,13 @@ const MAX_DEVICE_N_COLORANTS: usize = 32;
 /// a `/Colorants` entry of are the others, `/None` aside.
 const PROCESS_COLORANTS: [&[u8]; 4] = [b"Cyan", b"Magenta", b"Yellow", b"Black"];
 
-/// The most `<code> <text>` pairs one `beginbfchar` section may hold.
+/// The most entries one section of a CMap may hold: the ranges of a
+/// `begincodespacerange`, the `<code> <text>` pairs of a `beginbfchar`.
 ///
 /// The CMap specification's own limit, and not a resource bound either: a
 /// longer section is a syntax error rather than an expense, so `/ToUnicode` is
 /// written in blocks of this size however many glyphs a document draws.
-const BFCHAR_PER_SECTION: usize = 100;
+const ENTRIES_PER_SECTION: usize = 100;
 
 impl Function {
     /// Whether this is a function a reader can evaluate, given how many inputs
@@ -2233,13 +2235,25 @@ fn to_unicode_cmap(mapping: &BTreeMap<u16, String>) -> Option<Vec<u8>> {
 /// [`to_unicode_cmap`] over codes of `bytes` bytes: two for a composite font
 /// under `/Identity-H`, one for a simple font's string, whose codespace
 /// `<00> <FF>` says so to a reader that only has this stream.
-fn to_unicode_cmap_in(mapping: &BTreeMap<u16, String>, bytes: usize) -> Option<Vec<u8>> {
-    let entries: Vec<(u16, Vec<u16>)> = mapping
+fn to_unicode_cmap_in(mapping: &BTreeMap<u16, String>, bytes: u8) -> Option<Vec<u8>> {
+    let every = CodespaceRange {
+        bytes,
+        low: 0,
+        high: if bytes == 1 { 0xFF } else { 0xFFFF },
+    };
+    let entries = mapping
         .iter()
-        .filter(|(_, text)| !text.is_empty())
-        .map(|(id, text)| (*id, text.encode_utf16().collect::<Vec<u16>>()))
-        .filter(|(_, units)| !units.is_empty())
-        .collect();
+        .map(|(id, text)| (u32::from(*id), bytes, text.as_str()));
+    to_unicode_cmap_over(&[every], entries)
+}
+
+/// [`to_unicode_cmap`] over the codes of any encoding, whose codespace ranges
+/// `codespaces` are: `entries` a code, the bytes it has and its text each.
+pub(crate) fn to_unicode_cmap_over<'t>(
+    codespaces: &[CodespaceRange],
+    entries: impl Iterator<Item = (u32, u8, &'t str)>,
+) -> Option<Vec<u8>> {
+    let entries: Vec<(u32, u8, &str)> = entries.filter(|(_, _, text)| !text.is_empty()).collect();
     if entries.is_empty() {
         return None;
     }
@@ -2250,20 +2264,23 @@ fn to_unicode_cmap_in(mapping: &BTreeMap<u16, String>, bytes: usize) -> Option<V
         b"/CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def\n",
     );
     out.extend_from_slice(b"/CMapName /Adobe-Identity-UCS def\n/CMapType 2 def\n");
-    // The codespace is the whole of the codes' space — `/Identity-H`'s two
-    // bytes for a composite font — which is what says how wide a code is to
-    // a reader that only has this stream.
-    if bytes == 1 {
-        out.extend_from_slice(b"1 begincodespacerange\n<00> <FF>\nendcodespacerange\n");
-    } else {
-        out.extend_from_slice(b"1 begincodespacerange\n<0000> <FFFF>\nendcodespacerange\n");
+    // The codespaces are the codes' own — the whole of `/Identity-H`'s two
+    // bytes for a composite font this writer makes — which is what says how
+    // wide a code is to a reader that only has this stream.
+    for chunk in codespaces.chunks(ENTRIES_PER_SECTION) {
+        out.extend_from_slice(format!("{} begincodespacerange\n", chunk.len()).as_bytes());
+        for &CodespaceRange { bytes, low, high } in chunk {
+            let digits = 2 * usize::from(bytes);
+            out.extend_from_slice(format!("<{low:0digits$X}> <{high:0digits$X}>\n").as_bytes());
+        }
+        out.extend_from_slice(b"endcodespacerange\n");
     }
-    let digits = 2 * bytes;
-    for chunk in entries.chunks(BFCHAR_PER_SECTION) {
+    for chunk in entries.chunks(ENTRIES_PER_SECTION) {
         out.extend_from_slice(format!("{} beginbfchar\n", chunk.len()).as_bytes());
-        for (id, units) in chunk {
-            out.extend_from_slice(format!("<{id:0digits$X}> <").as_bytes());
-            for unit in units {
+        for &(code, bytes, text) in chunk {
+            let digits = 2 * usize::from(bytes);
+            out.extend_from_slice(format!("<{code:0digits$X}> <").as_bytes());
+            for unit in text.encode_utf16() {
                 out.extend_from_slice(format!("{unit:04X}").as_bytes());
             }
             out.extend_from_slice(b">\n");
@@ -14393,6 +14410,38 @@ mod graphics_tests {
              endcmap\nCMapName currentdict /CMap defineresource pop\nend\nend\n"
         );
         assert_eq!(to_unicode_cmap_in(&BTreeMap::new(), 1), None);
+    }
+
+    /// A `/ToUnicode` over an encoding of codes of one byte and of two
+    /// declares both codespaces and writes each code in its own width, no
+    /// section of it longer than a CMap's may be.
+    #[test]
+    fn a_to_unicode_cmap_over_mixed_widths_writes_each_code_in_its_own() {
+        let range = |bytes, low, high| CodespaceRange { bytes, low, high };
+        let codespaces = [range(1, 0, 0x80), range(2, 0x8140, 0x9FFC)];
+        let entries = [(0x41, 1, "A"), (0x42, 1, ""), (0x8140, 2, "\u{1F600}")];
+        let cmap = to_unicode_cmap_over(&codespaces, entries.into_iter()).expect("a CMap");
+        let cmap = String::from_utf8(cmap).expect("text");
+        assert!(
+            cmap.contains(
+                "2 begincodespacerange\n<00> <80>\n<8140> <9FFC>\nendcodespacerange\n\
+                 2 beginbfchar\n<41> <0041>\n<8140> <D83DDE00>\nendbfchar\n"
+            ),
+            "{cmap}"
+        );
+
+        let ranges: Vec<_> = (0..101).map(|low| range(2, low, low)).collect();
+        let codes = (0..101).map(|code| (code, 2, "a"));
+        let cmap = to_unicode_cmap_over(&ranges, codes).expect("a CMap");
+        let cmap = String::from_utf8(cmap).expect("text");
+        for section in [
+            "\n100 begincodespacerange\n",
+            "\n1 begincodespacerange\n<0064> <0064>\n",
+            "\n100 beginbfchar\n",
+            "\n1 beginbfchar\n<0064> <0061>\n",
+        ] {
+            assert!(cmap.contains(section), "{section:?} in {cmap}");
+        }
     }
 
     /// `/ToUnicode` takes many glyphs to one character **and** one glyph to

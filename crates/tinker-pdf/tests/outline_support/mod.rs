@@ -21,6 +21,10 @@ use tinker_pdf_font::{Outline, Segment, Sfnt};
 pub const SANS: &[u8] =
     include_bytes!("../../../tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf");
 
+/// Text of glyphs whose numbers one byte holds: letters of each case,
+/// figures, marks, letters with accents, and spaces.
+pub const TEXT: &str = "Sphinx of black quartz, judge my vow: 0147 (D\u{E9}j\u{E0} VU?)";
+
 // ---- programs -------------------------------------------------------------
 
 /// The sfnt `face` with the tables `dropped` taken out and `added` put in.
@@ -168,6 +172,8 @@ pub struct Font {
     pub sections: String,
     /// The codes that do not move the pen. Every other is half an em wide.
     pub unmoving: Vec<u16>,
+    /// A composite font's collection, of Adobe's registry.
+    pub ordering: &'static str,
     /// Whether the dictionary is written into the resources itself, and is no
     /// object.
     pub direct: bool,
@@ -183,6 +189,7 @@ impl Font {
             to_unicode: Vec::new(),
             sections: String::new(),
             unmoving: Vec::new(),
+            ordering: "Identity",
             direct: false,
         }
     }
@@ -321,6 +328,52 @@ pub fn document_with(fonts: &[Font], pages: &[String], more: usize) -> Vec<u8> {
 }
 
 /// A stream object of `entries` and `data`.
+/// A document of one page whose fonts say nothing of their codes.
+pub struct Unsaid {
+    pub bytes: Vec<u8>,
+    /// What each line of the page says, down the page, and the codes that
+    /// show it, each line in a font of its own.
+    pub lines: Vec<(String, Vec<u16>)>,
+}
+
+impl Unsaid {
+    /// What the page says.
+    pub fn text(&self) -> String {
+        let lines = self.lines.iter();
+        lines.map(|(text, _)| format!("{text}\n")).collect()
+    }
+}
+
+/// A page with a line for each way a code reaches its glyph: the dashes, the
+/// quotation marks and the letters of other alphabets of the first are glyphs
+/// past the number one byte holds.
+pub fn unsaid() -> Unsaid {
+    let lines = [
+        (
+            format!("{TEXT} \u{2013} \u{201C}\u{416}\u{3A9}\u{201D}"),
+            Reaching::Mapped,
+        ),
+        (
+            "Read by the number of its glyph".to_owned(),
+            Reaching::Glyphs,
+        ),
+        (TEXT.to_owned(), Reaching::Named),
+        ("6SKLQ[ is Sphinx".to_owned(), Reaching::Symbolic),
+    ];
+    let mut fonts = Vec::new();
+    let lines = lines.map(|(text, reaching)| {
+        let (font, codes) = sans(&text, reaching);
+        fonts.push(font);
+        (text, codes)
+    });
+    let codes = lines.iter().map(|(_, codes)| codes.as_slice());
+    let shown: Vec<(usize, &[u16])> = codes.enumerate().collect();
+    Unsaid {
+        bytes: document(&fonts, &[page(&fonts, &shown)]),
+        lines: lines.to_vec(),
+    }
+}
+
 fn stream(entries: &str, data: &[u8]) -> Vec<u8> {
     let mut out = format!("<< /Length {} {entries}>>\nstream\n", data.len()).into_bytes();
     out.extend_from_slice(data);
@@ -399,8 +452,9 @@ fn font_objects(font: &Font, objects: &mut Vec<Vec<u8>>) -> String {
         .collect();
     let descendant = add(format!(
         "<< /Type /Font /Subtype {descendant} /BaseFont /AAAAAA+Unsaid \
-         /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
-         /FontDescriptor {descriptor} 0 R /DW 500 /W [{unmoving}] >>"
+         /CIDSystemInfo << /Registry (Adobe) /Ordering ({}) /Supplement 0 >> \
+         /FontDescriptor {descriptor} 0 R /DW 500 /W [{unmoving}] >>",
+        font.ordering
     )
     .into_bytes());
     format!(

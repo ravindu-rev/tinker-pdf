@@ -641,6 +641,21 @@ either, and where no known glyph is the page's, the code reads as it does
 without the option. A page reads alike whatever was read before it, and the
 default reads no outline (`tests/outline_text.rs`).
 
+**A document's fonts corrected by their outlines**
+([design](../design/glyph-matching.md), *Writing the correction*).
+`Document::outline_matches` reads by its outline each code the whole document
+shows and states no text for, among the same known fonts, and hands back what
+each font's codes read as (`OutlineMatches`, `MatchedFont`), for a caller to
+look over and change. `write_matched_to_unicode(&mut editor, &matches)` then has
+the fonts of a `DocumentEditor` say it: each is given a `/ToUnicode` (9.10.3)
+that states the text of the codes that had none beside all the text the font
+stated before, so whatever reads the file the editor saves has the matched text
+with no match to make. It says of each font what was written
+(`CorrectionOutcome`), and nothing a page draws and no text the document states
+is lost for it: a code whose text would have this engine draw another glyph, and
+a font whose codes a published character collection gives their text, are left as
+they were and named.
+
 **The box options** (`TextOptions::boxes`, the design's options 6 and 7). A
 character's quad is its **em box** by default (`CharBoxes::EmBox`): the advance
 wide, 0.8 of an em above the baseline and 0.2 below. `CharBoxes::FontMetrics`
@@ -3038,6 +3053,8 @@ crate has an API of its own; see [architecture](../architecture.md).
 | A code with no `/ToUnicode` entry and no encoding that names it | `TextWarning::UnmappedCode { code }` | emitted by `Page::text()` once for each such code a page shows, at most 64, before its glyph is dropped: a glyph that decodes to no text is reported rather than invented, so a page with text this build could not decode is told from a page with less text; `TextOptions::unmapped` keeps it instead as a private-use character standing for its code or its glyph, reported all the same, and `TextOptions::match_outlines` reads it where a known font draws its glyph | 9.10.2, ruling 2 |
 | A glyph read by its outline that two known glyphs, standing for different text, each draw | `TextWarning::OutlineAmbiguous { code }` | under `TextOptions::match_outlines`, once for each code, at most 64: a wrong character is worse than none, so the glyph is read as neither, and its code as it is without the option | [design](../design/glyph-matching.md), ruling 10 |
 | A search for a glyph's outline past 2²⁷ steps, one a page's look-ups have spent before it, or one that finds nothing where a font was left out of the known ones | `MAX_MATCH_STEPS`, `TextWarning::OutlineSearchCapped { code }` | under `TextOptions::match_outlines`, once for each code, at most 64: outlines and fonts are a hostile file's to make many, and a glyph not found because the search stopped is told from one no known font draws | [design](../design/glyph-matching.md), ruling 2 |
+| A matched text not written into its font: a code whose text would have another glyph drawn, or that no string of the font can show; a composite font of a published character collection, or under a predefined CMap that is not an identity one; a font written into a resource dictionary itself; and one that does not read, or would state more than a `/ToUnicode` is written with | `CorrectionOutcome::Stated`'s `left_out`, `CorrectionOutcome::OfCollection`, `OutlineMatches::direct`, `CorrectionOutcome::NotRead` and `TooLarge` | under `write_matched_to_unicode`: a correction may change nothing a page draws and hide no text the document states, by the collection's own map among it, and a font that is no object has nothing to be written to | [design](../design/glyph-matching.md), 9.10.2, ruling 10 |
+| A document's glyphs past the steps sixty-four readings of a page take, or past 2¹⁹ codes kept | `OutlineMatches::whole`, `false` | under `Document::outline_matches`: what is read of a document is bounded as what is read of a page is, and a code left unread for it is told from one no known font draws | [design](../design/glyph-matching.md), ruling 2 |
 | Form XObject / Type 3 / soft-mask nesting past 16 levels | `MAX_FORM_DEPTH`, said to the device as `Device::depth_refused` | recursion is refused rather than allowed to overflow the stack, and told, so a page missing what was nested past the cap is told from one that drew nothing there | 8.10 |
 | A form, a soft mask's group or a Type 3 glyph procedure run again inside itself, directly or through the others | `Device::recursion_refused` | a cycle has no last run: refused at its first repeat, by the stream's identity, it draws once, where the depth cap ended it only after two or more runs to the sixteenth | 8.10 |
 | Nested runs past 4 MiB and 4 096 bytes for every byte of content reached, each run its stream's length and 256 bytes | `NESTED_WORK_FLOOR`, `NESTED_WORK_RATE`, `NESTED_RUN_COST`, said to the device as `Device::nested_budget_spent` | a tree of distinct forms or glyph procedures, each drawing the next many times, is no cycle and no group, and only a budget bounds it; scaled to what the file holds, it lets a page run its content four thousand times over, and a stream's first run always fits, so only further runs of content already drawn are passed over | 8.10, 9.6.5 |

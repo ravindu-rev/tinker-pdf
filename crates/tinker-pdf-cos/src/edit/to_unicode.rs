@@ -1,0 +1,172 @@
+//! What a font says its codes stand for (9.10.3), added to.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use super::DocumentEditor;
+use crate::build::to_unicode_cmap_over;
+use crate::font::{self, FontKind};
+use crate::name::Name;
+use crate::object::{Dict, ObjRef, Object};
+use crate::write::StreamData;
+
+/// The most codes a `/ToUnicode` written here maps: every code of two bytes,
+/// and as many as a font has glyphs.
+const MAX_CODES: usize = 1 << 16;
+
+/// The most UTF-16 units of text it holds between them.
+const MAX_UNITS: usize = 1 << 20;
+
+/// The most entries of the font's CMaps read to find what it states: what a
+/// CMap whose ranges are out of order costs a code is every one of them.
+const MAX_STEPS: u64 = 1 << 27;
+
+/// What [`DocumentEditor::add_to_unicode`] did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ToUnicodeAdded {
+    /// The codes the font states a text of now and stated none of before.
+    pub added: BTreeSet<u32>,
+    /// The codes no codespace range of the font's encoding admits, which no
+    /// entry of a CMap can name (9.7.6.2), and which are as they were.
+    pub undefined: BTreeSet<u32>,
+}
+
+/// Why [`DocumentEditor::add_to_unicode`] wrote nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ToUnicodeError {
+    /// The object is no font a content stream selects (9.5): it is no
+    /// dictionary, or its `/Subtype` is not that of a simple font or of a
+    /// Type 0 font. A composite font's descendant is one of these.
+    NotAFont,
+    /// The font is a composite one whose `/Encoding` is no CMap this build
+    /// reads (9.7.5), so that which codes a string of it shows is not known,
+    /// and neither is what a CMap over them would say.
+    EncodingUnread,
+    /// What the font would state is more than a `/ToUnicode` is written with:
+    /// more than 65 536 codes, or a million UTF-16 units of text; or finding
+    /// out what it states already is too dear.
+    TooLarge,
+}
+
+impl core::fmt::Display for ToUnicodeError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            ToUnicodeError::NotAFont => "the object is no font a content stream selects",
+            ToUnicodeError::EncodingUnread => {
+                "the composite font's /Encoding is no CMap that reads"
+            }
+            ToUnicodeError::TooLarge => "the font states too much for one /ToUnicode",
+        })
+    }
+}
+
+impl std::error::Error for ToUnicodeError {}
+
+impl DocumentEditor {
+    /// Has the font `font` state the text of the codes of `texts` it states
+    /// none of, in its `/ToUnicode` (9.10.3).
+    ///
+    /// What the font states already stays: each text its `/ToUnicode` gives a
+    /// code and, for a simple font, each its encoding gives one
+    /// ([`crate::Font::stated_text`]), which is written into the `/ToUnicode`
+    /// too, since a reader that finds one need look no further (9.10.2). A
+    /// code of `texts` that has such a text keeps it, and one given no text is
+    /// passed over.
+    ///
+    /// The CMap is a new stream, of the font's own: another font may name the
+    /// one it had. Its codespace is the font's encoding's, as 9.10.3 asks.
+    /// Nothing else of the font changes, and nothing at all where no code is
+    /// added.
+    ///
+    /// A composite font under a predefined CMap other than the identity ones,
+    /// or of a published character collection, has its codes' text from the
+    /// collection's map (9.10.2), which this neither reads nor writes: a
+    /// reader that finds a `/ToUnicode` need not ask for that text, so such a
+    /// font is given every code the document shows through it, or none.
+    ///
+    /// # Errors
+    ///
+    /// [`ToUnicodeError`], and nothing is written.
+    pub fn add_to_unicode(
+        &mut self,
+        font: ObjRef,
+        texts: &BTreeMap<u32, String>,
+    ) -> Result<ToUnicodeAdded, ToUnicodeError> {
+        let Some(Object::Dict(mut dict)) = self.get(font) else {
+            return Err(ToUnicodeError::NotAFont);
+        };
+        let selected = dict
+            .get_name(Name::SUBTYPE)
+            .and_then(|subtype| self.doc.name_bytes(subtype))
+            .is_some_and(|subtype| {
+                [&b"Type0"[..], b"Type1", b"MMType1", b"TrueType", b"Type3"]
+                    .contains(&subtype.as_ref())
+            });
+        if !selected {
+            return Err(ToUnicodeError::NotAFont);
+        }
+
+        let read = font::read_in(&*self, &dict);
+        if read.kind() == FontKind::Type0 && !read.has_encoding_cmap() {
+            return Err(ToUnicodeError::EncodingUnread);
+        }
+        let codespaces = read.codespaces();
+        let mapped = match read.kind() {
+            FontKind::Type0 => read.to_unicode_codes(MAX_CODES + 1),
+            _ => (0..=0xFF).collect(),
+        };
+        // Each code is looked up in the CMaps, and tried in every codespace
+        // range at each of the four lengths a code may have.
+        let each = read.lookup_steps() + 4 * codespaces.len() as u64;
+        let asked = mapped.len() + texts.len();
+        if mapped.len() > MAX_CODES || each.saturating_mul(asked as u64) > MAX_STEPS {
+            return Err(ToUnicodeError::TooLarge);
+        }
+
+        let mut stated: BTreeMap<u32, (u8, String)> = BTreeMap::new();
+        for code in mapped {
+            // An entry for a code the font has no string of states nothing.
+            if let (Some(bytes), Some(text)) = (read.code_width(code), read.stated_text(code)) {
+                stated.insert(code, (bytes, text));
+            }
+        }
+        let mut done = ToUnicodeAdded::default();
+        for (&code, text) in texts {
+            let Some(bytes) = read.code_width(code) else {
+                done.undefined.insert(code);
+                continue;
+            };
+            if !text.is_empty() && !stated.contains_key(&code) {
+                stated.insert(code, (bytes, text.clone()));
+                done.added.insert(code);
+            }
+        }
+        let units: usize = stated
+            .values()
+            .map(|(_, text)| text.encode_utf16().count())
+            .sum();
+        if stated.len() > MAX_CODES || units > MAX_UNITS {
+            return Err(ToUnicodeError::TooLarge);
+        }
+
+        let entries = stated
+            .iter()
+            .map(|(&code, (bytes, text))| (code, *bytes, text.as_str()));
+        let Some(data) =
+            to_unicode_cmap_over(&codespaces, entries).filter(|_| !done.added.is_empty())
+        else {
+            return Ok(done);
+        };
+        let cmap = self.allocate();
+        self.put_stream(
+            cmap,
+            StreamData {
+                dict: Dict::new(),
+                data,
+            },
+        );
+        dict.insert(Name::TO_UNICODE, Object::Ref(cmap));
+        self.put(font, Object::Dict(dict));
+        Ok(done)
+    }
+}

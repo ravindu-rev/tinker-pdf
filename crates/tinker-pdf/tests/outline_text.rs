@@ -1,6 +1,7 @@
 //! Text read from the outlines of glyphs, for fonts that say nothing of it
 //! (FT-35, `docs/design/glyph-matching.md`), as a caller reads it: through
-//! `TextOptions::match_outlines`.
+//! `TextOptions::match_outlines`, and through `Document::outline_matches` and
+//! `write_matched_to_unicode`, which have the fonts of the saved file say it.
 //!
 //! The faces the glyphs are looked up among differ by build: the committed
 //! Liberation Sans is a caller's face in the default build and one of those
@@ -12,21 +13,19 @@ mod postscript_support;
 mod type42_support;
 mod written_support;
 
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Mutex, OnceLock};
 
 use outline_support::{
-    cmap, document, document_with, glyph, page, rebuilt, redrawn, sans, saw, stem, Codes, Font,
-    Reaching, Under, SANS,
+    cmap, document, document_with, glyph, page, rebuilt, redrawn, sans, saw, stem, stripped,
+    unsaid, Codes, Font, Reaching, Under, SANS, TEXT,
 };
 use tinker_pdf::{
-    Document, Encryption, FontMetrics, ModelOptions, Parallelism, TextOptions, TextPage,
-    TextWarning, Unmapped, WriteOptions,
+    write_matched_to_unicode, CorrectionOutcome, Document, Encryption, FontMetrics, MatchedFont,
+    ModelOptions, ObjRef, OutlineMatches, Parallelism, RenderOptions, TextOptions, TextPage,
+    TextWarning, Unmapped, WriteMode, WriteOptions,
 };
 use tinker_pdf_font::Sfnt;
-
-/// Text of glyphs whose numbers one byte holds: letters of each case,
-/// figures, marks, letters with accents, and spaces.
-const TEXT: &str = "Sphinx of black quartz, judge my vow: 0147 (D\u{E9}j\u{E0} VU?)";
 
 /// Reading glyphs by their outlines, and nothing else changed.
 fn matching() -> TextOptions {
@@ -93,6 +92,54 @@ fn each_matched(codes: &[u16], text: &str) -> Vec<TextWarning> {
         .iter()
         .map(|(code, text)| matched(*code, text))
         .collect()
+}
+
+/// What the font of a page is matched as where `codes` show `text` and each
+/// glyph is matched.
+fn font_matched(codes: &[u16], text: &str) -> MatchedFont {
+    let pairs = each(codes, text).into_iter();
+    MatchedFont {
+        texts: pairs.map(|(code, text)| (u32::from(code), text)).collect(),
+        unread: BTreeSet::new(),
+    }
+}
+
+/// The outcome of a font each of whose matched texts was written.
+fn stated(font: &MatchedFont) -> CorrectionOutcome {
+    CorrectionOutcome::Stated {
+        added: font.texts.keys().copied().collect(),
+        left_out: BTreeSet::new(),
+    }
+}
+
+/// `document`, whose bytes are `input`, with `matches` written into it and
+/// saved in `mode`: what became of each font, and the file as another reader
+/// finds it, held to the strict validator and handed no face.
+#[track_caller]
+fn corrected(
+    document: &Document,
+    input: &[u8],
+    matches: &OutlineMatches,
+    mode: WriteMode,
+) -> (BTreeMap<ObjRef, CorrectionOutcome>, Document) {
+    let mut editor = document.editor();
+    let outcomes = write_matched_to_unicode(&mut editor, matches);
+    let saved = editor.save(&WriteOptions {
+        mode,
+        ..WriteOptions::default()
+    });
+    let label = format!("fonts corrected by their outlines, {mode:?}");
+    let saved = written_support::rewritten(&label, input, saved.as_slice());
+    (outcomes, saved)
+}
+
+/// The pixels of `document`'s first page, some of which are inked.
+#[track_caller]
+fn drawn(document: &Document) -> Vec<u8> {
+    let page = document.page(0).expect("a page");
+    let pixels = page.render(&RenderOptions::default()).data;
+    assert!(pixels.iter().any(|value| *value < 0x80), "it draws");
+    pixels
 }
 
 /// **A face with its `cmap` stripped reads its text** (FT-35.4): the committed
@@ -329,6 +376,14 @@ fn a_search_that_met_a_bound_says_so() {
         said.extend(capped.then_some(TextWarning::OutlineSearchCapped { code: 0x101 }));
         said.push(unmapped(0x101));
         assert_eq!(page.warnings, said, "{more} fonts more");
+        let matches = document.outline_matches();
+        assert_eq!(matches.whole, !capped, "{more} fonts more");
+        let found: Vec<&MatchedFont> = matches.fonts.values().collect();
+        let expected = MatchedFont {
+            texts: BTreeMap::from([(0x100, "l".to_owned())]),
+            unread: BTreeSet::from([0x101]),
+        };
+        assert_eq!(found, [&expected], "{more} fonts more");
     }
 }
 
@@ -592,7 +647,9 @@ fn pages_read_alike_in_any_order() {
 
 /// **A document read while it is locked reads its text once it is opened**
 /// (FT-35.4): a reading before the password, which has no font to read, keeps
-/// nothing a reading after it is told.
+/// nothing a reading after it is told. An update that corrects it once it is
+/// open (FT-35.5) leaves it locked by the same password, and says its text to
+/// who has it.
 #[test]
 fn a_document_read_while_locked_reads_its_text_once_it_is_opened() {
     let (known, says) = sans("Kept as dusk", Reaching::Glyphs);
@@ -618,12 +675,281 @@ fn a_document_read_while_locked_reads_its_text_once_it_is_opened() {
         },
     );
 
-    let document = open(sealed);
+    let document = open(sealed.clone());
     let shut = document.page(0).map(|page| page.text_with(&matching()));
     let shut = shut.map(|page| page.plain_text()).unwrap_or_default();
     assert_eq!(shut.trim(), "");
+    assert_eq!(document.outline_matches(), OutlineMatches::default());
     document.authenticate("sesame").expect("it opens");
     let page = read(&document, &matching());
     assert_eq!(page.plain_text(), "tusk\n");
     assert_eq!(page.warnings, each_matched(&codes, "tusk"));
+
+    let matches = document.outline_matches();
+    assert!(matches.whole);
+    let mut editor = document.editor();
+    let outcomes = write_matched_to_unicode(&mut editor, &matches);
+    let expected = stated(&font_matched(&codes, "tusk"));
+    assert_eq!(outcomes.values().collect::<Vec<_>>(), [&expected]);
+    let opened_by = |bytes| written_support::Locked {
+        bytes,
+        key: written_support::Key::Password("sesame"),
+    };
+    let update = editor.save(&WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    });
+    let saved = written_support::rewritten(
+        "a sealed document whose fonts are corrected",
+        opened_by(sealed),
+        opened_by(update),
+    );
+    let page = read(&saved, &TextOptions::default());
+    assert_eq!(page.plain_text(), "tusk\n");
+    assert_eq!(page.warnings, []);
+}
+
+/// **The corrected `/ToUnicode` is saved** (FT-35.5): a document of fonts
+/// that say nothing of their codes, one for each way a code reaches its
+/// glyph, has what each glyph was matched as written into them. The file,
+/// read by a reader that is handed no face, gives the original text with no
+/// match made and no code unmapped, whether or not it is asked to match;
+/// draws what the document drew; has nothing left to match; and is one the
+/// strict validator finds nothing in, in either write mode.
+#[test]
+fn the_corrected_tounicode_is_saved() {
+    let unsaid = unsaid();
+    let (bytes, original) = (unsaid.bytes.as_slice(), unsaid.text());
+    written_support::authored("fonts that say nothing", bytes);
+    let document = knowing_sans(open(bytes.to_vec()));
+    assert_eq!(read(&document, &matching()).plain_text(), original);
+    assert_ne!(
+        read(&document, &TextOptions::default()).plain_text(),
+        original
+    );
+
+    let matches = document.outline_matches();
+    let expected: Vec<MatchedFont> = unsaid
+        .lines
+        .iter()
+        .map(|(text, codes)| font_matched(codes, text))
+        .collect();
+    assert_eq!(
+        matches.fonts.values().cloned().collect::<Vec<_>>(),
+        expected
+    );
+    assert!(matches.whole && matches.direct.is_empty());
+
+    let before = drawn(&document);
+    for mode in [WriteMode::Incremental, WriteMode::Rewrite] {
+        let (outcomes, saved) = corrected(&document, bytes, &matches, mode);
+        let every: Vec<CorrectionOutcome> = expected.iter().map(stated).collect();
+        assert_eq!(outcomes.into_values().collect::<Vec<_>>(), every);
+        for options in [TextOptions::default(), matching()] {
+            let page = read(&saved, &options);
+            assert_eq!(page.plain_text(), original, "{mode:?}");
+            assert_eq!(page.warnings, [], "{mode:?}");
+        }
+        let nothing = OutlineMatches {
+            whole: true,
+            ..OutlineMatches::default()
+        };
+        assert_eq!(saved.outline_matches(), nothing, "{mode:?}");
+        assert!(drawn(&saved) == before, "{mode:?}: it draws what it drew");
+    }
+}
+
+/// **Every code a document shows is matched for its correction** (FT-35.5),
+/// not one page's: those of a second page, drawn invisible, among them.
+#[test]
+fn every_code_a_document_shows_is_corrected() {
+    let (font, codes) = sans("seen and hidden", Reaching::Mapped);
+    let fonts = [font];
+    let (seen, hidden) = codes.split_at("seen ".len());
+    let pages = [
+        page(&fonts, &[(0, seen)]),
+        format!("3 Tr\n{}", page(&fonts, &[(0, hidden)])),
+    ];
+    let bytes = document(&fonts, &pages);
+    let document = knowing_sans(open(bytes.clone()));
+    let matches = document.outline_matches();
+    let found: Vec<&MatchedFont> = matches.fonts.values().collect();
+    assert_eq!(found, [&font_matched(&codes, "seen and hidden")]);
+    let (_, saved) = corrected(&document, &bytes, &matches, WriteMode::Incremental);
+    let pages = saved.pages();
+    let read: String = pages.iter().map(|page| page.text().plain_text()).collect();
+    assert_eq!(
+        read.split_whitespace().collect::<Vec<_>>(),
+        ["seen", "and", "hidden"]
+    );
+}
+
+/// **What a page draws outweighs its text** (FT-35.5): a simple font's glyph
+/// may be chosen by its code's text, so a code whose text would choose another
+/// drawing is left as it was, and said to be, and one whose text chooses the
+/// glyph it has is corrected. Here the program's `cmap` has two letters the
+/// wrong way round, and each code reaches a glyph by itself, its name saying
+/// nothing.
+#[test]
+fn a_text_that_would_draw_another_glyph_is_left_out() {
+    let crossed = cmap(&[('A', glyph('n')), ('n', glyph('A')), ('x', glyph('x'))]);
+    let program = rebuilt(&stripped("Anx"), &[], &[(b"cmap", crossed)]);
+    let names = "<< /Type /Encoding /Differences [65 /g1 110 /g2 120 /g3] >>";
+    let codes = Codes::Simple("TrueType", Some(names.to_owned()));
+    let fonts = [Font::new(codes, Under::FontFile2, program)];
+    let bytes = document(&fonts, &[page(&fonts, &[(0, &[65, 110, 120])])]);
+    let document = knowing_sans(open(bytes.clone()));
+    assert_eq!(read(&document, &matching()).plain_text(), "nAx\n");
+
+    let matches = document.outline_matches();
+    let (outcomes, saved) = corrected(&document, &bytes, &matches, WriteMode::Incremental);
+    let expected = CorrectionOutcome::Stated {
+        added: BTreeSet::from([120]),
+        left_out: BTreeSet::from([65, 110]),
+    };
+    assert_eq!(outcomes.values().collect::<Vec<_>>(), [&expected]);
+    let page = read(&saved, &TextOptions::default());
+    assert_eq!(page.plain_text(), "x\n");
+    assert_eq!(page.warnings, [unmapped(65), unmapped(110)]);
+    let before = drawn(&document);
+    assert!(drawn(&saved) == before, "it draws what it drew");
+
+    // Written all the same, the texts would have drawn the letters crossed.
+    let (font, matched) = matches.fonts.iter().next().expect("the font");
+    let mut editor = document.editor();
+    let done = editor.add_to_unicode(*font, &matched.texts);
+    assert_eq!(done.expect("it is a font").added.len(), 3);
+    let crossed = editor.save(&WriteOptions::default());
+    let crossed = written_support::rewritten("a page redrawn", bytes.as_slice(), &*crossed);
+    assert!(drawn(&crossed) != before, "it draws other letters");
+}
+
+/// **A font of a published character collection is left as it is** (FT-35.5):
+/// the collection's map gives its codes their text (9.10.2), which a reader
+/// that finds a `/ToUnicode` need not ask for, so none is written into it and
+/// the outcome says why. The other font of the page is corrected.
+#[test]
+fn a_font_of_a_published_collection_is_left_as_it_is() {
+    let (mut published, first) = sans("Published", Reaching::Glyphs);
+    published.ordering = "Japan1";
+    let (other, second) = sans("Another", Reaching::Glyphs);
+    let fonts = [published, other];
+    let bytes = document(&fonts, &[page(&fonts, &[(0, &first), (1, &second)])]);
+    let document = knowing_sans(open(bytes.clone()));
+    let matched = read(&document, &matching()).plain_text();
+    assert_eq!(matched, "Published\nAnother\n");
+
+    let matches = document.outline_matches();
+    let (outcomes, saved) = corrected(&document, &bytes, &matches, WriteMode::Incremental);
+    let another = stated(&font_matched(&second, "Another"));
+    assert_eq!(
+        outcomes.values().collect::<Vec<_>>(),
+        [&CorrectionOutcome::OfCollection, &another]
+    );
+    let unread = read(&document, &TextOptions::default()).plain_text();
+    let first_line = unread.lines().next().expect("a line");
+    assert_eq!(
+        read(&saved, &TextOptions::default()).plain_text(),
+        format!("{first_line}\nAnother\n")
+    );
+}
+
+/// **A font no correction can be written to is named** (FT-35.5): one written
+/// into the resources itself, which no reference names, where it shows a code
+/// it states no text for, and not where it states every one it shows.
+#[test]
+fn a_font_no_correction_reaches_is_named() {
+    let (font, codes) = sans("Direct", Reaching::Mapped);
+    let unsaid = Font {
+        direct: true,
+        ..font
+    };
+    let said = unsaid.clone().reading(each(&codes, "Direct"));
+    for (font, named) in [(unsaid, &["AAAAAA+Unsaid"][..]), (said, &[])] {
+        let fonts = [font];
+        let bytes = document(&fonts, &[page(&fonts, &[(0, &codes)])]);
+        let document = knowing_sans(open(bytes));
+        assert_eq!(read(&document, &matching()).plain_text(), "Direct\n");
+        let matches = document.outline_matches();
+        assert!(matches.direct.iter().eq(named), "{:?}", matches.direct);
+        assert!(matches.fonts.is_empty() && matches.whole);
+        let mut editor = document.editor();
+        let outcomes = write_matched_to_unicode(&mut editor, &matches);
+        assert!(outcomes.is_empty() && !editor.is_dirty());
+    }
+}
+
+/// **What is written is what the matches are left saying** (FT-35.5): a text
+/// a caller put in a match's place, one it gave a code no match read, and
+/// nothing in a font it took out. A code no string of a font can show is left
+/// out; and an object that is no font, one that is not there, and a font the
+/// editor has deleted are each said to be no font.
+#[test]
+fn what_is_written_is_what_the_matches_are_left_saying() {
+    let (first, codes) = sans("Sphinx", Reaching::Mapped);
+    let blank = tinker_pdf_font::Outline::default();
+    let program = redrawn(&[(glyph('S'), saw()), (glyph(' '), blank)]);
+    let drawn = Codes::Mapped(vec![glyph('S'), glyph(' ')]);
+    let second = Font::new(drawn, Under::FontFile2, program);
+    let (third, taken_out) = sans("Out", Reaching::Mapped);
+    let fonts = [first, second, third];
+    let lines: [(usize, &[u16]); 3] = [(0, &codes), (1, &[0x100, 0x101, 0x100]), (2, &taken_out)];
+    let bytes = document(&fonts, &[page(&fonts, &lines)]);
+    let document = knowing_sans(open(bytes.clone()));
+
+    let mut matches = document.outline_matches();
+    let [first, second, third]: [ObjRef; 3] = matches
+        .fonts
+        .keys()
+        .copied()
+        .collect::<Vec<_>>()
+        .try_into()
+        .expect("three fonts");
+    let saw = &matches.fonts[&second];
+    assert_eq!(saw.texts, BTreeMap::from([(0x101, " ".to_owned())]));
+    assert_eq!(saw.unread, BTreeSet::from([0x100]));
+
+    let x = u32::from(codes[5]);
+    let mut change = |font: ObjRef, code: u32, text: &str| {
+        let font = matches.fonts.get_mut(&font).expect("the font");
+        font.texts.insert(code, text.to_owned());
+    };
+    change(first, x, "ks");
+    change(first, 0x0001_0000, "?");
+    change(second, 0x100, "\u{2603}");
+    matches.fonts.remove(&third);
+    let (catalog, nothing) = (ObjRef::new(1, 0), ObjRef::new(9_999, 0));
+    for object in [catalog, nothing] {
+        let any = matches.fonts[&first].clone();
+        matches.fonts.insert(object, any);
+    }
+
+    let (outcomes, saved) = corrected(&document, &bytes, &matches, WriteMode::Incremental);
+    let written = |font: ObjRef, left_out: &[u32]| {
+        let left_out: BTreeSet<u32> = left_out.iter().copied().collect();
+        let all = matches.fonts[&font].texts.keys().copied();
+        let added = all.filter(|code| !left_out.contains(code)).collect();
+        CorrectionOutcome::Stated { added, left_out }
+    };
+    assert_eq!(
+        outcomes,
+        BTreeMap::from([
+            (catalog, CorrectionOutcome::NotRead),
+            (nothing, CorrectionOutcome::NotRead),
+            (first, written(first, &[0x0001_0000])),
+            (second, written(second, &[])),
+        ])
+    );
+    let page = read(&saved, &TextOptions::default());
+    assert_eq!(page.plain_text(), "Sphinks\n\u{2603} \u{2603}\n");
+    let left: Vec<TextWarning> = each(&taken_out, "Out")
+        .iter()
+        .map(|(code, _)| unmapped(*code))
+        .collect();
+    assert_eq!(page.warnings, left);
+
+    let mut emptied = document.editor();
+    emptied.delete(first);
+    let outcomes = write_matched_to_unicode(&mut emptied, &matches);
+    assert_eq!(outcomes[&first], CorrectionOutcome::NotRead);
 }

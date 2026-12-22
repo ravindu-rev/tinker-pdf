@@ -76,6 +76,8 @@ mod type42_support;
 
 mod matching_support;
 
+mod outline_support;
+
 mod postscript_support;
 
 mod autohint_support;
@@ -9782,6 +9784,59 @@ fn table_exports_are_stable_across_targets() {
          disagree, this is a determinism bug; if an export or the inference \
          changed on purpose, read what it writes first, then paste:\n\n\
          const TABLE_EXPORTS: &str = \"{hash}\";\n"
+    );
+}
+
+// ---- a document's fonts corrected by their outlines (FT-35.5) ------------------
+
+/// What `a_corrected_to_unicode_is_stable_across_targets` hashes: a document
+/// saved in each write mode with what its glyphs' outlines were read as in its
+/// fonts, recorded from the first target it runs on, which prints the line to
+/// paste, and held on every other.
+const CORRECTED_TO_UNICODE: &str =
+    "d7297ff1f678ce1913fad616cda0e71fe37796b7c7f976f1611f735c1aa5a238";
+
+/// Fonts that say nothing of their codes, one for each way a code reaches its
+/// glyph, corrected by the outlines of the committed face
+/// (`docs/design/glyph-matching.md`, "Writing the correction"). The face is
+/// handed in, before those a build carries, so that every build looks the
+/// glyphs up among the same. Each file is held to read as the page was written
+/// before it is hashed, so a match that stops being made fails here rather
+/// than becoming the pin.
+#[test]
+fn a_corrected_to_unicode_is_stable_across_targets() {
+    let unsaid = outline_support::unsaid();
+    let face = tinker_pdf::FontMetrics::from_bytes(outline_support::SANS.to_vec());
+    let document = Document::open(unsaid.bytes.clone()).expect("it opens");
+    let document = document.with_known_faces(vec![face.expect("it is measured")]);
+    let matches = document.outline_matches();
+    let mut answers = Vec::new();
+    for mode in [
+        tinker_pdf::WriteMode::Incremental,
+        tinker_pdf::WriteMode::Rewrite,
+    ] {
+        let mut editor = document.editor();
+        let fonts = tinker_pdf::write_matched_to_unicode(&mut editor, &matches);
+        assert_eq!(fonts.len(), unsaid.lines.len(), "{fonts:?}");
+        let saved = editor.save(&tinker_pdf::WriteOptions {
+            mode,
+            ..tinker_pdf::WriteOptions::default()
+        });
+        let label = format!("a page corrected by its outlines, {mode:?}");
+        let read = written_support::rewritten(&label, unsaid.bytes.as_slice(), saved.as_slice());
+        let page = read.page(0).expect("a page").text();
+        assert_eq!(page.plain_text(), unsaid.text(), "{mode:?}");
+        assert!(page.warnings.is_empty(), "{mode:?}: {:?}", page.warnings);
+        answers.extend_from_slice(&(saved.len() as u64).to_be_bytes());
+        answers.extend_from_slice(&saved);
+    }
+    let hash = sha(&answers);
+    assert_eq!(
+        hash, CORRECTED_TO_UNICODE,
+        "the corrected files are not the ones they were. If two targets \
+         disagree, this is a determinism bug; if the matching, the CMap or the \
+         writer changed on purpose, read a saved file's text first, then \
+         paste:\n\nconst CORRECTED_TO_UNICODE: &str =\n    \"{hash}\";\n"
     );
 }
 

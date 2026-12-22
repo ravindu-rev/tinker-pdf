@@ -838,6 +838,12 @@ impl OutlineMatching {
     }
 }
 
+/// Whether `doc` is locked, so that what is read of its fonts says nothing
+/// that holds once a password is given.
+pub(crate) fn locked(doc: &CosDocument) -> bool {
+    doc.is_encrypted() && doc.auth_level() == AuthLevel::None
+}
+
 /// What one reading of a page looks up: glyphs until its look-ups have taken
 /// [`MAX_MATCH_STEPS`] between them, and none after. A glyph's steps are
 /// charged to it whether it looked the glyph up or another reading of the
@@ -855,8 +861,7 @@ impl Lookups {
     /// of a document that is locked keeps nothing for another: its fonts read
     /// once a password opens it.
     pub(crate) fn of(among: &Arc<OutlineMatching>, doc: &CosDocument) -> Lookups {
-        let locked = doc.is_encrypted() && doc.auth_level() == AuthLevel::None;
-        let among = if locked {
+        let among = if locked(doc) {
             Arc::new(among.of_another())
         } else {
             Arc::clone(among)

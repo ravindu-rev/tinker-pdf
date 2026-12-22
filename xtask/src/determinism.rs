@@ -220,6 +220,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "table_exports_are_stable_across_targets",
     },
+    // A document saved with what its glyphs' outlines were read as written
+    // into its fonts (FT-35.5).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_corrected_to_unicode_is_stable_across_targets",
+    },
     // The archival packet's hash.
     Fingerprint {
         file: "crates/tinker-pdf/tests/pdfa_writer.rs",

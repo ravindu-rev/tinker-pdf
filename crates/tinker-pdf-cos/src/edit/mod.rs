@@ -39,6 +39,7 @@ mod signing;
 mod stamp;
 #[cfg(test)]
 mod tests;
+mod to_unicode;
 mod trailer;
 mod trees;
 mod view;
@@ -55,6 +56,7 @@ pub use sanitise::{
 };
 pub use save::SaveRefusal;
 pub use stamp::StampPlacement;
+pub use to_unicode::{ToUnicodeAdded, ToUnicodeError};
 
 /// A copy of `dict` with one key gone.
 ///

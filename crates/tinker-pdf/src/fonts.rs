@@ -575,6 +575,18 @@ pub(crate) fn reserved_id_reference(id: u64) -> Option<ObjRef> {
     (id >> 63 == 1).then(|| ObjRef::new(((id >> 16) & 0xFFFF_FFFF) as u32, (id & 0xFFFF) as u16))
 }
 
+/// Whether a character collection (9.7.3) is one Adobe publishes a `…-UCS2`
+/// map of, which gives each of its CIDs its text whether or not the file
+/// spells it out (9.10.2).
+///
+/// The list is data about the registry rather than about any file, and
+/// `Adobe-Identity` is deliberately absent: a CID in it has no published
+/// meaning.
+pub(crate) fn published_collection(registry: &[u8], ordering: &[u8]) -> bool {
+    const COLLECTIONS: [&[u8]; 6] = [b"Japan1", b"Japan2", b"GB1", b"CNS1", b"Korea1", b"KR"];
+    registry == b"Adobe" && COLLECTIONS.contains(&ordering)
+}
+
 /// Whether a font is one whose glyphs a substitute can stand in for.
 ///
 /// A Type 3 font's glyphs are content streams in the document itself, so

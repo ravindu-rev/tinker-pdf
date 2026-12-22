@@ -650,13 +650,8 @@ fn unicode(
 }
 
 /// Whether a Type 0 font's descendant declares one of the published Adobe
-/// character collections.
-///
-/// The list is the set Adobe publishes a `…-UCS2` mapping for. It is data
-/// about the registry rather than about any file, and `Adobe-Identity` is
-/// deliberately absent: a CID in `Adobe-Identity` has no published meaning.
+/// character collections ([`crate::fonts::published_collection`]).
 fn published_collection(doc: &CosDocument, dict: &Dict) -> bool {
-    const COLLECTIONS: &[&[u8]] = &[b"Japan1", b"Japan2", b"GB1", b"CNS1", b"Korea1", b"KR"];
     let descendants = doc.resolve_key(dict, doc.intern(b"DescendantFonts"));
     let Some(first) = descendants.as_array().and_then(<[Object]>::first) else {
         return false;
@@ -674,7 +669,7 @@ fn published_collection(doc: &CosDocument, dict: &Dict) -> bool {
     let (Some(registry), Some(ordering)) = (registry.as_string(), ordering.as_string()) else {
         return false;
     };
-    registry.bytes.as_slice() == b"Adobe" && COLLECTIONS.contains(&ordering.bytes.as_slice())
+    crate::fonts::published_collection(&registry.bytes, &ordering.bytes)
 }
 
 // ---- 6.3.3.2 / 6.2.11.3.2 CIDFonts ----------------------------------------

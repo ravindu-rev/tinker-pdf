@@ -79,6 +79,7 @@ mod netpbm;
 mod observe;
 pub mod ocr;
 mod optional;
+mod outline_matches;
 mod output_intents;
 mod parallel;
 mod patch;
@@ -171,6 +172,12 @@ pub use layout_text::{
 pub use links::{create_links, DetectedLink, DetectedLinkKind, LinkOutcome};
 /// Digital signatures, read (12.8), behind [`Document::signatures`].
 pub use mdp::{Change, Modification, Modifications, Touched};
+/// What a document's glyphs read as by their outlines, by font, behind
+/// [`Document::outline_matches`], and [`write_matched_to_unicode`], which has
+/// the fonts state it through a [`DocumentEditor`].
+pub use outline_matches::{
+    write_matched_to_unicode, CorrectionOutcome, MatchedFont, OutlineMatches,
+};
 /// Output intents, the catalog's and (PDF 2.0) a page's: what
 /// `Document::output_intents` and `Page::output_intents` hand back.
 pub use output_intents::{OutputIntent, MAX_OUTPUT_INTENT_BYTES};
@@ -717,6 +724,8 @@ pub use tinker_pdf_cos::{
     XrefTable,
 };
 pub use tinker_pdf_cos::{EntropySource, PubSecError, PublicKeyEncryption, Recipient, SealError};
+/// What [`DocumentEditor::add_to_unicode`] did, and why it did nothing.
+pub use tinker_pdf_cos::{ToUnicodeAdded, ToUnicodeError};
 pub use tinker_pdf_crypto::Permissions;
 /// 7.4.6 Table 11's `/CCITTFaxDecode` parameters, which
 /// [`ImageFilter::CcittFax`] carries and this facade would otherwise leave
@@ -3141,6 +3150,19 @@ impl Document {
     pub fn with_known_faces(mut self, faces: Vec<FontMetrics>) -> Document {
         self.outlines = Arc::new(self.outlines.among(faces));
         self
+    }
+
+    /// What the glyphs this document shows and states no text for read as by
+    /// their outlines, by font, for [`write_matched_to_unicode`] to have the
+    /// fonts state: every code shown on any page, whatever the page shows it
+    /// with — a form, a pattern's cell, a soft mask, any appearance of an
+    /// annotation, text drawn invisible — looked up once, among the glyphs
+    /// [`TextOptions::match_outlines`] has a page's text look it up among.
+    ///
+    /// The document is as it was opened: an editor's changes are not in it.
+    #[must_use]
+    pub fn outline_matches(&self) -> OutlineMatches {
+        OutlineMatches::of(&self.inner, &self.outlines)
     }
 
     /// This document, sharing its bytes, keeping what its renders compute

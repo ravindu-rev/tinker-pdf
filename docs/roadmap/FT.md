@@ -285,15 +285,3 @@ list, each held to first-party evidence.
 | FT-34.5 | build | Matrices and fences: aligned grids of runs as `mtable` and stretched delimiters as stretchy `mo` around their content. | `crates/tinker-pdf/src/math.rs` (new), `crates/tinker-pdf/tests/math_extraction.rs` (new) | `matrices_and_fences_read_back`: generated matrices, cases and fenced expressions read back to their MathML. | FT-34.4 |
 | FT-34.6 | build | LaTeX: the same tree written as LaTeX, by a mapping table from each MathML element and operator to its command. | `crates/tinker-pdf/src/math.rs` (new), `crates/tinker-pdf/tests/math_extraction.rs` (new) | `latex_is_written_from_the_tree`: every fixture's LaTeX equals the expectation committed beside its MathML, written by hand from the MathML. | FT-34.5 |
 | FT-34.7 | build | The surface: `Page::math` and `tpdf text --math mathml\|latex`, the feature doc, a speed row for math extraction over generated pages and a determinism fingerprint of one page's MathML. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `docs/features/content-and-text.md`, `crates/tinker-pdf/tests/determinism.rs` | A CLI test writes both forms for a generated page; the fingerprint holds on every K-07 target; the speed row is in the benchmark set. | FT-34.6, MS-04.8, K-07 |
-
-## FT-35 — Text from fonts with no usable Unicode
-
-**Text from fonts with no usable Unicode**, by glyph-outline matching against faces with known mappings, writing a corrected `/ToUnicode`
-
-**Exit criterion.** fixtures embedding a face with its `cmap` stripped recover the original text
-
-**Doc:** [design/glyph-matching.md](../design/glyph-matching.md) · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FT-35.5 | build | Writing the correction: an editor call writes a `/ToUnicode` for each matched font through the CMap writer in `build.rs`, so the saved file reads without matching. | `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/src/glyph_match.rs` (new), `crates/tinker-pdf/tests/outline_text.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `the_corrected_tounicode_is_saved`: the saved fixture re-opens and extracts the original text with no match and no `UnmappedCode`, passes the strict validator, and its bytes are fingerprinted on every K-07 target; in the default and `bundled-fonts` builds. | FT-35.4, K-03, K-07 |

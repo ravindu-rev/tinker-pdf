@@ -606,6 +606,20 @@ box is arithmetic on the page's quads written to three places. Before it
 hashes, it holds each format to hold what it writes of each of them, so a page
 that stops reading fails rather than becoming the pin.
 
+**Fonts corrected by their outlines are pinned as they are saved.**
+`a_corrected_to_unicode_is_stable_across_targets` reads a built page whose
+fonts say nothing of their codes — a composite font under a `/CIDToGIDMap` and
+one without, a simple font whose names say nothing and a symbolic one with no
+encoding, each a subset of the committed Liberation Sans — by the outlines of
+its glyphs, writes what they read as into the fonts
+([design/glyph-matching.md](../design/glyph-matching.md), "Writing the
+correction"), and hashes the file saved in each write mode to a committed value
+(`CORRECTED_TO_UNICODE`). The face the glyphs are looked up in is handed in,
+and comes before those a build carries, so one value holds a default build and
+a `bundled-fonts` one. Before it hashes, it holds each file to read as the page
+was written, with no match made, so a match that is no longer found fails
+rather than becoming the pin.
+
 **A page's vector data is pinned with its drawings.**
 `vector_data_is_stable_across_targets` reads a built page's fills, strokes
 and clips (`Page::vector_data`, `docs/design/vector-data.md`), its annotation

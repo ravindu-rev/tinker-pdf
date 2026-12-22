@@ -50,6 +50,7 @@ use crate::{LayerOptions, SoftProof, Usage};
 use tinker_pdf_shape::unicode::LetterCase;
 
 mod glyph_text;
+pub(crate) use glyph_text::{drawn_otherwise, read_font};
 
 /// Extracted glyph outlines, keyed by font identity and character code.
 ///
@@ -9223,7 +9224,7 @@ impl PageResources {
         // The program as read: no instance moves which glyph a code chooses,
         // and none is set where nothing is drawn.
         let own = self.own_program(&program, &found, false)?;
-        let selected = self.selected(&own, &found, code);
+        let selected = self.selected(&own, &found.name, &found.font, code);
         if let (None, FaceOutlines::Type1(type1)) = (selected, &own.outlines) {
             let notdef = type1.glyph_for_name(b".notdef").unwrap_or(0);
             return Some(Selection::guessed(notdef));

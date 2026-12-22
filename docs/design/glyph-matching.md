@@ -271,20 +271,58 @@ face draws the glyph, the code reads as it does without matching: by last
 resort where it does, and otherwise it raises `UnmappedCode`, and
 `TextOptions::unmapped` decides what it becomes.
 
-`Document::outline_matches(&MatchOptions) -> OutlineMatches` (FT-35.5) reads
-every page with matching on and collects each font's matched codes by font
-object, which is what the editor writes.
-
 ### Writing the correction (FT-35.5)
 
-`DocumentEditor::write_matched_to_unicode(&OutlineMatches)` writes, for each
-font a match was made in, a `/ToUnicode` CMap (9.10.3) through
-`tinker-pdf-cos`'s CMap writer (`build.rs`'s `to_unicode_cmap`): the font's
-existing mapping, where it has one, kept entry for entry, and each matched
-code added as a `bfchar` entry; a simple font's codes are one byte, a
-composite font's the CMap's own codes. Nothing else of the font changes, so
-the saved file renders as before and reads its text with no matching and no
-`UnmappedCode`, and passes the strict validator.
+**What is read.** `Document::outline_matches` walks every page as a save's
+subsetting does (`subset.rs`): its content and every appearance of its
+annotations, with the forms, the patterns' cells and the soft masks' groups
+they draw, whatever is drawn invisible or hidden among it. Each code shown
+through a font object is then read once, by *Which codes* and *Which glyph*
+above. The answer, `OutlineMatches`, holds each font a glyph of which was
+matched, with the text of each code that was and the codes that were not
+(`MatchedFont`); the names of the fonts that show a code with no text and are
+no object of the document's, being written into a resource dictionary
+(`direct`); and whether every glyph was looked up among every known one
+(`whole`). It is a value a caller looks over before it is written: a text can
+be put right, one given to a code no match read, and a font taken out.
+
+**What is written.** `write_matched_to_unicode(&mut DocumentEditor,
+&OutlineMatches)` has each font state its codes' text through
+`DocumentEditor::add_to_unicode`, which gives the font a `/ToUnicode` CMap
+(9.10.3) of its own, written by `tinker-pdf-cos`'s CMap writer (`build.rs`) in
+the codespace of the font's encoding. A reader that finds a `/ToUnicode` need
+look no further (9.10.2), so the CMap says all that the font said: the text its
+`/ToUnicode` gave each code, kept as it was, and what a simple font's encoding
+gives each of its codes, with the matched text of the codes that had none.
+Nothing else of the font changes, so the saved file draws what the document
+drew, gives the matched text with no matching, and is one the strict validator
+finds nothing new in.
+
+**What is left as it was.** A correction takes nothing from what a page draws
+and nothing from the text a document states, and `CorrectionOutcome` says, font
+by font, what was left for that:
+
+- *A code whose text would have another glyph drawn.* The route to a simple
+  font's glyph may ask what character its code stands for (9.6.5.4), which this
+  engine reads from the code's text. Each font is read as it would be with its
+  correction, and a matched code that would then select a glyph of another
+  drawing is left out.
+- *A composite font of a published character collection*, or under a predefined
+  CMap that is not an identity one. The document states the text of its codes
+  by the collection's `…-UCS2` map (9.10.2), which this engine does not read,
+  so its glyphs are matched. A `/ToUnicode` that stated the matched codes would
+  be found before that map, and would take the text of every other code from a
+  reader that has it.
+- *A font that is no object*, which no reference names, and of which only the
+  name is given; one that does not read; and one that would state more than a
+  `/ToUnicode` is written with.
+
+**What it costs** is what sixty-four readings of a page may: the look-ups of a
+whole document share that many times `MAX_MATCH_STEPS` between them, and a
+correction as many for finding what its fonts state and for reading them as
+they would be. Past it, or past 2¹⁹ codes kept, no further font is read, and
+the matches say they are not whole; no further font is corrected, and the
+outcome says so.
 
 ### The false-match risk, and its fixture
 
@@ -335,4 +373,5 @@ refused as ambiguous.
 | The index of every CJK glyph is slow to build | A face's index is built only when a glyph is matched against it, once a process, and a CJK face only for a composite font of its region |
 | A hostile document's fonts make the document's index slow or huge | The fonts `Document::fonts` lists, the steps the index may take and the segments it may keep are each bounded, each font is read and let go before the next, and an index cut short says so |
 | A letter two alphabets draw alike is read as the other's | The document's own fonts, which know the letter they draw, are read first, and the match says what it read; where no font of the document says, the text is the likelier letter's |
-| A saved `/ToUnicode` changes what renders | Only the `/ToUnicode` is written; the font's program, encoding and widths are untouched, and the strict validator reads the result |
+| A saved `/ToUnicode` changes what renders | Only the `/ToUnicode` is written, and each font is read as it would be with it: a code that would draw another glyph is left out |
+| A saved `/ToUnicode` hides text the document stated | What the font's `/ToUnicode` and its encoding say is written into it too, and a font whose text a published collection's map states is left as it is |

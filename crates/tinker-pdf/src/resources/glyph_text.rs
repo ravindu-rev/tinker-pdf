@@ -1,13 +1,15 @@
 //! What a glyph stands for by its outline, in a font a resource scope names
 //! (`docs/design/glyph-matching.md`, "How a match reaches extraction"): the
 //! glyph a code selects of the font's own program, read as a render draws it,
-//! and looked up among the glyphs whose text is known; and the reading of a
-//! document's own fonts those begin with.
+//! and looked up among the glyphs whose text is known; the reading of a
+//! document's own fonts those begin with; and what the correction of one asks
+//! of it ("Writing the correction").
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use tinker_pdf_content::OutlineMatch;
-use tinker_pdf_cos::{font as cos_font, CosDocument};
+use tinker_pdf_cos::{font as cos_font, CosDocument, ObjRef};
 use tinker_pdf_font::outline_match::GlyphForm;
 use tinker_pdf_font::{Cff, Sfnt, Type1, Type42};
 
@@ -18,6 +20,7 @@ use super::{
 use crate::glyph_match::{
     Answer, FaceOutlines, OutlineMatching, OwnGathering, OwnGlyphs, Steps, Texts, GLYPH_STEPS,
 };
+use crate::outline_matches::MatchedFont;
 use crate::{fontlist, fonts, stats};
 
 /// The programs its tests embed, outside the test module so that each path is
@@ -146,15 +149,16 @@ impl PageResources {
         type1.map(|type1| bare(FaceOutlines::Type1(type1), 0))
     }
 
-    /// Which glyph of the font's own program a code selects, and on whose
-    /// authority; `None` where no route reaches one.
+    /// Which glyph of its own program a code of `font` selects, and on whose
+    /// authority; `None` where no route reaches one. `name` is what the scope
+    /// names the font by.
     pub(super) fn selected(
         &self,
         own: &OwnProgram<'_>,
-        found: &ScopeFont,
+        name: &[u8],
+        font: &cos_font::Font,
         code: u32,
     ) -> Option<Selection> {
-        let (name, font) = (&found.name, &found.font);
         match (&own.outlines, own.wrapped) {
             (FaceOutlines::Glyf(sfnt), Some((type42, route))) => {
                 self.type42_selection(type42, sfnt, route, font, name, code)
@@ -182,8 +186,22 @@ impl PageResources {
     ) -> Answer {
         let program = self.program(found.id)?;
         let own = self.own_program(&program, found, true)?;
-        steps.take(own.steps + own.choosing(&found.font, code));
-        let glyph = self.selected(&own, found, code)?.glyph;
+        steps.take(own.steps);
+        self.read_glyph(&own, found, code, among, steps)
+    }
+
+    /// [`PageResources::read_by_outline`] in the font's program, read.
+    fn read_glyph(
+        &self,
+        own: &OwnProgram<'_>,
+        found: &ScopeFont,
+        code: u32,
+        among: &OutlineMatching,
+        steps: &Steps,
+    ) -> Answer {
+        steps.take(own.choosing(&found.font, code));
+        let selected = self.selected(own, &found.name, &found.font, code)?;
+        let glyph = selected.glyph;
         if own.is_notdef(glyph) {
             return None;
         }
@@ -203,16 +221,33 @@ impl PageResources {
         among.look_up(&form?, collection, || own_glyphs(&self.doc), steps)
     }
 
-    /// Reads the font `font_id` into `own`: each glyph a mapping of the
-    /// font's own gives a code whose text the document states, with that
-    /// text.
-    fn gather(&self, font_id: u64, own: &mut OwnGathering) {
-        let (Some(program), Some(found)) = (self.program(font_id), self.font_by_id(font_id)) else {
-            return;
-        };
-        let Some(read) = self.own_program(&program, &found, true) else {
-            return;
-        };
+    /// Whether the document states no text for `code` in a font that embeds
+    /// the program its glyphs are drawn from, whose outlines may then say
+    /// what they are.
+    pub(crate) fn shows_unstated(&self, font_id: u64, code: u32) -> bool {
+        self.font_by_id(font_id).is_some_and(|found| {
+            !found.type3 && found.font.program().is_some() && found.font.stated_text(code).is_none()
+        })
+    }
+
+    /// What `look` says of the font `font_id` and its own program, read as a
+    /// render draws it; `None` for a Type 3 font, and for one that embeds no
+    /// program a reader here takes.
+    fn with_program<T>(
+        &self,
+        font_id: u64,
+        look: impl FnOnce(&ScopeFont, &OwnProgram<'_>) -> T,
+    ) -> Option<T> {
+        let found = self.font_by_id(font_id).filter(|found| !found.type3)?;
+        let program = self.program(font_id)?;
+        let own = self.own_program(&program, &found, true)?;
+        Some(look(&found, &own))
+    }
+
+    /// Reads the font `found`, `read` its own program, into `own`: each glyph
+    /// a mapping of the font's own gives a code whose text the document
+    /// states, with that text.
+    fn gather(&self, found: &ScopeFont, read: &OwnProgram<'_>, own: &mut OwnGathering) {
         own.take(read.steps);
         let font = &found.font;
         let codes = match font.kind() {
@@ -230,7 +265,7 @@ impl PageResources {
             };
             own.take(text.len() as u64 / BYTES_A_STEP);
             let selected = self
-                .selected(&read, &found, code)
+                .selected(read, &found.name, font, code)
                 .filter(|selected| selected.stated && !read.is_notdef(selected.glyph));
             if let Some(selected) = selected {
                 texts.give(selected.glyph, &text);
@@ -274,11 +309,96 @@ fn own_glyphs(doc: &Arc<CosDocument>) -> OwnGlyphs {
         };
         let work = Arc::new(stats::Work::new());
         let op = Operation::new(Some(Arc::clone(&work))).reporting_no_glyphs();
-        PageResources::over(doc, None, None, op).gather(fonts::reserved_id(object), &mut own);
+        let scope = PageResources::over(doc, None, None, op);
+        scope.with_program(fonts::reserved_id(object), |found, read| {
+            scope.gather(found, read, &mut own);
+        });
         // Its program and its CMaps, decoded and read.
         own.take(FONT_STEPS + work.stats().bytes_decoded / BYTES_A_STEP);
     }
     own.finish()
+}
+
+/// What each of `codes` that the font object `font` of `doc` states no text
+/// for reads as by its glyph's outline, looked up `among` the known ones; and
+/// whether each was, and among all of them. Once `steps` are spent no code
+/// after is read. `None` for a Type 3 font, and for one that embeds no
+/// program a reader here takes, whose glyphs have no outline to be read by.
+/// `op` is the pass that reads the document, whose programs are decoded once.
+pub(crate) fn read_font(
+    doc: &Arc<CosDocument>,
+    op: &Operation,
+    font: ObjRef,
+    codes: &BTreeSet<u32>,
+    among: &OutlineMatching,
+    steps: &Steps,
+) -> Option<(MatchedFont, bool)> {
+    let scope = PageResources::over(doc, None, None, op.clone());
+    scope.with_program(fonts::reserved_id(font), |found, own| {
+        steps.take(FONT_STEPS + own.steps);
+        let mut read = MatchedFont::default();
+        let mut whole = true;
+        for &code in codes {
+            if steps.spent() {
+                whole = false;
+                break;
+            }
+            steps.take(found.font.lookup_steps() / ENTRIES_A_STEP);
+            if found.font.stated_text(code).is_some() {
+                continue;
+            }
+            let answer = scope.read_glyph(own, found, code, among, steps);
+            // An answer the last steps went into is a search cut short.
+            let capped = steps.spent() || matches!(answer, Some((OutlineMatch::Capped, _)));
+            whole &= !capped;
+            match answer {
+                Some((OutlineMatch::Matched, text)) if !capped => {
+                    read.texts.insert(code, text.to_string());
+                }
+                _ => {
+                    read.unread.insert(code);
+                }
+            }
+        }
+        (read, whole)
+    })
+}
+
+/// Those of `codes` that select a glyph of another drawing in `after` than in
+/// the font object `font` of `doc`, which `after` is but for the text it
+/// states: the route to a simple font's glyph may ask its code's text
+/// ([`super::simple_glyph_by_cmap`], [`type1_selection`]). Once `steps` are
+/// spent no code after is compared. `None` as [`read_font`]'s, and `op` its.
+pub(crate) fn drawn_otherwise(
+    doc: &Arc<CosDocument>,
+    op: &Operation,
+    font: ObjRef,
+    after: &cos_font::Font,
+    codes: &BTreeSet<u32>,
+    steps: &Steps,
+) -> Option<BTreeSet<u32>> {
+    let scope = PageResources::over(doc, None, None, op.clone());
+    scope.with_program(fonts::reserved_id(font), |found, own| {
+        steps.take(FONT_STEPS + own.steps);
+        let glyph = |font: &cos_font::Font, code: u32| {
+            let selected = scope.selected(own, &found.name, font, code);
+            selected.map(|selected| selected.glyph)
+        };
+        let drawing = |glyph: Option<u16>| {
+            let (outline, taken) = own.outlines.read(glyph?);
+            steps.take(taken);
+            outline.map(|outline| outline.segments)
+        };
+        let otherwise = |code: &&u32| {
+            steps.take(own.choosing(&found.font, **code) + own.choosing(after, **code));
+            if steps.spent() {
+                return false;
+            }
+            let (now, then) = (glyph(&found.font, **code), glyph(after, **code));
+            now != then && drawing(now) != drawing(then)
+        };
+        codes.iter().filter(otherwise).copied().collect()
+    })
 }
 
 #[cfg(test)]
@@ -343,7 +463,7 @@ mod tests {
                 let mut drawn = 0;
                 for code in 0..=300 {
                     let rendered = scope.extract_outline(id, code);
-                    let selected = scope.selected(&own, &found, code);
+                    let selected = scope.selected(&own, &found.name, &found.font, code);
                     let read = selected.and_then(|by| own.outlines.read(by.glyph).0);
                     drawn += usize::from(rendered.as_ref().is_some_and(crate::glyph_match::draws));
                     assert_eq!(
@@ -374,7 +494,9 @@ mod tests {
             let fonts = [font];
             let scope = scope(outline_support::document(&fonts, &[page(&fonts, &[])]));
             let mut own = OwnGathering::new(true);
-            scope.gather(scope.font_id(b"F0"), &mut own);
+            scope.with_program(scope.font_id(b"F0"), |found, read| {
+                scope.gather(found, read, &mut own);
+            });
             own.taken()
         };
         let in_order = taken(&mut (0..CODES), "0061");
