@@ -751,19 +751,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-44.7 | measure | A 10 000-row table streamed through the layout API onto ED-38's streaming writer, its peak memory held in an MS-05 band. | `crates/tinker-pdf/src/layout_api.rs` (new), `crates/tinker-pdf/tests/layout_api.rs` (new) | The 10 000-row table's peak lies in the same committed MS-05 band as a 1 000-row table's. | ED-44.4, ED-38.3, MS-05 |
 | ED-44.8 | measure | The API's speed row and fingerprint, and its feature doc. | `crates/tinker-pdf/benches/layout.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/creation.md` | A 20-page generated layout runs in the benchmark set; its bytes are fingerprinted on every K-07 target. | ED-44.5, ED-44.6, MS-04, K-07 |
 
-## ED-48 — An SVG or another document's page placed as vector content
-
-**An SVG or another document's page placed as vector content**: an SVG drawn as a form on a page or used as an image source in the builder
-
-**Exit criterion.** the placed SVG renders as the opened SVG at that size
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-48.1 | build | An SVG placed as vector content: the page the SVG synthesises into drawn as a form on a builder or editor page at a given size. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf-cos/src/edit/stamp.rs`, `crates/tinker-pdf/tests/placed_vectors.rs` (new), `docs/features/creation.md` | `placed_vectors.rs` (new) `a_placed_svg_renders_as_the_opened_svg`: the placed SVG renders as the opened SVG at that size. | — |
-| ED-48.2 | build | Another opened document's page as vector content, and an SVG as an image source in the builder. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf-cos/src/build.rs`, `crates/tinker-pdf/tests/placed_vectors.rs` (new) | `placed_pages_render_as_their_source`: a placed page and an SVG image source render as their sources at that size. | ED-48.1 |
-
 ## ED-49 — Vector barcodes
 
 **Vector barcodes**: Code 128 and GS1-128, Code 39 and 93, EAN-13 and 8, UPC-A and E, ITF-14, Codabar, MSI, postal codes, QR (all versions and error-correction levels, Kanji, structured append), Micro QR, rMQR, Data Matrix (ECC 200 and GS1), PDF417 and MicroPDF417, Aztec, MaxiCode, DataBar family, payment QR profiles; quiet zones and human-readable text

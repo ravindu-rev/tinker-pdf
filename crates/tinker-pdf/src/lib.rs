@@ -46,6 +46,7 @@ macro_rules! through_controls {
 mod analysis;
 mod annotations;
 mod annots;
+mod artwork;
 mod associated_files;
 pub mod barcode;
 mod bilevel;
@@ -132,6 +133,8 @@ use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages};
 /// owns rather than the internal ones. `fontlist`'s module comment argues the
 /// boundary once for all three.
 pub use annotations::{Annotation, AnnotationFlags, AnnotationKind};
+/// Vector content placed on a page: an SVG, or a page of an opened document.
+pub use artwork::Artwork;
 /// Associated files (ISO 32000-2 14.13), as `Document::associated_files`,
 /// `associated_files_of` and `structure_associated_files`,
 /// `Page::associated_files`, `annotation_associated_files` and

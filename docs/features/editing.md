@@ -332,8 +332,8 @@ hidden as the source's default configuration has them; a page of the
 document's own draws in the layers it always did.
 
 **Drawing on a page.** `tinker_pdf::Stamps` draws on the pages of an opened
-document with everything a new page is drawn with: shaped text, paths and
-images ([creation](creation.md)). `Stamps::new(&editor)` holds a
+document with everything a new page is drawn with: shaped text, paths, images,
+placed pages ([creation](creation.md)). `Stamps::new(&editor)` holds a
 `DocumentBuilder` (`builder()`, where a font, an image or a form is
 registered), and `draw(index, StampPlacement, |builder, page| …)` hands over a
 page as large as page `index` is shown, `page_size(index)`, its origin the

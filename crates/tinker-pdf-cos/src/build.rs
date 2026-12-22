@@ -21,6 +21,7 @@ use crate::write::{rewrite, ObjectSet, StreamData, WriteOptions};
 
 mod cjk;
 mod draw;
+mod placed;
 mod shown;
 mod text;
 
@@ -1513,6 +1514,9 @@ struct ResourceSet {
     /// [`PageBuilder::set_fill_cie`]: its component count, and the ranges it
     /// clamps to, which for `/Lab` are the space's own `/Range`.
     cie: BTreeMap<Vec<u8>, CieSpace>,
+    /// How large each form that is a placed page is, by resource name, for
+    /// [`PageBuilder::image`].
+    placed: BTreeMap<Vec<u8>, (f64, f64)>,
 }
 
 impl ResourceSet {
@@ -1575,6 +1579,13 @@ impl ResourceSet {
                 }
                 if let Some(space) = from.cie.get(name) {
                     self.cie.insert(name.clone(), *space);
+                }
+            }
+        }
+        if self.forms.len() != from.forms.len() || self.forms.last() != from.forms.last() {
+            for (name, size) in &from.placed {
+                if !holds(&self.forms, name) {
+                    self.placed.insert(name.clone(), *size);
                 }
             }
         }
@@ -4453,11 +4464,17 @@ impl PageBuilder {
             .extend_from_slice(format!("{grey} g {x} {y} {w} {h} re f\n").as_bytes());
     }
 
-    /// Draws a registered image into the given rectangle.
+    /// Draws a registered image, or a placed page
+    /// ([`DocumentBuilder::add_placed_page`]), into the given rectangle.
     ///
     /// 8.9.5.2: an image occupies the unit square, so placing it is entirely
-    /// a matter of the transform — which is what this writes.
+    /// a matter of the transform — which is what this writes. A placed page is
+    /// as large as its own document shows it, and is scaled from that.
     pub fn image(&mut self, resource: &[u8], x: f64, y: f64, w: f64, h: f64) {
+        let (w, h) = match self.resources.placed.get(resource) {
+            Some((wide, high)) => (w / wide, h / high),
+            None => (w, h),
+        };
         self.content
             .extend_from_slice(format!("q {w} 0 0 {h} {x} {y} cm ").as_bytes());
         self.resource_name(resource);
@@ -5756,6 +5773,9 @@ pub struct DocumentBuilder {
     /// Which form resources carry a `/Group`, so an `/SMask` naming one that
     /// does not can be refused (11.6.5.2).
     groups: BTreeSet<Vec<u8>>,
+    /// The documents pages are placed from
+    /// ([`DocumentBuilder::add_placed_page`]).
+    placed: Vec<placed::Placed>,
     /// Which font resources are composite, and the code each one's glyphs are
     /// drawn by.
     composite: BTreeMap<Vec<u8>, Codes>,
@@ -5874,6 +5894,7 @@ impl DocumentBuilder {
             pages: Vec::new(),
             resources: ResourceSet::default(),
             groups: BTreeSet::new(),
+            placed: Vec::new(),
             composite: BTreeMap::new(),
             embedded: Vec::new(),
             cid_fonts: Vec::new(),
@@ -7642,6 +7663,7 @@ impl DocumentBuilder {
             },
         );
         self.note_shown_whole(form.content);
+        self.resources.placed.remove(resource);
         self.resources.forms.push((resource.to_vec(), reference));
         if form.group.is_some() {
             self.groups.insert(resource.to_vec());

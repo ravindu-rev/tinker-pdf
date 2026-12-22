@@ -399,6 +399,39 @@ with nothing in it, a style with no paint, a number that is not finite, a line
 there is none of (8.4.3) and a colour an `ArchivalProfile` refuses draw
 nothing and return `false`.
 
+**Placed pages.** An `Artwork` is vector content to place: an SVG,
+`Artwork::svg(bytes)`, or a page of any opened document,
+`Artwork::page(&document, index)`. `add_to(&mut builder, b"Logo")` registers
+it under a resource name, and `PageBuilder::image` draws it there into any
+rectangle, as it draws an image of pixels. It is a form XObject (8.10), so what
+it draws stays paths and text at every size. The fonts, images and everything
+else it is drawn with are copied into the document, once for all the pages of
+one source that share them, and a page placed under two names is one form
+(`DocumentBuilder::add_placed_page`, which `add_to` calls).
+
+- **What is placed** is the page as it is shown: within its crop box, turned as
+  it is, with the appearances a viewer shows of its annotations, each where
+  12.5.5 puts it and in the layer it is in. Links and fields do nothing there.
+  `size()` is how large the source shows it, in points; an SVG's is what its
+  root element says, by its `width` and `height`, by one of them and the shape
+  of its `viewBox`, or by the `viewBox` alone, a unit of it a CSS pixel.
+  `report()` names what of an SVG was not drawn, and bytes that are no SVG, or
+  one that cannot be read, are no `Artwork`.
+- **How it looks** is not changed by where it is drawn: it starts in the
+  graphics state a page starts in (8.4.1), whatever colour, line and text
+  parameters are in force there. A clip, an opacity and a blend mode are, as
+  for an image.
+- **What it is** is for the page it is on to say. Marks that name an element of
+  the source's structure (`/MCID`, 14.7.4.2) or an artifact of its page
+  (14.8.2.2) are left behind, of the page and of every form it draws, so a
+  figure is tagged as an image is, by drawing it inside `PageBuilder::tagged`.
+  A layer it draws in is listed among the document's own, shown or hidden as
+  the source's default configuration has it.
+- **Under an archival profile** the page is read first, and one that draws
+  text in a font that is not embedded, a device colour the output intent gives
+  no meaning, or under part 1 transparency or optional content, is refused as
+  the builder refuses those itself ([pdfa](pdfa.md)).
+
 **A resource name may be any bytes.** Every operator that names one — `Tf`,
 `Do`, `gs`, `sh`, `cs`/`CS` and the pattern `scn`/`SCN` — writes it through
 the same 7.3.5 escaper the dictionary keys go through, so a delimiter, white
@@ -510,6 +543,7 @@ let pdf: Vec<u8> = b.finish();
 `TilingPattern`, `TilingType`, `Glyph`, `PlacedGlyph`, `ColourGlyph`, `BlendMode`, `MaskKind`,
 `StateMask`, `Path`, `PathStyle`, `Stroke`, `Fill`, `LineCap`, `LineJoin`,
 `Target`, `OutlineEntry` and `WriteOptions` are re-exported from the facade,
+which has `Artwork` (`svg`, `page`, `size`, `report`, `add_to`) beside them,
 and so are `FontInstance` and `FontCoordinate`, the font crate's `Instance`
 and `UserCoordinate` under the names a document's caller reads them by.
 The HTML half is `FromHtml` (`from_html`, `from_html_with`, `from_markdown`), `PageBox`
@@ -565,6 +599,26 @@ while let Some(at) = from {
     b.push_page(page);
     from = filled.overflow();
 }
+let pdf = b.finish();
+```
+
+A logo and a page of another document, placed:
+
+```rust
+use tinker_pdf::{Artwork, Document, DocumentBuilder};
+
+let logo = Artwork::svg(&std::fs::read("logo.svg")?).ok_or("no SVG")?;
+let report = Document::open(std::fs::read("report.pdf")?)?;
+let first = Artwork::page(&report, 0).ok_or("no such page")?;
+
+let mut b = DocumentBuilder::new();
+logo.add_to(&mut b, b"Logo");
+first.add_to(&mut b, b"First");
+b.add_page(595.0, 842.0, |page| {
+    let (width, height) = logo.size();
+    page.image(b"Logo", 72.0, 760.0, width, height);
+    page.image(b"First", 72.0, 100.0, 451.0, 600.0);
+});
 let pdf = b.finish();
 ```
 
@@ -708,6 +762,18 @@ outside any `/AF` sequence, and the call answers `false`
   to the circle point by point and to the way round it was asked for, and
   holds the paint and the line's operators to the style, and what cannot be
   drawn to nothing at all.
+- `crates/tinker-pdf/tests/placed_vectors.rs` places an SVG with a gradient, a
+  clip, a group and text, and pages with transparency, content left open,
+  structure, a hidden layer and annotations, each upright and at every turn, on
+  new pages and on the pages of an opened document, and holds each pixel for
+  pixel to the source's own page at that size
+  (`a_placed_svg_renders_as_the_opened_svg`,
+  `placed_pages_render_as_their_source`); and holds what an SVG's root says of
+  its size, that what pages share is written once, that the graphics state in
+  force is no part of how one looks, and what an archival profile refuses.
+  `build/placed.rs`'s unit tests hold that every way a page has of drawing in a
+  device colour, with transparency or in a layer is found, and `on_page.rs`'s
+  which annotations are shown and where.
 - `crates/tinker-pdf-cos/tests/iri_links.rs` writes targets with characters
   outside ASCII in their hosts, paths and queries through every writer of a
   `/URI` action — the builder's links and outline and the editor's — and reads
