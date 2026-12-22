@@ -192,6 +192,9 @@ pub(super) struct Graft<'g> {
     /// The entries of the source's dictionaries that are not copied, by their
     /// names there.
     left_out: Vec<Name>,
+    /// An object of the source, by its number there, and the number here that its
+    /// copy takes in the place of a new one ([`DocumentEditor::graft_as`]).
+    awaited: Option<(u32, ObjRef)>,
 }
 
 impl<'g> Graft<'g> {
@@ -203,6 +206,7 @@ impl<'g> Graft<'g> {
             here: HashSet::new(),
             pages: None,
             left_out,
+            awaited: None,
         }
     }
 
@@ -248,6 +252,28 @@ impl DocumentEditor {
         let mut graft = self.graft_from(&source, &mut map.grafts);
         let rewritten = graft.rewritten(None, value);
         self.copy_reached(&mut graft, rewritten.as_ref().unwrap_or(value))
+    }
+
+    /// Copies `from`, an object of `map`'s source, with everything it reaches, as
+    /// [`DocumentEditor::graft`] does, but to `to`, a number that
+    /// [`DocumentEditor::allocate`] has given out: what is written already can name
+    /// it before it is there.
+    ///
+    /// Returns false where the map has something for `from` already, and where
+    /// `from` is a page, which is imported and never copied.
+    ///
+    /// **Plumbing, not the surface**: for the facade, whose edits name a font in the
+    /// content they write before the font is made.
+    #[doc(hidden)]
+    pub fn graft_as(&mut self, map: &mut GraftMap, from: ObjRef, to: ObjRef) -> bool {
+        let source = Arc::clone(&map.source);
+        let mut graft = self.graft_from(&source, &mut map.grafts);
+        if self.became(&graft, from).is_some() {
+            return false;
+        }
+        graft.awaited = Some((from.num, to));
+        self.copy_reached(&mut graft, &Object::Ref(from));
+        graft.awaited.is_none()
     }
 
     /// Copies page `page` of `map`'s source into this document at `index`, as
@@ -451,7 +477,8 @@ impl DocumentEditor {
             if let Some(rewritten) = graft.rewritten(Some(r), &object) {
                 object = Arc::new(rewritten);
             }
-            let target = self.allocate();
+            let awaited = graft.awaited.take_if(|(number, _)| *number == r.num);
+            let target = awaited.map_or_else(|| self.allocate(), |(_, target)| target);
             graft.grafts.copies.insert(r.num, target);
             self.mark(graft.grafts, r.num, target);
             if self.is_here(graft.from) {

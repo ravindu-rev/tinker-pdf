@@ -5,16 +5,19 @@
 use std::ops::Range;
 
 use tinker_pdf_content::objects::DrawnState;
-use tinker_pdf_content::{state_after, Matrix, TextRenderMode, TextState, Token};
+use tinker_pdf_content::{write_operation, Matrix, TextState, Token};
+use tinker_pdf_cos::Object;
 use tinker_pdf_shape::bidi::BaseDirection;
 
+use super::parameters::{Parameter, Parameters};
 use super::remove::numbers_to;
 use super::rewrite::Rewrite;
-use super::setting::{set, SetGlyph, Showing};
+use super::scope::Scope;
+use super::setting::{along, Dress, Set, Setter, Showing};
 use super::stretch::{written, Written};
-use super::text::{lacking, Run, Shown};
+use super::text::{lacking, language_of, put_back, Run, Shown};
 use super::{EditError, ObjectKind};
-use crate::resources::PageResources;
+use crate::DocumentEditor;
 
 /// Glyphs of a run something else is to be shown in place of.
 #[derive(Clone, Debug)]
@@ -48,6 +51,8 @@ pub(super) fn cut(
     edited: &Run<'_>,
     state: &DrawnState,
     cuts: &[Cut],
+    editor: &DocumentEditor,
+    scope: &mut Scope,
 ) -> Result<Shown, EditError> {
     let &Run { index, run, .. } = edited;
     let resources = edited.resources;
@@ -63,9 +68,12 @@ pub(super) fn cut(
     let name = text.font.as_deref().unwrap_or_default();
     let (font, _) = resources.named_font(name).ok_or_else(partly)?;
     let written = written(run, text, &font).ok_or_else(partly)?;
-    let seen = text.render_mode != TextRenderMode::Invisible;
-    let finds = resources.codes(name, |codes| codes.finds(&own.glyphs, seen));
-    let mut finds = finds.ok_or_else(partly)?;
+    let (known, vertical) = (rewrite.known, run.vertical);
+    let language = language_of(rewrite, index, editor);
+    let own = &own.glyphs;
+    let setter = Setter::of(resources, text, vertical, own, language, editor, known);
+    let mut setter = setter.ok_or_else(partly)?;
+    let mut dress = Dress::default();
     let mut kept = Kept {
         text,
         vertical: run.vertical,
@@ -82,51 +90,56 @@ pub(super) fn cut(
             continue;
         };
         let begins = written.get(cut.glyphs.start).ok_or_else(partly)?.from;
-        let set = set(resources, name, value, &mut finds, run.vertical)
+        let set = setter
+            .set(&value.text, value.direction)
             .map_err(|lacks| lacking(rewrite.id(index), lacks, resources, name))?;
-        let mut shows = Showing::default();
-        shows.glyphs(&set);
-        let shows = shows.finish();
-        let work = rewrite.known.work().map(|work| &**work);
-        let shown_from = |pen: Matrix| {
-            let fonts: &PageResources = resources;
-            let from = (pen, run.after.line);
-            state_after(&shows, &state.graphics, from, fonts, work).1 .0
-        };
+        for warning in set.warnings(&rewrite.id(index)) {
+            known.faces.warn(warning);
+        }
+        select(&mut dress, &set, rewrite, setter.size(), editor, scope);
+        if !dress.fonts.is_empty() && dress.own.is_empty() {
+            let font = Parameters::of(&[Parameter::Font]);
+            dress.own = put_back(rewrite, index, state, font, editor, scope)?;
+        }
         let (begin, end) = value.room;
-        let left = end - begin - ems(&shown_from(Matrix::IDENTITY), &set, text, run.vertical);
-        let number = along(begin + value.before * left, run.vertical);
-        kept.go_to(&text.adjusted(&begins, number, run.vertical));
-        kept.showing.glyphs(&set);
-        kept.pen = shown_from(kept.pen);
+        let left = end - begin - set.length(text, vertical);
+        let number = along(begin + value.before * left, vertical);
+        kept.go_to(&text.adjusted(&begins, number, vertical));
+        kept.showing.glyphs(&set.glyphs, &dress, text);
+        kept.pen = set.after(text, kept.pen, vertical);
     }
     kept.keep(at..written.len());
-    Ok(Shown::of(state.graphics.clone(), kept.showing.finish()))
+    let shown = Shown::of(state.graphics.clone(), kept.showing.finish());
+    // What names a font the stream was not read with cannot be run to see where
+    // it leaves the pen.
+    Ok(match dress.fonts.is_empty() {
+        true => shown,
+        false => shown.ending(kept.pen),
+    })
 }
 
-/// How wide `set` is in ems, the pen after it at `after` from where it began: as
-/// far as it moves the pen, less the spacing after the last glyph.
-fn ems(after: &Matrix, set: &[SetGlyph], text: &TextState, vertical: bool) -> f64 {
-    let moved = match vertical {
-        true => -after.f,
-        false => after.e / text.horizontal_scale,
-    };
-    let last = set.last();
-    let word = if last.is_some_and(|glyph| glyph.code.takes_word_spacing()) {
-        text.word_spacing
-    } else {
-        0.0
-    };
-    let spacing = (text.char_spacing + word) * if vertical { -1.0 } else { 1.0 };
-    (moved - spacing) / text.size
-}
-
-/// The number of a `TJ` that moves the pen on by `ems` (9.4.3), in the writing
-/// mode asked for, to a thousandth of its unit.
-fn along(ems: f64, vertical: bool) -> f64 {
-    // What is subtracted goes back along a line, and down a column.
-    let number = if vertical { ems } else { -ems } * 1000.0;
-    (number * 1000.0).round() / 1000.0
+/// Has `dress` say what selects each font `set` is shown in at `size`, by a name
+/// `scope` has or takes for it.
+fn select(
+    dress: &mut Dress,
+    set: &Set,
+    rewrite: &Rewrite<'_>,
+    size: f64,
+    editor: &DocumentEditor,
+    scope: &mut Scope,
+) {
+    for font in set.fonts() {
+        if dress.fonts.contains_key(&font) {
+            continue;
+        }
+        if let Some(object) = rewrite.known.faces.object(font) {
+            let name = scope.font(editor, Object::Ref(object));
+            let operands = [Token::Name(name), Token::Number(size)];
+            let mut selects = Vec::new();
+            write_operation(&mut selects, &operands, b"Tf");
+            dress.fonts.insert(font, selects);
+        }
+    }
 }
 
 /// A run's own operands being shown again, less what is cut out of them.

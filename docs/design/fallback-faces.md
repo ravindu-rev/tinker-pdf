@@ -812,7 +812,10 @@ drawn, and reports it by name where the script is reported
 (`RenderWarning::ScriptNotDrawn`, the font's resource name and the script's
 ISO 15924 code, once a render for each font and script); where none covers
 it the glyph is unreached, as it was. An embedded font's missing glyph is
-the font's own: neither path asks the lookup for it.
+the font's own: neither path asks the lookup for it. A text shown on a page that
+is edited is produced as well: what its run's font and no face handed over shows
+is asked for with the page's language there and that font's collection
+([page-objects](page-objects.md), "A character the run's font lacks").
 
 **The census** (FT-02.2) prices the faces and chooses none of them but the
 mathematics face, by the rule above. `fallback_face_coverage_census`,

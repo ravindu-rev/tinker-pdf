@@ -19,6 +19,7 @@ use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve, StreamData};
 
 use super::carry::{Known, Stream};
+use super::faces::MadeFont;
 use super::insert::{Drawing, Unit};
 use super::parameters::{Parameters, Taken};
 use super::plan::{above, drawn_by, Placed, Plan, Plans, Wanted};
@@ -37,6 +38,10 @@ use crate::DocumentEditor;
 /// What an edit list comes to, nothing of it written yet.
 #[derive(Default)]
 pub(super) struct Rewritten {
+    /// How many new objects it names, the next ones the editor hands out.
+    pub(super) named: u32,
+    /// The fonts it shows text in that the document has not.
+    pub(super) fonts: Vec<MadeFont>,
     /// The forms, each after the ones it draws.
     pub(super) forms: Vec<NewForm>,
     /// What stands in place of what in the page's own content.
@@ -48,32 +53,31 @@ pub(super) struct Rewritten {
 /// A form to be written: itself, or a copy of it.
 pub(super) struct NewForm {
     pub(super) form: ObjRef,
-    /// The object the copy is to be, the next one the editor hands out.
+    /// The object the copy is to be, one of the new ones.
     pub(super) copy: Option<ObjRef>,
     pub(super) stream: StreamData,
 }
 
 /// Works out what `plans` come to on `page`, in the document `editor` has;
-/// `counted` is what is known of it already.
+/// `known` and `counted` are what is known of it already.
 pub(super) fn rewritten(
     editor: &DocumentEditor,
     page: &PageObjects,
     plans: &Plans<'_>,
+    known: &Known,
     counted: &mut Counted,
 ) -> Result<Rewritten, EditError> {
-    let known = Known::of(editor);
-    let chains = chains(&page.source, plans, &known)?;
+    let chains = chains(&page.source, plans, known)?;
     let mut work = Work {
         editor,
         page,
         plans,
         chains: &chains,
-        known: &known,
+        known,
         resources: HashMap::new(),
         scopes: BTreeMap::new(),
         inside: BTreeMap::new(),
         forms: Vec::new(),
-        copies: 0,
         copied: 0,
         placements: OnceCell::new(),
         anew: OnceCell::new(),
@@ -85,6 +89,8 @@ pub(super) fn rewritten(
     let (replaced, _) = work.rewrite(&[])?;
     let scope = work.scopes.remove(&[][..]);
     Ok(Rewritten {
+        named: known.named(),
+        fonts: known.faces.made(),
         forms: work.forms,
         page: replaced,
         resources: scope.and_then(|scope| scope.changed(editor)),
@@ -219,8 +225,6 @@ struct Work<'w> {
     /// that stream's place and the form's own in it.
     inside: BTreeMap<&'w [usize], BTreeMap<usize, Inside>>,
     forms: Vec<NewForm>,
-    /// How many of them are copies.
-    copies: u32,
     /// How many bytes are written for the forms that come to more than one
     /// thing, past the first.
     copied: usize,
@@ -424,7 +428,7 @@ impl<'w> Work<'w> {
             // The first takes the form's own object, which nothing else draws.
             let copy = match std::mem::take(&mut own) {
                 true => None,
-                false => Some(self.next_copy()),
+                false => Some(self.known.next_object(editor)),
             };
             for place in outcome.places {
                 if let Some(copy) = copy {
@@ -450,14 +454,6 @@ impl<'w> Work<'w> {
             true => Err(EditError::TooLarge { bytes: self.copied }),
             false => Ok(()),
         }
-    }
-
-    /// The object the next copy is to be.
-    fn next_copy(&mut self) -> ObjRef {
-        let first = self.editor.upcoming().num;
-        let copy = ObjRef::new(first.saturating_add(self.copies), 0);
-        self.copies += 1;
-        copy
     }
 
     /// Has the `Do` at `place` draw `copy` and not `form`, which it is of.

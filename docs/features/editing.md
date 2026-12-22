@@ -1023,10 +1023,11 @@ another recoloured, on the pages themselves and in a form of each page's own and
 they all draw.
 
 **Placeholders.** `page_objects::replace_placeholders(&mut editor, &page,
-&placeholders)` shows a value in the place of a text, wherever a page that was read
-shows that text. A `Placeholder` is the text to find and the value for it;
-`Replaced` says what was written and where each was found, and its `count(index)`
-how often, so that one a template does not have is seen to be missing
+&placeholders, &faces)` shows a value in the place of a text, wherever a page that
+was read shows that text. A `Placeholder` is the text to find and the value for it,
+and `faces` are ones to show what the page's own font lacks in; `Replaced` says what
+was written and where each was found, and its `count(index)` how often, so that one a
+template does not have is seen to be missing
 (`placeholders_are_replaced_and_read_back`).
 
 - **A placeholder is found as the page reads, along one line**
@@ -1042,6 +1043,25 @@ how often, so that one a template does not have is seen to be missing
   it (`a_value_is_shown_in_its_own_direction`). A value is one line, so a line break
   or a tab in it is a space. One of nothing leaves the place empty, and a run that
   showed nothing else is taken off the page.
+- **What that font cannot show is shown in another face**
+  ([design](../design/page-objects.md), "A character the run's font lacks"): the
+  first of `faces` that draws it, one as heavy and as upright as the font before the
+  others, and then one the build carries. A letter and its marks, or whatever else is
+  drawn as one, is shown in one face, shaped there, so that Arabic joins and a
+  conjunct forms (`every_script_reads_back`); it is as large as the run, spaced,
+  raised and turned as it is, and goes down a column where the run does
+  (`a_value_in_another_face_is_spaced_as_its_run_is`,
+  `a_value_goes_down_a_column_in_another_face`,
+  `a_value_is_as_large_as_letters_drawn_by_procedures`). The face is embedded with
+  the glyphs shown and no other, once however many values it shows
+  (`a_face_makes_one_font`), or whole where its licence allows no subset; one whose
+  licence keeps it out of a document is not used
+  (`a_face_goes_in_as_its_licence_has_it`). Where no face draws a character it goes
+  in a standard font under its name, there to be read, searched and copied, and a
+  reader draws what it has for it (`a_font_of_names_says_what_no_face_draws`).
+  `Replaced::warnings` says which it was of each such stretch: a
+  `FaceWarning::Fallback` with the face, or a `NotDrawn`
+  (`replacements_fall_back_for_missing_glyphs`).
 - **It stands where `Placeholder::aligned` has it** in the room the placeholder took
   up, from the first glyph of it to the last: against the left of that, against the
   right, as a sum under a column of figures does, or in the middle, by the widths its
@@ -1066,12 +1086,13 @@ how often, so that one a template does not have is seen to be missing
   `a_property_list_two_sequences_name_is_copied`).
 
 The whole list applies or none of it does, and what is written is what `apply` would
-write: the streams that changed, with a copy of a form that something else draws too.
-A character of a value that the run's font has no code or no glyph for is refused as
-`Edit::Text` refuses it, by name and with the run it was for
-(`a_value_the_font_cannot_show_changes_nothing`), and so is a page that is not what
-was read (`a_page_is_read_again_to_replace_again`). A placeholder that is nowhere on
-the page is not refused, and where none is found nothing is written.
+write: the streams that changed, with a copy of a form that something else draws too,
+and before them the fonts made for the values. A character of a value down a column
+that neither the run's font nor a face at hand shows is refused as `Edit::Text` refuses
+one, by name and with the run it was for (`a_value_nothing_shows_changes_nothing`), and
+so is a page that is not what was read (`a_page_is_read_again_to_replace_again`). A
+placeholder that is nowhere on the page is not refused, and where none is found nothing
+is written.
 
 **Filtering a page's operators.** Where the objects say what a page draws, a filter
 rewrites how it is written. `content_filter::page(&mut editor, page, &mut filter)`
@@ -2634,10 +2655,11 @@ several, each handing back a `PageObjects` — `objects()`, `object(&ObjectId)`,
 read back. `apply(&mut editor, &page, &[Edit])` edits one — `Edit::Remove`,
 `Matrix`, `Fill`, `Stroke`, `Blend`, `Dash`, `Text`, `Font`, `Insert` with
 `Inserted::Object` or `Inserted::Operators`, `Move` — and returns `Applied` or an
-`EditError`. `replace_placeholders(&mut editor, &page, &[Placeholder])` returns
-`Replaced` — `applied`, `places`, a `PlaceholderPlace` each, and `count(index)` — or
-an `EditError`; a `Placeholder` stands as its `PlaceholderAlign` has it: `Start`,
-`Left`, `Center` or `Right`.
+`EditError`. `replace_placeholders(&mut editor, &page, &[Placeholder],
+&[FontMetrics])` returns `Replaced` — `applied`, `places`, a `PlaceholderPlace` each,
+`warnings`, a `FaceWarning` each, and `count(index)` — or an `EditError`; a
+`Placeholder` stands as its `PlaceholderAlign` has it: `Start`, `Left`, `Center` or
+`Right`.
 
 `content_filter` rewrites content: `page(&mut editor, index, &mut filter)` for one
 page, and `Pass::new(&mut editor)` with `page(index, &mut filter)` and
@@ -2799,7 +2821,8 @@ password that opens it.
 | Giving a run a character its font cannot show: one no code of it stands for, or one its own program has no glyph for, left out of a subset or never in the face | `EditError::NoCode` and `NoGlyph`, each naming the character and the font, and nothing written (`a_character_the_font_cannot_draw_is_refused_by_name`) | the run would draw `.notdef`, or a glyph that says something else. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-02 extends the subset, or shows the character in another face | 9.10.2, 9.6.6.4 |
 | The scene of 3D artwork in another format than U3D | `ArtworkError::Format`, naming it (`an_artwork_that_is_not_read_says_why`); the annotation and its views are read all the same | PRC is read by its standard, ISO 14739-1, and the `/STEP` of ISO/TS 24064 by that one. **Not permanent** for PRC: [ROADMAP](../ROADMAP.md) AN-11a | 13.6.3 |
 | The square of a cross-section as wide as the artwork gets while its motions play | it is as wide as the diagonal of the box round the artwork at rest (`a_square_is_as_wide_as_all_there_is`) | a scene's motions are read, and nothing lays them on its nodes yet. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-11c | 13.6.4.6 |
-| A placeholder's value with a character its font cannot show, or one whose glyph depends on the characters beside it — an Arabic letter, a conjunct, a vowel sign drawn before its consonant — which no code by itself says | `EditError::NoCode` and `NoGlyph`, and nothing written (`a_value_the_font_cannot_show_changes_nothing`, `what_leans_on_its_neighbours_is_not_shown_by_its_code`) | the same, and a letter in a form it does not have there. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-03 shows it in another face | 9.10.2 |
+| A placeholder's value down a column, with a character neither its run's font nor any face at hand shows | `EditError::NoCode` and `NoGlyph`, and nothing written (`a_value_nothing_shows_changes_nothing`) | along a line it would go in a standard font under its name, and a simple font writes down no column. A face that has it, handed over, shows it | 9.7.4.3 |
+| Embedding a face for a value from a program that is no `sfnt`, a bare CFF or a Type 1, or one whose licence keeps it out of a document | the face is passed over for the next at hand, and `FaceWarning` names the one that was used | the shaper reads an `sfnt`'s tables; what the licence of a face forbids is not this engine's to do | 9.9.1 |
 | Finding a placeholder over the end of a line, or one part of which a page draws and a form it draws the rest | it is not found: its `count` is 0 | its value has one line to stand on, and nothing on a page says that the text of one line goes on in another. Permanent | — |
 | Saying again what a structure element says of text that is replaced: its own `/ActualText`, `/Alt` or `/E` | it is left as it is | `page_objects` writes no structure tree. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-02 | 14.9.4 |
 | Showing a run in another font where a glyph of it has no text, or in another font or size where it is written with more operands than are read | `EditError::NoText` and `PartlyRead`, and nothing written | what the run says is not known whole, so what would be shown again is not what it shows. Either may be given text instead | 9.10.2 |
@@ -2872,6 +2895,16 @@ password that opens it.
   the byte. Where a value held to each edge or to the middle stands is held to where
   the font's widths put it, over two runs in two fonts, on a line that reads from the
   right and down a column. The files saved are held as the edits' are.
+- `crates/tinker-pdf/tests/placeholder_faces.rs` — values the font of their
+  placeholder lacks characters of, in both builds. A Greek and an Arabic one in a
+  Latin subset read back, in faces handed over and with none, and in those are drawn as
+  the page built with the shaper's glyphs is, to the byte; what each is embedded with
+  is the glyphs shown. Values in Devanagari, Tamil, Thai, Khmer, Hebrew with its
+  points, Georgian and one that mixes directions read back as given. Where each glyph
+  stands is held to the shaper's own positions with the spacing, the scale, the rise
+  and the matrix of its run, down a column as well, and beside a Type 3 font to the
+  size its letters are drawn at. `determinism.rs` holds a page of values to one file on
+  every target ([determinism](determinism.md)).
 - `crates/tinker-pdf/tests/content_filter.rs` — a filter hears every operator of a
   page once, with the state before it and none of what a form draws; the streams
   that change are written, one that several pages draw once for all of them, and no

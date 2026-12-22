@@ -7,12 +7,62 @@ use std::collections::BTreeMap;
 use std::ops::Range;
 
 use tinker_pdf_content::objects::{ObjectKind, StreamObjects, TextRun};
-use tinker_pdf_content::{Matrix, TextState, Token};
+use tinker_pdf_content::{FontSource, Matrix, TextState, Token};
 use tinker_pdf_cos::{Font, FontKind};
 use tinker_pdf_shape::bidi::{drawn_reading, BaseDirection};
 use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
 use super::carry::Stream;
+use crate::resources::PageResources;
+
+/// How far a glyph moves the pen that shows it, as the interpreter has it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Moves {
+    /// Its displacement at the size it is shown ([`tinker_pdf_content::Glyph::advance`]).
+    pub(super) advance: f64,
+    /// Whether word spacing goes with it (9.3.3).
+    pub(super) spaced: bool,
+    /// Whether a procedure draws it (9.6.5).
+    pub(super) procedure: bool,
+}
+
+impl Moves {
+    /// That of `code`, `spaced` as a word is or not, shown in the font `name` of
+    /// `resources` at `size`; the font writes down a column, or not, as `vertical`
+    /// says.
+    pub(super) fn of(
+        resources: &PageResources,
+        name: &[u8],
+        code: u32,
+        spaced: bool,
+        size: f64,
+        vertical: bool,
+    ) -> Moves {
+        let font = resources.named_font(name);
+        let width = font.map_or(0.0, |(font, _)| font.width_of(code).0);
+        let procedure = FontSource::type3_glyph(resources, name, code);
+        let advance = match &procedure {
+            Some(glyph) => width * glyph.matrix.a * size,
+            None if vertical => {
+                FontSource::vertical_metrics(resources, name, code).2 / 1000.0 * size
+            }
+            None => width / 1000.0 * size,
+        };
+        Moves {
+            advance,
+            spaced,
+            procedure: procedure.is_some(),
+        }
+    }
+
+    /// Where the pen at `pen` is after it, in the state `text`.
+    pub(super) fn after(&self, text: &TextState, pen: &Matrix, vertical: bool) -> Matrix {
+        match self.procedure {
+            true => text.advanced_by_procedure(pen, self.spaced, self.advance),
+            false => text.advanced(pen, self.spaced, self.advance, vertical),
+        }
+    }
+}
 
 /// How a run writes one glyph it shows, and where the pen stands either side of
 /// it.
@@ -33,7 +83,7 @@ pub(super) struct Written {
 /// order; `None` where the interpreter has read its operands otherwise, or not
 /// all of them.
 pub(super) fn written(run: &TextRun, state: &TextState, font: &Font) -> Option<Vec<Written>> {
-    let procedures = font.kind() == FontKind::Type3;
+    let procedure = font.kind() == FontKind::Type3;
     let mut pen = run.placed;
     let mut shown = run.glyphs.iter();
     let mut out = Vec::with_capacity(run.glyphs.len());
@@ -45,11 +95,12 @@ pub(super) fn written(run: &TextRun, state: &TextState, font: &Font) -> Option<V
                 for read in font.decode(bytes) {
                     let glyph = shown.next().filter(|glyph| glyph.code == read.code)?;
                     let end = at + usize::from(read.bytes);
-                    let spaced = read.takes_word_spacing();
-                    let to = match procedures {
-                        true => state.advanced_by_procedure(&pen, spaced, glyph.advance),
-                        false => state.advanced(&pen, spaced, glyph.advance, run.vertical),
+                    let moves = Moves {
+                        advance: glyph.advance,
+                        spaced: read.takes_word_spacing(),
+                        procedure,
                     };
+                    let to = moves.after(state, &pen, run.vertical);
                     out.push(Written {
                         string,
                         bytes: at..end,

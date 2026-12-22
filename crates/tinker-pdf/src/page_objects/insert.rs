@@ -239,7 +239,7 @@ impl<'d> Drawing<'d> {
                         (ObjectKind::Text(run), false) => {
                             let run = text::Run::of(rewrite, *index, run);
                             let run = run.ok_or_else(|| rewrite.no_such_object(*index))?;
-                            let of = &*of_unit.scope;
+                            let of = &mut *of_unit.scope;
                             Some(text::reworded(rewrite, &run, state, words, editor, of)?)
                         }
                         _ => None,

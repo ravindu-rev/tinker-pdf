@@ -5,7 +5,7 @@
 use tinker_pdf::page_objects::{
     self, Applied, EditError, ObjectId, ObjectKind, Placeholder, PlaceholderAlign, Replaced,
 };
-use tinker_pdf::{Dict, Document, DocumentEditor, FormXObject, Object, WriteOptions};
+use tinker_pdf::{Dict, Document, DocumentEditor, FormXObject, Glyph, Object, WriteOptions};
 use tinker_pdf_cos::PdfString;
 
 mod content_grammar_support;
@@ -13,8 +13,8 @@ mod render_support;
 mod text_edit_support;
 mod written_support;
 use text_edit_support::{
-    builder, content, draws_as, in_glyphs, open, page_of, read, saved, shown, text, tight, width,
-    Shown, BOLD, SANS, WHOLE,
+    builder, content, down, draws_as, in_glyphs, named, open, page_in, page_of, read, saved, shown,
+    text, tight, width, Shown, BOLD, SANS,
 };
 
 fn placeholders(values: &[(&str, &str)]) -> Vec<Placeholder> {
@@ -30,7 +30,7 @@ fn placeholders(values: &[(&str, &str)]) -> Vec<Placeholder> {
 fn replaced(label: &str, bytes: &[u8], values: &[(&str, &str)]) -> (Document, Replaced) {
     let mut editor = open(bytes).editor();
     let page = read(&editor, 0);
-    let made = page_objects::replace_placeholders(&mut editor, &page, &placeholders(values));
+    let made = page_objects::replace_placeholders(&mut editor, &page, &placeholders(values), &[]);
     let made = made.unwrap_or_else(|refused| panic!("{label}: {refused}"));
     assert!(
         !made.applied.written.is_empty(),
@@ -458,7 +458,7 @@ fn a_property_list_two_sequences_name_is_copied() {
 
     let page = read(&editor, 0);
     let values = placeholders(&[("{{name}}", "Ada")]);
-    let made = page_objects::replace_placeholders(&mut editor, &page, &values);
+    let made = page_objects::replace_placeholders(&mut editor, &page, &values, &[]);
     assert_eq!(made.expect("it is replaced").count(0), 1);
     let is = saved("a shared list", &editor);
     assert_eq!(stated(&is).0, ["Ada", "{{name}}"]);
@@ -581,7 +581,8 @@ fn a_placeholder_is_found_as_the_page_reads() {
         let bytes = page_of(&[&drawn]);
         let mut editor = open(&bytes).editor();
         let page = read(&editor, 0);
-        let made = page_objects::replace_placeholders(&mut editor, &page, &placeholders(values));
+        let made =
+            page_objects::replace_placeholders(&mut editor, &page, &placeholders(values), &[]);
         let made = made.unwrap_or_else(|refused| panic!("{label}: {refused}"));
         let found: Vec<usize> = (0..values.len()).map(|index| made.count(index)).collect();
         assert_eq!(found, counts, "{label}");
@@ -598,31 +599,44 @@ fn a_placeholder_is_found_as_the_page_reads() {
 }
 
 /// **A list one value of which cannot be shown replaces nothing** (ED-03.1): a
-/// character the run's font has no code for, or no glyph of its subset, is
-/// refused by name, with the run it was to be shown by, and the document saves as
-/// it was.
+/// character in a column that the run's font has no code for, or no glyph of its
+/// subset, and no face at hand draws, is refused by name, with the run it was to be
+/// shown by, and the document saves as it was.
 #[test]
-fn a_value_the_font_cannot_show_changes_nothing() {
+fn a_value_nothing_shows_changes_nothing() {
     let mut builder = tinker_pdf::DocumentBuilder::new();
-    assert!(builder.add_embedded_font(b"F0", b"LiberationSans", WHOLE));
+    assert!(builder.add_cid_font(b"C0", b"LiberationSans", &SANS));
     builder.add_page(400.0, 400.0, |page| {
-        page.text(b"F0", 12.0, 20.0, 300.0, "{one} and {two}");
-        page.raw(b"BT /F0 12 Tf 20 200 Td (to {th) Tj (ree}) Tj ET");
+        for (x, line) in [(300.0, "{one} and {two}"), (200.0, "to {three}")] {
+            assert!(page.glyphs(b"C0", 12.0, x, 360.0, &in_glyphs(line)));
+        }
     });
-    let bytes = builder.finish();
+    // A code that says it stands for something the subset has nothing of.
+    let unseen = '\u{10FFFC}';
+    let bytes = {
+        let mut editor = open(&down(&builder.finish())).editor();
+        let font = named(&editor, 0, b"C0");
+        let [Glyph { id, .. }] = in_glyphs("Z")[..] else {
+            panic!("one glyph");
+        };
+        let texts = [(u32::from(id), unseen.to_string())].into();
+        editor.add_to_unicode(font, &texts).expect("it is added");
+        editor.save(&WriteOptions::default())
+    };
     let refused = |values: &[(&str, &str)]| {
         let mut editor = open(&bytes).editor();
         let page = read(&editor, 0);
-        let made = page_objects::replace_placeholders(&mut editor, &page, &placeholders(values));
+        let values = placeholders(values);
+        let made = page_objects::replace_placeholders(&mut editor, &page, &values, &[]);
         assert!(!editor.is_dirty(), "{values:?}");
         let whole = |editor: &DocumentEditor| editor.save(&WriteOptions::default());
         assert_eq!(whole(&editor), whole(&open(&bytes).editor()), "{values:?}");
         made.expect_err("a character of it cannot be shown")
     };
-    match refused(&[("{one}", "tone"), ("{three}", "\u{2603}")]) {
+    match refused(&[("{one}", "tone"), ("{three}", "\u{10FFFD}")]) {
         EditError::NoCode {
             object,
-            character: '\u{2603}',
+            character: '\u{10FFFD}',
             font,
         } => {
             assert_eq!(object, ObjectId::from(1));
@@ -630,12 +644,10 @@ fn a_value_the_font_cannot_show_changes_nothing() {
         }
         other => panic!("{other}"),
     }
-    match refused(&[("{one}", "tone"), ("{two}", "Tone")]) {
+    match refused(&[("{one}", "tone"), ("{two}", &unseen.to_string())]) {
         EditError::NoGlyph {
-            object,
-            character: 'T',
-            ..
-        } => assert_eq!(object, ObjectId::from(0)),
+            object, character, ..
+        } => assert_eq!((object, character), (ObjectId::from(0), unseen)),
         other => panic!("{other}"),
     }
 }
@@ -648,7 +660,7 @@ fn a_page_is_read_again_to_replace_again() {
     let mut editor = open(&bytes).editor();
     let first = read(&editor, 0);
     let replace = |editor: &mut DocumentEditor, page, values| {
-        page_objects::replace_placeholders(editor, page, &placeholders(values))
+        page_objects::replace_placeholders(editor, page, &placeholders(values), &[])
     };
     let made = replace(&mut editor, &first, &[("{a}", "{b}")]);
     assert_eq!(made.expect("they are replaced").count(0), 2);
@@ -737,27 +749,6 @@ fn a_value_is_shown_in_its_own_direction() {
     }
 }
 
-/// A 400-point page that shows `shown` in the font `font` spells, `streams` the
-/// objects it names from 11 on.
-fn page_in(font: &str, streams: &[&str], shown: &str) -> Vec<u8> {
-    let content = format!("BT /T0 20 Tf 1 Tc 60 300 Td {shown} ET");
-    let mut out = String::from(
-        "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
-         2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 400 400] >>\nendobj\n\
-         3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 10 0 R \
-         /Resources << /Font << /T0 4 0 R >> >> >>\nendobj\n",
-    );
-    out += &format!("4 0 obj\n<< /Type /Font {font} >>\nendobj\n");
-    for (number, stream) in (10..).zip([&[content.as_str()], streams].concat()) {
-        out += &format!(
-            "{number} 0 obj\n<< /Length {} >>\nstream\n{stream}\nendstream\nendobj\n",
-            stream.len()
-        );
-    }
-    out += "trailer\n<< /Size 20 /Root 1 0 R >>\n%%EOF\n";
-    out.into_bytes()
-}
-
 /// The descendant of a composite font of no program, whose glyphs are half an em
 /// wide and go down an em, but for the one of CID 5: 0.7 of one, and 0.6.
 const DESCENDANT: &str = "/DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 \
@@ -826,7 +817,7 @@ fn every_kind_of_font_takes_a_value() {
             let page = read(&editor, 0);
             let values = [("{x}", value)];
             let made =
-                page_objects::replace_placeholders(&mut editor, &page, &placeholders(&values));
+                page_objects::replace_placeholders(&mut editor, &page, &placeholders(&values), &[]);
             let made = made.unwrap_or_else(|refused| panic!("{label}: {refused}"));
             assert_eq!(made.count(0), 1, "{label}");
             let saved = editor.save(&WriteOptions::default());
@@ -844,7 +835,7 @@ fn every_kind_of_font_takes_a_value() {
 fn with_one(label: &str, bytes: &[u8], placeholder: Placeholder) -> Vec<Shown> {
     let mut editor = open(bytes).editor();
     let page = read(&editor, 0);
-    let made = page_objects::replace_placeholders(&mut editor, &page, &[placeholder]);
+    let made = page_objects::replace_placeholders(&mut editor, &page, &[placeholder], &[]);
     let made = made.unwrap_or_else(|refused| panic!("{label}: {refused}"));
     assert_eq!(made.count(0), 1, "{label}");
     shown(&saved(label, &editor), 0)
@@ -979,7 +970,7 @@ fn replacements_align_as_asked() {
         let mut editor = open(&bytes).editor();
         let page = read(&editor, 0);
         let placeholder = Placeholder::new("{x}", "xb").aligned(align);
-        let made = page_objects::replace_placeholders(&mut editor, &page, &[placeholder]);
+        let made = page_objects::replace_placeholders(&mut editor, &page, &[placeholder], &[]);
         assert_eq!(made.expect("it is replaced").count(0), 1, "{label}");
         let is = shown(&open(&editor.save(&WriteOptions::default())), 0);
         // The same shown from where it is to begin.

@@ -10,11 +10,11 @@ other byte of the stream as it stands.
 
 The operators and the state come from the interpreter's own walk, reported
 through the `Device` seam, so ruling 7 holds: the model parses no content stream
-a second time. The rows that wait on this one — text editing (ED-02),
-placeholders (ED-03), cleaning (ED-04) and the redaction modes (ED-35, ED-36a,
-ED-36b) — are built on five seams it settles: the operation report, the state
-in force at each object, the token writer, the splice, and the filter made of
-those, which rewrites a stream operator by operator.
+a second time. The rows that wait on this one — text editing (ED-02), cleaning
+(ED-04) and the redaction modes (ED-35, ED-36a, ED-36b) — are built on five seams
+it settles: the operation report, the state in force at each object, the token
+writer, the splice, and the filter made of those, which rewrites a stream operator
+by operator.
 
 ## Scope
 
@@ -29,20 +29,18 @@ those, which rewrites a stream operator by operator.
   shadings and forms with their children, in drawing order, with their state.
 - **Edits** (ED-01.9 to ED-01.15): remove; matrix, colour, blend and dash; text
   and font; insert and reorder; and all of them inside a form.
-- **Text found on a line** (ED-03.1, ED-03.2): a text the page shows, across the
-  runs that show it, and another shown in its place, held to an edge of that or to
-  the middle of it.
+- **Text found on a line** (ED-03): a text the page shows, across the runs that
+  show it, and another shown in its place, held to an edge of that or to the middle
+  of it, in another face where the run's font lacks a character of it.
 - The caps, the counted work, the fingerprint, the fuzz targets and the speed
   row.
 
 ## Non-goals
 
-- **Reflow, shaping, subset extension and font fallback.** A run given new text
-  keeps its place and its font's glyphs; a character the font cannot draw is
-  refused. [ROADMAP](../ROADMAP.md) ED-02, whose `text-editing.md` builds on
-  this document.
-- **A placeholder's value in another face**: ED-03. Finding one and showing its
-  value in the run's own font is here ("Text found on a line").
+- **Reflow, shaping with the page's own fonts and subset extension.** A run given
+  new text keeps its place and its font's glyphs, a character the font cannot draw
+  is refused, and a value shown in the place of a text has one line.
+  [ROADMAP](../ROADMAP.md) ED-02, whose `text-editing.md` builds on this document.
 - **Cleaning** a stream: ED-04, a filter as the design below has them.
 - **Another document's objects.** An object is copied between pages of one
   document; one from another needs its resources grafted, through a
@@ -413,13 +411,13 @@ pen to where the next glyph kept stood, by the numbers `Edit::Remove` finds, so 
 glyph that stays moves. The run that showed the first character read shows the value
 there, and one left with nothing to show is taken off.
 
-**A value is set by the codes of the run's font.** Its characters are put in the order
-they are drawn by the bidi algorithm, with a mirrored one where it turns them, and
-each is shown by its code as `Edit::Text` does. A code stands for a character, and
-not for the glyph a character has beside others, so a letter that joins the next, a
-jamo of a syllable, a virama and the signs drawn before their letter are refused
-where codes are all there is to go by. Where the codes in the order drawn do not read
-as the value, a span says it.
+**A value is set by the codes of the run's font, as far as they show it.** Its
+characters are put in the order they are drawn by the bidi algorithm, with a mirrored
+one where it turns them, and each is shown by its code as `Edit::Text` does. A code
+stands for a character, and not for the glyph a character has beside others, so a
+letter that joins the next, a jamo of a syllable, a virama and the signs drawn before
+their letter are not the font's to show where codes are all there is to go by. Where
+the codes in the order drawn do not read as the value, a span says it.
 
 **A value stands in the room of the glyphs it takes the place of**: from the near end
 of the first of those that stand together with the first character read to the far end
@@ -434,6 +432,70 @@ stretch states what that reads as with the values in it. One that holds more, of
 lines or of a form, has the placeholders found in it replaced in the text it states,
 in their order. One whose text does not hold them, or that a placeholder is only
 partly in, states nothing more, and nor does one inside another.
+
+### A character the run's font lacks
+
+A value may hold what the font of its run has no code for, or no glyph: a name in
+another script than the template's, whose font is a subset of the letters the template
+shows. It is shown in another face, and what became of it is told. `Edit::Text`
+refuses such a character instead.
+
+**What is drawn as one is shown in one font.** A letter and its marks, the consonants
+a virama or a joiner joins, the jamos of a syllable, an emoji and its skin tone and the
+two letters of a flag are a **cluster** (`clusters.rs`): the run's font shows all of
+one or another face does. The run's font may have a glyph for the character a cluster
+composes to (UAX #15) and none for it as typed, and shows it by that. A cluster nothing
+shows whole is taken apart, as many of its characters from the first on as anything
+shows together, and then what is left of it.
+
+**The faces are asked in this order** (`faces.rs`):
+
+1. the run's own font, by its codes;
+2. those the caller hands over, in their order, but one as heavy and as upright as the
+   run's font before the others;
+3. the one the build carries as the stand-in of a font that looks as the run's does;
+4. those the build carries for a script, by the lookup of
+   [fallback-faces](fallback-faces.md), asked with the language in force where the run
+   is drawn (14.9.2) and the character collection of its font;
+5. none: the characters go in a **font of names**, a standard font as heavy, as upright
+   and of as much serif as the run's, whose `/Differences` name them and whose
+   `/ToUnicode` says them. The text is there to be read, searched and copied, and a
+   reader draws what it has for it. 9.7.4.3 gives a simple font no way down a column,
+   so there the character is refused.
+
+A face draws a character where it has a glyph for it that marks something. One whose
+licence keeps it out of a document (OS/2 `fsType`) is passed over, as is one that is no
+`sfnt`, which the shaper reads no tables of; one whose licence allows no subset goes in
+whole. Text that is not to be seen (9.3.6) needs no outlines, and is named without a
+face being asked.
+
+**What a face shows is shaped**, as far as one goes on, so letters join, conjuncts form
+and marks stand where the face has them. A glyph stands where the shaper puts it: the
+number before it in its `TJ` takes the pen there, each rounded to a thousandth of its
+unit and what the rounding leaves carried into the next, and a `Ts` lifts it off the
+line. A reader spaces glyphs by `Tc` and `Tw` whatever font they are of (9.3.2, 9.3.3),
+so the numbers take that spacing back where nothing is parted — inside a cluster,
+before a mark, between letters that join — and give a space the word spacing it has in
+the run's own font. Where the codes do not read as the characters they show, a span
+says them, as the writer of shaped text has it ([shaping](shaping.md), "A cluster that
+reads otherwise").
+
+**It is as large as the run.** Another font is selected at the size the run is shown
+at, and the run's own again after it. The procedures of a Type 3 font may draw letters
+at any size of the one they are selected at (9.6.5), so beside one whose Latin letters
+are less than half as wide as a standard sans serif's, or more than twice, it is
+selected at the size that makes its own as wide as those.
+
+**One font is made of a face for a whole list**, and one more where it goes down a
+column: a composite font of its glyphs by their numbers, over a program with the glyphs
+shown and no other, their widths, what they stand for and, down a column, how each goes
+(9.7.4.3). It is worked out whole before anything is written, under the number the
+editor gives out next, and is named by the resources of every stream that shows it. A
+refused list has made nothing.
+
+**What is told** is each stretch of a value shown in one other face, with that face's
+name, and each that no face draws, both with the run that shows it, in the order the
+page draws them.
 
 ### Writing a page back
 
@@ -573,8 +635,7 @@ steps of one unit in the last place, with no transcendental among them (ruling
 
 | Row | Takes |
 | --- | --- |
-| ED-02 | text runs with their scopes, `/MCID`s, matrices and glyphs; the run set apart; text written in a font's own codes |
-| ED-03 | runs in order with their text by glyph; the displacement that takes up a change of advance |
+| ED-02 | text runs with their scopes, `/MCID`s, matrices and glyphs; the run set apart; the stretch, and a text set in a run's style with the faces that show what its font lacks |
 | ED-04 | the filter |
 | ED-05, ED-06a, ED-07 | the filter over what is drawn |
 | ED-35 | the report's `stream` and `depth`, which tell a glyph procedure's operators from the page's and name the stream to rewrite |
@@ -662,8 +723,9 @@ holds what knows a document:
 - `placeholders.rs`, the texts looked for and what each place found comes to, over
   `stretch.rs`, which gathers and reads the glyphs of a line; `cuts.rs`, a run with
   some of its glyphs taken out and a text in their place; `setting.rs`, a text in the
-  order it is drawn and the operators that show it; and `sequence.rs`, what a sequence
-  states;
+  order it is drawn and the operators that show it, over `clusters.rs`, which
+  characters go together, and `faces.rs`, the faces at hand and the fonts made of
+  them; and `sequence.rs`, what a sequence states;
 - `forms.rs`, the order the streams are worked out in and the choice between a
   form and a copy of it;
 - `write.rs`, what reaches the editor.
@@ -671,8 +733,9 @@ holds what knows a document:
 `crates/tinker-pdf/src/content_filter.rs` is the filter over a document's streams,
 and writes a page back through `write.rs`. `crates/tinker-pdf/src/drawers.rs` is
 the scan of what draws each form, which redaction asks as well. The tests are
-`crates/tinker-pdf/tests/page_objects.rs` and
-`crates/tinker-pdf/tests/placeholders.rs`, the unit tests beside each module, and
+`crates/tinker-pdf/tests/page_objects.rs`,
+`crates/tinker-pdf/tests/placeholders.rs` and
+`crates/tinker-pdf/tests/placeholder_faces.rs`, the unit tests beside each module, and
 `crates/tinker-pdf/tests/fuzz_seeds.rs`.
 
 **One view a reader, and it is counted.** A save takes views of its own, so

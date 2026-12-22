@@ -1962,6 +1962,12 @@ ISO 15924 code, once a render for each font and script, in the order of the
 font and the script. An embedded font's missing glyph is its own: the lookup
 is not asked. `substitute_fonts.rs` holds it.
 
+**A text shown in the place of another** on a page that is edited
+([editing](editing.md), "Placeholders") asks the lookup for what neither its run's
+font nor a face its caller handed over shows, with the page's language there and
+that font's character collection; the face is embedded as the glyphs shown.
+`placeholder_faces.rs` holds it.
+
 **The fallback lookup** (`fallback.rs`,
 [design/fallback-faces.md](../design/fallback-faces.md), "The lookup") takes a
 character of a run and the language tag or character collection its caller

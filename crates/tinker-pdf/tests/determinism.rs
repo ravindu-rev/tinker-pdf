@@ -9032,6 +9032,146 @@ fn an_edited_document_is_the_same_bytes_on_every_target() {
     );
 }
 
+/// The content of a template: a name and a mark on one line, and a sum on another,
+/// turned, spaced, narrowed and raised.
+const TEMPLATE: &str = "BT /F0 14 Tf 20 165 Td (Dear ) Tj ({na) Tj (me}, your {mark}) Tj ET
+BT /F0 11 Tf 0.3 Tc 1.7 Tw 91 Tz 2 Ts 0.98 0.17 -0.17 0.98 30 90 Tm
+(In all {the whole sum} due) Tj ET
+0 Tc 0 Tw 100 Tz 0 Ts";
+
+/// **A page with its placeholders replaced** (ED-03.3, `docs/design/page-objects.md`),
+/// saved: [`TEMPLATE`]'s and one that goes down a column, set in Liberation Sans cut to
+/// what they show, given values that has no glyph for. A Greek one is shown in the
+/// whole face and an Arabic one in Noto Sans Arabic, both handed over, so a default
+/// build and a `bundled-fonts` one write the same bytes; and a character of private
+/// use, which no face has, by its name.
+///
+/// Before it hands the document back it reads each value from it, so one that lost
+/// a value fails rather than becoming the pin.
+fn replaced_page() -> Vec<u8> {
+    use tinker_pdf::page_objects::{self, FaceWarning, ObjectId, Placeholder, PlaceholderAlign};
+    use tinker_pdf::{FontMetrics, Glyph, Object, WriteOptions};
+    use tinker_pdf_cos::{Name, Resolve};
+
+    let whole = hinted_face();
+    let arabic = tinker_pdf_font::woff::decode(
+        include_bytes!(
+            "../../tinker-pdf-font-fallback-scripts/data/noto/NotoSansArabic-Regular.woff2"
+        ),
+        1 << 22,
+    );
+    let arabic = arabic.expect("the face unpacks");
+    let [name, sum, column, mark] = [
+        "\u{391}\u{3B8}\u{3AE}\u{3BD}\u{3B1}",
+        "\u{627}\u{644}\u{633}\u{644}\u{627}\u{645}",
+        "\u{3A9}\u{3B4}\u{3AE}",
+        "\u{E001}",
+    ];
+
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_embedded_font(b"F0", b"LiberationSans", &whole));
+    assert!(builder.add_cid_font(b"C0", b"LiberationSans", &whole));
+    let sfnt = tinker_pdf_font::Sfnt::parse(&whole).expect("the face reads");
+    let shown = "of {down} on".split_inclusive(|_: char| true);
+    let shown: Vec<Glyph<'_>> = shown
+        .map(|text| Glyph {
+            id: text
+                .chars()
+                .next()
+                .and_then(|c| sfnt.glyph_for_char(c))
+                .expect("a glyph for it"),
+            text,
+        })
+        .collect();
+    builder.add_page(300.0, 200.0, |page| {
+        page.raw(TEMPLATE.as_bytes());
+        assert!(page.glyphs(b"C0", 13.0, 270.0, 185.0, &shown));
+    });
+    let input = built("the template", builder);
+
+    let mut editor = Document::open(input.clone()).expect("it opens").editor();
+    // The builder writes no font that goes down a column (9.7.5.2).
+    let page = editor.page_ref(0).expect("the page");
+    let resources = editor.page_resources(page).expect("its resources");
+    let fonts = editor.resolve_key(&resources, Name::FONT);
+    let font = fonts
+        .as_dict()
+        .and_then(|fonts| fonts.get_ref(editor.intern(b"C0")));
+    let font = font.expect("the composite font");
+    let Some(Object::Dict(mut dict)) = editor.get(font) else {
+        panic!("a font is a dictionary");
+    };
+    let down = Object::Name(editor.intern(b"Identity-V"));
+    dict.insert(editor.intern(b"Encoding"), down);
+    editor.put(font, Object::Dict(dict));
+
+    let page = page_objects::read(&editor, 0).expect("it reads");
+    let placeholders = [
+        Placeholder::new("{name}", name).aligned(PlaceholderAlign::Center),
+        Placeholder::new("{the whole sum}", sum).aligned(PlaceholderAlign::Right),
+        Placeholder::new("{down}", column),
+        Placeholder::new("{mark}", mark),
+    ];
+    let faces =
+        [whole, arabic].map(|face| FontMetrics::from_bytes(face).expect("the face measures"));
+    let made = page_objects::replace_placeholders(&mut editor, &page, &placeholders, &faces);
+    let made = made.expect("the values are shown");
+    let shown_in = |object: usize, text: &str, face: &str| FaceWarning::Fallback {
+        object: ObjectId::from(object),
+        text: text.to_string(),
+        face: face.to_string(),
+    };
+    let unseen = FaceWarning::NotDrawn {
+        object: ObjectId::from(2),
+        text: mark.to_string(),
+    };
+    assert_eq!(
+        made.warnings,
+        [
+            shown_in(1, name, "LiberationSans"),
+            unseen,
+            shown_in(3, sum, "NotoSansArabic-Regular"),
+            shown_in(4, column, "LiberationSans"),
+        ]
+    );
+    let saved = editor.save(&WriteOptions::default());
+    written_support::rewritten("the page replaced", &input, &saved);
+
+    let text = Document::open(saved.clone()).expect("it reopens");
+    let text = text.page(0).expect("a page").text().plain_text();
+    for line in [
+        format!("Dear {name}, your {mark}"),
+        format!("In all {sum} due"),
+        format!("of {column} on"),
+    ] {
+        assert!(text.contains(&line), "{line}: {text}");
+    }
+    saved
+}
+
+/// What `a_replaced_page_is_the_same_bytes_on_every_target` hashes: the saved file,
+/// recorded from the first target it runs on, which prints the line to paste, and
+/// held on every other.
+const REPLACED_PAGE: &str = "d472c0acd78581c7ee70e324da1a32a6deccddade4ca2feb792652720774b557";
+
+/// **A page with its placeholders replaced is the same bytes on every target**
+/// (ED-03.3): [`replaced_page`], by the SHA-256 of its file, which holds what places
+/// each value to its last digit — the number a `TJ` begins it with where it is held to
+/// an edge or the middle, those that have a glyph stand where the shaper has it, the
+/// displacement after it, the metrics a glyph goes down a column by — and the subset
+/// and the widths of each font made for it.
+#[test]
+fn a_replaced_page_is_the_same_bytes_on_every_target() {
+    let hash = sha(&replaced_page());
+    assert_eq!(
+        hash, REPLACED_PAGE,
+        "the page replaced is not the bytes it was. If two targets disagree, \
+         this is a determinism bug; if what an edit writes changed on purpose, \
+         read the content first, then paste:\n\n\
+         const REPLACED_PAGE: &str = \"{hash}\";\n"
+    );
+}
+
 // ---- an annotation's text (FT-27.3) --------------------------------------------
 
 /// What `annotation_text_is_stable_across_targets` hashes: the text of every

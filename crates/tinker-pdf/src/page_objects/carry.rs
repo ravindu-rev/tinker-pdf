@@ -10,7 +10,7 @@
 //! an `/ExtGState` of the entries that did.
 
 use std::borrow::Cow;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -27,6 +27,7 @@ use tinker_pdf_content::{
 };
 use tinker_pdf_cos::{Dict, FontKind, ObjRef, Object, Resolve};
 
+use super::faces::Faces;
 use super::parameters::{adopt, same, taken, Colour, Parameter, Parameters, Taken, STATES};
 use super::read::{reference, scope_of, Shared, Source};
 use super::remove::neighbours;
@@ -38,7 +39,7 @@ use super::{EditError, ObjectId, Tie};
 use crate::resources::PageResources;
 use crate::stats::Work;
 use crate::vector::PathSegment;
-use crate::{fonts, DocumentEditor};
+use crate::{fonts, DocumentEditor, FontMetrics};
 
 use Parameter as P;
 
@@ -352,6 +353,10 @@ pub(super) struct Known {
     /// The operators a caller wrote, by where they are and the stream they are
     /// drawn in.
     written: RefCell<HashMap<(*const u8, *const StreamObjects), Rc<Written>>>,
+    /// The faces there are for what a run's own font does not show.
+    pub(super) faces: Faces,
+    /// How many new objects what is planned names.
+    named: Cell<u32>,
 }
 
 /// A form as a page draws it, wherever it does.
@@ -372,12 +377,27 @@ pub(super) struct Written {
 }
 
 impl Known {
-    /// Nothing yet, for an edit list made to what `editor` has.
-    pub(super) fn of(editor: &DocumentEditor) -> Known {
+    /// Nothing yet, for an edit list made to what `editor` has, with `faces` for
+    /// what a run's own font does not show.
+    pub(super) fn of(editor: &DocumentEditor, faces: &[FontMetrics]) -> Known {
         Known {
             work: editor.work().cloned(),
+            faces: Faces::of(faces),
             ..Known::default()
         }
+    }
+
+    /// The object the next new thing planned is to be: the one `editor` hands out
+    /// after the ones named so far.
+    pub(super) fn next_object(&self, editor: &DocumentEditor) -> ObjRef {
+        let named = self.named.get();
+        self.named.set(named.saturating_add(1));
+        ObjRef::new(editor.upcoming().num.saturating_add(named), 0)
+    }
+
+    /// How many new objects what is planned names.
+    pub(super) fn named(&self) -> u32 {
+        self.named.get()
     }
 
     /// What reading anything again counts into.

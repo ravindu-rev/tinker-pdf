@@ -12,13 +12,15 @@ use tinker_pdf_content::splice::{self, splice, Replacement, SpliceError};
 use tinker_pdf_cos::pages::Contents;
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, StreamData};
 
+use super::carry::Known;
+use super::faces::FaceWarning;
 use super::forms::{rewritten, NewForm, Rewritten};
 use super::plan::{plan, Plans};
 use super::read::Source;
 use super::{Applied, Edit, EditError, ObjectKind, PageObject, PageObjects};
 use crate::drawers::Drawers;
 use crate::redact::plain_stream_dict;
-use crate::DocumentEditor;
+use crate::{DocumentEditor, FontMetrics};
 
 /// Applies `edits` to the page `page` was read from.
 ///
@@ -50,17 +52,19 @@ pub fn apply(
     page: &PageObjects,
     edits: &[Edit],
 ) -> Result<Applied, EditError> {
-    let (applied, ()) = applied(editor, page, |_| Ok((plan(page, edits)?, ())))?;
+    let (applied, _, ()) = applied(editor, page, &[], |_| Ok((plan(page, edits)?, ())))?;
     Ok(applied)
 }
 
 /// Applies what `planned` asks of the page `page` was read from, as the editor
-/// has it, and hands back what it found out on the way.
+/// has it, `faces` at hand for the text it shows; and hands back what of that its
+/// caller may want to know of, and what `planned` found out on the way.
 pub(super) fn applied<'e, T>(
     editor: &mut DocumentEditor,
     page: &PageObjects,
-    planned: impl FnOnce(&DocumentEditor) -> Result<(Plans<'e>, T), EditError>,
-) -> Result<(Applied, T), EditError> {
+    faces: &[FontMetrics],
+    planned: impl FnOnce(&Known) -> Result<(Plans<'e>, T), EditError>,
+) -> Result<(Applied, Vec<FaceWarning>, T), EditError> {
     let source = &*page.source;
     if !Arc::ptr_eq(&editor.shared_document(), &source.shared.document) {
         return Err(EditError::OtherDocument);
@@ -69,13 +73,14 @@ pub(super) fn applied<'e, T>(
     let mut counted = counted.lock().unwrap_or_else(PoisonError::into_inner);
     counted.settle(editor);
     unchanged(editor, page, &mut counted)?;
-    let (plans, found) = planned(editor)?;
+    let known = Known::of(editor, faces);
+    let (plans, found) = planned(&known)?;
     if plans.is_empty() {
-        return Ok((Applied::default(), found));
+        return Ok((Applied::default(), Vec::new(), found));
     }
-    let rewritten = rewritten(editor, page, &plans, &mut counted)?;
+    let rewritten = rewritten(editor, page, &plans, &known, &mut counted)?;
     let applied = write(editor, source, rewritten, &mut counted)?;
-    Ok((applied, found))
+    Ok((applied, known.faces.warnings(), found))
 }
 
 /// Refuses a page the editor no longer has, or whose content, or a form it
@@ -207,6 +212,8 @@ fn write(
     counted: &mut Counted,
 ) -> Result<Applied, EditError> {
     let Rewritten {
+        named: new_objects,
+        fonts,
         forms,
         page: replacements,
         resources,
@@ -218,11 +225,17 @@ fn write(
 
     let named = counted.named(editor);
     let mut applied = Applied::default();
+    // What is written names these already.
+    for _ in 0..new_objects {
+        editor.allocate();
+    }
+    for font in fonts {
+        font.write(editor);
+        applied.written.push(font.object);
+    }
     for NewForm { form, copy, stream } in forms {
         let to = match copy {
-            Some(planned) => {
-                let copy = editor.allocate();
-                debug_assert_eq!(copy, planned, "what draws it names it already");
+            Some(copy) => {
                 editor.record_copy(copy, form);
                 copy
             }

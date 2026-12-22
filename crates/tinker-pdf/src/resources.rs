@@ -8748,6 +8748,14 @@ impl PageResources {
         Some((Arc::clone(&found.font), found.object))
     }
 
+    /// What a provider is asked for a face that stands in for the font `name`
+    /// selects in this scope; `None` where the scope holds no such font.
+    pub(crate) fn font_request(&self, name: &[u8]) -> Option<FontRequest> {
+        let found = self.scope_font(name)?;
+        let dict = found.dict.as_dict()?;
+        Some(FontRequest::read_font(&self.doc, dict, &found.font))
+    }
+
     /// The dictionary a font id stands for in this scope, as the scope's
     /// table holds it.
     ///

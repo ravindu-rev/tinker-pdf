@@ -12,9 +12,11 @@ use std::sync::LazyLock;
 
 use tinker_pdf::page_objects::{self, ObjectId, ObjectKind, PageObjects};
 use tinker_pdf::{
-    Bitmap, Document, DocumentBuilder, DocumentEditor, Glyph, Quad, RenderOptions, WriteMode,
-    WriteOptions,
+    Bitmap, Dict, Document, DocumentBuilder, DocumentEditor, Glyph, ObjRef, Object, Quad,
+    RenderOptions, WriteMode, WriteOptions,
 };
+
+use tinker_pdf_cos::Resolve;
 
 use crate::written_support::{authored, Handed};
 use crate::{content_grammar_support, render_support};
@@ -84,6 +86,72 @@ pub fn page_of(parts: &[&str]) -> Vec<u8> {
         }
     });
     builder.finish()
+}
+
+/// A 400-point page that shows `shown` in the font `font` spells, `streams` the
+/// objects it names from 11 on.
+pub fn page_in(font: &str, streams: &[&str], shown: &str) -> Vec<u8> {
+    let content = format!("BT /T0 20 Tf 1 Tc 60 300 Td {shown} ET");
+    let mut out = String::from(
+        "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+         2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 400 400] >>\nendobj\n\
+         3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 10 0 R \
+         /Resources << /Font << /T0 4 0 R >> >> >>\nendobj\n",
+    );
+    out += &format!("4 0 obj\n<< /Type /Font {font} >>\nendobj\n");
+    for (number, stream) in (10..).zip([&[content.as_str()], streams].concat()) {
+        out += &format!(
+            "{number} 0 obj\n<< /Length {} >>\nstream\n{stream}\nendstream\nendobj\n",
+            stream.len()
+        );
+    }
+    out += "trailer\n<< /Size 20 /Root 1 0 R >>\n%%EOF\n";
+    out.into_bytes()
+}
+
+/// The font page `index` names `/name`.
+#[track_caller]
+pub fn named(editor: &DocumentEditor, index: u32, name: &[u8]) -> ObjRef {
+    fonts(editor, index)
+        .into_iter()
+        .find_map(|(is, font)| (is == name).then_some(font))
+        .expect("the page names it")
+}
+
+/// The fonts page `index` names, by their names.
+#[track_caller]
+pub fn fonts(editor: &DocumentEditor, index: u32) -> Vec<(Vec<u8>, ObjRef)> {
+    let page = editor.page_ref(index).expect("the page");
+    fonts_of(editor, &editor.page_resources(page).expect("its resources"))
+}
+
+/// The fonts `resources` name, by their names.
+#[track_caller]
+pub fn fonts_of(editor: &DocumentEditor, resources: &Dict) -> Vec<(Vec<u8>, ObjRef)> {
+    let fonts = editor.resolve_key(resources, editor.intern(b"Font"));
+    let fonts = fonts.as_dict().expect("its fonts").iter();
+    let fonts = fonts.map(|(name, font)| {
+        let name = editor.document().name_bytes(*name).expect("a name");
+        (name.to_vec(), font.as_objref().expect("a font of its own"))
+    });
+    fonts.collect()
+}
+
+/// `bytes` with every composite font its first page names writing down a column
+/// (9.7.4.3), and not along a line.
+pub fn down(bytes: &[u8]) -> Vec<u8> {
+    let mut editor = open(bytes).editor();
+    let encoding = editor.intern(b"Encoding");
+    for (_, font) in fonts(&editor, 0) {
+        let Some(Object::Dict(mut dict)) = editor.get(font) else {
+            panic!("a font is a dictionary");
+        };
+        if dict.contains_key(editor.intern(b"DescendantFonts")) {
+            dict.insert(encoding, Object::Name(editor.intern(b"Identity-V")));
+            editor.put(font, Object::Dict(dict));
+        }
+    }
+    editor.save(&WriteOptions::default())
 }
 
 pub fn open(bytes: &[u8]) -> Document {

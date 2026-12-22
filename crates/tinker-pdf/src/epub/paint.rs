@@ -1147,7 +1147,7 @@ pub(super) fn stand_in(_face: Face) -> Option<&'static Sfnt<'static>> {
 /// also asks: a leaf crate has no `Bidi_Class` table, and whether a document
 /// that names a standard face and maps a code to a mark meant it to advance
 /// is that document's to say, not this painter's.
-fn standard_width(face: Face, ch: char) -> f64 {
+pub(crate) fn standard_width(face: Face, ch: char) -> f64 {
     if bidi_class(ch) == BidiClass::NSM {
         return 0.0;
     }
@@ -3515,7 +3515,7 @@ impl<'a> Fonts<'a> {
 /// family name is an author's string and may contain a space, a `#` or a
 /// parenthesis. An empty result becomes `Embedded`, so a face declared under a
 /// family of punctuation still gets a name rather than an empty one.
-fn base_font_name(family: &str) -> Vec<u8> {
+pub(crate) fn base_font_name(family: &str) -> Vec<u8> {
     let cleaned: String = family
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || *c == '-')

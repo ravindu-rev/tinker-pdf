@@ -24,7 +24,7 @@ pub(super) enum Lacks {
 
 /// How many characters one code is looked for that stands for them all, as a
 /// ligature's does for its letters.
-const LIGATURE: usize = 8;
+pub(super) const LIGATURE: usize = 8;
 
 /// A code that shows a piece of a text.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -46,7 +46,7 @@ impl Spelled {
 /// How a font shows each text asked of it, looked for once.
 pub(super) struct Finds {
     /// Whether what shows it is to draw it as well.
-    seen: bool,
+    pub(super) seen: bool,
     found: HashMap<String, Shows>,
 }
 
@@ -103,7 +103,7 @@ impl Codes {
     }
 
     /// `text` as a string of the font, which is `name` in `resources`: its
-    /// [`Codes::pieces`], one after another.
+    /// [`Codes::piece`]s, one after another.
     ///
     /// # Errors
     ///
@@ -116,27 +116,37 @@ impl Codes {
         name: &[u8],
         resources: &PageResources,
     ) -> Result<Vec<u8>, Lacks> {
-        let pieces = self.pieces(text, &mut self.finds(own, seen), name, resources)?;
-        match self.misread(&pieces) {
+        let mut finds = self.finds(own, seen);
+        let mut pieces = Vec::new();
+        let mut rest = text;
+        while !rest.is_empty() {
+            let piece = self.piece(rest, &mut finds, name, resources)?;
+            rest = rest.get(piece.reads.len()..).unwrap_or_default();
+            pieces.push(piece);
+        }
+        let misread = self.misread(&pieces).and_then(|wrong| pieces.get(wrong));
+        match misread.and_then(|piece| piece.reads.chars().next()) {
             Some(character) => Err(Lacks::Code(character)),
             None => Ok(pieces.into_iter().flat_map(|piece| piece.bytes).collect()),
         }
     }
 
-    /// The codes that show `text` in the font, which is `name` in `resources`:
-    /// each character by the code `finds` has for it, or by the lowest that
-    /// stands for it and, where it is to be seen, draws it.
+    /// The code that shows what `text`, which is of some characters, begins with in
+    /// the font, which is `name` in `resources`: its first character by itself, or,
+    /// where nothing shows that, as many from it on as one code stands for
+    /// together. Each by the code `finds` has for it, or by the lowest that stands
+    /// for it and, where it is to be seen, draws it.
     ///
     /// # Errors
     ///
-    /// The first character the font cannot show, and what it lacks for it.
-    pub(super) fn pieces(
+    /// The first character, and what the font lacks for it.
+    pub(super) fn piece(
         &self,
         text: &str,
         finds: &mut Finds,
         name: &[u8],
         resources: &PageResources,
-    ) -> Result<Vec<Spelled>, Lacks> {
+    ) -> Result<Spelled, Lacks> {
         let Finds { seen, found } = finds;
         let draws = |code, text: &str| self.draws(code, text, *seen, name, resources);
         let mut shows = |text: &str| -> Shows {
@@ -147,33 +157,28 @@ impl Codes {
             found.insert(text.to_owned(), shows.clone());
             shows
         };
-        let mut out = Vec::new();
-        let mut rest = text;
-        while let Some(character) = rest.chars().next() {
-            // The character by itself, or, where nothing shows that, as many
-            // from it on as one code stands for together.
-            let ends = rest.char_indices().map(|(at, c)| at + c.len_utf8());
-            let mut ends: Vec<usize> = ends.take(LIGATURE).collect();
-            ends[1..].reverse();
-            let shown = ends.iter().find_map(|end| match shows(&rest[..*end]) {
-                Shows::By(code, bytes) => Some((*end, code, bytes)),
-                Shows::NoGlyph | Shows::NoCode => None,
-            });
-            let Some((end, code, bytes)) = shown else {
-                return Err(match shows(&rest[..character.len_utf8()]) {
-                    Shows::NoGlyph => Lacks::Glyph(character),
-                    _ => Lacks::Code(character),
-                });
-            };
-            let (piece, after) = rest.split_at(end);
-            out.push(Spelled {
-                code,
-                bytes,
-                reads: piece.to_owned(),
-            });
-            rest = after;
+        let ends = text.char_indices().map(|(at, c)| at + c.len_utf8());
+        let mut ends: Vec<usize> = ends.take(LIGATURE).collect();
+        if let Some(longer) = ends.get_mut(1..) {
+            longer.reverse();
         }
-        Ok(out)
+        let first = text.chars().next().unwrap_or_default();
+        let mut lacks = Lacks::Code(first);
+        for (at, end) in ends.into_iter().enumerate() {
+            let piece = &text[..end];
+            match shows(piece) {
+                Shows::By(code, bytes) => {
+                    return Ok(Spelled {
+                        code,
+                        bytes,
+                        reads: piece.to_owned(),
+                    })
+                }
+                Shows::NoGlyph if at == 0 => lacks = Lacks::Glyph(first),
+                Shows::NoGlyph | Shows::NoCode => {}
+            }
+        }
+        Err(lacks)
     }
 
     /// Whether any code of the font stands for `character` by itself.
@@ -181,22 +186,30 @@ impl Codes {
         self.standing.contains_key(&*character.to_string())
     }
 
-    /// The first character of the first of `pieces` a reader does not read where
-    /// they are written one after another: each reads as itself alone, and one of
-    /// a CMap whose codes are of several lengths may read otherwise beside
-    /// another.
+    /// The characters codes of the font stand for by themselves, each with the lowest
+    /// that does.
+    pub(super) fn characters(&self) -> impl Iterator<Item = (char, u32)> + '_ {
+        self.standing.iter().filter_map(|(text, codes)| {
+            let mut characters = text.chars();
+            let character = characters.next().filter(|_| characters.next().is_none())?;
+            Some((character, *codes.first()?))
+        })
+    }
+
+    /// The first of `pieces` a reader does not read where they are written one after
+    /// another, by its place: each reads as itself alone, and one of a CMap whose
+    /// codes are of several lengths may read otherwise beside another.
     pub(super) fn misread<'p>(
         &self,
         pieces: impl IntoIterator<Item = &'p Spelled> + Clone,
-    ) -> Option<char> {
+    ) -> Option<usize> {
         let bytes = pieces.clone().into_iter().flat_map(|piece| &piece.bytes);
         let mut read = self
             .font
             .decode(&bytes.copied().collect::<Vec<u8>>())
             .into_iter();
         let mut pieces = pieces.into_iter();
-        let wrong = pieces.find(|piece| read.next().is_none_or(|read| read.code != piece.code))?;
-        wrong.reads.chars().next()
+        pieces.position(|piece| read.next().is_none_or(|read| read.code != piece.code))
     }
 
     /// How the font shows `text`: by the lowest code that stands for it and
@@ -276,6 +289,6 @@ impl Codes {
 }
 
 /// Whether a character has nothing to see.
-fn marks_nothing(character: char) -> bool {
+pub(super) fn marks_nothing(character: char) -> bool {
     character.is_whitespace() || default_ignorable(character)
 }

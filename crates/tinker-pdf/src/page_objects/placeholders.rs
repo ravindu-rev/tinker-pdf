@@ -14,13 +14,14 @@ use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
 use super::carry::{Known, Stream};
 use super::cuts::{Cut, Value};
+use super::faces::FaceWarning;
 use super::plan::{Plan, Plans};
 use super::scope::ReadScope;
 use super::sequence::Stated;
 use super::stretch::{stretches, Reading, Stating, Stood, Stretch, Unit};
 use super::write::applied;
 use super::{Applied, EditError, ObjectId, PageObjects};
-use crate::DocumentEditor;
+use crate::{DocumentEditor, FontMetrics};
 
 /// A text a page shows, and what [`replace_placeholders`] shows in its place.
 ///
@@ -106,6 +107,9 @@ pub struct Replaced {
     pub applied: Applied,
     /// Every place a placeholder was found, in the order the page draws them.
     pub places: Vec<PlaceholderPlace>,
+    /// What of the values is not shown in the font of its run, in the order the
+    /// page draws it.
+    pub warnings: Vec<FaceWarning>,
 }
 
 /// Where a placeholder was found.
@@ -132,6 +136,13 @@ impl Replaced {
 /// from shows the text it stands for, in the font and the style of the run that
 /// shows the first character of it.
 ///
+/// A character that font has no code or no glyph for is shown in the first of
+/// `faces` that draws it, one as heavy and as upright as the run first, or in one
+/// the build carries, which is then embedded with the glyphs shown and named by the
+/// resources of what shows them. Where no face draws it, it is there to be read in a
+/// standard font a reader draws what it has for. [`Replaced::warnings`] says of
+/// each such stretch which it was.
+///
 /// A placeholder is found as the page reads, along one line: across the runs that
 /// show parts of it, in a form the page draws, and where a sequence states a
 /// replacement text (14.9.4) by that text, which then states the value. Where two
@@ -157,8 +168,9 @@ impl Replaced {
 ///
 /// let page = page_objects::read(&editor, 0)?;
 /// let name = Placeholder::new("{{name}}", "Ada");
-/// let replaced = page_objects::replace_placeholders(&mut editor, &page, &[name])?;
+/// let replaced = page_objects::replace_placeholders(&mut editor, &page, &[name], &[])?;
 /// assert_eq!(replaced.count(0), 1);
+/// assert!(replaced.warnings.is_empty());
 ///
 /// let saved = Document::open(editor.save(&WriteOptions::default()))?;
 /// let text = saved.page(0).unwrap().text().plain_text();
@@ -170,21 +182,26 @@ impl Replaced {
 ///
 /// [`EditError`], naming what is refused: as [`apply`](super::apply)'s for a page
 /// that is no longer what was read, and [`EditError::NoCode`] or
-/// [`EditError::NoGlyph`] for a character of a value the run's font cannot show.
+/// [`EditError::NoGlyph`] for a character of a value in a column that neither the
+/// run's font nor any face at hand shows: a standard font goes down none (9.7.4.3).
 pub fn replace_placeholders(
     editor: &mut DocumentEditor,
     page: &PageObjects,
     placeholders: &[Placeholder],
+    faces: &[FontMetrics],
 ) -> Result<Replaced, EditError> {
-    let (applied, places) = applied(editor, page, |editor| {
+    let (applied, warnings, places) = applied(editor, page, faces, |known| {
         let mut finding = Finding::of(placeholders);
-        let known = Known::of(editor);
         let names = Rc::new(ReadScope::of_page(&page.source, known.work()));
         let content = Stream::of_page(&page.source, names);
-        finding.stream(&content, &known, &[], &[]);
+        finding.stream(&content, known, &[], &[]);
         Ok(finding.planned())
     })?;
-    Ok(Replaced { applied, places })
+    Ok(Replaced {
+        applied,
+        places,
+        warnings,
+    })
 }
 
 /// A sequence that states a text, by the stream it stands in and its place among

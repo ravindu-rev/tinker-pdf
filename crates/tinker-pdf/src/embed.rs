@@ -556,7 +556,7 @@ fn base_font_of<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> String {
 /// restricted-licence embedding alone, or that asks for bitmap embedding
 /// only, may not be embedded as outlines; one that forbids subsetting may
 /// not be cut. A face that states nothing restricts nothing.
-fn licence(fs_type: Option<u16>) -> Result<(), LeftReason> {
+pub(crate) fn licence(fs_type: Option<u16>) -> Result<(), LeftReason> {
     let Some(bits) = fs_type else {
         return Ok(());
     };

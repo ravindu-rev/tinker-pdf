@@ -18,8 +18,10 @@
 //! [`DocumentEditor`]: crate::DocumentEditor
 
 mod carry;
+mod clusters;
 mod codes;
 mod cuts;
+mod faces;
 mod forms;
 mod insert;
 mod parameters;
@@ -41,6 +43,7 @@ use std::fmt;
 use tinker_pdf_content::MarkedProps;
 use tinker_pdf_cos::{FontKind, ObjRef, OpenError};
 
+pub use faces::FaceWarning;
 pub use insert::ObjectCopy;
 pub use placeholders::{
     replace_placeholders, Placeholder, PlaceholderAlign, PlaceholderPlace, Replaced,
@@ -548,11 +551,11 @@ impl Edit {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct Applied {
-    /// The objects written, in the order they were: each form that changed, or
-    /// the copy of it that is drawn instead, after the forms it draws; then the
-    /// page's streams that changed, and the page itself where it names another
-    /// stream than it did or its resources something new. None where the edits
-    /// changed nothing.
+    /// The objects written, in the order they were: each font that is new; each
+    /// form that changed, or the copy of it that is drawn instead, after the forms
+    /// it draws; then the page's streams that changed, and the page itself where it
+    /// names another stream than it did or its resources something new. None where
+    /// the edits changed nothing.
     pub written: Vec<ObjRef>,
 }
 

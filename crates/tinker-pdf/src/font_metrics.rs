@@ -27,6 +27,7 @@
 //! `CosDocument::stream_decoded_unrecorded`, which records nothing, so
 //! measuring a font changes nothing [`crate::Document::warnings`] answers.
 
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
@@ -34,6 +35,7 @@ use tinker_pdf_cos::Rect;
 use tinker_pdf_font::container::{unpacked, FaceRefusal, Unpacked, MAX_UNPACKED_FACE};
 use tinker_pdf_font::{BuiltInEncoding, Cff, Cff2, Outline, Segment, Sfnt, Type1};
 
+use crate::fonts::face_of_member;
 use crate::glyph_match::{FaceIndex, FaceOutlines, KnownFace};
 
 /// How many glyphs a block of per-glyph answers holds, read with one parse.
@@ -411,6 +413,37 @@ impl FontMetrics {
             }
         }
         total * size
+    }
+
+    /// The face as an sfnt of its own, taken out of a collection it is in; `None`
+    /// for a bare CFF or a Type 1 program.
+    pub(crate) fn sfnt(&self) -> Option<Cow<'_, [u8]>> {
+        match &self.inner.program {
+            Program::Sfnt { bytes, face, .. } if bytes.starts_with(b"ttcf") => {
+                face_of_member(bytes, *face).map(Cow::Owned)
+            }
+            Program::Sfnt { bytes, .. } => Some(Cow::Borrowed(bytes)),
+            Program::Cff(_) | Program::Type1(_) => None,
+        }
+    }
+
+    /// Whether the face says it is bold, and whether it slants: by `fsSelection`,
+    /// `macStyle` or a weight of 600 or more, and by those or its angle.
+    pub(crate) fn bold_and_italic(&self) -> (bool, bool) {
+        let style = match &self.inner.program {
+            Program::Sfnt { bytes, face, .. } => {
+                Sfnt::parse_face(bytes, *face).map(|sfnt| sfnt.style())
+            }
+            Program::Cff(_) | Program::Type1(_) => None,
+        };
+        let style = style.unwrap_or_default();
+        let selected = |bits: u16| style.selection.is_some_and(|set| set & bits != 0);
+        let says = |bit: u16| style.mac_style.is_some_and(|set| set & bit != 0);
+        let weight = style.weight_class.is_some_and(|weight| weight >= 600);
+        let bold = weight || selected(1 << 5) || says(1);
+        // Bit 9 is `OBLIQUE`.
+        let slants = self.inner.flags.contains(FontFlags::ITALIC);
+        (bold, slants || selected(1 | 1 << 9) || says(1 << 1))
     }
 
     /// A glyph's advance and box, read with its block.

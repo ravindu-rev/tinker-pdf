@@ -678,7 +678,14 @@ pub(crate) fn spans_read(
 /// which reads otherwise among them, stating nothing.
 pub(crate) fn read_back(placed: &[Placed]) -> (Vec<String>, Vec<(Range<usize>, String)>) {
     let claims = claims_of(placed);
-    let spans = spans_read(placed, &claims).unwrap_or_else(|| {
+    let spans = spans_stated(placed, &claims);
+    (claims, spans)
+}
+
+/// [`spans_read`]'s spans, or, for a line every character of which reads as
+/// typed, one that states nothing around each stretch of inserted glyphs.
+pub(crate) fn spans_stated(placed: &[Placed], reads: &[String]) -> Vec<(Range<usize>, String)> {
+    spans_read(placed, reads).unwrap_or_else(|| {
         let mut silent = Vec::new();
         let mut at = 0usize;
         for stretch in placed.chunk_by(|one, next| one.inserted == next.inserted) {
@@ -689,8 +696,7 @@ pub(crate) fn read_back(placed: &[Placed]) -> (Vec<String>, Vec<(Range<usize>, S
             at = end;
         }
         silent
-    });
-    (claims, spans)
+    })
 }
 
 /// One line's glyphs as a reader reads them back ([`draw`]): each glyph's

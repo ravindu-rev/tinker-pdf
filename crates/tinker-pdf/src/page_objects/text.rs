@@ -7,8 +7,9 @@ use tinker_pdf_content::objects::{DrawnState, Show, TextRun};
 use tinker_pdf_content::{
     state_after, write_operation, FontSource, GraphicsState, Matrix, TextRenderMode, Token,
 };
+use tinker_pdf_cos::{decode_text_string, Resolve};
 
-use super::carry::{Carry, Drawn};
+use super::carry::{scope_at, Carry, Drawn};
 use super::codes::Lacks;
 use super::cuts::{cut, Cut};
 use super::parameters::{set_here, Parameter, Parameters};
@@ -92,12 +93,27 @@ pub(super) struct Shown {
     /// `Tf`, where the font or the size is another, and what shows its glyphs
     /// from where the first of them stands.
     operators: Vec<u8>,
+    /// Where they leave the pen, shown where the run stands, for operators its
+    /// stream was not read with the names of.
+    pen: Option<Matrix>,
 }
 
 impl Shown {
     /// What `operators` show, `state` in force after them as before.
     pub(super) fn of(state: GraphicsState, operators: Vec<u8>) -> Shown {
-        Shown { state, operators }
+        Shown {
+            state,
+            operators,
+            pen: None,
+        }
+    }
+
+    /// The same, known to leave the pen at `pen` where the run stands.
+    pub(super) fn ending(self, pen: Matrix) -> Shown {
+        Shown {
+            pen: Some(pen),
+            ..self
+        }
     }
 }
 
@@ -218,9 +234,13 @@ fn show_in_place(
         return Ok(());
     }
     let fonts: &PageResources = edited.resources;
-    let from = (run.placed, run.after.line);
-    let work = rewrite.known.work().map(|work| &**work);
-    let (_, (pen, _)) = state_after(&shown.operators, &shown.state, from, fonts, work);
+    let pen = shown.pen.unwrap_or_else(|| {
+        let from = (run.placed, run.after.line);
+        let work = rewrite.known.work().map(|work| &**work);
+        state_after(&shown.operators, &shown.state, from, fonts, work)
+            .1
+             .0
+    });
     if pen == run.after.text {
         return Ok(());
     }
@@ -250,7 +270,7 @@ pub(super) fn reworded(
     state: &DrawnState,
     words: &Words,
     editor: &DocumentEditor,
-    scope: &Scope,
+    scope: &mut Scope,
 ) -> Result<Shown, EditError> {
     let &Run { index, run, .. } = edited;
     let object = || rewrite.id(index);
@@ -263,7 +283,7 @@ pub(super) fn reworded(
         return Err(rewrite.entangled(index));
     }
     if !words.cuts.is_empty() {
-        return cut(rewrite, edited, state, &words.cuts);
+        return cut(rewrite, edited, state, &words.cuts, editor, scope);
     }
     let resources = edited.resources;
     let mut state = state.graphics.clone();
@@ -315,7 +335,7 @@ pub(super) fn reworded(
         }
     }
     operators.pop();
-    Ok(Shown { state, operators })
+    Ok(Shown::of(state, operators))
 }
 
 /// What the font `name` of `resources` `lacks` for the text `object` is to show.
@@ -361,17 +381,12 @@ fn set_back(
     if lost.meets(change.sets()) {
         return None;
     }
-    let object = rewrite.id(index);
-    let streams = rewrite.streams;
-    let place = Drawn { streams, state };
-    let known = rewrite.known;
-    let mut carry = Carry::new(place, editor, &mut *scope, known, &object, lost);
     let font = match words.font {
         Some(_) => Parameters::of(&[Parameter::Font]),
         None => Parameters::default(),
     };
-    carry.again(change.parameters() | font).ok()?;
-    let mut out = carry.out;
+    let parameters = change.parameters() | font;
+    let mut out = put_back(rewrite, index, state, parameters, editor, scope).ok()?;
     if change.blend.is_some() {
         let mode = vector::blend(state.graphics.blend);
         write_blend(&mut out, mode, editor, scope);
@@ -381,6 +396,51 @@ fn set_back(
         write_dash(&mut out, &graphics.dashes, graphics.dash_phase);
     }
     Some(out)
+}
+
+/// The operators that set `parameters` as the run at `index` is drawn with them.
+///
+/// # Errors
+///
+/// Where one cannot be set again there.
+pub(super) fn put_back(
+    rewrite: &Rewrite<'_>,
+    index: usize,
+    state: &DrawnState,
+    parameters: Parameters,
+    editor: &DocumentEditor,
+    scope: &mut Scope,
+) -> Result<Vec<u8>, EditError> {
+    let lost = rewrite.above.less(set_here(state));
+    let object = rewrite.id(index);
+    let streams = rewrite.streams;
+    let place = Drawn { streams, state };
+    let mut carry = Carry::new(place, editor, scope, rewrite.known, &object, lost);
+    carry.again(parameters)?;
+    Ok(carry.out)
+}
+
+/// The language of what the object at `index` shows: that of the innermost
+/// sequence it stands in that states one (14.9.2), or the document's.
+pub(super) fn language_of(
+    rewrite: &Rewrite<'_>,
+    index: usize,
+    editor: &DocumentEditor,
+) -> Option<String> {
+    let streams = rewrite.streams;
+    let own = rewrite.read.objects.get(index)?.scope;
+    for (at, stream) in streams.iter().enumerate().rev() {
+        let mut scope = scope_at(streams, at, own);
+        while let Some(of) = scope.and_then(|scope| stream.read.scopes.get(scope)) {
+            let language = of.props.as_ref().and_then(|props| props.lang.clone());
+            if language.is_some() {
+                return language;
+            }
+            scope = of.around;
+        }
+    }
+    let language = Resolve::resolve_key(editor, &editor.catalog()?, editor.intern(b"Lang"));
+    Some(decode_text_string(&language.as_string()?.bytes))
 }
 
 /// The text matrix a run is shown from: where its first glyph stands, for what

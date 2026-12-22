@@ -10,7 +10,8 @@ use std::sync::Arc;
 
 use tinker_pdf_cos::{
     annot, pages, ColourGlyph, CosDocument, Dict, DocumentBuilder, DocumentEditor, FormXObject,
-    Glyph, Name, Object, PlacedGlyph, Rect, TilingPattern, TilingType, WriteMode, WriteOptions,
+    Glyph, GraftMap, Name, Object, PlacedGlyph, Rect, TilingPattern, TilingType, WriteMode,
+    WriteOptions,
 };
 
 fn document(pages: usize, label: &str) -> Arc<CosDocument> {
@@ -138,6 +139,54 @@ fn an_imported_page_brings_its_resources() {
         object.as_dict().is_some(),
         "the copied font is a dictionary"
     );
+}
+
+/// An object is copied with all it reaches to a number given out before, by which
+/// what was written already names it.
+#[test]
+fn an_object_is_copied_to_the_number_it_was_given() {
+    let font_of = |doc: &CosDocument, name: &[u8]| {
+        let resources = pages::collect(doc)[0].resources.clone()?;
+        let fonts = doc.resolve_key(&resources, doc.intern(b"Font"));
+        fonts.as_dict()?.get_ref(doc.intern(name))
+    };
+    let source = {
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_embedded_font(b"F0", b"Boxy", &boxy_font()));
+        builder.add_page(200.0, 100.0, |page| {
+            page.text(b"F0", 12.0, 10.0, 50.0, "AB")
+        });
+        let source = CosDocument::open(built("a font to copy", builder));
+        Arc::new(source.expect("it opens"))
+    };
+    let mut editor = DocumentEditor::new(document(1, "kept"));
+    let to = editor.allocate();
+    let page = editor.page_ref(0).expect("the page");
+    let mut resources = editor.page_resources(page).expect("its resources");
+    let mut fonts = Dict::new();
+    fonts.insert(editor.intern(b"F9"), Object::Ref(to));
+    resources.insert(editor.intern(b"Font"), Object::Dict(fonts));
+    let Some(Object::Dict(mut dict)) = editor.get(page) else {
+        panic!("a page is a dictionary");
+    };
+    dict.insert(editor.intern(b"Resources"), Object::Dict(resources));
+    editor.put(page, Object::Dict(dict));
+
+    let from = font_of(&source, b"F0").expect("the font");
+    let mut map = GraftMap::new(Arc::clone(&source));
+    assert!(editor.graft_as(&mut map, from, to));
+    let other = editor.allocate();
+    assert!(!editor.graft_as(&mut map, from, other), "it is there");
+    assert_eq!(editor.graft(&mut map, &Object::Ref(from)), Object::Ref(to));
+    let out = saved(&editor);
+    let read = |doc: &CosDocument, name: &[u8]| {
+        let at = font_of(doc, name).expect("a font under the name");
+        let dict = doc.get(at).expect("it is there");
+        let font = tinker_pdf_cos::font::read(doc, dict.as_dict().expect("a dictionary"));
+        let (program, _) = program_of(doc, name);
+        (font.base_font().to_string(), font.width_of(65), program)
+    };
+    assert_eq!(read(&out, b"F9"), read(&source, b"F0"));
 }
 
 #[test]

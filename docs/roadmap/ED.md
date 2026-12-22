@@ -49,18 +49,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-02.16a | measure | The editing operation's speed row and fingerprint: one paragraph edited on each of 100 generated pages, and one edit's saved bytes fingerprinted. | `crates/tinker-pdf/benches/write.rs`, `crates/tinker-pdf/tests/determinism.rs` | The operation runs in the benchmark set with its figure recorded; the fingerprint holds on every K-07 target. | ED-02.14, MS-04, K-07 |
 | ED-02.16b | measure | The wall-clock figure ED-02.16a's exit names, taken in the timing phase on the named machine with nothing else running (ruling 15): by MS-04.10's fifteen runs, or by the paired run where ED-02.16a's exit names one, and committed as ruling 16 says. *Note:* Split from ED-02.16 by the owner's timing choice; ED-02.16a lands the operation unmeasured. | `crates/tinker-pdf/benches/baseline.json` | The figure ED-02.16a's exit names is committed and `cargo xtask baseline` holds it. | ED-02.16a, MS-04.10 |
 
-## ED-03 — Template text replacement
-
-**Template text replacement**: placeholders in existing content replaced with font fallback and alignment
-
-**Exit criterion.** fixtures with placeholders replaced and extracted back; alignment computed in the test
-
-**Doc:** — · **Depends on:** ED-01
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-03.3 | build | Font fallback: characters the placeholder's font lacks drawn in a fallback face added to the page's resources, and a fingerprint of one replaced page. | `crates/tinker-pdf/src/page_objects/placeholders.rs` (new), `crates/tinker-pdf/tests/placeholders.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `replacements_fall_back_for_missing_glyphs`: a Greek and an Arabic value in a Latin subset extract back in both builds; the fingerprint holds on every K-07 target. | K-07 |
-
 ## ED-04 — Content-stream cleaning
 
 **Content-stream cleaning**: normalise and pretty-print operators, balance `q`/`Q`, remove top-level state leaks and redundant colour operators, keep marked content; the content-filter pipeline public on the facade

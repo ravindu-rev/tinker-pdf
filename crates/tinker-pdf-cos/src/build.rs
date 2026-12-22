@@ -15116,6 +15116,47 @@ mod graphics_tests {
         assert_eq!(doc.resolve_key(cid, doc.intern(b"DW")).as_int(), Some(1000));
     }
 
+    /// **What a font says of its codes before it is written is what a reader of it
+    /// finds**: the code of each glyph and how far it moves a pen, in a face whose
+    /// units are not thousandths of an em and in one that states no advances.
+    #[test]
+    fn a_fonts_codes_are_told_before_it_is_written() {
+        for face in [
+            metric_font(1000, true),
+            metric_font(2048, true),
+            metric_font(1000, false),
+        ] {
+            let mut builder = DocumentBuilder::new();
+            assert!(builder.add_cid_font(b"C0", b"Metric", &face));
+            let glyphs = [Glyph { id: 2, text: "B" }, Glyph { id: 1, text: "A" }];
+            assert_eq!(builder.glyph_readings(b"C1", &glyphs), None);
+            let told = builder.glyph_readings(b"C0", &glyphs).expect("its codes");
+            let told: Vec<(u32, f64)> = told
+                .iter()
+                .map(|told| {
+                    (
+                        told.code
+                            .iter()
+                            .fold(0, |code, byte| code << 8 | u32::from(*byte)),
+                        told.width,
+                    )
+                })
+                .collect();
+            builder.add_page(50.0, 50.0, |page| {
+                assert!(page.glyphs(b"C0", 12.0, 5.0, 20.0, &glyphs));
+            });
+            let doc = opened(builder);
+            let font = crate::font::read(&doc, &resource(&doc, b"Font", b"C0"));
+            let read = ["B", "A"].map(|text| {
+                let code = font.to_unicode_codes(16).into_iter();
+                let mut code = code.filter(|code| font.text_of(*code) == text);
+                let code = code.next().expect("a code for it");
+                (code, font.width_of(code).0)
+            });
+            assert_eq!(told, read);
+        }
+    }
+
     /// One glyph drawn twice with different text maps to the **first** text,
     /// and the choice is a choice rather than an accident.
     ///
