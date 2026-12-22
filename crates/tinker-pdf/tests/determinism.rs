@@ -57,6 +57,7 @@
 //! stops drawing fails here rather than quietly becoming the new baseline.
 
 mod annotation_support;
+mod mathml_support;
 mod written_support;
 
 use std::sync::Arc;
@@ -10486,6 +10487,137 @@ fn template_values_are_stable_across_targets() {
          disagree, this is a determinism bug; if the reading changed on \
          purpose, read the values first, then paste:\n\n\
          const TEMPLATE_VALUES: &str = \"{hash}\";\n"
+    );
+}
+
+// ---- a page's mathematics (FT-34.7) --------------------------------------------
+
+/// What `page_mathematics_is_stable_across_targets` hashes: the formulas read
+/// off its page, recorded from the first target it runs on, which prints the
+/// line to paste, and held on every other.
+const PAGE_MATHEMATICS: &str = "dca0a7b192f741230d7ffc5d2f1445dd6115b44443a24d8d6767b9e8feb11bd8";
+
+/// The formulas of the mathematics fingerprint's page, one of each kind a
+/// formula is read back from: a fraction over a radical, a sum between its
+/// limits, an integral of a power of a power, a matrix between parentheses
+/// drawn of parts, cases after a brace, a binomial and a continued fraction, a
+/// brace over a row, a root with an index and a hat, a tensor's indices, and one
+/// in a sentence.
+const PAGE_FORMULAS: [&str; 10] = [
+    "<math display=\"block\"><mi>x</mi><mo>=</mo><mfrac><mrow><mo>−</mo><mi>b</mi><mo>±</mo>\
+     <msqrt><msup><mi>b</mi><mn>2</mn></msup><mo>−</mo><mn>4</mn><mi>a</mi><mi>c</mi></msqrt>\
+     </mrow><mrow><mn>2</mn><mi>a</mi></mrow></mfrac></math>",
+    "<math display=\"block\"><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow>\
+     <mi>n</mi></munderover><mi>i</mi><mo>=</mo><mfrac><mrow><mi>n</mi><mo>(</mo><mi>n</mi>\
+     <mo>+</mo><mn>1</mn><mo>)</mo></mrow><mn>2</mn></mfrac></math>",
+    "<math display=\"block\"><msubsup><mo>∫</mo><mn>0</mn><mi>∞</mi></msubsup>\
+     <msup><mi>e</mi><mrow><mo>−</mo><msup><mi>x</mi><mn>2</mn></msup></mrow></msup><mi>d</mi>\
+     <mi>x</mi><mo>≤</mo><mn>1</mn></math>",
+    "<math display=\"block\"><mo>(</mo><mtable><mtr><mtd><mn>1</mn></mtd><mtd><mi>a</mi></mtd>\
+     <mtd><mn>0</mn></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mfrac><mi>b</mi><mn>2</mn></mfrac>\
+     </mtd><mtd><mi>a</mi></mtd></mtr><mtr><mtd><mn>0</mn></mtd><mtd><mn>0</mn></mtd><mtd>\
+     <msup><mi>c</mi><mn>2</mn></msup></mtd></mtr></mtable><mo>)</mo><mo>≠</mo><mn>0</mn></math>",
+    "<math display=\"block\"><mi>f</mi><mo>=</mo><mo>{</mo><mtable><mtr><mtd><mi>x</mi></mtd>\
+     <mtd><mi>x</mi><mo>≥</mo><mn>0</mn></mtd></mtr><mtr><mtd><mo>−</mo><mi>x</mi></mtd>\
+     <mtd><mi>x</mi><mo>&lt;</mo><mn>0</mn></mtd></mtr></mtable></math>",
+    "<math display=\"block\"><mo>(</mo><mfrac linethickness=\"0\"><mi>n</mi><mi>k</mi></mfrac>\
+     <mo>)</mo><mo>≥</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mfrac><mn>1</mn><mi>x</mi>\
+     </mfrac></mrow></mfrac></math>",
+    "<math display=\"block\"><mover><mover accent=\"true\"><mrow><mi>a</mi><mo>+</mo><mi>b</mi>\
+     </mrow><mo>⏞</mo></mover><mi>n</mi></mover><mo>≥</mo><mn>0</mn></math>",
+    "<math display=\"block\"><mroot><mi>x</mi><mn>3</mn></mroot><mo>≤</mo>\
+     <mover accent=\"true\"><mi>y</mi><mo>^</mo></mover></math>",
+    "<math display=\"block\"><mmultiscripts><mi>T</mi><none/><mi>a</mi><mi>b</mi><none/>\
+     <mprescripts/><mi>c</mi><none/></mmultiscripts><mo>∈</mo><mi>ℝ</mi></math>",
+    "<math><msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup><mo>≤</mo><mn>1</mn></math>",
+];
+
+/// The page: a line of words before each of [`PAGE_FORMULAS`], the last of
+/// them in a sentence, laid out from their MathML. Its words and its formulas
+/// are set in the committed mathematics face, which the page's own style
+/// carries, so every build lays out one page.
+fn page_of_formulas() -> Vec<u8> {
+    use mathml_support::face::{data_url, MathFace};
+    use tinker_pdf::{FromHtml as _, PageBox};
+
+    let (inline, displayed) = PAGE_FORMULAS.split_last().expect("formulas");
+    let displayed: String = displayed
+        .iter()
+        .map(|formula| {
+            format!("<p>A line of words, longer than the formula under it.</p>{formula}")
+        })
+        .collect();
+    let markup = format!(
+        "<!DOCTYPE html><html lang=\"en\"><head><title>t</title><style>\
+         @font-face {{ font-family: Face; src: url({}) }} body, math {{ font-family: Face }}\
+         </style></head><body>{displayed}<p>The value of {inline} is given.</p></body></html>",
+        data_url(&MathFace::committed().sfnt)
+    );
+    let (builder, _) =
+        DocumentBuilder::from_html(&markup, "", PageBox::new(612.0, 1008.0)).expect("a document");
+    built("the mathematics fingerprint's page", builder)
+}
+
+/// **A page's mathematics is the same on every target** (FT-34,
+/// `docs/design/math-extraction.md`): a page of formulas laid out from their
+/// MathML, read off what it draws and again from the structure that states
+/// them — each formula's box by its bits, its characters' places, its MathML
+/// and its LaTeX — hashed. The reading compares boxes carried through the page's
+/// transforms with multiples of the size they are set at, so a last-place
+/// difference between targets that moved a formula's box is another hash, and
+/// one that moved a token another tree. Before it hashes, it holds both readings
+/// of every formula to the MathML it was laid out from, so a page that stops
+/// being read fails rather than becomes the pin.
+#[test]
+fn page_mathematics_is_stable_across_targets() {
+    use tinker_pdf::math::canonical;
+    use tinker_pdf::{MathOptions, MathSource};
+
+    let document = Document::open(page_of_formulas()).expect("it opens");
+    assert_eq!(document.page_count(), 1, "one page holds them all");
+    let page = document.page(0).expect("a page");
+    let form = |markup: &str| canonical(markup).expect("well formed");
+    let known: Vec<String> = PAGE_FORMULAS.into_iter().map(form).collect();
+
+    let count = |record: &mut Vec<u8>, n: usize| {
+        record.extend_from_slice(&(n as u64).to_be_bytes());
+    };
+    let mut record = Vec::new();
+    for (source, hide_structure) in [(MathSource::Inferred, true), (MathSource::Stated, false)] {
+        let zones = page.math(&MathOptions { hide_structure });
+        let read: Vec<String> = zones
+            .iter()
+            .map(|zone| form(&zone.mathml().expect("a tree")))
+            .collect();
+        assert_eq!(read, known, "{source:?}");
+        count(&mut record, zones.len());
+        for zone in &zones {
+            assert_eq!((zone.source, &zone.warnings[..]), (source, &[][..]));
+            record.push(u8::from(zone.display));
+            for (x, y) in [zone.quad.ul, zone.quad.ur, zone.quad.ll, zone.quad.lr] {
+                record.extend_from_slice(&x.to_bits().to_be_bytes());
+                record.extend_from_slice(&y.to_bits().to_be_bytes());
+            }
+            count(&mut record, zone.chars.len());
+            for at in &zone.chars {
+                for n in [at.block, at.line, at.char] {
+                    count(&mut record, n);
+                }
+            }
+            for written in [zone.mathml(), zone.latex()] {
+                let written = written.expect("a tree");
+                count(&mut record, written.len());
+                record.extend_from_slice(written.as_bytes());
+            }
+        }
+    }
+    let hash = sha(&record);
+    assert_eq!(
+        hash, PAGE_MATHEMATICS,
+        "the page's formulas are not what they were. If two targets disagree, \
+         this is a determinism bug; if the layout or the reading changed on \
+         purpose, read the formulas first, then paste:\n\n\
+         const PAGE_MATHEMATICS: &str = \"{hash}\";\n"
     );
 }
 

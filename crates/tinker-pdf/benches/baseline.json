@@ -534,6 +534,8 @@
           "per_iteration": 5, "calls": 1,
           "gate": { "floor": 1, "relations": [
             { "to": "text of the 5 report pages", "at_most": 1.5 } ] } },
+        { "name": "mathematics inferred over 5 pages", "unit": "pages",
+          "per_iteration": 5, "calls": 1, "gate": { "floor": 1 } },
         { "name": "text of the 5 claiming pages", "unit": "pages",
           "per_iteration": 5, "calls": 1, "gate": { "floor": 1 } },
         { "name": "PDF-A validation of 5 pages", "unit": "pages",
@@ -965,6 +967,7 @@
         "analysis/redact a rectangle on each of 5 pages",
         "analysis/reading order inferred over 5 pages",
         "analysis/tables inferred over 5 pages",
+        "analysis/mathematics inferred over 5 pages",
         "analysis/text of the 5 claiming pages",
         "analysis/PDF-A validation of 5 pages",
         "analysis/PDF-UA validation of 5 pages",

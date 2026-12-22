@@ -285,9 +285,9 @@ listed, a wrapper with no logic of its own (ruling 11): `--raw` for the raw
 mode, `--pitch <points>`, `--leading <points>`, `--no-diagonal`,
 `--region <x0,y0,x1,y1>`, `--eol lf|crlf|cr`, `--no-page-break` and
 `--encoding <label>`; it is refused beside `--json`, `--xml`, `--html`,
-`--order` and `--tables` as those refuse each other, and says on standard
-error how many characters it transliterated and replaced. The flags land with
-the steps that land their options (FT-19.4 and FT-19.5).
+`--order`, `--tables`, `--regions` and `--math` as those refuse each other, and
+says on standard error how many characters it transliterated and replaced. The
+flags land with the steps that land their options (FT-19.4 and FT-19.5).
 
 ### Expected text, as a fixture's function
 

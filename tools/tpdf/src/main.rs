@@ -46,6 +46,7 @@ use tinker_pdf::{
     Tier, WriteMode, WriteOptions, XrefEntry,
 };
 use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
+use tinker_pdf::{MathOptions, MathSource};
 use tinker_pdf::{TextClip, TextOptions, TextRect};
 use tinker_pdf_sysfonts::SystemFontProvider;
 
@@ -56,7 +57,7 @@ usage:
   tpdf info    <file.pdf> [--password P]
   tpdf text    <file.pdf> [--page N | --pages LIST] [--password P]
                           [--json | --xml | --html | --order ORDER
-                           | --tables [--format FORMAT] | --regions]
+                           | --tables [--format FORMAT] | --regions | --math FORM]
                           [--layout [--raw] [--pitch P] [--leading L] [--eol E]
                            [--no-page-break] [--encoding LABEL] [--no-diagonal]
                            [--region X0,Y0,X1,Y1]]
@@ -199,6 +200,12 @@ options:
                its rectangle and its band and column, and under it each block
                it holds. Standard error says the regions are inferred, and
                which pages the inference declined
+  --math mathml|latex
+               with text, each page's formulas instead of its text: the ones
+               its structure tree states, and the others inferred from what
+               the page draws, labelled as such; a line for each formula, with
+               its rectangle, then the formula as Presentation MathML or as
+               LaTeX, on a line of its own
   --layout     with text, each page laid out as a grid of fixed-width cells,
                so its columns and tables line up again in a monospace face,
                each page followed by a form feed
@@ -698,6 +705,9 @@ struct Options {
     /// `--regions`, for `text`: the page's inferred regions rather than its
     /// text (`Page::regions`).
     regions: bool,
+    /// `--math`, for `text`: the page's formulas rather than its text
+    /// (`Page::math`), and what each is written as.
+    math: Option<MathForm>,
     /// `--overprint`, for `render`: each page drawn with overprint simulated
     /// (`RenderOptions::simulate_overprint`). Off unless asked, so no
     /// existing invocation changes.
@@ -896,6 +906,7 @@ impl Options {
             tables: false,
             table_format: None,
             regions: false,
+            math: None,
             overprint: false,
             raster: Raster::Png,
             screening: None,
@@ -1132,6 +1143,19 @@ impl Options {
                     })?;
                 }
                 "--regions" => options.regions = true,
+                // The two forms a formula is written in, refused otherwise.
+                "--math" => {
+                    let raw = value()?;
+                    options.math = Some(match raw.as_str() {
+                        "mathml" => MathForm::MathMl,
+                        "latex" => MathForm::Latex,
+                        _ => {
+                            return Err(format!(
+                                "`--math {raw}`: the forms are `mathml` and `latex`"
+                            ))
+                        }
+                    });
+                }
                 "--overprint" => options.overprint = true,
                 "--case-sensitive" => options.case_sensitive = true,
                 "--whole-word" => options.whole_word = true,
@@ -1276,32 +1300,36 @@ impl Options {
         if options.page.is_some() && options.page_ranges.is_some() {
             return Err("choose one of --page and --pages".to_string());
         }
+        // What `text` prints in place of a page's text in its stream's order:
+        // another order, or what the page's text is not — its tables, its
+        // regions, its formulas. Each is a text of its own, so one at most.
+        let others: Vec<&str> = [
+            ("--order", options.order != ReadingOrder::Stream),
+            ("--tables", options.tables),
+            ("--regions", options.regions),
+            ("--math", options.math.is_some()),
+        ]
+        .into_iter()
+        .filter_map(|(flag, asked)| asked.then_some(flag))
+        .collect();
         // The structured formats write the text device's model, which is the
-        // stream's order; tables are not text in any order.
-        if options.format.is_some()
-            && (options.order != ReadingOrder::Stream || options.tables || options.regions)
-        {
+        // stream's order.
+        if options.format.is_some() && !others.is_empty() {
             return Err(
                 "--json, --xml and --html write the page in its stream order: \
-                 --order, --tables and --regions are for plain text"
+                 --order, --tables, --regions and --math are for plain text"
                     .to_string(),
             );
         }
-        if options.tables && options.order != ReadingOrder::Stream {
-            return Err("choose one of --order and --tables".to_string());
+        if let [one, another, ..] = others[..] {
+            return Err(format!("choose one of {one} and {another}"));
         }
-        // Layout text is a plain text of its own: no structured format, no
-        // other order, no tables and no regions beside it, as those refuse
-        // each other.
-        if options.layout
-            && (options.format.is_some()
-                || options.order != ReadingOrder::Stream
-                || options.tables
-                || options.regions)
-        {
+        // Layout text is a plain text of its own: no structured format and
+        // none of the others beside it, as those refuse each other.
+        if options.layout && (options.format.is_some() || !others.is_empty()) {
             return Err(
                 "--layout writes the page laid out as a grid: --json, --xml, --html, --order, \
-                 --tables and --regions are other texts"
+                 --tables, --regions and --math are other texts"
                     .to_string(),
             );
         }
@@ -1315,15 +1343,6 @@ impl Options {
             || options.region.is_some();
         if layout_only && !options.layout {
             return Err(LAYOUT_ONLY.to_string());
-        }
-        // The regions are an inferred order's places, and tables are not
-        // text in any order: each refuses the others as they refuse each
-        // other.
-        if options.regions && options.order != ReadingOrder::Stream {
-            return Err("choose one of --order and --regions".to_string());
-        }
-        if options.regions && options.tables {
-            return Err("choose one of --tables and --regions".to_string());
         }
         // A page is written as a picture and a table is not: a format of the
         // one asked for the other would be ignored.
@@ -1849,6 +1868,12 @@ fn text(options: &Options, _path: &str, doc: &Document) -> Result<(), String> {
             print!("{tables}");
             continue;
         }
+        if let Some(form) = options.math {
+            let formulas = page_formulas(&page, index, form);
+            sound()?;
+            print!("{formulas}");
+            continue;
+        }
         let (text, label) = page_text(&page, index, options.order)?;
         sound()?;
         print_page(options, &text, label);
@@ -2173,6 +2198,58 @@ fn page_tables(page: &Page, index: u32) -> String {
                 ));
                 inferred_cells(table, 1, &mut out);
             }
+        }
+    }
+    out
+}
+
+/// What `text --math` writes a formula as.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MathForm {
+    /// Presentation MathML, `MathZone::mathml`.
+    MathMl,
+    /// LaTeX in mathematics mode, `MathZone::latex`.
+    Latex,
+}
+
+/// Page `index`'s formulas as `Page::math` reads them, as lines: one naming
+/// each — where it came from, whether it is displayed or stands in a line, its
+/// rectangle at three decimals, that it was found and not read, and what
+/// reading it had to tolerate — then the formula itself in `form`, where it
+/// was read.
+fn page_formulas(page: &Page, index: u32, form: MathForm) -> String {
+    let number = index + 1;
+    let mut out = String::new();
+    for (at, zone) in page.math(&MathOptions::default()).iter().enumerate() {
+        let source = match zone.source {
+            MathSource::Stated => "stated by the structure tree",
+            MathSource::Inferred => "inferred from what the page draws",
+            _ => "found on the page",
+        };
+        let stands = if zone.display {
+            "displayed"
+        } else {
+            "in a line"
+        };
+        let (x0, y0, x1, y1) = zone.quad.bounds();
+        out.push_str(&format!(
+            "page {number}, formula {}: {source}, {stands}, {x0:.3} {y0:.3} {x1:.3} {y1:.3}",
+            at + 1
+        ));
+        let written = match form {
+            MathForm::MathMl => zone.mathml(),
+            MathForm::Latex => zone.latex(),
+        };
+        if written.is_none() {
+            out.push_str(", not read");
+        }
+        if !zone.warnings.is_empty() {
+            let warnings: Vec<String> = zone.warnings.iter().map(|w| format!("{w:?}")).collect();
+            out.push_str(&format!("; {}", warnings.join(", ")));
+        }
+        out.push('\n');
+        if let Some(written) = written {
+            out.push_str(&format!("  {}\n", on_one_line(&written)));
         }
     }
     out
@@ -5871,6 +5948,62 @@ mod tests {
             .is_some_and(|e| e.contains("are for plain text")));
     }
 
+    /// `--math` and the form a formula is written in, any other refused by
+    /// name; a text of its own, refused beside every other and beside a
+    /// structured format, and the usage names it.
+    #[test]
+    fn text_math_takes_a_form_and_refuses_the_other_texts() {
+        let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        let parsed = |list: &[&str]| Options::parse(&args(list));
+        assert_eq!(parsed(&["a.pdf"]).expect("parses").math, None);
+        for (raw, form) in [("mathml", MathForm::MathMl), ("latex", MathForm::Latex)] {
+            let asked = parsed(&["--math", raw, "--order", "stream", "a.pdf"]).expect("parses");
+            assert_eq!(asked.math, Some(form), "{raw}");
+        }
+        for (refused, message) in [
+            (
+                &["--math", "tex", "a.pdf"][..],
+                "`--math tex`: the forms are `mathml` and `latex`",
+            ),
+            (&["a.pdf", "--math"][..], "`--math` needs a value"),
+            (
+                &["--math", "latex", "--order", "inferred", "a.pdf"][..],
+                "choose one of --order and --math",
+            ),
+            (
+                &["--math", "latex", "--tables", "a.pdf"][..],
+                "choose one of --tables and --math",
+            ),
+            (
+                &["--regions", "--math", "mathml", "a.pdf"][..],
+                "choose one of --regions and --math",
+            ),
+        ] {
+            assert_eq!(parsed(refused).err().as_deref(), Some(message));
+        }
+        for (beside, message) in [
+            ("--json", "are for plain text"),
+            ("--xml", "are for plain text"),
+            ("--html", "are for plain text"),
+            ("--layout", "are other texts"),
+        ] {
+            assert!(
+                parsed(&["--math", "mathml", beside, "a.pdf"])
+                    .err()
+                    .is_some_and(|e| e.contains("--math") && e.contains(message)),
+                "{beside}"
+            );
+        }
+        assert!(
+            USAGE.contains("| --regions | --math FORM]"),
+            "text's line names it"
+        );
+        assert!(
+            USAGE.contains("--math mathml|latex\n               with text, each page's formulas"),
+            "the options say what it does"
+        );
+    }
+
     /// `--layout` and its flags, and what it is refused beside: no structured
     /// format, no other order, no tables and no regions, which are other
     /// texts; and its
@@ -6400,6 +6533,101 @@ mod tests {
              \x20     row 2, column 1: Large\n\
              \x20     row 2, column 2: 44\n\
              \x20 row 1, column 2: Price\n"
+        );
+    }
+
+    /// **`--math` writes each formula in the form asked for** (FT-34.7): of a
+    /// page laid out from MathML, the formulas its structure tree states and
+    /// one only its drawing says, each in MathML and in LaTeX under a line that
+    /// names it and where it stands; and one too large to be read is named with
+    /// what refused it, and nothing under it.
+    #[test]
+    fn text_math_writes_each_formula_in_the_form_asked_for() {
+        use tinker_pdf::{FromHtml as _, MathZone, PageBox};
+        const NAMESPACE: &str = "http://www.w3.org/1998/Math/MathML";
+        let place = |zone: &MathZone| {
+            let (x0, y0, x1, y1) = zone.quad.bounds();
+            format!("{x0:.3} {y0:.3} {x1:.3} {y1:.3}")
+        };
+
+        let markup = "<!DOCTYPE html><html lang=\"en\"><head><title>t</title></head><body>\
+            <p>Let <math><msup><mi>x</mi><mn>2</mn></msup><mo>≤</mo><mn>4</mn></math> hold.</p>\
+            <math display=\"block\"><mfrac><mi>a</mi><mi>b</mi></mfrac><mo>≠</mo><mn>0</mn></math>\
+            <p>Then y ≥ 3 is given.</p></body></html>";
+        let (builder, _) =
+            DocumentBuilder::from_html(markup, "", PageBox::new(612.0, 792.0)).expect("a document");
+        let bytes = builder.finish();
+        authored("a page of formulas", &bytes);
+        let doc = Document::open(bytes).expect("it opens");
+        let page = doc.page(0).expect("a page");
+        let zones = page.math(&MathOptions::default());
+        let names: Vec<String> = [
+            "stated by the structure tree, in a line",
+            "stated by the structure tree, displayed",
+            "inferred from what the page draws, in a line",
+        ]
+        .iter()
+        .zip(&zones)
+        .enumerate()
+        .map(|(at, (what, zone))| format!("page 1, formula {}: {what}, {}", at + 1, place(zone)))
+        .collect();
+        assert_eq!(names.len(), zones.len());
+        for (form, written) in [
+            (
+                MathForm::MathMl,
+                [
+                    format!(
+                        "<math xmlns=\"{NAMESPACE}\"><msup><mi>x</mi><mn>2</mn></msup>\
+                         <mo>≤</mo><mn>4</mn></math>"
+                    ),
+                    format!(
+                        "<math xmlns=\"{NAMESPACE}\" display=\"block\"><mfrac><mi>a</mi>\
+                         <mi>b</mi></mfrac><mo>≠</mo><mn>0</mn></math>"
+                    ),
+                    format!(
+                        "<math xmlns=\"{NAMESPACE}\"><mi mathvariant=\"normal\">y</mi>\
+                         <mo>≥</mo><mn>3</mn></math>"
+                    ),
+                ],
+            ),
+            (
+                MathForm::Latex,
+                [
+                    r"\( x^{2} \leq 4 \)".to_string(),
+                    r"\[ \frac{a}{b} \neq 0 \]".to_string(),
+                    r"\( \mathrm{y} \geq 3 \)".to_string(),
+                ],
+            ),
+        ] {
+            let expected: String = names
+                .iter()
+                .zip(&written)
+                .map(|(name, formula)| format!("{name}\n  {formula}\n"))
+                .collect();
+            assert_eq!(page_formulas(&page, 0, form), expected);
+        }
+
+        // More signs on one another than a formula is read from.
+        let glyphs = tinker_pdf::MAX_MATH_GLYPHS + 1;
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_named_font(b"S", b"Symbol", b'!', &["lessequal"], &[549]));
+        builder.add_page(612.0, 792.0, |page| {
+            page.raw(b"BT /S 12 Tf ");
+            page.raw("1 0 0 1 300 400 Tm (!) Tj ".repeat(glyphs).as_bytes());
+            page.raw(b"ET");
+        });
+        let bytes = builder.finish();
+        authored("signs heaped on one another", &bytes);
+        let doc = Document::open(bytes).expect("it opens");
+        let page = doc.page(0).expect("a page");
+        let zones = page.math(&MathOptions::default());
+        assert_eq!(
+            page_formulas(&page, 0, MathForm::Latex),
+            format!(
+                "page 1, formula 1: inferred from what the page draws, in a line, {}, not read; \
+                 ZoneTooLarge {{ glyphs: {glyphs} }}\n",
+                place(&zones[0])
+            )
         );
     }
 

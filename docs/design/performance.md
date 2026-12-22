@@ -1144,6 +1144,7 @@ target computes the same bytes) and through the tree's own writers elsewhere.
 | `report(n)` | n A4 pages of two columns of body text in the embedded face, a running head and foot, a page number and one ruled table each; untagged | the builder | "5 text pages", "5 pages" of the analysis rows |
 | `claiming(n)` | `report(n)` tagged (`PageBuilder::tagged`, `build.rs:2980`) under `DocumentBuilder::archival` (`:9047`), claiming PDF/A-2b, PDF/UA-1 and PDF/X-1a:2003 (`set_info`'s `GTS_PDFXVersion`, `:7744`; an output intent, `:3306`, carrying `fuzz/corpus/icc_profile/cmyk-lut.icc`), so each validator runs its rules rather than reporting no claim | the builder | "5 pages" of the validation row |
 | `tables(n)` | n A4 pages of ruled tables in the embedded face, four pages a table: a caption over its first page, a shaded header repeated on each, thirty-nine rows of three cells a page, a running head and a page number; untagged | the builder | the analysis group's row of a document's tables |
+| `formulas(n)` | n A4 pages, untagged, of seven paragraphs of five lines of `dense`'s seeded words, each begun by a formula and with a displayed one under it: a fraction over a radical beside a sum between its limits, or a matrix in parentheses drawn of parts beside a binomial; the words in Liberation Serif Regular and the letters in its italic, embedded whole, and the signs in Symbol, named and not embedded, each glyph where TeX puts it at ten points | the builder, `add_named_font` and `PageBuilder::raw` | — (FT-34.7's pages of mathematics) |
 | `photo(w, h, seed)` | RGB samples by formula: smooth fields, hard edges and a few levels of seeded noise | `samples.rs` | the photographic content of every image input |
 | `page_like()` | 1240×1755 RGB (6 528 600 bytes) of text-like marks on white, about a tenth of the pixels inked, by formula — never a render, so it cannot move with the renderer | `samples.rs`; its length and SHA-256 pinned beside the level-6 counts | "page-like data" |
 | `photo_like()` | `photo(1240, 1755, 0)`, 6 528 600 bytes, pinned the same way | `samples.rs` | "photo-like data" |
@@ -1254,10 +1255,11 @@ run either, and MS-04.10's take their figures the same way.
 
 **analysis** — every relation's "text of the same pages" is the group's own
 text of the document the operation reads, so all six stay inside the group.
-The two page-analysis rows (RC-17) read the render group's text page,
-`dense(1, 0)`, under the same stored name, the vector-data row (FT-26.4) a page
-of paths, and the row of a document's tables (FT-32) pages of its own; none is
-in tier P's table, and no run has timed them, so their window is *untimed*.
+The mathematics row (FT-34) reads pages of its own, `formulas(5)`, the two
+page-analysis rows (RC-17) the render group's text page, `dense(1, 0)`, under
+the same stored name, the vector-data row (FT-26.4) a page of paths, and the
+row of a document's tables (FT-32) pages of its own; none is in tier P's table,
+and no run has timed them, so their window is *untimed*.
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
@@ -1265,6 +1267,7 @@ in tier P's table, and no run has timed them, so their window is *untimed*.
 | `analysis/redact a rectangle on each of 5 pages` | pages · 14 × 5 | `report(5)`, `redact::apply` on every page of one editor a call (`crates/tinker-pdf/src/redact.rs:1106`), unsaved: saving is the write group's | not measured; ≤ 1.5 × text | ×14 | built |
 | `analysis/reading order inferred over 5 pages` | pages · 5 | `report(5)`, `Document::inferred_orders` (`crates/tinker-pdf/src/reading_order.rs`); the document is untagged, so the default options infer (`InferenceOptions`'s `Default`) | not measured; ≤ 1.5 × text | in | built |
 | `analysis/tables inferred over 5 pages` | pages · 5 | `report(5)`, `Page::tables(TableSource::Inferred)` (`crates/tinker-pdf/src/tables.rs:448`) | not measured; ≤ 1.5 × text | in | built |
+| `analysis/mathematics inferred over 5 pages` | pages · 5 | `formulas(5)`, `Page::math` (`crates/tinker-pdf/src/math.rs`), each page's fourteen formulas found, built into trees and nothing of them written; held before it is timed to fourteen a page, each inferred, read and with nothing it had to tolerate; the planning baseline, which reads no mathematics, reads the same pages' text in its place | not in tier P's table; floor 1, against the planning baseline's text of the same pages; a target is the owner's (H-77) | untimed | built |
 | `analysis/text of the 5 claiming pages` | pages · 5 | `claiming(5)` | the validators' denominator; floor 1 | in | built |
 | `analysis/PDF-A validation of 5 pages` | pages · 10 × 5 | `claiming(5)`, `validate_pdfa` (`lib.rs:1990`) | not measured; ≤ 3 × text | ×10 | built |
 | `analysis/PDF-UA validation of 5 pages` | pages · 11 × 5 | `validate_pdfua` (`:2020`) | not measured; ≤ 3 × text | ×11 | built |

@@ -1418,6 +1418,41 @@ fn the_hinting_rows_programs_declare_hints_where_the_committed_ones_do_not() {
     );
 }
 
+/// **The pages of mathematics are read** (FT-34.7): `inputs::formulas` writes
+/// the same bytes every time, and each of its pages holds the two formulas of
+/// each of its seven paragraphs, in the page's order, the one that begins the
+/// paragraph in a line and the one under it displayed, each read as what the
+/// generator places.
+#[test]
+fn the_pages_of_mathematics_hold_two_formulas_a_paragraph() {
+    use tinker_pdf::{MathOptions, MathSource};
+
+    let bytes = inputs::formulas(2);
+    assert_eq!(bytes, inputs::formulas(2), "seeded");
+    let doc = written_support::authored("two pages of mathematics", bytes);
+    assert_eq!(doc.page_count(), 2);
+    let inline = r"\( x_{i}^{2} \leq 1 \)";
+    let displayed = [
+        r"\[ x \leq \frac{a + \sqrt{b}}{2n} + \frac{1}{2} \sum\limits_{i = 1}^{n} \overline{xy} \in U \hat{y} \]",
+        r"\[ x \leq \left( \begin{array}{cc} a & b + 1 \\ 12 & d_{i} \end{array} \right) + \left( {n \atop k} \right) \]",
+    ];
+    for page in doc.pages() {
+        let zones = page.math(&MathOptions::default());
+        let read: Vec<String> = zones
+            .iter()
+            .map(|zone| {
+                assert_eq!(
+                    (zone.source, &zone.warnings[..]),
+                    (MathSource::Inferred, &[][..])
+                );
+                zone.latex().expect("a tree")
+            })
+            .collect();
+        let known: Vec<&str> = (0..7).flat_map(|at| [inline, displayed[at % 2]]).collect();
+        assert_eq!(read, known, "page {}", page.index());
+    }
+}
+
 /// How many of a render's pixels are inked — a channel under half — and how
 /// many of those are a colour rather than a grey, their largest and smallest
 /// channels a quarter of the range apart or more.

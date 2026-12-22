@@ -661,6 +661,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "template_values_are_stable_across_targets",
     },
+    // FT-34.7: the formulas of a page laid out from their MathML, read off
+    // what it draws and from the structure that states them: each one's box by
+    // its bits, its characters' places, its MathML and its LaTeX.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "page_mathematics_is_stable_across_targets",
+    },
     // FT-28.6: a page's image listing — one image placed on every path, by
     // the page's content, a tiling cell, a soft mask's group and an
     // annotation's appearance, and a JPEG 2000 image's opacity channel.

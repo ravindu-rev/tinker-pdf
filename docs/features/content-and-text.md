@@ -2286,8 +2286,8 @@ mode, `--pitch` and `--leading` in points, `--eol lf|crlf|cr`,
 standard error saying how many characters the encoding lacked,
 `--no-diagonal` and `--region <x0,y0,x1,y1>`, the rectangle in points of the
 page's default user space, its corners in either order. It is refused
-beside `--json`, `--xml`, `--html`, `--order` and `--tables`, which are other
-texts, and its own flags are refused without it.
+beside `--json`, `--xml`, `--html`, `--order`, `--tables`, `--regions` and
+`--math`, which are other texts, and its own flags are refused without it.
 
 **Encodings.** `LayoutOptions::encoding` is a `TextEncoding`, each held to the
 published table its bytes come from: `Utf8`, with no byte-order mark, which
@@ -2696,8 +2696,8 @@ rectangle at three decimals, and its band and column counted from 1 — and
 under it each block it holds, by its number in the inferred order and its
 text; on standard error, that the regions are inferred, from how many
 columns, and what the inference had to tolerate, a decline among it. It is
-refused beside `--order` and `--tables`, as those two refuse each other, and
-beside `--json`, `--xml` and `--html` (`tools/tpdf/src/main.rs`'s
+refused beside `--order`, `--tables` and `--math`, as those refuse one another,
+and beside `--json`, `--xml` and `--html` (`tools/tpdf/src/main.rs`'s
 `text_regions_prints_each_region_it_was_handed`).
 `Document::inferred_orders(Range<u32>, &InferenceOptions)` infers a range of
 pages, each page interpreted once — its text for its own order, its margin
@@ -2855,6 +2855,16 @@ or a `\right`, with an empty partner where it has none, limits are told so by
 `\limits`, and scripts beside an operator that would have limits by `\nolimits`.
 What an `menclose` draws about its row is not written.
 
+`tpdf text --math mathml|latex` prints a page's formulas in place of its text, a
+wrapper over `Page::math` with no logic of its own (ruling 11). Each has a line
+that names its page and its place among the page's, and says whether the
+structure tree states it or it is inferred from what the page draws, whether it
+is displayed or stands in a line, its rectangle at three decimals, that it was
+not read where it has no tree, and what reading it had to tolerate; and under
+that the formula, as `mathml()` or as `latex()` writes it, on a line of its own.
+It is refused beside `--order`, `--tables` and `--regions`, and beside `--json`,
+`--xml`, `--html` and `--layout`.
+
 An inferred zone starts at a character only mathematics is written with — a letter
 of the Mathematical Alphanumeric Symbols, a character with Unicode's `Math`
 property outside Basic Latin and Latin-1, a delimiter built of parts — or at
@@ -2886,6 +2896,11 @@ grids at TeX's sizes and heights, a formula turned a quarter, delimiters stacked
 of a symbol face's parts, an arrow drawn in parts of two faces, formulas in the
 cells of a ruled table, a face with a `MATH` table that draws plain letters, a
 tagged page answered from its tree and a formula two pages draw.
+`tools/tpdf/src/main.rs`'s `text_math_writes_each_formula_in_the_form_asked_for`
+holds the command to the lines of a page of stated and inferred formulas in both
+forms and of a zone too large to be read, and `determinism.rs`'s
+`page_mathematics_is_stable_across_targets` pins one page's formulas, read both
+ways.
 
 ### The structured-text model
 

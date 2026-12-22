@@ -1,24 +1,26 @@
 //! The analysis group: what a document's pages are inferred and judged to
 //! be — its text, a redaction, reading order, tables and the three
 //! validators — each over the same five pages, so that each relation tier P
-//! states divides by the text of the pages it read; what a page draws, read
-//! without its pixels or from them (RC-17): the text page's box, transparency
-//! and overprint from its display list, and its grey test; a page's paths as
-//! data, clustered into drawings (FT-26.4); and a hundred pages of tables,
-//! read, joined across the pages and written out (FT-32).
+//! states divides by the text of the pages it read; its formulas (FT-34),
+//! over five pages that hold some; what a page draws, read without its pixels
+//! or from them (RC-17): the text page's box, transparency and overprint from
+//! its display list, and its grey test; a page's paths as data, clustered into
+//! drawings (FT-26.4); and a hundred pages of tables, read, joined across the
+//! pages and written out (FT-32).
 //!
 //! The harness, the sampling and the rules every name here keeps are
 //! `support/mod.rs`'s; `baseline.json`'s `analysis` list names these
 //! operations in this order. Five pages bring the text and the inferences
 //! inside the set's 20-300 ms window on the hosted runner
 //! (`docs/design/performance.md`); the redaction and the validators, shorter,
-//! repeat inside an iteration, their unit counting every call. The page
-//! analysis rows, the vector data's and the tables' have no target in tier P's
-//! table and no run has timed them, so the design's analysis table gives their
-//! window as untimed; the planning baseline, which has none of the four
-//! answers, renders the same page in the first two's place, records the paths'
-//! display list in the third's, and in the last's infers each page's tables by
-//! itself and writes its text.
+//! repeat inside an iteration, their unit counting every call. The
+//! mathematics, the page analysis rows, the vector data's and the tables' have
+//! no target in tier P's table and no run has timed them, so the design's
+//! analysis table gives their window as untimed; the planning baseline, which
+//! has none of the five answers, reads the text of the pages of mathematics in
+//! the first one's place, renders the same page in the next two's, records the
+//! paths' display list in the fourth's, and in the last's infers each page's
+//! tables by itself and writes its text.
 
 mod support;
 
@@ -34,8 +36,8 @@ use tinker_pdf::{
 };
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::{
-    GreyThresholds, Greyness, PageAnalysis, TableFormat, TableGrid, TableOptions, TableWriter,
-    VectorOptions, VectorPage,
+    GreyThresholds, Greyness, MathOptions, MathSource, MathZone, PageAnalysis, TableFormat,
+    TableGrid, TableOptions, TableWriter, VectorOptions, VectorPage,
 };
 #[cfg(tinker_planning_baseline)]
 use tinker_pdf::{TextFormat, TextWriter};
@@ -50,6 +52,42 @@ fn text_of(doc: &Document) -> usize {
         .map(|page| page.text().plain_text().len())
         .sum()
 }
+
+/// A page's formulas, read off what it draws (`Page::math`).
+#[cfg(not(tinker_planning_baseline))]
+fn mathematics(page: &Page) -> Vec<MathZone> {
+    page.math(&MathOptions::default())
+}
+
+/// The planning baseline reads no mathematics: its arm reads the page's text,
+/// all it has of the formulas.
+#[cfg(tinker_planning_baseline)]
+fn mathematics(page: &Page) -> String {
+    page.text().plain_text()
+}
+
+/// Before its runs, every formula of every page is found and read: one at the
+/// head of each of its seven paragraphs and one under it, inferred, since
+/// nothing states them, and with nothing it had to tolerate.
+#[cfg(not(tinker_planning_baseline))]
+fn holds_the_mathematics(doc: &Document) {
+    for page in doc.pages() {
+        let zones = mathematics(&page);
+        assert_eq!(zones.len(), 14, "two formulas a paragraph");
+        for zone in &zones {
+            assert!(
+                zone.source == MathSource::Inferred
+                    && zone.tree.is_some()
+                    && zone.warnings.is_empty(),
+                "a formula read: {zone:?}"
+            );
+        }
+    }
+}
+
+/// The planning baseline answers nothing to hold.
+#[cfg(tinker_planning_baseline)]
+fn holds_the_mathematics(_doc: &Document) {}
 
 /// The analyses of the text page's list one iteration makes.
 const ANALYSES: u64 = 5;
@@ -336,6 +374,21 @@ fn analysis(c: &mut Criterion) {
         op.iter(|| {
             for page in report.pages() {
                 black_box(page.tables(TableSource::Inferred));
+            }
+        });
+    });
+
+    group.operation("mathematics inferred over 5 pages", |op| {
+        let paper = Document::open(
+            inputs::store().bytes(&format!("formulas-{PAGES}.pdf"), || inputs::formulas(PAGES)),
+        )
+        .expect("the pages of mathematics open");
+        assert_eq!(paper.page_count() as usize, PAGES);
+        holds_the_mathematics(&paper);
+        op.per(Per::Pages(PAGES as u64));
+        op.iter(move || {
+            for page in paper.pages() {
+                black_box(mathematics(&page));
             }
         });
     });

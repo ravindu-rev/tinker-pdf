@@ -1277,6 +1277,161 @@ pub fn claiming(pages: usize) -> Vec<u8> {
     })
 }
 
+/// One run of a formula: its font, its size, where along the formula it starts
+/// and how far over the formula's line its own stands, in points, and its codes
+/// as a literal string writes them.
+type FormulaRun = (&'static str, f64, f64, f64, &'static str);
+
+/// A formula as a page places it.
+struct PlacedFormula {
+    runs: &'static [FormulaRun],
+    /// Its bars, each from where to where along it and how far over its line
+    /// its middle stands, four tenths of a point thick.
+    bars: &'static [(f64, f64, f64)],
+}
+
+/// The signs the formulas are set with, by their glyphs' names in the Symbol
+/// face and their advances there, under the codes from `a`.
+const SIGNS: [(&str, u16); 8] = [
+    ("element", 713),
+    ("lessequal", 549),
+    ("summation", 713),
+    ("radical", 549),
+    ("parenlefttp", 384),
+    ("parenleftbt", 384),
+    ("parenrighttp", 384),
+    ("parenrightbt", 384),
+];
+
+/// The formula that begins each of a page's paragraphs: a letter with a script
+/// over another.
+const IN_A_LINE: PlacedFormula = PlacedFormula {
+    runs: &[
+        ("F1", 10.0, 0.0, 0.0, "x"),
+        ("F0", 7.0, 4.44, 4.13, "2"),
+        ("F1", 7.0, 4.44, -2.47, "i"),
+        ("F2", 10.0, 11.22, 0.0, "b"),
+        ("F0", 10.0, 19.49, 0.0, "1"),
+    ],
+    bars: &[],
+};
+
+/// The displayed formulas, a paragraph's each in turn: a fraction over a
+/// radical, one in the text, a sum between its limits, a line over two letters
+/// and an accent; and a matrix in parentheses drawn of parts beside a binomial.
+const DISPLAYED: [PlacedFormula; 2] = [
+    PlacedFormula {
+        runs: &[
+            ("F1", 10.0, 0.0, 0.0, "x"),
+            ("F2", 10.0, 7.22, 0.0, "b"),
+            ("F1", 10.0, 16.69, 6.77, "a"),
+            ("F0", 10.0, 23.91, 6.77, "+"),
+            ("F2", 10.0, 31.77, 6.77, "d"),
+            ("F1", 10.0, 37.26, 6.77, "b"),
+            ("F0", 10.0, 24.48, -6.86, "2"),
+            ("F1", 10.0, 29.48, -6.86, "n"),
+            ("F0", 10.0, 45.68, 0.0, "+"),
+            ("F0", 7.0, 54.74, 3.94, "1"),
+            ("F0", 7.0, 54.74, -3.45, "2"),
+            ("F2", 14.0, 61.11, -2.01, "c"),
+            ("F1", 7.0, 64.35, 10.52, "n"),
+            ("F1", 7.0, 61.4, -9.92, "i"),
+            ("F0", 7.0, 63.35, -9.92, "="),
+            ("F0", 7.0, 67.3, -9.92, "1"),
+            ("F1", 10.0, 72.76, 0.0, "x"),
+            ("F1", 10.0, 77.2, 0.0, "y"),
+            ("F2", 10.0, 84.42, 0.0, "a"),
+            ("F1", 10.0, 94.33, 0.0, "U"),
+            ("F1", 10.0, 101.55, 0.0, "y"),
+            ("F0", 10.0, 102.36, 0.0, "\\210"),
+        ],
+        bars: &[
+            (16.69, 42.26, 2.5),
+            (37.26, 42.26, 15.74),
+            (54.74, 58.24, 2.5),
+            (72.76, 81.64, 5.81),
+        ],
+    },
+    PlacedFormula {
+        runs: &[
+            ("F1", 10.0, 0.0, 0.0, "x"),
+            ("F2", 10.0, 7.22, 0.0, "b"),
+            ("F2", 10.0, 15.49, 5.43, "e"),
+            ("F2", 10.0, 15.49, -6.76, "f"),
+            ("F1", 10.0, 21.83, 6.1, "a"),
+            ("F1", 10.0, 39.33, 6.1, "b"),
+            ("F0", 10.0, 46.55, 6.1, "+"),
+            ("F0", 10.0, 54.41, 6.1, "1"),
+            ("F0", 10.0, 19.33, -5.9, "12"),
+            ("F1", 10.0, 45.9, -5.9, "d"),
+            ("F1", 7.0, 50.9, -7.4, "i"),
+            ("F2", 10.0, 59.41, 5.43, "g"),
+            ("F2", 10.0, 59.41, -6.76, "h"),
+            ("F0", 10.0, 65.47, 0.0, "+"),
+            ("F0", 28.14, 73.33, -4.52, "\\("),
+            ("F1", 10.0, 82.7, 6.77, "n"),
+            ("F1", 10.0, 82.98, -6.86, "k"),
+            ("F0", 28.14, 87.7, -4.52, "\\)"),
+        ],
+        bars: &[],
+    },
+];
+
+/// `formula` drawn on `page` from `x`, its line at `y`.
+fn placed_formula(page: &mut PageBuilder, formula: &PlacedFormula, x: f64, y: f64) {
+    let mut content = String::from("BT\n");
+    for (font, size, along, over, codes) in formula.runs {
+        let (x, y) = (x + along, y + over);
+        content.push_str(&format!(
+            "/{font} {size} Tf 1 0 0 1 {x:.2} {y:.2} Tm ({codes}) Tj\n"
+        ));
+    }
+    content.push_str("ET\n");
+    for (from, to, over) in formula.bars {
+        let (x, y, long) = (x + from, y + over - 0.2, to - from);
+        content.push_str(&format!("{x:.2} {y:.2} {long:.2} 0.4 re f\n"));
+    }
+    page.raw(content.as_bytes());
+}
+
+/// `pages` A4 pages of mathematics, untagged: seven paragraphs of five lines of
+/// [`dense`]'s seeded words, each begun by a formula and with a displayed one
+/// under it. The words are in Liberation Serif Regular and the letters in its
+/// italic, both embedded, and the signs in Symbol, which the file names and
+/// does not embed, as a paper's often are; every glyph of a formula stands
+/// where TeX puts it at ten points.
+pub fn formulas(pages: usize) -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    builder.set_subset_fonts(false);
+    let italic = liberation("LiberationSerif-Italic.ttf");
+    let (names, widths): (Vec<&str>, Vec<u16>) = SIGNS.into_iter().unzip();
+    assert!(
+        builder.add_embedded_font(b"F0", b"LiberationSerif", &serif())
+            && builder.add_embedded_font(b"F1", b"LiberationSerif-Italic", &italic)
+            && builder.add_named_font(b"F2", b"Symbol", b'a', &names, &widths),
+        "the faces are the page's"
+    );
+    for text in dense_text(pages, 34) {
+        builder.add_page(595.0, 842.0, |page| {
+            for (at, lines) in text.chunks(5).take(7).enumerate() {
+                let top = 800.0 - 108.0 * at as f64;
+                placed_formula(page, &IN_A_LINE, 36.0, top);
+                for (row, words) in lines.iter().enumerate() {
+                    let y = top - 12.0 * row as f64;
+                    if row == 0 {
+                        line(page, 10.0, 63.0, y, &format!("holds for {words}"));
+                    } else {
+                        line(page, 10.0, 36.0, y, words);
+                    }
+                }
+                let shown = &DISPLAYED[at % DISPLAYED.len()];
+                placed_formula(page, shown, 240.0, top - 78.0);
+            }
+        });
+    }
+    builder.finish()
+}
+
 /// `base` with one 100 by 100 pt square annotation on its first page, its
 /// appearance synthesized, saved as a rewrite.
 pub fn annotated(base: &[u8]) -> Vec<u8> {

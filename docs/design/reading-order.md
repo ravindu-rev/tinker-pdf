@@ -579,8 +579,8 @@ own.
 **`tpdf text --regions`** prints each region of each page in the walk's order,
 indented by its depth: its role, its rectangle at three decimals, its band and
 column, and the blocks it holds; on standard error, that the regions are
-inferred and which pages declined. It is refused beside `--order` and
-`--tables`, as those two refuse each other, and is a wrapper over
+inferred and which pages declined. It is refused beside `--order`, `--tables`
+and `--math`, as those refuse one another, and is a wrapper over
 `Page::regions` with no logic of its own (ruling 11).
 
 ### Milestones

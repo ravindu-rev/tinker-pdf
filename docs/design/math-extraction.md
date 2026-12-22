@@ -386,10 +386,14 @@ that what the comparison forgives is:
 `Page::math(&MathOptions) -> Vec<MathZone>`, `MathZone { display, quad, chars,
 source, tree, warnings }`, `chars` the page's characters it covers by their places
 in `Page::text`; `tpdf text --math mathml|latex` prints each zone of each page,
-a wrapper with no logic of its own (ruling 11). The zones read the one
-interpretation the tee makes and walk each zone's glyphs a bounded number of
-times, so a page's math costs its text's interpretation and a pass linear in
-the zones' glyphs.
+a line that says where it came from and where it stands and the formula under
+it, a wrapper with no logic of its own (ruling 11). The zones read the one
+interpretation the tee makes. A unit is compared with the few near it, and the
+parts of a formula with one another under a budget of `MAX_MATH_GLYPHS` squared,
+so a page's math costs its text's interpretation, a pass over its glyphs and,
+for each formula, what grows with the square of its glyphs at most. MS-04's
+analysis group times it over generated pages, beside the text of the same pages,
+which is what the planning baseline has of them.
 
 ## Milestones
 
@@ -413,12 +417,15 @@ the zones' glyphs.
 5. **FT-34.6, LaTeX.** Exit: `math_extraction.rs`
    `latex_is_written_from_the_tree`: every fixture's LaTeX equals the
    expectation committed beside its MathML, written by hand from the MathML.
-6. **FT-34.7, the surface.** Exit: a CLI test writes both forms for a generated
-   page; `determinism.rs`'s fingerprint of one page's MathML holds on every
-   target in the roster; `xtask/src/bench.rs`'s
+6. **FT-34.7, the surface.** Exit: `tools/tpdf/src/main.rs`'s
+   `text_math_writes_each_formula_in_the_form_asked_for` writes both forms for a
+   generated page; `determinism.rs`'s
+   `page_mathematics_is_stable_across_targets`, the fingerprint of one page's
+   MathML and LaTeX, holds on every target in the roster; `xtask/src/bench.rs`'s
    `the_committed_baseline_agrees_with_the_tree` holds MS-04's analysis group's
-   math-extraction operation over generated pages; a tagged page answers
-   `Stated` from its tree.
+   `mathematics inferred over 5 pages`, over pages `bench_inputs.rs`'s
+   `the_pages_of_mathematics_hold_two_formulas_a_paragraph` reads; a tagged page
+   answers `Stated` from its tree.
 
 ## Risks
 

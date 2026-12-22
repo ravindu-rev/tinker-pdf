@@ -841,6 +841,22 @@ roots, all the maths crate's own. Before it hashes, it holds each answer to go
 back to its point, so a map that stops answering fails rather than becoming the
 pin.
 
+**A page's mathematics is pinned in both readings.**
+`page_mathematics_is_stable_across_targets` lays a page of formulas out from
+their MathML, words and formulas in the committed mathematics face its style
+carries, so every build lays out one page — a fraction over a radical, a sum
+between its limits, an integral, a matrix between parentheses drawn of parts,
+cases after a brace, a binomial beside a continued fraction, a brace over a row,
+a root with an index, a tensor's indices, and a formula in a sentence — and
+reads it off what it draws and again from the structure that states it
+(`docs/design/math-extraction.md`). It hashes each formula's box by its bits,
+its characters' places, its MathML and its LaTeX to a committed value
+(`PAGE_MATHEMATICS`). The reading compares boxes the page's transforms carry
+with multiples of the size they are set at, sums and products alone (ruling 4).
+Before it hashes, it holds both readings of every formula to the MathML it was
+laid out from, so a page that stops being read fails rather than becoming the
+pin.
+
 **The engine's own sRGB profile** is pinned as bytes too:
 `the_first_party_srgb_profile_is_one_byte_string_on_every_target` holds the
 SHA-256 of `tinker_pdf::SRGB_PROFILE` to a committed value. The profile is
@@ -983,7 +999,8 @@ and for a screen,
 every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
 formats, a page's vector data with its drawings and a template's values, a
-page's image listing and its images' files, the output of the JPEG 2000, JPEG
+page's image listing and its images' files, a page's formulas read off its
+glyphs and from its structure, the output of the JPEG 2000, JPEG
 and Brotli encoders, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
