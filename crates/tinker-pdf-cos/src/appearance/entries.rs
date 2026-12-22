@@ -1,0 +1,289 @@
+//! Reading an annotation's dictionary: each entry as its table says it is, or
+//! [`Malformed`].
+
+use crate::doc::CosDocument;
+use crate::object::{Dict, Object};
+use crate::pages::Rect;
+
+use super::paint::Point;
+
+pub(super) fn rect_of(doc: &CosDocument, dict: &Dict) -> Option<Rect> {
+    let value = doc.resolve_key(dict, doc.intern(b"Rect"));
+    let rect = value.as_array().and_then(Rect::from_array)?;
+    let sane = [rect.x0, rect.y0, rect.x1, rect.y1].into_iter().all(sane);
+    (sane && !rect.is_empty()).then_some(rect)
+}
+
+/// The largest magnitude a number read here may have: Annex C's limit on a
+/// real (ISO 32000-1 Table C.1, ±3.403 × 10³⁸).
+///
+/// A coordinate past it is not one a conforming writer emits, and it is
+/// read as [`Malformed`]. That keeps everything this module computes from
+/// the dictionary far inside an `f64`, so no sum or product of what it reads
+/// reaches infinity, and every number it writes is one a reader takes back
+/// whole.
+pub(super) const MAX_NUMBER: f64 = 3.403e38;
+
+/// Whether a number read from the dictionary is finite and within
+/// [`MAX_NUMBER`].
+pub(super) fn sane(v: f64) -> bool {
+    v.is_finite() && v.abs() <= MAX_NUMBER
+}
+
+/// An entry that is present and is not what its table says it is.
+///
+/// Every reader below that can meet one returns it rather than reading past
+/// it, and the subtype being drawn then declines the appearance: dropping one
+/// bad element of `/L` and pairing what is left moves every later
+/// coordinate, an `/RD` that is not read draws the shape somewhere its
+/// producer did not put it, and an ending Table 176 does not list drawn as
+/// none is an arrow left off. A wrong appearance is worse than none, and
+/// declining repairs nothing, so nothing here is a leniency to warn about
+/// (ruling 10): the annotation is left as it came, as an unknown subtype is.
+#[derive(Debug, PartialEq)]
+pub(super) struct Malformed;
+
+/// What a strict reader makes of an optional entry: absent (`None`), read,
+/// or [`Malformed`].
+pub(super) type Entry<T> = Result<Option<T>, Malformed>;
+
+/// An entry that is an array of finite numbers, each element a number or a
+/// reference to one (7.3.10). An absent or null entry is `Ok(None)`; one
+/// that is not an array, or holds an element that is not a finite number
+/// within [`MAX_NUMBER`], is [`Malformed`].
+pub(super) fn numbers_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<Vec<f64>> {
+    let value = doc.resolve_key(dict, doc.intern(key));
+    if value.is_null() {
+        return Ok(None);
+    }
+    numbers_in(doc, &value).map(Some)
+}
+
+/// The numbers an array object holds, or [`Malformed`] when it is not an
+/// array or one of them is not a finite number within [`MAX_NUMBER`].
+pub(super) fn numbers_in(doc: &CosDocument, array: &Object) -> Result<Vec<f64>, Malformed> {
+    array
+        .as_array()
+        .ok_or(Malformed)?
+        .iter()
+        .map(|item| {
+            doc.resolve(item)
+                .as_number()
+                .filter(|v| sane(*v))
+                .ok_or(Malformed)
+        })
+        .collect()
+}
+
+/// A number entry: absent or null is `Ok(None)`, and anything but a finite
+/// number within [`MAX_NUMBER`] is [`Malformed`].
+pub(super) fn number_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<f64> {
+    let value = doc.resolve_key(dict, doc.intern(key));
+    if value.is_null() {
+        return Ok(None);
+    }
+    match value.as_number() {
+        Some(v) if sane(v) => Ok(Some(v)),
+        _ => Err(Malformed),
+    }
+}
+
+/// A name entry: absent or null is `Ok(None)`, and anything but a name is
+/// [`Malformed`].
+pub(super) fn name_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<Vec<u8>> {
+    let value = doc.resolve_key(dict, doc.intern(key));
+    if value.is_null() {
+        return Ok(None);
+    }
+    value
+        .as_name()
+        .and_then(|name| doc.name_bytes(name))
+        .map(|name| Some(name.to_vec()))
+        .ok_or(Malformed)
+}
+
+/// An annotation colour entry (12.5.2 `/C`, and `/IC`): grey, RGB or CMYK,
+/// as RGB. `Ok(None)` when it is absent or empty — 12.5.2's
+/// "transparent", which is not a colour — and [`Malformed`] when it is not
+/// an array of none, one, three or four finite numbers. A component outside
+/// 0 to 1 is clamped into it, which is what a renderer handed it does.
+pub(super) fn color_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Entry<[f64; 3]> {
+    let Some(n) = numbers_of(doc, dict, key)? else {
+        return Ok(None);
+    };
+    let n: Vec<f64> = n.iter().map(|v| v.clamp(0.0, 1.0)).collect();
+    match n.as_slice() {
+        [] => Ok(None),
+        [g] => Ok(Some([*g, *g, *g])),
+        [r, g, b] => Ok(Some([*r, *g, *b])),
+        [c, m, y, k] => Ok(Some([
+            (1.0 - c) * (1.0 - k),
+            (1.0 - m) * (1.0 - k),
+            (1.0 - y) * (1.0 - k),
+        ])),
+        _ => Err(Malformed),
+    }
+}
+
+/// The colour a line-like annotation strokes with: `/C`, or black when the
+/// entry is absent — the convention `Underline` and `StrikeOut` already
+/// follow here. An empty `/C` is 12.5.2's "transparent", and strokes nothing.
+pub(super) fn stroke_color_of(doc: &CosDocument, dict: &Dict) -> Entry<[f64; 3]> {
+    match *doc.resolve_key(dict, doc.intern(b"C")) {
+        Object::Null => Ok(Some([0.0, 0.0, 0.0])),
+        _ => color_of(doc, dict, b"C"),
+    }
+}
+
+/// The border width, from `/BS /W` or the legacy `/Border` array (12.5.4),
+/// one by default. [`Malformed`]: a `/BS` that is not a dictionary, a width
+/// that is not a finite number at least zero, and a `/Border` that is not
+/// three numbers and an optional dash array (Table 164).
+pub(super) fn border_width(doc: &CosDocument, dict: &Dict) -> Result<f64, Malformed> {
+    let style = doc.resolve_key(dict, doc.intern(b"BS"));
+    if !style.is_null() {
+        let style = style.as_dict().ok_or(Malformed)?;
+        if let Some(width) = number_of(doc, style, b"W")? {
+            return if width >= 0.0 {
+                Ok(width)
+            } else {
+                Err(Malformed)
+            };
+        }
+    }
+    let border = doc.resolve_key(dict, doc.intern(b"Border"));
+    if border.is_null() {
+        return Ok(1.0);
+    }
+    let items = border.as_array().ok_or(Malformed)?;
+    let (Some(head), true) = (items.get(..3), items.len() <= 4) else {
+        return Err(Malformed);
+    };
+    let head = numbers_in(doc, &Object::Array(head.to_vec()))?;
+    // /Border is [hradius vradius width], so the width is the third entry.
+    match head.get(2) {
+        Some(width) if *width >= 0.0 => Ok(*width),
+        _ => Err(Malformed),
+    }
+}
+
+/// The dash pattern a border is drawn with (12.5.4 Table 166): `/BS /D` when
+/// `/BS /S` is `/D`, defaulting to `[3]`; otherwise the legacy `/Border`'s
+/// optional fourth element. `Ok(None)` is a solid line, and so is an empty
+/// pattern, as 8.4.3.6's `[] 0 d` is.
+///
+/// [`Malformed`]: a `/BS` that is not a dictionary, a `/BS /S` that is not one
+/// of Table 166's five names, a `/Border` that is not an array, and a pattern
+/// 8.4.3.6 refuses — an element that is not a finite number, a negative one,
+/// or every one zero, which a viewer handed `[0 0] 0 d` draws as nothing at
+/// all. `/S /B`, `/I` and `/U` — beveled, inset and underline — are drawn
+/// solid, a refusal the feature doc's table names.
+pub(super) fn dash_of(doc: &CosDocument, dict: &Dict) -> Entry<Vec<f64>> {
+    let style = doc.resolve_key(dict, doc.intern(b"BS"));
+    let pattern = if !style.is_null() {
+        let style = style.as_dict().ok_or(Malformed)?;
+        match name_of(doc, style, b"S")?.as_deref() {
+            None | Some(b"S" | b"B" | b"I" | b"U") => return Ok(None),
+            Some(b"D") => {}
+            Some(_) => return Err(Malformed),
+        }
+        numbers_of(doc, style, b"D")?.unwrap_or_else(|| vec![3.0])
+    } else {
+        let border = doc.resolve_key(dict, doc.intern(b"Border"));
+        if border.is_null() {
+            return Ok(None);
+        }
+        match border.as_array().ok_or(Malformed)?.get(3) {
+            None => return Ok(None),
+            Some(items) => numbers_in(doc, &doc.resolve(items))?,
+        }
+    };
+    if pattern.is_empty() {
+        return Ok(None);
+    }
+    let valid = pattern.iter().all(|v| *v >= 0.0) && pattern.iter().any(|v| *v > 0.0);
+    if valid {
+        Ok(Some(pattern))
+    } else {
+        Err(Malformed)
+    }
+}
+
+/// The constant opacity a markup annotation is painted with (12.5.6.2
+/// Table 170 `/CA`, and ISO 32000-2's `/ca` for what is filled), as
+/// `(stroking, non-stroking)`, when either is below one.
+///
+/// The appearance carries it as an `ExtGState`, because the renderer — this
+/// one and every other — reads opacity from the content, not from the
+/// annotation. It is applied per operator, so where a fill and a stroke
+/// overlap (the inner half of a border) the two compose; that is the same
+/// appearance every producer that writes `/CA` into a `gs` makes.
+///
+/// A value outside 0 to 1 is clamped into it, as a colour component is: it
+/// is the value a renderer handed it would use. One that is not a number is
+/// [`Malformed`].
+pub(super) fn opacity_of(doc: &CosDocument, dict: &Dict) -> Entry<(f64, f64)> {
+    let stroking = number_of(doc, dict, b"CA")?.map_or(1.0, |v| v.clamp(0.0, 1.0));
+    let filling = number_of(doc, dict, b"ca")?.map_or(stroking, |v| v.clamp(0.0, 1.0));
+    Ok((stroking < 1.0 || filling < 1.0).then_some((stroking, filling)))
+}
+
+/// The rectangle a shape is drawn in: `/Rect` less `/RD` (12.5.6.8
+/// Table 177, and the caret's and free text's tables), whose four numbers
+/// are the differences at the left, top, right and bottom.
+///
+/// No `/RD` is the whole of `/Rect`. Table 177 asks for four differences,
+/// each at least zero, that leave the shape some width and height; an `/RD`
+/// that is anything else — a count other than four, an element that is not
+/// a finite number, a negative difference, two that meet across the
+/// rectangle — is [`Malformed`], since the shape it puts somewhere is a
+/// guess at where its producer meant.
+pub(super) fn drawn_rect(doc: &CosDocument, dict: &Dict, rect: Rect) -> Result<Rect, Malformed> {
+    let Some(rd) = numbers_of(doc, dict, b"RD")? else {
+        return Ok(rect);
+    };
+    let &[left, top, right, bottom] = rd.as_slice() else {
+        return Err(Malformed);
+    };
+    let valid = [left, top, right, bottom].iter().all(|v| *v >= 0.0)
+        && left + right < rect.x1 - rect.x0
+        && top + bottom < rect.y1 - rect.y0;
+    if !valid {
+        return Err(Malformed);
+    }
+    Ok(Rect {
+        x0: rect.x0 + left,
+        y0: rect.y0 + bottom,
+        x1: rect.x1 - right,
+        y1: rect.y1 - top,
+    })
+}
+
+/// The `/QuadPoints` of a markup annotation, as `[x0 y0 .. x3 y3]` quads,
+/// none when the entry is absent; [`Malformed`] when it is not a whole number
+/// of quads of finite numbers.
+///
+/// 12.5.6.10 orders the corners upper-left, upper-right, lower-left,
+/// lower-right — neither clockwise nor counter-clockwise, and the reason
+/// naively drawn highlights come out bow-tied.
+pub(super) fn quads_of(doc: &CosDocument, dict: &Dict) -> Result<Vec<[f64; 8]>, Malformed> {
+    let numbers = numbers_of(doc, dict, b"QuadPoints")?.unwrap_or_default();
+    if numbers.len() % 8 != 0 {
+        return Err(Malformed);
+    }
+    Ok(numbers
+        .chunks_exact(8)
+        .map(|c| [c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])
+        .collect())
+}
+
+/// An array of alternating x and y coordinates, as points (12.5.6.9's
+/// `/Vertices`, each path of 12.5.6.13's `/InkList`, and Table 174's `/CL`).
+/// An odd count is [`Malformed`]: its last number names no point, and which
+/// number is the one too many is not knowable.
+pub(super) fn points_of(numbers: &[f64]) -> Result<Vec<Point>, Malformed> {
+    if numbers.len() % 2 != 0 {
+        return Err(Malformed);
+    }
+    Ok(numbers.chunks_exact(2).map(|c| (c[0], c[1])).collect())
+}

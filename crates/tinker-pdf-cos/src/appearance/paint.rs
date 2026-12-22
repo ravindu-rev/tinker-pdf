@@ -1,0 +1,148 @@
+//! Writing an appearance's content: numbers, operators, paths and paint.
+
+use crate::doc::CosDocument;
+use crate::object::Dict;
+use crate::pages::Rect;
+
+use super::entries::dash_of;
+
+/// A point in default user space.
+pub(super) type Point = (f64, f64);
+
+/// Writes a number the way a content stream wants it: short, and never in
+/// exponential notation, which no PDF tokenizer accepts.
+///
+/// A whole number past Annex C's 32-bit integer is written as a real, with
+/// its `.0`: as an integer token a reader that holds integers in 32 bits
+/// clamps it, and this crate's lexer clamps one past 64 bits
+/// (`IntOverflowClamped`), where a real token is read whole.
+pub(super) fn number(out: &mut Vec<u8>, value: f64) {
+    let value = if value.is_finite() { value } else { 0.0 };
+    let text = format!("{value:.4}");
+    let trimmed = text.trim_end_matches('0').trim_end_matches('.');
+    let trimmed = if trimmed.is_empty() { "0" } else { trimmed };
+    out.extend_from_slice(trimmed.as_bytes());
+    if !trimmed.contains('.') && value.abs() > f64::from(i32::MAX) {
+        out.extend_from_slice(b".0");
+    }
+}
+
+pub(super) fn op(out: &mut Vec<u8>, values: &[f64], operator: &[u8]) {
+    for value in values {
+        number(out, *value);
+        out.push(b' ');
+    }
+    out.extend_from_slice(operator);
+    out.push(b'\n');
+}
+
+/// Writes `[a b ...] phase d`.
+pub(super) fn dash(out: &mut Vec<u8>, pattern: &[f64], phase: f64) {
+    out.push(b'[');
+    for (index, value) in pattern.iter().enumerate() {
+        if index > 0 {
+            out.push(b' ');
+        }
+        number(out, *value);
+    }
+    out.extend_from_slice(b"] ");
+    op(out, &[phase], b"d");
+}
+
+/// The number of user-space units by which a border straddles its path.
+///
+/// A stroke is centred on the path, so half of it falls outside the rectangle
+/// and would be clipped away by the `/BBox`. Insetting by half the width keeps
+/// the whole border visible.
+pub(super) fn inset(rect: Rect, by: f64) -> Rect {
+    let by = by.max(0.0);
+    // Never inset past the point where the rectangle turns inside out.
+    let x = by.min((rect.x1 - rect.x0) / 2.0).max(0.0);
+    let y = by.min((rect.y1 - rect.y0) / 2.0).max(0.0);
+    Rect {
+        x0: rect.x0 + x,
+        y0: rect.y0 + y,
+        x1: rect.x1 - x,
+        y1: rect.y1 - y,
+    }
+}
+
+/// A unit vector along `(dx, dy)`, or `None` for one too short to have a
+/// direction.
+pub(super) fn unit(dx: f64, dy: f64) -> Option<Point> {
+    let length = (dx * dx + dy * dy).sqrt();
+    (length.is_finite() && length > 1e-9).then(|| (dx / length, dy / length))
+}
+
+/// The constant that makes a cubic approximate a quarter of an ellipse to
+/// within about one part in a thousand: how far along each tangent, in radii,
+/// its control points stand. Written out, so that a curve calls no
+/// transcendental function (ruling 4).
+pub(super) const QUARTER: f64 = 0.552_284_749_83;
+
+/// A circle as four cubics.
+pub(super) fn circle(out: &mut Vec<u8>, cx: f64, cy: f64, r: f64) {
+    let o = r * QUARTER;
+    op(out, &[cx - r, cy], b"m");
+    op(out, &[cx - r, cy + o, cx - o, cy + r, cx, cy + r], b"c");
+    op(out, &[cx + o, cy + r, cx + r, cy + o, cx + r, cy], b"c");
+    op(out, &[cx + r, cy - o, cx + o, cy - r, cx, cy - r], b"c");
+    op(out, &[cx - o, cy - r, cx - r, cy - o, cx - r, cy], b"c");
+    out.extend_from_slice(b"h\n");
+}
+
+/// How a line-like annotation is painted: its stroke, its interior and its
+/// width, already resolved.
+#[derive(Clone, Copy)]
+pub(super) struct Paint {
+    pub(super) stroke: Option<[f64; 3]>,
+    pub(super) fill: Option<[f64; 3]>,
+    pub(super) width: f64,
+}
+
+impl Paint {
+    pub(super) fn strokes(&self) -> bool {
+        self.stroke.is_some() && self.width > 0.0
+    }
+
+    /// The operator that paints a closed path: filled and stroked, filled,
+    /// or stroked. `None` when it would paint nothing.
+    pub(super) fn closed(&self) -> Option<&'static [u8]> {
+        match (self.fill.is_some(), self.strokes()) {
+            (true, true) => Some(b"B\n"),
+            (true, false) => Some(b"f\n"),
+            (false, true) => Some(b"S\n"),
+            (false, false) => None,
+        }
+    }
+}
+
+/// Sets up a line-like annotation's paint: the stroke colour, the fill
+/// colour, and, when it strokes at all, the width and the dash. Returns
+/// whether a dash was set, so that what is drawn after the path — an
+/// ending — can be drawn solid; `None` when the dash is [`Malformed`].
+pub(super) fn set_up(
+    doc: &CosDocument,
+    annotation: &Dict,
+    paint: &Paint,
+    out: &mut Vec<u8>,
+) -> Option<bool> {
+    let pattern = dash_of(doc, annotation).ok()?;
+    if let Some(stroke) = paint.stroke {
+        op(out, &stroke, b"RG");
+    }
+    if let Some(fill) = paint.fill {
+        op(out, &fill, b"rg");
+    }
+    if !paint.strokes() {
+        return Some(false);
+    }
+    op(out, &[paint.width], b"w");
+    match pattern {
+        Some(pattern) => {
+            dash(out, &pattern, 0.0);
+            Some(true)
+        }
+        None => Some(false),
+    }
+}
