@@ -23,7 +23,8 @@
 //! both and their ends restore them, as `Renderer` saves and restores its clip
 //! and its mask; a group's mask bounds what the group paints from outside it,
 //! since 11.6.6 applies it to the group's result; a mask group draws under no
-//! clip and no mask, and nothing in it is a mark.
+//! clip and no mask, and nothing in it is a mark; and an annotation's appearance
+//! starts in neither, whatever the page's content leaves in force.
 //!
 //! # What it reads
 //!
@@ -734,8 +735,9 @@ enum Ink {
 /// The analysis device. See the module documentation.
 pub(crate) struct Analyser<'r> {
     scope: Scope<'r>,
-    /// Scopes [`AppearanceDevice::push_scope`] displaced, innermost last.
-    pushed: Vec<Scope<'r>>,
+    /// Scopes [`AppearanceDevice::push_scope`] displaced, innermost last, each with
+    /// the clip and the soft mask then in force.
+    pushed: Vec<(Scope<'r>, Held)>,
     /// The scope each open form displaced, `None` for a form with none of
     /// its own.
     forms: Vec<Option<Scope<'r>>>,
@@ -1405,15 +1407,23 @@ impl DisplayList {
     }
 }
 
+/// An appearance is a stream of its own, which no clip and no soft mask the page's
+/// content leaves in force reaches (`Renderer::push_resources`).
 impl AppearanceDevice for Analyser<'_> {
     fn push_scope(&mut self, scope: Arc<PageResources>) {
         let outer = std::mem::replace(&mut self.scope, Scope::Owned(scope));
-        self.pushed.push(outer);
+        let clip = std::mem::replace(&mut self.clip, Area::Everywhere);
+        let soft = self.soft.take();
+        self.pushed.push((outer, Held { clip, soft }));
+        self.text_clip = None;
+        self.text_clip_requested = false;
     }
 
     fn pop_scope(&mut self) {
-        if let Some(outer) = self.pushed.pop() {
+        if let Some((outer, held)) = self.pushed.pop() {
             self.scope = outer;
+            self.clip = held.clip;
+            self.soft = held.soft;
         }
     }
 

@@ -26,8 +26,8 @@ fn rectangle(corners: [f64; 4]) -> Object {
 /// **A page draws the same once its annotations are part of its content.** This one
 /// draws with resources it inherits, one of them under a name flattening gives; its
 /// `/Contents` is an array that is an object of its own; and its content ends with
-/// the space scaled and a colour set outside any `q`, a save open, and a sequence open
-/// whose layer is hidden. The annotation's rectangle is an object of its own that the
+/// a clip, the space scaled and a colour set outside any `q`, a save open, and a sequence
+/// open whose layer is hidden. The annotation's rectangle is an object of its own that the
 /// editor has moved, and a second annotation is added and flattened after the first.
 #[test]
 fn a_flattened_page_draws_what_it_drew() {
@@ -48,7 +48,8 @@ fn a_flattened_page_draws_what_it_drew() {
             object("[5 0 R 6 0 R]"),
             stream_object(
                 "",
-                b"0.9 0.9 0.5 rg 0 0 100 50 re f /TpdfFlat0 Do 2 0 0 2 0 0 cm 0 0 1 rg",
+                b"0.9 0.9 0.5 rg 0 0 100 50 re f /TpdfFlat0 Do 0 0 35 100 re W n \
+                  2 0 0 2 0 0 cm 0 0 1 rg",
             ),
             stream_object("", b"q 5 5 10 10 re f /OC /Off BDC"),
             object("[10 60 50 90]"),

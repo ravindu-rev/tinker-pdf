@@ -47,7 +47,8 @@
 //! in force — the [`VectorScope::SoftMask`] a `gs` installed, which no
 //! `/SMask /None` and no `Q` has since removed — is kept on the same stack,
 //! and is none inside a transparency group, whose result the mask at its `Do`
-//! shapes (11.6.6). The scopes the page opens — forms entered, groups and
+//! shapes (11.6.6). An annotation's appearance starts in neither, whatever the
+//! page's content leaves in force. The scopes the page opens — forms entered, groups and
 //! soft masks accepted, marked-content sequences, Type 3 glyph procedures run
 //! in their fonts' resources, and annotations — are a table on the page
 //! ([`VectorPage::scopes`]), in the order opened, and each item names the
@@ -1252,7 +1253,9 @@ impl Stabbing {
 
 /// An appearance is read through the device as the page's content is: the
 /// device resolves no name, so a scope changes nothing, and each annotation
-/// opens a [`VectorScope::Annotation`] that the next one, or the end, closes.
+/// opens a [`VectorScope::Annotation`] that the next one, or the end, closes. It
+/// starts in no clip, no soft mask and no text object, whatever the content before
+/// it leaves in force (`Renderer::push_resources`).
 impl AppearanceDevice for VectorDevice {
     fn push_scope(&mut self, _scope: Arc<PageResources>) {}
 
@@ -1260,6 +1263,9 @@ impl AppearanceDevice for VectorDevice {
 
     fn annotation(&mut self, index: usize, _widget: bool) {
         self.flush();
+        self.clips.clear();
+        self.mask = None;
+        self.text = 0;
         self.close_scope(ScopeKind::Annotation);
         self.open_scope(VectorScope::Annotation { index });
     }

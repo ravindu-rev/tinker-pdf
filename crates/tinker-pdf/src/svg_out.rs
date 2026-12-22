@@ -494,7 +494,8 @@ struct Writer<'a> {
     /// The annotation whose appearance is being written, by its position in
     /// `/Annots`: `None` while the page's content is.
     annotation: Option<usize>,
-    pushed: Vec<Scope<'a>>,
+    /// The scope each appearance displaced, and the clips in force before it.
+    pushed: Vec<(Scope<'a>, Vec<ClipEntry>)>,
     /// PDF default space to SVG units: displayed points, `y` down.
     base: Matrix,
     geometry: Geometry,
@@ -672,14 +673,20 @@ impl<'a> Writer<'a> {
         ))
     }
 
+    /// Begins an appearance, which names its resources in `resources` and which no
+    /// clip that the page's content leaves in force, or leaves a text object open to
+    /// make, cuts: `Renderer::push_resources` has why.
     fn push_resources(&mut self, resources: Arc<PageResources>) {
         let outer = std::mem::replace(&mut self.glyphs, Scope::Owned(resources));
-        self.pushed.push(outer);
+        self.pushed.push((outer, std::mem::take(&mut self.clips)));
+        self.text_clip.clear();
+        self.text_clip_requested = false;
     }
 
     fn pop_resources(&mut self) {
-        if let Some(outer) = self.pushed.pop() {
+        if let Some((outer, clips)) = self.pushed.pop() {
             self.glyphs = outer;
+            self.clips = clips;
         }
     }
 

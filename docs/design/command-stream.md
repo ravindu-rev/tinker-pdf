@@ -193,7 +193,7 @@ events it stands for, in their order.
 | Kind | Record | Fields |
 | ---: | --- | --- |
 | 64 | `Page` | crop box, rotation, the page group's space, usage, page index |
-| 65 | `Annotation` | scope: the commands after it, up to the next `Annotation` or `End`, are one annotation's appearance |
+| 65 | `Annotation` | scope: the commands after it, up to the next `Annotation` or `End`, are one annotation's appearance, which starts in no clip, no soft mask and no text object, whatever the commands before it leave in force |
 | 66 | `MissingFont` | name: a font the page's interpretation could not resolve, said where the replay reaches it |
 | 67 | `RepairedSpace` | name, repair: a colour space the interpretation read with a repair, likewise |
 | 68 | `Scope` | id, parent scope, form name: a form's resources; with no parent and no name, an annotation appearance's; and, from minor 5 and only where it is one, the object whose own resources the scope is, under the scope that reached it and with no form name: a soft mask group's stream, under the scope that set the `gs` (11.6.5.2, 8.10.1), and, from minor 6, a Type 3 font, by `BeginType3Glyph`'s identity for it, under the scope that showed its glyph (Table 121) |

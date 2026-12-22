@@ -123,7 +123,8 @@ and `GraphicsState` derive no `PartialEq`).
 The device keeps the clip items in force as the clip stack a render keeps:
 each `ClipPath` event appends its item, `SaveState` saves the list's length,
 `RestoreState` cuts it back, and a form's or a glyph procedure's bracket saves
-and restores it as the interpreter's own `q` stack does. An item's `clips` is
+and restores it as the interpreter's own `q` stack does; an annotation's
+appearance starts in none, whatever the page's content leaves. An item's `clips` is
 that list when it is painted — the clips that bound it, in the order applied —
 so a consumer intersects them in that order. `visible` cuts `bbox` to each
 clip's box (its points' box), which is the item's box on the page wherever

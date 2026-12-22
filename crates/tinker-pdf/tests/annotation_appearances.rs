@@ -893,6 +893,89 @@ fn the_looks_this_engine_makes_are_their_elements() {
     }
 }
 
+/// **What a page's content leaves in force at its end reaches no annotation**: an
+/// appearance is composited with the page under "a soft mask of None" (ISO 32000-2
+/// 12.5.5), in the graphics state its own stream sets. A page that leaves a clip, a soft
+/// mask, a text object that clips by its glyphs or one that knocks out what is painted in
+/// it is, every way it is drawn and read, the page that ends each before its annotation.
+#[test]
+fn what_the_page_leaves_in_force_reaches_no_annotation() {
+    let page = |content: &str| {
+        let state = graphics_state("/ca 0.5");
+        ground_page(
+            "/Resources << /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> \
+             /T3 8 0 R >> /ExtGState << /Half << /ca 0.5 >> \
+             /Masked << /SMask << /S /Luminosity /G 7 0 R >> >> >> >> /Annots [5 0 R]",
+            content,
+            &[
+                b"<< /Type /Annot /Subtype /Square /Rect [10 10 50 30] /AP << /N 6 0 R >> >>"
+                    .to_vec(),
+                stream_object(
+                    &format!("/Type /XObject /Subtype /Form /BBox [0 0 40 20] {state}"),
+                    format!("BT ET {}", painted()).as_bytes(),
+                ),
+                stream_object(
+                    "/Type /XObject /Subtype /Form /BBox [0 0 20 40] \
+                     /Group << /S /Transparency /CS /DeviceGray >>",
+                    b"1 g 0 0 20 40 re f",
+                ),
+                b"<< /Type /Font /Subtype /Type3 /FontBBox [0 0 40 40] \
+                  /FontMatrix [1 0 0 1 0 0] /FirstChar 97 /LastChar 97 /Widths [40] \
+                  /Encoding << /Type /Encoding /Differences [97 /a] >> \
+                  /CharProcs << /a 9 0 R >> /Resources << >> >>"
+                    .to_vec(),
+                stream_object("", b"40 0 0 0 40 40 d1 5 5 30 30 re f"),
+            ],
+        )
+    };
+    let written = |file: &[u8]| {
+        let document = Document::open(file.to_vec()).expect("it opens");
+        let page = document.page(0).expect("a page");
+        let options = SvgOptions::default();
+        [page.to_svg(&options), page.display_list().to_svg(&options)].map(|svg| svg.markup)
+    };
+    let read = |file: &[u8]| {
+        let document = Document::open(file.to_vec()).expect("it opens");
+        let page = document.page(0).expect("a page");
+        let list = page.display_list();
+        let options = RenderOptions::default();
+        let vectors = VectorOptions {
+            annotations: true,
+            ..VectorOptions::default()
+        };
+        [
+            ("vector data", format!("{:?}", page.vector_data(&vectors))),
+            ("a list's", format!("{:?}", list.vector_data(&vectors))),
+            ("the analysis", format!("{:?}", page.analysis(&options))),
+            ("a list's", format!("{:?}", list.analysis(&options))),
+        ]
+    };
+    let clean = render(page(""));
+    // What the content leaves in force, and what ends it.
+    for (left, end) in [
+        ("0 0 25 40 re W n", ""),
+        ("/Masked gs", ""),
+        ("BT /F 20 Tf 7 Tr 100 100 Td (A) Tj ET", ""),
+        ("BT /F 20 Tf 7 Tr 100 100 Td (A) Tj", "ET"),
+        ("/Half gs BT /T3 1 Tf (a) Tj", "ET"),
+    ] {
+        let open = page(left);
+        let ended = page(&format!("q {left} {end} Q"));
+        let drawn = drawn_every_way(&open, left);
+        assert!(drawn.data == render(ended.clone()).data, "{left}");
+        for at in [(48, 12), (48, 28)] {
+            let [is, was] = [&drawn, &clean].map(|page| pixel(page, at.0, at.1));
+            assert_eq!(is, was, "{left}: the annotation at {at:?}");
+        }
+        for ((what, open), (_, ended)) in read(&open).into_iter().zip(read(&ended)) {
+            assert_eq!(open, ended, "{left}: {what}");
+        }
+        // An `ET` that the content does not have would write a clip of its own.
+        let ended = page(&format!("q {left} Q"));
+        assert_eq!(written(&open), written(&ended), "{left}");
+    }
+}
+
 /// **What reads a page rather than drawing it is told of the group an appearance is and
 /// of its mode**: the SVG writer, which has no blend mode but `Normal` and no knockout
 /// group, refuses each by name; vector data has the group in it; and an analysis finds

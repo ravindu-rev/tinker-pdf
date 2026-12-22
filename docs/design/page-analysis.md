@@ -107,7 +107,8 @@ rectangles in the page frame:
 their ends restore them, as the renderer saves and restores its clip and its
 mask: a group's soft mask shapes its *result* (11.6.6), so it bounds what the
 group paints from outside the group; a mask group draws under no clip and no
-mask of its own. Hidden optional content is `Admission`'s question.
+mask of its own, and an annotation's appearance starts in neither. Hidden
+optional content is `Admission`'s question.
 
 ### The bounding box of marks (RC-17.2)
 

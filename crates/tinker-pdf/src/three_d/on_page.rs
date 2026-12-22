@@ -467,18 +467,14 @@ impl OnPage {
         let picture = Arc::new(Picture::new(picture, &frame.cancel));
         self.as_one(device, |device, blend| {
             if let Some(round) = round {
-                let flat = Picture::new(Pixels::Flat(ground), &frame.cancel);
-                within(device, &places.all, |device| {
-                    let placed = frame.image_on(round);
-                    self.lay(Arc::new(flat), placed, blend, sitting, device);
-                });
+                let flat = Arc::new(Picture::new(Pixels::Flat(ground), &frame.cancel));
+                let placed = frame.image_on(round);
+                self.lay(flat, placed, &places.all, blend, sitting, device);
             }
             if let Some(pixels) = pixels {
-                within(device, &places.shown, |device| {
-                    let placed = frame.image_on(pixels);
-                    self.lay(Arc::clone(&picture), placed, blend, sitting, device);
-                    self.overlay(&places, sitting, device);
-                });
+                let (picture, placed) = (Arc::clone(&picture), frame.image_on(pixels));
+                self.lay(picture, placed, &places.shown, blend, sitting, device);
+                self.overlay(&places, sitting, device);
             }
         });
         lacks.extend(picture.is_crowded().then_some("CrowdedPixel"));
@@ -730,11 +726,12 @@ impl OnPage {
     }
 
     /// Lays a picture where it is `placed`, which is on the pixels of the page it has a
-    /// sample for each of, or one for all of them.
+    /// sample for each of, or one for all of them, and as far as `corners` reach.
     fn lay(
         &self,
         picture: Arc<Picture>,
         placed: Option<Matrix>,
+        corners: &[(f64, f64); 4],
         blend: BlendMode,
         sitting: &Sitting<'_>,
         device: &mut impl AppearanceDevice,
@@ -745,7 +742,6 @@ impl OnPage {
         let spaces = (*self.spaces).clone();
         let (doc, op) = (sitting.doc, sitting.op.clone());
         let scope = PageResources::from_dict_in(doc, spaces, sitting.provider, op);
-        device.push_scope(Arc::new(scope.showing(picture)));
         let image = ImageRef {
             name: b"3D".to_vec(),
             inline: false,
@@ -754,8 +750,9 @@ impl OnPage {
         };
         let mut state = GraphicsState::new(placed);
         state.blend = blend;
-        device.draw_image(&image, &state);
-        device.pop_scope();
+        within(device, scope.showing(picture), corners, |device| {
+            device.draw_image(&image, &state);
+        });
     }
 
     /// Draws the view's `/O` over the picture: a form whose places are on the plane
@@ -776,9 +773,9 @@ impl OnPage {
             .then(&Matrix::translate(places.middle.0, places.middle.1))
             .then(&places.moved);
         let scope = || overlaid(form, sitting.doc, sitting.provider, sitting.op);
-        device.push_scope(Arc::new(scope()));
-        interpret(OVERLAY, placed, device, &scope());
-        device.pop_scope();
+        within(device, scope(), &places.shown, |device| {
+            interpret(OVERLAY, placed, device, &scope());
+        });
     }
 
     /// Opens what drawing the artwork opens and runs the view's `/O` as that does, for
@@ -842,9 +839,11 @@ fn reason(error: &ArtworkError) -> &'static str {
     }
 }
 
-/// Draws within a shape of four corners in default user space.
+/// Draws with the names of `scope`, within a shape of four corners in default user
+/// space. The scope comes first: what draws in one starts in no clip.
 fn within<D: AppearanceDevice>(
     device: &mut D,
+    scope: PageResources,
     [first, rest @ ..]: &[(f64, f64); 4],
     draw: impl FnOnce(&mut D),
 ) {
@@ -857,10 +856,12 @@ fn within<D: AppearanceDevice>(
             .map(|(x, y)| PathSegment::LineTo { x: *x, y: *y }),
     );
     path.push(PathSegment::Close);
+    device.push_scope(Arc::new(scope));
     device.save_state();
     device.clip_path(&path, &GraphicsState::new(Matrix::IDENTITY), false);
     draw(device);
     device.restore_state();
+    device.pop_scope();
 }
 
 /// A document's twelve numbers as a scene has a matrix.

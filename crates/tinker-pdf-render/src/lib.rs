@@ -1548,11 +1548,20 @@ struct Forced {
 /// pixels, and the `Q` that ends it puts back the very masks it held, at
 /// their addresses, which is what lets an image run opened under them go on
 /// across it (`ImageRun::masks`).
+#[derive(Default)]
 struct Held {
     clip: Option<Arc<Coverage>>,
     soft: Option<Arc<Coverage>>,
     clip_bounds: Option<Bounds>,
     soft_bounds: Option<Bounds>,
+}
+
+/// What [`Renderer::push_resources`] displaced: the scope, with its serial, and the
+/// clip and the soft mask.
+struct Pushed<'g> {
+    glyphs: Scope<'g>,
+    scope: u64,
+    held: Held,
 }
 
 /// An implicit knockout group that keeps no buffer of its own (11.4.6): a
@@ -2353,7 +2362,7 @@ pub struct Renderer<'g> {
     /// caller says so instead. Until this existed the appearance's resources
     /// reached the interpreter and not the device, so a name that resolved for
     /// text did not resolve for an image.
-    pushed_scopes: Vec<(Scope<'g>, u64)>,
+    pushed_scopes: Vec<Pushed<'g>>,
     /// The resource scope each open form displaced, innermost last, with the
     /// serial it held.
     ///
@@ -4087,22 +4096,47 @@ impl<'g> Renderer<'g> {
         )
     }
 
-    /// Resolves names against `resources` until [`Renderer::pop_resources`].
+    /// Begins a content stream the caller reached by reference — an annotation's
+    /// appearance — where there is no name for the interpreter to announce: names
+    /// resolve against `resources` until [`Renderer::pop_resources`].
     ///
-    /// For a content stream the caller reached by reference — an annotation's
-    /// appearance — where there is no name for the interpreter to announce.
+    /// The stream is no part of the content before it, and what that content leaves in
+    /// force at its end reaches none of it: ISO 32000-2 12.5.5 composites an appearance
+    /// with the page under "a soft mask of None", and a clip is of the graphics state of
+    /// the content that set it (8.4.1).
     pub fn push_resources(&mut self, resources: Arc<dyn GlyphSource>) {
-        let outer = mem::replace(&mut self.glyphs, Scope::Owned(resources));
-        let serial = self.next_scope();
-        self.pushed_scopes.push((outer, serial));
+        self.end_text_objects();
+        let held = self.held();
+        self.restore_held(Held::default());
+        let glyphs = mem::replace(&mut self.glyphs, Scope::Owned(resources));
+        let scope = self.next_scope();
+        self.pushed_scopes.push(Pushed {
+            glyphs,
+            scope,
+            held,
+        });
     }
 
-    /// Restores the scope [`Renderer::push_resources`] displaced.
+    /// Ends the stream [`Renderer::push_resources`] began, and puts back the scope,
+    /// the clip and the soft mask it displaced.
     pub fn pop_resources(&mut self) {
-        if let Some((outer, serial)) = self.pushed_scopes.pop() {
-            self.glyphs = outer;
-            self.scope = serial;
+        if let Some(pushed) = self.pushed_scopes.pop() {
+            self.end_text_objects();
+            self.restore_held(pushed.held);
+            self.glyphs = pushed.glyphs;
+            self.scope = pushed.scope;
         }
+    }
+
+    /// Ends every text object open, with its knockout and the glyphs it was to clip
+    /// by at its `ET`: none outlives the stream it was opened in.
+    fn end_text_objects(&mut self) {
+        self.text_depth = 0;
+        self.text_objects_end_at(0);
+        self.text_clip = None;
+        self.text_clip_requested = false;
+        self.text_clip_tolerance = None;
+        self.text_clip_flat = false;
     }
 
     /// Where the page's pixels are, and which of them this render has.
@@ -11025,6 +11059,94 @@ mod tests {
             }),
             "a form's stream ends the text it left open"
         );
+        assert!(
+            !soft(&|r: &mut Renderer<'_>| {
+                r.begin_text();
+                r.push_resources(Arc::new(NoGlyphs));
+            }),
+            "the content's ends where a stream reached by reference begins"
+        );
+        assert!(
+            !soft(&|r: &mut Renderer<'_>| {
+                r.push_resources(Arc::new(NoGlyphs));
+                r.begin_text();
+                r.pop_resources();
+            }),
+            "and that stream's where it ends"
+        );
+    }
+
+    /// **A stream reached by reference starts in no clip and no soft mask** (12.5.5),
+    /// whatever is in force before it: a clip, a soft mask, and the glyphs that a text
+    /// object still open was to clip by at its end. All of it is in force again after it,
+    /// but for the text object, which ended with the content that opened it.
+    #[test]
+    fn a_stream_reached_by_reference_starts_unclipped_and_unmasked() {
+        let state = GraphicsState::new(Matrix::IDENTITY);
+        let page = rect_path(0.0, 0.0, 20.0, 20.0);
+        let clip = |r: &mut Renderer<'_>| {
+            r.clip_path(
+                &rect_path(0.0, 0.0, 10.0, 20.0),
+                &GraphicsState::default(),
+                false,
+            );
+        };
+        let mask = |r: &mut Renderer<'_>| {
+            let mask = tinker_pdf_content::MaskGroup {
+                form: tinker_pdf_content::Form {
+                    content: Vec::new(),
+                    matrix: Matrix::IDENTITY,
+                    bbox: None,
+                    group: None,
+                    stream: 0,
+                },
+                luminosity: true,
+                backdrop: None,
+                transfer: None,
+                transfer_function: None,
+            };
+            let state = GraphicsState::default();
+            assert!(r.begin_soft_mask(&mask, &rect_path(0.0, 0.0, 20.0, 20.0), &state));
+            r.end_soft_mask();
+        };
+        let glyphs = |r: &mut Renderer<'_>| {
+            r.begin_text();
+            r.text_clip_requested = true;
+        };
+        type Drive<'d> = &'d dyn Fn(&mut Renderer<'_>);
+        let blank = |drive: Drive<'_>| {
+            let canvas = Canvas::new(20, 20, PixelFormat::Rgb8, Color::WHITE);
+            let mut renderer = Renderer::new(canvas, page_transform(20.0, 1.0), &NoGlyphs);
+            drive(&mut renderer);
+            renderer.fill_path(&page, &state, false);
+            let (canvas, _) = renderer.finish();
+            canvas.data.chunks_exact(3).filter(|p| p[0] == 255).count()
+        };
+        let cases: [(&str, Drive<'_>, usize); 3] = [
+            ("a clip", &clip, 200),
+            ("a soft mask of black", &mask, 400),
+            ("a text object that clips by no glyph", &glyphs, 0),
+        ];
+        for (what, leave, left_out) in cases {
+            assert_eq!(blank(leave), left_out, "{what}");
+            let within = |r: &mut Renderer<'_>| {
+                leave(r);
+                r.push_resources(Arc::new(NoGlyphs));
+                r.begin_text();
+                r.end_text();
+            };
+            assert_eq!(blank(&within), 0, "{what}, and a stream after it");
+            let after = |r: &mut Renderer<'_>| {
+                within(r);
+                r.clip_path(
+                    &rect_path(5.0, 5.0, 6.0, 6.0),
+                    &GraphicsState::default(),
+                    false,
+                );
+                r.pop_resources();
+            };
+            assert_eq!(blank(&after), left_out, "{what}, once the stream is over");
+        }
     }
 
     /// Milestone 1: a clip and a text clip check before they rasterize.

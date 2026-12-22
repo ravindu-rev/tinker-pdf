@@ -2167,7 +2167,10 @@ the transparency group it is: isolated or a knockout group where its form's
 `/Group` says so, and in the blend mode its annotation's `/BM` names (ISO 32000-2,
 read whatever version the document declares), over the page and the annotations
 before it (`annots.rs`'s `Appearance::interpret`). One that is neither and has no
-mode but `Normal` is its elements, painted one by one. An appearance whose own
+mode but `Normal` is its elements, painted one by one. Each starts in a graphics
+state of its own: what the page's content leaves in force at its end — a clip, a
+soft mask, a text object never ended — reaches no annotation, and what one leaves
+reaches no other (`Renderer::push_resources`). An appearance whose own
 stream selects `Multiply`, as a highlight's does, covers the text it marks where its
 `/Group` is isolated: inside that group there is no page to multiply with.
 `Page::pixel_size` returns that size without rendering, because a caller who
@@ -3980,6 +3983,9 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   the mode across versions, and
   `the_group_an_appearance_is_reaches_every_reading_of_its_page` both to what the SVG
   writer refuses, vector data's scopes, the analysis and an annotation alone.
+  `what_the_page_leaves_in_force_reaches_no_annotation` holds a page whose content
+  ends with a clip, a soft mask or a text object open to the page that ends each
+  first, in pixels and in every reading.
 - 3D annotations: `three_d_pages.rs`'s `views_draw_into_the_page` holds a page's
   pixels in an annotation's rectangle to the scene drawn by itself;
   `a_page_with_artworks_is_the_same_however_it_is_drawn` holds tiles, bands, a
