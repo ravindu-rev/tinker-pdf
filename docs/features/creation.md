@@ -74,7 +74,9 @@ writer's overflow font). `PieceText` is not `#[non_exhaustive]`. `glyph_run`
 on the builder records which glyphs a document draws, so that `set_subset_fonts`
 can embed only those.
 
-**Fonts.** `add_base_font` names one of the standard 14; `add_named_font`
+**Fonts.** `add_base_font` names one of the standard 14, its codes
+`/WinAnsiEncoding`'s, or for Symbol and ZapfDingbats the font's own (Annex D.5,
+D.6); `add_named_font`
 declares a non-embedded face by name and encoding; `add_embedded_font`
 embeds a TrueType program as a simple font; `add_cid_font` embeds it as a
 Type 0 / CIDFontType2 with `/Identity-H`, so any glyph index is addressable

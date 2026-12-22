@@ -11,6 +11,7 @@ use std::sync::Arc;
 use tinker_pdf_filters::CcittParams;
 use tinker_pdf_font::cmap::CodespaceRange;
 use tinker_pdf_font::variation::Instance;
+use tinker_pdf_font::Standard14;
 
 use crate::dest::DestKind;
 use crate::extensions::DeveloperExtension;
@@ -6342,6 +6343,10 @@ impl DocumentBuilder {
     /// what makes it the right choice for a fixture: the reader supplies the
     /// metrics.
     ///
+    /// Its codes are `/WinAnsiEncoding`'s, and those of Symbol and
+    /// ZapfDingbats the font's own (Annex D.5, D.6): no other encoding names
+    /// their glyphs, so the dictionary states none (Table 109).
+    ///
     /// **Refused under an [`ArchivalProfile`]**, which is the whole of what
     /// ISO 19005 6.3.4 says about the standard 14: it has no list of them.
     /// Returns whether the font was registered, so a profiled caller finds out
@@ -6361,10 +6366,15 @@ impl DocumentBuilder {
             self.names.intern(b"BaseFont"),
             Object::Name(self.names.intern(base_font)),
         );
-        dict.insert(
-            self.names.intern(b"Encoding"),
-            Object::Name(self.names.intern(b"WinAnsiEncoding")),
-        );
+        let own = std::str::from_utf8(base_font)
+            .ok()
+            .and_then(Standard14::built_in_encoding_of);
+        if own.is_none() {
+            dict.insert(
+                self.names.intern(b"Encoding"),
+                Object::Name(self.names.intern(b"WinAnsiEncoding")),
+            );
+        }
         self.objects.insert(r.num, Object::Dict(dict));
         self.resources.fonts.push((resource.to_vec(), r));
         true
@@ -14620,6 +14630,40 @@ mod graphics_tests {
         let none: Arc<[u8]> = b"not a font".to_vec().into();
         assert_eq!(builder.text_font(b"None", &none), None);
         assert_eq!(builder.resources.fonts.len(), fonts);
+    }
+
+    /// **Symbol and ZapfDingbats keep the encodings they are built with**: a
+    /// code is the glyph Annex D.5 or D.6 gives it, at that glyph's published
+    /// advance, where `WinAnsiEncoding` names letters neither font has; and a
+    /// text face's codes are `WinAnsiEncoding`'s.
+    #[test]
+    fn a_symbolic_standard_font_keeps_its_own_encoding() {
+        let mut builder = DocumentBuilder::new();
+        for (resource, base_font) in [
+            (&b"F0"[..], &b"Symbol"[..]),
+            (b"F1", b"ZapfDingbats"),
+            (b"F2", b"Helvetica"),
+        ] {
+            assert!(builder.add_base_font(resource, base_font));
+        }
+        builder.add_page(60.0, 60.0, |page| page.text(b"F0", 10.0, 5.0, 5.0, "a"));
+        let doc = crate::written_support::authored("the standard fonts", builder.finish());
+        let resources = crate::pages::collect(&doc)[0].resources.clone();
+        let fonts = doc.resolve_key(&resources.expect("resources"), doc.intern(b"Font"));
+        let font = |name: &[u8]| {
+            let font = doc.resolve_key(fonts.as_dict().expect("fonts"), doc.intern(name));
+            crate::font::read(&doc, font.as_dict().expect("a font"))
+        };
+        assert_eq!(font(b"F0").symbolic_glyph_name(0x61), Some("alpha"));
+        assert_eq!(font(b"F0").width_of(0x61), (631.0, true));
+        let dingbats = tinker_pdf_font::BuiltInEncoding::ZapfDingbats;
+        for code in [0x21, 0x61, 0xFE] {
+            let own = dingbats.glyph_name(code);
+            assert!(own.is_some(), "{code:#x}");
+            assert_eq!(font(b"F1").symbolic_glyph_name(u32::from(code)), own);
+            assert!(font(b"F1").width_of(u32::from(code)).1, "{code:#x}");
+        }
+        assert_eq!(font(b"F2").glyph_name(0xE9), Some("eacute"));
     }
 
     /// **A page names what is registered after it is begun, where it is drawn
