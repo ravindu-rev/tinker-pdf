@@ -671,6 +671,62 @@ fn the_sans_text_page_is_hinted_at_72_dpi_where_the_text_page_is_not() {
     assert_eq!(sans, text, "one text in two faces");
 }
 
+/// The fonts group's CFF and Type 1 hinting rows read programs whose glyphs
+/// declare hints: every 8th glyph of Source Han Sans JP and every glyph of
+/// the generated Type 1 program is one its hints fit at 12 pixels an em, or
+/// draws nothing. The 193 committed CFF programs the group outlines are no
+/// such input: next to none of their glyphs declares a stem.
+#[test]
+fn the_hinting_rows_programs_declare_hints_where_the_committed_ones_do_not() {
+    use tinker_pdf_font::{Cff, Type1};
+
+    let program = inputs::source_han_sans_jp();
+    let cff = Cff::parse(&program).expect("Source Han Sans JP's program parses");
+    assert!(cff.is_cid(), "a CID-keyed program, its zones a Font DICT's");
+    let (mut read, mut fitted) = (0, 0);
+    for glyph in (0..cff.glyph_count()).step_by(8) {
+        let glyph = u16::try_from(glyph).expect("a glyph index");
+        read += 1;
+        if cff.hinted_outline(glyph, 12.0).is_some() {
+            fitted += 1;
+        } else {
+            let outline = cff.outline(glyph).expect("a glyph of the program");
+            assert!(outline.is_empty(), "glyph {glyph} draws and is not fitted");
+        }
+    }
+    assert_eq!((read, fitted), (2243, 2241), "the glyphs read and fitted");
+
+    let (program, _, _) = inputs::type1_program();
+    let type1 = Type1::parse(&program).expect("the generated program parses");
+    let mut fitted = 0;
+    for glyph in 0..type1.glyph_count() {
+        let glyph = u16::try_from(glyph).expect("a glyph index");
+        if type1.hinted_outline(glyph, 12.0).is_some() {
+            fitted += 1;
+        } else {
+            let outline = type1.outline(glyph).expect("a glyph of the program");
+            assert!(outline.is_empty(), "glyph {glyph} draws and is not fitted");
+        }
+    }
+    assert_eq!((type1.glyph_count(), fitted), (96, 94), "read and fitted");
+
+    let (mut glyphs, mut hinted) = (0, 0);
+    for fixture in inputs::cff_programs() {
+        let Some(cff) = Cff::parse(&fixture.bytes) else {
+            continue;
+        };
+        for glyph in 0..cff.glyph_count() {
+            let glyph = u16::try_from(glyph).expect("a glyph index");
+            glyphs += 1;
+            hinted += usize::from(cff.declares_hints(glyph));
+        }
+    }
+    assert!(
+        hinted * 1000 < glyphs,
+        "{hinted} of the committed programs' {glyphs} glyphs declare a stem"
+    );
+}
+
 /// How many of a render's pixels are inked — a channel under half — and how
 /// many of those are a colour rather than a grey, their largest and smallest
 /// channels a quarter of the range apart or more.

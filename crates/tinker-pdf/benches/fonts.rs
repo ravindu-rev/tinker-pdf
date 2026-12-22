@@ -8,7 +8,8 @@
 //! face that declares its script, the column to runs standing
 //! upright and sideways, every face has its glyph count, every glyph of
 //! every program yields an outline, the hinted face runs nine in ten of its
-//! glyphs' programs, each variable face's instance stands away from its
+//! glyphs' programs and the hinted CFF and Type 1 programs fit every glyph
+//! that draws, each variable face's instance stands away from its
 //! default and draws every glyph but the space, and each static instance is a
 //! face with no variation table.
 
@@ -23,7 +24,7 @@ use support::{inputs, Group, Per};
 use tinker_pdf_font::cff::Machine;
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_font::variation::{gvar::Gvar, DesignSpace, Instance};
-use tinker_pdf_font::{glyf, Cff, Sfnt};
+use tinker_pdf_font::{glyf, Cff, Sfnt, Type1};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_font::{hint, instance, Cff2, Outline};
 use tinker_pdf_shape::bidi::BaseDirection;
@@ -256,6 +257,108 @@ fn hint_face(bytes: &[u8]) -> usize {
     outline_face(bytes)
 }
 
+/// Of how many of Source Han Sans JP's 17 944 glyphs its two operations read
+/// one: most are ideographs, and the whole face hinted would be past the
+/// window.
+const CFF_STEP: usize = 8;
+
+/// How many glyphs that is, and how many of them their hints fit: all but two
+/// that draw nothing.
+const CFF_GLYPHS: [usize; 2] = [2243, 2241];
+
+/// Calls an iteration of the unhinted and of the hinted CFF operation makes.
+const CFF_CALLS: [u64; 2] = [15, 4];
+
+/// The generated Type 1 program's glyphs, and how many of them their hints
+/// fit: all but `.notdef` and the space.
+const TYPE1_GLYPHS: [usize; 2] = [96, 94];
+
+/// Calls an iteration of the unhinted and of the hinted Type 1 operation
+/// makes.
+const TYPE1_CALLS: [u64; 2] = [500, 250];
+
+/// One call of a CFF hinting operation: the program parsed, then every
+/// [`CFF_STEP`]th glyph's outline read as its font states it. How many
+/// outlines that is.
+fn outline_cff(program: &[u8]) -> usize {
+    let cff = Cff::parse(program).expect("the program parses");
+    (0..cff.glyph_count())
+        .step_by(CFF_STEP)
+        .filter(|&glyph| {
+            let glyph = u16::try_from(glyph).expect("a CFF glyph index fits 16 bits");
+            black_box(cff.outline(glyph)).is_some()
+        })
+        .count()
+}
+
+/// The same glyphs, each fitted at [`HINTED_PPEM`] pixels an em by the stems,
+/// hint masks and counter groups it declares and its Font DICT's zones
+/// (`Cff::hinted_outline`), and read unhinted where it declares none, as the
+/// renderer draws it. How many of them were fitted.
+#[cfg(not(tinker_planning_baseline))]
+fn hint_cff(program: &[u8]) -> usize {
+    let cff = Cff::parse(program).expect("the program parses");
+    (0..cff.glyph_count())
+        .step_by(CFF_STEP)
+        .filter(|&glyph| {
+            let glyph = u16::try_from(glyph).expect("a CFF glyph index fits 16 bits");
+            let fitted = black_box(cff.hinted_outline(glyph, f64::from(HINTED_PPEM)));
+            if fitted.is_none() {
+                black_box(cff.outline(glyph));
+            }
+            fitted.is_some()
+        })
+        .count()
+}
+
+/// The planning baseline fits no stem: its arm reads the same glyphs'
+/// outlines as their font states them, the operation the gate pairs this one
+/// with.
+#[cfg(tinker_planning_baseline)]
+fn hint_cff(program: &[u8]) -> usize {
+    outline_cff(program)
+}
+
+/// One call of a Type 1 hinting operation: the program parsed, its two cipher
+/// layers taken off, then every glyph's outline read as its font states it.
+/// How many outlines that is.
+fn outline_type1(program: &[u8]) -> usize {
+    let type1 = Type1::parse(program).expect("the program parses");
+    (0..type1.glyph_count())
+        .filter(|&glyph| {
+            let glyph = u16::try_from(glyph).expect("a Type 1 glyph index fits 16 bits");
+            black_box(type1.outline(glyph)).is_some()
+        })
+        .count()
+}
+
+/// The same glyphs, each fitted at [`HINTED_PPEM`] pixels an em by the stems
+/// and hint replacements it declares and its program's zones
+/// (`Type1::hinted_outline`), and read unhinted where it declares none. How
+/// many of them were fitted.
+#[cfg(not(tinker_planning_baseline))]
+fn hint_type1(program: &[u8]) -> usize {
+    let type1 = Type1::parse(program).expect("the program parses");
+    (0..type1.glyph_count())
+        .filter(|&glyph| {
+            let glyph = u16::try_from(glyph).expect("a Type 1 glyph index fits 16 bits");
+            let fitted = black_box(type1.hinted_outline(glyph, f64::from(HINTED_PPEM)));
+            if fitted.is_none() {
+                black_box(type1.outline(glyph));
+            }
+            fitted.is_some()
+        })
+        .count()
+}
+
+/// The planning baseline fits no stem: its arm reads the same glyphs'
+/// outlines as their font states them, the operation the gate pairs this one
+/// with.
+#[cfg(tinker_planning_baseline)]
+fn hint_type1(program: &[u8]) -> usize {
+    outline_type1(program)
+}
+
 /// The named instance the variable operations draw and write, by its index
 /// among each face's `fvar` instances: the fifth of both, `Condensed Bold`
 /// (`wght` 700, `wdth` 75) in the `glyf` face and `Wide Black` (`wght` 900,
@@ -460,6 +563,11 @@ fn fonts(c: &mut Criterion) {
     });
     let column = LazyCell::new(|| face("column-face.ttf", inputs::column_face));
     let cff = LazyCell::new(|| inputs::store().set("cff-programs.bundle", inputs::cff_programs));
+    let source_han = LazyCell::new(|| {
+        inputs::store().bytes("source-han-sans-jp.cff", inputs::source_han_sans_jp)
+    });
+    let type1 =
+        LazyCell::new(|| inputs::store().bytes("bench-type1.pfa", || inputs::type1_program().0));
     let variable_glyf = LazyCell::new(|| {
         face("variable-glyf.ttf", || {
             inputs::variable_face("variable-glyf.ttf")
@@ -650,6 +758,56 @@ fn fonts(c: &mut Criterion) {
             });
         },
     );
+
+    // FT-04c.9a: a CFF and a Type 1 program whose glyphs declare hints, each
+    // read unhinted and then fitted by them. The 193 programs of the
+    // operation above declare a stem in next to none of their glyphs, and the
+    // committed Type 1 programs are a few glyphs each, so hinting those would
+    // time the question and no fit. The CFF program here is Source Han
+    // Sans JP's, whose ideographs carry hint masks and counter groups, and
+    // the Type 1 one is the write group's, whose every drawn glyph declares a
+    // stem each way and every seventh replaces its hints.
+    group.operation("outlines of every 8th glyph of Source Han Sans JP", |op| {
+        assert_eq!(outline_cff(&source_han), CFF_GLYPHS[0], "the glyphs read");
+        op.per(Per::Outlines(CFF_CALLS[0] * CFF_GLYPHS[0] as u64));
+        op.iter(|| {
+            for _ in 0..CFF_CALLS[0] {
+                black_box(outline_cff(&source_han));
+            }
+        });
+    });
+    group.operation(
+        "every 8th glyph of Source Han Sans JP hinted at 12 ppem",
+        |op| {
+            #[cfg(not(tinker_planning_baseline))]
+            assert_eq!(hint_cff(&source_han), CFF_GLYPHS[1], "the glyphs fitted");
+            op.per(Per::Outlines(CFF_CALLS[1] * CFF_GLYPHS[0] as u64));
+            op.iter(|| {
+                for _ in 0..CFF_CALLS[1] {
+                    black_box(hint_cff(&source_han));
+                }
+            });
+        },
+    );
+    group.operation("outlines of a generated Type 1 program", |op| {
+        assert_eq!(outline_type1(&type1), TYPE1_GLYPHS[0], "the glyphs read");
+        op.per(Per::Outlines(TYPE1_CALLS[0] * TYPE1_GLYPHS[0] as u64));
+        op.iter(|| {
+            for _ in 0..TYPE1_CALLS[0] {
+                black_box(outline_type1(&type1));
+            }
+        });
+    });
+    group.operation("a generated Type 1 program hinted at 12 ppem", |op| {
+        #[cfg(not(tinker_planning_baseline))]
+        assert_eq!(hint_type1(&type1), TYPE1_GLYPHS[1], "the glyphs fitted");
+        op.per(Per::Outlines(TYPE1_CALLS[1] * TYPE1_GLYPHS[0] as u64));
+        op.iter(|| {
+            for _ in 0..TYPE1_CALLS[1] {
+                black_box(hint_type1(&type1));
+            }
+        });
+    });
 
     // The variable faces at a named instance (FT-05.17a): the two faces
     // `tinker-pdf-font` commits for its variation tests, read by path, every

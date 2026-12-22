@@ -2815,6 +2815,26 @@ pub fn cff_programs() -> Vec<Fixture> {
     out
 }
 
+/// The `CFF ` table of Source Han Sans JP Regular, the CJK fallback face
+/// `tinker-pdf-font-cjk-jp` commits as WOFF2, unpacked: a CID-keyed program
+/// whose glyphs declare stems, hint masks and counter groups and whose Font
+/// DICTs declare alignment zones, where the programs of [`cff_programs`]
+/// declare next to none. The planning baseline's own tree commits no such
+/// face; a paired run reads the head's bytes from the store.
+pub fn source_han_sans_jp() -> Vec<u8> {
+    let path =
+        in_tree("../tinker-pdf-font-cjk-jp/data/source-han-sans/SourceHanSansJP-Regular.woff2");
+    let packed = std::fs::read(&path)
+        .unwrap_or_else(|error| panic!("the committed face {}: {error}", path.display()));
+    let unpacked = tinker_pdf_font::woff::decode(&packed, 64 << 20)
+        .unwrap_or_else(|error| panic!("{} unpacks: {error}", path.display()));
+    Sfnt::parse(&unpacked)
+        .expect("Source Han Sans JP is an OpenType face")
+        .table(u32::from_be_bytes(*b"CFF "))
+        .expect("Source Han Sans JP has a CFF table")
+        .to_vec()
+}
+
 /// Urdu words in the seventeen letters `TestShapeAran.ttf`, a Nasta'liq test
 /// face, maps: with the space between them, every character it maps.
 const URDU: [&str; 36] = [

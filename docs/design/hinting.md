@@ -1285,10 +1285,13 @@ moves (ruling 1).
    `postscript_hinting_is_stable_across_targets`, a page of CFF and Type 1
    lines at 9 to 16 pixels with an ink floor, on Linux, Windows and
    `wasm32-wasip1`.
-8. **FT-04c.9a, the speed row** (FT-04c.9b its figure, in the timing phase).
-   Exit: `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree`
-   with the operation that hints every outline of each committed CFF and
-   Type 1 program at 12 pixels an em, beside its unhinted twin.
+8. **FT-04c.9a, the speed rows** (FT-04c.9b their figures, in the timing
+   phase). In MS-04's fonts group, each beside its unhinted twin: `every 8th
+   glyph of Source Han Sans JP hinted at 12 ppem`, a CFF whose ideographs
+   declare hint masks and counter groups, and `a generated Type 1 program
+   hinted at 12 ppem`; the other committed CFF and Type 1 programs declare a
+   stem in next to none of their glyphs. Exit: `xtask/src/bench.rs`'s
+   `the_committed_baseline_agrees_with_the_tree` with the operations listed.
 
 ### Risks
 
