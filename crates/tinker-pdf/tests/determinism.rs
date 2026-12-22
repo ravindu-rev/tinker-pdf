@@ -3511,6 +3511,15 @@ const GOLDEN: &[Fixture] = &[
         options: RenderOptions::default,
         least_ink: 600,
     },
+    // A page with one edit of each kind made to it (ED-01.18, `edited_page`),
+    // which holds each to being there before anything hashes it.
+    Fixture {
+        name: "edited",
+        build: edited_page,
+        open: Open::Closed,
+        options: RenderOptions::default,
+        least_ink: 25_000,
+    },
     // A page set in five fallback faces through the producing path
     // (FT-02.7, `fallback_produced_page`), in a build with the faces: a line
     // each of Armenian, Georgian, Ethiopic and Cherokee, and one of
@@ -3874,6 +3883,10 @@ const FINGERPRINTS: &[(&str, &str)] = &[
     (
         "metric_matched",
         "8d686ff858fe27e57167e8cc4f0179144ae848c2848c737dba36cfd022e2d709",
+    ),
+    (
+        "edited",
+        "486a18a4d46ee77140ccfab060d3cb53b03426b8cd740b154b25aea7c9fcdb7f",
     ),
     #[cfg(feature = "fallback-fonts")]
     (
@@ -4369,6 +4382,10 @@ const FINGERPRINTS16: &[(&str, &str)] = &[
         "metric_matched",
         "1ace472a4ecf26e44413c027ebb36a7a5500811215c490b7d98b3ca55b11ec76",
     ),
+    (
+        "edited",
+        "dafcffb20af7c2cc6972a17a7c01221a577ee31950b1d91dd90914df0865ae37",
+    ),
     #[cfg(feature = "fallback-fonts")]
     (
         "fallback_produced",
@@ -4859,6 +4876,10 @@ fn svg_output_is_stable_across_targets() {
         (
             "metric_matched",
             "d9e135bbe9644cbd6504188bdb65a7c22ba079a5d20dc2197748adb8be29ca6c",
+        ),
+        (
+            "edited",
+            "86be79633ae045b0442cbf18103c2e9e3c5e4a3f61e0456e8cc0646e92b63947",
         ),
         #[cfg(feature = "fallback-fonts")]
         (
@@ -6256,6 +6277,10 @@ const MARK_BOXES: &[(&str, &str)] = &[
         "metric_matched",
         "(10.758571428571429, 14.0, 69.00120169160567, 76.28) (10, 23, 60, 63)",
     ),
+    (
+        "edited",
+        "(0.09999999999999964, 8.649999999999999, 285.0, 200.0) (0, 0, 285, 192)",
+    ),
     #[cfg(feature = "fallback-fonts")]
     (
         "fallback_produced",
@@ -6663,6 +6688,10 @@ const COMMAND_STREAMS: &[(&str, &str)] = &[
     (
         "metric_matched",
         "118a165833130f2f956a2d612a77a1fb0d051df58a6edcdace8443c7928bf2e5",
+    ),
+    (
+        "edited",
+        "9db93b4adc2da9a761cdcc0ee0cf00fb0ea524cc6151e16bcb1854da017e3d48",
     ),
     // With `bundled-fonts` as well, the page's standard-14 spaces are drawn through their
     // Liberation substitute and not through the reading path: the pixels are the same, the
@@ -8784,6 +8813,217 @@ fn created_links_are_the_same_bytes_on_every_target() {
          disagree, this is a determinism bug; if the writer changed on purpose, \
          read the document first, then paste:\n\n\
          const CREATED_LINKS: &str = \"{hash}\";\n"
+    );
+}
+
+// ---- an edited page (ED-01.18) -------------------------------------------------
+
+/// What [`edited_page`] edits, an object to a line but the runs, four of one
+/// text object. All of it stands in a space turned and scaled, so that a matrix
+/// an edit asks for is solved for against numbers no decimal is exact for.
+const TO_EDIT: &str = "0.97 0.11 -0.11 0.97 14.5 3.25 cm
+0.95 0.9 0.6 rg 5 5 270 170 re f
+0.1 0.1 0.6 rg 20 130 50 30 re f
+0.7 0.2 0.1 rg 90 125 44 30 re f
+0 0.4 0.3 rg 0.3 0 0.4 RG 3 w 150 125 44 30 re B
+2.5 w 20 110 m 120 90 l 190 112 l S
+0 g BT /F0 22 Tf 0.5 Tc 20 55 Td (nodes ) Tj (one ) Tj (dec ) Tj (so) Tj ET
+q 40 0 0 30 215 125 cm /Im0 Do Q
+q 1.1 0 0 1.1 185 2 cm /Fm0 Do Q
+0.9 0.6 0.1 rg 60 80 70 35 re f";
+
+/// **A page with one edit of each kind made to it** (ED-01.18,
+/// `docs/design/page-objects.md`), rewritten: of [`TO_EDIT`]'s objects one is
+/// removed, one drawn under another matrix, one filled and stroked in other
+/// colours, one dashed, one blended and one drawn earlier; of its runs one shows
+/// other text, one is drawn under another matrix and one in another font; a
+/// caller's operators and a copy of an object are drawn on it; and what its form
+/// draws is recoloured and given other text.
+///
+/// Before it hands the document back it reads each edit's object from it, so one
+/// that lost an edit fails rather than becoming the pin. Its text is set in the
+/// face it embeds, so a default build and a `bundled-fonts` one write the same
+/// bytes.
+fn edited_page() -> Vec<u8> {
+    use tinker_pdf::page_objects::{
+        self, Edit, Inserted, ObjectColor, ObjectId, ObjectKind, PageObject, TextRun,
+    };
+    use tinker_pdf::{BlendMode, FormXObject, Glyph, ImageData, WriteOptions};
+
+    const TURNED: [f64; 6] = [0.76, -0.27, 0.27, 0.76, -5.1, 62.7];
+    const LIFTED: [f64; 6] = [0.9, 0.2, -0.2, 0.9, 30.3, 21.9];
+    const COPIED: [f64; 6] = [0.6, 0.15, -0.15, 0.6, 172.4, 14.6];
+    const BLUE: ObjectColor = ObjectColor::Rgb([0.2, 0.3, 0.9]);
+    const LIME: ObjectColor = ObjectColor::Rgb([0.8, 0.85, 0.1]);
+    const PLUM: ObjectColor = ObjectColor::Cmyk([0.1, 0.8, 0.0, 0.2]);
+
+    let mut builder = DocumentBuilder::new();
+    builder.set_subset_fonts(false);
+    assert!(builder.add_embedded_font(b"F0", b"Curvy", &curvy_font()));
+    assert!(builder.add_cid_font(b"C0", b"CurvyCid", &curvy_font()));
+    let image = ImageData::Rgb8 {
+        width: 2,
+        height: 2,
+        data: &[255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 0],
+    };
+    assert!(builder.add_image(b"Im0", &image));
+    let form = FormXObject {
+        bbox: [0.0, 0.0, 90.0, 50.0],
+        matrix: None,
+        group: None,
+        content: b"0 0.5 0 rg 5 5 40 22 re f BT /F0 14 Tf 5 33 Td (codes) Tj ET",
+    };
+    assert!(builder.add_form(b"Fm0", &form));
+    // The composite face draws one run of its own, whose text is what gives it
+    // the codes another run is written in.
+    let codes: Vec<Glyph<'_>> = (1..)
+        .zip(["n", "o", "d", "e", "s", "c", " "])
+        .map(|(id, text)| Glyph { id, text })
+        .collect();
+    builder.add_page(300.0, 200.0, |page| {
+        page.raw(TO_EDIT.as_bytes());
+        assert!(page.glyphs(b"C0", 13.0, 20.0, 15.0, &codes));
+    });
+    let input = built("the page to edit", builder);
+
+    let mut editor = Document::open(input.clone()).expect("it opens").editor();
+    let page = page_objects::read(&editor, 0).expect("it reads");
+    let form = ObjectId::from(10);
+    let copy = page.copy(&3.into()).expect("it is there").under(COPIED);
+    let edits = [
+        Edit::Remove { object: 1.into() },
+        Edit::Matrix {
+            object: 2.into(),
+            matrix: TURNED,
+        },
+        Edit::Fill {
+            object: 3.into(),
+            color: LIME,
+        },
+        Edit::Stroke {
+            object: 3.into(),
+            color: PLUM,
+        },
+        Edit::Dash {
+            object: 4.into(),
+            dashes: vec![7.0, 2.5],
+            phase: 1.5,
+        },
+        Edit::Text {
+            object: 5.into(),
+            text: "second ".to_string(),
+        },
+        Edit::Matrix {
+            object: 6.into(),
+            matrix: LIFTED,
+        },
+        Edit::Font {
+            object: 7.into(),
+            font: b"C0".to_vec(),
+            size: Some(17.0),
+        },
+        Edit::Blend {
+            object: 9.into(),
+            mode: BlendMode::Multiply,
+        },
+        Edit::Fill {
+            object: form.child(0),
+            color: BLUE,
+        },
+        Edit::Text {
+            object: form.child(1),
+            text: "seeds".to_string(),
+        },
+        Edit::Move {
+            object: 11.into(),
+            before: 3.into(),
+        },
+        Edit::Insert {
+            before: 4.into(),
+            content: Inserted::Operators(
+                b"0.2 0.6 0.9 rg 230 88 m 285 90 l 256 117 l h f".to_vec(),
+            ),
+        },
+        Edit::Insert {
+            before: 12.into(),
+            content: Inserted::Object(copy),
+        },
+    ];
+    page_objects::apply(&mut editor, &page, &edits).expect("the edits are made");
+    let saved = editor.save(&WriteOptions::default());
+    written_support::rewritten("the edited page", &input, &saved);
+
+    // Each edit's object, read back from the file.
+    let editor = Document::open(saved.clone()).expect("it reopens").editor();
+    let read = page_objects::read(&editor, 0).expect("it reads");
+    let (was, is) = (page.objects(), read.objects());
+    let [wash, turned, moved, painted, drawn, dashed, rest @ ..] = is else {
+        panic!("14 objects, not {}", is.len());
+    };
+    let [second, lifted, other, last, blended, form, copied, codes] = rest else {
+        panic!("14 objects, not {}", is.len());
+    };
+    let run = |object: &PageObject| -> TextRun {
+        match &object.kind {
+            ObjectKind::Text(run) => (**run).clone(),
+            other => panic!("a run, not {other:?}"),
+        }
+    };
+    // A `cm` takes a matrix as near as its six numbers can be written.
+    let under = |object: &PageObject, asked: [f64; 6]| {
+        let mut pairs = object.matrix.iter().zip(asked);
+        pairs.all(|(is, asked)| (is - asked).abs() < 1e-12)
+    };
+    assert_eq!(wash, &was[0]);
+    assert!(under(turned, TURNED), "{turned:?}");
+    assert_eq!(turned.fill, was[2].fill);
+    assert!(under(moved, was[11].matrix), "{moved:?}");
+    assert_eq!((&moved.kind, &moved.fill), (&was[11].kind, &was[11].fill));
+    assert_eq!((&painted.fill.color, &painted.stroke.color), (&LIME, &PLUM));
+    assert_eq!(drawn.fill.color, ObjectColor::Rgb([0.2, 0.6, 0.9]));
+    assert_eq!(dashed.line.dashes, [7.0, 2.5]);
+    assert_eq!(dashed.line.dash_phase, 1.5);
+    assert_eq!(run(second).text, "second ");
+    assert!(under(lifted, LIFTED), "{lifted:?}");
+    assert_eq!(run(lifted).text, "one ");
+    let other = run(other);
+    assert_eq!((other.text.as_str(), other.size), ("dec ", 17.0));
+    assert_eq!(other.font.name.as_deref(), Some(&b"C0"[..]));
+    assert_eq!(run(last).glyphs, run(&was[8]).glyphs, "where it was");
+    assert_eq!(blended.blend, BlendMode::Multiply);
+    let ObjectKind::Form { children, .. } = &form.kind else {
+        panic!("a form, not {:?}", form.kind);
+    };
+    assert_eq!(children.len(), 2);
+    assert_eq!(children[0].fill.color, BLUE);
+    assert_eq!(run(&children[1]).text, "seeds");
+    assert!(under(copied, COPIED), "{copied:?}");
+    assert_eq!(copied.fill, was[3].fill);
+    assert_eq!(codes, &was[12]);
+    saved
+}
+
+/// What `an_edited_document_is_the_same_bytes_on_every_target` hashes: the
+/// saved file, recorded from the first target it runs on, which prints the line
+/// to paste, and held on every other.
+const EDITED_DOCUMENT: &str = "f73f2f2a9303bd8e35bc6353233be07db5eaa281474822e663c98cb09cad390c";
+
+/// **An edited document is the same bytes on every target** (ED-01.18): the page
+/// [`edited_page`] edits and rewrites, by the SHA-256 of its file. A render sees
+/// where a matrix puts an object, to a pixel; the file holds every number the
+/// edits computed to its last place — the `cm` solved for each matrix asked for,
+/// the text matrix a run set apart is put back by, the displacement that takes up
+/// a change of advance — and what each edit's operators are written as. The page
+/// is among the render fingerprints too, as `edited`.
+#[test]
+fn an_edited_document_is_the_same_bytes_on_every_target() {
+    let hash = sha(&edited_page());
+    assert_eq!(
+        hash, EDITED_DOCUMENT,
+        "the edited document is not the bytes it was. If two targets disagree, \
+         this is a determinism bug; if what an edit writes changed on purpose, \
+         read the content first, then paste:\n\n\
+         const EDITED_DOCUMENT: &str = \"{hash}\";\n"
     );
 }
 

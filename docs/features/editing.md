@@ -1340,7 +1340,8 @@ encrypted input decrypted; whether the save doors refuse is
   takes over and whatever the other page calls its resources. The same edits
   inside a form draw as the form built so, a transparency group as well as one
   that is none, and what else draws the form, by each way a document has, draws
-  what it did.
+  what it did. `determinism.rs` holds a page with one edit of each kind to one
+  picture and one file on every target ([determinism](determinism.md)).
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

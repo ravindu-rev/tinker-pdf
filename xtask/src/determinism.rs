@@ -196,6 +196,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "created_links_are_the_same_bytes_on_every_target",
     },
+    // A page with one edit of each kind made to its objects, saved
+    // (ED-01.18).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "an_edited_document_is_the_same_bytes_on_every_target",
+    },
     // The text of every annotation of the subtype fixture page, written as
     // JSON (FT-27.3).
     Fingerprint {

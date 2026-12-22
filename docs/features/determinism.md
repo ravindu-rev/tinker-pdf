@@ -59,7 +59,7 @@ each page of its table — `text`, `curves`, `shading`, `pattern`, `optional`,
 `jpeg_minified`, `jpx_minified`, `intents`, `substituted_cjk`,
 `substituted_symbols`, `multiple_master`, `colour_glyphs`, `overprint`,
 `darkened_text`, `hinted_text`, `variable_instances`, `variable_cff2`,
-`type42`, `metric_matched`,
+`type42`, `metric_matched`, `edited`,
 in a build with the `hyphenation` feature `hyphenation`, and in a build with
 `fallback-fonts` `fallback_produced` and `fallback_read` — each a hash of
 rendered pixels
@@ -139,7 +139,12 @@ opened with the face as its provider and metric matching on, whose `/Widths`,
 face's: every glyph is emboldened, scaled, fitted and sheared through
 `tinker_pdf_math`'s tangent ([fonts](fonts.md)), so the transforms are one
 picture on every target; `metric_substitution.rs` holds each of its glyphs to
-the design's arithmetic.
+the design's arithmetic. `edited` is a page drawn under a turned and scaled
+matrix with one edit of each kind made to it ([editing](editing.md)): an object
+removed, one drawn under another matrix, one filled and stroked in other colours,
+one dashed, one blended and one drawn earlier, a run given other text, one another
+matrix and one another font, operators and a copy inserted, and the same inside its
+form.
 `colour_glyphs` is a colour face's glyphs
 written as Type 3 procedures ([fonts](fonts.md)), built in
 `tests/colour_support/`: a `COLR` version 1 graph — a reflected linear
@@ -555,6 +560,17 @@ turned line's among them, saves the document, holds it to the validate-on-save
 helper and its SHA-256 to a committed value (`CREATED_LINKS`): each
 annotation's `/Rect`, `/QuadPoints` and `/URI` action. Before it hashes, it
 holds five links to be written and one reported for a host outside ASCII.
+
+**An edited page is pinned as a file.**
+`an_edited_document_is_the_same_bytes_on_every_target` saves the page the render
+fingerprint `edited` draws, holds it to the validate-on-save helper and its
+SHA-256 to a committed value (`EDITED_DOCUMENT`), so every number the edits
+computed is held to its last place: the `cm` solved for each matrix asked for, the
+text matrix put back after a run set apart, the displacement that takes up a change
+of advance. Its text is set in the face it embeds, so a default build and a
+`bundled-fonts` one write the same bytes. Before it hashes, it reads the saved page
+back and holds each edit's object to what the edit asked, so a page that lost an
+edit fails rather than becoming the pin.
 
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
