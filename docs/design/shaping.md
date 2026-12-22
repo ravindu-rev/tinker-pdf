@@ -2975,8 +2975,10 @@ the person-written rows land, and FT-07d.17 reads them through it.
     `graphite_shaping_is_stable_across_targets`, on Linux, Windows and
     `wasm32-wasip1`.
 15. **The speed row** (FT-07d.16): `shape a Graphite paragraph` in MS-04's
-    fonts group, through Awami Nastaliq's Graphite tables. Exit:
-    `the_committed_baseline_agrees_with_the_tree`; `cargo bench -p tinker-pdf`.
+    fonts group, 200 characters of Urdu through Awami Nastaliq's Graphite
+    tables, its substitution, positioning and collision passes all running.
+    Exit: `the_committed_baseline_agrees_with_the_tree` with the operation
+    listed.
 16. **Person-written expectations** (FT-07d.17, with H-64). Exit:
     `every_person_written_graphite_fixture_is_reproduced`,
     `every_specification_example_is_transcribed`.

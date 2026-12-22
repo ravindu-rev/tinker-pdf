@@ -631,6 +631,78 @@ fn the_hyphenated_book_is_a_page_a_chapter_and_breaks_at_its_points() {
     }
 }
 
+/// The paragraph the fonts group shapes through a Graphite face takes Awami
+/// Nastaliq's every kind of pass: its substitutions give it glyphs the face
+/// maps no character of it to, its positioning sets glyphs off the baseline,
+/// and its collision avoidance moves glyphs from where a run left without it
+/// stands them. Nothing is refused but a collision there is no room to clear.
+#[test]
+fn the_graphite_face_runs_every_kind_of_pass_over_its_paragraph() {
+    use std::collections::BTreeSet;
+    use tinker_pdf_font::Sfnt;
+    use tinker_pdf_shape::bidi::BaseDirection;
+    use tinker_pdf_shape::graphite::Refusal;
+    use tinker_pdf_shape::{Limits, ShapedGlyph, Shaper, Warning};
+
+    let text = inputs::graphite_paragraph();
+    assert_eq!(text.chars().count(), 200);
+    assert!(
+        inputs::arabic_paragraph().starts_with(&text),
+        "the Arabic paragraph's words"
+    );
+    let bytes = inputs::shape_face("graphite/AwamiNastaliq-Regular.ttf");
+    let face = Sfnt::parse(&bytes).expect("the face parses");
+    let shaped = |shaper: Shaper<'_>| -> (Vec<ShapedGlyph>, Vec<Refusal>) {
+        let runs = shaper.shape_text(&text, BaseDirection::Auto).1;
+        let refused = runs
+            .iter()
+            .flat_map(|run| run.warnings())
+            .map(|warning| match warning {
+                Warning::Graphite { refusal } => *refusal,
+                other => panic!("no Graphite refusal: {other:?}"),
+            })
+            .collect();
+        (
+            runs.iter().flat_map(|run| run.glyphs().to_vec()).collect(),
+            refused,
+        )
+    };
+    let (glyphs, refused) = shaped(Shaper::new(&face));
+    assert!(
+        refused
+            .iter()
+            .all(|refusal| matches!(refusal, Refusal::CollisionUnresolved { .. })),
+        "{refused:?}"
+    );
+    assert!(glyphs.iter().all(|glyph| glyph.glyph != 0), "no .notdef");
+    let typed: BTreeSet<u16> = text
+        .chars()
+        .filter_map(|c| face.glyph_for_char(c))
+        .collect();
+    let substituted = glyphs
+        .iter()
+        .filter(|glyph| !typed.contains(&glyph.glyph))
+        .count();
+    assert!(substituted > 100, "{substituted} glyphs substituted");
+    let lifted = glyphs.iter().filter(|glyph| glyph.y_offset != 0).count();
+    assert!(lifted > 100, "{lifted} glyphs off the baseline");
+
+    // The same run with no slot pair to spend on collisions: the passes
+    // before it stand, and what differs is what it moved.
+    let limits = Limits {
+        max_collision_work: 0,
+        ..Limits::for_glyphs(text.chars().count())
+    };
+    let (unmoved, refused) = shaped(Shaper::new(&face).with_limits(limits));
+    assert!(
+        refused.contains(&Refusal::CollisionWorkExceeded),
+        "{refused:?}"
+    );
+    assert_eq!(unmoved.len(), glyphs.len(), "one stream of glyphs");
+    let moved = unmoved.iter().zip(&glyphs).filter(|(a, b)| a != b).count();
+    assert!(moved > 20, "{moved} glyphs moved out of collision");
+}
+
 /// The paragraph the fonts group shapes through an AAT face meets every
 /// subtable of its chain and of its `kerx`, and its `trak`: each does to a
 /// word of it what `aat_face` says it does, and the paragraph holds what each

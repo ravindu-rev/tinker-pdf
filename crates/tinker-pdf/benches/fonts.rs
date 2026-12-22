@@ -7,8 +7,9 @@
 //! paragraph shapes to glyphs and no `.notdef`, each Brahmic one through a
 //! face that declares its script, the column to runs standing
 //! upright and sideways, the varied one otherwise at its instance than the
-//! face as it stands and the AAT one through every table of its face, every
-//! face has its glyph count, every glyph of
+//! face as it stands, the AAT one through every table of its face and the
+//! Graphite one through its description whole, every face has its glyph count,
+//! every glyph of
 //! every program yields an outline, the hinted face runs nine in ten of its
 //! glyphs' programs and the hinted CFF and Type 1 programs fit every glyph
 //! that draws, the autohinter fits the count of the committed faces' glyphs
@@ -34,7 +35,7 @@ use tinker_pdf_font::{glyf, Cff, Sfnt, Type1};
 use tinker_pdf_font::{hint, instance, Cff2, Outline};
 use tinker_pdf_shape::bidi::BaseDirection;
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf_shape::{unicode::Script, Layout, Plans};
+use tinker_pdf_shape::{graphite::Refusal, unicode::Script, Layout, Plans, Warning};
 use tinker_pdf_shape::{ShapedRun, Shaper};
 
 /// The planning baseline keeps no plans: each shaping call there builds its
@@ -690,6 +691,11 @@ fn fonts(c: &mut Criterion) {
     let column = LazyCell::new(|| face("column-face.ttf", inputs::column_face));
     let varied = LazyCell::new(|| face("varied-face.ttf", inputs::varied_face));
     let aat = LazyCell::new(|| face("aat-face.ttf", inputs::aat_face));
+    let awami = LazyCell::new(|| {
+        face("AwamiNastaliq-Regular.ttf", || {
+            inputs::shape_face("graphite/AwamiNastaliq-Regular.ttf")
+        })
+    });
     let cff = LazyCell::new(|| inputs::store().set("cff-programs.bundle", inputs::cff_programs));
     let truetype =
         LazyCell::new(|| inputs::store().set("truetype-faces.bundle", inputs::truetype_faces));
@@ -853,6 +859,39 @@ fn fonts(c: &mut Criterion) {
                 black_box(shape_aat(&face, &plans, &aat_text));
             }
         });
+    });
+
+    // FT-07d.16: the first of the Arabic paragraph's words through Awami
+    // Nastaliq, whose Graphite description takes them through its every
+    // substitution, positioning and collision pass. A collision the search
+    // finds no room to clear is named, the glyph kept where it stood, and
+    // nothing else is refused.
+    group.operation("shape a Graphite paragraph", |op| {
+        let face = Sfnt::parse(&awami).expect("Awami Nastaliq parses");
+        let text = inputs::store().text("graphite-200.txt", inputs::graphite_paragraph);
+        let plans = Plans::new();
+        let runs = shape(&face, &plans, &text);
+        assert!(
+            runs.iter().flat_map(|run| run.glyphs()).count() > 200
+                && runs
+                    .iter()
+                    .flat_map(|run| run.glyphs())
+                    .all(|glyph| glyph.glyph != 0),
+            "the Graphite paragraph shapes to glyphs and no .notdef"
+        );
+        #[cfg(not(tinker_planning_baseline))]
+        assert!(
+            runs.iter()
+                .flat_map(|run| run.warnings())
+                .all(|warning| matches!(
+                    warning,
+                    Warning::Graphite {
+                        refusal: Refusal::CollisionUnresolved { .. }
+                    }
+                )),
+            "the face's description is run whole"
+        );
+        op.iter(move || black_box(shape(&face, &plans, &text)));
     });
 
     group.operation("outlines of Liberation Serif Regular", |op| {

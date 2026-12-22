@@ -2994,6 +2994,14 @@ pub fn arabic_paragraph() -> String {
     thousand(&URDU, None, 2)
 }
 
+/// The first 200 characters of [`arabic_paragraph`], which the Graphite face
+/// shapes: its kerning lays the whole run out again for every slot it looks
+/// at, so what a run costs grows with the square of its length, and a
+/// thousand characters are past the window.
+pub fn graphite_paragraph() -> String {
+    arabic_paragraph().chars().take(200).collect()
+}
+
 /// 1 000 characters of Hindi in Devanagari, from [`HINDI`], with danda.
 pub fn devanagari_paragraph() -> String {
     thousand(&HINDI, Some('।'), 3)
