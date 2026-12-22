@@ -1183,6 +1183,7 @@ target computes the same bytes) and through the tree's own writers elsewhere.
 | `jpeg_page()`, `jpeg_page_part(d)`, `flate_page(d)`, `cmyk_page(d)` | a page a d-th of A4 each way (`jpeg_page()` A4 itself) covered by one image at `scan_part(d)`'s size: `baseline_jpeg()` or `baseline_jpeg_part(d)`; `photo` at that size, seed 1, through `zlib_compress` (`deflate.rs:223`); `photo` converted to CMYK by formula and Flate-coded under `/ICCBased` with `cmyk-lut.icc` (`add_icc_color_space`, `build.rs:6356`) | `add_image` | "half-size JPEG page", "quarter-size JPEG page", "Flate RGB image page", "an ICC-based CMYK image"; the CMYK image is not DCT-coded, so its operation times the conversion and no JPEG decode; `jpeg_page()` is the peak test's |
 | `jpx_page()`, `jpx_page_part()` | an A4 page covered by `data/`'s 2480×3508 irreversible codestream, the peak test's; and a page a quarter of A4 each way covered by its 620×877 one | `ImageFilter::Jpx` (`build.rs:438`) | "full-page JPEG 2000" |
 | `g4_page(d)`, `jbig2_page(d)` | a page a d-th of A4 each way covered by `scan_at(300 / d)`: G4-coded (`ccitt_g4_encode`, `ccitt/encode.rs:386`, as `ImageFilter::CcittFax`); and the same page saved through the image pass's `BilevelCodec::Jbig2Generic` (`crates/tinker-pdf/src/recode.rs:188-197`), the builder having no JBIG2 filter | the builder, then `write::save` | "G4 / JBIG2 scan page" |
+| `kinds_of_image_page()` | an A4 page of an image of each kind a page's images leave as: `baseline_jpeg_part(8)`, `scan_at(75)` as a G4 fax and as a JBIG2 generic region, and 16-bit RGB samples of `photo`'s, Flate-coded, under a 16-bit soft mask of their size | `inputs.rs`, raw objects over the filters' encoders | — (FT-29.10's image files) |
 | `paths(n)`, `curves(n)` | three in five of n filled polygons and closed curves at fractional coordinates, as `triangles()` draws them, and two in five stroked cubic curves, 0.5 to 4 pt wide, each of the nine cap-and-join pairs in turn, every fifth dashed; `curves(n)` is n such curves alone | `raw` | "250 paths", "100 paths", "the 250-path page's 100 stroked curves alone" |
 | `triangles()`, `axial()`, `axial_part(d)` | the render group's 300 triangles and full-page axial shading, and the same shading over a page a d-th of A4 each way | `support/inputs.rs` | "300 triangles", "axial shading" |
 | `tiling(fills)` | one tiling pattern (`add_tiling_pattern`, `build.rs:6276`) filling an A4 page in one rectangle, or in 50 strips that together cover what the one covers | the builder | "a page filled by one tiling pattern 50 times / once" |
@@ -1407,11 +1408,13 @@ as they take the set's.
 | `encode/deflate photo-like data` | bytes · 6 528 600 | `photo_like()`, the same | 28 → 40 MB/s (233 → 163); 1.4×; size likewise | in | built |
 | `encode/deflate page-like data, fast level` | bytes · 6 528 600 | `page_like()`, `deflate_at` at `DeflateLevel::Fast` (`deflate.rs:1297`); the planning baseline runs `deflate` in its place | ≥ 300 MB/s; 7.5×, paired with the baseline's deflate, at floor 1 until P-04.6 | untimed | built |
 | `encode/deflate photo-like data, fast level` | bytes · 6 528 600 | `photo_like()`, the same | ≥ 150 MB/s; 5.27×, paired likewise, at floor 1 until P-04.6 | untimed | built |
+| `encode/write a page's images as files` | pages · 1 | `kinds_of_image_page()`, `Page::image_files`: each image decoded for the list, then the JPEG, the fax in a TIFF and the JBIG2 segments passed through and the 16-bit RGB samples written as a PNG with their soft mask as its alpha (FT-29.10, [image files](image-files.md)); held before it is timed to a file of each kind that carries all its image says; the planning baseline, which writes no image file, lists the page's images with their samples in its place | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 
 The fast level's two operations take one call on the ratio level's inputs.
-No run has timed them, so the named machine's entry names both unmeasured,
-and their window is *untimed*: MS-04.10's fifteen runs size them as they
-size the set.
+No run has timed them or the image files' operation (FT-29.10), whose images
+are sized by their pixels, so the named machine's entry names the three
+unmeasured, and their window is *untimed*: MS-04.10's fifteen runs size them
+as they size the set.
 
 **decode** — each through its `tinker-pdf-filters` entry point
 (`crates/tinker-pdf-filters/src/lib.rs:70-93`, `:721`, `:738`).

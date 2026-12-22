@@ -561,7 +561,9 @@
           "gate": { "floor": 1, "paired_with": "deflate page-like data" } },
         { "name": "deflate photo-like data, fast level", "unit": "bytes",
           "per_iteration": 6528600, "calls": 1,
-          "gate": { "floor": 1, "paired_with": "deflate photo-like data" } }
+          "gate": { "floor": 1, "paired_with": "deflate photo-like data" } },
+        { "name": "write a page's images as files", "unit": "pages",
+          "per_iteration": 1, "calls": 1, "gate": { "floor": 1 } }
       ]
     },
     {
@@ -945,6 +947,7 @@
         "encode/deflate photo-like data",
         "encode/deflate page-like data, fast level",
         "encode/deflate photo-like data, fast level",
+        "encode/write a page's images as files",
         "decode/inflate page-like data",
         "decode/inflate near-incompressible data",
         "decode/LZW decode page-like data",

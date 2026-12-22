@@ -245,9 +245,12 @@ under its line, `    no file: <reason>`, each item of `not_carried` under it,
 8. **FT-29.9, the fingerprint.** Exit: `determinism.rs`
    `image_files_are_stable_across_targets`, in the roster, on Linux, Windows
    and `wasm32-wasip1`.
-9. **FT-29.10, the speed row.** Exit: `xtask/src/bench.rs`'s
-   `the_committed_baseline_agrees_with_the_tree` holds MS-04's encode group's
-   `write a page's images as files`.
+9. **FT-29.10, the speed row.** `write a page's images as files` in MS-04's
+   encode group, over a generated page of a JPEG, a G4 fax, a JBIG2 image and
+   soft-masked 16-bit RGB samples. Exit: `xtask/src/bench.rs`'s
+   `the_committed_baseline_agrees_with_the_tree` holds it in the bench file
+   and `baseline.json`, and `bench_inputs.rs`'s
+   `the_page_of_images_leaves_as_a_file_of_each_kind` holds the page.
 
 ## Risks
 

@@ -4324,6 +4324,122 @@ pub fn embed_pages(pages: usize, seed: u64) -> Vec<u8> {
     raw_document(&objects)
 }
 
+/// The images of [`kinds_of_image_page`]: the coded data of the three that
+/// leave as they stand, the samples and the soft mask of the fourth, and their
+/// sizes.
+pub struct KindsOfImage {
+    /// [`baseline_jpeg_part`]`(8)`.
+    pub jpeg: Vec<u8>,
+    /// [`scan_at`] 75 dpi, as a fax.
+    pub fax: Vec<u8>,
+    /// The same scan, as a JBIG2 generic region.
+    pub region: Vec<u8>,
+    /// Sixteen-bit RGB: [`photo`] at seed 4 the high bytes and at seed 5 the
+    /// low ones, so the low bits are not the high ones again.
+    pub samples: Vec<u8>,
+    /// Sixteen-bit alpha of the same size, fading in down the image.
+    pub mask: Vec<u8>,
+    /// The JPEG's and the samples' width and height.
+    pub photo: (u32, u32),
+    /// The scan's.
+    pub scan: (u32, u32),
+}
+
+/// What [`kinds_of_image_page`]'s images are made of.
+pub fn kinds_of_image() -> KindsOfImage {
+    let (width, height, bits) = scan_at(75.0);
+    let (across, down) = scan_part(8);
+    let samples = photo(across, down, 4)
+        .into_iter()
+        .zip(photo(across, down, 5))
+        .flat_map(|(high, low)| [high, low])
+        .collect();
+    let mask = (0..down)
+        .flat_map(|y| (0..across).map(move |x| y * 65_280 / down + x % 256))
+        .flat_map(|alpha| u16::try_from(alpha).expect("sixteen bits").to_be_bytes())
+        .collect();
+    KindsOfImage {
+        jpeg: baseline_jpeg_part(8),
+        fax: g4(width, height, &bits),
+        region: jbig2(width, height, &bits),
+        samples,
+        mask,
+        photo: (across, down),
+        scan: (width, height),
+    }
+}
+
+/// An A4 page of an image of each kind a page's images leave as: a JPEG, a G4
+/// fax, a JBIG2 generic region, and sixteen-bit RGB samples, Flate-coded,
+/// under a sixteen-bit soft mask of their own size, which no codec coded.
+pub fn kinds_of_image_page() -> Vec<u8> {
+    let KindsOfImage {
+        jpeg,
+        fax,
+        region,
+        samples,
+        mask,
+        photo: (across, down),
+        scan: (width, height),
+    } = kinds_of_image();
+    let content = "q 260 0 0 368 24 450 cm /Jpeg Do Q q 260 0 0 368 311 450 cm /Fax Do Q \
+                   q 260 0 0 368 24 40 cm /Region Do Q q 260 0 0 368 311 40 cm /Masked Do Q";
+    let image = |width: u32, height: u32, entries: &str| {
+        format!("/Type /XObject /Subtype /Image /Width {width} /Height {height} {entries}")
+    };
+    raw_document(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Contents 4 0 R /Resources \
+          << /XObject << /Jpeg 5 0 R /Fax 6 0 R /Region 7 0 R /Masked 8 0 R >> >> >>"
+            .to_vec(),
+        raw_stream("", content.as_bytes()),
+        raw_stream(
+            &image(
+                across,
+                down,
+                "/ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode",
+            ),
+            &jpeg,
+        ),
+        raw_stream(
+            &image(
+                width,
+                height,
+                &format!(
+                    "/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /CCITTFaxDecode \
+                     /DecodeParms << /K -1 /Columns {width} /Rows {height} >>"
+                ),
+            ),
+            &fax,
+        ),
+        raw_stream(
+            &image(
+                width,
+                height,
+                "/ColorSpace /DeviceGray /BitsPerComponent 1 /Filter /JBIG2Decode",
+            ),
+            &region,
+        ),
+        raw_stream(
+            &image(
+                across,
+                down,
+                "/ColorSpace /DeviceRGB /BitsPerComponent 16 /Filter /FlateDecode /SMask 9 0 R",
+            ),
+            &tinker_pdf_filters::zlib_compress(&samples),
+        ),
+        raw_stream(
+            &image(
+                across,
+                down,
+                "/ColorSpace /DeviceGray /BitsPerComponent 16 /Filter /FlateDecode",
+            ),
+            &tinker_pdf_filters::zlib_compress(&mask),
+        ),
+    ])
+}
+
 /// The subtypes an annotation's text is read from: every one `AnnotationKind`
 /// names but `/Popup`, which draws no appearance, each as `/Subtype` spells it.
 pub const ANNOTATION_SUBTYPES: [&str; 27] = [

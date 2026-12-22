@@ -1070,6 +1070,48 @@ fn the_sans_text_page_is_hinted_at_72_dpi_where_the_text_page_is_not() {
     assert_eq!(sans, text, "one text in two faces");
 }
 
+/// The page whose images the encode group writes as files holds one of each
+/// kind: the JPEG, the fax in its TIFF and the JBIG2 segments leave as they
+/// were coded, and the sixteen-bit samples as a PNG of the same samples at
+/// that depth, their soft mask its alpha.
+#[test]
+fn the_page_of_images_leaves_as_a_file_of_each_kind() {
+    use tinker_pdf::{Document, ImageFileKind as Kind};
+
+    let coded = inputs::kinds_of_image();
+    let doc = Document::open(inputs::kinds_of_image_page()).expect("it opens");
+    let page = doc.page(0).expect("a page");
+    let files: Vec<_> = page
+        .image_files()
+        .into_iter()
+        .map(|file| file.expect("each image has a file"))
+        .collect();
+    let kinds: Vec<Kind> = files.iter().map(|file| file.kind).collect();
+    assert_eq!(kinds, [Kind::Jpeg, Kind::Tiff, Kind::Jbig2, Kind::Png]);
+    for file in &files {
+        assert!(file.not_carried.is_empty(), "{:?}", file.kind);
+    }
+    let holds = |file: &[u8], part: &[u8]| file.windows(part.len()).any(|bytes| bytes == part);
+    assert!(files[0].bytes == coded.jpeg, "the JPEG as it stands");
+    assert!(holds(&files[1].bytes, &coded.fax), "the fax's strip");
+    // Every segment but the end of page, which a file orders after them.
+    let segments = &coded.region[..coded.region.len() - 11];
+    assert!(holds(&files[2].bytes, segments), "the region's segments");
+
+    let png =
+        tinker_pdf_filters::png_decode(&files[3].bytes, &tinker_pdf_filters::Limits::new(1 << 24))
+            .expect("the PNG decodes");
+    assert_eq!((png.width, png.height), coded.photo);
+    assert_eq!(png.bits_per_component, 16);
+    let with_alpha: Vec<u8> = coded
+        .samples
+        .chunks(6)
+        .zip(coded.mask.chunks(2))
+        .flat_map(|(rgb, alpha)| [rgb, alpha].concat())
+        .collect();
+    assert!(png.data == with_alpha, "the samples, the mask their alpha");
+}
+
 /// The page whose annotations the text group reads carries one of each subtype
 /// `annotation_text.rs`'s fixture page does, and each reads, character for
 /// character and box for box, as its appearance reads where the document's

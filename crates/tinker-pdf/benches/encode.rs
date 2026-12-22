@@ -1,4 +1,5 @@
-//! The encode group: bitmaps and data compressed.
+//! The encode group: bitmaps and data compressed, and a page's images written
+//! as files.
 //!
 //! The harness, the sampling and the rules every name here keeps are
 //! `support/mod.rs`'s; `baseline.json`'s `encode` list names these operations
@@ -11,7 +12,9 @@ use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, Criterion};
 use support::{inputs, Group, Per};
-use tinker_pdf::{Bitmap, Document, RenderOptions};
+use tinker_pdf::{Bitmap, Document, Page, RenderOptions};
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::{ImageFile, ImageFileKind, ImageFileRefusal};
 use tinker_pdf_filters::{inflate_raw, png_decode, Limits};
 
 /// The first page of `bytes` at 150 dpi.
@@ -69,6 +72,49 @@ fn deflate_fast(data: &[u8]) -> Vec<u8> {
 #[cfg(tinker_planning_baseline)]
 fn deflate_fast(data: &[u8]) -> Vec<u8> {
     tinker_pdf_filters::deflate(data)
+}
+
+/// The page's images as files (`Page::image_files`).
+#[cfg(not(tinker_planning_baseline))]
+fn files_of(page: &Page) -> Vec<Result<ImageFile, ImageFileRefusal>> {
+    page.image_files()
+}
+
+/// The planning baseline writes no image file: its arm lists the page's
+/// images with their samples, which each file's listing decodes.
+#[cfg(tinker_planning_baseline)]
+fn files_of(page: &Page) -> usize {
+    page.images().len()
+}
+
+/// Before its runs, the page's four images leave as a JPEG, a TIFF, a JBIG2
+/// file and a PNG, the last carrying its soft mask.
+#[cfg(not(tinker_planning_baseline))]
+fn holds_the_files(page: &Page) {
+    let files: Vec<ImageFile> = files_of(page)
+        .into_iter()
+        .map(|file| file.expect("each image has a file"))
+        .collect();
+    let kinds: Vec<ImageFileKind> = files.iter().map(|file| file.kind).collect();
+    assert_eq!(
+        kinds,
+        [
+            ImageFileKind::Jpeg,
+            ImageFileKind::Tiff,
+            ImageFileKind::Jbig2,
+            ImageFileKind::Png
+        ]
+    );
+    assert!(
+        files.iter().all(|file| file.not_carried.is_empty()),
+        "every file carries what its image says"
+    );
+}
+
+/// The planning baseline hands out no file to hold.
+#[cfg(tinker_planning_baseline)]
+fn holds_the_files(page: &Page) {
+    assert_eq!(files_of(page), 4, "the page's images");
 }
 
 fn encode(c: &mut Criterion) {
@@ -135,6 +181,21 @@ fn encode(c: &mut Criterion) {
         deflate_round_trip(&photo_like, deflate_fast);
         op.per(Per::Bytes(photo_like.len() as u64));
         op.iter(|| black_box(deflate_fast(&photo_like)));
+    });
+
+    // FT-29.10: a page's images handed back as files, each decoded for the
+    // list and then passed through as its codec's own file or, coded by none,
+    // written as a PNG.
+    group.operation("write a page's images as files", |op| {
+        let page = Document::open(
+            inputs::store().bytes("kinds-of-image.pdf", inputs::kinds_of_image_page),
+        )
+        .expect("it opens")
+        .page(0)
+        .expect("a page");
+        holds_the_files(&page);
+        op.per(Per::Pages(1));
+        op.iter(move || black_box(files_of(&page)));
     });
 
     group.finish();
