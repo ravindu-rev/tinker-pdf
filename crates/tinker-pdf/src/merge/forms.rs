@@ -19,9 +19,11 @@ use tinker_pdf_cos::{
 use super::alike::Alike;
 use super::copying::Copying;
 use super::names::{
-    first_part, retitled, Call, Entries, Held, NameKind, Names, Renaming, Sayings, Spelled,
+    each_said, first_part, retitled, Call, Entries, Held, NameKind, Names, Renaming, Sayings,
+    Spelled,
 };
 use super::report::{MergeWarning, MergeWarningKind, Report};
+use super::rest::Rest;
 use super::room::Room;
 use super::trees::{change_in, keyed, Replaced};
 
@@ -74,14 +76,6 @@ fn is_usual<R: Resolve + ?Sized>(view: &R, name: &[u8], font: &Object) -> bool {
 
 fn is_dict<R: Resolve + ?Sized>(view: &R, r: ObjRef) -> bool {
     view.get(r).is_ok_and(|object| object.as_dict().is_some())
-}
-
-/// The entries of `form` that are not joined in a way of their own.
-fn others<R: Resolve + ?Sized>(view: &R, form: &Dict) -> Entries {
-    let others = keyed(view, Some(form));
-    others
-        .filter(|(key, value)| !JOINED.contains(&&key[..]) && !view.resolve(value).is_null())
-        .collect()
 }
 
 /// The names of a field and of those it is in, innermost first.
@@ -339,21 +333,7 @@ impl Called {
         value: &Object,
         read: &dyn Fn(&Object) -> Arc<Object>,
     ) -> Option<Object> {
-        let Some(items) = value.as_array() else {
-            return self.name(value.as_string()?);
-        };
-        let mut new: Option<Vec<Object>> = None;
-        for (at, item) in items.iter().enumerate() {
-            let name = read(item);
-            let Some(name) = name.as_string().and_then(|name| self.name(name)) else {
-                continue;
-            };
-            let new = new.get_or_insert_with(|| items.to_vec());
-            if let Some(item) = new.get_mut(at) {
-                *item = name;
-            }
-        }
-        new.map(Object::Array)
+        each_said(value, read, &|name| self.name(name.as_string()?))
     }
 
     /// The name of a field, as it is called here.
@@ -390,7 +370,7 @@ pub(super) struct Forms {
     appearance: Option<PdfString>,
     quadding: i64,
     /// Every entry that is not joined in a way of its own.
-    entries: BTreeMap<Vec<u8>, Held>,
+    entries: Rest,
     /// How many fields the document's own lists.
     own: usize,
     /// Those that came, and the order they are worked out in.
@@ -439,10 +419,7 @@ impl Forms {
         forms.quadding = entry(b"Q").as_int().unwrap_or(0);
         forms.own = entry(b"Fields").as_array().map_or(0, <[Object]>::len);
         forms.is_xfa = !entry(b"XFA").is_null();
-        for (key, value) in others(editor, &form) {
-            let held = Held::Whole { value, new: false };
-            forms.entries.insert(key, held);
-        }
+        forms.entries = Rest::of(editor, &form, &JOINED);
         forms
     }
 
@@ -667,19 +644,9 @@ impl Forms {
         let order = order.as_array().unwrap_or_default().iter();
         let order = order.filter(|field| field.as_objref().is_some_and(|r| is_dict(doc, r)));
         brought.order.extend(order.cloned());
-        for (key, value) in source
-            .form
-            .iter()
-            .flat_map(|form| others(doc, form).into_iter())
-        {
-            match self.entries.get(&key) {
-                None => brought.entries.push((key, value)),
-                Some(Held::Whole { value: ours, .. }) if alike.are(ours, &value) => {}
-                Some(_) => {
-                    let entry = format!("AcroForm/{}", String::from_utf8_lossy(&key));
-                    report.warn(MergeWarningKind::NotCarried { entry });
-                }
-            }
+        if let Some(form) = &source.form {
+            let joined = (&JOINED[..], "AcroForm/");
+            brought.entries = self.entries.settle((doc, form), joined, alike, report);
         }
 
         self.rebuilds |= source.entry(b"NeedAppearances").as_bool() == Some(true);
@@ -743,10 +710,7 @@ impl Forms {
             let held = Held::Whole { value, new: true };
             self.resources.insert(category, held);
         }
-        for (key, value) in brought.entries {
-            let value = copying.value(&value);
-            self.entries.insert(key, Held::Whole { value, new: true });
-        }
+        self.entries.add(copying, brought.entries);
     }
 
     /// Writes the form, where a source added to it, and says what of the
@@ -808,11 +772,8 @@ impl Forms {
         if self.signs && flags & 1 == 0 {
             new.push((key, Object::Int(flags | 1)));
         }
-        for (key, held) in self.entries {
-            if let Held::Whole { value, new: true } = held {
-                new.push((editor.intern(&key), value));
-            }
-        }
+        let entries = self.entries.brought();
+        new.extend(entries.map(|(key, value)| (editor.intern(&key), value)));
         if new.is_empty() {
             return;
         }

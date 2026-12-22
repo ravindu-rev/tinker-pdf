@@ -82,7 +82,8 @@ to its copy wherever it stands, which is what lands a link, an outline item, a
 bead, a structure element's `/Pg` and a calculation's field on the right object
 without any of them being looked for. Three objects are not copied but **set**
 in the map, so that a copy names the document's own: the outline's root, the
-structure tree's root, and each namespace the two documents have alike.
+structure tree's root, for which the element that the source's go in stands where
+there is one, and each namespace the two documents have alike.
 
 What has to read otherwise here is changed in the source's object as the map
 copies it, so that no object is written twice and what a change takes out is not
@@ -95,6 +96,7 @@ the function knows dictionaries by the entries the standard gives them:
 | `/Dest`, and `/D` of a go-to action | a renamed destination's new name; an explicit destination that says its page by number says the page, and one whose number no page has says none |
 | in each target of a go-to-embedded action that is a file embedded in the action's own document (12.6.4.4), wherever on its way that comes, `/N`, and `/P` | a renamed embedded file's new name; a renamed destination's, or the number the page has once every page has come: a target says a page by number or by name, and by reference never |
 | `/D` of a go-to-embedded action whose way comes back to its own document | as `/P` of a target |
+| the element that `/SD` of such an action says first, by its identifier | as the joined tree calls it |
 | `/TemplateInstantiated` of a page | the renamed template's new name |
 | `/N` of a rendition, which is its name in the tree (Table 266) | the renamed rendition's new name |
 | `/DA` | the operand of `Tf`, `gs`, `cs`, `CS`, `scn` and `SCN` as the joined default resources call it |
@@ -128,7 +130,8 @@ resources, structure types, classes and identifiers.
   same as another document's, nor is a field's, which has a value to keep. A
   rendition, which says its own name, is compared as it would be under the name
   it would share.
-- **A taken name is renamed in the source**, never in the document:
+- **A taken name is renamed in the source**, and in the document only where it is
+  a structure type that can be called nothing else ([below](#structure)):
   `Renaming::Numbered` writes `name_2`, or the next number that neither the
   documents merged so far nor the source itself uses; `Renaming::Named` writes
   the source's name in front, `second_name`, and numbers that where it is taken
@@ -232,12 +235,20 @@ Where the document has no form, the source's is the form.
 
 ### Structure
 
-The source's elements hang from the document's root, their `/P` with them.
+The source's elements hang from the document's root, their `/P` with them, each an
+object of its own, as every element is to be (Table 323): one that is written in
+the root, or in a `Document` there, is made one.
 
 - **Where they go.** Among the root's children in the order of the pages: before
   the first child whose content all comes after the pages inserted, and inside a
   `Document` that the insertion falls in the middle of. At the end for pages
-  appended.
+  appended. Headings go down a level at a time (ISO 14289-1 7.4.2), and what was
+  a section's goes on being it: where the next heading after that place is more
+  than a level under the last the source has, the source goes on past it.
+- **A `Document` of its own** is what a source's elements are put in where one of
+  them is an `H`, which is the heading of what holds it, and where a list has as
+  many as are read. Where the document's own list has, what comes before the
+  source goes in one and what comes after it in another.
 - **One `Document` in PDF 2.0.** Where the document's root has one child, a
   `Document` of the PDF 2.0 namespace, the joined root has one too: the two
   documents stand inside a new `Document` of that namespace, which the next
@@ -245,26 +256,40 @@ The source's elements hang from the document's root, their `/P` with them.
   of its own.
 - **The parent tree** (14.7.4.4) has the document's entries under their numbers
   and the source's under the numbers after: `/ParentTreeNextKey`, or past the
-  greatest key the tree has. Where the document has no tree, past every number
-  its pages, annotations and forms still state.
+  greatest key the tree has and every number the document's pages, annotations and
+  forms state, whether something is filed under it or not. Past the last that a
+  file can state with its next (Table C.1) come the first of those that nothing
+  is under or says.
 - **`/RoleMap` and `/ClassMap`** are joined under the policy. A type the document
   has a meaning for is taken: one its role map maps to something else, a standard
   type the source maps, and one an element of the document uses and maps nowhere.
+  What a type stands for is settled before the way to it, so two role maps that
+  take a type to one meaning by different ways have it alike. An entry that no
+  element says comes under its own name, and not at all where that is taken.
+- **A type that can be called nothing else** is a standard one, which is known by
+  its name, and one that an element in a namespace says, which is the namespace's.
+  Where the document's role map has another meaning for one that a source's
+  elements say, or for the `Document` that a merge makes, it is the document's own
+  elements of the type that are renamed, with what the role map says of it: the
+  one thing of the document's that a merge renames.
 - **`/IDTree`** has both documents' identifiers. An identifier is taken where an
-  element of the document has it, in its tree or not.
+  element of the document has it, in its tree or not, and is one element's: no two
+  are alike.
 - **`/Namespaces`** of one URI that map their types alike are one, the document's,
   and otherwise two dictionaries: a namespace's types are named by whoever owns
   the URI, so they are not renamed, and an element says which it means by
   reference.
 - **`/PronunciationLexicon` and `/AF`**: the source's after the document's.
 - **Language.** The catalog's `/Lang` is the document's. Where the source states
-  another, its top elements that state none are given it. One that states none is
-  left as it is.
+  another, its top elements that state none are given it, or the `Document` they
+  are put in. One that states none is left as it is, and one that has no elements
+  to say it is reported, `NotCarried`.
 - **Headings.** A document's headings are either all `H` or all numbered
   (14.8.4.3.5), and a document of each kind joined would be neither. The one with
   `H` is numbered: a heading's level is one more than the number of elements
   around its own whose heading has been read, which starts at `H1` and never
-  skips a level. `MergeWarningKind::HeadingsNumbered` counts them.
+  skips a level. It is then of the standard type and of no namespace.
+  `MergeWarningKind::HeadingsNumbered` counts them.
 - **`/MarkInfo`.** `/Marked` stays what the document says. A source that says
   otherwise is reported, `MergeWarningKind::Tagging`: its pages are not tagged and the
   document says they are, or the reverse. `/UserProperties` and `/Suspects` are
@@ -328,7 +353,9 @@ state their own.
 
 | Bound | Over it |
 | --- | --- |
-| `limits::MAX_TREE_ENTRIES` entries of one joined tree, which is what a reader reads | the entries past it are left out, `MergeWarningKind::EntriesDropped`; a tree of the document's that was read to it is left as it is |
+| `limits::MAX_TREE_ENTRIES` entries of one joined tree, which is what a reader reads | the entries past it are left out, `MergeWarningKind::EntriesDropped`, and what says a number of the parent tree's that is left out says none; a tree of the document's that was read to it is left as it is |
+| `limits::MAX_DICT_ENTRIES` types of the role map, and classes of the class map | left out, `MergeWarningKind::EntriesDropped` |
+| 65 536 elements in one list, which is what a reader reads | in a `Document` of their own, [above](#structure) |
 | `limits::MAX_DICT_ENTRIES` entries of the catalog's `/Dests` | in the name tree |
 | `limits::MAX_MERGED_COMPARED` bytes compared, and sixteen for each byte of the documents, to tell what two have under one name, or in one list, for one thing | taken for two things |
 | `limits::MAX_MERGED_REWRITTEN` bytes, and sixteen for each byte of a document, of what its objects say that is something else here: a value that many of them share is read for each, and written in each, since what one says as a destination another may say as a title | says what it said, `MergeWarningKind::NotAllRewritten` |
@@ -337,7 +364,8 @@ state their own.
 | `limits::MAX_ARRAY_LEN` fields the joined form lists, and `limits::MAX_DICT_ENTRIES` default resources of one category | left out, `MergeWarningKind::EntriesDropped` |
 
 Every walk of a source keeps its place in a list and visits an object once, so a
-cycle ends and depth costs no stack.
+cycle ends and depth costs no stack. A joined tree of more elements than
+`Document::structure` reads is written whole, and is read as far as that goes.
 
 ### What the rows that wait on this one take from it
 

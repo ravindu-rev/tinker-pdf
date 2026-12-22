@@ -12,10 +12,11 @@ use std::sync::Arc;
 
 use tinker_pdf::{
     ByteSource, Destination, Document, DocumentEditor, FieldKind, Merge, MergeError, MergeOptions,
-    MergeWarning, MergeWarningKind, Merged, NameKind, ObjRef, OutlineItem, Renaming, RenderOptions,
-    SliceSource, SourceMiss, WriteMode, WriteOptions, CHUNK_SIZE,
+    MergeWarning, MergeWarningKind, Merged, NameKind, ObjRef, OutlineItem, PdfACoverage, PdfUaPart,
+    Renaming, RenderOptions, SliceSource, SourceMiss, StructElement, StructKid, WriteMode,
+    WriteOptions, CHUNK_SIZE,
 };
-use tinker_pdf_cos::{limits, trees, Dict, Object, Resolve, Resolver, StreamData};
+use tinker_pdf_cos::{limits, trees, Dict, Name, Object, Resolve, Resolver, StreamData};
 
 /// `objects` as a file of its own, numbered from one, the first the catalog.
 fn file(objects: &[&str]) -> Vec<u8> {
@@ -530,11 +531,11 @@ fn a_document_merged_into_itself_links_among_its_copies() {
 }
 
 /// **A merge of documents whose pages share nothing writes what importing each
-/// page writes**, to the byte, and one of documents whose pages do writes what
-/// they share once.
+/// page writes**, to the byte, whatever the document they are put into has that
+/// they have none of, and one of documents whose pages do writes what they share
+/// once.
 #[test]
 fn pages_merge_to_what_importing_them_gives() {
-    let first = opened(&fixture("simple-text.pdf"));
     let alone = |text: &str| {
         let content = format!("BT /F1 9 Tf 9 9 Td ({text}) Tj ET");
         file(&[
@@ -549,7 +550,7 @@ fn pages_merge_to_what_importing_them_gives() {
             "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
         ])
     };
-    let imported = |sources: &[&Document]| {
+    let imported = |first: &Document, sources: &[&Document]| {
         let mut editor = first.editor();
         for source in sources {
             for page in 0..source.page_count() {
@@ -559,20 +560,30 @@ fn pages_merge_to_what_importing_them_gives() {
         }
         editor
     };
-    let merged = |sources: &[&Document]| {
+    let merged = |first: &Document, sources: &[&Document]| {
         let mut editor = first.editor();
         let mut merge = Merge::new(&mut editor, MergeOptions::default());
         for source in sources {
             merge.append(source, "").expect("it is put in");
         }
-        assert_eq!(merge.finish(), Merged::default());
-        editor
+        (merge.finish(), editor)
     };
+    let first = opened(&fixture("simple-text.pdf"));
+    let has_all = [
+        linked(100),
+        naming(100),
+        Vec::from(seven_tagged()).swap_remove(0),
+    ];
+    let has_all = has_all.map(|bytes| opened(&bytes));
     let [one, two] = ["One", "Two"].map(|text| opened(&alone(text)));
-    for mode in [WriteMode::Incremental, WriteMode::Rewrite] {
-        let sources = [&one, &two];
-        let ours = saved(&merged(&sources), mode);
-        assert_eq!(ours, saved(&imported(&sources), mode), "{mode:?}");
+    for first in has_all.iter().chain([&first]) {
+        for mode in [WriteMode::Incremental, WriteMode::Rewrite] {
+            let sources = [&one, &two];
+            let (told, ours) = merged(first, &sources);
+            assert_eq!(told.renamed, []);
+            let ours = saved(&ours, mode);
+            assert_eq!(ours, saved(&imported(first, &sources), mode), "{mode:?}");
+        }
     }
 
     // Three pages that draw with one font, which is not a stream for a save to
@@ -589,10 +600,12 @@ fn pages_merge_to_what_importing_them_gives() {
         numbers.iter().filter(|num| named(num).is_some()).count()
     };
     let own = fonts(&first.editor());
-    let once = fonts(&merged(&[&shared]));
+    let (told, once) = merged(&first, &[&shared]);
+    assert_eq!(told, Merged::default());
+    let once = fonts(&once);
     assert_eq!(once - own, own, "a source's fonts are copied once");
     assert!(
-        fonts(&imported(&[&shared])) > once,
+        fonts(&imported(&first, &[&shared])) > once,
         "and not a page at a time"
     );
 }
@@ -2085,4 +2098,1590 @@ fn what_else_a_part_of_the_form_is_stays_as_it_is() {
             }
         }
     }
+}
+
+// ---- structure --------------------------------------------------------------
+
+/// An element of a [`Tagged`] document: how many it is in, what its dictionary
+/// has besides what every one has, and the page it has a line of text on.
+type Element<'t> = (usize, &'t str, Option<usize>);
+
+/// A document of three pages, each `width` points wide and each a point wider
+/// than the one before, tagged with `elements` and in every other way as PDF/UA
+/// asks of one. A line of text is letters no other line of any has: which of
+/// the documents it is in, and which of its elements.
+#[derive(Clone, Copy, Default)]
+struct Tagged<'t> {
+    width: usize,
+    /// What its metadata says it conforms to.
+    claims: &'t str,
+    /// Those the tree has, in their order, unless the root says what it holds.
+    elements: &'t [Element<'t>],
+    /// What the catalog has besides, and the root of the tree.
+    catalog: &'t str,
+    root: &'t str,
+    /// What the first page has besides.
+    page: &'t str,
+    /// What is filed in the parent tree besides the pages.
+    filed: &'t str,
+    /// The objects from [`MORE`] on.
+    more: &'t [&'t str],
+}
+
+/// The number of the object that is the first element, and of the first of
+/// [`Tagged::more`].
+const ELEMENTS: usize = 15;
+const MORE: usize = 40;
+
+/// What the catalog of a tagged document in English has.
+const MARKED: &str = "/MarkInfo << /Marked true >> /Lang (en)";
+
+/// What a document says that is accessible as PDF/A and the first part of PDF/UA
+/// have it, and one that is as the second, which is about PDF 2.0.
+const ACCESSIBLE: &str = "pdfuaid:part=\"1\" pdfaid:part=\"2\" pdfaid:conformance=\"A\"";
+const ACCESSIBLE_2: &str = "pdfuaid:part=\"2\" pdfuaid:rev=\"2024\"";
+
+impl Tagged<'_> {
+    /// The line of the element `at`.
+    fn line(&self, at: usize) -> String {
+        let letter = |at: usize| char::from(b'A' + u8::try_from(at).expect("a letter"));
+        String::from_iter([letter(self.width / 100 - 1), letter(at)])
+    }
+
+    fn packet(&self) -> String {
+        let claims = self.claims;
+        let spaces = [
+            ("pdfuaid", "http://www.aiim.org/pdfua/ns/id/"),
+            ("pdfaid", "http://www.aiim.org/pdfa/ns/id/"),
+            ("dc", "http://purl.org/dc/elements/1.1/"),
+        ];
+        let spaces = spaces.map(|(name, uri)| format!("xmlns:{name}=\"{uri}\""));
+        let spaces = spaces.join(" ");
+        format!(
+            "<?xpacket begin=\"\" id=\"W5M0MpCehiHzreSzNTczkc9d\"?>\n\
+             <x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF \
+             xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description \
+             rdf:about=\"\" {spaces} {claims}><dc:title><rdf:Alt>\
+             <rdf:li xml:lang=\"x-default\">Tagged</rdf:li></rdf:Alt></dc:title>\
+             </rdf:Description></rdf:RDF></x:xmpmeta>\n<?xpacket end=\"w\"?>"
+        )
+    }
+
+    fn file(&self) -> Vec<u8> {
+        // The elements that have a line on each page, in the order of the lines.
+        let mut marked: [Vec<usize>; 3] = Default::default();
+        let mut elements = Vec::new();
+        for (at, (depth, entries, page)) in self.elements.iter().enumerate() {
+            let above = self.elements[..at].iter().rposition(|(d, ..)| d < depth);
+            let parent = above.map_or(3, |above| ELEMENTS + above);
+            let (mut kids, mut on) = (String::new(), String::new());
+            if let Some(page) = page {
+                kids = format!("{} ", marked[*page].len());
+                on = format!("/Pg {} 0 R", 9 + page);
+                marked[*page].push(at);
+            }
+            let after = self.elements.iter().enumerate().skip(at + 1);
+            let after = after.take_while(|(_, (d, ..))| d > depth);
+            for (kid, _) in after.filter(|(_, (d, ..))| *d == depth + 1) {
+                kids.push_str(&format!("{} 0 R ", ELEMENTS + kid));
+            }
+            // One that says itself what it holds is left to.
+            let kids = match entries.contains("/K ") {
+                true => String::new(),
+                false => format!("/K [{kids}]"),
+            };
+            elements.push(format!(
+                "<< /Type /StructElem /P {parent} 0 R {entries} {on} {kids} >>"
+            ));
+        }
+        let refs = |elements: &[usize]| -> String {
+            let refs = elements.iter().map(|at| format!("{} 0 R ", ELEMENTS + at));
+            refs.collect()
+        };
+        let filed = marked.iter().enumerate();
+        let filed = filed.map(|(page, marked)| format!("{page} [{}] ", refs(marked)));
+        let filed = filed.collect::<String>();
+        let tops = self.elements.iter().enumerate();
+        let tops = tops.filter(|(_, (depth, ..))| *depth == 0);
+        let tops: Vec<usize> = tops.map(|(at, _)| at).collect();
+        let root = match self.root.contains("/K ") {
+            true => self.root.to_string(),
+            false => format!("{} /K [{}]", self.root, refs(&tops)),
+        };
+        let stream = |entries: &str, data: &str| {
+            let length = data.len();
+            format!("<< {entries} /Length {length} >>\nstream\n{data}\nendstream")
+        };
+        // A table directory with one entry: all of a program that is looked at.
+        let program = "00010000000100100003000468656164000000000000001C00000036>";
+        let mut objects = vec![
+            format!(
+                "<< /Type /Catalog /Pages 2 0 R /Metadata 4 0 R /StructTreeRoot 3 0 R \
+                 /ViewerPreferences << /DisplayDocTitle true >> {} >>",
+                self.catalog
+            ),
+            "<< /Type /Pages /Kids [9 0 R 10 0 R 11 0 R] /Count 3 >>".to_string(),
+            format!("<< /Type /StructTreeRoot /ParentTree 8 0 R {root} >>"),
+            stream("/Type /Metadata /Subtype /XML", &self.packet()),
+            format!(
+                "<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+Acme /FirstChar 65 \
+                 /LastChar 90 /Widths [{}] /Encoding /WinAnsiEncoding /FontDescriptor 6 0 R >>",
+                "500 ".repeat(26)
+            ),
+            "<< /Type /FontDescriptor /FontName /ABCDEF+Acme /Flags 32 /FontBBox [0 0 1000 1000] \
+             /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 7 0 R >>"
+                .to_string(),
+            stream("/Length1 28 /Filter /ASCIIHexDecode", program),
+            format!("<< /Nums [{filed} {}] >>", self.filed),
+        ];
+        for page in 0..3 {
+            let besides = if page == 0 { self.page } else { "" };
+            objects.push(format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {} 200] /Contents {} 0 R \
+                 /Resources << /Font << /F1 5 0 R >> >> /StructParents {page} /Tabs /S {besides} >>",
+                self.width + page,
+                12 + page
+            ));
+        }
+        for marked in &marked {
+            let lines = marked.iter().enumerate().map(|(mcid, at)| {
+                let (line, up) = (self.line(*at), 180 - 12 * mcid);
+                format!("/P << /MCID {mcid} >> BDC BT /F1 9 Tf 9 {up} Td ({line}) Tj ET EMC\n")
+            });
+            objects.push(stream("", &lines.collect::<String>()));
+        }
+        objects.extend(elements);
+        assert!(objects.len() < MORE, "the elements have no more room");
+        if !self.more.is_empty() {
+            objects.resize(MORE - 1, "null".to_string());
+            objects.extend(self.more.iter().map(ToString::to_string));
+        }
+        file(&objects.iter().map(String::as_str).collect::<Vec<_>>())
+    }
+}
+
+/// The lines each page of `doc` has, by their marks.
+fn lines(doc: &Document) -> Vec<Vec<String>> {
+    let cos = doc.cos();
+    let pages = tinker_pdf_cos::pages::collect(cos);
+    let lines = pages.iter().map(|page| {
+        let page = cos.get(page.reference).expect("a page");
+        let page = page.as_dict().expect("a dictionary");
+        let Some(contents) = page.get_ref(cos.intern(b"Contents")) else {
+            return Vec::new();
+        };
+        let text = cos.stream_decoded(contents).expect("they decode");
+        let text = String::from_utf8(text).expect("they are ASCII");
+        let lines = text
+            .split("EMC")
+            .filter_map(|part| part.split(['(', ')']).nth(1));
+        lines.map(ToString::to_string).collect()
+    });
+    lines.collect()
+}
+
+/// What `doc` says of its structure: each element as the type it stands for,
+/// with what it holds, and each line as itself; nothing where it has none.
+fn shape(doc: &Document) -> String {
+    fn shape(kids: &[StructKid], lines: &[Vec<String>]) -> String {
+        let kids = kids.iter().map(|kid| match kid {
+            StructKid::Element(element) => {
+                let holds = shape(&element.kids, lines);
+                format!("{}({holds})", element.standard_type)
+            }
+            StructKid::Content { page, mcid, .. } => match page {
+                Some(page) => lines[*page as usize][*mcid as usize].clone(),
+                None => "of no page".to_string(),
+            },
+            StructKid::Object(_) => "object".to_string(),
+        });
+        kids.collect::<Vec<_>>().join(" ")
+    }
+    let tree = doc.structure();
+    tree.map_or(String::new(), |tree| shape(&tree.kids, &lines(doc)))
+}
+
+/// What a line of text is, as the structure has it.
+#[derive(Clone, Debug, PartialEq)]
+struct Tag {
+    line: String,
+    /// How wide its page is.
+    width: f64,
+    /// The types of the elements it is in, outermost first, as the role maps
+    /// have them.
+    kinds: Vec<String>,
+    lang: String,
+    /// What the class of its element says stands before it.
+    space: Option<i64>,
+    /// The lines of the cells that are its headers.
+    heads: Vec<String>,
+}
+
+/// Every tagged line of `doc`, in the order of the structure. What the parent
+/// tree files under each is held to be the element it is in.
+fn tags(doc: &Document) -> Vec<Tag> {
+    /// All that is content of the elements among `kids`, each with those it is
+    /// in, outermost first.
+    fn contents<'t>(
+        kids: &'t [StructKid],
+        within: &[&'t StructElement],
+        out: &mut Vec<(Vec<&'t StructElement>, &'t StructKid)>,
+    ) {
+        for kid in kids {
+            match kid {
+                StructKid::Element(element) => {
+                    contents(&element.kids, &[within, &[element]].concat(), out);
+                }
+                content => out.push((within.to_vec(), content)),
+            }
+        }
+    }
+
+    let cos = doc.cos();
+    let entry = |dict: &Dict, key: &str| cos.resolve_key(dict, cos.intern(key.as_bytes()));
+    let catalog = cos.catalog().expect("a catalog");
+    let root = entry(&catalog, "StructTreeRoot");
+    let root = root.as_dict().expect("a tree");
+    let classes = entry(root, "ClassMap");
+    let parents = root.get(cos.intern(b"ParentTree")).expect("a parent tree");
+    let parents = trees::number_tree_of(cos, parents);
+    let filed = |r: ObjRef, key: &str| {
+        let holder = cos.get(r).expect("an object");
+        let number = entry(holder.as_dict().expect("a dictionary"), key);
+        let filed = parents
+            .iter()
+            .find(|(filed, _)| Some(*filed) == number.as_int());
+        filed.expect("something is filed").1.clone()
+    };
+    let lang = entry(&catalog, "Lang");
+    let lang = lang
+        .as_string()
+        .map_or("", |lang| std::str::from_utf8(&lang.bytes).expect("ASCII"));
+
+    let tree = doc.structure().expect("a tree");
+    assert!(tree.warnings.is_empty(), "{:?}", tree.warnings);
+    let (pages, lines) = (tinker_pdf_cos::pages::collect(cos), lines(doc));
+    let line = |kid: &StructKid| match kid {
+        StructKid::Content { page, mcid, .. } => {
+            let page = page.expect("its page") as usize;
+            (page, *mcid as usize, lines[page][*mcid as usize].clone())
+        }
+        _ => panic!("no line"),
+    };
+    let mut out = Vec::new();
+    let mut all = Vec::new();
+    contents(&tree.kids, &[], &mut all);
+    for (within, content) in all {
+        let element = within.last().expect("an element");
+        let at = element.reference.map(Object::Ref).expect("one of its own");
+        if let StructKid::Object(r) = content {
+            assert_eq!(filed(*r, "StructParent"), at, "{}", element.raw_type);
+            continue;
+        }
+        let (page, mark, line_of_it) = line(content);
+        let filed = cos.resolve(&filed(pages[page].reference, "StructParents"));
+        let filed = filed.as_array().and_then(|filed| filed.get(mark));
+        assert_eq!(filed, Some(&at), "{line_of_it}");
+        let object = cos.resolve(&at);
+        let class = entry(object.as_dict().expect("an element"), "C").as_name();
+        let space = class.and_then(|class| {
+            let class = classes.as_dict().and_then(|classes| classes.get(class));
+            let class = cos.resolve(class.expect("the class is there"));
+            entry(class.as_dict().expect("attributes"), "SpaceBefore").as_int()
+        });
+        let heads = element.table.iter().flat_map(|table| &table.headers);
+        let heads = heads.map(|id| {
+            let head = tree.element_by_id(id).expect("its header");
+            line(head.kids.first().expect("a header has a line")).2
+        });
+        let said = within
+            .iter()
+            .rev()
+            .find_map(|element| element.lang.as_deref());
+        out.push(Tag {
+            line: line_of_it,
+            width: pages[page].media_box.width(),
+            kinds: within
+                .iter()
+                .map(|element| element.standard_type.clone())
+                .collect(),
+            // The letters of a language have no case.
+            lang: said.unwrap_or(lang).to_lowercase(),
+            space,
+            heads: heads.collect(),
+        });
+    }
+    out
+}
+
+/// Seven documents that have the same names for different types, classes and
+/// identifiers, each of which PDF/UA finds nothing wrong with: one with numbered
+/// headings and one that numbers its own otherwise, one whose headings say no
+/// level, one in another language that is no one `Document`, one that is a
+/// heading and what it is the heading of, and two with types in a namespace,
+/// which says different things of them, whose headings are of either sort.
+fn seven_tagged() -> [Vec<u8>; 7] {
+    let table = "/ID (cell) /A << /O /Table /Scope /Column >> /S /TH";
+    let cell = "/A << /O /Table /Headers [(cell)] >> /S /TD";
+    let first = Tagged {
+        width: 100,
+        claims: ACCESSIBLE,
+        catalog: MARKED,
+        root: "/RoleMap << /Body /P /Titled /H1 /Under /H2 >> \
+               /ClassMap << /wide << /O /Layout /SpaceBefore 1 >> >> \
+               /IDTree << /Names [(cell) 22 0 R] >> /ParentTreeNextKey 3",
+        elements: &[
+            (0, "/S /Document", None),
+            (1, "/S /Titled", Some(0)),
+            (1, "/S /Body /C /wide", Some(0)),
+            (1, "/S /Sect", None),
+            (2, "/S /Under", Some(1)),
+            (2, "/S /Table", None),
+            (3, "/S /TR", None),
+            (4, table, Some(1)),
+            (4, cell, Some(1)),
+            (1, "/S /Sect", None),
+            (2, "/S /H3", Some(2)),
+            (2, "/S /Body /C /wide", Some(2)),
+        ],
+        ..Tagged::default()
+    };
+    let second = Tagged {
+        width: 200,
+        claims: ACCESSIBLE,
+        catalog: MARKED,
+        root: "/RoleMap << /Body /H1 /Titled /Plain /Plain /P /Sect /Sect >> \
+               /ClassMap 40 0 R /IDTree << /Names [(cell) 20 0 R (note) 21 0 R] >>",
+        elements: &[
+            (0, "/S /Document", None),
+            (1, "/S /Body", Some(0)),
+            (1, "/S /Titled /C /wide", Some(0)),
+            (1, "/S /Table", None),
+            (2, "/S /TR", None),
+            (3, table, Some(1)),
+            (1, "/S /Note /ID (note)", Some(1)),
+            (1, "/S /H2 /C 41 0 R", Some(1)),
+            (1, "/S /Titled /C [/wide 0]", Some(2)),
+            (1, "/S /Body", Some(2)),
+        ],
+        more: &[
+            "<< /wide 42 0 R >>",
+            "/wide",
+            "<< /O /Layout /SpaceBefore 2 >>",
+        ],
+        ..Tagged::default()
+    };
+    let third = Tagged {
+        width: 300,
+        claims: ACCESSIBLE,
+        catalog: MARKED,
+        root: "/RoleMap << /Body /H /Titled /Under /Under /Part >>",
+        elements: &[
+            (0, "/S /Document", None),
+            (1, "/S /Body", Some(0)),
+            (1, "/S /P", Some(0)),
+            (1, "/S /Titled", None),
+            (2, "/S /H", Some(1)),
+            (2, "/S /Sect", None),
+            (3, "/S /Body", Some(1)),
+            (3, "/S /P", Some(1)),
+            (1, "/S /Titled", None),
+            (2, "/S /H", Some(2)),
+        ],
+        ..Tagged::default()
+    };
+    let fourth = Tagged {
+        width: 400,
+        claims: ACCESSIBLE,
+        catalog: "/MarkInfo 40 0 R /Lang (fr)",
+        root: "/RoleMap << /Under /Link >>",
+        elements: &[
+            (0, "/S /H1", Some(0)),
+            (0, "/S /P /Lang (de)", Some(0)),
+            (0, "/S /Under /K [2 << /Type /OBJR /Obj 41 0 R >>]", Some(0)),
+            (0, "/S /Sect", None),
+            (1, "/S /H2", Some(1)),
+            (1, "/S /P", Some(2)),
+        ],
+        page: "/Annots [41 0 R]",
+        filed: "9 17 0 R",
+        more: &[
+            "<< /Marked true >>",
+            "<< /Type /Annot /Subtype /Link /Rect [9 9 99 99] /Contents (On) /StructParent 9 \
+             /F 4 /Dest [11 0 R /Fit] >>",
+        ],
+    };
+    let fifth = Tagged {
+        width: 500,
+        claims: ACCESSIBLE,
+        catalog: "/MarkInfo << /Marked true >> /Lang (EN)",
+        elements: &[
+            (0, "/S /H", Some(0)),
+            (0, "/S /P", Some(0)),
+            (0, "/S /Sect", None),
+            (1, "/S /H", Some(1)),
+            (1, "/S /P", Some(2)),
+        ],
+        ..Tagged::default()
+    };
+    let [sixth, seventh] = in_namespaces(ACCESSIBLE);
+    [first, second, third, fourth, fifth, sixth, seventh].map(|tagged| tagged.file())
+}
+
+/// The last two of [`seven_tagged`], which conform to what `claims` says.
+fn in_namespaces(claims: &str) -> [Tagged<'_>; 2] {
+    let root = "/Namespaces [40 0 R 41 0 R] /RoleMap << /Word /Sect >> \
+                /ClassMap << /wide << /O /Layout /SpaceBefore 6 >> >>";
+    let sixth = Tagged {
+        width: 600,
+        claims,
+        catalog: MARKED,
+        root,
+        elements: &[
+            (0, "/S /Document /NS 40 0 R", None),
+            (1, "/S /Titled /NS 41 0 R", Some(0)),
+            (1, "/S /Word /NS 41 0 R", Some(0)),
+            (1, "/S /Word", None),
+            (2, "/S /H2 /NS 40 0 R", Some(1)),
+            (2, "/S /Word /NS 41 0 R /C /wide", Some(1)),
+            (1, "/S /Word", None),
+            (2, "/S /H2 /NS 40 0 R", Some(2)),
+            (2, "/S /P /NS 40 0 R", Some(2)),
+        ],
+        more: &[
+            "<< /Type /Namespace /NS (http://iso.org/pdf2/ssn) >>",
+            "<< /Type /Namespace /NS (urn:own) \
+             /RoleMapNS << /Word [/P 40 0 R] /Titled [/H1 40 0 R] >> >>",
+        ],
+        ..Tagged::default()
+    };
+    let seventh = Tagged {
+        width: 700,
+        root: "/Namespaces [40 0 R 41 0 R] /RoleMap << /Word /P >>",
+        elements: &[
+            (0, "/S /Document /NS 40 0 R", None),
+            (1, "/S /H /NS 40 0 R", Some(0)),
+            (1, "/S /Titled /NS 41 0 R", Some(0)),
+            (1, "/S /Word /NS 41 0 R", None),
+            (2, "/S /H /NS 40 0 R", Some(1)),
+            (2, "/S /Titled /NS 41 0 R", Some(1)),
+            (1, "/S /Word", Some(2)),
+        ],
+        more: &[
+            "<< /Type /Namespace /NS (http://iso.org/pdf2/ssn) >>",
+            "<< /Type /Namespace /NS (urn:own) \
+             /RoleMapNS << /Word [/Sect 40 0 R] /Titled [/P 40 0 R] >> >>",
+        ],
+        ..sixth
+    };
+    [sixth, seventh]
+}
+
+/// The level each heading that says none is of, by its line, where a document
+/// it is put with has headings that say theirs.
+const LEVELS: [(&str, &str); 8] = [
+    ("CB", "H1"),
+    ("CE", "H2"),
+    ("CG", "H3"),
+    ("CJ", "H2"),
+    ("EA", "H1"),
+    ("ED", "H2"),
+    ("GB", "H1"),
+    ("GE", "H2"),
+];
+
+/// Holds what `doc` has of `sources` to what they say themselves, whether their
+/// headings are numbered there or `are_plain`: each has its lines in the order
+/// they were in, with nothing of another among them but in the one others are
+/// in the middle of.
+fn same_tags(doc: &Document, sources: &[&Document], are_plain: bool, what: &str) {
+    let mut found = tags(doc);
+    for source in sources {
+        let expected = tags(source).into_iter().map(|mut tag| {
+            let level = LEVELS.iter().find(|(line, _)| *line == tag.line);
+            if let (Some((_, level)), false) = (level, are_plain) {
+                *tag.kinds.last_mut().expect("a type") = level.to_string();
+            }
+            tag
+        });
+        let expected: Vec<Tag> = expected.collect();
+        let is_theirs = |tag: &Tag| expected.iter().any(|theirs| theirs.line == tag.line);
+        let (mut theirs, others): (Vec<Tag>, Vec<Tag>) = found.into_iter().partition(is_theirs);
+        assert_eq!(theirs.len(), expected.len(), "{what}");
+        for (tag, expected) in theirs.iter_mut().zip(&expected) {
+            // It may be in a `Document` more than it was.
+            let kinds = tag.kinds.len() - expected.kinds.len();
+            let more: Vec<String> = tag.kinds.drain(..kinds).collect();
+            assert!(
+                more.iter().all(|kind| kind == "Document"),
+                "{what}: {more:?}"
+            );
+        }
+        assert_eq!(theirs, expected, "{what}");
+        found = others;
+    }
+    assert_eq!(found, [], "{what}");
+}
+
+/// **What PDF/UA finds nothing wrong with in two documents, it finds nothing
+/// wrong with in the one they are merged into**, wherever the pages went, though
+/// they have the same names for different types, classes and identifiers, and
+/// headings of different sorts; nor what PDF/A asks of what is tagged. Each line
+/// of text is of what it was, in the language it was in.
+#[test]
+fn a_merged_tagged_document_passes_what_each_source_passed() {
+    let bytes = seven_tagged();
+    let docs: Vec<Document> = bytes.iter().map(|bytes| opened(bytes)).collect();
+    let passes = |doc: &Document, what: &str| {
+        let verdict = doc.validate_pdfua();
+        assert_eq!(verdict.part, Some(PdfUaPart::One), "{what}");
+        assert!(
+            verdict.findings.is_empty(),
+            "{what}: {:#?}",
+            verdict.findings
+        );
+        let verdict = doc.validate_pdfa_with(PdfACoverage::STRUCTURE);
+        let claim = verdict.flavour.map(|flavour| flavour.to_string());
+        assert_eq!(claim.as_deref(), Some("PDF/A-2A"), "{what}");
+        assert!(
+            verdict.findings.is_empty(),
+            "{what}: {:#?}",
+            verdict.findings
+        );
+    };
+    for (at, doc) in docs.iter().enumerate() {
+        passes(doc, &format!("{at} itself"));
+    }
+    let is_plain = |at: usize| [2, 4, 6].contains(&at);
+    for (one, first) in bytes.iter().enumerate() {
+        for (two, source) in docs.iter().enumerate() {
+            for at in 0..=3 {
+                let what = format!("{two} at {at} of {one}");
+                let (_, saved) = merged(&what, first, &[(source, "two", at)], Renaming::Numbered);
+                for (mode, doc) in saved {
+                    let what = format!("{what}, {mode:?}");
+                    passes(&doc, &what);
+                    if one != two {
+                        let are_plain = is_plain(one) && is_plain(two);
+                        same_tags(&doc, &[&docs[one], source], are_plain, &what);
+                    }
+                }
+            }
+        }
+    }
+
+    // All of them in one, one after another and each inside the one before.
+    let all: Vec<&Document> = docs.iter().collect();
+    for step in [3, 1] {
+        let sources = (1..).zip(&docs[1..]);
+        let sources = sources.map(|(nth, doc)| (doc, "one", nth * step));
+        let sources: Vec<(&Document, &str, u32)> = sources.collect();
+        let what = format!("all, every {step} pages");
+        let (_, saved) = merged(&what, &bytes[0], &sources, Renaming::Named);
+        for (mode, doc) in saved {
+            let what = format!("{what}, {mode:?}");
+            passes(&doc, &what);
+            same_tags(&doc, &all, false, &what);
+        }
+    }
+}
+
+/// `sources` put into the document `first` holds as [`merged`] has it, one
+/// result of the two saves, which say the same of their structure.
+fn tagged(
+    label: &str,
+    first: &[u8],
+    sources: &[(&Document, &str, u32)],
+) -> ((Vec<String>, Vec<String>), Document) {
+    let (merged, mut docs) = merged(label, first, sources, Renaming::Numbered);
+    let (_, doc) = docs.pop().expect("a rewrite");
+    let (_, updated) = docs.pop().expect("an update");
+    assert_eq!(shape(&doc), shape(&updated), "{label}");
+    (told(&merged), doc)
+}
+
+/// The dictionary at `path` of `doc`, each value as the name, the number or the
+/// kind of thing it is.
+fn entries(doc: &Document, path: &str) -> Vec<(String, String)> {
+    let editor = doc.editor();
+    let dict = editor.object_at(path).expect("it is there");
+    let name = |name: Name| {
+        let bytes = editor.name_bytes(name).expect("a name");
+        String::from_utf8_lossy(&bytes).into_owned()
+    };
+    let dict = dict.as_dict().expect("a dictionary").iter();
+    let said = |value: &Object| match &*editor.resolve(value) {
+        Object::Name(value) => name(*value),
+        Object::Dict(dict) => format!("{} entries", dict.len()),
+        value => format!("{value:?}"),
+    };
+    let entries = dict.map(|(key, value)| (name(*key), said(value)));
+    entries.collect()
+}
+
+/// **A type, a class and an identifier are renamed where the document has them
+/// for something else**, under either way of naming, and a source that agrees
+/// with one before it shares what that was given; an identifier is one
+/// element's, whoever agrees. What no element says comes under its own name or
+/// not at all.
+#[test]
+fn types_classes_and_identifiers_are_renamed_where_they_are_taken() {
+    let bytes = seven_tagged();
+    let [first, second] = [0, 1].map(|at| opened(&bytes[at]));
+    for (renaming, new) in [
+        (Renaming::Numbered, ["_2"; 2]),
+        (Renaming::Named, ["one_", "one_"]),
+    ] {
+        let called = |name: &str| match renaming {
+            Renaming::Numbered => format!("{name}{}", new[0]),
+            _ => format!("{}{name}", new[0]),
+        };
+        let sources = [(&second, "one"), (&second, "two"), (&first, "three")];
+        let (merged, docs) = joined("types", &bytes[0], &sources, renaming);
+        let again = match renaming {
+            Renaming::Numbered => ["cell_3", "note_2", "cell_4"],
+            _ => ["two_cell", "two_note", "three_cell"],
+        };
+        let said = |of: &str, name: &str, new: &str| format!("{of} {name:?} is {new:?}");
+        let one = [
+            said("structure type", "Body", &called("Body")),
+            said("structure type", "Titled", &called("Titled")),
+            said("attribute class", "wide", &called("wide")),
+        ];
+        let two = [
+            said("structure element", "cell", again[0]),
+            said("structure element", "note", again[1]),
+        ];
+        let expected = [
+            &one[..],
+            &[said("structure element", "cell", &called("cell"))],
+            &one[..],
+            &two[..],
+            &[said("structure element", "cell", again[2])],
+        ];
+        assert_eq!(told(&merged), (expected.concat(), Vec::new()));
+        for (mode, doc) in docs {
+            let entry = |key: &str, value: &str| (key.to_string(), value.to_string());
+            // What the second maps its `Titled` to is of no element, and so
+            // comes under its own name, which nothing had.
+            let mut roles = entries(&doc, "/Root/StructTreeRoot/RoleMap");
+            roles.sort();
+            let mut expected = [
+                entry("Body", "P"),
+                entry("Titled", "H1"),
+                entry("Under", "H2"),
+                entry(&called("Body"), "H1"),
+                entry(&called("Titled"), "Plain"),
+                entry("Plain", "P"),
+            ];
+            expected.sort();
+            assert_eq!(roles, expected, "{mode:?}");
+            let classes = entries(&doc, "/Root/StructTreeRoot/ClassMap");
+            let expected = [
+                entry("wide", "2 entries"),
+                entry(&called("wide"), "2 entries"),
+            ];
+            assert_eq!(classes, expected, "{mode:?}");
+            let ids = doc.editor().entry_at("/Root/StructTreeRoot/IDTree");
+            let ids = trees::name_tree_of(doc.cos(), &ids.expect("a tree of identifiers"));
+            let ids = ids.iter().map(|(id, element)| {
+                let element = doc.cos().resolve(element);
+                let said = element
+                    .as_dict()
+                    .and_then(|dict| dict.get(doc.cos().intern(b"ID")));
+                let said = said.and_then(Object::as_string).map(|id| &id.bytes);
+                assert_eq!(said, Some(id), "{mode:?}: what it leads to says it");
+                String::from_utf8_lossy(id).into_owned()
+            });
+            let ids: Vec<String> = ids.collect();
+            let mut expected = vec!["cell", "note"];
+            let called = called("cell");
+            expected.extend([&called[..], again[0], again[1], again[2]]);
+            expected.sort_unstable();
+            assert_eq!(ids, expected, "{mode:?}");
+        }
+    }
+}
+
+/// A standard type is what the standard has it for, and one that an element of a
+/// namespace says is that namespace's: neither can be called something else, and
+/// so where a document's role map has another meaning for one that another
+/// document says, it is its own elements that are.
+#[test]
+fn a_type_that_can_be_called_nothing_else_is_freed_for_what_says_it() {
+    let own = Tagged {
+        width: 100,
+        catalog: MARKED,
+        root: "/RoleMap << /Document /Part /H1 /P /Own /H1 /Word /Sect >>",
+        elements: &[
+            (0, "/S /Document", None),
+            (1, "/S /H1", Some(0)),
+            (1, "/S /Own", Some(0)),
+            (1, "/S /Word", None),
+            (2, "/S /P", Some(1)),
+        ],
+        ..Tagged::default()
+    };
+    let standard = Tagged {
+        width: 200,
+        root: "/RoleMap << /Word /P >>",
+        elements: &[
+            (0, "/S /Document", None),
+            (1, "/S /H1", Some(0)),
+            (1, "/S /Word /NS 40 0 R", Some(1)),
+        ],
+        more: &["<< /Type /Namespace /NS (urn:own) >>"],
+        ..own
+    };
+    let (own, standard) = (own.file(), standard.file());
+    let own_is = "Part(P(AB) P(AC) Sect(P(AE)))";
+    let standard_is = "Document(H1(BB) P(BC))";
+    assert_eq!(shape(&opened(&own)), own_is);
+    assert_eq!(shape(&opened(&standard)), standard_is);
+
+    let renamed = ["Document", "H1", "Word"].map(|kind| {
+        let new = format!("{kind}_2");
+        format!("structure type {kind:?} is {new:?}")
+    });
+    let one = [(&opened(&standard), "", 3)];
+    let (merged, _) = merged("into its own", &own, &one, Renaming::Numbered);
+    assert!(merged.renamed.iter().all(|renamed| renamed.document == 0));
+    let ((mut said, warnings), doc) = tagged("into its own", &own, &one);
+    said.sort();
+    assert_eq!((&said[..], &warnings[..]), (&renamed[..], &[][..]));
+    assert_eq!(shape(&doc), format!("{own_is} {standard_is}"));
+    let roles = entries(&doc, "/Root/StructTreeRoot/RoleMap");
+    let own_maps = |key: &str, role: &str| (key.to_string(), role.to_string());
+    let expected = [
+        own_maps("Own", "H1_2"),
+        own_maps("Word", "P"),
+        own_maps("Document_2", "Part"),
+        own_maps("H1_2", "P"),
+        own_maps("Word_2", "Sect"),
+    ];
+    assert_eq!(roles, expected);
+
+    let one = [(&opened(&own), "", 3)];
+    let ((mut said, warnings), doc) = tagged("its own into", &standard, &one);
+    said.sort();
+    assert_eq!((&said[..], &warnings[..]), (&renamed[..], &[][..]));
+    assert_eq!(shape(&doc), format!("{standard_is} {own_is}"));
+
+    // A `Document` that the merge makes is one, whatever the document's are: the
+    // source has the heading of what holds it.
+    let headed = Tagged {
+        width: 300,
+        root: "",
+        elements: &[(0, "/S /H", Some(0)), (0, "/S /P", Some(1))],
+        more: &[],
+        ..Tagged::default()
+    };
+    let (told, doc) = tagged("made", &own, &[(&opened(&headed.file()), "", 3)]);
+    assert_eq!(told.0, ["structure type \"Document\" is \"Document_2\""]);
+    assert_eq!(shape(&doc), format!("{own_is} Document(H(CA) P(CB))"));
+}
+
+/// Two sources that have the same type, one of them for one that a namespace
+/// calls so: that is what it stays, and the later has another name for it.
+#[test]
+fn a_type_of_a_namespace_stays_what_it_is() {
+    let of = |width, root, elements| Tagged {
+        width,
+        catalog: MARKED,
+        root,
+        elements,
+        more: &["<< /Type /Namespace /NS (urn:own) >>"],
+        ..Tagged::default()
+    };
+    let plain = of(100, "", &[(0, "/S /P", Some(0))]).file();
+    let spaced = of(
+        200,
+        "/RoleMap << /Word /P >>",
+        &[(0, "/S /Word /NS 40 0 R", Some(0))],
+    );
+    let other = of(
+        300,
+        "/RoleMap << /Word /Sect >>",
+        &[(0, "/S /Word", Some(0))],
+    );
+    let [spaced, other] = [spaced, other].map(|tagged| opened(&tagged.file()));
+    let sources = [(&spaced, "", 3), (&other, "", 6)];
+    let ((said, _), doc) = tagged("a namespace's first", &plain, &sources);
+    assert_eq!(said, ["structure type \"Word\" is \"Word_2\""]);
+    assert_eq!(shape(&doc), "P(AA) P(BA) Sect(CA)");
+}
+
+/// Everything of a source is filed under a number that nothing of the document
+/// is, nor says it is, wherever its numbers end, and an object that says one
+/// that its own document files nothing under says none.
+#[test]
+fn what_is_filed_is_under_a_number_of_its_own() {
+    let square = "/Type /Annot /Subtype /Square /Rect [9 9 99 99] /F 4";
+    let first = Tagged {
+        width: 100,
+        catalog: MARKED,
+        root: "/ParentTreeNextKey 2147483645",
+        elements: &[(0, "/S /P", Some(0)), (0, "/S /P", Some(2))],
+        page: "/Annots [40 0 R]",
+        more: &[&format!("<< {square} /StructParent 3 >>")],
+        ..Tagged::default()
+    };
+    let link = "/S /Link /K [0 << /Type /OBJR /Obj 40 0 R >>]";
+    let second = Tagged {
+        width: 200,
+        root: "",
+        elements: &[(0, link, Some(0)), (0, "/S /P", Some(1))],
+        page: "/Annots [40 0 R 41 0 R]",
+        filed: "9 15 0 R",
+        more: &[
+            "<< /Type /Annot /Subtype /Link /Rect [9 9 99 99] /StructParent 9 /Dest [0 /Fit] >>",
+            &format!("<< {square} /StructParent 8 >>"),
+        ],
+        ..first
+    };
+    let first = first.file();
+    let second = opened(&second.file());
+    let (told, doc) = tagged("numbers", &first, &[(&second, "", 3)]);
+    assert_eq!(told, (Vec::new(), Vec::new()));
+    same_tags(&doc, &[&opened(&first), &second], true, "numbers");
+    // The numbers of its parent tree, and the one it says is next.
+    let numbers = |doc: &Document| {
+        let editor = doc.editor();
+        let at = |path: &str| editor.entry_at(&format!("/Root/StructTreeRoot/{path}"));
+        let filed = trees::number_tree_of(doc.cos(), &at("ParentTree").expect("a parent tree"));
+        let next = at("ParentTreeNextKey").ok().and_then(|next| next.as_int());
+        let filed = filed.iter().map(|(number, _)| *number);
+        (filed.collect::<Vec<_>>(), next)
+    };
+    let expected = [0, 1, 2, 4, 5, 2_147_483_645, 2_147_483_646];
+    assert_eq!(numbers(&doc), (expected.to_vec(), Some(2_147_483_647)));
+    let editor = doc.editor();
+    let says = |path: &str| editor.object_at(&format!("/Root/Pages/Kids/{path}")).ok();
+    assert_eq!(says("0/Annots/0/StructParent"), Some(Object::Int(3)));
+    assert_eq!(says("3/Annots/1/StructParent"), None);
+
+    // What a document with no tree says is as much its own.
+    let untagged = file(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 50 50] /StructParents 7 >>",
+    ]);
+    let (_, doc) = tagged("numbers of nothing", &untagged, &[(&second, "", 1)]);
+    assert_eq!(numbers(&doc), (vec![8, 9, 10, 11], Some(12)));
+    same_tags(&doc, &[&second], true, "numbers of nothing");
+}
+
+/// Whether a document is tagged, and in what language it is, it says for its own
+/// pages: what another says of its is said on its elements, where it can be, and
+/// told of where it cannot. A document with no pages says what the first with
+/// some does.
+#[test]
+fn a_document_says_of_its_tags_what_its_own_pages_are() {
+    let with = |width, catalog| {
+        let elements = &[(0, "/S /P", Some(0)), (0, "/S /P /Lang (de)", Some(1))];
+        let of = Tagged {
+            width,
+            catalog,
+            elements,
+            ..Tagged::default()
+        };
+        of.file()
+    };
+    let bare = |catalog: &str| {
+        let catalog = format!("<< /Type /Catalog /Pages 2 0 R {catalog} >>");
+        file(&[&catalog, "<< /Type /Pages /Kids [] /Count 0 >>"])
+    };
+    let untagged = |catalog: &str| {
+        let catalog = format!("<< /Type /Catalog /Pages 2 0 R {catalog} >>");
+        file(&[
+            &catalog,
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 50 50] /Resources << >> >>",
+        ])
+    };
+    let tagged_here = "1: the document it is in says that it is tagged, and it does not";
+    let tagged_there = "1: it says that it is tagged, and the document it is in does not";
+    let no_language = "1: /Lang is not the same in both, and was left out";
+    let english = with(100, MARKED);
+    let french = "/MarkInfo << /Marked true /Suspects true /UserProperties true >> /Lang (fr)";
+    let every = [
+        ("Marked", true),
+        ("Suspects", true),
+        ("UserProperties", true),
+    ];
+    // The document, what is put in, what the joined document says of its tags
+    // and its language, what each line of the source is in, and what is told.
+    type Case<'c> = (
+        &'c str,
+        Vec<u8>,
+        Vec<u8>,
+        &'c [(&'c str, bool)],
+        Option<&'c str>,
+        &'c [&'c str],
+        &'c [&'c str],
+    );
+    let cases: [Case<'_>; 10] = [
+        (
+            "alike",
+            english.clone(),
+            with(200, MARKED),
+            &every[..1],
+            Some("en"),
+            &["en", "de"],
+            &[],
+        ),
+        (
+            "another",
+            english.clone(),
+            with(200, french),
+            &every,
+            Some("en"),
+            &["fr", "de"],
+            &[],
+        ),
+        (
+            "not marked",
+            english.clone(),
+            with(200, "/Lang (EN)"),
+            &every[..1],
+            Some("en"),
+            &["en", "de"],
+            &[tagged_here],
+        ),
+        (
+            "says no language",
+            english.clone(),
+            with(200, "/MarkInfo << /Marked true >>"),
+            &every[..1],
+            Some("en"),
+            &["en", "de"],
+            &[],
+        ),
+        (
+            "into one that says nothing",
+            with(100, ""),
+            with(200, french),
+            &every[1..],
+            None,
+            &["fr", "de"],
+            &[tagged_there],
+        ),
+        (
+            "untagged",
+            english.clone(),
+            untagged(""),
+            &every[..1],
+            Some("en"),
+            &[],
+            &[tagged_here],
+        ),
+        (
+            "untagged, in another",
+            english,
+            untagged("/Lang (fr)"),
+            &every[..1],
+            Some("en"),
+            &[],
+            &[tagged_here, no_language],
+        ),
+        (
+            "into one that is not tagged",
+            untagged("/Lang (en)"),
+            with(200, MARKED),
+            &[],
+            Some("en"),
+            &["en", "de"],
+            &[tagged_there],
+        ),
+        (
+            "into none",
+            bare("/Lang (en)"),
+            with(200, french),
+            &every,
+            Some("fr"),
+            &["fr", "de"],
+            &[],
+        ),
+        (
+            "into none, with none",
+            bare(MARKED),
+            with(200, "/MarkInfo << /Marked false >>"),
+            &[("Marked", false)],
+            Some("en"),
+            &["en", "de"],
+            &[],
+        ),
+    ];
+    for (label, first, second, marks, lang, langs, warnings) in cases {
+        let at = opened(&first).page_count();
+        let ((_, told), doc) = tagged(label, &first, &[(&opened(&second), "", at)]);
+        assert_eq!(told, warnings, "{label}");
+        let marks: Vec<(String, String)> = marks
+            .iter()
+            .map(|(mark, says)| (mark.to_string(), format!("{:?}", Object::Bool(*says))))
+            .collect();
+        let editor = doc.editor();
+        let said = match editor.object_at("/Root/MarkInfo") {
+            Ok(_) => entries(&doc, "/Root/MarkInfo"),
+            Err(_) => Vec::new(),
+        };
+        assert_eq!(said, marks, "{label}");
+        let said = editor.object_at("/Root/Lang").ok();
+        let said = said.as_ref().and_then(Object::as_string);
+        assert_eq!(
+            said.map(|lang| &lang.bytes[..]),
+            lang.map(str::as_bytes),
+            "{label}"
+        );
+        let tags = match shape(&doc).is_empty() {
+            true => Vec::new(),
+            false => tags(&doc),
+        };
+        let theirs = tags.into_iter().filter(|tag| tag.line.starts_with('B'));
+        let said: Vec<String> = theirs.map(|tag| tag.lang).collect();
+        assert_eq!(said, langs, "{label}");
+    }
+}
+
+/// **A source's elements go where its pages do**: before what is all of later
+/// pages, into a `Document` that is of pages on both sides of them, and past
+/// what would come after a heading more than one level above it.
+#[test]
+fn a_source_s_elements_go_where_its_pages_do() {
+    fn of(width: usize, elements: &[Element<'_>]) -> Vec<u8> {
+        let of = Tagged {
+            width,
+            catalog: MARKED,
+            elements,
+            ..Tagged::default()
+        };
+        of.file()
+    }
+    let section = of(200, &[(0, "/S /Sect", None), (1, "/S /P", Some(0))]);
+    let is = "Sect(P(BB))";
+    let flat = of(
+        100,
+        &[
+            (0, "/S /P", Some(0)),
+            (0, "/S /P", Some(1)),
+            (0, "/S /P", Some(2)),
+        ],
+    );
+    let nested = of(
+        100,
+        &[
+            (0, "/S /Document", None),
+            (1, "/S /Document", None),
+            (2, "/S /P", Some(0)),
+            (1, "/S /Document", None),
+            (2, "/S /P", Some(1)),
+            (2, "/S /P", Some(2)),
+        ],
+    );
+    let spanning = of(
+        100,
+        &[
+            (0, "/S /Div", None),
+            (0, "/S /Sect", None),
+            (1, "/S /P", Some(0)),
+            (1, "/S /P", Some(1)),
+            (0, "/S /P", Some(2)),
+        ],
+    );
+    let headed = |last| of(200, &[(0, "/S /H1", Some(0)), (0, last, Some(1))]);
+    let sections = of(
+        100,
+        &[
+            (0, "/S /Document", None),
+            (1, "/S /H1", Some(0)),
+            (1, "/S /H2", Some(0)),
+            (1, "/S /P", Some(1)),
+            (1, "/S /Sect", None),
+            (2, "/S /H3", Some(1)),
+            (2, "/S /H4", Some(2)),
+            (1, "/S /P", Some(2)),
+            (1, "/S /H2", Some(2)),
+        ],
+    );
+    let [level_one, level_two] = ["/S /H1", "/S /H2"].map(headed);
+    let before = "H1(AB) H2(AC)";
+    let (after, last) = ("P(AD) Sect(H3(AF) H4(AG))", "P(AH) H2(AI)");
+    let cases = [
+        (&flat, &section, 0, format!("{is} P(AA) P(AB) P(AC)")),
+        (&flat, &section, 1, format!("P(AA) {is} P(AB) P(AC)")),
+        (&flat, &section, 3, format!("P(AA) P(AB) P(AC) {is}")),
+        (
+            &nested,
+            &section,
+            1,
+            format!("Document(Document(P(AC)) {is} Document(P(AE) P(AF)))"),
+        ),
+        (
+            &nested,
+            &section,
+            2,
+            format!("Document(Document(P(AC)) Document(P(AE) {is} P(AF)))"),
+        ),
+        (
+            &nested,
+            &section,
+            3,
+            format!("Document(Document(P(AC)) Document(P(AE) P(AF))) {is}"),
+        ),
+        // What is of pages on both sides and no `Document` is not come between,
+        // and what is of none is passed by.
+        (
+            &spanning,
+            &section,
+            1,
+            format!("Div() Sect(P(AC) P(AD)) {is} P(AE)"),
+        ),
+        // Nothing goes down more than a level: after `H1`, what is under the `H2`
+        // before is not come before.
+        (
+            &sections,
+            &level_two,
+            1,
+            format!("Document({before} H1(BA) H2(BB) {after} {last})"),
+        ),
+        (
+            &sections,
+            &level_one,
+            1,
+            format!("Document({before} {after} H1(BA) H1(BB) {last})"),
+        ),
+        (
+            &sections,
+            &section,
+            1,
+            format!("Document({before} {is} {after} {last})"),
+        ),
+    ];
+    for (nth, (first, source, at, expected)) in cases.iter().enumerate() {
+        let what = format!("place {nth}");
+        let source = opened(source);
+        let (told, doc) = tagged(&what, first, &[(&source, "", *at)]);
+        assert_eq!(told, (Vec::new(), Vec::new()), "{what}");
+        assert_eq!(&shape(&doc), expected, "{what}");
+        same_tags(&doc, &[&opened(first), &source], false, &what);
+    }
+
+    // One source in another, and one after both.
+    let sources = [&nested, &section, &flat].map(|bytes| opened(bytes));
+    let [nested, section, flat] = &sources;
+    let one = of(400, &[(0, "/S /P", Some(0)), (0, "/S /P", Some(2))]);
+    let sources = [(nested, "", 1), (section, "", 3), (flat, "", 9)];
+    let (_, doc) = tagged("one in another", &one, &sources);
+    let nested = format!("Document(Document(P(AC)) Document(P(AE) {is} P(AF)))");
+    assert_eq!(
+        shape(&doc),
+        format!("P(DA) {nested} P(DB) P(AA) P(AB) P(AC)")
+    );
+}
+
+/// The namespace of PDF 2.0.
+const PDF_2: &str = "http://iso.org/pdf2/ssn";
+
+/// **A tree of PDF 2.0 holds one `Document`, and a joined one holds one**: the
+/// documents are in it, each `Document` as it was, and one that is no `Document`
+/// in one of its own. A namespace that both have alike is one, and one they say
+/// different things of is two.
+#[test]
+fn a_tree_of_pdf_2_holds_one_document() {
+    let [first, second] = in_namespaces(ACCESSIBLE_2).map(|tagged| tagged.file());
+    let docs = [&first, &second].map(|bytes| opened(bytes));
+    let older = Tagged {
+        width: 200,
+        catalog: MARKED,
+        elements: &[(0, "/S /H1", Some(0)), (0, "/S /P", Some(1))],
+        ..Tagged::default()
+    };
+    let older = opened(&older.file());
+    let passes = |doc: &Document, what: &str| {
+        let verdict = doc.validate_pdfua();
+        assert_eq!(verdict.part, Some(PdfUaPart::Two), "{what}");
+        assert!(
+            verdict.findings.is_empty(),
+            "{what}: {:#?}",
+            verdict.findings
+        );
+        let editor = doc.editor();
+        let kids = editor
+            .object_at("/Root/StructTreeRoot/K")
+            .expect("its kids");
+        assert_eq!(kids.as_array().map(<[Object]>::len), Some(1), "{what}");
+        let said = editor.object_at("/Root/StructTreeRoot/K/0/NS/NS");
+        let said = said.expect("its namespace");
+        assert_eq!(
+            said.as_string().map(|uri| &uri.bytes[..]),
+            Some(PDF_2.as_bytes()),
+            "{what}"
+        );
+    };
+    let is_first = shape(&docs[0]);
+    let is_second = "Document(H1(GB) P(GC) Sect(H2(GE) P(GF)) P(GG))";
+    let is_older = "Document(H1(BA) P(BB))";
+    passes(&docs[0], "the first");
+    let (_, doc) = tagged("two", &first, &[(&docs[1], "", 3)]);
+    passes(&doc, "two");
+    assert_eq!(shape(&doc), format!("Document({is_first} {is_second})"));
+    let spaces = |doc: &Document| doc.structure().expect("a tree").namespaces;
+    assert_eq!(spaces(&doc), [PDF_2, "urn:own", "urn:own"]);
+
+    let sources = [(&docs[1], "", 3), (&older, "", 3), (&docs[0], "", 0)];
+    let (_, doc) = tagged("four", &first, &sources);
+    passes(&doc, "four");
+    let expected = format!("Document({is_first} {is_first} {is_older} {is_second})");
+    assert_eq!(shape(&doc), expected);
+    assert_eq!(spaces(&doc), [PDF_2, "urn:own", "urn:own"]);
+
+    // In the middle of the one, they are in that, and need none of their own.
+    let (_, doc) = tagged("within", &first, &[(&docs[1], "", 1), (&older, "", 1)]);
+    let (before, after) = is_first.split_once(" Sect").expect("a section");
+    let expected = format!("{before} H1(BA) P(BB) {is_second} Sect{after}");
+    assert_eq!(shape(&doc), expected);
+    passes(&doc, "within");
+}
+
+/// An element can be written in what holds it, what one holds can be a list
+/// that is an object, and a tree can lead back into itself or be as deep as it
+/// has elements: each element is read once, wherever it stands, and says by the
+/// new names what it said by the old ones.
+#[test]
+fn a_tree_is_read_however_it_is_written() {
+    let line = |page: usize, mark: usize| {
+        let page = 9 + page;
+        format!("<< /Type /MCR /Pg {page} 0 R /MCID {mark} >>")
+    };
+    let listed = format!(
+        "[15 0 R 16 0 R << /S /Sect /K [<< /S /Under /K {} >> \
+         << /S /Body /ID (cell) /C [/wide 0] /K [{}] >>] >>]",
+        line(1, 0),
+        line(2, 0)
+    );
+    let wild = Tagged {
+        width: 200,
+        catalog: MARKED,
+        root: "/RoleMap << /Body /H /Under /P >> /K << /S /Document /K 40 0 R >> \
+               /ClassMap << /wide 42 0 R >>",
+        elements: &[
+            (0, "/S /Body", Some(0)),
+            (0, "/S /Sect /K [17 0 R 17 0 R 16 0 R 15 0 R]", None),
+            (0, "/S /Body /K 41 0 R", Some(0)),
+            // Filed, and in no tree.
+            (0, "/S /Under", Some(1)),
+            (0, "/S /Under", Some(2)),
+        ],
+        more: &[&listed, "[1 17 0 R]", "<< /O /Layout /SpaceBefore 2 >>"],
+        ..Tagged::default()
+    };
+    let wild = wild.file();
+    let numbered = Tagged {
+        width: 100,
+        catalog: MARKED,
+        root: "/RoleMap << /Body /P /Under /H1 >> /IDTree << /Names [(cell) 16 0 R] >> \
+               /ClassMap << /wide << /O /Layout /SpaceBefore 1 >> >>",
+        elements: &[
+            (0, "/S /Under", Some(0)),
+            (0, "/S /Body /ID (cell) /C /wide", Some(1)),
+        ],
+        ..Tagged::default()
+    };
+    let numbered = numbered.file();
+    let is_wild = |levels: [&str; 3]| {
+        let [one, two, three] = levels;
+        let twice = format!("{two}(BC) {two}(BC) {one}(BA)");
+        format!("Document({one}(BA) Sect({twice}) Sect(P(BD) {three}(BE)))")
+    };
+    assert_eq!(shape(&opened(&wild)), is_wild(["H", "H", "H"]));
+    let is_numbered = shape(&opened(&numbered));
+
+    let numbers = "3 of its headings had no level, and are given one";
+    let (told, doc) = tagged("into", &numbered, &[(&opened(&wild), "", 3)]);
+    let renamed = [
+        "structure type \"Body\" is \"Body_2\"",
+        "structure type \"Under\" is \"Under_2\"",
+        "attribute class \"wide\" is \"wide_2\"",
+        "structure element \"cell\" is \"cell_2\"",
+    ];
+    assert_eq!(told.0, renamed);
+    assert_eq!(told.1, [format!("1: {numbers}")]);
+    let levels = is_wild(["H1", "H2", "H2"]);
+    assert_eq!(shape(&doc), format!("{is_numbered} {levels}"));
+
+    let (told, doc) = tagged("and others into it", &wild, &[(&opened(&numbered), "", 3)]);
+    assert_eq!(told.1, [format!("0: {numbers}")]);
+    assert_eq!(shape(&doc), format!("{levels} {is_numbered}"));
+}
+
+/// A tree as deep as it has elements is read to its end, which is a heading of
+/// the first level, and says what it is called here.
+#[test]
+fn a_tree_is_read_however_deep_it_is() {
+    const DEPTH: usize = 50_000;
+    let mut chain: Vec<String> = (1..DEPTH)
+        .map(|at| format!("<< /S /Sect /P {} 0 R /K {} 0 R >>", 3 + at, 5 + at))
+        .collect();
+    let last = 4 + DEPTH;
+    chain.push(format!(
+        "<< /S /H /ID (last) /P {} 0 R /Pg 3 0 R /K 0 >>",
+        last - 1
+    ));
+    chain[0] = chain[0].replace("/P 4 0 R", "/P 4 0 R /ID (first)");
+    let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 50 50] /StructParents 0 >>";
+    let root = format!("<< /K 5 0 R /ParentTree << /Nums [0 [{last} 0 R]] >> >>");
+    let mut objects = vec![
+        "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 4 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        page,
+        &root,
+    ];
+    objects.extend(chain.iter().map(String::as_str));
+    let deep = opened(&file(&objects));
+    let first = Tagged {
+        width: 100,
+        elements: &[
+            (0, "/S /H1 /ID (first)", Some(0)),
+            (0, "/S /P /ID (last)", Some(1)),
+        ],
+        ..Tagged::default()
+    };
+    let first = opened(&first.file());
+    let mut editor = first.editor();
+    let mut merge = Merge::new(&mut editor, MergeOptions::default());
+    merge.append(&deep, "").expect("it is put in");
+    let (renamed, warnings) = told(&merge.finish());
+    let renamed_to = |id: &str| format!("structure element {id:?} is \"{id}_2\"");
+    assert_eq!(renamed, ["first", "last"].map(renamed_to));
+    assert_eq!(
+        warnings,
+        ["1: 1 of its headings had no level, and are given one"]
+    );
+    let filed = trees::number_tree_of(
+        &editor,
+        &editor
+            .entry_at("/Root/StructTreeRoot/ParentTree")
+            .expect("a parent tree"),
+    );
+    let filed = &filed.last().expect("the last").1;
+    let last = editor
+        .resolve(filed)
+        .as_array()
+        .and_then(|filed| filed.first()?.as_objref());
+    let last = last.expect("the last element");
+    let said = |key: &str| editor.object_at(&format!("{} 0 R/{key}", last.num));
+    assert_eq!(said("S"), Ok(Object::Name(editor.intern(b"H1"))));
+    let id = said("ID").expect("its identifier");
+    assert_eq!(id.as_string().map(|id| &id.bytes[..]), Some(&b"last_2"[..]));
+}
+
+/// What a table's attributes and an action call an element it is still called:
+/// an action whose way comes back to its own document says an element of it by
+/// its identifier, and one that never leaves it, by reference.
+#[test]
+fn what_says_an_element_says_it_still() {
+    let of = |width, annots: &'static [&'static str]| {
+        let of = Tagged {
+            width,
+            catalog: MARKED,
+            root: "/IDTree << /Names [(cell) 15 0 R] >>",
+            elements: &[(0, "/S /P /ID (cell)", Some(0))],
+            page: "/Annots [40 0 R 41 0 R 42 0 R]",
+            more: annots,
+            ..Tagged::default()
+        };
+        of.file()
+    };
+    let annots = &[
+        "<< /Type /Annot /Subtype /Link /Rect [9 9 99 99] /A << /S /GoTo /D [9 0 R /Fit] \
+         /SD [15 0 R /Fit] >> >>",
+        "<< /Type /Annot /Subtype /Link /Rect [9 9 99 99] /A << /S /GoToE /D [0 /Fit] \
+         /SD [(cell) /Fit] /T << /R /C /N (x) /T << /R /P >> >> >> >>",
+        "<< /Type /Annot /Subtype /Link /Rect [9 9 99 99] /A << /S /GoToE /D [0 /Fit] \
+         /SD [(cell) /Fit] /T << /R /C /N (x) >> >> >>",
+    ];
+    let (first, second) = (of(100, annots), opened(&of(200, annots)));
+    let (_, doc) = tagged("said", &first, &[(&second, "", 3)]);
+    let editor = doc.editor();
+    for (page, element, id) in [(0, 0, "cell"), (3, 1, "cell_2")] {
+        let annots = format!("/Root/Pages/Kids/{page}/Annots");
+        let element = editor.entry_at(&format!("/Root/StructTreeRoot/K/{element}"));
+        let said = |nth: u32| editor.entry_at(&format!("{annots}/{nth}/A/SD/0"));
+        assert_eq!(said(0), element, "{page}");
+        let said = |nth| {
+            said(nth)
+                .ok()
+                .and_then(|id| Some(id.as_string()?.bytes.clone()))
+        };
+        assert_eq!(said(1).as_deref(), Some(id.as_bytes()), "{page}");
+        assert_eq!(said(2).as_deref(), Some(&b"cell"[..]), "{page}: another's");
+    }
+}
+
+/// The files of a structure tree and its lexicons are both documents', and any
+/// other entry of its root is the document's where it has one.
+#[test]
+fn what_else_the_root_of_a_tree_has_is_joined() {
+    let of = |width, root| {
+        let of = Tagged {
+            width,
+            catalog: MARKED,
+            root,
+            elements: &[(0, "/S /P", Some(0))],
+            more: &[
+                "<< /Type /Filespec /F (one) >>",
+                "<< /Type /Filespec /F (two) >>",
+                "[41 0 R]",
+            ],
+            ..Tagged::default()
+        };
+        of.file()
+    };
+    let first = of(
+        100,
+        "/AF [40 0 R] /PronunciationLexicon 42 0 R /Own 1 /Same [2]",
+    );
+    let second = of(200, "/AF [41 0 R 40 0 R] /Own 2 /Same [2] /Other (3)");
+    let bare = of(300, "");
+    let sources = [&second, &bare].map(|bytes| opened(bytes));
+    let (told, doc) = tagged(
+        "the root",
+        &first,
+        &[(&sources[0], "", 3), (&sources[1], "", 6)],
+    );
+    let own = "1: /StructTreeRoot/Own is not the same in both, and was left out";
+    assert_eq!(told, (Vec::new(), vec![own.to_string()]));
+    let editor = doc.editor();
+    let at = |path: &str| {
+        editor
+            .object_at(&format!("/Root/StructTreeRoot/{path}"))
+            .ok()
+    };
+    let named = |path: &str| {
+        let files = at(path).expect("files");
+        let files = files.as_array().expect("a list").iter().map(|file| {
+            let file = editor.resolve(file);
+            let name = file
+                .as_dict()
+                .and_then(|file| file.get(editor.intern(b"F")));
+            let name = name.and_then(Object::as_string).expect("its name");
+            String::from_utf8(name.bytes.clone()).expect("ASCII")
+        });
+        files.collect::<Vec<_>>()
+    };
+    assert_eq!(named("AF"), ["one", "two", "one"]);
+    assert_eq!(named("PronunciationLexicon"), ["two"]);
+    assert_eq!(at("Own"), Some(Object::Int(1)));
+    assert_eq!(at("Same/0"), Some(Object::Int(2)));
+    let other = at("Other").expect("the second's");
+    assert_eq!(
+        other.as_string().map(|text| &text.bytes[..]),
+        Some(&b"3"[..])
+    );
+
+    let (_, doc) = tagged("into none", &bare, &[(&sources[0], "", 3)]);
+    let editor = doc.editor();
+    let own = editor.object_at("/Root/StructTreeRoot/Own");
+    assert_eq!(own, Ok(Object::Int(2)));
+}
+
+/// What a tree, a map or a list has no room for is left out and told of, and what
+/// says it says nothing; where a list is as long as is read, what it has goes in
+/// two `Document`s, with what is put in between them.
+#[test]
+fn what_the_structure_has_no_room_for_is_told_of() {
+    let into = |first: &Tagged<'_>, second: &Tagged<'_>, at: u32| {
+        let mut editor = opened(&first.file()).editor();
+        let mut merge = Merge::new(&mut editor, MergeOptions::default());
+        merge
+            .insert(&opened(&second.file()), "", at)
+            .expect("it is put in");
+        let warnings = told(&merge.finish()).1;
+        (warnings, opened(&saved(&editor, WriteMode::Rewrite)))
+    };
+    let second = Tagged {
+        width: 200,
+        catalog: MARKED,
+        root: "/RoleMap << /One /P /Two /P >> /ClassMap << /one << >> /two << >> >>",
+        elements: &[
+            (0, "/S /One /C /one", Some(0)),
+            (0, "/S /Two /C /two", Some(1)),
+        ],
+        ..Tagged::default()
+    };
+    let numbered = |count: usize| {
+        let entry = |number| format!("{number} 15 0 R ");
+        (3..count).map(entry).collect::<String>()
+    };
+    let named = |count: usize, value: &str| {
+        let entry = |name| format!("/n{name} {value} ");
+        (0..count).map(entry).collect::<String>()
+    };
+    let first = Tagged {
+        width: 100,
+        catalog: MARKED,
+        elements: &[(0, "/S /P", Some(0)), (0, "/S /P", Some(1))],
+        ..Tagged::default()
+    };
+
+    // One place in each, and then none in a tree that has more than is read.
+    let filed = numbered(limits::MAX_TREE_ENTRIES - 1);
+    let maps = format!(
+        "/RoleMap << {} >> /ClassMap << {} >>",
+        named(limits::MAX_DICT_ENTRIES - 1, "/P"),
+        named(limits::MAX_DICT_ENTRIES - 1, "<< >>")
+    );
+    let one_left = Tagged {
+        filed: &filed,
+        root: &maps,
+        ..first
+    };
+    let (warnings, doc) = into(&one_left, &second, 3);
+    let left_out = |count: u32, names: &str| {
+        format!("1: {count} {names} names past the most that are read, left out")
+    };
+    let expected = [
+        left_out(1, "structure type"),
+        left_out(2, "/ParentTree entry"),
+        left_out(1, "attribute class"),
+    ];
+    assert_eq!(warnings, expected);
+    let editor = doc.editor();
+    let says = |page: u32| editor.object_at(&format!("/Root/Pages/Kids/{page}/StructParents"));
+    let last = i64::try_from(limits::MAX_TREE_ENTRIES).expect("a number") - 1;
+    assert_eq!(says(3), Ok(Object::Int(last)));
+    assert!(says(4).is_err() && says(5).is_err());
+    let filed = numbered(limits::MAX_TREE_ENTRIES + 1);
+    let more = Tagged {
+        filed: &filed,
+        ..first
+    };
+    let (warnings, doc) = into(&more, &second, 3);
+    assert_eq!(warnings, [left_out(3, "/ParentTree entry")]);
+    assert_eq!(shape(&doc), "P(AA) P(AB) P(BA) P(BB)");
+
+    // As many as are read, the rest of them one again.
+    let kids = format!("[15 0 R 16 0 R {}]", "15 0 R ".repeat((1 << 16) - 2));
+    let long = Tagged {
+        root: "/K 40 0 R",
+        more: &[&kids],
+        ..first
+    };
+    let (_, doc) = into(&long, &second, 1);
+    let editor = doc.editor();
+    let holds = |path: &str| {
+        let kids = editor.object_at(&format!("/Root/StructTreeRoot/K{path}"));
+        kids.ok().and_then(|kids| Some(kids.as_array()?.len()))
+    };
+    assert_eq!(holds(""), Some(4));
+    assert_eq!(
+        (holds("/0/K"), holds("/3/K")),
+        (Some(1), Some((1 << 16) - 1))
+    );
+    let all = shape(&doc);
+    assert!(
+        all.starts_with("Document(P(AA)) P(BA) P(BB) Document(P(AB) P(AA)"),
+        "{}",
+        &all[..99]
+    );
 }

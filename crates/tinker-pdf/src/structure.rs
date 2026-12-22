@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use tinker_pdf_content::{PlainText, PlainTextOptions, TextChar, TextPage, TextPosition};
 use tinker_pdf_cos::trees::{number_tree_lookup_of, number_tree_of};
-use tinker_pdf_cos::{limits, CosDocument, Dict, Name, ObjRef, Object, PDF_1_7_NAMESPACE};
+use tinker_pdf_cos::{limits, CosDocument, Dict, Name, ObjRef, Object, Resolve, PDF_1_7_NAMESPACE};
 
 use crate::copies::{decodes_to_nothing, value, Copies};
 use tinker_pdf_shape::bidi::BaseDirection;
@@ -127,7 +127,7 @@ pub const MAX_STRUCTURE_BYTES: usize = 64 << 20;
 /// any of them, and it bounds the per-element cost the element cap alone would
 /// not — refusing the 262 145th element still costs a look at every kid that
 /// named it.
-const MAX_KIDS: usize = 1 << 16;
+pub(crate) const MAX_KIDS: usize = 1 << 16;
 
 /// How many `/RoleMap` hops one type name may take (14.7.3).
 ///
@@ -946,7 +946,7 @@ pub(crate) fn bind_counted(
     let page_count = u32::try_from(all.len()).unwrap_or(u32::MAX);
     let pages: BTreeMap<ObjRef, u32> =
         crate::sort::map(all.into_iter().map(|page| (page.reference, page.index)));
-    let role_map = read_role_map(doc, root);
+    let role_map = read_role_map(&**doc, root);
 
     let mut walk = Walk {
         doc,
@@ -1018,7 +1018,10 @@ enum RoleTarget {
 }
 
 /// `/RoleMap`, as raw name to mapped name (14.7.3).
-fn read_role_map(doc: &CosDocument, root: &Dict) -> BTreeMap<Vec<u8>, Vec<u8>> {
+pub(crate) fn read_role_map<R: Resolve + ?Sized>(
+    doc: &R,
+    root: &Dict,
+) -> BTreeMap<Vec<u8>, Vec<u8>> {
     let mut out = BTreeMap::new();
     let value = doc.resolve_key(root, doc.intern(b"RoleMap"));
     let Some(dict) = value.as_dict() else {
@@ -1034,6 +1037,167 @@ fn read_role_map(doc: &CosDocument, root: &Dict) -> BTreeMap<Vec<u8>, Vec<u8>> {
         out.insert(from.to_vec(), to.to_vec());
     }
     out
+}
+
+/// 14.7.3: `/RoleMap` rewrites a type name until it reaches one it does not
+/// mention. Returns that name, and whether the map went round instead, which
+/// stops at the name that closed the loop.
+///
+/// Iterative rather than recursive, bounded by [`MAX_ROLE_MAP_HOPS`], and with
+/// the names passed kept so `/Foo → /Bar → /Foo` reports itself rather than
+/// running the budget out silently. An unmapped name resolves to itself, which
+/// is what makes a custom type a type rather than an error.
+///
+/// **`/P /P` is not a cycle.** An entry mapping a name to itself is what a
+/// producer writes when it emits a role map covering every type it uses and
+/// some of those types are already standard, and it is the single most common
+/// entry in the wild. A warning that fires on the ordinary case is noise, and
+/// ruling 10's warnings are only actionable while they stay rare.
+pub(crate) fn role_of<'r>(
+    role_map: &'r BTreeMap<Vec<u8>, Vec<u8>>,
+    raw: &'r [u8],
+) -> (&'r [u8], bool) {
+    let mut passed: Vec<&[u8]> = vec![raw];
+    let mut current = raw;
+    for _ in 0..MAX_ROLE_MAP_HOPS {
+        let Some(next) = role_map.get(current).map(Vec::as_slice) else {
+            break;
+        };
+        if next == current {
+            break;
+        }
+        if passed.contains(&next) {
+            return (current, true);
+        }
+        passed.push(next);
+        current = next;
+    }
+    (current, false)
+}
+
+/// Where a namespace's `/RoleMapNS` takes a type.
+pub(crate) struct RoleInNamespace {
+    /// The type it ended at.
+    pub(crate) kind: Vec<u8>,
+    /// The namespace dictionary that type is in; `None` for a bare name.
+    pub(crate) namespace: Option<ObjRef>,
+    /// Whether the maps went round.
+    pub(crate) is_loop: bool,
+}
+
+/// ISO 32000-2 14.8.6.2: a type in a namespace whose `/RoleMapNS` maps it is
+/// followed through that map, entry by entry, into the namespace each `[type
+/// namespace]` pair names — the shape of the errata's EXAMPLE 1.
+///
+/// `None` when the namespace does not map the type, which leaves the 1.7
+/// resolution to answer. Bounded as `/RoleMap` is, by [`MAX_ROLE_MAP_HOPS`] and
+/// a visited set.
+pub(crate) fn role_in_namespace<R: Resolve + ?Sized>(
+    doc: &R,
+    raw: &[u8],
+    namespace: ObjRef,
+) -> Option<RoleInNamespace> {
+    let mut current = (raw.to_vec(), namespace);
+    let mut seen: BTreeSet<(Vec<u8>, ObjRef)> = BTreeSet::new();
+    seen.insert(current.clone());
+    let mut moved = false;
+    let mut is_loop = false;
+    for _ in 0..MAX_ROLE_MAP_HOPS {
+        match role_ns_target(doc, current.1, &current.0) {
+            None => break,
+            Some(RoleTarget::Bare(kind)) => {
+                return Some(RoleInNamespace {
+                    kind,
+                    namespace: None,
+                    is_loop: false,
+                });
+            }
+            Some(RoleTarget::In(kind, ns)) => {
+                let next = (kind, ns);
+                // A type mapped to itself is a statement that it is what it
+                // is, as `role_of` reads one, not a loop.
+                if next == current {
+                    break;
+                }
+                moved = true;
+                if !seen.insert(next.clone()) {
+                    is_loop = true;
+                    break;
+                }
+                current = next;
+            }
+        }
+    }
+    moved.then_some(RoleInNamespace {
+        kind: current.0,
+        namespace: Some(current.1),
+        is_loop,
+    })
+}
+
+/// The `/RoleMapNS` entry of the namespace dictionary `namespace` for the type
+/// `kind`, looked up where the document holds it.
+///
+/// Nothing is copied but the entry's own names, and a direct map or a direct
+/// entry is borrowed rather than resolved — which would copy it — because any
+/// number of namespace dictionaries may share one map, and one map may hold
+/// [`limits::MAX_DICT_ENTRIES`] entries of any length.
+fn role_ns_target<R: Resolve + ?Sized>(
+    doc: &R,
+    namespace: ObjRef,
+    kind: &[u8],
+) -> Option<RoleTarget> {
+    let object = doc.get(namespace).ok()?;
+    let dict = object.as_dict()?;
+    let mut held_map = None;
+    let map = value(doc, dict, b"RoleMapNS", &mut held_map)?.as_dict()?;
+    let mut held_entry = None;
+    let entry = value(doc, map, kind, &mut held_entry)?;
+    let name_of = |object: &Object| {
+        object
+            .as_name()
+            .and_then(|n| doc.name_bytes(n))
+            .map(|n| n.to_vec())
+    };
+    match entry.as_array() {
+        Some([kind, ns, ..]) => match (name_of(kind), ns.as_objref()) {
+            (Some(kind), Some(ns)) => Some(RoleTarget::In(kind, ns)),
+            _ => None,
+        },
+        Some(_) => None,
+        None => name_of(entry).map(RoleTarget::Bare),
+    }
+}
+
+/// Whether `reference` names a namespace dictionary (ISO 32000-2 Table 356): a
+/// dictionary whose `/NS` is a text string that says something — Table 356
+/// makes it required, and a namespace with no name identifies nothing. Answered
+/// without copying the URI.
+pub(crate) fn is_namespace<R: Resolve + ?Sized>(doc: &R, reference: ObjRef) -> bool {
+    doc.get(reference).ok().is_some_and(|object| {
+        object.as_dict().is_some_and(|dict| {
+            let mut held = None;
+            value(doc, dict, b"NS", &mut held)
+                .and_then(Object::as_string)
+                .is_some_and(|uri| !decodes_to_nothing(&uri.bytes))
+        })
+    })
+}
+
+/// The level of a heading, `kind` being a standard type: `H1`…`H6` (ISO 32000-1
+/// Table 335), and PDF 2.0's unbounded `Hn`.
+///
+/// Two digits at most: `H99` is already past anything a document means, and an
+/// unbounded parse would let `H4294967296` decide the answer.
+pub(crate) fn heading_level(kind: &[u8]) -> Option<u8> {
+    let rest = kind.strip_prefix(b"H")?;
+    if rest.is_empty() || rest.len() > 2 || !rest.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    let level = rest
+        .iter()
+        .fold(0, |level, digit| level * 10 + (digit - b'0'));
+    (level > 0).then_some(level)
 }
 
 /// What a page's structure elements declare for its marked-content
@@ -1928,22 +2092,12 @@ impl Walk<'_> {
         files
     }
 
-    /// Whether `reference` names a namespace dictionary (ISO 32000-2 Table
-    /// 356): a dictionary whose `/NS` is a text string that says something —
-    /// Table 356 makes it required, and a namespace with no name identifies
-    /// nothing. Answered once per reference, without copying the URI.
+    /// [`is_namespace`], answered once per reference.
     fn is_namespace(&mut self, reference: ObjRef) -> bool {
         if let Some(known) = self.namespaces.get(&reference) {
             return *known;
         }
-        let known = self.doc.get(reference).ok().is_some_and(|object| {
-            object.as_dict().is_some_and(|dict| {
-                let mut held = None;
-                value(self.doc, dict, b"NS", &mut held)
-                    .and_then(Object::as_string)
-                    .is_some_and(|uri| !decodes_to_nothing(&uri.bytes))
-            })
-        });
+        let known = is_namespace(self.doc, reference);
         self.namespaces.insert(reference, known);
         known
     }
@@ -1960,84 +2114,20 @@ impl Walk<'_> {
         self.text(dict, b"NS", element)
     }
 
-    /// The `/RoleMapNS` entry of the namespace dictionary `namespace` for the
-    /// type `kind`, looked up where the document holds it.
-    ///
-    /// Nothing is copied but the entry's own names, and a direct map or a
-    /// direct entry is borrowed rather than resolved — which would copy it —
-    /// because any number of namespace dictionaries may share one map, and
-    /// one map may hold [`limits::MAX_DICT_ENTRIES`] entries of any length.
-    fn role_ns_target(&self, namespace: ObjRef, kind: &[u8]) -> Option<RoleTarget> {
-        let object = self.doc.get(namespace).ok()?;
-        let dict = object.as_dict()?;
-        let mut held_map = None;
-        let map = value(self.doc, dict, b"RoleMapNS", &mut held_map)?.as_dict()?;
-        let mut held_entry = None;
-        let entry = value(self.doc, map, kind, &mut held_entry)?;
-        let name_of = |object: &Object| {
-            object
-                .as_name()
-                .and_then(|n| self.doc.name_bytes(n))
-                .map(|n| n.to_vec())
-        };
-        match entry.as_array() {
-            Some([kind, ns, ..]) => match (name_of(kind), ns.as_objref()) {
-                (Some(kind), Some(ns)) => Some(RoleTarget::In(kind, ns)),
-                _ => None,
-            },
-            Some(_) => None,
-            None => name_of(entry).map(RoleTarget::Bare),
-        }
-    }
-
-    /// ISO 32000-2 14.8.6.2: a type in a namespace whose `/RoleMapNS` maps it
-    /// is followed through that map, entry by entry, into the namespace each
-    /// `[type namespace]` pair names — the shape of the errata's EXAMPLE 1.
-    ///
-    /// Returns the type it ended at and the namespace dictionary that type is
-    /// in, which is `None` for a bare name. `None` overall when the element's
-    /// namespace does not map its type, which leaves the 1.7 resolution to
-    /// answer. Bounded as `/RoleMap` is, by [`MAX_ROLE_MAP_HOPS`] and a
-    /// visited set, and a loop is reported the same way.
+    /// [`role_in_namespace`], reporting a loop: the type and the namespace
+    /// dictionary it is in, which is `None` for a bare name.
     fn resolve_role_ns(
         &mut self,
         raw: &[u8],
         namespace: ObjRef,
     ) -> Option<(String, Option<ObjRef>)> {
-        let mut current = (raw.to_vec(), namespace);
-        let mut seen: BTreeSet<(Vec<u8>, ObjRef)> = BTreeSet::new();
-        seen.insert(current.clone());
-        let mut moved = false;
-        for _ in 0..MAX_ROLE_MAP_HOPS {
-            match self.role_ns_target(current.1, &current.0) {
-                None => break,
-                Some(RoleTarget::Bare(kind)) => {
-                    return Some((String::from_utf8_lossy(&kind).into_owned(), None));
-                }
-                Some(RoleTarget::In(kind, ns)) => {
-                    let next = (kind, ns);
-                    // A type mapped to itself is a statement that it is what
-                    // it is, as `resolve_role` reads one, not a loop.
-                    if next == current {
-                        break;
-                    }
-                    moved = true;
-                    if !seen.insert(next.clone()) {
-                        let role = String::from_utf8_lossy(raw).into_owned();
-                        self.warn(StructureWarning::RoleMapLoop { role });
-                        break;
-                    }
-                    current = next;
-                }
-            }
+        let role = role_in_namespace(self.doc, raw, namespace)?;
+        if role.is_loop {
+            let role = String::from_utf8_lossy(raw).into_owned();
+            self.warn(StructureWarning::RoleMapLoop { role });
         }
-        if !moved {
-            return None;
-        }
-        Some((
-            String::from_utf8_lossy(&current.0).into_owned(),
-            Some(current.1),
-        ))
+        let kind = String::from_utf8_lossy(&role.kind).into_owned();
+        Some((kind, role.namespace))
     }
 
     /// `/Pg`, resolved to a page index.
@@ -2097,42 +2187,15 @@ impl Walk<'_> {
         }
     }
 
-    /// 14.7.3: `/RoleMap` rewrites a type name until it reaches one it does
-    /// not mention.
-    ///
-    /// Iterative rather than recursive, bounded by [`MAX_ROLE_MAP_HOPS`], and
-    /// with a visited set so `/Foo → /Bar → /Foo` reports itself rather than
-    /// running the budget out silently. An unmapped name resolves to itself,
-    /// which is what makes a custom type a type rather than an error.
-    ///
-    /// **`/P /P` is not a cycle.** An entry mapping a name to itself is what a
-    /// producer writes when it emits a role map covering every type it uses
-    /// and some of those types are already standard, and it is the single most
-    /// common entry in the wild: the first census over the fetched corpora
-    /// reported 63 role-map loops, and treating the identity entry as a
-    /// termination rather than as a cycle took that to the handful of files
-    /// that have a real one. A warning that fires on the ordinary case is
-    /// noise, and ruling 10's warnings are only actionable while they stay
-    /// rare.
+    /// [`role_of`], reporting a loop.
     fn resolve_role(&mut self, raw: &[u8]) -> String {
-        let mut current = raw.to_vec();
-        let mut seen: BTreeSet<Vec<u8>> = BTreeSet::new();
-        seen.insert(current.clone());
-        for _ in 0..MAX_ROLE_MAP_HOPS {
-            let Some(next) = self.role_map.get(&current) else {
-                break;
-            };
-            if *next == current {
-                break;
-            }
-            if !seen.insert(next.clone()) {
-                let role = String::from_utf8_lossy(raw).into_owned();
-                self.warn(StructureWarning::RoleMapLoop { role });
-                break;
-            }
-            current = next.clone();
+        let (kind, is_loop) = role_of(self.role_map, raw);
+        let kind = String::from_utf8_lossy(kind).into_owned();
+        if is_loop {
+            let role = String::from_utf8_lossy(raw).into_owned();
+            self.warn(StructureWarning::RoleMapLoop { role });
         }
-        String::from_utf8_lossy(&current).into_owned()
+        kind
     }
 }
 

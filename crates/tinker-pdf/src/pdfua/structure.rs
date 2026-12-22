@@ -18,7 +18,7 @@ use super::{clauses, UaPart, UaRaw};
 use crate::pdfa::logical::{language_is_well_formed, LanguageGrammar};
 use crate::pdfa::{FindingKind, Machinery, RuleGroup};
 use crate::stats::Work;
-use crate::structure::{StructElement, StructKid, StructureTree, StructureWarning};
+use crate::structure::{heading_level, StructElement, StructKid, StructureTree, StructureWarning};
 use crate::Document;
 
 /// How many findings of one kind one document contributes.
@@ -304,24 +304,11 @@ fn visit_headings(kids: &[StructKid], visit: &mut impl FnMut(&StructElement, u8)
         let StructKid::Element(element) = kid else {
             continue;
         };
-        if let Some(level) = heading_level(element) {
+        if let Some(level) = heading_level(element.standard_type.as_bytes()) {
             visit(element, level);
         }
         visit_headings(&element.kids, visit);
     }
-}
-
-/// `H1`…`H6` (ISO 32000-1 Table 335), and PDF 2.0's unbounded `Hn`.
-///
-/// Two digits at most: `H99` is already past anything a document means, and
-/// an unbounded parse would let `H4294967296` decide the answer.
-pub(super) fn heading_level(element: &StructElement) -> Option<u8> {
-    let rest = element.standard_type.strip_prefix('H')?;
-    if rest.is_empty() || rest.len() > 2 || !rest.bytes().all(|b| b.is_ascii_digit()) {
-        return None;
-    }
-    let level: u8 = rest.parse().ok()?;
-    (level > 0).then_some(level)
 }
 
 /// Whether the document says what language it is in, anywhere.
@@ -527,7 +514,7 @@ fn grammar(tree: &StructureTree, out: &mut Vec<UaRaw>) {
         if own == "H" && headings.0.is_none() {
             headings.0 = Some(at);
         }
-        if heading_level(element).is_some() && headings.1.is_none() {
+        if heading_level(own.as_bytes()).is_some() && headings.1.is_none() {
             headings.1 = Some(at);
         }
 

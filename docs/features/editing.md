@@ -294,7 +294,8 @@ policy serves every name found taken, `MergeOptions::renaming`. A name keeps its
 bytes unless the document, or one put in before, has it for something else. The
 same thing under the same name is one thing, as `difference` has it, but where
 it leads to a page, which is its own document's however alike two are. A taken
-name is renamed in the source and never in the document: `Renaming::Numbered`,
+name is renamed in the source, and in the document for one reason alone, a
+structure type that can be called nothing else: `Renaming::Numbered`,
 the default, writes `chapter_2`, or the next number that neither uses, and
 `Renaming::Named` the name its document was put in under, `annex_chapter`; what
 is added is written as the name is, UTF-16 in a string that is UTF-16. Whatever
@@ -329,6 +330,49 @@ own knows none of those added, `XfaNotJoined`; and an entry of the form that the
 document has another of is `NotCarried`
 (`what_a_form_leaves_behind_is_told_of`).
 
+A source's structure tree is joined to the document's (14.7), or is the tree
+where the document has none, so that what was tagged in its own document is
+tagged in the joined one. What `validate_pdfua` finds nothing wrong with in two
+documents it finds nothing wrong with in the one, nor `validate_pdfa` with what
+PDF/A asks of a tagged one, and each line of text is in the elements it was in,
+in the language it was in, under the headers and the attributes it had
+(`a_merged_tagged_document_passes_what_each_source_passed`). The elements go
+where their pages do: before what is all of later pages, into a `Document` that
+is of pages on both sides of them, and on past a section whose headings would
+come more than a level under the last of theirs
+(`a_source_s_elements_go_where_its_pages_do`). Two trees of PDF 2.0, each of one
+`Document`, are one of a `Document` that holds both
+(`a_tree_of_pdf_2_holds_one_document`). What a source files in its parent tree is
+filed under numbers that nothing of the document is filed under or says
+(`what_is_filed_is_under_a_number_of_its_own`), and what names an element, a
+table's cell its headers or an action a place in the structure, names the copy
+(`what_says_an_element_says_it_still`).
+
+Structure types, attribute classes and the identifiers of elements are names
+under the same policy
+(`types_classes_and_identifiers_are_renamed_where_they_are_taken`). A standard
+type is known by its name, and one that an element in a namespace says is that
+namespace's, so neither can be called something else: where the document's own
+role map has another meaning for one that a source says, it is the document's
+elements of that type that are renamed, and its role map with them, `Renamed`
+with the document's number, 0
+(`a_type_that_can_be_called_nothing_else_is_freed_for_what_says_it`,
+`a_type_of_a_namespace_stays_what_it_is`). A document has headings of one sort
+(14.8.4.3.5), so those of one that says no level of its own, `H`, are numbered
+where another of the documents numbers its: `HeadingsNumbered`.
+
+Whether it is tagged and which language it is in the document says of its own
+pages, and goes on saying. A source in another language says so on its elements,
+or is `NotCarried` where it has none, and one that is tagged where the document
+is not, or the reverse, is told of, `Tagging`; a document with no pages of its own
+says what the first with some says
+(`a_document_says_of_its_tags_what_its_own_pages_are`). The files and the lexicons
+the root of a tree has are both documents', and any other entry of it is the
+document's where that has one (`what_else_the_root_of_a_tree_has_is_joined`). An
+element written in place, a list that is an object, a tree that leads back into
+itself and one as deep as it has elements are each read once and whole
+(`a_tree_is_read_however_it_is_written`, `a_tree_is_read_however_deep_it_is`).
+
 **Scripts are not edited.** One that finds a field, a destination or a file by
 its name goes on asking for the old name, which may be the document's, and
 `ScriptNames` tells which renamed names a source's scripts say and how many do:
@@ -342,7 +386,9 @@ the warning is what says so.
 and whose, and what the joined document has not, `MergeWarning`. A tree has as
 many entries as one is read to have (`limits::MAX_TREE_ENTRIES`), and a source's
 past them are `EntriesDropped`; the document's own tree, where it was read to
-that end, is left as it is (`names_past_what_is_read_are_dropped_and_told_of`).
+that end, is left as it is (`names_past_what_is_read_are_dropped_and_told_of`), and
+so it is for the parent tree, the role map and the class map of its structure
+(`what_the_structure_has_no_room_for_is_told_of`).
 The catalog's `/Dests` has as many as a dictionary is read to have, and a
 source's past them go to the name tree, said by strings
 (`a_full_dictionary_of_destinations_overflows_into_the_tree`). An entry of the
@@ -2040,7 +2086,7 @@ password that opens it.
 | Subsetting a program a `/FontDescriptor` embeds that **no font dictionary names** | whole face, `NoFontNamesIt` (`a_program_no_font_dictionary_names_is_left_whole_and_reported`) | there is no font, so no encoding and no glyph usage — nothing to subset it against. It is *reported* because a `Rewrite` keeps unreferenced objects unless `garbage_collect` asks otherwise, so every outline is still in the output | 9.8.1 |
 | Running the subsetter automatically from `DocumentEditor::save` | it cannot: `save` takes `&self` and the pass rewrites the editor, and `WriteOptions` is a crate below the interpreter that drives the walk. That door writes every program through as it arrived and does not offer to do otherwise | a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts`, which **defaults to subsetting** | [writing](writing.md) |
 | Dropping every reference to a page `keep_pages` or `delete_page` removed | the page leaves the page tree and nothing else: an outline item, a named destination, a link, the structure tree or `/OpenAction` that names it still does, so a rewrite keeps the page and its content outside the tree, and `garbage_collect` keeps them too, because they are reached — page 6 of `outline-3level.pdf` kept alone still carries the four pages its outline names (`tools/tpdf/src/writing.rs`'s `a_page_the_outline_names_stays_in_a_piece_that_dropped_it`) | which references to null and which entries to drop — an outline item, a link annotation, a structure element — is a sweep over every object the editor has with a decision per kind, and none is made. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-34. A document cut down with `keep_pages` is not a redaction | 7.7.3, 12.3 |
-| Merging what a source's catalog holds of its pages beside what it names and its form: its structure, its outline and page labels, its layers and output intents | `Merge` copies the source's pages with what they reach, what the catalog names and the form, and leaves these behind | **not permanent**: [ROADMAP](../ROADMAP.md) ED-13 | [design](../design/merge.md) |
+| Merging what a source's catalog holds of its pages beside what it names, its form and its structure: its outline and page labels, its layers and output intents | `Merge` copies the source's pages with what they reach, what the catalog names, the form and the structure, and leaves these behind | **not permanent**: [ROADMAP](../ROADMAP.md) ED-13 | [design](../design/merge.md) |
 | Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
 | Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |

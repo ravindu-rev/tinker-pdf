@@ -76,6 +76,19 @@ impl<'c> Copying<'c> {
         Object::Ref(holder)
     }
 
+    /// `value`, one of the source's elements or a list of what one holds, as it
+    /// is here.
+    pub(super) fn element(&mut self, value: &Object) -> Object {
+        let there = self.rewriting.element(self.map.source(), value);
+        self.value(there.as_ref().unwrap_or(value))
+    }
+
+    /// Has `theirs`, an object of the source, be `ours` here: a copy that names
+    /// the one names the other.
+    pub(super) fn is_here(&mut self, theirs: ObjRef, ours: ObjRef) {
+        self.map.set(theirs, ours);
+    }
+
     /// What `value`, one of the source's, names in a table of destinations, as
     /// it is here.
     pub(super) fn named(&mut self, value: &Object) -> Object {

@@ -15,6 +15,9 @@
 //!   its number once every page has come.
 //! - A place in the structure's parent tree (14.7.4.4) is an entry of that tree
 //!   and of no other's.
+//! - A structure element says its type, its classes and its identifier by their
+//!   names (14.7.2), and a table's cell its headers by their identifiers
+//!   (14.8.5.7).
 //! - A page says the template it was made from by the template's name (12.7.6),
 //!   and a rendition says its own for scripts to find it by (Table 266).
 //! - A default appearance says the font, the colour space, the pattern and the
@@ -30,9 +33,10 @@ use std::sync::Arc;
 use tinker_pdf_cos::{decode_text_string, limits, Dict, Name, ObjRef, Object, PdfString, Resolve};
 
 use super::forms;
-use super::names::Sayings;
+use super::names::{each_said, Sayings};
 use super::room::Room;
 use super::scripts::Scripts;
+use super::structure;
 
 /// The names read here, in one document's table.
 struct Keys {
@@ -46,20 +50,24 @@ struct Keys {
     fields: Name,
     go_to: Name,
     go_to_e: Name,
+    headers: Name,
     hide: Name,
     js: Name,
     mr: Name,
     n: Name,
+    o: Name,
     open_action: Name,
     p: Name,
     r: Name,
     reset_form: Name,
     s: Name,
+    sd: Name,
     sr: Name,
     struct_parent: Name,
     struct_parents: Name,
     submit_form: Name,
     t: Name,
+    table: Name,
     template: Name,
 }
 
@@ -78,6 +86,8 @@ pub(super) struct Called {
     pub(super) templates: HashMap<Vec<u8>, Vec<u8>>,
     /// Those of its form, and what its fields say here.
     pub(super) form: forms::Called,
+    /// Those of its structure, and the numbers it files things under.
+    pub(super) structure: structure::Called,
     /// Its scripts, which are read for the names they say.
     pub(super) scripts: Scripts,
 }
@@ -152,20 +162,24 @@ impl Rewriting {
                 fields: name(b"Fields"),
                 go_to: name(b"GoTo"),
                 go_to_e: name(b"GoToE"),
+                headers: name(b"Headers"),
                 hide: name(b"Hide"),
                 js: name(b"JS"),
                 mr: name(b"MR"),
                 n: name(b"N"),
+                o: name(b"O"),
                 open_action: name(b"OpenAction"),
                 p: name(b"P"),
                 r: name(b"R"),
                 reset_form: name(b"ResetForm"),
                 s: name(b"S"),
+                sd: name(b"SD"),
                 sr: name(b"SR"),
                 struct_parent: name(b"StructParent"),
                 struct_parents: name(b"StructParents"),
                 submit_form: name(b"SubmitForm"),
                 t: name(b"T"),
+                table: name(b"Table"),
                 template: name(b"TemplateInstantiated"),
             },
             own,
@@ -189,7 +203,7 @@ impl Rewriting {
     /// `object`, which is `r` there where it is not written in another, as the
     /// joined document is to have it; `None` where that is as it stands. A stream
     /// is answered for by its dictionary.
-    pub(super) fn object<R: Resolve + ?Sized>(
+    pub(super) fn object<R: Resolve>(
         &self,
         view: &R,
         r: Option<ObjRef>,
@@ -197,8 +211,8 @@ impl Rewriting {
     ) -> Option<Object> {
         let keys = &self.keys;
         let new = rewritten(object, 0, &|dict, key, value| {
-            if !self.own && (key == keys.struct_parent || key == keys.struct_parents) {
-                return Entry::Goes;
+            if key == keys.struct_parent || key == keys.struct_parents {
+                return self.filed(&self.read(view, value));
             }
             if key == keys.js {
                 self.called.scripts.read(view, value);
@@ -210,10 +224,34 @@ impl Rewriting {
             let new = new.filter(|new| self.room.take(new));
             new.map_or(Entry::Stays, Entry::Is)
         });
-        // What a field is told to say is what is said here already.
+        // What a field or an element is told to say is what is said here already.
         let said = new.as_ref().unwrap_or(object);
-        let told = r.and_then(|r| self.called.form.told(view, r, said, &self.room));
+        let told = r.and_then(|r| {
+            let (form, structure) = (&self.called.form, &self.called.structure);
+            let told = form.told(view, r, said, &self.room);
+            told.or_else(|| structure.told(view, r, said, &self.room))
+        });
         told.or(new)
+    }
+
+    /// `value`, an element of the structure that is written in what holds it, or
+    /// a list of what one holds, as the joined document is to have it.
+    pub(super) fn element(&self, view: &dyn Resolve, value: &Object) -> Option<Object> {
+        self.called.structure.elements(view, value, &self.room)
+    }
+
+    /// What becomes of `number`, which something says it is filed under in the
+    /// parent tree of its document.
+    fn filed(&self, number: &Object) -> Entry {
+        let structure = &self.called.structure;
+        if self.own {
+            if let Some(number) = number.as_int() {
+                structure.state(number);
+            }
+            return Entry::Stays;
+        }
+        let number = number.as_int().and_then(|number| structure.number(number));
+        number.map_or(Entry::Goes, |number| Entry::Is(Object::Int(number)))
     }
 
     /// `value` as `view` has it, read as [`Room::read`] does.
@@ -248,6 +286,19 @@ impl Rewriting {
         }
         if key == keys.da {
             return self.called.form.appearance(&self.read(view, value));
+        }
+        let structure = &self.called.structure;
+        if key == keys.headers && view.resolve_key(dict, keys.o).as_name() == Some(keys.table) {
+            let said = self.read(view, value);
+            return each_said(&said, &|id| self.read(view, id), &|id| structure.id(id));
+        }
+        if key == keys.sd && self.way(view, dict).is_some_and(|way| way.back) {
+            // Out of a file, the element is said by its identifier.
+            let said = self.read(view, value);
+            let mut items = said.as_array()?.to_vec();
+            let id = items.first_mut()?;
+            *id = structure.id(&self.read(view, id))?;
+            return Some(Object::Array(items));
         }
         let says_fields = match key {
             _ if key == keys.t => self.does(view, dict, keys.hide),

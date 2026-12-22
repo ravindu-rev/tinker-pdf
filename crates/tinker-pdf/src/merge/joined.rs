@@ -17,6 +17,7 @@ use super::report::{MergeWarning, MergeWarningKind, Merged, Report};
 use super::rewrite::{Called, Rewriting};
 use super::room::Room;
 use super::scripts::Scripts;
+use super::structure::{self, Structure};
 use super::trees::{self, NameTrees};
 use super::MergeOptions;
 
@@ -39,6 +40,7 @@ pub(super) struct Joined {
     counting: Vec<Counting>,
     names: NameTrees,
     forms: Forms,
+    structure: Structure,
     fuel: Fuel,
     /// How many bytes the documents have by now.
     bytes: u64,
@@ -68,6 +70,7 @@ impl Joined {
             counting: Vec::new(),
             names: NameTrees::of(editor),
             forms: Forms::of(editor, &Room::of(bytes)),
+            structure: Structure::of(editor),
             fuel: Fuel::of(editor.document()),
             bytes,
         }
@@ -89,10 +92,15 @@ impl Joined {
         let room = Room::of(bytes);
         let named = trees::Source::of(source);
         let form = forms::Source::of(source, &room);
-        let is_said = named.is_said() || form.is_said();
+        let tagged = structure::Source::of(source, &pages, &room);
+        let is_said = named.is_said() || form.is_said() || tagged.is_there();
         let moves = index < editor.page_count() && !self.by_reference;
         if moves || (is_said && !self.heard) {
             self.read_own(editor, moves, report.merged);
+        }
+        if tagged.is_there() {
+            let pages = Arc::clone(&self.own_pages);
+            self.structure.begin(editor, &pages, report.merged);
         }
 
         let theirs = pages.iter().map(|page| page.num).collect();
@@ -108,18 +116,24 @@ impl Joined {
         let (mut called, names) = self.names.settle(&named, call, &alike, report);
         let (of_form, fields) = self.forms.settle(&form, call, (&alike, &room), report);
         called.form = of_form;
+        let at = (&alike, &room, index);
+        let (of_structure, mut elements) = self.structure.settle(tagged, call, at, report);
+        called.structure = of_structure;
         let renamed = report.merged.renamed.iter().skip(renamed);
         called.scripts = Scripts::of(renamed);
 
         let count = pages.len();
         let rewriting = Rewriting::new(&**source, false, pages, called, room);
         let mut copying = Copying::of(editor, source, rewriting);
+        self.structure.prepare(&mut copying, &mut elements);
         let copies = copying.pages(count, index);
         self.names.add(&mut copying, names, report);
         self.forms.add(&mut copying, fields, report);
+        self.structure.add(&mut copying, elements, &copies, report);
         let called = &copying.rewriting.called;
         self.names.heard(called);
         self.forms.heard(&called.form);
+        self.structure.heard(&called.structure);
         called.scripts.end(report);
         if copying.rewriting.is_cut() {
             report.warn(MergeWarningKind::NotAllRewritten);
@@ -142,6 +156,7 @@ impl Joined {
         let room = Room::of(editor.document().bytes().len() as u64);
         let mut called = self.names.own();
         called.form = self.forms.own();
+        called.structure = self.structure.own();
         let own = Rewriting::new(editor, true, pages, called, room);
         for num in editor.object_numbers() {
             if num >= self.first_new {
@@ -166,6 +181,7 @@ impl Joined {
         }
         self.names.heard(&own.called);
         self.forms.heard(&own.called.form);
+        self.structure.heard(&own.called.structure);
         self.heard = true;
         self.by_reference |= moves;
     }
@@ -181,6 +197,7 @@ impl Joined {
         let mut replaced = Vec::new();
         self.names.write(editor, &mut catalog, &mut replaced);
         self.forms.write(editor, &mut catalog, &mut replaced);
+        (self.structure).write(editor, &mut catalog, &mut replaced, merged);
         if catalog != was {
             editor.put_dict_stated(root, catalog);
         }

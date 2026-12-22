@@ -13,14 +13,19 @@
 
 mod alike;
 mod copying;
+mod elements;
 mod forms;
 mod joined;
 mod names;
+mod place;
 mod report;
+mod rest;
 mod rewrite;
 mod room;
 mod scripts;
+mod structure;
 mod trees;
+mod types;
 
 use std::fmt;
 use std::ops::Range;
@@ -47,10 +52,11 @@ pub use report::{MergeWarning, MergeWarningKind, Merged};
 /// page of that document it led to, by whatever it says the page, and one that
 /// led nowhere leads nowhere. What the pages of one source share is copied once.
 ///
-/// What a document names comes with it: its destinations, the files embedded in
-/// it, the scripts it opens with. A name that is taken for something else is
-/// renamed, with everything of its document that says it, as
-/// [`MergeOptions::renaming`] has it, and [`Merged::renamed`] lists it.
+/// What a document has beside its pages comes with them: its destinations, the
+/// files embedded in it, the scripts it opens with, its form, and what its pages
+/// are tagged with. A name that is taken for something else is renamed, with
+/// everything of its document that says it, as [`MergeOptions::renaming`] has
+/// it, and [`Merged::renamed`] lists it.
 ///
 /// **Nothing is changed until [`Merge::finish`]**: one that is dropped before it
 /// leaves the editor as it was.

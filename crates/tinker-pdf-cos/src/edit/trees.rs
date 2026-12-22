@@ -60,6 +60,19 @@ impl DocumentEditor {
         })
     }
 
+    /// [`DocumentEditor::add_number_tree`], as
+    /// [`DocumentEditor::add_name_tree_stated`] is
+    /// [`DocumentEditor::add_name_tree`].
+    #[doc(hidden)]
+    pub fn add_number_tree_stated(
+        &mut self,
+        entries: Vec<(i64, Object)>,
+    ) -> Result<ObjRef, TreeWriteError> {
+        self.add_tree(Self::put_stated, |names, add| {
+            trees::write_number_tree(entries, names, add)
+        })
+    }
+
     /// A tree `write` hands each node of to be put here by `put`.
     fn add_tree(
         &mut self,

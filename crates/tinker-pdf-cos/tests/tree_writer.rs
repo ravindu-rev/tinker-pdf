@@ -235,6 +235,29 @@ fn limits_are_on_every_node_but_the_root() {
     assert_eq!(bound(1), Some(b"dest-000063".to_vec()));
 }
 
+/// A tree that takes the place of a file's has the numbers its entries state,
+/// every digit of them, where one of numbers a caller worked out has them as
+/// this crate writes a number.
+#[test]
+fn an_entry_a_file_states_keeps_its_digits() {
+    let fine = Object::Real(0.123_456_789_012);
+    let mut editor = DocumentEditor::new(blank());
+    let numbers = editor.add_number_tree_stated(vec![(1, fine.clone())]);
+    let numbers = numbers.expect("the tree is written");
+    let names = editor.add_name_tree_stated(vec![(b"a".to_vec(), fine.clone())]);
+    let names = names.expect("the tree is written");
+    let rounded = editor.add_number_tree(vec![(1, fine.clone())]);
+    let rounded = rounded.expect("the tree is written");
+    let doc = reopen(&editor);
+    assert_eq!(number_tree(&doc, numbers), [(1, fine.clone())]);
+    assert_eq!(name_tree(&doc, names), [(b"a".to_vec(), fine.clone())]);
+    assert_ne!(number_tree(&doc, rounded), [(1, fine)]);
+    assert_eq!(
+        editor.add_number_tree_stated(vec![(5, Object::Null), (5, Object::Null)]),
+        Err(TreeWriteError::DuplicateNumber(5))
+    );
+}
+
 /// Duplicate keys are refused, naming the key, and nothing is written.
 ///
 /// 7.9.6 maps a key to one value; a reader handed two finds whichever its

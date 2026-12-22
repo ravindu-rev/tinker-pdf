@@ -32,8 +32,8 @@ pub struct MergeWarning {
 #[non_exhaustive]
 pub enum MergeWarningKind {
     /// Names whose entries were left out, because their tree has as many as a
-    /// reader reads (`limits::MAX_TREE_ENTRIES`). What says one of them leads
-    /// nowhere.
+    /// reader reads (`limits::MAX_TREE_ENTRIES`), or their dictionary
+    /// (`limits::MAX_DICT_ENTRIES`). What says one of them leads nowhere.
     EntriesDropped {
         /// What they are names of.
         names: NameKind,
@@ -58,6 +58,19 @@ pub enum MergeWarningKind {
     /// fields of its own document. That of a document put in was left out; that
     /// of the one they were put into stays, and knows none of the fields added.
     XfaNotJoined,
+    /// The joined document says that it is tagged (14.7.1) and this one does not
+    /// say so of its pages, or the reverse: what it says stays.
+    Tagging {
+        /// Whether this one says that it is.
+        marked: bool,
+    },
+    /// Headings that said no level, `H`, are of one, `H1` to `H6`: another of the
+    /// documents has those, and one document has headings of one sort only
+    /// (14.8.4.3.5). Each is of the level it had in what it is the heading of.
+    HeadingsNumbered {
+        /// How many.
+        count: usize,
+    },
     /// Scripts of the document say a name that is another here, and go on saying
     /// the old one, which may be another document's: a script is not edited.
     ScriptNames {
@@ -102,6 +115,13 @@ impl fmt::Display for MergeWarningKind {
             }
             MergeWarningKind::XfaNotJoined => {
                 f.write_str("its XFA form is of its own fields alone, and is not joined")
+            }
+            MergeWarningKind::Tagging { marked } => f.write_str(match marked {
+                true => "it says that it is tagged, and the document it is in does not",
+                false => "the document it is in says that it is tagged, and it does not",
+            }),
+            MergeWarningKind::HeadingsNumbered { count } => {
+                write!(f, "{count} of its headings had no level, and are given one")
             }
             MergeWarningKind::ScriptNames {
                 kind,

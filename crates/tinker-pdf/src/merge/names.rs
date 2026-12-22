@@ -57,8 +57,15 @@ pub enum NameKind {
     Field,
     /// A default resource of a form (12.7.2), by its category: `Font`.
     Resource(String),
-    /// What another tree of the name dictionary holds (7.7.4), by the
-    /// dictionary's key for it.
+    /// A type of structure element that is not a standard one (14.7.3).
+    StructureType,
+    /// A class of attributes of structure elements (14.7.6.2).
+    AttributeClass,
+    /// What tells a structure element from every other (14.7.2).
+    ElementId,
+    /// What another tree holds, by the key that the dictionary it is in has for
+    /// it: one of the name dictionary's (7.7.4), or the parent tree of the
+    /// structure (14.7.4.4).
     Other(String),
 }
 
@@ -75,6 +82,9 @@ impl fmt::Display for NameKind {
             NameKind::Presentation => "presentation",
             NameKind::Field => "field",
             NameKind::Resource(category) => return write!(f, "/{category} resource"),
+            NameKind::StructureType => "structure type",
+            NameKind::AttributeClass => "attribute class",
+            NameKind::ElementId => "structure element",
             NameKind::Other(key) => return write!(f, "/{key} entry"),
         })
     }
@@ -84,7 +94,9 @@ impl fmt::Display for NameKind {
 /// else there had it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Renamed {
-    /// Whose name it is: 1 for the first document put in, 2 for the second.
+    /// Whose name it is: 1 for the first document put in, 2 for the second, and
+    /// 0 for the one they were put into, of which only a structure type is
+    /// renamed, that another document has for a standard one or a namespace's.
     pub document: usize,
     /// What it is a name of.
     pub kind: NameKind,
@@ -138,8 +150,11 @@ impl Spelled {
             | NameKind::Template
             | NameKind::Rendition
             | NameKind::Presentation
+            | NameKind::ElementId
             | NameKind::Other(_) => Spelled::Text,
-            NameKind::Resource(_) => Spelled::Name,
+            NameKind::Resource(_) | NameKind::StructureType | NameKind::AttributeClass => {
+                Spelled::Name
+            }
             NameKind::Field => Spelled::Part,
         }
     }
@@ -183,6 +198,11 @@ impl Names {
         self.used.get(name) == Some(&true)
     }
 
+    /// Whether `name` is in use: it names something, or something says it.
+    pub(super) fn is_used(&self, name: &[u8]) -> bool {
+        self.used.contains_key(name)
+    }
+
     /// Notes that `name` names something.
     pub(super) fn take(&mut self, name: &[u8]) {
         self.used.insert(name.to_vec(), true);
@@ -198,6 +218,11 @@ impl Names {
         self.used.insert(name.to_vec(), false);
     }
 
+    /// Notes that nothing has `name` any more, nor says it.
+    pub(super) fn free(&mut self, name: &[u8]) {
+        self.used.remove(name);
+    }
+
     /// Has `name`, which names nothing here, be free for what is meant by it
     /// where nothing has the name.
     pub(super) fn unsay(&mut self, name: &[u8]) {
@@ -208,8 +233,13 @@ impl Names {
 
     /// A name for `name`, which is taken, to be called instead: one that is not
     /// in use here nor is `theirs`, one that its own document has.
-    fn fresh(&mut self, name: &[u8], call: &Call, theirs: &dyn Fn(&[u8]) -> bool) -> Vec<u8> {
-        let free = |names: &Names, name: &[u8]| !names.used.contains_key(name) && !theirs(name);
+    pub(super) fn fresh(
+        &mut self,
+        name: &[u8],
+        call: &Call,
+        theirs: &dyn Fn(&[u8]) -> bool,
+    ) -> Vec<u8> {
+        let free = |names: &Names, name: &[u8]| !names.is_used(name) && !theirs(name);
         let named = match call.renaming {
             Renaming::Named if !call.label.is_empty() => {
                 let named = extended(name, &format!("{}_", call.label), "", call.spelled);
@@ -242,7 +272,7 @@ impl Names {
         theirs: &dyn Fn(&[u8]) -> bool,
         same: &dyn Fn(&[u8]) -> bool,
     ) -> (Vec<u8>, bool) {
-        if !self.used.contains_key(name) {
+        if !self.is_used(name) {
             self.take(name);
             return (name.to_vec(), false);
         }
@@ -309,6 +339,30 @@ pub(super) fn retitled(name: &PdfString, old: &str, new: &str) -> PdfString {
             encode_text_string(&format!("{new}{rest}"), (1, 7))
         }
     }
+}
+
+/// `value`, which says something by its name or is an array of what does, with
+/// each name as `rule` has it; `None` where every one stays. `read` reads one
+/// that is an object of its own.
+pub(super) fn each_said(
+    value: &Object,
+    read: &dyn Fn(&Object) -> Arc<Object>,
+    rule: &dyn Fn(&Object) -> Option<Object>,
+) -> Option<Object> {
+    let Some(items) = value.as_array() else {
+        return rule(value);
+    };
+    let mut new: Option<Vec<Object>> = None;
+    for (at, item) in items.iter().enumerate() {
+        let Some(name) = rule(&read(item)) else {
+            continue;
+        };
+        let new = new.get_or_insert_with(|| items.to_vec());
+        if let Some(item) = new.get_mut(at) {
+            *item = name;
+        }
+    }
+    new.map(Object::Array)
 }
 
 /// What a table has under each name: a name tree's entries, or a dictionary's.

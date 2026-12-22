@@ -44,8 +44,14 @@ impl Scripts {
     pub(super) fn of<'r>(renamed: impl Iterator<Item = &'r Renamed>) -> Scripts {
         let mut scripts = Scripts::default();
         for renamed in renamed {
-            // What a script is told of a resource is no name of one.
-            if matches!(renamed.kind, NameKind::Resource(_)) {
+            // A script asks for none of these by its name.
+            if matches!(
+                renamed.kind,
+                NameKind::Resource(_)
+                    | NameKind::StructureType
+                    | NameKind::AttributeClass
+                    | NameKind::ElementId
+            ) {
                 continue;
             }
             let (at, name) = (scripts.names.len(), renamed.old_text());
