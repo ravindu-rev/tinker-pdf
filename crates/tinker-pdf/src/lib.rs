@@ -95,6 +95,7 @@ mod recode;
 pub mod redact;
 mod render_part;
 mod resources;
+mod samples;
 mod separations;
 pub mod shaping;
 pub mod signature;
@@ -451,6 +452,9 @@ pub use patch::{Patch, PatchFallback};
 pub use png_read::PngReadError;
 /// Why [`Page::render_form`] or [`Page::render_annotation`] drew nothing.
 pub use render_part::{NotDrawn, RenderPartError};
+/// One image XObject's samples in its own colour space, for a writer:
+/// [`Document::image_samples`].
+pub use samples::{ImageSamples, SampleRefusal};
 /// Separations: a page's spot colorants, behind [`Page::spot_colorants`],
 /// and its plates, behind [`Page::separations`]
 /// (`docs/design/overprint-separations.md`).

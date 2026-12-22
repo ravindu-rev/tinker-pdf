@@ -7,6 +7,9 @@
 //! every defect the last four milestones found -- including one that halved
 //! every coefficient and looked exactly like a decode.
 
+mod codec_support;
+
+use codec_support::{jp2, Last};
 use tinker_pdf::{Document, PixelFormat, RenderOptions};
 use tinker_pdf_filters::{jpx_encode, JpxOptions, JpxSource};
 
@@ -571,29 +574,17 @@ fn an_indexed_jpx_images_samples_are_the_indices_it_coded() {
 /// the grey beside it keeps its high byte.
 #[test]
 fn a_codestreams_opacity_masks_as_a_soft_mask_image_does() {
-    let jp2_box = |name: &[u8; 4], body: &[u8]| {
-        let mut out = (body.len() as u32 + 8).to_be_bytes().to_vec();
-        out.extend_from_slice(name);
-        out.extend_from_slice(body);
-        out
-    };
     for precision in [8u8, 16] {
         let width = usize::from(precision / 8);
         let samples = scattered(32 * 16 * 2 * width);
-        // A grey and an opacity a pixel, which `cdef` tells apart (T.800
-        // I.5.3.6).
-        let mut ihdr = [16u32.to_be_bytes(), 32u32.to_be_bytes()].concat();
-        ihdr.extend_from_slice(&[0, 2, precision - 1, 7, 0, 0]);
-        let mut header = jp2_box(b"ihdr", &ihdr);
-        header.extend(jp2_box(b"colr", &[1, 0, 0, 0, 0, 0, 17])); // EnumCS 17, greyscale
-        header.extend(jp2_box(
-            b"cdef",
-            &[0, 2, 0, 0, 0, 0, 0, 1, 0, 1, 0, 1, 0, 0],
-        ));
-        let mut file = vec![0, 0, 0, 12, b'j', b'P', b' ', b' ', 0x0D, 0x0A, 0x87, 0x0A];
-        file.extend(jp2_box(b"ftyp", b"jp2 \0\0\0\0jp2 "));
-        file.extend(jp2_box(b"jp2h", &header));
-        file.extend(jp2_box(b"jp2c", &coded(&samples, 2, precision)));
+        // A grey and an opacity a pixel, under EnumCS 17, greyscale.
+        let file = jp2(
+            &coded(&samples, 2, precision),
+            (32, 16),
+            (2, precision),
+            17,
+            Last::Opacity,
+        );
 
         let half = |second: usize| -> Vec<u8> {
             let pixels = samples.chunks(2 * width);

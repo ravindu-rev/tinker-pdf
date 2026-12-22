@@ -296,6 +296,25 @@ named as the render's `RenderWarning::DamagedImage` names it (ruling 10), so a
 damaged image is not listed as a clean one. A twelve-bit JPEG's samples
 narrowed to eight are no damage and are not named.
 
+**One image's samples, for a writer.** `Document::image_samples` reads one
+image XObject by its reference, whether or not a page draws it, and hands back
+what a writer that codes it again needs (`ImageSamples`): its samples as the
+codec coded them, in exactly the rows its geometry asks for, by the functions
+the listing and the renderer read by; the geometry, components and depth the
+codec's own where it has them; the space each value is in, and whether the
+dictionary stated it or it is the device space of the codec's own colour;
+`/Decode` where it applies, not applied; whether it is a stencil; a JPEG 2000
+image's own opacity; and what the decoder tolerated. A twelve-bit JPEG is read
+at its own precision, twelve bits in sixteen. What a writer would have to guess
+at is refused, by reason (`SampleRefusal`): an object that is no image, a
+geometry no samples have, a filter that gives none here, a codec's refusal in
+its own words, fewer samples than the geometry asks for, a space whose
+components cannot be counted or are not the samples' count, a stencil stored
+through a codec read for colour, and a codestream whose own colour no device
+space is. `image_recode.rs` holds each codec's reading to what was coded
+(`codec_images_read_in_their_own_space`) and each refusal to its reason
+(`an_image_with_no_samples_to_give_is_refused_by_reason`).
+
 **Images in a tiling cell.** Where a fill, a stroke or a glyph paints with a
 tiling pattern — `GraphicsState::fill_pattern` for a fill and a glyph its mode
 fills, `stroke_pattern` for a stroke and a glyph its mode strokes — the

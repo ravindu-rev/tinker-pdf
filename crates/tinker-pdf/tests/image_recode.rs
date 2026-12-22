@@ -5,8 +5,10 @@
 //! done in this file from the standards' own formulas: a box filter's block
 //! means by hand, and a JPEG's error bound from T.81 A.3.3's DCT and the
 //! caller's quantisation table. No decoder's output is the answer to anything
-//! (ruling 13); the repository's decoders are only how the bytes the save
-//! wrote are read back, as any reader would.
+//! a save writes (ruling 13); the repository's decoders are only how those
+//! bytes are read back, as any reader would. Where an image starts as a JPEG
+//! its samples are what the filters crate decodes, which that crate's own
+//! tests hold to T.81.
 
 // The bound below is T.81's sums written as T.81 writes them, over `x`, `y`,
 // `u` and `v`; an iterator chain would hide which index is which.
@@ -14,8 +16,8 @@
 
 use tinker_pdf::{
     write::save, BilevelCodec, ContinuousCodec, Document, ImageCoding, ImageOutcome, ImagePolicy,
-    ImageRecoding, ImageReport, JpegHuffman, JpegPreset, JpegProcess, JpegTables, RenderOptions,
-    SaveOptions, UntouchedImageReason,
+    ImageRecoding, ImageReport, ImageSamples, ImageSpace, JpegHuffman, JpegPreset, JpegProcess,
+    JpegTables, RenderOptions, SampleCodec, SampleRefusal, SaveOptions, UntouchedImageReason,
 };
 use tinker_pdf_cos::{CosDocument, ObjRef, WriteMode, WriteOptions};
 
@@ -24,6 +26,9 @@ use tinker_pdf_cos::{CosDocument, ObjRef, WriteMode, WriteOptions};
 // rewrite of it (`docs/design/validate-on-save.md`).
 mod written_support;
 use written_support::rewritten;
+
+mod codec_support;
+use codec_support::{flat_jpeg, jp2, Last};
 
 // ---------------------------------------------------------------------------
 // Fixtures.
@@ -184,6 +189,559 @@ fn render(document: &Document) -> Vec<u8> {
         .expect("a page")
         .render(&RenderOptions::default())
         .data
+}
+
+// ---------------------------------------------------------------------------
+// Samples in an image's own colour space.
+// ---------------------------------------------------------------------------
+
+/// Object 5 of a document that draws it, read as a writer reads an image.
+fn samples_of(object: Vec<u8>) -> Result<ImageSamples, SampleRefusal> {
+    let bytes = pdf(
+        "q 72 0 0 72 0 0 cm /Im Do Q",
+        72,
+        72,
+        "<< /XObject << /Im 5 0 R >> >>",
+        &[object],
+    );
+    let document = Document::open(bytes).expect("it opens");
+    document.image_samples(ObjRef::new(5, 0))
+}
+
+/// An image XObject of `keys` over `data`.
+fn image(keys: &str, data: &[u8]) -> Vec<u8> {
+    stream(&format!("/Type /XObject /Subtype /Image {keys}"), data)
+}
+
+/// `samples` as a baseline JPEG of one component or three.
+fn jpeg(samples: &[u8], width: usize, height: usize, components: usize) -> Vec<u8> {
+    use tinker_pdf_filters::{jpeg_encode, JpegOptions, JpegSource, JpegSourceColour};
+    jpeg_encode(
+        &JpegSource {
+            width: width as u32,
+            height: height as u32,
+            colour: if components == 1 {
+                JpegSourceColour::Gray
+            } else {
+                JpegSourceColour::Rgb
+            },
+            stride: width * components,
+            data: samples,
+        },
+        &JpegOptions::default(),
+    )
+    .expect("a JPEG")
+}
+
+/// `samples` as a lossless bare codestream, `components` values a pixel of
+/// `precision` bits, which says nothing of what they mean.
+fn codestream(
+    samples: &[u8],
+    (width, height): (usize, usize),
+    components: usize,
+    precision: u8,
+) -> Vec<u8> {
+    use tinker_pdf_filters::{jpx_encode, JpxColour, JpxOptions, JpxSource};
+    jpx_encode(
+        &JpxSource {
+            width: width as u32,
+            height: height as u32,
+            components: components as u16,
+            precision,
+            signed: false,
+            colour: JpxColour::Unstated,
+            stride: width * components * usize::from(precision.div_ceil(8)),
+            data: samples,
+        },
+        &JpxOptions::default(),
+    )
+    .expect("a codestream")
+}
+
+/// A one-bit raster as T.6 codes it, its bits the page's own polarity.
+fn fax(raster: &[u8], width: usize, height: usize) -> Vec<u8> {
+    tinker_pdf_filters::ccitt_g4_encode(&tinker_pdf_filters::CcittSource {
+        columns: width as u32,
+        rows: height as u32,
+        black_is_1: false,
+        stride: width.div_ceil(8),
+        end_of_block: true,
+        data: raster,
+    })
+    .expect("a fax")
+}
+
+/// A one-bit raster as one T.88 generic region on a page of its own, in the
+/// embedded organisation `/JBIG2Decode` reads: a set bit is black there, and a
+/// clear one on the page (7.4.7).
+fn jbig2(raster: &[u8], width: usize, height: usize) -> Vec<u8> {
+    let inverted: Vec<u8> = raster.iter().map(|b| !b).collect();
+    let region = tinker_pdf_filters::jbig2_generic_region_segment(
+        &tinker_pdf_filters::Jbig2GenericSource {
+            width: width as u32,
+            height: height as u32,
+            template: 0,
+            tpgdon: false,
+            at: [(3, -1), (-3, -1), (2, -2), (-2, -2)],
+            stride: width.div_ceil(8),
+            data: &inverted,
+        },
+        0,
+        0,
+        0,
+    )
+    .expect("a region");
+    // T.88 7.2: the number, the type, no segment referred to, page 1 and the
+    // length; and 7.4.8's page information, white and unstriped.
+    let segment = |number: u8, kind: u8, data: &[u8]| {
+        let mut out = vec![0, 0, 0, number, kind, 0, 1];
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(data);
+        out
+    };
+    let mut page = [(width as u32).to_be_bytes(), (height as u32).to_be_bytes()].concat();
+    page.extend_from_slice(&[0; 11]);
+    [segment(0, 48, &page), segment(1, 39, &region)].concat()
+}
+
+/// **An image is read in its own colour space, whichever codec coded it**: the
+/// values the codec holds, at the precision it holds them in, under the space
+/// the dictionary names — its own device space where it names none — with
+/// `/Decode` stated and not applied and nothing converted for a screen. A
+/// JPEG's are what the frame decodes to under the transform its marker or
+/// `/ColorTransform` states; a JPEG 2000 image's, a fax's and a JBIG2 page's
+/// are the values this file coded.
+#[test]
+fn codec_images_read_in_their_own_space() {
+    use tinker_pdf_filters::{jpeg_decode_as, jpeg_decode_wide, JpegTransform};
+    let size = "/Width 12 /Height 10 /BitsPerComponent 8";
+    let (colours, tones, ink) = (rgb(12, 10), grey(12, 10), bilevel(37, 20));
+    let photo = jpeg(&colours, 12, 10, 3);
+    let decoded = |data: &[u8], transform| {
+        let frame = jpeg_decode_as(data, 1 << 20, transform);
+        frame.expect("it decodes").data
+    };
+    let shades = jpeg(&tones, 12, 10, 1);
+    let ycck = flat_jpeg(&[40, -30, 20, -50], 8, Some(2));
+    let twelve = flat_jpeg(&[300], 12, None);
+    let deep: Vec<u8> = (0..120u32)
+        .flat_map(|i| ((i * 40_503 % 65_536) as u16).to_be_bytes())
+        .collect();
+    let indices: Vec<u8> = (0..120).map(|i| (i % 16) as u8).collect();
+    let palette: String = (0..16).map(|i| format!("{:06x}", i * 0x10_20_0F)).collect();
+    let lab = "[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-90 90 -80 80] >>]";
+    let spot = "[/Separation /Gold /DeviceCMYK << /FunctionType 2 /Domain [0 1] \
+                /C0 [0 0 0 0] /C1 [0 0.2 0.7 0.1] /N 1 >>]";
+
+    /// What an image reads as.
+    struct Want<'a> {
+        what: &'a str,
+        object: Vec<u8>,
+        codec: SampleCodec,
+        size: (u32, u32),
+        /// Components, bits a value and bits of precision.
+        layout: (u8, u8, u8),
+        space: &'a str,
+        stated: bool,
+        decode: &'a [(f64, f64)],
+        samples: Vec<u8>,
+    }
+    let cases = [
+        Want {
+            what: "a JPEG under a space that is not its codec's",
+            object: image(
+                &format!(
+                    "{size} /ColorSpace {lab} /Decode [0 100 -90 90 -80 80] /Filter /DCTDecode"
+                ),
+                &photo,
+            ),
+            codec: SampleCodec::Dct,
+            size: (12, 10),
+            layout: (3, 8, 8),
+            space: "Lab",
+            stated: true,
+            decode: &[(0.0, 100.0), (-90.0, 90.0), (-80.0, 80.0)],
+            samples: decoded(&photo, JpegTransform::Unstated),
+        },
+        Want {
+            what: "a JPEG whose dictionary states no transform and no space",
+            object: image(
+                &format!("{size} /Filter /DCTDecode /DecodeParms << /ColorTransform 0 >>"),
+                &photo,
+            ),
+            codec: SampleCodec::Dct,
+            size: (12, 10),
+            layout: (3, 8, 8),
+            space: "DeviceRGB",
+            stated: false,
+            decode: &[],
+            samples: decoded(&photo, JpegTransform::None),
+        },
+        Want {
+            what: "a grey JPEG of a spot colour",
+            object: image(
+                &format!("{size} /ColorSpace {spot} /Filter /DCTDecode"),
+                &shades,
+            ),
+            codec: SampleCodec::Dct,
+            size: (12, 10),
+            layout: (1, 8, 8),
+            space: "Separation",
+            stated: true,
+            decode: &[],
+            samples: decoded(&shades, JpegTransform::Unstated),
+        },
+        Want {
+            what: "a YCCK JPEG that is its frame's size and not its dictionary's",
+            object: image(
+                &format!(
+                    "{size} /ColorSpace /DeviceCMYK /Decode [1 0 1 0 1 0 1 0] /Filter /DCTDecode"
+                ),
+                &ycck,
+            ),
+            codec: SampleCodec::Dct,
+            size: (8, 8),
+            layout: (4, 8, 8),
+            space: "DeviceCMYK",
+            stated: true,
+            decode: &[(1.0, 0.0); 4],
+            samples: decoded(&ycck, JpegTransform::Unstated),
+        },
+        Want {
+            what: "a JPEG of twelve bits",
+            object: image(
+                &format!("{size} /ColorSpace /DeviceGray /Filter /DCTDecode"),
+                &twelve,
+            ),
+            codec: SampleCodec::Dct,
+            size: (8, 8),
+            layout: (1, 16, 12),
+            space: "DeviceGray",
+            stated: true,
+            decode: &[],
+            samples: jpeg_decode_wide(&twelve, 1 << 20, JpegTransform::Unstated)
+                .expect("it decodes")
+                .samples
+                .iter()
+                .flat_map(|v| v.to_be_bytes())
+                .collect(),
+        },
+        Want {
+            what: "a codestream, whose /Decode is ignored",
+            object: image(
+                "/Width 12 /Height 10 /ColorSpace /DeviceRGB /Decode [1 0 1 0 1 0] \
+                 /Filter /JPXDecode",
+                &codestream(&colours, (12, 10), 3, 8),
+            ),
+            codec: SampleCodec::Jpx,
+            size: (12, 10),
+            layout: (3, 8, 8),
+            space: "DeviceRGB",
+            stated: true,
+            decode: &[],
+            samples: colours.clone(),
+        },
+        Want {
+            what: "a codestream of sixteen bits in its own colour",
+            object: image(
+                "/Width 12 /Height 10 /Filter /JPXDecode",
+                &codestream(&deep, (12, 10), 1, 16),
+            ),
+            codec: SampleCodec::Jpx,
+            size: (12, 10),
+            layout: (1, 16, 16),
+            space: "DeviceGray",
+            stated: false,
+            decode: &[],
+            samples: deep.clone(),
+        },
+        Want {
+            what: "a codestream of four-bit indices",
+            object: image(
+                &format!(
+                    "/Width 12 /Height 10 /ColorSpace [/Indexed /DeviceRGB 15 <{palette}>] \
+                     /Filter /JPXDecode"
+                ),
+                &codestream(&indices, (12, 10), 1, 4),
+            ),
+            codec: SampleCodec::Jpx,
+            size: (12, 10),
+            layout: (1, 8, 4),
+            space: "Indexed",
+            stated: true,
+            decode: &[],
+            samples: indices,
+        },
+        Want {
+            what: "a fax, one bit a pixel whatever its dictionary says",
+            object: image(
+                &format!(
+                    "/Width 37 /Height 20 /BitsPerComponent 8 /ColorSpace {spot} /Decode [1 0] \
+                     /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 37 /Rows 20 >>"
+                ),
+                &fax(&ink, 37, 20),
+            ),
+            codec: SampleCodec::CcittFax,
+            size: (37, 20),
+            layout: (1, 1, 1),
+            space: "Separation",
+            stated: true,
+            decode: &[(1.0, 0.0)],
+            samples: ink.clone(),
+        },
+        Want {
+            what: "a JBIG2 page, a set bit of it black",
+            object: image(
+                "/Width 37 /Height 20 /ColorSpace /DeviceGray /BitsPerComponent 1 \
+                 /Filter /JBIG2Decode",
+                &jbig2(&ink, 37, 20),
+            ),
+            codec: SampleCodec::Jbig2,
+            size: (37, 20),
+            layout: (1, 1, 1),
+            space: "DeviceGray",
+            stated: true,
+            decode: &[],
+            samples: ink.clone(),
+        },
+        Want {
+            what: "a stream no codec coded",
+            object: hex_image(
+                "/Width 12 /Height 10 /ColorSpace /DeviceRGB /BitsPerComponent 8",
+                &colours,
+            ),
+            codec: SampleCodec::Stream,
+            size: (12, 10),
+            layout: (3, 8, 8),
+            space: "DeviceRGB",
+            stated: true,
+            decode: &[],
+            samples: colours.clone(),
+        },
+    ];
+    for want in cases {
+        let what = want.what;
+        let read = samples_of(want.object).unwrap_or_else(|why| panic!("{what}: {why}"));
+        assert_eq!(read.codec, want.codec, "{what}");
+        assert_eq!((read.width, read.height), want.size, "{what}");
+        assert_eq!(
+            (read.components, read.bits_per_component, read.precision),
+            want.layout,
+            "{what}: components, bits and precision"
+        );
+        let space = match read.color_space.as_ref().expect("a space") {
+            ImageSpace::DeviceGray => "DeviceGray",
+            ImageSpace::DeviceRgb => "DeviceRGB",
+            ImageSpace::DeviceCmyk => "DeviceCMYK",
+            ImageSpace::Lab { .. } => "Lab",
+            ImageSpace::Indexed { .. } => "Indexed",
+            ImageSpace::Separation { .. } => "Separation",
+            other => panic!("{what}: {other:?}"),
+        };
+        assert_eq!(
+            (space, read.space_stated),
+            (want.space, want.stated),
+            "{what}"
+        );
+        assert_eq!(read.decode, want.decode, "{what}");
+        assert_eq!(read.warnings, Vec::<String>::new(), "{what}");
+        assert!(!read.stencil && read.opacity.is_none(), "{what}");
+        if read.bits_per_component == 1 {
+            assert_eq!(
+                bits(&read.samples, 37, 20),
+                bits(&want.samples, 37, 20),
+                "{what}"
+            );
+        } else {
+            assert!(read.samples == want.samples, "{what}: the samples");
+        }
+    }
+
+    // A stencil's bits are where to paint, in no space at all.
+    let stencil = samples_of(image(
+        "/Width 37 /Height 20 /ImageMask true /Decode [1 0] /Filter /CCITTFaxDecode \
+         /DecodeParms << /K -1 /Columns 37 /Rows 20 >>",
+        &fax(&ink, 37, 20),
+    ))
+    .expect("a stencil reads");
+    assert!(stencil.stencil && stencil.color_space.is_none() && !stencil.space_stated);
+    assert_eq!(stencil.decode, [(1.0, 0.0)]);
+    assert_eq!(bits(&stencil.samples, 37, 20), bits(&ink, 37, 20));
+
+    // A JP2 file's opacity stands beside its colour, whatever the dictionary
+    // makes of it.
+    let paired: Vec<u8> = tones.iter().flat_map(|&v| [v, 255 - v / 2]).collect();
+    for (last, keys, smask_in_data) in [
+        (Last::Opacity, "/SMaskInData 1", Some(1)),
+        (Last::Premultiplied, "", None),
+    ] {
+        let file = jp2(
+            &codestream(&paired, (12, 10), 2, 8),
+            (12, 10),
+            (2, 8),
+            17,
+            last,
+        );
+        let read = samples_of(image(
+            &format!("/Width 12 /Height 10 {keys} /Filter /JPXDecode"),
+            &file,
+        ))
+        .expect("it reads");
+        assert_eq!((read.components, &read.samples), (1, &tones));
+        let opacity = read.opacity.expect("the channel");
+        assert_eq!(opacity.premultiplied, last == Last::Premultiplied);
+        assert_eq!(opacity.smask_in_data, smask_in_data);
+        assert!(opacity
+            .samples
+            .iter()
+            .zip(&tones)
+            .all(|(o, v)| *o == 255 - v / 2));
+    }
+}
+
+/// **What a writer would have to guess at is refused by reason**, and what a
+/// decoder tolerated on its way to every sample is named beside them.
+#[test]
+fn an_image_with_no_samples_to_give_is_refused_by_reason() {
+    let size = "/Width 12 /Height 10 /BitsPerComponent 8";
+    let photo = jpeg(&rgb(12, 10), 12, 10, 3);
+    let filter = |name: &str| SampleRefusal::Filter {
+        name: name.to_string(),
+    };
+    let coded = |keys: &str| image(&format!("{size} {keys}"), &photo);
+    let sycc = jp2(
+        &codestream(&rgb(12, 10), (12, 10), 3, 8),
+        (12, 10),
+        (3, 8),
+        18, // EnumCS 18, sYCC (T.800 Table I.10)
+        Last::Colour,
+    );
+    for (what, object, want) in [
+        (
+            "a form",
+            stream("/Type /XObject /Subtype /Form /BBox [0 0 1 1]", b""),
+            SampleRefusal::NotAnImage,
+        ),
+        (
+            "a dictionary with no stream",
+            b"<< /Type /XObject /Subtype /Image /Width 1 /Height 1 >>".to_vec(),
+            SampleRefusal::NotAnImage,
+        ),
+        (
+            "no width",
+            image(
+                "/Width 0 /Height 10 /ColorSpace /DeviceRGB /Filter /DCTDecode",
+                &photo,
+            ),
+            SampleRefusal::Geometry,
+        ),
+        (
+            "three bits a component",
+            image(
+                "/Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 3",
+                &[0],
+            ),
+            SampleRefusal::Geometry,
+        ),
+        (
+            "a fax past the size one is read to",
+            image(
+                "/Width 65537 /Height 1 /ColorSpace /DeviceGray /Filter /CCITTFaxDecode",
+                &[0],
+            ),
+            SampleRefusal::Geometry,
+        ),
+        (
+            "a filter after the codec",
+            coded("/ColorSpace /DeviceRGB /Filter [/DCTDecode /ASCIIHexDecode]"),
+            filter("DCTDecode"),
+        ),
+        (
+            "a filter of no name this build knows",
+            coded("/ColorSpace /DeviceRGB /Filter /Nonesuch"),
+            filter("Nonesuch"),
+        ),
+        (
+            "samples in another file",
+            coded("/ColorSpace /DeviceRGB /F (elsewhere) /FFilter /DCTDecode"),
+            filter("F"),
+        ),
+        (
+            "fewer samples than the size asks for",
+            image(&format!("{size} /ColorSpace /DeviceGray"), &grey(12, 9)),
+            SampleRefusal::Samples,
+        ),
+        (
+            "a stream that says no space",
+            image(size, &grey(12, 10)),
+            SampleRefusal::ColorSpace,
+        ),
+        (
+            "a space with no components of its own",
+            coded("/ColorSpace /Pattern /Filter /DCTDecode"),
+            SampleRefusal::ColorSpace,
+        ),
+        (
+            "a space of another count",
+            coded("/ColorSpace /DeviceGray /Filter /DCTDecode"),
+            SampleRefusal::Components {
+                space: 1,
+                samples: 3,
+            },
+        ),
+        (
+            "a stencil that is a JPEG",
+            coded("/ImageMask true /Filter /DCTDecode"),
+            SampleRefusal::Stencil,
+        ),
+        (
+            "a codestream in a colour of its own",
+            image("/Width 12 /Height 10 /Filter /JPXDecode", &sycc),
+            SampleRefusal::CodestreamColour,
+        ),
+    ] {
+        assert_eq!(samples_of(object).err(), Some(want), "{what}");
+    }
+    let document = Document::open(pdf("", 72, 72, "<< >>", &[])).expect("it opens");
+    assert_eq!(
+        document.image_samples(ObjRef::new(9, 0)).err(),
+        Some(SampleRefusal::NotAnImage),
+        "an object that is not there"
+    );
+    assert!(
+        samples_of(image(
+            "/Width 12 /Height 10 /ColorSpace /DeviceRGB /Filter /JPXDecode",
+            &sycc
+        ))
+        .is_ok(),
+        "the dictionary's space is the one that counts (7.4.9)"
+    );
+
+    for (codec, filter) in [
+        (SampleCodec::Dct, "/DCTDecode"),
+        (SampleCodec::Jpx, "/JPXDecode"),
+        (SampleCodec::Jbig2, "/JBIG2Decode"),
+    ] {
+        let object = image(
+            &format!("{size} /ColorSpace /DeviceGray /Filter {filter}"),
+            b"no such thing",
+        );
+        match samples_of(object) {
+            Err(SampleRefusal::Codec { codec: named, why }) => {
+                assert_eq!(named, codec);
+                assert!(!why.is_empty(), "{codec:?} says why");
+            }
+            other => panic!("{codec:?}: {other:?}"),
+        }
+    }
+
+    let cut = image(
+        &format!("{size} /ColorSpace /DeviceRGB /Filter /DCTDecode"),
+        &photo[..photo.len() - 40],
+    );
+    let read = samples_of(cut).expect("every sample is given");
+    assert_eq!(read.samples.len(), 12 * 10 * 3);
+    assert!(!read.warnings.is_empty(), "and the damage named");
 }
 
 // ---------------------------------------------------------------------------

@@ -12,84 +12,18 @@
 //! page is held to its twin: the same samples, written as a plain stream in
 //! the same space under the same `/Decode`.
 
+mod codec_support;
 mod written_support;
 
+use codec_support::flat_jpeg;
 use tinker_pdf::{Bitmap, Document, NotCarried, PixelFormat, RenderOptions, SampleCodec};
 use tinker_pdf_cos::{DocumentBuilder, ImageData};
 use tinker_pdf_filters::{jpeg_decode_as, JpegTransform};
 
-/// An `APP14` segment that is Adobe's, its transform flag `flag`: the name, a
-/// version, two flag words and the flag (ISO/IEC 10918-6, 6.5.3).
-fn adobe(flag: u8) -> Vec<u8> {
-    [&b"Adobe\x00\x64\x00\x00\x00\x00"[..], &[flag]].concat()
-}
-
-/// An 8 by 8 frame of `precision` bits, each component flat at its DC in
-/// `dcs`, under Adobe's marker with the flag `flag` where it has one: an
-/// extended sequential frame in one scan, quantised by sixteens so that a DC
-/// moves a component by about twice itself from the middle level.
-fn frame(dcs: &[i32], precision: u8, flag: Option<u8>) -> Vec<u8> {
-    let segment = |out: &mut Vec<u8>, code: u8, body: &[u8]| {
-        out.extend_from_slice(&[0xFF, code]);
-        out.extend_from_slice(&((body.len() + 2) as u16).to_be_bytes());
-        out.extend_from_slice(body);
-    };
-    let mut out = vec![0xFF, 0xD8];
-    if let Some(flag) = flag {
-        segment(&mut out, 0xEE, &adobe(flag));
-    }
-    segment(&mut out, 0xDB, &[&[0u8][..], &[16; 64]].concat());
-    let mut header = vec![precision, 0, 8, 0, 8, dcs.len() as u8];
-    let mut scan = vec![dcs.len() as u8];
-    for id in 1..=dcs.len() as u8 {
-        header.extend_from_slice(&[id, 0x11, 0]);
-        scan.extend_from_slice(&[id, 0x00]);
-    }
-    segment(&mut out, 0xC1, &header);
-    // Every DC category in four bits, and the end of a block in one.
-    let mut counts = [0u8; 16];
-    counts[3] = 15;
-    let categories: Vec<u8> = (0..15).collect();
-    segment(
-        &mut out,
-        0xC4,
-        &[&[0x00], &counts[..], &categories].concat(),
-    );
-    counts = [0; 16];
-    counts[0] = 1;
-    segment(&mut out, 0xC4, &[&[0x10], &counts[..], &[0]].concat());
-    scan.extend_from_slice(&[0, 63, 0]);
-    segment(&mut out, 0xDA, &scan);
-
-    let mut bits: String = dcs
-        .iter()
-        .map(|&dc| {
-            // F.1.2.1.1: the category, then its low bits, one less for a
-            // negative difference.
-            let size = 32 - dc.unsigned_abs().leading_zeros();
-            let low = (if dc < 0 { dc - 1 } else { dc }) & ((1 << size) - 1);
-            let field = (0..size).rev().map(|bit| ((low >> bit) & 1).to_string());
-            format!("{size:04b}{}0", field.collect::<String>())
-        })
-        .collect();
-    while bits.len() % 8 != 0 {
-        bits.push('1');
-    }
-    for byte in bits.as_bytes().chunks(8) {
-        let byte = byte.iter().fold(0u8, |v, b| (v << 1) | (b - b'0'));
-        out.push(byte);
-        if byte == 0xFF {
-            out.push(0);
-        }
-    }
-    out.extend_from_slice(&[0xFF, 0xD9]);
-    out
-}
-
 /// The values the components of `dcs` are coded at: what the frame decodes to
 /// with nothing converted.
 fn coded(dcs: &[i32]) -> Vec<u8> {
-    let image = jpeg_decode_as(&frame(dcs, 8, None), 1 << 20, JpegTransform::None);
+    let image = jpeg_decode_as(&flat_jpeg(dcs, 8, None), 1 << 20, JpegTransform::None);
     image.expect("it decodes").data[..dcs.len()].to_vec()
 }
 
@@ -220,7 +154,7 @@ fn a_jpegs_components_are_read_as_its_marker_or_its_entry_says() {
                 ),
                 None => (String::new(), String::new()),
             };
-            let jpeg = frame(&dcs[..n], 8, flag);
+            let jpeg = flat_jpeg(&dcs[..n], 8, flag);
             let twin = render(&page(space, &samples.repeat(64)), PixelFormat::Rgb8);
             for (route, file) in [
                 (
@@ -277,7 +211,7 @@ fn a_decode_reads_a_jpeg_in_its_own_colour_as_it_reads_samples() {
                 };
                 let file = page(
                     &format!("{keys} /Filter /DCTDecode"),
-                    &frame(&dcs[..n], 8, flag),
+                    &flat_jpeg(&dcs[..n], 8, flag),
                 );
                 let samples = listed(&file);
                 let twin = page(&keys, &samples.repeat(64));
@@ -292,7 +226,7 @@ fn a_decode_reads_a_jpeg_in_its_own_colour_as_it_reads_samples() {
                 // held as `docs/design/sixteen-bit.md` holds it: to the byte
                 // it rounds to, then to the byte an 8-bit render draws, which
                 // is the narrowed sample's.
-                let deep = frame(&dcs.map(|dc| dc * 16)[..n], 12, flag);
+                let deep = flat_jpeg(&dcs.map(|dc| dc * 16)[..n], 12, flag);
                 let wide =
                     tinker_pdf_filters::jpeg_decode_wide(&deep, 1 << 20, JpegTransform::Unstated)
                         .expect("it decodes");
@@ -350,7 +284,7 @@ fn a_cmyk_jpegs_samples_are_its_ink() {
         ] {
             let file = page(
                 &format!("/ColorSpace /DeviceCMYK {decode} /Filter /DCTDecode"),
-                &frame(&dcs, 8, flag),
+                &flat_jpeg(&dcs, 8, flag),
             );
             assert_eq!(
                 middle(&render(&file, PixelFormat::Rgb8)),
@@ -382,7 +316,7 @@ fn an_adobe_cmyk_file_draws_its_ink() {
             true,
         ),
     ] {
-        let jpeg = frame(&dcs, 8, flag);
+        let jpeg = flat_jpeg(&dcs, 8, flag);
         let mut builder = DocumentBuilder::new();
         assert!(builder.add_image(b"Im0", &ImageData::Jpeg(&jpeg)));
         builder.add_page(8.0, 8.0, |page| {
