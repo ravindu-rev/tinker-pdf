@@ -71,6 +71,9 @@ use tinker_pdf_cos::{
     decode_text_string, encode_text_string, limits, CosDocument, DocumentEditor, Field, FieldValue,
     FillError, FillRejection, Name, Object, PdfString, SkippedWidget,
 };
+// 7.3.5's one spelling of a name, for the content streams the colour glyphs
+// write as for the FDF values here.
+pub(crate) use tinker_pdf_cos::write::write_name;
 use tinker_pdf_xml::{Event, Limits, Source};
 
 /// The XFDF namespace, which an `<xfdf>` element normally declares.
@@ -872,24 +875,6 @@ fn write_string(out: &mut Vec<u8>, string: &PdfString) {
             out.extend_from_slice(format!("{byte:02X}").as_bytes());
         }
         out.push(b'>');
-    }
-}
-
-/// A name as 7.3.5 spells it: regular characters as themselves, everything
-/// else — delimiters, whitespace, `#` and bytes outside `!`..`~` — as `#xx`.
-pub(crate) fn write_name(out: &mut Vec<u8>, bytes: &[u8]) {
-    out.push(b'/');
-    for &byte in bytes {
-        let regular = (0x21..0x7F).contains(&byte)
-            && !matches!(
-                byte,
-                b'(' | b')' | b'<' | b'>' | b'[' | b']' | b'{' | b'}' | b'/' | b'%' | b'#'
-            );
-        if regular {
-            out.push(byte);
-        } else {
-            out.extend_from_slice(format!("#{byte:02X}").as_bytes());
-        }
     }
 }
 

@@ -191,8 +191,10 @@ impl Default for WriteOptions {
     }
 }
 
-/// Escapes and writes a literal string (7.3.4.2).
-pub(crate) fn write_string(out: &mut Vec<u8>, s: &PdfString) {
+/// Writes a string as it was spelled: hex digits between angle brackets for
+/// one that was hex (7.3.4.3), and a literal one ([`write_literal`])
+/// otherwise.
+pub fn write_string(out: &mut Vec<u8>, s: &PdfString) {
     if s.hex {
         out.push(b'<');
         for byte in &s.bytes {
@@ -201,9 +203,18 @@ pub(crate) fn write_string(out: &mut Vec<u8>, s: &PdfString) {
         out.push(b'>');
         return;
     }
+    write_literal(out, &s.bytes);
+}
 
+/// Escapes and writes a literal string (7.3.4.2): `bytes` between
+/// parentheses, so that a reader takes back exactly `bytes`.
+///
+/// Public, as [`write_name`] is, for the one other writer of PDF tokens this
+/// engine has: the content streams' (`tinker_pdf_content::emit`), whose
+/// strings are escaped by this rule and not by a copy of it.
+pub fn write_literal(out: &mut Vec<u8>, bytes: &[u8]) {
     out.push(b'(');
-    for &byte in &s.bytes {
+    for &byte in bytes {
         match byte {
             // Only these three need escaping in a literal string; escaping
             // more is legal but makes files bigger and diffs noisier.
@@ -211,6 +222,7 @@ pub(crate) fn write_string(out: &mut Vec<u8>, s: &PdfString) {
                 out.push(b'\\');
                 out.push(byte);
             }
+            // 7.3.4.2: a carriage return left as it is reads as a line feed.
             b'\r' => out.extend_from_slice(b"\\r"),
             _ => out.push(byte),
         }
@@ -218,8 +230,9 @@ pub(crate) fn write_string(out: &mut Vec<u8>, s: &PdfString) {
     out.push(b')');
 }
 
-/// Writes a name, escaping what 7.3.5 requires.
-pub(crate) fn write_name(out: &mut Vec<u8>, bytes: &[u8]) {
+/// Writes a name, escaping what 7.3.5 requires, so that a reader takes back
+/// exactly `bytes`.
+pub fn write_name(out: &mut Vec<u8>, bytes: &[u8]) {
     out.push(b'/');
     for &byte in bytes {
         // Delimiters, whitespace, '#' itself and anything outside the

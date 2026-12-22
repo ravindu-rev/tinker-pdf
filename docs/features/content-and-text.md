@@ -20,6 +20,21 @@ contain `--5`, `.5.3` and bare `-`, and none of them stops the page. A brace
 or a closing parenthesis with nothing to close is passed over, a run of them
 in one frame of the stack however long it is.
 
+**Writing tokens back (7.3).** `emit.rs` is the tokenizer's inverse, and what
+the engine writes into a stream it did not build goes through it:
+`write_token` writes a token the tokenizer reads back as the same one, and
+`write_operation` an operation's operands, its operator and a line feed.
+Names and strings are the COS writer's (`tinker_pdf_cos::write::write_name`
+and `write_literal`: `#xx` for what 7.3.5 cannot hold, the escapes of 7.3.4.2
+with a carriage return among them, which left bare reads as a line feed). A
+number is the shortest plain decimal that parses back to the same `f64`, bit
+for bit, never with an exponent, which 7.3.3 does not have; a whole number past
+32 bits keeps its point, so that no reader takes it for an integer it cannot
+hold; and one that is not finite is written `0`, as the tokenizer reads it
+(`every_token_rereads_as_itself`, `an_operation_rereads_as_its_tokens`, and
+`any_operands_reread_as_themselves` over arbitrary operands). An operator
+nothing changed never passes through it: it is copied as its own bytes.
+
 **Interpretation (8.2, 9.4).** Operands accumulate on a stack until an
 operator consumes them; an operator with the wrong operand count is skipped
 and the stack cleared, so one malformed instruction cannot desynchronise the

@@ -6,8 +6,9 @@
 //! (`docs/design/command-stream.md`), the parser and matcher of search
 //! patterns (`docs/design/regex-search.md`), the grid layout-preserving
 //! plain text is laid out on and the tables it transliterates a character an
-//! encoding lacks by (`docs/design/layout-text.md`), and selection between two
-//! points (`docs/design/selection.md`).
+//! encoding lacks by (`docs/design/layout-text.md`), selection between two
+//! points (`docs/design/selection.md`), and the token writer a page's
+//! operators are written back through (`docs/design/page-objects.md`).
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
@@ -16,6 +17,7 @@
 pub mod commands;
 pub mod cull;
 pub mod device;
+pub mod emit;
 pub mod interpret;
 pub mod layout_text;
 pub mod plain;
@@ -36,6 +38,7 @@ pub use cull::{Black, Cull, CullState, Culled};
 pub use device::{
     Device, Glyph, GlyphExtent, GlyphQueries, ImageRef, MarkedProps, OutlineMatch, PathSegment,
 };
+pub use emit::{write_number, write_operation, write_token};
 pub use interpret::{
     interpret, interpret_counted, interpret_stream, DeviceDefaults, FontSource, Form, FormDrawn,
     FormInvocation, FormRecording, Group, GroupSpace, Layer, MaskGroup, SoftMask, StateParameters,
