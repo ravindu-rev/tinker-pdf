@@ -11,8 +11,8 @@
 //! flattening.
 
 use super::{
-    asinh, atanh, cosh, half_turn, powers, sine_series, sinh, Ellipsoid, FRAC_PI_2, FRAC_PI_4,
-    PASSES, PI,
+    asin, asinh, atanh, cosh, half_turn, powers, sine_series, sinh, Ellipsoid, FRAC_PI_2,
+    FRAC_PI_4, PASSES, PI,
 };
 use crate::{abs, atan, atan2, cos, exp, ln, sin, sqrt, tan};
 
@@ -44,6 +44,27 @@ pub enum Method {
         /// rather than east and north.
         south: bool,
     },
+    /// Lambert's conformal conic: true to `scale` along two parallels, or
+    /// along one where both are the same.
+    LambertConformalConic {
+        /// The latitude northings are counted from.
+        latitude: f64,
+        /// The central meridian.
+        longitude: f64,
+        /// The two parallels.
+        parallels: [f64; 2],
+        /// The scale along them.
+        scale: f64,
+    },
+    /// Albers's equal-area conic.
+    AlbersEqualArea {
+        /// The latitude northings are counted from.
+        latitude: f64,
+        /// The central meridian.
+        longitude: f64,
+        /// The parallels true to scale.
+        parallels: [f64; 2],
+    },
 }
 
 /// A map: an ellipsoid, a [`Method`] and the coordinates given to its origin,
@@ -72,6 +93,18 @@ enum Plane {
         spread: [f64; 6],
         gather: [f64; 6],
     },
+    /// `cone` is the cone's constant, `start` the radius of the parallel
+    /// counted from.
+    Conic { cone: f64, start: f64, rings: Rings },
+}
+
+/// How a conic's parallels are spaced.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Rings {
+    /// `ρ = R·e^(−nψ)`.
+    Conformal { radius: f64 },
+    /// `ρ = (a/n)·√(C − nq)`.
+    EqualArea { constant: f64 },
 }
 
 /// An angle as its sine and cosine.
@@ -95,7 +128,7 @@ impl Projection {
     /// eastings and northings, in metres.
     ///
     /// `None` where the numbers make no map: a scale that is not positive, a
-    /// latitude past a pole.
+    /// latitude past a pole, parallels that make a conic a cylinder.
     #[must_use]
     pub fn new(ellipsoid: Ellipsoid, method: Method, shift: [f64; 2]) -> Option<Projection> {
         let figure = Figure::of(ellipsoid);
@@ -120,8 +153,9 @@ impl Projection {
     /// map: its easting and its northing in metres, or its westing and its
     /// southing where the map counts that way.
     ///
-    /// `None` for a latitude past a pole and for a place too far from the
-    /// central meridian of a transverse Mercator.
+    /// `None` for a latitude past a pole and for a place the map does not
+    /// hold: the pole a conformal conic opens away from, or a place too far
+    /// from the central meridian of a transverse Mercator.
     #[must_use]
     pub fn forward(&self, latitude: f64, longitude: f64) -> Option<[f64; 2]> {
         if !longitude.is_finite() || !(-FRAC_PI_2..=FRAC_PI_2).contains(&latitude) {
@@ -171,6 +205,43 @@ fn plane(figure: &Figure, method: Method) -> Option<(f64, Plane)> {
             };
             (longitude, plane)
         }
+        Method::LambertConformalConic {
+            latitude,
+            longitude,
+            parallels,
+            scale,
+        } => {
+            let [one, other] = apart(parallels)?;
+            let (ring, up) = (figure.parallel(one), figure.isometric(one));
+            // (15-8), or (15-9)'s sine where the parallels are one.
+            let cone = if one == other {
+                sin(one)
+            } else {
+                ln(ring / figure.parallel(other)) / (figure.isometric(other) - up)
+            };
+            // (15-10) and (15-7).
+            let radius = figure.a * positive(scale)? * ring * exp(cone * up) / cone;
+            let rings = Rings::Conformal { radius };
+            conic(figure, latitude, longitude, cone, rings)?
+        }
+        Method::AlbersEqualArea {
+            latitude,
+            longitude,
+            parallels,
+        } => {
+            let [one, other] = apart(parallels)?;
+            let (ring, area) = (figure.parallel(one), figure.area(one));
+            // (14-14), or (14-6)'s sine.
+            let cone = if one == other {
+                sin(one)
+            } else {
+                let far = figure.parallel(other);
+                (ring * ring - far * far) / (figure.area(other) - area)
+            };
+            let constant = ring * ring + cone * area;
+            let rings = Rings::EqualArea { constant };
+            conic(figure, latitude, longitude, cone, rings)?
+        }
     })
 }
 
@@ -186,10 +257,70 @@ fn within(latitude: f64) -> Option<f64> {
         .then_some(latitude)
 }
 
+/// Two parallels a cone stands on: neither a pole, nor one the other's mirror.
+fn apart([one, other]: [f64; 2]) -> Option<[f64; 2]> {
+    let inside = |latitude: f64| abs(latitude) < FRAC_PI_2;
+    let sound = inside(one) && inside(other) && abs(one + other) > 1e-9;
+    // Parallels nearer than this would be told apart by rounding alone.
+    let other = if abs(one - other) < 1e-9 { one } else { other };
+    sound.then_some([one, other])
+}
+
+/// A conic's constants, its northings counted from `latitude`.
+fn conic(
+    figure: &Figure,
+    latitude: f64,
+    longitude: f64,
+    cone: f64,
+    rings: Rings,
+) -> Option<(f64, Plane)> {
+    let start = rings.radius(figure, cone, within(latitude)?)?;
+    Some((longitude, Plane::Conic { cone, start, rings }))
+}
+
+impl Rings {
+    /// The radius of a parallel, which has the cone constant's sign; `None`
+    /// for one the cone never meets.
+    fn radius(&self, figure: &Figure, cone: f64, latitude: f64) -> Option<f64> {
+        let radius = match *self {
+            Rings::Conformal { radius } => radius * exp(-cone * figure.isometric(latitude)),
+            Rings::EqualArea { constant } => {
+                let left = constant - cone * figure.area(latitude);
+                figure.a * sqrt(if left < 0.0 { 0.0 } else { left }) / cone
+            }
+        };
+        radius.is_finite().then_some(radius)
+    }
+
+    /// The latitude of the parallel of a radius.
+    fn latitude(&self, figure: &Figure, cone: f64, radius: f64) -> Option<f64> {
+        match *self {
+            Rings::Conformal { radius: whole } => {
+                let share = radius / whole;
+                if share == 0.0 {
+                    return Some(if cone > 0.0 { FRAC_PI_2 } else { -FRAC_PI_2 });
+                }
+                Some(figure.latitude_of_isometric(-ln(share) / cone))
+            }
+            Rings::EqualArea { constant } => {
+                let part = radius * cone / figure.a;
+                figure.latitude_of_area((constant - part * part) / cone)
+            }
+        }
+    }
+}
+
 impl Plane {
     fn is_sound(&self) -> bool {
-        let numbers: [f64; 2] = match *self {
-            Plane::Transverse { radius, start, .. } => [radius, start],
+        let numbers: [f64; 3] = match *self {
+            Plane::Transverse { radius, start, .. } => [radius, start, 0.0],
+            Plane::Conic { cone, start, rings } => {
+                let of = match rings {
+                    Rings::Conformal { radius } => radius,
+                    Rings::EqualArea { constant } => constant,
+                };
+                [1.0 / cone, start, of]
+            }
         };
         numbers.iter().all(|number| number.is_finite())
     }
@@ -219,6 +350,11 @@ impl Plane {
                     sign * (radius * (along + more_along) - start),
                 ]
             }
+            Plane::Conic { cone, start, rings } => {
+                let ring = rings.radius(figure, cone, latitude)?;
+                let turned = Direction::of(cone * away);
+                [ring * turned.sine, start - ring * turned.cosine]
+            }
         })
     }
 
@@ -247,6 +383,13 @@ impl Plane {
                     atan2(swell, turned.cosine),
                 ]
             }
+            Plane::Conic { cone, start, rings } => {
+                let sign = if cone < 0.0 { -1.0 } else { 1.0 };
+                let down = start - y;
+                let ring = sign * sqrt(x * x + down * down);
+                let latitude = rings.latitude(figure, cone, ring)?;
+                [latitude, atan2(sign * x, sign * down) / cone]
+            }
         })
     }
 }
@@ -261,6 +404,8 @@ struct Figure {
     e2: f64,
     /// The third flattening.
     n: f64,
+    /// [`Self::area`] at the north pole.
+    polar: f64,
     /// The radius of the sphere whose meridians are as long as the
     /// ellipsoid's.
     rectifying: f64,
@@ -277,10 +422,12 @@ impl Figure {
             e: sqrt(e2),
             e2,
             n,
+            polar: 0.0,
             rectifying: a / (1.0 + n)
                 * (1.0 + powers(&[0.0, 1.0 / 4.0, 0.0, 1.0 / 64.0, 0.0, 1.0 / 256.0], n)),
             to_rectified: [0.0; 6],
         };
+        figure.polar = figure.area(FRAC_PI_2);
         figure.to_rectified = figure.series(&TO_RECTIFIED);
         figure
     }
@@ -305,6 +452,12 @@ impl Figure {
             return Some(FARTHEST);
         }
         (reach > 0.1).then_some(reach)
+    }
+
+    /// The radius of a parallel as a part of the equator's: (14-15).
+    fn parallel(&self, latitude: f64) -> f64 {
+        let place = Direction::of(latitude);
+        place.cosine / sqrt(1.0 - self.e2 * place.sine * place.sine)
     }
 
     /// Snyder's `t`, (15-9): one at the equator, nothing at the north pole,
@@ -348,6 +501,68 @@ impl Figure {
         } else {
             latitude
         }
+    }
+
+    /// Snyder's `q`, (3-12): twice the area between the equator and the
+    /// parallel, as a part of the equator's radius squared, for one radian.
+    fn area(&self, latitude: f64) -> f64 {
+        let up = sin(latitude);
+        let bent = 1.0 - self.e2 * up * up;
+        let part = if self.e == 0.0 {
+            up
+        } else {
+            atanh(self.e * up) / self.e
+        };
+        (1.0 - self.e2) * (up / bent + part)
+    }
+
+    /// The area left between the parallel and the north pole, without the
+    /// difference of near numbers `q` at the pole less `q` here would be.
+    fn cap(&self, latitude: f64) -> f64 {
+        let up = sin(latitude);
+        let half = sin(FRAC_PI_4 - latitude * 0.5);
+        let left = 2.0 * half * half;
+        let bent = 1.0 - self.e2 * up * up;
+        let part = if self.e == 0.0 {
+            left
+        } else {
+            atanh(self.e * left / (1.0 - self.e2 * up)) / self.e
+        };
+        left * (1.0 + self.e2 * up) / bent + (1.0 - self.e2) * part
+    }
+
+    /// The authalic latitude: the sphere's of the same area, (3-11).
+    fn authalic(&self, latitude: f64) -> f64 {
+        // From the pole, where the sine is too flat to tell latitudes apart.
+        let north = abs(latitude);
+        let half = sqrt(self.cap(north) / (2.0 * self.polar));
+        let authalic = FRAC_PI_2 - 2.0 * asin(half);
+        if latitude < 0.0 {
+            -authalic
+        } else {
+            authalic
+        }
+    }
+
+    fn latitude_of_authalic(&self, authalic: f64) -> f64 {
+        let mut latitude = authalic;
+        for _ in 0..PASSES {
+            let missed = authalic - self.authalic(latitude);
+            latitude += missed;
+            // A step past the pole is rounding's.
+            latitude = latitude.clamp(-FRAC_PI_2, FRAC_PI_2);
+            if abs(missed) < 1e-16 {
+                break;
+            }
+        }
+        latitude
+    }
+
+    /// The latitude whose [`Self::area`] is `area`; `None` past the poles'.
+    fn latitude_of_area(&self, area: f64) -> Option<f64> {
+        let part = area / self.polar;
+        let held = abs(part) <= 1.0 + 1e-12;
+        held.then(|| self.latitude_of_authalic(asin(part)))
     }
 
     /// The rectifying latitude: the sphere's as far along its meridian.
@@ -609,15 +824,130 @@ mod tests {
         );
     }
 
+    /// Snyder, appendix A, *Lambert conformal conic (ellipsoid)*, pages 296
+    /// to 298.
+    #[test]
+    fn the_lambert_conformal_conic_places_its_published_point() {
+        let two = Method::LambertConformalConic {
+            latitude: 23f64.to_radians(),
+            longitude: (-96f64).to_radians(),
+            parallels: [33f64.to_radians(), 45f64.to_radians()],
+            scale: 1.0,
+        };
+        publishes(
+            map(clarke_1866(), two),
+            degrees(35.0, -75.0),
+            [1_894_410.9, 1_564_649.5],
+            0.1,
+            0.005,
+        );
+    }
+
+    /// J. E. Stem, *State Plane Coordinate System of 1983*, NOAA Manual NOS
+    /// NGS 5: the stations of figure 4.4b in Wisconsin's south zone, by the
+    /// two parallels that define it and by the one, with its scale and its
+    /// northing, that appendix C computes from them.
+    #[test]
+    fn the_lambert_conformal_conic_places_wisconsins_stations() {
+        let grs_1980 = Ellipsoid::new(6_378_137.0, 298.257_222_101).unwrap();
+        let central = 43.401_240_026_3f64.to_radians();
+        let zone = |latitude, parallels, scale, northing| {
+            let method = Method::LambertConformalConic {
+                latitude,
+                longitude: (-90f64).to_radians(),
+                parallels,
+                scale,
+            };
+            Projection::new(grs_1980, method, [600_000.0, northing]).unwrap()
+        };
+        let defined = zone(
+            angle(42.0, 0.0, 0.0),
+            [angle(42.0, 44.0, 0.0), angle(44.0, 4.0, 0.0)],
+            1.0,
+            0.0,
+        );
+        let computed = zone(central, [central; 2], 0.999_932_547_079, 155_664.298_8);
+        for (latitude, longitude, northing, easting) in [
+            (
+                angle(42.0, 33.0, 0.011_50),
+                -angle(89.0, 15.0, 56.245_90),
+                61_367.006,
+                660_318.626,
+            ),
+            (
+                angle(42.0, 31.0, 37.328_88),
+                -angle(89.0, 5.0, 58.042_71),
+                58_949.532,
+                673_994.015,
+            ),
+            (
+                angle(42.0, 31.0, 21.653_60),
+                -angle(89.0, 6.0, 3.592_89),
+                58_464.485,
+                673_872.558,
+            ),
+        ] {
+            for zone in [defined, computed] {
+                publishes(
+                    zone,
+                    [latitude, longitude],
+                    [easting, northing],
+                    0.000_6,
+                    0.000_03,
+                );
+            }
+        }
+    }
+
+    /// Snyder, appendix A, *Albers conical equal-area (ellipsoid)*, pages 292
+    /// to 294.
+    #[test]
+    fn the_albers_equal_area_places_its_published_point() {
+        publishes(
+            map(
+                clarke_1866(),
+                Method::AlbersEqualArea {
+                    latitude: 23f64.to_radians(),
+                    longitude: (-96f64).to_radians(),
+                    parallels: [29.5f64.to_radians(), 45.5f64.to_radians()],
+                },
+            ),
+            degrees(35.0, -75.0),
+            [1_885_472.7, 1_535_925.0],
+            0.1,
+            0.005,
+        );
+    }
+
     /// Every method, on one ellipsoid, with a centre that suits it.
     fn every_method() -> Vec<Method> {
         let (latitude, longitude) = (40f64.to_radians(), (-96f64).to_radians());
-        std::vec![Method::TransverseMercator {
-            latitude,
-            longitude,
-            scale: 0.9996,
-            south: false,
-        },]
+        let parallels = [33f64.to_radians(), 45f64.to_radians()];
+        std::vec![
+            Method::TransverseMercator {
+                latitude,
+                longitude,
+                scale: 0.9996,
+                south: false,
+            },
+            Method::LambertConformalConic {
+                latitude,
+                longitude,
+                parallels,
+                scale: 1.0,
+            },
+            Method::LambertConformalConic {
+                latitude,
+                longitude,
+                parallels: [latitude; 2],
+                scale: 0.9999,
+            },
+            Method::AlbersEqualArea {
+                latitude,
+                longitude,
+                parallels,
+            },
+        ]
     }
 
     #[test]

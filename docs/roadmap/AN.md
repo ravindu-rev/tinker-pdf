@@ -146,7 +146,6 @@ rows. Form JavaScript has its own tier, next.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | AN-10b.2 | build | Coordinate-system text parsed: geographic and projected definitions in well-known text, with their datum, ellipsoid, units and projection parameters. | `crates/tinker-pdf-math/src/geo/wkt.rs` (new), `crates/tinker-pdf-math/src/lib.rs` | Unit tests: published definitions parse to their parameters; malformed text is a typed error. | AN-10b.1 |
-| AN-10b.5 | build | Lambert conformal conic (one and two standard parallels) and Albers equal-area. | `crates/tinker-pdf-math/src/geo/projections.rs` (new) | Unit tests: the published worked numbers are reproduced both ways. | AN-10b.4 |
 | AN-10b.6 | build | Mercator, polar stereographic and the rest the design lists. | `crates/tinker-pdf-math/src/geo/projections.rs` (new) | Unit tests: the published worked numbers are reproduced both ways for each projection. | AN-10b.4 |
 | AN-10b.7 | build | Page point to latitude and longitude and back, through AN-10a's registration and the stated system's projection. | `crates/tinker-pdf/src/geo.rs` (new), `crates/tinker-pdf/tests/geospatial.rs` (new), `docs/features/editing.md` | `page_points_give_latitude_and_longitude`: generated maps with known registrations give the known coordinates for known page points, and back. | AN-10b.5, AN-10b.6 |
 

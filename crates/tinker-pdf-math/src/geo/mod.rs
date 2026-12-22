@@ -13,7 +13,7 @@ mod projections;
 pub use datum::{Ellipsoid, Position, SevenParameters};
 pub use projections::{Method, Projection};
 
-use crate::{abs, exp, ln, sin, sqrt};
+use crate::{abs, atan2, exp, ln, sin, sqrt};
 
 use core::f64::consts::{FRAC_PI_2, FRAC_PI_4, PI};
 
@@ -64,6 +64,18 @@ fn atanh(x: f64) -> f64 {
         return x + x * sum;
     }
     ln((1.0 + x) / (1.0 - x)) * 0.5
+}
+
+/// The angle whose sine is `x`; the quarter turn nearest where rounding has
+/// carried `x` past one.
+fn asin(x: f64) -> f64 {
+    if x >= 1.0 {
+        FRAC_PI_2
+    } else if x <= -1.0 {
+        -FRAC_PI_2
+    } else {
+        atan2(x, sqrt((1.0 - x) * (1.0 + x)))
+    }
 }
 
 /// `angle` brought within half a turn of zero.
