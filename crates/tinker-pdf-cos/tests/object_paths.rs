@@ -924,6 +924,83 @@ fn a_page_duplicated_links_to_the_pages_that_are_there() {
     }
 }
 
+/// A page of a tagged document: its parent tree files the page's content under
+/// 0, its link under 1 and its form's content under 2, the page's number
+/// behind a reference.
+fn tagged_page() -> Vec<u8> {
+    file(
+        &[
+            "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 5 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 50] /Contents 6 0 R /Annots [7 0 R] \
+             /Resources << /XObject << /Fm 8 0 R >> >> /StructParents 9 0 R >>",
+            "<< /Type /StructElem /S /Document /P 5 0 R \
+             /K [<< /Type /MCR /Pg 3 0 R /MCID 0 >> << /Type /OBJR /Pg 3 0 R /Obj 7 0 R >>] >>",
+            "<< /Type /StructTreeRoot /K [4 0 R] /ParentTree 10 0 R /ParentTreeNextKey 3 >>",
+            "<< /Length 32 >>\nstream\n/P << /MCID 0 >> BDC /Fm Do EMC   \nendstream",
+            "<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /StructParent 1 \
+             /A << /S /URI /URI (https://example.com/) >> >>",
+            "<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /StructParents 2 /Length 7 \
+             /Resources << >> >>\nstream\n0 0 m n\nendstream",
+            "0",
+            "<< /Nums [0 [4 0 R] 1 4 0 R 2 [4 0 R]] >>",
+        ],
+        "",
+    )
+}
+
+/// **What is copied from another document claims no place in this one's
+/// structure tree**: the number a page, an annotation or a form files itself
+/// under is an entry of its own document's parent tree, and here would be
+/// another element's. A page duplicated in its document keeps them, whose
+/// entries are there.
+#[test]
+fn a_copy_from_another_document_claims_no_place_in_the_structure() {
+    let bytes = tagged_page();
+    let source = opened(&bytes);
+    let claims = |editor: &DocumentEditor| {
+        let last = editor.upcoming().num;
+        let keys = [&b"StructParent"[..], b"StructParents"].map(|key| editor.intern(key));
+        let claiming = |object: &Object| {
+            let dict = object.as_dict()?;
+            Some(keys.iter().any(|key| dict.contains_key(*key)))
+        };
+        let objects = (1..last).filter_map(|num| editor.get(ObjRef::new(num, 0)));
+        objects
+            .filter(|object| claiming(object) == Some(true))
+            .count()
+    };
+    // How many objects each way adds: the page, its content, its link and its
+    // form; or the form the page is made into and the one it draws.
+    for (way, objects) in [("a page", 4), ("as a form", 2), ("through a map", 4)] {
+        // Another document, tagged alike.
+        let mut editor = DocumentEditor::new(opened(&bytes));
+        let before = editor.upcoming().num;
+        assert_eq!(claims(&editor), 3, "{way}: the document's own");
+        let made = match way {
+            "a page" => editor.import_page(&source, 0, 1),
+            "as a form" => editor.import_page_as_form(&source, 0, None),
+            _ => {
+                let mut map = GraftMap::new(Arc::clone(&source));
+                let page = editor.graft_page(&mut map, 0, 1);
+                editor.graft(&mut map, &Object::Ref(ObjRef::new(7, 0)));
+                page
+            }
+        };
+        assert!(made.is_some(), "{way}");
+        assert_eq!(claims(&editor), 3, "{way}: and no more");
+        let made = editor.upcoming().num - before;
+        assert_eq!(made, objects, "{way}: nor what only a claim names");
+        for (mode, saved) in saves(way, &bytes, &editor) {
+            assert_eq!(claims(&saved), 3, "{way}, {mode:?}");
+        }
+    }
+
+    let mut editor = DocumentEditor::new(Arc::clone(&source));
+    editor.import_page(&source, 0, 1).expect("the page");
+    assert_eq!(claims(&editor), 6, "a duplicate's entries are there");
+}
+
 /// [`saves`], for an editor that copied objects of the document it edits.
 fn saves_with_copies(
     label: &str,

@@ -16,6 +16,12 @@
 //! reference to a page of the source is one to that page's import, which takes
 //! its object number the first time anything names it and stands as null until
 //! the page arrives.
+//!
+//! **A copy claims no place in this document's structure tree.** The number a
+//! page, an annotation or an XObject files itself under in its own document's
+//! parent tree (`/StructParent`, `/StructParents`, 14.7.4.4) is an entry of this
+//! document's here, if of anything, so what comes out of another document comes
+//! without it.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -148,17 +154,28 @@ pub(super) struct Graft<'g> {
     here: HashSet<u32>,
     /// The editor's own pages, once a walk of its state has had to ask.
     pages: Option<HashSet<u32>>,
+    /// The entries of the source's dictionaries that are not copied, by their
+    /// names there.
+    left_out: Vec<Name>,
 }
 
 impl<'g> Graft<'g> {
-    pub(super) fn new(from: From<'g>, grafts: &'g mut Grafts) -> Graft<'g> {
+    fn new(from: From<'g>, grafts: &'g mut Grafts, left_out: Vec<Name>) -> Graft<'g> {
         Graft {
             from,
             grafts,
             page: None,
             here: HashSet::new(),
             pages: None,
+            left_out,
         }
+    }
+
+    /// The entries of `dict` that are copied.
+    fn entries<'d>(&'d self, dict: &'d Dict) -> impl Iterator<Item = &'d (Name, Object)> + 'd {
+        dict.entries()
+            .iter()
+            .filter(|(key, _)| !self.left_out.contains(key))
     }
 }
 
@@ -176,7 +193,7 @@ impl DocumentEditor {
     /// Numbers are written as the source states them.
     pub fn graft(&mut self, map: &mut GraftMap, value: &Object) -> Object {
         let source = Arc::clone(&map.source);
-        let mut graft = Graft::new(From::Document(&source), &mut map.grafts);
+        let mut graft = self.graft_from(&source, &mut map.grafts);
         self.copy_reached(&mut graft, value)
     }
 
@@ -206,7 +223,21 @@ impl DocumentEditor {
     /// ([`DocumentEditor::import_page`] duplicates a page.)
     pub fn copy_object(&mut self, object: &Object) -> Object {
         let mut grafts = Grafts::default();
-        self.copy_reached(&mut Graft::new(From::Editor, &mut grafts), object)
+        let mut graft = Graft::new(From::Editor, &mut grafts, Vec::new());
+        self.copy_reached(&mut graft, object)
+    }
+
+    /// A walk that copies out of `source` through `grafts`.
+    fn graft_from<'g>(&self, source: &'g CosDocument, grafts: &'g mut Grafts) -> Graft<'g> {
+        let left_out = if self.is_own(source) {
+            Vec::new()
+        } else {
+            vec![
+                source.intern(b"StructParent"),
+                source.intern(b"StructParents"),
+            ]
+        };
+        Graft::new(From::Document(source), grafts, left_out)
     }
 
     /// Imports `pages` of `source` through `grafts`, the first at `index` and
@@ -250,7 +281,7 @@ impl DocumentEditor {
             read.push((from.reference, dict));
         }
 
-        let mut graft = Graft::new(From::Document(source), grafts);
+        let mut graft = self.graft_from(source, grafts);
         let mut brought = Vec::with_capacity(read.len());
         for (from, dict) in read {
             brought.push(self.import(&mut graft, source, from, &dict));
@@ -281,6 +312,9 @@ impl DocumentEditor {
         graft.page = Some((number, awaited));
         let mut copied = Dict::with_capacity(dict.len());
         for (key, value) in dict.iter() {
+            if graft.left_out.contains(key) {
+                continue;
+            }
             // What belongs to one page is copied for each import of it.
             let apart = again && of_one_page.contains(key);
             let shared = apart.then(|| std::mem::take(&mut graft.grafts.copies));
@@ -335,7 +369,7 @@ impl DocumentEditor {
             self.hold_encrypted(source);
         }
         let mut fresh = Vec::new();
-        let mut open = vec![references(value).into_iter()];
+        let mut open = vec![references(graft, value).into_iter()];
         while let Some(names) = open.last_mut() {
             let Some(r) = names.next() else {
                 open.pop();
@@ -362,7 +396,7 @@ impl DocumentEditor {
             if self.is_here(graft.from) {
                 self.record_copy(target, r);
             }
-            open.push(references(&object).into_iter());
+            open.push(references(graft, &object).into_iter());
             fresh.push((r, target, object));
         }
 
@@ -509,7 +543,7 @@ impl DocumentEditor {
 
     fn renumbered_dict(&self, graft: &Graft<'_>, dict: &Dict, depth: u32) -> Dict {
         let mut out = Dict::with_capacity(dict.len());
-        for (key, value) in dict.iter() {
+        for (key, value) in graft.entries(dict) {
             let key = match graft.from {
                 From::Document(source) => self.named(source, *key),
                 From::Editor => *key,
@@ -532,9 +566,10 @@ impl DocumentEditor {
     }
 }
 
-/// Every reference in `value`, in the order they are written.
-fn references(value: &Object) -> Vec<ObjRef> {
-    fn within(value: &Object, out: &mut Vec<ObjRef>, depth: u32) {
+/// Every reference in what `graft` copies of `value`, in the order they are
+/// written.
+fn references(graft: &Graft<'_>, value: &Object) -> Vec<ObjRef> {
+    fn within(graft: &Graft<'_>, value: &Object, out: &mut Vec<ObjRef>, depth: u32) {
         if depth > limits::MAX_NEST_DEPTH {
             return;
         }
@@ -542,17 +577,17 @@ fn references(value: &Object) -> Vec<ObjRef> {
             Object::Ref(r) => out.push(*r),
             Object::Array(items) => {
                 for item in items {
-                    within(item, out, depth + 1);
+                    within(graft, item, out, depth + 1);
                 }
             }
             other => {
-                for (_, value) in other.as_dict().into_iter().flat_map(Dict::iter) {
-                    within(value, out, depth + 1);
+                for (_, value) in other.as_dict().into_iter().flat_map(|d| graft.entries(d)) {
+                    within(graft, value, out, depth + 1);
                 }
             }
         }
     }
     let mut out = Vec::new();
-    within(value, &mut out, 0);
+    within(graft, value, &mut out, 0);
     out
 }
