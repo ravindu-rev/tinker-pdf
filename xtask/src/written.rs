@@ -68,8 +68,10 @@ pub const HELPER: [&str; 3] = [
 /// The helper's doors.
 pub const DOORS: [&str; 4] = ["authored", "rewritten", "expecting", "synthesised"];
 
-/// The CLI's writing commands, every one of which writes through `save_to`.
-pub const COMMANDS: [&str; 11] = [
+/// The CLI's writing commands: `create` writes what the builder makes, and
+/// every other one through `save_to`.
+pub const COMMANDS: [&str; 12] = [
+    "create",
     "merge",
     "split",
     "rotate",

@@ -583,7 +583,8 @@ per component, so a mean of samples is the mean of what they decode to and a
 quantiser's error is scaled by `(Dmax - Dmin) / 255`, never amplified. Inline
 images (8.9.7) live in content streams and are not touched.
 
-From the command line, every `tpdf` command that writes takes the policy:
+From the command line, every `tpdf` command that writes takes the policy, but
+for `create`, which makes a document and rewrites none:
 `--images keep|flate|jpeg` for the continuous kind, `--bilevel
 keep|flate|g4|jbig2|jbig2-symbols` for the one-bit kind, and `--max-ppi N`,
 none of them meaning `ImagePolicy::Keep`. `--max-ppi` takes `--resample

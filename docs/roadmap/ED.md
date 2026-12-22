@@ -753,4 +753,3 @@ API and by layout, each held to the strict validator (K-03).
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | ED-51.1b | test | The `content_text` target's session: its committed seeds replayed and then mutated under `cargo fuzz` for twenty seconds, at its row of `fuzz/limits.tsv`. *Note:* The target, its seeds and its stable replay (`crates/tinker-pdf/tests/hostile_input.rs`) are in the tree and `cargo xtask fuzz` type-checks them; only the run needs a nightly toolchain and `cargo-fuzz`. | `fuzz/fuzz_targets/content_text.rs` | A local run of `docs/verification.md`'s loop over `content_text` with `-max_total_time=20` ends without a crash, a timeout or an allocation past its limits; recorded here. | — |
-| ED-51.2 | build | `tpdf create` from an annotated text file. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf create` runs over the annotated text fixtures to the facade's output. | ED-51.1 |

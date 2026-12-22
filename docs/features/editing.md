@@ -1747,23 +1747,23 @@ since a set half of which is numbered is none, and prints each one's
 `BatesRange` and the number that is next. `watermark --update` keeps what the
 watermark shows unless `--text` or `--stamp` is given, and asks for the face
 where a text is set anew; the date it records is always that of the change.
-Every one saves through `write::save` as a rewrite and takes `--font-policy
-subset|keep`, defaulting to the facade's subset and printing the report
-above, a program left whole named with its reason; the image policy is there
-too, off unless asked ([writing](writing.md)). `split` sets `garbage_collect`
-and `merge` `deduplicate_streams`, the options `keep_pages`' and
-`import_page`'s own documentation pair them with. Every writer asks the
-editor before it writes whether the save would undo an encryption, and maps
-the answer into its own words: every writer but `encrypt` and `decrypt`
-refuses an encrypted input, or a page or stamp copied in from one, which a
-rewrite asking for no encryption writes decrypted
-(`DocumentEditor::check_save`, `SaveRefusal::WouldDecrypt`), and those two
-refuse to lift an owner's restrictions with only the user's authority
-(`SaveRefusal::OwnerAuthorityNeeded`, `check_decrypt`; [encryption](encryption.md)).
-The save doors do not
-ask, so the C ABI and a binding, which save without asking, rewrite an
-encrypted input decrypted; whether the save doors refuse is
-[ROADMAP](../ROADMAP.md) H-10.
+`create` alone edits nothing: it makes a document of the text of its pages
+([creation](creation.md)). Every other one saves through `write::save` as a
+rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
+subset and printing the report above, a program left whole named with its
+reason; the image policy is there too, off unless asked
+([writing](writing.md)). `split` sets `garbage_collect` and `merge`
+`deduplicate_streams`, the options `keep_pages`' and `import_page`'s own
+documentation pair them with. Each of these asks the editor before it writes
+whether the save would undo an encryption, and maps the answer into its own
+words: every one but `encrypt` and `decrypt` refuses an encrypted input, or a
+page or stamp copied in from one, which a rewrite asking for no encryption
+writes decrypted (`DocumentEditor::check_save`, `SaveRefusal::WouldDecrypt`),
+and those two refuse to lift an owner's restrictions with only the user's
+authority (`SaveRefusal::OwnerAuthorityNeeded`, `check_decrypt`;
+[encryption](encryption.md)). The save doors do not ask, so the C ABI and a
+binding, which save without asking, rewrite an encrypted input decrypted;
+whether the save doors refuse is [ROADMAP](../ROADMAP.md) H-10.
 
 ## Refused by name
 

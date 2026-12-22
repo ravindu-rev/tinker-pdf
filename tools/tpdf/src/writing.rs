@@ -1,6 +1,7 @@
 //! The write half: `merge`, `split`, `rotate`, `encrypt`, `decrypt`,
 //! `attach`, `stamp`, `sanitise`, `header-footer`, `bates` and `watermark` —
-//! the commands that write a document out again. The last three are in a module
+//! the commands that write a document out again — and `create`, which writes one
+//! that was not there. `header-footer`, `bates` and `watermark` are in a module
 //! of their own, [`furniture`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
@@ -23,6 +24,11 @@
 //! The same door carries the image policy, and so every command takes that
 //! too — `--images`, `--bilevel` and `--max-ppi`, [`image_policy`] — off
 //! unless one is given, as the facade's [`ImagePolicy::Keep`] is.
+//!
+//! `create` has no document to edit: it is [`DocumentBuilder`], and what the
+//! builder makes is what it writes. The font policy is the builder's own then,
+//! [`DocumentBuilder::set_subset_fonts`], and there is no image policy, since
+//! the images go in as their files have them.
 //!
 //! What each command prints is built rather than printed, so a test can hold
 //! it; and each test reopens what was written through the facade and asks it,
@@ -80,9 +86,10 @@ use std::path::Path;
 
 use tinker_pdf::write::{save, SaveOptions};
 use tinker_pdf::{
-    BilevelCodec, ContinuousCodec, Document, DocumentEditor, EmbeddedFile, Encryption, EntryHolder,
-    ImageOutcome, ImagePolicy, ImageRecoding, JpegHuffman, JpegProcess, JpegTables, PathStep,
-    Removal, Sanitise, SaveRefusal, StampPlacement, SubsetOutcome, WriteMode, WriteOptions,
+    BilevelCodec, ContinuousCodec, Document, DocumentBuilder, DocumentEditor, EmbeddedFile,
+    Encryption, EntryHolder, FontPolicy, ImageOutcome, ImagePolicy, ImageRecoding, JpegHuffman,
+    JpegProcess, JpegTables, PathStep, Removal, Sanitise, SaveRefusal, StampPlacement,
+    SubsetOutcome, WriteMode, WriteOptions,
 };
 
 use crate::{open, Options, Reads};
@@ -125,6 +132,39 @@ pub(crate) fn print(options: &Options, report: Result<Vec<String>, String>) -> R
         }
     }
     Ok(())
+}
+
+/// `tpdf create <a.txt>... --out FILE`: a document of the pages each annotated
+/// content text is, one text's after another's
+/// ([`DocumentBuilder::add_content_text`]).
+///
+/// A file a text names is looked for beside that text, and may be any the
+/// person who runs this can read: the text is theirs, as the command line is.
+/// Nothing is written unless every text is without a slip.
+pub(crate) fn create(options: &Options) -> Result<Vec<String>, String> {
+    takes_only(options, "create", &["--out", "--quiet", "--font-policy"])?;
+    let out = needs_out(options, "create", "FILE")?;
+    let mut builder = DocumentBuilder::new();
+    builder.set_subset_fonts(options.font_policy == FontPolicy::Subset);
+    let (mut lines, mut count) = (Vec::new(), 0);
+    for path in &options.files {
+        let text = std::fs::read(path).map_err(|e| format!("reading {path}: {e}"))?;
+        let beside = Path::new(path).parent().unwrap_or(Path::new(""));
+        let made = builder
+            .add_content_text(&text, |file| std::fs::read(beside.join(file)))
+            .map_err(|slip| format!("{path}: {slip}"))?;
+        lines.push(format!("  {path}: {}", pages(made)));
+        count += made;
+    }
+    let (bytes, whole) = builder.finish_reporting();
+    std::fs::write(out, &bytes).map_err(|e| format!("writing {out}: {e}"))?;
+    lines.push(format!(
+        "wrote {out} ({}, {} bytes)",
+        pages(count),
+        bytes.len()
+    ));
+    lines.extend(whole.iter().map(|font| format!("  fonts: {font}")));
+    Ok(lines)
 }
 
 /// `tpdf merge <a.pdf> <b.pdf>... --out FILE`: the first file, with every
@@ -826,8 +866,9 @@ fn refused(refusal: SaveRefusal, path: &str, doing: &str) -> String {
     }
 }
 
-/// The flags every writing command takes: where it writes, how quietly, the
-/// password that opens an encrypted input, and the save door's two policies.
+/// The flags every command that rewrites a document takes: where it writes, how
+/// quietly, the password that opens an encrypted input, and the save door's two
+/// policies.
 const SAVE_FLAGS: [&str; 14] = [
     "--out",
     "--quiet",
@@ -855,11 +896,13 @@ const SAVE_FLAGS: [&str; 14] = [
 /// merged every page. A command that writes a file does not get to guess
 /// that a flag did not matter.
 fn takes(options: &Options, command: &str, own: &[&str]) -> Result<(), String> {
-    let Some(flag) = options
-        .given
-        .iter()
-        .find(|flag| !SAVE_FLAGS.contains(&flag.as_str()) && !own.contains(&flag.as_str()))
-    else {
+    takes_only(options, command, &[&SAVE_FLAGS, own].concat())
+}
+
+/// [`takes`], for a command whose flags are `known` and no others.
+fn takes_only(options: &Options, command: &str, known: &[&str]) -> Result<(), String> {
+    let mut given = options.given.iter();
+    let Some(flag) = given.find(|flag| !known.contains(&flag.as_str())) else {
         return Ok(());
     };
     let hint = match flag.as_str() {
@@ -1150,6 +1193,118 @@ mod tests {
 
     fn strings(args: &[&str]) -> Vec<String> {
         args.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    /// **`create` is the facade's builder**, given each text of
+    /// `testdata/content-text/` with the files beside it, one that shows every
+    /// glyph of a face, and then all of them: the file it writes is the
+    /// builder's to the byte, under either font policy, and a face that is
+    /// embedded whole is named.
+    #[test]
+    fn create_does_what_the_facade_does() {
+        let dir = scratch("create");
+        let hex = |bytes: &[u8]| bytes.iter().map(|b| format!("{b:02X}")).collect::<String>();
+        let small = fixture("../crates/tinker-pdf-font/tests/woff/synthetic-2.ttf");
+        let glyphs: Vec<u8> = (0..263u16).flat_map(u16::to_be_bytes).collect();
+        let every = format!(
+            "%@media 0 0 99 99\n%@font /Every <{}> /Identity-H\nBT /Every 9 Tf <{}> Tj ET",
+            hex(small.as_bytes()),
+            hex(&glyphs)
+        );
+        let texts = ["shapes", "fonts", "cjk", "images"]
+            .map(|name| fixture(&format!("content-text/{name}.txt")));
+        let every = write(&dir, "every.txt", every.as_bytes());
+        let texts = [&texts[..], &[every]].concat();
+
+        let made = |texts: &[String], subset: bool| {
+            let mut builder = DocumentBuilder::new();
+            builder.set_subset_fonts(subset);
+            let mut pages = Vec::new();
+            for path in texts {
+                let text = std::fs::read(path).expect("the text");
+                let beside = Path::new(path).parent().expect("a directory");
+                let made = builder.add_content_text(&text, |f| std::fs::read(beside.join(f)));
+                pages.push(made.unwrap_or_else(|slip| panic!("{path}: {slip}")));
+            }
+            let (bytes, whole) = builder.finish_reporting();
+            authored("the pages of the texts", &bytes);
+            (pages, bytes, whole)
+        };
+        let alone = texts.iter().map(std::slice::from_ref);
+        for (at, texts) in alone.chain([&texts[..]]).enumerate() {
+            for (policy, subset) in [("subset", true), ("keep", false)] {
+                let out = format!("{dir}/{at}-{policy}.pdf");
+                let mut args: Vec<&str> = texts.iter().map(String::as_str).collect();
+                args.extend(["--font-policy", policy, "--out", &out]);
+                let lines = create(&parse(&args)).expect("it writes the file");
+                let (counts, expected, whole) = made(texts, subset);
+                let bytes = std::fs::read(&out).expect("it is written");
+                assert!(bytes == expected, "{out}");
+                let mut said: Vec<String> = texts
+                    .iter()
+                    .zip(&counts)
+                    .map(|(path, count)| format!("  {path}: {}", pages(*count)))
+                    .collect();
+                said.push(format!(
+                    "wrote {out} ({}, {} bytes)",
+                    pages(counts.iter().sum::<usize>()),
+                    bytes.len()
+                ));
+                let named = |font: &tinker_pdf::EmbeddedWhole| font.resource == b"Every";
+                assert_eq!(whole.iter().any(named), subset && at >= 4, "{out}");
+                said.extend(whole.iter().map(|font| format!("  fonts: {font}")));
+                assert_eq!(lines, said);
+            }
+        }
+    }
+
+    /// A slip in a text is printed with the text's name and its line, and a
+    /// file it names is looked for beside it; nothing is written of any text
+    /// then, and a flag `create` would ignore is refused.
+    #[test]
+    fn create_writes_nothing_of_a_text_with_a_slip() {
+        let dir = scratch("create-refusals");
+        let out = format!("{dir}/out.pdf");
+        let whole = write(&dir, "whole.txt", b"%@media 0 0 9 9\n0 0 9 9 re f");
+        let slip = write(&dir, "slip.txt", b"%@media 0 0 9 9\n0 0 9 9 rect f");
+        let named = write(
+            &dir,
+            "named.txt",
+            b"%@media 0 0 9 9\n\n%@image /I (plan.png)\n/I Do",
+        );
+        let refused = |args: &[&str]| {
+            let args: Vec<&str> = args.iter().copied().chain(["--out", &out]).collect();
+            create(&parse(&args)).err().unwrap_or_default()
+        };
+        assert_eq!(
+            refused(&[&whole, &slip]),
+            format!("{slip}: line 2: rect is no operator of a page's content")
+        );
+        let missing = refused(&[&named]);
+        let expected = format!("{named}: line 3: the file plan.png cannot be read: ");
+        assert!(missing.starts_with(&expected), "{missing}");
+        let absent = format!("{dir}/absent.txt");
+        assert!(refused(&[&absent]).starts_with(&format!("reading {absent}: ")));
+        for flag in [
+            ["--images", "flate"],
+            ["--password", "secret"],
+            ["--pages", "1"],
+        ] {
+            assert_eq!(
+                refused(&[&whole, flag[0], flag[1]]),
+                format!("create takes no {}", flag[0])
+            );
+        }
+        assert!(!Path::new(&out).exists(), "nothing was written");
+
+        // The one that names a picture, once it is there.
+        let picture = fixture("../crates/tinker-pdf/tests/cbz/source/page1.png");
+        let picture = std::fs::read(picture).expect("the picture");
+        write(&dir, "plan.png", &picture);
+        assert_eq!(refused(&[&whole, &named]), "");
+        let made = std::fs::read(&out).expect("it is written");
+        authored("a text and the picture beside it", &made);
+        assert_eq!(reopen(&out, None).page_count(), 2);
     }
 
     #[test]
@@ -2242,6 +2397,7 @@ mod tests {
         );
         let bare = parse(&[&source]);
         for (refused, why) in [
+            (create(&bare), "create needs --out FILE"),
             (merge(&bare), "merge needs --out FILE"),
             (split(&bare), "split needs --out DIR"),
             (encrypt(&bare), "encrypt needs --out FILE"),

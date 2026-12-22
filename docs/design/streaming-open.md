@@ -891,6 +891,7 @@ The streamed branch of the rule is then the buffered open's, value for value.
 | `check --strict`, `--pdfa`, `--pdfua`, `--pdfx` | whole | the strict and PDF/A passes read the file's bytes whole through `CosDocument::bytes()` (`crates/tinker-pdf-cos/src/validate.rs`, `crates/tinker-pdf/src/pdfa/syntax.rs`); the strict pass reports the ladder as it stands and counts every warning kind but two as a defect; and `check` opens a file once for every flag |
 | `objects` | whole | it prints the table's offsets and generations, which a buffered open's validation rewrites from each object's own header and a streamed open never rewrites |
 | `probe` | whole | its record is the corpus ratchet's input |
+| `create` | nothing | it makes a document, of texts and the files they name, each read whole |
 | `merge`, `split`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise`, `header-footer`, `bates`, `watermark` | whole | every write is a rewrite (`tools/tpdf/src/writing.rs`) that reads every object it keeps, which on demand is the whole file in pieces |
 
 *Whole* is the in-place read above in every row, and it is also the read the

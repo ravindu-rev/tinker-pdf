@@ -6,9 +6,10 @@
 //! runner needs has to be reachable from here; and its write half (`writing`)
 //! is how a person merges, splits, rotates, encrypts, decrypts, attaches to,
 //! stamps, sanitises and puts headers, footers, Bates numbers and watermarks on
-//! a document without writing Rust either — each a wrapper over the facade
-//! (ruling 11), with the two refusals of its own that `writing`'s documentation
-//! names and the facade does not make yet — and
+//! a document, and makes one out of the text of its pages, without writing Rust
+//! either — each a wrapper over the facade (ruling 11), with the two refusals of
+//! its own that `writing`'s documentation names and the facade does not make
+//! yet — and
 //! `barcode` is how one makes a symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
@@ -76,7 +77,9 @@ usage:
   tpdf probe   <file.pdf>... [--dpi D] [--fonts PATH] [--metric-matching on|off]
                           [--stages [--stage-limit S]]
 
-writing (each writes a new file, and takes --font-policy and the image flags):
+writing (each writes a new file, and takes --font-policy; each but create
+takes the image flags too):
+  tpdf create   <page.txt>... --out FILE
   tpdf merge    <a.pdf> <b.pdf>... --out FILE
   tpdf split    <file.pdf> --out DIR [--pages LIST]
   tpdf rotate   <file.pdf> --by DEGREES --out FILE [--page N | --pages LIST]
@@ -525,6 +528,15 @@ not encrypted — and refuses a page `--pages` names twice, which `rotate` would
 turn twice and `stamp` stamp twice. `split` pieces may overlap; the same piece
 twice is refused.
 
+`create` makes a document of the text of its pages: the operators of their
+content as they are typed, and in comments that begin with %@ what a page has
+beside them. %@page begins one, %@media X0 Y0 X1 Y1 is its media box, %@rotate
+DEGREES turns it, and %@font /F /Helvetica, %@font /F (face.ttf), %@cjk /F
+/Name /Japan1 6 and %@image /I (photo.jpg) say what a name in it stands for;
+docs/features/creation.md has all of it, under Pages from text. A file is
+looked for beside the text that names it. The pages of one text follow those of
+the one before, and a slip in any is reported by its line, with nothing written.
+
 `merge` keeps the first file's catalog — outline, form, labels — and appends
 the pages of each later one, writing a resource those pages share once.
 `split` writes one file per item of `--pages`, or one per page, and each piece
@@ -594,6 +606,7 @@ fn main() -> ExitCode {
         "objects" => run_whole(&options, objects),
         "check" => check(&options),
         "probe" => probe(&options),
+        "create" => writing::print(&options, writing::create(&options)),
         "merge" => writing::print(&options, writing::merge(&options)),
         "split" => writing::print(&options, writing::split(&options)),
         "rotate" => writing::print(&options, writing::rotate(&options)),

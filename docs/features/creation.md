@@ -584,6 +584,11 @@ q 300 0 0 200 72 500 cm /Photo Do Q
   which `refusals()` has too. All of it is found before anything of the text is
   in the document, which a refused text leaves as it was. The order the
   operators may come in (8.2, Figure 9) is not among what is checked.
+- **From the command line**, `tpdf create a.txt b.txt --out pages.pdf` writes
+  the document the builder makes of the texts, one's pages after another's. A
+  file is looked for beside the text that names it, `--font-policy keep` is
+  `set_subset_fonts(false)`, and a slip is printed with its text and its line,
+  nothing being written then.
 
 **Version.** `DocumentBuilder::new()` declares 1.7; `with_version(major,
 minor)` declares another, fixed at construction because text is encoded for

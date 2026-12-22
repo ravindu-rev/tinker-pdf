@@ -1214,17 +1214,18 @@ so the caps are properties of inputs, not of machines.
 ## Tools
 
 - **`tpdf`** (`tools/tpdf`): the CLI over the facade. Its read commands are
-  `info`, `text`, `render`, `fields`, `fonts`, `images`, `outline`,
-  `objects`, `check` and `probe`, and its write commands `merge`, `split`,
-  `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise`,
-  `header-footer`, `bates` and `watermark`.
-  `check --strict` runs the validator and exits by its verdict; `probe` is
-  what the corpus runner spawns, and its record carries the strict pass.
+  `info`, `text`, `grep`, `render`, `fields`, `fonts`, `images`, `outline`,
+  `objects`, `check` and `probe`, and its write commands `create`, `merge`,
+  `split`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise`,
+  `header-footer`, `bates` and `watermark`. `check --strict` runs the
+  validator and exits by its verdict; `probe` is what the corpus runner
+  spawns, and its record carries the strict pass.
   `render` writes `<stem>-NNNN.png` through `Bitmap::to_png` — PNG always,
   with no flag for anything else, because a debug tool with two output paths
   has one that is rarely taken and eventually wrong. The writers are wrappers
   over editor calls that save through `write::save`, so each takes
-  `--font-policy` and subsets by default (`tools/tpdf/src/writing.rs`). Their
+  `--font-policy` and subsets by default (`tools/tpdf/src/writing.rs`);
+  `create` is one over the builder, whose file it writes to the byte. Their
   tests call each command's function rather than spawning the binary, reopen
   what it wrote through the facade and hold it to the strict validator: pages
   and text in order after a merge, a resource three pages share written once,
