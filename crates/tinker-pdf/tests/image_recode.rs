@@ -967,6 +967,51 @@ fn lossless_codings_give_back_exactly_the_samples_written() {
     }
 }
 
+/// The type of every segment of a JBIG2 stream whose segments number and refer
+/// in the short form, walked by T.88 7.2: the number, the type, the count of
+/// segments referred to and their numbers, the page and the data's length.
+fn segment_types(stream: &[u8]) -> Vec<u8> {
+    let mut types = Vec::new();
+    let mut at = 0;
+    while at < stream.len() {
+        types.push(stream[at + 4] & 0x3F);
+        let referred = usize::from(stream[at + 5] >> 5);
+        let length = at + 7 + referred;
+        let data = u32::from_be_bytes(stream[length..length + 4].try_into().expect("four bytes"));
+        at = length + 4 + data as usize;
+    }
+    assert_eq!(at, stream.len(), "the last segment ends the stream");
+    types
+}
+
+/// **A JBIG2 image is written as a PDF holds one**: a page information segment
+/// and its region. ISO 32000-1 7.4.7: "the JBIG2 file header, end-of-page
+/// segments, and end-of-file segment shall not be used in PDF".
+#[test]
+fn a_jbig2_image_is_written_with_no_segment_to_end_it() {
+    let object = hex_image(
+        "/Width 37 /Height 20 /ColorSpace /DeviceGray /BitsPerComponent 1",
+        &bilevel(37, 20),
+    );
+    let bytes = pdf(
+        "q 74 0 0 40 4 4 cm /A Do Q",
+        100,
+        60,
+        "<< /XObject << /A 5 0 R >> >>",
+        &[object],
+    );
+    let (document, report) = saved(
+        bytes,
+        &recode(ContinuousCodec::Keep, BilevelCodec::Jbig2Generic),
+    );
+    assert_eq!(report.recoded.len(), 1, "{report:?}");
+    let stream = document
+        .cos()
+        .stream_image_input(ObjRef::new(5, 0))
+        .expect("the coded bytes");
+    assert_eq!(segment_types(&stream), [48, 39]);
+}
+
 // ---------------------------------------------------------------------------
 // Downsampling.
 // ---------------------------------------------------------------------------

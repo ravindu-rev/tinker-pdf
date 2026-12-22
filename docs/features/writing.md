@@ -465,11 +465,12 @@ names a coding per image kind and, optionally, a resolution
 - a **bilevel** image (one bit, one component: an `/ImageMask`, a fax and a
   JBIG2 page included) as `BilevelCodec::Keep`, `Flate`, `CcittG4` (`/K -1`,
   `BlackIs1` false, so a sample's bits go through as they are) or
-  `Jbig2Generic` (D.3's embedded organisation: a page information segment, one
-  immediate lossless generic region at template 0 with TPGDON and the nominal
-  AT pixels, an end of page — the assembly the filter crate deliberately
-  leaves to its caller — with the samples inverted, because T.88 codes 1 for
-  black);
+  `Jbig2Generic` (D.3's embedded organisation: a page information segment and
+  one immediate lossless generic region at template 0 with TPGDON and the
+  nominal AT pixels, and no segment to end the page or the file, which ISO
+  32000-1 7.4.7 keeps out of a PDF — the assembly the filter crate
+  deliberately leaves to its caller — with the samples inverted, because T.88
+  codes 1 for black);
 - `max_ppi`: the finest a continuous image is left at, on either axis,
   wherever it is placed. An axis drawn `L` units of default user space long —
   `√(a² + b²)` for the `x` axis of a placement `[a b c d e f]`, a square root

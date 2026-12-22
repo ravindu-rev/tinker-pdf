@@ -43,7 +43,7 @@
 //!   `DeviceGray`, a one-bit `/Indexed`, a fax, a JBIG2 page), coded as
 //!   [`BilevelCodec`] says:
 //!   deflate, ITU-T T.6 (`/CCITTFaxDecode` with `/K -1`), or a T.88 generic
-//!   region (`/JBIG2Decode`, an embedded stream of three segments). All three
+//!   region (`/JBIG2Decode`, an embedded stream of two segments). All three
 //!   are lossless, so the samples come back bit for bit, and none is ever
 //!   downsampled — a mean of black and white is grey, which a one-bit image
 //!   cannot hold.
@@ -2027,8 +2027,9 @@ fn encode(
 }
 
 /// T.88 Annex D.3's embedded organisation, which is what `/JBIG2Decode` reads
-/// (7.4.7): a page information segment, one immediate lossless generic region
-/// and an end of page, all on page 1, with no file header.
+/// (7.4.7): a page information segment and one immediate lossless generic
+/// region, both on page 1. The file header and the segments that end a page
+/// and a file are a file's, and 7.4.7 keeps them out of a PDF.
 fn embedded_jbig2(width: u32, height: u32, region: &[u8]) -> Vec<u8> {
     // 7.2's header, short form: number, flags (the type in the low six bits),
     // one byte of referred-to count and retention, a one-byte page
@@ -2055,7 +2056,6 @@ fn embedded_jbig2(width: u32, height: u32, region: &[u8]) -> Vec<u8> {
     let mut out = segment(0, 48, &page);
     // 7.3: type 39, the immediate *lossless* generic region — it is.
     out.extend_from_slice(&segment(1, 39, region));
-    out.extend_from_slice(&segment(2, 49, &[]));
     out
 }
 

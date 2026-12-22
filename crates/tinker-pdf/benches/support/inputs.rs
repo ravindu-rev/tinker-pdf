@@ -1689,7 +1689,8 @@ pub fn g4(width: u32, height: u32, bits: &[u8]) -> Vec<u8> {
 
 /// [`scan`] as a T.88 immediate lossless generic region, in the embedded
 /// organisation `/JBIG2Decode` reads (Annex D.3): a page information
-/// segment, the region and an end of page, as the image pass writes them.
+/// segment, the region and an end of page, which ISO 32000-1 7.4.7 keeps out
+/// of a PDF and a reader passes over.
 pub fn jbig2(width: u32, height: u32, bits: &[u8]) -> Vec<u8> {
     // T.88 codes 1 for black.
     let inverted: Vec<u8> = bits.iter().map(|b| !b).collect();
