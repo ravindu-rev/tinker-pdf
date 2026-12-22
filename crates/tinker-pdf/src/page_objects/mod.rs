@@ -42,7 +42,9 @@ use tinker_pdf_content::MarkedProps;
 use tinker_pdf_cos::{FontKind, ObjRef, OpenError};
 
 pub use insert::ObjectCopy;
-pub use placeholders::{replace_placeholders, Placeholder, PlaceholderPlace, Replaced};
+pub use placeholders::{
+    replace_placeholders, Placeholder, PlaceholderAlign, PlaceholderPlace, Replaced,
+};
 pub use read::{read, PageObjects, Reader};
 /// How a run's glyphs are painted (9.3.6): re-exported so a caller can name
 /// what it is handed (ruling 11).

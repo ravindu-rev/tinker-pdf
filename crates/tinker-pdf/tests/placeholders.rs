@@ -3,7 +3,7 @@
 //! back where its placeholder began, and nothing else on the page moves.
 
 use tinker_pdf::page_objects::{
-    self, Applied, EditError, ObjectId, ObjectKind, Placeholder, Replaced,
+    self, Applied, EditError, ObjectId, ObjectKind, Placeholder, PlaceholderAlign, Replaced,
 };
 use tinker_pdf::{Dict, Document, DocumentEditor, FormXObject, Object, WriteOptions};
 use tinker_pdf_cos::PdfString;
@@ -14,7 +14,7 @@ mod text_edit_support;
 mod written_support;
 use text_edit_support::{
     builder, content, draws_as, in_glyphs, open, page_of, read, saved, shown, text, tight, width,
-    Shown, SANS, WHOLE,
+    Shown, BOLD, SANS, WHOLE,
 };
 
 fn placeholders(values: &[(&str, &str)]) -> Vec<Placeholder> {
@@ -758,16 +758,33 @@ fn page_in(font: &str, streams: &[&str], shown: &str) -> Vec<u8> {
     out.into_bytes()
 }
 
+/// The descendant of a composite font of no program, whose glyphs are half an em
+/// wide and go down an em, but for the one of CID 5: 0.7 of one, and 0.6.
+const DESCENDANT: &str = "/DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 \
+    /BaseFont /Any /DW 500 /DW2 [880 -1000] /W [5 [700]] /W2 [5 [-600 350 800]] \
+    /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>]";
+
+/// What the codes 1 to 6 of such a font say: `a`, `{`, `x`, `}`, `b` and hiragana
+/// a.
+const COLUMN: &str = "begincmap 1 begincodespacerange <0000> <ffff> endcodespacerange \
+    6 beginbfchar <0001> <0061> <0002> <007B> <0003> <0078> <0004> <007D> <0005> <0062> \
+    <0006> <3042> endbfchar endcmap";
+
+/// A page that shows `shown` down a column, in that font by those codes.
+fn page_down(shown: &str) -> Vec<u8> {
+    let font = format!(
+        "/Subtype /Type0 /BaseFont /Any /Encoding /Identity-V /ToUnicode 11 0 R {DESCENDANT}"
+    );
+    page_in(&font, &[COLUMN], shown)
+}
+
 /// A value is shown in any kind of font, and what stands beside the placeholder
 /// stays there: one whose codes are of one byte and of two, one whose glyphs are
 /// procedures, and one that writes down a column, whose value goes down it too.
 #[test]
 fn every_kind_of_font_takes_a_value() {
-    let descendant = "/DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Any \
-        /DW 500 /DW2 [880 -1000] /W [5 [700]] /W2 [5 [-600 350 800]] \
-        /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>]";
     let mixed =
-        format!("/Subtype /Type0 /BaseFont /Any /Encoding 11 0 R /ToUnicode 12 0 R {descendant}");
+        format!("/Subtype /Type0 /BaseFont /Any /Encoding 11 0 R /ToUnicode 12 0 R {DESCENDANT}");
     let spaces = "2 begincodespacerange <20> <7e> <8140> <fefe> endcodespacerange";
     let encoding = format!(
         "/CMapName /Mixed def begincmap {spaces} \
@@ -782,12 +799,6 @@ fn every_kind_of_font_takes_a_value() {
         /Encoding << /Differences [97 /a /b 120 /x 123 /braceleft 125 /braceright] >> \
         /FirstChar 97 /LastChar 125 /Widths [500 600 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 \
         450 0 0 300 0 350]";
-    let vertical = format!(
-        "/Subtype /Type0 /BaseFont /Any /Encoding /Identity-V /ToUnicode 11 0 R {descendant}"
-    );
-    let column = "begincmap 1 begincodespacerange <0000> <ffff> endcodespacerange \
-        6 beginbfchar <0001> <0061> <0002> <007B> <0003> <0078> <0004> <007D> <0005> <0062> \
-        <0006> <3042> endbfchar endcmap";
     let cases = [
         (
             "codes of one byte and of two",
@@ -805,11 +816,7 @@ fn every_kind_of_font_takes_a_value() {
         ),
         (
             "a column",
-            page_in(
-                &vertical,
-                &[column],
-                "[<00010002> 40 <000300040005>] TJ <0005> Tj",
-            ),
+            page_down("[<00010002> 40 <000300040005>] TJ <0005> Tj"),
             "\u{3042}x\u{3042}",
         ),
     ];
@@ -827,6 +834,166 @@ fn every_kind_of_font_takes_a_value() {
             content_grammar_support::holds(label, &is, 0);
             assert_eq!(tight(&text(&is, 0)), format!("a{value}bb"), "{label}");
             stands_in_place(label, &bytes, &is, &values);
+        }
+    }
+}
+
+/// Page 0 of `bytes` with the value of `placeholder`, which it shows once, in the
+/// place of what it is for: every glyph of it.
+#[track_caller]
+fn with_one(label: &str, bytes: &[u8], placeholder: Placeholder) -> Vec<Shown> {
+    let mut editor = open(bytes).editor();
+    let page = read(&editor, 0);
+    let made = page_objects::replace_placeholders(&mut editor, &page, &[placeholder]);
+    let made = made.unwrap_or_else(|refused| panic!("{label}: {refused}"));
+    assert_eq!(made.count(0), 1, "{label}");
+    shown(&saved(label, &editor), 0)
+}
+
+/// Where a text `wide` begins that `align` holds in a room that begins at `from`
+/// and is `room` long.
+#[track_caller]
+fn begins(align: PlaceholderAlign, (from, room, wide): (f64, f64, f64)) -> f64 {
+    match align {
+        PlaceholderAlign::Left => from,
+        PlaceholderAlign::Center => from + (room - wide) / 2.0,
+        PlaceholderAlign::Right => from + room - wide,
+        other => panic!("where {other:?} is depends on the line"),
+    }
+}
+
+/// Asserts that `glyphs` say `says` and stand, by how far along their line `along`
+/// has a point, where a text begins and ends that `align` holds in a room, both as
+/// [`begins`] takes them: to what a number of a `TJ` is written to.
+#[track_caller]
+fn stands_as(
+    label: &str,
+    (glyphs, says): (&[Shown], &str),
+    along: impl Fn((f64, f64)) -> f64,
+    align: PlaceholderAlign,
+    extent: (f64, f64, f64),
+) {
+    let said: String = glyphs.iter().map(|glyph| &*glyph.text).collect();
+    assert_eq!(said, says, "{label}");
+    let (begins, wide) = (begins(align, extent), extent.2);
+    let (first, last) = (&glyphs[0], &glyphs[glyphs.len() - 1]);
+    let is = (along(first.at), along(last.to));
+    let near = |is: f64, wanted: f64| (is - wanted).abs() < 1e-4;
+    assert!(
+        near(is.0, begins) && near(is.1, begins + wide),
+        "{label}: {is:?}, not from {begins} on for {wide}"
+    );
+}
+
+/// **A value stands where its placeholder is asked to have it** (ED-03.2): against
+/// the left of the room the placeholder took up, against the right of it, or in the
+/// middle of it, as the widths of the font have its glyphs; and unasked, where the
+/// placeholder begins to be read. One that is wider goes over on the other side, or
+/// on both. Whatever spaces the glyphs, scales them or turns their line, over two
+/// runs in two fonts, on a line that reads from its right, and down a column.
+#[test]
+fn replacements_align_as_asked() {
+    use PlaceholderAlign::{Center, Left, Right, Start};
+    for (state, spacing, word, scale) in [
+        ("", 0.0, 0.0, 1.0),
+        ("0.7 Tc 3.1 Tw", 0.7, 3.1, 1.0),
+        ("83 Tz -0.4 Tc 4 Ts", -0.4, 0.0, 0.83),
+    ] {
+        // 9.4.4: how far the glyphs of a text move the pen, and how wide it is,
+        // the spacing after its last no part of it.
+        let moves = |face: &[u8], text: &str| -> f64 {
+            let glyphs = text.chars().map(|c| {
+                let word = if c == ' ' { word } else { 0.0 };
+                (width(face, c) * 17.0 + spacing + word) * scale
+            });
+            glyphs.sum()
+        };
+        let wide = |face: &[u8], text: &str| moves(face, text) - spacing * scale;
+        for matrix in [
+            [1.0, 0.0, 0.0, 1.0, 60.0, 200.0],
+            [0.8, 0.6, -0.6, 0.8, 60.0, 60.0],
+            [-1.5, 0.0, 0.0, 1.5, 380.0, 200.0],
+        ] {
+            let [a, b, _, _, e, f] = matrix;
+            let along = |(x, y): (f64, f64)| ((x - e) * a + (y - f) * b) / (a * a + b * b);
+            let place = matrix.map(|number| number.to_string()).join(" ");
+            let bytes = page_of(&[&format!(
+                "BT /F0 17 Tf {state} {place} Tm (ab{{x) Tj \
+                 /F1 17 Tf (y}} on) Tj /F0 17 Tf ( it) Tj ET"
+            )]);
+            let room = moves(&SANS, "{x") + wide(&BOLD, "y}");
+            for value in ["i", "a much wider value"] {
+                for (align, held) in [
+                    (Start, Left),
+                    (Left, Left),
+                    (Center, Center),
+                    (Right, Right),
+                ] {
+                    let label = format!("{state:?} {matrix:?}, {value:?} {align:?}");
+                    let placeholder = Placeholder::new("{xy}", value).aligned(align);
+                    let is = with_one(&label, &bytes, placeholder);
+                    let set = (&is[2..2 + value.len()], value);
+                    let extent = (moves(&SANS, "ab"), room, wide(&SANS, value));
+                    stands_as(&label, set, along, held, extent);
+                }
+            }
+        }
+    }
+
+    // A Hebrew line, which begins at its right.
+    let (left, right) = ("\u{05DD}\u{05DC} ", " \u{05E9}\u{05D5}");
+    let mut builder = builder();
+    for line in [&*[left, "%name%", right].concat(), "Ada 42"] {
+        builder.add_page(400.0, 400.0, |page| {
+            assert!(page.glyphs(b"C0", 16.0, 60.0, 200.0, &in_glyphs(line)));
+        });
+    }
+    let bytes = builder.finish();
+    let wide = |text: &str| text.chars().map(|c| width(&SANS, c) * 16.0).sum::<f64>();
+    for (align, held) in [
+        (Start, Right),
+        (Left, Left),
+        (Center, Center),
+        (Right, Right),
+    ] {
+        let label = format!("from the right, {align:?}");
+        let placeholder = Placeholder::new("%name%", "Ada 42").aligned(align);
+        let is = with_one(&label, &bytes, placeholder);
+        let begins = left.chars().count();
+        let set = (&is[begins..begins + "Ada 42".len()], "Ada 42");
+        let extent = (60.0 + wide(left), wide("%name%"), wide("Ada 42"));
+        stands_as(&label, set, |(x, _)| x, held, extent);
+    }
+
+    // A column of glyphs an em long and, of `b`, 0.6 of one, at 20 points: from 300
+    // down, and each a point closer to the last, which is what a positive `Tc` does
+    // there (9.3.2).
+    let bytes = page_down("[<00010002> 40 <000300040005>] TJ <0005> Tj");
+    for (align, held) in [
+        (Start, Left),
+        (Left, Left),
+        (Center, Center),
+        (Right, Right),
+    ] {
+        let label = format!("down a column, {align:?}");
+        let mut editor = open(&bytes).editor();
+        let page = read(&editor, 0);
+        let placeholder = Placeholder::new("{x}", "xb").aligned(align);
+        let made = page_objects::replace_placeholders(&mut editor, &page, &[placeholder]);
+        assert_eq!(made.expect("it is replaced").count(0), 1, "{label}");
+        let is = shown(&open(&editor.save(&WriteOptions::default())), 0);
+        // The same shown from where it is to begin.
+        let extent = (19.0, 19.0 + 0.8 + 19.0 + 20.0, 19.0 + 12.0);
+        let from = 300.0 - begins(held, extent);
+        let wanted = page_down(&format!("<0001> Tj 1 0 0 1 60 {from} Tm <00030005> Tj"));
+        let wanted = shown(&open(&wanted), 0);
+        for (is, wanted) in is[1..3].iter().zip(&wanted[1..]) {
+            assert_eq!(is.text, wanted.text, "{label}");
+            let corners = [(is.at, wanted.at), (is.to, wanted.to)];
+            let near = |(is, wanted): ((f64, f64), (f64, f64))| {
+                (is.0 - wanted.0).abs() < 1e-4 && (is.1 - wanted.1).abs() < 1e-4
+            };
+            assert!(corners.into_iter().all(near), "{label}: {corners:?}");
         }
     }
 }

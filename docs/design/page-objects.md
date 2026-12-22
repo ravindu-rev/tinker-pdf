@@ -29,8 +29,9 @@ those, which rewrites a stream operator by operator.
   shadings and forms with their children, in drawing order, with their state.
 - **Edits** (ED-01.9 to ED-01.15): remove; matrix, colour, blend and dash; text
   and font; insert and reorder; and all of them inside a form.
-- **Text found on a line** (ED-03.1): a text the page shows, across the runs that
-  show it, and another shown in its place.
+- **Text found on a line** (ED-03.1, ED-03.2): a text the page shows, across the
+  runs that show it, and another shown in its place, held to an edge of that or to
+  the middle of it.
 - The caps, the counted work, the fingerprint, the fuzz targets and the speed
   row.
 
@@ -40,8 +41,8 @@ those, which rewrites a stream operator by operator.
   keeps its place and its font's glyphs; a character the font cannot draw is
   refused. [ROADMAP](../ROADMAP.md) ED-02, whose `text-editing.md` builds on
   this document.
-- **A placeholder's value aligned or in another face**: ED-03. Finding one and
-  showing its value in the run's own font is here ("Text found on a line").
+- **A placeholder's value in another face**: ED-03. Finding one and showing its
+  value in the run's own font is here ("Text found on a line").
 - **Cleaning** a stream: ED-04, a filter as the design below has them.
 - **Another document's objects.** An object is copied between pages of one
   document; one from another needs its resources grafted, through a
@@ -419,6 +420,14 @@ not for the glyph a character has beside others, so a letter that joins the next
 jamo of a syllable, a virama and the signs drawn before their letter are refused
 where codes are all there is to go by. Where the codes in the order drawn do not read
 as the value, a span says it.
+
+**A value stands in the room of the glyphs it takes the place of**: from the near end
+of the first of those that stand together with the first character read to the far end
+of the last, whatever the direction they are read in. How long the value is is how far
+its glyphs move the pen, as a reader moves it, without the spacing after the last. What
+it leaves of the room goes after it, before it or half on each side, and is less than
+nothing where the value is the longer. The number that takes the pen there is one of a
+`TJ`, written to a thousandth of its unit.
 
 **What states the text is written after it.** A sequence whose glyphs all stand in one
 stretch states what that reads as with the values in it. One that holds more, of two

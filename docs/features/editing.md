@@ -1038,17 +1038,23 @@ how often, so that one a template does not have is seen to be missing
   those that begin at one place the longest is found, the first of the list among
   equals, and no two overlap (`a_placeholder_is_found_as_the_page_reads`).
 - **Its value is shown by the run that showed its first character**, in that run's
-  font, size, colour and state, and begins where it began: at its left, or at its
-  right where the line reads from the right, the value's own characters in the
-  direction they give it (`a_value_is_shown_in_its_own_direction`). A value is one
-  line, so a line break or a tab in it is a space. One of nothing leaves the place
-  empty, and a run that showed nothing else is taken off the page.
+  font, size, colour and state, the value's own characters in the direction they give
+  it (`a_value_is_shown_in_its_own_direction`). A value is one line, so a line break
+  or a tab in it is a space. One of nothing leaves the place empty, and a run that
+  showed nothing else is taken off the page.
+- **It stands where `Placeholder::aligned` has it** in the room the placeholder took
+  up, from the first glyph of it to the last: against the left of that, against the
+  right, as a sum under a column of figures does, or in the middle, by the widths its
+  font states and the spacing the run has (`replacements_align_as_asked`). Unasked it
+  begins where the placeholder began to be read, which is at the left, or at the right
+  where the line reads from the right. Down a column the left is the top and the right
+  the foot.
 - **Nothing else moves.** The glyphs before the placeholder and after it are shown by
   the bytes they were, where they were, a displacement taking up what the value is
   wider or narrower by (`what_stands_beside_a_placeholder_stays_there`, under every
   operator that shows text and every state that moves a pen;
   `every_kind_of_font_takes_a_value`). A value wider than its placeholder is drawn
-  over what follows it.
+  over what stands beside it, on the side it is not held to.
 - **A sequence that states a text states the value with it** (14.9.4). Text in a
   sequence with an `/ActualText` is looked for in what that states, and glyphs that
   say something else themselves are replaced all together. The text stated is then
@@ -2630,7 +2636,8 @@ read back. `apply(&mut editor, &page, &[Edit])` edits one — `Edit::Remove`,
 `Inserted::Object` or `Inserted::Operators`, `Move` — and returns `Applied` or an
 `EditError`. `replace_placeholders(&mut editor, &page, &[Placeholder])` returns
 `Replaced` — `applied`, `places`, a `PlaceholderPlace` each, and `count(index)` — or
-an `EditError`.
+an `EditError`; a `Placeholder` stands as its `PlaceholderAlign` has it: `Start`,
+`Left`, `Center` or `Right`.
 
 `content_filter` rewrites content: `page(&mut editor, index, &mut filter)` for one
 page, and `Pass::new(&mut editor)` with `page(index, &mut filter)` and
@@ -2862,7 +2869,9 @@ password that opens it.
   place of what stood for it. What stands beside each is held glyph by glyph to where
   it stood, under spacing, scaling, a rise, a turned and a mirrored line, and with a
   value wider, narrower and of nothing; and a page drawn so is the page built so, to
-  the byte. The files saved are held as the edits' are.
+  the byte. Where a value held to each edge or to the middle stands is held to where
+  the font's widths put it, over two runs in two fonts, on a line that reads from the
+  right and down a column. The files saved are held as the edits' are.
 - `crates/tinker-pdf/tests/content_filter.rs` — a filter hears every operator of a
   page once, with the state before it and none of what a form draws; the streams
   that change are written, one that several pages draw once for all of them, and no

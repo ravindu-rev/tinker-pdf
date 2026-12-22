@@ -29,6 +29,11 @@ use crate::DocumentEditor;
 ///
 /// let name = Placeholder::new("{{name}}", "Ada Lovelace");
 /// assert_eq!(name.find, "{{name}}");
+///
+/// use tinker_pdf::page_objects::PlaceholderAlign;
+///
+/// let total = Placeholder::new("{{total}}", "99.00").aligned(PlaceholderAlign::Right);
+/// assert_eq!(total.align, PlaceholderAlign::Right);
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -39,15 +44,56 @@ pub struct Placeholder {
     /// The text shown instead, on one line: a line break or a tab in it is a
     /// space. None at all leaves the place empty.
     pub value: String,
+    /// Where the value stands in the place of the text.
+    pub align: PlaceholderAlign,
 }
 
 impl Placeholder {
-    /// `value` wherever the page shows `find`.
+    /// `value` wherever the page shows `find`, begun where that begins.
     #[must_use]
     pub fn new(find: impl Into<String>, value: impl Into<String>) -> Placeholder {
         Placeholder {
             find: find.into(),
             value: value.into(),
+            align: PlaceholderAlign::default(),
+        }
+    }
+
+    /// The same, the value standing as `align` has it.
+    #[must_use]
+    pub fn aligned(mut self, align: PlaceholderAlign) -> Placeholder {
+        self.align = align;
+        self
+    }
+}
+
+/// Where a value stands in the room its [`Placeholder`] took up along its line,
+/// from the first glyph of it to the last. A value wider than that goes over on
+/// the side it is not held to.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum PlaceholderAlign {
+    /// Where the line begins to be read: at the left of the room, at the right of
+    /// it on a line that reads from the right, and at the top of it in a column.
+    #[default]
+    Start,
+    /// Against the left of the room, or the top of it in a column.
+    Left,
+    /// In the middle of the room.
+    Center,
+    /// Against the right of the room, or the foot of it in a column.
+    Right,
+}
+
+impl PlaceholderAlign {
+    /// How much of what a value leaves of its room stands before it, on a line
+    /// that reads `direction`.
+    fn before(self, direction: BaseDirection) -> f64 {
+        match self {
+            PlaceholderAlign::Center => 0.5,
+            PlaceholderAlign::Right => 1.0,
+            PlaceholderAlign::Start if direction == BaseDirection::RightToLeft => 1.0,
+            PlaceholderAlign::Start | PlaceholderAlign::Left => 0.0,
         }
     }
 }
@@ -90,7 +136,8 @@ impl Replaced {
 /// show parts of it, in a form the page draws, and where a sequence states a
 /// replacement text (14.9.4) by that text, which then states the value. Where two
 /// placeholders begin at one place the longer is found. The value stands where
-/// the placeholder began, and everything else on the line stays where it was,
+/// the placeholder began, or as [`Placeholder::align`] has it in the room the
+/// placeholder took up, and everything else on the line stays where it was,
 /// however wide the value is.
 ///
 /// The whole list applies or none of it does, as [`apply`](super::apply)'s: what
@@ -399,6 +446,11 @@ impl<'f> Finding<'f> {
                 .or_default()
                 .insert(glyph.glyph, glyph);
         }
+        // Two that one unit holds are shown together, as the first is to be.
+        let align = taken.placeholders.first();
+        let align = align.map_or_else(PlaceholderAlign::default, |index| {
+            self.placeholders[*index].align
+        });
         let plan = self.plans.entry(path.to_vec()).or_default();
         for (run, glyphs) in runs {
             let mut cuts: Vec<Range<usize>> = Vec::new();
@@ -419,10 +471,7 @@ impl<'f> Finding<'f> {
                         (from - anchor.from) / anchor.em,
                         (to - anchor.from) / anchor.em,
                     ),
-                    before: match reading.direction {
-                        BaseDirection::RightToLeft => 1.0,
-                        _ => 0.0,
-                    },
+                    before: align.before(reading.direction),
                 });
                 words.cuts.push(Cut { glyphs: cut, value });
             }

@@ -59,8 +59,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-03.2 | build | Alignment: a value placed at its placeholder's left edge, right edge or centre, its width from the font's metrics. | `crates/tinker-pdf/src/page_objects/placeholders.rs` (new), `crates/tinker-pdf/tests/placeholders.rs` (new) | `replacements_align_as_asked`: each value's drawn extent equals the position the test computes from the font's widths for each alignment. | ED-03.1 |
-| ED-03.3 | build | Font fallback: characters the placeholder's font lacks drawn in a fallback face added to the page's resources, and a fingerprint of one replaced page. | `crates/tinker-pdf/src/page_objects/placeholders.rs` (new), `crates/tinker-pdf/tests/placeholders.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `replacements_fall_back_for_missing_glyphs`: a Greek and an Arabic value in a Latin subset extract back in both builds; the fingerprint holds on every K-07 target. | ED-03.2, K-07 |
+| ED-03.3 | build | Font fallback: characters the placeholder's font lacks drawn in a fallback face added to the page's resources, and a fingerprint of one replaced page. | `crates/tinker-pdf/src/page_objects/placeholders.rs` (new), `crates/tinker-pdf/tests/placeholders.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `replacements_fall_back_for_missing_glyphs`: a Greek and an Arabic value in a Latin subset extract back in both builds; the fingerprint holds on every K-07 target. | K-07 |
 
 ## ED-04 — Content-stream cleaning
 
