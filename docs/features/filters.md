@@ -764,19 +764,21 @@ embedded stream this crate leaves to its caller ([writing](writing.md)). The
 cos writer's contract — it never re-encodes image bytes — is unchanged
 ([creation](creation.md), [ROADMAP](../ROADMAP.md)).
 
-**And a baseline JPEG encoder.** `jpeg_encode` takes a `JpegSource` — the same borrowed raster, explicit stride
-and plain numbers as the other three — and writes **ITU-T T.81's baseline
-process and only that**: sequential DCT, Huffman coding, 8-bit precision, one
-SOF0 frame, one scan, `Ss = 0`, `Se = 63`, `Ah = Al = 0`, SOI to EOI with no
-abbreviated form. Everything else T.81 defines is excluded rather than
-half-built, each named in the module header with its reason: progressive and
-extended sequential, arithmetic (Annex D's QM coder — which the decoder beside
-it reads, and writing one would need an encoder-side model this does not have),
-lossless, hierarchical and differential, 12-bit precision, and
-four-component CMYK and YCCK — whose meaning comes from Adobe's APP14 and not
-from T.81 or T.871, so writing one would be inventing a convention.
+**And a JPEG encoder.** `jpeg_encode` takes a `JpegSource` — the same borrowed
+raster, explicit stride and plain numbers as the other three — and writes
+**ITU-T T.81's baseline process**: sequential DCT, Huffman coding, 8-bit
+precision, one SOF0 frame, one scan, `Ss = 0`, `Se = 63`, `Ah = Al = 0`, SOI to
+EOI with no abbreviated form. `JpegProcess::Progressive` asks for **Annex G's
+progressive process** instead, an SOF2 frame within the same bounds.
+Everything else T.81 defines is excluded rather than half-built, each named in
+the module header with its reason: extended sequential, arithmetic (Annex D's
+QM coder — which the decoder beside it reads, and writing one would need an
+encoder-side model this does not have), lossless, hierarchical and
+differential, 12-bit precision, and four-component CMYK and YCCK — whose
+meaning comes from Adobe's APP14 and not from T.81 or T.871, so writing one
+would be inventing a convention.
 
-Four things are settled, each against a published clause rather than against
+Five things are settled, each against a published clause rather than against
 what other encoders do:
 
 - **Colour.** T.81 A.1 specifies no colour space at all; it codes numbered
@@ -806,7 +808,18 @@ what other encoders do:
   coefficients are kept, two bytes each, and the scan runs over them twice,
   once to count its symbols and once to write them. A frame carries its
   tables, so every decoder reads either, and the coefficients and every
-  decoded sample are the same; the stream is smaller.
+  decoded sample are the same; the stream is smaller. A progressive frame is
+  coded with Annex K's tables whichever is named.
+- **Progressive scans.** A progressive frame holds the baseline frame's
+  coefficients and decodes to its samples, and sends them for the whole image
+  in every scan, coarse before fine. G.1.1.1 bounds a script and publishes
+  none, so there is one, the same for every image: the DC coefficients of all
+  components but their last bit; each component's band 1 to 5, and then its
+  band 6 to 63, but their last two bits; its next bit; the last bit of the DC
+  coefficients; and the last bit of the rest. No coefficient is finished
+  before the last scan, so writer and reader both keep all of them, which is
+  why the process is the caller's to name. An MCU is one block where a scan
+  has one component (A.2.2), and `restart_interval` counts those.
 
 **An image whose dimensions are not a multiple of the MCU size** is completed
 by **A.2.4 and its NOTE**: the right-most column and the bottom line are
@@ -1468,7 +1481,10 @@ wants the reason to survive it.
   worked through in the test over the symbols the scan codes, its coefficients
   are the frame's on Annex K's tables, and the decoder makes the same samples
   of both; and K.2 at its limits, over frequencies that ask for codes past
-  sixteen bits and past the thirty-two its figures allow for.
+  sixteen bits and past the thirty-two its figures allow for. A progressive
+  frame's scans are held to G.1.1.1's control — the order of its bands, one
+  bit a scan, one component to an AC scan — and come to the baseline frame's
+  coefficients and samples.
 - `src/brotli_encode/tests.rs` — the Brotli encoder at every level: text,
   operators, records, noise, single bytes and repeats at distances and lengths
   the test draws, read back by the decoder; each part read back alone — prefix

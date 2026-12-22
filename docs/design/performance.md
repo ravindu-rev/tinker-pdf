@@ -944,9 +944,9 @@ the commit that adds the capability.
   the row's Item whose capability exists: its criterion id, its unit and what
   one iteration covers, its input beside the input the table states, and where
   that input comes from.
-- **The inputs the tree cannot write** — a progressive JPEG and two JPEG 2000
-  codestreams at 2480×3508, and a face covering Devanagari — and the one
-  encoder the benches own, LZW.
+- **The inputs the tree cannot write** — another encoder's progressive JPEG
+  and two of its JPEG 2000 codestreams at 2480×3508, and a face covering
+  Devanagari — and the one encoder the benches own, LZW.
 - **The CLI-marked operations**, timed by running this revision's `tpdf`.
 - **`baseline.json`'s per-group lists**, criterion's sampling per group,
   how long a run of the set takes, the 20–300 ms window
@@ -1669,13 +1669,12 @@ committed.
 
 #### Fixtures the tree cannot write
 
-The tree writes baseline JPEG, G4, JBIG2 generic regions, JPEG 2000, PNG,
-Brotli and deflate. It writes no progressive JPEG
-(`crates/tinker-pdf-filters/src/jpeg/encode.rs:12-16`) and no LZW that
-compresses, and it commits no face covering Devanagari. Nor can it write
-another encoder's JPEG 2000, which is what the decodes are timed on: its own
-([design](jpx-encoder.md)) would move their figures whenever it changed, and
-would show the decoder one encoder's choices. The two image kinds come as
+The tree writes JPEG, baseline and progressive, G4, JBIG2 generic regions,
+JPEG 2000, PNG, Brotli and deflate. It writes no LZW that compresses, and it
+commits no face covering Devanagari. Nor can it write another encoder's
+progressive JPEG or JPEG 2000, which is what those decodes are timed on: its
+own ([design](jpx-encoder.md)) would move their figures whenever it changed,
+and would show the decoder one encoder's choices. The two image kinds come as
 ruling 13 admits a third party's bytes: a picture this repository authored,
 turned into bytes once by an outside program, committed with its provenance
 and read like any fixture — no test runs the program, and every check on the

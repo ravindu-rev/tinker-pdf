@@ -10,7 +10,7 @@
 
 use super::optimise;
 use super::{
-    jpeg_encode, JpegHuffman, JpegOptions, JpegQuantisation, JpegSampling, JpegSource,
+    jpeg_encode, JpegHuffman, JpegOptions, JpegProcess, JpegQuantisation, JpegSampling, JpegSource,
     JpegSourceColour,
 };
 use crate::jpeg::decode;
@@ -166,9 +166,14 @@ impl Bits<'_> {
         u32::from(byte >> ((8 - self.at % 8) % 8)) & 1
     }
 
-    /// RECEIVE and EXTEND (Figures F.17 and F.12).
+    /// RECEIVE (Figure F.17).
+    fn receive(&mut self, size: u32) -> i32 {
+        (0..size).fold(0i32, |value, _| (value << 1) | self.bit() as i32)
+    }
+
+    /// RECEIVE and EXTEND (Figure F.12).
     fn signed(&mut self, size: u32) -> i32 {
-        let value = (0..size).fold(0i32, |value, _| (value << 1) | self.bit() as i32);
+        let value = self.receive(size);
         if size != 0 && value < 1 << (size - 1) {
             value - (1 << size) + 1
         } else {
@@ -207,6 +212,8 @@ struct Coefficients {
     /// Blocks across and down.
     grid: Vec<(usize, usize)>,
     blocks: Vec<Vec<[i32; 64]>>,
+    /// By component, the bit position each coefficient has been coded down to.
+    reached: Vec<[Option<u32>; 64]>,
 }
 
 impl Coefficients {
@@ -218,7 +225,39 @@ impl Coefficients {
             .map(|&(h, v)| (across * h, down * v))
             .collect();
         let blocks = grid.iter().map(|&(x, y)| vec![[0; 64]; x * y]).collect();
-        Coefficients { grid, blocks }
+        let reached = vec![[None; 64]; grid.len()];
+        Coefficients {
+            grid,
+            blocks,
+            reached,
+        }
+    }
+
+    /// Holds a scan's header to the control of its process, and takes its
+    /// band down to its `Al`: every coefficient at once in a sequential frame;
+    /// in a progressive one, G.1.1.1.1's order of bands and G.1.1.1.2's of
+    /// bits.
+    fn enter(&mut self, stream: &Stream, scan: &Scan) {
+        let ((start, end), (high, low)) = (scan.band, scan.approximation);
+        if stream.frame == 0xC0 {
+            assert_eq!(((start, end), (high, low)), ((0, 63), (0, 0)));
+        } else if start == 0 {
+            assert_eq!(end, 0, "DC coefficients are always coded separately");
+        } else {
+            assert!(end <= 63 && start <= end, "a band");
+            assert_eq!(scan.parts.len(), 1, "an AC scan has one component");
+        }
+        for &(part, ..) in &scan.parts {
+            let reached = &mut self.reached[part];
+            assert!(start == 0 || reached[0].is_some(), "a first DC scan before");
+            for at in &mut reached[start..=end] {
+                match *at {
+                    None => assert_eq!(high, 0, "a first scan of a band"),
+                    Some(before) => assert_eq!((high, low + 1), (before, before)),
+                }
+                *at = Some(low);
+            }
+        }
     }
 }
 
@@ -233,6 +272,17 @@ fn mcus(stream: &Stream) -> (usize, usize) {
     (stream.size.0.div_ceil(8 * h), stream.size.1.div_ceil(8 * v))
 }
 
+/// A component's own blocks, across and down (A.1.1): what completes an MCU
+/// is not among them.
+fn own(stream: &Stream, part: usize) -> (usize, usize) {
+    let (h, v) = stream.sampling[part];
+    let (most_h, most_v) = largest(stream);
+    (
+        (stream.size.0 * h).div_ceil(most_h).div_ceil(8),
+        (stream.size.1 * v).div_ceil(most_v).div_ceil(8),
+    )
+}
+
 /// The data units of a scan, in the order it codes them, an MCU at a time
 /// (A.2): the component, and the block's place in it.
 fn units(stream: &Stream, scan: &Scan) -> Vec<Vec<(usize, usize)>> {
@@ -240,12 +290,10 @@ fn units(stream: &Stream, scan: &Scan) -> Vec<Vec<(usize, usize)>> {
     let mut units = Vec::new();
     if let [(part, ..)] = scan.parts[..] {
         // A.2.2: the component's own blocks and no others.
-        let (h, v) = stream.sampling[part];
-        let (most_h, most_v) = largest(stream);
-        let wide = (stream.size.0 * h).div_ceil(most_h).div_ceil(8);
-        let high = (stream.size.1 * v).div_ceil(most_v).div_ceil(8);
+        let (wide, high) = own(stream, part);
+        let row = across * stream.sampling[part].0;
         for by in 0..high {
-            units.extend((0..wide).map(|bx| vec![(part, by * across * h + bx)]));
+            units.extend((0..wide).map(|bx| vec![(part, by * row + bx)]));
         }
         return units;
     }
@@ -265,8 +313,96 @@ fn units(stream: &Stream, scan: &Scan) -> Vec<Vec<(usize, usize)>> {
     units
 }
 
+/// One block's symbols, sequential (F.2.2) or a progressive scan's (G.1.2 the
+/// other way round), into `block`.
+struct Reader<'a> {
+    bits: Bits<'a>,
+    band: (usize, usize),
+    approximation: (u32, u32),
+    progressive: bool,
+    /// EOBRUN: the blocks still to come whose bands have ended.
+    ended: i32,
+}
+
+impl Reader<'_> {
+    fn dc(
+        &mut self,
+        block: &mut [i32; 64],
+        predictor: &mut i32,
+        codes: &HashMap<(u32, u32), u8>,
+        counts: &mut [u64; 256],
+    ) {
+        let (high, low) = self.approximation;
+        if high != 0 {
+            block[0] |= self.bits.receive(1) << low;
+            return;
+        }
+        let size = self.bits.symbol(codes);
+        counts[usize::from(size)] += 1;
+        *predictor += self.bits.signed(u32::from(size));
+        block[0] = *predictor << low;
+    }
+
+    fn ac(
+        &mut self,
+        block: &mut [i32; 64],
+        codes: &HashMap<(u32, u32), u8>,
+        counts: &mut [u64; 256],
+    ) {
+        let (high, low) = self.approximation;
+        let end = self.band.1;
+        let mut k = self.band.0.max(1);
+        while k <= end && self.ended == 0 {
+            let symbol = self.bits.symbol(codes);
+            counts[usize::from(symbol)] += 1;
+            let (run, size) = (usize::from(symbol >> 4), u32::from(symbol & 15));
+            if size == 0 && run < 15 {
+                // Table G.1: EOBn is a run of 2^n blocks and as many more as
+                // its n bits say; in a sequential scan, this one.
+                assert!(self.progressive || run == 0, "EOB{run} in a baseline scan");
+                self.ended = (1 << run) + self.bits.receive(run as u32);
+                break;
+            }
+            let value = self.bits.signed(size) * (1 << low);
+            assert!(high == 0 || size < 2, "a refinement places one bit");
+            // The run's zeros, and in a refinement the corrections of what it
+            // passes; then the coefficient itself, or ZRL's sixteenth zero.
+            let mut zeros = run;
+            loop {
+                assert!(k <= end, "a run past the end of the band");
+                if block[k] != 0 {
+                    assert_ne!(high, 0, "a coefficient coded twice");
+                    self.correct(&mut block[k]);
+                } else if zeros == 0 {
+                    break;
+                } else {
+                    zeros -= 1;
+                }
+                k += 1;
+            }
+            block[k] = value;
+            k += 1;
+        }
+        if self.ended != 0 {
+            self.ended -= 1;
+            for coefficient in &mut block[k..=end] {
+                if *coefficient != 0 {
+                    self.correct(coefficient);
+                }
+            }
+        }
+    }
+
+    /// G.1.2.3 b): "a 1-bit means that one shall be added to the (scaled)
+    /// decoded magnitude of the coefficient".
+    fn correct(&mut self, coefficient: &mut i32) {
+        *coefficient += coefficient.signum() * (self.bits.receive(1) << self.approximation.1);
+    }
+}
+
 /// Reads one scan into `held`, and counts what it asks of its tables.
 fn read(stream: &Stream, scan: &Scan, held: &mut Coefficients) -> Counts {
+    held.enter(stream, scan);
     let mut counts: Counts = [vec![[0; 256]; 4], vec![[0; 256]; 4]];
     let codes = |tables: &[Option<Table>]| -> Vec<HashMap<(u32, u32), u8>> {
         tables
@@ -287,7 +423,13 @@ fn read(stream: &Stream, scan: &Scan, held: &mut Coefficients) -> Counts {
         "a segment an interval"
     );
     for (units, data) in intervals.zip(&scan.intervals) {
-        let mut bits = Bits { data, at: 0 };
+        let mut reader = Reader {
+            bits: Bits { data, at: 0 },
+            band: scan.band,
+            approximation: scan.approximation,
+            progressive: stream.frame == 0xC2,
+            ended: 0,
+        };
         let mut predictors = [0i32; 4];
         for &(part, place) in units.iter().flatten() {
             let &(_, td, ta) = scan
@@ -296,28 +438,15 @@ fn read(stream: &Stream, scan: &Scan, held: &mut Coefficients) -> Counts {
                 .find(|&&(at, ..)| at == part)
                 .expect("a part of the scan");
             let block = &mut held.blocks[part][place];
-            // F.2.2.1 and F.2.2.2.
-            let size = bits.symbol(&dc[td]);
-            counts[0][td][usize::from(size)] += 1;
-            predictors[part] += bits.signed(u32::from(size));
-            block[0] = predictors[part];
-            let mut k = 1;
-            while k < 64 {
-                let symbol = bits.symbol(&ac[ta]);
-                counts[1][ta][usize::from(symbol)] += 1;
-                match (usize::from(symbol >> 4), u32::from(symbol & 15)) {
-                    (15, 0) => k += 16,
-                    (0, 0) => break,
-                    (run, size) => {
-                        k += run;
-                        block[k] = bits.signed(size);
-                        k += 1;
-                    }
-                }
+            if scan.band.0 == 0 {
+                reader.dc(block, &mut predictors[part], &dc[td], &mut counts[0][td]);
             }
-            assert!(k <= 64, "a run past the block's end");
+            if scan.band.1 != 0 {
+                reader.ac(block, &ac[ta], &mut counts[1][ta]);
+            }
         }
-        bits.done();
+        assert_eq!(reader.ended, 0, "an EOB run past its interval");
+        reader.bits.done();
     }
     counts
 }
@@ -503,7 +632,6 @@ fn the_optimised_tables_are_k_2_s_over_the_symbols_the_scan_codes() {
             let stream = parse(&optimised);
             assert_eq!((stream.frame, stream.scans.len()), (0xC0, 1), "{label}");
             let scan = &stream.scans[0];
-            assert_eq!((scan.band, scan.approximation), ((0, 63), (0, 0)));
             let mut held = Coefficients::new(&stream);
             let counts = read(&stream, scan, &mut held);
             let destinations = if stream.sampling.len() == 1 { 1 } else { 2 };
@@ -530,6 +658,157 @@ fn the_optimised_tables_are_k_2_s_over_the_symbols_the_scan_codes() {
                 optimised.len(),
                 baseline.len()
             );
+        }
+    }
+}
+
+/// Every scan of a datastream read, and what each asked of its tables.
+fn read_whole(stream: &Stream) -> (Coefficients, Vec<Counts>) {
+    let mut held = Coefficients::new(stream);
+    let counts = stream
+        .scans
+        .iter()
+        .map(|scan| read(stream, scan, &mut held))
+        .collect();
+    for reached in &held.reached {
+        assert_eq!(reached, &[Some(0); 64], "full precision is reached");
+    }
+    (held, counts)
+}
+
+/// The blocks whose samples a frame shows, by component, and the DC
+/// coefficient alone of those that complete an MCU: a progressive frame codes
+/// no more of them, since only its DC scans interleave.
+fn shown(stream: &Stream, held: &Coefficients) -> Vec<Vec<[i32; 64]>> {
+    held.blocks
+        .iter()
+        .enumerate()
+        .map(|(part, blocks)| {
+            let (wide, high) = own(stream, part);
+            let across = held.grid[part].0;
+            let kept = blocks.iter().enumerate().map(|(at, block)| {
+                let mut kept = *block;
+                if at % across >= wide || at / across >= high {
+                    kept[1..].fill(0);
+                }
+                kept
+            });
+            kept.collect()
+        })
+        .collect()
+}
+
+/// A picture that is mostly zeros once quantised: every block a faint grid of
+/// its highest frequencies, whose few coefficients follow long runs, over
+/// tables that keep only them.
+fn sparse(colour: JpegSourceColour) -> (Picture, JpegQuantisation) {
+    let (width, height) = (96u32, 80u32);
+    let mut data = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let strength = 6 + (x / 8 * 5 + y / 8 * 3) % 60;
+            let up = (x + y) % 2 == 0;
+            for _ in 0..colour.components() {
+                data.push(if up { 128 + strength } else { 128 - strength } as u8);
+            }
+        }
+    }
+    let mut table = [90u8; 64];
+    // The four corners of the block's high frequencies, in natural order.
+    for at in [7, 56, 62, 63] {
+        table[at] = 20;
+    }
+    let picture = Picture {
+        label: "sparse",
+        size: (width, height),
+        colour,
+        data,
+    };
+    let quantisation = JpegQuantisation::Tables {
+        luminance: table,
+        chrominance: table,
+    };
+    (picture, quantisation)
+}
+
+/// **A progressive frame is the baseline one**: its scans follow Annex G's
+/// control, one after another they come to the baseline frame's coefficients,
+/// and the decoder makes the same samples of both, for grayscale and for
+/// YCbCr at 4:4:4 and 4:2:0.
+#[test]
+fn a_progressive_frame_decodes_to_the_baseline_frames_samples() {
+    // ZRL codes in a refinement, which only a long run before a coefficient
+    // that is new there asks for.
+    let mut long_runs = 0;
+    let check = |label: &str, baseline: &[u8], progressive: &[u8], long_runs: &mut u64| {
+        let (sequential, stream) = (parse(baseline), parse(progressive));
+        assert_eq!((sequential.frame, stream.frame), (0xC0, 0xC2), "{label}");
+        let scans = if stream.sampling.len() == 1 { 6 } else { 14 };
+        assert_eq!(stream.scans.len(), scans, "{label}");
+        let (want, _) = read_whole(&sequential);
+        let (held, counts) = read_whole(&stream);
+        assert_eq!(shown(&stream, &held), shown(&sequential, &want), "{label}");
+        assert_eq!(
+            samples(label, progressive),
+            samples(label, baseline),
+            "{label}"
+        );
+        for (scan, counts) in stream.scans.iter().zip(&counts) {
+            if scan.band.0 != 0 && scan.approximation.0 != 0 {
+                *long_runs += counts[1].iter().map(|counts| counts[0xF0]).sum::<u64>();
+            }
+        }
+    };
+    for picture in pictures() {
+        for plain in codings(picture.colour) {
+            let label = format!("{} {:?} {plain:?}", picture.label, picture.size);
+            let baseline = picture.encode(&plain);
+            let progressive = picture.encode(&JpegOptions {
+                process: JpegProcess::Progressive,
+                ..plain
+            });
+            check(&label, &baseline, &progressive, &mut long_runs);
+        }
+    }
+    let before = long_runs;
+    for colour in [JpegSourceColour::Gray, JpegSourceColour::Rgb] {
+        let (picture, quantisation) = sparse(colour);
+        for plain in codings(colour) {
+            let plain = JpegOptions {
+                quantisation,
+                ..plain
+            };
+            let baseline = picture.encode(&plain);
+            let progressive = picture.encode(&JpegOptions {
+                process: JpegProcess::Progressive,
+                ..plain
+            });
+            check(picture.label, &baseline, &progressive, &mut long_runs);
+        }
+    }
+    assert!(long_runs > before, "a refinement coded a run past fifteen");
+}
+
+/// A frame on Annex K's tables defines them once, before its first scan, and
+/// ends every block's band by itself: K.5 and K.6 have no code for a run of
+/// more.
+#[test]
+fn a_progressive_frame_on_annex_k_ends_every_band_by_itself() {
+    for picture in pictures() {
+        let bytes = picture.encode(&JpegOptions {
+            process: JpegProcess::Progressive,
+            ..JpegOptions::default()
+        });
+        let stream = parse(&bytes);
+        let (_, counts) = read_whole(&stream);
+        for (scan, counts) in stream.scans.iter().zip(counts) {
+            assert_eq!(
+                (&scan.dc, &scan.ac),
+                (&stream.scans[0].dc, &stream.scans[0].ac)
+            );
+            for ending in (1..=14).map(|n| n << 4) {
+                assert!(counts[1].iter().all(|counts| counts[ending] == 0));
+            }
         }
     }
 }

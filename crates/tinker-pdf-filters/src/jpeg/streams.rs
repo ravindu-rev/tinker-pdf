@@ -8,8 +8,9 @@
 //! that use these compare two decodes of the same bytes.
 
 use super::encode::{
-    jpeg_encode, HuffSpec, JpegHuffman, JpegOptions, JpegQuantisation, JpegSampling, JpegSource,
-    JpegSourceColour, ANNEX_K3_DC_LUMA, ANNEX_K4_DC_CHROMA, ANNEX_K5_AC_LUMA, ANNEX_K6_AC_CHROMA,
+    jpeg_encode, HuffSpec, JpegHuffman, JpegOptions, JpegProcess, JpegQuantisation, JpegSampling,
+    JpegSource, JpegSourceColour, ANNEX_K3_DC_LUMA, ANNEX_K4_DC_CHROMA, ANNEX_K5_AC_LUMA,
+    ANNEX_K6_AC_CHROMA,
 };
 
 /// A xorshift generator: the same numbers on every target.
@@ -360,9 +361,9 @@ fn raster(width: u32, height: u32, colour: JpegSourceColour) -> Vec<u8> {
         .collect()
 }
 
-/// Streams the tree's own encoder writes: baseline, Gray and YCbCr, 4:4:4
-/// and 4:2:0, odd sizes, with and without restart intervals, on Annex K's
-/// Huffman tables and on the frame's own.
+/// Streams the tree's own encoder writes: baseline and progressive, Gray and
+/// YCbCr, 4:4:4 and 4:2:0, odd sizes, with and without restart intervals, on
+/// Annex K's Huffman tables and on the frame's own.
 pub(super) fn encoded() -> Vec<(String, Vec<u8>)> {
     let mut out = Vec::new();
     for (width, height) in [(1, 1), (8, 8), (13, 7), (17, 33), (64, 48)] {
@@ -371,11 +372,13 @@ pub(super) fn encoded() -> Vec<(String, Vec<u8>)> {
             (JpegSourceColour::Rgb, JpegSampling::FourFourFour),
             (JpegSourceColour::Rgb, JpegSampling::FourTwoZero),
         ] {
-            for (restart_interval, huffman) in [
-                (0u16, JpegHuffman::AnnexK),
-                (3, JpegHuffman::AnnexK),
-                (0, JpegHuffman::Optimised),
-                (3, JpegHuffman::Optimised),
+            for (restart_interval, huffman, process) in [
+                (0u16, JpegHuffman::AnnexK, JpegProcess::Baseline),
+                (3, JpegHuffman::AnnexK, JpegProcess::Baseline),
+                (0, JpegHuffman::Optimised, JpegProcess::Baseline),
+                (3, JpegHuffman::Optimised, JpegProcess::Baseline),
+                (0, JpegHuffman::AnnexK, JpegProcess::Progressive),
+                (3, JpegHuffman::AnnexK, JpegProcess::Progressive),
             ] {
                 let samples = raster(width, height, colour);
                 let source = JpegSource {
@@ -390,12 +393,13 @@ pub(super) fn encoded() -> Vec<(String, Vec<u8>)> {
                     sampling,
                     restart_interval,
                     huffman,
+                    process,
                 };
                 if let Ok(bytes) = jpeg_encode(&source, &options) {
                     out.push((
                         format!(
                             "encoded {width}x{height} {colour:?} {sampling:?} \
-                             {restart_interval} {huffman:?}"
+                             {restart_interval} {huffman:?} {process:?}"
                         ),
                         bytes,
                     ));

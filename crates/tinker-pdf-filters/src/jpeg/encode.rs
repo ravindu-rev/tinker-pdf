@@ -1,15 +1,19 @@
-//! JPEG encoding (ITU-T T.81 Annex F.1.2) — the writer half of [`super`].
+//! JPEG encoding (ITU-T T.81 Annex F.1.2 and Annex G) — the writer half of
+//! [`super`].
 //!
-//! # What "baseline" bounds, and what is excluded by name
+//! # What is written, and what is excluded by name
 //!
 //! T.81 4.11 names one process "baseline": the **sequential DCT, Huffman
 //! coding, 8-bit sample precision**, with at most two DC and two AC table
 //! destinations and at most four components in a frame. That is what this
-//! writes — an SOF0 frame, one scan, `Ss = 0`, `Se = 63`, `Ah = Al = 0` — and
-//! everything else T.81 defines is excluded rather than half-built:
+//! writes unless it is asked for another — an SOF0 frame, one scan, `Ss = 0`,
+//! `Se = 63`, `Ah = Al = 0` — and the other it writes is Annex G's
+//! **progressive** process within the same bounds, an SOF2 frame.
+//! [`JpegProcess`] names which, and everything else T.81 defines is excluded
+//! rather than half-built:
 //!
-//! - **Progressive (SOF2)** and **extended sequential (SOF1)**. The decoder
-//!   beside this reads both; nothing here writes them.
+//! - **Extended sequential (SOF1)**. The decoder beside this reads it; at
+//!   eight bits a sample it says nothing a baseline frame cannot.
 //! - **Arithmetic coding** (SOF9 SOF10 SOF11 SOF13 SOF14 SOF15). Annex D's QM
 //!   coder. The decoder beside this reads SOF9 and SOF10 — `crate::qm` is the
 //!   coder and `super::arith` the models — so what is missing here is not the
@@ -19,18 +23,18 @@
 //!   that file's header).
 //! - **Lossless (SOF3, SOF7)** and **hierarchical/differential (SOF5, SOF6,
 //!   SOF13..SOF15)**. Annexes H and J share no machinery with the DCT path.
-//! - **12-bit precision.** T.81 B.2.2 allows `P = 12` for the extended
-//!   processes only; baseline is `P = 8`, and this takes a byte per sample.
+//! - **12-bit precision.** T.81 B.2.2 allows `P = 12` outside the baseline
+//!   process; this takes a byte per sample, and `P = 8`.
 //! - **Four-component frames — CMYK and YCCK.** T.81 has no opinion about what
 //!   four components mean; the meaning a reader would need comes from Adobe's
 //!   APP14, which is not in T.81 or T.871, and inventing an APP14 here would be
 //!   writing a convention rather than a standard. [`JpegSourceColour`] carries
 //!   the two cases whose interpretation *is* published.
-//! - **DNL**, multi-scan non-interleaved frames, and the abbreviated formats of
-//!   B.4 (tables without a frame, or a frame without tables). One
+//! - **DNL**, sequential frames of several scans, and the abbreviated formats
+//!   of B.4 (tables without a frame, or a frame without tables). One
 //!   self-contained interchange-format datastream, SOI to EOI.
 //!
-//! # The four things this had to settle, each with its argument
+//! # The five things this had to settle, each with its argument
 //!
 //! ## Colour transforms, and how a component's sampling factors are chosen
 //!
@@ -107,6 +111,21 @@
 //! has been coded, so the coefficients are kept, two bytes each, and the scan
 //! runs over them twice: once to count its symbols and once to write them. The
 //! coefficients are the same ones either way, and so is every decoded sample.
+//! A progressive frame is coded with Annex K's tables whichever is named.
+//!
+//! ## The progressive process, and the scans it is written in
+//!
+//! A progressive frame holds the coefficients a baseline one does and decodes
+//! to the same samples. It sends them for the whole image in every scan, coarse
+//! before fine, so a reader that shows an image as it arrives has all of it to
+//! show from the first scan on. The price is memory, here and in the reader:
+//! no coefficient is finished before the last scan, so all of them are kept,
+//! two bytes each. The process is therefore the caller's to name, and the
+//! baseline one is the default.
+//!
+//! Which scans is not: `progressive` has one script, the same for every image,
+//! and the argument for it. T.81 leaves the choice open and publishes no
+//! script to take.
 //!
 //! ## An image whose dimensions are not a multiple of the MCU size
 //!
@@ -228,6 +247,7 @@
 //! coding is acceptable is the caller's to say, there and here.
 
 mod optimise;
+mod progressive;
 #[cfg(test)]
 mod tests;
 
@@ -309,15 +329,34 @@ pub enum JpegHuffman {
     Optimised,
 }
 
+/// Which of T.81's processes codes the frame.
+///
+/// The coefficients are the same under both, and so is every decoded sample;
+/// what differs is the order they come in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JpegProcess {
+    /// The baseline sequential process: one scan, a block whole at a time.
+    #[default]
+    Baseline,
+    /// The progressive process (Annex G): the whole image in every scan,
+    /// coarse first, by the script the module header describes. The
+    /// coefficients are kept, two bytes each, for the scans to run over.
+    Progressive,
+}
+
 /// Everything about the encode that is not the pixels.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct JpegOptions {
     pub quantisation: JpegQuantisation,
     pub sampling: JpegSampling,
     /// T.81 4.10's restart interval, in MCUs. Zero writes no DRI segment and
-    /// no RST markers.
+    /// no RST markers. An MCU is what A.2 makes it for each scan: where a
+    /// progressive frame scans a component alone, one block.
     pub restart_interval: u16,
+    /// A progressive frame is coded with [`JpegHuffman::AnnexK`]'s tables
+    /// whichever is named.
     pub huffman: JpegHuffman,
+    pub process: JpegProcess,
 }
 
 /// An interleaved 8-bit raster, and where its rows begin.
@@ -821,7 +860,7 @@ impl Sink for Segment {
     }
 }
 
-/// One component of a frame: what its headers say of it, and how wide it is.
+/// One component of a frame: what its headers say of it, and its blocks.
 #[derive(Clone, Copy)]
 struct Component {
     /// Component identifier written into the frame and scan headers.
@@ -832,6 +871,8 @@ struct Component {
     table: u8,
     /// Blocks across its plane, those that complete the MCUs included.
     across: usize,
+    /// The blocks its own samples reach, across and down.
+    own: (usize, usize),
 }
 
 /// One component's samples, padded to whole blocks.
@@ -930,8 +971,58 @@ struct Grid {
     restart_interval: usize,
 }
 
-/// Codes a sequential frame's one scan (F.1.2): every component's blocks, MCU
-/// by MCU, whole blocks of them.
+/// What a scan comes to next.
+enum Next {
+    /// The end of the restart interval `0`, counted from zero.
+    Restart(usize),
+    /// A block of the component at `component`, coded with the tables at
+    /// `table`.
+    Block {
+        component: usize,
+        table: u8,
+        bx: usize,
+        by: usize,
+    },
+}
+
+/// Takes `visit` over a scan of `parts` in the order of A.2: an MCU at a time
+/// when they are several, and the component's own blocks, each an MCU and none
+/// that only completes the frame's, when there is one.
+fn walk(components: &[Component], parts: &[usize], grid: Grid, mut visit: impl FnMut(Next)) {
+    let alone = match parts {
+        [only] => components.get(*only),
+        _ => None,
+    };
+    let (across, down) = alone.map_or(grid.mcus, |component| component.own);
+    for mcu in 0..across * down {
+        if grid.restart_interval != 0 && mcu != 0 && mcu % grid.restart_interval == 0 {
+            visit(Next::Restart(mcu / grid.restart_interval - 1));
+        }
+        let (mx, my) = (mcu % across, mcu / across);
+        for &at in parts {
+            let Some(component) = components.get(at) else {
+                continue;
+            };
+            let (h, v) = match alone {
+                Some(_) => (1, 1),
+                None => (component.h, component.v),
+            };
+            for by in my * v..(my + 1) * v {
+                for bx in mx * h..(mx + 1) * h {
+                    visit(Next::Block {
+                        component: at,
+                        table: component.table,
+                        bx,
+                        by,
+                    });
+                }
+            }
+        }
+    }
+}
+
+/// Codes a sequential frame's one scan (F.1.2): every component's blocks, and
+/// the whole of each.
 fn sequential_scan(
     components: &[Component],
     blocks: &mut impl Blocks,
@@ -939,25 +1030,26 @@ fn sequential_scan(
     sink: &mut impl Sink,
 ) {
     let mut predictors = [0i32; 3];
-    for mcu in 0..grid.mcus.0 * grid.mcus.1 {
-        if grid.restart_interval != 0 && mcu != 0 && mcu % grid.restart_interval == 0 {
+    let every: Vec<usize> = (0..components.len()).collect();
+    walk(components, &every, grid, |next| match next {
+        Next::Restart(index) => {
             // F.1.2.3 and 4.10: every DC predictor goes back to zero.
-            sink.restart(mcu / grid.restart_interval - 1);
-            predictors = [0i32; 3];
+            sink.restart(index);
+            predictors = [0; 3];
         }
-        let (mx, my) = (mcu % grid.mcus.0, mcu / grid.mcus.0);
-        for ((index, component), predictor) in
-            components.iter().enumerate().zip(predictors.iter_mut())
-        {
-            for by in 0..component.v {
-                for bx in 0..component.h {
-                    let block = blocks.block(index, mx * component.h + bx, my * component.v + by);
-                    encode_block(sink, &block, block[0] - *predictor, component.table);
-                    *predictor = block[0];
-                }
+        Next::Block {
+            component,
+            table,
+            bx,
+            by,
+        } => {
+            let block = blocks.block(component, bx, by);
+            if let Some(predictor) = predictors.get_mut(component) {
+                encode_block(sink, &block, block[0] - *predictor, table);
+                *predictor = block[0];
             }
         }
-    }
+    });
 }
 
 /// A.2.4's completion of partial MCUs, by the NOTE's replication.
@@ -1059,7 +1151,7 @@ fn dht(out: &mut Vec<u8>, class: u8, destination: u8, spec: &HuffSpec<'_>) {
     marker(out, 0xC4, &body);
 }
 
-/// Writes one complete baseline JPEG interchange datastream.
+/// Writes one complete JPEG interchange datastream.
 ///
 /// # Errors
 /// Any [`JpegEncodeError`]; all of them are a caller describing its own buffer
@@ -1141,17 +1233,25 @@ pub fn jpeg_encode(
             dqt(&mut out, destination, table);
         }
     }
-    frame_header(&mut out, 0xC0, (width, height), &components);
+    let code = match options.process {
+        JpegProcess::Baseline => 0xC0,
+        JpegProcess::Progressive => 0xC2,
+    };
+    frame_header(&mut out, code, (width, height), &components);
 
-    let mut out = match options.huffman {
-        JpegHuffman::AnnexK => {
+    let mut out = match (options.process, options.huffman) {
+        (JpegProcess::Progressive, _) => {
+            let mut blocks = Kept::of(planes, &quantisers);
+            progressive::segments(out, &components, &mut blocks, grid)
+        }
+        (JpegProcess::Baseline, JpegHuffman::AnnexK) => {
             let mut blocks = Passing {
                 planes: &planes,
                 quantisers: &quantisers,
             };
             sequential_segments(out, &components, &mut blocks, grid, &ANNEX_K_TABLES)
         }
-        JpegHuffman::Optimised => {
+        (JpegProcess::Baseline, JpegHuffman::Optimised) => {
             let mut blocks = Kept::of(planes, &quantisers);
             let mut counts = Counts::new();
             sequential_scan(&components, &mut blocks, grid, &mut counts);
@@ -1182,19 +1282,28 @@ fn sequential_segments(
     grid: Grid,
     tables: &Tables<'_>,
 ) -> Vec<u8> {
-    for (destination, (dc, ac)) in (0u8..).zip(tables.dc.iter().zip(&tables.ac)) {
-        if uses(components, destination) {
-            dht(&mut out, 0, destination, dc);
-            dht(&mut out, 1, destination, ac);
-        }
-    }
+    define_tables(&mut out, components, tables);
     restart_definition(&mut out, grid.restart_interval);
     // The whole spectrum and no successive approximation -- which is what
     // makes it baseline.
-    scan_header(&mut out, components, (0, 63), (0, 0));
+    let parts: Vec<(u8, u8, u8)> = components
+        .iter()
+        .map(|c| (c.id, c.table, c.table))
+        .collect();
+    scan_header(&mut out, &parts, (0, 63), (0, 0));
     let mut segment = Segment::after(out, tables);
     sequential_scan(components, blocks, grid, &mut segment);
     segment.finish()
+}
+
+/// The DHT segments of every table `components` are coded with.
+fn define_tables(out: &mut Vec<u8>, components: &[Component], tables: &Tables<'_>) {
+    for (destination, (dc, ac)) in (0u8..).zip(tables.dc.iter().zip(&tables.ac)) {
+        if uses(components, destination) {
+            dht(out, 0, destination, dc);
+            dht(out, 1, destination, ac);
+        }
+    }
 }
 
 /// B.2.2's frame header, under the SOF marker `code`.
@@ -1222,19 +1331,20 @@ fn restart_definition(out: &mut Vec<u8>, interval: usize) {
     }
 }
 
-/// B.2.3's scan header: `components`, the band from `Ss` to `Se`, and the bit
-/// positions `Ah` and `Al`.
+/// B.2.3's scan header: each component's identifier with the DC and the AC
+/// destination it takes its tables from, the band from `Ss` to `Se`, and the
+/// bit positions `Ah` and `Al`.
 fn scan_header(
     out: &mut Vec<u8>,
-    components: &[Component],
+    parts: &[(u8, u8, u8)],
     (start, end): (u8, u8),
     (high, low): (u8, u8),
 ) {
-    let mut body = Vec::with_capacity(4 + 2 * components.len());
-    body.push(components.len() as u8);
-    for component in components {
-        body.push(component.id);
-        body.push((component.table << 4) | component.table);
+    let mut body = Vec::with_capacity(4 + 2 * parts.len());
+    body.push(parts.len() as u8);
+    for &(id, dc, ac) in parts {
+        body.push(id);
+        body.push((dc << 4) | ac);
     }
     body.extend_from_slice(&[start, end, (high << 4) | low]);
     marker(out, 0xDA, &body);
@@ -1284,15 +1394,24 @@ fn build_planes(
     let stride = source.stride;
     // Component 1 is luminance and takes the first tables, the others the
     // second.
-    let plane = |id: u8, factor: usize, width: usize, data: Vec<u8>| Plane {
-        component: Component {
-            id,
-            h: factor,
-            v: factor,
-            table: u8::from(id != 1),
-            across: width / 8,
-        },
-        data,
+    let plane = |id: u8, factor: usize, width: usize, data: Vec<u8>| {
+        // A.1.1: a component has its factors' share of the frame's samples,
+        // rounded up, which here is all of them or half.
+        let share = padded_w / width;
+        Plane {
+            component: Component {
+                id,
+                h: factor,
+                v: factor,
+                table: u8::from(id != 1),
+                across: width / 8,
+                own: (
+                    src_w.div_ceil(share).div_ceil(8),
+                    src_h.div_ceil(share).div_ceil(8),
+                ),
+            },
+            data,
+        }
     };
     match source.colour {
         JpegSourceColour::Gray => {

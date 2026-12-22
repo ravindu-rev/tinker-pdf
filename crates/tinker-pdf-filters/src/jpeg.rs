@@ -60,8 +60,9 @@
 //! single correct IDCT, only conforming ones — so comparison against a
 //! reference is perceptual, never exact.
 //!
-//! The encoder is `encode`, which writes baseline and only baseline; what it
-//! excludes, what adjudicates it, and what does not, are that module's header.
+//! The encoder is `encode`, which writes baseline and progressive frames; what
+//! it excludes, what adjudicates it, and what does not, are that module's
+//! header.
 
 mod arith;
 #[cfg(test)]
@@ -71,8 +72,8 @@ mod encode;
 mod streams;
 
 pub use encode::{
-    jpeg_encode, JpegEncodeError, JpegHuffman, JpegOptions, JpegQuantisation, JpegSampling,
-    JpegSource, JpegSourceColour,
+    jpeg_encode, JpegEncodeError, JpegHuffman, JpegOptions, JpegProcess, JpegQuantisation,
+    JpegSampling, JpegSource, JpegSourceColour,
 };
 
 use crate::qm::QmDecoder;
