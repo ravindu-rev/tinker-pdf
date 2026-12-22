@@ -36,8 +36,8 @@ use support::cli::Cli;
 use support::{inputs, Group, Per};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::{
-    CharBoxes, DocumentSearchOptions, HitPlace, LayoutOptions, ModelOptions, SearchHit,
-    SearchPattern, SearchPosition, TextOptions,
+    CharBoxes, DocumentId, DocumentSearchOptions, HitPlace, IndexOptions, LayoutOptions,
+    ModelOptions, Query, SearchHit, SearchPattern, SearchPosition, TextIndex, TextOptions,
 };
 use tinker_pdf::{Document, Page, Quad, SearchOptions, TextFormat, TextLine, TextPage, TextWriter};
 use tinker_pdf_content::{fold_diacritics, word_boundaries};
@@ -297,6 +297,40 @@ fn text(c: &mut Criterion) {
                 }
             }
             black_box(hits)
+        });
+    });
+
+    // FT-22.6: a text index built from the text of a hundred pages, a third
+    // of A4 each way so that reading them stays inside the window, and a
+    // table of typed queries answered from one built beforehand.
+    let third_size = LazyCell::new(|| {
+        pages(
+            inputs::store().bytes("dense-third-100.pdf", || inputs::dense_part(100, 0, 3)),
+            100,
+        )
+    });
+    group.operation("build a text index of 100 third-size pages", |op| {
+        #[cfg(not(tinker_planning_baseline))]
+        {
+            let index = Index::of(&third_size);
+            let words = index.0.word_count(DocumentId(0)).expect("its document");
+            assert!(words > 10_000, "{words} words indexed");
+        }
+        op.per(Per::Pages(100));
+        op.iter(|| black_box(Index::of(&third_size)));
+    });
+    group.operation("answer a query table from a text index", |op| {
+        let index = Index::of(&third_size);
+        #[cfg(not(tinker_planning_baseline))]
+        for query in queries() {
+            let hits = index.0.query(&query).expect("a query").len();
+            assert!(hits > 0, "{query:?} finds nothing");
+        }
+        op.per(Per::Pages(60 * 100));
+        op.iter(move || {
+            for _ in 0..60 {
+                black_box(index.answers());
+            }
         });
     });
 
@@ -571,6 +605,79 @@ impl Patterns {
     /// How many hits the phrase has on a page's text.
     fn hits(&self, text: &TextPage, _index: usize) -> usize {
         text.search(inputs::PHRASE).len()
+    }
+}
+
+/// The queries the index answers: a term, a phrase, each boolean operator, a
+/// proximity of terms and of a phrase, and error-tolerant terms alone and
+/// composed, over the words the dense pages are drawn from.
+#[cfg(not(tinker_planning_baseline))]
+fn queries() -> Vec<Query> {
+    let term = |word: &str| Query::Term(word.to_string());
+    let phrase =
+        |words: &[&str]| Query::Phrase(words.iter().map(|word| (*word).to_string()).collect());
+    let fuzzy = |word: &str, distance: u8| Query::Fuzzy {
+        term: word.to_string(),
+        distance,
+    };
+    let near = |left: Query, right: Query, within: u32| Query::Near {
+        left: Box::new(left),
+        right: Box::new(right),
+        within,
+    };
+    vec![
+        term("page"),
+        phrase(&["quick", "brown", "fox"]),
+        Query::And(vec![term("reader"), term("order")]),
+        Query::Or(vec![term("line"), term("glyph"), term("naïve")]),
+        Query::Not {
+            include: Box::new(term("about")),
+            exclude: Box::new(term("their")),
+        },
+        near(term("page"), term("line"), 5),
+        near(phrase(&["quick", "brown"]), term("the"), 3),
+        fuzzy("readr", 1),
+        fuzzy("whcih", 2),
+        Query::And(vec![fuzzy("glyp", 1), term("which")]),
+    ]
+}
+
+/// An index of one document's pages, and the queries asked of it.
+#[cfg(not(tinker_planning_baseline))]
+struct Index(TextIndex, Vec<Query>);
+
+#[cfg(not(tinker_planning_baseline))]
+impl Index {
+    /// The document opened from `bytes` and every word of it indexed.
+    fn of(bytes: &Arc<[u8]>) -> Index {
+        let doc = Document::open(Arc::clone(bytes)).expect("it opens");
+        let mut index = TextIndex::new(&IndexOptions::default());
+        index.add(&doc).expect("the document is indexed");
+        Index(index, queries())
+    }
+
+    /// How many hits the table has.
+    fn answers(&self) -> usize {
+        let answered = self.1.iter().map(|query| self.0.query(query));
+        answered.map(|hits| hits.expect("a query").len()).sum()
+    }
+}
+
+/// The planning baseline has no index: its arm reads the text an index is
+/// built from, and answers the table's phrase alone, by searching each page.
+#[cfg(tinker_planning_baseline)]
+struct Index(Vec<TextPage>);
+
+#[cfg(tinker_planning_baseline)]
+impl Index {
+    fn of(bytes: &Arc<[u8]>) -> Index {
+        let doc = Document::open(Arc::clone(bytes)).expect("it opens");
+        Index(doc.pages().iter().map(|page| page.text()).collect())
+    }
+
+    fn answers(&self) -> usize {
+        let found = self.0.iter().map(|text| text.search(inputs::PHRASE).len());
+        found.sum()
     }
 }
 

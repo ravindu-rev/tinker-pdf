@@ -228,10 +228,12 @@ index answers queries from several threads; building is one thread's.
    `text_index_answers_are_stable_across_targets`, its documents built in the
    test or included by `include_bytes!`, entered in the roster, on Linux,
    Windows and `wasm32-wasip1`.
-5. **FT-22.6, the speed rows.** Exit: `xtask/src/bench.rs`'s
-   `the_committed_baseline_agrees_with_the_tree` holds MS-04's text group's two
-   new operations, an index built over 100 generated pages and a mixed query
-   table answered against it, in the bench file and `baseline.json`.
+5. **FT-22.6, the speed rows.** `build a text index of 100 third-size pages`
+   and `answer a query table from a text index` in MS-04's text group: an
+   index built over 100 generated pages, and a table of ten queries, one or
+   more for each operator, answered from it. Exit: `xtask/src/bench.rs`'s
+   `the_committed_baseline_agrees_with_the_tree` holds both in the bench file
+   and `baseline.json`.
 
 ## Risks
 
