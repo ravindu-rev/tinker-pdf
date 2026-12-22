@@ -2787,7 +2787,8 @@ fn inline(cos: &CosDocument, object: &Object) -> String {
     let mut text = String::new();
     write_object(cos, object, 0, &mut text);
     if text.len() > 96 {
-        text.truncate(93);
+        let cut = (0..=93).rev().find(|&at| text.is_char_boundary(at));
+        text.truncate(cut.unwrap_or(0));
         text.push_str("...");
     }
     text.replace('\n', " ")
@@ -7048,6 +7049,23 @@ mod tests {
         let mut text = String::new();
         write_object(cos, &object, 0, &mut text);
         assert_eq!(text, "[1 2.5 true null 7 1 R]");
+    }
+
+    /// A value too long for its line is cut between two characters, wherever
+    /// those of a name end.
+    #[test]
+    fn a_long_value_is_cut_between_characters() {
+        let doc = document();
+        let cos = doc.cos();
+        for before in 0..4 {
+            let name = format!("{}{}", "a".repeat(before), "\u{20ac}".repeat(40));
+            let line = inline(cos, &Object::Name(cos.intern(name.as_bytes())));
+            let kept = line.strip_suffix("...").expect("it is cut");
+            assert!(format!("/{name}").starts_with(kept), "{line}");
+            assert!((91..=93).contains(&kept.len()), "{}: {line}", kept.len());
+        }
+        let short = Object::Name(cos.intern("\u{20ac}".repeat(31).as_bytes()));
+        assert_eq!(inline(cos, &short), format!("/{}", "\u{20ac}".repeat(31)));
     }
 
     /// A title in UTF-16 printed as if it were ASCII is mojibake, which reads
