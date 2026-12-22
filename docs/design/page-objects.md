@@ -40,7 +40,7 @@ in force at each object, the token writer and the splice.
 - **Another document's objects.** An object is copied between pages of one
   document; one from another needs its resources grafted, ED-30's graft map.
 - **The bindings.** The facade's shape is one that crosses
-  ([bindings-write](bindings-write.md)); the projections are SU-12.49's.
+  ([bindings-write](bindings-write.md)); the projections are SU-12.54's.
 - **Annotations' appearances, tiling cells, soft masks' groups and Type 3
   procedures as objects.** Each is a stream the page's content does not hold;
   an operation report names the stream it comes from, so ED-04 and ED-35 reach
