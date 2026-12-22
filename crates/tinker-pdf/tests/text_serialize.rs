@@ -1035,6 +1035,9 @@ fn held(model: &tinker_pdf::TextModel) -> Fields {
         let kind = match warning {
             TextWarning::UnknownFont { .. } => "unknown-font",
             TextWarning::UnmappedCode { .. } => "unmapped-code",
+            TextWarning::MatchedByOutline { .. } => "matched-by-outline",
+            TextWarning::OutlineAmbiguous { .. } => "outline-ambiguous",
+            TextWarning::OutlineSearchCapped { .. } => "outline-search-capped",
         };
         fields.warnings.push((kind.to_owned(), None));
     }

@@ -296,6 +296,16 @@ fn record(text: &TextPage) -> String {
             TextWarning::UnmappedCode { code } => {
                 let _ = write!(out, "warning unmapped-code {code}");
             }
+            TextWarning::MatchedByOutline { code, text } => {
+                let _ = write!(out, "warning matched-by-outline {code} ");
+                quoted(&mut out, text);
+            }
+            TextWarning::OutlineAmbiguous { code } => {
+                let _ = write!(out, "warning outline-ambiguous {code}");
+            }
+            TextWarning::OutlineSearchCapped { code } => {
+                let _ = write!(out, "warning outline-search-capped {code}");
+            }
         }
         out.push('\n');
     }

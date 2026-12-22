@@ -3161,6 +3161,7 @@ impl EventReader {
                     // records no operator that showed one, nor its font's
                     // weight.
                     glyph_id: None,
+                    outline_match: None,
                     extent: None,
                     show: None,
                     bold: false,
@@ -3614,6 +3615,7 @@ mod tests {
             font_id: font,
             font_name: (font != 0).then(|| Arc::from("ABCDEF+Liberation Serif")),
             glyph_id: None,
+            outline_match: None,
             extent: None,
             show: None,
         }

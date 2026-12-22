@@ -469,6 +469,7 @@ mod tests {
             vertical: false,
             font_name: None,
             glyph_id: None,
+            outline_match: None,
             extent: None,
             show: None,
         }

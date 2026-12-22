@@ -800,6 +800,7 @@ pub fn append(
             // build's faces are chained behind a provider once, at open.
             fonts: document.fonts.clone(),
             metric_matching: document.metric_matching,
+            outlines: Arc::new(document.outlines.of_another()),
             archive: document.archive.clone(),
             cache,
         },

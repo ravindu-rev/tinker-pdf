@@ -1416,6 +1416,24 @@ pub mod walk {
                         TextWarning::UnmappedCode { code } => {
                             let _ = write!(out, "{{\"kind\":\"unmapped-code\",\"code\":{code}}}");
                         }
+                        TextWarning::MatchedByOutline { code, text } => {
+                            let _ = write!(
+                                out,
+                                "{{\"kind\":\"matched-by-outline\",\"code\":{code},\"text\":"
+                            );
+                            json_string(out, text);
+                            out.push('}');
+                        }
+                        TextWarning::OutlineAmbiguous { code } => {
+                            let _ =
+                                write!(out, "{{\"kind\":\"outline-ambiguous\",\"code\":{code}}}");
+                        }
+                        TextWarning::OutlineSearchCapped { code } => {
+                            let _ = write!(
+                                out,
+                                "{{\"kind\":\"outline-search-capped\",\"code\":{code}}}"
+                            );
+                        }
                     }
                 }
                 if let Some(drawn) = vectors_drawn {
@@ -1453,6 +1471,26 @@ pub mod walk {
                         TextWarning::UnmappedCode { code } => {
                             let _ =
                                 writeln!(out, "<warning kind=\"unmapped-code\" code=\"{code}\"/>");
+                        }
+                        TextWarning::MatchedByOutline { code, text } => {
+                            let _ = write!(
+                                out,
+                                "<warning kind=\"matched-by-outline\" code=\"{code}\" text=\""
+                            );
+                            xml_escape(out, text);
+                            out.push_str("\"/>\n");
+                        }
+                        TextWarning::OutlineAmbiguous { code } => {
+                            let _ = writeln!(
+                                out,
+                                "<warning kind=\"outline-ambiguous\" code=\"{code}\"/>"
+                            );
+                        }
+                        TextWarning::OutlineSearchCapped { code } => {
+                            let _ = writeln!(
+                                out,
+                                "<warning kind=\"outline-search-capped\" code=\"{code}\"/>"
+                            );
                         }
                     }
                 }
@@ -1889,6 +1927,12 @@ mod tests {
                     name: "F<1>\"".to_string(),
                 },
                 TextWarning::UnmappedCode { code: 7 },
+                TextWarning::MatchedByOutline {
+                    code: 8,
+                    text: "<\"&\u{1}".to_string(),
+                },
+                TextWarning::OutlineAmbiguous { code: 9 },
+                TextWarning::OutlineSearchCapped { code: 10 },
             ],
         )
     }
@@ -1911,7 +1955,15 @@ mod tests {
             json.contains("\"font\":\"Evil\\\"<Font>&\\u0001\""),
             "{json}"
         );
-        assert!(json.contains("{\"kind\":\"unmapped-code\",\"code\":7}"));
+        assert!(
+            json.contains(
+                "{\"kind\":\"unmapped-code\",\"code\":7},\
+                 {\"kind\":\"matched-by-outline\",\"code\":8,\"text\":\"<\\\"&\\u0001\"},\
+                 {\"kind\":\"outline-ambiguous\",\"code\":9},\
+                 {\"kind\":\"outline-search-capped\",\"code\":10}]"
+            ),
+            "{json}"
+        );
         assert!(!json.chars().any(|c| u32::from(c) < 0x20 && c != '\n'));
 
         let xml = page.serialize(TextFormat::Xml, &FRAME);
@@ -1920,6 +1972,15 @@ mod tests {
             "{xml}"
         );
         assert!(xml.contains("<page index=\"3\" box=\"0 0 612 792\" rotation=\"90\">"));
+        assert!(
+            xml.contains(
+                "<warning kind=\"unmapped-code\" code=\"7\"/>\n\
+                 <warning kind=\"matched-by-outline\" code=\"8\" text=\"&lt;&quot;&amp;\u{fffd}\"/>\n\
+                 <warning kind=\"outline-ambiguous\" code=\"9\"/>\n\
+                 <warning kind=\"outline-search-capped\" code=\"10\"/>\n"
+            ),
+            "{xml}"
+        );
         assert!(xml.chars().all(xml_char));
         assert!(xml.ends_with("</document>\n"));
 

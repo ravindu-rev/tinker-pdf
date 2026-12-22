@@ -1391,7 +1391,10 @@ to affect pagination) installs a provider; `Page::render` reports
 `RenderWarning::UnreadableFont` on `Bitmap::warnings` when glyphs went
 undrawn, and `Page::text` — which needs no outlines and consults no provider
 — reports `TextWarning::UnknownFont` and `TextWarning::UnmappedCode` on
-`TextPage::warnings`. A glyph counts as undrawn unless its text is white
+`TextPage::warnings`. `Document::with_known_faces` hands over faces of another
+use: ones whose glyphs say what a page's are, by their outlines, where
+`TextOptions::match_outlines` asks
+([content-and-text](content-and-text.md)); none is drawn with. A glyph counts as undrawn unless its text is white
 space, which no face draws anything of: a code that maps to no text — a
 composite font's with no `/ToUnicode` — counts, and `Page::to_svg` counts
 the same glyphs. Parse-time CMap leniencies land on
@@ -1433,7 +1436,9 @@ tables decompress to and each byte of the font assembled); and for a CMap,
 `cmap::parse_counted` and `parse_embedded_counted` (each token, every CMap of
 the chain's), `CMap::decode_codes_counted` (each codespace range a code is
 tried against), `CMap::to_unicode_counted` and `CMap::cid_counted` (each
-range a lookup examined).
+range a lookup examined). `CMap::lookup_steps`, `Cff::name_count` and
+`Type1::name_count` say before a lookup is made the most entries it may read
+through, for a caller about to make one for every code of a font.
 
 ```rust
 use std::sync::Arc;

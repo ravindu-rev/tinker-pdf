@@ -8,30 +8,48 @@
 //! it, built by the first look-up and shared by every one after, from any
 //! thread. It holds each drawing's sketch and where its outline is read
 //! again, never the outline, so a face of ideographs is a few megabytes and a
-//! look-up reads the few outlines whose sketches are near.
+//! look-up reads the few outlines whose sketches are near. [`OwnGlyphs`] is
+//! the index of the fonts of a document that map their codes, and keeps their
+//! outlines, so that no look-up in it reads a font again.
+//!
+//! An [`OutlineMatching`] is what the glyphs of one document are looked up
+//! among and what each was found to be, and a [`Lookups`] what one reading of
+//! a page looks up there.
 
 use std::cell::{Cell, OnceCell};
 use std::collections::btree_map::{BTreeMap, Entry};
 #[cfg(test)]
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 
+use tinker_pdf_content::OutlineMatch;
+use tinker_pdf_cos::{AuthLevel, CosDocument, ObjRef};
 use tinker_pdf_crypto::sha2::sha256;
 use tinker_pdf_font::outline_match::{nearest, FormMatch, FormSketch, GlyphForm, TOLERANCE};
 use tinker_pdf_font::{glyf, Cff, Cff2, Outline, Segment, Sfnt, Type1};
 use tinker_pdf_shape::unicode::{default_ignorable, script, Script};
 
-use crate::font_metrics::in_standard_latin;
+use crate::font_metrics::{in_standard_latin, FontMetrics};
 use crate::resources::scale;
 
-/// The steps building one index may take, counted as its readings count them
-/// (`docs/design/glyph-matching.md`, "What it costs"). A face of 65 535
-/// ideographs, the most an sfnt holds, is indexed whole within it.
+/// The steps building one index may take, one look-up, and all the look-ups
+/// of one reading of a page before it starts no more, counted as their
+/// readings count them (`docs/design/glyph-matching.md`, "What it costs"). A
+/// face of 65 535 ideographs, the most an sfnt holds, is indexed whole within
+/// it.
 pub(crate) const MAX_MATCH_STEPS: u64 = 1 << 27;
 
 /// What a glyph costs besides what its readings count: finding it, and
 /// writing down what it stands for.
-const GLYPH_STEPS: u64 = 16;
+pub(crate) const GLYPH_STEPS: u64 = 16;
+
+/// The most segments the outlines a document's own index keeps have between
+/// them, of some fourteen bytes each.
+const MAX_KEPT_SEGMENTS: usize = 1 << 21;
+
+/// The most answers one [`Answers`] keeps.
+const MAX_KEPT_ANSWERS: usize = 1 << 16;
 
 const TAG_GLYF: u32 = u32::from_be_bytes(*b"glyf");
 const TAG_CFF: u32 = u32::from_be_bytes(*b"CFF ");
@@ -40,24 +58,35 @@ const TAG_CFF2: u32 = u32::from_be_bytes(*b"CFF2");
 /// A glyph's outline in ems, where it has one, and the steps reading it took.
 pub(crate) type Read = (Option<Outline>, u64);
 
-/// What a search may still take of the steps it began with.
+/// What a search may take, and what it has left of that.
 #[derive(Debug)]
-pub(crate) struct Steps(Cell<u64>);
+pub(crate) struct Steps {
+    most: u64,
+    left: Cell<u64>,
+}
 
 impl Steps {
     /// A search that may take `most`.
     pub(crate) fn most(most: u64) -> Steps {
-        Steps(Cell::new(most))
+        Steps {
+            most,
+            left: Cell::new(most),
+        }
     }
 
     /// Takes `steps`, or what is left where that is fewer.
-    fn take(&self, steps: u64) {
-        self.0.set(self.0.get().saturating_sub(steps));
+    pub(crate) fn take(&self, steps: u64) {
+        self.left.set(self.left.get().saturating_sub(steps));
     }
 
     /// Whether none are left, the search then having stopped short.
-    fn spent(&self) -> bool {
-        self.0.get() == 0
+    pub(crate) fn spent(&self) -> bool {
+        self.left.get() == 0
+    }
+
+    /// How many it has taken.
+    fn taken(&self) -> u64 {
+        self.most - self.left.get()
     }
 }
 
@@ -67,24 +96,34 @@ pub(crate) enum FaceOutlines<'p> {
     Glyf(Box<Sfnt<'p>>),
     /// A CFF program, bare or an sfnt's `CFF ` table.
     Cff(Box<Cff<'p>>),
-    /// An sfnt's `CFF2` table, read at its default instance.
-    Cff2(Box<Cff2<'p>>),
+    /// An sfnt's `CFF2` table, read at its default instance, and the sfnt,
+    /// whose `cmap` alone says which of its glyphs is which.
+    Cff2 {
+        sfnt: Box<Sfnt<'p>>,
+        cff2: Box<Cff2<'p>>,
+    },
     /// A Type 1 program.
     Type1(&'p Type1<'static>),
 }
 
 impl<'p> FaceOutlines<'p> {
-    /// The outlines of an sfnt, from the table a render draws them from;
-    /// `None` where it has none of the three.
-    pub(crate) fn of_sfnt(sfnt: Sfnt<'p>) -> Option<FaceOutlines<'p>> {
+    /// The outlines of an sfnt, from the table a render draws them from, and
+    /// the steps reading a `CFF ` or a `CFF2` table took; `None` where it has
+    /// none of the three.
+    pub(crate) fn of_sfnt(sfnt: Sfnt<'p>) -> Option<(FaceOutlines<'p>, u64)> {
         if sfnt.table(TAG_GLYF).is_some() {
-            return Some(FaceOutlines::Glyf(Box::new(sfnt)));
+            return Some((FaceOutlines::Glyf(Box::new(sfnt)), 0));
         }
-        if let Some(cff) = sfnt.table(TAG_CFF).and_then(Cff::parse) {
-            return Some(FaceOutlines::Cff(Box::new(cff)));
+        if let Some((Some(cff), steps)) = sfnt.table(TAG_CFF).map(Cff::parse_counted) {
+            return Some((FaceOutlines::Cff(Box::new(cff)), steps));
         }
         let cff2 = Cff2::parse(sfnt.table(TAG_CFF2)?).ok()?;
-        Some(FaceOutlines::Cff2(Box::new(cff2)))
+        let steps = cff2.glyph_count() as u64;
+        let face = FaceOutlines::Cff2 {
+            sfnt: Box::new(sfnt),
+            cff2: Box::new(cff2),
+        };
+        Some((face, steps))
     }
 
     /// `glyph`'s outline in ems, as a render draws it, and the steps reading
@@ -97,7 +136,7 @@ impl<'p> FaceOutlines<'p> {
                 1.0 / f64::from(sfnt.units_per_em.max(1)),
             ),
             FaceOutlines::Cff(cff) => (cff.outline_counted(glyph), cff.font_matrix_for(glyph)[0]),
-            FaceOutlines::Cff2(cff2) => {
+            FaceOutlines::Cff2 { cff2, .. } => {
                 let (outline, steps) = cff2.outline_counted(glyph);
                 ((outline.ok(), steps), cff2.font_matrix()[0])
             }
@@ -105,10 +144,31 @@ impl<'p> FaceOutlines<'p> {
         };
         (outline.map(|outline| scale(&outline, factor)), steps)
     }
+
+    /// Whether `glyph`, whose outline is `outline`, is blank: one the program
+    /// holds, and which draws nothing.
+    pub(crate) fn blank(&self, glyph: u16, outline: &Outline) -> bool {
+        // `glyf` gives as empty an outline for a glyph past its end, or whose
+        // data does not read, as for a blank one; the glyph's points tell
+        // them apart, neither of the two having any to read.
+        !draws(outline)
+            && match self {
+                FaceOutlines::Glyf(sfnt) => glyf::points(sfnt, glyph).is_some(),
+                _ => true,
+            }
+    }
+}
+
+/// Whether filling `outline` draws anything: it has some width and some
+/// height.
+pub(crate) fn draws(outline: &Outline) -> bool {
+    outline
+        .bounds()
+        .is_some_and(|(x0, y0, x1, y1)| x0 < x1 && y0 < y1)
 }
 
 /// Glyphs whose characters are known, found by their outlines. `A` is where
-/// an outline is read again: a face's glyph.
+/// an outline is read again: a face's glyph, or its place among those kept.
 pub(crate) struct KnownGlyphs<A> {
     /// Each drawing once, by its place among the boxes.
     drawings: BTreeMap<Place, Vec<Known<A>>>,
@@ -128,55 +188,101 @@ struct Known<A> {
     text: Arc<str>,
 }
 
+/// [`KnownGlyphs`] as they are read, within the steps an index may take. Two
+/// glyphs drawn from the same points are one drawing, which stands for the
+/// likelier text of the two ([`likelihood`]), so a document of many subsets
+/// of one face costs its look-ups no more than one of them.
+struct Gathering<A> {
+    by_points: BTreeMap<[u8; 32], Known<A>>,
+    steps: Steps,
+    /// Whether everything asked for was read.
+    whole: bool,
+}
+
+impl<A: Copy> Gathering<A> {
+    /// Nothing read yet, and `most` steps to read within.
+    fn within(most: u64) -> Gathering<A> {
+        Gathering {
+            by_points: BTreeMap::new(),
+            steps: Steps::most(most),
+            whole: true,
+        }
+    }
+
+    /// Whether the steps are spent, before something more is read: the index
+    /// is then not whole.
+    fn stopped(&mut self) -> bool {
+        self.whole &= !self.steps.spent();
+        self.steps.spent()
+    }
+
+    /// Reads a glyph that stands for `text`, its outline as it was read, and
+    /// `keep` saying where that is read again, or that there is no more room
+    /// for one. A glyph that draws nothing, or has no form, is left out.
+    fn glyph(
+        &mut self,
+        (outline, taken): Read,
+        text: Arc<str>,
+        keep: impl FnOnce(&Outline) -> Option<A>,
+    ) {
+        self.steps.take(taken.saturating_add(GLYPH_STEPS));
+        let Some(outline) = outline.filter(|outline| !outline.is_empty()) else {
+            return;
+        };
+        match self.by_points.entry(points(&outline)) {
+            Entry::Occupied(mut known) => {
+                let known = known.get_mut();
+                if likelihood(&text) < likelihood(&known.text) {
+                    known.text = text;
+                }
+            }
+            Entry::Vacant(place) => {
+                let (form, taken) = GlyphForm::of_counted(&outline, 1.0);
+                self.steps.take(taken);
+                if let Some(form) = form {
+                    let sketch = *form.sketch();
+                    match keep(&outline) {
+                        Some(at) => {
+                            place.insert(Known { sketch, at, text });
+                        }
+                        None => self.whole = false,
+                    }
+                }
+            }
+        }
+    }
+
+    /// The index of what was read.
+    fn finish(self) -> KnownGlyphs<A> {
+        let mut drawings: BTreeMap<Place, Vec<Known<A>>> = BTreeMap::new();
+        for known in self.by_points.into_values() {
+            let sketch = &known.sketch;
+            let place = [sketch.width(), sketch.bottom(), sketch.top()].map(hundredths);
+            drawings.entry(place).or_default().push(known);
+        }
+        KnownGlyphs {
+            drawings,
+            whole: self.whole,
+        }
+    }
+}
+
 impl<A: Copy> KnownGlyphs<A> {
     /// Reads `glyphs`, each where `read` reads its outline and what it stands
-    /// for, within `most` steps. A glyph that draws nothing, or has no form,
-    /// is left out; two drawn from the same points are one drawing, which
-    /// stands for the likelier text of the two ([`likelihood`]), so a document
-    /// of many subsets of one face costs its look-ups no more than one of
-    /// them.
+    /// for, within `most` steps.
     pub(crate) fn of(
         glyphs: impl IntoIterator<Item = (A, Arc<str>)>,
         read: &dyn Fn(A) -> Read,
         most: u64,
     ) -> KnownGlyphs<A> {
-        let steps = Steps::most(most);
-        let mut by_points: BTreeMap<[u8; 32], Known<A>> = BTreeMap::new();
-        let mut whole = true;
+        let mut gathering = Gathering::within(most);
         for (at, text) in glyphs {
-            if steps.spent() {
-                whole = false;
+            if gathering.stopped() {
                 break;
             }
-            let (outline, taken) = read(at);
-            steps.take(taken.saturating_add(GLYPH_STEPS));
-            let Some(outline) = outline.filter(|outline| !outline.is_empty()) else {
-                continue;
-            };
-            match by_points.entry(points(&outline)) {
-                Entry::Occupied(mut known) => {
-                    let known = known.get_mut();
-                    if likelihood(&text) < likelihood(&known.text) {
-                        known.text = text;
-                    }
-                }
-                Entry::Vacant(place) => {
-                    let (form, taken) = GlyphForm::of_counted(&outline, 1.0);
-                    steps.take(taken);
-                    if let Some(form) = form {
-                        let sketch = *form.sketch();
-                        place.insert(Known { sketch, at, text });
-                    }
-                }
-            }
+            gathering.glyph(read(at), text, |_| Some(at));
         }
-        let mut drawings: BTreeMap<Place, Vec<Known<A>>> = BTreeMap::new();
-        for known in by_points.into_values() {
-            let sketch = &known.sketch;
-            let place = [sketch.width(), sketch.bottom(), sketch.top()].map(hundredths);
-            drawings.entry(place).or_default().push(known);
-        }
-        KnownGlyphs { drawings, whole }
+        gathering.finish()
     }
 
     /// Whether every glyph was read, no bound met first.
@@ -358,6 +464,45 @@ fn likelihood(text: &str) -> (u8, &str) {
     (text.chars().map(of).max().unwrap_or(2), text)
 }
 
+/// The most bytes of text a glyph is known by: a ligature of a phrase, and
+/// more than any other glyph stands for. A longer one is no glyph's.
+const MAX_GLYPH_TEXT: usize = 256;
+
+/// What each glyph of a font stands for, the likeliest of the texts it is
+/// given ([`likelihood`]) that a glyph may be read as ([`may_stand_for`]).
+#[derive(Default)]
+pub(crate) struct Texts(BTreeMap<u16, Arc<str>>);
+
+impl Texts {
+    /// Gives `glyph` a text.
+    pub(crate) fn give(&mut self, glyph: u16, text: &str) {
+        let may = !text.is_empty() && text.len() <= MAX_GLYPH_TEXT;
+        if !may || !text.chars().all(may_stand_for) {
+            return;
+        }
+        match self.0.entry(glyph) {
+            Entry::Vacant(place) => {
+                place.insert(Arc::from(text));
+            }
+            Entry::Occupied(mut known) => {
+                if likelihood(text) < likelihood(known.get()) {
+                    known.insert(Arc::from(text));
+                }
+            }
+        }
+    }
+}
+
+impl IntoIterator for Texts {
+    type Item = (u16, Arc<str>);
+    type IntoIter = std::collections::btree_map::IntoIter<u16, Arc<str>>;
+
+    /// Each glyph that stands for something, ascending.
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.into_iter()
+    }
+}
+
 /// A face whose glyphs' characters are known: a caller's, or one this build
 /// carries.
 pub(crate) trait KnownFace: Sync {
@@ -416,20 +561,368 @@ pub(crate) fn look_up_in(
     let known = index.glyphs.get_or_init(|| {
         #[cfg(test)]
         index.built.fetch_add(1, Ordering::Relaxed);
-        let mut texts: BTreeMap<u16, Arc<str>> = BTreeMap::new();
+        let mut texts = Texts::default();
         for (c, glyph) in face.characters() {
-            if !may_stand_for(c) {
-                continue;
-            }
-            let text: Arc<str> = Arc::from(c.encode_utf8(&mut [0; 4]) as &str);
-            let known = texts.entry(glyph).or_insert_with(|| Arc::clone(&text));
-            if likelihood(&text) < likelihood(known) {
-                *known = text;
-            }
+            texts.give(glyph, c.encode_utf8(&mut [0; 4]));
         }
         KnownGlyphs::of(texts, &read, MAX_MATCH_STEPS)
     });
     Some((known.look_up(form, &read, steps)?, known.whole()))
+}
+
+/// Outlines kept close together, each by its place: its operators, a byte
+/// each, and the coordinates of their points as single-precision numbers,
+/// which is far within the tolerance of what a font wrote.
+#[derive(Default)]
+struct KeptOutlines {
+    operators: Vec<u8>,
+    coordinates: Vec<f32>,
+    /// Where each outline's operators and coordinates start.
+    starts: Vec<(usize, usize)>,
+}
+
+impl KeptOutlines {
+    /// Keeps `outline`, and says where; `None` where those kept would have
+    /// more than [`MAX_KEPT_SEGMENTS`] segments.
+    fn keep(&mut self, outline: &Outline) -> Option<u32> {
+        if self.operators.len() + outline.segments.len() > MAX_KEPT_SEGMENTS {
+            return None;
+        }
+        let at = u32::try_from(self.starts.len()).ok()?;
+        self.starts
+            .push((self.operators.len(), self.coordinates.len()));
+        let mut keep = |operator: u8, points: &[f64]| {
+            self.operators.push(operator);
+            self.coordinates
+                .extend(points.iter().map(|value| *value as f32));
+        };
+        for segment in &outline.segments {
+            match *segment {
+                Segment::MoveTo { x, y } => keep(b'm', &[x, y]),
+                Segment::LineTo { x, y } => keep(b'l', &[x, y]),
+                Segment::QuadTo { cx, cy, x, y } => keep(b'q', &[cx, cy, x, y]),
+                Segment::CurveTo {
+                    c1x,
+                    c1y,
+                    c2x,
+                    c2y,
+                    x,
+                    y,
+                } => keep(b'c', &[c1x, c1y, c2x, c2y, x, y]),
+                Segment::Close => keep(b'z', &[]),
+            }
+        }
+        Some(at)
+    }
+
+    /// The outline kept at `at`, and a step for each of its segments.
+    fn read(&self, at: u32) -> Read {
+        let place = |at: usize| self.starts.get(at).copied();
+        let Some((operator, coordinate)) = place(at as usize) else {
+            return (None, 0);
+        };
+        let end = place(at as usize + 1).map_or(self.operators.len(), |(end, _)| end);
+        let mut coordinates = self
+            .coordinates
+            .get(coordinate..)
+            .unwrap_or(&[])
+            .iter()
+            .map(|value| f64::from(*value));
+        let mut next = || coordinates.next().unwrap_or(0.0);
+        let operators = self.operators.get(operator..end).unwrap_or(&[]);
+        let segments: Vec<Segment> = operators
+            .iter()
+            .map(|operator| match operator {
+                b'm' => Segment::MoveTo {
+                    x: next(),
+                    y: next(),
+                },
+                b'l' => Segment::LineTo {
+                    x: next(),
+                    y: next(),
+                },
+                b'q' => Segment::QuadTo {
+                    cx: next(),
+                    cy: next(),
+                    x: next(),
+                    y: next(),
+                },
+                b'c' => Segment::CurveTo {
+                    c1x: next(),
+                    c1y: next(),
+                    c2x: next(),
+                    c2y: next(),
+                    x: next(),
+                    y: next(),
+                },
+                _ => Segment::Close,
+            })
+            .collect();
+        let steps = segments.len() as u64;
+        (Some(Outline { segments }), steps)
+    }
+}
+
+/// The glyphs of a document's own fonts, each standing for the text the
+/// document states for the codes that draw it.
+pub(crate) struct OwnGlyphs {
+    glyphs: KnownGlyphs<u32>,
+    outlines: KeptOutlines,
+}
+
+impl OwnGlyphs {
+    /// What `form` is among them, and whether every one was looked among, as
+    /// [`look_up_in`] answers for a face.
+    fn look_up(&self, form: &GlyphForm, steps: &Steps) -> Option<(FormMatch<Arc<str>>, bool)> {
+        let found = self
+            .glyphs
+            .look_up(form, &|at| self.outlines.read(at), steps)?;
+        Some((found, self.glyphs.whole()))
+    }
+}
+
+/// [`OwnGlyphs`] as a document's fonts are read for them, within
+/// [`MAX_MATCH_STEPS`].
+pub(crate) struct OwnGathering {
+    glyphs: Gathering<u32>,
+    outlines: KeptOutlines,
+}
+
+impl OwnGathering {
+    /// No font read yet; `whole` is whether every font of the document will
+    /// be offered.
+    pub(crate) fn new(whole: bool) -> OwnGathering {
+        let mut glyphs = Gathering::within(MAX_MATCH_STEPS);
+        glyphs.whole = whole;
+        OwnGathering {
+            glyphs,
+            outlines: KeptOutlines::default(),
+        }
+    }
+
+    /// Takes `steps` of what the reading may take.
+    pub(crate) fn take(&self, steps: u64) {
+        self.glyphs.steps.take(steps);
+    }
+
+    /// The steps the reading has taken.
+    #[cfg(test)]
+    pub(crate) fn taken(&self) -> u64 {
+        self.glyphs.steps.taken()
+    }
+
+    /// Whether to read no more: [`Gathering::stopped`].
+    pub(crate) fn stopped(&mut self) -> bool {
+        self.glyphs.stopped()
+    }
+
+    /// Reads a glyph that stands for `text`, its outline as it was read.
+    pub(crate) fn glyph(&mut self, read: Read, text: Arc<str>) {
+        let outlines = &mut self.outlines;
+        self.glyphs
+            .glyph(read, text, |outline| outlines.keep(outline));
+    }
+
+    /// The index of what was read.
+    pub(crate) fn finish(self) -> OwnGlyphs {
+        OwnGlyphs {
+            glyphs: self.glyphs.finish(),
+            outlines: self.outlines,
+        }
+    }
+}
+
+/// What a glyph's outline was found to be, and the text it stands for where
+/// it was matched; `None` where no known glyph is it.
+pub(crate) type Answer = Option<(OutlineMatch, Arc<str>)>;
+
+/// The answer of a search that met a bound.
+fn capped() -> Answer {
+    Some((OutlineMatch::Capped, Arc::from("")))
+}
+
+/// Answers kept by what was asked, the first [`MAX_KEPT_ANSWERS`] of them:
+/// past those, what was asked is looked up again by each that asks.
+pub(crate) struct Answers<K, V = Answer>(Mutex<BTreeMap<K, V>>);
+
+impl<K, V> Default for Answers<K, V> {
+    fn default() -> Self {
+        Answers(Mutex::new(BTreeMap::new()))
+    }
+}
+
+impl<K: Ord, V: Clone> Answers<K, V> {
+    fn get(&self, asked: &K) -> Option<V> {
+        self.locked().get(asked).cloned()
+    }
+
+    fn keep(&self, asked: K, answer: V) {
+        let mut kept = self.locked();
+        if kept.len() < MAX_KEPT_ANSWERS {
+            kept.insert(asked, answer);
+        }
+    }
+
+    /// Nothing panics holding the lock, and no look-up runs under it.
+    fn locked(&self) -> MutexGuard<'_, BTreeMap<K, V>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+/// A font object of a document and a code of the font's.
+type Coded = (ObjRef, u32);
+
+/// What the glyphs of one document are looked up among, and what each was
+/// found to be: shared by every clone of the document and every page of it.
+#[derive(Default)]
+pub(crate) struct OutlineMatching {
+    /// The caller's faces, in the order given.
+    faces: Vec<FontMetrics>,
+    /// The document's own fonts, read by the first look-up.
+    own: Arc<OnceLock<OwnGlyphs>>,
+    /// What each glyph of a font object was found to be, and the steps that
+    /// took.
+    answers: Answers<Coded, (Answer, u64)>,
+}
+
+impl OutlineMatching {
+    /// The same document's, its glyphs looked up among `faces` and not the
+    /// faces they were.
+    pub(crate) fn among(&self, faces: Vec<FontMetrics>) -> OutlineMatching {
+        OutlineMatching {
+            faces,
+            own: Arc::clone(&self.own),
+            answers: Answers::default(),
+        }
+    }
+
+    /// Another document's, among the same faces of the caller's.
+    pub(crate) fn of_another(&self) -> OutlineMatching {
+        OutlineMatching {
+            faces: self.faces.clone(),
+            ..OutlineMatching::default()
+        }
+    }
+
+    /// What `form` is among the known glyphs, the first of these that draws
+    /// it saying: `own`, read once a document; the caller's faces; and those
+    /// this build carries for a font of `collection` ([`carried`]). `None`
+    /// where none does, and [`capped`] where `steps` ran out, or where one of
+    /// them was not read whole and so may have held it.
+    pub(crate) fn look_up(
+        &self,
+        form: &GlyphForm,
+        collection: Option<(&str, &str)>,
+        own: impl FnOnce() -> OwnGlyphs,
+        steps: &Steps,
+    ) -> Answer {
+        let own = self.own.get_or_init(own).look_up(form, steps);
+        let given = self.faces.iter().map(|face| look_up_in(face, form, steps));
+        let carried = carried(collection).map(|face| look_up_in(face, form, steps));
+        let mut whole = true;
+        for found in std::iter::once(own).chain(given).chain(carried) {
+            let Some((found, read_whole)) = found else {
+                return capped();
+            };
+            match found {
+                FormMatch::Matched(text) => return Some((OutlineMatch::Matched, text)),
+                FormMatch::Ambiguous => return Some((OutlineMatch::Ambiguous, Arc::from(""))),
+                FormMatch::Unmatched => whole &= read_whole,
+            }
+        }
+        if whole {
+            None
+        } else {
+            capped()
+        }
+    }
+}
+
+/// What one reading of a page looks up: glyphs until its look-ups have taken
+/// [`MAX_MATCH_STEPS`] between them, and none after. A glyph's steps are
+/// charged to it whether it looked the glyph up or another reading of the
+/// document had, so a page reads alike whatever was read before it.
+pub(crate) struct Lookups {
+    among: Arc<OutlineMatching>,
+    /// What its look-ups have taken.
+    steps: AtomicU64,
+    /// What it was told of each glyph of a font object.
+    answers: Answers<Coded>,
+}
+
+impl Lookups {
+    /// A reading of a page of `doc`, whose glyphs are looked up `among`. One
+    /// of a document that is locked keeps nothing for another: its fonts read
+    /// once a password opens it.
+    pub(crate) fn of(among: &Arc<OutlineMatching>, doc: &CosDocument) -> Lookups {
+        let locked = doc.is_encrypted() && doc.auth_level() == AuthLevel::None;
+        let among = if locked {
+            Arc::new(among.of_another())
+        } else {
+            Arc::clone(among)
+        };
+        Lookups {
+            among,
+            steps: AtomicU64::new(0),
+            answers: Answers::default(),
+        }
+    }
+
+    /// What the glyph `code` of the font `object` is, by `look_up` where
+    /// neither this reading nor another of the document has asked.
+    pub(crate) fn of_object(
+        &self,
+        object: ObjRef,
+        code: u32,
+        look_up: impl FnOnce(&OutlineMatching, &Steps) -> Answer,
+    ) -> Answer {
+        let shared = Some(&self.among.answers);
+        self.ask((object, code), &self.answers, shared, look_up)
+    }
+
+    /// What the glyph `code` of a font with no object is, by `look_up` where
+    /// the answer is not among those `kept` with the font, which no other
+    /// reading can ask for.
+    pub(crate) fn of_direct(
+        &self,
+        kept: &Answers<u32>,
+        code: u32,
+        look_up: impl FnOnce(&OutlineMatching, &Steps) -> Answer,
+    ) -> Answer {
+        self.ask(code, kept, None, look_up)
+    }
+
+    /// What `glyph` is: as this reading was told before, out of `kept`; or,
+    /// where it may still look a glyph up, as another was, out of `shared`,
+    /// or by `look_up`, within [`MAX_MATCH_STEPS`] of its own.
+    fn ask<K: Ord + Copy>(
+        &self,
+        glyph: K,
+        kept: &Answers<K>,
+        shared: Option<&Answers<K, (Answer, u64)>>,
+        look_up: impl FnOnce(&OutlineMatching, &Steps) -> Answer,
+    ) -> Answer {
+        if let Some(answer) = kept.get(&glyph) {
+            return answer;
+        }
+        if self.steps.load(Ordering::Relaxed) >= MAX_MATCH_STEPS {
+            return capped();
+        }
+        let known = shared.and_then(|shared| shared.get(&glyph));
+        let (answer, steps) = known.unwrap_or_else(|| {
+            let steps = Steps::most(MAX_MATCH_STEPS);
+            let answer = look_up(&self.among, &steps);
+            let answer = if steps.spent() { capped() } else { answer };
+            let found = (answer, steps.taken());
+            if let Some(shared) = shared {
+                shared.keep(glyph, found.clone());
+            }
+            found
+        });
+        self.steps.fetch_add(steps, Ordering::Relaxed);
+        kept.keep(glyph, answer.clone());
+        answer
+    }
 }
 
 /// The faces this build carries that a glyph may be looked up in, in the
@@ -506,7 +999,7 @@ mod latin {
         }
 
         fn outlines(&self) -> Option<FaceOutlines<'_>> {
-            FaceOutlines::of_sfnt(self.sfnt()?)
+            FaceOutlines::of_sfnt(self.sfnt()?).map(|(face, _)| face)
         }
 
         fn index(&self) -> &FaceIndex {
@@ -568,7 +1061,7 @@ mod region {
         }
 
         fn outlines(&self) -> Option<FaceOutlines<'_>> {
-            FaceOutlines::of_sfnt(self.sfnt()?)
+            FaceOutlines::of_sfnt(self.sfnt()?).map(|(face, _)| face)
         }
 
         fn index(&self) -> &FaceIndex {
@@ -580,7 +1073,6 @@ mod region {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::FontMetrics;
     use std::collections::BTreeSet;
 
     /// The committed Liberation Sans.
@@ -873,7 +1365,7 @@ mod tests {
 
     /// An index over `glyphs`, each its outline and its text, within `most`
     /// steps, and what each outline of `asked` is found to be in it.
-    fn among(glyphs: &[(Outline, &str)], most: u64, asked: &[Outline]) -> Answers {
+    fn among(glyphs: &[(Outline, &str)], most: u64, asked: &[Outline]) -> Looked {
         let read = |n: usize| (glyphs.get(n).map(|(outline, _)| outline.clone()), 1);
         let texts = glyphs
             .iter()
@@ -884,14 +1376,14 @@ mod tests {
             let form = GlyphForm::of(outline, 1.0).expect("it draws");
             known.look_up(&form, &read, &Steps::most(MAX_MATCH_STEPS))
         });
-        Answers {
+        Looked {
             found: found.collect(),
             drawings: known.drawings.values().map(Vec::len).sum(),
             whole: known.whole(),
         }
     }
 
-    struct Answers {
+    struct Looked {
         found: Vec<Option<FormMatch<Arc<str>>>>,
         drawings: usize,
         whole: bool,
@@ -971,6 +1463,11 @@ mod tests {
         for c in ['\u{FFFD}', '\u{FFFF}', '\u{FDD0}', '\u{10FFFD}', '\u{378}'] {
             assert!(!may_stand_for(c), "{c:?}");
         }
+        let mut texts = Texts::default();
+        texts.give(1, &"a".repeat(MAX_GLYPH_TEXT));
+        texts.give(2, &"a".repeat(MAX_GLYPH_TEXT + 1));
+        let given: Vec<u16> = texts.into_iter().map(|(glyph, _)| glyph).collect();
+        assert_eq!(given, [1], "a longer text is no glyph's");
     }
 
     /// **A search stops at its bound and says so** (FT-35.3): an index that
@@ -1004,13 +1501,210 @@ mod tests {
         let form = GlyphForm::of(&asked[2], 1.0).expect("it draws");
         let steps = Steps::most(MAX_MATCH_STEPS);
         assert_eq!(known.look_up(&form, &read, &steps), Some(matched("c")));
-        let taken = MAX_MATCH_STEPS - steps.0.get();
+        let taken = steps.taken();
         assert!(taken > one, "{taken} steps");
         let enough = Steps::most(taken + 1);
         assert_eq!(known.look_up(&form, &read, &enough), Some(matched("c")));
         for most in [1, taken / 2, taken] {
             assert_eq!(known.look_up(&form, &read, &Steps::most(most)), None);
         }
+    }
+
+    /// A drawing no face has: a saw of three teeth, `width` wide.
+    fn saw(width: f64) -> Outline {
+        let teeth = [(0.0, 0.0), (0.1, 0.8), (0.4, 0.1), (0.5, 0.9), (0.8, 0.2)];
+        let last = [(0.9, 1.0), (1.0, 0.0)];
+        let mut segments: Vec<Segment> = teeth
+            .iter()
+            .chain(&last)
+            .map(|&(x, y)| Segment::LineTo { x: x * width, y })
+            .collect();
+        segments[0] = Segment::MoveTo { x: 0.0, y: 0.0 };
+        segments.push(Segment::Close);
+        Outline { segments }
+    }
+
+    /// The answer of a glyph read as `text`.
+    fn is(text: &str) -> Answer {
+        Some((OutlineMatch::Matched, Arc::from(text)))
+    }
+
+    /// **An outline kept is the one read again** (FT-35.4): each kind of
+    /// segment, an outline of none, and one after them; none past the last;
+    /// and none is kept past the most segments there may be.
+    #[test]
+    fn an_outline_kept_is_the_one_read_again() {
+        let every = vec![
+            Segment::MoveTo { x: 0.5, y: -0.25 },
+            Segment::LineTo { x: 0.125, y: 1.0 },
+            Segment::QuadTo {
+                cx: 0.25,
+                cy: 0.375,
+                x: 0.75,
+                y: 0.0625,
+            },
+            Segment::CurveTo {
+                c1x: 0.1875,
+                c1y: 0.3125,
+                c2x: 0.4375,
+                c2y: 0.5625,
+                x: 0.6875,
+                y: 0.8125,
+            },
+            Segment::Close,
+        ];
+        let every = Outline { segments: every };
+        let mut kept = KeptOutlines::default();
+        let written = [every.clone(), Outline::default(), stem(0.25, 0.5, 0.75)];
+        for (at, outline) in written.iter().enumerate() {
+            assert_eq!(kept.keep(outline), Some(at as u32));
+        }
+        for (at, outline) in written.iter().enumerate() {
+            let (read, steps) = kept.read(at as u32);
+            assert_eq!(read.expect("it is kept").segments, outline.segments);
+            assert_eq!(steps, outline.segments.len() as u64);
+        }
+        assert!(kept.read(3).0.is_none(), "none past the last");
+
+        kept.operators.resize(MAX_KEPT_SEGMENTS - 5, b'z');
+        assert_eq!(kept.keep(&every), Some(3), "up to the most there may be");
+        assert_eq!(kept.keep(&stem(0.0, 0.5, 0.75)), None);
+        assert_eq!(kept.keep(&Outline::default()), Some(4));
+        assert_eq!(kept.read(3).0.expect("it is kept").segments, every.segments);
+    }
+
+    /// **A document's own index answers what it was read to** (FT-35.4): two
+    /// fonts' glyphs of one drawing are one, read as the likelier of the two
+    /// texts; and a glyph it does not know is no known one where every font
+    /// was read, and one the search was cut short for where some were not.
+    #[test]
+    fn an_own_index_not_read_whole_caps_what_it_does_not_know() {
+        let own = |whole: bool| {
+            let mut own = OwnGathering::new(whole);
+            own.glyph((Some(stem(0.0, 0.3, 0.7)), 1), Arc::from("\u{410}"));
+            own.glyph((Some(stem(0.2, 0.3, 0.7)), 1), Arc::from("A"));
+            own.glyph((Some(Outline::default()), 1), Arc::from("x"));
+            assert!(!own.stopped());
+            own.finish()
+        };
+        for whole in [true, false] {
+            let matching = OutlineMatching::default();
+            let look_up = |outline: &Outline| {
+                let form = GlyphForm::of(outline, 1.0).expect("it draws");
+                matching.look_up(&form, None, || own(whole), &Steps::most(MAX_MATCH_STEPS))
+            };
+            assert_eq!(look_up(&stem(0.5, 0.3, 0.7)), is("A"));
+            let unknown = if whole { None } else { capped() };
+            assert_eq!(look_up(&saw(0.7)), unknown);
+        }
+
+        // One that spends its steps reads no more, and says so.
+        let mut own = OwnGathering::new(true);
+        own.take(MAX_MATCH_STEPS);
+        assert!(own.stopped());
+        assert!(!own.finish().glyphs.whole());
+    }
+
+    /// **A look-up that may take no more steps says it was cut short**
+    /// (FT-35.4), whatever it would have found.
+    #[test]
+    fn a_look_up_out_of_steps_is_capped() {
+        let own = || {
+            let mut own = OwnGathering::new(true);
+            own.glyph((Some(saw(0.7)), 1), Arc::from("x"));
+            own.finish()
+        };
+        let form = GlyphForm::of(&saw(0.7), 1.0).expect("it draws");
+        let matching = OutlineMatching::default();
+        let steps = Steps::most(MAX_MATCH_STEPS);
+        assert_eq!(matching.look_up(&form, None, own, &steps), is("x"));
+        let few = Steps::most(steps.taken() / 2);
+        assert_eq!(matching.look_up(&form, None, own, &few), capped());
+        assert!(few.spent());
+    }
+
+    /// A document with no page.
+    fn a_document() -> CosDocument {
+        let bytes = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+            2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+            trailer\n<< /Size 3 /Root 1 0 R >>\n%%EOF\n";
+        CosDocument::open(bytes.to_vec()).expect("it opens")
+    }
+
+    /// **A reading of a page looks glyphs up until its steps are spent**
+    /// (FT-35.4): two look-ups of half the steps each are made and no third,
+    /// what was found before is told again all the same, and a reading that
+    /// is told by another's look-ups is charged for them as if it had made
+    /// them, so that it reads alike. A look-up that spends its own steps has
+    /// no answer, whatever it says; and a font with no object keeps its
+    /// answers itself.
+    #[test]
+    fn a_reading_looks_up_until_its_steps_are_spent() {
+        type LookUp<'a> = &'a dyn Fn(&OutlineMatching, &Steps) -> Answer;
+        let taking = |taken: u64, text: &'static str| {
+            move |_: &OutlineMatching, steps: &Steps| {
+                steps.take(taken);
+                is(text)
+            }
+        };
+        let (a, b) = (
+            taking(MAX_MATCH_STEPS / 2, "a"),
+            taking(MAX_MATCH_STEPS / 2, "b"),
+        );
+        let none: LookUp<'_> = &|_, _| panic!("nothing is looked up");
+        let (among, document) = (Arc::new(OutlineMatching::default()), a_document());
+        let font = ObjRef::new(7, 0);
+
+        let first = Lookups::of(&among, &document);
+        assert_eq!(first.of_object(font, 1, a), is("a"));
+        assert_eq!(first.of_object(font, 2, b), is("b"));
+        assert_eq!(first.of_object(font, 3, none), capped());
+        assert_eq!(first.of_object(font, 1, none), is("a"));
+
+        let second = Lookups::of(&among, &document);
+        assert_eq!(second.of_object(font, 2, none), is("b"));
+        assert_eq!(second.of_object(font, 1, none), is("a"));
+        assert_eq!(second.of_object(font, 3, none), capped());
+
+        let third = Lookups::of(&among, &document);
+        let all = taking(MAX_MATCH_STEPS, "x");
+        assert_eq!(third.of_object(font, 4, all), capped());
+        assert_eq!(third.of_object(font, 1, none), capped());
+
+        let (kept, fourth) = (Answers::default(), Lookups::of(&among, &document));
+        assert_eq!(fourth.of_direct(&kept, 1, taking(9, "c")), is("c"));
+        assert_eq!(fourth.of_direct(&kept, 1, none), is("c"));
+        assert_eq!(
+            fourth.of_object(font, 1, none),
+            is("a"),
+            "no object's answer"
+        );
+    }
+
+    /// **What a locked document reads is kept by none** (FT-35.4): the fonts
+    /// it was read from do not read until a password opens it, so nothing
+    /// found of a glyph before is told after.
+    #[test]
+    fn a_locked_documents_look_ups_are_kept_by_none() {
+        let bytes: &[u8] = include_bytes!("../../../testdata/encrypted-aes256.pdf");
+        let document = CosDocument::open(bytes.to_vec()).expect("it opens");
+        let among = Arc::new(OutlineMatching::default());
+        let font = ObjRef::new(7, 0);
+        let answer = |answer: Answer| {
+            move |among: &OutlineMatching, _: &Steps| {
+                among.own.get_or_init(|| OwnGathering::new(true).finish());
+                answer
+            }
+        };
+        let locked = Lookups::of(&among, &document);
+        assert_eq!(locked.of_object(font, 1, answer(None)), None);
+        assert!(among.own.get().is_none(), "no index is kept");
+        document.authenticate("open-sesame").expect("its password");
+        let opened = Lookups::of(&among, &document);
+        assert_eq!(opened.of_object(font, 1, answer(is("a"))), is("a"));
+        assert!(among.own.get().is_some());
+        let again = Lookups::of(&among, &document);
+        assert_eq!(again.of_object(font, 1, answer(None)), is("a"));
     }
 
     /// **A composite font's region face is known where its collection names

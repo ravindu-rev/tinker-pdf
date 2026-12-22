@@ -245,7 +245,7 @@ pub(crate) fn read_model(page: &Page, options: &TextOptions) -> (TextPage, HeldB
         &page.doc,
         &page.inner,
         None,
-        resources::Operation::new(None).reporting_no_glyphs(),
+        page.text_operation(options, None),
     );
     let mut observer = Observer::with(
         TextDevice::with_options(&options.extraction(page.crop_box())),
@@ -725,6 +725,7 @@ mod tests {
                 font_id: 1,
                 font_name: None,
                 glyph_id: None,
+                outline_match: None,
                 extent: None,
                 show: None,
                 bold: false,

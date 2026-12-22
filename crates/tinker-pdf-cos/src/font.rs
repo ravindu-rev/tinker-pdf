@@ -659,6 +659,46 @@ impl Font {
             .filter(|text| !text.is_empty())
     }
 
+    /// The text the document states for a code: the one its `/ToUnicode`
+    /// gives it, or, for a simple font, the character its encoding gives it —
+    /// through `/Differences`, through a base encoding the dictionary names,
+    /// or through the standard encoding, which a font that is not symbolic is
+    /// read by where it names none (9.6.5.1, Table 112). `None` where none of
+    /// them gives any.
+    ///
+    /// Unlike [`Font::text_of`], a reading of last resort is not taken: a
+    /// code of a symbolic font — by the descriptor's flag, or one of the
+    /// standard `Symbol` and `ZapfDingbats` — through the standard encoding,
+    /// where the code names a glyph of the program's own, and a composite
+    /// font's code through a simple font's encoding. No entry of the document
+    /// says either, so a reader that has another way to tell what the glyph
+    /// is (`docs/design/glyph-matching.md`) asks this first.
+    #[must_use]
+    pub fn stated_text(&self, code: u32) -> Option<String> {
+        self.to_unicode_text(code).or_else(|| {
+            let encoded = self.kind != FontKind::Type0
+                && (self.base_encoding_named
+                    || self.differences.contains_key(&code)
+                    || !(self.symbolic || self.built_in_encoding().is_some()));
+            let c = encoded.then(|| self.char_of(code)).flatten()?;
+            Some(String::from(c))
+        })
+    }
+
+    /// The most steps looking one code up in the font's CMaps takes, its text
+    /// in the `/ToUnicode` and its CID in the encoding
+    /// ([`CMap::lookup_steps`]); none for a font with neither.
+    ///
+    /// [`CMap::lookup_steps`]: tinker_pdf_font::cmap::CMap::lookup_steps
+    #[must_use]
+    pub fn lookup_steps(&self) -> u64 {
+        [&self.to_unicode, &self.encoding_cmap]
+            .into_iter()
+            .flatten()
+            .map(CMap::lookup_steps)
+            .fold(0, u64::saturating_add)
+    }
+
     /// The codes this font's `/ToUnicode` maps, ascending, each once, the
     /// lowest `most` of them ([`CMap::unicode_codes`]): the codes whose text
     /// [`Font::to_unicode_text`] states, for a reader that asks what a font's

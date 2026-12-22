@@ -5,7 +5,9 @@
 //! which is what keeps one malformed instruction from desynchronizing the rest
 //! of the page.
 
-use crate::device::{Device, Glyph, GlyphExtent, GlyphQueries, ImageRef, MarkedProps, PathSegment};
+use crate::device::{
+    Device, Glyph, GlyphExtent, GlyphQueries, ImageRef, MarkedProps, OutlineMatch, PathSegment,
+};
 use crate::record::{Answers, Event, RecordingDevice};
 use crate::replay::replay;
 use crate::state::{
@@ -441,6 +443,23 @@ pub trait FontSource {
     /// ([`crate::GlyphQueries::unmapped_glyph_ids`]), and then only for a
     /// glyph whose code maps to no text, in the scope the glyph is shown in.
     fn glyph_id(&self, font: &[u8], code: u32) -> Option<u16> {
+        let _ = (font, code);
+        None
+    }
+
+    /// What the outline the glyph `code` selects in the named font draws is
+    /// among the glyphs of known faces, for [`Glyph::outline_match`], and,
+    /// for [`OutlineMatch::Matched`] alone, the text it is read as. `None` —
+    /// the default — where the document states the code's text, where the font
+    /// has no program to read an outline from, and where no known face draws
+    /// it.
+    ///
+    /// Asked only where the device wants it
+    /// ([`crate::GlyphQueries::outline_matches`]), and then for every glyph
+    /// but a Type 3 font's, in the scope it is shown in: which codes the
+    /// document states text for is the source's to say, since the text it
+    /// decodes for one may be a reading of last resort.
+    fn outline_match(&self, font: &[u8], code: u32) -> Option<(OutlineMatch, Arc<str>)> {
         let _ = (font, code);
         None
     }
@@ -4354,6 +4373,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                         font_id,
                         font_name: font_label.clone(),
                         glyph_id: None,
+                        outline_match: None,
                         extent: None,
                         show: self.queries.shows.then_some(operator),
                         bold: font_bold,
@@ -4374,8 +4394,19 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 continue;
             }
 
-            // Only a device that asks is told which glyph a code with no text
-            // selects, since answering reads the font program.
+            // Only a device that asks has a glyph read by its outline, or is
+            // told which glyph a code with no text selects, since answering
+            // either reads the font program.
+            let (text, outline_match) = if self.queries.outline_matches {
+                match self.fonts.outline_match(&font_name, code) {
+                    Some((OutlineMatch::Matched, read)) => {
+                        (String::from(&*read), Some(OutlineMatch::Matched))
+                    }
+                    found => (text, found.map(|(found, _)| found)),
+                }
+            } else {
+                (text, None)
+            };
             let glyph_id = if self.queries.unmapped_glyph_ids && text.is_empty() {
                 self.fonts.glyph_id(&font_name, code)
             } else {
@@ -4398,6 +4429,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 font_id,
                 font_name: font_label.clone(),
                 glyph_id,
+                outline_match,
                 extent,
                 show: self.queries.shows.then_some(operator),
                 bold: font_bold,
@@ -8202,6 +8234,7 @@ mod tests {
                     unmapped_glyph_ids: true,
                     extents: true,
                     shows: true,
+                    outline_matches: true,
                 }
             }
         }

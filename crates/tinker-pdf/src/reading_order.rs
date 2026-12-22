@@ -1272,6 +1272,8 @@ impl Batch {
             doc: Arc::clone(&self.doc),
             inner,
             fonts: self.fonts.clone(),
+            // Read with no text option, so no glyph by its outline.
+            outlines: std::sync::Arc::default(),
             // Read for its text and rules, never rendered, so nothing it
             // computes is a render's to keep.
             cache: None,

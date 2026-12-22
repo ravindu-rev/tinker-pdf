@@ -12,7 +12,7 @@
 
 #![allow(
     dead_code,
-    reason = "shared by two test binaries; each uses a different subset"
+    reason = "shared by several test binaries; each uses a different subset"
 )]
 
 use tinker_pdf_font::{base_glyph_name, BaseEncoding, Sfnt};

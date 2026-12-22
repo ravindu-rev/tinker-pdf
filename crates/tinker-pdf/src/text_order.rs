@@ -171,8 +171,31 @@ pub struct TextOptions {
     /// What a glyph whose code maps to no text becomes: dropped
     /// ([`Unmapped::Drop`], the default), or kept as a character standing for
     /// its code or for the glyph its font program selects. Every such code
-    /// is reported as a `TextWarning::UnmappedCode` whatever this says.
+    /// is reported as a `TextWarning::UnmappedCode` whatever this says; one
+    /// [`TextOptions::match_outlines`] reads has text, and is not such a code.
     pub unmapped: Unmapped,
+    /// Read a glyph whose code the document states no text for from its
+    /// outline (`docs/design/glyph-matching.md`): as what the glyph with the
+    /// same outline stands for in a font whose glyphs are known — the
+    /// document's own that state their text, then the faces handed to
+    /// [`crate::Document::with_known_faces`], then those the build carries
+    /// (`bundled-fonts`, `cjk-fonts`) — or, for a glyph that draws nothing and
+    /// moves the pen, as a space.
+    ///
+    /// The document states no text for a code where neither the font's
+    /// `/ToUnicode` nor its encoding gives it any. Without this such a code
+    /// has no text, or has it by last resort: the character the standard
+    /// encoding gives a symbolic font's code, or a composite font's code of
+    /// one byte.
+    ///
+    /// A code read so is reported once as a `TextWarning::MatchedByOutline`
+    /// with the text it was read as. One whose outline known glyphs that
+    /// stand for different text each draw is reported as a
+    /// `TextWarning::OutlineAmbiguous`, and one whose search met a bound as a
+    /// `TextWarning::OutlineSearchCapped`; these, and a code whose glyph no
+    /// known one is, read as they do without this. `false`, the default,
+    /// reads no outline.
+    pub match_outlines: bool,
     /// Which box each character is reported with: its em box
     /// ([`CharBoxes::EmBox`], the default), the font's ascent and descent
     /// and the glyph's side bearings, or the glyph's outline. Every decision
@@ -294,6 +317,7 @@ impl TextOptions {
         ExtractionOptions {
             clip: self.clip.rectangle(crop_box),
             unmapped: self.unmapped,
+            match_outlines: self.match_outlines,
             boxes: self.boxes,
             split_ligatures: self.split_ligatures,
             normalize_whitespace: self.normalize_whitespace,

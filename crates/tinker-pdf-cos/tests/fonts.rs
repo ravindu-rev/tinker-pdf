@@ -1196,6 +1196,103 @@ fn a_composite_fonts_character_collection_is_read() {
     );
 }
 
+/// **A font states the text of a code where an entry of the document says
+/// it**: its `/ToUnicode`, or, of a simple font, a name of `/Differences`, a
+/// base encoding it names, or, where it is not symbolic, the standard
+/// encoding that then holds. A symbolic font's other codes and a composite
+/// font's read as text by last resort alone, which is not stated.
+#[test]
+fn a_reading_of_last_resort_is_not_the_text_a_font_states() {
+    // Object 4 is a symbolic font's descriptor, and 5 a `/ToUnicode` that
+    // gives code 0x41 a text and 0x42 an empty one.
+    let to_unicode = stream(
+        b"1 begincodespacerange <00> <FF> endcodespacerange\n\
+          2 beginbfchar <41> <005A0061> <42> <> endbfchar\n",
+    );
+    let read = |dict: &str| {
+        let doc = document(&[
+            dict.as_bytes().to_vec(),
+            b"<< /Type /FontDescriptor /FontName /F /Flags 4 >>".to_vec(),
+            to_unicode.clone(),
+        ]);
+        let font = font_at(&doc, 3);
+        [0x41, 0x42, 0x43].map(|code| (font.stated_text(code), font.text_of(code)))
+    };
+    let stated = |text: &str| (Some(text.to_string()), text.to_string());
+    let last_resort = |text: &str| (None, text.to_string());
+    let nothing = || (None, String::new());
+
+    let simple = |rest: &str| read(&format!("<< /Type /Font /Subtype /TrueType {rest} >>"));
+    assert_eq!(
+        simple("/BaseFont /F"),
+        [stated("A"), stated("B"), stated("C")],
+        "a font that is not symbolic is read by the standard encoding"
+    );
+    let symbolic = |rest: &str| simple(&format!("/BaseFont /F /FontDescriptor 4 0 R {rest}"));
+    assert_eq!(
+        symbolic(""),
+        [last_resort("A"), last_resort("B"), last_resort("C")]
+    );
+    assert_eq!(
+        simple("/BaseFont /Symbol"),
+        [last_resort("A"), last_resort("B"), last_resort("C")],
+        "the standard Symbol is symbolic with no descriptor to say so"
+    );
+    assert_eq!(
+        symbolic("/Encoding /WinAnsiEncoding"),
+        [stated("A"), stated("B"), stated("C")]
+    );
+    assert_eq!(
+        symbolic("/Encoding << /Differences [65 /bullet /g17] >>"),
+        [stated("\u{2022}"), nothing(), last_resort("C")],
+        "a name no character has states nothing"
+    );
+    assert_eq!(
+        symbolic("/ToUnicode 5 0 R"),
+        [stated("Za"), last_resort("B"), last_resort("C")],
+        "an empty text is none"
+    );
+    assert_eq!(
+        read(
+            "<< /Type /Font /Subtype /Type0 /BaseFont /F /Encoding /Identity-H \
+             /ToUnicode 5 0 R >>"
+        ),
+        [stated("Za"), last_resort("B"), last_resort("C")]
+    );
+}
+
+/// **What looking a code up may take is its CMaps'**: a font with neither a
+/// `/ToUnicode` nor an encoding CMap reads no entry for one, and a font with
+/// both reads the entries of each.
+#[test]
+fn a_font_says_what_looking_a_code_up_in_its_cmaps_may_take() {
+    let ranges: String = (0..50)
+        .rev()
+        .map(|code| format!("<{code:04X}> <{code:04X}> <0041>\n"))
+        .collect();
+    let to_unicode = stream(
+        format!(
+            "1 begincodespacerange <0000> <FFFF> endcodespacerange\n\
+             50 beginbfrange\n{ranges}endbfrange\n"
+        )
+        .as_bytes(),
+    );
+    let steps = |rest: &str| {
+        let dict = format!("<< /Type /Font /Subtype /Type0 /BaseFont /F {rest} >>");
+        let doc = document(&[dict.into_bytes(), to_unicode.clone()]);
+        font_at(&doc, 3).lookup_steps()
+    };
+    assert_eq!(steps(""), 0);
+    let identity = steps("/Encoding /Identity-H");
+    assert!(identity > 0);
+    let out_of_order = steps("/ToUnicode 4 0 R");
+    assert!(out_of_order >= 50, "every range: {out_of_order}");
+    assert_eq!(
+        steps("/Encoding /Identity-H /ToUnicode 4 0 R"),
+        identity + out_of_order
+    );
+}
+
 /// **A symbolic standard font's codes take their names' advances**
 /// (`docs/design/symbol-faces.md`, FT-03.4): with no `/Widths`, a code of a
 /// font named Symbol or ZapfDingbats is laid out with the advance Adobe's

@@ -419,6 +419,9 @@ which are written where the model is:
 | a block's alignment | `"align"` | `align` | `data-align` on the block's `div` |
 | vector blocks | `"vectors"`, after `"blocks"` and FT-17's `"images"`, before `"warnings"`: `{"bbox":[…],"flags":[…],"after":n}` | a `<vector bbox="…" flags="…" after="n"/>` each, after the blocks and images, before the warnings | a `<div class="vector" data-flags="…" data-after="n">` each, positioned at its box, after the blocks |
 | the cap's warning | `{"kind":"too-many-vector-blocks","drawn":n}` | `<warning kind="too-many-vector-blocks" drawn="n"/>` | — |
+| a code read by its outline ([glyph-matching](glyph-matching.md)) | `{"kind":"matched-by-outline","code":n,"text":"…"}` | `<warning kind="matched-by-outline" code="n" text="…"/>` | — |
+| a code whose outline could be two glyphs' | `{"kind":"outline-ambiguous","code":n}` | `<warning kind="outline-ambiguous" code="n"/>` | — |
+| a code whose outline's search was cut short | `{"kind":"outline-search-capped","code":n}` | `<warning kind="outline-search-capped" code="n"/>` | — |
 
 - **The names**, in this order: a character's `filled`, `stroked`, `bold`,
   `synthetic-bold`, `clipped`, `clip-unknown`, `underline`, `strike-out` and

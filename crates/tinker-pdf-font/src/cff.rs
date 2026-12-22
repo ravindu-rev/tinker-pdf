@@ -581,6 +581,13 @@ impl<'a> Cff<'a> {
         self.gid_for_sid(self.sid_for_name(name)?)
     }
 
+    /// How many names [`Cff::gid_for_name`] may read through to find one: the
+    /// standard strings, and the font's own.
+    #[must_use]
+    pub fn name_count(&self) -> usize {
+        STANDARD_STRINGS.len() + self.strings.len()
+    }
+
     /// The glyph a CID selects, through the inverted charset.
     #[must_use]
     pub fn gid_for_cid(&self, cid: u32) -> Option<u16> {
@@ -4120,6 +4127,7 @@ mod tests {
         assert_eq!(cff.gid_for_name("B"), Some(2));
         assert_eq!(cff.gid_for_name("C"), Some(3));
         assert_eq!(cff.gid_for_name("D"), None, "a name the font does not have");
+        assert_eq!(cff.name_count(), 391, "the standard strings, and none more");
 
         // And the glyph that comes back is the one that draws that letter.
         assert_eq!(box_width(&cff, 1), Some(600.0));

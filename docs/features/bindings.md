@@ -1468,6 +1468,7 @@ cargo xtask bindings-coverage
 | SU-12.22 | `TableFormat`, `InferredTable::serialize`, `StatedTable::serialize`, `InferredCell::plain_text`, `StatedCell::plain_text` | every | a table written out as a string in a format, an enum, and a cell's text in its lines |
 | SU-12.22 | `TableWriter::*`, `TABLE_FORMAT_VERSION` | every | a document's tables written a page at a time: an opaque writer that is made with a format, is handed pages, gives back strings and is used up by its last call, and the version of what it writes, a constant |
 | SU-12.22 | `NestedTable` | every | a table inside a cell: a struct with the run of the cell's characters that is its own |
+| SU-12.22 | `Document::with_known_faces` | every | the faces are `FontMetrics` and the switch that reads them a field of `TextOptions`, neither of which any surface hands over |
 | SU-12.22 | `Document::tables`, `DocumentTables::*`, `TablePage::*`, `DocumentTable::*`, `TablePart::*`, `TableGrid` | every | a document's tables a page at a time, an iterator of structs: a grid that is stated or inferred, an enum with a payload, and what each page holds of it |
 | SU-12.22 | `WriterOptions::*` | every | the structured-text writers' options, a struct of switches `TextWriter::with_options` takes beside its format |
 | SU-12.22 | `ImageBlock::*`, `Page::image_blocks` | every | a page's images as blocks of its structured text, a list of structs of plain numbers `TextWriter::page_with_images` takes beside the page |

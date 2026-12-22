@@ -609,6 +609,34 @@ the lookup adds no `UnknownFont` warning a render would add; and a device that
 asks anything of its glyphs is never handed a kept recording of a form's
 drawing in place of interpreting it.
 
+**A glyph read by its outline** (`TextOptions::match_outlines`,
+[design](../design/glyph-matching.md)). A font that embeds its program and says
+nothing of its codes draws text an extraction cannot name. With the option, a
+glyph whose code the document states no text for — no `/ToUnicode` entry, and
+no encoding that names it — is read as what the glyph with the same outline
+stands for in a font whose glyphs are known: first the document's own fonts
+that state their text, so one subset of a face reads another's, in every build;
+then the faces handed to `Document::with_known_faces`, each a `FontMetrics`;
+then those the build carries, the Liberation faces with `bundled-fonts` and,
+for a composite font of a CJK character collection, its region's face with
+`cjk-fonts`. Two outlines are one glyph where no edge of either lies farther
+than a three-hundredth of an em from the other's, which is what converting a
+design may move it and less than sets two glyphs of a face apart. A glyph that
+draws nothing and moves the pen is a space, and `.notdef` is never matched. A
+code the text would otherwise give by last resort — a symbolic font's, or a
+composite font's of one byte, by the standard encoding — is read so too.
+
+The page says each code it read, once, as `TextWarning::MatchedByOutline {
+code, text }`, in place of the code's `UnmappedCode`: a match is an inference,
+and a drawing two characters share reads as the likelier in text, so a Cyrillic
+`А` drawn as a Latin `A` is reads as the Latin letter unless a font of the
+document's says otherwise. An outline that known glyphs standing for different
+text each draw is read as none of them (`TextWarning::OutlineAmbiguous`), and a
+search that met a bound says so (`TextWarning::OutlineSearchCapped`); under
+either, and where no known glyph is the page's, the code reads as it does
+without the option. A page reads alike whatever was read before it, and the
+default reads no outline (`tests/outline_text.rs`).
+
 **The box options** (`TextOptions::boxes`, the design's options 6 and 7). A
 character's quad is its **em box** by default (`CharBoxes::EmBox`): the advance
 wide, 0.8 of an em above the baseline and 0.2 below. `CharBoxes::FontMetrics`
@@ -2256,7 +2284,7 @@ and the blocks beside the text blocks:
 | Level | Version-1 fields | Fields added in version 1 |
 | --- | --- | --- |
 | document | `format` `"tinker-pdf/text"`, `version` (`TEXT_FORMAT_VERSION`, 1) | — |
-| page | `index`, `box` (the crop box), `rotation`, `blocks`, `warnings` (`unknown-font` with `name`, `unmapped-code` with `code`) | `images` (where kept), `vectors` (where the model is written), the `too-many-vector-blocks` warning with `drawn` |
+| page | `index`, `box` (the crop box), `rotation`, `blocks`, `warnings` (`unknown-font` with `name`, `unmapped-code` with `code`) | `images` (where kept), `vectors` (where the model is written), the `too-many-vector-blocks` warning with `drawn`, `matched-by-outline` with `code` and `text`, `outline-ambiguous` and `outline-search-capped` with `code` |
 | block | `bbox`, `lines` | `align` |
 | line | `bbox`, `wmode` (`horizontal`, `vertical`), `rtl`, `size`, `text`, `spans` | — |
 | span | `font`, `size`, `bbox`, `text`, `chars` | `lang` |
@@ -3003,7 +3031,9 @@ crate has an API of its own; see [architecture](../architecture.md).
 | What | Typed name | Why (one line) | See |
 | --- | --- | --- | --- |
 | A font resource the page names but the build cannot resolve | `TextWarning::UnknownFont { name }` | emitted by `Page::text()`, deduplicated, naming which resource — absence stays distinguishable from emptiness | ruling 2, [rulings](../rulings.md) |
-| A code with no `/ToUnicode` entry and no encoding that names it | `TextWarning::UnmappedCode { code }` | emitted by `Page::text()` once for each such code a page shows, at most 64, before its glyph is dropped: a glyph that decodes to no text is reported rather than invented, so a page with text this build could not decode is told from a page with less text; `TextOptions::unmapped` keeps it instead as a private-use character standing for its code or its glyph, reported all the same | 9.10.2, ruling 2 |
+| A code with no `/ToUnicode` entry and no encoding that names it | `TextWarning::UnmappedCode { code }` | emitted by `Page::text()` once for each such code a page shows, at most 64, before its glyph is dropped: a glyph that decodes to no text is reported rather than invented, so a page with text this build could not decode is told from a page with less text; `TextOptions::unmapped` keeps it instead as a private-use character standing for its code or its glyph, reported all the same, and `TextOptions::match_outlines` reads it where a known font draws its glyph | 9.10.2, ruling 2 |
+| A glyph read by its outline that two known glyphs, standing for different text, each draw | `TextWarning::OutlineAmbiguous { code }` | under `TextOptions::match_outlines`, once for each code, at most 64: a wrong character is worse than none, so the glyph is read as neither, and its code as it is without the option | [design](../design/glyph-matching.md), ruling 10 |
+| A search for a glyph's outline past 2²⁷ steps, one a page's look-ups have spent before it, or one that finds nothing where a font was left out of the known ones | `MAX_MATCH_STEPS`, `TextWarning::OutlineSearchCapped { code }` | under `TextOptions::match_outlines`, once for each code, at most 64: outlines and fonts are a hostile file's to make many, and a glyph not found because the search stopped is told from one no known font draws | [design](../design/glyph-matching.md), ruling 2 |
 | Form XObject / Type 3 / soft-mask nesting past 16 levels | `MAX_FORM_DEPTH`, said to the device as `Device::depth_refused` | recursion is refused rather than allowed to overflow the stack, and told, so a page missing what was nested past the cap is told from one that drew nothing there | 8.10 |
 | A form, a soft mask's group or a Type 3 glyph procedure run again inside itself, directly or through the others | `Device::recursion_refused` | a cycle has no last run: refused at its first repeat, by the stream's identity, it draws once, where the depth cap ended it only after two or more runs to the sixteenth | 8.10 |
 | Nested runs past 4 MiB and 4 096 bytes for every byte of content reached, each run its stream's length and 256 bytes | `NESTED_WORK_FLOOR`, `NESTED_WORK_RATE`, `NESTED_RUN_COST`, said to the device as `Device::nested_budget_spent` | a tree of distinct forms or glyph procedures, each drawing the next many times, is no cycle and no group, and only a budget bounds it; scaled to what the file holds, it lets a page run its content four thousand times over, and a stream's first run always fits, so only further runs of content already drawn are passed over | 8.10, 9.6.5 |

@@ -33,7 +33,9 @@ pub mod word_boxes;
 pub mod words;
 
 pub use cull::{Black, Cull, CullState, Culled};
-pub use device::{Device, Glyph, GlyphExtent, GlyphQueries, ImageRef, MarkedProps, PathSegment};
+pub use device::{
+    Device, Glyph, GlyphExtent, GlyphQueries, ImageRef, MarkedProps, OutlineMatch, PathSegment,
+};
 pub use interpret::{
     interpret, interpret_counted, interpret_stream, DeviceDefaults, FontSource, Form, FormDrawn,
     FormInvocation, FormRecording, Group, GroupSpace, Layer, MaskGroup, SoftMask, StateParameters,

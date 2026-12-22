@@ -79,10 +79,11 @@ forms are not one glyph:
   crossings of three lines a row with the polylines near them, with no
   rasterizer and no transcendental (ruling 4).
 
-An outline that draws nothing (a space) has no form and is never matched, and
-neither has one that flattens to more straight edges than any glyph of a text
-face, or that a comparison would measure at more points than any needs: the two
-bounds on what comparing two forms costs.
+An outline that draws nothing has no form, and says what it is without one
+(*How a match reaches extraction*). Nor has one that flattens to more straight
+edges than any glyph of a text face, or that a comparison would measure at more
+points than any needs: the two bounds on what comparing two forms costs, past
+which a glyph is no known one.
 
 ### The distance, and when two forms are one glyph
 
@@ -135,11 +136,12 @@ known faces are read in this order, and the first that draws a glyph within
 the tolerance decides, whether it says what the glyph is or that it could be
 two things:
 
-1. **The document's own fonts that map their codes**: every embedded font of
-   the document whose glyphs a `/ToUnicode` or an encoding maps to text, each
-   glyph it draws with the text extraction reads for it. A document that
-   embeds one face twice — a subset with a `/ToUnicode` and one without — reads
-   the second from the first, in every build.
+1. **The document's own fonts that say what their codes are**: every font
+   `Document::fonts` lists that is an object of the document's, embeds a
+   program and is no Type 3 font, each glyph a code of its reaches with the
+   text the document states for the code (`Font::stated_text`, below). A
+   document that embeds one face twice — a subset with a `/ToUnicode` and one
+   without — reads the second from the first, in every build.
 2. **The caller's faces**: the font programs handed to the document as
    `FontMetrics`, in the order given, each glyph a character of the face's
    draws — by its `cmap`, or by a name-keyed CFF's or a Type 1 program's glyph
@@ -169,7 +171,7 @@ apart, so the drawing is read as the likeliest in text:
 
 A character that draws nothing — white space, a control, a default-ignorable
 one — and one that says nothing — private-use, unassigned, U+FFFD — is never
-what a drawing is read as. A letter two alphabets draw alike therefore reads as
+what a drawing is read as, nor is a text of more than 256 bytes. A letter two alphabets draw alike therefore reads as
 the first's: a Cyrillic `А` drawn as a face's Latin `A` is, reads as the Latin
 letter, unless the document's own fonts, which come first, know it as the
 Cyrillic one alone.
@@ -186,36 +188,90 @@ the likeliest text of the drawings that are one glyph with it, and `nearest`
 decides among them. The build and every look-up are the same on every target.
 A caller's face keeps its index with its program, so its every clone, and every
 document it is handed to, share it; a bundled face's is kept for the process.
+The index of the document's own fonts is one for them all, built by the first
+look-up in the document and kept with it; it holds its drawings' outlines too,
+packed, up to a bound on their segments, so that no look-up in it reads a font
+again.
 
 **What it costs** is counted by the readings themselves, in steps
 (`docs/design/resource-exhaustion.md`, "The counters"): an operator a
 charstring's machine reads or a point of a `glyf` outline, a segment and an
-edge of a form, an edge a point is measured against, a sketch looked at.
-Building one index takes at most `MAX_MATCH_STEPS`, 2²⁷, within which a face of
-65 535 ideographs, the most an sfnt holds, is read whole. An index that reaches
-it knows the glyphs it had read and says it is not whole, and a look-up that
-spends the steps it is given answers nothing, rather than what the drawings it
-had read would have it.
+edge of a form, an edge a point is measured against, a sketch looked at. One
+bound, `MAX_MATCH_STEPS`, 2²⁷, holds each of three things:
+
+- **building one index**, within which a face of 65 535 ideographs, the most an
+  sfnt holds, is read whole. The index of the document's own fonts counts
+  besides what finding its glyphs takes: a constant a font, and a step for four
+  bytes decoded for it or of a text it states; and for each code it is asked a
+  constant, and a step for sixteen of the entries that finding its text and its
+  glyph may read through, which are a CMap's ranges where they are not in
+  order, a program's glyph names and an sfnt's `cmap`;
+- **one look-up**;
+- **the look-ups of one reading of a page**: once they have taken it between
+  them, no more are begun. A look-up's steps are charged to each reading that
+  is told its answer, whichever of them made it, so a page reads alike whatever
+  was read before it and on whatever thread.
+
+An index that reaches its bound, or the bound on the outlines it keeps, knows
+the glyphs it had read and says it is not whole; so does the document's where
+`Document::fonts` lists as many fonts as it lists at most. A look-up that spends
+its steps, one that is not begun, and one that finds nothing where an index it
+read is not whole, answer that the search was cut short, rather than what the
+drawings read would have it.
 
 ### How a match reaches extraction (FT-35.4)
 
-Matching is opt-in: `TextOptions::match_outlines`, `false` by default, so
-`Page::text()` reads no program it does not read today. With it, the text
-device asks for each glyph whose code maps to no text
-(`GlyphQueries::outline_matches`), and the interpreter asks
-`FontSource::glyph_match(font, code) -> Option<GlyphMatch>` for such a glyph
-alone, in the scope it is shown in, as it asks `glyph_id`. The facade's
-`PageResources` answers through `glyph_match.rs`: the outline a render draws
-(`extract_outline`, through the glyph selection 9.6.6.4 and 9.7.4.2 give),
-its form, and the indexes above, each answer kept by font object and code so
-a code is matched once a document.
+Matching is opt-in: `TextOptions::match_outlines`, `false` by default, under
+which no reading of a page's text reads an outline.
+`Document::with_known_faces` hands the caller's faces to a document.
 
-A matched glyph is a character like any other, its text the matched
-character, and the page says so once a code,
-`TextWarning::MatchedByOutline { code, text }`, in place of the
-`UnmappedCode` it would have raised; a glyph no known face matches still
-raises `UnmappedCode`, and FT-17's `unmapped` option then decides what it
-becomes. `Document::outline_matches(&MatchOptions) -> OutlineMatches` reads
+**Which codes.** `Font::stated_text` says what text the document states for a
+code: its `/ToUnicode`'s, or, for a simple font, the character of its encoding
+— through `/Differences`, through a base encoding the dictionary names, or,
+where it names none and the font is not symbolic, through the standard one
+(9.6.5.1). A code with such a text is never matched. Any other has no text, or
+has one by last resort, which no entry of the document says: the character the
+standard encoding gives a symbolic font's code, or a composite font's code of
+one byte. Both are matched. A subset's codes are commonly its glyphs' numbers,
+so what the last resort makes of them is a string of other letters; and where
+it is right, a match says the same.
+
+**Which glyph.** The text device asks for its glyphs' outlines
+(`GlyphQueries::outline_matches`), and the interpreter asks
+`FontSource::outline_match(font, code)` of every glyph shown but a Type 3
+font's, in the scope it is shown in. The facade's `PageResources` answers
+(`resources/glyph_text.rs`) for a code with no text stated, in a font that
+embeds a program: the glyph the code selects as a render selects it (9.6.5,
+9.7.4.2) and its outline as a render draws it, a multiple-master program's at
+the instance its font names. Then:
+
+- `.notdef`, which a code with no glyph draws, says nothing of the code, and is
+  not matched;
+- a glyph that draws nothing is a space where showing it moves the pen, by the
+  font's own widths and no known face, and is not matched where it does not;
+- any other is looked up among the known faces.
+
+**What is kept.** `OutlineMatching` (`glyph_match.rs`) is a document's: the
+caller's faces, the index of its own fonts, and what each glyph of a font
+object was found to be, with the steps that took. Every clone of the document
+and every page of it share it, so a code is looked up once a document. A
+document handed other faces shares the index and none of the answers. A font
+written into a resource dictionary, which is no object, keeps its answers with
+its scope. A page of a document that is locked is read through one of its own,
+since fonts that do not decrypt say nothing that holds once a password is
+given.
+
+**What the page says.** A matched glyph is a character like any other, its text
+the matched one, and the page says so once for each code and text,
+`TextWarning::MatchedByOutline { code, text }`, in place of the `UnmappedCode`
+it would have raised. A glyph that could be two things is
+`TextWarning::OutlineAmbiguous { code }`, and one whose search was cut short
+`TextWarning::OutlineSearchCapped { code }`. Under either, and where no known
+face draws the glyph, the code reads as it does without matching: by last
+resort where it does, and otherwise it raises `UnmappedCode`, and
+`TextOptions::unmapped` decides what it becomes.
+
+`Document::outline_matches(&MatchOptions) -> OutlineMatches` (FT-35.5) reads
 every page with matching on and collects each font's matched codes by font
 object, which is what the editor writes.
 
@@ -257,7 +313,7 @@ refused as ambiguous.
    faces with `bundled-fonts`, looked up by its outline, returns the character
    its `cmap` gives, by the rule above where several do; a `cfg(test)` count
    over many lookups shows each index built once.
-3. **FT-35.4, extraction.** Exit: `outline_text.rs` (new)
+3. **FT-35.4, extraction.** Exit: `outline_text.rs`
    `a_face_with_its_cmap_stripped_reads_its_text`: fixtures embedding a
    committed face with no `cmap` and no `/ToUnicode` extract the original text
    with `match_outlines` on, in both builds, and nothing with it off; a face
@@ -277,5 +333,6 @@ refused as ambiguous.
 | Two drawings of one face are alike, `l` and `I` | They differ in height by more than the tolerance; the fixture holds such a pair apart, and a glyph near both is refused |
 | Comparing outlines is slow, or a hostile outline makes it so | The sketch rules out nearly every pair before an outline is compared, a point is compared with the edges near its height alone, and an outline past the bounds on edges and points has no form |
 | The index of every CJK glyph is slow to build | A face's index is built only when a glyph is matched against it, once a process, and a CJK face only for a composite font of its region |
-| A hostile document's fonts make the document's index huge | `MAX_MATCH_FONTS` and the font crate's own caps on glyphs and segments bound it, and a capped document says so |
+| A hostile document's fonts make the document's index slow or huge | The fonts `Document::fonts` lists, the steps the index may take and the segments it may keep are each bounded, each font is read and let go before the next, and an index cut short says so |
+| A letter two alphabets draw alike is read as the other's | The document's own fonts, which know the letter they draw, are read first, and the match says what it read; where no font of the document says, the text is the likelier letter's |
 | A saved `/ToUnicode` changes what renders | Only the `/ToUnicode` is written; the font's program, encoding and widths are untouched, and the strict validator reads the result |

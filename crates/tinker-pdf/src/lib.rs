@@ -64,9 +64,6 @@ mod font_metrics;
 pub mod fontlist;
 pub mod fonts;
 pub mod form_data;
-// The look-ups in it are extraction's (FT-35.4); until then its tests alone
-// make them.
-#[cfg_attr(not(test), allow(dead_code))]
 mod glyph_match;
 pub mod html;
 mod icc_destination;
@@ -2587,6 +2584,10 @@ pub struct Document {
     /// The metric-matching switch ([`Document::with_metric_matching`]), kept
     /// beside the faces so that a provider attached later draws under it.
     metric_matching: bool,
+    /// What the glyphs of its text are looked up among by their outlines
+    /// ([`TextOptions::match_outlines`]), and what each was found to be:
+    /// shared by every clone and every page handed out.
+    outlines: Arc<glyph_match::OutlineMatching>,
     /// Present only when this document was **synthesised** from a container
     /// rather than parsed from a PDF. See [`Document::archive`].
     archive: Option<Arc<ArchiveReport>>,
@@ -2829,6 +2830,7 @@ impl Document {
             inner: Arc::new(inner),
             fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
             metric_matching: options.metric_matching,
+            outlines: Arc::default(),
             archive: None,
             cache,
         })
@@ -2852,6 +2854,7 @@ impl Document {
             inner: Arc::new(inner),
             fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
             metric_matching: options.metric_matching,
+            outlines: Arc::default(),
             archive: Some(Arc::new(report)),
             cache,
         })
@@ -2963,6 +2966,7 @@ impl Document {
             inner: Arc::new(inner),
             fonts: fonts::Faces::of(options.fonts.clone(), options.metric_matching),
             metric_matching: options.metric_matching,
+            outlines: Arc::default(),
             archive: None,
             cache,
         })
@@ -3103,6 +3107,40 @@ impl Document {
     #[must_use]
     pub fn metric_matching(&self) -> bool {
         self.metric_matching
+    }
+
+    /// This document, a glyph whose code it states no text for looked up
+    /// among the glyphs of `faces`, where a text extraction reads glyphs by
+    /// their outlines ([`TextOptions::match_outlines`]): in the order given,
+    /// after the document's own fonts and before the faces the build carries,
+    /// and in place of any faces handed in before.
+    ///
+    /// A face says what its glyphs are by its `cmap`, or, a CFF or a Type 1
+    /// program without one, by their names. Its glyphs are read once, by the
+    /// first look-up among them, however many documents it is handed to.
+    /// Nothing is drawn with it: [`Document::with_fonts`] supplies the faces
+    /// a render draws.
+    ///
+    /// ```no_run
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let (bytes, face) = (std::fs::read("document.pdf")?, std::fs::read("face.ttf")?);
+    /// use tinker_pdf::{Document, FontMetrics, TextOptions};
+    /// let faces = vec![FontMetrics::from_bytes(face)?];
+    /// let document = Document::open(bytes)?.with_known_faces(faces);
+    /// let options = TextOptions {
+    ///     match_outlines: true,
+    ///     ..TextOptions::default()
+    /// };
+    /// for page in document.pages() {
+    ///     println!("{}", page.text_with(&options).plain_text());
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn with_known_faces(mut self, faces: Vec<FontMetrics>) -> Document {
+        self.outlines = Arc::new(self.outlines.among(faces));
+        self
     }
 
     /// This document, sharing its bytes, keeping what its renders compute
@@ -3265,6 +3303,7 @@ impl Document {
                 doc: self.inner.clone(),
                 inner,
                 fonts: self.fonts.clone(),
+                outlines: Arc::clone(&self.outlines),
                 cache: self.cache.clone(),
                 proofs: Arc::default(),
             })
@@ -3306,6 +3345,7 @@ impl Document {
             doc: Arc::clone(&self.inner),
             inner,
             fonts: self.fonts.clone(),
+            outlines: Arc::clone(&self.outlines),
             cache: self.cache.clone(),
             proofs: Arc::default(),
         })
@@ -4008,6 +4048,9 @@ pub struct Page {
     doc: Arc<CosDocument>,
     inner: cos_pages::Page,
     fonts: Option<Arc<fonts::Faces>>,
+    /// The document's: what the page's glyphs are looked up among by their
+    /// outlines, where a text extraction reads them so.
+    outlines: Arc<glyph_match::OutlineMatching>,
     /// The document's cache, where it has one: every render of the page
     /// keeps what it computes there.
     cache: Option<Arc<cache::DocumentCache>>,
@@ -4736,17 +4779,16 @@ impl Page {
         // Text extraction needs no glyph outlines — the widths come from the
         // font dictionary — so no provider is consulted here, and by default
         // no font program is parsed. The glyph-id fallback asks the embedded
-        // program which glyph a code selects, and a box option its ascent and
-        // its glyphs' outlines (`Device::glyph_queries`); those lookups report
-        // no unresolved glyph: they read what a glyph stands for and where its
-        // ink is, and draw nothing. One operation, so a form drawn three
-        // times, a Type 3 glyph shown fifty and a font the page and its forms
-        // both read are each decoded once.
+        // program which glyph a code selects, a box option its ascent and its
+        // glyphs' outlines, and matching what an outline is
+        // (`Device::glyph_queries`); those lookups report no unresolved
+        // glyph: they read what a glyph stands for and where its ink is, and
+        // draw nothing.
         let resources = resources::PageResources::new_in(
             &self.doc,
             &self.inner,
             None,
-            resources::Operation::new(work.cloned()).reporting_no_glyphs(),
+            self.text_operation(options, work),
         );
 
         let mut device = TextDevice::with_options(&options.extraction(self.crop_box()));
@@ -4761,6 +4803,24 @@ impl Page {
             device.warn(TextWarning::UnknownFont { name });
         }
         device.finish_held()
+    }
+
+    /// One reading of the page's text as `options` asks, counting into `work`
+    /// when it is counting: one operation, so a form drawn three times, a Type
+    /// 3 glyph shown fifty and a font the page and its forms both read are
+    /// each decoded once; and, where the options read glyphs by their
+    /// outlines, one reading's look-ups among the document's.
+    pub(crate) fn text_operation(
+        &self,
+        options: &TextOptions,
+        work: Option<&Arc<stats::Work>>,
+    ) -> resources::Operation {
+        let operation = resources::Operation::new(work.cloned()).reporting_no_glyphs();
+        if !options.match_outlines {
+            return operation;
+        }
+        let lookups = glyph_match::Lookups::of(&self.outlines, &self.doc);
+        operation.matching_outlines(Arc::new(lookups))
     }
 
     /// What a serialisation of [`Page::text`] needs to know about the page:

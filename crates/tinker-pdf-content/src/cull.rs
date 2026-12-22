@@ -1115,14 +1115,21 @@ mod tests {
             }
         }
 
-        // And what the device asks of its glyphs: nothing for a recorder, and
-        // a glyph index for a text device standing glyphs for theirs.
-        for unmapped in [crate::text::Unmapped::Drop, crate::text::Unmapped::Glyph] {
+        // And what the device asks of its glyphs: nothing for a recorder, a
+        // glyph index for a text device standing glyphs for theirs, and what
+        // each is by its outline for one that matches them.
+        for (unmapped, match_outlines) in [
+            (crate::text::Unmapped::Drop, false),
+            (crate::text::Unmapped::Glyph, false),
+            (crate::text::Unmapped::Drop, true),
+        ] {
             let mut text = crate::text::TextDevice::with_options(&crate::text::ExtractionOptions {
                 unmapped,
+                match_outlines,
                 ..crate::text::ExtractionOptions::default()
             });
             let asks = text.glyph_queries();
+            assert_eq!(asks.outline_matches, match_outlines);
             for (what, cull) in culls() {
                 let culled = Culled::new(&mut text, cull, Black::NONE);
                 assert_eq!(culled.glyph_queries(), asks, "{what} culled, {unmapped:?}");

@@ -12093,6 +12093,7 @@ mod tests {
                     font_id: 1,
                     font_name: None,
                     glyph_id: None,
+                    outline_match: None,
                     extent: None,
                     show: None,
                 },

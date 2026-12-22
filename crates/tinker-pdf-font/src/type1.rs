@@ -575,6 +575,13 @@ impl Type1<'_> {
             .and_then(|i| u16::try_from(i).ok())
     }
 
+    /// How many names choosing a glyph may read through: the glyphs', and
+    /// those the built-in `/Encoding` gives its codes.
+    #[must_use]
+    pub fn name_count(&self) -> usize {
+        self.glyphs.len() + self.encoding.len()
+    }
+
     /// The glyph a character code selects through the font's built-in
     /// `/Encoding`, when it has one: its `dup <code> /<name> put` entries, or
     /// the Adobe Standard Encoding where the program says `/Encoding
@@ -2646,6 +2653,7 @@ mod tests {
         let font = Type1::parse(&font_with_square()).expect("it parses");
         assert_eq!(font.glyph_for_code(b'A'), Some(0));
         assert_eq!(font.glyph_for_code(b'B'), None);
+        assert_eq!(font.name_count(), 2, "the glyph's, and the code's");
     }
 
     #[test]

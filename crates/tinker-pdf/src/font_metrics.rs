@@ -185,7 +185,6 @@ struct Measured {
     blocks: Vec<OnceLock<Vec<GlyphFacts>>>,
     /// The glyphs by their outlines, read at the first look-up among them
     /// ([`crate::glyph_match`]).
-    #[cfg_attr(not(test), allow(dead_code))]
     index: FaceIndex,
 }
 
@@ -456,7 +455,7 @@ impl KnownFace for FontMetrics {
     fn outlines(&self) -> Option<FaceOutlines<'_>> {
         match &self.inner.program {
             Program::Sfnt { bytes, face, .. } => {
-                FaceOutlines::of_sfnt(Sfnt::parse_face(bytes, *face)?)
+                FaceOutlines::of_sfnt(Sfnt::parse_face(bytes, *face)?).map(|(face, _)| face)
             }
             Program::Cff(bytes) => Some(FaceOutlines::Cff(Box::new(Cff::parse(bytes)?))),
             Program::Type1(program) => Some(FaceOutlines::Type1(program)),

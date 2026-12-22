@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 use tinker_pdf_color::{icc, ColorSpace, Colorant, Colorants, Function, Process};
 use tinker_pdf_content::{
     ColorantKind, ColorantTints, Device, DeviceDefaults, FontSource, Layer, MarkedProps, Matrix,
-    PathSegment, RenderingIntent, Rgb, Rgb16,
+    OutlineMatch, PathSegment, RenderingIntent, Rgb, Rgb16,
 };
 use tinker_pdf_cos::{
     decode_text_string, font as cos_font, limits, pages as cos_pages, Cached, CosDocument,
@@ -42,11 +42,14 @@ use crate::cache::{
     self, DocumentCache, Fill, FormKey, FrameKey, IccKey, ImageKey, KeptForm, ProfileKey, Written,
 };
 use crate::fonts::{self, Faces, FontProvider, FontRequest};
+use crate::glyph_match::{Answers, FaceOutlines, Lookups, OutlineMatching, Steps};
 use crate::matching::{self, GlyphMatch};
 use crate::optional::OptionalContent;
 use crate::stats::{self, Counter, Work};
 use crate::{LayerOptions, SoftProof, Usage};
 use tinker_pdf_shape::unicode::LetterCase;
+
+mod glyph_text;
 
 /// Extracted glyph outlines, keyed by font identity and character code.
 ///
@@ -1074,6 +1077,10 @@ pub(crate) struct ScopeFont {
     /// for it, read on its first glyph drawn metric-matched and kept
     /// ([`PageResources::font_match`]).
     matching: OnceLock<FontMatch>,
+    /// What each code of a font with no object of its own was read as by its
+    /// outline ([`FontSource::outline_match`]), kept for the one scope that
+    /// can ask again.
+    read_by_outline: Answers<u32>,
 }
 
 /// What metric matching takes every glyph of one substituted font through,
@@ -1417,6 +1424,12 @@ pub(crate) struct Operation {
     /// text says (`docs/design/extraction-options.md`). False for every
     /// other operation, a render reporting what it cannot draw.
     quiet_glyphs: bool,
+    /// What the glyphs whose codes the document states no text for are read
+    /// by, where a text extraction reads them by their outlines
+    /// (`crate::TextOptions::match_outlines`,
+    /// `docs/design/glyph-matching.md`): one reading of a page's look-ups,
+    /// shared by its every scope. `None` for every other operation.
+    lookups: Option<Arc<Lookups>>,
     /// The soft proof the render draws through (`crate::RenderOptions::proof`),
     /// which every colour the operation's scopes read is taken to the device
     /// of: `None` for a render with none and every operation that is not a
@@ -1460,6 +1473,7 @@ impl Operation {
             uncached: false,
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
+            lookups: None,
             proof: None,
             grey: false,
             halftones: false,
@@ -1536,6 +1550,15 @@ impl Operation {
         }
     }
 
+    /// This operation, reading a glyph whose code the document states no text
+    /// for by its outline, through `lookups`.
+    pub(crate) fn matching_outlines(self, lookups: Arc<Lookups>) -> Operation {
+        Operation {
+            lookups: Some(lookups),
+            ..self
+        }
+    }
+
     /// This operation, for a render at `magnification`, which its `/Zoom`
     /// recommendations read.
     pub(crate) fn at_magnification(self, magnification: f64) -> Operation {
@@ -1576,6 +1599,7 @@ impl Operation {
             uncached: false,
             parallelism: Parallelism::Serial,
             quiet_glyphs: false,
+            lookups: None,
             proof: None,
             grey: false,
             halftones: false,
@@ -5549,6 +5573,29 @@ impl FontSource for PageResources {
         self.selection(id, code).map(|selected| selected.glyph)
     }
 
+    /// What the glyph `code` selects in the font `font` names here is by its
+    /// outline, where the document states no text for the code
+    /// (`docs/design/glyph-matching.md`, "How a match reaches extraction"):
+    /// [`PageResources::read_by_outline`]'s answer, kept with the operation's
+    /// look-ups for a font that is an object, and with the font for one
+    /// written into this scope's `/Font`. `None` for an operation that reads
+    /// no outlines, for a code whose text the document states and for a Type
+    /// 3 font.
+    fn outline_match(&self, font: &[u8], code: u32) -> Option<(OutlineMatch, Arc<str>)> {
+        let lookups = self.op.lookups.as_deref()?;
+        let found = self.scope_font(font)?;
+        if found.type3 || found.font.stated_text(code).is_some() {
+            return None;
+        }
+        let look_up = |among: &OutlineMatching, steps: &Steps| {
+            self.read_by_outline(&found, code, among, steps)
+        };
+        match found.object {
+            Some(object) => lookups.of_object(object, code, look_up),
+            None => lookups.of_direct(&found.read_by_outline, code, look_up),
+        }
+    }
+
     /// The font's ascent and descent in an em's units
     /// (`docs/design/extraction-options.md`, options 6 and 7), the first of:
     /// an embedded sfnt program's `hhea` ascender and descender over its
@@ -8243,6 +8290,7 @@ impl PageResources {
             extent: OnceLock::new(),
             bold: OnceLock::new(),
             matching: OnceLock::new(),
+            read_by_outline: Answers::default(),
         })
     }
 
@@ -9170,50 +9218,17 @@ impl PageResources {
     /// is left whole. `None` where no glyph index exists to keep: no embedded
     /// program, or one no parser here reads.
     pub(crate) fn selection(&self, font_id: u64, code: u32) -> Option<Selection> {
-        let FontProgram {
-            bytes: program,
-            substituted,
-            reading,
-        } = self.program(font_id)?;
-        // A substituted face is not the document's, and nothing subsetting
-        // keeps is a glyph of it.
-        if substituted {
-            return None;
-        }
+        let program = self.program(font_id)?;
         let found = self.font_by_id(font_id)?;
-        let (name, font) = (&found.name, &found.font);
-
-        match &reading {
-            ProgramReading::Bare => {}
-            ProgramReading::Declined => return None,
-            ProgramReading::Type42(type42, route) => {
-                let sfnt = type42.sfnt()?;
-                return self.type42_selection(type42, &sfnt, *route, font, name, code);
-            }
-        }
-
-        if let Some(sfnt) = Sfnt::parse(&program) {
-            if sfnt.table(0x676C_7966).is_none() {
-                if let Some(cff) = sfnt.table(0x4346_4620).and_then(Cff::parse) {
-                    return Some(self.cff_selection(&cff, font, name, code));
-                }
-                // As [`PageResources::extract_outline`] reads one.
-                let cff2 = Cff2::parse(sfnt.table(TAG_CFF2)?).ok()?;
-                return self.cff2_selection(&sfnt, &cff2, font, name, code);
-            }
-            return self.sfnt_selection(&sfnt, font, name, code);
-        }
-        if let Some(cff) = Cff::parse(&program) {
-            return Some(self.cff_selection(&cff, font, name, code));
-        }
         // The program as read: no instance moves which glyph a code chooses,
         // and none is set where nothing is drawn.
-        if let Some(type1) = found.type1_read.get_or_init(|| Type1::parse(&program)) {
-            return Some(type1_selection(type1, font, code).unwrap_or_else(|| {
-                Selection::guessed(type1.glyph_for_name(b".notdef").unwrap_or(0))
-            }));
+        let own = self.own_program(&program, &found, false)?;
+        let selected = self.selected(&own, &found, code);
+        if let (None, FaceOutlines::Type1(type1)) = (selected, &own.outlines) {
+            let notdef = type1.glyph_for_name(b".notdef").unwrap_or(0);
+            return Some(Selection::guessed(notdef));
         }
-        None
+        selected
     }
 
     /// Which glyph of the face a Type 42 program wraps a code selects, by the

@@ -14,7 +14,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use crate::device::{Device, Glyph, GlyphQueries, MarkedProps, PathSegment};
+use crate::device::{Device, Glyph, GlyphQueries, MarkedProps, OutlineMatch, PathSegment};
 use crate::plain::{PlainText, PlainTextOptions};
 use crate::state::{GraphicsState, TextRenderMode};
 use crate::words::{reads_right_to_left, word_break, WordBreak};
@@ -546,6 +546,33 @@ pub enum TextWarning {
         /// composite font's CMap code.
         code: u32,
     },
+    /// The document states no text for a glyph's code, and the glyph was read
+    /// from its outline (`docs/design/glyph-matching.md`): as what the glyph
+    /// of a known face with the same outline stands for, or, a glyph that
+    /// draws nothing and moves the pen, as a space. Said once for each code
+    /// and the text it is read as, under [`ExtractionOptions::match_outlines`]
+    /// alone.
+    MatchedByOutline {
+        /// The code, as [`TextWarning::UnmappedCode`] gives one.
+        code: u32,
+        /// The text the glyph is read as.
+        text: String,
+    },
+    /// The document states no text for a glyph's code, and known glyphs that
+    /// stand for different text each draw its outline, so it was read as none
+    /// of them. Said once for each code, under
+    /// [`ExtractionOptions::match_outlines`] alone.
+    OutlineAmbiguous {
+        /// The code, as [`TextWarning::UnmappedCode`] gives one.
+        code: u32,
+    },
+    /// The document states no text for a glyph's code, and the search for a
+    /// known glyph with its outline met a bound before it had an answer. Said
+    /// once for each code, under [`ExtractionOptions::match_outlines`] alone.
+    OutlineSearchCapped {
+        /// The code, as [`TextWarning::UnmappedCode`] gives one.
+        code: u32,
+    },
 }
 
 impl TextPage {
@@ -801,6 +828,11 @@ impl CharBoxes {
 pub struct ExtractionOptions {
     /// What a glyph whose code maps to no text becomes.
     pub unmapped: Unmapped,
+    /// Whether a glyph whose code the document states no text for is read
+    /// from its outline, looked up among those of known faces
+    /// ([`Glyph::outline_match`], `docs/design/glyph-matching.md`). `false`
+    /// reads every code as its font's dictionary has it read.
+    pub match_outlines: bool,
     /// Which box a character is reported with.
     pub boxes: CharBoxes,
     /// Whether a character whose text is several letters — a ligature its
@@ -2389,9 +2421,11 @@ impl Device for TextDevice {
     }
 
     /// The glyph a code with no text selects, where a fallback stands for
-    /// it ([`Unmapped::Glyph`]), and each glyph's extent, where a box option
-    /// builds a box from it ([`CharBoxes`]), so the default reading parses no
-    /// font program; and always the operator that showed each glyph, which
+    /// it ([`Unmapped::Glyph`]), each glyph's extent, where a box option
+    /// builds a box from it ([`CharBoxes`]), and what its outline reads as,
+    /// where the options match outlines
+    /// ([`ExtractionOptions::match_outlines`]), so the default reading parses
+    /// no font program; and always the operator that showed each glyph, which
     /// the interpreter counts and reads nothing for.
     fn glyph_queries(&self) -> GlyphQueries {
         GlyphQueries {
@@ -2400,6 +2434,7 @@ impl Device for TextDevice {
             // Every character says which operator drew it
             // ([`TextChar::show`]), what a writer's unmerged spans read.
             shows: true,
+            outline_matches: self.options.match_outlines,
         }
     }
 
@@ -2439,6 +2474,17 @@ impl TextDevice {
         self.clips.show(state.text.render_mode);
         if self.artifacts > 0 && !self.keep_artifacts {
             return;
+        }
+        if let Some(found) = glyph.outline_match {
+            let code = glyph.code;
+            self.warn(match found {
+                OutlineMatch::Matched => TextWarning::MatchedByOutline {
+                    code,
+                    text: glyph.text.clone(),
+                },
+                OutlineMatch::Ambiguous => TextWarning::OutlineAmbiguous { code },
+                OutlineMatch::Capped => TextWarning::OutlineSearchCapped { code },
+            });
         }
         // 9.10.2: a code no `/ToUnicode` entry and no encoding names stands
         // for no text this build can read. It is said, once a code, before
@@ -2867,6 +2913,7 @@ mod tests {
             font_id: 1,
             font_name: None,
             glyph_id: None,
+            outline_match: None,
             extent: None,
             show: None,
         }
@@ -4041,7 +4088,7 @@ mod tests {
             .iter()
             .filter_map(|w| match w {
                 TextWarning::UnmappedCode { code } => Some(*code),
-                TextWarning::UnknownFont { .. } => None,
+                _ => None,
             })
             .collect();
         assert_eq!(codes, (0..64).collect::<Vec<u32>>());
@@ -4050,7 +4097,7 @@ mod tests {
             .iter()
             .filter_map(|w| match w {
                 TextWarning::UnknownFont { name } => Some(name.as_str()),
-                TextWarning::UnmappedCode { .. } => None,
+                _ => None,
             })
             .collect();
         assert_eq!(fonts, vec!["F1", "F2", "F3"]);
@@ -4269,6 +4316,158 @@ mod tests {
         assert_eq!(read(Unmapped::Drop), "Hi\n");
         assert_eq!(read(Unmapped::Glyph), "H\u{FFFD}i\n");
         assert_eq!(read(Unmapped::Code), "H\u{F007A}i\n");
+    }
+
+    /// A source that knows glyphs by their outlines: `0x01` and `a` are drawn
+    /// as `x` and `é` are, `0x02` and `b` as two known glyphs are, the search
+    /// for `c` meets its bound, and no known face draws another. Each code
+    /// but `0x01` to `0x03` stands for itself all the same, as a reading of
+    /// last resort. `/T3` is a Type 3 font.
+    #[derive(Default)]
+    struct Drawn {
+        outlines_asked: std::cell::RefCell<Vec<u32>>,
+        glyphs_asked: std::cell::RefCell<Vec<u32>>,
+    }
+
+    impl crate::interpret::FontSource for Drawn {
+        fn decode(&self, _font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
+            let text = |b: u8| (b > 3).then(|| char::from(b).to_string());
+            bytes
+                .iter()
+                .map(|&b| (u32::from(b), text(b).unwrap_or_default(), 500.0))
+                .collect()
+        }
+        fn vertical_metrics(&self, _font: &[u8], _code: u32) -> (f64, f64, f64) {
+            (0.0, 880.0, -1000.0)
+        }
+        fn glyph_id(&self, _font: &[u8], code: u32) -> Option<u16> {
+            self.glyphs_asked.borrow_mut().push(code);
+            u16::try_from(code).ok()
+        }
+        fn outline_match(&self, _font: &[u8], code: u32) -> Option<(OutlineMatch, Arc<str>)> {
+            self.outlines_asked.borrow_mut().push(code);
+            let (found, text) = match code {
+                0x01 => (OutlineMatch::Matched, "x"),
+                0x61 => (OutlineMatch::Matched, "\u{e9}"),
+                0x02 | 0x62 => (OutlineMatch::Ambiguous, ""),
+                0x63 => (OutlineMatch::Capped, ""),
+                _ => return None,
+            };
+            Some((found, Arc::from(text)))
+        }
+        fn type3_glyph(&self, font: &[u8], _code: u32) -> Option<crate::interpret::Type3Glyph> {
+            (font == b"T3").then(|| crate::interpret::Type3Glyph {
+                content: b"0 0 500 700 re f".to_vec(),
+                matrix: Matrix {
+                    a: 0.001,
+                    d: 0.001,
+                    ..Matrix::IDENTITY
+                },
+                stream: 0,
+                font: 0,
+            })
+        }
+    }
+
+    /// **A glyph is read from its outline where the options ask for it, and
+    /// only there** (`docs/design/glyph-matching.md`, "How a match reaches
+    /// extraction"): the source is then asked of every glyph shown, a Type 3
+    /// font's apart, which has none; a matched one stands for the text the
+    /// source hands back, whatever its code read as, and is said to; one that
+    /// two known glyphs draw, one the search gave up on and one no face draws
+    /// each keep what their codes read as, the first two said so; and a glyph
+    /// with no text still is reported unmapped, and falls back as the options
+    /// have it, its glyph asked for only then.
+    #[test]
+    fn a_glyph_is_read_from_its_outline_where_the_options_ask() {
+        let content = b"/Artifact BMC BT /F 10 Tf 10 10 Td (a) Tj ET EMC \
+            BT /F 10 Tf 100 700 Td (\\001abc\\002d\\003\\001) Tj /T3 10 Tf (a) Tj ET";
+        let read = |match_outlines: bool| {
+            let source = Drawn::default();
+            let mut device = TextDevice::with_options(&ExtractionOptions {
+                match_outlines,
+                unmapped: Unmapped::Glyph,
+                ..ExtractionOptions::default()
+            });
+            crate::interpret::interpret(content, Matrix::IDENTITY, &mut device, &source);
+            let page = device.finish();
+            (page.plain_text(), page.warnings, source)
+        };
+
+        let (text, warnings, source) = read(false);
+        assert_eq!(text, "\u{100001}abc\u{100002}d\u{100003}\u{100001}a\n");
+        let unmapped = |code| TextWarning::UnmappedCode { code };
+        assert_eq!(warnings, [unmapped(1), unmapped(2), unmapped(3)]);
+        assert_eq!(*source.outlines_asked.borrow(), [0u32; 0], "asked nothing");
+        assert_eq!(*source.glyphs_asked.borrow(), [1, 2, 3, 1]);
+
+        let (text, warnings, source) = read(true);
+        assert_eq!(text, "x\u{e9}bc\u{100002}d\u{100003}xa\n");
+        let matched = |code, text: &str| TextWarning::MatchedByOutline {
+            code,
+            text: text.to_string(),
+        };
+        assert_eq!(
+            warnings,
+            [
+                matched(0x01, "x"),
+                matched(0x61, "\u{e9}"),
+                TextWarning::OutlineAmbiguous { code: 0x62 },
+                TextWarning::OutlineSearchCapped { code: 0x63 },
+                TextWarning::OutlineAmbiguous { code: 0x02 },
+                unmapped(2),
+                unmapped(3),
+            ]
+        );
+        assert_eq!(
+            *source.outlines_asked.borrow(),
+            [0x61, 0x01, 0x61, 0x62, 0x63, 0x02, 0x64, 0x03, 0x01],
+            "each glyph shown, a dropped artifact's too, and no Type 3 glyph"
+        );
+        assert_eq!(*source.glyphs_asked.borrow(), [2, 3]);
+    }
+
+    /// **A match is said once for each code and the text it was read as**,
+    /// however often a page shows the glyph; two fonts whose glyphs of one
+    /// code are two characters are said apart; and a page keeps sixty-four
+    /// matches, as many ambiguities and as many searches given up.
+    #[test]
+    fn a_match_is_said_once_for_a_code_and_its_text() {
+        let state = GraphicsState::new(Matrix::IDENTITY);
+        let found = |code: u32, text: &str, found: OutlineMatch, x: f64| Glyph {
+            code,
+            outline_match: Some(found),
+            ..glyph(text, x, 700.0, 10.0)
+        };
+        let mut d = TextDevice::new();
+        for (code, text) in [(7, "a"), (7, "a"), (7, "b"), (8, "a"), (7, "a")] {
+            d.show_glyph(&found(code, text, OutlineMatch::Matched, 0.0), &state);
+        }
+        let matched = |code, text: &str| TextWarning::MatchedByOutline {
+            code,
+            text: text.to_string(),
+        };
+        assert_eq!(
+            d.finish().warnings,
+            [matched(7, "a"), matched(7, "b"), matched(8, "a")]
+        );
+
+        let mut d = TextDevice::new();
+        for code in 0..100 {
+            for how in [
+                OutlineMatch::Matched,
+                OutlineMatch::Ambiguous,
+                OutlineMatch::Capped,
+            ] {
+                d.show_glyph(&found(code, "a", how, f64::from(code)), &state);
+            }
+        }
+        let kept = d.finish().warnings;
+        assert_eq!(kept.len(), 3 * MAX_WARNINGS_OF_A_KIND);
+        assert_eq!(
+            kept.last(),
+            Some(&TextWarning::OutlineSearchCapped { code: 63 })
+        );
     }
 
     /// A device reporting characters in `boxes`.

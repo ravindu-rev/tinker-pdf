@@ -160,6 +160,13 @@ pub struct Glyph {
     /// because answering reads the font program, which nothing else the text
     /// device does needs.
     pub glyph_id: Option<u16>,
+    /// What looking the glyph's outline up among those of known faces came
+    /// to, where the device asked ([`GlyphQueries::outline_matches`]) and the
+    /// document states no text for [`Glyph::code`]
+    /// ([`crate::FontSource::outline_match`]): under
+    /// [`OutlineMatch::Matched`], [`Glyph::text`] is what the known glyph
+    /// stands for. `None` everywhere else, and where no known face draws it.
+    pub outline_match: Option<OutlineMatch>,
     /// The font's ascent and descent and the glyph's outline bounds, where
     /// the device asked for them ([`GlyphQueries::extents`]); `None`
     /// everywhere else, and for a Type 3 glyph, whose shape is a procedure.
@@ -204,6 +211,22 @@ pub struct GlyphExtent {
     pub ink: Option<(f64, f64, f64, f64)>,
 }
 
+/// What looking a glyph's outline up among those of known faces came to
+/// (`docs/design/glyph-matching.md`), for a glyph whose code the document
+/// states no text for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum OutlineMatch {
+    /// A known face draws the glyph, and it is read as what that face's glyph
+    /// stands for; or it draws nothing and moves the pen, and is read as a
+    /// space.
+    Matched,
+    /// Known glyphs that stand for different text each draw it, so it is read
+    /// as none of them.
+    Ambiguous,
+    /// The search met a bound before it had an answer.
+    Capped,
+}
+
 /// What a device asks the interpreter to find out about each glyph beyond
 /// what every device is told: [`Device::glyph_queries`]'s answer, asked once
 /// as an interpretation starts. The default asks nothing, and is what every
@@ -218,6 +241,9 @@ pub struct GlyphQueries {
     pub extents: bool,
     /// Which text-showing operator showed each glyph ([`Glyph::show`]).
     pub shows: bool,
+    /// The text of each glyph whose code the document states none for, read
+    /// from its outline ([`Glyph::outline_match`]).
+    pub outline_matches: bool,
 }
 
 /// What a content stream asks to be drawn.

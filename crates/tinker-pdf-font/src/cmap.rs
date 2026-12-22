@@ -389,6 +389,28 @@ impl CMap {
         Some(&self.ranges[index].2)
     }
 
+    /// The most steps looking one code up takes, its text
+    /// ([`CMap::to_unicode_counted`]) and its CID ([`CMap::cid_counted`])
+    /// together, whatever the code: a bisection's reads of ranges in order,
+    /// and every one of ranges that are not, which nothing bounds but the
+    /// stream that wrote them. What a caller about to ask every code a CMap
+    /// maps counts first.
+    #[must_use]
+    pub fn lookup_steps(&self) -> u64 {
+        let reads = |ranges: usize, ordered: bool| {
+            if ordered {
+                u64::from(usize::BITS - ranges.leading_zeros())
+            } else {
+                ranges as u64
+            }
+        };
+        let compiled = self.cid_sorted.iter().map(|block| reads(block.len(), true));
+        // The single asked for before the ranges, in each.
+        2 + reads(self.ranges.len(), self.ranges_ordered)
+            + reads(self.cid_ranges.len(), self.cid_ranges_ordered)
+            + compiled.sum::<u64>()
+    }
+
     /// The text a code maps to, with a range's offset applied.
     ///
     /// `bfrange` with a destination string means consecutive codes take
@@ -1632,6 +1654,41 @@ mod tests {
         // A one-byte code, then a two-byte one.
         let codes = cmap.decode_codes(&[0x41, 0x81, 0x50]);
         assert_eq!(codes, vec![(0x41, 1), (0x8150, 2)]);
+    }
+
+    /// **Looking a code up takes no more than a CMap says it may**, in one
+    /// whose ranges are in order, by bisection, and in one whose ranges are
+    /// not, where a code no range holds reads every one.
+    #[test]
+    fn a_look_up_takes_no_more_steps_than_it_says_it_may() {
+        let ranges = |section: &str, codes: &[u32]| {
+            let each = codes.iter().map(|code| match section {
+                "bfrange" => format!("<{code:04X}> <{code:04X}> <0041>\n"),
+                _ => format!("<{code:04X}> <{code:04X}> 7\n"),
+            });
+            let each: String = each.collect();
+            format!("{} begin{section}\n{each}end{section}\n", codes.len())
+        };
+        let ascending: Vec<u32> = (0..100).map(|i| 2 * i).collect();
+        let descending: Vec<u32> = ascending.iter().rev().copied().collect();
+        let mut most = Vec::new();
+        for codes in [&ascending, &descending] {
+            let source = ranges("bfrange", codes) + &ranges("cidrange", codes);
+            let cmap = parse(source.as_bytes());
+            let taken = |code: u32| cmap.to_unicode_counted(code).1 + cmap.cid_counted(code).1;
+            let worst = (0..=200).map(taken).max().expect("codes");
+            assert!(worst <= cmap.lookup_steps(), "{worst}");
+            most.push((worst, cmap.lookup_steps()));
+        }
+        assert_eq!(most[0], (2 + 7 + 7, 2 + 7 + 7), "a hundred ranges halved");
+        assert_eq!(most[1], (2 + 100 + 100, 2 + 100 + 100), "each of them");
+
+        assert_eq!(parse(b"").lookup_steps(), 2);
+        let compiled = CMap::predefined(b"UniJIS-UCS2-H").expect("the registry names it");
+        for code in (0..=0xFFFF).step_by(97) {
+            assert!(compiled.cid_counted(code).1 <= compiled.lookup_steps());
+        }
+        assert!(compiled.lookup_steps() < 64, "its tables are bisected");
     }
 
     #[test]

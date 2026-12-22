@@ -81,7 +81,7 @@ pub(crate) const MAX_RESOURCE_DEPTH: u32 = 16;
 /// A bound rather than a budget: ruling 1 says a hostile file must not be
 /// able to make this allocate without limit, and a document with more than
 /// this many distinct faces is not one a caller is listing by hand.
-const MAX_FONTS: usize = 4096;
+pub(crate) const MAX_FONTS: usize = 4096;
 
 /// Where an embedded font program is, and which `/FontFile*` key named it
 /// (9.9, Table 126).

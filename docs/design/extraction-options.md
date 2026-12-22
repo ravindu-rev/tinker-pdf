@@ -38,7 +38,9 @@ its test holds.
   table holds it to the byte.
 - **A character a page does not state.** The fallback writes the code or the
   glyph index into the private-use planes and never guesses a letter; reading
-  a glyph's outline for its character is row FT-35's, and recognition OC's.
+  a glyph's outline for its character is an option of its own,
+  `TextOptions::match_outlines` ([glyph-matching](glyph-matching.md)), and
+  recognition OC's.
 - **The plain-text and search options.** `PlainTextOptions` and
   `SearchOptions` exist and are unchanged; they read the characters these
   options make.
