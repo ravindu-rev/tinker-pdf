@@ -425,13 +425,12 @@ API and by layout, each held to the strict validator (K-03).
 
 **JBIG2 symbol and text-region encoding** (lossless)
 
-**Exit criterion.** every output decodes to the input exactly through the in-tree decoder; and T.88 Annex H.1's symbol dictionary and text-region segments reproduced byte for byte by re-encoding, under the same parameters, the symbols and placements they decode to — whose composite page H.1 publishes, though it publishes no symbol bitmap of its own (the design doc's milestone 3 says so)
+**Exit criterion.** every output decodes to the input exactly through the in-tree decoder; and T.88 Annex H.1's symbol dictionary and text-region segments reproduced byte for byte by re-encoding, under the same parameters, the symbols and placements they decode to, which H.1 prints
 
-**Doc:** [design/jbig2-symbol-text.md](../design/jbig2-symbol-text.md) (amend) · **Depends on:** —
+**Doc:** [design/jbig2-symbol-text.md](../design/jbig2-symbol-text.md) · **Depends on:** —
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-27.1 | design | Amend `docs/design/jbig2-symbol-text.md` with the encoder: symbols as exact connected components, a lossless dictionary by height class with SDREFAGG 0 in arithmetic coding, text-region placement per 6.4.5, a generic region for what no symbol covers, and H.1's segments re-encoded from their decoded symbols as the byte-for-byte check. | `docs/design/jbig2-symbol-text.md` | The amended doc names ED-27.2 to ED-27.7's exit tests and the parameters H.1's segments are re-encoded under. | — |
 | ED-27.2 | build | Symbols from a bilevel image: its connected components extracted with their positions, identical components merged into one symbol. | `crates/tinker-pdf-filters/src/jbig2/encode_symbols.rs` (new), `crates/tinker-pdf-filters/src/jbig2.rs` | `encode_symbols` unit tests: generated bitmaps yield the components the test finds, and the symbols placed at their positions rebuild the bitmap exactly. | ED-27.1 |
 | ED-27.3 | build | The symbol dictionary segment encoded with arithmetic coding, by height class. | `crates/tinker-pdf-filters/src/jbig2/encode_symbols.rs` (new), `crates/tinker-pdf-filters/tests/jbig2_annex_h.rs` (new) | `jbig2_annex_h.rs` (new) `h1s_symbol_dictionary_re_encodes_byte_for_byte`: H.1's decoded symbols under its parameters encode to H.1's segment; generated dictionaries decode through the in-tree decoder to their symbols exactly. | ED-27.2 |
 | ED-27.4 | build | The text region segment encoded: symbol instances in strips with their S and T offsets and IDs, by 6.4.5's placement read backwards. | `crates/tinker-pdf-filters/src/jbig2/encode_symbols.rs` (new), `crates/tinker-pdf-filters/tests/jbig2_annex_h.rs` (new) | `h1s_text_region_re_encodes_byte_for_byte`: H.1's decoded placements encode to H.1's segment; generated regions decode to their placements exactly. | ED-27.3 |

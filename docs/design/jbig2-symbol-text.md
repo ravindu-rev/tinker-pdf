@@ -1,12 +1,13 @@
 # JBIG2 symbol dictionary and text region
 
-The symbol-dictionary-plus-text-region lineage of ITU-T T.88 — what `jbig2enc`
-and OCR pipelines emit, and therefore most JBIG2 in circulation — decodes
-through the same `crates/tinker-pdf-filters/src/jbig2.rs` module that owns the
+The symbol-dictionary-plus-text-region lineage of ITU-T T.88 — what OCR
+pipelines emit, and therefore most JBIG2 in circulation — decodes through the
+same `crates/tinker-pdf-filters/src/jbig2.rs` module that owns the
 generic-region lineage, with clause 6.3's refinement beside it. What refuses,
 refuses for a named reason (`Jbig2Refusal`), keeping the
 placeholder-plus-warning contract of rulings 2 and 10 in
-[../rulings.md](../rulings.md).
+[../rulings.md](../rulings.md). The lineage is also written, losslessly
+("The symbol encoder", below).
 
 ## Scope
 
@@ -43,6 +44,9 @@ placeholder-plus-warning contract of rulings 2 and 10 in
   Amendment 3 (05/2011) and the extended template of Amendment 2 (06/2003).
   Amendment 1 (06/2003) adds advice to encoders and nothing to read. See "The
   rest of T.88" below.
+- **Lossless encoding** ([ROADMAP](../ROADMAP.md) row ED-27): a page's repeated
+  shapes as an arithmetic-coded dictionary, a text region that places them and
+  a generic region for the rest. See "The symbol encoder" below.
 - **Bounds** in the `crates/tinker-pdf/tests/bounds_ledger.rs` style: symbol
   count, total dictionary pixel budget, text-instance count, and one symbol's
   extent against its page, each a named constant checked before allocation (the
@@ -62,13 +66,10 @@ placeholder-plus-warning contract of rulings 2 and 10 in
 - **Writing what the amendments add, or a random-access file.** The encoder's
   regions are bilevel and at the four templates of T.88 itself, its streams are
   D.3's embedded ones, and `jbig2_file` frames those as D.1's sequential file.
-- **Encoding a symbol dictionary, text region or refinement.** Only the generic
-  region is written (see "The generic-region encoder" below). An encoder for
-  this lineage could only be held to a round trip against this file's own
-  decoder, and Annex H.1 publishes no symbol bitmaps to adjudicate it with.
-  Lossless symbol and text-region encoding is [ROADMAP](../ROADMAP.md) row
-  ED-27, and lossy symbol coding for scans OC-12; the adjudication question is
-  ED-27's design to answer.
+- **Encoding with loss, refinement or Huffman codes.** A symbol the encoder
+  writes is exact pixels of the page, coded arithmetically and never refined.
+  Symbols that stand for shapes near them, and the refinements that bring them
+  back, are [ROADMAP](../ROADMAP.md) row OC-12's.
 - **No new crate.** `jbig2_decode` is bytes-in/values-out per ruling 8, and the
   fuzz target's contract — success returns exactly the page the caller sized,
   failure is exactly `FilterError::Unsupported(Capability::Jbig2)` — holds for
@@ -154,8 +155,11 @@ corpus censuses.
 
 **Annex H.1.** The `ANNEX_H` constant in `jbig2.rs`'s tests is the whole T.88
 Annex H.1 datastream, byte for byte, and its generic-region picture is
-transcribed beside it. Its symbol bitmaps are not published, and cannot be
-invented. What it does pin:
+transcribed beside it. Its symbols are printed too: segment 0's "p" in Figure
+H.2, and the "c" and "a" of segments 2 and 9 in Figure H.4, which segment 2
+also carries uncompressed, twelve bytes for the two side by side. So are its
+text regions' placements, as the list segment 3 decodes to and segment 10
+decodes to again. What it pins:
 
 - **The dictionary, both ways.** Segment 2 carries two symbols with
   `SDHUFF = 1`, through height classes, a collective bitmap and Tables B.1,
@@ -521,6 +525,118 @@ is what a coder produced. A second published datastream would not fix that.
 `template_context_bits_match_the_figures` is the test that holds the
 numbering to the figures.
 
+### The symbol encoder
+
+`jbig2/encode_symbols.rs` writes a bilevel page as a dictionary of the shapes it
+repeats, a text region that places them and a generic region for the rest. It is
+lossless by construction: a symbol is pixels of the page and nothing else, and
+what no symbol covers is coded as it stands. SDHUFF, SDREFAGG, SBHUFF and
+SBREFINE are all 0.
+
+**Symbols (ED-27.2).** A symbol is the shape of an 8-connected component of the
+page's black pixels.
+
+- The components are found from each row's runs, by joining the runs that
+  touch: under 8-connection a run touches one in the row above that it overlaps
+  or meets at a corner. What is held is the page's runs, never a label a pixel.
+- A component is its box and its runs measured from the box's corner. Two of
+  one size with the same runs are one symbol: every pixel decides, not a hash
+  of them.
+- A component's box may hold other ink, as a frame's does, so a symbol is its
+  component's own pixels alone. Components share no pixel, so drawing each by OR
+  where it was found is the page again.
+- Symbols are numbered by height, then width, which is the order 6.5.5's
+  height classes want, and then by their runs, so the numbering is the same on
+  every target.
+
+**The dictionary (ED-27.3).** `jbig2_symbol_dictionary_segment` gives 7.4.2's
+segment data for a list of bitmaps, at the SDTEMPLATE and the AT pixels asked
+for. The symbols are numbered as the list has them, a run of one height being a
+height class; all are new and all are exported, so 6.5.10's runs are 0 and
+their count. One coder and one set of generic contexts run through the whole
+dictionary (6.5.8.1), beside those of IADH, IADW and IAEX.
+
+**The text region (ED-27.4).** `jbig2_text_region_segment` gives 7.4.3's segment
+data for a list of instances, each a symbol's number and where its upper left
+corner goes, and the sizes of the symbols the region's dictionaries export.
+6.4.5 is read backwards:
+
+- REFCORNER is BOTTOMLEFT, so the letters that stand on one line share a T.
+- An instance is in the strip its T falls in, `T div SBSTRIPS`, and a strip's
+  instances are coded by S.
+- A strip codes its distance from the last one, in strips, and the distance
+  between their first S's. An instance after the first codes the gap from where
+  the last one left CURS, less SBDSOFFSET; each codes its T in the strip, where
+  a strip is more than one row, and its symbol's number in `⌈log2 SBNUMSYMS⌉`
+  bits. OOB ends every strip, the last too.
+- SBSTRIPS, SBDSOFFSET and how many strips above the region T starts are the
+  caller's, because 6.4.5 leaves them to the encoder and H.1 chose its own.
+
+**A page (ED-27.5).** `jbig2_page` gives the two streams ISO 32000-1 7.4.7 has:
+the globals, which hold the dictionary as a segment of page 0, and the image's
+own, which holds the page information segment, the text region and the generic
+region of the residue, and nothing to end the page or the file. What becomes a
+symbol is decided by what it saves:
+
+1. The page is coded whole as one generic region at template 0, and every
+   context's 0s and 1s are counted on the way. This is also what is written
+   when symbols do not pay, with no globals.
+2. The candidates are the shapes the page has twice or more. The counts say
+   what each decision costs in its context, so they say what a shape costs the
+   page at each place it stands — its box, and the pixels around it whose
+   contexts it reaches, less what white paper costs there — and what it costs
+   the dictionary once. A candidate becomes a symbol where the first, at every
+   place, is more than the second and its instances. Costs are whole 256ths of
+   a bit, from an integer logarithm (ruling 4).
+3. The dictionary is coded at each of the four templates and the text region
+   with strips of 1, 2, 4 and 8 rows, SBDSOFFSET being the commonest gap that
+   fits its five bits; the shortest of each stands, and the first of equals.
+4. The residue is the page less the pixels of every instance, coded as a region
+   the size of its ink's box, or not at all where nothing is left.
+5. The page of symbols stands where it is shorter than the single region, both
+   its streams and every segment header counted, by more than the caller says a
+   second stream costs the file it goes into: in a PDF, an object.
+
+**What a page may cost its reader.** The decoder refuses a page that costs more
+than `MAX_JBIG2_WORK_MULTIPLE` times its pixels, and one it refuses is lost. So
+the encoder counts in the decoder's units — a symbol's pixels and the copies
+made of it, a placement's box, the two regions — and holds a page to half of
+that, and its symbols, their pixels and its instances to the caps under
+"Bounds". Diagonal hatching is the case that needs it: its lines can be one
+shape with a box near the page's size, placed as often as there are lines.
+Candidates are taken by the runs they save for the work they ask, and one the
+budget has no room for is left in the residue. A page of more runs than a text
+region may hold instances is a dither and not print, and is coded as one region
+without looking for symbols, which bounds what the search holds.
+
+**What adjudicates it.** Every output is decoded by this crate's decoder and
+compared with its input. That says nothing is lost and not that the coding is
+T.88's, which H.1 says: its arithmetic dictionaries and its arithmetic text
+region without refinement, encoded again from what they decode to, are its
+bytes.
+
+| Segment | What it decodes to | The parameters it is encoded again under |
+| --- | --- | --- |
+| 9, symbol dictionary | "c" and "a", 6 by 6 each | SDTEMPLATE 2, A1 at (2, −1) |
+| 16, symbol dictionary | "a" | SDTEMPLATE 2, A1 at (2, −1) |
+| 10, text region | "c" at (0, 5), "a" at (8, 5), "p" at (16, 7), "a" at (23, 5) and "c" at (31, 5), by their lower left corners, of the three symbols "p", "c", "a" of segments 0 and 9 | 37 by 8 at (4, 1), OR; SBSTRIPS 4, SBDSOFFSET 3, the coordinate starting one strip above the region |
+
+H.1's other segments of the lineage are Huffman-coded (0, 2 and 3) or refine
+(17 and 18), which this encoder does not. The bytes pin Annex A's integers at
+the values they take and its OOB, A.3's tree, the order of the fields and which
+contexts are shared. Table A.1's longer ranges, a second height class and a
+second strip are held by the decoder alone.
+
+**In the writer (ED-27.6).** `BilevelCodec::Jbig2Symbols`, `--bilevel
+jbig2-symbols` on the command line, recodes a bilevel image through
+`jbig2_page`. The globals become a stream of their own that the image's
+`/DecodeParms` names under `/JBIG2Globals`, and count with the image, their
+object included, where the pass asks whether the new coding is smaller. An image
+that came out as one region has none and is reported as
+`ImageCoding::Jbig2Generic`. One dictionary serves one image: a dictionary
+shared by a document's pages is made of the same parts, and is OC-12's to
+design.
+
 ## Milestones
 
 1. **Corpus census of the JBIG2 files.** `crates/tinker-pdf/tests/jbig2_census.rs`
@@ -534,9 +650,7 @@ numbering to the figures.
 3. **Symbol dictionary, arithmetic.** Symbols round-trip pixel-for-pixel
    against an `MqEncoder`-built dictionary over three height classes and all
    four templates; 6.5.10's export runs select across imported and new
-   symbols. Annex H.1 publishes no symbol pictures, so the pixel-for-pixel
-   claim is against a fixture this repository builds rather than against the
-   standard.
+   symbols.
 4. **Text region, arithmetic.**
    `a_text_region_places_its_symbols_where_6_4_5_computes` places symbols
    across two strips at the coordinates 6.4.5 computes;
@@ -558,6 +672,17 @@ numbering to the figures.
 8. **Corpus closure and docs.** Every JBIG2-bearing corpus file renders without
    a placeholder warning; a JBIG2 fingerprint in `determinism.rs`; the
    symbol/text refusal rows leave [../features/filters.md](../features/filters.md).
+
+The encoder lands a step at a time:
+
+| Step | What lands | Exit test |
+| --- | --- | --- |
+| ED-27.2 | Components and the symbols they make | `encode_symbols.rs`: `the_components_are_the_ones_a_flood_fill_finds`, `the_symbols_where_they_were_found_are_the_bitmap` |
+| ED-27.3 | `jbig2_symbol_dictionary_segment` | `crates/tinker-pdf-filters/tests/jbig2_annex_h.rs`: `h1s_symbol_dictionary_re_encodes_byte_for_byte`; `encode_symbols.rs`: `a_generated_dictionary_decodes_to_its_symbols` |
+| ED-27.4 | `jbig2_text_region_segment` | `jbig2_annex_h.rs`: `h1s_text_region_re_encodes_byte_for_byte`; `encode_symbols.rs`: `a_generated_text_region_decodes_to_its_placements` |
+| ED-27.5 | `jbig2_page` | `encode_symbols.rs`: `a_scan_of_repeated_glyphs_decodes_to_itself`, `a_page_symbols_do_not_shorten_is_one_region`, `a_hatched_page_is_inside_the_decoders_budget` |
+| ED-27.6 | `BilevelCodec::Jbig2Symbols` | `crates/tinker-pdf/tests/image_recode.rs`: `bilevel_images_symbol_code` |
+| ED-27.7 | The fuzz target `jbig2_encode`, which holds a decode of every output to its input; a speed operation in the encode group; a fingerprint | `cargo xtask fuzz`; `crates/tinker-pdf/tests/determinism.rs`: `jbig2_encoding_is_stable_across_targets` |
 
 The rest of T.88 lands a step at a time, each held by unit tests in `jbig2.rs`:
 
