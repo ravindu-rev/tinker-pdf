@@ -2477,6 +2477,30 @@ page whose tree states a table the stated one is the answer, and
 `Page::tables(TableSource)` says which it gave. `tpdf text --tables` prints
 them, a line for each cell.
 
+**A table is written out as CSV or Markdown.** `InferredTable::serialize` and
+`StatedTable::serialize` take a `TableFormat`: `Csv`, RFC 4180's records, each
+ended by a carriage return and a line feed, and `Markdown`, a pipe table whose
+first row is its header row, which such a table must have. Neither has a span,
+so a cell's text is in the first slot it covers and its other slots are empty,
+and every row has the table's columns. The text is the cell's
+`plain_text()`: its lines, where `line_starts` says a further line of the page
+begins, parted by a line feed — quoted in CSV, `<br>` in Markdown — or by a
+space where two of them share a baseline, a gap having parted them; `text`
+stays the characters end to end. A field is quoted where a reader would cut or
+trim it bare, an empty one alone in its record among them, so no record is an
+empty line; Markdown's own characters are escaped with a backslash, and white
+space at a line's ends is left out, as a pipe table reads it. A cell of a stated
+table the file's arithmetic leaves no column is a further field of its row
+(`table_export.rs`'s `csv_and_markdown_read_back_to_the_grid`, which re-reads
+each format with a parser of its own, `a_cells_text_is_its_lines` and
+`a_cell_with_no_column_left_is_a_further_field`). What a stated table's spans
+claim is the file's, and a row of tall cells is a square of slots: past
+`MAX_TABLE_SLOTS`, 2^20, and 64 slots to a cell, the table says
+`TableWarning::SparseGrid` and each row is written as its own cells alone
+(`a_table_of_more_slots_than_the_cap_is_written_in_its_cells`). A field that
+opens with `=` is written as the page draws it, which a spreadsheet opening the
+file reads as a formula: import a stranger's table as text.
+
 ### The structured-text model
 
 `Page::text_model(&ModelOptions)` builds a page's model

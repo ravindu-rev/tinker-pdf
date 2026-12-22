@@ -320,8 +320,8 @@ says where.
 
 ### Exports
 
-*FT-32.2 (CSV and Markdown), FT-32.3 (JSON and HTML) and FT-32.4 (a document's
-tables).* `TableFormat` is `Csv`, `Markdown`, `Json` or `Html`.
+*FT-32.3 (JSON and HTML) and FT-32.4 (a document's tables) are to come.*
+`TableFormat` is `Csv`, `Markdown`, `Json` or `Html`.
 `InferredTable::serialize` and `StatedTable::serialize` write one table alone,
 and a `TableWriter` the pages `Document::tables` gives, each table under a
 heading.

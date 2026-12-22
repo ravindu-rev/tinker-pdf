@@ -72,6 +72,11 @@
 //! clamp named. Placement asks of a column only where it is next free, which a
 //! segment tree over the columns answers in a logarithm, so a table whose
 //! every cell spans every row is a sort and not a square.
+//!
+//! # Tables written out
+//!
+//! [`InferredTable::serialize`] and [`StatedTable::serialize`] write a table
+//! in a [`TableFormat`] (`export.rs`).
 
 use std::collections::BTreeMap;
 
@@ -81,6 +86,10 @@ use tinker_pdf_cos::{ObjRef, TableScope};
 use crate::observe::{Fill, Observed};
 use crate::structure::{self, ElementRun, StructElement, StructKid, TextSource};
 use crate::Page;
+
+mod export;
+
+pub use export::TableFormat;
 
 /// How many rules one page may contribute to table reconstruction.
 ///
@@ -155,6 +164,41 @@ pub const ALIGNED_REPEATS: usize = 3;
 /// How many lines apart two rows of an aligned table may stand and still be
 /// one run.
 pub const ALIGNED_ROW_LINES: f64 = 2.0;
+
+/// The most slots, rows by columns, a stated table's grid is written out slot
+/// by slot at, whatever its cells are; a grid of [`SLOTS_A_CELL`] slots to a
+/// cell or fewer is written so at any size.
+///
+/// A format with no spans writes a field for every slot, and a stated table's
+/// slots are the file's arithmetic: `n` cells, half of them in one row and
+/// each spanning the rows of the other half, are a grid of `n²/4` slots. Past
+/// this the table is [`TableWarning::SparseGrid`], and written so in the size
+/// of its cells.
+///
+/// | | Slots |
+/// | --- | --- |
+/// | The most any fixture in this repository spends: the one built to spend it | 1 048 576 |
+/// | A 200-page comic archive | 0 |
+/// | A 200-page fixed document | 2 000 |
+/// | A 300-page reflowable book | 40 |
+/// | **This cap** | **1 048 576** |
+///
+/// A page of the fixed document holds two thousand drawable elements, so a
+/// table of that many cells at the most, and the book's largest table is forty
+/// cells. A joined table of a thousand pages of such cells is two million slots
+/// and one to a cell, which the second rule writes whole.
+pub const MAX_TABLE_SLOTS: usize = 1 << 20;
+
+/// How many slots to a cell a grid past [`MAX_TABLE_SLOTS`] may have and still
+/// be written out slot by slot: an empty field is a byte or two, so its slots
+/// cost no more than its cells' own text and boxes did to read.
+const SLOTS_A_CELL: usize = 64;
+
+/// Whether a grid of `rows` by `columns` holding `cells` cells is too sparse to
+/// write a field for each of its slots ([`MAX_TABLE_SLOTS`]).
+fn sparse_grid(rows: usize, columns: usize, cells: usize) -> bool {
+    rows.saturating_mul(columns) > MAX_TABLE_SLOTS.max(cells.saturating_mul(SLOTS_A_CELL))
+}
 
 /// A straight, axis-aligned stretch of ink a table could be ruled with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -248,6 +292,10 @@ pub struct InferredCell {
     /// Its characters, taken unchanged from the page the table was inferred
     /// over.
     pub chars: Vec<TextChar>,
+    /// Where in [`InferredCell::chars`] a further line of the page begins,
+    /// ascending: none for a cell whose text is on one of the page's lines.
+    /// [`InferredCell::plain_text`] breaks the text there.
+    pub line_starts: Vec<usize>,
     /// The cell's rectangle, between the lattice lines that bound it.
     pub quad: Quad,
 }
@@ -352,6 +400,9 @@ pub struct StatedCell {
     /// property list's or an element's (14.9.4) — since no characters could
     /// spell it, or where the cell draws nothing here.
     pub chars: Vec<TextChar>,
+    /// Where in [`StatedCell::chars`] a further line of the page begins, as
+    /// [`InferredCell::line_starts`] says it.
+    pub line_starts: Vec<usize>,
     /// The quad enclosing what the cell's subtree draws on this page, its
     /// characters' and those of any content a stated text replaces; `None`
     /// when it draws nothing.
@@ -380,6 +431,16 @@ pub enum TableWarning {
         /// How many columns it fills.
         width: usize,
         /// How many the table has.
+        columns: usize,
+    },
+    /// A stated table's grid is far larger than its cells — more than
+    /// [`MAX_TABLE_SLOTS`] slots, and more than 64 to a cell — so a format
+    /// that has no spans writes each of its rows as the row's own cells alone,
+    /// with no field for a slot a span covers or no cell holds.
+    SparseGrid {
+        /// How many rows.
+        rows: usize,
+        /// How many columns.
         columns: usize,
     },
     /// The page draws more than [`MAX_TABLE_RULES`] rules, so none were read.
@@ -520,6 +581,7 @@ impl Page {
             .flat_map(|(_, rows)| rows.iter().flatten().copied())
             .collect();
         let mut runs = tree.element_runs(&cells, index, &text).into_iter();
+        let mut lines: Option<Lines> = None;
         let mut out = Vec::new();
         for (table, rows) in &tables {
             let count = rows.iter().map(Vec::len).sum();
@@ -527,7 +589,8 @@ impl Page {
             let here = table.page == Some(index)
                 || runs.iter().flatten().any(|run| !run.node.text.is_empty());
             if here {
-                out.push(stated(table, rows, &runs));
+                let lines = lines.get_or_insert_with(|| Lines::of(&text));
+                out.push(stated(table, rows, &runs, lines));
             }
         }
         out
@@ -596,11 +659,59 @@ fn rows_of(table: &StructElement) -> Vec<Vec<&StructElement>> {
     out
 }
 
+/// Which of a page's lines each of its characters is on, by the sequence that
+/// claims the character and where it stands: what a cell read through the
+/// structure tree has of it.
+struct Lines(BTreeMap<(u64, u32, u64, u64), usize>);
+
+impl Lines {
+    fn of(page: &TextPage) -> Lines {
+        let lines = page.blocks().iter().flat_map(|block| &block.lines);
+        Lines(crate::sort::map(lines.enumerate().flat_map(
+            |(at, line)| {
+                line.chars
+                    .iter()
+                    .filter_map(move |c| Some((Lines::key(c)?, at)))
+            },
+        )))
+    }
+
+    /// `c`'s place among the sequences, for one some sequence claims.
+    fn key(c: &TextChar) -> Option<(u64, u32, u64, u64)> {
+        let (x, y) = c.origin;
+        Some((c.stream, c.mcid?, x.to_bits(), y.to_bits()))
+    }
+
+    /// Where in `chars` a further line of the page begins: where the page's
+    /// line changes, and beside a character on none of them, one a stated text
+    /// stands on its span's box, where the baseline does.
+    fn starts(&self, chars: &[TextChar]) -> Vec<usize> {
+        let line = |c: &TextChar| Lines::key(c).and_then(|key| self.0.get(&key).copied());
+        let mut out = Vec::new();
+        let mut last: Option<(Option<usize>, &TextChar)> = None;
+        for (at, c) in chars.iter().enumerate() {
+            let on = line(c);
+            if let Some((before, previous)) = last {
+                let further = match (before, on) {
+                    (Some(a), Some(b)) => a != b,
+                    _ => !export::on_one_baseline(previous, c),
+                };
+                if further {
+                    out.push(at);
+                }
+            }
+            last = Some((on, c));
+        }
+        out
+    }
+}
+
 /// The stated table, its cells placed.
 fn stated(
     table: &StructElement,
     rows: &[Vec<&StructElement>],
     runs: &[Vec<ElementRun>],
+    lines: &Lines,
 ) -> StatedTable {
     let cell_count: usize = rows.iter().map(Vec::len).sum();
     // A table of `n` cells has at most `n` columns that any cell starts in.
@@ -672,6 +783,7 @@ fn stated(
                 id: element.id.clone(),
                 quad,
                 text,
+                line_starts: lines.starts(&chars),
                 chars,
             });
         }
@@ -693,6 +805,12 @@ fn stated(
             });
             break;
         }
+    }
+    if sparse_grid(rows.len(), columns, cells.len()) {
+        warnings.push(TableWarning::SparseGrid {
+            rows: rows.len(),
+            columns,
+        });
     }
     StatedTable {
         element: table.reference,
@@ -1438,6 +1556,7 @@ impl Lattice {
                 col_span,
                 text: text_chars.iter().map(|c| c.text.as_str()).collect(),
                 chars: text_chars,
+                line_starts: line_starts(&chars, line_of),
                 quad: rect(x0, y0, x1, y1),
             });
         }
@@ -1509,6 +1628,18 @@ fn order_cell(chars: &mut [usize], line_of: &[LineOf]) {
         let ((la, ta), (lb, tb)) = (key(a), key(b));
         tb.total_cmp(&ta).then(la.cmp(&lb)).then(a.cmp(b))
     });
+}
+
+/// Where in a cell's characters, in the order they are read, a further line of
+/// the page begins.
+fn line_starts(chars: &[usize], line_of: &[LineOf]) -> Vec<usize> {
+    let line = |at: &usize| line_of.get(*at).map(|l| l.at);
+    chars
+        .windows(2)
+        .enumerate()
+        .filter(|(_, pair)| pair.first().map(line) != pair.last().map(line))
+        .map(|(at, _)| at + 1)
+        .collect()
 }
 
 /// The text device's line a character is on.
@@ -1821,6 +1952,7 @@ fn aligned_table(
                 col_span: 1,
                 text: held.iter().map(|ch| ch.text.as_str()).collect(),
                 chars: held,
+                line_starts: line_starts(&chars, line_of),
                 quad: rect(x0, y0, x1, y1),
             });
         }

@@ -820,6 +820,8 @@ const MEASUREMENT_TESTS: &str = include_str!("measurement.rs");
 /// tables it bounds, fired by the suite that reads them.
 const TABLES: &str = include_str!("../src/tables.rs");
 const TABLES_TESTS: &str = include_str!("tables.rs");
+/// Where a stated table's slots are written out past `MAX_TABLE_SLOTS`.
+const TABLE_EXPORT_TESTS: &str = include_str!("table_export.rs");
 /// The review of tier 5's formats lane: HTML's two caps live with the XML
 /// reader's four, and its bounds suite fires them.
 const HTML_TESTS: &str = include_str!("../../tinker-pdf-xml/tests/html.rs");
@@ -3490,6 +3492,31 @@ fn ledger() -> Vec<Bound> {
                 TEXT_MODEL_TESTS,
             ),
         },
+        Bound {
+            name: "MAX_TABLE_SLOTS",
+            cap: tinker_pdf::tables::MAX_TABLE_SLOTS as u128,
+            published: "1 048 576",
+            // The firing test writes the cap out whole, and a row more in the
+            // size of its cells.
+            fixtures: tinker_pdf::tables::MAX_TABLE_SLOTS as u128,
+            // A comic page states no table.
+            comic: 0,
+            // Gap 30's two thousand drawable elements, each a cell of one
+            // table.
+            document: 2_000,
+            // A forty-cell table.
+            book: 40,
+            // Of the 2^18 elements a tree is read to, 2^17 cells spanning
+            // every row of 2^16, each row an element and a cell of its own.
+            reachable: 1u128 << 33,
+            reachable_because: "2^17 cells of one row spanning the 2^16 rows under them, within \
+                                the elements a structure tree is read to",
+            declared_in: TABLES,
+            fires_in: (
+                "a_table_of_more_slots_than_the_cap_is_written_in_its_cells",
+                TABLE_EXPORT_TESTS,
+            ),
+        },
     ]
 }
 
@@ -3573,8 +3600,9 @@ fn segment_size() -> u128 {
 /// vector graphics as data adds `MAX_VECTOR_BYTES`; and the text index adds
 /// `MAX_DOCUMENT_WORDS`, its queries `MAX_PROXIMITY` and its error-tolerant
 /// terms `MAX_EDIT_DISTANCE`; and the structured-text model's vector blocks
-/// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES`.
-/// All **ninety-two** are here, and a bound added without a row fails this.
+/// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES`; and
+/// the tables written out add `MAX_TABLE_SLOTS`.
+/// All **ninety-three** are here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
     let names: Vec<&str> = ledger().iter().map(|b| b.name).collect();
@@ -3673,6 +3701,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_PROXIMITY",
             "MAX_EDIT_DISTANCE",
             "MAX_VECTOR_BLOCKS",
+            "MAX_TABLE_SLOTS",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -3778,7 +3807,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 92, "the ledger is ninety-two rows");
+    assert_eq!(measured, 93, "the ledger is ninety-three rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -3810,7 +3839,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 92, "the ledger is ninety-two rows");
+    assert_eq!(ledger().len(), 93, "the ledger is ninety-three rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**
