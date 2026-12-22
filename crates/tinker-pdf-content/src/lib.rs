@@ -10,8 +10,9 @@
 //! points (`docs/design/selection.md`), and what an editor of a page's content
 //! works with (`docs/design/page-objects.md`): the objects a stream draws, each
 //! with its operators, the token writer operators are written back through, the
-//! splice that replaces some of a stream's spans and copies the rest, and the
-//! check that operators somebody hands it read as whole objects by themselves.
+//! splice that replaces some of a stream's spans and copies the rest, the filter
+//! that says of each operator what stands in its place, and the check that
+//! operators somebody hands it read as whole objects by themselves.
 //!
 //! Feature documentation: `docs/features/content-and-text.md`.
 
@@ -21,6 +22,7 @@ pub mod commands;
 pub mod cull;
 pub mod device;
 pub mod emit;
+pub mod filter;
 pub mod interpret;
 pub mod layout_text;
 pub mod names;
@@ -48,7 +50,11 @@ pub use device::{
 };
 pub use emit::{write_number, write_operation, write_token};
 pub use interpret::{
-    interpret, interpret_counted, interpret_from, interpret_stream, state_after, DeviceDefaults, FontSource, Form, FormDrawn, FormInvocation, FormRecording, Group, GroupSpace, Layer, MaskGroup, SoftMask, StateParameters, Type3Glyph, MAX_FORM_DEPTH, MAX_GROUP_RUNS, MAX_OPERANDS, MAX_SAVED_STATES, NESTED_RUN_COST, NESTED_WORK_FLOOR, NESTED_WORK_RATE, interpret_group, Composition,
+    interpret, interpret_counted, interpret_from, interpret_group, interpret_stream, state_after,
+    Composition, DeviceDefaults, FontSource, Form, FormDrawn, FormInvocation, FormRecording, Group,
+    GroupSpace, Layer, MaskGroup, SoftMask, StateParameters, Type3Glyph, MAX_FORM_DEPTH,
+    MAX_GROUP_RUNS, MAX_OPERANDS, MAX_SAVED_STATES, NESTED_RUN_COST, NESTED_WORK_FLOOR,
+    NESTED_WORK_RATE,
 };
 pub use layout_text::{
     Grid, GridOptions, GridRow, GridSegment, MAX_LAYOUT_COLUMNS, MAX_LAYOUT_ROWS,

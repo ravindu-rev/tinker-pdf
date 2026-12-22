@@ -172,7 +172,7 @@ impl Counted {
 
 /// How often the pages name each stream, a page that stands in the document
 /// twice counted once: both places draw one page.
-fn named_streams(editor: &DocumentEditor) -> HashMap<u32, usize> {
+pub(crate) fn named_streams(editor: &DocumentEditor) -> HashMap<u32, usize> {
     let mut pages = HashSet::new();
     let mut named = HashMap::new();
     for page in editor.page_refs() {
@@ -199,30 +199,8 @@ fn write(
         page: replacements,
         resources,
     } = rewritten;
-    let Contents { bytes, parts } = &source.content;
-    splice::check(bytes.len(), &replacements).map_err(refused)?;
-    // The streams that decode, which are the ones the content is made of.
-    let drawn: Vec<(usize, Range<usize>)> = parts
-        .iter()
-        .enumerate()
-        .filter_map(|(index, (_, span))| Some((index, span.clone()?)))
-        .collect();
-    let spans: Vec<Range<usize>> = drawn.iter().map(|(_, span)| span.clone()).collect();
-    let own = split(&spans, &replacements);
-    let mut changed: Vec<(usize, Vec<u8>)> = Vec::new();
-    for ((index, span), own) in drawn.iter().zip(&own) {
-        let part = bytes.get(span.clone()).unwrap_or_default();
-        if let Cow::Owned(bytes) = splice(part, own).map_err(refused)? {
-            changed.push((*index, bytes));
-        }
-    }
-    // A page that draws nothing has no stream to write into.
-    let new: Vec<u8> = if drawn.is_empty() {
-        replacements.iter().flat_map(|r| r.with.clone()).collect()
-    } else {
-        Vec::new()
-    };
-    if forms.is_empty() && changed.is_empty() && new.is_empty() {
+    let parts = PartsWritten::of(&source.content, &replacements).map_err(refused)?;
+    if forms.is_empty() && parts.is_empty() {
         return Ok(Applied::default());
     }
 
@@ -243,63 +221,152 @@ fn write(
         editor.put_stream_stated(to, stream);
         applied.written.push(to);
     }
-    let mut streams: Vec<ObjRef> = parts.iter().map(|(stream, _)| *stream).collect();
-    let mut renamed = false;
-    for (index, data) in changed {
-        let Some(stream) = streams.get_mut(index) else {
-            continue;
-        };
-        let dict = stream_dict(editor, *stream);
-        // One that says it is an XObject as well may be drawn as one.
-        let either = dict.contains_key(editor.intern(b"Subtype"));
-        let used = named.entry(stream.num).or_insert(1);
-        let dict = if *used > 1 || either {
-            *used = used.saturating_sub(1);
-            let copy = editor.allocate();
-            editor.record_copy(copy, *stream);
-            named.insert(copy.num, 1);
-            *stream = copy;
-            renamed = true;
-            Dict::new()
-        } else {
-            plain_stream_dict(editor, &dict)
-        };
-        editor.put_stream(*stream, StreamData { dict, data });
-        applied.written.push(*stream);
-    }
-    if !new.is_empty() {
-        let stream = editor.allocate();
-        let dict = Dict::new();
-        editor.put_stream(stream, StreamData { dict, data: new });
-        named.insert(stream.num, 1);
-        streams.push(stream);
-        applied.written.push(stream);
-        renamed = true;
-    }
     let page = source.page.reference;
-    let named_anew = renamed || resources.is_some();
-    if let (true, Some(Object::Dict(mut dict))) = (named_anew, editor.get(page)) {
-        if renamed {
-            let contents = match streams.as_slice() {
-                [stream] => Object::Ref(*stream),
-                several => Object::Array(several.iter().copied().map(Object::Ref).collect()),
-            };
-            dict.insert(Name::CONTENTS, contents);
-        }
-        // Direct, and on this page alone: the dictionary it stands for may be
-        // inherited from the page tree or shared with other pages (7.7.3.4),
-        // and its numbers stay the ones the file states there.
-        if let Some(resources) = resources {
-            dict.insert(Name::RESOURCES, Object::Dict(resources));
-        }
-        editor.put_stated(page, Object::Dict(dict));
-        applied.written.push(page);
-    }
+    let copies = &mut Copies::default();
+    parts.write(
+        editor,
+        (page, &source.content),
+        resources,
+        named,
+        copies,
+        &mut applied,
+    );
     counted.revision = editor.revision();
     if let Some(drawers) = &mut counted.drawers {
         drawers.read_again(editor, page, &applied.written);
     }
     Ok(applied)
+}
+
+/// The streams of a page's content that replacements of its spans change, as
+/// they come out.
+#[derive(Default)]
+pub(crate) struct PartsWritten {
+    /// Each that changes, by its place in `/Contents`.
+    changed: Vec<(usize, Vec<u8>)>,
+    /// What a page that draws nothing, and has no stream to write into, is to
+    /// draw.
+    new: Vec<u8>,
+}
+
+/// The copies made of streams that several pages draw, for the pages of one
+/// run over a document that have them come out as something else.
+#[derive(Default)]
+pub(crate) struct Copies(HashMap<u32, Vec<ObjRef>>);
+
+impl PartsWritten {
+    /// `content` with `replacements`, spans of its joined bytes.
+    pub(crate) fn of(
+        content: &Contents,
+        replacements: &[Replacement],
+    ) -> Result<PartsWritten, SpliceError> {
+        let Contents { bytes, parts } = content;
+        splice::check(bytes.len(), replacements)?;
+        // The streams that decode, which are the ones the content is made of.
+        let drawn: Vec<(usize, Range<usize>)> = parts
+            .iter()
+            .enumerate()
+            .filter_map(|(index, (_, span))| Some((index, span.clone()?)))
+            .collect();
+        let spans: Vec<Range<usize>> = drawn.iter().map(|(_, span)| span.clone()).collect();
+        let own = split(&spans, replacements);
+        let mut written = PartsWritten::default();
+        for ((index, span), own) in drawn.iter().zip(&own) {
+            let part = bytes.get(span.clone()).unwrap_or_default();
+            if let Cow::Owned(bytes) = splice(part, own)? {
+                written.changed.push((*index, bytes));
+            }
+        }
+        if drawn.is_empty() {
+            written.new = replacements.iter().flat_map(|r| r.with.clone()).collect();
+        }
+        Ok(written)
+    }
+
+    /// Whether every stream comes out as it was.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.changed.is_empty() && self.new.is_empty()
+    }
+
+    /// Puts each stream that changes, and the page where it then names another
+    /// than it did or where `resources` are given for it to name; what is put is
+    /// added to `applied`.
+    ///
+    /// A stream another page names too, by the count in `named`, is copied for
+    /// this one: into one of `copies`, where a page before came to the same.
+    pub(crate) fn write(
+        self,
+        editor: &mut DocumentEditor,
+        (page, content): (ObjRef, &Contents),
+        resources: Option<Dict>,
+        named: &mut HashMap<u32, usize>,
+        copies: &mut Copies,
+        applied: &mut Applied,
+    ) {
+        let mut streams: Vec<ObjRef> = content.parts.iter().map(|(stream, _)| *stream).collect();
+        let mut renamed = false;
+        for (index, data) in self.changed {
+            let Some(stream) = streams.get_mut(index) else {
+                continue;
+            };
+            let made = copies.0.get(&stream.num);
+            let same = |copy: &&ObjRef| editor.stream_bytes(**copy).as_deref() == Some(&*data);
+            if let Some(copy) = made.and_then(|made| made.iter().find(same)) {
+                if let Some(used) = named.get_mut(&stream.num) {
+                    *used = used.saturating_sub(1);
+                }
+                *named.entry(copy.num).or_insert(0) += 1;
+                *stream = *copy;
+                renamed = true;
+                continue;
+            }
+            let dict = stream_dict(editor, *stream);
+            // One that says it is an XObject as well may be drawn as one.
+            let either = dict.contains_key(editor.intern(b"Subtype"));
+            let used = named.entry(stream.num).or_insert(1);
+            let dict = if *used > 1 || either {
+                *used = used.saturating_sub(1);
+                let copy = editor.allocate();
+                editor.record_copy(copy, *stream);
+                named.insert(copy.num, 1);
+                copies.0.entry(stream.num).or_default().push(copy);
+                *stream = copy;
+                renamed = true;
+                Dict::new()
+            } else {
+                plain_stream_dict(editor, &dict)
+            };
+            editor.put_stream(*stream, StreamData { dict, data });
+            applied.written.push(*stream);
+        }
+        if !self.new.is_empty() {
+            let stream = editor.allocate();
+            let (dict, data) = (Dict::new(), self.new);
+            editor.put_stream(stream, StreamData { dict, data });
+            named.insert(stream.num, 1);
+            streams.push(stream);
+            applied.written.push(stream);
+            renamed = true;
+        }
+        let named_anew = renamed || resources.is_some();
+        if let (true, Some(Object::Dict(mut dict))) = (named_anew, editor.get(page)) {
+            if renamed {
+                let contents = match streams.as_slice() {
+                    [stream] => Object::Ref(*stream),
+                    several => Object::Array(several.iter().copied().map(Object::Ref).collect()),
+                };
+                dict.insert(Name::CONTENTS, contents);
+            }
+            // Direct, and on this page alone: the dictionary it stands for may be
+            // inherited from the page tree or shared with other pages (7.7.3.4),
+            // and its numbers stay the ones the file states there.
+            if let Some(resources) = resources {
+                dict.insert(Name::RESOURCES, Object::Dict(resources));
+            }
+            editor.put_stated(page, Object::Dict(dict));
+            applied.written.push(page);
+        }
+    }
 }
 
 /// `replacements`, spans of the joined content, as each stream's own: the

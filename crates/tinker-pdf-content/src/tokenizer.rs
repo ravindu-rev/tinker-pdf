@@ -59,6 +59,20 @@ impl<'a> Tokenizer<'a> {
         self.data.get(self.pos..).unwrap_or_default()
     }
 
+    /// Where the first token of `data` begins, past the white space, the
+    /// comments and the stray delimiters [`Tokenizer::next_token`] passes over;
+    /// its end, where there is none.
+    pub(crate) fn start_of_first(data: &[u8]) -> usize {
+        let mut tokens = Tokenizer::new(data);
+        loop {
+            tokens.skip_trivia();
+            match data.get(tokens.pos) {
+                Some(b'{' | b'}' | b')') => tokens.pos += 1,
+                _ => return tokens.pos,
+            }
+        }
+    }
+
     fn skip_trivia(&mut self) {
         while let Some(&b) = self.data.get(self.pos) {
             if b.is_ascii_whitespace() || b == 0 {

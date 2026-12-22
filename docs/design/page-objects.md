@@ -9,11 +9,12 @@ an edit to one is written back by replacing those operators and copying every
 other byte of the stream as it stands.
 
 The operators and the state come from the interpreter's own walk, reported
-through the `Device` seam, so ruling 7 holds: nothing here parses a content
-stream a second time. The rows that wait on this one — text editing (ED-02),
+through the `Device` seam, so ruling 7 holds: the model parses no content stream
+a second time. The rows that wait on this one — text editing (ED-02),
 placeholders (ED-03), cleaning (ED-04) and the redaction modes (ED-35, ED-36a,
-ED-36b) — are built on four seams it settles: the operation report, the state
-in force at each object, the token writer and the splice.
+ED-36b) — are built on five seams it settles: the operation report, the state
+in force at each object, the token writer, the splice, and the filter made of
+those, which rewrites a stream operator by operator.
 
 ## Scope
 
@@ -22,6 +23,8 @@ in force at each object, the token writer and the splice.
 - **The token writer** (ED-01.2) and the **splice** (ED-01.6): operators
   written so that they read back as the tokens given, and a stream rebuilt with
   some of its spans replaced and every other byte copied.
+- **The filter**: what says of each operator of a stream what stands in its
+  place, which redaction and every rewriting of content run on.
 - **Objects** (ED-01.5, ED-01.8): paths, text runs, images, inline images,
   shadings and forms with their children, in drawing order, with their state.
 - **Edits** (ED-01.9 to ED-01.15): remove; matrix, colour, blend and dash; text
@@ -36,7 +39,7 @@ in force at each object, the token writer and the splice.
   refused. [ROADMAP](../ROADMAP.md) ED-02, whose `text-editing.md` builds on
   this document.
 - **Placeholders** found and aligned across runs: ED-03.
-- **Cleaning** a stream, and the content filter as a public pipeline: ED-04.
+- **Cleaning** a stream: ED-04, a filter as the design below has them.
 - **Another document's objects.** An object is copied between pages of one
   document; one from another needs its resources grafted, through a
   `GraftMap` ([editing](../features/editing.md)).
@@ -393,6 +396,55 @@ space and its comments. What does not is each edited object's own replacement,
 the state operators moved out of a path's construction, and a resource name that
 had to change.
 
+### The filter
+
+An edit list names objects; a rewriting asks something of every operator. For
+those the seams make one pipeline, `tinker_pdf_content::filter`, in three parts:
+operations are read, a `Filter` says of each what stands in its place, and the
+splice puts the answers into the stream.
+
+**The reading** is one of two. `run` takes the operations from the interpreter's
+reports, with the state before each: what a stream draws besides — a form, a mask
+group, a glyph procedure — is another stream, and is declined where the seam lets
+it be. `read` takes them from `Operations`, which is the interpreter's reading
+with nothing run: the same operators over the same spans with the same operands,
+an inline image taken whole, the end last
+(`the_reading_is_the_interpreters`, over every seed of the content fuzz
+targets). It is for a filter that asks nothing of the state, and costs a
+fraction. Ruling 7 admits it because it says how a stream is written and nothing
+of what it means: a filter that needs the meaning asks the interpreter for it.
+`Operations::whole` hands over every operand, however many, where `new` stops at
+the interpreter's 512: redaction may let nothing pass that another reader would
+read.
+
+**What is said** goes to `Edits`, of the operation at hand: `remove`, `write`
+another through the token writer, `write_bytes`, `keep` the one that stands there
+among what is written, or nothing, which leaves its bytes as they are.
+`write_first` puts something before the whole stream, for what a filter learns
+only later that the content needs. A decision that waits on what follows —
+whether a colour was used before the next replaced it, whether a path is painted
+at all — is made by saying what stands now, asking for its `Place`, and taking
+that back if it comes to that.
+
+**What comes out** is a list of `Replacement`s, one for each run of adjoining
+operations something was said of. White space and comments go with the operation
+they stand before, since its span begins at the end of the one before it; a line
+feed is put between a piece that is written and whatever would run into it. A
+page's content may be several streams read as one (7.8.2), so `Edits::in_parts` is told where each begins: a piece ends
+at a boundary, and an operation written across one goes into the stream its first
+token stands in. A list may write `MAX_REPLACED_BYTES` beyond what it takes the
+place of. Redaction's alone is not
+bounded so (`Edits::unbounded`): it removes, and a redaction refused is one not
+made.
+
+`tinker_pdf::content_filter` is the pipeline over a document. A `Pass` holds the
+editor for many streams, so that one view, one count of what pages share and one
+set of copies serve them all: `page` filters a page's own content and writes it
+back as below, a stream shared with a page that comes to something else copied, and
+copied once for all the pages that come to the same; `stream` filters a form, a
+tiling cell, a glyph procedure or an appearance where it is, begun in the state
+the stream makes for itself.
+
 ### The caps
 
 - **`MAX_OBJECT_BYTES`** (64 MiB, the display list's budget): what one page's
@@ -403,7 +455,7 @@ had to change.
   objects are counted and not kept, the page says so, and what was kept can
   still be edited; the end of the page is still a gap.
 - **`MAX_REPLACED_BYTES`** (64 MiB): what the replacements of one stream may
-  write. A colour put back by its bytes is as long as the producer made it, and
+  write beyond the bytes they take the place of. A colour put back by its bytes is as long as the producer made it, and
   an edit list may put it back many times. It bounds as well what one list writes
   for the placements of a form that come to different things, past the first of
   them: a page draws a form as long as it likes in a dozen bytes. Past it the
@@ -427,7 +479,7 @@ steps of one unit in the last place, with no transcendental among them (ruling
 | --- | --- |
 | ED-02 | text runs with their scopes, `/MCID`s, matrices and glyphs; the run set apart; text written in a font's own codes |
 | ED-03 | runs in order with their text by glyph; the displacement that takes up a change of advance |
-| ED-04 | the operation report as a filter's input, the writer and the splice as its output |
+| ED-04 | the filter |
 | ED-35 | the report's `stream` and `depth`, which tell a glyph procedure's operators from the page's and name the stream to rewrite |
 | ED-36a, ED-36b | each object's box, segments and clips, and its removal |
 
@@ -498,6 +550,7 @@ steps of one unit in the last place, with no transcendental among them (ruling
 
 `crates/tinker-pdf-content/src/` holds what knows content: `emit.rs` the token
 writer, `objects.rs` the device over the reports, `splice.rs` the splice,
+`filter.rs` the filter,
 `names.rs` which operand of an operation names a resource, and `whole.rs` whether
 operators a caller writes are whole objects. `crates/tinker-pdf/src/page_objects/`
 holds what knows a document:
@@ -513,8 +566,9 @@ holds what knows a document:
   form and a copy of it;
 - `write.rs`, what reaches the editor.
 
-`crates/tinker-pdf/src/drawers.rs` is the scan of what draws each form, which
-redaction asks as well. The tests are `crates/tinker-pdf/tests/page_objects.rs`,
+`crates/tinker-pdf/src/content_filter.rs` is the filter over a document's streams,
+and writes a page back through `write.rs`. `crates/tinker-pdf/src/drawers.rs` is
+the scan of what draws each form, which redaction asks as well. The tests are `crates/tinker-pdf/tests/page_objects.rs`,
 the unit tests beside each module, and `crates/tinker-pdf/tests/fuzz_seeds.rs`.
 
 **One view a reader, and it is counted.** A save takes views of its own, so

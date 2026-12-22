@@ -555,10 +555,14 @@
 //! | the tile cap four times looser | 3 |
 //! | the tile cap an anchoring's alone, which is how it was until the lane's review | 2 |
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::{Arc, OnceLock};
 
-use tinker_pdf_content::{write_number, write_operation, write_token, Token, Tokenizer};
+use tinker_pdf_content::filter::{self, Edits, Filter, Operations};
+use tinker_pdf_content::{
+    write_number, write_operation, write_token, GraphicsState, Operation, Token, Tokenizer,
+};
 use tinker_pdf_cos::{
     font as cos_font, Dict, DocumentEditor, Font, Name, ObjRef, Object, Rect, Resolve, StreamData,
 };
@@ -4419,32 +4423,80 @@ fn rewrite(
     procedures: &mut Procedures,
     scope: &ScopeAnswers<'_>,
 ) -> (Vec<u8>, RedactionReport, Vec<XObjectUse>) {
-    let mut out = Vec::with_capacity(content.len());
-    let mut tokens = Tokenizer::new(content);
-    let mut operands: Vec<Token> = Vec::new();
-    let mut followed = Followed::new(scope.sets_mask);
-    // The font a text-font name stands for: the scopes' `/Font` maps, then a
-    // reserved name's object (`fonts::text_font`).
-    let find_font = |name: &[u8]| {
-        fonts
+    let mut cutter = Cutter {
+        areas,
+        fonts,
+        procedures,
+        scope,
+        followed: Followed::new(scope.sets_mask),
+        pen: Pen {
+            ctm: initial,
+            ..Pen::default()
+        },
+        saved: Vec::new(),
+        report: RedactionReport::default(),
+    };
+    // Every operand of every operator, those this engine's interpreter would
+    // not read with them: another reader shows what they say. And as much
+    // written as there is to write, for a cut that was refused would leave
+    // what it was to remove.
+    let mut edits = Edits::new().unbounded();
+    filter::read(Operations::whole(content), &mut edits, &mut cutter);
+    let Cutter {
+        followed,
+        mut report,
+        ..
+    } = cutter;
+    if followed.unfollowed > 0 && !areas.is_empty() {
+        note(
+            &mut report.warnings,
+            RedactionWarning::TooManyXObjects {
+                skipped: followed.unfollowed,
+            },
+        );
+    }
+    // Nothing is refused of edits that are unbounded.
+    let written = edits.stream(content).map(Cow::into_owned);
+    (written.unwrap_or_default(), report, followed.uses)
+}
+
+/// What [`rewrite`] runs over a stream: a [`Filter`] that writes every
+/// operation anew, so that nothing of the stream is left but what an operator
+/// reads — its comments, stray delimiters and operands of no operator can hold
+/// anything — and that cuts what falls under a rectangle as it goes.
+struct Cutter<'a> {
+    areas: &'a [Redaction],
+    fonts: &'a [&'a HashMap<Vec<u8>, Arc<RunFont>>],
+    procedures: &'a mut Procedures,
+    scope: &'a ScopeAnswers<'a>,
+    followed: Followed<'a>,
+    pen: Pen,
+    saved: Vec<Pen>,
+    report: RedactionReport,
+}
+
+impl Cutter<'_> {
+    /// The font a text-font name stands for: the scopes' `/Font` maps, then a
+    /// reserved name's object (`fonts::text_font`).
+    fn find_font(&self, name: &[u8]) -> Option<Arc<RunFont>> {
+        self.fonts
             .iter()
             .find_map(|scope| scope.get(name))
             .map(Arc::clone)
-            .or_else(|| (scope.text_font)(name))
-    };
-    let mut pen = Pen {
-        ctm: initial,
-        ..Pen::default()
-    };
-    let mut saved: Vec<Pen> = Vec::new();
-    let mut report = RedactionReport::default();
+            .or_else(|| (self.scope.text_font)(name))
+    }
+}
 
-    while let Some(token) = tokens.next_token() {
-        let Token::Operator(op) = &token else {
-            operands.push(token);
-            continue;
-        };
-
+impl Filter for Cutter<'_> {
+    fn operation(
+        &mut self,
+        operation: &Operation<'_>,
+        _state: Option<&GraphicsState>,
+        edits: &mut Edits,
+    ) {
+        let Operation {
+            operator, operands, ..
+        } = *operation;
         // Operands are counted from the end, because that is where the
         // operator's own arguments are regardless of what preceded them.
         let number = |back: usize| -> f64 {
@@ -4455,11 +4507,12 @@ fn rewrite(
             }
         };
 
-        let mut rewritten = false;
         // Whether this operator is a `Do` that was recorded as a use.
         let mut recorded = false;
 
-        match op.as_slice() {
+        match operator {
+            // The stream's end: what is left over is of no operator.
+            b"" => return edits.remove(),
             b"BI" => {
                 // 8.9.7: an inline image's samples are not tokens, so the
                 // span through `EI` is taken whole — where the interpreter
@@ -4467,44 +4520,45 @@ fn rewrite(
                 // it re-serialized the samples as whatever tokens they
                 // happened to spell, which corrupted every inline image on a
                 // redacted page and scrubbed none of them.
-                let rest = tokens.rest();
-                let consumed = tinker_pdf_content::interpret::skip_inline_image(rest);
-                let span = rest.get(..consumed).unwrap_or(rest);
-                let at = tokens.position();
-                tokens.seek(at.saturating_add(consumed));
+                let span = operation.inline_image().unwrap_or_default();
 
                 // 8.9.7: it occupies the unit square of the transform in
                 // force, as an XObject image does, and goes whole or not at
                 // all for the same reason ([`scrub_image`]).
                 let placed = XObjectUse {
                     name: Vec::new(),
-                    ctm: pen.ctm,
+                    ctm: self.pen.ctm,
                     at: 0..0,
                     mask: false,
                 };
-                if covers_unit_square(&placed, areas) {
+                if covers_unit_square(&placed, self.areas) {
                     let blank = blank_inline_image(span);
                     // One already blank — a scrub an earlier pass wrote —
                     // is not scrubbed again: nothing is removed, so nothing
                     // is counted, and a placement cut the old way after
                     // another does not count the one image twice.
                     if !is_blank_inline_image(blank, span) {
-                        report.images += 1;
+                        self.report.images += 1;
                     }
-                    out.extend_from_slice(blank);
+                    edits.write_with(|out| {
+                        out.extend_from_slice(blank);
+                        out.push(b'\n');
+                    });
                 } else {
-                    out.extend_from_slice(b"BI");
-                    out.extend_from_slice(span);
+                    edits.write_with(|out| {
+                        out.extend_from_slice(b"BI");
+                        out.extend_from_slice(span);
+                        out.push(b'\n');
+                    });
                 }
-                out.push(b'\n');
-                rewritten = true;
+                return;
             }
             b"Do" => {
                 // 8.8: the operand names an XObject. Which kind it is, and
                 // what to do about it, is the caller's business — this crate
                 // has the transform, and the caller has the dictionaries.
                 if let Some(Token::Name(name)) = operands.last() {
-                    recorded = followed.xobject(name, pen.ctm);
+                    recorded = self.followed.xobject(name, self.pen.ctm);
                 }
             }
             b"gs" => {
@@ -4519,12 +4573,12 @@ fn rewrite(
                 if let Some(Token::Name(name)) = operands.last() {
                     // 8.4.5: a state that sets `/Font [font size]` selects
                     // the text font and size as `Tf` does.
-                    if let Some((font, size)) = (scope.state_font)(name) {
-                        pen.size = size;
-                        pen.font = find_font(&font);
-                        pen.font_name = font;
+                    if let Some((font, size)) = (self.scope.state_font)(name) {
+                        self.pen.size = size;
+                        self.pen.font = self.find_font(&font);
+                        self.pen.font_name = font;
                     }
-                    recorded = followed.state(name, pen.ctm);
+                    recorded = self.followed.state(name, self.pen.ctm);
                 }
             }
             b"cm" => {
@@ -4538,23 +4592,23 @@ fn rewrite(
                     e: number(1),
                     f: number(0),
                 };
-                pen.ctm = operand.then(pen.ctm);
+                self.pen.ctm = operand.then(self.pen.ctm);
             }
-            b"q" => saved.push(pen.clone()),
+            b"q" => self.saved.push(self.pen.clone()),
             b"Q" => {
-                if let Some(restored) = saved.pop() {
-                    pen = restored;
+                if let Some(restored) = self.saved.pop() {
+                    self.pen = restored;
                 }
             }
             b"BT" => {
                 // The text matrices reset; the text *state* does not.
-                pen.text = Matrix::IDENTITY;
-                pen.line = Matrix::IDENTITY;
-                pen.along = 0.0;
+                self.pen.text = Matrix::IDENTITY;
+                self.pen.line = Matrix::IDENTITY;
+                self.pen.along = 0.0;
             }
             b"Tf" => {
-                pen.size = number(0);
-                pen.font_name = operands
+                self.pen.size = number(0);
+                self.pen.font_name = operands
                     .len()
                     .checked_sub(2)
                     .and_then(|i| operands.get(i))
@@ -4563,23 +4617,23 @@ fn rewrite(
                         _ => None,
                     })
                     .unwrap_or_default();
-                pen.font = find_font(&pen.font_name);
+                self.pen.font = self.find_font(&self.pen.font_name);
             }
-            b"Tc" => pen.char_spacing = number(0),
-            b"Tw" => pen.word_spacing = number(0),
-            b"Tz" => pen.horizontal_scale = number(0) / 100.0,
-            b"TL" => pen.leading = number(0),
-            b"Ts" => pen.rise = number(0),
-            b"Td" => pen.offset(number(1), number(0)),
+            b"Tc" => self.pen.char_spacing = number(0),
+            b"Tw" => self.pen.word_spacing = number(0),
+            b"Tz" => self.pen.horizontal_scale = number(0) / 100.0,
+            b"TL" => self.pen.leading = number(0),
+            b"Ts" => self.pen.rise = number(0),
+            b"Td" => self.pen.offset(number(1), number(0)),
             b"TD" => {
-                pen.leading = -number(0);
-                pen.offset(number(1), number(0));
+                self.pen.leading = -number(0);
+                self.pen.offset(number(1), number(0));
             }
             b"Tm" => {
                 // 9.4.2: the matrix *replaces* both text matrices, and it
                 // scales, rotates and skews the glyph space as well as
                 // placing it.
-                pen.line = Matrix {
+                self.pen.line = Matrix {
                     a: number(5),
                     b: number(4),
                     c: number(3),
@@ -4587,27 +4641,28 @@ fn rewrite(
                     e: number(1),
                     f: number(0),
                 };
-                pen.text = pen.line;
-                pen.along = 0.0;
+                self.pen.text = self.pen.line;
+                self.pen.along = 0.0;
             }
-            b"T*" => pen.next_line(),
+            b"T*" => self.pen.next_line(),
             b"Tj" | b"'" | b"\"" => {
-                if op.as_slice() != b"Tj" {
-                    pen.next_line();
+                if operator != b"Tj" {
+                    self.pen.next_line();
                 }
-                if op.as_slice() == b"\"" {
+                if operator == b"\"" {
                     // `aw ac string "` sets both spacings before showing.
-                    pen.word_spacing = number(2);
-                    pen.char_spacing = number(1);
+                    self.pen.word_spacing = number(2);
+                    self.pen.char_spacing = number(1);
                 }
-                if let Some(Token::String(bytes)) = operands.last().cloned() {
-                    let cut = redact_string(&bytes, &pen, areas, procedures);
+                if let Some(Token::String(bytes)) = operands.last() {
+                    let cut = redact_string(bytes, &self.pen, self.areas, self.procedures);
                     if let Some(warning) = cut.warning {
-                        note(&mut report.warnings, warning);
+                        note(&mut self.report.warnings, warning);
                     }
+                    let pen = &mut self.pen;
                     if cut.removed > 0 {
-                        report.operations += 1;
-                        report.glyphs += cut.removed;
+                        self.report.operations += 1;
+                        self.report.glyphs += cut.removed;
                         // 9.4.3: `'` is `T*` then `Tj`, and `" ` is
                         // `aw Tw ac Tc` then `'`. A cut run is re-emitted as
                         // `TJ`, which is only the showing half — so the
@@ -4615,19 +4670,23 @@ fn rewrite(
                         // first. Dropping them moves every surviving glyph
                         // of the run onto the previous line, which is a cut
                         // that is approximately right.
-                        if op.as_slice() == b"\"" {
-                            write_number(&mut out, pen.word_spacing);
-                            out.extend_from_slice(b" Tw ");
-                            write_number(&mut out, pen.char_spacing);
-                            out.extend_from_slice(b" Tc\n");
-                        }
-                        if op.as_slice() != b"Tj" {
-                            out.extend_from_slice(b"T*\n");
-                        }
-                        emit_array(&mut out, &cut.runs, pen.thousandth());
-                        rewritten = true;
+                        edits.write_with(|out| {
+                            if operator == b"\"" {
+                                write_number(out, pen.word_spacing);
+                                out.extend_from_slice(b" Tw ");
+                                write_number(out, pen.char_spacing);
+                                out.extend_from_slice(b" Tc\n");
+                            }
+                            if operator != b"Tj" {
+                                out.extend_from_slice(b"T*\n");
+                            }
+                            emit_array(out, &cut.runs, pen.thousandth());
+                        });
                     }
-                    pen.along += pen.advance_of(&bytes);
+                    pen.along += pen.advance_of(bytes);
+                    if cut.removed > 0 {
+                        return;
+                    }
                 }
             }
             b"TJ" => {
@@ -4636,13 +4695,13 @@ fn rewrite(
                 // every refusal twice.
                 let mut runs: Vec<Run> = Vec::new();
                 let mut removed = 0usize;
-                let mut local = pen.clone();
-                for token in &operands {
+                let mut local = self.pen.clone();
+                for token in operands {
                     match token {
                         Token::String(s) => {
-                            let cut = redact_string(s, &local, areas, procedures);
+                            let cut = redact_string(s, &local, self.areas, self.procedures);
                             if let Some(warning) = cut.warning {
-                                note(&mut report.warnings, warning);
+                                note(&mut self.report.warnings, warning);
                             }
                             removed += cut.removed;
                             runs.extend(cut.runs);
@@ -4657,48 +4716,37 @@ fn rewrite(
                         _ => {}
                     }
                 }
-
+                let before = std::mem::replace(&mut self.pen, local);
                 if removed > 0 {
-                    report.operations += 1;
-                    report.glyphs += removed;
-                    emit_array(&mut out, &runs, pen.thousandth());
-                    rewritten = true;
+                    self.report.operations += 1;
+                    self.report.glyphs += removed;
+                    edits.write_with(|out| emit_array(out, &runs, before.thousandth()));
+                    return;
                 }
-                pen = local;
             }
             _ => {}
         }
 
-        if !rewritten {
+        edits.write_with(|out| {
             let mut last = 0..0;
-            for operand in &operands {
+            for operand in operands {
                 let start = out.len();
-                write_token(&mut out, operand);
+                write_token(out, operand);
                 last = start..out.len();
                 out.push(b' ');
             }
             // A `Do` or a `gs` is never rewritten, so its operand is always
-            // written here, and it is the last one.
+            // written here, and it is the last one. Every operation being
+            // written anew, what was written so far is the stream up to here.
             if recorded {
-                if let Some(used) = followed.uses.last_mut() {
+                if let Some(used) = self.followed.uses.last_mut() {
                     used.at = last;
                 }
             }
-            out.extend_from_slice(op);
+            out.extend_from_slice(operator);
             out.push(b'\n');
-        }
-        operands.clear();
+        });
     }
-
-    if followed.unfollowed > 0 && !areas.is_empty() {
-        note(
-            &mut report.warnings,
-            RedactionWarning::TooManyXObjects {
-                skipped: followed.unfollowed,
-            },
-        );
-    }
-    (out, report, followed.uses)
 }
 
 /// A piece of a rewritten showing operation.

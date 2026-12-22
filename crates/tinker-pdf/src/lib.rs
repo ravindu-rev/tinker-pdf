@@ -57,6 +57,7 @@ pub mod cbz;
 pub mod colour_glyphs;
 mod command_stream;
 mod compare;
+pub mod content_filter;
 mod copies;
 mod display;
 mod document_search;

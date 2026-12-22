@@ -1022,6 +1022,36 @@ is at 1 000, the bound of the guard suite's A2
 another recoloured, on the pages themselves and in a form of each page's own and one
 they all draw.
 
+**Filtering a page's operators.** Where the objects say what a page draws, a filter
+rewrites how it is written. `content_filter::page(&mut editor, page, &mut filter)`
+hands a `ContentFilter` each operator of the page's content with its operands, in
+order, an inline image as one, and the stream's end last; with `ContentEdits` the
+filter removes it, keeps it, or writes others in its place, before it or after it,
+and an operator it says nothing of stays as the bytes it was written in. Each comes
+with the state it is about to run in (`ContentOperation::state`: the matrix, the
+paints, the line and the text state), unless the filter says it does not ask for it
+(`ContentFilter::reads_state`), and is then only read
+(`a_filter_hears_each_operator_and_the_state_before_it`). What was written for an
+operator can be taken back when what follows shows it is not wanted
+(`ContentEdits::place`, `take_back`).
+
+What is written back is what changed, stream by stream, as an edit's is: a filter
+that changes nothing writes nothing (`a_filter_that_changes_nothing_writes_nothing`,
+over every page of every document committed here, and
+`a_filter_that_changes_nothing_leaves_every_fixture_s_content`, over every
+determinism fixture), and a stream other pages draw is copied for the page
+(`only_what_changes_is_written_and_what_is_shared_is_copied`). A `Pass` runs filters
+over many pages with one view of the document, and has the pages that share a stream
+share what it becomes, where that is the same for each. `Pass::stream` filters a
+stream that is no page's own — a form, a soft mask's group, a tiling cell, a glyph
+procedure, an appearance — where it is, for everything that draws it, its other
+entries as the file states them (`a_form_is_filtered_where_it_is`); the state it
+hands over is the one that stream makes for itself. A filter that writes more than
+64 MiB beyond what it takes the place of is refused as `FilterError::TooLarge`, and
+nothing of it is written (`what_cannot_be_filtered_is_refused`). The design is
+[page-objects](../design/page-objects.md), "The filter"; redaction runs on the same
+pipeline.
+
 **A table of contents.** `tinker_pdf::toc::TableOfContents` sets the
 document's outline (12.3.3) on pages of its own, and `insert(&mut editor,
 index)` puts them before page `index`, or after the last page. An entry is a
@@ -1868,7 +1898,8 @@ to find. `redact::apply(&mut editor, page, &[Redaction { area, mark }])`
 rewrites the content stream itself: every text-showing operator whose
 glyphs fall inside a redaction rectangle has those glyphs removed and is
 re-emitted with a displacement in their place, so surviving text keeps its
-position. The rest of the stream is written back operator by operator through
+position. It is a filter over the stream's operators, on the pipeline above, and
+writes every one of them anew through
 the token writer ([content and text](content-and-text.md), "Writing tokens
 back"), so a name with an escape in it, a string holding a carriage return and
 a number all read back as they were
@@ -2427,6 +2458,15 @@ read back. `apply(&mut editor, &page, &[Edit])` edits one — `Edit::Remove`,
 `Inserted::Object` or `Inserted::Operators`, `Move` — and returns `Applied` or an
 `EditError`.
 
+`content_filter` rewrites content: `page(&mut editor, index, &mut filter)` for one
+page, and `Pass::new(&mut editor)` with `page(index, &mut filter)` and
+`stream(object, &mut filter)` for several streams of one document, each returning
+`Applied` or a `FilterError`. A filter is a `ContentFilter`, which is given a
+`ContentOperation` — `operator()`, `operands()` as `Token`s, `written()`,
+`is_complete()` and `state()`, a `ContentState` — and says what stands in its place
+with `ContentEdits`: `keep`, `remove`, `write`, `write_bytes`, `write_first`,
+`place` and `take_back`.
+
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `Merge` over the later files, in the
 order given, `convert` is a save of what `Document::open_with` opened, with
@@ -2624,6 +2664,14 @@ password that opens it.
   a refused list changes nothing, that the page beside it draws what it did and that
   the saved file reads back; `crates/tinker-pdf/tests/fuzz_seeds.rs` replays its
   seeds, whole, cut and changed, and validates what each saves.
+- `crates/tinker-pdf/tests/content_filter.rs` — a filter hears every operator of a
+  page once, with the state before it and none of what a form draws; the streams
+  that change are written, one that several pages draw once for all of them, and no
+  other; a form keeps its entries as the file states them; what is refused leaves
+  the editor clean; and a page draws what a filter wrote. In
+  `tinker-pdf-content`, `filter.rs` holds the reading to the interpreter's own over
+  the content fuzz targets' seeds, and what a stream reads as afterwards to what was
+  said of each operator, over arbitrary streams.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

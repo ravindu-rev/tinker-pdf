@@ -13087,3 +13087,69 @@ fn pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target() {
          const INSERTED_FORMATS: &str = \"{hash}\";\n"
     );
 }
+
+// ---- the filter over a page's content (ED-04) ----------------------------------
+
+/// The streams the page at `at` draws, each with its content.
+fn page_content(editor: &tinker_pdf::DocumentEditor, at: u32) -> Vec<(u32, Vec<u8>)> {
+    let page = editor.page_ref(at).expect("the page");
+    let parts = editor.page_contents(page).into_iter();
+    let decoded = parts.map(|part| (part.num, editor.stream_bytes(part)));
+    decoded
+        .map(|(num, bytes)| (num, bytes.expect("it decodes")))
+        .collect()
+}
+
+/// **A filter that changes nothing leaves every fixture's content as it is**
+/// (ED-04.1): byte for byte, whether the content is interpreted for it or only
+/// read, whether it says nothing of an operator or says to keep it, and with
+/// every operator handed over once, whose bytes joined are the content.
+#[test]
+fn a_filter_that_changes_nothing_leaves_every_fixture_s_content() {
+    use tinker_pdf::content_filter::{ContentEdits, ContentFilter, ContentOperation, Pass};
+
+    struct Unchanged {
+        reads_state: bool,
+        keeps: bool,
+        read: Vec<u8>,
+    }
+
+    impl ContentFilter for Unchanged {
+        fn reads_state(&self) -> bool {
+            self.reads_state
+        }
+
+        fn operation(&mut self, operation: &ContentOperation<'_>, edits: &mut ContentEdits<'_>) {
+            assert_eq!(operation.state().is_some(), self.reads_state);
+            self.read.extend_from_slice(operation.written());
+            if self.keeps {
+                edits.keep();
+            }
+        }
+    }
+
+    for fixture in GOLDEN {
+        let (document, at) = opened(fixture);
+        let name = fixture.name;
+        let mut editor = document.editor();
+        let before = page_content(&editor, at);
+        assert!(!before.is_empty(), "the {name} fixture draws nothing");
+        let mut joined = Vec::new();
+        for (_, part) in &before {
+            joined.extend_from_slice(part);
+            joined.push(b'\n');
+        }
+        for (reads_state, keeps) in [(true, true), (true, false), (false, true), (false, false)] {
+            let mut filter = Unchanged {
+                reads_state,
+                keeps,
+                read: Vec::new(),
+            };
+            let applied = Pass::new(&mut editor).page(at, &mut filter);
+            assert!(applied.expect(name).written.is_empty(), "{name}");
+            assert!(filter.read == joined, "{name} is not read whole");
+        }
+        assert!(!editor.is_dirty(), "{name}");
+        assert!(page_content(&editor, at) == before, "{name}");
+    }
+}

@@ -11,14 +11,17 @@ use core::fmt;
 use core::ops::Range;
 use std::borrow::Cow;
 
-/// The most the replacements of one splice may write, in bytes.
+/// The most the replacements of one splice may write beyond what they stand
+/// for, in bytes.
 ///
 /// An edit puts back what it interrupts — a colour, by the bytes of the
 /// operators that set it — and those are as long as a producer made them, once
 /// for each edit: a colour whose operands run to a kilobyte, put back after
 /// each of a page's hundred thousand paths, is a hundred megabytes from an edit
 /// list of a few. Past this a splice is refused ([`SpliceError::TooLarge`])
-/// rather than grown.
+/// rather than grown. What takes the place of as many bytes grows nothing: a
+/// filter that writes a stream anew ([`crate::filter`]) may do it to one of any
+/// length.
 ///
 /// | | Bytes written |
 /// | --- | --- |
@@ -57,9 +60,10 @@ pub enum SpliceError {
         /// Its place in the list.
         index: usize,
     },
-    /// The replacements write more than [`MAX_REPLACED_BYTES`].
+    /// The replacements write more than [`MAX_REPLACED_BYTES`] beyond what they
+    /// stand for.
     TooLarge {
-        /// How many bytes they write.
+        /// How many bytes they write beyond it.
         bytes: usize,
     },
 }
@@ -79,7 +83,7 @@ impl fmt::Display for SpliceError {
             }
             SpliceError::TooLarge { bytes } => write!(
                 f,
-                "the replacements write {bytes} bytes, more than {MAX_REPLACED_BYTES}"
+                "the replacements add {bytes} bytes, more than {MAX_REPLACED_BYTES}"
             ),
         }
     }
@@ -88,7 +92,9 @@ impl fmt::Display for SpliceError {
 impl std::error::Error for SpliceError {}
 
 /// Checks that `replacements` are spans of a stream of `length` bytes, in
-/// order and apart, and write no more than [`MAX_REPLACED_BYTES`].
+/// order and apart, and write no more than [`MAX_REPLACED_BYTES`] beyond what
+/// they stand for, each counted by itself: what one leaves out makes no room
+/// for another.
 ///
 /// Two that meet are apart, and so are two insertions at one place, which
 /// stand there in the list's order.
@@ -96,7 +102,8 @@ impl std::error::Error for SpliceError {}
 /// # Errors
 ///
 /// The first of the list that is out of the stream, or that begins before the
-/// one before it ends; or the bytes they write in all.
+/// one before it ends; or the bytes they write in all beyond what they stand
+/// for.
 pub fn check(length: usize, replacements: &[Replacement]) -> Result<(), SpliceError> {
     let mut at = 0usize;
     let mut bytes = 0usize;
@@ -108,7 +115,7 @@ pub fn check(length: usize, replacements: &[Replacement]) -> Result<(), SpliceEr
             return Err(SpliceError::Overlaps { index });
         }
         at = span.end;
-        bytes = bytes.saturating_add(with.len());
+        bytes = bytes.saturating_add(with.len().saturating_sub(span.len()));
     }
     if bytes > MAX_REPLACED_BYTES {
         return Err(SpliceError::TooLarge { bytes });
@@ -141,16 +148,22 @@ pub fn splice<'s>(
     replacements: &[Replacement],
 ) -> Result<Cow<'s, [u8]>, SpliceError> {
     check(stream.len(), replacements)?;
+    Ok(spliced(stream, replacements))
+}
+
+/// [`splice`], of replacements known to be spans of the stream, in order and
+/// apart, however much they write.
+pub(crate) fn spliced<'s>(stream: &'s [u8], replacements: &[Replacement]) -> Cow<'s, [u8]> {
     let changes = |r: &&Replacement| stream.get(r.span.clone()) != Some(r.with.as_slice());
     if !replacements.iter().any(|r| changes(&r)) {
-        return Ok(Cow::Borrowed(stream));
+        return Cow::Borrowed(stream);
     }
     let (taken, given) = replacements
         .iter()
         .fold((0usize, 0usize), |(taken, given), r| {
             (taken + r.span.len(), given + r.with.len())
         });
-    let mut out = Vec::with_capacity(stream.len() - taken + given);
+    let mut out = Vec::with_capacity(stream.len().saturating_sub(taken) + given);
     let mut at = 0usize;
     for Replacement { span, with } in replacements {
         out.extend_from_slice(stream.get(at..span.start).unwrap_or_default());
@@ -158,7 +171,7 @@ pub fn splice<'s>(
         at = span.end;
     }
     out.extend_from_slice(stream.get(at..).unwrap_or_default());
-    Ok(Cow::Owned(out))
+    Cow::Owned(out)
 }
 
 #[cfg(test)]
@@ -316,6 +329,17 @@ mod tests {
             SpliceError::TooLarge {
                 bytes: MAX_REPLACED_BYTES + 1
             }
+        );
+        // What stands for as much as it writes adds nothing, and leaves no room
+        // for what does.
+        let anew = [full.as_slice(), &[replace(1..6, b"12345")]].concat();
+        assert_eq!(check(6, &anew), Ok(()), "a span written anew");
+        let shorter = [full.as_slice(), &[replace(1..5, b""), replace(5..6, b"xy")]].concat();
+        assert_eq!(
+            check(6, &shorter),
+            Err(SpliceError::TooLarge {
+                bytes: MAX_REPLACED_BYTES + 1
+            })
         );
     }
 

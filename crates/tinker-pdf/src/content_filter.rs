@@ -1,0 +1,576 @@
+//! A filter over the operators of a page's content
+//! (`docs/design/page-objects.md`, "The filter"; ROADMAP row ED-04).
+//!
+//! Feature documentation: `docs/features/editing.md`.
+//!
+//! A [`ContentFilter`] is handed each operator of a content stream with its
+//! operands, in the order they are written, and says what stands in its place;
+//! an operator it says nothing of stays as the bytes it was written in. [`page`]
+//! runs one over a page of a [`DocumentEditor`] and writes back the streams
+//! that change, and a [`Pass`] does it for many pages, or for a stream that is
+//! no page's own.
+//!
+//! The filter runs on the pipeline [`crate::redact`] cuts a page with. Where
+//! [`crate::page_objects`] says what a page draws and edits that, this says how
+//! it is written: what an operator means is the filter's to know.
+//!
+//! ```
+//! use tinker_pdf::content_filter::{self, ContentEdits, ContentFilter, ContentOperation, Token};
+//! use tinker_pdf::{Document, DocumentBuilder};
+//!
+//! /// Draws every line at least a point wide on the page.
+//! struct NoHairlines;
+//!
+//! impl ContentFilter for NoHairlines {
+//!     fn operation(&mut self, operation: &ContentOperation<'_>, edits: &mut ContentEdits<'_>) {
+//!         let (b"w", [Token::Number(width)]) = (operation.operator(), operation.operands()) else {
+//!             return;
+//!         };
+//!         let scale = operation.state().map_or(1.0, |state| state.matrix()[0].abs());
+//!         if width * scale < 1.0 {
+//!             edits.write(&[Token::Number(1.0 / scale)], b"w");
+//!         }
+//!     }
+//! }
+//!
+//! let mut builder = DocumentBuilder::new();
+//! builder.add_page(200.0, 100.0, |page| {
+//!     page.raw(b"2 0 0 2 0 0 cm 0.1 w 0 0 m 9 9 l S 3 w 9 0 l S");
+//! });
+//! let document = Document::open(builder.finish())?;
+//! let mut editor = document.editor();
+//! content_filter::page(&mut editor, 0, &mut NoHairlines)?;
+//! let page = editor.page_ref(0).expect("the page");
+//! let content = editor.stream_bytes(editor.page_contents(page)[0]).expect("its content");
+//! assert!(content.starts_with(b"2 0 0 2 0 0 cm\n0.5 w\n 0 0 m 9 9 l S 3 w"));
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
+
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::Arc;
+
+use tinker_pdf_content::filter::{self, Edits, Filter, Operations};
+use tinker_pdf_content::splice::SpliceError;
+use tinker_pdf_content::{GraphicsState, Matrix, Operation};
+use tinker_pdf_cos::pages::{self as cos_pages, Contents};
+use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, OpenError, Resolve, StreamData};
+
+/// What stands for one operator in the content being made
+/// ([`ContentEdits::place`]): re-exported so a caller can name what it is handed
+/// (ruling 11).
+pub use tinker_pdf_content::filter::Place;
+/// An operand of an operator, or a bracket of one (7.8.2): re-exported so a
+/// caller can name what it is handed, and write one (ruling 11).
+pub use tinker_pdf_content::Token;
+
+pub use crate::page_objects::{Applied, TextRenderMode};
+
+use crate::page_objects::write::{named_streams, Copies, PartsWritten};
+use crate::redact::plain_stream_dict;
+use crate::resources::{Operation as Reading, PageResources};
+use crate::vector::{self, LineState, Paint};
+use crate::{BlendMode, DocumentEditor};
+
+/// What rewrites content, an operator at a time ([`page`]).
+///
+/// Every operator of a stream is handed over once, in order, an inline image
+/// (8.9.7) as the one operator `BI`; and the stream's end last, as an operation
+/// with no operator, where something may be written after all the others.
+pub trait ContentFilter {
+    /// Whether [`ContentOperation::state`] is asked. Asked once, as a stream is
+    /// begun.
+    ///
+    /// The default has the content interpreted for it. A filter that answers
+    /// `false` has it read as it is written and nothing more, which costs a
+    /// fraction of that and needs none of the page's resources.
+    fn reads_state(&self) -> bool {
+        true
+    }
+
+    /// Says with `edits` what stands in the place of `operation`. Where it says
+    /// nothing the operation stays as it is written.
+    fn operation(&mut self, operation: &ContentOperation<'_>, edits: &mut ContentEdits<'_>);
+}
+
+/// An operator of a content stream and its operands, as they are written.
+#[derive(Clone, Copy, Debug)]
+pub struct ContentOperation<'a> {
+    operation: &'a Operation<'a>,
+    state: Option<&'a GraphicsState>,
+}
+
+impl<'a> ContentOperation<'a> {
+    /// The operator, `BI` for an inline image. Empty at the stream's end.
+    #[must_use]
+    pub fn operator(&self) -> &'a [u8] {
+        self.operation.operator
+    }
+
+    /// Its operands, in order; at the stream's end those left over, which belong
+    /// to no operator.
+    #[must_use]
+    pub fn operands(&self) -> &'a [Token] {
+        self.operation.operands
+    }
+
+    /// The bytes it is written in, with the white space and the comments before
+    /// it, through its operator or an inline image's `EI`.
+    #[must_use]
+    pub fn written(&self) -> &'a [u8] {
+        self.operation.written
+    }
+
+    /// Whether it is read whole: false where it has more operands than the
+    /// interpreter keeps of one, the last of which these are, and for an inline
+    /// image the stream ends inside.
+    #[must_use]
+    pub fn is_complete(&self) -> bool {
+        self.operation.complete
+    }
+
+    /// The graphics state it is about to change or draw with; `None` for a
+    /// filter that does not ask ([`ContentFilter::reads_state`]).
+    #[must_use]
+    pub fn state(&self) -> Option<ContentState<'a>> {
+        let operation = self.operation;
+        self.state.map(|state| ContentState { operation, state })
+    }
+}
+
+/// The graphics state before an operator (8.4, 9.3).
+#[derive(Clone, Copy, Debug)]
+pub struct ContentState<'a> {
+    operation: &'a Operation<'a>,
+    state: &'a GraphicsState,
+}
+
+fn array(m: &Matrix) -> [f64; 6] {
+    [m.a, m.b, m.c, m.d, m.e, m.f]
+}
+
+impl<'a> ContentState<'a> {
+    /// The current transformation matrix, to the page's default user space
+    /// (8.3.2).
+    #[must_use]
+    pub fn matrix(&self) -> [f64; 6] {
+        array(&self.state.ctm)
+    }
+
+    /// What a fill paints with.
+    #[must_use]
+    pub fn fill(&self) -> Paint {
+        vector::fill_paint(self.state)
+    }
+
+    /// What a stroke paints with.
+    #[must_use]
+    pub fn stroke(&self) -> Paint {
+        vector::stroke_paint(self.state)
+    }
+
+    /// A stroke's line (8.4.3).
+    #[must_use]
+    pub fn line(&self) -> LineState {
+        vector::line_state(self.state)
+    }
+
+    /// The blend mode (11.3.5).
+    #[must_use]
+    pub fn blend(&self) -> BlendMode {
+        vector::blend(self.state.blend)
+    }
+
+    /// Whether a soft mask is in force (11.6.5.2).
+    #[must_use]
+    pub fn is_soft_masked(&self) -> bool {
+        self.state.soft_masked
+    }
+
+    /// The text font's resource name; `None` before any is selected, and for one
+    /// a graphics state selects by reference that the resources do not name.
+    #[must_use]
+    pub fn font(&self) -> Option<&'a [u8]> {
+        let name = self.state.text.font.as_deref();
+        name.filter(|name| crate::fonts::reserved_reference(name).is_none())
+    }
+
+    /// `Tf`'s size.
+    #[must_use]
+    pub fn font_size(&self) -> f64 {
+        self.state.text.size
+    }
+
+    /// `Tc`.
+    #[must_use]
+    pub fn char_spacing(&self) -> f64 {
+        self.state.text.char_spacing
+    }
+
+    /// `Tw`.
+    #[must_use]
+    pub fn word_spacing(&self) -> f64 {
+        self.state.text.word_spacing
+    }
+
+    /// `Tz`, as a fraction: 1 for the 100 of the operator.
+    #[must_use]
+    pub fn horizontal_scale(&self) -> f64 {
+        self.state.text.horizontal_scale
+    }
+
+    /// `TL`.
+    #[must_use]
+    pub fn leading(&self) -> f64 {
+        self.state.text.leading
+    }
+
+    /// `Ts`.
+    #[must_use]
+    pub fn rise(&self) -> f64 {
+        self.state.text.rise
+    }
+
+    /// `Tr`.
+    #[must_use]
+    pub fn render_mode(&self) -> TextRenderMode {
+        self.state.text.render_mode
+    }
+
+    /// The text matrix (9.4.2).
+    #[must_use]
+    pub fn text_matrix(&self) -> [f64; 6] {
+        array(&self.operation.text_matrix)
+    }
+
+    /// The text line matrix.
+    #[must_use]
+    pub fn line_matrix(&self) -> [f64; 6] {
+        array(&self.operation.line_matrix)
+    }
+}
+
+/// What a [`ContentFilter`] makes of the operator it is handed.
+///
+/// The operator stays as it is written until something is said of it.
+/// [`ContentEdits::write`] writes another in its place, as often as it is called
+/// and in that order; [`ContentEdits::keep`] has the operator itself stand among
+/// those, after what was written before the call; and [`ContentEdits::remove`]
+/// has it go with nothing in its place.
+#[derive(Debug)]
+pub struct ContentEdits<'e>(&'e mut Edits);
+
+impl ContentEdits<'_> {
+    /// Has the operator go. What is written in its place stands.
+    pub fn remove(&mut self) {
+        self.0.remove();
+    }
+
+    /// Has the operator stand as it is written, after what was written in its
+    /// place so far and before what is written next.
+    pub fn keep(&mut self) {
+        self.0.keep();
+    }
+
+    /// Writes an operator after `operands` in the place of the one at hand,
+    /// after what was written there before. Numbers are written so that they
+    /// read back as they are, and names and strings escaped as they need.
+    pub fn write(&mut self, operands: &[Token], operator: &[u8]) {
+        self.0.write(operands, operator);
+    }
+
+    /// Writes `content`, whole operators, in the place of the one at hand, after
+    /// what was written there before. The filter answers for its being content.
+    pub fn write_bytes(&mut self, content: &[u8]) {
+        self.0.write_bytes(content);
+    }
+
+    /// Writes an operator before the first of the stream, after what was written
+    /// there before: what a filter knows only later that the content needs.
+    pub fn write_first(&mut self, operands: &[Token], operator: &[u8]) {
+        self.0.write_first(operands, operator);
+    }
+
+    /// What stands for the operator at hand, as it does now.
+    #[must_use]
+    pub fn place(&self) -> Place {
+        self.0.place()
+    }
+
+    /// Takes out what stood for an operator when [`ContentEdits::place`] was
+    /// asked: that an operator is not wanted often shows only from what follows
+    /// it, as a path's do from the one that paints it.
+    pub fn take_back(&mut self, place: Place) {
+        self.0.take_back(place);
+    }
+}
+
+/// Why content was not filtered. Nothing of it was written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum FilterError {
+    /// The document has no such page.
+    NoSuchPage {
+        /// The page asked for.
+        page: u32,
+        /// How many there are.
+        pages: u32,
+    },
+    /// The document has no stream there that decodes.
+    NoSuchStream {
+        /// The object asked for.
+        stream: ObjRef,
+    },
+    /// The editor's document could not be read back with its edits, which a
+    /// filter that asks for the graphics state needs.
+    Unreadable(OpenError),
+    /// The filter writes more than 64 MiB beyond what it takes the place of
+    /// ([`tinker_pdf_content::splice::MAX_REPLACED_BYTES`]).
+    TooLarge {
+        /// How many bytes it writes beyond that.
+        bytes: usize,
+    },
+}
+
+impl fmt::Display for FilterError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            FilterError::NoSuchPage { page, pages } => {
+                write!(f, "there is no page {page}: the document has {pages}")
+            }
+            FilterError::NoSuchStream { stream } => {
+                write!(f, "object {} is no stream that decodes", stream.num)
+            }
+            FilterError::Unreadable(why) => {
+                write!(f, "the edited document does not read back: {why}")
+            }
+            FilterError::TooLarge { bytes } => {
+                write!(f, "the filter adds {bytes} bytes, more than it may")
+            }
+        }
+    }
+}
+
+impl std::error::Error for FilterError {}
+
+/// Runs `filter` over the content of page `index` and writes back the streams
+/// of it that change.
+///
+/// What is filtered is the page's own content: what its forms, its patterns, its
+/// glyph procedures and its annotations draw stays as it is, and is reached with
+/// [`Pass::stream`].
+///
+/// **What is written is what changed.** A filter that leaves every operator as
+/// it is writes nothing, and leaves an untouched editor untouched. Of the
+/// streams `/Contents` names each one whose bytes come out as they were is left
+/// alone, and one that another page draws too is copied for this page.
+///
+/// For several pages take a [`Pass`], which reads what they share once.
+///
+/// # Errors
+///
+/// [`FilterError::NoSuchPage`] past the last page, [`FilterError::TooLarge`]
+/// where the filter adds more than it may, and [`FilterError::Unreadable`] where
+/// it asks for a state and the editor's document does not read back.
+pub fn page(
+    editor: &mut DocumentEditor,
+    index: u32,
+    filter: &mut dyn ContentFilter,
+) -> Result<Applied, FilterError> {
+    Pass::new(editor).page(index, filter)
+}
+
+/// Filters run over the content of one document, a page or a stream at a time.
+///
+/// It holds the editor, so nothing else changes the document while it lasts;
+/// what it has to know of the whole document — which streams several pages draw,
+/// the document as the editor has it — it reads once.
+pub struct Pass<'e> {
+    editor: &'e mut DocumentEditor,
+    /// How often the pages name each stream, counted when one first changes.
+    named: Option<HashMap<u32, usize>>,
+    copies: Copies,
+    /// The document with the edits made before the pass, read when a state is
+    /// first asked for: what the pass writes changes no resource.
+    view: Option<Arc<CosDocument>>,
+}
+
+impl fmt::Debug for Pass<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Pass").finish_non_exhaustive()
+    }
+}
+
+/// The facade's filter as the pipeline runs it.
+struct Handed<'f>(&'f mut dyn ContentFilter);
+
+impl Filter for Handed<'_> {
+    fn operation(
+        &mut self,
+        operation: &Operation<'_>,
+        state: Option<&GraphicsState>,
+        edits: &mut Edits,
+    ) {
+        let operation = ContentOperation { operation, state };
+        self.0.operation(&operation, &mut ContentEdits(edits));
+    }
+}
+
+fn refused(error: SpliceError) -> FilterError {
+    let bytes = match error {
+        SpliceError::TooLarge { bytes } => bytes,
+        // The spans of one reading, in order, are not refused otherwise.
+        _ => 0,
+    };
+    FilterError::TooLarge { bytes }
+}
+
+impl<'e> Pass<'e> {
+    /// A pass over the document as `editor` has it.
+    #[must_use]
+    pub fn new(editor: &'e mut DocumentEditor) -> Pass<'e> {
+        Pass {
+            editor,
+            named: None,
+            copies: Copies::default(),
+            view: None,
+        }
+    }
+
+    /// Runs `filter` over the content of page `index`, as [`page`] does. A stream
+    /// several pages draw that comes to the same for each is one stream still.
+    ///
+    /// # Errors
+    ///
+    /// Those of [`page`].
+    pub fn page(
+        &mut self,
+        index: u32,
+        filter: &mut dyn ContentFilter,
+    ) -> Result<Applied, FilterError> {
+        let none = FilterError::NoSuchPage {
+            page: index,
+            pages: self.editor.page_count(),
+        };
+        let Some(page) = self.editor.page_ref(index) else {
+            return Err(none);
+        };
+        let content = contents_of(self.editor, page);
+        // The parts that decode stand apart by the line feed that joins them.
+        let begun = content.parts.iter().filter_map(|(_, span)| span.as_ref());
+        let joints = begun.skip(1).map(|span| span.start).collect();
+        let mut edits = Edits::in_parts(joints);
+        let filtered = &mut Handed(&mut *filter);
+        if filtered.0.reads_state() {
+            let view = self.view()?;
+            let work = self.editor.work().cloned();
+            let page = cos_pages::at_counted(&view, index, work.as_deref());
+            let reading = Reading::new(work.clone()).reporting_no_glyphs();
+            let names = page.map(|page| PageResources::new_in(&view, &page, None, reading));
+            let names = names.ok_or(none)?;
+            let (bytes, space) = (&content.bytes, Matrix::IDENTITY);
+            filter::run(bytes, space, &names, work.as_deref(), &mut edits, filtered);
+        } else {
+            filter::read(Operations::new(&content.bytes), &mut edits, filtered);
+        }
+        let replacements = edits.finish().map_err(refused)?;
+        let parts = PartsWritten::of(&content, &replacements).map_err(refused)?;
+        let mut applied = Applied::default();
+        if !parts.is_empty() {
+            let editor = &mut *self.editor;
+            let named = self.named.get_or_insert_with(|| named_streams(editor));
+            let to = (page, &content);
+            parts.write(editor, to, None, named, &mut self.copies, &mut applied);
+        }
+        Ok(applied)
+    }
+
+    /// Runs `filter` over a content stream that is no page's own — a form, the
+    /// group of a soft mask, a tiling pattern's cell, a glyph procedure of a Type
+    /// 3 font or an annotation's appearance — and writes it back where it is,
+    /// for everything that draws it.
+    ///
+    /// The graphics state handed to a filter that asks is the one the stream
+    /// makes for itself: begun in the initial state, its names read in its own
+    /// `/Resources`. Whatever draws a form hands its own on to it (8.10.1), and
+    /// may do so differently each time.
+    ///
+    /// # Errors
+    ///
+    /// [`FilterError::NoSuchStream`] where the object is no stream or does not
+    /// decode, and those of [`page`] but the first.
+    pub fn stream(
+        &mut self,
+        stream: ObjRef,
+        filter: &mut dyn ContentFilter,
+    ) -> Result<Applied, FilterError> {
+        let content = self.editor.stream_bytes(stream);
+        let content = content.ok_or(FilterError::NoSuchStream { stream })?;
+        let mut edits = Edits::new();
+        let filtered = &mut Handed(&mut *filter);
+        if filtered.0.reads_state() {
+            let view = self.view()?;
+            let work = self.editor.work().cloned();
+            let reading = Reading::new(work.clone()).reporting_no_glyphs();
+            let names = PageResources::over(&view, self.brings(stream), None, reading);
+            let (work, space) = (work.as_deref(), Matrix::IDENTITY);
+            filter::run(&content, space, &names, work, &mut edits, filtered);
+        } else {
+            filter::read(Operations::new(&content), &mut edits, filtered);
+        }
+        let made = edits.stream(&content).map_err(refused)?;
+        let mut applied = Applied::default();
+        if let std::borrow::Cow::Owned(data) = made {
+            self.put(stream, data);
+            applied.written.push(stream);
+        }
+        Ok(applied)
+    }
+
+    /// The `/Resources` of `stream` itself.
+    fn brings(&self, stream: ObjRef) -> Option<Arc<Dict>> {
+        let object = self.editor.get(stream)?;
+        let own = Resolve::resolve_key(self.editor, object.as_dict()?, Name::RESOURCES);
+        own.as_dict().cloned().map(Arc::new)
+    }
+
+    /// Puts `data` in the place of the content of `stream`, what its dictionary
+    /// states beside it as the file states it.
+    fn put(&mut self, stream: ObjRef, data: Vec<u8>) {
+        let object = self.editor.get(stream);
+        let dict = object.as_ref().and_then(Object::as_dict);
+        let dict = plain_stream_dict(self.editor, dict.unwrap_or(&Dict::new()));
+        self.editor
+            .put_stream_stated(stream, StreamData { dict, data });
+    }
+
+    fn view(&mut self) -> Result<Arc<CosDocument>, FilterError> {
+        if let Some(view) = &self.view {
+            return Ok(Arc::clone(view));
+        }
+        let view = match self.editor.work() {
+            Some(work) => self.editor.view_counted(work),
+            None => self.editor.view(),
+        };
+        let view = view.map_err(FilterError::Unreadable)?;
+        self.view = Some(Arc::clone(&view));
+        Ok(view)
+    }
+}
+
+/// The content of `page` as `editor` has it: its streams joined, and where each
+/// stands ([`cos_pages::joined_contents`]).
+fn contents_of(editor: &DocumentEditor, page: ObjRef) -> Contents {
+    let mut joined = Contents::default();
+    for part in editor.page_contents(page) {
+        let span = editor.stream_bytes(part).map(|bytes| {
+            let start = joined.bytes.len();
+            joined.bytes.extend_from_slice(&bytes);
+            let end = joined.bytes.len();
+            joined.bytes.push(b'\n');
+            start..end
+        });
+        joined.parts.push((part, span));
+    }
+    joined
+}

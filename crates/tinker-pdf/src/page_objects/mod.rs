@@ -29,7 +29,7 @@ mod rewrite;
 mod scope;
 mod state;
 mod text;
-mod write;
+pub(crate) mod write;
 
 use std::fmt;
 

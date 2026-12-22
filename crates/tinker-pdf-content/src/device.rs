@@ -9,7 +9,7 @@ use core::ops::Range;
 
 use crate::interpret::{Group, MaskGroup};
 use crate::state::{GraphicsState, Matrix};
-use crate::tokenizer::Token;
+use crate::tokenizer::{Token, Tokenizer};
 
 /// The plain values a `BDC`'s property list carries (14.6.2, 14.9).
 ///
@@ -295,6 +295,21 @@ pub struct Operation<'a> {
     pub text_matrix: Matrix,
     /// The text line matrix before it.
     pub line_matrix: Matrix,
+}
+
+impl<'a> Operation<'a> {
+    /// What is written after the `BI` of an inline image (8.9.7): its
+    /// dictionary, its `ID`, its samples and its `EI`, as far as the stream has
+    /// them. `None` for every other operator.
+    #[must_use]
+    pub fn inline_image(&self) -> Option<&'a [u8]> {
+        if self.operator != b"BI" {
+            return None;
+        }
+        let mut tokens = Tokenizer::new(self.written);
+        while !matches!(tokens.next_token(), None | Some(Token::Operator(_))) {}
+        Some(tokens.rest())
+    }
 }
 
 /// What a content stream asks to be drawn.

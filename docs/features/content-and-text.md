@@ -1178,9 +1178,9 @@ delimiters that lead an operator are its own, to the end of the operator, or of
 no operator, so the spans of a stream joined are the stream
 (`operator_spans_partition_the_stream`), and a device hears where each stream
 it is reported operations of ends. Whatever it is told between two reports of
-one depth is what the first of them did. An operator past the 512 operands the
-interpreter keeps says so (`Operation::complete`), as does an inline image the
-stream ends inside, and an interpretation cancelled reports nothing more. The
+one depth is what the first of them did. An operator with more operands than the
+interpreter keeps (`MAX_OPERANDS`) says so (`Operation::complete`), as does an inline
+image the stream ends inside, and an interpretation cancelled reports nothing more. The
 question is asked once, as an interpretation starts, and `false` is the default,
 so a render, an extraction and a recording are told nothing and pay nothing
 (`a_device_without_the_method_sees_what_it_saw`); and a device that reads
@@ -1263,7 +1263,22 @@ write nothing (`no_replacement_returns_the_stream_unchanged`). Replacements that
 overlap, stand out of order or reach outside the stream have no one meaning and
 are refused, `SpliceError`, naming the first that does
 (`overlapping_replacements_are_refused`), as is a list that writes more than
-`MAX_REPLACED_BYTES` (64 MiB).
+`MAX_REPLACED_BYTES` (64 MiB) beyond the bytes it takes the place of.
+
+**The filter.** `filter.rs` rewrites a stream operator by operator
+([the design](../design/page-objects.md), "The filter"). A `Filter` is handed each
+`Operation` in turn, the stream's end last, and says with `Edits` what stands in
+its place; an operation it says nothing of is copied as its own bytes, and
+`Edits::finish` gives the `Replacement`s the splice takes
+(`what_is_said_of_an_operation_stands_in_its_place`, and
+`a_filtered_stream_reads_as_what_was_said` over arbitrary streams and answers).
+`run` has the operations from the interpreter's reports with the state before
+each (`a_run_hands_over_the_streams_own_operations_and_their_state`); `read` has
+them from `Operations`, the interpreter's reading with nothing run
+(`the_reading_is_the_interpreters`). What stands for an operation may be taken
+back once what follows it shows it is not wanted (`an_operation_is_taken_back`),
+and an operation written across two streams of a page goes into the one it begins
+in (`an_operation_is_written_in_the_part_it_begins_in`).
 
 **Operators from elsewhere.** What an editor draws between two objects of a
 stream was not written there, so two questions are asked of it first. `whole.rs`

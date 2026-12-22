@@ -3767,7 +3767,7 @@ impl PageResources {
     }
 
     /// Resources over `resources`, with nothing read and nothing kept yet.
-    fn over(
+    pub(crate) fn over(
         doc: &Arc<CosDocument>,
         resources: Option<Arc<Dict>>,
         provider: Option<&Arc<Faces>>,

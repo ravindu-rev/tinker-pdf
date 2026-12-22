@@ -141,8 +141,9 @@ instead of living in one feature's head.
    consumers.** Binds [content-and-text](features/content-and-text.md) and
    [rendering](features/rendering.md). Text extraction, rasterization and
    SVG output are all devices; nothing reaches around the interpreter to
-   read content streams directly, except the rewrite path built for
-   redaction ([editing](features/editing.md)).
+   read content streams directly, except the rewrite path, the filter over a
+   stream's operators that redaction and every other rewriting of content run
+   on ([editing](features/editing.md)).
 
 8. **Leaf crates stay PDF-free.** Binds every leaf crate. Bytes and plain
    parameters in, bytes and values out; no COS types, no PDF-spec vocabulary

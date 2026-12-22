@@ -4728,7 +4728,7 @@ pub fn skip_inline_image(rest: &[u8]) -> usize {
 
 /// Where the inline image `rest` goes on with ends, past its `EI`; `None` where
 /// the stream ends inside it.
-fn inline_image_end(rest: &[u8]) -> Option<usize> {
+pub(crate) fn inline_image_end(rest: &[u8]) -> Option<usize> {
     let mut i = 0usize;
     while i + 1 < rest.len() {
         if rest.get(i) == Some(&b'E') && rest.get(i + 1) == Some(&b'I') {

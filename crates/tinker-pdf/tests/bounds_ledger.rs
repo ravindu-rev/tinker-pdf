@@ -24,10 +24,11 @@
 //! because none of the three formats holds 3D artwork.
 //!
 //! *Amended, the splice that writes an edited page (ED-01.6).* **One more row,
-//! `MAX_REPLACED_BYTES`, what the replacements of one stream may write.** An
-//! edit puts back what it interrupts by the bytes that set it, as long as a
-//! producer made them, once for each object edited. Past the cap the splice is
-//! refused, `SpliceError::TooLarge`, and writes nothing. Its `fixtures` is the
+//! `MAX_REPLACED_BYTES`, what the replacements of one stream may write beyond
+//! what they take the place of.** An edit puts back what it interrupts by the
+//! bytes that set it, as long as a producer made them, once for each object
+//! edited, and a filter may write as much for each operator. Past the cap the
+//! splice is refused, `SpliceError::TooLarge`, and writes nothing. Its `fixtures` is the
 //! cap — the firing test writes the cap and one byte more — and its yardsticks
 //! are the drawing of each path edited once.
 //!
