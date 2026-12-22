@@ -578,7 +578,8 @@ given**, each held by a test:
 dictionaries** — the same two Type 1 fonts, the same `/Encoding` dictionary,
 no `/ToUnicode` on either — and opposite annotations. Whatever separates them
 is not in a font dictionary, so no rule over font dictionaries can find it: it
-needs the glyph list as vendored data and the glyphs the content stream drew.
+needs the glyphs the content stream drew, read against the glyph list
+(`tinker_pdf_font::agl`).
 The half that *is* in the dictionary runs; the half that is not is a named
 refusal.
 

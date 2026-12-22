@@ -17,8 +17,8 @@ use std::sync::{Arc, OnceLock};
 
 use tinker_pdf_font::cmap::{CMap, CodespaceRange};
 use tinker_pdf_font::{
-    base_char, base_glyph_name, glyph_name_to_char, mac_os_roman_char, BaseEncoding,
-    BuiltInEncoding, Standard14,
+    base_char, base_glyph_name, glyph_name_text, glyph_name_to_char, mac_os_roman_char,
+    BaseEncoding, BuiltInEncoding, Standard14,
 };
 
 use crate::doc::CosDocument;
@@ -707,12 +707,19 @@ impl Font {
     #[must_use]
     pub fn stated_text(&self, code: u32) -> Option<String> {
         self.to_unicode_text(code).or_else(|| {
-            let encoded = self.kind != FontKind::Type0
-                && (self.base_encoding_named
-                    || self.differences.contains_key(&code)
-                    || !(self.symbolic || self.built_in_encoding().is_some()));
-            let c = encoded.then(|| self.char_of(code)).flatten()?;
-            Some(String::from(c))
+            if self.kind == FontKind::Type0 {
+                return None;
+            }
+            // All a name stands for, as [`Font::text_of`] reads it.
+            if let Some(name) = self.differences.get(&code) {
+                return glyph_name_text(name);
+            }
+            let encoded =
+                self.base_encoding_named || !(self.symbolic || self.built_in_encoding().is_some());
+            encoded
+                .then(|| self.char_of(code))
+                .flatten()
+                .map(String::from)
         })
     }
 
@@ -795,6 +802,11 @@ impl Font {
             if self.kind == FontKind::Type0 && cmap.states_codes() {
                 return String::new();
             }
+        }
+        // The whole of what the name stands for, which for a pointed Hebrew
+        // letter's or an Arabic ligature's is more than one character.
+        if let Some(name) = self.differences.get(&code) {
+            return glyph_name_text(name).unwrap_or_default();
         }
         self.char_of(code).map(String::from).unwrap_or_default()
     }

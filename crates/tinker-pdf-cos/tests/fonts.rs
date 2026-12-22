@@ -1451,3 +1451,46 @@ fn a_symbolic_standard_fonts_codes_take_their_names_advances() {
     assert_eq!(font_at(&chancery, 3).built_in_encoding(), None);
     assert_eq!(font_at(&chancery, 3).symbolic_glyph_name(0x41), None);
 }
+
+/// **A `/Differences` name reads as the Adobe Glyph List gives it**, whichever
+/// name on the list it is: an accented Latin letter's, either of the two a
+/// Cyrillic letter has, a sign's, and a pointed Hebrew letter's, which is two
+/// characters. A variant reads as its base, a ligature's name as its
+/// components, an algorithmic name as the specification spells it, and an
+/// index as nothing, alone or as a component.
+#[test]
+fn a_differences_name_reads_as_the_glyph_list_gives_it() {
+    let names = [
+        ("eacute", "\u{E9}"),
+        ("Amacron", "\u{100}"),
+        ("alpha", "\u{3B1}"),
+        ("afii10017", "\u{410}"),
+        ("Acyrillic", "\u{410}"),
+        ("lessequal", "\u{2264}"),
+        ("daletpatah", "\u{5D3}\u{5B7}"),
+        ("g.smcp", "g"),
+        ("gamma.alt", "\u{3B3}"),
+        ("nbspace", "\u{A0}"),
+        ("nonbreakingspace", "\u{A0}"),
+        ("uni0410", "\u{410}"),
+        ("uni00660069", "fi"),
+        ("f_f_i", "ffi"),
+        ("T_h.swash", "Th"),
+        ("g12", ""),
+        ("f_g12", ""),
+        ("cid12", ""),
+        ("eacutes", ""),
+    ];
+    let listed: Vec<String> = names.iter().map(|(name, _)| format!("/{name}")).collect();
+    let doc = document(&[format!(
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Face /Encoding \
+         << /Type /Encoding /BaseEncoding /WinAnsiEncoding /Differences [128 {}] >> >>",
+        listed.join(" ")
+    )
+    .into_bytes()]);
+    let font = font_at(&doc, 3);
+    for (code, (name, text)) in (128u32..).zip(names) {
+        assert_eq!(font.text_of(code), text, "{name}");
+        assert_eq!(font.glyph_name(code), Some(name));
+    }
+}

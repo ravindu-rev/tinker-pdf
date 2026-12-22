@@ -815,9 +815,9 @@ pub const STAGED: &[StagedRule] = &[
                   two Type 1 fonts, the same /Encoding dictionary and no \
                   /ToUnicode on either, and are annotated fail and pass. What \
                   separates them is not in the font dictionary at all, so no \
-                  rule over font dictionaries can find it — it needs the glyph \
-                  list as vendored data and the glyphs the content stream \
-                  drew. The half that *is* in the dictionary runs",
+                  rule over font dictionaries can find it — it needs the \
+                  glyphs the content stream drew, read against the glyph \
+                  list. The half that *is* in the dictionary runs",
     },
     StagedRule {
         clause: "6.3.9",

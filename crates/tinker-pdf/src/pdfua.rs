@@ -597,10 +597,10 @@ pub const STAGED: &[UaGap] = &[
                (7.21.3.1)",
         because: "the font group runs everything a font dictionary and its \
                   embedded CMap decide. These need the code-to-glyph mapping of \
-                  every drawn code into the program, the Adobe Glyph List as \
-                  vendored data, or the predefined CMaps' own collections, which \
-                  are built in only behind the cmap-predefined feature; the PDF/A \
-                  group stages the same four for the same reasons",
+                  every drawn code into the program, or the predefined CMaps' \
+                  own collections, which are built in only behind the \
+                  cmap-predefined feature; the PDF/A group stages the same for \
+                  the same reasons",
     },
     UaGap {
         part: UaPart::Two,

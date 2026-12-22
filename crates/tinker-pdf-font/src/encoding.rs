@@ -9,7 +9,7 @@
 //! [`BuiltInEncoding`] holds with the Unicode value the published glyph lists
 //! give each name (`docs/design/symbol-faces.md`).
 
-use std::sync::OnceLock;
+use crate::agl;
 
 /// The four base encodings a simple font may name (9.6.5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1068,11 +1068,10 @@ const ASCII_NAMES: [(u8, &str); 93] = [
     (126, "asciitilde"),
 ];
 
-/// Named glyphs outside [`ASCII_NAMES`] that appear in `/Differences`
-/// constantly, each with the character the Adobe Glyph List gives it:
-/// `quotesingle` U+0027, `grave` U+0060, `quoteleft` U+2018 and `quoteright`
-/// U+2019 among them.
-const NAMED: [(&str, char); 72] = [
+/// The names [`glyph_name_for_char`] gives characters outside [`ASCII_NAMES`],
+/// the Adobe Glyph List's: `quoteleft` for U+2018 and `quoteright` for U+2019
+/// among them.
+const NAMED: [(&str, char); 71] = [
     ("exclamdown", '¡'),
     ("cent", '¢'),
     ("sterling", '£'),
@@ -1142,60 +1141,9 @@ const NAMED: [(&str, char); 72] = [
     ("minus", '−'),
     ("Euro", '€'),
     ("euro", '€'),
-    ("nbspace", ' '),
     ("space", ' '),
     ("hyphen", '-'),
 ];
-
-/// The names in the lists [`listed`] reads, a name counted once for each list
-/// that has it.
-const NAMES: usize =
-    SYMBOL.len() + MAC_ROMAN_NAMES.len() + WIN_ANSI_NAMES.len() + NAMED.len() + ASCII_NAMES.len();
-
-/// The character the Adobe Glyph List has for a name Annex D gives one: D.5's
-/// Symbol set, whose table states each value, and D.2's standard Latin
-/// character set, by the codes MacRomanEncoding and WinAnsiEncoding give its
-/// names and by [`NAMED`] and [`ASCII_NAMES`], the later of them standing where
-/// two give one name: `space` and `hyphen`, which the encodings give second
-/// codes, are U+0020 and U+002D.
-///
-/// ZapfDingbats' `a` names are of a list of their own, which
-/// [`BuiltInEncoding::unicode_of`] reads for the font they belong to.
-///
-/// The lists are put in one order the first time a name is looked up, where
-/// they stand: a look-up allocates nothing, that one among them.
-fn listed(name: &str) -> Option<char> {
-    /// A name, the place it was listed at, and its character.
-    type Entry = (&'static str, u16, Option<char>);
-    static LISTED: OnceLock<[Entry; NAMES]> = OnceLock::new();
-    let listed = LISTED.get_or_init(|| {
-        let encoded = |encoding: BaseEncoding, own: &'static [(u8, &'static str)]| {
-            own.iter()
-                .map(move |(code, name)| (*name, base_char(encoding, *code)))
-        };
-        let every = SYMBOL
-            .iter()
-            .map(|code| (code.name, Some(code.unicode)))
-            .chain(encoded(BaseEncoding::MacRoman, &MAC_ROMAN_NAMES))
-            .chain(encoded(BaseEncoding::WinAnsi, &WIN_ANSI_NAMES))
-            .chain(NAMED.iter().map(|(name, c)| (*name, Some(*c))))
-            .chain(
-                ASCII_NAMES
-                    .iter()
-                    .map(|(code, name)| (*name, Some(char::from(*code)))),
-            )
-            .filter(|(_, c)| c.is_some());
-        let mut listed = [("", 0, None); NAMES];
-        for ((entry, rank), (name, c)) in listed.iter_mut().zip(0..).zip(every) {
-            *entry = (name, rank, c);
-        }
-        listed.sort_unstable();
-        listed
-    });
-    let past = listed.partition_point(|(known, ..)| *known <= name);
-    let (known, _, c) = listed.get(past.checked_sub(1)?)?;
-    (*known == name).then_some(*c)?
-}
 
 /// The glyph name a character is known by, the inverse of
 /// [`glyph_name_to_char`].
@@ -1223,19 +1171,19 @@ pub fn glyph_name_for_char(c: char) -> Option<String> {
 
 /// The character a glyph name stands for, as the Adobe Glyph List gives it.
 ///
-/// Covers the names 9.10.2 has a reader know, those of the standard Latin
-/// character set (D.2) and of the Symbol font (D.5), and the algorithmic
-/// `uniXXXX` and `uXXXX[XX]` forms of the Adobe Glyph List specification; a
-/// name with a suffix, such as `a.sc` or `one.oldstyle`, denotes a variant of
-/// the glyph it is suffixed to and stands for that one's character. A name
-/// this does not know returns `None`, which the caller reports rather than
-/// substituting something plausible: `g42` and `cid7` among them, which number
-/// a glyph and say nothing of a character. A name stands for its character,
-/// never for a code an encoding puts it at: `quoteright` is U+2019, though
+/// Every name on the list that stands for one character
+/// ([`crate::agl::character`]), and the algorithmic `uniXXXX` and
+/// `uXXXX[XX]` forms of the Adobe Glyph List specification. A name none of
+/// them reads returns `None`, which the caller reports rather than
+/// substituting something plausible. A name stands for its character, never
+/// for a code an encoding puts it at: `quoteright` is U+2019, though
 /// StandardEncoding's 0x27 names it.
+///
+/// A suffix from the first period on names a variant of the glyph the rest
+/// names, `a.sc` or `one.oldstyle`, which stands for that glyph's character.
 #[must_use]
 pub fn glyph_name_to_char(name: &str) -> Option<char> {
-    if let Some(c) = listed(name) {
+    if let Some(c) = agl::character(name) {
         return Some(c);
     }
 
@@ -1255,8 +1203,50 @@ pub fn glyph_name_to_char(name: &str) -> Option<char> {
         }
     }
 
-    name.split_once('.')
-        .and_then(|(base, _)| (!base.is_empty()).then(|| glyph_name_to_char(base))?)
+    // What is left with no suffix names a glyph some other way: `g12` and
+    // `cid12` by its index, which carries no character meaning at all.
+    let (base, _) = name.split_once('.')?;
+    if base.is_empty() {
+        return None;
+    }
+    glyph_name_to_char(base)
+}
+
+/// The text a glyph name stands for, by the Adobe Glyph List specification's
+/// whole reading: what is before the first period, in components an
+/// underscore joins — `f_f_i` the three letters of a ligature — each the
+/// character or the characters the list gives it, `daletpatah` a letter and
+/// its point, or the sequence `uni` spells, four hexadecimal digits a
+/// character. `None` where a component stands for nothing, since the rest
+/// would read as the whole.
+#[must_use]
+pub fn glyph_name_text(name: &str) -> Option<String> {
+    let base = name.split_once('.').map_or(name, |(base, _)| base);
+    let mut text = String::new();
+    for component in base.split('_') {
+        if let Some(characters) = agl::characters(component) {
+            text.extend(characters);
+        } else if let Some(sequence) = spelled_sequence(component) {
+            text.push_str(&sequence);
+        } else {
+            text.push(glyph_name_to_char(component)?);
+        }
+    }
+    Some(text)
+}
+
+/// The characters of a name of the form `uniXXXXXXXX`: four digits each, two
+/// characters or more.
+fn spelled_sequence(name: &str) -> Option<String> {
+    let hex = name.strip_prefix("uni")?;
+    let digits = |c: u8| matches!(c, b'0'..=b'9' | b'A'..=b'F');
+    if hex.len() < 8 || hex.len() % 4 != 0 || !hex.bytes().all(digits) {
+        return None;
+    }
+    (0..hex.len())
+        .step_by(4)
+        .map(|at| from_hex(hex.get(at..at + 4)?))
+        .collect()
 }
 
 fn from_hex(hex: &str) -> Option<char> {

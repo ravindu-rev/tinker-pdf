@@ -611,19 +611,20 @@ of vertical lines have none (`tests/text_model.rs`'s
 `a_blocks_alignment_is_what_its_line_edges_show`).
 
 A simple font's code that its `/ToUnicode` maps to nothing reads as its
-encoding gives it (9.10.2). A `/Differences` name of the standard Latin
-character set (Annex D.2) or of the Symbol font (D.5), and one of the forms
-`uniXXXX` and `uXXXX` to `uXXXXXX`, reads as the character the Adobe Glyph
-List gives it, a suffix after a period passed over: `quoteright` U+2019 and
-`quotesingle` U+0027, `quoteleft` U+2018 and `grave` U+0060, `eacute` and
-`eacute.case` alike U+00E9. Any other name reads as nothing, a glyph's number
-such as `g42` among them. Any other code reads as the character
-Annex D.2 gives it in the base encoding, MacRomanEncoding's `currency` at
-0xDB and `space` at 0xCA among them; and a code MacRomanEncoding does not
-encode, one of the fifteen ISO 32000-2 Table 113 adds to it, reads as Mac OS
-Roman reads it, the mapping of its own choosing 9.6.5.4 leaves a reader. A
-composite font's codes select CIDs (9.7.5), which no encoding names: a code its
-`/ToUnicode` leaves out reads as nothing, however low it is, as the later
+encoding gives it (9.10.2). A `/Differences` name reads as the text the Adobe
+Glyph List gives it, whichever of its 4 281 names it is — `quoteright` U+2019
+and `quotesingle` U+0027, `afii10017` U+0410, and `daletpatah` a letter and its
+point, two characters — or as the list's specification spells it, `uni0410`; a
+suffix from the first period on names a variant, `a.sc`, which reads as its
+base; underscores join a ligature's components, `f_f_i`; and a name that
+numbers a glyph, `g12`, reads as nothing (`crates/tinker-pdf-cos`'s
+`a_differences_name_reads_as_the_glyph_list_gives_it`). Any other code reads as
+the character Annex D.2 gives it in the base encoding, MacRomanEncoding's
+`currency` at 0xDB and `space` at 0xCA among them; and a code MacRomanEncoding
+does not encode, one of the fifteen ISO 32000-2 Table 113 adds to it, reads as
+Mac OS Roman reads it, the mapping of its own choosing 9.6.5.4 leaves a reader.
+A composite font's codes select CIDs (9.7.5), which no encoding names: a code
+its `/ToUnicode` leaves out reads as nothing, however low it is, as the later
 glyphs of a cluster a writer states once are left out; and where the font has
 no `/ToUnicode` that reads as a CMap, a code below 256 reads as the byte
 StandardEncoding gives it, a reading of last resort (`crates/tinker-pdf-cos`'s

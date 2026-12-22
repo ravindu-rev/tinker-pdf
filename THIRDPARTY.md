@@ -24,6 +24,7 @@ fails the same allowlist a crate licence would.
 | Path | Upstream | SPDX |
 | --- | --- | --- |
 | `crates/tinker-pdf-font/data/cmap-resources` | [adobe-type-tools/cmap-resources](https://github.com/adobe-type-tools/cmap-resources) at `f5cf3bc` (2023-11-15) | `BSD-3-Clause` |
+| `crates/tinker-pdf-font/data/agl` | The Adobe Glyph List, `glyphlist.txt` from [adobe-type-tools/agl-aglfn](https://github.com/adobe-type-tools/agl-aglfn) at `4036a9c` (2019-10-31), table version 2.0 | `BSD-3-Clause` |
 | `crates/tinker-pdf-filters/data/brotli` | [RFC 7932](https://www.rfc-editor.org/rfc/rfc7932.txt), Appendix A, "Static Dictionary Data" (July 2016) | `BSD-3-Clause` |
 | `crates/tinker-pdf-unicode/data/ucd` | [The Unicode Character Database](https://www.unicode.org/Public/17.0.0/ucd/), version 17.0.0 (2025-07-29) | `Unicode-3.0` |
 | `crates/tinker-pdf-font/data/liberation` | [liberationfonts/liberation-fonts](https://github.com/liberationfonts/liberation-fonts), release `2.1.5` (2021-10-01) | `OFL-1.1` |
@@ -109,6 +110,29 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
+
+### `crates/tinker-pdf-font/data/agl`
+
+The Adobe Glyph List: 4 281 glyph names, each with the Unicode scalar value it
+stands for, or for 81 of them the sequence. 9.10.2 sends a reader to it for the
+text of a simple font's code whose glyph `/Differences` names, 9.6.5.4 for the
+glyph such a code draws of a TrueType program, and ISO 19005-2 6.2.11.6 and
+ISO 14289-1 7.21.6 judge a font's names by it.
+
+`crates/tinker-pdf-font/src/agl.rs` reads the published file where it stands.
+Nothing in it is edited, its copyright notice among its comments, and its
+SHA-256 is the one the symbolic encodings' values below were read from:
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `glyphlist.txt` | 78 060 | `a3b2f61ced9f3644cc0d4ecde5c59df34ca286c689d9484a43a710a81c466789` |
+
+The repository's other lists are not vendored: `aglfn.txt` is the subset
+recommended for new fonts, whose names are all on this one, and
+`zapfdingbats.txt` is transcribed (*The symbolic standard fonts' encodings and
+their glyph lists*, below, which reproduces the notice both lists carry).
+Upstream's `LICENSE.md` is beside the data at
+`crates/tinker-pdf-font/data/agl/LICENSE.md`.
 
 ### `crates/tinker-pdf-filters/data/brotli`
 
@@ -2208,9 +2232,9 @@ Table D.6 gives no code (`a85` to `a96`, `a205`, `a206`) are kept with their
 values for a `/Differences` array that names them.
 
 Both lists carry Adobe's BSD licence — SPDX `BSD-3-Clause`, already on
-`deny.toml`'s allowlist — and their values are compiled into the crate, which
-is a binary redistribution, so the notice the lists carry is reproduced here
-in full:
+`deny.toml`'s allowlist — and their values are compiled into the crate, the
+first list's whole file with them, which is a binary redistribution, so the
+notice the lists carry is reproduced here in full:
 
 ```
 Copyright 2002-2019 Adobe (http://www.adobe.com/).
