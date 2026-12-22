@@ -1437,7 +1437,12 @@ proper, which the leader lines lift off `/L`, and with no leader lines `/LLO`
 not its size; each is drawn three line widths (at least three points) from
 its point, so a square ending is six widths across and an arrowhead six
 widths long. An absent `/C` strokes a line-like annotation black, as
-`Underline` does; an empty one is 12.5.2's "transparent". A
+`Underline` does; an empty one is 12.5.2's "transparent". The four text
+markups read a quad's corners in either order files hold them in: by rows — the
+upper left, the upper right, the lower left, the lower right — or round the
+outline, counter-clockwise from the foot of the text, which is what 12.5.6.10's
+text says, or clockwise from its head
+(`a_quad_is_read_in_the_standards_order_too`). A
 **`Square`** or **`Circle`** (12.5.6.8) is drawn inside Table 177's `/RD`
 when it has one — the left, top, right and bottom differences between
 `/Rect` and the shape, each at least zero and together leaving the shape a

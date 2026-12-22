@@ -265,13 +265,12 @@ pub(super) fn drawn_rect(doc: &dyn Resolve, dict: &Dict, rect: Rect) -> Result<R
     })
 }
 
-/// The `/QuadPoints` of a markup annotation, as `[x0 y0 .. x3 y3]` quads,
-/// none when the entry is absent; [`Malformed`] when it is not a whole number
-/// of quads of finite numbers.
+/// The `/QuadPoints` of a markup annotation, none when the entry is absent;
+/// [`Malformed`] when it is not a whole number of quads of finite numbers.
 ///
-/// 12.5.6.10 orders the corners upper-left, upper-right, lower-left,
-/// lower-right — neither clockwise nor counter-clockwise, and the reason
-/// naively drawn highlights come out bow-tied.
+/// Each quad's corners come back in the order nearly every producer writes
+/// them and this crate's own constructors do: the upper left, the upper right,
+/// the lower left and the lower right of the text it marks ([`by_rows`]).
 pub(super) fn quads_of(doc: &dyn Resolve, dict: &Dict) -> Result<Vec<[f64; 8]>, Malformed> {
     let numbers = numbers_of(doc, dict, b"QuadPoints")?.unwrap_or_default();
     if numbers.len() % 8 != 0 {
@@ -279,8 +278,33 @@ pub(super) fn quads_of(doc: &dyn Resolve, dict: &Dict) -> Result<Vec<[f64; 8]>, 
     }
     Ok(numbers
         .chunks_exact(8)
-        .map(|c| [c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]])
+        .map(|c| by_rows([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]))
         .collect())
+}
+
+/// A quad's corners as the upper left, the upper right, the lower left and the
+/// lower right of its text, whichever of two orders it was written in.
+///
+/// 12.5.6.10 says the vertices go round the quad counter-clockwise, the text
+/// standing on the edge from the first to the second. What files hold goes by
+/// rows instead, neither clockwise nor counter-clockwise, and a quad of either
+/// kind drawn as the other is a bow tie. The two are told apart by their first
+/// and their last pair of corners: by rows both run along the text, the same
+/// way, and round the outline they run opposite ways. An outline that goes
+/// round clockwise is one written from the upper left on, since its first edge
+/// is then the text's top.
+fn by_rows(quad: [f64; 8]) -> [f64; 8] {
+    let [x1, y1, x2, y2, x3, y3, x4, y4] = quad;
+    if (x2 - x1) * (x4 - x3) + (y2 - y1) * (y4 - y3) >= 0.0 {
+        return quad;
+    }
+    // Twice the area the outline encloses, positive when it is
+    // counter-clockwise: half the cross product of its diagonals, twice.
+    if (x3 - x1) * (y4 - y2) - (y3 - y1) * (x4 - x2) > 0.0 {
+        [x4, y4, x3, y3, x1, y1, x2, y2]
+    } else {
+        [x1, y1, x2, y2, x4, y4, x3, y3]
+    }
 }
 
 /// An array of alternating x and y coordinates, as points (12.5.6.9's

@@ -78,6 +78,47 @@ fn a_highlight_quad_is_not_drawn_bow_tied() {
     );
 }
 
+/// A quad marks the same text whichever order its corners are in: by rows, as
+/// nearly every producer writes them, counter-clockwise from the foot of the
+/// text, as 12.5.6.10 says, or clockwise from its head. Level, turned and
+/// upright text, under each of the four markups.
+#[test]
+fn a_quad_is_read_in_the_standards_order_too() {
+    let doc = doc();
+    // The upper left, upper right, lower left and lower right corners.
+    let quads = [
+        [10.0, 60.0, 110.0, 60.0, 10.0, 20.0, 110.0, 20.0],
+        [20.0, 40.0, 100.0, 100.0, 35.0, 20.0, 115.0, 80.0],
+        [40.0, 10.0, 40.0, 90.0, 60.0, 10.0, 60.0, 90.0],
+    ];
+    for quad in quads {
+        let [ulx, uly, urx, ury, llx, lly, lrx, lry] = quad;
+        for subtype in ["Highlight", "Underline", "StrikeOut", "Squiggly"] {
+            let drawn = |corners: [f64; 8]| {
+                let corners = corners.map(|v| v.to_string()).join(" ");
+                content_of(
+                    &doc,
+                    &format!(
+                        "<< /Subtype /{subtype} /Rect [0 0 200 200] /QuadPoints [{corners}] >>"
+                    ),
+                )
+                .expect("a markup draws")
+            };
+            let by_rows = drawn(quad);
+            assert_eq!(
+                drawn([llx, lly, lrx, lry, urx, ury, ulx, uly]),
+                by_rows,
+                "{subtype} over {quad:?}, counter-clockwise from its foot"
+            );
+            assert_eq!(
+                drawn([ulx, uly, urx, ury, lrx, lry, llx, lly]),
+                by_rows,
+                "{subtype} over {quad:?}, clockwise from its head"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_form_maps_onto_its_rectangle_without_a_transform() {
     let doc = doc();
