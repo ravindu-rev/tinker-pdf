@@ -141,11 +141,10 @@ rows. Form JavaScript has its own tier, next.
 
 **Exit criterion.** published projection examples (the projection standards' worked numbers) reproduced in the test
 
-**Doc:** `design/geospatial.md` (owed) · **Depends on:** AN-10a
+**Doc:** [design/geospatial.md](../design/geospatial.md) · **Depends on:** AN-10a
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-10b.1 | design | Create `docs/design/geospatial.md`: the coordinate systems resolved (from the WKT a document carries; whether a code table is vendored is a licence question, H-116), datums and their transformations, the projections built and their published worked numbers, the arithmetic, and what is refused by name. | `docs/design/geospatial.md` (new) | The doc exists in the design-doc order, names AN-10b.2 to AN-10b.7's exit tests and their published examples. | AN-10a |
 | AN-10b.2 | build | Coordinate-system text parsed: geographic and projected definitions in well-known text, with their datum, ellipsoid, units and projection parameters. | `crates/tinker-pdf-math/src/geo/wkt.rs` (new), `crates/tinker-pdf-math/src/lib.rs` | Unit tests: published definitions parse to their parameters; malformed text is a typed error. | AN-10b.1 |
 | AN-10b.3 | build | Ellipsoids and datums: geodetic to geocentric and back, and the seven-parameter transformation a definition states. | `crates/tinker-pdf-math/src/geo/datum.rs` (new) | Unit tests: the published worked numbers for each conversion are reproduced to their stated precision. | AN-10b.2 |
 | AN-10b.4 | build | Transverse Mercator forward and inverse. | `crates/tinker-pdf-math/src/geo/projections.rs` (new) | Unit tests: the published worked numbers are reproduced both ways. | AN-10b.3 |
