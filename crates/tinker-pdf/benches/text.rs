@@ -37,7 +37,7 @@ use support::{inputs, Group, Per};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::{
     CharBoxes, DocumentId, DocumentSearchOptions, HitPlace, IndexOptions, LayoutOptions,
-    ModelOptions, Query, SearchHit, SearchPattern, SearchPosition, TextIndex, TextOptions,
+    ModelOptions, Query, SearchHit, SearchPattern, SearchPosition, Snap, TextIndex, TextOptions,
 };
 use tinker_pdf::{Document, Page, Quad, SearchOptions, TextFormat, TextLine, TextPage, TextWriter};
 use tinker_pdf_content::{fold_diacritics, word_boundaries};
@@ -297,6 +297,27 @@ fn text(c: &mut Criterion) {
                 }
             }
             black_box(hits)
+        });
+    });
+
+    // FT-23.4: a drag from the upper left corner of each page's text to its
+    // lower right one, and what it selects copied: the whole of it.
+    group.operation("select and copy 100 pages' prebuilt text", |op| {
+        let dragged: Vec<(&TextPage, Drag)> =
+            prebuilt.iter().map(|text| (text, across(text))).collect();
+        for (index, (text, drag)) in dragged.iter().enumerate() {
+            assert!(
+                selected(text, *drag) == text.plain_text().trim_end(),
+                "dense page {index} is not copied whole"
+            );
+        }
+        op.per(Per::Pages(4 * 100));
+        op.iter(move || {
+            for _ in 0..4 {
+                for (text, drag) in &dragged {
+                    black_box(selected(text, *drag));
+                }
+            }
         });
     });
 
@@ -606,6 +627,38 @@ impl Patterns {
     fn hits(&self, text: &TextPage, _index: usize) -> usize {
         text.search(inputs::PHRASE).len()
     }
+}
+
+/// The two points of a drag.
+type Drag = ((f64, f64), (f64, f64));
+
+/// The drag across a page's text, from the upper left corner of its first
+/// character to the lower right one of its last.
+fn across(text: &TextPage) -> Drag {
+    let lines = text.lines();
+    let first = lines.first().and_then(|line| line.chars.first());
+    let last = lines.last().and_then(|line| line.chars.last());
+    (
+        first.expect("a character").quad.ul,
+        last.expect("a character").quad.lr,
+    )
+}
+
+/// What `drag` selects of a page's text, copied: the characters nearest its
+/// two points and every one between them, a quad for each line.
+#[cfg(not(tinker_planning_baseline))]
+fn selected(text: &TextPage, (from, to): Drag) -> String {
+    let selection = text.select(from, to, Snap::Character).expect("a selection");
+    let copied = text.selection_text(&selection);
+    black_box(selection);
+    copied
+}
+
+/// The planning baseline selects nothing: its arm writes the page's text, as
+/// copying the whole page gives it.
+#[cfg(tinker_planning_baseline)]
+fn selected(text: &TextPage, _drag: Drag) -> String {
+    text.plain_text().trim_end().to_string()
 }
 
 /// The queries the index answers: a term, a phrase, each boolean operator, a

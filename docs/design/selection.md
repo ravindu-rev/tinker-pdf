@@ -205,10 +205,11 @@ FT-23.3's fingerprint holds.
    `/Rotate 90` and carried back through `Page::view_to_user`), in both builds;
    `determinism.rs` `selection_is_stable_across_targets`, entered in
    `xtask/src/determinism.rs`'s roster, on Linux, Windows and `wasm32-wasip1`.
-3. **FT-23.4, the speed row.** Exit: `xtask/src/bench.rs`'s
-   `the_committed_baseline_agrees_with_the_tree` holds MS-04's text group's new
-   operation, a corner-to-corner selection and its copy on each of 100 dense
-   pages' prebuilt text, in the bench file and `baseline.json`.
+3. **FT-23.4, the speed row.** `select and copy 100 pages' prebuilt text` in
+   MS-04's text group: on each of 100 dense pages' prebuilt text, a selection
+   from one corner of the text to the other, and its copy. Exit:
+   `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree` holds
+   it in the bench file and `baseline.json`.
 
 ## Risks
 
