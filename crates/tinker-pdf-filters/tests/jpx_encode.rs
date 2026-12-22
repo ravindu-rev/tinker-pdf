@@ -8,10 +8,15 @@
 //! (`jpx_annex_j.rs`, `src/jpx/tests/encode_tier1.rs`, `encode_tier2.rs` and
 //! `analysis.rs`).
 
+#[path = "jpx_support/bound.rs"]
+mod bound;
+
 use std::collections::BTreeSet;
 
+use bound::Bound;
 use tinker_pdf_filters::{
-    jpx_decode, jpx_encode, JpxEncodeError, JpxImage, JpxOptions, JpxSource, Limits,
+    jpx_decode, jpx_encode, JpxCoding, JpxEncodeError, JpxImage, JpxOptions, JpxSource, JpxStep,
+    JpxSteps, Limits,
 };
 
 // --- images ---------------------------------------------------------------
@@ -179,6 +184,116 @@ fn assert_exact(codestream: &[u8], picture: &Picture, what: &str) {
     assert_eq!(got.len(), picture.values.len(), "{what}");
 }
 
+// --- what a codestream says of itself --------------------------------------
+
+/// A main header's marker segments, SOC's successor to the last before SOT,
+/// each its marker and its body after the length.
+fn segments(codestream: &[u8]) -> Vec<(u16, &[u8])> {
+    let word = |at: usize| u16::from_be_bytes([codestream[at], codestream[at + 1]]);
+    assert_eq!(word(0), 0xFF4F, "SOC");
+    let mut at = 2;
+    let mut out = Vec::new();
+    while word(at) != 0xFF90 {
+        let length = usize::from(word(at + 2));
+        out.push((word(at), &codestream[at + 4..at + 2 + length]));
+        at += 2 + length;
+    }
+    out
+}
+
+/// The body of the main header's one segment of `marker`.
+fn segment(codestream: &[u8], marker: u16) -> &[u8] {
+    let of_it: Vec<&[u8]> = segments(codestream)
+        .into_iter()
+        .filter_map(|(m, body)| (m == marker).then_some(body))
+        .collect();
+    assert_eq!(of_it.len(), 1, "one segment of {marker:#06x}");
+    of_it[0]
+}
+
+const COD: u16 = 0xFF52;
+const QCD: u16 = 0xFF5C;
+
+/// A QCD as A.6.4 lays it out.
+#[derive(Debug, PartialEq)]
+struct Quantisation {
+    /// `Sqcd`'s three high bits.
+    guard_bits: u8,
+    /// And its five low ones, Table A.28's style.
+    style: u8,
+    /// Each `SPqcd`: Table A.29's exponent alone, or Table A.30's two.
+    steps: Vec<(u8, u16)>,
+}
+
+impl Quantisation {
+    fn of(codestream: &[u8]) -> Quantisation {
+        let (sqcd, spqcd) = segment(codestream, QCD).split_first().expect("Sqcd");
+        let style = sqcd & 0x1F;
+        let steps = if style == 0 {
+            spqcd.iter().map(|b| (b >> 3, 0)).collect()
+        } else {
+            spqcd
+                .chunks_exact(2)
+                .map(|b| (b[0] >> 3, u16::from_be_bytes([b[0], b[1]]) & 0x7FF))
+                .collect()
+        };
+        Quantisation {
+            guard_bits: sqcd >> 5,
+            style,
+            steps,
+        }
+    }
+
+    /// The step in force in each sub-band of `levels` decompositions, F.3.1's
+    /// order, in the scale of `Bound`. For the derived style (E-5):
+    /// `exponent - levels + nb`, and the one mantissa.
+    fn steps_in_force(&self, precision: u8, levels: u8) -> Vec<f64> {
+        let step = |(exponent, mantissa)| bound::step(precision, exponent, mantissa);
+        match self.style {
+            1 => {
+                let (exponent, mantissa) = self.steps[0];
+                let mut out = vec![step((exponent, mantissa))];
+                for nb in (1..=levels).rev() {
+                    out.extend([step((exponent + nb - levels, mantissa)); 3]);
+                }
+                out
+            }
+            2 => self.steps.iter().copied().map(step).collect(),
+            other => panic!("style {other} has no steps"),
+        }
+    }
+}
+
+/// The decode of `codestream`, an irreversible encode of `picture`, is
+/// `picture`'s shape and each sample is within what `Bound` allows for the
+/// steps the codestream carries. Returns the most a sample was allowed to be
+/// off by and the most one was.
+fn assert_within(codestream: &[u8], picture: &Picture, what: &str) -> (i32, i32) {
+    let levels = segment(codestream, COD)[5];
+    let steps = Quantisation::of(codestream).steps_in_force(picture.precision, levels);
+    let bound = Bound::new(picture.precision, levels, (picture.width, picture.height));
+    let allowed = bound::whole(bound.component(&steps));
+
+    let image = decoded(codestream, what);
+    assert_eq!(
+        (image.width, image.height, u16::from(image.components)),
+        (picture.width, picture.height, picture.components),
+        "{what}"
+    );
+    let got = values_of(&image, picture.precision, picture.signed);
+    assert_eq!(got.len(), picture.values.len(), "{what}");
+    let mut furthest = 0;
+    for (k, (got, want)) in got.iter().zip(&picture.values).enumerate() {
+        let off = (got - want).abs();
+        assert!(
+            off <= allowed,
+            "{what}: sample {k} is {got}, {off} from {want} and past {allowed}"
+        );
+        furthest = furthest.max(off);
+    }
+    (allowed, furthest)
+}
+
 // --- the reversible path --------------------------------------------------
 
 /// Odd sizes, and one-sample rows and columns.
@@ -209,6 +324,7 @@ fn reversible_encodes_decode_exactly() {
         let options = JpxOptions {
             levels: [0, 1, 2, 3, 5, 6, 4][k % 7],
             code_block: CODE_BLOCKS[k % 13 % CODE_BLOCKS.len()],
+            ..JpxOptions::default()
         };
         let what = format!(
             "{size:?}, {components} components of {precision} bits, signed {signed}, {options:?}"
@@ -308,9 +424,13 @@ fn a_one_bit_image_past_two_guard_bits_decodes_exactly() {
         })
         .expect("it encodes");
     assert_exact(&codestream, &picture, "a one-bit image");
-    // QCD follows SIZ: SOC, the marker, 41 bytes, the marker and its length.
-    assert_eq!(codestream[45..47], [0xFF, 0x5C], "QCD");
-    assert_eq!(codestream[49] >> 5, 3, "three guard bits");
+    let quantisation = Quantisation::of(&codestream);
+    assert_eq!(
+        quantisation.steps[0],
+        (1, 0),
+        "the lowest sub-band's exponent"
+    );
+    assert_eq!(quantisation.guard_bits, 3);
 }
 
 /// The bytes between a row and the next are the caller's and are not read:
@@ -349,6 +469,156 @@ fn a_padded_stride_is_not_read() {
     }
 }
 
+// --- the irreversible path ------------------------------------------------
+
+/// Expounded steps for `levels`, sub-band `k`'s exponent `exponent` or one or
+/// two past it and its mantissa anywhere: no two neighbours alike, so a step
+/// read for another band is a wrong one.
+fn expounded(exponent: u8, levels: u8) -> JpxSteps {
+    JpxSteps::Expounded(
+        (0..=3 * u32::from(levels))
+            .map(|k| JpxStep {
+                exponent: (exponent + (k * 5 % 3) as u8).min(31),
+                mantissa: (k * 709 % 2048) as u16,
+            })
+            .collect(),
+    )
+}
+
+/// **An irreversible encode decodes to within the bound its own QCD gives**,
+/// which `jpx_support/bound.rs` works out from the steps, the synthesis
+/// filters and every rounding, and which nobody chose.
+///
+/// Grey and multi-component images at every level count Table A.15 has, in
+/// both of Table A.28's styles, in steps from a sixty-fourth of a sample to
+/// eight samples, at several precisions, signed and not.
+#[test]
+fn irreversible_encodes_decode_within_the_bound_the_test_computes() {
+    let mut seed = 0x4952_5245_5645_5253;
+    let mut ran = 0usize;
+    for levels in 0..=32u8 {
+        for (fine, style) in [(6i8, 0), (0, 1), (2, 0), (-3, 1)] {
+            let precision = [8u8, 12, 5, 16, 1, 10][ran % 6];
+            let exponent = (precision as i8 + fine).clamp(0, 31) as u8;
+            let steps = if style == 0 {
+                expounded(exponent, levels)
+            } else {
+                // (E-5) takes one from the exponent a resolution.
+                JpxSteps::Derived(JpxStep {
+                    exponent: (exponent + levels.min(5))
+                        .max(levels.saturating_sub(1))
+                        .min(31),
+                    mantissa: (ran * 389 % 2048) as u16,
+                })
+            };
+            let options = JpxOptions {
+                coding: JpxCoding::Irreversible(steps),
+                levels,
+                code_block: CODE_BLOCKS[ran % CODE_BLOCKS.len()],
+            };
+            let size = [(61, 47), (1, 90), (33, 34), (100, 1), (128, 65)][ran % 5];
+            let components = [1, 3, 2, 1, 4][ran % 5];
+            let picture = Picture::generated(&mut seed, size, components, precision, ran % 3 == 0);
+            let what = format!("{size:?}, {components} of {precision} bits, {options:?}");
+            let codestream = picture
+                .encode(&options)
+                .unwrap_or_else(|e| panic!("{what}: {e}"));
+            assert_within(&codestream, &picture, &what);
+            ran += 1;
+        }
+    }
+    assert_eq!(ran, 33 * 4);
+}
+
+/// **The finest steps decode an eight-bit image exactly**, at none to five
+/// levels, because the bound then has no room for a sample to move: every
+/// rounding of both transforms together comes to under half a sample, and so
+/// do they and the steps. And a coarser step is a coarser picture, so the
+/// quantiser is what the difference between them is.
+#[test]
+fn the_finest_steps_decode_eight_bits_exactly_and_coarser_ones_do_not() {
+    let mut seed = 0x4649_4E45_5354_4550;
+    for levels in 0..=5u8 {
+        let picture = Picture::generated(&mut seed, (75, 58), 1, 8, levels % 2 == 0);
+        let mut previous = 0;
+        for (exponent, exact) in [(31, true), (24, true), (8, false), (6, false), (4, false)] {
+            let options = JpxOptions {
+                coding: JpxCoding::Irreversible(expounded(exponent, levels)),
+                levels,
+                ..JpxOptions::default()
+            };
+            let what = format!("exponent {exponent}, {levels} levels");
+            let codestream = picture.encode(&options).expect("it encodes");
+            let (allowed, furthest) = assert_within(&codestream, &picture, &what);
+            assert_eq!(allowed == 0, exact, "{what}: {allowed} allowed");
+            assert!(furthest >= previous, "{what}: {furthest} after {previous}");
+            previous = furthest;
+        }
+        assert!(previous > 4, "{levels} levels: {previous} at the coarsest");
+    }
+}
+
+/// **The QCD carries the steps asked for** (A.6.4): one exponent and mantissa
+/// in the derived style, one a sub-band in the expounded one, each in Table
+/// A.30's fields, under two guard bits. And the reversible path's carries
+/// (E-10)'s exponents and no mantissa.
+#[test]
+fn the_qcd_carries_the_steps_asked_for() {
+    let mut seed = 0x5143_445F_5354_4550;
+    let picture = Picture::generated(&mut seed, (40, 40), 1, 8, false);
+    let encoded = |coding: JpxCoding| {
+        let options = JpxOptions {
+            coding,
+            levels: 2,
+            ..JpxOptions::default()
+        };
+        Quantisation::of(&picture.encode(&options).expect("it encodes"))
+    };
+    for (exponent, mantissa) in [(9, 0), (31, 2047), (1, 1)] {
+        assert_eq!(
+            encoded(JpxCoding::Irreversible(JpxSteps::Derived(JpxStep {
+                exponent,
+                mantissa
+            }))),
+            Quantisation {
+                guard_bits: 2,
+                style: 1,
+                steps: vec![(exponent, mantissa)],
+            }
+        );
+    }
+    let asked = [
+        (0, 0),
+        (31, 2047),
+        (8, 1024),
+        (17, 1),
+        (1, 2046),
+        (30, 512),
+        (12, 777),
+    ];
+    assert_eq!(
+        encoded(JpxCoding::Irreversible(JpxSteps::Expounded(
+            asked
+                .iter()
+                .map(|&(exponent, mantissa)| JpxStep { exponent, mantissa })
+                .collect()
+        ))),
+        Quantisation {
+            guard_bits: 2,
+            style: 2,
+            steps: asked.to_vec(),
+        }
+    );
+    assert_eq!(
+        encoded(JpxCoding::Reversible),
+        Quantisation {
+            guard_bits: 2,
+            style: 0,
+            steps: [8, 9, 9, 10, 9, 9, 10].map(|e| (e, 0)).to_vec(),
+        }
+    );
+}
+
 // --- refusals -------------------------------------------------------------
 
 /// The refusal's name. No wildcard: a variant added to the enum does not
@@ -363,12 +633,15 @@ fn name(error: &JpxEncodeError) -> &'static str {
         JpxEncodeError::SampleOutOfRange { .. } => "SampleOutOfRange",
         JpxEncodeError::BadLevels(_) => "BadLevels",
         JpxEncodeError::BadCodeBlock { .. } => "BadCodeBlock",
+        JpxEncodeError::BadStep { .. } => "BadStep",
+        JpxEncodeError::StepCount { .. } => "StepCount",
+        JpxEncodeError::DerivedExponent { .. } => "DerivedExponent",
         JpxEncodeError::TooManyCodeBlocks => "TooManyCodeBlocks",
         JpxEncodeError::TileTooLong { .. } => "TileTooLong",
     }
 }
 
-const REFUSALS: [&str; 10] = [
+const REFUSALS: [&str; 13] = [
     "BadDimensions",
     "BadComponents",
     "BadPrecision",
@@ -377,6 +650,9 @@ const REFUSALS: [&str; 10] = [
     "SampleOutOfRange",
     "BadLevels",
     "BadCodeBlock",
+    "BadStep",
+    "StepCount",
+    "DerivedExponent",
     "TooManyCodeBlocks",
     "TileTooLong",
 ];
@@ -404,6 +680,22 @@ fn every_refusal_fires_by_its_own_name() {
     let (mut high, mut low) = (vec![7u8; 24], vec![0u8; 48]);
     high[2 * (4 + 2) + 1] = 0x80;
     low[2 * (2 * (2 * 4 + 1))] = 0xF7;
+
+    // Two levels, so seven sub-bands, in the steps named.
+    let quantised = |steps: JpxSteps| JpxOptions {
+        coding: JpxCoding::Irreversible(steps),
+        levels: 2,
+        ..JpxOptions::default()
+    };
+    let fine = JpxStep {
+        exponent: 9,
+        mantissa: 0,
+    };
+    let with_fifth = |step: JpxStep| {
+        let mut steps = vec![fine; 7];
+        steps[5] = step;
+        quantised(JpxSteps::Expounded(steps))
+    };
 
     let wide = 1 << 25;
     let cases: Vec<(JpxSource<'_>, JpxOptions, JpxEncodeError)> = vec![
@@ -517,7 +809,7 @@ fn every_refusal_fires_by_its_own_name() {
             good,
             JpxOptions {
                 levels: 33,
-                ..defaults
+                ..defaults.clone()
             },
             JpxEncodeError::BadLevels(33),
         ),
@@ -525,7 +817,7 @@ fn every_refusal_fires_by_its_own_name() {
             good,
             JpxOptions {
                 code_block: (1, 6),
-                ..defaults
+                ..defaults.clone()
             },
             JpxEncodeError::BadCodeBlock {
                 width: 1,
@@ -536,7 +828,7 @@ fn every_refusal_fires_by_its_own_name() {
             good,
             JpxOptions {
                 code_block: (2, 11),
-                ..defaults
+                ..defaults.clone()
             },
             JpxEncodeError::BadCodeBlock {
                 width: 2,
@@ -547,11 +839,63 @@ fn every_refusal_fires_by_its_own_name() {
             good,
             JpxOptions {
                 code_block: (7, 6),
-                ..defaults
+                ..defaults.clone()
             },
             JpxEncodeError::BadCodeBlock {
                 width: 7,
                 height: 6,
+            },
+        ),
+        (
+            good,
+            with_fifth(JpxStep {
+                exponent: 32,
+                mantissa: 0,
+            }),
+            JpxEncodeError::BadStep {
+                band: 5,
+                exponent: 32,
+                mantissa: 0,
+            },
+        ),
+        (
+            good,
+            with_fifth(JpxStep {
+                exponent: 31,
+                mantissa: 2048,
+            }),
+            JpxEncodeError::BadStep {
+                band: 5,
+                exponent: 31,
+                mantissa: 2048,
+            },
+        ),
+        (
+            good,
+            quantised(JpxSteps::Derived(JpxStep {
+                exponent: 255,
+                mantissa: 0,
+            })),
+            JpxEncodeError::BadStep {
+                band: 0,
+                exponent: 255,
+                mantissa: 0,
+            },
+        ),
+        (
+            good,
+            quantised(JpxSteps::Expounded(vec![fine; 6])),
+            JpxEncodeError::StepCount { have: 6, need: 7 },
+        ),
+        (
+            good,
+            quantised(JpxSteps::Derived(JpxStep {
+                exponent: 0,
+                mantissa: 9,
+            })),
+            JpxEncodeError::DerivedExponent {
+                exponent: 0,
+                levels: 2,
             },
         ),
         (

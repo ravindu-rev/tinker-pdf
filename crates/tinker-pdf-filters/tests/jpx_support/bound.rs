@@ -69,10 +69,6 @@ const K: f64 = 1.230174104914001;
 /// Half a unit of a Q12 plane: the most one rounding into it moves a value.
 const HALF_UNIT: f64 = 1.0 / 8192.0;
 
-/// The levels the filters are iterated to. Past it a tile-component any test
-/// codes is one sample wide and high, which no pass moves.
-const MOST_LEVELS: usize = 10;
-
 /// How far a constant stands from itself rounded to Q24: the most a product
 /// with it is off by, for each unit it multiplies.
 fn residual(constant: f64) -> f64 {
@@ -213,6 +209,10 @@ fn synthesis_pass(magnitude: f64) -> f64 {
 /// `precision` bits.
 pub struct Bound {
     levels: usize,
+    /// The levels after which it is one sample wide and one high. What is
+    /// decomposed past them is a line of one sample either way, which a pass
+    /// leaves as it is, so a deeper sub-band's coefficient is the LL's here.
+    still: usize,
     /// The largest level-shifted sample, and a part in sixty-four over it,
     /// which the errors worked out below never reach: the magnitudes a pass
     /// meets are the exact ones with those errors in them.
@@ -221,16 +221,30 @@ pub struct Bound {
 }
 
 impl Bound {
-    pub fn new(precision: u8, levels: u8) -> Bound {
+    /// For a tile-component of `extent` samples, across and down, or fewer.
+    ///
+    /// A level takes the even indices of a line, of which `n` consecutive ones
+    /// have at most `ceil(n / 2)`, so a line of `n` is one sample after
+    /// `ceil(log2(n))` levels wherever it stands.
+    pub fn new(precision: u8, levels: u8, extent: (u32, u32)) -> Bound {
         let levels = usize::from(levels);
-        assert!(
-            levels <= MOST_LEVELS,
-            "the filters are iterated {MOST_LEVELS} levels"
-        );
+        let longest = extent.0.max(extent.1).max(1);
+        let still = levels.min((u32::BITS - (longest - 1).leading_zeros()) as usize);
         Bound {
             levels,
+            still,
             peak: 2f64.powi(i32::from(precision) - 1) * (1.0 + 1.0 / 64.0),
-            norms: norms(levels.max(1)),
+            norms: norms(still.max(1)),
+        }
+    }
+
+    /// The sub-band whose filters a sub-band of `level` and `high` has: its
+    /// own, or the LL of the level past which nothing is filtered.
+    fn filtered(&self, level: usize, high: (bool, bool)) -> (usize, (bool, bool)) {
+        if level > self.still {
+            (self.still, (false, false))
+        } else {
+            (level, high)
         }
     }
 
@@ -242,6 +256,7 @@ impl Bound {
     /// filters after it: a level's columns through its rows, and a level's LL
     /// through every level below.
     pub fn analysis(&self, level: usize, high: (bool, bool)) -> f64 {
+        let (level, high) = self.filtered(level, high);
         let norm = |levels: usize, high: bool| self.norms.analysis[levels][usize::from(high)];
         let widest = norm(1, false).max(norm(1, true));
         let mut total = 0.0;
@@ -277,8 +292,9 @@ impl Bound {
         assert_eq!(steps.len(), bands.len(), "a step a sub-band");
         let (mut from_steps, mut from_analysis) = (0.0, 0.0);
         for ((level, high), step) in bands.into_iter().zip(steps) {
-            let reach = |high: bool| self.norms.synthesis[level][usize::from(high)];
-            let weight = reach(high.0) * reach(high.1);
+            let (filters, sides) = self.filtered(level, high);
+            let reach = |high: bool| self.norms.synthesis[filters][usize::from(high)];
+            let weight = reach(sides.0) * reach(sides.1);
             // An index of zero drops up to a whole step; any other stands
             // within half of one of the middle the decoder takes.
             from_steps += weight * step;
@@ -299,7 +315,7 @@ impl Bound {
             .flatten()
             .fold(0.0, |a: f64, &b| a.max(b));
         let pass = synthesis_pass(self.peak * widest * widest + from_steps);
-        let from_synthesis: f64 = (0..self.levels)
+        let from_synthesis: f64 = (0..self.still)
             .map(|above| (pass * through + pass) * self.norms.synthesis[above][0].powi(2))
             .sum();
         from_steps + from_analysis + from_synthesis

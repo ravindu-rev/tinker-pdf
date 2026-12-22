@@ -293,7 +293,7 @@ pub(crate) struct Fixed(i32);
 
 impl Fixed {
     /// The plane entry itself, in Q12.
-    #[allow(dead_code, reason = "the irreversible path's quantiser reads it")]
+    #[cfg(test)]
     pub(crate) const fn q12(self) -> i32 {
         self.0
     }
@@ -2480,6 +2480,31 @@ fn halved(from: u32, count: u32, high: u32) -> (u32, u32, usize) {
         (from / 2, to / 2)
     };
     (start, end - start, ((from ^ high) & 1) as usize)
+}
+
+/// E.2's scalar quantiser for one sub-band of the 9/7: (E-9),
+/// `sign(a) * floor(|a| / step)`, for a component of `precision` bits and the
+/// band's exponent and mantissa.
+///
+/// (E-3) makes the step `2^(Rb - exponent) * (1 + mantissa / 2^11)`, and (E-4)
+/// puts the band's gain in `Rb`. A plane entry is a coefficient without that
+/// gain ([`K`]) in units of 2^-12, so against it the step is without the gain
+/// too, and is `(2048 + mantissa) * 2^(precision - exponent + 1)`: whole, or
+/// the entry is shifted up until it is. So the division is one of integers and
+/// its floor is the quantiser's.
+///
+/// An index is under `2^exponent`: an entry is at most `1.906 * 2^(precision +
+/// 11)` (this module's header), which an exponent of 31 takes to 2^42 shifted
+/// up and to `1.906 * 2^30` divided, inside an `i32`.
+pub(crate) fn quantiser(precision: u8, (exponent, mantissa): (u8, u16)) -> impl Fn(Fixed) -> i32 {
+    let shift = i32::from(precision) - i32::from(exponent) + 1;
+    let scale = 2048 + u64::from(mantissa);
+    let (up, step) = if shift < 0 {
+        (shift.unsigned_abs(), scale)
+    } else {
+        (0, scale << shift)
+    };
+    move |Fixed(v)| ((u64::from(v.unsigned_abs()) << up) / step) as i32 * v.signum()
 }
 
 /// (G-1): G.1.1's forward DC level shift, half the range off every sample of

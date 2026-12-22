@@ -15,8 +15,8 @@ use super::writer::Spec;
 use crate::jpx::codestream::parse;
 use crate::jpx::tier2::{layout_for_test, Orientation};
 use crate::jpx::wavelet::{
-    analyse, forward_level_shift, from_samples, into_samples, ladder, Analysis, Arith, Band, Exact,
-    Fixed, Plane, PLANE_BOUND,
+    analyse, forward_level_shift, from_samples, into_samples, ladder, quantiser, Analysis, Arith,
+    Band, Exact, Fixed, Plane, PLANE_BOUND,
 };
 use tinker_pdf_pool::Parallelism;
 
@@ -519,7 +519,8 @@ fn forward_2d(samples: &[f64], (x0, y0): (u32, u32), (width, height): (u32, u32)
 /// without rounding, within the residual [`Bound::analysis`] works out, and
 /// returns the largest share of it any coefficient used.
 fn tracks(at: (u32, u32), width: u32, samples: Vec<i32>, precision: u8, levels: u8) -> f64 {
-    let bound = Bound::new(precision, levels);
+    let extent = (width, samples.len() as u32 / width);
+    let bound = Bound::new(precision, levels, extent);
     let mut reference: Vec<f64> = samples.iter().map(|&v| f64::from(v)).collect();
     let source = plane(at, width, samples);
     let (mut origin, mut extent) = (at, (width, source.height));
@@ -635,6 +636,51 @@ fn the_9_7_analysis_of_sixteen_bits_stays_in_its_plane() {
     assert!(i64::from(proved) < PLANE_BOUND);
     // The pattern is the filter's own, so it does reach the filter's norm.
     assert!(largest > proved / 10 * 9, "{largest} of {proved}");
+}
+
+// --- E.2 --------------------------------------------------------------------
+
+/// **(E-9) at every step a QCD can carry**: `sign(a) floor(|a| / step)`, with
+/// the coefficient and the step of (E-3) and (E-4) as one fraction of
+/// integers, at the entries either side of where the index changes.
+///
+/// A quantiser that rounded to the nearest index instead would stand inside
+/// the bound on what a decode is off by, since the decoder's half step takes it
+/// back, and lose the dead zone about zero that (E-9) has. So it is asked for
+/// the index itself.
+#[test]
+fn the_quantiser_is_e_9s_floor_at_every_step_a_qcd_can_carry() {
+    for precision in 1..=16u8 {
+        // The largest entry the analysis makes at this precision.
+        let most = (1.9054 * f64::from(1u32 << (precision + 11))) as i64;
+        for exponent in 0..=31u8 {
+            for mantissa in [0u16, 1, 1000, 2047] {
+                // `|a| / step`, with the band's gain in both and so in
+                // neither: `|entry| 2^-12` over `2^(R - exponent) (2048 +
+                // mantissa) / 2048`.
+                let over = |entry: i64| u128::from(entry.unsigned_abs()) << (exponent + 11);
+                let under = (2048 + u128::from(mantissa)) << (precision + 12);
+                let index = quantiser(precision, (exponent, mantissa));
+                let mut entries = vec![0, 1, most - 1, most];
+                for multiple in [1, 2, 3, 100] {
+                    // The first entry of the `multiple`th step.
+                    let first = (multiple * under).div_ceil(1 << (exponent + 11));
+                    entries.extend([first as i64 - 1, first as i64]);
+                }
+                for entry in entries.into_iter().filter(|&entry| entry <= most) {
+                    let want = (over(entry) / under) as i64;
+                    assert!(want < 1 << exponent, "{want} past 2^{exponent}");
+                    for sign in [1, -1] {
+                        assert_eq!(
+                            i64::from(index(Fixed::dyadic(sign * entry, -12))),
+                            sign * want,
+                            "{precision} bits, step ({exponent}, {mantissa}), entry {entry}"
+                        );
+                    }
+                }
+            }
+        }
+    }
 }
 
 // --- G.1 --------------------------------------------------------------------

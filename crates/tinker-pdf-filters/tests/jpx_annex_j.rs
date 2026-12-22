@@ -42,7 +42,7 @@
 //! converting anything.
 
 use tinker_pdf_filters::{
-    jpx_decode, jpx_encode, jpx_header, JpxColour, JpxOptions, JpxSource, Limits,
+    jpx_decode, jpx_encode, jpx_header, JpxCoding, JpxColour, JpxOptions, JpxSource, Limits,
 };
 
 /// T.800 J.10's codestream, transcribed field by field from J.10.1 and
@@ -242,6 +242,7 @@ fn j10_5s_samples_encode_to_j10s_published_codestream() {
             data: &ANNEX_J10_SAMPLES,
         },
         &JpxOptions {
+            coding: JpxCoding::Reversible,
             levels: 1,
             code_block: (6, 6),
         },

@@ -787,14 +787,24 @@ trip" and claim nothing else.
 **And a JPEG 2000 encoder.** `jpx_encode` takes a `JpxSource` — the same
 borrowed raster, explicit stride and plain numbers, of up to 64 interleaved
 components of 1 to 16 bits, signed or not — and `JpxOptions`, and writes a
-codestream of ITU-T T.800 ([design](../design/jpx-encoder.md)). It codes the
-reversible path: the 5/3 wavelet at the levels asked for, and every bit-plane
-of every coefficient, so a decode is the source sample for sample at every
-precision. A sample is one byte up to eight bits and two, big-endian, above,
-and holds its value unscaled; one the precision does not hold is refused, as
-is every other description that is not an encodable image, each by a
-`JpxEncodeError` of its own. The design lists what is never written, with the
-reasons.
+codestream of ITU-T T.800 ([design](../design/jpx-encoder.md)). A sample is
+one byte up to eight bits and two, big-endian, above, and holds its value
+unscaled; one the precision does not hold is refused, as is every other
+description that is not an encodable image, each by a `JpxEncodeError` of its
+own. `JpxCoding` names the path:
+
+- **Reversible**: the 5/3 wavelet at the levels asked for, and every bit-plane
+  of every coefficient, so a decode is the source sample for sample at every
+  precision.
+- **Irreversible**: the 9/7 in the decoder's own fixed-point format, each
+  sub-band quantised by E.2 in a step the caller names, in either of the two
+  forms a QCD carries — one from which (E-5) derives the rest, or one a
+  sub-band. There is no quality number, for `jpeg_encode`'s reason. How far a
+  decode can stand from its source follows from the steps, and the design
+  derives the figure: at eight bits and up to five levels the finest steps
+  decode exactly.
+
+The design lists what is never written, with the reasons.
 
 **J.10 is what adjudicates it.** T.800's worked example publishes nine samples
 and the hundred bytes its encoder made of them, and `jpx_encode` makes the
@@ -1384,7 +1394,10 @@ wants the reason to survive it.
 - `crates/tinker-pdf-filters/tests/jpx_encode.rs` — `jpx_encode` read back
   by the decoder: reversible encodes of one to four components at every
   precision from 1 to 16 bits, signed and unsigned, decode to their source
-  exactly, and every refusal fires by its own name with its own figures.
+  exactly; irreversible ones at every level count, in both forms of QCD,
+  decode within the bound `tests/jpx_support/bound.rs` works out from the
+  codestream's own steps, T.800's filters and every rounding; and every
+  refusal fires by its own name with its own figures.
 - `crates/tinker-pdf-filters/tests/jpx_reference.rs` — the JPX decoder
   against committed reference decodes: codestreams made with `opj_compress`
   from this repository's own images, lossy references decoded once by
