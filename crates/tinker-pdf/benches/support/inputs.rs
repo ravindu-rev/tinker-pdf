@@ -2994,6 +2994,47 @@ pub fn arabic_paragraph() -> String {
     thousand(&URDU, None, 2)
 }
 
+/// The characters [`arabic_paragraph`] holds, each once, which
+/// [`kashida_face`] covers.
+fn arabic_characters() -> String {
+    let mut chars: Vec<char> = URDU.iter().flat_map(|word| word.chars()).collect();
+    chars.push(' ');
+    chars.sort_unstable();
+    chars.dedup();
+    chars.into_iter().collect()
+}
+
+/// A face for [`arabic_paragraph`] set justified, the tests' own builder's
+/// (`tests/epub_support/typeface.rs`), as the justified book's is: every
+/// character of the paragraph a box with an initial, a medial and a final
+/// form, a tatweel for kashida to insert, and a `JSTF` whose one priority
+/// widens each space by up to 20 units.
+#[cfg(not(tinker_planning_baseline))]
+pub fn kashida_face() -> Vec<u8> {
+    use epub_support::typeface::{Face, Joining, Jstf};
+    Face::new("Bench Kashida", &arabic_characters())
+        .with_joining(Joining { script: *b"arab" })
+        .with_tatweel(250)
+        .with_jstf(Jstf {
+            script: *b"arab",
+            widen: ' ',
+            by: 20,
+        })
+        .build()
+}
+
+/// The same face on the planning baseline, whose own `tests/epub_support`
+/// builds no tatweel and no `JSTF`: the same characters and forms without the
+/// two. A paired run reads the head's bytes from the store in this one's
+/// place.
+#[cfg(tinker_planning_baseline)]
+pub fn kashida_face() -> Vec<u8> {
+    use epub_support::typeface::{Face, Joining};
+    Face::new("Bench Kashida", &arabic_characters())
+        .with_joining(Joining { script: *b"arab" })
+        .build()
+}
+
 /// The first 200 characters of [`arabic_paragraph`], which the Graphite face
 /// shapes: its kerning lays the whole run out again for every slot it looks
 /// at, so what a run costs grows with the square of its length, and a

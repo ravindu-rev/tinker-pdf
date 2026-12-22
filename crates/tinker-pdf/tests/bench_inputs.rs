@@ -631,6 +631,49 @@ fn the_hyphenated_book_is_a_page_a_chapter_and_breaks_at_its_points() {
     }
 }
 
+/// The face the fonts group justifies its Arabic paragraph in maps every
+/// character of it, and fills a line of it by both halves of the justify call:
+/// its `JSTF`'s one priority widens each space by 20 units, and kashida
+/// inserts its tatweel, 250 wide, at the joins of its words.
+#[test]
+fn the_kashida_face_fills_a_line_of_the_arabic_paragraph() {
+    use tinker_pdf_font::Sfnt;
+    use tinker_pdf_shape::bidi::BaseDirection;
+    use tinker_pdf_shape::shape::itemize;
+    use tinker_pdf_shape::Shaper;
+
+    let text = inputs::arabic_paragraph();
+    let bytes = inputs::kashida_face();
+    let face = Sfnt::parse(&bytes).expect("the face parses");
+    for c in text.chars() {
+        assert!(
+            face.glyph_for_char(c).is_some_and(|glyph| glyph != 0),
+            "{c:?} is a glyph of the face"
+        );
+    }
+    let words: Vec<&str> = text.split(' ').take(12).collect();
+    let line = words.join(" ");
+    let shaper = Shaper::new(&face);
+    let (paragraph, shaped) = shaper.shape_text(&line, BaseDirection::Auto);
+    let runs = itemize(&line, &paragraph);
+    assert_eq!((runs.len(), shaped.len()), (1, 1), "one run of Arabic");
+    let width = 1_500;
+    let justified = shaper.justify(&line, &runs[0], &shaped[0], width);
+    assert_eq!(justified.priority(), Some(0), "the face's priority");
+    assert!(justified.inserted() > 0, "kashida");
+    let inserted = i32::try_from(justified.inserted()).expect("a few");
+    assert_eq!(
+        justified.taken(),
+        20 * 11 + 250 * inserted,
+        "eleven spaces widened and {inserted} tatweels"
+    );
+    assert!(
+        (0..250).contains(&(width - justified.taken())),
+        "{} units left",
+        width - justified.taken()
+    );
+}
+
 /// The paragraph the fonts group shapes through a Graphite face takes Awami
 /// Nastaliq's every kind of pass: its substitutions give it glyphs the face
 /// maps no character of it to, its positioning sets glyphs off the baseline,

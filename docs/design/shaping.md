@@ -3487,9 +3487,11 @@ it gives back to every property of a shaped run.
 9. **FT-07e.10, the person's fixtures.** `tests/justify.rs`
    `every_person_written_justification_fixture_is_reproduced`, the kashida
    and the `JSTF` sets each counted.
-10. **FT-07e.11, the speed row.** A justified Arabic paragraph through the
-    call in MS-04's fonts group, held by `xtask/src/bench.rs`'s
-    `the_committed_baseline_agrees_with_the_tree`.
+10. **FT-07e.11, the speed row.** `justify a paragraph of Arabic` in MS-04's
+    fonts group: a paragraph shaped, cut into lines and each line but the last
+    justified through the call, by `JSTF` and by kashida. Exit:
+    `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree` with
+    the operation listed.
 
 ### Risks
 

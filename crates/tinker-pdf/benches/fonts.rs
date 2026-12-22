@@ -7,9 +7,9 @@
 //! paragraph shapes to glyphs and no `.notdef`, each Brahmic one through a
 //! face that declares its script, the column to runs standing
 //! upright and sideways, the varied one otherwise at its instance than the
-//! face as it stands, the AAT one through every table of its face and the
-//! Graphite one through its description whole, every face has its glyph count,
-//! every glyph of
+//! face as it stands, the AAT one through every table of its face, the
+//! Graphite one through its description whole and the justified one to a
+//! measure its lines fill, every face has its glyph count, every glyph of
 //! every program yields an outline, the hinted face runs nine in ten of its
 //! glyphs' programs and the hinted CFF and Type 1 programs fit every glyph
 //! that draws, the autohinter fits the count of the committed faces' glyphs
@@ -35,7 +35,9 @@ use tinker_pdf_font::{glyf, Cff, Sfnt, Type1};
 use tinker_pdf_font::{hint, instance, Cff2, Outline};
 use tinker_pdf_shape::bidi::BaseDirection;
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf_shape::{graphite::Refusal, unicode::Script, Layout, Plans, Warning};
+use tinker_pdf_shape::{
+    graphite::Refusal, shape::itemize, unicode::Script, Layout, Plans, Warning,
+};
 use tinker_pdf_shape::{ShapedRun, Shaper};
 
 /// The planning baseline keeps no plans: each shaping call there builds its
@@ -141,6 +143,93 @@ fn shape_aat(face: &Sfnt<'_>, plans: &Plans, text: &str) -> Vec<ShapedRun> {
 #[cfg(tinker_planning_baseline)]
 fn shape_aat(face: &Sfnt<'_>, plans: &Plans, text: &str) -> Vec<ShapedRun> {
     shape(face, plans, text)
+}
+
+/// The measure the justified paragraph is set to, in font units: thirty ems
+/// of its face and a quarter, since every character of it is half an em wide,
+/// so that no line fills the measure by itself.
+const MEASURE: i32 = 30_250;
+
+/// `text` cut into lines, each as many of its words as [`MEASURE`] holds by
+/// the advances the paragraph takes shaped whole, as a layout breaks a
+/// paragraph it has measured.
+fn lines_of<'t>(face: &Sfnt<'_>, plans: &Plans, text: &'t str) -> Vec<&'t str> {
+    // How far each byte of the text is from the start: the advances of the
+    // glyphs whose clusters stand before it.
+    let mut reach = vec![0i32; text.len() + 1];
+    for glyph in shape(face, plans, text).iter().flat_map(|run| run.glyphs()) {
+        reach[glyph.cluster as usize + 1] += glyph.x_advance;
+    }
+    for at in 1..reach.len() {
+        reach[at] += reach[at - 1];
+    }
+    let (mut lines, mut start, mut end) = (Vec::new(), 0, 0);
+    let ends = text.match_indices(' ').map(|(at, _)| at);
+    for word_end in ends.chain([text.len()]) {
+        if reach[word_end] - reach[start] > MEASURE && end > start {
+            lines.push(&text[start..end]);
+            start = end + 1;
+        }
+        end = word_end;
+    }
+    lines.push(&text[start..]);
+    lines
+}
+
+/// What setting the justified paragraph took: its lines, and, over all but
+/// the last, how many a `JSTF` priority took width in, how many extenders
+/// kashida inserted, and the most width a line was left for its spaces.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Justification {
+    lines: usize,
+    prioritised: usize,
+    inserted: usize,
+    most_left: i32,
+}
+
+/// One call of the justification operation: the paragraph shaped whole and
+/// cut into lines ([`lines_of`]), then each line shaped, and each but the last
+/// justified to [`MEASURE`] by `Shaper::justify`: its face's `JSTF`
+/// priorities re-shaping it and widening its spaces, then kashida elongating
+/// its joins.
+#[cfg(not(tinker_planning_baseline))]
+fn justify_paragraph(face: &Sfnt<'_>, plans: &Plans, text: &str) -> Justification {
+    let shaper = Shaper::new(face).with_plans(plans);
+    let lines = lines_of(face, plans, text);
+    let mut set = Justification {
+        lines: lines.len(),
+        ..Justification::default()
+    };
+    for (at, line) in lines.iter().enumerate() {
+        let (paragraph, shaped) = shaper.shape_text(line, BaseDirection::Auto);
+        if at + 1 == lines.len() {
+            black_box(shaped);
+            break;
+        }
+        let mut left = MEASURE - shaped.iter().map(ShapedRun::advance).sum::<i32>();
+        for (run, shaped) in itemize(line, &paragraph).iter().zip(&shaped) {
+            let justified = black_box(shaper.justify(line, run, shaped, left));
+            left -= justified.taken();
+            set.prioritised += usize::from(justified.priority().is_some());
+            set.inserted += justified.inserted();
+        }
+        set.most_left = set.most_left.max(left);
+    }
+    set
+}
+
+/// The planning baseline justifies no run: its arm shapes the paragraph and
+/// its lines as the head's does and leaves each line's slack to its spaces.
+#[cfg(tinker_planning_baseline)]
+fn justify_paragraph(face: &Sfnt<'_>, plans: &Plans, text: &str) -> Justification {
+    let lines = lines_of(face, plans, text);
+    for line in &lines {
+        black_box(shape(face, plans, line));
+    }
+    Justification {
+        lines: lines.len(),
+        ..Justification::default()
+    }
 }
 
 /// `text` shaped in `face` holds glyphs, and none of them is `.notdef`.
@@ -691,6 +780,7 @@ fn fonts(c: &mut Criterion) {
     let column = LazyCell::new(|| face("column-face.ttf", inputs::column_face));
     let varied = LazyCell::new(|| face("varied-face.ttf", inputs::varied_face));
     let aat = LazyCell::new(|| face("aat-face.ttf", inputs::aat_face));
+    let kashida = LazyCell::new(|| face("kashida-face.ttf", inputs::kashida_face));
     let awami = LazyCell::new(|| {
         face("AwamiNastaliq-Regular.ttf", || {
             inputs::shape_face("graphite/AwamiNastaliq-Regular.ttf")
@@ -892,6 +982,32 @@ fn fonts(c: &mut Criterion) {
             "the face's description is run whole"
         );
         op.iter(move || black_box(shape(&face, &plans, &text)));
+    });
+
+    // FT-07e.11: the Arabic paragraph set justified at thirty ems, in a face
+    // with a tatweel and a `JSTF`, each line through the justify call.
+    group.operation("justify a paragraph of Arabic", |op| {
+        let face = Sfnt::parse(&kashida).expect("the kashida face parses");
+        let arabic_text = inputs::store().text("arabic-1000.txt", inputs::arabic_paragraph);
+        let plans = Plans::new();
+        assert_shapes(&face, &plans, &arabic_text, "justified Arabic");
+        let set = justify_paragraph(&face, &plans, &arabic_text);
+        assert!(
+            set.lines > 10,
+            "the paragraph is laid out in lines: {set:?}"
+        );
+        // Every line but the last filled to within a tatweel, 250 units, by
+        // the face's priority and by kashida.
+        #[cfg(not(tinker_planning_baseline))]
+        assert!(
+            set.prioritised == set.lines - 1 && set.inserted > set.lines && set.most_left < 250,
+            "the justify call fills every line but the last: {set:?}"
+        );
+        op.iter(move || {
+            for _ in 0..75 {
+                black_box(justify_paragraph(&face, &plans, &arabic_text));
+            }
+        });
     });
 
     group.operation("outlines of Liberation Serif Regular", |op| {
