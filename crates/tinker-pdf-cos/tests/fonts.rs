@@ -93,9 +93,19 @@ fn win_ansi_high_codes_survive_the_round_trip() {
     // 0x92 is a right single quote in WinAnsi, not a control character.
     assert_eq!(font.text_of(0x92), "’");
     assert_eq!(font.text_of(0xE9), "é");
-    // An accented glyph borrows its base letter's advance, and says so.
-    let (w, exact) = font.width_of(0xE9);
-    assert_eq!(w, font.width_of(u32::from(b'e')).0);
+    // Each has the advance Helvetica's metric file gives its glyph.
+    assert_eq!(font.width_of(0x92), (222.0, true), "quoteright");
+    assert_eq!(font.width_of(0xE9), (556.0, true), "eacute");
+
+    // An accented glyph the file does not list borrows its base letter's advance,
+    // and says so.
+    let doc = document(&[b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica \
+        /Encoding << /Differences [1 /uni011D] >> >>"
+        .to_vec()]);
+    let font = font_at(&doc, 3);
+    assert_eq!(font.text_of(1), "ĝ");
+    let (w, exact) = font.width_of(1);
+    assert_eq!(w, font.width_of(u32::from(b'g')).0);
     assert!(!exact, "an approximated width reports itself");
 }
 
