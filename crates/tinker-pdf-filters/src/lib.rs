@@ -100,12 +100,12 @@ pub use inflate::{inflate_raw, RawInflated};
 pub use jbig2::{
     decode as jbig2_decode, decode_attributed as jbig2_decode_attributed,
     decode_measured as jbig2_decode_measured, generic_encode as jbig2_generic_encode,
-    generic_region_segment as jbig2_generic_region_segment, stand_alone as jbig2_file,
-    symbol_dictionary_segment as jbig2_symbol_dictionary_segment,
+    generic_region_segment as jbig2_generic_region_segment, page as jbig2_page,
+    stand_alone as jbig2_file, symbol_dictionary_segment as jbig2_symbol_dictionary_segment,
     text_region_segment as jbig2_text_region_segment, Jbig2EncodeError, Jbig2FileError,
-    Jbig2GenericSource, Jbig2Instance, Jbig2Params, Jbig2Raster, Jbig2Refusal,
-    Jbig2SymbolDictionarySource, Jbig2SymbolExtent, Jbig2TextRegionSource, JBIG2_ELEMENT_COST,
-    MAX_JBIG2_SYMBOLS, MAX_JBIG2_SYMBOL_PAGE_MULTIPLE, MAX_JBIG2_SYMBOL_PIXELS,
+    Jbig2GenericSource, Jbig2Instance, Jbig2Page, Jbig2PageCoding, Jbig2Params, Jbig2Raster,
+    Jbig2Refusal, Jbig2SymbolDictionarySource, Jbig2SymbolExtent, Jbig2TextRegionSource,
+    JBIG2_ELEMENT_COST, MAX_JBIG2_SYMBOLS, MAX_JBIG2_SYMBOL_PAGE_MULTIPLE, MAX_JBIG2_SYMBOL_PIXELS,
     MAX_JBIG2_TABLE_LINES, MAX_JBIG2_TEXT_INSTANCES, MAX_JBIG2_WORK_MULTIPLE,
 };
 pub use jpeg::{

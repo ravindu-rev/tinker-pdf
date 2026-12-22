@@ -743,6 +743,19 @@ and gives 7.4.3's segment data for a region that draws them by OR. How many rows
 its strips have, what SBDSOFFSET takes off every gap and how far above the
 region its strips are counted from are the caller's.
 
+`jbig2_page` codes a page whole, in D.3's embedded organisation. A `Jbig2Page`
+is two streams: the `globals` a reader is given beside the page, and the page's
+own, its page information and its regions, with nothing to end the page or the
+file. `Jbig2PageCoding::Generic` is one generic region and no globals.
+`Jbig2PageCoding::Symbols` is a dictionary of the connected shapes the page has
+more than once, a text region that draws them where they stand and a generic
+region of the rest, wherever that is shorter by more than the `overhead` the
+caller says a second stream costs, and the one region where it is not. A shape
+becomes a symbol where its pixels cost the one region more than the dictionary
+and its instances do, and the symbols are held to half the work
+`MAX_JBIG2_WORK_MULTIPLE` allows a decoder, so no page of symbols is one its
+reader refuses.
+
 **And a stand-alone JBIG2 file from an embedded stream.** `jbig2_file` takes a
 stream in T.88's embedded organisation (D.3) and the bytes of the globals it
 shares, and frames them as Annex D's sequential organisation without touching
@@ -1350,8 +1363,9 @@ file or a `PngEncodeError`), `PngWriter` (takes a `PngLayout`, or a
 `Jbig2GenericSource`, return the MQ bytes or the whole segment data, or a
 `Jbig2EncodeError`), `jbig2_symbol_dictionary_segment` and
 `jbig2_text_region_segment` (take a `Jbig2SymbolDictionarySource` and a
-`Jbig2TextRegionSource`, return the segment data or a `Jbig2EncodeError`), with
-`MqEncoder` public beneath those four,
+`Jbig2TextRegionSource`, return the segment data or a `Jbig2EncodeError`),
+`jbig2_page` (takes a `Jbig2Raster` and a `Jbig2PageCoding`, returns a
+`Jbig2Page` or a `Jbig2EncodeError`), with `MqEncoder` public beneath those five,
 `jpeg_encode` (takes a `JpegSource` and a `JpegOptions`, returns the whole
 interchange datastream or a `JpegEncodeError`), `jpx_encode` (takes a
 `JpxSource` and a `JpxOptions`, returns the codestream, bare or in a JP2 file,
@@ -1830,10 +1844,13 @@ wants the reason to survive it.
   the file it writes to decode as the stream does, its header to D.4 and,
   for page 1, its bytes to the annex's own through that page's end
   (`a_stand_alone_file_decodes_as_its_embedded_stream`,
-  `a_written_file_header_is_annex_ds`); `mq.rs` holds Annex H.2's test sequence as a permanent
-  fixture, because the coder serves two codecs; **`qm.rs` holds T.81 K.4.1's,
-  in both directions** — the published bytes decode to the published decisions
-  and the published decisions encode to the published bytes — and that fixture
+  `a_written_file_header_is_annex_ds`); `jbig2/encode_symbols.rs` holds generated
+  dictionaries, text regions and pages to decode to what they were coded from,
+  a page within half the work its reader allows; `mq.rs` holds Annex H.2's test
+  sequence as a permanent fixture, because the coder serves two codecs;
+  **`qm.rs` holds T.81 K.4.1's, in both directions** — the published bytes
+  decode to the published decisions and the published decisions encode to the
+  published bytes — and that fixture
   walks **26 of Table D.3's 113 rows**, counted rather than claimed, so what it
   does *not* reach is visible too; `src/jpx/tests/refusals.rs` reaches every
   entry of the JPX refusal list, so "the refusals are the feature" is checked,

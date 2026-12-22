@@ -431,7 +431,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-27.5 | build | A whole page: page information, the dictionary, the text region and a generic region for the residue, written as a stream with its globals split for PDF. | `crates/tinker-pdf-filters/src/jbig2/encode_symbols.rs` (new), `crates/tinker-pdf-filters/src/lib.rs` | A unit test: generated scans with repeated glyphs and some residue encode and decode through the in-tree decoder to the input exactly. | ED-27.4 |
 | ED-27.6 | build | The writer uses it: bilevel images recoded to symbol-coded JBIG2 when it is smaller, behind the recoding options and the CLI's `--bilevel`. | `crates/tinker-pdf/src/recode.rs`, `crates/tinker-pdf/tests/image_recode.rs`, `tools/tpdf/src/writing.rs`, `docs/features/writing.md` | `bilevel_images_symbol_code`: a recoded scan decodes to its samples exactly and the page draws the same pixels. | ED-27.5 |
 | ED-27.7 | test | A fuzz target encoding arbitrary bitmaps and decoding them, the encoder's speed row and its fingerprint. | `fuzz/fuzz_targets/jbig2_encode.rs` (new), `fuzz/Cargo.toml`, `fuzz/README.md`, `crates/tinker-pdf/benches/encode.rs`, `crates/tinker-pdf/tests/determinism.rs` | The target asserts decode equals input and runs clean in the fuzz check; the speed row is in the benchmark set; the fingerprint holds on every K-07 target. | ED-27.6, MS-04.8, K-07 |
 

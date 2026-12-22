@@ -58,13 +58,6 @@ use crate::mq::{MqContexts, MqDecoder, MqRun};
 use crate::{Capability, FilterError, Warning};
 
 mod encode;
-#[cfg_attr(
-    not(test),
-    expect(
-        dead_code,
-        reason = "the page encoder that looks for symbols is ED-27.5"
-    )
-)]
 mod encode_symbols;
 mod file;
 
@@ -72,8 +65,8 @@ pub use encode::{
     generic_encode, generic_region_segment, Jbig2EncodeError, Jbig2GenericSource, Jbig2Raster,
 };
 pub use encode_symbols::{
-    symbol_dictionary_segment, text_region_segment, Jbig2Instance, Jbig2SymbolDictionarySource,
-    Jbig2TextRegionSource,
+    page, symbol_dictionary_segment, text_region_segment, Jbig2Instance, Jbig2Page,
+    Jbig2PageCoding, Jbig2SymbolDictionarySource, Jbig2TextRegionSource,
 };
 pub use file::{stand_alone, Jbig2FileError};
 

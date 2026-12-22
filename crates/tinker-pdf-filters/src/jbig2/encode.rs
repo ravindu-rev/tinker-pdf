@@ -24,8 +24,10 @@
 //! - **6.2.5.7's USESKIP.** Only 6.6.5.1's halftone regions supply a skip
 //!   bitmap, and neither they nor the pattern dictionaries they draw (6.6,
 //!   6.7) are written.
-//! - **A stream.** [`generic_region_segment`] emits one segment's *data*,
-//!   which is what 7.2's segment header wraps.
+//!
+//! [`generic_region_segment`] emits one segment's *data*, which is what 7.2's
+//! segment header wraps. [`super::encode_symbols::page`] writes a page's
+//! segments whole.
 //!
 //! # What adjudicates it
 //!
@@ -140,6 +142,8 @@ pub enum Jbig2EncodeError {
     /// An instance whose place, or whose distance from the one coded before
     /// it, no signed 32-bit coordinate holds.
     BadPlacement { x: i32, y: i32 },
+    /// A segment with more data than its header's 32 bits can say.
+    TooLong { bytes: usize },
 }
 
 impl core::fmt::Display for Jbig2EncodeError {
@@ -171,6 +175,9 @@ impl core::fmt::Display for Jbig2EncodeError {
             }
             Self::BadPlacement { x, y } => {
                 write!(f, "an instance at ({x}, {y}), out of a coordinate's reach")
+            }
+            Self::TooLong { bytes } => {
+                write!(f, "a segment of {bytes} bytes, past what its header says")
             }
         }
     }
@@ -405,20 +412,33 @@ pub fn generic_region_segment(
     op: u8,
 ) -> Result<Vec<u8>, Jbig2EncodeError> {
     let coded = generic_encode(source)?;
-    let mut out = Vec::with_capacity(coded.len() + 26);
-    RegionInfo {
+    let info = RegionInfo {
         width: source.width,
         height: source.height,
         x,
         y,
         op,
         coloured: false,
-    }
-    .write(&mut out);
+    };
+    let (template, tpgdon) = (source.template, source.tpgdon);
+    Ok(region_data(&info, template, tpgdon, &source.at, &coded))
+}
+
+/// 7.4.6's segment data for the region `info` places, `coded` being its pixels
+/// under the other three.
+pub(super) fn region_data(
+    info: &RegionInfo,
+    template: u8,
+    tpgdon: bool,
+    at: &[(i8, i8); 4],
+    coded: &[u8],
+) -> Vec<u8> {
+    let mut out = Vec::with_capacity(coded.len() + 26);
+    info.write(&mut out);
     // 7.4.6.2: bit 0 MMR (never set here — see the module header), bits 1-2
     // the template, bit 3 TPGDON.
-    out.push((u8::from(source.tpgdon) << 3) | (source.template << 1));
-    write_adaptive_pixels(&mut out, source.template, &source.at);
-    out.extend_from_slice(&coded);
-    Ok(out)
+    out.push((u8::from(tpgdon) << 3) | (template << 1));
+    write_adaptive_pixels(&mut out, template, at);
+    out.extend_from_slice(coded);
+    out
 }

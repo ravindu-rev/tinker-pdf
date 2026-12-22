@@ -9,11 +9,15 @@
 //! pixels are one [`Shape`]. A component's box may hold other ink, so a shape
 //! is its component's own pixels and no others; components share no pixel, so
 //! every shape drawn where its components stand is the page again.
+//!
+//! [`page`] codes a page so: the shapes worth it are a dictionary's symbols, a
+//! text region draws them where they stand, and a generic region has the rest.
 
-use super::encode::{adaptive, decisions, pack, write_adaptive_pixels};
+use super::encode::{adaptive, decisions, pack, region_data, write_adaptive_pixels};
 use super::{
-    iaid_contexts, symbol_code_length, template_bits, Bitmap, Jbig2EncodeError, Jbig2Raster,
-    RegionInfo, INT_CONTEXTS,
+    area, iaid_contexts, kind, symbol_code_length, template_bits, Bitmap, Jbig2EncodeError,
+    Jbig2Raster, RegionInfo, INT_CONTEXTS, JBIG2_ELEMENT_COST, MAX_JBIG2_SYMBOLS,
+    MAX_JBIG2_SYMBOL_PIXELS, MAX_JBIG2_TEXT_INSTANCES, MAX_JBIG2_WORK_MULTIPLE, NOMINAL_AT,
 };
 use crate::mq::encoder::MqEncoder;
 
@@ -177,8 +181,7 @@ pub fn text_region_segment(
     }
     let count = source.instances.len();
     let count = u32::try_from(count).map_err(|_| Jbig2EncodeError::TooMany { count })?;
-    let placed = placed(source.symbols, source.instances, source.strip_rows)?;
-    let coded = code_instances(source, &placed)?;
+    let coded = code_instances(source, &placed(source)?)?;
 
     let mut out = Vec::with_capacity(coded.len() + 23);
     RegionInfo {
@@ -222,23 +225,17 @@ impl Placed<'_> {
     }
 }
 
-/// `instances` in the order 6.4.5 codes them: by strip, then by S, and those
-/// that stand at one place as they were given.
-fn placed<'a>(
-    symbols: &[(u32, u32)],
-    instances: &'a [Jbig2Instance],
-    strip_rows: u8,
-) -> Result<Vec<Placed<'a>>, Jbig2EncodeError> {
-    let rows = i64::from(strip_rows);
-    let mut out = Vec::with_capacity(instances.len());
-    for instance in instances {
-        let &(width, height) =
-            symbols
-                .get(instance.symbol as usize)
-                .ok_or(Jbig2EncodeError::NoSymbol {
-                    symbol: instance.symbol,
-                    symbols: symbols.len(),
-                })?;
+/// `source`'s instances in the order 6.4.5 codes them: by strip, then by S, and
+/// those that stand at one place as they were given.
+fn placed<'a>(source: &Jbig2TextRegionSource<'a>) -> Result<Vec<Placed<'a>>, Jbig2EncodeError> {
+    let rows = i64::from(source.strip_rows);
+    let mut out = Vec::with_capacity(source.instances.len());
+    for instance in source.instances {
+        let known = source.symbols.get(instance.symbol as usize);
+        let &(width, height) = known.ok_or(Jbig2EncodeError::NoSymbol {
+            symbol: instance.symbol,
+            symbols: source.symbols.len(),
+        })?;
         let bottom = i64::from(instance.y) + i64::from(height) - 1;
         let placed = Placed {
             instance,
@@ -253,6 +250,30 @@ fn placed<'a>(
     }
     out.sort_by_key(|placed| (placed.strip, placed.instance.x));
     Ok(out)
+}
+
+/// The commonest gap that SBDSOFFSET can take off, the least of equals, or 0
+/// where there is none.
+fn usual_gap(placed: &[Placed<'_>]) -> i8 {
+    let mut counts = [0usize; 32];
+    for pair in placed
+        .windows(2)
+        .filter(|pair| pair[0].strip == pair[1].strip)
+    {
+        let gap = i64::from(pair[1].instance.x) - pair[0].end;
+        if let Some(count) = usize::try_from(gap + 16)
+            .ok()
+            .and_then(|at| counts.get_mut(at))
+        {
+            *count += 1;
+        }
+    }
+    // The last of equals is the least of them, taken from the far end.
+    let counted = (-16..=15).zip(counts).rev();
+    let usual = counted.max_by_key(|&(_, count)| count);
+    usual
+        .filter(|&(_, count)| count > 0)
+        .map_or(0, |(gap, _)| gap)
 }
 
 /// 6.4.5, coding: `placed`, under `source`'s strip, offset and start.
@@ -483,6 +504,30 @@ impl Components {
         (c.height, c.width, &self.runs[c.first..c.first + c.count])
     }
 
+    /// `components` on a bitmap the size of the box around them, after where
+    /// its corner is, or `None` for no components.
+    fn together(
+        &self,
+        components: &[usize],
+    ) -> Result<Option<(u32, u32, Bitmap)>, Jbig2EncodeError> {
+        let boxes = || components.iter().map(|&at| &self.components[at]);
+        let (Some(x), Some(y), Some(right), Some(bottom)) = (
+            boxes().map(|at| at.x).min(),
+            boxes().map(|at| at.y).min(),
+            boxes().map(|at| at.x + at.width).max(),
+            boxes().map(|at| at.y + at.height).max(),
+        ) else {
+            return Ok(None);
+        };
+        let (width, height) = (right - x, bottom - y);
+        let mut bitmap = Bitmap::new(width, height, usize::MAX)
+            .ok_or(Jbig2EncodeError::BadDimensions { width, height })?;
+        for (&component, at) in components.iter().zip(boxes()) {
+            blacken(&mut bitmap, self.shape_of(component).2, at.x - x, at.y - y);
+        }
+        Ok(Some((x, y, bitmap)))
+    }
+
     /// The shapes, by height, then width, then runs.
     fn shapes(&self) -> impl Iterator<Item = Shape<'_>> {
         self.by_shape
@@ -515,12 +560,29 @@ impl Shape<'_> {
     /// The shape on a bitmap of its own size.
     fn bitmap(&self) -> Option<Bitmap> {
         let mut bitmap = Bitmap::new(self.width, self.height, usize::MAX)?;
-        for run in self.runs {
-            blacken(&mut bitmap, run);
-        }
+        blacken(&mut bitmap, self.runs, 0, 0);
         Some(bitmap)
     }
+
+    /// What it asks of its reader as a symbol, in the units
+    /// [`MAX_JBIG2_WORK_MULTIPLE`] counts: to decode it, to export it, to copy
+    /// it into the region that draws it, and to draw it at every place.
+    fn work(&self) -> u64 {
+        let pixels = area(self.width, self.height);
+        let packed = u64::from(self.width.div_ceil(8)) * u64::from(self.height);
+        let symbol = pixels + INTEGERS + packed + 2 * JBIG2_ELEMENT_COST;
+        symbol + self.uses.len() as u64 * (pixels + INTEGERS)
+    }
+
+    /// How many runs of the page its dictionary saves coding.
+    fn spares(&self) -> u64 {
+        self.runs.len() as u64 * (self.uses.len() as u64 - 1)
+    }
 }
+
+/// The most decisions the integers of one symbol take, or of one instance:
+/// three of them, of A.2's 38 at most.
+const INTEGERS: u64 = 3 * 38;
 
 /// Which runs are one component: a forest in which each component's earliest
 /// run is its root.
@@ -584,27 +646,365 @@ fn row_runs(bitmap: &Bitmap, y: u32, runs: &mut Vec<Run>) {
     }
 }
 
-/// Blackens `run`'s pixels.
-fn blacken(bitmap: &mut Bitmap, run: &Run) {
-    let row = run.y as usize * bitmap.stride;
-    let (start, end) = (run.start as usize, run.end as usize);
-    for index in start / 8..end.div_ceil(8) {
-        // The run's part of the byte's eight pixels, the leftmost in bit 7.
-        let from = start.saturating_sub(index * 8);
-        let to = (end - index * 8).min(8);
-        let mask = (0xFF >> from) & !(0xFFu32 >> to);
-        if let Some(byte) = bitmap.bits.get_mut(row + index) {
-            *byte |= mask as u8;
+/// Blackens the pixels of `runs`, which are measured from `(x, y)`.
+fn blacken(bitmap: &mut Bitmap, runs: &[Run], x: u32, y: u32) {
+    for run in runs {
+        let row = (y + run.y) as usize * bitmap.stride;
+        let (start, end) = ((x + run.start) as usize, (x + run.end) as usize);
+        for index in start / 8..end.div_ceil(8) {
+            // The run's part of the byte's eight pixels, the leftmost in bit
+            // 7.
+            let from = start.saturating_sub(index * 8);
+            let to = (end - index * 8).min(8);
+            let mask = (0xFF >> from) & !(0xFFu32 >> to);
+            if let Some(byte) = bitmap.bits.get_mut(row + index) {
+                *byte |= mask as u8;
+            }
         }
     }
+}
+
+/// How [`page`] codes a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Jbig2PageCoding {
+    /// As one generic region.
+    Generic,
+    /// As a dictionary of the shapes it repeats, a text region that places
+    /// them and a generic region of the rest, where that is shorter.
+    Symbols {
+        /// What a second stream costs the file the page goes into, beside the
+        /// bytes in it. Where symbols save no more than this, the page is one
+        /// generic region.
+        overhead: usize,
+    },
+}
+
+/// A page in T.88's embedded organisation (D.3): the segments a reader is given
+/// beside the page's own, and the page's own.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Jbig2Page {
+    /// The segments of page 0, for [`crate::Jbig2Params::globals`]: the symbol
+    /// dictionary, or nothing where the page is one generic region.
+    pub globals: Vec<u8>,
+    /// The segments of page 1: its page information and its regions, with no
+    /// file header and nothing to end the page or the file.
+    pub stream: Vec<u8>,
+}
+
+/// Codes a whole page, and loses none of it.
+///
+/// Every generic region is at template 0, with 6.2.5.7's typical prediction and
+/// the adaptive pixels at their nominal places.
+///
+/// # Errors
+/// Any [`Jbig2EncodeError`]: a raster that is not a bitmap, or one whose coding
+/// is past what a segment holds.
+pub fn page(
+    raster: &Jbig2Raster<'_>,
+    coding: Jbig2PageCoding,
+) -> Result<Jbig2Page, Jbig2EncodeError> {
+    let bitmap = pack(raster)?;
+    let Jbig2PageCoding::Symbols { overhead } = coding else {
+        return one_region(&bitmap, |_, _| {});
+    };
+    let mut counts = vec![[0; 2]; 1 << template_bits(0)];
+    let whole = one_region(&bitmap, |context, pixel| {
+        counts[context][usize::from(pixel)] += 1;
+    })?;
+    let with_symbols = symbols_and_rest(&bitmap, &Costs::of(&counts))?;
+    Ok(with_symbols
+        .filter(|page| page.globals.len() + page.stream.len() + overhead < whole.stream.len())
+        .unwrap_or(whole))
+}
+
+/// `bitmap` as one generic region, `seen` told of every decision.
+fn one_region(bitmap: &Bitmap, seen: impl FnMut(usize, u8)) -> Result<Jbig2Page, Jbig2EncodeError> {
+    let mut stream = Vec::new();
+    segment(
+        &mut stream,
+        0,
+        kind::PAGE_INFORMATION,
+        &page_information(bitmap),
+    )?;
+    let region = generic_region(bitmap, 0, 0, seen);
+    segment(
+        &mut stream,
+        1,
+        kind::IMMEDIATE_LOSSLESS_GENERIC_REGION,
+        &region,
+    )?;
+    Ok(Jbig2Page {
+        globals: Vec::new(),
+        stream,
+    })
+}
+
+/// `bitmap` as symbols, where they stand and the rest, or `None` where no shape
+/// is worth a symbol.
+fn symbols_and_rest(bitmap: &Bitmap, costs: &Costs) -> Result<Option<Jbig2Page>, Jbig2EncodeError> {
+    // A page of more runs than a region may have instances is a dither and not
+    // print.
+    let Some(found) = Components::find(bitmap, MAX_JBIG2_TEXT_INSTANCES as usize) else {
+        return Ok(None);
+    };
+    let chosen = choose(&found, costs, area(bitmap.width, bitmap.height));
+    if chosen.is_empty() {
+        return Ok(None);
+    }
+
+    let mut symbols = Vec::with_capacity(chosen.len());
+    let mut sizes = Vec::with_capacity(chosen.len());
+    let mut instances = Vec::new();
+    let mut is_symbol = vec![false; found.components.len()];
+    for (number, (shape, symbol)) in chosen.into_iter().enumerate() {
+        symbols.push(symbol);
+        sizes.push((shape.width, shape.height));
+        for &component in shape.uses {
+            is_symbol[component] = true;
+            let Component { x, y, .. } = found.components[component];
+            instances.push(Jbig2Instance {
+                symbol: number as u32,
+                x: x as i32,
+                y: y as i32,
+            });
+        }
+    }
+
+    let dictionary = shortest(0..4, |template| {
+        dictionary_data(&symbols, template, &nominal(template))
+    })?;
+    let mut globals = Vec::new();
+    segment(&mut globals, 0, kind::SYMBOL_DICTIONARY, &dictionary)?;
+
+    let text = shortest([1, 2, 4, 8], |strip_rows| {
+        let mut source = Jbig2TextRegionSource {
+            width: bitmap.width,
+            height: bitmap.height,
+            symbols: &sizes,
+            instances: &instances,
+            strip_rows,
+            offset: 0,
+            strips_above: 0,
+        };
+        source.offset = usual_gap(&placed(&source)?);
+        text_region_segment(&source, 0, 0, 0)
+    })?;
+    let mut stream = Vec::new();
+    segment(
+        &mut stream,
+        1,
+        kind::PAGE_INFORMATION,
+        &page_information(bitmap),
+    )?;
+    segment(&mut stream, 2, kind::IMMEDIATE_LOSSLESS_TEXT_REGION, &text)?;
+
+    let rest: Vec<usize> = (0..is_symbol.len()).filter(|&at| !is_symbol[at]).collect();
+    if let Some((x, y, rest)) = found.together(&rest)? {
+        let region = generic_region(&rest, x, y, |_, _| {});
+        segment(
+            &mut stream,
+            3,
+            kind::IMMEDIATE_LOSSLESS_GENERIC_REGION,
+            &region,
+        )?;
+    }
+    Ok(Some(Jbig2Page { globals, stream }))
+}
+
+/// The shapes of `found` that are worth a symbol, in the order they come, on a
+/// page of `pixels`.
+///
+/// What a symbol asks of its reader is bounded first, so that a page never asks
+/// for more than half of what a decoder allows one, nor this for more than a
+/// few codings of the page: the shapes that spare the most runs for what they
+/// ask go first, and one there is no room for is left to the generic region.
+fn choose<'a>(found: &'a Components, costs: &Costs, pixels: u64) -> Vec<(Shape<'a>, Bitmap)> {
+    let shapes: Vec<Shape<'a>> = found
+        .shapes()
+        .filter(|shape| shape.uses.len() > 1)
+        .collect();
+    let mut order: Vec<usize> = (0..shapes.len()).collect();
+    order.sort_by(|&a, &b| {
+        let (a, b) = (&shapes[a], &shapes[b]);
+        let of_a = u128::from(a.spares()) * u128::from(b.work());
+        let of_b = u128::from(b.spares()) * u128::from(a.work());
+        of_b.cmp(&of_a)
+    });
+
+    // The text region and the generic region cost their areas.
+    let mut work = (pixels * (MAX_JBIG2_WORK_MULTIPLE / 2 - 2)).saturating_sub(INTEGERS);
+    let mut drawn = MAX_JBIG2_SYMBOL_PIXELS;
+    let mut fit = Vec::new();
+    for index in order {
+        let asks = shapes[index].work();
+        let draws = area(shapes[index].width, shapes[index].height);
+        if asks <= work && draws <= drawn && fit.len() < MAX_JBIG2_SYMBOLS as usize {
+            work -= asks;
+            drawn -= draws;
+            fit.push(index);
+        }
+    }
+    fit.sort_unstable();
+
+    let instance = INSTANCE_COST + BIT * u64::from(symbol_code_length(fit.len()));
+    fit.into_iter()
+        .filter_map(|index| {
+            let shape = shapes[index];
+            let symbol = shape.bitmap()?;
+            let uses = shape.uses.len() as u64;
+            let as_symbol = SYMBOL_COST + costs.of_bitmap(&symbol) + uses * instance;
+            (as_symbol < uses * costs.on_paper(&shape)?).then_some((shape, symbol))
+        })
+        .collect()
+}
+
+/// A bit, in the 256ths [`Costs`] counts in.
+const BIT: u64 = 256;
+/// What the integers that size a symbol are taken to cost: its width from the
+/// last one's, and its part of its height class.
+const SYMBOL_COST: u64 = 8 * BIT;
+/// What placing an instance is taken to cost, beside its symbol's number: its
+/// gap from the last one, and its row in the strip.
+const INSTANCE_COST: u64 = 6 * BIT;
+
+/// What each decision costs in the contexts of a page coded as one generic
+/// region at template 0, in 256ths of a bit: a 0 and a 1, by context.
+struct Costs(Vec<[u64; 2]>);
+
+impl Costs {
+    /// From how often the page decided each, half a decision more of either
+    /// than there were, so that one never made costs something and not
+    /// everything.
+    fn of(counts: &[[u64; 2]]) -> Costs {
+        let cost = |count: u64, all: u64| logarithm(2 * all + 2) - logarithm(2 * count + 1);
+        Costs(
+            counts
+                .iter()
+                .map(|&[white, black]| [cost(white, white + black), cost(black, white + black)])
+                .collect(),
+        )
+    }
+
+    /// What `bitmap` costs as a symbol's pixels.
+    fn of_bitmap(&self, bitmap: &Bitmap) -> u64 {
+        let mut total = 0;
+        decisions(bitmap, 0, false, &NOMINAL_AT[0], |context, pixel| {
+            total += self.0[context][usize::from(pixel)];
+        });
+        total
+    }
+
+    /// What `shape` costs the page at each place it stands, alone on white
+    /// paper: its pixels, and those whose contexts it is in, which reach three
+    /// columns before it, four after it and two rows below (Figure 8), less
+    /// what the paper would.
+    fn on_paper(&self, shape: &Shape<'_>) -> Option<u64> {
+        let (width, height) = (shape.width.checked_add(7)?, shape.height.checked_add(2)?);
+        let mut bitmap = Bitmap::new(width, height, usize::MAX)?;
+        blacken(&mut bitmap, shape.runs, 3, 0);
+        let paper = self.0[0][0] * area(width, height);
+        Some(self.of_bitmap(&bitmap).saturating_sub(paper))
+    }
+}
+
+/// The logarithm of `value` to base 2 in 256ths, rounded down, in integers
+/// (ruling 4). There is none of 0, which is taken as 1.
+fn logarithm(value: u64) -> u64 {
+    let value = value.max(1);
+    let whole = value.ilog2();
+    // `value` over the power of two below it, which is in 1..2, in units of
+    // 2^-31. Its square is in 1..4: whether that is past 2 is the logarithm's
+    // next bit, and what is left after halving it holds the rest.
+    let mut ratio = (value << (63 - whole)) >> 32;
+    let mut out = u64::from(whole);
+    for _ in 0..8 {
+        ratio *= ratio;
+        let past = ratio >> 63;
+        out = (out << 1) | past;
+        ratio >>= 31 + past;
+    }
+    out
+}
+
+/// What `code` gives for the choice it is shortest for, the first of equals.
+fn shortest(
+    choices: impl IntoIterator<Item = u8>,
+    code: impl FnMut(u8) -> Result<Vec<u8>, Jbig2EncodeError>,
+) -> Result<Vec<u8>, Jbig2EncodeError> {
+    let coded: Vec<Vec<u8>> = choices.into_iter().map(code).collect::<Result<_, _>>()?;
+    Ok(coded.into_iter().min_by_key(Vec::len).unwrap_or_default())
+}
+
+/// The adaptive pixels of `template` where its figure has them.
+fn nominal(template: u8) -> [(i8, i8); 4] {
+    NOMINAL_AT[usize::from(template)].map(|(x, y)| (x as i8, y as i8))
+}
+
+/// 7.4.6's segment data for `bitmap` at `(x, y)`, `seen` told of every
+/// decision.
+fn generic_region(bitmap: &Bitmap, x: u32, y: u32, mut seen: impl FnMut(usize, u8)) -> Vec<u8> {
+    let mut coder = MqEncoder::new(1 << template_bits(0));
+    decisions(bitmap, 0, true, &NOMINAL_AT[0], |context, pixel| {
+        seen(context, pixel);
+        coder.encode_at(context, pixel);
+    });
+    let info = RegionInfo {
+        width: bitmap.width,
+        height: bitmap.height,
+        x,
+        y,
+        op: 0,
+        coloured: false,
+    };
+    region_data(&info, 0, true, &nominal(0), &coder.flush())
+}
+
+/// 7.4.8's segment data for a page of `bitmap`'s size: its resolutions unknown,
+/// its flags bit 0 for a page that ends up lossless and 0 for the rest, which
+/// is a white page drawn on by OR, and not striped.
+fn page_information(bitmap: &Bitmap) -> Vec<u8> {
+    let mut out = Vec::with_capacity(19);
+    for field in [bitmap.width, bitmap.height, 0, 0] {
+        out.extend_from_slice(&field.to_be_bytes());
+    }
+    out.push(0x01);
+    out.extend_from_slice(&0u16.to_be_bytes());
+    out
+}
+
+/// Appends segment `number`: 7.2's header, in its short form, and `data`.
+///
+/// A dictionary is number 0, on page 0, and retained; a text region refers to
+/// it, for the last time; and all else is page 1's and refers to nothing.
+fn segment(out: &mut Vec<u8>, number: u8, kind: u8, data: &[u8]) -> Result<(), Jbig2EncodeError> {
+    // All ones is 7.2.7's length not known.
+    let length = u32::try_from(data.len())
+        .ok()
+        .filter(|&length| length != u32::MAX)
+        .ok_or(Jbig2EncodeError::TooLong { bytes: data.len() })?;
+    out.extend_from_slice(&u32::from(number).to_be_bytes());
+    out.push(kind);
+    // 7.2.4: how many segments it refers to in the top three bits, and from
+    // the lowest whether it and each of those is referred to again; then their
+    // numbers.
+    let (references, page): (&[u8], u8) = match kind {
+        kind::SYMBOL_DICTIONARY => (&[1], 0),
+        kind::IMMEDIATE_LOSSLESS_TEXT_REGION => (&[1 << 5, 0], 1),
+        _ => (&[0], 1),
+    };
+    out.extend_from_slice(references);
+    out.push(page);
+    out.extend_from_slice(&length.to_be_bytes());
+    out.extend_from_slice(data);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::super::tests::{dictionary_segment, test_page};
     use super::super::{
-        composite_signed, kind, symbol_dictionary, text_region, Jbig2Refusal, Segment, Work,
-        NOMINAL_AT,
+        composite_signed, decode_measured, symbol_dictionary, text_region, Jbig2Params,
+        Jbig2Refusal, Segment, Work,
     };
     use super::*;
     use std::collections::BTreeMap;
@@ -663,6 +1063,19 @@ mod tests {
         all
     }
 
+    /// Numbers that are the same on every run and look like none in particular.
+    struct Random(u64);
+
+    impl Random {
+        fn below(&mut self, bound: u32) -> u32 {
+            self.0 = self
+                .0
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((self.0 >> 33) % u64::from(bound)) as u32
+        }
+    }
+
     fn raster(bitmap: &Bitmap) -> Jbig2Raster<'_> {
         Jbig2Raster {
             width: bitmap.width,
@@ -670,10 +1083,6 @@ mod tests {
             stride: bitmap.stride,
             data: &bitmap.bits,
         }
-    }
-
-    fn nominal(template: u8) -> [(i8, i8); 4] {
-        NOMINAL_AT[usize::from(template)].map(|(x, y)| (x as i8, y as i8))
     }
 
     /// The symbols a dictionary's segment data decodes to, and what the
@@ -849,13 +1258,8 @@ mod tests {
     /// numbers of no bits, one, two and five.
     #[test]
     fn a_generated_text_region_decodes_to_its_placements() {
-        let mut state = 7u64;
-        let mut below = |bound: u32| {
-            state = state
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1_442_695_040_888_963_407);
-            ((state >> 33) % u64::from(bound)) as u32
-        };
+        let mut random = Random(7);
+        let mut below = |bound: u32| random.below(bound);
         for (count, instances) in [(1, 1), (2, 40), (4, 40), (17, 90), (17, 0)] {
             let symbols: Vec<Bitmap> = (0..count)
                 .map(|index| speckled(1 + below(9), 1 + below(11), 2, index))
@@ -1032,6 +1436,245 @@ mod tests {
                 Some(error)
             );
         }
+    }
+
+    /// A letter of sorts: a stroke two pixels wide that wanders about a cell.
+    fn letter(width: u32, height: u32, seed: u64) -> Bitmap {
+        let mut bitmap = Bitmap::new(width, height, 1 << 10).expect("a cell");
+        let mut random = Random(seed);
+        let (mut x, mut y) = (width / 2, height / 2);
+        for _ in 0..3 * width {
+            for (dx, dy) in [(0, 0), (1, 0), (0, 1), (1, 1)] {
+                bitmap.set(x + dx, y + dy, 1);
+            }
+            match random.below(4) {
+                0 => x = (x + 2).min(width - 2),
+                1 => x = x.saturating_sub(2),
+                2 => y = (y + 2).min(height - 2),
+                _ => y = y.saturating_sub(2),
+            }
+        }
+        bitmap
+    }
+
+    /// A page of print: a dozen letters in lines, whole and no two touching.
+    fn print(width: u32, height: u32) -> Bitmap {
+        let letters: Vec<Bitmap> = (0..12)
+            .map(|seed| letter(10 + seed as u32 % 5, 16, seed))
+            .collect();
+        let mut page = Bitmap::new(width, height, 1 << 20).expect("a page");
+        let mut random = Random(3);
+        for y in (0..=height - 16).step_by(19) {
+            let mut x = 0;
+            while x + 14 <= width {
+                let letter = &letters[random.below(12) as usize];
+                page.composite(letter, x, y, 0);
+                x += letter.width + 1 + random.below(3);
+            }
+        }
+        page
+    }
+
+    /// `page` with what else a scan has: a frame around some of the print, a
+    /// scratch through more of it, and dust.
+    fn soiled(mut page: Bitmap) -> Bitmap {
+        let (width, height) = (page.width, page.height);
+        for x in width / 4..width / 2 {
+            page.set(x, height / 3, 1);
+            page.set(x, height / 2, 1);
+        }
+        for y in height / 3..height / 2 {
+            page.set(width / 4, y, 1);
+            page.set(width / 2, y, 1);
+        }
+        for step in 0..width.min(height) / 2 {
+            page.set(width - 1 - step, height / 2 + step, 1);
+        }
+        let mut random = Random(29);
+        for _ in 0..60 {
+            page.set(random.below(width), random.below(height), 1);
+        }
+        page
+    }
+
+    fn coded(page: &Bitmap, coding: Jbig2PageCoding) -> Jbig2Page {
+        super::page(&raster(page), coding).expect("a page")
+    }
+
+    /// `coded` decoded for an image of `like`'s size, which is as little as its
+    /// reader may give it to work with, and held to half of that.
+    fn read_back(coded: &Jbig2Page, like: &Bitmap) -> Bitmap {
+        let params = Jbig2Params {
+            globals: &coded.globals,
+            width: like.width,
+            height: like.height,
+            work_ceiling: Some(area(like.width, like.height)),
+        };
+        let mut refusals = Vec::new();
+        let (bits, extent) =
+            decode_measured(&coded.stream, &params, like.bits.len(), &mut refusals);
+        assert_eq!(refusals, []);
+        let half = area(like.width, like.height) * MAX_JBIG2_WORK_MULTIPLE / 2;
+        assert!(extent.work <= half, "{} of {half} units", extent.work);
+        Bitmap {
+            bits: bits.expect("the page decodes"),
+            ..like.clone()
+        }
+    }
+
+    /// The types of a page's segments, in order.
+    fn kinds(mut stream: &[u8]) -> Vec<u8> {
+        let mut kinds = Vec::new();
+        while let [_, _, _, _, kind, count, rest @ ..] = stream {
+            kinds.push(*kind);
+            let rest = &rest[usize::from(count >> 5) + 1..];
+            let (length, rest) = rest.split_first_chunk().expect("a length");
+            stream = &rest[u32::from_be_bytes(*length) as usize..];
+        }
+        kinds
+    }
+
+    /// **A scan of repeated letters decodes to itself, exactly**, from fewer
+    /// bytes than as one region: print alone, which leaves nothing for a
+    /// generic region, and with what is no symbol among it, over widths that
+    /// end a byte and ones that do not.
+    #[test]
+    fn a_scan_of_repeated_glyphs_decodes_to_itself() {
+        for (width, height) in [(400, 304), (403, 311), (257, 700)] {
+            let print = print(width, height);
+            let scan = soiled(print.clone());
+            for (page, expected) in [
+                (
+                    &print,
+                    &[kind::PAGE_INFORMATION, kind::IMMEDIATE_LOSSLESS_TEXT_REGION][..],
+                ),
+                (
+                    &scan,
+                    &[
+                        kind::PAGE_INFORMATION,
+                        kind::IMMEDIATE_LOSSLESS_TEXT_REGION,
+                        kind::IMMEDIATE_LOSSLESS_GENERIC_REGION,
+                    ],
+                ),
+            ] {
+                let symbols = coded(page, Jbig2PageCoding::Symbols { overhead: 0 });
+                assert!(read_back(&symbols, page) == *page, "{width} x {height}");
+                assert_eq!(kinds(&symbols.globals), [kind::SYMBOL_DICTIONARY]);
+                assert_eq!(kinds(&symbols.stream), expected, "{width} x {height}");
+
+                let whole = coded(page, Jbig2PageCoding::Generic);
+                assert!(read_back(&whole, page) == *page, "{width} x {height}");
+                let bytes = symbols.globals.len() + symbols.stream.len();
+                assert!(
+                    bytes < whole.stream.len(),
+                    "{bytes} of {}",
+                    whole.stream.len()
+                );
+            }
+        }
+    }
+
+    /// One generic region is what the page says it is: its information and the
+    /// region [`crate::jbig2_generic_region_segment`] writes, on page 1 with
+    /// nothing after them.
+    #[test]
+    fn a_page_of_one_region_is_its_information_and_the_region() {
+        let page = soiled(print(121, 60));
+        let region = crate::jbig2_generic_region_segment(
+            &crate::Jbig2GenericSource {
+                width: 121,
+                height: 60,
+                template: 0,
+                tpgdon: true,
+                at: nominal(0),
+                stride: page.stride,
+                data: &page.bits,
+            },
+            0,
+            0,
+            0,
+        )
+        .expect("a region");
+        let mut expected = vec![0, 0, 0, 0, 48, 0, 1, 0, 0, 0, 19];
+        expected.extend([0, 0, 0, 121, 0, 0, 0, 60, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0]);
+        expected.extend([0, 0, 0, 1, 39, 0, 1]);
+        expected.extend((region.len() as u32).to_be_bytes());
+        expected.extend(&region);
+        let coded = coded(&page, Jbig2PageCoding::Generic);
+        assert_eq!(coded.globals, []);
+        assert!(coded.stream == expected);
+    }
+
+    /// **Where symbols do not shorten a page it is one region**, the bytes
+    /// [`Jbig2PageCoding::Generic`] gives: white paper, noise, one letter only
+    /// twice, and print that saves what the second stream costs and no more.
+    #[test]
+    fn a_page_symbols_do_not_shorten_is_one_region() {
+        let blank = Bitmap::new(90, 50, 1 << 10).expect("a page");
+        let noise = speckled(300, 200, 2, 1);
+        let mut pair = Bitmap::new(90, 50, 1 << 10).expect("a page");
+        for x in [10, 40] {
+            pair.composite(&letter(14, 16, 4), x, 20, 0);
+        }
+        for page in [&blank, &noise, &pair] {
+            let symbols = coded(page, Jbig2PageCoding::Symbols { overhead: 0 });
+            assert!(symbols == coded(page, Jbig2PageCoding::Generic));
+            assert!(read_back(&symbols, page) == *page);
+        }
+
+        let page = print(400, 304);
+        let whole = coded(&page, Jbig2PageCoding::Generic);
+        let symbols = coded(&page, Jbig2PageCoding::Symbols { overhead: 0 });
+        let saved = whole.stream.len() - symbols.globals.len() - symbols.stream.len();
+        for (overhead, expected) in [(saved - 1, &symbols), (saved, &whole)] {
+            let coded = coded(&page, Jbig2PageCoding::Symbols { overhead });
+            assert!(coded == *expected, "an overhead of {overhead}");
+        }
+    }
+
+    /// **A page of diagonal lines is one its reader draws.** The lines that run
+    /// its whole height are one shape, whose box is half the page, and drawing
+    /// every one of them from a dictionary is more than a decoder allows. They
+    /// stay in the generic region, and the print below them is symbols still.
+    #[test]
+    fn a_hatched_page_is_inside_the_decoders_budget() {
+        let print = print(400, 120);
+        let mut page = drawn(400, 330, |x, y| y < 200 && (x + y) % 3 == 0);
+        page.composite(&print, 0, 210, 0);
+
+        let components = found(&page);
+        let lines = components
+            .shapes()
+            .max_by_key(|shape| shape.uses.len() as u64 * area(shape.width, shape.height))
+            .expect("the lines");
+        assert_eq!((lines.width, lines.height), (200, 200));
+        let allowed = area(page.width, page.height) * MAX_JBIG2_WORK_MULTIPLE;
+        assert!(lines.work() > allowed, "{} of {allowed}", lines.work());
+
+        let symbols = coded(&page, Jbig2PageCoding::Symbols { overhead: 0 });
+        assert!(read_back(&symbols, &page) == page);
+        assert_eq!(
+            kinds(&symbols.stream),
+            [
+                kind::PAGE_INFORMATION,
+                kind::IMMEDIATE_LOSSLESS_TEXT_REGION,
+                kind::IMMEDIATE_LOSSLESS_GENERIC_REGION
+            ]
+        );
+    }
+
+    /// Exact at the powers of two, and rounded down between them.
+    #[test]
+    fn the_logarithm_is_in_256ths() {
+        for power in 0..64 {
+            assert_eq!(logarithm(1 << power), 256 * power);
+        }
+        // 1.58496, 3.32193 and 9.96578, and as near 64 as there is.
+        assert_eq!(
+            [3, 10, 1000, u64::MAX].map(logarithm),
+            [405, 850, 2551, 64 * 256 - 1]
+        );
+        assert_eq!(logarithm(0), 0);
     }
 
     /// The components by another road: a flood from each black pixel no flood
