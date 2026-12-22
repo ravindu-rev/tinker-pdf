@@ -13,9 +13,10 @@
 //! every program yields an outline, the hinted face runs nine in ten of its
 //! glyphs' programs and the hinted CFF and Type 1 programs fit every glyph
 //! that draws, the autohinter fits the count of the committed faces' glyphs
-//! recorded beside it, each variable face's instance stands away from its
-//! default and draws every glyph but the space, and each static instance is a
-//! face with no variation table.
+//! recorded beside it, the Type 42 program draws what the face it wraps does
+//! and the multiple-master one its every glyph, each variable face's instance
+//! stands away from its default and draws every glyph but the space, and each
+//! static instance is a face with no variation table.
 
 mod support;
 
@@ -32,7 +33,7 @@ use tinker_pdf_font::cff::Machine;
 use tinker_pdf_font::variation::{gvar::Gvar, DesignSpace, Instance, UserCoordinate};
 use tinker_pdf_font::{glyf, Cff, Sfnt, Type1};
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf_font::{hint, instance, Cff2, Outline};
+use tinker_pdf_font::{hint, instance, Cff2, Outline, Type42};
 use tinker_pdf_shape::bidi::BaseDirection;
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_shape::{
@@ -573,6 +574,63 @@ fn autohint_faces(faces: &[inputs::Fixture]) -> usize {
 #[cfg(tinker_planning_baseline)]
 fn autohint_faces(faces: &[inputs::Fixture]) -> usize {
     outline_faces(faces)
+}
+
+/// Calls an iteration of the Type 42 operation makes.
+const TYPE42_CALLS: u64 = 15;
+
+/// One call of the Type 42 operation: the program read, the face its
+/// `/sfnts` strings reassemble parsed, and every glyph `/CharStrings` names
+/// outlined. How many have contours.
+#[cfg(not(tinker_planning_baseline))]
+fn outline_type42(program: &[u8], _wrapped: &[u8]) -> usize {
+    let type42 = Type42::parse(program).expect("the program parses");
+    let face = type42.sfnt().expect("the face it wraps parses");
+    type42
+        .glyph_names()
+        .filter(|&(_, glyph)| {
+            !black_box(glyf::outline(&face, glyph).expect("an outline")).is_empty()
+        })
+        .count()
+}
+
+/// The planning baseline reads no Type 42 program: its arm outlines the face
+/// the program wraps, the operation the gate pairs this one with.
+#[cfg(tinker_planning_baseline)]
+fn outline_type42(_program: &[u8], wrapped: &[u8]) -> usize {
+    outline_face(wrapped)
+}
+
+/// Calls an iteration of the multiple-master operation makes.
+const MULTIPLE_MASTER_CALLS: u64 = 60;
+
+/// One call of the multiple-master operation: the program parsed, instanced
+/// at [`inputs::MULTIPLE_MASTER_AT`], and every glyph outlined there, each
+/// operand its four masters' blended. How many have contours.
+#[cfg(not(tinker_planning_baseline))]
+fn outline_instance(program: &[u8]) -> usize {
+    let mut type1 = Type1::parse(program).expect("the program parses");
+    type1
+        .instance(&inputs::MULTIPLE_MASTER_AT)
+        .expect("the program is instanced");
+    drawn_type1(&type1)
+}
+
+/// The planning baseline instances no multiple-master program: its arm
+/// outlines every glyph of the same program as that revision draws it.
+#[cfg(tinker_planning_baseline)]
+fn outline_instance(program: &[u8]) -> usize {
+    drawn_type1(&Type1::parse(program).expect("the program parses"))
+}
+
+/// Every glyph of `type1` outlined. How many have contours.
+fn drawn_type1(type1: &Type1<'_>) -> usize {
+    (0..type1.glyph_count())
+        .filter(|&glyph| {
+            let glyph = u16::try_from(glyph).expect("a Type 1 glyph index fits 16 bits");
+            !black_box(type1.outline(glyph).expect("an outline")).is_empty()
+        })
+        .count()
 }
 
 /// The named instance the variable operations draw and write, by its index
@@ -1180,6 +1238,47 @@ fn fonts(c: &mut Criterion) {
             );
             op.per(Per::Outlines(TRUETYPE[1] as u64));
             op.iter(|| black_box(autohint_faces(&truetype)));
+        },
+    );
+
+    // FT-10.6: Liberation Serif Regular wrapped as a Type 42 program, read
+    // and outlined as the face on its own is; and a multiple-master Type 1
+    // program instanced between its masters.
+    group.operation("parse a Type 42 program and outline every glyph", |op| {
+        let program =
+            inputs::store().bytes("bench-type42.t42", || inputs::type42_program(&serif, 2602));
+        let drawn = outline_type42(&program, &serif);
+        assert_eq!(
+            drawn,
+            outline_face(&serif),
+            "the program draws what the face it wraps does"
+        );
+        op.per(Per::Outlines(TYPE42_CALLS * 2602));
+        let serif: &[u8] = &serif;
+        op.iter(move || {
+            for _ in 0..TYPE42_CALLS {
+                black_box(outline_type42(&program, serif));
+            }
+        });
+    });
+    group.operation(
+        "instance a multiple-master program and outline every glyph",
+        |op| {
+            let program =
+                inputs::store().bytes("bench-multiple-master.pfa", inputs::multiple_master_program);
+            assert_eq!(
+                outline_instance(&program),
+                inputs::MULTIPLE_MASTER_GLYPHS - 1,
+                "every glyph but .notdef draws"
+            );
+            op.per(Per::Outlines(
+                MULTIPLE_MASTER_CALLS * inputs::MULTIPLE_MASTER_GLYPHS as u64,
+            ));
+            op.iter(move || {
+                for _ in 0..MULTIPLE_MASTER_CALLS {
+                    black_box(outline_instance(&program));
+                }
+            });
         },
     );
 

@@ -631,6 +631,60 @@ fn the_hyphenated_book_is_a_page_a_chapter_and_breaks_at_its_points() {
     }
 }
 
+/// The Type 42 program the fonts group reads is Liberation Serif Regular
+/// wrapped whole, every glyph named: what its strings reassemble is the face,
+/// byte for byte.
+#[test]
+fn the_type_42_program_wraps_the_face_whole() {
+    use tinker_pdf_font::{Sfnt, Type42};
+
+    let face = inputs::serif();
+    let glyphs = Sfnt::parse(&face)
+        .and_then(|sfnt| sfnt.glyph_count())
+        .expect("the face's glyphs");
+    let program = inputs::type42_program(&face, glyphs);
+    assert_eq!(program, inputs::type42_program(&face, glyphs), "by formula");
+    let type42 = Type42::parse(&program).expect("the program parses");
+    assert!(type42.face() == face, "the face it wraps");
+    assert_eq!(type42.charstring_count(), usize::from(glyphs));
+    assert_eq!(type42.procedure_count(), 0);
+    assert_eq!(type42.glyph_for_name(b".notdef"), Some(0));
+    assert_eq!(type42.glyph_for_name(b"g2601"), Some(2601));
+}
+
+/// The multiple-master program the fonts group instances blends its every
+/// glyph: at the design vector each stands between its masters, elsewhere
+/// than the program's own default instance draws it, by weights computed here
+/// from the blend design.
+#[test]
+fn the_multiple_master_program_blends_every_glyph() {
+    use tinker_pdf_font::Type1;
+
+    let program = inputs::multiple_master_program();
+    assert_eq!(program, inputs::multiple_master_program(), "by formula");
+    let standing = Type1::parse(&program).expect("the program parses");
+    assert!(standing.is_multiple_master());
+    assert_eq!(standing.glyph_count(), inputs::MULTIPLE_MASTER_GLYPHS);
+    let mut instanced = standing.clone();
+    let instance = instanced
+        .instance(&inputs::MULTIPLE_MASTER_AT)
+        .expect("the design vector is instanced");
+    // 500 of 100 to 900 is half way, and 700 of 400 at 0.5 to 1000 at 1
+    // three quarters: a master at a corner weighs the product of its axes.
+    assert_eq!(instance.weights, [0.125, 0.125, 0.375, 0.375]);
+    assert!(!instance.clamped, "inside both axes' maps");
+    for glyph in 0..standing.glyph_count() {
+        let glyph = u16::try_from(glyph).expect("a glyph index");
+        let (default, at) = (standing.outline(glyph), instanced.outline(glyph));
+        assert!(default.is_some() && at.is_some(), "glyph {glyph} outlines");
+        assert_eq!(
+            default != at,
+            glyph != 0,
+            "glyph {glyph} moves with the instance, and .notdef draws nothing"
+        );
+    }
+}
+
 /// The face the fonts group justifies its Arabic paragraph in maps every
 /// character of it, and fills a line of it by both halves of the justify call:
 /// its `JSTF`'s one priority widens each space by 20 units, and kashida

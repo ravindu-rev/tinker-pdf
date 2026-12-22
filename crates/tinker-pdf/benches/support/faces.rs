@@ -7,7 +7,9 @@
 //! own and re-exports it, so what reaches its generators by path reaches
 //! these.
 
-use super::{assembled, be16s, covering, one_lookup, sfnt_of, thousand};
+use super::{
+    assembled, be16s, charstring_numbers, covering, one_lookup, sfnt_of, thousand, type1_cipher,
+};
 
 /// A header, with `slots[i]` patched to the `Offset32` of `parts[i]`, which
 /// follow it in order.
@@ -822,4 +824,204 @@ pub fn aat_face() -> Vec<u8> {
     let mut tables = plain_tables(&mapped, &advances);
     tables.extend([(*b"kerx", kerx), (*b"morx", morx), (*b"trak", trak)]);
     sfnt_of(tables)
+}
+
+// ---- A Type 42 and a multiple-master program (FT-10.6) ---------------------
+
+/// The most of a face's bytes one `/sfnts` string of [`type42_program`]
+/// carries: even, as Technical Note #5012 has a string's face data be, and
+/// under PostScript's 65 535 with the padding byte after it.
+const SFNTS_PIECE: usize = 32_000;
+
+/// A Type 42 program around `face`, of `glyphs` glyphs, as Technical Note
+/// #5012 lays one out: the face in hexadecimal `/sfnts` strings, sixteen
+/// bytes a line and a padding byte at each string's end, `/Encoding
+/// StandardEncoding`, and `/CharStrings` naming every glyph `g` and its index
+/// but the first, `.notdef`.
+pub fn type42_program(face: &[u8], glyphs: u16) -> Vec<u8> {
+    let mut out = b"%!PS-TrueTypeFont-65536-65536-1\n\
+        11 dict begin\n\
+        /FontName /BenchType42 def\n\
+        /Encoding StandardEncoding def\n\
+        /PaintType 0 def\n\
+        /FontMatrix [1 0 0 1 0 0] def\n\
+        /FontBBox [-1 -1 2 2] def\n\
+        /FontType 42 def\n\
+        /sfnts [\n"
+        .to_vec();
+    let mut whole = face.to_vec();
+    whole.resize(whole.len().next_multiple_of(2), 0);
+    for piece in whole.chunks(SFNTS_PIECE) {
+        out.push(b'<');
+        for (at, byte) in piece.iter().chain([&0]).enumerate() {
+            if at > 0 && at % 16 == 0 {
+                out.push(b'\n');
+            }
+            out.extend([byte >> 4, byte & 15].map(|digit| b"0123456789ABCDEF"[usize::from(digit)]));
+        }
+        out.extend_from_slice(b">\n");
+    }
+    out.extend_from_slice(
+        format!("] def\n/CharStrings {glyphs} dict dup begin\n/.notdef 0 def\n").as_bytes(),
+    );
+    for glyph in 1..glyphs {
+        out.extend_from_slice(format!("/g{glyph} {glyph} def\n").as_bytes());
+    }
+    out.extend_from_slice(b"end readonly def\nFontName currentdict end definefont pop\n");
+    out
+}
+
+/// How many glyphs [`multiple_master_program`] holds, `.notdef` first: about
+/// a text face's.
+pub const MULTIPLE_MASTER_GLYPHS: usize = 229;
+
+/// The design vector the program is instanced at, `Weight` then `Width`:
+/// between its masters on both axes and off its default instance.
+pub const MULTIPLE_MASTER_AT: [f64; 2] = [500.0, 700.0];
+
+/// One group of a multiple-master charstring, as the *Type 1 Font Format
+/// Supplement* writes it in section 3.11: each quantity's value in the first
+/// master, then each quantity's difference in every other master, then a call
+/// of the subroutine that blends as many quantities as the group holds.
+/// `quantity` answers the `q`th quantity's value in master `m`.
+fn blended(quantities: usize, quantity: &dyn Fn(usize, i32) -> i32) -> Vec<u8> {
+    let mut out: Vec<i32> = (0..quantities).map(|q| quantity(q, 0)).collect();
+    for q in 0..quantities {
+        out.extend((1..4).map(|m| quantity(q, m) - quantity(q, 0)));
+    }
+    // Subroutines 4 to 8 blend 1, 2, 3, 4 and 6 quantities.
+    let subroutine = match quantities {
+        1..=4 => quantities + 3,
+        6 => 8,
+        other => panic!("no blend subroutine takes {other} quantities"),
+    };
+    out.push(i32::try_from(subroutine).expect("under nine"));
+    let mut bytes = charstring_numbers(&out);
+    bytes.push(10); // callsubr
+    bytes
+}
+
+/// A multiple-master Type 1 program of two axes, `Weight` and `Width`, and
+/// four masters at the corners of its blend space, by formula: every glyph
+/// but the first a contour of eight to fifteen pieces — lines, horizontal,
+/// vertical and free, and curves — whose every operand is blended, and whose
+/// blends go through the subroutines the supplement gives them, each calling
+/// one of its othersubrs 14 to 18.
+pub fn multiple_master_program() -> Vec<u8> {
+    let n = charstring_numbers;
+    let mut subrs: Vec<Vec<u8>> = vec![
+        [n(&[3, 0]), vec![12, 16, 12, 17, 12, 17, 12, 33, 11]].concat(),
+        [n(&[0, 1]), vec![12, 16, 11]].concat(),
+        [n(&[0, 2]), vec![12, 16, 11]].concat(),
+        vec![11],
+    ];
+    for (othersubr, quantities) in [(14, 1), (15, 2), (16, 3), (17, 4), (18, 6)] {
+        // The operands the group pushed, the othersubr, and a pop a quantity.
+        let mut code = n(&[4 * quantities, othersubr]);
+        code.extend_from_slice(&[12, 16]);
+        for _ in 0..quantities {
+            code.extend_from_slice(&[12, 17]);
+        }
+        code.push(11);
+        subrs.push(code);
+    }
+
+    let glyphs: Vec<Vec<u8>> = (0..MULTIPLE_MASTER_GLYPHS)
+        .map(|glyph| {
+            let g = i32::try_from(glyph).expect("a few hundred");
+            if glyph == 0 {
+                return [n(&[0, 500]), vec![13, 14]].concat();
+            }
+            // Heavier masters are wider, wider ones wider still.
+            let grown = |m: i32, by: i32| (m % 2) * by + (m / 2) * 2 * by;
+            let mut code = blended(2, &|q, m| match q {
+                0 => 20 + g % 40 + grown(m, 6),
+                _ => 420 + g * 37 % 260 + grown(m, 45),
+            });
+            code.push(13); // hsbw
+            code.extend(blended(2, &|q, m| match q {
+                0 => g % 30 + grown(m, 3),
+                _ => g % 50 - 10,
+            }));
+            code.push(21); // rmoveto
+            for piece in 0..8 + g % 8 {
+                // Each piece turns the pen a quarter on, so a contour closes
+                // about where it opened.
+                let (along, up) = [(1, 0), (0, 1), (-1, 0), (0, -1)][(piece % 4) as usize];
+                let length = move |m: i32| 60 + (g * 13 + piece * 29) % 90 + grown(m, 9);
+                match (g + piece) % 3 {
+                    0 if along != 0 => {
+                        code.extend(blended(1, &|_, m| along * length(m)));
+                        code.push(6); // hlineto
+                    }
+                    0 => {
+                        code.extend(blended(1, &|_, m| up * length(m)));
+                        code.push(7); // vlineto
+                    }
+                    1 => {
+                        code.extend(blended(2, &|q, m| match q {
+                            0 => along * length(m) + 7 * up,
+                            _ => up * length(m) - 7 * along,
+                        }));
+                        code.push(5); // rlineto
+                    }
+                    _ => {
+                        code.extend(blended(6, &|q, m| {
+                            let third = length(m) / 3;
+                            match q {
+                                0 => along * third,
+                                1 => up * third + 11 * along,
+                                2 => along * third + 9 * up,
+                                3 => up * third,
+                                4 => along * third,
+                                _ => up * third - 11 * along,
+                            }
+                        }));
+                        code.push(8); // rrcurveto
+                    }
+                }
+            }
+            code.extend_from_slice(&[9, 14]); // closepath, endchar
+            code
+        })
+        .collect();
+
+    let mut out = b"%!PS-AdobeFont-1.0: BenchMM 001.000\n\
+        /FontInfo 5 dict dup begin\n\
+        /BlendAxisTypes [/Weight /Width ] def\n\
+        /BlendDesignPositions [[0 0] [1 0] [0 1] [1 1]] def\n\
+        /BlendDesignMap [[[100 0][900 1]] [[0 0][400 0.5][1000 1]]] def\n\
+        end readonly def\n\
+        /FontName /BenchMM def\n\
+        /WeightVector [0.125 0.375 0.125 0.375 ] def\n\
+        /FontMatrix [0.001 0 0 0.001 0 0] readonly def\n\
+        /Encoding StandardEncoding def\n\
+        currentfile eexec\n"
+        .to_vec();
+    let lead = [0x55u8; 4];
+    let mut private = b"dup /Private 8 dict dup begin\n/lenIV 4 def\n".to_vec();
+    private.extend_from_slice(format!("/Subrs {} array\n", subrs.len()).as_bytes());
+    for (index, code) in subrs.iter().enumerate() {
+        let encrypted = type1_cipher(code, 4330, &lead);
+        private.extend_from_slice(format!("dup {index} {} RD ", encrypted.len()).as_bytes());
+        private.extend_from_slice(&encrypted);
+        private.extend_from_slice(b" NP\n");
+    }
+    private.extend_from_slice(
+        format!("ND\n/CharStrings {} dict dup begin\n", glyphs.len()).as_bytes(),
+    );
+    for (index, code) in glyphs.iter().enumerate() {
+        let encrypted = type1_cipher(code, 4330, &lead);
+        let name = if index == 0 {
+            ".notdef".to_string()
+        } else {
+            format!("g{index}")
+        };
+        private.extend_from_slice(format!("/{name} {} RD ", encrypted.len()).as_bytes());
+        private.extend_from_slice(&encrypted);
+        private.extend_from_slice(b" ND\n");
+    }
+    private.extend_from_slice(b"end\nend\n");
+    out.extend(type1_cipher(&private, 55_665, &lead));
+    out
 }

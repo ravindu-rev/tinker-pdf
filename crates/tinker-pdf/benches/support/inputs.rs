@@ -93,7 +93,10 @@ pub use plates::{overprint_page, separations_page, spots_page};
 mod faces;
 
 #[allow(unused_imports, reason = "the fonts group reads them and no other")]
-pub use faces::{aat_face, aat_paragraph, varied_face, varied_paragraph, VARIED_AT};
+pub use faces::{
+    aat_face, aat_paragraph, multiple_master_program, type42_program, varied_face,
+    varied_paragraph, MULTIPLE_MASTER_AT, MULTIPLE_MASTER_GLYPHS, VARIED_AT,
+};
 
 /// The tests' EPUB support, for its OCF writer: the generated books go
 /// through the same writer as the tests' own.

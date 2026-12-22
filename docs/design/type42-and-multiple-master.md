@@ -344,11 +344,14 @@ behind it are read.
    `determinism.rs` holds a multiple-master page; default and `bundled-fonts`
    builds.
 6. **FT-10.6, the speed rows.** `crates/tinker-pdf/benches/fonts.rs`: `parse a
-   Type 42 program and outline every glyph` and `instance a multiple-master
-   Type 1 program and outline every glyph`, each on a generated program sized
-   into MS-04's window; `xtask/src/bench.rs`'s
+   Type 42 program and outline every glyph`, over Liberation Serif Regular
+   wrapped whole, and `instance a multiple-master program and outline every
+   glyph`, over a program of 229 glyphs whose every operand is blended, each
+   sized into MS-04's window; `xtask/src/bench.rs`'s
    `the_committed_baseline_agrees_with_the_tree` holds them and
-   `baseline.json` to one list.
+   `baseline.json` to one list, and `bench_inputs.rs`'s
+   `the_type_42_program_wraps_the_face_whole` and
+   `the_multiple_master_program_blends_every_glyph` hold the two programs.
 
 ## Risks
 
