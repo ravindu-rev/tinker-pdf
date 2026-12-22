@@ -1,0 +1,22 @@
+# What reading each line in the paragraph its page sets it in changes, against
+# reading it by itself (docs/design/rtl-read-back.md, "A right-to-left
+# paragraph read across its lines"). Of each set: the lines read; how many
+# read otherwise in their paragraphs than by themselves; and of those, how many
+# read as typed only in the paragraph (better) and only by themselves (worse).
+#
+# Unicode's two files are read by `src/text_order/paragraph.rs`'s
+# `the_committed_figures_are_what_the_rule_reads_of_unicodes_cases`: each case
+# that holds no character rule X9 removes and no paragraph separator, broken in
+# two at each place a line can break, under a line of the paragraph's own
+# letters. The committed documents and books are read by
+# `text_logical_order.rs`'s `no_left_to_right_page_moves`, and hold no line with
+# a right-to-left character. The cases of `epub_fallback.rs` and
+# `epub_conservation.rs` have no row: with the rule in the reader, no case of
+# either prints another `CASE` line, verdicts and text, in the default or the
+# `bundled-fonts` build.
+#
+# Each of the two tests prints the row it reads where the table's is another.
+set	lines	otherwise	better	worse
+BidiCharacterTest.txt	27594	122	101	0
+BidiTest.txt	105620	20	13	0
+testdata and the committed books	454	0	0	0

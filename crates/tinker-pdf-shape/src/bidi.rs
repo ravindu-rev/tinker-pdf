@@ -393,14 +393,53 @@ pub fn reorder(levels: &[Level]) -> Vec<usize> {
 /// `BidiCharacterTest.txt` and `BidiTest.txt` through **this** function.
 #[must_use]
 pub fn order_units(units: &[&str], direction: BaseDirection) -> Vec<usize> {
-    reorder(&unit_levels(units, direction))
+    order_units_in(units, direction, Context::default())
 }
 
-/// The level of each unit after L1, as [`order_units`] places them.
-fn unit_levels(units: &[&str], direction: BaseDirection) -> Vec<Level> {
-    let text: String = units.concat();
+/// What a line's paragraph holds either side of it, in logical order: the
+/// text the rules that look past a line's end read there — W1, W2 and W7
+/// before it, W4, W5, N0 and N1 at both ends. Empty, the default, for a line
+/// that is a paragraph of its own.
+///
+/// UAX #9 resolves a paragraph and then breaks it into lines, so a line's
+/// first number after Arabic on the line before is `AN` (W2), and a full stop
+/// that ends a line before more Hebrew is `R` (N1). A caller that has only the
+/// line reads it with [`order_units`] and [`logical_order`]; one that has its
+/// neighbours says so here, and the whole of the paragraph is not needed: from
+/// the last strong character before the line, and up to the first after it,
+/// the classes are what the rules read, but for a bracket pair the line break
+/// parts.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Context<'a> {
+    /// The paragraph's text before the line.
+    pub before: &'a str,
+    /// Its text after the line.
+    pub after: &'a str,
+}
+
+/// [`order_units`] for one line of a paragraph that holds `context` either
+/// side of it: the paragraph is resolved whole, and L1 and L2 run over the
+/// line. With an empty context it is [`order_units`].
+#[must_use]
+pub fn order_units_in(
+    units: &[&str],
+    direction: BaseDirection,
+    context: Context<'_>,
+) -> Vec<usize> {
+    reorder(&unit_levels(units, direction, context))
+}
+
+/// The level of each unit after L1, as [`order_units_in`] places them.
+fn unit_levels(units: &[&str], direction: BaseDirection, context: Context<'_>) -> Vec<Level> {
+    let mut text = String::from(context.before);
+    let start = text.chars().count();
+    for unit in units {
+        text.push_str(unit);
+    }
+    let end = text.chars().count();
+    text.push_str(context.after);
     let paragraph = Paragraph::new(&text, direction);
-    let line = paragraph.line(0..paragraph.len());
+    let line = paragraph.line(start..end);
     let resolved = line.levels();
     let mut levels = Vec::with_capacity(units.len());
     let mut previous = paragraph.base_level();
@@ -409,7 +448,7 @@ fn unit_levels(units: &[&str], direction: BaseDirection) -> Vec<Level> {
         let count = unit.chars().count();
         let end = at.saturating_add(count);
         let own = (at..end)
-            .find(|index| !paragraph.is_removed(*index))
+            .find(|index| !paragraph.is_removed(start.saturating_add(*index)))
             .and_then(|index| resolved.get(index).copied());
         let level = own.unwrap_or(previous);
         levels.push(level);
@@ -480,10 +519,69 @@ const LOGICAL_ORDER_ROUNDS: usize = 4;
 pub fn logical_order(visual: &[&str], direction: BaseDirection) -> Vec<usize> {
     match direction {
         BaseDirection::Auto => drawn_reading(visual).order,
-        given => match read_back(visual, given) {
+        given => match read_back(visual, given, Context::default()) {
             Ok(order) | Err(order) => order,
         },
     }
+}
+
+/// The order a drawn line is read in as one line of a paragraph that holds
+/// `context` either side of it, where that is not `alone`, the order it reads
+/// in as a paragraph of its own; `None` where it is.
+///
+/// A line the paragraph draws as it stands from the order it reads in alone
+/// ([`order_units_in`]) keeps that order: the page then says nothing against
+/// it, and where another order draws the line as well the two are texts drawn
+/// alike. Only where the paragraph would draw it otherwise is the line read
+/// again, by [`logical_order`]'s search with the paragraph's text either side
+/// of every candidate, and the first order that checks is the line's. Where
+/// none does — the lines are no one paragraph's, or a producer laid each out
+/// alone — the page draws what this paragraph does not, and the order alone,
+/// which was checked, stands.
+#[must_use]
+pub fn order_in_paragraph(
+    visual: &[&str],
+    alone: &[usize],
+    direction: BaseDirection,
+    context: Context<'_>,
+) -> Option<Vec<usize>> {
+    if context == Context::default() || draws(visual, alone, direction, context) {
+        return None;
+    }
+    read_back(visual, direction, context).ok()
+}
+
+/// Whether the units of `visual` read in `order`, as one line of a paragraph
+/// holding `context` either side, are drawn unit for unit as `visual` stands:
+/// the forward check of a reading. [`logical_order`] gives an order that fails
+/// it, with an empty context, where no text the search reaches draws the line
+/// as a paragraph of its own.
+#[must_use]
+pub fn draws(
+    visual: &[&str],
+    order: &[usize],
+    direction: BaseDirection,
+    context: Context<'_>,
+) -> bool {
+    let read: Vec<&str> = order
+        .iter()
+        .filter_map(|at| visual.get(*at).copied())
+        .collect();
+    drawn_as(
+        visual,
+        &read,
+        &reorder(&unit_levels(&read, direction, context)),
+    )
+}
+
+/// Whether `read`, drawn in the order `drawn` gives its units, is `visual`,
+/// unit for unit.
+fn drawn_as(visual: &[&str], read: &[&str], drawn: &[usize]) -> bool {
+    drawn.len() == visual.len()
+        && drawn
+            .iter()
+            .zip(visual)
+            .all(|(at, unit)| read.get(*at) == Some(unit))
 }
 
 /// How a drawn line is read: the paragraph direction [`drawn_direction`]
@@ -514,7 +612,7 @@ pub struct DrawnReading {
 #[must_use]
 pub fn drawn_reading(visual: &[&str]) -> DrawnReading {
     let (direction, order, turned_by_brackets) = decide(visual);
-    let order = order.unwrap_or_else(|| match read_back(visual, direction) {
+    let order = order.unwrap_or_else(|| match read_back(visual, direction, Context::default()) {
         Ok(order) | Err(order) => order,
     });
     DrawnReading {
@@ -525,19 +623,24 @@ pub fn drawn_reading(visual: &[&str]) -> DrawnReading {
 }
 
 /// [`logical_order`]'s search, for a paragraph direction already known:
-/// `Ok` with the first order that checks — drawn by [`order_units`] under
-/// `direction`, it is `visual` unit for unit — or `Err` with the first
-/// candidate, every unit placed once, where none does.
+/// `Ok` with the first order that checks — drawn by [`order_units_in`] under
+/// `direction`, with the paragraph's text either side, it is `visual` unit
+/// for unit — or `Err` with the first candidate, every unit placed once,
+/// where none does.
 ///
 /// [`drawn_direction`]'s comma tie-break asks the same question of a
 /// left-to-right reading, and takes it only on `Ok`.
-fn read_back(visual: &[&str], direction: BaseDirection) -> Result<Vec<usize>, Vec<usize>> {
+fn read_back(
+    visual: &[&str],
+    direction: BaseDirection,
+    context: Context<'_>,
+) -> Result<Vec<usize>, Vec<usize>> {
     #[cfg(test)]
     tests::SEARCHES.with(|searches| searches.set(searches.get() + 1));
     let count = visual.len();
-    let as_drawn = unit_levels(visual, direction);
+    let as_drawn = unit_levels(visual, direction, context);
     let backwards: Vec<&str> = visual.iter().rev().copied().collect();
-    let mut from_the_right = unit_levels(&backwards, direction);
+    let mut from_the_right = unit_levels(&backwards, direction, context);
     from_the_right.reverse();
     let starts = if direction == BaseDirection::RightToLeft {
         [as_drawn, from_the_right]
@@ -555,14 +658,8 @@ fn read_back(visual: &[&str], direction: BaseDirection) -> Result<Vec<usize>, Ve
                 .iter()
                 .filter_map(|at| visual.get(*at).copied())
                 .collect();
-            let resolved = unit_levels(&read, direction);
-            let drawn = reorder(&resolved);
-            if drawn.len() == count
-                && drawn
-                    .iter()
-                    .zip(visual)
-                    .all(|(at, unit)| read.get(*at) == Some(unit))
-            {
+            let resolved = unit_levels(&read, direction, context);
+            if drawn_as(visual, &read, &reorder(&resolved)) {
                 return Ok(order);
             }
             let mut carried = levels.clone();
@@ -708,12 +805,12 @@ fn decide(visual: &[&str]) -> (BaseDirection, Option<Vec<usize>>, bool) {
         BaseDirection::RightToLeft => BaseDirection::LeftToRight,
         _ => BaseDirection::RightToLeft,
     };
-    let Ok(theirs) = read_back(visual, other) else {
+    let Ok(theirs) = read_back(visual, other, Context::default()) else {
         return (chosen, found, false);
     };
     // The comma tie-break chose the direction, by the line's shape.
     let by_comma = found.is_some();
-    let mine = found.unwrap_or_else(|| match read_back(visual, chosen) {
+    let mine = found.unwrap_or_else(|| match read_back(visual, chosen, Context::default()) {
         Ok(order) | Err(order) => order,
     });
     let (mut my_outward, mut my_pairs) = paired_brackets(visual, &mine, None);
@@ -1154,7 +1251,8 @@ fn first_strong_drawn(visual: &[&str]) -> (BaseDirection, Option<Vec<usize>>) {
         (Some(false), Some(false)) => (BaseDirection::LeftToRight, None),
         (Some(true), Some(true)) => {
             if ltr == 0 && trailing_punctuation(visual) {
-                if let Ok(order) = read_back(visual, BaseDirection::LeftToRight) {
+                let read = read_back(visual, BaseDirection::LeftToRight, Context::default());
+                if let Ok(order) = read {
                     return (BaseDirection::LeftToRight, Some(order));
                 }
             }
@@ -1846,8 +1944,9 @@ pub fn mirror(c: char, level: Level) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::{
-        drawn_direction, drawn_reading, logical_order, mirror, order_units, read_back, reorder,
-        trailing_punctuation, BaseDirection, Level, Paragraph, BLANK_SEPARATORS,
+        drawn_direction, drawn_reading, logical_order, mirror, order_in_paragraph, order_units,
+        order_units_in, read_back, reorder, trailing_punctuation, BaseDirection, Context, Level,
+        Paragraph, BLANK_SEPARATORS,
     };
     use crate::unicode::{bidi_class, BidiClass};
     use std::cell::Cell;
@@ -2295,7 +2394,7 @@ mod tests {
             let units = chars(&line);
             let units: Vec<&str> = units.iter().map(String::as_str).collect();
             assert!(
-                read_back(&units, BaseDirection::LeftToRight).is_err(),
+                read_back(&units, BaseDirection::LeftToRight, Context::default()).is_err(),
                 "a left-to-right paragraph draws {line:?}"
             );
             assert_eq!(
@@ -2808,6 +2907,176 @@ mod tests {
                 let (_, apart) = searches(|| logical_order(&units, drawn_direction(&units)));
                 assert_eq!(apart, 3, "{typed:?}");
             }
+        }
+    }
+
+    /// Unicode's own cases (`BidiCharacterTest.txt`): each one's units, one a
+    /// character, its resolved paragraph direction, and the order it is drawn
+    /// in, which leaves out the characters X9 removes.
+    fn unicode_cases() -> impl Iterator<Item = (Vec<String>, BaseDirection, Vec<usize>)> {
+        include_str!("../data/ucd/BidiCharacterTest.txt")
+            .lines()
+            .map(|line| line.split('#').next().unwrap_or("").trim())
+            .filter(|line| !line.is_empty())
+            .map(|line| {
+                let fields: Vec<&str> = line.split(';').collect();
+                let units = fields[0]
+                    .split_whitespace()
+                    .map(|hex| {
+                        let code = u32::from_str_radix(hex, 16).expect("a code point");
+                        String::from(char::from_u32(code).expect("no surrogates"))
+                    })
+                    .collect();
+                let direction = match fields[2] {
+                    "0" => BaseDirection::LeftToRight,
+                    _ => BaseDirection::RightToLeft,
+                };
+                let order = fields[4]
+                    .split_whitespace()
+                    .map(|at| at.parse().expect("an index"))
+                    .collect();
+                (units, direction, order)
+            })
+    }
+
+    /// **A context that holds nothing is the line alone**, over every case of
+    /// Unicode's `BidiCharacterTest.txt`: with the default context
+    /// [`order_units_in`] draws each case as the file states it, and
+    /// [`order_in_paragraph`] keeps the order [`logical_order`] gives; and with
+    /// a letter of the paragraph's own direction either side, which is what
+    /// rule X10 has a paragraph's two ends stand for, each is drawn the same.
+    #[test]
+    fn an_empty_context_is_todays_reading() {
+        let mut cases = 0usize;
+        for (units, direction, stated) in unicode_cases() {
+            let units: Vec<&str> = units.iter().map(String::as_str).collect();
+            let kept = |order: Vec<usize>| -> Vec<usize> {
+                order
+                    .into_iter()
+                    .filter(|at| !units[*at].chars().all(|c| bidi_class(c).is_removed_by_x9()))
+                    .collect()
+            };
+            let drawn = order_units_in(&units, direction, Context::default());
+            assert_eq!(kept(drawn.clone()), stated, "{units:?} {direction:?}");
+            let own = match direction {
+                BaseDirection::LeftToRight => "a",
+                _ => "\u{5D0}",
+            };
+            let between = Context {
+                before: own,
+                after: own,
+            };
+            assert_eq!(
+                order_units_in(&units, direction, between),
+                drawn,
+                "{units:?} {direction:?}"
+            );
+            let visual: Vec<&str> = drawn.iter().map(|at| units[*at]).collect();
+            let alone = logical_order(&visual, direction);
+            assert_eq!(
+                order_in_paragraph(&visual, &alone, direction, Context::default()),
+                None
+            );
+            cases += 1;
+        }
+        assert_eq!(cases, 91_707, "every case of the file");
+    }
+
+    /// The units `text` breaks into at `at`, drawn as the second line of one
+    /// paragraph in `direction`, and the order they read in alone.
+    fn second_line(text: &str, at: usize, direction: BaseDirection) -> (Vec<String>, Vec<usize>) {
+        let units = chars(text);
+        let paragraph = Paragraph::new(text, direction);
+        let drawn: Vec<String> = paragraph
+            .line(at..units.len())
+            .visual_order()
+            .iter()
+            .map(|k| units[*k].clone())
+            .collect();
+        let visual: Vec<&str> = drawn.iter().map(String::as_str).collect();
+        let alone = logical_order(&visual, direction);
+        (drawn, alone)
+    }
+
+    /// **A line reads as its paragraph draws it.** A line that opens with a
+    /// number a sign, a dash or a currency sign is set to, after an Arabic
+    /// line, and one of a left-to-right paragraph that opens with a number
+    /// after a Hebrew one, each read alone as a text the paragraph would draw
+    /// otherwise, read as typed with the line before in view; and so does a
+    /// line holding a bracket whose partner is on the next one.
+    #[test]
+    fn a_line_its_paragraph_would_draw_otherwise_is_read_in_it() {
+        use BaseDirection::{LeftToRight, RightToLeft};
+        for (text, at, direction) in [
+            (
+                "\u{643}\u{62A} 25\u{66A} \u{64A}\u{648}\u{645}",
+                3,
+                RightToLeft,
+            ),
+            ("\u{643}\u{62A} 10-20 \u{64A}\u{648}\u{645}", 3, RightToLeft),
+            ("\u{643}\u{62A} (5%) \u{64A}\u{648}\u{645}", 3, RightToLeft),
+            ("\u{643}\u{62A} $5 \u{64A}\u{648}\u{645}", 3, RightToLeft),
+            ("ab \u{5D0}\u{5D1} 25 \u{5D2} cd", 6, LeftToRight),
+        ] {
+            let (drawn, alone) = second_line(text, at, direction);
+            let visual: Vec<&str> = drawn.iter().map(String::as_str).collect();
+            let typed: String = text.chars().skip(at).collect();
+            assert_ne!(read_in(&visual, &alone), typed, "{text}: read alone");
+            let before: String = text.chars().take(at).collect();
+            let context = Context {
+                before: &before,
+                after: "",
+            };
+            let order = order_in_paragraph(&visual, &alone, direction, context)
+                .expect("its paragraph reads it otherwise");
+            assert_eq!(read_in(&visual, &order), typed, "{text}");
+        }
+        // The end of a line: an opening bracket between two Hebrew words, whose
+        // partner on the next line closes round Latin, so that a left-to-right
+        // paragraph sets the pair left to right (N0) and draws the words either
+        // side of it apart, the first one first.
+        let (line, after) = ("\u{5D0}\u{5D1}(\u{5D2}", "\u{5D3}[&ef].)gh");
+        let units = chars(line);
+        let paragraph = Paragraph::new(&format!("{line}{after}"), LeftToRight);
+        let visual: Vec<&str> = paragraph
+            .line(0..units.len())
+            .visual_order()
+            .iter()
+            .map(|at| units[*at].as_str())
+            .collect();
+        assert_eq!(visual, ["\u{5D1}", "\u{5D0}", "(", "\u{5D2}"]);
+        let alone = logical_order(&visual, LeftToRight);
+        assert_eq!(read_in(&visual, &alone), "\u{5D2}(\u{5D0}\u{5D1}");
+        let context = Context { before: "", after };
+        let order = order_in_paragraph(&visual, &alone, LeftToRight, context)
+            .expect("its paragraph reads it otherwise");
+        assert_eq!(read_in(&visual, &order), line);
+    }
+
+    /// **And a line its paragraph draws as it reads alone keeps its reading**:
+    /// a word and its stop after a line of Hebrew in a left-to-right
+    /// paragraph, `.\u{5D0}` and `\u{5D0}.` drawn alike there, reads its stop
+    /// last, as alone; a number after Arabic whose marks join it either way;
+    /// and a line nothing in the paragraph draws keeps the order it was
+    /// checked in alone.
+    #[test]
+    fn a_line_its_paragraph_draws_alike_keeps_its_reading() {
+        use BaseDirection::{LeftToRight, RightToLeft};
+        for (visual, direction, before) in [
+            (vec!["\u{5D0}", "."], LeftToRight, "\u{5D1} "),
+            (vec!["\u{64A}", " ", "1", ",", "2"], RightToLeft, "\u{643} "),
+            (vec!["5", "%"], RightToLeft, "\u{5D1} "),
+            // No text after Arabic is drawn with its sign right of its number
+            // and nothing to the right of both.
+            (vec!["\u{64A}", " ", "+", "5"], RightToLeft, "\u{643} "),
+        ] {
+            let alone = logical_order(&visual, direction);
+            let context = Context { before, after: "" };
+            assert_eq!(
+                order_in_paragraph(&visual, &alone, direction, context),
+                None,
+                "{visual:?}"
+            );
         }
     }
 }

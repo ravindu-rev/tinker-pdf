@@ -627,6 +627,7 @@ fn no_left_to_right_page_moves() {
     }
     let mut pages = 0usize;
     let mut lines = 0usize;
+    let mut right_to_left = 0usize;
     for (name, bytes) in documents {
         let Ok(doc) = Document::open(bytes) else {
             // An encrypted fixture opens with a password, which is not the
@@ -650,6 +651,7 @@ fn no_left_to_right_page_moves() {
                         0x0590..=0x08FF | 0xFB1D..=0xFDFF | 0xFE70..=0xFEFF
                     )
                 }) {
+                    right_to_left += 1;
                     continue;
                 }
                 assert_eq!(a.text, b.text, "{name}: a left-to-right line moved");
@@ -671,6 +673,16 @@ fn no_left_to_right_page_moves() {
         (pages, lines),
         (58, 454),
         "the pages and lines compared moved"
+    );
+    // None of them holds a right-to-left character, so reading each line in
+    // its paragraph changes none: the row the committed table gives them.
+    assert_eq!(right_to_left, 0, "a committed line reads right to left");
+    let row = format!("testdata and the committed books\t{lines}\t0\t0\t0");
+    assert!(
+        include_str!("paragraph_lines.tsv")
+            .lines()
+            .any(|line| line == row),
+        "the table has no row {row:?}"
     );
 }
 

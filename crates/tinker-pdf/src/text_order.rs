@@ -130,6 +130,17 @@ use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
 use crate::Parallelism;
 
+#[cfg_attr(
+    not(test),
+    allow(
+        dead_code,
+        reason = "FT-37.2 prices it, read by its tests alone; FT-37.3 turns the reader to it"
+    )
+)]
+mod paragraph;
+
+use paragraph::{Paragraphs, Round};
+
 /// How [`crate::Page::text_with`] reads a page: the order of its lines, the
 /// threads a walk of pages spends, and the extraction options
 /// (`docs/design/extraction-options.md`).
@@ -728,7 +739,7 @@ impl Declared<'_> {
 /// page declares where it declares one, and returns how many lines it
 /// changed.
 pub(crate) fn into_logical_order(page: &mut TextPage, declared: Option<Declared<'_>>) -> usize {
-    in_logical_order(page, None, declared, false)
+    in_logical_order(page, None, declared, Lines::Alone, false).0
 }
 
 /// [`into_logical_order`], every unit read as drawn: no `/ActualText` span's
@@ -738,7 +749,7 @@ pub(crate) fn into_logical_order_as_drawn(
     page: &mut TextPage,
     declared: Option<Declared<'_>>,
 ) -> usize {
-    in_logical_order(page, None, declared, true)
+    in_logical_order(page, None, declared, Lines::Alone, true).0
 }
 
 /// [`into_logical_order`], asking `known` for each line's reading before
@@ -750,7 +761,49 @@ pub(crate) fn into_logical_order_knowing(
     known: &mut Readings,
     declared: Option<Declared<'_>>,
 ) -> usize {
-    in_logical_order(page, Some(known), declared, false)
+    in_logical_order(page, Some(known), declared, Lines::Alone, false).0
+}
+
+/// How a page's lines are read.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Lines {
+    /// Each by itself, as the reader reads them.
+    Alone,
+    /// Each in the paragraph its page sets it in ([`paragraph`]), which
+    /// FT-37.2 prices.
+    #[cfg(test)]
+    OfParagraphs,
+}
+
+impl Lines {
+    /// Whether each is read in its paragraph.
+    fn in_paragraphs(self) -> bool {
+        self != Lines::Alone
+    }
+}
+
+/// [`into_logical_order_knowing`], each line read in its paragraph, and each
+/// one that so reads otherwise than alone.
+#[cfg(test)]
+fn into_logical_order_noting(
+    page: &mut TextPage,
+    known: &mut Readings,
+    declared: Option<Declared<'_>>,
+) -> Vec<InParagraph> {
+    in_logical_order(page, Some(known), declared, Lines::OfParagraphs, false).1
+}
+
+/// A line read otherwise in the paragraph its page sets it in than by itself
+/// ([`paragraph`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(not(test), allow(dead_code, reason = "read by FT-37.2's tests alone"))]
+struct InParagraph {
+    /// What it reads as by itself.
+    alone: String,
+    /// What it reads as in its paragraph.
+    read: String,
+    /// The `(stream, /MCID)` sequences its characters are in.
+    sequences: BTreeSet<(u64, u32)>,
 }
 
 /// The `(stream, /MCID)` sequences of the characters `page` holds with no
@@ -785,15 +838,18 @@ pub(crate) fn sequences_read(page: &TextPage) -> BTreeSet<(u64, u32)> {
 }
 
 /// [`into_logical_order`], each line's reading asked of `known` where there
-/// is one, and every unit read as drawn where `as_drawn` says so
-/// ([`into_logical_order_as_drawn`]).
+/// is one, its lines read as `across` says, and every unit read as drawn where
+/// `as_drawn` says so ([`into_logical_order_as_drawn`]); and the lines read
+/// otherwise in their paragraphs than alone, in the page's order.
 fn in_logical_order(
     page: &mut TextPage,
     mut known: Option<&mut Readings>,
     declared: Option<Declared<'_>>,
+    across: Lines,
     as_drawn: bool,
-) -> usize {
+) -> (usize, Vec<InParagraph>) {
     let mut changed = 0usize;
+    let mut in_paragraphs = Vec::new();
     // The stated texts are read beside the blocks as they change, so they
     // are taken out of the page for the walk and put back after it: a page
     // changes its blocks only through `blocks_mut`, which drops what a
@@ -819,23 +875,44 @@ fn in_logical_order(
         as_drawn,
     };
     for (block, mut read) in blocks.iter_mut().zip(reads) {
-        for (at, line) in block.lines.iter_mut().enumerate() {
-            let read = read.get_mut(at).and_then(Option::take);
-            let direction = declared.and_then(|declared| declared.of(&line.chars));
-            let moved = match known.as_deref_mut() {
-                Some(known) => logical_line_reading(line, read, texts, direction, |visual| {
-                    known.reading(visual, direction)
-                }),
-                None => logical_line(line, read, texts, direction),
-            };
-            if moved {
+        let lines = &mut block.lines;
+        // Nothing to put in order: each line stands as it was collected, but
+        // for the text a page states of it.
+        if !lines.iter().any(|line| holds_rtl(&line.chars)) {
+            for line in lines.iter_mut() {
+                if put_in_order(line, How::AsDrawn, texts, None) {
+                    changed += 1;
+                }
+            }
+            continue;
+        }
+        let (mut how, directions): (Vec<How>, Vec<Option<BaseDirection>>) = lines
+            .iter()
+            .enumerate()
+            .map(|(at, line)| {
+                let read = read.get_mut(at).and_then(Option::take);
+                let direction = declared.and_then(|declared| declared.of(&line.chars));
+                let how = read_alone(line, read, texts, direction, |visual| {
+                    match known.as_deref_mut() {
+                        Some(known) => known.reading(visual, direction),
+                        None => search(visual, direction),
+                    }
+                });
+                (how, direction)
+            })
+            .unzip();
+        if across.in_paragraphs() {
+            read_in_paragraphs(lines, &mut how, texts, &directions, &mut in_paragraphs);
+        }
+        for ((line, how), direction) in lines.iter_mut().zip(how).zip(directions) {
+            if put_in_order(line, how, texts, direction) {
                 changed += 1;
             }
         }
     }
     page.stated = stated;
     page.nested = nested;
-    changed
+    (changed, in_paragraphs)
 }
 
 /// Puts each `/ActualText` span's text where its glyphs stand, on a page in
@@ -1570,7 +1647,7 @@ fn first_strong_rtl(text: &str) -> bool {
 /// drawing it tries, and under a transform on the page and in its runs' own
 /// space as well (`epub::paint::Fonts::set_readings`), and a reader parts a
 /// letter-spaced line at every text object into pieces of a word or two that
-/// the line repeats: each line of units [`logical_line`] reads is searched
+/// the line repeats: each line of units [`read_alone`] reads is searched
 /// once, and found again wherever it is met again. A chain of pieces
 /// [`turned_whole`] reads, to ask whether the bracket tie-break turns it, is
 /// searched each time.
@@ -1652,7 +1729,7 @@ fn search(visual: &[&str], declared: Option<BaseDirection>) -> DrawnReading {
 /// and that are one line on the page: on one baseline, end to end, a
 /// right-to-left character among them. Returns how many joins it made, and,
 /// for each line it leaves, the reading [`drawn_reading`] found for it where
-/// choosing whether to join it read it already — so [`logical_line`] does not
+/// choosing whether to join it read it already — so [`read_alone`] does not
 /// read it again.
 ///
 /// # Why a line drawn in reading order can arrive in pieces
@@ -1714,7 +1791,7 @@ fn search(visual: &[&str], declared: Option<BaseDirection>) -> DrawnReading {
 /// touching or a kerned hair into each other; text overdrawn in a second text
 /// object — a fake bold, a hand-made shadow, a word stroked twice — lies over
 /// the first copy. Joined, the two copies would become one line whose
-/// characters [`logical_line`] interleaves: `אבג` drawn twice half a point
+/// characters [`read_alone`] interleaves: `אבג` drawn twice half a point
 /// apart would read back `אאבבגג`, where read apart they are two lines of
 /// `אבג`. So a line overlapping the chain so far by more than half the
 /// shorter one's extent is not its rest. A zero-width mark in an object of
@@ -1731,7 +1808,7 @@ fn search(visual: &[&str], declared: Option<BaseDirection>) -> DrawnReading {
 /// that line, and this runs on every PDF's default extraction. A chain of
 /// more than one group is asked for the bracket tie-break's shape
 /// ([`faces_outward`]), linear in its characters, and read only where it has
-/// it — a reading [`logical_line`] is handed where the chain is joined whole,
+/// it — a reading [`read_alone`] is handed where the chain is joined whole,
 /// and that a group joined on its own would have read in part anyway.
 fn rejoin_split_lines(lines: &mut Vec<TextLine>) -> (usize, Vec<Option<Read>>) {
     // First, where each chain starts, whether it holds a right-to-left
@@ -2125,7 +2202,7 @@ struct Read {
     reading: DrawnReading,
 }
 
-/// Steps 1 and 2 of [`logical_line`] over `chars`: each mark kept with its
+/// Steps 1 and 2 of [`read_alone`] over `chars`: each mark kept with its
 /// base, and the clusters in visual order.
 fn drawn_units(chars: &[TextChar]) -> Units {
     let count = chars.len();
@@ -2209,37 +2286,33 @@ fn drawn_units(chars: &[TextChar]) -> Units {
     Units { clusters, texts }
 }
 
-/// Puts one line into logical order, reading it as `read` says where
-/// [`rejoin_split_lines`] already read it, in `declared` where its page
-/// declares a direction for it, and each `/ActualText` span it holds in its
-/// text (`stated`). Returns whether anything moved.
-fn logical_line(
-    line: &mut TextLine,
-    read: Option<Read>,
-    stated: Stated<'_>,
-    declared: Option<BaseDirection>,
-) -> bool {
-    logical_line_reading(line, read, stated, declared, |visual| {
-        search(visual, declared)
-    })
+/// How a line is read.
+enum How {
+    /// As it stands: a vertical line, or one with no right-to-left character.
+    AsDrawn,
+    /// As the text of the span that holds it whole, which is in logical order
+    /// already (14.9.4).
+    Stated(u32),
+    /// Its units, in the order its reading gives them.
+    Units(Read),
 }
 
-/// [`logical_line`], a line it reads read by `reading_of`, which finds what
-/// [`search`] finds ([`Readings`]).
-fn logical_line_reading(
-    line: &mut TextLine,
+/// How `line` is read by itself: as `read` says where [`rejoin_split_lines`]
+/// already read it, in `declared` where its page declares a direction for it,
+/// and each `/ActualText` span that holds part of it as one unit (`stated`);
+/// a line it reads read by `reading_of`, which finds what [`search`] finds
+/// ([`Readings`]).
+fn read_alone(
+    line: &TextLine,
     read: Option<Read>,
     stated: Stated<'_>,
     declared: Option<BaseDirection>,
     reading_of: impl FnOnce(&[&str]) -> DrawnReading,
-) -> bool {
-    // Read as drawn, a span is its glyphs, which are read as any are.
-    let held = !stated.as_drawn && line.chars.iter().any(|c| c.stated.is_some());
+) -> How {
     if line.wmode == WritingMode::Vertical || !holds_rtl(&line.chars) {
-        return held && state_in_place(line, stated);
+        return How::AsDrawn;
     }
-    // A line one span holds whole reads as its text, which is in logical
-    // order already (14.9.4).
+    let held = holds_stated(line, stated);
     let whole = line
         .chars
         .first()
@@ -2247,20 +2320,8 @@ fn logical_line_reading(
         .filter(|_| held)
         .filter(|span| line.chars.iter().all(|c| c.stated == Some(*span)));
     if let Some(span) = whole {
-        let text = stated.text(span);
-        let direction = stated_direction(text, declared);
-        let glyphs = stated.glyphs(span, line.chars.iter().collect(), Some(direction));
-        let chars = stated.chars(span, &glyphs);
-        line.chars = chars;
-        line.text = line.chars.iter().map(|c| c.text.as_str()).collect();
-        line.rtl = declared.map_or_else(
-            || first_strong_rtl(&line.text),
-            |direction| direction == BaseDirection::RightToLeft,
-        );
-        return true;
+        return How::Stated(span);
     }
-    let count = line.chars.len();
-
     // Steps 3 and 4: the paragraph's direction, and the order the visual line
     // is read in — found together, one search in the direction chosen. A span
     // holding part of the line is one unit of it, read as its text's first
@@ -2271,7 +2332,7 @@ fn logical_line_reading(
     } else {
         read
     };
-    let Read { units, reading } = read.unwrap_or_else(|| {
+    How::Units(read.unwrap_or_else(|| {
         let mut units = drawn_units(&line.chars);
         if held {
             units = stated_units(units, &line.chars, stated);
@@ -2279,7 +2340,164 @@ fn logical_line_reading(
         let visual: Vec<&str> = units.texts.iter().map(String::as_str).collect();
         let reading = reading_of(&visual);
         Read { units, reading }
-    });
+    }))
+}
+
+/// Whether `line` holds a glyph an `/ActualText` span encloses, whose text is
+/// read in its place: read as drawn, a span is its glyphs, which are read as
+/// any are.
+fn holds_stated(line: &TextLine, stated: Stated<'_>) -> bool {
+    !stated.as_drawn && line.chars.iter().any(|c| c.stated.is_some())
+}
+
+/// Reads the lines of a block their page sets as paragraphs ([`Paragraphs`])
+/// each in its own: `how` holds each line's reading alone and `declared` the
+/// direction its page declares, and a line that its paragraph would draw
+/// otherwise than from the order it reads in alone is given the order the
+/// paragraph draws it from ([`Round::order`]), and noted in `otherwise`. Read
+/// from the first line of a paragraph to the last, each with the lines before
+/// it as they were read and the lines after it as they read alone.
+fn read_in_paragraphs(
+    lines: &[TextLine],
+    how: &mut [How],
+    stated: Stated<'_>,
+    declared: &[Option<BaseDirection>],
+    otherwise: &mut Vec<InParagraph>,
+) {
+    if lines.len() < 2 || !how.iter().any(|how| matches!(how, How::Units(_))) {
+        return;
+    }
+    // Each line's paragraph direction: what its page declares, or what it is
+    // read in where a letter of it says so ([`paragraph`]).
+    let directions: Vec<Option<BaseDirection>> = lines
+        .iter()
+        .zip(how.iter())
+        .zip(declared)
+        .map(|((line, how), declared)| {
+            let read = match how {
+                How::AsDrawn => BaseDirection::LeftToRight,
+                How::Stated(span) => stated_direction(stated.text(*span), None),
+                How::Units(read) => read.reading.direction,
+            };
+            declared.or_else(|| {
+                let text = match how {
+                    How::Stated(span) => stated.text(*span),
+                    _ => &line.text,
+                };
+                paragraph::holds_letter_of(text, read).then_some(read)
+            })
+        })
+        .collect();
+    for paragraph in Paragraphs::of(lines, &directions).iter() {
+        let mut texts: Vec<String> = paragraph
+            .iter()
+            .map(|at| {
+                let direction = directions.get(*at).copied().flatten();
+                match (lines.get(*at), how.get(*at), direction) {
+                    (Some(line), Some(how), Some(direction)) => {
+                        text_read(line, how, stated, direction)
+                    }
+                    _ => String::new(),
+                }
+            })
+            .collect();
+        // What each line says to the ones before it, as it reads alone.
+        let said: Vec<String> = texts.iter().map(|text| paragraph::said(text)).collect();
+        let mut before = String::new();
+        for (nth, at) in paragraph.iter().enumerate() {
+            if let (Some(How::Units(Read { units, reading })), Some(own)) =
+                (how.get_mut(*at), texts.get(nth))
+            {
+                let after = said.iter().skip(nth + 1).map(String::as_str);
+                let visual: Vec<&str> = units.texts.iter().map(String::as_str).collect();
+                let found = Round::of(&before, own, after).order(
+                    &visual,
+                    &reading.order,
+                    reading.direction,
+                    paragraph.len(),
+                );
+                if let (Some(order), Some(own)) = (found, texts.get_mut(nth)) {
+                    reading.order = order;
+                    let read = in_order(units, &reading.order);
+                    let chars = lines.get(*at).map(|line| line.chars.as_slice());
+                    otherwise.push(InParagraph {
+                        alone: std::mem::replace(own, read.clone()),
+                        read,
+                        sequences: crate::sort::set(
+                            chars
+                                .unwrap_or_default()
+                                .iter()
+                                .filter_map(|c| c.mcid.map(|mcid| (c.stream, mcid))),
+                        ),
+                    });
+                }
+            }
+            if let Some(own) = texts.get(nth) {
+                paragraph::add_line(&mut before, own);
+            }
+        }
+    }
+}
+
+/// The text `line`, one of a paragraph of `direction`, says to the lines round
+/// it, read as `how` says: in logical order, a line with no right-to-left
+/// character among them, which the page keeps as it is drawn and a
+/// right-to-left paragraph draws `(5)` as `)5(`.
+fn text_read(line: &TextLine, how: &How, stated: Stated<'_>, direction: BaseDirection) -> String {
+    match how {
+        How::AsDrawn if holds_stated(line, stated) => {
+            let mut line = line.clone();
+            state_in_place(&mut line, stated);
+            line.text
+        }
+        How::AsDrawn if direction == BaseDirection::RightToLeft => {
+            let units = drawn_units(&line.chars);
+            let visual: Vec<&str> = units.texts.iter().map(String::as_str).collect();
+            in_order(&units, &logical_order(&visual, direction))
+        }
+        How::AsDrawn => line.text.clone(),
+        How::Stated(span) => stated.text(*span).to_owned(),
+        How::Units(read) => in_order(&read.units, &read.reading.order),
+    }
+}
+
+/// The text of `units` read in `order`.
+fn in_order(units: &Units, order: &[usize]) -> String {
+    order
+        .iter()
+        .filter_map(|at| units.texts.get(*at))
+        .map(String::as_str)
+        .collect()
+}
+
+/// Puts `line` into the order `how` reads it in, each `/ActualText` span it
+/// holds in its text (`stated`), `declared` the direction its page declares.
+/// Returns whether anything moved.
+fn put_in_order(
+    line: &mut TextLine,
+    how: How,
+    stated: Stated<'_>,
+    declared: Option<BaseDirection>,
+) -> bool {
+    let held = holds_stated(line, stated);
+    let Read { units, reading } = match how {
+        How::AsDrawn => return held && state_in_place(line, stated),
+        How::Stated(span) => {
+            let text = stated.text(span);
+            let direction = stated_direction(text, declared);
+            let glyphs = stated.glyphs(span, line.chars.iter().collect(), Some(direction));
+            let chars = stated.chars(span, &glyphs);
+            line.chars = chars;
+            line.text = line.chars.iter().map(|c| c.text.as_str()).collect();
+            line.rtl = declared.map_or_else(
+                || first_strong_rtl(&line.text),
+                |direction| direction == BaseDirection::RightToLeft,
+            );
+            return true;
+        }
+        How::Units(read) => read,
+    };
+    let count = line.chars.len();
     line.rtl = reading.direction == BaseDirection::RightToLeft;
     if held {
         let chars = std::mem::take(&mut line.chars);
@@ -2453,6 +2671,20 @@ fn is_copy(a: &TextChar, b: &TextChar) -> bool {
 
 #[cfg(test)]
 mod tests {
+    /// Puts one line, read by itself, into logical order, as `read` says
+    /// where that is given. Returns whether anything moved.
+    fn logical_line(
+        line: &mut TextLine,
+        read: Option<Read>,
+        stated: Stated<'_>,
+        declared: Option<BaseDirection>,
+    ) -> bool {
+        let how = read_alone(line, read, stated, declared, |visual| {
+            search(visual, declared)
+        });
+        put_in_order(line, how, stated, declared)
+    }
+
     use super::*;
 
     /// A character `width` wide whose box starts at `x` on the baseline.
