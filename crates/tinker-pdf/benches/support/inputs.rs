@@ -2768,6 +2768,16 @@ pub fn shape_face(path: &str) -> Vec<u8> {
         .unwrap_or_else(|error| panic!("the committed face {}: {error}", path.display()))
 }
 
+/// Every committed TrueType face, by file name: the twelve Liberation faces
+/// and the shape crate's — its Devanagari face, its three Graphite ones and
+/// text-rendering-tests' — but for the fuzz targets' seeds, which are inputs
+/// and no faces.
+pub fn truetype_faces() -> Vec<Fixture> {
+    let mut out = fixtures("../tinker-pdf-font/data/liberation", &["ttf"], &[]);
+    out.extend(fixtures("../tinker-pdf-shape/data", &["ttf"], &[]));
+    out
+}
+
 /// Every committed CFF program, by file name: the four bare ones the `cff`
 /// fuzz target seeds with, and the `CFF ` table of every committed OpenType
 /// face — aots's 185, text-rendering-tests' three and the `sfnt` target's

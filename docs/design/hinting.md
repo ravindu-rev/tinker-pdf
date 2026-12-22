@@ -1578,10 +1578,10 @@ lands past 26.6's range — draws the glyph unhinted.
    `autohinted_text_is_stable_across_targets`, an unhinted face's text at 8 to
    16 pixels with an ink floor, on Linux, Windows and `wasm32-wasip1`.
 7. **FT-04d.8a, the speed row** (FT-04d.8b its figure, in the timing phase).
-   Exit: `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree`
-   with the operation that autohints every outline of each committed TrueType
-   face at 12 pixels an em, the face analysis inside the timed work, beside
-   its unhinted twin.
+   In MS-04's fonts group `every committed TrueType face autohinted at 12
+   ppem`, the face analysis inside the timed work, beside its unhinted twin,
+   `outlines of every committed TrueType face`. Exit: `xtask/src/bench.rs`'s
+   `the_committed_baseline_agrees_with_the_tree` with the operations listed.
 
 H-65 judges the picture the examples draw; nothing above asserts one.
 

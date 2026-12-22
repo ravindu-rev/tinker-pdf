@@ -9,7 +9,8 @@
 //! upright and sideways, every face has its glyph count, every glyph of
 //! every program yields an outline, the hinted face runs nine in ten of its
 //! glyphs' programs and the hinted CFF and Type 1 programs fit every glyph
-//! that draws, each variable face's instance stands away from its
+//! that draws, the autohinter fits the count of the committed faces' glyphs
+//! recorded beside it, each variable face's instance stands away from its
 //! default and draws every glyph but the space, and each static instance is a
 //! face with no variation table.
 
@@ -20,6 +21,8 @@ use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, Criterion};
 use support::{inputs, Group, Per};
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf_font::autohint::FaceAnalysis;
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_font::cff::Machine;
 #[cfg(not(tinker_planning_baseline))]
@@ -359,6 +362,55 @@ fn hint_type1(program: &[u8]) -> usize {
     outline_type1(program)
 }
 
+/// The committed TrueType faces, their glyphs, how many of those draw
+/// contours, and how many the autohinter fits: every one that draws but the
+/// 266 it finds no segment in.
+const TRUETYPE: [usize; 4] = [66, 36_974, 36_534, 36_268];
+
+/// Calls an iteration of the unhinted operation over the committed TrueType
+/// faces makes; the autohinted one makes one.
+const TRUETYPE_CALLS: u64 = 3;
+
+/// One call of the unhinted operation over the committed TrueType faces: each
+/// parsed and every glyph's outline read ([`outline_face`]). How many of them
+/// have contours.
+fn outline_faces(faces: &[inputs::Fixture]) -> usize {
+    faces.iter().map(|face| outline_face(&face.bytes)).sum()
+}
+
+/// One call of the autohinting operation: each face parsed and measured, its
+/// writing systems' zones and standard stems read from its own outlines
+/// (`FaceAnalysis::of_truetype`), then every glyph's outline read, its
+/// segments and stems found and its points fitted at [`HINTED_PPEM`] pixels
+/// an em. How many glyphs were fitted. The faces' own programs are not run,
+/// so a face that carries hints is fitted as one that carries none would be.
+#[cfg(not(tinker_planning_baseline))]
+fn autohint_faces(faces: &[inputs::Fixture]) -> usize {
+    // 26.6, whole pixels an em.
+    let ppem = i32::from(HINTED_PPEM) * 64;
+    faces
+        .iter()
+        .map(|face| {
+            let face = Sfnt::parse(&face.bytes).expect("the face parses");
+            let analysis = FaceAnalysis::of_truetype(&face);
+            (0..glyph_count(&face))
+                .filter(|&glyph| {
+                    let outline = glyf::outline(&face, glyph).expect("an outline");
+                    black_box(analysis.fit(glyph, &outline, ppem)).is_some()
+                })
+                .count()
+        })
+        .sum()
+}
+
+/// The planning baseline has no autohinter: its arm reads every face's
+/// outlines as its font states them, the operation the gate pairs this one
+/// with.
+#[cfg(tinker_planning_baseline)]
+fn autohint_faces(faces: &[inputs::Fixture]) -> usize {
+    outline_faces(faces)
+}
+
 /// The named instance the variable operations draw and write, by its index
 /// among each face's `fvar` instances: the fifth of both, `Condensed Bold`
 /// (`wght` 700, `wdth` 75) in the `glyf` face and `Wide Black` (`wght` 900,
@@ -563,6 +615,8 @@ fn fonts(c: &mut Criterion) {
     });
     let column = LazyCell::new(|| face("column-face.ttf", inputs::column_face));
     let cff = LazyCell::new(|| inputs::store().set("cff-programs.bundle", inputs::cff_programs));
+    let truetype =
+        LazyCell::new(|| inputs::store().set("truetype-faces.bundle", inputs::truetype_faces));
     let source_han = LazyCell::new(|| {
         inputs::store().bytes("source-han-sans-jp.cff", inputs::source_han_sans_jp)
     });
@@ -808,6 +862,39 @@ fn fonts(c: &mut Criterion) {
             }
         });
     });
+
+    // FT-04d.8a: every committed TrueType face, read unhinted and then
+    // through the autohinter, each face measured inside the timed work.
+    group.operation("outlines of every committed TrueType face", |op| {
+        let glyphs: usize = truetype
+            .iter()
+            .map(|face| usize::from(glyph_count(&Sfnt::parse(&face.bytes).expect("a face"))))
+            .sum();
+        assert_eq!(
+            [truetype.len(), glyphs, outline_faces(&truetype)],
+            TRUETYPE[..3],
+            "the committed TrueType faces, their glyphs and those that draw"
+        );
+        op.per(Per::Outlines(TRUETYPE_CALLS * TRUETYPE[1] as u64));
+        op.iter(|| {
+            for _ in 0..TRUETYPE_CALLS {
+                black_box(outline_faces(&truetype));
+            }
+        });
+    });
+    group.operation(
+        "every committed TrueType face autohinted at 12 ppem",
+        |op| {
+            #[cfg(not(tinker_planning_baseline))]
+            assert_eq!(
+                [truetype.len(), autohint_faces(&truetype)],
+                [TRUETYPE[0], TRUETYPE[3]],
+                "the committed TrueType faces and the glyphs fitted"
+            );
+            op.per(Per::Outlines(TRUETYPE[1] as u64));
+            op.iter(|| black_box(autohint_faces(&truetype)));
+        },
+    );
 
     // The variable faces at a named instance (FT-05.17a): the two faces
     // `tinker-pdf-font` commits for its variation tests, read by path, every
