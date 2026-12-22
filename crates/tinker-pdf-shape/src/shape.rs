@@ -2792,8 +2792,9 @@ impl<'a> Shaper<'a> {
     /// # Two limits, each deliberate
     ///
     /// - Both are applied only in a run the cluster model shapes — one
-    ///   holding a character Unicode gives an `Indic_Syllabic_Category`
-    ///   (`crate::universal::is_brahmic`). A Latin run's precomposed accents
+    ///   holding a character of a script of its own that Unicode gives an
+    ///   `Indic_Syllabic_Category` (`crate::universal::is_brahmic`), so not
+    ///   for a digit or a hyphen in it. A Latin run's precomposed accents
     ///   are left alone: nothing here needs their halves, and decomposing them
     ///   would change every Latin run's glyphs for no fixture's benefit.
     /// - Decomposition is applied only when the face has a glyph for
@@ -4017,6 +4018,74 @@ mod tests {
             ),
             Plan::AsAsked
         );
+    }
+
+    /// A character every script writes does not choose its run's plan, though
+    /// `Indic_Syllabic_Category` has a value for it: beside Latin, Greek,
+    /// Cyrillic, Hebrew or no letter at all it leaves the default plan, and in
+    /// a Brahmic run it changes nothing. (U+200D asks its run for joining
+    /// forms, which is `crate::arabic::joins`'s to say.)
+    #[test]
+    fn a_shared_character_leaves_a_runs_plan_as_it_was() {
+        let balinese = Sfnt::parse(BALINESE_FACE).expect("the Balinese face parses");
+        let shaper = Shaper::new(&balinese);
+        let line = Orientation::Horizontal;
+        let shared = [
+            "0", "9", "-", "\u{A0}", "\u{D7}", "\u{2010}", "\u{2014}", "\u{B2}", "\u{25CC}",
+            "\u{200C}",
+        ];
+        for shared in shared {
+            for (letters, script) in [
+                ("\u{E9}t\u{E9}", Script::Latin),
+                ("\u{3AC}", Script::Greek),
+                ("\u{439}", Script::Cyrillic),
+                ("\u{5E9}\u{5C1}", Script::Hebrew),
+                ("", Script::Common),
+            ] {
+                let text = format!("{letters}{shared}");
+                assert_eq!(shaper.plan(&text, line, script), Plan::Default, "{text:?}");
+            }
+            let text = format!("\u{1B13}{shared}");
+            assert_eq!(
+                shaper.plan(&text, line, Script::Balinese),
+                Plan::Universal,
+                "{text:?}"
+            );
+        }
+    }
+
+    /// So a letter is drawn with one glyph whatever stands beside it: a line
+    /// of accented letters and a number shapes as the letters and the number
+    /// shape alone.
+    #[test]
+    fn a_number_beside_accented_letters_changes_none_of_their_glyphs() {
+        let path = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../tinker-pdf-font/data/liberation/LiberationSans-Regular.ttf"
+        );
+        let program = std::fs::read(path).expect("the face is committed");
+        let face = Sfnt::parse(&program).expect("the face parses");
+        let shaper = Shaper::new(&face);
+        let glyphs = |text: &str| -> Vec<(u16, i32, i32)> {
+            let (_, runs) = shaper.shape_text(text, BaseDirection::Auto);
+            runs.iter()
+                .flat_map(|run| run.glyphs())
+                .map(|g| (g.glyph, g.x_advance, g.y_offset))
+                .collect()
+        };
+        for word in ["\u{E7}\u{E9}\u{17C}", "\u{3AC}\u{3CE}", "\u{439}\u{451}"] {
+            let letters = glyphs(word);
+            assert_eq!(letters.len(), word.chars().count(), "{word:?}");
+            for beside in ["5", "-", "\u{2013}", "\u{A0}"] {
+                let mut apart = letters.clone();
+                apart.extend(glyphs(beside));
+                assert_eq!(
+                    glyphs(&format!("{word}{beside}")),
+                    apart,
+                    "{word:?} and {beside:?}"
+                );
+            }
+        }
     }
 
     /// FT-08.16: a Brahmic run's marks reach the cluster model in canonical

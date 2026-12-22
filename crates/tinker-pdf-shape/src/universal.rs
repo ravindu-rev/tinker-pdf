@@ -708,10 +708,18 @@ fn unclassified(c: char) -> Category {
 }
 
 /// Whether a character puts its run in the Brahmic plan: Unicode's own
-/// `Indic_Syllabic_Category` gives it a value. Milestone 5's test, kept as it
-/// was, so the categories do not change which runs take the plan.
+/// `Indic_Syllabic_Category` gives it a value, and it is of a script of its
+/// own.
+///
+/// The property also has a value for characters every script writes — the
+/// ASCII digits, the hyphen and the dashes, the no-break space, the
+/// multiplication sign, the joiners — for what each is to a syllable it
+/// stands in. None of them makes its run Brahmic: a Latin line with a number
+/// in it is a Latin line, whose accented letters are glyphs of their own and
+/// whose marks have no width.
 pub(crate) fn is_brahmic(c: char) -> bool {
     indic_syllabic(c) != IndicSyllabic::Other
+        && !matches!(script(c), Script::Common | Script::Inherited)
 }
 
 /// What kind of cluster a character's cluster is: the types *Cluster
@@ -1859,6 +1867,20 @@ mod tests {
         // Brahmic plan by it.
         assert_eq!(category('\u{2D30}'), Category::B);
         assert!(!is_brahmic('\u{2D30}'));
+        // Nor does a character every script writes, whatever class it has in
+        // a syllable.
+        for (c, class) in [
+            ('5', Category::B),
+            ('-', Category::Gb),
+            ('\u{A0}', Category::Gb),
+            ('\u{D7}', Category::Gb),
+            ('\u{2013}', Category::Gb),
+            ('\u{25CC}', Category::B),
+            ('\u{200D}', Category::Zwj),
+        ] {
+            assert_eq!(category(c), class, "{c:?}");
+            assert!(!is_brahmic(c), "{c:?}");
+        }
     }
 
     /// The clusters `text` cuts into under `script`, as `(number, type)`.

@@ -916,8 +916,12 @@ grammar admits. The specification marks Tai Tham as supported only in part
 
 - **A Brahmic run whose script the specification's table of registered tags
   lists takes the published grammar**, Tai Tham excepted — a run the
-  Universal plan takes, as before, because it holds a character Unicode gives
-  an `Indic_Syllabic_Category`. The table is transcribed
+  Universal plan takes because it holds a character of a script of its own
+  that Unicode gives an `Indic_Syllabic_Category`. The property also has a
+  value for characters every script writes, the ASCII digits, the hyphen and
+  the dashes, the no-break space and the joiners among them, and one of those
+  leaves its run the plan its letters give it: a Latin line with a number in
+  it takes the default plan. The table is transcribed
   into `universal.rs` as `unicode::Script` values; the three it lists that
   the pinned 17.0.0 does not encode (Jurchen, Proto-Cuneiform, Seal) are left
   out, since no character can be in them.
