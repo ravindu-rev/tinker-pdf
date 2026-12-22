@@ -1560,6 +1560,23 @@ impl CosDocument {
         self.buffer.whole()
     }
 
+    /// Fetches every byte of a streamed document that is not in hand, or says
+    /// which range its source could not supply: for an operation that copies a
+    /// document whole, where an object a read missed would be copied as null.
+    ///
+    /// **Plumbing, not the surface**: the merge that asks is the facade's, in
+    /// another crate.
+    ///
+    /// # Errors
+    /// The range the source could not supply.
+    #[doc(hidden)]
+    pub fn hold_whole(&self) -> Result<(), SourceMiss> {
+        if self.is_streamed() {
+            self.fetched_whole()?;
+        }
+        Ok(())
+    }
+
     /// [`CosDocument::bytes`], shared, or the range a streamed source could not
     /// supply.
     pub(crate) fn fetched_whole(&self) -> Result<Arc<[u8]>, SourceMiss> {

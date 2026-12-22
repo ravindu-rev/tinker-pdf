@@ -55,6 +55,12 @@ impl fmt::Display for RevisionError {
 
 impl std::error::Error for RevisionError {}
 
+impl From<SourceMiss> for RevisionError {
+    fn from(miss: SourceMiss) -> RevisionError {
+        RevisionError::SourceUnavailable(miss)
+    }
+}
+
 impl From<OpenError> for RevisionError {
     fn from(error: OpenError) -> RevisionError {
         match error {
@@ -230,7 +236,7 @@ impl CosDocument {
     /// whole, since the bytes are what a save writes.
     pub fn roll_back(&self, number: u32) -> Result<DocumentEditor, RevisionError> {
         let end = self.revision_end(number)?;
-        self.in_hand()?;
+        self.hold_whole()?;
         let left_out = self.buffer.len().saturating_sub(end);
         let revision = Arc::new(self.at_revision(number)?);
         Ok(DocumentEditor::rolled_back(revision, left_out))
@@ -269,7 +275,7 @@ impl CosDocument {
             return Ok(changes);
         }
         // Read from bytes in hand, no object of either is null for a miss.
-        self.in_hand()?;
+        self.hold_whole()?;
         let opened = |number, end| match end == self.buffer.len() && !self.is_streamed() {
             true => Ok(None),
             false => self.at_revision(number).map(Some),
@@ -313,15 +319,6 @@ impl CosDocument {
         changes.trailer = compared.trailers(&OF_THE_SAVE);
         changes.exact = compared.exact();
         Ok(changes)
-    }
-
-    /// Fetches the bytes of a streamed document whole.
-    fn in_hand(&self) -> Result<(), RevisionError> {
-        if self.is_streamed() {
-            self.fetched_whole()
-                .map_err(RevisionError::SourceUnavailable)?;
-        }
-        Ok(())
     }
 
     /// What object `r` is to a comparison of revisions.

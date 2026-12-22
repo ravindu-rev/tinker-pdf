@@ -3,7 +3,7 @@
 
 mod written_support;
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use tinker_pdf_cos::{
     pages, CosDocument, Dict, Difference, DifferenceKind, DocumentBuilder, DocumentEditor,
@@ -926,14 +926,15 @@ fn a_page_duplicated_links_to_the_pages_that_are_there() {
 
 /// A page of a tagged document: its parent tree files the page's content under
 /// 0, its link under 1 and its form's content under 2, the page's number
-/// behind a reference.
+/// behind a reference. It is of a document part as well.
 fn tagged_page() -> Vec<u8> {
     file(
         &[
-            "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 5 0 R >>",
+            "<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /StructTreeRoot 5 0 R \
+             /DPartRoot 11 0 R >>",
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 50] /Contents 6 0 R /Annots [7 0 R] \
-             /Resources << /XObject << /Fm 8 0 R >> >> /StructParents 9 0 R >>",
+             /Resources << /XObject << /Fm 8 0 R >> >> /StructParents 9 0 R /DPart 12 0 R >>",
             "<< /Type /StructElem /S /Document /P 5 0 R \
              /K [<< /Type /MCR /Pg 3 0 R /MCID 0 >> << /Type /OBJR /Pg 3 0 R /Obj 7 0 R >>] >>",
             "<< /Type /StructTreeRoot /K [4 0 R] /ParentTree 10 0 R /ParentTreeNextKey 3 >>",
@@ -944,6 +945,8 @@ fn tagged_page() -> Vec<u8> {
              /Resources << >> >>\nstream\n0 0 m n\nendstream",
             "0",
             "<< /Nums [0 [4 0 R] 1 4 0 R 2 [4 0 R]] >>",
+            "<< /Type /DPartRoot /DPartRootNode 12 0 R >>",
+            "<< /Type /DPart /Parent 11 0 R /Start 3 0 R /End 3 0 R >>",
         ],
         "",
     )
@@ -952,23 +955,23 @@ fn tagged_page() -> Vec<u8> {
 /// **What is copied from another document claims no place in this one's
 /// structure tree**: the number a page, an annotation or a form files itself
 /// under is an entry of its own document's parent tree, and here would be
-/// another element's. A page duplicated in its document keeps them, whose
-/// entries are there.
+/// another element's. Nor does it claim one among this one's parts, bringing
+/// its own document's along. A page duplicated in its document keeps them,
+/// whose entries are there.
 #[test]
 fn a_copy_from_another_document_claims_no_place_in_the_structure() {
     let bytes = tagged_page();
     let source = opened(&bytes);
     let claims = |editor: &DocumentEditor| {
         let last = editor.upcoming().num;
-        let keys = [&b"StructParent"[..], b"StructParents"].map(|key| editor.intern(key));
-        let claiming = |object: &Object| {
-            let dict = object.as_dict()?;
-            Some(keys.iter().any(|key| dict.contains_key(*key)))
-        };
+        let keys = [&b"StructParent"[..], b"StructParents", b"DPart"];
+        let keys = keys.map(|key| editor.intern(key));
         let objects = (1..last).filter_map(|num| editor.get(ObjRef::new(num, 0)));
-        objects
-            .filter(|object| claiming(object) == Some(true))
-            .count()
+        let claims = |object: Object| {
+            let dict = object.as_dict()?;
+            Some(keys.iter().filter(|key| dict.contains_key(**key)).count())
+        };
+        objects.filter_map(claims).sum::<usize>()
     };
     // How many objects each way adds: the page, its content, its link and its
     // form; or the form the page is made into and the one it draws.
@@ -976,7 +979,7 @@ fn a_copy_from_another_document_claims_no_place_in_the_structure() {
         // Another document, tagged alike.
         let mut editor = DocumentEditor::new(opened(&bytes));
         let before = editor.upcoming().num;
-        assert_eq!(claims(&editor), 3, "{way}: the document's own");
+        assert_eq!(claims(&editor), 4, "{way}: the document's own");
         let made = match way {
             "a page" => editor.import_page(&source, 0, 1),
             "as a form" => editor.import_page_as_form(&source, 0, None),
@@ -988,17 +991,101 @@ fn a_copy_from_another_document_claims_no_place_in_the_structure() {
             }
         };
         assert!(made.is_some(), "{way}");
-        assert_eq!(claims(&editor), 3, "{way}: and no more");
+        assert_eq!(claims(&editor), 4, "{way}: and no more");
         let made = editor.upcoming().num - before;
         assert_eq!(made, objects, "{way}: nor what only a claim names");
         for (mode, saved) in saves(way, &bytes, &editor) {
-            assert_eq!(claims(&saved), 3, "{way}, {mode:?}");
+            assert_eq!(claims(&saved), 4, "{way}, {mode:?}");
         }
     }
 
     let mut editor = DocumentEditor::new(Arc::clone(&source));
     editor.import_page(&source, 0, 1).expect("the page");
-    assert_eq!(claims(&editor), 6, "a duplicate's entries are there");
+    assert_eq!(claims(&editor), 8, "a duplicate's entries are there");
+}
+
+/// **Each object of a document copied whole is copied as its merge has it**,
+/// which is asked of each once, the page and a value handed over among them,
+/// and before anything it names is copied: what an answer leaves out brings
+/// nothing along, a stream keeps its data, and what is not answered for is
+/// copied as it is, its place in the structure with it.
+#[test]
+fn a_document_copied_whole_is_what_its_rewriting_says() {
+    let source = opened(&tagged_page());
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let rewrite = {
+        let asked = Arc::clone(&asked);
+        move |source: &CosDocument, r: Option<ObjRef>, object: &Object| {
+            let mut asked = asked.lock().expect("no test panics here");
+            asked.push(r.map(|r| r.num));
+            let dict = object.as_dict()?;
+            let annots = source.intern(b"Annots");
+            let bbox = source.intern(b"BBox");
+            let mut out = Dict::new();
+            for (key, value) in dict.iter().filter(|(key, _)| *key != annots) {
+                let widened = Object::Array([0, 0, 18, 18].map(Object::Int).to_vec());
+                out.insert(*key, if *key == bbox { widened } else { value.clone() });
+            }
+            (dict.contains_key(annots) || dict.contains_key(bbox)).then_some(Object::Dict(out))
+        }
+    };
+    let input = numbered(1);
+    let mut editor = DocumentEditor::new(opened(&input));
+    let mut map = GraftMap::of_whole(Arc::clone(&source), Arc::new(rewrite));
+    editor.graft_page(&mut map, 0, 1).expect("the page");
+    let form = editor.graft(&mut map, &Object::Ref(ObjRef::new(8, 0)));
+    editor.graft(&mut map, &Object::Array(vec![Object::Int(1)]));
+
+    let mut asked = std::mem::take(&mut *asked.lock().expect("no test panics here"));
+    asked.sort();
+    // The form's reference and the array, then the page, its content, its form
+    // and the number it files itself under: not the link it no longer names.
+    assert_eq!(asked, [None, None, Some(3), Some(6), Some(8), Some(9)]);
+    for (mode, saved) in saves("a page as its merge has it", &input, &editor) {
+        let page = |path: &str| saved.object_at(&format!("/Root/Pages/Kids/1/{path}"));
+        assert!(page("Annots").is_err(), "{mode:?}");
+        assert_eq!(page("StructParents"), Ok(Object::Int(0)), "{mode:?}");
+        assert!(page("DPart").is_err(), "{mode:?}: its tree stays behind");
+        let drawn = saved.entry_at("/Root/Pages/Kids/1/Resources/XObject/Fm");
+        let drawn = drawn.ok().and_then(|form| form.as_objref());
+        let data = drawn.and_then(|form| saved.stream_bytes(form));
+        assert_eq!(data.as_deref(), Some(&b"0 0 m n"[..]), "{mode:?}");
+        assert_eq!(page("Resources/XObject/Fm/BBox/2"), Ok(Object::Int(18)));
+        assert_eq!(
+            page("Resources/XObject/Fm/StructParents"),
+            Ok(Object::Int(2))
+        );
+    }
+    let drawn = editor.entry_at("/Root/Pages/Kids/1/Resources/XObject/Fm");
+    assert_eq!(drawn, Ok(form), "and one form");
+}
+
+/// A document copied whole into itself says of its pages' copies what it says
+/// of its pages, where a page duplicated on its own leads to the pages that are
+/// there ([`a_page_duplicated_links_to_the_pages_that_are_there`]).
+#[test]
+fn a_document_copied_whole_into_itself_leads_among_its_copies() {
+    let bytes = linked_pages();
+    let doc = opened(&bytes);
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    let mut map = GraftMap::of_whole(Arc::clone(&doc), Arc::new(|_, _, _| None));
+    for page in 0..3 {
+        editor.graft_page(&mut map, page, 3 + page).expect("it");
+    }
+    for (mode, saved) in saves_with_copies("a document twice", &bytes, &editor) {
+        let kid = |at: usize| saved.entry_at(&format!("/Root/Pages/Kids/{at}"));
+        for (page, link, to) in [(0, "0/Dest/0", 1), (0, "1/Dest/0", 2), (1, "0/A/D/0", 0)] {
+            for (which, first) in [("the pages", 0), ("their copies", 3)] {
+                let at = first + page;
+                let named = saved.entry_at(&format!("/Root/Pages/Kids/{at}/Annots/{link}"));
+                assert_eq!(
+                    named,
+                    kid(first + to),
+                    "{which}, {mode:?}: {link} on {page}"
+                );
+            }
+        }
+    }
 }
 
 /// [`saves`], for an editor that copied objects of the document it edits.

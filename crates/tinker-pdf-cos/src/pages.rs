@@ -529,6 +529,13 @@ pub(crate) fn reference_counted(doc: &CosDocument, at: u32, work: Option<&Work>)
     Some(reference)
 }
 
+/// Every page's reference, in order, out of the document's page index, which
+/// this builds when nothing has: for a caller that wants no more of the pages.
+#[must_use]
+pub fn references(doc: &CosDocument) -> Vec<ObjRef> {
+    references_counted(doc, None)
+}
+
 /// Every page's reference out of the document's page index, which this
 /// builds when nothing has, each counted as an entry copied.
 pub(crate) fn references_counted(doc: &CosDocument, work: Option<&Work>) -> Vec<ObjRef> {

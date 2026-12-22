@@ -79,7 +79,8 @@ from the page it copies to another leads nowhere, and no other page comes along
 `import_pages` know each other (`pages_imported_together_link_to_each_other`).
 Nor does a copy claim a place in this document's structure tree: the number a
 page, an annotation or a form files itself under in its own document's parent
-tree (14.7.4.4) would name another element's entry here, and is left out
+tree (14.7.4.4) would name another element's entry here, and is left out, as is the document part a page says it is
+of (ISO 32000-2, 14.12), whose tree stays behind
 (`a_copy_from_another_document_claims_no_place_in_the_structure`). In the
 editor's own document the other pages are there, and a duplicate's links lead to
 them (`a_page_duplicated_links_to_the_pages_that_are_there`). A page imported
@@ -263,6 +264,33 @@ every reference, a copy of the order or of the index. `set_trim_box`, `set_art_b
 `set_crop_box`'s rules and write on the page itself, because 7.7.3.3 Table 30
 does not make the three production boxes inheritable and a value on a
 `/Pages` node describes no page.
+
+**Merging** ([design](../design/merge.md)). `Merge` puts whole documents into
+the one an editor edits: `append(&document)` after the last page,
+`insert(&document, index)` before the page at `index`, each handing back the
+indices its pages have, and `finish()`. Every page of every document says of
+pages what it said in its own, so a link leads to the page of its document it
+led to, and so do an action, a chain of them, an outline item and the entry the
+document opens by. That holds for a destination that says its page by reference,
+as 12.3.2.2 has it, and for one that says it by number, as producers write it:
+in a source, and in the document where pages go in before its last, such a one is
+written as the reference it stood for, and one whose number no page has as
+leading nowhere, which is where it led. The page a file is attached on, which
+an action that goes to the file can say by number alone (12.6.4.4), is given the
+number it has once every document is in (`links_land_on_the_right_pages`). A
+document put into itself is there twice, and the copies' links are among the
+copies (`a_document_merged_into_itself_links_among_its_copies`). What the pages
+of one source share is copied once, and documents whose pages share nothing are
+written as `import_page` writes them, to the byte
+(`pages_merge_to_what_importing_them_gives`).
+
+A merge dropped before `finish` leaves the editor as it was
+(`a_merge_not_finished_is_undone`), and what keeps a document from being put in
+is found before anything is changed, a `MergeError`: an index past the last
+page, a document on either side that no password has opened, one to be put into
+that has no page tree, more pages together than a document is read to have, and
+a streamed document some of whose bytes cannot be had, since an object a read
+misses would be copied as null (`a_document_is_refused_before_anything_changes`).
 
 **Document operations.** Typed setters over the catalog and the trailer, each
 read back by the reader this crate already had, so a write followed by a read
@@ -1763,6 +1791,9 @@ for set in Watermark::recorded(&editor) {
 }
 ```
 
+`Merge` is on the facade — `new(&mut editor)`, `append(&document)`,
+`insert(&document, index)`, `editor()`, for asking `check_save` of what has been
+put in so far, and `finish()` — with `MergeError`.
 `redact::{Redaction, RedactionReport, RedactionWarning, apply}`
 and the two caps `redact::{MAX_PLACEMENTS, MAX_FORM_COPY_BYTES}` live in the facade
 (`apply` returns `Option<RedactionReport>`, `None` for a page that does not
@@ -1936,6 +1967,7 @@ password that opens it.
 | Subsetting a program a `/FontDescriptor` embeds that **no font dictionary names** | whole face, `NoFontNamesIt` (`a_program_no_font_dictionary_names_is_left_whole_and_reported`) | there is no font, so no encoding and no glyph usage — nothing to subset it against. It is *reported* because a `Rewrite` keeps unreferenced objects unless `garbage_collect` asks otherwise, so every outline is still in the output | 9.8.1 |
 | Running the subsetter automatically from `DocumentEditor::save` | it cannot: `save` takes `&self` and the pass rewrites the editor, and `WriteOptions` is a crate below the interpreter that drives the walk. That door writes every program through as it arrived and does not offer to do otherwise | a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts`, which **defaults to subsetting** | [writing](writing.md) |
 | Dropping every reference to a page `keep_pages` or `delete_page` removed | the page leaves the page tree and nothing else: an outline item, a named destination, a link, the structure tree or `/OpenAction` that names it still does, so a rewrite keeps the page and its content outside the tree, and `garbage_collect` keeps them too, because they are reached — page 6 of `outline-3level.pdf` kept alone still carries the four pages its outline names (`tools/tpdf/src/writing.rs`'s `a_page_the_outline_names_stays_in_a_piece_that_dropped_it`) | which references to null and which entries to drop — an outline item, a link annotation, a structure element — is a sweep over every object the editor has with a decision per kind, and none is made. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-34. A document cut down with `keep_pages` is not a redaction | 7.7.3, 12.3 |
+| Merging what a source's catalog holds of its pages: its named destinations, embedded files and document scripts, its form, its structure, its outline and page labels, its layers and output intents | `Merge` copies the source's pages with what they reach, and leaves these behind: a link that names a destination of the source names none here, and a widget is on its page and in no form | **not permanent**: [ROADMAP](../ROADMAP.md) ED-13 | [design](../design/merge.md) |
 | Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
 | Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |
@@ -1964,6 +1996,11 @@ password that opens it.
   takes an edit as it would; and `tools/tpdf/src/revisions.rs` runs the command
   over the committed fixtures, one of them encrypted, saved again: what it lists,
   each line of a comparison both ways, and the file each revision is written to.
+- `crates/tinker-pdf/tests/merge.rs` — documents of three pages, each as wide as
+  no other, with links, actions, chains, an outline and an opening entry that say
+  pages every way there is, put after, before and inside one another: what each
+  page says of pages is what it said in its own document, in an update and in a
+  rewrite.
 - `crates/tinker-pdf/tests/incremental_reopen.rs` — an edit appended through
   `write::append` reads, page for page, as a fresh open of the file and its
   update ([writing](writing.md) gives the cases); `edit/tests.rs`'s

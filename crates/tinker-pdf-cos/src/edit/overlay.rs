@@ -6,6 +6,7 @@
 //! from it discards the first.
 
 use std::borrow::Cow;
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::DocumentEditor;
@@ -90,6 +91,22 @@ impl DocumentEditor {
             Object::Dict(dict) => Some(read(dict)),
             _ => None,
         }
+    }
+
+    /// The number of every object this editor has, ascending: the document's
+    /// and those written here, without those deleted.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is and for its
+    /// reason: the facade's merge reads them.
+    #[doc(hidden)]
+    #[must_use]
+    pub fn object_numbers(&self) -> Vec<u32> {
+        let document = self.doc.xref().iter().map(|(num, _)| num);
+        let numbers: BTreeSet<u32> = document
+            .chain(self.overlay.keys().copied())
+            .filter(|num| *num > 0 && !self.deleted.contains(num))
+            .collect();
+        numbers.into_iter().collect()
     }
 
     /// The catalog's reference: the trailer's `/Root` (7.5.5).

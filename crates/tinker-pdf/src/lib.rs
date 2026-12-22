@@ -82,6 +82,7 @@ mod matching;
 pub mod math;
 pub mod mdp;
 pub mod measure;
+mod merge;
 mod netpbm;
 mod observe;
 pub mod ocr;
@@ -461,6 +462,9 @@ pub use images::{
     ImageFile, ImageFileKind, ImageFileRefusal, ImageMask, ImageOpacity, ImagePath, ImageSpace,
     NotCarried, PageImage, SampleCodec,
 };
+/// Documents put into one, each whole: [`Merge`], which holds the editor of the
+/// document they are put into (`docs/design/merge.md`).
+pub use merge::{Merge, MergeError};
 /// Which member of the Netpbm family [`Bitmap::to_netpbm`] writes, and the
 /// sink that writes one as a page's bands arrive.
 pub use netpbm::{NetpbmKind, NetpbmSink};

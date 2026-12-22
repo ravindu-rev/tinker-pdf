@@ -92,12 +92,17 @@ the function knows dictionaries by the entries the standard gives them:
 | Entry | Is copied as |
 | --- | --- |
 | `/StructParent`, `/StructParents` | the number the joined parent tree files the entry under, and left out where the source's tree files none: a number left as it was would be claimed by an element of the other document |
-| `/Dest`, and `/D` of a go-to action | a renamed destination's new name; an explicit destination that says its page by number says the page |
+| `/Dest`, and `/D` of a go-to action | a renamed destination's new name; an explicit destination that says its page by number says the page, and one whose number no page has says none |
+| in the target of a go-to-embedded action that starts from its own document (12.6.4.4), `/N`, and `/P` | a renamed embedded file's new name; a renamed destination's, or the number the page has once every page has come: a target says a page by number or by name, and by reference never |
 | `/DA` | the operand of `Tf`, `gs`, `cs`, `CS`, `scn` and `SCN` as the joined default resources call it |
 | `/T` of a hide action, `/Fields` of a submit or a reset action and of a signature field's lock | the renamed field's new name, a child's with it |
 | `/V` of a signature field | left out |
 | a structure element's `/S`, `/C`, `/ID`; `/Headers` of a table attribute | as the joined tree calls them |
 | `/DPart` of a page | left out |
+
+The document's own destinations that say a page by number are given the
+reference before the first insertion that moves a page, by the same function, and
+its own targets their pages' new numbers with the sources'. Appending moves none.
 
 A plain `import_page` carries no structure tree, so the pages it copies from
 another document claim no place in one: `/StructParent` and `/StructParents` are

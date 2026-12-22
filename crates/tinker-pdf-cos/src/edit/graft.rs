@@ -21,7 +21,12 @@
 //! page, an annotation or an XObject files itself under in its own document's
 //! parent tree (`/StructParent`, `/StructParents`, 14.7.4.4) is an entry of this
 //! document's here, if of anything, so what comes out of another document comes
-//! without it.
+//! without it, and without the document part a page says it is of (`/DPart`,
+//! ISO 32000-2 14.12), whose tree stays behind.
+//!
+//! **A merge has the last word on each object** ([`GraftMap::of_whole`]): it
+//! brings the trees too, and says of an object about to be copied what it is to
+//! say here.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -32,7 +37,7 @@ use super::{without, DocumentEditor};
 use crate::doc::CosDocument;
 use crate::limits;
 use crate::name::Name;
-use crate::object::{Dict, ObjRef, Object};
+use crate::object::{Dict, ObjRef, Object, StreamObj};
 use crate::pages;
 use crate::resolve::Resolve;
 use crate::write::StreamData;
@@ -75,6 +80,13 @@ pub struct GraftMap {
     grafts: Grafts,
 }
 
+/// What an object of the source, or of a value handed to
+/// [`DocumentEditor::graft`], which has no reference, is to be copied as; `None`
+/// where that is what it is. A stream is asked about as itself and answered for
+/// by its dictionary.
+#[doc(hidden)]
+pub type Rewrite = dyn Fn(&CosDocument, Option<ObjRef>, &Object) -> Option<Object> + Send + Sync;
+
 impl std::fmt::Debug for GraftMap {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         // The source is a whole document, which is not what a caller printing
@@ -99,6 +111,26 @@ impl GraftMap {
                 ..Grafts::default()
             },
         }
+    }
+
+    /// A map for a merge, which copies `source` **whole**: its pages, and what
+    /// its catalog holds of them.
+    ///
+    /// Each object is copied as `rewrite` has it, asked once and before anything
+    /// the object names is copied, so that nothing is brought along by what the
+    /// answer leaves out. An entry of a structure tree stays for `rewrite` to
+    /// renumber. And `source` may be the document the editor edits: what a copy
+    /// says of a page is then of that page's copy, where a map of
+    /// [`GraftMap::new`] leaves it at the page that is there.
+    ///
+    /// **Plumbing, not the surface**: the merge is the facade's, which is in
+    /// another crate (`docs/design/merge.md`).
+    #[doc(hidden)]
+    #[must_use]
+    pub fn of_whole(source: Arc<CosDocument>, rewrite: Arc<Rewrite>) -> GraftMap {
+        let mut map = GraftMap::new(source);
+        map.grafts.whole = Some(rewrite);
+        map
     }
 
     /// The document whose objects it copies.
@@ -131,6 +163,9 @@ pub(super) struct Grafts {
     pages: HashMap<u32, ObjRef>,
     /// Objects a caller said stand for others ([`GraftMap::set`]).
     given: HashMap<u32, ObjRef>,
+    /// What says how each object is copied, where the source is copied whole
+    /// ([`GraftMap::of_whole`]).
+    whole: Option<Arc<Rewrite>>,
 }
 
 /// Where a walk reads.
@@ -177,6 +212,23 @@ impl<'g> Graft<'g> {
             .iter()
             .filter(|(key, _)| !self.left_out.contains(key))
     }
+
+    /// What `object`, `r` of the source, is copied as, where that is not what it
+    /// is.
+    fn rewritten(&self, r: Option<ObjRef>, object: &Object) -> Option<Object> {
+        let (From::Document(source), Some(rewrite)) = (self.from, &self.grafts.whole) else {
+            return None;
+        };
+        let new = rewrite(source, r, object)?;
+        Some(match (object, new) {
+            (Object::Stream(stream), Object::Dict(dict)) => Object::Stream(StreamObj {
+                dict,
+                data_start: stream.data_start,
+                len_hint: stream.len_hint,
+            }),
+            (_, new) => new,
+        })
+    }
 }
 
 impl DocumentEditor {
@@ -194,7 +246,8 @@ impl DocumentEditor {
     pub fn graft(&mut self, map: &mut GraftMap, value: &Object) -> Object {
         let source = Arc::clone(&map.source);
         let mut graft = self.graft_from(&source, &mut map.grafts);
-        self.copy_reached(&mut graft, value)
+        let rewritten = graft.rewritten(None, value);
+        self.copy_reached(&mut graft, rewritten.as_ref().unwrap_or(value))
     }
 
     /// Copies page `page` of `map`'s source into this document at `index`, as
@@ -229,14 +282,12 @@ impl DocumentEditor {
 
     /// A walk that copies out of `source` through `grafts`.
     fn graft_from<'g>(&self, source: &'g CosDocument, grafts: &'g mut Grafts) -> Graft<'g> {
-        let left_out = if self.is_own(source) {
-            Vec::new()
-        } else {
-            vec![
-                source.intern(b"StructParent"),
-                source.intern(b"StructParents"),
-            ]
+        let left_out: &[&[u8]] = match (&grafts.whole, self.is_own(source)) {
+            (Some(_), _) => &[b"DPart"],
+            (None, false) => &[b"DPart", b"StructParent", b"StructParents"],
+            (None, true) => &[],
         };
+        let left_out = left_out.iter().map(|key| source.intern(key)).collect();
         Graft::new(From::Document(source), grafts, left_out)
     }
 
@@ -258,6 +309,7 @@ impl DocumentEditor {
         if pages.len() > 1 {
             let _ = pages::count_counted(source, self.work.as_deref());
         }
+        let mut graft = self.graft_from(source, grafts);
         let mut read = Vec::with_capacity(pages.len());
         for page in pages {
             let from = pages::at_counted(source, *page, self.work.as_deref())?;
@@ -278,10 +330,16 @@ impl DocumentEditor {
             if from.rotation != 0 {
                 dict.insert(rotate, Object::Int(i64::from(from.rotation)));
             }
+            let mut page = Object::Dict(dict);
+            if let Some(rewritten) = graft.rewritten(Some(from.reference), &page) {
+                page = rewritten;
+            }
+            let Object::Dict(dict) = page else {
+                return None;
+            };
             read.push((from.reference, dict));
         }
 
-        let mut graft = self.graft_from(source, grafts);
         let mut brought = Vec::with_capacity(read.len());
         for (from, dict) in read {
             brought.push(self.import(&mut graft, source, from, &dict));
@@ -385,10 +443,13 @@ impl DocumentEditor {
                 From::Document(source) => source.get(r),
                 From::Editor => Resolve::get(self, r),
             };
-            let object = read.unwrap_or_else(|_| Arc::new(Object::Null));
+            let mut object = read.unwrap_or_else(|_| Arc::new(Object::Null));
             if self.is_page(graft, r, &object) {
                 self.name_a_page(graft, r);
                 continue;
+            }
+            if let Some(rewritten) = graft.rewritten(Some(r), &object) {
+                object = Arc::new(rewritten);
             }
             let target = self.allocate();
             graft.grafts.copies.insert(r.num, target);
@@ -453,10 +514,10 @@ impl DocumentEditor {
     }
 
     /// Settles what `r`, a page of the source that is not being imported, is
-    /// here: itself, in its own document, and elsewhere the import that has
-    /// yet to come.
+    /// here: itself, in its own document, and elsewhere, or where the document
+    /// is copied whole, the import that has yet to come.
     fn name_a_page(&mut self, graft: &mut Graft<'_>, r: ObjRef) {
-        if self.is_here(graft.from) {
+        if self.is_here(graft.from) && graft.grafts.whole.is_none() {
             graft.here.insert(r.num);
             return;
         }
