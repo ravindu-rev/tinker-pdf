@@ -540,13 +540,17 @@ pub use tinker_pdf_cos::FullOpen;
 ///
 /// `DeveloperExtension` is `DocumentBuilder::declare_extension`'s argument and
 /// the editor's, and what `Document::extensions` reads back.
+///
+/// `StreamCoding` is what [`WriteOptions::coding`] holds, and `BrotliLevel`
+/// what its Brotli arm does.
 pub use tinker_pdf_cos::{
     is_language_tag, is_standard_namespace, ArchivalLevel, ArchivalPart, ArchivalProfile,
-    ArchivalRefusal, DeveloperExtension, DocumentBuilder, DocumentEditor, EditCheckpoint,
-    EmbeddedWhole, Encryption, FileRelationship, FillError, FillRejection, ImageData,
-    LayoutWritingMode, NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder,
-    SkippedWidget, SubsetRefusal, TableAttributes, TableScope, Tag, Target, WidgetDefect,
-    WriteMode, WriteOptions, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
+    ArchivalRefusal, BrotliLevel, DeveloperExtension, DocumentBuilder, DocumentEditor,
+    EditCheckpoint, EmbeddedWhole, Encryption, FileRelationship, FillError, FillRejection,
+    ImageData, LayoutWritingMode, NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry,
+    PageBuilder, SkippedWidget, StreamCoding, SubsetRefusal, TableAttributes, TableScope, Tag,
+    Target, WidgetDefect, WriteMode, WriteOptions, MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
+    PDF_2_0_NAMESPACE,
 };
 /// Creating form fields (12.7.3), behind [`DocumentEditor::add_field`].
 ///

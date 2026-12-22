@@ -96,7 +96,9 @@ WOFF2 uses, RFC 7932 alone: it returns the whole stream or a `BrotliError`,
 because part of a font program is not a font.
 
 **And a Brotli encoder.** `brotli_compress` writes a whole input as one RFC
-7932 stream, and `brotli_encode.rs` is where. The stream's window is the
+7932 stream, and `brotli_encode.rs` is where; a save codes a document's
+streams with it when `WriteOptions::coding` names it
+([writing](writing.md)). The stream's window is the
 smallest that holds the input, up to 4 MiB. A meta-block takes 256 KiB of it at
 most, and is stored where its codes would save nothing. Cutting one into
 commands, literals and then a copy, is what a `BrotliLevel` decides. `Fast`

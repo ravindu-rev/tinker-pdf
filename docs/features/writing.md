@@ -116,7 +116,8 @@ on every target (ruling 4) and `wasm32-unknown-unknown` needs no RNG. `/ID[0]`
 survives the revision, as 14.4 requires.
 
 **Compression.** `WriteOptions::compress` deflates streams through the
-project's own encoder and records `/FlateDecode`. Two hard rules: a stream
+project's own encoder and records `/FlateDecode`, or codes them with what
+`WriteOptions::coding` names instead. Two hard rules: a stream
 that already declares a `/Filter` is handed through untouched — that is a
 contract, not an optimisation, since pass-through image data depends on its
 declared filter still describing its bytes — and a result no smaller than
@@ -130,6 +131,33 @@ filter on one, so `compress` does not reach it — the editor's
 object-stream container is compressed whenever compression is on at all;
 a cross-reference stream never is, because a reader finds it by offset
 before it knows anything about filters.
+
+**Brotli, where it is asked for.** `WriteOptions::coding` is
+`StreamCoding::Flate` by default, and `StreamCoding::Brotli(BrotliLevel)` has a
+rewrite code its streams as `/BrotliDecode`, each one RFC 7932 stream from the
+project's own encoder ([filters](filters.md)). That filter is the PDF
+Association's extension of PDF 2.0 and in no edition of ISO 32000, so
+**opening the result takes a reader that has it.** A reader without it finds
+the cross-reference, the catalog and what the file says of itself, and nothing
+of a stream coded so: a page's content, an embedded font, the objects packed
+in a container. The format offers it nothing in their place. PDF/A admits no
+such filter either, so a document that claims PDF/A no longer conforms once a
+stream of it is coded so, and this engine's validator says so.
+
+A document that uses an extension declares it (7.12), and the writer does it
+where a stream is Brotli's, coded by this rewrite or carried through it with
+the filter it came with. The catalog's `/Extensions` takes the entry the
+extension's specification gives — under `/PDFa`, `/BaseVersion /2.0`,
+`/ExtensionLevel 1` and `/ExtensionRevision (2026)` — beside whatever other
+developers' entries it holds, once, all of it direct objects. 7.12.3 has the
+version an extension extends no later than the document's, so the header, and
+a catalog's `/Version`, are raised to 2.0 where they state an earlier one. The
+catalog is written after the streams, when it is known whether one was coded,
+and never inside the object-stream container, which is coded itself. A rewrite
+that finds nothing worth coding declares nothing and keeps the version it was
+asked for. What Brotli saves over Flate on the documents this repository
+commits, at each level, is `crates/tinker-pdf/tests/brotli_savings.tsv`,
+beside the test that writes it.
 
 **Compression on the pool, when asked.** `WriteOptions::parallelism` is
 `Parallelism::Serial` by default, and each object is compressed and written in
@@ -273,9 +301,10 @@ Everything goes through the facade (ruling 11, [rulings](../rulings.md)):
 traits in the core, because `wasm32-unknown-unknown` has no files.
 `WriteOptions` carries `mode` (`WriteMode::Rewrite` or
 `WriteMode::Incremental`), `linearize`, `version`, `object_streams`,
-`compress`, `encryption` (`Option<Encryption>`), `garbage_collect`,
-`deduplicate_streams` and `parallelism` (`Parallelism::Serial`);
-the default is a plain uncompressed rewrite on the calling thread.
+`compress`, `coding` (`StreamCoding::Flate`), `encryption`
+(`Option<Encryption>`), `garbage_collect`, `deduplicate_streams` and
+`parallelism` (`Parallelism::Serial`); the default is a plain uncompressed
+rewrite on the calling thread.
 
 ```rust
 let doc = Document::open(bytes.clone())?;
@@ -330,7 +359,7 @@ through `DocumentEditor::save` — the door this page documents — would set it
 get no subsetting, and be told nothing; and the caller who reaches for that
 flag is by definition the caller redacting something. A silent flag on the
 disclosure path is worse than no flag, so there is none: `WriteOptions` has
-nine fields, eight about bytes on disk and one about the threads the writer
+ten fields, nine about bytes on disk and one about the threads the writer
 spends making them, every one acted on where it is carried, and its own
 documentation says why there is no font switch among them. Moving the
 subsetting down into `tinker-pdf-cos`
@@ -630,6 +659,8 @@ of the page before the edit, by the rectangle the edit changed
 | Linearizing a document with no catalog or no pages | none — `linearize` returns no layout and the ordinary rewrite is emitted | there is no first page to put first, and a file claiming `/Linearized` falsely is worse than an ordinary one | Annex F |
 | `object_streams` under `linearize` | none — ignored when linearization succeeds | packing page one's objects into a container with everything else is the opposite of the layout's point | 7.5.7 |
 | Re-compressing a stream that declares a `/Filter` | none — handed through untouched, asserted in both directions | the dictionary is the only signal the bytes are already encoded; wrapping them again yields a stream no reader can undo | [filters](filters.md) |
+| Coding the streams of an incremental update, or of a signature's, with Brotli | none — they are deflated whatever `coding` names, documented on the field (`an_update_never_codes_with_brotli`) | an update cannot raise the header it follows, and the version an extension extends is no later than the header's | 7.12.3 |
+| Coding with Brotli a document that has no catalog | none — it is deflated, documented on the field (`a_catalog_in_the_trailer_declares_and_a_missing_one_takes_flate`) | there is nowhere to declare the extension | 7.12.1 |
 | Deduplicating on an incremental update | none — `deduplicate_streams` is ignored there, documented on the field (`an_incremental_update_merges_nothing`) | an update appends; merging would rewrite objects an earlier revision, and a signature over it, covers | 7.5.6 |
 | Merging two streams whose digests agree and whose bytes or dictionaries do not | never; the digest only chooses what to compare (`a_colliding_digest_never_merges_different_bytes`, `equal_bytes_under_different_decode_parameters_stay_apart`) | a wrong merge silently swaps one font's program for another's | — |
 | Comparing a stream by decoded content when the decode warned | its stored bytes are compared instead (`two_damaged_streams_that_decode_alike_stay_apart`) | a partial decode of two different streams can be equal | [filters](filters.md) |
@@ -661,6 +692,19 @@ the two are one file whose update reopens at `Trust`),
 twenty bytes), `a_stream_that_already_declares_a_filter_is_handed_through_untouched`
 (both directions, so it cannot pass on a writer that stopped compressing),
 and object-stream round-trips through the engine's own reader.
+
+`crates/tinker-pdf/tests/brotli_write.rs` holds the Brotli coding over the
+documents the tree commits, the PDFs and what the books and fixed documents
+convert to: each written with it validates strictly, draws the same pixels and
+reads the same text, with every stream that Brotli shortens coded and every
+other as it came (`every_committed_document_is_written_with_brotli_and_reads_the_same`).
+Every layout — object streams, linearized, encrypted, and on four threads —
+declares the extension in the clear, a level never changes what a document
+reads as, and a document says it uses the extension as long as it does and no
+longer. `pubsec_write.rs` holds a sealed one, `pdfa_writer.rs` that a
+conforming PDF/A document stops conforming by the filter's name and nothing
+else, and `write/coding.rs`'s own tests the declaration's merge with what a
+catalog already says and the offsets behind a header that changed length.
 
 `crates/tinker-pdf/tests/incremental_reopen.rs` holds `write::append` on the
 public surface: `an_annotation_edit_saved_and_reopened_parses_only_what_changed`

@@ -356,7 +356,7 @@ fn catalog_version(doc: &CosDocument) -> Option<String> {
 /// `None` for anything that is not that pair — and `None` rather than `(0, 0)`
 /// deliberately, so an unreadable version loses no comparison it should never
 /// have entered.
-fn version_number(text: &str) -> Option<(u32, u32)> {
+pub(crate) fn version_number(text: &str) -> Option<(u32, u32)> {
     let (major, minor) = text.split_once('.')?;
     Some((decimal(major)?, decimal(minor)?))
 }

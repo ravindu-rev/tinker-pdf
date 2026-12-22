@@ -20,6 +20,10 @@ use crate::name::{Name, NameTable};
 use crate::object::{Dict, Object, PdfString};
 use crate::work::{Counter, Work};
 
+pub(crate) mod coding;
+
+pub use coding::StreamCoding;
+
 /// How a document should be written.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum WriteMode {
@@ -60,12 +64,12 @@ pub struct Encryption {
 
 /// Options for writing.
 ///
-/// Nine fields: eight about **bytes on disk** — layout, declared version,
-/// containers, compression, encryption, what is dropped on the way and what
-/// is written once instead of twice — and one about the threads the writer
-/// may spend making them, which changes no byte. That is deliberate and there
-/// is one absence worth naming, because it is the field the next person will
-/// reach for.
+/// Ten fields: nine about **bytes on disk** — layout, declared version,
+/// containers, compression and its coding, encryption, what is dropped on the
+/// way and what is written once instead of twice — and one about the threads
+/// the writer may spend making them, which changes no byte. That is deliberate
+/// and there is one absence worth naming, because it is the field the next
+/// person will reach for.
 ///
 /// **There is no font-subsetting switch here, and there must not be.**
 /// Subsetting a rewrite's embedded font programs means walking every content
@@ -116,6 +120,10 @@ pub struct WriteOptions {
     /// everything else, which is the opposite of the point.
     pub linearize: bool,
     /// The PDF version to declare in the header, on a rewrite.
+    ///
+    /// Raised to 2.0 by a rewrite whose document holds a `/BrotliDecode`
+    /// stream, coded by it ([`StreamCoding::Brotli`]) or carried through it:
+    /// the filter extends that version.
     pub version: (u8, u8),
     /// Pack eligible objects into object streams (7.5.7).
     ///
@@ -125,6 +133,16 @@ pub struct WriteOptions {
     pub object_streams: bool,
     /// Compress content streams the caller has not already encoded.
     pub compress: bool,
+    /// What a rewrite codes the streams it compresses with
+    /// ([`WriteOptions::compress`]). [`StreamCoding::Flate`] by default, the
+    /// one coding here that every reader decodes.
+    ///
+    /// Read by a rewrite alone. An incremental update and a signature append
+    /// to a file whose header they cannot change, and 7.12.3 has the version
+    /// an extension extends no later than the header's, so they compress with
+    /// Flate whatever this says. A document with no catalog has nowhere to
+    /// declare an extension, and is coded with Flate too.
+    pub coding: StreamCoding,
     /// Encrypt on save. Requires an entropy source at the call site.
     pub encryption: Option<Encryption>,
     /// Drop objects nothing reaches from the trailer, on a rewrite.
@@ -183,6 +201,7 @@ impl Default for WriteOptions {
             version: (1, 7),
             object_streams: false,
             compress: false,
+            coding: StreamCoding::Flate,
             encryption: None,
             garbage_collect: false,
             deduplicate_streams: false,
@@ -919,9 +938,12 @@ pub(crate) fn maybe_compress(
     data: &[u8],
     dict: &mut Dict,
     names: &NameTable,
-    compress: bool,
+    coding: Option<StreamCoding>,
 ) -> Vec<u8> {
-    if !compress || data.is_empty() || dict.contains_key(Name::FILTER) {
+    let Some(coding) = coding else {
+        return data.to_vec();
+    };
+    if data.is_empty() || dict.contains_key(Name::FILTER) {
         return data.to_vec();
     }
     // 14.3.2: a metadata stream is written for tools that read XMP without
@@ -932,7 +954,7 @@ pub(crate) fn maybe_compress(
         return data.to_vec();
     }
 
-    let packed = tinker_pdf_filters::zlib_compress(data);
+    let (packed, filter) = coding.code(data);
     if packed.len() >= data.len() {
         return data.to_vec();
     }
@@ -943,8 +965,7 @@ pub(crate) fn maybe_compress(
     if dict.contains_key(Name::DECODE_PARMS) {
         *dict = crate::edit::without(dict, Name::DECODE_PARMS);
     }
-    let flate = names.intern(b"FlateDecode");
-    dict.insert(Name::FILTER, Object::Name(flate));
+    dict.insert(Name::FILTER, Object::Name(names.intern(filter)));
     packed
 }
 
@@ -961,14 +982,29 @@ pub(crate) enum Ready<'a> {
 
 /// `entry` made ready to serialise: a stream compressed as [`maybe_compress`]
 /// compresses it.
-pub(crate) fn ready<'a>(entry: &'a Written, names: &NameTable, compress: bool) -> Ready<'a> {
+pub(crate) fn ready<'a>(
+    entry: &'a Written,
+    names: &NameTable,
+    coding: Option<StreamCoding>,
+) -> Ready<'a> {
     match entry {
         Written::Object(object) => Ready::Object(object),
         Written::Stream(stream) => {
             let mut dict = stream.dict.clone();
-            let data = maybe_compress(&stream.data, &mut dict, names, compress);
+            let data = maybe_compress(&stream.data, &mut dict, names, coding);
             Ready::Stream(dict, data)
         }
+    }
+}
+
+/// Whether making `entry` ready coded it: a stream that came with no filter
+/// and is written with one.
+pub(crate) fn coded(entry: &Written, made: &Ready<'_>) -> bool {
+    match (entry, made) {
+        (Written::Stream(given), Ready::Stream(dict, _)) => {
+            !given.dict.contains_key(Name::FILTER) && dict.contains_key(Name::FILTER)
+        }
+        _ => false,
     }
 }
 
@@ -997,7 +1033,7 @@ fn compressed_on(_caller: std::thread::ThreadId) {}
 pub(crate) fn ready_all<'a>(
     entries: &[&'a Written],
     names: &NameTable,
-    compress: bool,
+    coding: Option<StreamCoding>,
     parallelism: Parallelism,
 ) -> Vec<Option<Ready<'a>>> {
     let streams: Vec<usize> = entries
@@ -1012,7 +1048,7 @@ pub(crate) fn ready_all<'a>(
         streams
             .get(slot)
             .and_then(|at| entries.get(*at))
-            .map(|entry| ready(entry, names, compress))
+            .map(|entry| ready(entry, names, coding))
     });
     let mut out: Vec<Option<Ready<'a>>> = entries.iter().map(|_| None).collect();
     for (at, made) in streams.into_iter().zip(made) {
@@ -1025,8 +1061,8 @@ pub(crate) fn ready_all<'a>(
 
 /// Whether a write compresses on the pool: it compresses at all, and was
 /// asked for threads.
-pub(crate) fn pooled(compress: bool, parallelism: Parallelism) -> bool {
-    compress && matches!(parallelism, Parallelism::Threads(threads) if threads > 0)
+pub(crate) fn pooled(coding: Option<StreamCoding>, parallelism: Parallelism) -> bool {
+    coding.is_some() && matches!(parallelism, Parallelism::Threads(threads) if threads > 0)
 }
 
 /// How many streams a window of a pooled write holds for each worker it may
@@ -1040,27 +1076,27 @@ const WINDOW_PER_WORKER: usize = 8;
 pub(crate) const SEALED_TOGETHER: usize = tinker_pdf_crypto::aes::SIDE_BY_SIDE;
 
 /// How a run of numbered objects is serialised ([`write_entries`]): the
-/// names they are written with, whether their streams are compressed, the
-/// cipher that seals them, the threads compression may take, and the tally
-/// the sealing counts into.
+/// names they are written with, what their streams are compressed with if
+/// they are, the cipher that seals them, the threads compression may take,
+/// and the tally the sealing counts into.
 #[derive(Clone, Copy)]
 pub(crate) struct Serialising<'a> {
     pub(crate) names: &'a NameTable,
-    pub(crate) compress: bool,
+    pub(crate) coding: Option<StreamCoding>,
     pub(crate) crypt: Option<&'a dyn ObjectCipher>,
     pub(crate) parallelism: Parallelism,
     pub(crate) work: Option<&'a Work>,
 }
 
 /// Writes `entries` into `out` in their order, recording where each begins in
-/// `offsets`.
+/// `offsets`, and answers whether it coded any stream of them ([`coded`]).
 ///
 /// A write that neither compresses on the pool nor encrypts makes each object
-/// ready and writes it in turn, as [`write_entry`] writes it. Otherwise the
-/// entries go a window at a time: on the pool ([`pooled`]) a window holds the
-/// streams its workers take, made ready side by side, each into a slot of its
-/// own ([`ready_all`]); serially it holds [`SEALED_TOGETHER`] streams, made
-/// ready in turn. Under a cipher the window's streams are then sealed
+/// ready ([`ready`]) and writes it in turn. Otherwise the entries go a window
+/// at a time: on the pool ([`pooled`]) a window holds the streams its workers
+/// take, made ready side by side, each into a slot of its own
+/// ([`ready_all`]); serially it holds [`SEALED_TOGETHER`] streams, made ready
+/// in turn. Under a cipher the window's streams are then sealed
 /// together ([`seal_window`]) — side by side through the AES core, where the
 /// cipher seals so — and its objects serialised in their order, each string
 /// sealed as it is written. Every stream's bytes are those sealing it alone
@@ -1071,14 +1107,17 @@ fn write_entries(
     offsets: &mut Vec<(u32, u64)>,
     entries: &[(u32, &Written)],
     how: Serialising<'_>,
-) {
-    let on_pool = pooled(how.compress, how.parallelism);
+) -> bool {
+    let mut any = false;
+    let on_pool = pooled(how.coding, how.parallelism);
     if !on_pool && how.crypt.is_none() {
         for (num, entry) in entries {
             offsets.push((*num, out.len() as u64));
-            write_entry(out, *num, entry, how.names, how.compress, None);
+            let made = ready(entry, how.names, how.coding);
+            any |= coded(entry, &made);
+            write_ready(out, *num, made, how.names, None, None);
         }
-        return;
+        return any;
     }
     let window = if on_pool {
         how.parallelism
@@ -1094,18 +1133,22 @@ fn write_entries(
         let (now, later) = rest.split_at(len.min(rest.len()));
         let made: Vec<Ready<'_>> = if on_pool {
             let inner: Vec<&Written> = now.iter().map(|(_, entry)| *entry).collect();
-            ready_all(&inner, how.names, how.compress, how.parallelism)
+            ready_all(&inner, how.names, how.coding, how.parallelism)
                 .into_iter()
                 .zip(now)
                 .map(|(made, (_, entry))| {
-                    made.unwrap_or_else(|| ready(entry, how.names, how.compress))
+                    made.unwrap_or_else(|| ready(entry, how.names, how.coding))
                 })
                 .collect()
         } else {
             now.iter()
-                .map(|(_, entry)| ready(entry, how.names, how.compress))
+                .map(|(_, entry)| ready(entry, how.names, how.coding))
                 .collect()
         };
+        any |= now
+            .iter()
+            .zip(&made)
+            .any(|((_, entry), made)| coded(entry, made));
         let sealed = seal_window(now.iter().map(|(num, _)| *num), &made, how.crypt, how.work);
         for (((num, _), made), sealed) in now.iter().zip(made).zip(sealed) {
             offsets.push((*num, out.len() as u64));
@@ -1113,6 +1156,7 @@ fn write_entries(
         }
         rest = later;
     }
+    any
 }
 
 /// How many of `entries` a window takes: those up to and including its
@@ -1163,16 +1207,16 @@ pub(crate) fn seal_window(
         .collect()
 }
 
-/// Writes one numbered object, whichever kind it is.
+/// Writes one numbered object as it stands, whichever kind it is, with
+/// nothing compressed.
 fn write_entry(
     out: &mut Vec<u8>,
     num: u32,
     entry: &Written,
     names: &NameTable,
-    compress: bool,
     crypt: Option<&dyn ObjectCipher>,
 ) {
-    write_ready(out, num, ready(entry, names, compress), names, crypt, None);
+    write_ready(out, num, ready(entry, names, None), names, crypt, None);
 }
 
 /// Writes one numbered object made ready ([`ready`]), encrypting it with
@@ -1393,6 +1437,9 @@ mod count {
 /// seven the lint allows, and the four that vary together are exactly these.
 pub(crate) struct UpdatePlan<'a> {
     pub(crate) names: &'a NameTable,
+    /// Whether the update's streams are compressed, which it does with
+    /// `/FlateDecode` whatever coding a rewrite would take
+    /// ([`WriteOptions::coding`]).
     pub(crate) compress: bool,
     pub(crate) crypt: Option<&'a dyn ObjectCipher>,
     /// One object serialised by the caller, appended verbatim.
@@ -1504,7 +1551,9 @@ pub(crate) fn update_section_reserving(
         &entries,
         Serialising {
             names,
-            compress,
+            // Never an extension's coding: 7.12.3 has the version one extends
+            // no later than the header's, which an update cannot raise.
+            coding: compress.then_some(StreamCoding::Flate),
             crypt,
             parallelism: plan.parallelism,
             work: plan.work,
@@ -1663,7 +1712,7 @@ fn with_identifier(
     let mut scratch = Vec::new();
     for (num, entry) in objects.iter() {
         scratch.clear();
-        write_entry(&mut scratch, *num, entry, names, false, None);
+        write_entry(&mut scratch, *num, entry, names, None);
         hasher.update(&scratch);
     }
     // The trailer as well: two documents with the same objects and different
@@ -1759,11 +1808,8 @@ pub(crate) fn rewrite_sealed(
         }
     }
 
-    let (major, minor) = options.version;
     let mut out = Vec::with_capacity(4096);
-    out.extend_from_slice(format!("%PDF-{major}.{minor}\n").as_bytes());
-    // 7.5.2: four bytes above 127 tell transfer software the file is binary.
-    out.extend_from_slice(&[b'%', 0xE2, 0xE3, 0xCF, 0xD3, b'\n']);
+    out.extend_from_slice(&header(options.version));
 
     // 7.6.1: the /Encrypt dictionary is written in the clear and everything
     // else is not. Built first so the cipher exists before the first object.
@@ -1774,6 +1820,22 @@ pub(crate) fn rewrite_sealed(
 
     let mut offsets: Vec<(u32, u64)> = Vec::with_capacity(objects.entries.len());
 
+    // The catalog, where a stream may be coded with an extension's filter:
+    // the one object whose content waits on what the streams were written
+    // with. It is written after them, once it is known whether any was coded
+    // so and there is an extension to declare, and never inside the
+    // container, which is coded itself: a reader without the filter would
+    // then find no catalog rather than one that says what the file needs.
+    let codings = coding::Codings::of(options, objects, trailer, names);
+    let catalog = codings
+        .may_extend()
+        .then(|| coding::Catalog::of(objects, trailer))
+        .flatten();
+    let last = match catalog {
+        Some(coding::Catalog::Numbered(num)) => Some(num),
+        _ => None,
+    };
+
     // 7.5.7: an object stream holds objects that are not themselves streams.
     // Packing them costs one container and saves each object's own header,
     // and the container compresses them together.
@@ -1781,7 +1843,9 @@ pub(crate) fn rewrite_sealed(
         objects
             .entries
             .iter()
-            .filter(|(_, entry)| matches!(entry, Written::Object(o) if packable(o)))
+            .filter(|(num, entry)| {
+                matches!(entry, Written::Object(o) if packable(o)) && Some(**num) != last
+            })
             .map(|(num, _)| *num)
             .collect()
     } else {
@@ -1799,7 +1863,7 @@ pub(crate) fn rewrite_sealed(
 
     let mut entries: Vec<(u32, &Written)> = Vec::with_capacity(objects.entries.len() + 1);
     for (num, object) in &objects.entries {
-        if packed.contains(num) {
+        if packed.contains(num) || Some(*num) == last {
             continue;
         }
         let stale = matches!(
@@ -1843,22 +1907,53 @@ pub(crate) fn rewrite_sealed(
     // many small objects together and then leaving the result uncompressed
     // makes the file *larger* than not packing it, which is the opposite of
     // the reason object streams exist.
-    write_entries(
+    let coded = write_entries(
         &mut out,
         &mut offsets,
         &entries,
         Serialising {
             names,
-            compress: options.compress,
+            coding: codings.coding,
             crypt,
             parallelism: options.parallelism,
             work,
         },
     );
 
+    let mut trailer = trailer.clone();
+    if let Some(catalog) = catalog {
+        let extends = codings.extends(coded);
+        let given = match catalog {
+            coding::Catalog::Numbered(num) => match objects.entries.get(&num) {
+                Some(Written::Object(Object::Dict(dict))) => Some(dict),
+                _ => None,
+            },
+            coding::Catalog::InTrailer => trailer.get(Name::ROOT).and_then(Object::as_dict),
+        };
+        let stated = given.map(|given| match extends {
+            true => coding::declared(given, objects, names),
+            false => given.clone(),
+        });
+        match (stated, last) {
+            (Some(stated), Some(num)) => {
+                offsets.push((num, out.len() as u64));
+                let stated = Written::Object(Object::Dict(stated));
+                write_entry(&mut out, num, &stated, names, crypt);
+                // A classic table is written in runs of ascending numbers.
+                crate::sort::by_key(&mut offsets, |(num, _)| *num);
+            }
+            (Some(stated), None) => {
+                trailer.insert(Name::ROOT, Object::Dict(stated));
+            }
+            (None, _) => {}
+        }
+        if extends {
+            raise_header(&mut out, &mut offsets, options.version);
+        }
+    }
+
     // 7.6.1: the /Encrypt dictionary is the one object never encrypted, since
     // a reader needs it to decrypt everything else.
-    let mut trailer = trailer.clone();
     if let Some((dict, _)) = &encryption {
         // Directly above the object-stream container, which is `max + 1`.
         // A gap here is not merely untidy: the cross-reference table is sized
@@ -1871,7 +1966,6 @@ pub(crate) fn rewrite_sealed(
             encrypt_num,
             &Written::Object(Object::Dict(dict.clone())),
             names,
-            false,
             None,
         );
         trailer.insert(
@@ -1915,6 +2009,30 @@ pub(crate) fn rewrite_sealed(
     out.extend_from_slice(format!("\nstartxref\n{xref_at}\n%%EOF\n").as_bytes());
 
     out
+}
+
+/// A file's first two lines, `version` in the first.
+pub(crate) fn header((major, minor): (u8, u8)) -> Vec<u8> {
+    let mut out = format!("%PDF-{major}.{minor}\n").into_bytes();
+    // 7.5.2: four bytes above 127 tell transfer software the file is binary.
+    out.extend_from_slice(&[b'%', 0xE2, 0xE3, 0xCF, 0xD3, b'\n']);
+    out
+}
+
+/// Writes the header of `out` again, as that of a document that uses an
+/// extension ([`coding::raised`]) where it was written with `version`, and
+/// moves `offsets` by what the header grew or shrank.
+fn raise_header(out: &mut Vec<u8>, offsets: &mut [(u32, u64)], version: (u8, u8)) {
+    let (before, after) = (header(version), header(coding::raised(version)));
+    if before == after {
+        return;
+    }
+    for (_, offset) in offsets {
+        *offset = offset
+            .saturating_sub(before.len() as u64)
+            .saturating_add(after.len() as u64);
+    }
+    out.splice(..before.len().min(out.len()), after);
 }
 
 /// Whether an object may live inside an object stream (7.5.7).
@@ -2092,7 +2210,6 @@ fn write_xref_stream(
         stream_number,
         &Written::Stream(StreamData { dict, data }),
         names,
-        false,
         // 7.6.2: a cross-reference stream is never encrypted — a reader finds
         // it before it knows there is an /Encrypt dictionary to look for.
         None,
@@ -2397,7 +2514,6 @@ mod tests {
                 data: b"hello".to_vec(),
             }),
             &table,
-            false,
             None,
         );
         let text = String::from_utf8_lossy(&out);
@@ -2557,7 +2673,7 @@ mod tests {
         let data = vec![0x5Au8; 4096];
 
         let mut bare = Dict::new();
-        let packed = maybe_compress(&data, &mut bare, &table, true);
+        let packed = maybe_compress(&data, &mut bare, &table, Some(StreamCoding::Flate));
         assert!(
             packed.len() < data.len() / 4,
             "an unfiltered stream is compressed: {} bytes",
@@ -2576,7 +2692,7 @@ mod tests {
             Object::Dict(parms)
         });
         let before = declared.clone();
-        let through = maybe_compress(&data, &mut declared, &table, true);
+        let through = maybe_compress(&data, &mut declared, &table, Some(StreamCoding::Flate));
 
         assert_eq!(through, data, "the bytes are the bytes that were handed in");
         assert_eq!(
@@ -2588,7 +2704,10 @@ mod tests {
         // rule is the key's presence and never which codec it names.
         let mut dct = Dict::new();
         dct.insert(Name::FILTER, Object::Name(table.intern(b"DCTDecode")));
-        assert_eq!(maybe_compress(&data, &mut dct, &table, true), data);
+        assert_eq!(
+            maybe_compress(&data, &mut dct, &table, Some(StreamCoding::Flate)),
+            data
+        );
     }
 
     /// **Parameters that belong to no filter are not left for the one the

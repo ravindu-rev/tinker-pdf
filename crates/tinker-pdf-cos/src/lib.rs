@@ -173,6 +173,8 @@ pub use tiff_embed::{tiff_image, tiff_image_directory, TiffImageData, TiffRoute}
 /// The host's randomness, which a public-key encrypted save draws its seed,
 /// its content key and every recipient's padding from.
 pub use tinker_pdf_crypto::EntropySource;
+/// How hard [`StreamCoding::Brotli`] works for a smaller stream.
+pub use tinker_pdf_filters::BrotliLevel;
 pub use tinker_pdf_pool::Parallelism;
 pub use trees::{
     name_tree, name_tree_lookup, number_tree, number_tree_lookup, write_name_tree,
@@ -186,7 +188,9 @@ pub use viewer::{
 pub use warn::{CalculatorToken, MultipleMasterInstance, Warning, WarningKind, WarningSink};
 pub use webp_embed::webp_image;
 pub use work::{Counter, Stats, Work};
-pub use write::{Encryption, ObjectSet, StreamData, WriteMode, WriteOptions, Written};
+pub use write::{
+    Encryption, ObjectSet, StreamCoding, StreamData, WriteMode, WriteOptions, Written,
+};
 pub use xref::{Revision, XrefEntry, XrefTable};
 
 // The validate-on-save helper's cos reading names this crate, and a test module

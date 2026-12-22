@@ -2219,11 +2219,13 @@ pub const TPDF_ENTROPY_LEN: usize = 48;
 
 /// Options for writing, as C sees `WriteOptions`.
 ///
-/// Field for field but one, with the two `bool`s and the version pair widened
-/// to integers so the layout has no packing surprises for a hand-written
-/// P/Invoke. The one is `WriteOptions::deduplicate_streams`, which this struct
-/// does not carry yet and which crosses at its default, off. Fill it with [`tpdf_write_options_init`] and change what you
-/// mean, rather than zeroing it: a zeroed struct is a *rewrite* at version
+/// Field for field but three, with the `bool`s and the version pair
+/// widened to integers so the layout has no packing surprises for a
+/// hand-written P/Invoke. The three are `WriteOptions::coding`,
+/// `WriteOptions::deduplicate_streams` and `WriteOptions::parallelism`, which
+/// this struct does not carry yet and which cross at their defaults: Flate,
+/// off and serial. Fill it with [`tpdf_write_options_init`] and change what
+/// you mean, rather than zeroing it: a zeroed struct is a *rewrite* at version
 /// 0.0, which is not the facade's default and not a version any reader knows.
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -2367,6 +2369,8 @@ unsafe fn write_options(options: *const TpdfWriteOptions) -> Result<WriteOptions
         // header and every binding pin, and a field added here is a layout
         // change owed to the bindings row rather than made in passing. The
         // facade's default is what crosses until then.
+        coding: tinker_pdf::StreamCoding::Flate,
+        // The same.
         deduplicate_streams: false,
         // Not projected either, for the same reason: projecting `Parallelism`
         // onto every surface is the bindings row's (SU-12). The facade's

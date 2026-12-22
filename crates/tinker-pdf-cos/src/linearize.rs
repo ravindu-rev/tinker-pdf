@@ -124,6 +124,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
 use crate::work::Work;
+use crate::write::coding::{self, Codings};
 use crate::write::{
     write_object, ObjectCipher, ObjectSet, StreamCipher, StreamData, WriteOptions, Written,
 };
@@ -178,12 +179,19 @@ pub(crate) fn linearize_sealed(
         objects,
         trailer,
         names,
-        options.compress,
+        Codings::of(options, objects, trailer, names),
         options.parallelism,
         encryption,
         work,
     )?;
-    Some(plan.emit(options, names))
+    // A document one of whose streams an extension codes is of the version
+    // the extension extends, whatever was asked.
+    let version = if plan.extended {
+        coding::raised(options.version)
+    } else {
+        options.version
+    };
+    Some(plan.emit(version, names))
 }
 
 /// Which part of the file an object belongs to (F.3.1).
@@ -243,6 +251,9 @@ struct Plan {
     encrypt_object: Option<u32>,
     /// One past the highest new object number, which is `/Size`.
     size: u32,
+    /// Whether a stream is coded with an extension's filter, so that the
+    /// catalog declares the extension and the header states its version.
+    extended: bool,
     /// The cipher, when the file is encrypted. Held so the hint stream — an
     /// ordinary stream object, and encrypted like one — can be built in
     /// `emit`, where its dictionary is known.
@@ -257,20 +268,19 @@ struct Placed {
 }
 
 impl Plan {
-    /// [`Plan::build_on`], compressing on the calling thread.
+    /// [`Plan::build_on`] with nothing compressed, on the calling thread.
     #[cfg(test)]
     fn build(
         objects: &ObjectSet,
         trailer: &Dict,
         names: &NameTable,
-        compress: bool,
         encryption: Option<(Dict, StreamCipher)>,
     ) -> Option<Plan> {
         Plan::build_on(
             objects,
             trailer,
             names,
-            compress,
+            Codings::of(&WriteOptions::default(), objects, trailer, names),
             tinker_pdf_pool::Parallelism::Serial,
             encryption,
             None,
@@ -278,13 +288,13 @@ impl Plan {
     }
 
     /// The layout of `objects`, every object serialised: its streams
-    /// compressed when `compress` asks, on the threads `parallelism` names,
-    /// and sealed under `encryption`, counting into `work`.
+    /// compressed as `codings` say, on the threads `parallelism` names, and
+    /// sealed under `encryption`, counting into `work`.
     fn build_on(
         objects: &ObjectSet,
         trailer: &Dict,
         names: &NameTable,
-        compress: bool,
+        codings: Codings,
         parallelism: tinker_pdf_pool::Parallelism,
         encryption: Option<(Dict, StreamCipher)>,
         work: Option<&Work>,
@@ -495,7 +505,6 @@ impl Plan {
                 number,
                 &Written::Object(Object::Dict(dict.clone())),
                 names,
-                false,
                 None,
             );
             ordered.push(Placed {
@@ -521,13 +530,15 @@ impl Plan {
                 renumber_entry(entry, &mapping),
             ));
         }
-        let made = if crate::write::pooled(compress, parallelism) {
+        let coding = codings.coding;
+        let made = if crate::write::pooled(coding, parallelism) {
             let entries: Vec<&Written> = renumbered.iter().map(|(_, _, entry)| entry).collect();
-            crate::write::ready_all(&entries, names, compress, parallelism)
+            crate::write::ready_all(&entries, names, coding, parallelism)
         } else {
             renumbered.iter().map(|_| None).collect()
         };
         let mut made = made.into_iter();
+        let mut coded = false;
         let cipher = crypt.map(|cipher| cipher as &dyn ObjectCipher);
         let mut rest = renumbered.as_slice();
         while !rest.is_empty() {
@@ -540,9 +551,13 @@ impl Plan {
                 .iter()
                 .zip(&mut made)
                 .map(|((_, _, entry), made)| {
-                    made.unwrap_or_else(|| crate::write::ready(entry, names, compress))
+                    made.unwrap_or_else(|| crate::write::ready(entry, names, coding))
                 })
                 .collect();
+            coded |= now
+                .iter()
+                .zip(&ready)
+                .any(|((_, _, entry), ready)| crate::write::coded(entry, ready));
             let sealed = crate::write::seal_window(
                 now.iter().map(|(number, _, _)| *number),
                 &ready,
@@ -559,6 +574,20 @@ impl Plan {
                 });
             }
             rest = later;
+        }
+
+        // A stream coded with an extension's filter has the catalog declare
+        // the extension. It is known only now, with every stream coded, and
+        // nothing is measured yet, so the catalog is serialised again.
+        let extended = codings.extends(coded);
+        if extended {
+            let number = *mapping.get(&root.num)?;
+            let declared = coding::declared(&catalog, objects, names);
+            let declared = renumber_entry(&Written::Object(Object::Dict(declared)), &mapping);
+            if let Some(placed) = ordered.iter_mut().find(|placed| placed.number == number) {
+                placed.bytes.clear();
+                write_indirect(&mut placed.bytes, number, &declared, names, crypt);
+            }
         }
 
         // Per-page sizes, for the page-offset hint table. A page's "length"
@@ -639,15 +668,15 @@ impl Plan {
             hint_object,
             encrypt_object,
             size: next,
+            extended,
             crypt: encryption.map(|(_, cipher)| cipher),
         })
     }
 
-    /// Lays the parts out and writes them.
-    fn emit(&self, options: &WriteOptions, names: &NameTable) -> Vec<u8> {
-        let (major, minor) = options.version;
-        let mut header = format!("%PDF-{major}.{minor}\n").into_bytes();
-        header.extend_from_slice(&[b'%', 0xE2, 0xE3, 0xCF, 0xD3, b'\n']);
+    /// Lays the parts out and writes them, under a header that states
+    /// `version`.
+    fn emit(&self, version: (u8, u8), names: &NameTable) -> Vec<u8> {
+        let header = crate::write::header(version);
 
         // The hint stream carries two file offsets, and neither can be known
         // until its own length is — so it is built once with zeros to measure
@@ -663,12 +692,11 @@ impl Plan {
             write_indirect(
                 &mut bytes,
                 self.hint_object,
-                &Written::Stream(StreamData { dict, data }),
-                names,
                 // Never compressed: `/H` measures this object's length, and
                 // shrinking it after the layout was computed from it would
                 // point every later offset somewhere else.
-                false,
+                &Written::Stream(StreamData { dict, data }),
+                names,
                 // Encrypted, though. The hint stream is an ordinary stream
                 // object and 7.6.1 exempts only the three things a reader
                 // must read before it can decrypt; this is not one of them.
@@ -1417,7 +1445,8 @@ fn renumber(object: &Object, mapping: &BTreeMap<u32, u32>, depth: u32) -> Object
     }
 }
 
-/// One indirect object, header to `endobj`.
+/// One indirect object as it stands, header to `endobj`, with nothing
+/// compressed.
 ///
 /// `crypt` is applied here rather than to the finished file, which is what
 /// makes the layout measurable: the caller takes `out.len()` afterwards and
@@ -1427,13 +1456,9 @@ fn write_indirect(
     number: u32,
     entry: &Written,
     names: &NameTable,
-    compress: bool,
     crypt: Option<&StreamCipher>,
 ) {
-    // The linearized layout does not go through `write_entry`, so it
-    // compresses here, through the ordinary writer's own `ready`, or
-    // `compress` would do nothing on this path.
-    let made = crate::write::ready(entry, names, compress);
+    let made = crate::write::ready(entry, names, None);
     write_indirect_ready(out, number, made, names, crypt, None);
 }
 
@@ -1514,6 +1539,7 @@ mod tests {
             hint_object: 19,
             encrypt_object: None,
             size: 20,
+            extended: false,
             crypt,
         }
     }
@@ -1701,7 +1727,7 @@ mod tests {
 
     fn a_built_plan(page_count: usize, second_font: bool) -> Plan {
         let (objects, trailer, names) = a_document(page_count, second_font);
-        Plan::build(&objects, &trailer, &names, false, None).expect("it linearizes")
+        Plan::build(&objects, &trailer, &names, None).expect("it linearizes")
     }
 
     /// Milestone 1: every field the writer computed comes back out.

@@ -28,8 +28,8 @@
 use std::cell::RefCell;
 
 use tinker_pdf::{
-    AuthError, AuthLevel, Document, EntropySource, PubSecError, PublicKeyEncryption, Recipient,
-    SealError, WriteMode, WriteOptions,
+    AuthError, AuthLevel, BrotliLevel, Document, EntropySource, PubSecError, PublicKeyEncryption,
+    Recipient, SealError, StreamCoding, WriteMode, WriteOptions,
 };
 use tinker_pdf_crypto::bignum::{Modulus, Uint};
 
@@ -320,6 +320,35 @@ fn the_file_is_sealed_and_says_how() {
     assert_eq!(recipients.len(), 1, "one envelope for one group");
     let envelope = &recipients[0].as_string().expect("a string").bytes;
     assert!(tinker_pdf_pki::EnvelopedData::parse(envelope).is_ok());
+}
+
+/// A sealed rewrite codes its streams with what it is asked to before it
+/// seals them. The object stream is the one stream here long enough to code
+/// with Brotli, and the document says so in the clear, where a reader without
+/// the filter, or without the key, reads it (7.12).
+#[test]
+fn a_sealed_rewrite_codes_with_brotli_and_says_so() {
+    let out = saved(
+        &sealed_to(&[CERTIFICATE.to_vec()]),
+        &WriteOptions {
+            object_streams: true,
+            compress: true,
+            coding: StreamCoding::Brotli(BrotliLevel::Ratio),
+            ..WriteOptions::default()
+        },
+    );
+    assert!(out.starts_with(b"%PDF-2.0\n"));
+    assert!(find(&out, b"/Filter /BrotliDecode").is_some());
+    assert!(find(&out, b"/BaseVersion /2.0").is_some());
+    let document = Document::open(out).expect("opens");
+    assert_eq!(
+        document.authenticate_with_recipient(&KeyHolder::committed()),
+        Ok(AuthLevel::User)
+    );
+    assert_eq!(
+        text_of(&document),
+        text_of(&Document::open(SIMPLE_TEXT.to_vec()).expect("opens"))
+    );
 }
 
 /// The envelope opened by the key holder's own hands, to what 7.6.5 says a

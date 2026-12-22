@@ -44,8 +44,8 @@ mod written_support;
 
 use pdfa_support::{cmyk_like, srgb_like};
 use tinker_pdf::{
-    ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, BlendMode, DocumentBuilder,
-    ExtGState, FindingKind, StateMask,
+    ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal, BlendMode, BrotliLevel,
+    DocumentBuilder, ExtGState, FindingKind, StateMask, StreamCoding, WriteOptions,
 };
 use tinker_pdf_cos::{DeviceSpace, FormXObject, MaskKind, TransparencyGroup};
 use written_support::{authored, expecting, Expected};
@@ -361,6 +361,43 @@ fn the_info_dictionary_and_the_packet_agree_and_a_changed_one_does_not() {
         &[Expected::PdfA(FindingKind::InfoXmpMismatch {
             key: "Title".to_string(),
         })],
+    );
+}
+
+/// **A conforming document saved with Brotli conforms no longer**, by its
+/// streams' filter and nothing else. ISO 19005-4 6.1.6 admits the filters
+/// ISO 32000-2 defines, and `/BrotliDecode` is an extension's: each stream
+/// coded so is a finding, the declaration that names the extension none, and
+/// the same save with Flate conforms.
+#[test]
+fn a_conforming_document_saved_with_brotli_names_the_filter_no_part_admits() {
+    let bytes = built(rgb_profile(ArchivalPart::Four, None));
+    let document = authored("the part 4 fixture", bytes);
+    let options = WriteOptions {
+        compress: true,
+        version: (2, 0),
+        ..WriteOptions::default()
+    };
+    authored(
+        "the part 4 fixture, saved with Flate",
+        document.editor().save(&options),
+    );
+    let coded = document.editor().save(&WriteOptions {
+        coding: StreamCoding::Brotli(BrotliLevel::Ratio),
+        ..options
+    });
+    let finding = Expected::PdfA(FindingKind::FilterNotStandard {
+        filter: "BrotliDecode".to_string(),
+    });
+    let streams = coded
+        .windows(b"/Filter /BrotliDecode".len())
+        .filter(|window| *window == b"/Filter /BrotliDecode")
+        .count();
+    assert!(streams > 1, "the face and the page, among others");
+    expecting(
+        "the part 4 fixture, saved with Brotli",
+        coded,
+        &vec![finding; streams],
     );
 }
 

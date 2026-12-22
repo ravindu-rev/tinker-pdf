@@ -120,7 +120,8 @@ accepting null, per the crate's ownership rule stated once at the top of
   linearize (Annex F), the version, object streams, compression, garbage
   collection, and an optional encryption block (user/owner passwords,
   permission bits, the 48 entropy bytes), mapping `WriteOptions` field for
-  field but `deduplicate_streams`, which crosses at its default, off.
+  field but `coding`, `deduplicate_streams` and `parallelism`, which cross at
+  their defaults: Flate, off and serial.
 - *Errors.* `TpdfStatus` grows append-only: a status keeps its number.
   `FillError`'s variants (`NoSuchField`, `ValueRefused`,
   `FieldUnreadable` — 12.7.4.3, refusal over truncation) map to distinct

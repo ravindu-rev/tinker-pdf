@@ -593,12 +593,12 @@ and `tpdf_fill_report_defect` the `TpdfWidgetDefect` — not only
 `tpdf_fill_report_message`'s sentence about them.
 
 *Two flat `#[repr(C)]` option structs.* `TpdfWriteOptions` maps `WriteOptions`
-field for field **but one**, with the booleans and the version pair widened to
-integers so a hand-written P/Invoke has no packing to guess at. The one is
-`deduplicate_streams`: the struct does not carry it, because a field added
-there is a layout change the header and every binding pin, so a C caller's save
-crosses with it at its default, off — owed to the [roadmap](../ROADMAP.md)'s
-bindings row. And
+field for field **but three**, with the booleans and the version pair widened
+to integers so a hand-written P/Invoke has no packing to guess at. The three
+are `coding`, `deduplicate_streams` and `parallelism`: the struct does not
+carry them, because a field added there is a layout change the header and every
+binding pin, so a C caller's save crosses with them at their defaults, Flate,
+off and serial — owed to the [roadmap](../ROADMAP.md)'s bindings row. And
 `tpdf_write_options_init` fills it with **the facade's own defaults** — because
 a C caller who guesses them writes a different file than a Rust caller with the
 same intent, which is the whole failure the parity suite exists to catch.
@@ -1442,7 +1442,7 @@ cargo xtask bindings-coverage
 | SU-12.8 | `DocumentEditor::formatted_value`, `DocumentEditor::keystroke`, `DocumentEditor::recalculate`, `Recalculation` | .NET, Python, JavaScript | the C ABI, Go, Ruby and Java carry them |
 | SU-12.8 | `RadioButton` | Python | the C ABI, its wrappers and JavaScript carry it |
 | SU-12.8 | `WidgetDefect` | Python, JavaScript | the C ABI and its wrappers carry it |
-| SU-12.9 | `DocumentEditor::check_save`, `DocumentEditor::check_decrypt`, `SaveRefusal::*`, `DocumentEditor::set_viewer_preferences`, `WriteOptions::deduplicate_streams`, `AppendError`, `AppendOptions`, `Appended::*`, `Document::viewer_preferences`, `DocumentEditor::save_update`, `Duplex`, `EmbedReport`, `EmbedWarning`, `EmbeddedFont`, `EmbeddedFormat`, `EnforcedPreference`, `FontEmbedding`, `FontPolicy`, `LeftFont`, `LeftReason`, `NonFullScreenPageMode`, `PrintScaling`, `ReadingDirection`, `SaveOptions`, `Saved`, `SubsetOutcome::*`, `ViewerPreferences::*`, `write::*`, `Patch::*`, `PatchFallback::*`, `SaveOptions::stats`, `Saved::stats` | every | each is a question asked before a write, answered by an enum one arm of which carries SU-12.27's `Permissions`; `Appended::patch` hands back a `Patch` over a render's options, and a save's options and report carry its counted work; a save through the C ABI or a binding writes what it is asked to meanwhile |
+| SU-12.9 | `DocumentEditor::check_save`, `DocumentEditor::check_decrypt`, `SaveRefusal::*`, `DocumentEditor::set_viewer_preferences`, `WriteOptions::deduplicate_streams`, `WriteOptions::coding`, `StreamCoding::*`, `BrotliLevel::*`, `AppendError`, `AppendOptions`, `Appended::*`, `Document::viewer_preferences`, `DocumentEditor::save_update`, `Duplex`, `EmbedReport`, `EmbedWarning`, `EmbeddedFont`, `EmbeddedFormat`, `EnforcedPreference`, `FontEmbedding`, `FontPolicy`, `LeftFont`, `LeftReason`, `NonFullScreenPageMode`, `PrintScaling`, `ReadingDirection`, `SaveOptions`, `Saved`, `SubsetOutcome::*`, `ViewerPreferences::*`, `write::*`, `Patch::*`, `PatchFallback::*`, `SaveOptions::stats`, `Saved::stats` | every | each is a question asked before a write, answered by an enum one arm of which carries SU-12.27's `Permissions`; `Appended::patch` hands back a `Patch` over a render's options, and a save's options and report carry its counted work; a save through the C ABI or a binding writes what it is asked to meanwhile |
 | SU-12.9 | `Encryption`, `WriteMode` | .NET, Go, Ruby, Java, Python, JavaScript | the C ABI carries them as `TpdfEncryption` and `TpdfWriteMode`, which no call of the others names |
 | SU-12.9 | `WriteOptions` | Python | the C ABI, its wrappers and JavaScript carry it |
 | SU-12.10 | `Target::Named`, `DocumentBuilder::add_named_destination`, `DocumentEditor::add_named_destination`, `DocumentBuilder::add_layer`, `PageBuilder::optional`, `DocumentEditor::set_layer_visible`, `LayerId::*`, `DestKind::is_writable` | every | a `LayerId` handle a builder issues, and `optional` takes a closure, so it needs a closure-free pair on the page handle as `tagged` has |
