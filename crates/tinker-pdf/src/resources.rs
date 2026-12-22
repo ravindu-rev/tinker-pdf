@@ -12754,7 +12754,7 @@ fn cff2_outline(cff2: &Cff2<'_>, glyph: u16) -> Option<Outline> {
 }
 
 /// Scales an outline from font units into em units.
-fn scale(outline: &Outline, factor: f64) -> Outline {
+pub(crate) fn scale(outline: &Outline, factor: f64) -> Outline {
     use tinker_pdf_font::Segment;
     let s = |v: f64| v * factor;
     Outline {

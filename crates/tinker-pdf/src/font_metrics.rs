@@ -33,6 +33,8 @@ use std::sync::{Arc, OnceLock};
 use tinker_pdf_cos::Rect;
 use tinker_pdf_font::{woff, BuiltInEncoding, Cff, Cff2, Outline, Segment, Sfnt, Type1, Type42};
 
+use crate::glyph_match::{FaceIndex, FaceOutlines, KnownFace};
+
 /// How many glyphs a block of per-glyph answers holds, read with one parse.
 const BLOCK: usize = 256;
 
@@ -181,6 +183,10 @@ struct Measured {
     /// Each block of [`BLOCK`] glyphs' advances and boxes, read at the first
     /// question about one of them.
     blocks: Vec<OnceLock<Vec<GlyphFacts>>>,
+    /// The glyphs by their outlines, read at the first look-up among them
+    /// ([`crate::glyph_match`]).
+    #[cfg_attr(not(test), allow(dead_code))]
+    index: FaceIndex,
 }
 
 /// The program, as each block of per-glyph answers reads it again.
@@ -428,6 +434,37 @@ impl FontMetrics {
         let block = self.inner.blocks.get(index / BLOCK)?;
         let facts = block.get_or_init(|| self.inner.read_block(index / BLOCK));
         facts.get(index % BLOCK).copied()
+    }
+}
+
+/// A face a caller hands in, looked among for a glyph of no text
+/// (`docs/design/glyph-matching.md`, "The known faces").
+impl KnownFace for FontMetrics {
+    /// The characters [`FontMetrics::glyph_for_char`] answers, but none of an
+    /// sfnt that is read through a symbol subtable, whose codes are the
+    /// face's own (9.6.6.4).
+    fn characters(&self) -> Vec<(char, u16)> {
+        if let Program::Sfnt { bytes, face, .. } = &self.inner.program {
+            let subtable = Sfnt::parse_face(bytes, *face).and_then(|sfnt| sfnt.text_subtable());
+            if subtable == Some((3, 0)) {
+                return Vec::new();
+            }
+        }
+        self.inner.chars.clone()
+    }
+
+    fn outlines(&self) -> Option<FaceOutlines<'_>> {
+        match &self.inner.program {
+            Program::Sfnt { bytes, face, .. } => {
+                FaceOutlines::of_sfnt(Sfnt::parse_face(bytes, *face)?)
+            }
+            Program::Cff(bytes) => Some(FaceOutlines::Cff(Box::new(Cff::parse(bytes)?))),
+            Program::Type1(program) => Some(FaceOutlines::Type1(program)),
+        }
+    }
+
+    fn index(&self) -> &FaceIndex {
+        &self.inner.index
     }
 }
 
@@ -712,6 +749,7 @@ fn measure_sfnt(
         notdef: (glyph_count > 0).then_some(0),
         flags,
         blocks: blocks(glyph_count),
+        index: FaceIndex::new(),
     })
 }
 
@@ -753,6 +791,7 @@ fn measure_cff(bytes: Vec<u8>) -> Result<Measured, FontMetricsError> {
         notdef: (glyph_count > 0).then_some(0),
         flags: symbolic_or_not(flags, nonsymbolic),
         blocks: blocks(glyph_count),
+        index: FaceIndex::new(),
     })
 }
 
@@ -784,6 +823,7 @@ fn measure_type1(program: Type1<'static>) -> Measured {
         flags: symbolic_or_not(flags, standard_names(&names)),
         names,
         blocks: blocks(glyph_count),
+        index: FaceIndex::new(),
         program: Program::Type1(Box::new(program)),
     }
 }
@@ -889,6 +929,11 @@ fn name_char(name: &str) -> Option<char> {
     } else {
         None
     }
+}
+
+/// Whether `c` is of Table D.2's Standard Latin character set.
+pub(crate) fn in_standard_latin(c: char) -> bool {
+    latin().chars.contains(&c)
 }
 
 /// Table D.2's Standard Latin character set: each name and the character it

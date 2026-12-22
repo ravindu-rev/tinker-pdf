@@ -2267,6 +2267,14 @@ fn a_cff2_program_outlines_its_glyphs() {
                 .expect("an outline");
             assert_eq!(outline.segments, expected[usize::from(glyph)]);
         }
+        // The operands and operators read: glyph 2's two and its global
+        // subroutine's ten, and none of a glyph the table does not have.
+        let (drawn, steps) = cff2.outline_counted(2);
+        assert_eq!(drawn.expect("an outline").segments, expected[2]);
+        assert_eq!(steps, 2 + 3 + 7);
+        let (refused, steps) = cff2.outline_counted(8);
+        assert_eq!(refused.err(), Some(Cff2Error::NoSuchGlyph { glyph: 8 }));
+        assert_eq!(steps, 0);
     }
     // With no FDSelect every glyph is in Font DICT 0, so the glyphs that
     // called the second's subroutine draw the first's.

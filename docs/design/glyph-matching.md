@@ -130,35 +130,72 @@ taken.
 
 ### The known faces (FT-35.3)
 
-A **known glyph** is a form and the character its face says it stands for.
-The known faces are read in this order, and a match is taken from the first
-that gives one:
+A **known glyph** is a form and the text its font says it stands for. The
+known faces are read in this order, and the first that draws a glyph within
+the tolerance decides, whether it says what the glyph is or that it could be
+two things:
 
 1. **The document's own fonts that map their codes**: every embedded font of
    the document whose glyphs a `/ToUnicode` or an encoding maps to text, each
-   glyph it draws with the character extraction reads for it. A document that
+   glyph it draws with the text extraction reads for it. A document that
    embeds one face twice — a subset with a `/ToUnicode` and one without — reads
    the second from the first, in every build.
-2. **The caller's faces**: font programs handed in with the request
-   (`MatchOptions::faces`), each glyph its `cmap` maps.
-3. **The bundled faces**, with `bundled-fonts`: the twelve Liberation faces,
-   and the CJK region faces for a composite font whose character collection
-   names a region (`docs/design/fallback-faces.md`).
+2. **The caller's faces**: the font programs handed to the document as
+   `FontMetrics`, in the order given, each glyph a character of the face's
+   draws — by its `cmap`, or by a name-keyed CFF's or a Type 1 program's glyph
+   names (`docs/design/font-metrics.md`, *Characters*). A face read through a
+   symbol subtable gives codes of its own, not characters, and is known for
+   none.
+3. **The bundled faces**: with `bundled-fonts` the twelve Liberation faces,
+   sans serif, serif and monospaced, of each the regular, the bold, the italic
+   and the bold italic; and, with `cjk-fonts`, for a composite font whose
+   character collection names a CJK region, that region's face
+   (`docs/design/fallback-faces.md`).
 
-A glyph several characters map to stands for the lowest of them that is not a
-control or default-ignorable character, so a hyphen is `-` and not U+00AD and a
-space is U+0020 and not U+00A0. Glyphs of one face whose forms are one glyph by
-the test above are one drawing, keyed once with that rule.
+**What a known glyph stands for.** One drawing can have several texts: a
+`cmap` maps several characters to a glyph, a face draws a picture twice, or
+two of the document's fonts say two things of one glyph. No outline tells them
+apart, so the drawing is read as the likeliest in text:
 
-**The index** is built a face at a time, the first time a glyph is matched
-against it: each form keyed by its box rounded to hundredths of an em in a
-`BTreeMap`, so a lookup reads the 27 keys around its own and compares the
-forms there, and the build and every lookup are the same on every target. The
-bundled faces' and the caller's indexes are built once a process and shared;
-the document's once a document, over at most `MAX_MATCH_FONTS`, 256, of its
-fonts, a font past that not indexed and the document saying so
-(`TextWarning::OutlineFontsCapped`). FT-35.3's `cfg(test)` count holds each
-index to one build.
+- a character of Annex D.2's Standard Latin set before any other, so a hyphen
+  is `-` and not U+2010, and an en dash is not the figure dash;
+- then one of the Greek and the Cyrillic alphabets (U+0386 to U+03CE, U+0400
+  to U+045F), so `Σ` is not the Latin letter esh;
+- and last one that is notation or a part of characters: the click letters,
+  the combining marks, the hyphenation point, the two angle brackets
+  normalisation replaces, and the CJK radicals and strokes, so 長 is not its
+  radical;
+- and of several alike in that, the lowest.
+
+A character that draws nothing — white space, a control, a default-ignorable
+one — and one that says nothing — private-use, unassigned, U+FFFD — is never
+what a drawing is read as. A letter two alphabets draw alike therefore reads as
+the first's: a Cyrillic `А` drawn as a face's Latin `A` is, reads as the Latin
+letter, unless the document's own fonts, which come first, know it as the
+Cyrillic one alone.
+
+**The index** of a face is built the first time a glyph is looked up in it: the
+sketch of each drawing, by its box rounded to hundredths of an em in a
+`BTreeMap`, with its text and where its outline is read again. Glyphs drawn
+from the same points, wherever along the line, are one drawing, found by a
+digest of the points, so a document of many subsets of one face costs its
+look-ups no more than one of them would. A look-up reads the places the
+tolerance reaches about its own box, reads again the outlines whose sketches
+could be of its glyph, and compares them; each within the tolerance stands for
+the likeliest text of the drawings that are one glyph with it, and `nearest`
+decides among them. The build and every look-up are the same on every target.
+A caller's face keeps its index with its program, so its every clone, and every
+document it is handed to, share it; a bundled face's is kept for the process.
+
+**What it costs** is counted by the readings themselves, in steps
+(`docs/design/resource-exhaustion.md`, "The counters"): an operator a
+charstring's machine reads or a point of a `glyf` outline, a segment and an
+edge of a form, an edge a point is measured against, a sketch looked at.
+Building one index takes at most `MAX_MATCH_STEPS`, 2²⁷, within which a face of
+65 535 ideographs, the most an sfnt holds, is read whole. An index that reaches
+it knows the glyphs it had read and says it is not whole, and a look-up that
+spends the steps it is given answers nothing, rather than what the drawings it
+had read would have it.
 
 ### How a match reaches extraction (FT-35.4)
 
@@ -218,8 +255,8 @@ refused as ambiguous.
 2. **FT-35.3, the index.** Exit: a unit test: each glyph of a committed face,
    handed in as a caller's face in the default build and read from the bundled
    faces with `bundled-fonts`, looked up by its outline, returns the character
-   its `cmap` gives, by the lowest-code-point rule where several do; a
-   `cfg(test)` count over many lookups shows each index built once.
+   its `cmap` gives, by the rule above where several do; a `cfg(test)` count
+   over many lookups shows each index built once.
 3. **FT-35.4, extraction.** Exit: `outline_text.rs` (new)
    `a_face_with_its_cmap_stripped_reads_its_text`: fixtures embedding a
    committed face with no `cmap` and no `/ToUnicode` extract the original text

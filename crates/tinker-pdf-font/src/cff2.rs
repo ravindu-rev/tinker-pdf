@@ -567,10 +567,19 @@ impl<'a> Cff2<'a> {
     /// A glyph the table does not have or a Font DICT it does not hold, and
     /// every bound the charstring passes, by name.
     pub fn outline(&self, glyph: u16) -> Result<Outline, Cff2Error> {
+        self.outline_counted(glyph).0
+    }
+
+    /// [`Cff2::outline`], and the steps it took: each operand and operator the
+    /// charstring machine read, in the glyph's charstring and in every
+    /// subroutine it called, as [`crate::cff::Cff::outline_counted`] counts a
+    /// CFF glyph's; for a charstring refused, those read before the refusal.
+    pub fn outline_counted(&self, glyph: u16) -> (Result<Outline, Cff2Error>, u64) {
         let mut outline = Outline::default();
         let mut machine = Machine::new();
-        self.outline_into(glyph, &mut outline, &mut machine)?;
-        Ok(outline)
+        let mut steps = 0;
+        let run = self.run(glyph, &mut outline, &mut machine, None, &mut steps);
+        (run.map(|()| outline), steps)
     }
 
     /// [`Cff2::outline`], written into `outline` through `machine`'s stack,
@@ -586,7 +595,7 @@ impl<'a> Cff2<'a> {
         outline: &mut Outline,
         machine: &mut Machine,
     ) -> Result<(), Cff2Error> {
-        self.run(glyph, outline, machine, None)
+        self.run(glyph, outline, machine, None, &mut 0)
     }
 
     /// Whether a glyph declares a stem or an edge hint — an `hstem`, a
@@ -632,13 +641,15 @@ impl<'a> Cff2<'a> {
         !recording.hints.stems.is_empty()
     }
 
-    /// Runs a glyph under a `blend` reading `scalars`, the default's none.
+    /// Runs a glyph under a `blend` reading `scalars`, the default's none,
+    /// and adds what the machine read to `steps`.
     fn run(
         &self,
         glyph: u16,
         outline: &mut Outline,
         machine: &mut Machine,
         scalars: Option<&[Vec<f64>]>,
+        steps: &mut u64,
     ) -> Result<(), Cff2Error> {
         outline.segments.clear();
         let private = self.private_for(glyph)?;
@@ -663,7 +674,9 @@ impl<'a> Cff2<'a> {
                 &mut machine.stack,
                 Some(blend),
             );
-            ctx.run_glyph(charstring)
+            let stop = ctx.run_glyph(charstring);
+            *steps = steps.saturating_add(ctx.spent());
+            stop
         };
         if let Some(stop) = stop {
             outline.segments.clear();
@@ -771,7 +784,7 @@ impl<'a> Cff2<'a> {
         outline: &mut Outline,
         machine: &mut Machine,
     ) -> Result<(), Cff2Error> {
-        self.run(glyph, outline, machine, Some(&blends.per_data))
+        self.run(glyph, outline, machine, Some(&blends.per_data), &mut 0)
     }
 
     /// A Font DICT's Private DICT entries at the instance `blends` were

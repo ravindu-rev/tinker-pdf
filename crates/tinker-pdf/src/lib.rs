@@ -64,6 +64,10 @@ mod font_metrics;
 pub mod fontlist;
 pub mod fonts;
 pub mod form_data;
+// The look-ups in it are extraction's (FT-35.4); until then its tests alone
+// make them.
+#[cfg_attr(not(test), allow(dead_code))]
+mod glyph_match;
 pub mod html;
 mod icc_destination;
 mod images;

@@ -149,37 +149,23 @@ impl GlyphForm {
     /// glyph of a text face has, which a comparison would take too long over.
     #[must_use]
     pub fn of(outline: &Outline, units_per_em: f64) -> Option<GlyphForm> {
-        if !(units_per_em.is_finite() && units_per_em > 0.0) {
-            return None;
-        }
-        let mut edges = flattened(outline, units_per_em)?;
-        let (first, _) = *edges.first()?;
-        let (mut left, mut right) = (first.0, first.0);
-        let (mut bottom, mut top) = (first.1, first.1);
-        for (a, b) in &edges {
-            for &(x, y) in [a, b] {
-                left = left.min(x);
-                right = right.max(x);
-                bottom = bottom.min(y);
-                top = top.max(y);
-            }
-        }
-        let (width, height) = (right - left, top - bottom);
-        if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0) {
-            return None;
-        }
-        for (a, b) in &mut edges {
-            a.0 -= left;
-            b.0 -= left;
-        }
-        // The points it is measured at, which a face far larger than its em
-        // has too many of.
-        let points = edges.iter().try_fold(0usize, |sum, &(a, b)| {
-            let sum = sum + usize::try_from(steps(a, b)?).ok()?;
-            (sum <= 2 * MAX_EDGES).then_some(sum)
-        });
-        points?;
-        let (near, starts) = bands(&edges, bottom, height);
+        GlyphForm::of_counted(outline, units_per_em).0
+    }
+
+    /// [`GlyphForm::of`], and the steps it took: a segment for each the
+    /// outline has, an edge for each it flattens to and for each band one is
+    /// near, and an edge for each a line of the sketch's cells is crossed
+    /// with (`docs/design/resource-exhaustion.md`, "The counters").
+    #[must_use]
+    pub fn of_counted(outline: &Outline, units_per_em: f64) -> (Option<GlyphForm>, u64) {
+        let mut edges = Vec::new();
+        let read = normalised(outline, units_per_em, &mut edges);
+        let mut steps = (outline.segments.len() + edges.len()) as u64;
+        let Some([width, bottom, top]) = read else {
+            return (None, steps);
+        };
+        let (near, starts) = bands(&edges, bottom, top - bottom);
+        steps = steps.saturating_add(near.len() as u64);
         let mut form = GlyphForm {
             sketch: FormSketch {
                 width,
@@ -192,8 +178,8 @@ impl GlyphForm {
             near,
             starts,
         };
-        form.fill_cells();
-        Some(form)
+        steps = steps.saturating_add(form.fill_cells());
+        (Some(form), steps)
     }
 
     /// The form's box and what it surely fills.
@@ -213,12 +199,26 @@ impl GlyphForm {
     /// its overlaps merged are one.
     #[must_use]
     pub fn distance(&self, other: &GlyphForm) -> Option<f64> {
+        self.distance_counted(other).0
+    }
+
+    /// [`GlyphForm::distance`], and the steps it took: an edge for each edge
+    /// a point was measured against, and for each looked at to say which side
+    /// of one is filled. None where the sketches tell the two apart.
+    #[must_use]
+    pub fn distance_counted(&self, other: &GlyphForm) -> (Option<f64>, u64) {
+        let mut steps = 0;
+        let farthest = self.farthest(other, &mut steps);
+        (farthest.map(f64::sqrt), steps)
+    }
+
+    /// The square of [`GlyphForm::distance`].
+    fn farthest(&self, other: &GlyphForm, steps: &mut u64) -> Option<f64> {
         if !self.sketch.may_be(&other.sketch) {
             return None;
         }
-        let there = self.strays(other)?;
-        let back = other.strays(self)?;
-        Some(there.max(back).sqrt())
+        let there = self.strays(other, steps)?;
+        Some(there.max(other.strays(self, steps)?))
     }
 
     /// Whether the two forms are one glyph: [`GlyphForm::distance`] is within
@@ -230,17 +230,17 @@ impl GlyphForm {
 
     /// The square of the farthest any edge of what this form draws lies from
     /// `other`'s outline, or `None` past the tolerance.
-    fn strays(&self, other: &GlyphForm) -> Option<f64> {
+    fn strays(&self, other: &GlyphForm, steps: &mut u64) -> Option<f64> {
         let mut worst = 0.0f64;
         for &(a, b) in &self.edges {
-            let count = steps(a, b)?;
+            let count = points_along(a, b)?;
             for k in 0..count {
                 let at = |k: f64| lerp(a, b, k / f64::from(count));
                 let point = at(f64::from(k));
-                let near = other.squared_distance(point, worst);
+                let near = other.squared_distance(point, worst, steps);
                 if near <= TOLERANCE * TOLERANCE {
                     worst = worst.max(near);
-                } else if self.draws_edge_at(at(f64::from(k) + 0.5), (a, b)) {
+                } else if self.draws_edge_at(at(f64::from(k) + 0.5), (a, b), steps) {
                     return None;
                 }
             }
@@ -251,9 +251,10 @@ impl GlyphForm {
     /// The square of `point`'s distance from the nearest of the outline's
     /// edges, exact where it is within the tolerance and past `enough`: one
     /// no farther than `enough` is answered as soon as it is found.
-    fn squared_distance(&self, point: Point, enough: f64) -> f64 {
+    fn squared_distance(&self, point: Point, enough: f64, steps: &mut u64) -> f64 {
         let mut best = f64::INFINITY;
         for &(a, b) in self.near(point.1) {
+            *steps = steps.saturating_add(1);
             let (dx, dy) = (b.0 - a.0, b.1 - a.1);
             let along = (point.0 - a.0) * dx + (point.1 - a.1) * dy;
             let t = (along / (dx * dx + dy * dy)).clamp(0.0, 1.0);
@@ -271,12 +272,16 @@ impl GlyphForm {
 
     /// Whether `edge` of this outline is an edge of what the form draws at
     /// `point` of it: filled on one side of it and empty on the other.
-    fn draws_edge_at(&self, point: Point, (a, b): Edge) -> bool {
+    fn draws_edge_at(&self, point: Point, (a, b): Edge, steps: &mut u64) -> bool {
         let (dx, dy) = (b.0 - a.0, b.1 - a.1);
         let length = (dx * dx + dy * dy).sqrt();
         let aside = TOLERANCE / 1024.0;
         let (x, y) = (-dy / length * aside, dx / length * aside);
-        let filled = |x: f64, y: f64| self.winding((point.0 + x, point.1 + y)) != 0;
+        let mut filled = |x: f64, y: f64| {
+            let at = (point.0 + x, point.1 + y);
+            *steps = steps.saturating_add(self.near(at.1).len() as u64);
+            self.winding(at) != 0
+        };
         filled(x, y) != filled(-x, -y)
     }
 
@@ -303,19 +308,23 @@ impl GlyphForm {
 
     /// Finds the sketch's cells: one is surely filled where its centre and
     /// the eight points [`MARGIN`] about it are inside by the nonzero rule,
-    /// and surely empty where all nine are outside.
-    fn fill_cells(&mut self) {
+    /// and surely empty where all nine are outside. Says how many edges its
+    /// lines were crossed with.
+    fn fill_cells(&mut self) -> u64 {
         let (width, bottom) = (self.sketch.width, self.sketch.bottom);
         let height = self.sketch.top - bottom;
         let cells = GRID as f64;
         let mut filled = [u16::MAX; GRID];
         let mut empty = [u16::MAX; GRID];
         let mut crossings: Vec<(f64, i32)> = Vec::new();
+        let mut crossed = 0u64;
         for (row, (filled, empty)) in filled.iter_mut().zip(&mut empty).enumerate() {
             let centre = bottom + (row as f64 + 0.5) * height / cells;
             for y in [centre - MARGIN, centre, centre + MARGIN] {
+                let near = self.near(y);
+                crossed = crossed.saturating_add(near.len() as u64);
                 crossings.clear();
-                crossings.extend(self.near(y).iter().filter_map(|&edge| crossing(edge, y)));
+                crossings.extend(near.iter().filter_map(|&edge| crossing(edge, y)));
                 crossings.sort_by(|a, b| a.0.total_cmp(&b.0));
                 for aside in [-MARGIN, 0.0, MARGIN] {
                     let mut winding = 0;
@@ -336,6 +345,7 @@ impl GlyphForm {
         }
         self.sketch.filled = filled;
         self.sketch.empty = empty;
+        crossed
     }
 }
 
@@ -352,36 +362,23 @@ pub enum FormMatch<T> {
     Ambiguous,
 }
 
-/// The thing the nearest of `known` that is one glyph with `form` stands for
+/// The thing the nearest of a glyph's known forms stands for
 /// (`docs/design/glyph-matching.md`, "The distance, and when two forms are
-/// one glyph"): nearest by [`GlyphForm::distance`], the first of equals, and
-/// only where every known form within the tolerance stands for the same
-/// thing; [`FormMatch::Ambiguous`] where two within it stand for different
-/// things, and [`FormMatch::Unmatched`] where none is within it.
-pub fn nearest<'a, T: PartialEq + 'a>(
-    form: &GlyphForm,
-    known: impl IntoIterator<Item = (&'a GlyphForm, T)>,
-) -> FormMatch<T> {
+/// one glyph"), `within` the forms that are one glyph with it, each its
+/// [`GlyphForm::distance`] and what it stands for: the nearest's, the first
+/// of equals, and only where every one of them stands for the same thing;
+/// [`FormMatch::Ambiguous`] where two stand for different things, and
+/// [`FormMatch::Unmatched`] where there is none.
+pub fn nearest<T: PartialEq>(within: impl IntoIterator<Item = (f64, T)>) -> FormMatch<T> {
     let mut best: Option<(f64, T)> = None;
-    let mut ambiguous = false;
-    for (candidate, stands_for) in known {
-        let Some(distance) = form.distance(candidate) else {
-            continue;
-        };
+    for (distance, stands_for) in within {
         match &best {
-            None => best = Some((distance, stands_for)),
-            Some((nearest, held)) => {
-                if *held != stands_for {
-                    ambiguous = true;
-                }
-                if distance < *nearest {
-                    best = Some((distance, stands_for));
-                }
-            }
+            Some((_, held)) if *held != stands_for => return FormMatch::Ambiguous,
+            Some((nearest, _)) if distance >= *nearest => {}
+            _ => best = Some((distance, stands_for)),
         }
     }
     match best {
-        _ if ambiguous => FormMatch::Ambiguous,
         Some((_, stands_for)) => FormMatch::Matched(stands_for),
         None => FormMatch::Unmatched,
     }
@@ -400,10 +397,47 @@ fn crossing(((ax, ay), (bx, by)): Edge, y: f64) -> Option<(f64, i32)> {
     Some((ax + (y - ay) * (bx - ax) / (by - ay), direction))
 }
 
+/// Reads `outline`'s edges into `edges` in the normal form
+/// [`GlyphForm::of`] gives them, and says their width, their lowest `y` and
+/// their highest; `None` where it has no form, `edges` then what was read
+/// before that was known.
+fn normalised(outline: &Outline, units_per_em: f64, edges: &mut Vec<Edge>) -> Option<[f64; 3]> {
+    if !(units_per_em.is_finite() && units_per_em > 0.0) {
+        return None;
+    }
+    flatten(outline, units_per_em, edges)?;
+    let (first, _) = *edges.first()?;
+    let (mut left, mut right) = (first.0, first.0);
+    let (mut bottom, mut top) = (first.1, first.1);
+    for (a, b) in edges.iter() {
+        for &(x, y) in [a, b] {
+            left = left.min(x);
+            right = right.max(x);
+            bottom = bottom.min(y);
+            top = top.max(y);
+        }
+    }
+    let (width, height) = (right - left, top - bottom);
+    if !(width.is_finite() && height.is_finite() && width > 0.0 && height > 0.0) {
+        return None;
+    }
+    for (a, b) in edges.iter_mut() {
+        a.0 -= left;
+        b.0 -= left;
+    }
+    // The points it is measured at, which a face far larger than its em has
+    // too many of.
+    let points = edges.iter().try_fold(0usize, |sum, &(a, b)| {
+        let sum = sum + usize::try_from(points_along(a, b)?).ok()?;
+        (sum <= 2 * MAX_EDGES).then_some(sum)
+    });
+    points.map(|_| [width, bottom, top])
+}
+
 /// How many points an edge from `a` to `b` is measured at, its start the
 /// first and its end the next edge's: enough to stand at most [`STEP`] apart
 /// along each axis. `None` for more than any outline may have.
-fn steps(a: Point, b: Point) -> Option<u32> {
+fn points_along(a: Point, b: Point) -> Option<u32> {
     let reach = (b.0 - a.0).abs().max((b.1 - a.1).abs());
     whole((reach / STEP).ceil(), 2 * MAX_EDGES)
 }
@@ -422,48 +456,54 @@ fn band_of(y: f64, bottom: f64, height: f64) -> usize {
 }
 
 /// The edges near each band of the box `height` high from `bottom`, band
-/// after band, and where each band's start and the last one's end: an edge
-/// is near every band that comes within [`TOLERANCE`] of it.
+/// after band, each band's in the order they are drawn, and where each band's
+/// start and the last one's end: an edge is near every band that comes within
+/// [`TOLERANCE`] of it.
 fn bands(edges: &[Edge], bottom: f64, height: f64) -> (Vec<Edge>, [usize; BANDS + 1]) {
-    let spans: Vec<(usize, usize)> = edges
-        .iter()
-        .map(|&((_, ay), (_, by))| {
-            (
-                band_of(ay.min(by) - TOLERANCE, bottom, height),
-                band_of(ay.max(by) + TOLERANCE, bottom, height),
-            )
-        })
-        .collect();
-    let mut near = Vec::new();
+    let near_to = |&((_, ay), (_, by)): &Edge| {
+        band_of(ay.min(by) - TOLERANCE, bottom, height)
+            ..=band_of(ay.max(by) + TOLERANCE, bottom, height)
+    };
     let mut starts = [0; BANDS + 1];
-    for band in 0..BANDS {
-        near.extend(
-            edges
-                .iter()
-                .zip(&spans)
-                .filter(|(_, &(low, high))| (low..=high).contains(&band))
-                .map(|(&edge, _)| edge),
-        );
-        if let Some(start) = starts.get_mut(band + 1) {
-            *start = near.len();
+    for edge in edges {
+        for band in near_to(edge) {
+            if let Some(count) = starts.get_mut(band + 1) {
+                *count += 1;
+            }
+        }
+    }
+    let mut end = 0;
+    for start in &mut starts {
+        end += *start;
+        *start = end;
+    }
+    let mut near = vec![((0.0, 0.0), (0.0, 0.0)); end];
+    let mut next = starts;
+    for edge in edges {
+        for band in near_to(edge) {
+            if let Some(at) = next.get_mut(band) {
+                if let Some(slot) = near.get_mut(*at) {
+                    *slot = *edge;
+                }
+                *at += 1;
+            }
         }
     }
     (near, starts)
 }
 
-/// `outline`'s contours as straight edges in ems, each contour closed and no
-/// edge a point, or `None` where a coordinate is not finite or there are more
-/// than [`MAX_EDGES`].
-fn flattened(outline: &Outline, units_per_em: f64) -> Option<Vec<Edge>> {
+/// Adds `outline`'s contours to `edges` as straight edges in ems, each
+/// contour closed and no edge a point; `None` where a coordinate is not
+/// finite or there are more than [`MAX_EDGES`].
+fn flatten(outline: &Outline, units_per_em: f64, edges: &mut Vec<Edge>) -> Option<()> {
     let scale = |x: f64, y: f64| (x / units_per_em, y / units_per_em);
-    let mut edges = Vec::new();
     let mut start: Option<Point> = None;
     let mut pen = (0.0, 0.0);
     for segment in &outline.segments {
         match *segment {
             Segment::MoveTo { x, y } => {
                 if let Some(start) = start {
-                    add(&mut edges, pen, start)?;
+                    add(edges, pen, start)?;
                 }
                 pen = scale(x, y);
                 start = Some(pen);
@@ -471,7 +511,7 @@ fn flattened(outline: &Outline, units_per_em: f64) -> Option<Vec<Edge>> {
             Segment::LineTo { x, y } => {
                 let to = scale(x, y);
                 start.get_or_insert(pen);
-                add(&mut edges, pen, to)?;
+                add(edges, pen, to)?;
                 pen = to;
             }
             Segment::QuadTo { cx, cy, x, y } => {
@@ -483,7 +523,7 @@ fn flattened(outline: &Outline, units_per_em: f64) -> Option<Vec<Edge>> {
                 for k in 1..=count {
                     let t = f64::from(k) / f64::from(count);
                     let point = lerp(lerp(from, c, t), lerp(c, to, t), t);
-                    add(&mut edges, pen, point)?;
+                    add(edges, pen, point)?;
                     pen = point;
                 }
             }
@@ -504,22 +544,22 @@ fn flattened(outline: &Outline, units_per_em: f64) -> Option<Vec<Edge>> {
                     let t = f64::from(k) / f64::from(count);
                     let (a, b, c) = (lerp(from, c1, t), lerp(c1, c2, t), lerp(c2, to, t));
                     let point = lerp(lerp(a, b, t), lerp(b, c, t), t);
-                    add(&mut edges, pen, point)?;
+                    add(edges, pen, point)?;
                     pen = point;
                 }
             }
             Segment::Close => {
                 if let Some(start) = start.take() {
-                    add(&mut edges, pen, start)?;
+                    add(edges, pen, start)?;
                     pen = start;
                 }
             }
         }
     }
     if let Some(start) = start {
-        add(&mut edges, pen, start)?;
+        add(edges, pen, start)?;
     }
-    Some(edges)
+    Some(())
 }
 
 /// Adds the edge from `a` to `b` unless it is a point; `None` where an end is
@@ -873,6 +913,15 @@ mod tests {
         }
     }
 
+    /// What `known`, forms and the character each stands for, say `form` is.
+    fn look_up(form: &GlyphForm, known: &[(&GlyphForm, char)]) -> FormMatch<char> {
+        nearest(
+            known
+                .iter()
+                .filter_map(|&(known, ch)| Some((form.distance(known)?, ch))),
+        )
+    }
+
     /// **A near miss is not a match** (FT-35.2): an `l` and an `I` of one
     /// stem, at an ascender's height and a capital's 0.005 em lower, stay two
     /// glyphs, as they do 0.015 em apart; the `l` drawn again 0.003 em taller
@@ -888,19 +937,19 @@ mod tests {
             assert!(!ell.is_one_glyph(&eye), "an l and an I are two");
             let known = [(&ell, 'l'), (&eye, 'I')];
             let twin = form(&stem(25.0, 90.0, 733.0));
-            assert_eq!(nearest(&twin, known), FormMatch::Matched('l'));
+            assert_eq!(look_up(&twin, &known), FormMatch::Matched('l'));
         }
         let eye = form(&stem(80.0, 90.0, 725.0));
         let known = [(&ell, 'l'), (&eye, 'I')];
         let between = form(&stem(0.0, 90.0, 727.0));
         assert!(between.is_one_glyph(&ell) && between.is_one_glyph(&eye));
-        assert_eq!(nearest(&between, known), FormMatch::Ambiguous);
+        assert_eq!(look_up(&between, &known), FormMatch::Ambiguous);
         for far in [stem(0.0, 300.0, 500.0), stem(0.0, 90.0, 720.0)] {
-            assert_eq!(nearest(&form(&far), known), FormMatch::Unmatched);
+            assert_eq!(look_up(&form(&far), &known), FormMatch::Unmatched);
         }
         // Two known forms standing for one thing are no ambiguity.
         assert_eq!(
-            nearest(&between, [(&ell, 'l'), (&eye, 'l')]),
+            look_up(&between, &[(&ell, 'l'), (&eye, 'l')]),
             FormMatch::Matched('l')
         );
     }
@@ -1022,7 +1071,8 @@ mod tests {
                 ),
             ] {
                 let segments = vec![Segment::MoveTo { x: 0.0, y: 0.0 }, curve, Segment::Close];
-                let edges = flattened(&Outline { segments }, 1000.0).expect("within the cap");
+                let mut edges = Vec::new();
+                flatten(&Outline { segments }, 1000.0, &mut edges).expect("within the cap");
                 assert!(edges.len() > 2, "{} pieces", edges.len());
                 for k in 0..=1000 {
                     let t = f64::from(k) / 1000.0;
@@ -1046,6 +1096,36 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// **A form and a comparison say what they took** (FT-35.3), so that a
+    /// search over many can be bounded: a form a step for each segment and
+    /// each edge and for each edge near a band or a line of its cells, a
+    /// comparison a step for each edge a point is measured against and none
+    /// where the sketches tell the two apart; and an outline past the bounds,
+    /// which has no form, what was read of it.
+    #[test]
+    fn the_steps_a_form_and_a_comparison_take_are_counted() {
+        let (form, steps) = GlyphForm::of_counted(&stem(60.0, 90.0, 730.0), 1000.0);
+        let form = form.expect("it draws");
+        // Five segments and four edges; the two sides near every band and
+        // every line of the cells.
+        let least = 5 + 4 + 2 * BANDS + 2 * 3 * GRID;
+        assert!(steps >= least as u64 && steps < 2 * least as u64, "{steps}");
+        let taller = GlyphForm::of(&stem(25.0, 90.0, 733.0), 1000.0).expect("it draws");
+        let (apart, steps) = form.distance_counted(&taller);
+        assert_eq!(apart, form.distance(&taller));
+        // Each way, a point for each hundredth of an em of the two sides.
+        assert!(apart.is_some() && steps > 2 * 2 * 73, "{steps} steps");
+        let far = GlyphForm::of(&stem(0.0, 300.0, 500.0), 1000.0).expect("it draws");
+        assert_eq!(form.distance_counted(&far), (None, 0));
+        let points: Vec<(f64, f64)> = (0..2 * MAX_EDGES)
+            .map(|n| (n as f64 / 8.0, if n % 2 == 0 { 0.0 } else { 5.0 }))
+            .collect();
+        let segments = polygon(&points);
+        let read = (segments.len() + MAX_EDGES) as u64;
+        let past = GlyphForm::of_counted(&Outline { segments }, 1000.0);
+        assert!(matches!(past, (None, steps) if steps == read));
     }
 
     /// **What a comparison costs is bounded** (FT-35.2): an outline of the

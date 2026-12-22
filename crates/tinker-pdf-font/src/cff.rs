@@ -708,7 +708,7 @@ impl<'a> Cff<'a> {
         if ctx.open {
             ctx.emit(Segment::Close);
         }
-        Some(u64::from(CHARSTRING_BUDGET - ctx.budget))
+        Some(ctx.spent())
     }
 
     /// One glyph's outline fitted at `ppem` pixels an em by its hints
@@ -2791,6 +2791,11 @@ impl<'a, 'b> Charstring<'a, 'b> {
     pub(crate) fn hinted(mut self, hints: &'b mut Recording) -> Charstring<'a, 'b> {
         self.hints = Some(hints);
         self
+    }
+
+    /// How many operands and operators the machine has read of its budget.
+    pub(crate) fn spent(&self) -> u64 {
+        u64::from(CHARSTRING_BUDGET.saturating_sub(self.budget))
     }
 
     /// Runs a whole charstring, closing a contour left open, and says where
