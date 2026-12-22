@@ -71,7 +71,7 @@ pub use paths::{EntryHolder, ObjectPath, ObjectPathError, PathStep};
 pub use pictures::PageDrawing;
 pub use sanitise::{DeletedObject, Removal, RemovedEntry, Sanitise, SanitiseReport};
 pub use save::SaveRefusal;
-pub use stamp::{PageForm, StampPlacement};
+pub use stamp::{PageForm, StampPlacement, NEUTRAL as NEUTRAL_OPERATORS};
 pub use to_unicode::{ToUnicodeAdded, ToUnicodeError};
 
 /// A copy of `dict` with one key gone.

@@ -5,9 +5,10 @@
 
 use proptest::prelude::*;
 use tinker_pdf::clean::{self, CleanOptions, CleanReport};
-use tinker_pdf::{Document, DocumentEditor, ObjRef, RenderOptions};
+use tinker_pdf::{Document, DocumentEditor, FormXObject, ObjRef, Object, RenderOptions};
+use tinker_pdf::{StampPlacement, WriteOptions};
 use tinker_pdf_content::filter::Operations;
-use tinker_pdf_cos::{CosDocument, WriteOptions};
+use tinker_pdf_cos::{CosDocument, Dict, Name, StreamData};
 
 mod render_support;
 mod written_support;
@@ -398,12 +399,15 @@ fn q_and_q_balance_by_count() {
         let counts = |editor: &DocumentEditor, operator: &[u8]| -> Vec<usize> {
             each.iter().map(|of| count(editor, of, operator)).collect()
         };
+        let sum = |counts: Vec<usize>| counts.into_iter().sum::<usize>();
         let (saves, restores) = (counts(&editor, b"q"), counts(&editor, b"Q"));
         assert_ne!(saves, restores);
         let report = clean::apply(&mut editor, &options);
-        assert_eq!(counts(&editor, b"q"), saves, "no save is touched");
-        assert_eq!(counts(&editor, b"Q"), saves, "each has its restore");
-        let sum = |counts: Vec<usize>| counts.into_iter().sum::<usize>();
+        assert_eq!(counts(&editor, b"q"), counts(&editor, b"Q"));
+        assert_eq!(
+            sum(counts(&editor, b"q")),
+            sum(saves.clone()) + report.wrapped
+        );
         assert_eq!(
             sum(restores) + report.restores_added,
             sum(saves) + report.restores_dropped
@@ -419,6 +423,170 @@ fn q_and_q_balance_by_count() {
         for (index, (before, after)) in before.iter().zip(renders(&cleaned)).enumerate() {
             same_picture(before.clone(), after, &format!("page {index}, balanced"));
         }
+    }
+}
+
+/// The operators of page `index`, each with its operands, that `of` takes.
+fn named(editor: &DocumentEditor, index: u32, of: impl Fn(&[u8]) -> bool) -> Vec<String> {
+    let page = editor.page_ref(index).expect("a page");
+    let mut content = Vec::new();
+    for part in editor.page_contents(page) {
+        content.extend(editor.stream_bytes(part).expect("it decodes"));
+        content.push(b'\n');
+    }
+    let mut operations = Operations::new(&content);
+    let mut found = Vec::new();
+    while let Some(operation) = operations.next_operation() {
+        if of(operation.operator) {
+            let written = String::from_utf8_lossy(operation.written);
+            found.push(written.split_whitespace().collect::<Vec<_>>().join(" "));
+        }
+    }
+    found
+}
+
+/// **What a page leaves set is kept from what is put after it, a colour nothing
+/// is painted in goes, and marked content stays** (ED-04.4): the pages draw what
+/// they drew, the structure tree reads as it did from the same sequences, and
+/// what is appended to a page starts from the state a page begins in.
+#[test]
+fn leaks_and_redundant_colours_go_and_marked_content_stays() {
+    // Six of these set a colour nothing is painted in; the page ends in a text
+    // object, in two sequences, with half the scale and a clip.
+    let leaky = [
+        "/P <</MCID 0>> BDC 0 g 1 0 0 rg BT /F 20 Tf 5 70 Td (One) Tj ET EMC 1 0 0 rg",
+        "0.5 0 0 0.5 0 0 cm /Artifact BMC 0 0 1 rg 0 0 1 rg 10 10 40 40 re f 0 1 0 rg EMC",
+        "0 0 180 180 re W n /P <</MCID 1>> BDC /DeviceRGB cs 1 0 0 sc 0.5 g BT /F 20 Tf 5 80 Td \
+         (Two) Tj /Span <</MCID 2 /ActualText (III)>> BDC (Three) Tj",
+    ];
+    // A form paints in the colour it is drawn under, and sets three for nothing.
+    let form = "0 0 9 9 re f 0 g 1 g 9 9 9 9 re f 1 g 0 9 9 9 re f 0 g";
+    let tidy = "q 0 1 0 rg /P <</MCID 0>> BDC /Form Do EMC 0 0 1 rg /Form Do Q";
+    let parts = "/Contents [10 0 R 11 0 R 12 0 R] /StructParents 0";
+    let mut objects = pages(&[
+        &format!("/Resources 30 0 R {parts}"),
+        "/Resources 30 0 R /Contents 13 0 R /StructParents 1",
+    ]);
+    objects[0].1 = "<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 40 0 R \
+        /MarkInfo << /Marked true >> >>"
+        .to_string();
+    objects.extend((10..).zip(leaky).map(|(num, part)| (num, stream("", part))));
+    objects.extend([
+        (13, stream("", tidy)),
+        (
+            20,
+            stream("/Subtype /Form /BBox [0 0 99 99] /Resources << >>", form),
+        ),
+        (
+            30,
+            "<< /XObject << /Form 20 0 R >> /Font << /F << /Type /Font /Subtype /Type1 \
+             /BaseFont /Helvetica >> >> >>"
+                .to_string(),
+        ),
+        (
+            40,
+            "<< /Type /StructTreeRoot /K [41 0 R 42 0 R 43 0 R] /ParentTree << /Nums \
+             [0 [41 0 R 42 0 R 42 0 R] 1 [43 0 R]] >> >>"
+                .to_string(),
+        ),
+        (41, "<< /S /P /P 40 0 R /Pg 3 0 R /K 0 >>".to_string()),
+        (42, "<< /S /P /P 40 0 R /Pg 3 0 R /K [2 1] >>".to_string()),
+        (43, "<< /S /P /P 40 0 R /Pg 4 0 R /K 0 >>".to_string()),
+    ]);
+    let input = file(&objects);
+    let document = Document::open(input.clone()).expect("it opens");
+    let structure = |document: &Document| {
+        let page = document.page(0).expect("a page");
+        format!("{:?}", page.structured_text().expect("a structure tree"))
+    };
+    let is_colour = |op: &[u8]| matches!(op, b"g" | b"rg" | b"cs" | b"sc");
+    let marks = |op: &[u8]| matches!(op, b"BMC" | b"BDC" | b"EMC");
+
+    let only = CleanOptions {
+        colours: true,
+        isolate: true,
+        ..CleanOptions::NONE
+    };
+    for options in [only, CleanOptions::default()] {
+        let mut editor = document.editor();
+        let (colours, marked) = (named(&editor, 0, is_colour), named(&editor, 0, marks));
+        assert_eq!((colours.len(), marked.len()), (9, 6));
+        let report = clean::apply(&mut editor, &options);
+        assert_eq!(report.colours_dropped, 6 + 3);
+        assert_eq!((report.sequences_ended, report.wrapped), (2, 1));
+        assert_eq!(
+            named(&editor, 0, is_colour),
+            ["1 0 0 rg", "0 0 1 rg", "0.5 g"]
+        );
+        let ended = [marked, vec!["EMC".to_string(); 2]].concat();
+        assert_eq!(named(&editor, 0, marks), ended);
+        let form = count(&editor, &[at(20)], b"g");
+        assert_eq!((form, named(&editor, 1, is_colour).len()), (1, 2));
+        assert_eq!(report.written.contains(&at(13)), options.normalise);
+        assert_eq!(clean::apply(&mut editor, &options), CleanReport::default());
+
+        let saved = editor.save(&WriteOptions::default());
+        let cleaned = rewritten("a document cleaned of its leaks", &input, saved);
+        let before = renders(&document);
+        for (index, (before, after)) in before.iter().zip(renders(&cleaned)).enumerate() {
+            same_picture(before.clone(), after, &format!("page {index}, cleaned"));
+        }
+        assert_eq!(structure(&cleaned), structure(&document));
+
+        // What is put after it, and what a stamp puts there, which has nothing
+        // to close.
+        let square = b"0 0 30 30 re f";
+        let appended = |document: &Document, is_stamped: bool| {
+            let mut editor = document.editor();
+            let page = editor.page_ref(0).expect("a page");
+            if is_stamped {
+                let form = FormXObject {
+                    bbox: [0.0, 0.0, 99.0, 99.0],
+                    matrix: None,
+                    group: None,
+                    content: square,
+                };
+                let form = editor.add_form(&form, Dict::new()).expect("a form");
+                assert!(editor.stamp(0, form, StampPlacement::Over).is_some());
+            } else {
+                let part = editor.allocate();
+                editor.put_stream(
+                    part,
+                    StreamData {
+                        dict: Dict::new(),
+                        data: square.to_vec(),
+                    },
+                );
+                let mut parts = editor.page_contents(page);
+                parts.push(part);
+                let Some(Object::Dict(mut entries)) = editor.get(page) else {
+                    panic!("a page");
+                };
+                let parts = parts.into_iter().map(Object::Ref).collect();
+                entries.insert(Name::CONTENTS, Object::Array(parts));
+                editor.put(page, Object::Dict(entries));
+            }
+            let parts = editor.page_contents(page).len();
+            let saved = editor.save(&WriteOptions::default());
+            let written = rewritten(
+                "a page something is put after",
+                document.cos().bytes(),
+                saved,
+            );
+            (renders(&written).remove(0), parts)
+        };
+        let (stamped, bracketed) = appended(&document, true);
+        let (over_cleaned, parts) = appended(&cleaned, true);
+        assert_eq!((bracketed, parts), (5, 4));
+        same_picture(stamped.clone(), over_cleaned, "a stamp over a cleaned page");
+        let (after_cleaned, _) = appended(&cleaned, false);
+        same_picture(
+            stamped.clone(),
+            after_cleaned,
+            "content after a cleaned page's",
+        );
+        let (after, _) = appended(&document, false);
+        assert_ne!(after.data, stamped.data, "the page leaked");
     }
 }
 

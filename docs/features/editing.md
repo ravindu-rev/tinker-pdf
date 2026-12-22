@@ -1272,6 +1272,24 @@ default and nothing under `CleanOptions::NONE`:
   stream the content draws gets its `Q`s alone: what else it leaves open it leaves so
   to whatever draws it (`q_and_q_balance_by_count`). Content that ends inside an
   inline image's dictionary ends as it did, since nothing after it would be read.
+- **`colours`** takes out what sets a colour that nothing is painted in (8.6.8): the
+  setting another follows first, or the `Q` that restores the colour, or the content's
+  end, and a setting that is in force already. What a setting means is never looked
+  up: two are the same where the same operators make them, with nothing between that
+  could change what those mean (a `gs`, an `ri`, an operator that is not read), and
+  `sc` never ends the setting before it, since one that does not resolve leaves that
+  in force. The first setting of a page stays, though it be the black a page begins
+  in, which a default colour space can paint otherwise (8.6.5.6); and so does the
+  first of a form, which begins in the colour it is drawn under.
+- **`isolate`** has a page's own content leave nothing to what is put after it. Where
+  an operator outside every `q` leaves something set, by the list a stamp goes by, the
+  whole of the content goes in a `q` and a `Q`; and what it leaves open is closed, the
+  marked-content sequences among it. A stamp over a page cleaned so needs no bracket
+  of its own, and content appended to it starts from the state a page begins in. The
+  sequences there are stay, each with its tag and its properties, so the structure
+  tree reads as it did (`leaks_and_redundant_colours_go_and_marked_content_stays`).
+  It balances the content too. Content that saves as deep as the interpreter follows
+  is not wrapped, since one `q` more would have it let go of the deepest.
 
 **Which streams are cleaned**: the content of every page, and every content stream the
 pages' resources name at any remove, drawn or not — forms, soft masks' groups, tiling
@@ -2714,9 +2732,10 @@ password that opens it.
   cleaned once, an image is not, and both pages of the document draw what they did;
   streams that pages share, alike and otherwise; `q` and `Q` counted over streams that
   leave paths, text objects, images and saves open, past the depth the interpreter
-  keeps too; and over arbitrary content in any number of streams, that it reads as the
-  operators it did and is clean after one cleaning. `determinism.rs` holds every
-  fixture to its render and its text.
+  keeps too; the colours and the sequences of a tagged page that leaks its state, with
+  what a stamp and an appended stream then draw; and over arbitrary content in any
+  number of streams, that it reads as the operators it did and is clean after one
+  cleaning. `determinism.rs` holds every fixture to its render and its text.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

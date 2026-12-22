@@ -45,6 +45,18 @@ pub struct CleanOptions {
     /// what is still saved where the content ends is restored there, a path and
     /// a text object of a page's own left open ended first.
     pub balance: bool,
+    /// Takes out what sets a colour that nothing is painted in (8.6.8): one that
+    /// another follows first, or its `Q`, or the end of the content, and one
+    /// that was in force already.
+    pub colours: bool,
+    /// Has the content of a page leave nothing to what is put after it. Where it
+    /// sets anything outside every `q`, all of it goes in one; and what it leaves
+    /// open is closed, its marked-content sequences among it (14.6.1). Balances
+    /// too, whatever [`CleanOptions::balance`] says.
+    ///
+    /// Content that saves 64 deep, as deep as this engine follows, stays out of
+    /// one `q` more.
+    pub isolate: bool,
 }
 
 impl CleanOptions {
@@ -52,6 +64,8 @@ impl CleanOptions {
     pub const NONE: CleanOptions = CleanOptions {
         normalise: false,
         balance: false,
+        colours: false,
+        isolate: false,
     };
 }
 
@@ -60,6 +74,8 @@ impl Default for CleanOptions {
         CleanOptions {
             normalise: true,
             balance: true,
+            colours: true,
+            isolate: true,
         }
     }
 }
@@ -76,6 +92,14 @@ pub struct CleanReport {
     pub restores_added: usize,
     /// The `Q`s taken out that restored nothing.
     pub restores_dropped: usize,
+    /// The operators taken out that set a colour nothing was painted in, or the
+    /// one in force.
+    pub colours_dropped: usize,
+    /// The marked-content sequences ended where a page's content ended.
+    pub sequences_ended: usize,
+    /// How many pages had their content put in a `q` and a `Q`. Those `Q`s are
+    /// not among [`CleanReport::restores_added`].
+    pub wrapped: usize,
     /// The pages and the streams left as they were, because they would be more
     /// than 64 MiB longer.
     pub left: Vec<ObjRef>,
@@ -148,6 +172,8 @@ impl CleanOptions {
         Cleaning {
             normalise: self.normalise,
             balance: self.balance,
+            colours: self.colours,
+            isolate: self.isolate,
         }
     }
 }
@@ -171,5 +197,8 @@ impl CleanReport {
         let cleaned = by.cleaned();
         self.restores_added += cleaned.restores_added;
         self.restores_dropped += cleaned.restores_dropped;
+        self.colours_dropped += cleaned.colours_dropped;
+        self.sequences_ended += cleaned.sequences_ended;
+        self.wrapped += usize::from(cleaned.is_wrapped);
     }
 }

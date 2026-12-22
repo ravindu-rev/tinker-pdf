@@ -73,7 +73,7 @@ pub struct PageForm {
 ///
 /// `q`, `Q`, `BT`, `ET`, `BMC`, `BDC` and `EMC` are counted rather than
 /// listed: what matters about them is whether each is closed.
-const NEUTRAL: [&[u8]; 28] = [
+pub const NEUTRAL: [&[u8]; 28] = [
     b"m", b"l", b"c", b"v", b"y", b"h", b"re", b"S", b"s", b"f", b"F", b"f*", b"B", b"B*", b"b",
     b"b*", b"n", b"Td", b"Tm", b"T*", b"Tj", b"TJ", b"'", b"MP", b"DP", b"Do", b"sh", b"BI",
 ];

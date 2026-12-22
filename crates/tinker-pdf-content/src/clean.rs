@@ -4,14 +4,19 @@
 //! A [`Cleaner`] is a [`Filter`] that asks nothing of the graphics state, so a
 //! stream is cleaned by reading it ([`crate::filter::read`]).
 
+use tinker_pdf_cos::NEUTRAL_OPERATORS;
+
 use crate::device::Operation;
 use crate::filter::{Edits, Filter};
-use crate::interpret::ended_inline_image;
+use crate::interpret::{ended_inline_image, MAX_SAVED_STATES};
 use crate::state::GraphicsState;
 use crate::tokenizer::Tokenizer;
 
+mod colours;
+use colours::Colours;
+
 /// What a cleaning does. Nothing of it changes what the stream draws.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Cleaning {
     /// Every operator is written on a line of its own, after its operands with
     /// a space between each: a number in its shortest form, a name and a string
@@ -30,6 +35,17 @@ pub struct Cleaning {
     /// restored there, after the `n` and the `ET` that end what is open of a
     /// path and a text object, and the `EI` of an inline image.
     pub balance: bool,
+    /// A colour nothing is painted in is not set (8.6.8): one that another
+    /// follows first, or the stream's end, and one that was in force already.
+    pub colours: bool,
+    /// A page's own content leaves nothing to what is put after it: what it sets
+    /// outside every `q` is put in one with all of it, and what it leaves open is
+    /// closed, a marked-content sequence among it (14.6.1). As with `balance`,
+    /// which this does too.
+    ///
+    /// Not where it saves as deep as the interpreter follows
+    /// ([`MAX_SAVED_STATES`]), which would let go of the deepest.
+    pub isolate: bool,
 }
 
 /// What a cleaning did to a stream.
@@ -39,6 +55,13 @@ pub struct Cleaned {
     pub restores_added: usize,
     /// The `Q`s taken out that restored nothing.
     pub restores_dropped: usize,
+    /// The colour operators taken out.
+    pub colours_dropped: usize,
+    /// The marked-content sequences ended at its end.
+    pub sequences_ended: usize,
+    /// Whether the whole of it was put in a `q` and a `Q`, which are not counted
+    /// among the restores.
+    pub is_wrapped: bool,
 }
 
 /// The filter that cleans a stream as a [`Cleaning`] says.
@@ -48,11 +71,19 @@ pub struct Cleaner {
     /// Whether the page goes on after the stream.
     is_nested: bool,
     cleaned: Cleaned,
-    /// How many `q`s have no `Q` yet.
+    colours: Colours,
+    /// How many `q`s have no `Q` yet, and the most there were.
     saved: usize,
+    deepest: usize,
+    /// How many operators outside every `q` leave something set.
+    left_set: usize,
     /// Whether a path or a text object is open.
     in_path: bool,
     in_text: bool,
+    /// How many marked-content sequences are open that began outside a text
+    /// object, and in the one that is open.
+    marked: usize,
+    marked_in_text: usize,
     /// Whether the stream ends inside an inline image that is given no end, so
     /// that whatever were put after it would be read as its samples.
     is_unended: bool,
@@ -63,25 +94,33 @@ impl Cleaner {
     #[must_use]
     pub fn new(cleaning: Cleaning) -> Cleaner {
         Cleaner {
-            cleaning,
+            cleaning: Cleaning {
+                balance: cleaning.balance || cleaning.isolate,
+                ..cleaning
+            },
             is_nested: false,
             cleaned: Cleaned::default(),
+            colours: Colours::default(),
             saved: 0,
+            deepest: 0,
+            left_set: 0,
             in_path: false,
             in_text: false,
+            marked: 0,
+            marked_in_text: 0,
             is_unended: false,
         }
     }
 
     /// A filter for one stream that content draws. What such a stream leaves
     /// open besides a graphics state it leaves open to what draws it, so it is
-    /// left so.
+    /// left so; and what it leaves set ends with it (8.10.1).
     #[must_use]
     pub fn nested(cleaning: Cleaning) -> Cleaner {
-        Cleaner {
-            is_nested: true,
-            ..Cleaner::new(cleaning)
-        }
+        let mut cleaner = Cleaner::new(cleaning);
+        cleaner.is_nested = true;
+        cleaner.cleaning.isolate = false;
+        cleaner
     }
 
     /// What was done, once the stream was handed over.
@@ -115,19 +154,50 @@ impl Cleaner {
         }
     }
 
-    /// Notes what `operation` opens and closes.
+    /// Notes what `operator` opens and closes, and whether it leaves anything
+    /// set outside every `q`.
     fn follow(&mut self, operator: &[u8]) {
         match operator {
-            b"q" => self.saved += 1,
+            b"q" => {
+                self.saved += 1;
+                self.deepest = self.deepest.max(self.saved);
+            }
             b"Q" => self.saved = self.saved.saturating_sub(1),
             b"BT" => self.in_text = true,
-            b"ET" => self.in_text = false,
-            b"m" | b"l" | b"c" | b"v" | b"y" | b"h" | b"re" => self.in_path = true,
-            b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"n" => {
-                self.in_path = false;
+            b"ET" => {
+                self.in_text = false;
+                self.marked += std::mem::take(&mut self.marked_in_text);
             }
-            _ => {}
+            b"BMC" | b"BDC" if self.in_text => self.marked_in_text += 1,
+            b"BMC" | b"BDC" => self.marked += 1,
+            b"EMC" if self.marked_in_text > 0 => self.marked_in_text -= 1,
+            b"EMC" => self.marked = self.marked.saturating_sub(1),
+            b"BI" | b"" => {}
+            _ => {
+                match operator {
+                    b"m" | b"l" | b"c" | b"v" | b"y" | b"h" | b"re" => self.in_path = true,
+                    b"S" | b"s" | b"f" | b"F" | b"f*" | b"B" | b"B*" | b"b" | b"b*" | b"n" => {
+                        self.in_path = false;
+                    }
+                    _ => {}
+                }
+                if self.saved == 0 && !NEUTRAL_OPERATORS.contains(&operator) {
+                    self.left_set += 1;
+                }
+            }
         }
+    }
+
+    /// Whether the whole stream is put in a `q` and a `Q`.
+    fn wraps(&self) -> bool {
+        self.cleaning.isolate && self.left_set > 0 && self.deepest < MAX_SAVED_STATES
+    }
+
+    /// Whether something is written at the stream's end.
+    fn closes(&self) -> bool {
+        let is_open = self.in_path || self.in_text || self.marked > 0;
+        let saves = self.cleaning.balance && self.saved > 0;
+        saves || self.cleaning.isolate && is_open || self.wraps()
     }
 
     /// Writes the inline image the stream ends inside with the `EI` it lacks.
@@ -144,21 +214,31 @@ impl Cleaner {
         ended.is_some()
     }
 
-    /// Restores at the stream's end what is saved there.
+    /// Closes at the stream's end what is open there, the innermost first.
     fn close(&mut self, edits: &mut Edits) {
-        if self.saved == 0 || self.is_unended {
-            return;
+        let mut write = |operator: &[u8], times: usize| {
+            for _ in 0..times {
+                edits.write(&[], operator);
+            }
+        };
+        if !self.is_nested {
+            let (within, around) = match self.cleaning.isolate {
+                true => (self.marked_in_text, self.marked),
+                false => (0, 0),
+            };
+            write(b"n", usize::from(self.in_path));
+            write(b"EMC", within);
+            write(b"ET", usize::from(self.in_text));
+            write(b"EMC", around);
+            self.cleaned.sequences_ended += within + around;
         }
-        if self.in_path && !self.is_nested {
-            edits.write(&[], b"n");
-        }
-        if self.in_text && !self.is_nested {
-            edits.write(&[], b"ET");
-        }
-        for _ in 0..self.saved {
-            edits.write(&[], b"Q");
-        }
+        write(b"Q", self.saved);
         self.cleaned.restores_added += self.saved;
+        if self.wraps() {
+            write(b"Q", 1);
+            edits.write_first(&[], b"q");
+            self.cleaned.is_wrapped = true;
+        }
     }
 }
 
@@ -169,28 +249,39 @@ impl Filter for Cleaner {
         _: Option<&GraphicsState>,
         edits: &mut Edits,
     ) {
-        let Cleaning { normalise, balance } = self.cleaning;
-        match operation.operator {
-            b"Q" if balance && self.saved == 0 => {
-                self.cleaned.restores_dropped += 1;
-                edits.remove();
-                return;
-            }
-            // The last there is, whose end is written where something follows.
-            b"BI" if !operation.complete => {
-                let is_ended = balance && self.saved > 0 && Cleaner::end_image(operation, edits);
-                self.is_unended = !is_ended;
-                if is_ended {
-                    return;
-                }
-            }
-            _ => {}
+        let Cleaning {
+            normalise,
+            balance,
+            colours,
+            ..
+        } = self.cleaning;
+        let operator = operation.operator;
+        if balance && operator == b"Q" && self.saved == 0 {
+            self.cleaned.restores_dropped += 1;
+            edits.remove();
+            return;
         }
-        if normalise {
+        // The last there is, whose end is written where something follows.
+        let is_unended = operator == b"BI" && !operation.complete;
+        if normalise && !is_unended {
             Cleaner::restate(operation, edits);
         }
-        self.follow(operation.operator);
-        if balance && operation.operator.is_empty() {
+        let is_loose = self.saved == 0;
+        self.follow(operator);
+        if colours {
+            let dropped = self.colours.follow(operation, edits);
+            self.cleaned.colours_dropped += dropped;
+            if is_loose {
+                self.left_set = self.left_set.saturating_sub(dropped);
+            }
+        }
+        if is_unended {
+            self.is_unended = !(self.closes() && Cleaner::end_image(operation, edits));
+            if normalise && self.is_unended {
+                Cleaner::restate(operation, edits);
+            }
+        }
+        if operator.is_empty() && !self.is_unended && self.closes() {
             self.close(edits);
         }
     }
@@ -202,16 +293,22 @@ mod tests {
     use crate::filter::{read, Operations};
     use crate::interpret::{interpret, FontSource, MAX_OPERANDS};
     use crate::record::{Event, EventKind, RecordingDevice};
-    use crate::state::Matrix;
+    use crate::state::{Matrix, RenderingIntent, Rgb};
     use proptest::prelude::*;
 
+    const NOTHING: Cleaning = Cleaning {
+        normalise: false,
+        balance: false,
+        colours: false,
+        isolate: false,
+    };
     const NORMALISE: Cleaning = Cleaning {
         normalise: true,
-        balance: false,
+        ..NOTHING
     };
     const BALANCE: Cleaning = Cleaning {
-        normalise: false,
         balance: true,
+        ..NOTHING
     };
 
     /// `content` as `cleaning` leaves it.
@@ -252,10 +349,29 @@ mod tests {
         fn vertical_metrics(&self, _: &[u8], _: u32) -> (f64, f64, f64) {
             (0.0, 880.0, -1000.0)
         }
+        /// `/A` is a grey that the intent in force has a part in, and no other
+        /// space is one.
+        fn resolve_color(&self, space: &[u8], c: &[f64], intent: RenderingIntent) -> Option<Rgb> {
+            let [grey] = *c else { return None };
+            let part = if intent == RenderingIntent::Saturation {
+                100
+            } else {
+                0
+            };
+            let grey = (grey * 100.0) as u8 + part;
+            (space == b"A").then_some(Rgb {
+                r: grey,
+                g: grey,
+                b: grey,
+            })
+        }
+        fn color_components(&self, space: &[u8]) -> Option<usize> {
+            (space == b"A").then_some(1)
+        }
     }
 
-    /// What a device is told of `content` through its last paint, each call with
-    /// the state it was made in.
+    /// What a device is told of `content` through its last paint, each paint with
+    /// the state it is made in.
     fn drawn(content: &[u8]) -> Vec<Event> {
         let mut device = RecordingDevice::new();
         interpret(content, Matrix::IDENTITY, &mut device, &Letters);
@@ -272,6 +388,11 @@ mod tests {
         };
         let through = events.iter().rposition(paints);
         events.truncate(through.map_or(0, |last| last + 1));
+        for event in &mut events {
+            if let Event::ClipPath { state, .. } = event {
+                *state = None;
+            }
+        }
         events
     }
 
@@ -320,13 +441,13 @@ mod tests {
         assert_eq!(cleaned(&written, NORMALISE), written);
     }
 
-    /// What a cleaning of `content` as a page's own, or as a stream's it draws,
-    /// makes of it and says of itself.
-    fn balanced(content: &[u8], nested: bool) -> (String, Cleaned) {
+    /// `content` as `cleaning` leaves it, a page's own or a stream's that is
+    /// `nested` in one, and what was done to it.
+    fn clean(content: &[u8], cleaning: Cleaning, nested: bool) -> (String, Cleaned) {
         let mut edits = Edits::new();
         let mut cleaner = match nested {
-            true => Cleaner::nested(BALANCE),
-            false => Cleaner::new(BALANCE),
+            true => Cleaner::nested(cleaning),
+            false => Cleaner::new(cleaning),
         };
         read(Operations::new(content), &mut edits, &mut cleaner);
         let written = edits.stream(content).expect("not too large");
@@ -369,15 +490,181 @@ mod tests {
             let cleaned = Cleaned {
                 restores_added,
                 restores_dropped,
+                ..Cleaned::default()
             };
             let content = content.as_bytes();
-            assert_eq!(balanced(content, false), (page.into(), cleaned));
-            assert_eq!(balanced(content, true), (nested.into(), cleaned));
+            assert_eq!(clean(content, BALANCE, false), (page.into(), cleaned));
+            assert_eq!(clean(content, BALANCE, true), (nested.into(), cleaned));
             for (written, nested) in [(page, false), (nested, true)] {
-                let again = balanced(written.as_bytes(), nested);
+                let again = clean(written.as_bytes(), BALANCE, nested);
                 assert_eq!(again, (written.into(), Cleaned::default()));
             }
         }
+    }
+
+    /// A colour that another follows, or the `Q` or the stream's end, before
+    /// anything is painted is not set, and neither is one that is in force: the
+    /// same operators set it, with nothing between that has them mean another.
+    #[test]
+    fn a_colour_nothing_is_painted_in_goes() {
+        let colours = Cleaning {
+            colours: true,
+            ..NOTHING
+        };
+        let deep = |last: &str| format!("0 g f{} 0 g f{last}", " q".repeat(65));
+        let deep = [deep(" 0 g f"), deep(""), "q ".repeat(64) + "0 g f 0 g f"];
+        let cases: [(&str, &str, usize); 25] = [
+            ("0 g 1 0 0 rg f", " 1 0 0 rg f", 1),
+            ("1 0 0 rg f 1 0 0 rg f", "1 0 0 rg f f", 1),
+            ("1 0 0 rg f 0 g 1 0 0 rg f", "1 0 0 rg f f", 2),
+            // Each of the two paints has its own.
+            (
+                "1 0 0 rg 1 0 0 RG B 1 0 0 rg 0 G B",
+                "1 0 0 rg 1 0 0 RG B 0 G B",
+                1,
+            ),
+            // A space and the colour in it are one, and `cs` alone another.
+            (
+                "/A cs .5 sc f /A cs .5 sc f /A cs f",
+                "/A cs .5 sc f f /A cs f",
+                2,
+            ),
+            (
+                "/A cs .5 sc f .5 sc f .6 sc f",
+                "/A cs .5 sc f f .6 sc f",
+                1,
+            ),
+            ("/A cs .5 sc 0 g .5 G S", " 0 g .5 G S", 2),
+            // Whatever the space is, the colour is what it was.
+            (".5 sc f .5 sc f", ".5 sc f f", 1),
+            ("/P scn /P scn f", "/P scn f", 1),
+            // The second may name nothing, and leave the first in force.
+            (".5 sc /P scn f", ".5 sc /P scn f", 0),
+            // What a `q` saves is there again at its `Q`.
+            ("0 g f q 0 g f 1 g Q f", "0 g f q f Q f", 2),
+            ("0 g f q 1 g f Q 0 g f", "0 g f q 1 g f Q f", 1),
+            ("0 g q 1 g f Q f", "0 g q 1 g f Q f", 0),
+            // Nothing is known of a colour after these.
+            ("0 g f /G gs 0 g f", "0 g f /G gs 0 g f", 0),
+            (
+                "0 g f /Perceptual ri 0 g f",
+                "0 g f /Perceptual ri 0 g f",
+                0,
+            ),
+            ("0 g f 0 1 rg 0 g f", "0 g f 0 1 rg 0 g f", 0),
+            ("0 g f 1 0 g 0 g f", "0 g f 1 0 g 0 g f", 0),
+            ("0 g f Q 0 g f", "0 g f Q 0 g f", 0),
+            ("0 g f new 0 g f", "0 g f new 0 g f", 0),
+            // Everything else that paints does so in both, and what is left
+            // sets no colour.
+            (
+                "0 g (a) Tj 0 g BI ID a EI 0 g /X Do 0 g /S sh 0 g 5 w 9 9 m 0 g W n",
+                "0 g (a) Tj BI ID a EI /X Do /S sh 5 w 9 9 m W n",
+                5,
+            ),
+            ("0 g f 5 w 0 g", "0 g f 5 w", 1),
+            ("0 g 0 G", "", 2),
+            // Saved deeper than the interpreter follows, nothing is known.
+            (&deep[0], &deep[0], 0),
+            (&deep[1], &deep[1], 0),
+            (&deep[2], &deep[2][..deep[2].len() - " 0 g f".len()], 1),
+        ];
+        for (content, expected, colours_dropped) in cases {
+            let cleaned = Cleaned {
+                colours_dropped,
+                ..Cleaned::default()
+            };
+            let mut expected = expected.to_string();
+            if colours_dropped == 1 && content.starts_with("q q") {
+                expected += " f";
+            }
+            for nested in [false, true] {
+                let written = clean(content.as_bytes(), colours, nested);
+                assert_eq!(written, (expected.clone(), cleaned));
+                let again = clean(expected.as_bytes(), colours, nested);
+                assert_eq!(again, (expected.clone(), Cleaned::default()));
+            }
+        }
+        // Of a colour set oftener than is held, the last operator is known.
+        let many: String = (0..99).map(|n| format!("{n} sc ")).collect();
+        let content = format!("/A cs {many}f /A cs {many}f 98 sc f");
+        let (written, cleaned) = clean(content.as_bytes(), colours, false);
+        assert_eq!(cleaned.colours_dropped, 1);
+        assert_eq!(written, format!("/A cs {many}f /A cs {many}f f"));
+    }
+
+    /// What a page's own content sets outside every `q` is put in one, and what
+    /// it leaves open is closed; what sets nothing and leaves nothing open stays
+    /// as it is, and so does all of it in a stream that is drawn.
+    #[test]
+    fn what_a_page_leaves_set_or_open_is_put_apart() {
+        let isolate = Cleaning {
+            isolate: true,
+            ..NOTHING
+        };
+        let deep = |depth: usize| format!("1 w{}{}", " q".repeat(depth), " Q".repeat(depth));
+        let (deep, deeper) = (deep(MAX_SAVED_STATES - 1), deep(MAX_SAVED_STATES));
+        let wrapped = format!("q\n{deep}\nQ\n");
+        // What it is, what it comes to, the sequences ended, the restores added
+        // and dropped, and whether it is wrapped.
+        let cases: [(&str, &str, [usize; 3], bool); 18] = [
+            (
+                "0 0 9 9 re f /X Do /S sh",
+                "0 0 9 9 re f /X Do /S sh",
+                [0; 3],
+                false,
+            ),
+            ("q 2 w /G gs Q", "q 2 w /G gs Q", [0; 3], false),
+            ("1 0 0 1 9 9 cm", "q\n1 0 0 1 9 9 cm\nQ\n", [0; 3], true),
+            ("0 0 9 9 re W n", "q\n0 0 9 9 re W n\nQ\n", [0; 3], true),
+            // A text matrix ends with its text object, and a font does not.
+            ("BT 9 9 Td (a) Tj ET", "BT 9 9 Td (a) Tj ET", [0; 3], false),
+            ("BT /F 9 Tf ET", "q\nBT /F 9 Tf ET\nQ\n", [0; 3], true),
+            ("/S BMC f", "/S BMC f\nEMC\n", [1, 0, 0], false),
+            (
+                "/S BMC BT /T<</MCID 1>>BDC (a) Tj",
+                "/S BMC BT /T<</MCID 1>>BDC (a) Tj\nEMC\nET\nEMC\n",
+                [2, 0, 0],
+                false,
+            ),
+            ("BT /S BMC ET", "BT /S BMC ET\nEMC\n", [1, 0, 0], false),
+            ("BT EMC ET EMC", "BT EMC ET EMC", [0; 3], false),
+            ("0 0 9 9 re", "0 0 9 9 re\nn\n", [0; 3], false),
+            ("BT", "BT\nET\n", [0; 3], false),
+            ("Q 1 w q BT", "q\n 1 w q BT\nET\nQ\nQ\n", [0, 1, 1], true),
+            ("1 w BI ID ab", "q\n1 w\nBI ID ab\nEI\nQ\n", [0; 3], true),
+            ("BI ID ab", "BI ID ab", [0; 3], false),
+            // Its samples are not told from its dictionary.
+            ("1 w BI /W 1", "1 w BI /W 1", [0; 3], false),
+            (&deep, &wrapped, [0; 3], true),
+            // One more, and its deepest `q` would save nothing.
+            (&deeper, &deeper, [0; 3], false),
+        ];
+        for (content, expected, counted, is_wrapped) in cases {
+            let [sequences_ended, restores_added, restores_dropped] = counted;
+            let cleaned = Cleaned {
+                sequences_ended,
+                restores_added,
+                restores_dropped,
+                is_wrapped,
+                ..Cleaned::default()
+            };
+            let written = clean(content.as_bytes(), isolate, false);
+            assert_eq!(written, (expected.to_string(), cleaned));
+            let again = clean(expected.as_bytes(), isolate, false);
+            assert_eq!(again, (expected.to_string(), Cleaned::default()));
+            let nested = clean(content.as_bytes(), isolate, true);
+            let balanced = clean(content.as_bytes(), BALANCE, true);
+            assert_eq!(nested, balanced);
+        }
+        // A colour that is set for nothing leaves nothing set.
+        let both = Cleaning {
+            colours: true,
+            ..isolate
+        };
+        let (written, cleaned) = clean(b"q 1 w Q 0 g 9 9 m n 1 g", both, false);
+        assert_eq!(written, "q 1 w Q 9 9 m n");
+        assert_eq!((cleaned.colours_dropped, cleaned.is_wrapped), (2, false));
     }
 
     proptest! {
@@ -402,42 +689,51 @@ mod tests {
             prop_assert_eq!(cleaned(&written, NORMALISE), written);
         }
 
-        /// Whatever a stream draws, it draws once it is balanced, with every
-        /// `q` given its `Q`.
+        /// Whatever a stream draws, it draws once it is cleaned: a device is told
+        /// the same through the last paint, each call in the same state, and
+        /// nothing is left to clean.
         #[test]
         fn any_stream_draws_as_it_did(
             content in proptest::collection::vec(
                 prop_oneof![
-                    3 => Just("q"), 3 => Just("Q"), 1 => Just("0 0 9 9 re"),
-                    1 => Just("f"), 1 => Just("9 0 l S"), 1 => Just("W n"), 1 => Just("W"),
+                    3 => Just("q"), 3 => Just("Q"), 1 => Just("0 0 9 9 re"), 2 => Just("f"),
+                    1 => Just("9 0 l S"), 1 => Just("W n"), 1 => Just("W"),
                     1 => Just("BT /F 9 Tf"), 1 => Just("7 Tr"), 1 => Just("(ab) Tj"),
                     1 => Just("ET"), 1 => Just("2 0 0 2 1 1 cm"), 1 => Just("BI /W 1 ID a EI"),
-                    1 => Just("1 0 0 rg"), 1 => Just("3 w"), 1 => Just("% q\n"),
+                    2 => Just("1 0 0 rg"), 2 => Just("0 g"), 1 => Just("0 G"), 1 => Just("0 rg"),
+                    2 => Just("/A cs"), 2 => Just(".5 sc"), 1 => Just("1 sc"), 1 => Just("1 SC"),
+                    1 => Just("/P scn"), 1 => Just("/B cs"), 1 => Just("/Saturation ri"),
+                    1 => Just("3 w"), 1 => Just("% q\n"),
                 ],
                 0..120,
             ),
             end in prop_oneof![9 => Just(""), 1 => Just("BI /W 1 ID abcd"), 1 => Just("(ab")],
-            normalise in any::<bool>(),
+            [normalise, balance, colours, isolate] in any::<[bool; 4]>(),
             nested in any::<bool>(),
         ) {
             let content = format!("{} {end}", content.join(" "));
-            let cleaning = Cleaning { normalise, ..BALANCE };
-            let clean = |content: &[u8]| {
-                let mut edits = Edits::new();
-                let mut cleaner = match nested {
-                    true => Cleaner::nested(cleaning),
-                    false => Cleaner::new(cleaning),
-                };
-                read(Operations::new(content), &mut edits, &mut cleaner);
-                let written = edits.stream(content).expect("not too large");
-                (written.into_owned(), cleaner.cleaned())
-            };
-            let (written, cleaned) = clean(content.as_bytes());
-            prop_assert_eq!(drawn(&written), drawn(content.as_bytes()));
-            let (q, restores) = saves(content.as_bytes());
-            prop_assert_eq!(saves(&written), (q, q));
-            prop_assert_eq!(restores + cleaned.restores_added, q + cleaned.restores_dropped);
-            prop_assert_eq!(clean(&written), (written, Cleaned::default()));
+            let cleaning = Cleaning { normalise, balance, colours, isolate };
+            let (written, cleaned) = clean(content.as_bytes(), cleaning, nested);
+            let mut told = drawn(written.as_bytes());
+            if cleaned.is_wrapped && !told.is_empty() {
+                prop_assert_eq!(told.remove(0), Event::SaveState);
+            }
+            prop_assert_eq!(told, drawn(content.as_bytes()));
+            let ((q, before), (saved, after)) = (
+                saves(content.as_bytes()),
+                saves(written.as_bytes()),
+            );
+            let wraps = usize::from(cleaned.is_wrapped);
+            prop_assert_eq!(q + wraps, saved);
+            prop_assert_eq!(
+                before + cleaned.restores_added + wraps,
+                after + cleaned.restores_dropped
+            );
+            prop_assert!(saved == after || !(balance || isolate));
+            prop_assert_eq!(
+                clean(written.as_bytes(), cleaning, nested),
+                (written, Cleaned::default())
+            );
         }
     }
 }
