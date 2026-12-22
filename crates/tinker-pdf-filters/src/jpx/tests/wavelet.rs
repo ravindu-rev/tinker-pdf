@@ -1013,3 +1013,157 @@ fn a_synthesis_on_four_workers_shares_its_rows() {
     shares(&exact, w, h, "5/3");
     shares(&fixed, w, h, "9/7");
 }
+
+// --- E.1.2.2, a reversible code-block short of its passes ------------------
+
+/// **A reversible coefficient whose lowest bits were not sent is (E-8)'s.**
+///
+/// > If `Nb(u, v) < Mb`, then the reconstructed transform coefficient is
+/// > `floor((qb + r 2^(Mb - Nb)) Δb)`
+///
+/// and its negative for a negative one, with `Δb` one and the decoder's `r` of
+/// a half. `Nb` is a coefficient's own: a code-block that stops after a
+/// significance propagation pass knows the coefficients that pass coded a plane
+/// further down than the rest.
+///
+/// One code-block of an image of no decomposition levels, so a sample is its
+/// coefficient and G.1's 128, coded whole and signalled with each number of
+/// passes there is. With all of them it is (E-7), the coefficient itself.
+#[test]
+fn a_reversible_code_block_short_of_passes_is_e_8s_reconstruction() {
+    use super::writer::Spec;
+    use crate::jpx::jpx_decode;
+    use crate::jpx::tier1::encoder::encode_code_block_observed;
+    use crate::jpx::tier1::{pass_at, CodingStyle, Pass};
+    use crate::jpx::tier2::encoder::{PacketWriter, Share};
+    use crate::jpx::tier2::Orientation;
+    use crate::Limits;
+
+    let spec = Spec {
+        xsiz: 8,
+        ysiz: 8,
+        xtsiz: 8,
+        ytsiz: 8,
+        levels: 0,
+        ..Spec::default()
+    };
+    // (E-2): two guard bits and the writer's exponent of eight.
+    let mb = 2 + 8 - 1;
+    let mut seed = 0x455F_385F_5445_5354;
+    let values: Vec<i32> = (0..64)
+        .map(|k| {
+            // Every magnitude from nothing to 127, most of them small.
+            let magnitude = noise(&mut seed, 128) as i32 >> (k % 5);
+            magnitude.clamp(-127, 127)
+        })
+        .collect();
+    let largest = values.iter().map(|v| v.unsigned_abs()).max().expect("some");
+    let planes = 32 - largest.leading_zeros();
+    assert!(planes >= 6, "enough planes to leave some off");
+
+    // The lowest plane each coefficient is known to after each pass: the
+    // pass's own for those it took, and for a significance or refinement pass
+    // the one above for those it left.
+    let mut known: Vec<Vec<u32>> = Vec::new();
+    let (bytes, passes) = encode_code_block_observed(
+        &values,
+        8,
+        8,
+        planes,
+        Orientation::Ll,
+        CodingStyle::default(),
+        |i, block| {
+            let (pass, plane) = pass_at(i, planes);
+            known.push(
+                (0..64)
+                    .map(|k| {
+                        let (significant, _, visited, _) = block.flags_at(k % 8, k / 8);
+                        let took = match pass {
+                            Pass::Significance => visited,
+                            Pass::Refinement => visited || significant,
+                            Pass::Cleanup => true,
+                        };
+                        if took {
+                            plane
+                        } else {
+                            plane + 1
+                        }
+                    })
+                    .collect(),
+            );
+        },
+    );
+    for sent in 1..=passes {
+        let mut data = Vec::new();
+        PacketWriter::new(&[(1, 1)], &[mb - planes]).write(
+            0,
+            &[Share {
+                passes: sent,
+                bytes: &bytes,
+            }],
+            &mut data,
+        );
+        let mut warnings = Vec::new();
+        let image = jpx_decode(
+            &spec.codestream(&[(0, &data)]),
+            &Limits::new(1 << 20),
+            &mut warnings,
+        )
+        .expect("it decodes");
+        let want: Vec<u8> = values
+            .iter()
+            .zip(&known[sent as usize - 1])
+            .map(|(value, &lowest)| {
+                let magnitude = value.unsigned_abs() >> lowest << lowest;
+                let half = if lowest > 0 { 1 << (lowest - 1) } else { 0 };
+                let rebuilt = if magnitude == 0 { 0 } else { magnitude + half };
+                (128 + rebuilt as i32 * value.signum()).clamp(0, 255) as u8
+            })
+            .collect();
+        assert_eq!(image.samples, want, "{sent} passes of {passes}");
+    }
+}
+
+/// A coefficient (E-8) puts past what an `i32` holds, which only a hostile QCD
+/// asks for, saturates and is clamped to the sample's range, at either sign:
+/// one plane sent of a sub-band of thirty-seven.
+#[test]
+fn a_reversible_coefficient_past_an_i32_is_clamped_to_the_range() {
+    use super::writer::{segment, tile_part, Spec};
+    use crate::jpx::codestream::marker;
+    use crate::jpx::jpx_decode;
+    use crate::jpx::tier1::encoder::encode_code_block;
+    use crate::jpx::tier1::CodingStyle;
+    use crate::jpx::tier2::encoder::{PacketWriter, Share};
+    use crate::jpx::tier2::Orientation;
+    use crate::Limits;
+
+    let spec = Spec {
+        xsiz: 2,
+        ysiz: 1,
+        xtsiz: 2,
+        ytsiz: 1,
+        levels: 0,
+        ..Spec::default()
+    };
+    // Seven guard bits and an exponent of thirty-one: (E-2)'s Mb is 37.
+    let mut stream = marker::SOC.to_be_bytes().to_vec();
+    stream.extend_from_slice(&spec.siz());
+    stream.extend_from_slice(&spec.cod());
+    stream.extend_from_slice(&segment(marker::QCD, &[7 << 5, 31 << 3]));
+    let (bytes, passes) =
+        encode_code_block(&[1, -1], 2, 1, 1, Orientation::Ll, CodingStyle::default());
+    let mut data = Vec::new();
+    PacketWriter::new(&[(1, 1)], &[0]).write(
+        0,
+        &[Share {
+            passes,
+            bytes: &bytes,
+        }],
+        &mut data,
+    );
+    stream.extend_from_slice(&tile_part(0, 0, 1, &[], &data));
+    stream.extend_from_slice(&marker::EOC.to_be_bytes());
+    let image = jpx_decode(&stream, &Limits::new(1 << 20), &mut Vec::new()).expect("it decodes");
+    assert_eq!(image.samples, [255, 0]);
+}

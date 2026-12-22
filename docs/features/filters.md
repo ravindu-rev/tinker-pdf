@@ -367,7 +367,11 @@ that becomes significant sets its bits in the words around it; magnitudes
 and the plane each coefficient is known to stay one a coefficient. The
 encoder keeps the transcribed state, a flag a coefficient, and the packed one
 is held to it at every coefficient after every pass and at every
-neighbourhood a word can hold ([design](../design/jpx-speed.md)). Both
+neighbourhood a word can hold ([design](../design/jpx-speed.md)). A
+code-block whose passes stop short of the band's lowest plane, as a stream of
+fewer layers than were coded has, is reconstructed at the middle of what each
+coefficient is known to, on both paths: (E-6) for the 9/7 and (E-8) for the
+5/3, whose coefficients are exact only where every plane arrived (E-7). Both
 inverse wavelets lift the plane where it lies, along each row and then a
 whole row at a time down the columns, with the symmetric extension taken at
 a line's ends by index: the 5/3 in its `i32` samples, wrapping, and the 9/7
@@ -459,8 +463,8 @@ multiple of `2^(PPx + NL − r)`, at every resolution. A last tile-part whose
 *What a skipped POC costs is pinned.* T.800 J.10's own
 two published packets, swapped and described by a two-volume POC, decode to
 J.10.5's nine published samples; the identical bytes with the POC removed
-decode **cleanly, with no warning**, to `128, 130, 132, 139, 128, 124, 143,
-97, 153` instead of `101, 103, 104, 105, 96, 97, 96, 102, 109`
+decode **cleanly, with no warning**, to `128, 128, 129, 148, 129, 121, 159,
+66, 179` instead of `101, 103, 104, 105, 96, 97, 96, 102, 109`
 ([`jpx_poc.rs`](../../crates/tinker-pdf-filters/tests/jpx_poc.rs)). That is
 the "a wrong JPEG 2000 decode looks like a photograph" claim above, on the
 standard's own bytes.

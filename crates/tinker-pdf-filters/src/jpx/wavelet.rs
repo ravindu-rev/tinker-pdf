@@ -1120,25 +1120,21 @@ pub(crate) fn maxshift(magnitude: u32, half: u8, align: i32, roi: Roi, mb: i32) 
 
 /// E.1: turn a code-block's coded magnitudes into coefficients.
 ///
-/// For the **reversible** path this is almost nothing, and the *almost* is
-/// the interesting part. `SPqcd` carries an exponent and no step size, and
-/// the coefficient **is** the signed magnitude tier-1 decoded — no
-/// realignment.
+/// Tier-1 hands over magnitudes whose lowest **decoded** plane is bit 0. A
+/// sub-band has `Mb = G + exponent - 1` planes (E-2), the packet header takes
+/// `zero_planes` off the top, and tier-1 decoded `planes` below those, so
+/// `t = Mb - zero_planes - planes` are left at the bottom: none of a complete
+/// codestream's, and some of one whose passes stop short, by design where a
+/// layer was left out or because a rate was asked for. The magnitude goes up
+/// by them, never down.
 ///
-/// The obvious code is wrong here, and it is wrong in a way that looks right.
-/// E.1 gives a subband `Mb = G + exp - 1` magnitude bits and a code-block
-/// codes `Mb - zero_planes` of them, which reads as though the decoded
-/// magnitudes were left-aligned and wanted shifting down by the difference.
-/// They are not: tier-1 accumulates with `|= 1 << plane` where `plane` counts
-/// down to zero, so the most significant bit it decodes already sits where
-/// `Mb - zero_planes` puts it.
-///
-/// Applying that shift anyway halves every coefficient in a typical stream,
-/// and an inverse wavelet turns a uniformly halved subband into a picture of
-/// exactly the right shape at half the contrast — which is to say, into
-/// something that looks like a decode rather than like a defect. Nothing in
-/// this repository would have caught it. `opj_decompress` did, on the first
-/// comparison.
+/// For the **reversible** path that is E.1.2.2. With every bit decoded the
+/// coefficient is the magnitude itself (E-7). Where a coefficient's bits stop
+/// at plane `p` of the band it is `(E-8)`: the magnitude in its place and half
+/// of `2^p` more, away from zero, which is the decoder's `r` of a half. Taking
+/// the magnitude as it stands instead is right for every complete codestream
+/// and leaves a truncated one `2^t` too small, which an inverse wavelet turns
+/// into the right picture at nearly no contrast.
 ///
 /// For the **irreversible** path there are three factors and E.1.1.2 supplies
 /// the third:
@@ -1181,24 +1177,20 @@ fn dequantise<A: Arith>(
     let bound = i32::from(ctx.precision) + 2;
     match quant.style {
         QuantStyle::None => {
-            let Some(roi) = ctx.roi else {
-                return Ok(block
-                    .coefficients
-                    .iter()
-                    .map(|&v| A::dyadic(i64::from(v), 0))
-                    .collect());
+            // (E-2) needs the band's exponent, which RGN's Maxshift cannot do
+            // without either. A QCD that stops short of the band and has no
+            // RGN to answer to says nothing of how many planes there were, and
+            // what it codes is taken as whole.
+            let exponent = match (step_for(quant, ctx.band), ctx.roi) {
+                (Ok((exponent, _)), _) => Some(exponent),
+                (Err(refusal), Some(_)) => return Err(refusal),
+                (Err(_), None) => None,
             };
-            // **The reversible path needs E-1's alignment only when an RGN
-            // is present**, and that is why it is computed here rather than
-            // above. Without one, a conformant stream codes at most `Mb`
-            // planes, so the lowest coded plane is `2^0` and the paragraph
-            // above holds: the magnitude *is* the coefficient. Maxshift codes
-            // `Mb + s` of them (H-3), so the lowest plane is `2^-s` and a
-            // decoder that kept assuming `2^0` would read every background
-            // coefficient `2^s` too large.
-            let (exponent, _) = step_for(quant, ctx.band)?;
-            let mb = i32::from(quant.guard_bits) + i32::from(exponent) - 1;
-            let align = mb - i32::from(block.zero_planes) - i32::from(block.planes);
+            let coded = i32::from(block.zero_planes) + i32::from(block.planes);
+            let mb = exponent.map_or(coded, |exponent| {
+                i32::from(quant.guard_bits) + i32::from(exponent) - 1
+            });
+            let align = mb - coded;
             Ok(block
                 .coefficients
                 .iter()
@@ -1208,18 +1200,36 @@ fn dequantise<A: Arith>(
                         return A::default();
                     }
                     let half = block.half_planes.get(i).copied().unwrap_or(0);
-                    let r = maxshift(v.unsigned_abs(), half, align, roi, mb);
-                    if r.magnitude == 0 {
+                    let (magnitude, half, e) = match ctx.roi {
+                        // A conformant stream with no RGN codes at most `Mb`
+                        // planes; one that codes more has nowhere below the
+                        // radix point to put them.
+                        None => (i64::from(v.unsigned_abs()), half, align.max(0)),
+                        // Maxshift codes `Mb + s` (H-3), so its lowest plane is
+                        // `2^-s`, and a decoder that took it for `2^0` would
+                        // read every background coefficient `2^s` too large.
+                        Some(roi) => {
+                            let r = maxshift(v.unsigned_abs(), half, align, roi, mb);
+                            (r.magnitude, r.half, r.exponent)
+                        }
+                    };
+                    if magnitude == 0 {
                         // H-1 shifted every bit this coefficient had past
                         // MSB₁. Zero, and no reconstruction offset under it.
                         return A::default();
                     }
-                    let (m, e) = clamp_dyadic(
-                        r.magnitude * i64::from(v.signum()),
-                        r.exponent,
-                        bound,
-                        clamped,
-                    );
+                    // (E-8) while the lowest decoded bit is above the band's
+                    // plane 0, and (E-7) once it is there.
+                    let (m, e) = if e.saturating_add(i32::from(half)) > 0 {
+                        (2 * magnitude + (1i64 << half.min(62)), e - 1)
+                    } else {
+                        (magnitude, e)
+                    };
+                    let m = m * i64::from(v.signum());
+                    let (m, e) = match ctx.roi {
+                        None => (m, e),
+                        Some(_) => clamp_dyadic(m, e, bound, clamped),
+                    };
                     A::dyadic(m, e)
                 })
                 .collect())
@@ -2215,7 +2225,7 @@ pub(crate) fn level_shift_in(plane: &mut Plane, precision: u8, signed: bool, reg
     for y in within.y0..within.y1 {
         for x in within.x0..within.x1 {
             let at = ((y - plane.y0) as usize) * (plane.width as usize) + (x - plane.x0) as usize;
-            plane.samples[at] = (plane.samples[at] + shift).clamp(lo, hi);
+            plane.samples[at] = plane.samples[at].saturating_add(shift).clamp(lo, hi);
         }
     }
 }
@@ -2235,8 +2245,11 @@ pub(crate) fn level_shift(plane: &mut Plane, precision: u8, signed: bool) {
     } else {
         (0, (1i32 << i32::from(precision)) - 1)
     };
+    // Saturating, because a reversible coefficient is held to an `i32` and to
+    // nothing narrower, and what a hostile stream puts there is out of range at
+    // the end it is out of range at.
     for sample in &mut plane.samples {
-        *sample = (*sample + shift).clamp(lo, hi);
+        *sample = sample.saturating_add(shift).clamp(lo, hi);
     }
 }
 

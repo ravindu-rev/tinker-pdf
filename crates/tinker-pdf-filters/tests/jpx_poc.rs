@@ -682,15 +682,20 @@ fn a_volume_wider_than_the_tile_describes_no_extra_packets() {
 ///
 /// ```text
 /// J.10.5's samples   101  103  104  105   96   97   96  102  109
-/// with the POC gone  128  130  132  139  128  124  143   97  153
+/// with the POC gone  128  128  129  148  129  121  159   66  179
 /// ```
+///
+/// Each packet is read for the other's sub-band. The vertical high-pass one
+/// has ten magnitude planes by (E-2), and the block it is handed says three of
+/// them are zero and codes six, so its coefficients stop a plane short and are
+/// (E-8)'s: a plane up, and half of one more.
 ///
 /// This tree has said for a year that a skipped POC "changes the packet order
 /// mid-stream and mis-parses every packet after it", and that the result is
 /// "a soft, plausible image" rather than an error. Those were arguments from
 /// the shape of tier-2. This is the thing itself, on the standard's own
 /// bytes: a nine-sample greyscale ramp that no check in this decoder objects
-/// to, off by up to 44 levels out of 255, with the same warnings a correct
+/// to, off by up to 70 levels out of 255, with the same warnings a correct
 /// decode leaves — none.
 ///
 /// It is also what makes the six fixtures above mean something. They read the
@@ -706,7 +711,7 @@ fn skipping_the_poc_decodes_a_different_picture_and_says_nothing() {
     .expect("the mis-ordered stream decodes, which is the whole problem");
     assert_eq!(
         image.samples,
-        &[128, 130, 132, 139, 128, 124, 143, 97, 153],
+        &[128, 128, 129, 148, 129, 121, 159, 66, 179],
         "the picture a decoder that ignored A.6.6 would draw"
     );
     assert_ne!(image.samples, &J10_SAMPLES, "T.800 J.10.5");
