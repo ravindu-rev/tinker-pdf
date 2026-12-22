@@ -972,15 +972,9 @@ impl Device for Analyser<'_> {
         }
         if mode.strokes() && painting {
             self.read_paint(Ink::Stroke, state);
-            // 9.3.6 strokes a glyph as a path, with the line width in user
-            // space and the pen's other parameters at their defaults, as the
-            // renderer strokes one.
-            let style = StrokeStyle {
-                width: state.line_width,
-                ..StrokeStyle::default()
-            };
+            // 9.3.6 strokes a glyph as a path, with the pen in force.
             let path = outline_path(&outline, &glyph.transform);
-            self.mark_stroke(&path, own, style, state);
+            self.mark_stroke(&path, own, stroke_style(state), state);
         }
         if mode.clips() {
             if let Some(rect) = own {

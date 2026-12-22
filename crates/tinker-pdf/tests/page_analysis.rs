@@ -239,6 +239,21 @@ fn each_answer_is_the_fixtures_known_one() {
     let (points, pixels) = marks(&glyph, &at_72).expect("a glyph is a mark");
     near(points, (52.5, 10.5, 104.5, 80.5), "glyph");
     assert_eq!(pixels, PixelRegion::new(52, 19, 53, 71), "glyph");
+    // A stroked one takes the pen in force, as its outline does as a path.
+    for pen in ["8 w", "8 w 1 j", "8 w 1 M", "8 w 2 J [30 20] 5 d"] {
+        let text = format!("{pen} BT 1 Tr /F1 100 Tf 50 10 Td (!) Tj ET");
+        let path = format!("{pen} 52 10 m 74 80 l 82 80 l 104 10 l 92 10 l 78 48 l 64 10 l h S");
+        let [text, path] = [&text, &path].map(|content| Page {
+            resources: "/Font << /F1 5 0 R >>",
+            content,
+            extra: face(5),
+            ..Page::default()
+        });
+        let (points, pixels) = marks(&text, &at_72).expect("a stroked glyph is a mark");
+        let (path_points, path_pixels) = marks(&path, &at_72).expect("and so is the path");
+        near(points, path_points, pen);
+        assert_eq!(pixels, path_pixels, "{pen}");
+    }
     // Mode 3 paints nothing and mode 7 only clips (9.3.6).
     for mode in [3, 7] {
         let content = format!("BT {mode} Tr /F1 100 Tf 50.5 10.5 Td (!) Tj ET");

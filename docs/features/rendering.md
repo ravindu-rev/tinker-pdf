@@ -1587,7 +1587,10 @@ names a scope).
 
 **Text render modes** (9.3.6). All eight: fill, stroke and clip are decided
 independently, so mode 1 strokes rather than fills and modes 4–7 accumulate
-glyph outlines into a clip applied at `ET`. A text object that selects a
+glyph outlines into a clip applied at `ET`. A stroked glyph takes the pen in
+force, its caps, joins, miter limit and dashes included, as a stroked path does
+(`a_stroked_glyph_is_drawn_with_the_pen_in_force`), and `to_svg` and
+`Page::analysis` take the same one. A text object that selects a
 clipping mode and produces no glyphs clips everything away — spec-correct,
 and reported, because it usually means the glyphs could not be resolved.
 

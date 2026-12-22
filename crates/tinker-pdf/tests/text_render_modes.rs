@@ -185,6 +185,32 @@ fn mode_four_fills_and_clips() {
     );
 }
 
+/// 9.3.6 strokes a glyph as it does a path, so its caps, joins, miter limit and
+/// dashes are the ones in force. The face's box of 700 units at 40 points is
+/// the square of 28 that `re` draws from the same corner the same way round.
+#[test]
+fn a_stroked_glyph_is_drawn_with_the_pen_in_force() {
+    let solid = render("0 0 1 RG 4 w BT /F0 40 Tf 5 10 Td 1 Tr (A) Tj ET");
+    let pens = [
+        "1 j",
+        "2 j",
+        "1 M",
+        "[9 5] 3 d",
+        "1 J [9 5] 3 d",
+        "2 J 2 j [9 5] 3 d",
+    ];
+    for pen in pens {
+        let state = format!("0 0 1 RG 1 0 0 rg 4 w {pen}");
+        let stroked = render(&format!("{state} BT /F0 40 Tf 5 10 Td 1 Tr (A) Tj ET"));
+        let path = render(&format!("{state} 5 10 28 28 re S"));
+        assert!(stroked.data == path.data, "stroked under `{pen}`");
+        assert!(stroked.data != solid.data, "`{pen}` is seen");
+        let both = render(&format!("{state} BT /F0 40 Tf 5 10 Td 2 Tr (A) Tj ET"));
+        let path = render(&format!("{state} 5 10 28 28 re B"));
+        assert!(both.data == path.data, "filled and stroked under `{pen}`");
+    }
+}
+
 /// The clip takes effect at `ET`, not per glyph. Applying it glyph by glyph
 /// would leave the second clipped to the first, and the result empty.
 #[test]

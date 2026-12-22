@@ -751,21 +751,19 @@ fn own_operators(
 /// side than it could be; `None` where nothing of its own bounds it.
 fn reach(object: &objects::Object, ctm: &Matrix) -> Option<Area> {
     let state = &object.state.graphics;
+    // 8.4.3.5: a join reaches at most the miter limit's share of the width, and a
+    // square cap's corner the root of two's.
+    let pen = |strokes: bool| match strokes {
+        true => state.line_width * stretch(&state.ctm) * state.miter_limit.max(1.5) / 2.0,
+        false => 0.0,
+    };
     let (x0, y0, x1, y1) = match &object.kind {
-        ObjectKind::Path(path) => {
-            let grow = match path.stroke {
-                // 8.4.3.5: a join reaches at most the miter limit's share of the
-                // width, and a square cap's corner the root of two's.
-                true => state.line_width * stretch(&state.ctm) * state.miter_limit.max(1.5) / 2.0,
-                false => 0.0,
-            };
-            grown(vector::points_box(&path.segments)?, grow)
-        }
+        ObjectKind::Path(path) => grown(vector::points_box(&path.segments)?, pen(path.stroke)),
         // A glyph may be drawn past its em box; none goes an em past it.
         ObjectKind::Text(run) => {
             let of = |glyph: &objects::RunGlyph| {
                 let quad = glyph.em_box(state.text.size, run.vertical);
-                let em = stretch(&glyph.transform) + state.line_width * stretch(&state.ctm);
+                let em = stretch(&glyph.transform) + pen(state.text.render_mode.strokes());
                 quad.is_finite().then(|| grown(quad.bounds(), em))
             };
             let boxes: Option<Vec<Area>> = run.glyphs.iter().map(of).collect();

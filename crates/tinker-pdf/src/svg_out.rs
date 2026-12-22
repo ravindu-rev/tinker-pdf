@@ -834,7 +834,7 @@ impl<'a> Writer<'a> {
     }
 
     /// A stroked outline.
-    fn stroke(&mut self, path: &[PathSegment], state: &GraphicsState, text: bool) {
+    fn stroke(&mut self, path: &[PathSegment], state: &GraphicsState) {
         if self.spent {
             return;
         }
@@ -863,9 +863,8 @@ impl<'a> Writer<'a> {
             );
             return;
         }
-        let user_dashes: &[f64] = if text { &[] } else { &state.dashes };
-        let dashed = user_dashes.iter().all(|d| d.is_finite() && *d >= 0.0)
-            && user_dashes.iter().any(|d| *d > 0.0);
+        let dashed = state.dashes.iter().all(|d| d.is_finite() && *d >= 0.0)
+            && state.dashes.iter().any(|d| *d > 0.0);
         // What is written: the path data, the width, the factor the dash
         // array is scaled by, the `transform` the path is under, and whether
         // the dashes are already cut.
@@ -894,7 +893,7 @@ impl<'a> Writer<'a> {
                     path,
                     &back,
                     &to_page,
-                    user_dashes,
+                    &state.dashes,
                     state.dash_phase,
                     k,
                     self.room_left(),
@@ -927,29 +926,24 @@ impl<'a> Writer<'a> {
         if let Some(under) = &under {
             let _ = write!(element, " transform=\"{}\"", pen_matrix_attr(under));
         }
-        // Text is stroked with the renderer's defaults, not the state's
-        // (9.3.6 strokes a glyph as a path, and the renderer strokes it with
-        // butt caps and miter joins whatever `J` and `j` say).
-        if !text {
-            match state.line_cap {
-                LineCap::Butt => {}
-                LineCap::Round => element.push_str(" stroke-linecap=\"round\""),
-                LineCap::Square => element.push_str(" stroke-linecap=\"square\""),
-            }
-            match state.line_join {
-                LineJoin::Miter => {}
-                LineJoin::Round => element.push_str(" stroke-linejoin=\"round\""),
-                LineJoin::Bevel => element.push_str(" stroke-linejoin=\"bevel\""),
-            }
+        match state.line_cap {
+            LineCap::Butt => {}
+            LineCap::Round => element.push_str(" stroke-linecap=\"round\""),
+            LineCap::Square => element.push_str(" stroke-linecap=\"square\""),
         }
-        let miter = if text { 10.0 } else { state.miter_limit };
+        match state.line_join {
+            LineJoin::Miter => {}
+            LineJoin::Round => element.push_str(" stroke-linejoin=\"round\""),
+            LineJoin::Bevel => element.push_str(" stroke-linejoin=\"bevel\""),
+        }
+        let miter = state.miter_limit;
         if miter.is_finite() && miter >= 1.0 {
             let _ = write!(element, " stroke-miterlimit=\"{}\"", num(miter));
         }
         let dashes: Vec<f64> = if cut {
             Vec::new()
         } else {
-            user_dashes.iter().map(|d| d * factor).collect()
+            state.dashes.iter().map(|d| d * factor).collect()
         };
         if dashes.iter().all(|d| d.is_finite() && *d >= 0.0) && dashes.iter().any(|d| *d > 0.0) {
             let list: Vec<String> = dashes.iter().map(|d| num(*d)).collect();
@@ -1345,7 +1339,7 @@ impl Device for Writer<'_> {
             self.fill(&path, false, state);
         }
         if mode.strokes() {
-            self.stroke(&path, state, true);
+            self.stroke(&path, state);
         }
         if mode.clips() {
             self.text_clip.extend(path);
@@ -1378,7 +1372,7 @@ impl Device for Writer<'_> {
 
     fn stroke_path(&mut self, path: &[PathSegment], state: &GraphicsState) {
         if self.hidden == 0 {
-            self.stroke(path, state, false);
+            self.stroke(path, state);
         }
     }
 

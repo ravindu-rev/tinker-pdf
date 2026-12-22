@@ -8962,13 +8962,11 @@ impl Renderer<'_> {
         // are routed, because a mode 2 glyph fills *and* strokes and a
         // half-routed one would paint a black body under a patterned edge —
         // which reads as a rendering bug rather than as a missing capability.
-        // 9.3.6 strokes a glyph as a path, so its pen is 8.4.3.2's: the line
-        // width in user space — the CTM's, not the text matrix's. Modes 2 and
-        // 6 fill and stroke it as one object (11.7.4.4).
-        let style = || StrokeStyle {
-            width: state.line_width,
-            ..StrokeStyle::default()
-        };
+        // 9.3.6 strokes a glyph as a path, so its pen is a path's: the width,
+        // caps, joins, miter limit and dashes in force, in user space — the
+        // CTM's, not the text matrix's. Modes 2 and 6 fill and stroke it as
+        // one object (11.7.4.4).
+        let style = || stroke_style(state);
         let floor = self.thinnest(true);
         match (mode.fills(), mode.strokes()) {
             (true, true) => {

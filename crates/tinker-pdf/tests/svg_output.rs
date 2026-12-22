@@ -247,6 +247,35 @@ fn fills_and_strokes_read_back_as_the_page_states_them() {
     assert_eq!(stroke.dash_offset, 1.0);
 }
 
+/// A stroked glyph is written with the pen in force, as a stroked path is
+/// (9.3.6).
+#[test]
+fn a_stroked_glyph_is_written_with_the_pen_in_force() {
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_embedded_font(b"F0", b"Curvy", &curvy_font()));
+    builder.add_page(200.0, 100.0, |page| {
+        page.raw(b"3 w 1 J 2 j 5 M [4 2] 1 d BT /F0 40 Tf 1 Tr 10 20 Td (!) Tj ET 10 20 9 9 re S")
+    });
+    let svg = svg_of(built("a stroked glyph", builder));
+    assert!(svg.warnings.is_empty(), "{:?}", svg.warnings);
+    let (scene, _) = read_back(&svg);
+    let pens: Vec<_> = paths(&scene)
+        .into_iter()
+        .map(|node| match node {
+            Node::Path { stroke, .. } => stroke.as_ref().expect("a stroke"),
+            _ => unreachable!(),
+        })
+        .collect();
+    let [glyph, path] = pens[..] else {
+        panic!("the glyph and the path: {pens:?}")
+    };
+    assert_eq!(glyph.cap, tinker_pdf_svg::LineCap::Round);
+    assert_eq!(glyph.join, tinker_pdf_svg::LineJoin::Bevel);
+    assert_eq!(glyph.miter_limit, 5.0);
+    assert_eq!(glyph.dashes, vec![4.0, 2.0]);
+    assert_eq!(glyph, path);
+}
+
 /// The `transform` of each stroked `<path>` in `svg`, as six numbers, in
 /// order — `None` for one written without.
 fn stroke_transforms(svg: &Svg) -> Vec<Option<[f64; 6]>> {
