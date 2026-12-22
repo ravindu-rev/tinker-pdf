@@ -1284,16 +1284,14 @@ pub(crate) fn decode_code_block_observed(
     // part way through a plane and the plane it stopped inside was still
     // decoded.
     //
-    // `passes.div_ceil(3)` is the plausible-looking wrong answer and it was
-    // here until milestone 6. It agrees for `passes = 1, 4, 7, ...` — a
-    // code-block that ends on a cleanup pass, which is every code-block the
-    // in-tree encoder writes, because it encodes `3 * planes - 2` passes
-    // by construction. For every other count it is one plane short, and
-    // `pass_at` then subtracts past zero: a panic in a debug build and, in a
-    // release one, a shift masked to `plane & 31` writing a coefficient bit
-    // in the wrong place. A picture, in other words. It took a lossy
-    // three-component stream from `opj_compress` to produce a code-block that
-    // stops on a significance or refinement pass.
+    // `passes.div_ceil(3)` is the plausible-looking wrong answer. It agrees
+    // for `passes = 1, 4, 7, ...` — a code-block that ends on a cleanup pass,
+    // which is every code-block coded whole, in `3 * planes - 2` passes. For
+    // every other count, which a layer or a rate that stops part way through a
+    // plane leaves, it is one plane short, and `pass_at` then subtracts past
+    // zero: a panic in a debug build and, in a release one, a shift masked to
+    // `plane & 31` writing a coefficient bit in the wrong place. A picture, in
+    // other words.
     let planes = (passes - 1).div_ceil(3) + 1;
 
     // D.2: the contexts are reset at the start of every code-block. `reset`
@@ -1756,7 +1754,7 @@ pub(crate) mod encoder {
         Block, CodingStyle, Orientation, Pass, CONTEXTS, RUN_LENGTH, SEGMENTATION_SYMBOL, UNIFORM,
         ZERO_CODING,
     };
-    use crate::mq::encoder::MqEncoder;
+    use crate::mq::encoder::{CodingEnd, MqEncoder};
 
     /// Where the passes' decisions go: the MQ coder, or, for the tests that
     /// hold them to Tables J.22 and J.23, a record of them.
@@ -1767,6 +1765,14 @@ pub(crate) mod encoder {
         /// Every context back in Table D.7's state: where a code-block
         /// starts, and where Table A.19's bit 1 returns to after each pass.
         fn restart(&mut self);
+
+        /// A coefficient of `magnitude` is known down to `plane` by the
+        /// decisions made, and was known to the plane above, or to be nothing
+        /// that far down where it is the `first` of its bits.
+        fn narrowed(&mut self, _magnitude: u32, _plane: u32, _first: bool) {}
+
+        /// A coding pass has made its last decision.
+        fn pass_ended(&mut self) {}
     }
 
     impl Decisions for MqEncoder {
@@ -1800,12 +1806,14 @@ pub(crate) mod encoder {
             ((self.magnitude[self.block.at(x, y)] >> plane) & 1) as u8
         }
 
-        /// D.3.2: the sign of `(x, y)`, which has just become significant,
-        /// and its significance.
-        fn sign(&mut self, x: usize, y: usize) {
-            let negative = self.negative[self.block.at(x, y)];
+        /// D.3.2: the sign of `(x, y)`, which has just become significant in
+        /// `plane`, and its significance.
+        fn sign(&mut self, x: usize, y: usize, plane: u32) {
+            let at = self.block.at(x, y);
+            let negative = self.negative[at];
             let (context, xorbit) = self.block.sign_coding(x, y);
             self.to.decide(context, u8::from(negative) ^ xorbit);
+            self.to.narrowed(self.magnitude[at], plane, true);
             self.block.set_significant(x, y, negative);
         }
 
@@ -1815,7 +1823,7 @@ pub(crate) mod encoder {
             let bit = self.bit(x, y, plane);
             self.to.decide(self.block.zero_coding(x, y), bit);
             if bit == 1 {
-                self.sign(x, y);
+                self.sign(x, y, plane);
             }
         }
 
@@ -1847,6 +1855,7 @@ pub(crate) mod encoder {
                     }
                     self.to
                         .decide(self.block.refinement(x, y), self.bit(x, y, plane));
+                    self.to.narrowed(self.magnitude[at], plane, false);
                     self.block.set_refined(x, y);
                 }
             }
@@ -1869,7 +1878,7 @@ pub(crate) mod encoder {
                     let skipped = y - top;
                     self.to.decide(UNIFORM, (skipped >> 1) as u8);
                     self.to.decide(UNIFORM, (skipped & 1) as u8);
-                    self.sign(x, y);
+                    self.sign(x, y, plane);
                     from = y + 1;
                 }
                 for y in from..top + rows {
@@ -1935,6 +1944,7 @@ pub(crate) mod encoder {
             if style.reset_contexts {
                 coder.to.restart();
             }
+            coder.to.pass_ended();
             after_pass(i, &mut coder.block);
         }
         passes
@@ -1952,6 +1962,114 @@ pub(crate) mod encoder {
         style: CodingStyle,
     ) -> (Vec<u8>, u32) {
         encode_code_block_observed(values, w, h, planes, orientation, style, |_, _| {})
+    }
+
+    /// One coding pass, as a rate allocation reads it.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub(crate) struct PassEnd {
+        /// The bytes of the finished codeword that every pass up to this one's
+        /// end decodes from: the fewest there are, and for the last pass all of
+        /// them.
+        pub(crate) length: usize,
+        /// The squared error the pass takes away, in quarters of a squared
+        /// step. It can be less than nothing: a bit more of a coefficient that
+        /// was already near the middle it stood at can move it off.
+        pub(crate) gain: i128,
+    }
+
+    /// The MQ coder, keeping what each pass ended at.
+    struct Measured {
+        mq: MqEncoder,
+        reversible: bool,
+        gain: i128,
+        ends: Vec<(CodingEnd, i128)>,
+    }
+
+    impl Decisions for Measured {
+        fn decide(&mut self, context: usize, decision: u8) {
+            self.mq.encode_at(context, decision);
+        }
+
+        fn restart(&mut self) {
+            self.mq.restart();
+        }
+
+        fn narrowed(&mut self, magnitude: u32, plane: u32, first: bool) {
+            let after = rebuilt(magnitude, plane, self.reversible);
+            let before = if first {
+                0
+            } else {
+                rebuilt(magnitude, plane + 1, self.reversible)
+            };
+            // The coefficient, in half steps: an irreversible one is taken to
+            // lie in the middle of its own interval.
+            let value = 2 * i64::from(magnitude) + i64::from(!self.reversible);
+            // (value - before)^2 - (value - after)^2.
+            self.gain += i128::from(after - before) * i128::from(2 * value - before - after);
+        }
+
+        fn pass_ended(&mut self) {
+            self.ends
+                .push((self.mq.coding_end(), core::mem::take(&mut self.gain)));
+        }
+    }
+
+    /// Where a decoder puts a coefficient of `magnitude` it knows down to
+    /// `plane`, in half steps: nowhere while it has no bit of it, the middle of
+    /// what it can be once it has (E.1.1.2, E.1.2.2), and the coefficient
+    /// itself when every bit of a reversible one has come (E-7).
+    fn rebuilt(magnitude: u32, plane: u32, reversible: bool) -> i64 {
+        let known = i64::from(magnitude) >> plane << plane;
+        if known == 0 {
+            0
+        } else if plane == 0 && reversible {
+            2 * known
+        } else {
+            2 * known + (1 << plane)
+        }
+    }
+
+    /// [`encode_code_block`] in no code-block style, and what each of its
+    /// passes is worth: the reductions of the error between the decoder's
+    /// reconstruction and the coefficient, which is `reversible`'s or an index
+    /// in steps.
+    pub(crate) fn encode_measured(
+        values: &[i32],
+        w: usize,
+        h: usize,
+        planes: u32,
+        orientation: Orientation,
+        reversible: bool,
+    ) -> (Vec<u8>, Vec<PassEnd>) {
+        let mut measured = Measured {
+            mq: MqEncoder::new(CONTEXTS),
+            reversible,
+            gain: 0,
+            ends: Vec::new(),
+        };
+        run_passes(
+            values,
+            w,
+            h,
+            planes,
+            orientation,
+            CodingStyle::default(),
+            &mut measured,
+            |_, _| {},
+        );
+        let Measured { mq, ends, .. } = measured;
+        let bytes = mq.terminate();
+        let mut ends: Vec<PassEnd> = ends
+            .into_iter()
+            .map(|(end, gain)| PassEnd {
+                length: end.length(&bytes),
+                gain,
+            })
+            .collect();
+        if let Some(last) = ends.last_mut() {
+            last.length = bytes.len();
+        }
+        (bytes, ends)
     }
 
     /// [`encode_code_block`], handing `after_pass` the transcribed state

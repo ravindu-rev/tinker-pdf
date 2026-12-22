@@ -820,6 +820,17 @@ are. `precincts` divides each resolution into precincts, one packet each, in
 the decoder's own B.5 to B.7 geometry. The design lists what is never written,
 with the reasons.
 
+**Quality layers have byte budgets.** `layers` names, for each layer but the
+last, the most the codestream may come to when it is cut after that layer,
+headers and all. Each code-block's coding passes are points of bytes against
+error — the fewest bytes the pass decodes from, worked out from the coder's
+own interval, and the squared error its bits take away, counted from the
+coefficients — and a layer takes the points of their convex hulls down to one
+slope over every tile, weighed by what each sub-band's and each component's
+error is worth to the image. The last layer holds what is left, so the whole
+codestream decodes as one layer does, and all of it is integer arithmetic, so
+a layer is the same bytes on every target.
+
 **J.10 is what adjudicates it.** T.800's worked example publishes nine samples
 and the hundred bytes its encoder made of them, and `jpx_encode` makes the
 same hundred bytes, so the marker order, the guard bits, the packet headers,
@@ -1415,8 +1426,12 @@ wants the reason to survive it.
   subsampled encodes do both, tiles one sample wide at either parity among
   them; precincts from one coefficient to the default decode exactly, their
   geometry held to partitions worked by hand in
-  `src/jpx/tests/encode_tier2.rs`, since the two halves share it; and every
-  refusal fires by its own name with its own figures.
+  `src/jpx/tests/encode_tier2.rs`, since the two halves share it; each of one
+  to eight layers is within its budget and most of the way to it, measured by
+  the one length the cut codestream decodes at, and the whole decodes as one
+  layer does; and every refusal fires by its own name with its own figures.
+  `src/jpx/tests/encode_tier1.rs` recomputes each code-block's hull from the
+  codestream and holds every layer's cut to a point of it and to one slope.
 - `crates/tinker-pdf-filters/tests/jpx_reference.rs` — the JPX decoder
   against committed reference decodes: codestreams made with `opj_compress`
   from this repository's own images, lossy references decoded once by

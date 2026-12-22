@@ -38,7 +38,8 @@ use super::codestream::{
     marker, Cod, Codestream, CodingStyle, Component, Progression, Quant, QuantStyle, Siz,
 };
 use super::colour::forward_mct;
-use super::tier1;
+use super::rate::{self, Candidate};
+use super::tier1::{self, encoder};
 use super::tier2::encoder::{PacketWriter, Share};
 use super::tier2::{self, TileComponent};
 use super::wavelet::{
@@ -162,6 +163,18 @@ pub struct JpxOptions {
     /// A precinct is what one packet holds of a resolution, so small ones let a
     /// reader of a window read the packets it needs, at a header a precinct.
     pub precincts: Vec<(u8, u8)>,
+    /// The quality layers before the last, each as its byte budget (T.800 B.8):
+    /// the most the codestream may come to when it is cut after that layer —
+    /// the headers, the packets of the layers up to it, and EOC. Empty is one
+    /// layer.
+    ///
+    /// Each layer takes the coding passes that improve the image most for their
+    /// bytes, over every tile at once, until its budget is met. The last layer
+    /// takes all that is left, passes that improve nothing among them, and has
+    /// no budget, so the whole codestream decodes as one of a single layer does.
+    /// Budgets may not fall from one layer to the next, and each has to hold the
+    /// headers and a byte a packet.
+    pub layers: Vec<u64>,
     pub grid: JpxGrid,
     /// Each component's horizontal and vertical separation on the reference
     /// grid, `XRsiz` and `YRsiz`, 1 to 255; empty is 1 and 1 for all of them.
@@ -176,8 +189,8 @@ pub struct JpxOptions {
 
 impl Default for JpxOptions {
     /// Reversible, no component transform, five levels, 64 by 64 code-blocks,
-    /// the largest square Table A.18 allows, no precincts named, and one tile at
-    /// the origin with every component at full size.
+    /// the largest square Table A.18 allows, no precincts named, one layer, and
+    /// one tile at the origin with every component at full size.
     fn default() -> JpxOptions {
         JpxOptions {
             coding: JpxCoding::Reversible,
@@ -185,6 +198,7 @@ impl Default for JpxOptions {
             levels: 5,
             code_block: (6, 6),
             precincts: Vec::new(),
+            layers: Vec::new(),
             grid: JpxGrid::default(),
             subsampling: Vec::new(),
         }
@@ -257,8 +271,19 @@ pub enum JpxEncodeError {
     /// A derived step whose exponent (E-5) would take below zero in the
     /// highest resolution: it needs at least one less than the levels.
     DerivedExponent { exponent: u8, levels: u8 },
-    /// The partition is into more than 4 194 304 precincts and code-blocks,
-    /// more than this crate would lay out to read it back.
+    /// More layers than `SGcod`'s 65 535.
+    TooManyLayers(usize),
+    /// A layer whose budget is less than the layer's before it.
+    LayerBelowLast { layer: usize },
+    /// A layer whose budget does not hold the headers and one empty packet for
+    /// each precinct of each layer up to it, which are `need` bytes.
+    LayerBudget {
+        layer: usize,
+        budget: u64,
+        need: u64,
+    },
+    /// The partition is into more than 4 194 304 precincts, code-blocks and
+    /// packets, more than this crate would lay out to read it back.
     TooManyCodeBlocks,
     /// A tile coded to more bytes than `Psot`'s 32 bits count (A.4.2).
     TileTooLong { tile: u32, bytes: u64 },
@@ -344,10 +369,22 @@ impl core::fmt::Display for JpxEncodeError {
             Self::DerivedExponent { exponent, levels } => {
                 write!(f, "a derived exponent of {exponent} over {levels} levels")
             }
+            Self::TooManyLayers(layers) => write!(f, "{layers} layers, of 65535"),
+            Self::LayerBelowLast { layer } => {
+                write!(f, "layer {layer}'s budget is below the layer's before it")
+            }
+            Self::LayerBudget {
+                layer,
+                budget,
+                need,
+            } => write!(
+                f,
+                "a budget of {budget} bytes for layer {layer}, whose headers are {need}"
+            ),
             Self::TooManyCodeBlocks => {
                 write!(
                     f,
-                    "more than {MAX_JPX_CODE_BLOCKS} precincts and code-blocks"
+                    "more than {MAX_JPX_CODE_BLOCKS} precincts, code-blocks and packets"
                 )
             }
             Self::TileTooLong { tile, bytes } => {
@@ -374,13 +411,13 @@ impl std::error::Error for JpxEncodeError {}
 pub fn jpx_encode(source: &JpxSource<'_>, options: &JpxOptions) -> Result<Vec<u8>, JpxEncodeError> {
     let mut plan = Plan::new(source, options)?;
     let count = tile_count(&plan.stream.siz);
-    let partition = (0..count).try_fold(0u64, |total, t| {
-        Some(total + tier2::partition_size(&plan.stream, t))
-            .filter(|&total| total <= MAX_JPX_CODE_BLOCKS)
-    });
-    if partition.is_none() {
-        return Err(JpxEncodeError::TooManyCodeBlocks);
-    }
+    let precincts = partition(&plan.stream, count)?;
+    // The headers' size is known before a coefficient is: what the guard bits
+    // change in them is three bits.
+    let headers = main_header(&plan.stream).len() as u64
+        + u64::from(count) * TILE_PART_HEADER
+        + marker::EOC.to_be_bytes().len() as u64;
+    let budgets = budgets(&options.layers, headers, precincts)?;
     let raster = Raster::new(source)?;
 
     let tiles = (0..count)
@@ -391,12 +428,55 @@ pub fn jpx_encode(source: &JpxSource<'_>, options: &JpxOptions) -> Result<Vec<u8
     plan.stream.qcd.guard_bits = guard_bits(&plan.steps, &tiles);
 
     let mut out = main_header(&plan.stream);
-    for (t, tile) in (0u32..).zip(&tiles) {
-        let data = packets(&plan, tile);
-        tile_part(t, &data, &mut out)?;
+    let packets = packets(&plan, &tiles, &budgets, headers);
+    for ((t, tile), packets) in (0u32..).zip(&tiles).zip(&packets) {
+        tile_part(t, &sequence(&plan.stream, tile, packets), &mut out)?;
     }
     out.extend_from_slice(&marker::EOC.to_be_bytes());
     Ok(out)
+}
+
+/// How many precincts the whole codestream has, once they, their code-blocks
+/// and their packets are all inside [`MAX_JPX_CODE_BLOCKS`].
+fn partition(stream: &Codestream<'_>, tiles: u32) -> Result<u64, JpxEncodeError> {
+    let layers = u64::from(stream.cod.layers);
+    let (mut precincts, mut total) = (0u64, 0u64);
+    for t in 0..tiles {
+        let (own, blocks) = tier2::partition_size(stream, t);
+        precincts += own;
+        total += own + blocks + own * layers;
+        if total > MAX_JPX_CODE_BLOCKS {
+            return Err(JpxEncodeError::TooManyCodeBlocks);
+        }
+    }
+    Ok(precincts)
+}
+
+/// The most the codestream may come to when it is cut after each layer that
+/// has a budget, once every layer leaves the ones after it a byte a packet.
+///
+/// `headers` is what it comes to with no packet in it.
+fn budgets(asked: &[u64], headers: u64, precincts: u64) -> Result<Vec<u64>, JpxEncodeError> {
+    let mut before = 0;
+    for (layer, &budget) in asked.iter().enumerate() {
+        if budget < before {
+            return Err(JpxEncodeError::LayerBelowLast { layer });
+        }
+        before = budget;
+        let need = headers + (layer as u64 + 1) * precincts;
+        if budget < need {
+            return Err(JpxEncodeError::LayerBudget {
+                layer,
+                budget,
+                need,
+            });
+        }
+    }
+    let mut budgets = asked.to_vec();
+    for layer in (1..budgets.len()).rev() {
+        budgets[layer - 1] = budgets[layer - 1].min(budgets[layer] - precincts);
+    }
+    Ok(budgets)
 }
 
 /// How many tiles A.5.1's grid has.
@@ -473,6 +553,12 @@ impl Plan {
                 return Err(JpxEncodeError::TransformSeparations);
             }
         }
+        let Some(layers) = u16::try_from(options.layers.len())
+            .ok()
+            .and_then(|budgeted| budgeted.checked_add(1))
+        else {
+            return Err(JpxEncodeError::TooManyLayers(options.layers.len() + 1));
+        };
         let (qcd, steps) = quantisation(options, precision)?;
 
         let components = usize::from(components);
@@ -481,7 +567,7 @@ impl Plan {
             siz,
             cod: Cod {
                 progression: Progression::Lrcp,
-                layers: 1,
+                layers,
                 mct,
                 sop: false,
                 eph: false,
@@ -780,17 +866,24 @@ struct CodedBlock {
     planes: u32,
     passes: u32,
     bytes: Vec<u8>,
+    /// Where it may stop at the end of a layer, in the order its slope falls.
+    /// None where there is one layer, which stops nowhere.
+    candidates: Vec<Candidate>,
 }
 
-/// One precinct: each sub-band's code-blocks across and down, and all of
-/// them, band after band and each band in raster order.
+/// One precinct: where its packets come from, each sub-band's code-blocks
+/// across and down, and all of them, band after band and each band in raster
+/// order.
 struct CodedPrecinct {
+    component: u16,
+    resolution: u8,
+    index: u32,
     grids: Vec<(u32, u32)>,
     blocks: Vec<CodedBlock>,
 }
 
-/// A tile's precincts, by component and resolution.
-type CodedTile = Vec<Vec<Vec<CodedPrecinct>>>;
+/// A tile's precincts, by component, resolution and index.
+type CodedTile = Vec<CodedPrecinct>;
 
 fn code_tile(plan: &Plan, raster: &Raster<'_>, t: u32) -> Result<CodedTile, JpxEncodeError> {
     if plan.stream.cod.style.reversible {
@@ -827,88 +920,152 @@ fn code_tile_in<A: Analysis>(
     Ok(tile
         .components
         .iter()
+        .enumerate()
         .zip(planes)
-        .map(|(layout, plane)| {
-            code_component(plan, layout, &analyse(plane, stream.cod.style.levels))
+        .flat_map(|((c, layout), plane)| {
+            code_component(plan, c, layout, &analyse(plane, stream.cod.style.levels))
         })
         .collect())
 }
 
-/// Every code-block of one tile-component coded, by resolution and precinct.
+/// Every code-block of component `c` coded, by resolution and precinct.
 fn code_component<A: Analysis>(
     plan: &Plan,
+    c: usize,
     layout: &TileComponent,
     bands: &[Band<A>],
-) -> Vec<Vec<CodedPrecinct>> {
-    // One precision for every component, which is the source's.
-    let precision = plan.stream.siz.components[0].precision;
+) -> Vec<CodedPrecinct> {
+    let mut out = Vec::new();
     let mut first = 0;
-    layout
-        .resolutions
-        .iter()
-        .map(|resolution| {
-            let from = first;
-            first += resolution.bands.len();
-            (0..resolution.pw as usize * resolution.ph as usize)
-                .map(|p| {
-                    let mut precinct = CodedPrecinct {
-                        grids: Vec::with_capacity(resolution.bands.len()),
-                        blocks: Vec::new(),
-                    };
-                    for ((index, band), layout) in
-                        (from..).zip(&bands[from..]).zip(&resolution.bands)
-                    {
-                        debug_assert_eq!(
-                            (band.orientation, band.level),
-                            (layout.orientation, layout.level)
-                        );
-                        let own = &layout.precincts[p];
-                        let coded_as = A::indexer(precision, plan.steps[index]);
-                        precinct.grids.push((own.w, own.h));
-                        precinct.blocks.extend(
-                            own.blocks
-                                .iter()
-                                .map(|block| code_block(index, band, block, &coded_as)),
-                        );
-                    }
-                    precinct
-                })
-                .collect()
-        })
-        .collect()
+    for (r, resolution) in layout.resolutions.iter().enumerate() {
+        let coders: Vec<BandCoder<'_, A, _>> = (first..)
+            .zip(&bands[first..])
+            .zip(&resolution.bands)
+            .map(|((index, band), layout)| {
+                debug_assert_eq!(
+                    (band.orientation, band.level),
+                    (layout.orientation, layout.level)
+                );
+                BandCoder::new(plan, c, index, band)
+            })
+            .collect();
+        first += resolution.bands.len();
+        for p in 0..resolution.pw * resolution.ph {
+            let own = || {
+                resolution
+                    .bands
+                    .iter()
+                    .map(|band| &band.precincts[p as usize])
+            };
+            out.push(CodedPrecinct {
+                component: c as u16,
+                resolution: r as u8,
+                index: p,
+                grids: own().map(|precinct| (precinct.w, precinct.h)).collect(),
+                blocks: coders
+                    .iter()
+                    .zip(own())
+                    .flat_map(|(coder, precinct)| precinct.blocks.iter().map(|b| coder.code(b)))
+                    .collect(),
+            });
+        }
+    }
+    out
 }
 
-/// The coefficients of `block` out of sub-band `band`, the `index`th of its
-/// tile-component, as the integers `coded_as` makes of them, through tier-1.
-fn code_block<A: Analysis>(
+/// One sub-band of a tile-component, ready for its code-blocks to be coded.
+struct BandCoder<'a, A, F> {
     index: usize,
-    band: &Band<A>,
-    block: &tier2::CodeBlock,
-    coded_as: &impl Fn(A) -> i32,
-) -> CodedBlock {
-    let (w, h) = (block.width() as usize, block.height() as usize);
-    let plane = &band.plane;
-    let left = (block.x0 - plane.x0) as usize;
-    let mut values = Vec::with_capacity(w * h);
-    for y in block.y0..block.y1 {
-        let start = (y - plane.y0) as usize * plane.width as usize + left;
-        values.extend(plane.samples[start..start + w].iter().map(|&v| coded_as(v)));
+    band: &'a Band<A>,
+    /// The integer a coefficient is coded as.
+    coded_as: F,
+    reversible: bool,
+    /// What a quarter of a squared step of error in one of its coefficients is
+    /// worth to the image, or `None` where nothing asks.
+    weight: Option<i64>,
+}
+
+impl<'a, A: Analysis> BandCoder<'a, A, ()> {
+    /// Sub-band `index` of component `c`.
+    #[allow(
+        clippy::new_ret_no_self,
+        reason = "the closure's type is `A`'s to name"
+    )]
+    fn new(
+        plan: &Plan,
+        c: usize,
+        index: usize,
+        band: &'a Band<A>,
+    ) -> BandCoder<'a, A, impl Fn(A) -> i32> {
+        let Component {
+            precision, dx, dy, ..
+        } = plan.stream.siz.components[c];
+        let reversible = plan.stream.cod.style.reversible;
+        let step = plan.steps[index];
+        let weight = (plan.stream.cod.layers > 1).then(|| {
+            let transform = if plan.stream.cod.mct {
+                rate::component_weight(reversible, c)
+            } else {
+                0
+            };
+            let step = if reversible {
+                0
+            } else {
+                rate::step_weight(precision, step)
+            };
+            step + rate::band_weight(reversible, band.orientation, band.level)
+                + transform
+                // Each of its samples stands for this many of the image's.
+                + rate::log2(u128::from(dx) * u128::from(dy))
+        });
+        BandCoder {
+            index,
+            band,
+            coded_as: A::indexer(precision, step),
+            reversible,
+            weight,
+        }
     }
-    let largest = values.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
-    let planes = u32::BITS - largest.leading_zeros();
-    let (bytes, passes) = tier1::encoder::encode_code_block(
-        &values,
-        w,
-        h,
-        planes,
-        band.orientation,
-        tier1::CodingStyle::default(),
-    );
-    CodedBlock {
-        band: index,
-        planes,
-        passes,
-        bytes,
+}
+
+impl<A: Analysis, F: Fn(A) -> i32> BandCoder<'_, A, F> {
+    /// The coefficients of `block` out of the sub-band, through tier-1.
+    fn code(&self, block: &tier2::CodeBlock) -> CodedBlock {
+        let (w, h) = (block.width() as usize, block.height() as usize);
+        let plane = &self.band.plane;
+        let left = (block.x0 - plane.x0) as usize;
+        let mut values = Vec::with_capacity(w * h);
+        for y in block.y0..block.y1 {
+            let start = (y - plane.y0) as usize * plane.width as usize + left;
+            values.extend(
+                plane.samples[start..start + w]
+                    .iter()
+                    .map(|&v| (self.coded_as)(v)),
+            );
+        }
+        let largest = values.iter().map(|v| v.unsigned_abs()).max().unwrap_or(0);
+        let planes = u32::BITS - largest.leading_zeros();
+        let orientation = self.band.orientation;
+        let (bytes, passes, candidates) = match self.weight {
+            None => {
+                let style = tier1::CodingStyle::default();
+                let (bytes, passes) =
+                    encoder::encode_code_block(&values, w, h, planes, orientation, style);
+                (bytes, passes, Vec::new())
+            }
+            Some(weight) => {
+                let (bytes, ends) =
+                    encoder::encode_measured(&values, w, h, planes, orientation, self.reversible);
+                (bytes, ends.len() as u32, rate::hull(&ends, weight))
+            }
+        };
+        CodedBlock {
+            band: self.index,
+            planes,
+            passes,
+            bytes,
+            candidates,
+        }
     }
 }
 
@@ -926,8 +1083,6 @@ fn guard_bits(steps: &[(u8, u16)], tiles: &[CodedTile]) -> u8 {
     let needed = tiles
         .iter()
         .flatten()
-        .flatten()
-        .flatten()
         .flat_map(|precinct| &precinct.blocks)
         .map(|block| (block.planes + 1).saturating_sub(u32::from(steps[block.band].0)))
         .max()
@@ -936,45 +1091,172 @@ fn guard_bits(steps: &[(u8, u16)], tiles: &[CodedTile]) -> u8 {
     GUARD_BITS.max(needed as u8)
 }
 
-/// A tile's packets, B.12.1.1's order: layer, resolution, component,
-/// precinct.
-fn packets(plan: &Plan, tile: &CodedTile) -> Vec<u8> {
-    let mut writers: Vec<Vec<Vec<PacketWriter>>> = tile
+// --- layers and packets ---------------------------------------------------
+
+/// A precinct whose packets are being written, a layer at a time.
+struct Writing<'a> {
+    precinct: &'a CodedPrecinct,
+    writer: PacketWriter,
+    /// The passes and bytes of each code-block that the layers so far hold.
+    sent: Vec<(u32, usize)>,
+    packets: Vec<Vec<u8>>,
+}
+
+/// How much of each code-block the layers up to one hold.
+#[derive(Clone, Copy)]
+enum Upto {
+    /// Every candidate worth this slope or more, or no more than there was.
+    Slope(Option<i64>),
+    /// Everything.
+    All,
+}
+
+impl<'a> Writing<'a> {
+    fn new(plan: &Plan, precinct: &'a CodedPrecinct) -> Writing<'a> {
+        let zero_planes: Vec<u32> = precinct
+            .blocks
+            .iter()
+            .map(|block| plan.magnitude_planes(block.band) - block.planes)
+            .collect();
+        Writing {
+            precinct,
+            writer: PacketWriter::new(&precinct.grids, &zero_planes),
+            sent: vec![(0, 0); precinct.blocks.len()],
+            packets: Vec::with_capacity(usize::from(plan.stream.cod.layers)),
+        }
+    }
+
+    /// The passes and bytes each code-block has sent by the end of a layer
+    /// that goes up to `upto`.
+    fn reach(&self, upto: Upto) -> Vec<(u32, usize)> {
+        let blocks = self.precinct.blocks.iter().zip(&self.sent);
+        blocks
+            .map(|(block, &sent)| match upto {
+                Upto::All => (block.passes, block.bytes.len()),
+                Upto::Slope(None) => sent,
+                Upto::Slope(Some(least)) => {
+                    let within = block.candidates.partition_point(|c| c.slope >= least);
+                    match within.checked_sub(1) {
+                        Some(last) => {
+                            let candidate = block.candidates[last];
+                            (candidate.passes, candidate.length)
+                        }
+                        None => sent,
+                    }
+                }
+            })
+            .collect()
+    }
+
+    /// What each code-block puts into the layer that takes it to `reach`.
+    fn shares(&self, reach: &[(u32, usize)]) -> Vec<Share<'a>> {
+        let blocks = self.precinct.blocks.iter().zip(&self.sent).zip(reach);
+        blocks
+            .map(|((block, sent), to)| Share {
+                passes: to.0 - sent.0,
+                bytes: &block.bytes[sent.1..to.1],
+            })
+            .collect()
+    }
+
+    /// The bytes of the next layer's packet if it goes up to `upto`.
+    fn length(&self, upto: Upto) -> u64 {
+        let shares = self.shares(&self.reach(upto));
+        let header = self
+            .writer
+            .clone()
+            .header(self.packets.len() as u16, &shares);
+        let body: usize = shares.iter().map(|share| share.bytes.len()).sum();
+        (header.len() + body) as u64
+    }
+
+    /// Writes the next layer's packet, and returns its bytes.
+    fn write(&mut self, upto: Upto) -> u64 {
+        let reach = self.reach(upto);
+        let shares = self.shares(&reach);
+        let mut packet = Vec::new();
+        self.writer
+            .write(self.packets.len() as u16, &shares, &mut packet);
+        let length = packet.len() as u64;
+        self.sent = reach;
+        self.packets.push(packet);
+        length
+    }
+}
+
+/// Every packet of every tile, by tile, precinct and layer.
+///
+/// Each layer with a budget is one slope over every code-block of every tile:
+/// the lowest at which the codestream cut after the layer, headers and all, is
+/// within the budget, its packets written to find out. The last layer takes
+/// what is left.
+fn packets(
+    plan: &Plan,
+    tiles: &[CodedTile],
+    budgets: &[u64],
+    headers: u64,
+) -> Vec<Vec<Vec<Vec<u8>>>> {
+    let mut writing: Vec<Writing<'_>> = tiles
         .iter()
-        .map(|component| {
-            component
-                .iter()
-                .map(|precincts| {
-                    precincts
-                        .iter()
-                        .map(|precinct| {
-                            let zero_planes: Vec<u32> = precinct
-                                .blocks
-                                .iter()
-                                .map(|block| plan.magnitude_planes(block.band) - block.planes)
-                                .collect();
-                            PacketWriter::new(&precinct.grids, &zero_planes)
-                        })
-                        .collect()
-                })
-                .collect()
-        })
+        .flatten()
+        .map(|precinct| Writing::new(plan, precinct))
         .collect();
-    let mut data = Vec::new();
-    for r in 0..=usize::from(plan.stream.cod.style.levels) {
-        for (component, writers) in tile.iter().zip(&mut writers) {
-            for (precinct, writer) in component[r].iter().zip(&mut writers[r]) {
-                let shares: Vec<Share<'_>> = precinct
-                    .blocks
-                    .iter()
-                    .map(|block| Share {
-                        passes: block.passes,
-                        bytes: &block.bytes,
-                    })
-                    .collect();
-                writer.write(0, &shares, &mut data);
+    // Every slope a candidate has, the steepest first.
+    let mut slopes: Vec<i64> = tiles
+        .iter()
+        .flatten()
+        .flat_map(|precinct| &precinct.blocks)
+        .flat_map(|block| block.candidates.iter().map(|c| c.slope))
+        .collect();
+    crate::sort::by_key(&mut slopes, |&slope| core::cmp::Reverse(slope));
+    slopes.dedup();
+    let down_to = |count: usize| Upto::Slope(count.checked_sub(1).map(|last| slopes[last]));
+
+    let mut cut = headers;
+    let mut taken = 0;
+    for &budget in budgets {
+        // Taking no slope more than the layer before is an empty packet a
+        // precinct, which `budgets` left room for.
+        let mut past = slopes.len() + 1;
+        while past - taken > 1 {
+            let middle = taken + (past - taken) / 2;
+            let layer: u64 = writing.iter().map(|w| w.length(down_to(middle))).sum();
+            if cut + layer <= budget {
+                taken = middle;
+            } else {
+                past = middle;
             }
         }
+        cut += writing
+            .iter_mut()
+            .map(|w| w.write(down_to(taken)))
+            .sum::<u64>();
+        debug_assert!(cut <= budget, "{cut} bytes in a budget of {budget}");
+    }
+    for precinct in &mut writing {
+        precinct.write(Upto::All);
+    }
+
+    let mut packets = writing.into_iter().map(|precinct| precinct.packets);
+    tiles
+        .iter()
+        .map(|tile| packets.by_ref().take(tile.len()).collect())
+        .collect()
+}
+
+/// A tile's packets in B.12.1.1's order: layer, resolution, component,
+/// precinct.
+fn sequence(stream: &Codestream<'_>, tile: &CodedTile, packets: &[Vec<Vec<u8>>]) -> Vec<u8> {
+    let mut order: Vec<(u16, usize)> = (0..stream.cod.layers)
+        .flat_map(|layer| (0..tile.len()).map(move |p| (layer, p)))
+        .collect();
+    crate::sort::by_key(&mut order, |&(layer, p)| {
+        let at = &tile[p];
+        (layer, at.resolution, at.component, at.index)
+    });
+    let mut data = Vec::with_capacity(packets.iter().flatten().map(Vec::len).sum());
+    for (layer, p) in order {
+        data.extend_from_slice(&packets[p][usize::from(layer)]);
     }
     data
 }

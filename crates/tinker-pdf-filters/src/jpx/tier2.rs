@@ -732,33 +732,34 @@ fn build_resolution(
     })
 }
 
-/// How many precincts and code-blocks tile `t` is divided into, which is what
-/// [`build_tile`] charges for it, counted without laying any of them out: what
-/// an encoder refuses a partition by before it has coded anything.
+/// How many precincts tile `t` is divided into, and how many code-blocks: the
+/// two together are what [`build_tile`] charges for it, counted without laying
+/// any of them out, which is how an encoder refuses a partition before it has
+/// coded anything.
 ///
 /// A sub-band's code-blocks are the cells of B.7's grid it touches. Its
 /// precincts cut none of them in two, since (B-17) and (B-18) keep a
 /// code-block no larger than a precinct and both grids start at the origin.
-pub(crate) fn partition_size(stream: &Codestream<'_>, t: u32) -> u64 {
-    let mut total = 0u64;
+pub(crate) fn partition_size(stream: &Codestream<'_>, t: u32) -> (u64, u64) {
+    let (mut precincts, mut blocks) = (0u64, 0u64);
     for c in 0..stream.siz.components.len() {
         let style = stream.style_for(t as u16, c);
         let bounds = stream.siz.tile_component_bounds(t, c);
         for r in 0..=usize::from(style.levels) {
             let Shape { grid, bands, .. } = shape(style, r, bounds);
-            total += u64::from(grid.0) * u64::from(grid.1);
+            precincts += u64::from(grid.0) * u64::from(grid.1);
             let (cbx, cby) = style.code_block_exponents(r);
             let cells = |from: i64, to: i64, exponent: u8| {
                 (floor_div(to - 1, 1i64 << exponent) - floor_div(from, 1i64 << exponent) + 1) as u64
             };
-            total += bands
+            blocks += bands
                 .iter()
                 .filter(|(_, (x0, y0, x1, y1))| x0 < x1 && y0 < y1)
                 .map(|&(_, (x0, y0, x1, y1))| cells(x0, x1, cbx) * cells(y0, y1, cby))
                 .sum::<u64>();
         }
     }
-    total
+    (precincts, blocks)
 }
 
 /// B.7: the code-blocks of every precinct of one subband.
@@ -1975,11 +1976,19 @@ pub(crate) mod encoder {
         /// The precinct's packet of layer `layer`, appended to `out`: its
         /// header, then its body. `shares` is every code-block's, in the
         /// order [`PacketWriter::new`] took them.
+        pub(crate) fn write(&mut self, layer: u16, shares: &[Share<'_>], out: &mut Vec<u8>) {
+            out.append(&mut self.header(layer, shares));
+            for share in shares.iter().filter(|share| share.passes > 0) {
+                out.extend_from_slice(share.bytes);
+            }
+        }
+
+        /// The header of the precinct's packet of layer `layer`.
         ///
         /// A packet nothing is in is the one bit of B.10.3, and leaves the
         /// trees where they were: what they would have said about this layer
         /// is said in the first packet that is not empty.
-        pub(crate) fn write(&mut self, layer: u16, shares: &[Share<'_>], out: &mut Vec<u8>) {
+        pub(crate) fn header(&mut self, layer: u16, shares: &[Share<'_>]) -> Vec<u8> {
             let mut bits = HeaderBits::default();
             let any = shares.iter().any(|share| share.passes > 0);
             bits.bit(any);
@@ -1991,10 +2000,7 @@ pub(crate) mod encoder {
                     rest = others;
                 }
             }
-            out.append(&mut bits.finish());
-            for share in shares.iter().filter(|share| share.passes > 0) {
-                out.extend_from_slice(share.bytes);
-            }
+            bits.finish()
         }
     }
 

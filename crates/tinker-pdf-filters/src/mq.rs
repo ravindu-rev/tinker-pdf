@@ -780,6 +780,87 @@ pub mod encoder {
             self.out.remove(0);
             self.out
         }
+
+        /// Where the decisions coded so far leave the interval, for
+        /// [`CodingEnd::length`] to read against the finished codeword.
+        pub(crate) fn coding_end(&self) -> CodingEnd {
+            CodingEnd {
+                written: self.bp,
+                last: self.out[self.bp],
+                bottom: self.c,
+                top: self.c + self.a,
+                weight: (27 - self.ct) as u32,
+            }
+        }
+    }
+
+    /// A place in a codeword between two decisions: what D.4.3's length
+    /// computation needs of the registers there.
+    #[derive(Clone, Copy, Debug)]
+    pub(crate) struct CodingEnd {
+        /// The bytes written by then, and the last of them as it stood, to
+        /// which a later carry may add one.
+        written: usize,
+        last: u8,
+        /// The interval, `C` to `C + A`: the codewords every decision up to
+        /// here decodes from, and no others.
+        bottom: u32,
+        top: u32,
+        /// The power of two of `C` that the last written byte's low bit is
+        /// worth: 19 when BYTEOUT has just run and left `CT` at eight, 20 when
+        /// it left seven, and one more for each shift since.
+        weight: u32,
+    }
+
+    impl CodingEnd {
+        /// T.800 D.4.3: how many bytes of `coded`, the codeword
+        /// [`MqEncoder::terminate`] made of these decisions and any after
+        /// them, are enough to decode every decision up to here.
+        ///
+        /// It is the fewest there are. A decoder fills with ones past the
+        /// bytes it has (D.4.1), so what it reads of a prefix is the prefix and
+        /// one unit of its last bit, less nothing that a finite codeword could
+        /// tell; the prefix is enough exactly when that is past the interval's
+        /// bottom and not past its top. The bottom is a condition too: the byte
+        /// after a 0xFF can be 0x80 to 0x8F, a carry in its stuffed bit, and a
+        /// fill of ones cannot supply one. And what is itself all ones at the
+        /// end is what the decoder would have filled with: a 0xFF, which may
+        /// not end a contribution in any case (B.10.7), and a 0xFF with the
+        /// 0x7F that stuffing makes of the seven ones after it.
+        ///
+        /// The comparison is in units of `C` and settled within its bits: past
+        /// the last of them the prefix is a whole number in the interval, so
+        /// the one unit more, a fraction, cannot pass its top.
+        pub(crate) fn length(&self, coded: &[u8]) -> usize {
+            // Sixteen bits under `C`'s, room for the byte that crosses its
+            // lowest.
+            const UNDER: u32 = 16;
+            let interval = u64::from(self.bottom) << UNDER..u64::from(self.top) << UNDER;
+            let mut weight = self.weight + UNDER;
+            // The last written byte as it ended, which termination left out if
+            // it was 0xFF: one more than it stood at where a carry came.
+            let mut before = match self.written.checked_sub(1) {
+                None => self.last,
+                Some(at) => coded.get(at).copied().unwrap_or(0xFF),
+            };
+            let mut value = u64::from(before.wrapping_sub(self.last)) << weight;
+            let mut length = self.written;
+            // What the reader makes of the prefix is a moment under this.
+            while !interval.contains(&(value + (1 << weight) - 1)) {
+                let Some(&byte) = coded.get(length) else {
+                    break;
+                };
+                weight -= if before == 0xFF { 7 } else { 8 };
+                value += u64::from(byte) << weight;
+                before = byte;
+                length += 1;
+            }
+            let mut prefix = &coded[..length.min(coded.len())];
+            while let [shorter @ .., 0xFF] | [shorter @ .., 0xFF, 0x7F] = prefix {
+                prefix = shorter;
+            }
+            prefix.len()
+        }
     }
 }
 
@@ -995,6 +1076,72 @@ mod tests {
             }
         }
         assert!(lengths.len() > 30, "only {} lengths met", lengths.len());
+    }
+
+    /// **A run's length is the fewest bytes it decodes from** (D.4.3): at
+    /// every decision of long skewed and even runs, the prefix the registers
+    /// give decodes every decision up to there, and the prefix a byte shorter
+    /// does not.
+    #[test]
+    fn a_coding_ends_length_is_the_fewest_bytes_that_decode_it() {
+        /// Whether the first `count` of `decisions` decode from `bytes`.
+        fn decodes(bytes: &[u8], decisions: &[(usize, u8)], count: usize) -> bool {
+            let mut decoder = MqDecoder::new(bytes);
+            let mut contexts = contexts_for_noise();
+            decisions[..count]
+                .iter()
+                .all(|&(context, bit)| decoder.decode_at(&mut contexts, context) == bit)
+        }
+        let mut seed = 0x4C45_4E47_5448_5321;
+        let (mut shorter, mut carried, mut ones) = (0, 0, 0);
+        for run in 0..650u64 {
+            let decisions: Vec<(usize, u8)> = (0..250)
+                .map(|_| {
+                    let roll = next(&mut seed);
+                    let context = (roll % 19) as usize;
+                    // From even odds to one in twenty-five.
+                    let bit = u8::from((roll >> 32) % (2 + run % 24) == 0);
+                    (context, bit)
+                })
+                .collect();
+            let mut encoder = at_table_d7();
+            let mut ends = vec![encoder.coding_end()];
+            for &(context, bit) in &decisions {
+                encoder.encode_at(context, bit);
+                ends.push(encoder.coding_end());
+            }
+            let coded = encoder.terminate();
+            for pair in coded.windows(2).filter(|pair| pair[0] == 0xFF) {
+                carried += usize::from(pair[1] >= 0x80);
+                ones += usize::from(pair[1] == 0x7F);
+            }
+            let mut previous = 0;
+            for (count, end) in ends.iter().enumerate() {
+                let length = end.length(&coded);
+                assert!(length >= previous, "run {run}: {count} decisions");
+                previous = length;
+                assert_ne!(coded[..length].last(), Some(&0xFF), "B.10.7");
+                assert!(
+                    decodes(&coded[..length], &decisions, count),
+                    "run {run}: {count} decisions do not decode from {length} bytes"
+                );
+                if length > 0 {
+                    assert!(
+                        !decodes(&coded[..length - 1], &decisions, count),
+                        "run {run}: {count} decisions decode from {} bytes",
+                        length - 1
+                    );
+                    shorter += 1;
+                }
+            }
+            assert_eq!(ends[0].length(&coded), 0, "no decision is no byte");
+        }
+        assert!(shorter > 50_000, "only {shorter} lengths cut by a byte");
+        // The two endings a fill of ones treats differently from any other.
+        assert!(
+            carried > 0 && ones > 0,
+            "{carried} carries into a stuffed bit and {ones} stuffed bytes of ones"
+        );
     }
 
     /// Every NMPS and NLPS names a row that exists, and the three rows with

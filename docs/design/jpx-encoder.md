@@ -281,7 +281,8 @@ nothing about it; partitions worked by hand from (B-14) to (B-18) hold it.
 
 ### Quality layers
 
-The last layer holds every pass left. Each layer before it has a budget: the
+The last layer holds every pass left, so the whole codestream decodes as one
+of a single layer does. Each layer before it has a budget: the
 most bytes the codestream may have when it is cut after that layer, its main
 header, every tile-part header, EOC and the packets of the layers up to it.
 That is the file a reader who stops there needs, so it is the figure a caller
@@ -291,11 +292,13 @@ can use.
 
 - The *length* after pass `n` is the fewest bytes of the block's finished
   codeword from which passes up to `n` decode (D.4.3). The coder's registers
-  at the end of the pass give the interval's top, `C + A`; the reader fills
-  with ones past the bytes it has, which can only raise the value it holds;
-  so a prefix is enough once it, filled, is still below that top. The
-  comparison is exact in integers and is settled within four bytes of where
-  the coder stood. A length never ends on 0xFF.
+  at the end of the pass give the interval, `C` to `C + A`; the reader fills
+  with ones past the bytes it has; so a prefix is enough when it, filled, is
+  inside. Both ends are conditions: the byte after a 0xFF can carry into its
+  stuffed bit, which no fill of ones does. The comparison is exact in
+  integers and is settled within four bytes of where the coder stood. What
+  is all ones at a prefix's end, a 0xFF or a 0xFF and a stuffed 0x7F, is what
+  the reader fills with, and is left out.
 - The *distortion* a pass takes away is counted from the coefficients it
   codes, in quarters of a squared step: the squared distance from the
   coefficient to where the decoder would put it before the pass, less the
@@ -307,7 +310,8 @@ can use.
 **The hull** (J.13.3). A block's candidates are the points of the upper
 convex hull of distortion taken against length, from nothing, compared by
 cross-multiplying in 128 bits, so each candidate's slope is less than the one
-before it.
+before it. A pass that takes nothing away, such as a cleanup pass with
+nothing left to clean up, is no candidate and waits for the last layer.
 
 **The slope.** Across bands a step's error is worth its band's synthesis
 energy, so a candidate's slope is
@@ -419,7 +423,7 @@ No other encoder or decoder is asked (ruling 13).
 | ED-26.7 | The RCT and the ICT | `jpx/tests/colour.rs` `the_shipped_rct_is_the_forward_equation_the_test_writes`; `tests/jpx_encode.rs` `rgb_through_the_rct_decodes_exactly`, `rgb_through_the_ict_decodes_within_the_bound` |
 | ED-26.8 | Tiles, offsets, subsampled components | `tests/jpx_encode.rs` `tiled_encodes_decode_exactly_and_within_the_bound`, `a_grid_past_a_5_1s_65535_tiles_is_refused_by_name` |
 | ED-26.9 | Precincts | `jpx/tests/encode_tier2.rs` `the_written_precincts_are_b_6_and_b_7s_equations`; `tests/jpx_encode.rs` `precinct_partitions_decode_exactly` |
-| ED-26.10 | Quality layers; the decoder's truncated reversible block | `tests/jpx_encode.rs` `layered_encodes_meet_their_budgets_and_decode_alike`; `jpx/tests/encode_tier1.rs` `the_chosen_truncation_points_are_on_the_hull` |
+| ED-26.10 | Quality layers | `tests/jpx_encode.rs` `layered_encodes_meet_their_budgets_and_decode_alike`; `jpx/tests/encode_tier1.rs` `the_chosen_truncation_points_are_on_the_hull` |
 | ED-26.11 | The five progression orders | `jpx/tests/encode_tier2.rs` `the_written_packet_sequence_is_the_one_packet_order_reads`; `tests/jpx_encode.rs` `every_progression_order_decodes_alike` |
 | ED-26.12 | The JP2 file | `tests/jpx_encode.rs` `a_jp2_file_carries_its_boxes_where_annex_i_puts_them` |
 | ED-26.13 | The sweep: both transforms, one to four components at several precisions, tiled and not, precincts and not, code-block sizes, levels, layers, the five orders, bare and JP2 | `tests/jpx_encode.rs` `every_configuration_decodes_through_the_in_tree_decoder_within_its_bound` |

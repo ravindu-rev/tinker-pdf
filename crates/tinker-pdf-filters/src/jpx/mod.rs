@@ -89,6 +89,7 @@ pub(crate) mod codestream;
 pub(crate) mod colour;
 pub(crate) mod encode;
 pub(crate) mod passes;
+pub(crate) mod rate;
 pub(crate) mod tier1;
 pub(crate) mod tier2;
 pub(crate) mod wavelet;

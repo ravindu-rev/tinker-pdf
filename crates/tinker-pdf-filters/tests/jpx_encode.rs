@@ -15,8 +15,8 @@ use std::collections::BTreeSet;
 
 use bound::Bound;
 use tinker_pdf_filters::{
-    jpx_decode, jpx_encode, JpxCoding, JpxEncodeError, JpxGrid, JpxImage, JpxOptions, JpxSource,
-    JpxStep, JpxSteps, Limits,
+    jpx_decode, jpx_decode_attributed, jpx_encode, JpxCoding, JpxEncodeError, JpxGrid, JpxImage,
+    JpxOptions, JpxRefusal, JpxSource, JpxStep, JpxSteps, Limits,
 };
 
 // --- images ---------------------------------------------------------------
@@ -1051,6 +1051,213 @@ fn precincts_change_no_sample_of_an_irreversible_decode() {
     }
 }
 
+// --- quality layers -------------------------------------------------------
+
+/// `codestream` with its COD saying `layers` and each tile-part `parts`'
+/// `TNsot` and packets.
+fn rebuilt(codestream: &[u8], layers: u16, parts: &[(u8, &[u8])]) -> Vec<u8> {
+    let headers = 2 + segments(codestream)
+        .iter()
+        .map(|(_, body)| body.len() + 4)
+        .sum::<usize>();
+    let mut out = codestream[..headers].to_vec();
+    // SGcod's layers are the third and fourth bytes of the COD's body.
+    let cod = segments(codestream)
+        .iter()
+        .take_while(|(marker, _)| *marker != COD)
+        .map(|(_, body)| body.len() + 4)
+        .sum::<usize>()
+        + 2
+        + 4;
+    out[cod + 2..cod + 4].copy_from_slice(&layers.to_be_bytes());
+    for (t, (tnsot, data)) in parts.iter().enumerate() {
+        out.extend_from_slice(&[0xFF, 0x90, 0, 10]);
+        out.extend_from_slice(&(t as u16).to_be_bytes());
+        out.extend_from_slice(&(data.len() as u32 + 14).to_be_bytes());
+        out.extend_from_slice(&[0, *tnsot, 0xFF, 0x93]);
+        out.extend_from_slice(data);
+    }
+    out.extend_from_slice(&[0xFF, 0xD9]);
+    out
+}
+
+/// A codestream whose packets are in layer order, cut after its first `layers`
+/// layers: what a reader who stopped there would have, and what a layer's
+/// budget is of.
+///
+/// Where a tile's layers end is what the decoder says it is. The packets of a
+/// tile consume its data exactly or it is refused, for want of a byte or for
+/// one too many, so there is one length each tile reads at. Every other tile is
+/// left blank while it is looked for, one part of two that did not arrive.
+fn cut_after(codestream: &[u8], layers: u16) -> Vec<u8> {
+    let whole: Vec<&[u8]> = tile_parts(codestream).iter().map(|part| part.3).collect();
+    let ends: Vec<&[u8]> = (0..whole.len())
+        .map(|t| {
+            let (mut short, mut long) = (0, whole[t].len() + 1);
+            while short < long {
+                let middle = short + (long - short) / 2;
+                let mut parts: Vec<(u8, &[u8])> = vec![(2, &[]); whole.len()];
+                parts[t] = (1, &whole[t][..middle]);
+                let alone = rebuilt(codestream, layers, &parts);
+                match jpx_decode_attributed(&alone, &Limits::new(1 << 28)) {
+                    Ok(_) => return &whole[t][..middle],
+                    Err(JpxRefusal::Truncated(_)) => short = middle + 1,
+                    Err(JpxRefusal::PacketLength) => long = middle,
+                    Err(other) => panic!("tile {t} at {middle} bytes: {other:?}"),
+                }
+            }
+            panic!("tile {t} reads as {layers} layers at no length");
+        })
+        .collect();
+    let parts: Vec<(u8, &[u8])> = ends.into_iter().map(|data| (1, data)).collect();
+    rebuilt(codestream, layers, &parts)
+}
+
+/// The squared error of a decode of `codestream` against `picture`.
+fn squared_error(codestream: &[u8], picture: &Picture, what: &str) -> u64 {
+    let got = values_of(
+        &decoded(codestream, what),
+        picture.precision,
+        picture.signed,
+    );
+    got.iter()
+        .zip(&picture.values)
+        .map(|(got, want)| u64::from(got.abs_diff(*want)).pow(2))
+        .sum()
+}
+
+/// **Every layer keeps the codestream cut after it within its budget, and the
+/// whole codestream decodes as one of a single layer does**: one to eight
+/// layers, reversible and irreversible, in one tile and in several, with a
+/// component transform and with subsampled components.
+///
+/// A budget is also used: a layer that stopped far short of one would be within
+/// it too. And a layer is worth having, the error falling at each.
+#[test]
+fn layered_encodes_meet_their_budgets_and_decode_alike() {
+    let mut seed = 0x4C41_5945_5253_5F21;
+    for layers in 1..=8usize {
+        for (j, coding) in [
+            JpxCoding::Reversible,
+            JpxCoding::Irreversible(expounded(8, 3)),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let k = 2 * layers + j;
+            let components = if k % 3 == 0 { 1 } else { 3 };
+            let picture = Picture::generated(&mut seed, (90, 74), components, 8, k % 5 == 0);
+            let single = JpxOptions {
+                coding,
+                component_transform: k % 3 == 1,
+                levels: 3,
+                code_block: (4, 4),
+                grid: JpxGrid {
+                    tile_size: (k % 4 == 1).then_some((50, 40)),
+                    ..JpxGrid::default()
+                },
+                ..JpxOptions::default()
+            };
+            let what = format!("{layers} layers of {single:?}");
+            let alone = picture.encode(&single).expect("one layer");
+            // From a tenth of the bytes one layer takes, evenly up to them.
+            let budgets: Vec<u64> = (1..layers as u64)
+                .map(|l| alone.len() as u64 * (9 * l / layers as u64 + 1) / 10)
+                .collect();
+            let options = JpxOptions {
+                layers: budgets.clone(),
+                ..single
+            };
+            let codestream = if j == 0 {
+                round_trips(&picture, &options, &what)
+            } else {
+                stays_within(&picture, &options, &what);
+                picture.encode(&options).expect("it encodes")
+            };
+            let cod = segment(&codestream, COD);
+            assert_eq!(cod[2..4], (layers as u16).to_be_bytes(), "SGcod");
+            assert!(
+                decoded(&codestream, &what).samples == decoded(&alone, &what).samples,
+                "{what}: not the samples of one layer"
+            );
+
+            let mut error = u64::MAX;
+            for (l, &budget) in budgets.iter().enumerate() {
+                let cut = cut_after(&codestream, l as u16 + 1);
+                let length = cut.len() as u64;
+                assert!(
+                    length <= budget,
+                    "{what}: layer {l} is {length} of {budget}"
+                );
+                assert!(
+                    length * 100 >= budget * 85,
+                    "{what}: layer {l} is only {length} of {budget}"
+                );
+                let after = squared_error(&cut, &picture, &what);
+                assert!(after < error, "{what}: layer {l} takes {error} to {after}");
+                error = after;
+            }
+            assert!(
+                squared_error(&codestream, &picture, &what) < error,
+                "{what}: the last layer"
+            );
+        }
+    }
+}
+
+/// The two ends of a budget. One that holds the headers and a byte a packet and
+/// no more is met by packets nothing is in. One past the whole codestream takes
+/// every pass that improves the image, so its layer alone decodes exactly, the
+/// next has nothing to add, and the last is left the passes that take no error
+/// away, such as a cleanup pass with nothing to clean up.
+#[test]
+fn a_layers_budget_may_hold_nothing_or_everything() {
+    let mut seed = 0x4255_4447_4554_5321;
+    let picture = Picture::generated(&mut seed, (50, 41), 2, 8, false);
+    let of = |layers: Vec<u64>| {
+        let options = JpxOptions {
+            levels: 2,
+            layers,
+            ..JpxOptions::default()
+        };
+        picture.encode(&options)
+    };
+    let alone = of(vec![]).expect("one layer");
+    // Two components of three resolutions, one precinct each.
+    let packets = 6;
+    let headers = alone.len() as u64 - tile_parts(&alone)[0].3.len() as u64;
+
+    let nothing = headers + packets;
+    let codestream = of(vec![nothing, nothing + packets, nothing + 2 * packets])
+        .expect("three layers of nothing");
+    assert_exact(&codestream, &picture, "three layers of nothing");
+    for layers in 1..=3 {
+        let cut = cut_after(&codestream, layers);
+        assert_eq!(cut.len() as u64, headers + u64::from(layers) * packets);
+    }
+    assert_eq!(
+        of(vec![nothing, nothing + packets - 1]),
+        Err(JpxEncodeError::LayerBudget {
+            layer: 1,
+            budget: nothing + packets - 1,
+            need: nothing + packets
+        })
+    );
+
+    let everything = of(vec![u64::MAX, u64::MAX]).expect("a layer of everything");
+    assert_exact(&everything, &picture, "a layer of everything");
+    let first = cut_after(&everything, 1);
+    assert_exact(&first, &picture, "the first layer of it alone");
+    let second = cut_after(&everything, 2);
+    assert_eq!(second.len(), first.len() + packets as usize);
+    let left = everything.len() - second.len();
+    assert!(
+        left * 50 < alone.len(),
+        "{left} bytes of {} left",
+        alone.len()
+    );
+}
+
 // --- refusals -------------------------------------------------------------
 
 /// The refusal's name. No wildcard: a variant added to the enum does not
@@ -1078,12 +1285,15 @@ fn name(error: &JpxEncodeError) -> &'static str {
         JpxEncodeError::BadStep { .. } => "BadStep",
         JpxEncodeError::StepCount { .. } => "StepCount",
         JpxEncodeError::DerivedExponent { .. } => "DerivedExponent",
+        JpxEncodeError::TooManyLayers(_) => "TooManyLayers",
+        JpxEncodeError::LayerBelowLast { .. } => "LayerBelowLast",
+        JpxEncodeError::LayerBudget { .. } => "LayerBudget",
         JpxEncodeError::TooManyCodeBlocks => "TooManyCodeBlocks",
         JpxEncodeError::TileTooLong { .. } => "TileTooLong",
     }
 }
 
-const REFUSALS: [&str; 23] = [
+const REFUSALS: [&str; 26] = [
     "BadDimensions",
     "BadComponents",
     "BadPrecision",
@@ -1105,6 +1315,9 @@ const REFUSALS: [&str; 23] = [
     "BadStep",
     "StepCount",
     "DerivedExponent",
+    "TooManyLayers",
+    "LayerBelowLast",
+    "LayerBudget",
     "TooManyCodeBlocks",
     "TileTooLong",
 ];
@@ -1169,6 +1382,15 @@ fn every_refusal_fires_by_its_own_name() {
         ..JpxOptions::default()
     };
     jpx_encode(&good, &divided(&[(0, 0), (1, 15)])).expect("legal precincts");
+
+    let layered = |layers: Vec<u64>| JpxOptions {
+        layers,
+        ..JpxOptions::default()
+    };
+    // SOC, a SIZ of two components, a QCD of sixteen exponents, a COD, a tile-
+    // part's fourteen bytes and EOC; and two components of six packets.
+    let (headers, packets) = (2 + 46 + 21 + 14 + 14 + 2, 12);
+    jpx_encode(&good, &layered(vec![headers + packets])).expect("a budget that holds them");
 
     let wide = 1 << 25;
     let cases: Vec<(JpxSource<'_>, JpxOptions, JpxEncodeError)> = vec![
@@ -1475,6 +1697,41 @@ fn every_refusal_fires_by_its_own_name() {
                 exponent: 0,
                 levels: 2,
             },
+        ),
+        (
+            good,
+            layered(vec![0; 65_535]),
+            JpxEncodeError::TooManyLayers(65_536),
+        ),
+        (
+            good,
+            layered(vec![400, 400, 399]),
+            JpxEncodeError::LayerBelowLast { layer: 2 },
+        ),
+        (
+            good,
+            layered(vec![headers + packets - 1]),
+            JpxEncodeError::LayerBudget {
+                layer: 0,
+                budget: headers + packets - 1,
+                need: headers + packets,
+            },
+        ),
+        (
+            // A packet a sample a layer: 2 304 precincts of 2 000 layers.
+            JpxSource {
+                width: 48,
+                height: 48,
+                components: 1,
+                stride: 48,
+                ..good
+            },
+            JpxOptions {
+                levels: 0,
+                precincts: vec![(0, 0)],
+                ..layered(vec![u64::MAX; 1_999])
+            },
+            JpxEncodeError::TooManyCodeBlocks,
         ),
         (
             // One row of 2^25 samples is about 2^23 code-blocks four wide.

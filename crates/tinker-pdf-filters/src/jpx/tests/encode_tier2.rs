@@ -642,8 +642,9 @@ fn a_partition_is_counted_as_it_is_laid_out() {
                     const BUDGET: u64 = 1 << 20;
                     let mut budget = BUDGET;
                     build_tile(&stream, t, t as u16, &mut budget).expect("the tile lays out");
+                    let (precincts, code_blocks) = partition_size(&stream, t);
                     assert_eq!(
-                        partition_size(&stream, t),
+                        precincts + code_blocks,
                         BUDGET - budget,
                         "precincts {k}, code-blocks {xcb}x{ycb}, ({xosiz}, {yosiz}), tile {t}"
                     );
