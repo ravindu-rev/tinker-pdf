@@ -333,8 +333,6 @@ pub use tinker_pdf_content::{MAX_LAYOUT_COLUMNS, MAX_LAYOUT_ROWS};
 /// [`FontRequest::character_collection`] carries it to a [`FontProvider`].
 /// Re-exported for [`FontKind`]'s reason: a caller names what it is handed.
 pub use tinker_pdf_cos::CharacterCollection;
-/// Why [`Document::at_revision`] and its neighbours hand no revision back.
-pub use tinker_pdf_cos::RevisionError;
 /// The strict validator's verdict (ruling 13), behind [`Document::validate`].
 ///
 /// `kind_counts` and `tier_counts` are how a report says *which* rules a file
@@ -372,6 +370,9 @@ pub use tinker_pdf_cos::{
 /// asks that a caller be able to *name* what it is handed, and a re-export is
 /// that.
 pub use tinker_pdf_cos::{FontKind, ProgramKey};
+/// What [`Document::revision_changes`] finds, and why it and its neighbours
+/// may refuse.
+pub use tinker_pdf_cos::{ObjectChange, ObjectChangeKind, RevisionChanges, RevisionError};
 pub use tinker_pdf_xml::encoding::{MultiByte, SingleByte};
 pub use word_boxes::WordBoxOptions;
 
@@ -3394,6 +3395,45 @@ impl Document {
     /// [`RevisionError::SourceUnavailable`] on a streamed document.
     pub fn at_revision(&self, number: u32) -> Result<Document, RevisionError> {
         Ok(self.with_inner(self.inner.at_revision(number)?))
+    }
+
+    /// What changed from revision `from` to revision `to`, by value: every
+    /// object one has and the other has not, and every one whose value is not
+    /// the same in both, with where in it they part.
+    ///
+    /// An object a save wrote again as it was is not listed, however it is
+    /// spelled or compressed now, and neither is one for what became of an
+    /// object it refers to, which is listed itself. Either revision may be the
+    /// earlier, and a streamed document is fetched whole.
+    ///
+    /// ```
+    /// use tinker_pdf::{Document, DocumentBuilder, ObjectChangeKind, PathStep, WriteMode, WriteOptions};
+    ///
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 100.0, |_| {});
+    /// let mut editor = Document::open(builder.finish())?.editor();
+    /// editor.rotate_page(0, 90);
+    /// let saved = editor.save(&WriteOptions {
+    ///     mode: WriteMode::Incremental,
+    ///     ..WriteOptions::default()
+    /// });
+    ///
+    /// let changes = Document::open(saved)?.revision_changes(1, 2)?;
+    /// assert_eq!(changes.objects.len(), 1, "the page");
+    /// let ObjectChangeKind::Changed(places) = &changes.objects[0].kind else {
+    ///     panic!("it was there before");
+    /// };
+    /// assert_eq!(places[0].path, [PathStep::Key(b"Rotate".to_vec())]);
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    ///
+    /// # Errors
+    /// [`RevisionError::NoSuchRevision`]; [`RevisionError::Locked`] on an
+    /// encrypted document no password has opened; [`RevisionError::NoObjects`]
+    /// where either is no document; and [`RevisionError::SourceUnavailable`]
+    /// on a streamed document whose bytes cannot all be fetched.
+    pub fn revision_changes(&self, from: u32, to: u32) -> Result<RevisionChanges, RevisionError> {
+        self.inner.revision_changes(from, to)
     }
 
     /// Whether the document is encrypted.

@@ -62,6 +62,21 @@ pub const MAX_XREF_CHAIN: u32 = 4096;
 /// Maximum bytes the cross-reference streams of one chain decode to together.
 pub const MAX_XREF_DECODED: u64 = 64 * MAX_DECODED_STREAM as u64;
 
+/// Maximum places one object's value is reported to part at, between two
+/// revisions of a file.
+pub const MAX_OBJECT_DIFFERENCES: usize = 64;
+
+/// What following the references that moved from one object to another between
+/// two revisions of a file, and telling of every difference, may cost together,
+/// in bytes compared, beside four for each byte of the file.
+///
+/// An object of the one revision may be held against every object of the
+/// other's, so a file can ask for as many comparisons as the one has objects
+/// times the other's, and the way to a difference may lead through all of them.
+/// Past this a reference that moved is taken to name something else, and an
+/// object is told to have changed and not where.
+pub const MAX_MOVED_COMPARED: u64 = 256 << 20;
+
 /// Maximum `Ref → Ref → Ref` hops a resolve helper follows before giving up.
 /// Indirect references to indirect references are legal but never deep.
 pub const MAX_RESOLVE_DEPTH: u32 = 32;

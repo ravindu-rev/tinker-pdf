@@ -9,11 +9,16 @@
 
 use core::fmt;
 use core::ops::Range;
+use std::sync::Arc;
 
+use crate::compare::{present, ByNumber, Difference};
 use crate::doc::{CosDocument, OpenError};
 use crate::limits;
+use crate::name::Name;
+use crate::object::{ObjRef, Object};
 use crate::repair::{find_from, rfind_from};
 use crate::source::SourceMiss;
+use crate::xref::XrefTable;
 
 /// Why a revision could not be handed back.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -28,6 +33,10 @@ pub enum RevisionError {
     /// The revision's bytes hold not one indirect object, so there is no
     /// document to open.
     NoObjects,
+    /// The document is encrypted and no password has opened it, or a revision
+    /// states another encryption than the document's, which its password did
+    /// not open: what its strings and streams say cannot be compared.
+    Locked,
 }
 
 impl fmt::Display for RevisionError {
@@ -36,6 +45,9 @@ impl fmt::Display for RevisionError {
             RevisionError::NoSuchRevision => f.write_str("the file has no such revision"),
             RevisionError::SourceUnavailable(miss) => write!(f, "{miss}"),
             RevisionError::NoObjects => f.write_str("the revision holds no indirect objects"),
+            RevisionError::Locked => {
+                f.write_str("the revision is encrypted, and no password has opened it")
+            }
         }
     }
 }
@@ -50,6 +62,79 @@ impl From<OpenError> for RevisionError {
         }
     }
 }
+
+/// What two revisions of a file do not have alike, as
+/// [`CosDocument::revision_changes`] finds it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RevisionChanges {
+    /// Every object that is not the same in both, by ascending number.
+    pub objects: Vec<ObjectChange>,
+    /// The cross-reference and object streams that either has and the other
+    /// has not, or not there, by ascending number. They are how a save stored
+    /// the objects (7.5.7, 7.5.8) and not what any of them says, so
+    /// [`RevisionChanges::objects`] is without them.
+    pub storage: Vec<ObjRef>,
+    /// Where the two trailers part, by path from them, up to
+    /// [`limits::MAX_OBJECT_DIFFERENCES`], but for what a save says there of
+    /// itself: `/Size`, `/Prev`, `/XRefStm`, `/ID`, and how a cross-reference
+    /// stream is stored.
+    pub trailer: Vec<Difference>,
+    /// Whether everything was compared and told of. Where
+    /// [`limits::MAX_MOVED_COMPARED`] ended that first, a reference that moved
+    /// is taken to name something else, so an object listed as changed may be
+    /// the same, and where in it is told as the whole of it. None that changed
+    /// is left out either way.
+    pub exact: bool,
+}
+
+impl RevisionChanges {
+    /// Whether the two revisions say the same: no object and nothing of the
+    /// trailer changed, however the file stores them.
+    #[must_use]
+    pub fn is_unchanged(&self) -> bool {
+        self.objects.is_empty() && self.trailer.is_empty()
+    }
+}
+
+/// An object that is not the same in two revisions of a file.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ObjectChange {
+    /// The object, as the later of the two that has it numbers it.
+    pub object: ObjRef,
+    /// What became of it.
+    pub kind: ObjectChangeKind,
+}
+
+/// What became of an object from one revision of a file to another.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ObjectChangeKind {
+    /// It is in the second revision and not in the first.
+    Added,
+    /// It is in the first and not in the second, which freed it or has null
+    /// there.
+    Removed,
+    /// It is in both and its value parts at these places, by their paths from
+    /// it, up to [`limits::MAX_OBJECT_DIFFERENCES`]: the first revision on the
+    /// left of each, the second on the right.
+    Changed(Vec<Difference>),
+}
+
+/// What a trailer says of the save that wrote it, and not of the document: its
+/// file's size, the sections before it and the file's identifiers (7.5.5,
+/// 14.4), and as a cross-reference stream's dictionary its own storage
+/// (7.5.8.2).
+const OF_THE_SAVE: [Name; 10] = [
+    Name::SIZE,
+    Name::PREV,
+    Name::XREF_STM,
+    Name::ID,
+    Name::TYPE,
+    Name::W,
+    Name::INDEX,
+    Name::LENGTH,
+    Name::FILTER,
+    Name::DECODE_PARMS,
+];
 
 impl CosDocument {
     /// How many revisions the file holds: the one it was first written as, and
@@ -130,6 +215,100 @@ impl CosDocument {
         Ok(revision)
     }
 
+    /// What changed from revision `from` to revision `to`, by value: every
+    /// object one has and the other has not, and every one whose value is not
+    /// the same in both.
+    ///
+    /// Values are compared as [`CosDocument::difference`] compares them, by
+    /// what they mean, so an object a save wrote again as it was is not listed,
+    /// however it is spelled, stored or compressed now. An object is its
+    /// number: a value that refers to one number in both is the same, and what
+    /// became of the object there is that object's own change. One that refers
+    /// to another number than it did is the same where what it names is, all
+    /// that leads to compared in turn.
+    ///
+    /// Either revision may be the earlier. Every object of both is read, and a
+    /// stream's data where it is not the bytes it was, so a streamed document
+    /// is fetched whole.
+    ///
+    /// # Errors
+    /// [`RevisionError::NoSuchRevision`]; [`RevisionError::Locked`] on an
+    /// encrypted document no password has opened; [`RevisionError::NoObjects`]
+    /// where either is no document; and [`RevisionError::SourceUnavailable`]
+    /// on a streamed document whose bytes cannot all be fetched.
+    pub fn revision_changes(&self, from: u32, to: u32) -> Result<RevisionChanges, RevisionError> {
+        let ends = [self.revision_end(from)?, self.revision_end(to)?];
+        let mut changes = RevisionChanges {
+            objects: Vec::new(),
+            storage: Vec::new(),
+            trailer: Vec::new(),
+            exact: true,
+        };
+        if from == to {
+            return Ok(changes);
+        }
+        // Read from bytes in hand, no object of either is null for a miss.
+        self.fetched_whole()
+            .map_err(RevisionError::SourceUnavailable)?;
+        let opened = |number, end| match end == self.buffer.len() && !self.is_streamed() {
+            true => Ok(None),
+            false => self.at_revision(number).map(Some),
+        };
+        let (older, newer) = (opened(from, ends[0])?, opened(to, ends[1])?);
+        let older = older.as_ref().unwrap_or(self);
+        let newer = newer.as_ref().unwrap_or(self);
+        if [older, newer]
+            .iter()
+            .any(|doc| doc.is_encrypted() && !doc.encrypted())
+        {
+            return Err(RevisionError::Locked);
+        }
+        let fuel = limits::MAX_MOVED_COMPARED.saturating_add(self.buffer.len().saturating_mul(4));
+        let mut compared = ByNumber::of(older, newer, fuel);
+        let (were, are) = (older.xref(), newer.xref());
+        for num in numbers(were, are) {
+            let (was, is) = (older.ref_of(num), newer.ref_of(num));
+            let (one, other) = (older.holds(was), newer.holds(is));
+            let kind = match (&one, &other) {
+                (Holds::Value(_), Holds::Value(_)) => {
+                    let differences = compared.objects(was, is);
+                    (!differences.is_empty()).then_some(ObjectChangeKind::Changed(differences))
+                }
+                (Holds::Value(one), _) => present(older, one).then_some(ObjectChangeKind::Removed),
+                (_, Holds::Value(other)) => {
+                    present(newer, other).then_some(ObjectChangeKind::Added)
+                }
+                _ => None,
+            };
+            let removed = matches!(kind, Some(ObjectChangeKind::Removed));
+            changes.objects.extend(kind.map(|kind| ObjectChange {
+                object: if removed { was } else { is },
+                kind,
+            }));
+            let stores = matches!(other, Holds::Storage);
+            if (stores || matches!(one, Holds::Storage)) && were.get(num) != are.get(num) {
+                changes.storage.push(if stores { is } else { was });
+            }
+        }
+        changes.trailer = compared.trailers(&OF_THE_SAVE);
+        changes.exact = compared.exact();
+        Ok(changes)
+    }
+
+    /// What object `r` is to a comparison of revisions.
+    fn holds(&self, r: ObjRef) -> Holds {
+        let object = self.get(r).unwrap_or_else(|_| Arc::new(Object::Null));
+        let kind = object
+            .as_stream()
+            .and_then(|stream| stream.dict.get_name(Name::TYPE));
+        let stores = [self.names.xref, self.names.obj_stm];
+        match &*object {
+            Object::Null => Holds::Nothing,
+            _ if kind.is_some_and(|kind| stores.contains(&kind)) => Holds::Storage,
+            _ => Holds::Value(object),
+        }
+    }
+
     /// Just past revision `number`: past its `%%EOF`, and the end-of-line
     /// marker where one ends that line.
     ///
@@ -171,4 +350,29 @@ impl CosDocument {
         };
         Ok(marker.saturating_add(line))
     }
+}
+
+/// What an object number holds in one revision.
+enum Holds {
+    /// Null: it is free, or no object is there.
+    Nothing,
+    /// A cross-reference or an object stream (7.5.7, 7.5.8).
+    Storage,
+    Value(Arc<Object>),
+}
+
+/// Every number either table has an entry for, ascending.
+fn numbers<'t>(one: &'t XrefTable, other: &'t XrefTable) -> impl Iterator<Item = u32> + 't {
+    let mut one = one.iter().map(|(num, _)| num).peekable();
+    let mut other = other.iter().map(|(num, _)| num).peekable();
+    std::iter::from_fn(move || {
+        let next = match (one.peek(), other.peek()) {
+            (Some(one), Some(other)) => *one.min(other),
+            (Some(num), None) | (None, Some(num)) => *num,
+            (None, None) => return None,
+        };
+        one.next_if_eq(&next);
+        other.next_if_eq(&next);
+        Some(next)
+    })
 }

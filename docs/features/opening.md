@@ -221,7 +221,7 @@ is one revision to its last byte (`a_chain_that_breaks_ends_the_count`).
 *A revision as a file, and as a document.* `revision_bytes(n)` is the file as
 revision n left it, the file's own bytes up to that revision's end, and
 `at_revision(n)` the document those bytes open as
-(`revision_n_is_its_prefix`). `Document` has the four calls too, and its
+(`revision_n_is_its_prefix`). `Document` has these calls too, and its
 `at_revision` keeps the document's provider, metric matching, cache budget and
 conversion report (`a_document_at_a_revision_reads_as_that_save_did`). A
 revision that states the encryption and the first identifier the document does
@@ -233,6 +233,39 @@ document's own, fetch the document whole; a document reopened over updates
 shares the segments a revision is made of
 (`opening_over_two_segments_copies_neither`); and one opened from a buffer opens
 a revision over a copy of its bytes.
+
+*What changed between two.* `revision_changes(from, to)` lists the objects one
+revision has and the other has not, and those whose values are not the same in
+both, with each place they part
+(`the_value_diff_lists_exactly_the_changed_objects`). Values are compared by
+what they mean, as [editing](editing.md)'s comparison does: an object a save
+wrote again as it was, in another order, spelling or filter or under another
+initialisation vector, is not listed. An object is its number, so what becomes
+of one is its own change and not one of everything that refers to it; a
+reference that moved to another number is followed, and changes nothing where
+what it names now says the same (`a_diff_of_any_graph_is_what_the_rule_says`). A
+stream is what is read of it, so one no save touched changes with the object
+that says how long it is or how it is stored
+(`a_stream_changes_with_what_its_dictionary_refers_to`). The cross-reference
+and object streams a save keeps its objects in are listed apart
+(`the_streams_a_save_stores_objects_in_are_told_apart`), and the trailers are
+compared but for what each save states there of itself, its size and
+identifiers among it
+(`the_trailers_are_compared_without_what_a_save_says_of_itself`).
+
+An object that parts in more than 64 places is told of 64
+(`an_object_that_parts_everywhere_is_told_of_so_many_places`). Every object of
+both revisions is read once, and the data of a stream that lies where it lay
+not at all; following references that moved, which a hostile file can make as
+many as one revision's objects times the other's, and telling of differences
+stop together at `limits::MAX_MOVED_COMPARED` beside four times the file, after
+which a reference that moved counts as a change, an object is told to have
+changed and not where, and `RevisionChanges::exact` is false
+(`what_moved_references_cost_is_bounded`). A locked document is refused, since
+its strings and streams cannot be compared
+(`a_locked_document_is_not_compared`), and a streamed one is fetched whole
+first, a miss being a refusal and never a change
+(`a_streamed_document_is_compared_whole_or_not_at_all`).
 
 **The leniency ladder.** No offset is trusted: every table entry is validated
 against its `N G obj` header when the document opens, eagerly, so the ladder
@@ -397,7 +430,7 @@ objects to it, as the open did; an object it reads through the document it
 was appended to stays charged where it is held.
 
 On `CosDocument`: `get`, `resolve`, `trailer`,
-`revisions`, `revision_count`, `revision_range`, `revision_bytes`,
+`revisions`, `revision_count`, `revision_range`, `revision_bytes`, `revision_changes`,
 `at_revision`, `xref`, and the tiers `stream_raw_encrypted` / `stream_raw` /
 `stream_decoded` (plus `stream_image_input`, decoded up to but not through an
 image codec, and `stream_decoded_unrecorded`, `stream_decoded`'s bytes with
@@ -537,7 +570,7 @@ exceed it routinely — declared in one place,
 | Container nesting past 256 | `WarningKind::DepthCapHit` | The container is skipped and reads as null; parser recursion stays bounded | `limits.rs` |
 | A `/Prev` chain past 4 096 sections, or whose sections together are longer than the file or decode to more than 8 GiB | `WarningKind::XrefChainCapHit`, the rest of the chain ignored | Cycles are caught by the visited set; this bounds the acyclic-but-absurd chain. Sections of saves lie apart, so together they are never as long as the file: only ones laid across each other are, which would cost their square (`sections_that_lie_across_each_other_cost_work_linear_in_the_file`) | `limits.rs` (`MAX_XREF_CHAIN`, `MAX_XREF_DECODED`) |
 | A reopen over a document already 32 reopens deep | `FullOpen::Deep`, the document opened whole | Every read of a number a chain of updates leaves alone goes through each base to the one that holds it; the full open starts a chain of its own | `limits.rs` (`MAX_REOPEN_DEPTH`) |
-| A revision the file does not have; one whose bytes hold no object; one a source cannot supply | `RevisionError::{NoSuchRevision, NoObjects, SourceUnavailable}` | Revisions are numbered from 1 to `revision_count`; a first save may have written a table and no object, which `open` refuses too; and a miss names the range to fetch before asking again (`a_revision_whose_bytes_are_missing_says_which`) | `crates/tinker-pdf-cos/src/revisions.rs` |
+| A revision the file does not have; one whose bytes hold no object; one a source cannot supply; a comparison of one still locked | `RevisionError::{NoSuchRevision, NoObjects, SourceUnavailable, Locked}` | Revisions are numbered from 1 to `revision_count`; a first save may have written a table and no object, which `open` refuses too; and a miss names the range to fetch before asking again (`a_revision_whose_bytes_are_missing_says_which`) | `crates/tinker-pdf-cos/src/revisions.rs` |
 | `Ref → Ref` chains past 32 hops | `WarningKind::ResolveDepthCapHit` | Legal but never deep; the chain reads as null | `limits.rs` |
 | Self-referential loads | `WarningKind::ObjectCycle` | A `/Length` into its own stream reads as null rather than hanging | `crates/tinker-pdf-cos/src/store.rs` |
 | Warning floods past 10 000 | `WarningKind::WarningCapReached` | A pathological file cannot flood memory with its own diagnostics; the cap warns exactly once | `limits.rs` |
@@ -578,8 +611,10 @@ The tests that cover opening ([verification](../verification.md)):
   each held to a revision a save, of the bytes the test saw that save append,
   and each revision opened to everything a fresh open of that save holds; a
   table in two sections and a hybrid one; every way an `%%EOF`'s line can end;
-  chains that break; an encrypted file locked and unlocked; and a source that
-  counts what is read of it, or stops answering.
+  chains that break; an encrypted file locked and unlocked; a source that
+  counts what is read of it, or stops answering; and what changed between two,
+  over known edits saved by hand, by the editor, over object streams and under a
+  password, and over random graphs held to a fixed-point reading of the rule.
 - **`crates/tinker-pdf-cos/tests/document.rs`, `object_grammar.rs`,
   `proptest_lexer.rs`, `proptest_document.rs`** — the grammar, the store and
   property-tested round-trips for string and name escaping.

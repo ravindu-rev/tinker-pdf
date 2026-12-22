@@ -2222,7 +2222,7 @@ impl CosDocument {
     /// The reference for an object number, taking the generation from the
     /// table, which validation has already reconciled with the file's own
     /// `N G obj` header.
-    fn ref_of(&self, num: u32) -> ObjRef {
+    pub(crate) fn ref_of(&self, num: u32) -> ObjRef {
         let gen = match self.entry(num) {
             Some(XrefEntry::Offset { gen, .. }) | Some(XrefEntry::Free { gen, .. }) => gen,
             // 7.5.7: objects in an object stream always have generation 0.

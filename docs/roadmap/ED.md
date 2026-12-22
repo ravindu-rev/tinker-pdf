@@ -416,8 +416,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-31.3 | build | A value diff of two revisions: objects added, removed and changed by value, compared deeply through `CosDocument::difference`, beyond the cross-reference comparison signatures' `modifications()` makes. | `crates/tinker-pdf-cos/src/revisions.rs`, `crates/tinker-pdf-cos/tests/revisions.rs` | `the_value_diff_lists_exactly_the_changed_objects`: fixtures with known edits, including an object rewritten with the same value, list exactly the objects whose values changed. | — |
-| ED-31.4 | build | Roll back to revision N, and `tpdf revisions` to list, extract, diff and roll back. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `docs/features/editing.md` | A rolled-back save equals revision N's prefix; CLI tests run each subcommand over the revision fixtures. | ED-31.3 |
+| ED-31.4 | build | Roll back to revision N, and `tpdf revisions` to list, extract, diff and roll back. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `docs/features/editing.md` | A rolled-back save equals revision N's prefix; CLI tests run each subcommand over the revision fixtures. | — |
 
 ## ED-32 — Check and repair on demand
 
