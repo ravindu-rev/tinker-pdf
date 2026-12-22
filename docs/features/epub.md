@@ -1250,7 +1250,11 @@ with the XML leaf's event reader:
   namespace is PDF 2.0's, so a document that holds a formula is written as
   2.0 and declares ISO/TS 32005's extension; one that holds none is written as
   1.7 ever was. Each MathML type is mapped to `/Span` of the 1.7 namespace,
-  for a reader that knows no other.
+  for a reader that knows no other. A radical's sign and an `mfenced`'s fences
+  are the content of the `msqrt` and the `mfenced`, which hold no token to
+  state them. A book's, an HTML file's and a Markdown file's formulas read back
+  as the MathML they were written in, and break no structure rule of PDF/UA or
+  PDF/A: `formulas_carry_their_mathml_in_the_structure` (`mathml.rs`),
   `an_html_formula_is_tagged_as_the_mathml_it_is_written_in`
   (`tagged_writer.rs`).
 - **`<img alt>` is a `/Figure`'s `/Alt`** (14.9.3). An empty `alt` is HTML's
@@ -1592,7 +1596,8 @@ rather than zero.
   carry the decoder's own reason.
 - `mathml.rs` — formulas laid out over the committed Noto Sans Math, whose
   `MATH` table, `glyf` boxes and advances the test decodes for itself and
-  computes every expected box from; the layout crate's `src/math/tests.rs` and
+  computes every expected box from, and read back out of the structure tree as
+  the markup they came from; the layout crate's `src/math/tests.rs` and
   the `notations.rs` and `operators.rs` under it, the same rules over a face of
   round figures and the figures worked out by hand, and its `math_operators.rs`, the
   dictionary held to rows of MathML Core's Appendix B; `src/epub/mathml.rs`'s

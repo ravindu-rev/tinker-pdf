@@ -67,18 +67,6 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 | --- | --- | --- | --- | --- | --- |
 | CD-03.1 | build | As H-04 decides: a face the default build carries for characters past a simple font's codes, keyed as an `/Identity-H` composite font within the footprint budget, or the owner's decision that it cannot recorded, with the counted ceiling kept. | `crates/tinker-pdf/src/epub/paint.rs`, `crates/tinker-pdf/tests/epub_fallback.rs`, `docs/features/epub.md` | A default build sets the 234 characters `epub_fallback.rs` sets with the feature, none lost and none a notdef, inside MS-06's footprint figure; or H-04's decision is recorded and the ceiling's assertion stays. | H-04 |
 
-## CD-04 — MathML layout
-
-**MathML layout** in EPUB, HTML and Markdown, and MathML carried into the structure tree
-
-**Exit criterion.** MathML Core's layout rules held to analytic fixtures (box metrics computed in the test from the font's `MATH` table); the formulas tagged as `Formula` with MathML by namespace inclusion (SD-19)
-
-**Doc:** [design/mathml.md](../design/mathml.md) · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| CD-04.8 | build | Formulas tagged as `Formula` carrying their MathML by namespace inclusion, through SD-19.4. | `crates/tinker-pdf/src/epub/tagging.rs`, `crates/tinker-pdf/tests/mathml.rs` (new) | Each formula's structure element reads back with its MathML under the namespace; the tagged output passes SD-04's rules as they stand. | CD-04.7, SD-19.4 |
-
 ## CD-05 — Media overlays
 
 **Media overlays** carried into the PDF as rendition actions over the synchronised text, for a host to play

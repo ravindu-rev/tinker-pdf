@@ -18,13 +18,14 @@ use std::collections::BTreeMap;
 
 use epub_support::{ocf_zip, OcfEntry};
 use mathml_support::face::{data_url, Glyph, Growth, MathFace, Part};
-use mathml_support::{formulas, markup};
+use mathml_support::{drawn, formulas, markup};
 use tinker_pdf::epub::ocf::Encryption;
 use tinker_pdf::epub::paint::BookMetrics;
 use tinker_pdf::epub::read::{read_dom, Context, Resources, Unavailable, UA_STYLESHEET};
 use tinker_pdf::epub::{typeface, xhtml, Limits};
 use tinker_pdf::{
-    ArchiveWarning, Document, ItemKind, OpenOptions, StructKid, VectorOptions, VectorScope,
+    ArchiveWarning, DeveloperExtension, Document, ItemKind, OpenOptions, PdfACoverage,
+    PdfUaCoverage, StructKid, VectorOptions, VectorScope,
 };
 use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::media::MediaContext;
@@ -1985,30 +1986,12 @@ impl Numbers {
     }
 }
 
-/// A formula in a sentence and one displayed, in a book, in a loose HTML file
-/// and in a Markdown one: each character and each bar is where the numbers of
-/// the face put it, from where the words before it end or from the middle of
-/// the page, and nothing is said to be left out.
-#[test]
-fn a_book_an_html_file_and_a_markdown_file_draw_their_formulas() {
-    let face = MathFace::committed();
-    const NAMESPACE: &str = "xmlns=\"http://www.w3.org/1998/Math/MathML\"";
-    let inside = "<mfrac><mn>1</mn><mn>2</mn></mfrac><mo>+</mo><mn>3</mn>";
-    let sheet = |url: &str| {
-        format!("@font-face {{ font-family: Face; src: url({url}) }} math {{ font-family: Face }}")
-    };
-    let options = OpenOptions::default();
-
-    let html = format!(
-        "<!DOCTYPE html><html lang=en><title>t</title><style>{}</style>\
-         <p>Half <math>{inside}</math> in all.</p><math display=block>{inside}</math>",
-        sheet(&data_url(&face.sfnt))
-    );
+/// A book of one chapter, whose markup from its style sheet to the end of its
+/// body is `chapter`, that declares its mathematics and brings the face.
+fn book_of(face: &MathFace, chapter: &str) -> Vec<u8> {
     let chapter = format!(
-        "<html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>t</title>\
-         <style>{}</style></head><body><p>Half <math {NAMESPACE}>{inside}</math> in all.</p>\
-         <math {NAMESPACE} display=\"block\">{inside}</math></body></html>",
-        sheet("math.ttf")
+        "<html xmlns=\"http://www.w3.org/1999/xhtml\" xml:lang=\"en\"><head><title>t</title>\
+         {chapter}</body></html>"
     );
     let package = "<package xmlns=\"http://www.idpf.org/2007/opf\" version=\"3.0\" \
                    unique-identifier=\"i\"><metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\">\
@@ -2029,6 +2012,36 @@ fn a_book_an_html_file_and_a_markdown_file_draw_their_formulas() {
         OcfEntry::deflated("c.xhtml", chapter.as_bytes()),
         OcfEntry::deflated("math.ttf", &face.sfnt),
     ];
+    ocf_zip(&entries, &[0, 1, 2, 3, 4])
+}
+
+/// A formula in a sentence and one displayed, in a book, in a loose HTML file
+/// and in a Markdown one: each character and each bar is where the numbers of
+/// the face put it, from where the words before it end or from the middle of
+/// the page, and nothing is said to be left out.
+#[test]
+fn a_book_an_html_file_and_a_markdown_file_draw_their_formulas() {
+    let face = MathFace::committed();
+    const NAMESPACE: &str = "xmlns=\"http://www.w3.org/1998/Math/MathML\"";
+    let inside = "<mfrac><mn>1</mn><mn>2</mn></mfrac><mo>+</mo><mn>3</mn>";
+    let sheet = |url: &str| {
+        format!("@font-face {{ font-family: Face; src: url({url}) }} math {{ font-family: Face }}")
+    };
+    let options = OpenOptions::default();
+
+    let html = format!(
+        "<!DOCTYPE html><html lang=en><title>t</title><style>{}</style>\
+         <p>Half <math>{inside}</math> in all.</p><math display=block>{inside}</math>",
+        sheet(&data_url(&face.sfnt))
+    );
+    let book = book_of(
+        &face,
+        &format!(
+            "<style>{}</style></head><body><p>Half <math {NAMESPACE}>{inside}</math> in all.</p>\
+             <math {NAMESPACE} display=\"block\">{inside}</math>",
+            sheet("math.ttf")
+        ),
+    );
     let markdown = format!(
         "Half <math>{inside}</math> in *all*.\n\n<math display=\"block\">\n{inside}\n</math>\n"
     );
@@ -2045,12 +2058,7 @@ fn a_book_an_html_file_and_a_markdown_file_draw_their_formulas() {
         defect: xhtml::MarkupDefect::NotXml,
     };
     let documents = [
-        (
-            "a book",
-            Document::open(ocf_zip(&entries, &[0, 1, 2, 3, 4])),
-            Numbers::of(&face),
-            vec![],
-        ),
+        ("a book", Document::open(book), Numbers::of(&face), vec![]),
         (
             "an HTML file",
             Document::open(html.into_bytes()),
@@ -2136,5 +2144,192 @@ fn a_book_an_html_file_and_a_markdown_file_draw_their_formulas() {
                 "{what}: the bar is {found:?} and not {expected:?}"
             );
         }
+    }
+}
+
+/// ISO 32000-2 14.8.6.3: every notation MathML has, in a book, an HTML file and
+/// a Markdown one, is a `/Formula` whose elements are the source's, each in the
+/// MathML namespace with its attributes and its characters; the document is
+/// held to the structure rules as they stand, and declares what it uses.
+#[test]
+fn formulas_carry_their_mathml_in_the_structure() {
+    let face = MathFace::committed();
+    // Each `math`'s attributes and what is in it, and what it reads back as
+    // where a style hides something of it.
+    let sources: [(&str, &str, Option<&str>); 10] = [
+        (
+            " alttext=\"x plus three halves\" display=\"block\"",
+            "<mi mathvariant=\"normal\">x</mi><mo form=\"infix\">+</mo>\
+             <mfrac linethickness=\"2px\"><mn>3</mn><mn>2</mn></mfrac>",
+            None,
+        ),
+        // What is drawn is an italic letter and a minus, and what is said is
+        // what is written; and an operator nothing draws is an operator.
+        (
+            "",
+            "<mi>sin</mi><mo>\u{2061}</mo><mrow><mo>-</mo><mi>x</mi></mrow>\
+             <mspace width=\"1em\"/><mtext>if</mtext><ms lquote=\"&lt;\">s</ms>",
+            None,
+        ),
+        (
+            "",
+            "<msqrt><mi>a</mi><mo>+</mo><mn>1</mn></msqrt>\
+             <mroot><mfrac><mn>1</mn><mi>b</mi></mfrac><mn>3</mn></mroot>",
+            None,
+        ),
+        (
+            "",
+            "<msup><mi>x</mi><mn>2</mn></msup><msub><mi>x</mi><mi>i</mi></msub>\
+             <msubsup><mi>x</mi><mi>i</mi><mn>2</mn></msubsup>\
+             <mmultiscripts><mi>C</mi><mrow/><mn>2</mn><mprescripts/><mn>6</mn><mn>14</mn>\
+             </mmultiscripts>",
+            None,
+        ),
+        (
+            " displaystyle=\"true\"",
+            "<munderover><mo>\u{2211}</mo><mrow><mi>i</mi><mo>=</mo><mn>0</mn></mrow><mi>n</mi>\
+             </munderover><mover accent=\"true\"><mi>v</mi><mo>\u{2192}</mo></mover>\
+             <munder><mi>lim</mi><mi>n</mi></munder>",
+            None,
+        ),
+        (
+            "",
+            "<mrow><mo>(</mo><mtable columnalign=\"left right\">\
+             <mtr><mtd columnspan=\"2\"><mi>a</mi></mtd></mtr>\
+             <mtr rowalign=\"bottom\"><mtd><mn>1</mn></mtd>\
+             <mtd><mfrac><mn>1</mn><mn>2</mn></mfrac></mtd></mtr></mtable><mo>)</mo></mrow>",
+            None,
+        ),
+        (
+            "",
+            "<mstyle mathcolor=\"#ff0000\"><mi>a</mi></mstyle><mpadded width=\"+1em\"><mi>b</mi>\
+             </mpadded><merror><mi>c</mi></merror><menclose notation=\"circle\"><mi>d</mi>\
+             </menclose><mfenced open=\"[\" separators=\";\"><mi>e</mi><mi>f</mi></mfenced>",
+            None,
+        ),
+        // The page has nothing of a phantom, and its place is kept.
+        (
+            "",
+            "<mi>a</mi><mphantom><mi>b</mi></mphantom>",
+            Some("<mi>a</mi><mphantom><mi/></mphantom>"),
+        ),
+        // The page has the first of these, and nothing of the others.
+        (
+            "",
+            "<semantics><mi>a</mi><annotation encoding=\"application/x-tex\">a</annotation>\
+             </semantics><maction actiontype=\"toggle\"><mi>b</mi><mi>c</mi></maction>",
+            Some(
+                "<semantics><mi>a</mi></semantics>\
+                 <maction actiontype=\"toggle\"><mi>b</mi></maction>",
+            ),
+        ),
+        // What only a page has a use for, and what is not MathML's.
+        (
+            " id=\"f\" class=\"c\"",
+            "<mi style=\"color: red\">a</mi><mtext>so <em>on</em></mtext>",
+            Some("<mi>a</mi><mtext>so <!em>on</!em></mtext>"),
+        ),
+    ];
+    let namespace = "xmlns=\"http://www.w3.org/1998/Math/MathML\"";
+    let html_namespace = "<em xmlns=\"http://www.w3.org/1999/xhtml\">";
+    let paragraphs = |namespace: &str| -> String {
+        sources
+            .iter()
+            .map(|(attributes, inside, _)| {
+                format!("<p>So <math {namespace}{attributes}>{inside}</math> is.</p>")
+            })
+            .collect()
+    };
+    let sheet = |url: &str| {
+        format!("@font-face {{ font-family: Face; src: url({url}) }} math {{ font-family: Face }}")
+    };
+    let html = format!(
+        "<!DOCTYPE html><html lang=\"en\"><title>t</title><style>{}</style>{}",
+        sheet(&data_url(&face.sfnt)),
+        paragraphs("")
+    );
+    let book = book_of(
+        &face,
+        &format!(
+            "<style>{}</style></head><body>{}",
+            sheet("math.ttf"),
+            paragraphs(namespace).replace("<em>", html_namespace)
+        ),
+    );
+    let markdown: String = sources
+        .iter()
+        .map(|(attributes, inside, _)| format!("So <math{attributes}>{inside}</math> is.\n\n"))
+        .collect();
+    let documents = [
+        ("a book", Document::open(book)),
+        ("an HTML file", Document::open(html.into_bytes())),
+        (
+            "a Markdown file",
+            Document::open_markdown(markdown.into_bytes(), &OpenOptions::default()),
+        ),
+    ];
+    for (name, document) in documents {
+        let document = synthesised(name, document.expect(name));
+        assert_eq!(document.pdf_version(), "PDF 2.0", "{name}");
+        assert_eq!(
+            document.extensions(),
+            [DeveloperExtension::namespace_inclusion()],
+            "{name}"
+        );
+        let findings = document
+            .validate_pdfua_with(PdfUaCoverage::STRUCTURE)
+            .findings;
+        // Markdown has no way to say a language, which is a finding of its own.
+        let language = name == "a Markdown file";
+        assert_eq!(
+            findings.len(),
+            usize::from(language),
+            "{name}: {findings:?}"
+        );
+
+        let archived = document.validate_pdfa_with(PdfACoverage::STRUCTURE);
+        assert!(archived.findings.is_empty(), "{name}: {archived:?}");
+        let found = formulas(&document);
+        assert_eq!(found.len(), sources.len(), "{name}");
+        for (formula, (attributes, inside, read)) in found.iter().zip(sources) {
+            let attributes = attributes.replace(" id=\"f\" class=\"c\"", "");
+            let expected = format!("<math{attributes}>{}</math>", read.unwrap_or(inside));
+            assert_eq!(markup(&document, formula), expected, "{name}");
+            let alternative = formula.alt.as_deref().expect("a description");
+            assert!(!alternative.is_empty(), "{name}: {expected}");
+        }
+        assert_eq!(found[0].alt.as_deref(), Some("x plus three halves"));
+        assert_eq!(
+            found[2].alt.as_deref(),
+            Some("\u{221A}(a + 1)\u{221A}[3](1/b)")
+        );
+
+        // The signs of the radicals and the fences `mfenced` states are what
+        // draws those elements, and nobody else's.
+        let mut signs = Vec::new();
+        let mut open: Vec<&StructKid> = found.iter().flat_map(|formula| &formula.kids).collect();
+        while let Some(kid) = open.pop() {
+            let StructKid::Element(element) = kid else {
+                continue;
+            };
+            open.extend(&element.kids);
+            let own: String = element
+                .kids
+                .iter()
+                .map(|kid| drawn(&document, kid))
+                .collect();
+            if !own.is_empty() && !["mi", "mn", "mo", "mtext", "ms"].contains(&&*element.raw_type) {
+                signs.push((element.raw_type.clone(), own));
+            }
+        }
+        signs.sort();
+        let expected = [
+            ("em", "on"),
+            ("mfenced", "[;)"),
+            ("mroot", "\u{221A}"),
+            ("msqrt", "\u{221A}"),
+        ];
+        let expected = expected.map(|(element, own)| (element.to_owned(), own.to_owned()));
+        assert_eq!(signs, expected, "{name}");
     }
 }

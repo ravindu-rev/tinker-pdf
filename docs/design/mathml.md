@@ -278,8 +278,9 @@ which is ISO 32000-2 14.8.6.3's shape: `math` encloses the formula under a
 `Formula`, and every MathML element type and attribute has the MathML namespace
 explicitly. An element's MathML attributes are one attribute object owned by the
 namespace (`/O /NSO`, `/NS`; 14.7.6). A token's element holds the marked content
-that draws it, a rule is the content of the element it belongs to, and an
-element that draws nothing is written with none.
+that draws it; a rule, a radical's sign and the fences and separators `mfenced`
+states are the content of the element they belong to; and an element that draws
+nothing is written with none.
 
 - `/Alt` is the `alttext`, or the formula in one line of its own characters where
   there is none, so a reader that knows no MathML has something to say, and the
