@@ -37,6 +37,13 @@
 //! - **A refusal at one ceiling is never a panic at another.** The tightest
 //!   ceiling there is runs on every input, because `ExceedsOutputLimit` is the
 //!   one refusal that has nothing to do with the stream's contents.
+//! - **The filter's door and the strict one read one format.** `/BrotliDecode`
+//!   keeps what decoded before the damage where `brotli_decode` refuses the
+//!   stream, so what the strict door decodes the filter decodes whole, what it
+//!   stops at the ceiling the filter fills the ceiling with, and what it
+//!   refuses the filter calls incomplete — but for the one form it alone
+//!   reads, RFC 9841 §6's large window, which the stream's first seven bits
+//!   name.
 //!
 //! # What this target cannot find, and what has to cover it instead
 //!
@@ -66,7 +73,9 @@
 #![no_main]
 use libfuzzer_sys::fuzz_target;
 
-use tinker_pdf_filters::{brotli_decode, BrotliError, Limits};
+use tinker_pdf_filters::{
+    apply_chain, brotli_decode, BrotliError, ChainOutput, Filter, FilterSpec, Limits,
+};
 
 fuzz_target!(|data: &[u8]| {
     let (control, body) = data.split_at(data.len().min(1));
@@ -82,7 +91,25 @@ fuzz_target!(|data: &[u8]| {
         _ => 1 << 22,
     });
 
-    match brotli_decode(body, &limits) {
+    let strict = brotli_decode(body, &limits);
+
+    // A chain of this one filter carries no parameters to refuse.
+    let chain = [FilterSpec::new(Filter::Brotli)];
+    if let Ok(ChainOutput::Bytes(kept)) = apply_chain(body, &chain, &limits) {
+        assert!(kept.data.len() <= limits.max_output);
+        match &strict {
+            Ok(out) => assert!(kept.complete && kept.data == *out),
+            Err(BrotliError::ExceedsOutputLimit { .. }) => {
+                assert!(!kept.complete && kept.data.len() == limits.max_output);
+            }
+            Err(_) => assert!(
+                !kept.complete || body.first().is_some_and(|byte| byte & 0x7f == 0x11),
+                "a refused stream was called whole"
+            ),
+        }
+    }
+
+    match strict {
         Ok(out) => {
             assert!(
                 out.len() <= limits.max_output,
@@ -102,7 +129,10 @@ fuzz_target!(|data: &[u8]| {
             }
         }
         Err(BrotliError::ExceedsOutputLimit { limit }) => {
-            assert_eq!(limit, limits.max_output, "the refusal named another ceiling");
+            assert_eq!(
+                limit, limits.max_output,
+                "the refusal named another ceiling"
+            );
         }
         Err(_) => {}
     }

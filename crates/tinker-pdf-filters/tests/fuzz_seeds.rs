@@ -33,10 +33,10 @@
 use std::path::{Path, PathBuf};
 
 use tinker_pdf_filters::{
-    ascii85_decode, ascii_hex_decode, bmp_decode, brotli_decode, ccitt_decode, flate_decode,
-    gif_decode, jpeg_decode, jpeg_decode_strips, lzw_decode, png_decode, png_scan,
-    run_length_decode, tiff_decode, tiff_scan, webp_decode, CcittParams, JpegLayout, JpegScale,
-    JpegSink, Limits,
+    apply_chain, ascii85_decode, ascii_hex_decode, bmp_decode, brotli_decode, ccitt_decode,
+    flate_decode, gif_decode, jpeg_decode, jpeg_decode_strips, lzw_decode, png_decode, png_scan,
+    run_length_decode, tiff_decode, tiff_scan, webp_decode, BrotliError, CcittParams, ChainOutput,
+    Filter, FilterSpec, JpegLayout, JpegScale, JpegSink, Limits,
 };
 
 /// One corpus directory, or `None` when the fuzz tree is not in this checkout.
@@ -187,8 +187,26 @@ fn the_brotli_seeds_reach_the_decoder() {
         return;
     };
     let mut reached = 0;
+    let chain = [FilterSpec::new(Filter::Brotli)];
     for (label, data) in &files {
-        let (_, body) = ceiling_knob(data);
+        let (limits, body) = ceiling_knob(data);
+        // The target's relation between the format's two doors: the filter
+        // decodes whole what the strict one decodes, fills the ceiling the
+        // strict one stops at, and calls incomplete what it refuses, but for
+        // a large window, which the first seven bits name.
+        let Ok(ChainOutput::Bytes(kept)) = apply_chain(body, &chain, &limits) else {
+            panic!("{label}: a chain with no parameters was refused");
+        };
+        match brotli_decode(body, &limits) {
+            Ok(out) => assert!(kept.complete && kept.data == out, "{label}"),
+            Err(BrotliError::ExceedsOutputLimit { limit }) => {
+                assert!(!kept.complete && kept.data.len() == limit, "{label}");
+            }
+            Err(_) => assert!(
+                !kept.complete || body.first().is_some_and(|byte| byte & 0x7f == 0x11),
+                "{label}"
+            ),
+        }
         let roomy = Limits::new(1 << 22);
         if let Ok(out) = brotli_decode(body, &roomy) {
             reached += 1;

@@ -2,13 +2,24 @@
 //!
 //! Feature documentation: `docs/features/filters.md`.
 //!
-//! This is here rather than in `tinker-pdf-font` for the reason `inflate_raw`
-//! and `crc32` are here: it is a decompressor, and a container that needs one
-//! reaches *down* for it. WOFF2 is the caller — a whole-file Brotli stream
-//! wrapped around a transformed sfnt — and the `font → filters` edge that
-//! carries the CMap tables already exists, so nothing in the crate graph
-//! moves. Putting it in the font crate would have given that crate a second
-//! compression implementation for no reason.
+//! # Two callers, two contracts
+//!
+//! [`brotli_decode`] is the strict door, for a container that wraps one whole
+//! stream and can use none of it if any of it is wrong: WOFF2, whose Brotli
+//! stream is a transformed sfnt. It is here rather than in `tinker-pdf-font`
+//! for the reason `inflate_raw` and `crc32` are here — it is a decompressor,
+//! and a container that needs one reaches *down* for it — and it refuses a
+//! stream that breaks one of RFC 7932's rules, by name. The stream ends at its
+//! last meta-block, and what follows that is not read.
+//!
+//! [`brotli_bytes`] is the filter's, for a stream whose `/Filter` names
+//! `/BrotliDecode`, under the contract every filter here keeps: corrupt input
+//! truncates and warns, and never errors. It returns what decoded before the
+//! damage, the output ceiling or the end of a stream cut short, and names
+//! which it was. It also reads the one form RFC 9841 adds to a bare stream,
+//! §6's **large window** — a window of up to 2⁶² bytes under a stream header
+//! §9.1 reserves, and distance codes of up to 62 extra bits to reach across
+//! it — which the strict door refuses, because WOFF2 is defined on RFC 7932.
 //!
 //! # What a Brotli stream is, in one paragraph
 //!
@@ -48,7 +59,7 @@
 //! [`BrotliError::Malformed`] names that case explicitly rather than trusting
 //! the input to make progress.
 
-use crate::Limits;
+use crate::{Limits, Tail, Warning, Warnings};
 
 /// Appendix A's `DICT`, vendored verbatim (`THIRDPARTY.md`).
 const DICTIONARY: &[u8] = include_bytes!("../data/brotli/dictionary.bin");
@@ -77,6 +88,16 @@ static DOFFSET: std::sync::LazyLock<[u32; 25]> = std::sync::LazyLock::new(|| {
 /// The longest code any prefix code in this format may have (§3.5's
 /// `32768 >> code length` bookkeeping bottoms out at 15).
 const MAX_CODE_BITS: u32 = 15;
+
+/// §4: the most extra bits a distance code has, under a window of §9.1's.
+const MAX_DISTANCE_BITS: u32 = 24;
+
+/// RFC 9841 §6: the most a distance code of a large-window stream has.
+const MAX_LARGE_DISTANCE_BITS: u32 = 62;
+
+/// RFC 9841 §6: the largest distance a symbol of a large-window stream's
+/// distance alphabet may be able to represent, `(1 << 63) - 4`.
+const MAX_LARGE_DISTANCE: u128 = (1 << 63) - 4;
 
 /// §8: a static-dictionary copy length outside this range is invalid.
 const MIN_DICT_WORD: usize = 4;
@@ -133,11 +154,46 @@ pub fn brotli_decode(input: &[u8], limits: &Limits) -> Result<Vec<u8>, BrotliErr
 /// bit stream — a bit, a field, or a byte of an uncompressed meta-block — and
 /// each byte returned.
 pub fn brotli_decode_counted(input: &[u8], limits: &Limits) -> (Result<Vec<u8>, BrotliError>, u64) {
-    let mut decoder = Decoder::new(input, limits);
+    let mut decoder = Decoder::new(input, limits, false);
     let result = decoder.run();
     let written = u64::try_from(decoder.out.len()).unwrap_or(u64::MAX);
     let steps = decoder.bits.reads.saturating_add(written);
     (result.map(|()| core::mem::take(&mut decoder.out)), steps)
+}
+
+/// BrotliDecode's byte layer: `input` as one Brotli stream, its window
+/// regular (RFC 7932) or large (RFC 9841 §6), under the filters' contract —
+/// whatever decoded, and whether that is all of it.
+///
+/// A stream cut short is [`Warning::TruncatedInput`], a broken rule
+/// [`Warning::CorruptBrotliStream`], and output that would pass the ceiling
+/// [`Warning::OutputCapHit`], each with every byte decoded before it, a copy
+/// or a stored block cut where the output or the input ends. A stream that
+/// ends is complete, and what follows it — a fill bit of its last byte that
+/// is not zero (§9.2), or bytes `tail` calls garbage — is
+/// [`Warning::TrailingGarbage`].
+pub(crate) fn brotli_bytes(
+    input: &[u8],
+    limits: &Limits,
+    tail: Tail,
+    w: &mut Warnings,
+) -> (Vec<u8>, bool) {
+    let mut decoder = Decoder::new(input, limits, true);
+    let result = decoder.run();
+    w.step_by(decoder.bits.reads);
+    let complete = result.is_ok();
+    match result {
+        Ok(()) => {
+            let (fill, rest) = decoder.bits.after();
+            if fill != 0 || tail.garbage(rest) {
+                w.push(Warning::TrailingGarbage);
+            }
+        }
+        Err(BrotliError::Truncated) => w.push(Warning::TruncatedInput),
+        Err(BrotliError::Malformed(_)) => w.push(Warning::CorruptBrotliStream),
+        Err(BrotliError::ExceedsOutputLimit { .. }) => w.push(Warning::OutputCapHit),
+    }
+    (decoder.out, complete)
 }
 
 // ---- the bit reader ---------------------------------------------------------
@@ -192,6 +248,20 @@ impl<'a> Bits<'a> {
         Ok(((acc >> shift) & ((1u64 << n) - 1)) as u32)
     }
 
+    /// `n` integer bits, least significant first, for the one field wider
+    /// than 24: a large-window distance code's extra bits, at most 62 (RFC
+    /// 9841 §6).
+    fn read_wide(&mut self, n: u32) -> Result<u64, BrotliError> {
+        let mut value = 0u64;
+        let mut got = 0;
+        while got < n {
+            let take = (n - got).min(24);
+            value |= u64::from(self.read_bits(take)?) << got;
+            got += take;
+        }
+        Ok(value)
+    }
+
     /// Skips to the next byte boundary. §9.2 requires the skipped bits to be
     /// zero in every place this is called, and says so three times.
     fn align(&mut self, why: &'static str) -> Result<(), BrotliError> {
@@ -203,17 +273,29 @@ impl<'a> Bits<'a> {
         Ok(())
     }
 
-    /// `n` whole bytes from a byte-aligned position.
-    fn read_bytes(&mut self, n: usize) -> Result<&'a [u8], BrotliError> {
+    /// Up to `n` whole bytes from a byte-aligned position: fewer where the
+    /// input ends first.
+    fn take_bytes(&mut self, n: usize) -> &'a [u8] {
+        debug_assert!(self.at & 7 == 0, "take_bytes is only called after align");
+        let rest = self.data.get(self.at >> 3..).unwrap_or_default();
+        let out = rest.get(..n).unwrap_or(rest);
         self.reads = self
             .reads
-            .saturating_add(u64::try_from(n).unwrap_or(u64::MAX));
-        debug_assert!(self.at & 7 == 0, "read_bytes is only called after align");
-        let from = self.at >> 3;
-        let to = from.checked_add(n).ok_or(BrotliError::Truncated)?;
-        let out = self.data.get(from..to).ok_or(BrotliError::Truncated)?;
-        self.at += n * 8;
-        Ok(out)
+            .saturating_add(u64::try_from(out.len()).unwrap_or(u64::MAX));
+        self.at += out.len() * 8;
+        out
+    }
+
+    /// What follows the bits read so far: the rest of the byte they end in,
+    /// and the bytes after it.
+    fn after(&self) -> (u8, &'a [u8]) {
+        let used = self.at & 7;
+        let fill = match used {
+            0 => 0,
+            _ => self.data.get(self.at >> 3).map_or(0, |byte| byte >> used),
+        };
+        let rest = self.data.get(self.at.div_ceil(8)..).unwrap_or_default();
+        (fill, rest)
     }
 }
 
@@ -323,6 +405,11 @@ impl PrefixCode {
             code <<= 1;
         }
         Err(BrotliError::Malformed("a prefix code overran 15 bits"))
+    }
+
+    /// The largest symbol this code has a word for.
+    fn largest(&self) -> Option<u16> {
+        self.symbols.iter().copied().max().or(self.single)
     }
 }
 
@@ -771,20 +858,25 @@ fn read_type_count(bits: &mut Bits<'_>) -> Result<usize, BrotliError> {
 
 struct Decoder<'a> {
     bits: Bits<'a>,
+    /// What has decoded so far, kept whole: it is the window the copies read.
+    /// On an error it holds every byte up to where the decode stopped.
     out: Vec<u8>,
     limit: usize,
-    window: usize,
+    /// Whether the caller reads RFC 9841 §6's large-window streams.
+    admits_large: bool,
+    window: Window,
     /// §4's ring buffer of the four most recent distances, most recent first.
     last: [i64; 4],
 }
 
 impl<'a> Decoder<'a> {
-    fn new(input: &'a [u8], limits: &Limits) -> Decoder<'a> {
+    fn new(input: &'a [u8], limits: &Limits, admits_large: bool) -> Decoder<'a> {
         Decoder {
             bits: Bits::new(input),
             out: Vec::new(),
             limit: limits.max_output,
-            window: 0,
+            admits_large,
+            window: Window::regular(16),
             // §4: "initialized by the values 16, 15, 11, and 4 ... at the
             // beginning of the *stream*".
             last: [4, 11, 15, 16],
@@ -792,7 +884,7 @@ impl<'a> Decoder<'a> {
     }
 
     fn run(&mut self) -> Result<(), BrotliError> {
-        self.window = read_window_size(&mut self.bits)?;
+        self.window = read_window_size(&mut self.bits, self.admits_large)?;
         loop {
             let last = self.bits.read_bit()? == 1;
             if last && self.bits.read_bit()? == 1 {
@@ -827,8 +919,11 @@ impl<'a> Decoder<'a> {
             if !last && self.bits.read_bit()? == 1 {
                 self.bits
                     .align("the pad before an uncompressed meta-block was not zero")?;
-                let body = self.bits.read_bytes(mlen)?;
+                let body = self.bits.take_bytes(mlen);
                 self.push_literals(body)?;
+                if body.len() < mlen {
+                    return Err(BrotliError::Truncated);
+                }
                 continue;
             }
 
@@ -861,15 +956,20 @@ impl<'a> Decoder<'a> {
         };
         self.bits
             .align("the pad before a metadata block was not zero")?;
-        let _ = self.bits.read_bytes(skip)?;
+        if self.bits.take_bytes(skip).len() < skip {
+            return Err(BrotliError::Truncated);
+        }
         Ok(())
     }
 
+    /// Appends `bytes`, or as many of them as the ceiling leaves room for.
     fn push_literals(&mut self, bytes: &[u8]) -> Result<(), BrotliError> {
-        if self.out.len().saturating_add(bytes.len()) > self.limit {
+        let room = self.limit.saturating_sub(self.out.len());
+        let fits = bytes.get(..room).unwrap_or(bytes);
+        self.out.extend_from_slice(fits);
+        if fits.len() < bytes.len() {
             return Err(BrotliError::ExceedsOutputLimit { limit: self.limit });
         }
-        self.out.extend_from_slice(bytes);
         Ok(())
     }
 
@@ -910,11 +1010,23 @@ impl<'a> Decoder<'a> {
         for _ in 0..command_blocks.types {
             command_codes.push(read_prefix_code(&mut self.bits, 704)?);
         }
-        // §3.3: the distance alphabet is 16 + NDIRECT + (48 << NPOSTFIX).
-        let distance_alphabet = 16 + ndirect as usize + (48usize << npostfix);
+        // §3.3: the distance alphabet is 16 + NDIRECT + (48 << NPOSTFIX), two
+        // codes for each count of extra bits a code may have.
+        let distance_alphabet =
+            16 + ndirect as usize + ((2 * self.window.distance_bits as usize) << npostfix);
         let mut distance_codes = Vec::with_capacity(distance_trees);
         for _ in 0..distance_trees {
-            distance_codes.push(read_prefix_code(&mut self.bits, distance_alphabet)?);
+            let code = read_prefix_code(&mut self.bits, distance_alphabet)?;
+            if self.window.distance_bits > MAX_DISTANCE_BITS
+                && code.largest().is_some_and(|top| {
+                    largest_distance(top, npostfix, ndirect) > MAX_LARGE_DISTANCE
+                })
+            {
+                return Err(BrotliError::Malformed(
+                    "a distance symbol able to reach past 2^63 - 4",
+                ));
+            }
+            distance_codes.push(code);
         }
 
         let start = self.out.len();
@@ -1010,12 +1122,20 @@ impl<'a> Decoder<'a> {
                 let symbol = usize::from(code.decode(&mut self.bits)?);
                 let last = self.last;
                 (
-                    distance_from_symbol(&mut self.bits, &last, symbol, npostfix, ndirect)?,
+                    distance_from_symbol(
+                        &mut self.bits,
+                        &last,
+                        symbol,
+                        npostfix,
+                        ndirect,
+                        self.window.distance_bits,
+                    )?,
                     symbol == 0,
                 )
             };
 
-            let max_backward = self.window.min(self.out.len()) as i64;
+            let so_far = i64::try_from(self.out.len()).unwrap_or(i64::MAX);
+            let max_backward = self.window.size.min(so_far);
             if distance <= max_backward {
                 if distance <= 0 {
                     // §4: "If a special distance symbol resolves to a zero or
@@ -1063,10 +1183,10 @@ impl<'a> Decoder<'a> {
         self.last = [distance, self.last[0], self.last[1], self.last[2]];
     }
 
+    /// Copies `length` bytes from `distance` back, or as many of them as the
+    /// ceiling leaves room for.
     fn copy_backward(&mut self, distance: usize, length: usize) -> Result<(), BrotliError> {
-        if self.out.len().saturating_add(length) > self.limit {
-            return Err(BrotliError::ExceedsOutputLimit { limit: self.limit });
-        }
+        let fits = length.min(self.limit.saturating_sub(self.out.len()));
         let start = self
             .out
             .len()
@@ -1075,12 +1195,15 @@ impl<'a> Decoder<'a> {
         // §10: "the referenced string may overlap the current position", so
         // this is a byte-at-a-time copy on purpose rather than a slice move —
         // <length 5, distance 2> over `XY` has to produce `XYXYX`.
-        for from in start..start + length {
+        for from in start..start + fits {
             let byte = *self
                 .out
                 .get(from)
                 .ok_or(BrotliError::Malformed("a copy reached past the output"))?;
             self.out.push(byte);
+        }
+        if fits < length {
+            return Err(BrotliError::ExceedsOutputLimit { limit: self.limit });
         }
         Ok(())
     }
@@ -1180,7 +1303,7 @@ impl<'a> Decoder<'a> {
 }
 
 /// §4's distance short codes, the NDIRECT block beneath them, and the
-/// extra-bit formula beneath that.
+/// extra-bit formula beneath that, whose codes have at most `most` extra bits.
 ///
 /// A free function rather than a method because it needs the reader mutably
 /// and the ring buffer by value, and the ring buffer is four words of `Copy`.
@@ -1190,6 +1313,7 @@ fn distance_from_symbol(
     symbol: usize,
     npostfix: u32,
     ndirect: u32,
+    most: u32,
 ) -> Result<i64, BrotliError> {
     if symbol < 16 {
         // §4's sixteen short codes: four straight references to the ring
@@ -1207,7 +1331,7 @@ fn distance_from_symbol(
         let base = *last
             .get(slot)
             .ok_or(BrotliError::Malformed("a distance short code out of range"))?;
-        return Ok(base + delta);
+        return Ok(base.saturating_add(delta));
     }
 
     let offset = symbol - 16;
@@ -1218,38 +1342,101 @@ fn distance_from_symbol(
     }
     let code = (offset - ndirect as usize) as u32;
     let nbits = 1 + (code >> (npostfix + 1));
-    // §4: "The maximum number of extra bits is 24". The alphabet size makes
-    // this unreachable from a well-formed header; a malformed one is what the
-    // check is for.
-    if nbits > 24 {
-        return Err(BrotliError::Malformed("a distance code wider than 24 bits"));
+    // §4: "The maximum number of extra bits is 24", and RFC 9841 §6 makes it
+    // 62 under a large window. The alphabet size makes this unreachable from
+    // a well-formed header; a malformed one is what the check is for.
+    if nbits > most {
+        return Err(BrotliError::Malformed(
+            "a distance code of more extra bits than its window admits",
+        ));
     }
-    let hcode = code >> npostfix;
-    let lcode = code & ((1u32 << npostfix) - 1);
-    let extra = bits.read_bits(nbits)?;
-    let base = ((2 + i64::from(hcode & 1)) << nbits) - 4;
-    Ok(((base + i64::from(extra)) << npostfix) + i64::from(lcode) + i64::from(ndirect) + 1)
+    let extra = bits.read_wide(nbits)?;
+    let distance = coded_distance(code, u128::from(extra), nbits, npostfix, ndirect);
+    // No symbol of a large window's alphabet reaches past `MAX_LARGE_DISTANCE`
+    // and none of a regular one's past 2^29, so this always fits.
+    i64::try_from(distance).map_err(|_| BrotliError::Malformed("a distance past 2^63"))
 }
 
-/// §9.1's variable-length window size.
-fn read_window_size(bits: &mut Bits<'_>) -> Result<usize, BrotliError> {
-    let wbits = if bits.read_bit()? == 0 {
-        16u32
-    } else {
-        let n = bits.read_bits(3)?;
-        if n != 0 {
-            17 + n
-        } else {
-            let m = bits.read_bits(3)?;
-            match m {
-                0 => 17,
-                // §9.1: "Note that bit pattern 0010001 is invalid".
-                1 => return Err(BrotliError::Malformed("the reserved window-size pattern")),
-                other => 8 + other,
-            }
-        }
+/// §4's formula for the distance `code`, a distance symbol past the NDIRECT
+/// block, stands for with `extra` in its `nbits` extra bits.
+fn coded_distance(code: u32, extra: u128, nbits: u32, npostfix: u32, ndirect: u32) -> u128 {
+    let hcode = code >> npostfix;
+    let lcode = code & ((1u32 << npostfix) - 1);
+    let base = ((2 + u128::from(hcode & 1)) << nbits) - 4;
+    ((base + extra) << npostfix) + u128::from(lcode) + u128::from(ndirect) + 1
+}
+
+/// The largest distance `symbol` can represent: its extra bits all ones, or
+/// what it says where it has none. A short code stands for a distance another
+/// symbol gave, so it reaches nowhere of its own.
+fn largest_distance(symbol: u16, npostfix: u32, ndirect: u32) -> u128 {
+    let Some(offset) = u32::from(symbol).checked_sub(16) else {
+        return 0;
     };
-    Ok((1usize << wbits) - 16)
+    let Some(code) = offset.checked_sub(ndirect) else {
+        return u128::from(offset) + 1;
+    };
+    let nbits = 1 + (code >> (npostfix + 1));
+    coded_distance(code, (1u128 << nbits) - 1, nbits, npostfix, ndirect)
+}
+
+/// The sliding window a stream header declares, and what it admits.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Window {
+    /// The largest backward distance that is not a dictionary reference:
+    /// `(1 << WBITS) - 16`.
+    size: i64,
+    /// The most extra bits a distance code may have.
+    distance_bits: u32,
+}
+
+impl Window {
+    /// A window of `wbits` bits, 10 to 24, under §4's distance codes.
+    fn regular(wbits: u32) -> Window {
+        Window {
+            size: (1i64 << wbits) - 16,
+            distance_bits: MAX_DISTANCE_BITS,
+        }
+    }
+
+    /// A large window of `wbits` bits, 10 to 62, under RFC 9841 §6's.
+    fn large(wbits: u32) -> Window {
+        Window {
+            distance_bits: MAX_LARGE_DISTANCE_BITS,
+            ..Window::regular(wbits)
+        }
+    }
+}
+
+/// §9.1's variable-length window size, and, where the caller `admits_large`
+/// windows, RFC 9841 §6's: the pattern §9.1 reserves, a zero bit, and six bits
+/// of WBITS.
+fn read_window_size(bits: &mut Bits<'_>, admits_large: bool) -> Result<Window, BrotliError> {
+    if bits.read_bit()? == 0 {
+        return Ok(Window::regular(16));
+    }
+    let n = bits.read_bits(3)?;
+    if n != 0 {
+        return Ok(Window::regular(17 + n));
+    }
+    match bits.read_bits(3)? {
+        0 => Ok(Window::regular(17)),
+        // §9.1: "Note that bit pattern 0010001 is invalid".
+        1 if !admits_large => Err(BrotliError::Malformed("the reserved window-size pattern")),
+        1 => {
+            if bits.read_bit()? != 0 {
+                return Err(BrotliError::Malformed("the reserved window-size pattern"));
+            }
+            let wbits = bits.read_bits(6)?;
+            if !(10..=62).contains(&wbits) {
+                return Err(BrotliError::Malformed(
+                    "a large window outside 10 to 62 bits",
+                ));
+            }
+            Ok(Window::large(wbits))
+        }
+        m => Ok(Window::regular(8 + m)),
+    }
 }
 
 /// §7.3's inverse move-to-front transform, transcribed from the C in the

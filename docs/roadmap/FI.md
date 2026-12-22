@@ -351,18 +351,6 @@ it.
 | FI-14.1 | build | Orientation applied in the facade: EXIF and TIFF orientation for bare images and archive pages, and JPEG XR's container orientation when converting. | `crates/tinker-pdf/src/cbz.rs`, `crates/tinker-pdf/src/standalone.rs`, `crates/tinker-pdf/tests/image_orientation.rs` (new), `docs/features/filters.md` | `image_orientation.rs` (new): fixtures in all eight orientations draw upright. | — |
 | FI-14.2 | build | Resolution reported from EXIF, TIFF, PNG and JFIF. | `crates/tinker-pdf/src/images.rs`, `crates/tinker-pdf/tests/image_orientation.rs` (new) | Reported resolution equals the tags for each source. | — |
 
-## FI-15 — The Brotli filter
-
-**The Brotli filter** (`/BrotliDecode`) in PDF streams
-
-**Exit criterion.** RFC 7932's test vectors through the PDF filter path; an unknown-filter fixture naming `/BrotliDecode` now decodes
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FI-15.1 | build | `/BrotliDecode` in the PDF filter chain, reaching the existing Brotli decoder. | `crates/tinker-pdf-cos/src/streams.rs`, `crates/tinker-pdf-filters/src/brotli.rs`, `crates/tinker-pdf/tests/brotli_filter.rs` (new), `docs/features/filters.md` | `brotli_filter.rs` (new): RFC 7932's test vectors decode through the PDF filter path; the unknown-filter fixture naming `/BrotliDecode` now decodes. | — |
-
 ## FI-16 — JBIG2 remainder
 
 **JBIG2 remainder**: colour palette segments, the T.88 amendment features, random-access organisation

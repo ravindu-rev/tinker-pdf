@@ -10,8 +10,8 @@
 //!
 //! The forty-two files under `tests/brotli/` were produced **once** — forty on
 //! 2026-08-30 and the two `interleaved-periods` streams on 2026-08-31 — by Node v25.6.0's `zlib.brotliCompressSync` over plaintexts
-//! this repository wrote — the same plaintexts [`plaintext`] below
-//! reconstructs. Ruling 13 draws its line between a third party *adjudicating*
+//! this repository wrote — the same plaintexts [`plaintext`] reconstructs, in
+//! `brotli_support/vectors.rs`. Ruling 13 draws its line between a third party *adjudicating*
 //! and a third party *supplying*: nothing here asks another program whether an
 //! answer is right, and no program is invoked at test time. These are dated
 //! measurements committed as fixtures, exactly as `tests/jpx/` is, and the
@@ -62,151 +62,17 @@
 //!   §4 disagree about. Eleven of the hundred and sixty did; these are the
 //!   shortest and the one with the most segments.
 
-use tinker_pdf_filters::{brotli_decode, BrotliError, Limits};
+#[path = "brotli_support/vectors.rs"]
+mod vectors;
+
+use tinker_pdf_filters::{
+    apply_chain, brotli_decode, BrotliError, ChainOutput, Filter, FilterSpec, Limits,
+};
+use vectors::{plaintext, VECTORS};
 
 /// A ceiling far above anything here, so the vector tests measure decoding
 /// rather than the ceiling. The ceiling has its own tests.
 const ROOMY: Limits = Limits::new(1 << 20);
-
-// ---- the plaintexts, reconstructed rather than committed ---------------------
-
-/// The prose vector's paragraph, once.
-const PROSE: &str = "The time of the year is the best time to work with the free text of a book, \
-and the people of the world will find that the same words are used over and \
-over again in the text of that book.\n";
-
-/// The 600 pseudo-random bytes of the `incompressible` vector.
-///
-/// A named xorshift rather than a committed blob: the sequence is four lines
-/// of arithmetic, and a test that can *say* what it expects is worth more than
-/// one that can only point at a file.
-fn xorshift(len: usize) -> Vec<u8> {
-    let mut state: u32 = 0x1234_5678;
-    let mut out = Vec::with_capacity(len);
-    for _ in 0..len {
-        state ^= state << 13;
-        state ^= state >> 17;
-        state ^= state << 5;
-        out.push((state & 0xff) as u8);
-    }
-    out
-}
-
-/// The plaintext each vector name decodes to.
-fn plaintext(name: &str) -> Vec<u8> {
-    match name {
-        "empty" => Vec::new(),
-        "one-byte" => b"A".to_vec(),
-        "short-ascii" => b"hello brotli".to_vec(),
-        "repeated-byte" => vec![b'a'; 1024],
-        "repeated-pair" => b"ab".repeat(512),
-        "english-prose" => PROSE.repeat(2).into_bytes(),
-        "utf8-text" => "Ceci n\u{2019}est pas une pipe \u{2014} \u{4e00}\u{4e8c}\u{4e09}\u{56db}\u{4e94} \u{440}\u{443}\u{441}\u{441}\u{43a}\u{438}\u{439} \u{442}\u{435}\u{43a}\u{441}\u{442}. "
-            .repeat(4)
-            .into_bytes(),
-        "incompressible" => xorshift(600),
-        // Three runs of a short period over a four-symbol alphabet, the
-        // periods chosen so that none divides another. At quality 11 the
-        // encoder answers that with a **distance symbol 0** — "the same
-        // distance again" — and then, at the next period change, with a short
-        // code counted against the second-to-last distance. RFC 7932 §4 says
-        // the first of those must not enter the ring buffer, so the two are
-        // only consistent in a decoder that does not push it. This is the
-        // shape that found the decoder that did.
-        "interleaved-periods" => interleaved_periods(&[(4, 29), (9, 46), (5, 35)]),
-        "interleaved-periods-short" => {
-            interleaved_periods(&[(4, 24), (3, 44), (3, 36), (4, 9), (3, 11)])
-        }
-        "sfnt-shaped" => (0..1500usize)
-            .map(|i| {
-                if i % 97 == 0 {
-                    0u8
-                } else {
-                    (((i * 31) & 0xff) >> (i & 3)) as u8
-                }
-            })
-            .collect(),
-        other => panic!("no plaintext is written down for the vector {other:?}"),
-    }
-}
-
-/// A run of `repeats` copies of a `period`-long cycle, per segment, over four
-/// symbols.
-///
-/// The byte is `(position within the period * 7 + segment index) % 4`, so the
-/// same period in two segments is a *different* cycle and a back-reference has
-/// to reach past the nearer one. Four lines of arithmetic rather than a
-/// committed blob, for the reason [`xorshift`] is: a test that can say what it
-/// expects is worth more than one that can only point at a file.
-fn interleaved_periods(segments: &[(usize, usize)]) -> Vec<u8> {
-    let mut out = Vec::new();
-    for (segment, &(period, repeats)) in segments.iter().enumerate() {
-        for _ in 0..repeats {
-            for j in 0..period {
-                out.push(((j * 7 + segment) % 4) as u8);
-            }
-        }
-    }
-    out
-}
-
-/// Every committed vector: `(file name, the plaintext key it decodes to)`.
-///
-/// Listed rather than globbed, because a glob over a directory turns a
-/// **missing fixture into a passing test** — the failure mode gap 20 named
-/// and this repository greps its CI output for.
-macro_rules! vectors {
-    ($($file:literal => $key:literal),* $(,)?) => {
-        const VECTORS: &[(&str, &str, &[u8])] = &[
-            $(($file, $key, include_bytes!(concat!("brotli/", $file)))),*
-        ];
-    };
-}
-
-vectors! {
-    "interleaved-periods-q11.br" => "interleaved-periods",
-    "interleaved-periods-short-q11.br" => "interleaved-periods-short",
-    "empty-q1.br" => "empty",
-    "empty-q11.br" => "empty",
-    "empty-w10.br" => "empty",
-    "empty-w24.br" => "empty",
-    "one-byte-q1.br" => "one-byte",
-    "one-byte-q11.br" => "one-byte",
-    "one-byte-w10.br" => "one-byte",
-    "one-byte-w24.br" => "one-byte",
-    "short-ascii-q1.br" => "short-ascii",
-    "short-ascii-q11.br" => "short-ascii",
-    "short-ascii-w10.br" => "short-ascii",
-    "short-ascii-w24.br" => "short-ascii",
-    "repeated-byte-q0.br" => "repeated-byte",
-    "repeated-byte-q1.br" => "repeated-byte",
-    "repeated-byte-q11.br" => "repeated-byte",
-    "repeated-byte-w10.br" => "repeated-byte",
-    "repeated-byte-w24.br" => "repeated-byte",
-    "repeated-pair-q1.br" => "repeated-pair",
-    "repeated-pair-q11.br" => "repeated-pair",
-    "repeated-pair-w10.br" => "repeated-pair",
-    "repeated-pair-w24.br" => "repeated-pair",
-    "english-prose-q0.br" => "english-prose",
-    "english-prose-q1.br" => "english-prose",
-    "english-prose-q5.br" => "english-prose",
-    "english-prose-q9.br" => "english-prose",
-    "english-prose-q11.br" => "english-prose",
-    "english-prose-w10.br" => "english-prose",
-    "english-prose-w24.br" => "english-prose",
-    "utf8-text-q1.br" => "utf8-text",
-    "utf8-text-q11.br" => "utf8-text",
-    "utf8-text-w10.br" => "utf8-text",
-    "utf8-text-w24.br" => "utf8-text",
-    "incompressible-q1.br" => "incompressible",
-    "incompressible-q11.br" => "incompressible",
-    "incompressible-w10.br" => "incompressible",
-    "incompressible-w24.br" => "incompressible",
-    "sfnt-shaped-q1.br" => "sfnt-shaped",
-    "sfnt-shaped-q11.br" => "sfnt-shaped",
-    "sfnt-shaped-w10.br" => "sfnt-shaped",
-    "sfnt-shaped-w24.br" => "sfnt-shaped",
-}
 
 // ---- the headline -----------------------------------------------------------
 
@@ -405,6 +271,59 @@ fn the_meta_block_shapes_no_encoder_emits_still_decode() {
     }
 }
 
+/// A stream under RFC 9841 §6's large window, which no RFC 7932 stream has:
+/// `ab` and nine bytes more from two back, in one compressed meta-block.
+fn large_window() -> Vec<u8> {
+    let mut w = BitWriter::default();
+    w.push(0b0001_0001, 8); // the pattern §9.1 reserves, and a zero bit
+    w.push(30, 6); // WBITS
+    w.push(1, 1); // ISLAST
+    w.push(0, 1); // ISLASTEMPTY
+    w.push(0, 2); // MNIBBLES = 4
+    w.push(11 - 1, 16);
+    w.push(0, 3); // one block type of each kind
+    w.push(0, 6); // NPOSTFIX and NDIRECT
+    w.push(0, 2); // the literal block type's context mode
+    w.push(0, 2); // one literal and one distance prefix code
+                  // Simple prefix codes (§3.4): `a` and `b` in one bit each; one insert and
+                  // copy symbol, two literals and nine bytes; and one distance symbol, the
+                  // first past the short codes, in the eight bits an alphabet of
+                  // 16 + (124 << 0) symbols takes.
+    w.push(1, 2);
+    w.push(1, 2);
+    w.push(u32::from(b'a'), 8);
+    w.push(u32::from(b'b'), 8);
+    w.push(1, 2);
+    w.push(0, 2);
+    w.push(128 + (2 << 3) + 7, 10);
+    w.push(1, 2);
+    w.push(0, 2);
+    w.push(16, 8);
+    // The command: `a`, `b`, and the distance symbol's extra bit, for two.
+    w.push(0b110, 3);
+    w.align();
+    w.bytes
+}
+
+/// **RFC 9841's large window is read behind `/BrotliDecode` and nowhere
+/// else.** WOFF2 is defined on RFC 7932, whose §9.1 reserves the header.
+#[test]
+fn a_large_window_stream_is_the_filters_alone() {
+    let stream = large_window();
+    let chain = [FilterSpec::new(Filter::Brotli)];
+    match apply_chain(&stream, &chain, &ROOMY) {
+        Ok(ChainOutput::Bytes(decoded)) => {
+            assert_eq!(decoded.data, b"abababababa");
+            assert!(decoded.complete && decoded.warnings.is_empty());
+        }
+        other => panic!("a chain of one byte filter gave {other:?}"),
+    }
+    assert_eq!(
+        brotli_decode(&stream, &ROOMY),
+        Err(BrotliError::Malformed("the reserved window-size pattern"))
+    );
+}
+
 // ---- refusals ---------------------------------------------------------------
 
 /// **A truncated stream is `Truncated`, and never anything else.**
@@ -561,6 +480,11 @@ fn write_the_fuzz_seeds() {
         )
         .expect("the corpus directory is there");
     }
+    std::fs::write(
+        base.join("handbuilt-large-window"),
+        [&[0x03u8][..], &large_window()].concat(),
+    )
+    .expect("the corpus directory is there");
     // The same streams against a one-byte ceiling.
     for file in ["repeated-byte-q11.br", "english-prose-q11.br"] {
         let (_, _, stream) = VECTORS

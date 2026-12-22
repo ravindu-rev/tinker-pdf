@@ -1088,6 +1088,7 @@ fn unreadable_filter(editor: &DocumentEditor, dict: &Dict) -> Option<String> {
                 | b"Fl"
                 | b"LZWDecode"
                 | b"LZW"
+                | b"BrotliDecode"
                 | b"RunLengthDecode"
                 | b"RL"
                 | b"ASCIIHexDecode"

@@ -76,18 +76,36 @@ terminates the chain, handing back its still-encoded payload tagged with
 ceiling (`Limits`), because a 1 KB flate stream can legally expand to
 gigabytes (ruling 1).
 
+**Brotli.** `/BrotliDecode` is a filter ISO 32000-2:2020 does not define: the
+PDF Association's extension to PDF 2.0 adds it, as one RFC 7932 stream with no
+header or trailer of its own, under Table 10's predictors, and it reads here
+wherever Flate does — page content, images, object streams and
+cross-reference streams. `brotli.rs` is an own decoder of the whole format:
+simple and complex prefix codes, context maps, block types and their
+switches, the ring of last distances, stored and metadata meta-blocks, and
+the static dictionary under its 121 transforms. It has two doors.
+`apply_chain`'s keeps this crate's contract: a stream cut short, a broken
+rule or the output ceiling keeps every byte decoded before it, as
+`TruncatedInput`, `CorruptBrotliStream` or `OutputCapHit`. It also reads the
+form RFC 9841 (§6) adds to a bare stream, the large window: a header RFC 7932
+reserves, a window of up to 62 bits, and distance codes of up to 62 extra
+bits, none able to reach past 2^63 − 4. `brotli_decode` is the strict door
+WOFF2 uses, RFC 7932 alone: it returns the whole stream or a `BrotliError`,
+because part of a font program is not a font.
+
 **What follows a filter's end of data** — after the zlib checksum, `>`,
-`~>`, RunLength's 128, or the byte LZW's code 257 ends in — is
-`Warning::TrailingGarbage` only where a byte of it is not white space
-(7.2.3). 7.3.8.1 keeps the end-of-line before `endstream` out of `/Length`,
-and a producer that counts it in hands the filter that marker as the last
-bytes of its input: at the first stage of a chain, or at a later one where a
-stream's bytes were re-encoded whole. That marker holds no data, so reading
-past it is no repair. A lone `~` is not a whole marker, and any byte after it
-is garbage; the four bytes after a deflate stream are its checksum whatever
-they are, and fewer than four are its absence, which costs no data. A PNG's
-image data and a TIFF strip end where their data does, so every byte after
-theirs is garbage.
+`~>`, RunLength's 128, or the byte LZW's code 257 or a Brotli stream's last
+meta-block ends in — is `Warning::TrailingGarbage` only where a byte of it is
+not white space (7.2.3). 7.3.8.1 keeps the end-of-line before `endstream` out
+of `/Length`, and a producer that counts it in hands the filter that marker as
+the last bytes of its input: at the first stage of a chain, or at a later one
+where a stream's bytes were re-encoded whole. That marker holds no data, so
+reading past it is no repair. A lone `~` is not a whole marker, and any byte
+after it is garbage; the four bytes after a deflate stream are its checksum
+whatever they are, and fewer than four are its absence, which costs no data.
+RFC 7932 §9.2 fills the last byte of a Brotli stream with zero bits, and a fill
+that is not zero is garbage too. A PNG's image data and a TIFF strip end where
+their data does, so every byte after theirs is garbage.
 
 **JPEG** (DCTDecode, 7.4.8; T.81): baseline (SOF0), extended sequential
 (SOF1) and progressive (SOF2) — spectral selection, successive approximation
@@ -1399,6 +1417,20 @@ wants the reason to survive it.
 - `crates/tinker-pdf-filters/tests/vectors.rs` — byte-vector fixtures for
   the byte filters and predictors, each with recorded provenance: genuine zlib output,
   a libtiff-produced LZW strip, the `-----A---B` example of 7.4.4.2 verbatim.
+- `crates/tinker-pdf-filters/tests/brotli_vectors.rs` — the Brotli decoder
+  against committed streams a real encoder made of plaintexts the test states,
+  and against the shapes no encoder emits, written bit by bit from RFC 7932
+  §9.2. `src/brotli/tests.rs` holds the transcribed tables to the CRC-32s the
+  RFC publishes for them, and the filter's door to a stream cut at every byte,
+  stopped at every ceiling, damaged, and followed by bytes; its large-window
+  streams are built from RFC 9841 §6, one of them copying from more than
+  16 MiB back.
+- `crates/tinker-pdf/tests/brotli_filter.rs` — the same committed streams
+  through a PDF's `/Filter /BrotliDecode`; the filter in a chain and under
+  Table 10's predictors; what it tolerates, warned about on its stream; a page
+  whose content and image are coded so, which draws as its uncoded twin; the
+  image recoded on save; and a document whose object stream and
+  cross-reference stream are Brotli, opened without repair.
 - `crates/tinker-pdf-filters/tests/props.rs` — proptest: no panic on
   arbitrary bytes, and no decoder ever exceeds `Limits::max_output`.
 - `crates/tinker-pdf-filters/tests/containers.rs` — `inflate_raw` and CRC-32

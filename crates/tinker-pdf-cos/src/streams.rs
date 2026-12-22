@@ -190,8 +190,12 @@ fn spec(
         parms.get(key).and_then(|o| resolve(o).as_int())
     };
 
-    if matches!(filter, filters::Filter::Flate | filters::Filter::Lzw) {
-        // Table 10 defaults.
+    if matches!(
+        filter,
+        filters::Filter::Flate | filters::Filter::Lzw | filters::Filter::Brotli
+    ) {
+        // Table 10 defaults, which the extension that defines /BrotliDecode
+        // takes for it as they stand.
         let predictor = filters::PredictorParams {
             predictor: int(dn.predictor, resolve)
                 .and_then(|v| i32::try_from(v).ok())

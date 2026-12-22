@@ -4,7 +4,8 @@
 //!
 //! Wave 1 is the byte-filter set: Flate (RFC 1950/1951), LZW (7.4.4),
 //! ASCIIHex (7.4.2), ASCII85 (7.4.3), RunLength (7.4.5) and the predictors of
-//! Table 10. The image codecs (DCTDecode, CCITTFaxDecode) land in wave 2 and
+//! Table 10, and Brotli (RFC 7932) beside them, the filter an extension to
+//! PDF 2.0 adds. The image codecs (DCTDecode, CCITTFaxDecode) land in wave 2 and
 //! are terminal in a filter chain until then: [`apply_chain`] hands their
 //! still-encoded bytes back to the caller.
 //!
@@ -234,6 +235,10 @@ pub enum Warning {
     /// table, reserved block type, distance past the window); decoding
     /// stopped at that point.
     CorruptDeflateStream,
+    /// A Brotli stream broke a rule of its format (a prefix code that is not
+    /// full, a copy past its meta-block, a dictionary word that does not
+    /// exist); decoding stopped at that point.
+    CorruptBrotliStream,
     /// ASCIIHex: an odd number of digits; a trailing `0` was implied.
     OddHexDigit,
     /// ASCIIHex: a byte that is neither a hex digit nor white space was
@@ -525,6 +530,7 @@ impl Warning {
             Self::TrailingGarbage => "trailing-garbage",
             Self::OutputCapHit => "output-cap-hit",
             Self::CorruptDeflateStream => "corrupt-deflate-stream",
+            Self::CorruptBrotliStream => "corrupt-brotli-stream",
             Self::OddHexDigit => "odd-hex-digit",
             Self::NonHexByte => "non-hex-byte",
             Self::BadAscii85Byte => "bad-ascii85-byte",
@@ -593,6 +599,7 @@ impl fmt::Display for Warning {
             Self::TrailingGarbage => "bytes after end of stream ignored",
             Self::OutputCapHit => "output limit reached, decode truncated",
             Self::CorruptDeflateStream => "corrupt deflate block",
+            Self::CorruptBrotliStream => "corrupt brotli meta-block",
             Self::OddHexDigit => "odd hex digit count, trailing zero implied",
             Self::NonHexByte => "non-hex byte skipped",
             Self::BadAscii85Byte => "invalid ASCII85 byte skipped",
@@ -738,6 +745,9 @@ impl Warnings {
 pub enum Filter {
     Flate,
     Lzw,
+    /// RFC 7932, and RFC 9841 §6's large window, by the filters' contract;
+    /// [`brotli_decode`] is the strict door beside it.
+    Brotli,
     AsciiHex,
     Ascii85,
     RunLength,
@@ -801,7 +811,7 @@ impl ImageCodec {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct FilterSpec {
     pub filter: Filter,
-    /// Flate and LZW only.
+    /// Flate, LZW and Brotli only.
     pub predictor: Option<PredictorParams>,
     /// LZW only. `/EarlyChange`, whose PDF default is 1 (true).
     pub early_change: bool,
@@ -1052,6 +1062,10 @@ pub fn apply_chain(
             Filter::Lzw => {
                 let (d, ok) =
                     lzw::lzw_bytes(cur, limits, spec.early_change, Tail::WhiteSpace, &mut w);
+                stage_predictor(d, ok, spec.predictor.as_ref(), limits, &mut w)?
+            }
+            Filter::Brotli => {
+                let (d, ok) = brotli::brotli_bytes(cur, limits, Tail::WhiteSpace, &mut w);
                 stage_predictor(d, ok, spec.predictor.as_ref(), limits, &mut w)?
             }
             Filter::AsciiHex => ascii::hex_bytes(cur, limits, &mut w),

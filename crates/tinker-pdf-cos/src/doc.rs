@@ -255,7 +255,11 @@ impl DocNames {
     ///
     /// The abbreviations of Table 6 are officially for inline images only, but
     /// real producers write them in stream dictionaries too, so both spellings
-    /// are accepted.
+    /// are accepted. `/BrotliDecode`, which is the PDF Association's extension
+    /// to PDF 2.0 and not in that table, has no other spelling. It is told by
+    /// its bytes and not interned at the open, where it would take a number in
+    /// every document for the few that name it, and move the numbers of the
+    /// names after it, which a command stream carries as its fonts' ids.
     pub(crate) fn filter(&self, name: Name) -> Option<tinker_pdf_filters::Filter> {
         use tinker_pdf_filters::Filter;
         let filter = if name == self.flate_decode || name == self.fl {
@@ -276,6 +280,8 @@ impl DocNames {
             Filter::Jbig2
         } else if name == self.jpx_decode {
             Filter::Jpx
+        } else if self.table.bytes(name).as_deref() == Some(b"BrotliDecode") {
+            Filter::Brotli
         } else {
             return None;
         };

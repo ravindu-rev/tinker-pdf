@@ -82,7 +82,7 @@ codec.
 | `/JPXDecode` (7.4.9) | pass through | a JP2 file `.jp2`, a JPX file `.jpf`, a codestream `.j2c` |
 | `/CCITTFaxDecode` (7.4.6) | pass through, wrapped | TIFF, `.tif` |
 | `/JBIG2Decode` (7.4.7) | pass through, framed | JBIG2, `.jb2` |
-| none, or `/FlateDecode`, `/LZWDecode`, `/RunLengthDecode`, `/ASCIIHexDecode`, `/ASCII85Decode` | the decoded samples | PNG, `.png` |
+| none, or `/FlateDecode`, `/LZWDecode`, `/BrotliDecode`, `/RunLengthDecode`, `/ASCIIHexDecode`, `/ASCII85Decode` | the decoded samples | PNG, `.png` |
 
 **JPEG** passes through as the bytes 7.4.8's codec reads, a JFIF or Adobe file
 as it stands. **JPEG 2000** passes through likewise: a stream that opens with
