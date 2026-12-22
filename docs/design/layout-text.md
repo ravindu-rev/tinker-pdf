@@ -252,17 +252,16 @@ unencodable. Both tables are compiled by `tinker-pdf-content`'s `build.rs`;
 nothing is read at run time. A table under a licence `deny.toml` does not
 admit is none of these, and FT-19.7 vendors none.
 
-### What waits
+### The multi-byte indexes
 
 The multi-byte indexes are published with the single-byte ones, under one
 grant, by one upstream, so they **join the existing tree**,
 `crates/tinker-pdf-xml/data/encoding-indexes`, at its pin, rather than form a
 tree of their own. Ruling 18 (H-116's answer) admits data only under a licence
 `deny.toml` admits, and the tree stands on reading the WHATWG grant as
-BSD-3-Clause for data compiled into source, the reading H-90 asks the owner to
-confirm. So FT-19.7 waits on H-90 as FI-23.1 does, which vendors the same
-files for its decoders: whichever lands first vendors them, the other adds a
-consumer. The single-byte encoders add a consumer to the tree as it stands.
+BSD-3-Clause for data compiled into source, which ruling 23 (H-90) confirms
+for these indexes too. FI-23.1 vendors the same files for its decoders:
+whichever of the two lands first vendors them, the other adds a consumer. The single-byte encoders add a consumer to the tree as it stands.
 
 ### The command line
 
@@ -349,5 +348,5 @@ positions it drew.
 | A right-to-left segment reads wrong inside a row of other text | It is written in the order `logical_order` checks forwards, as ruling 14's line is; FT-19.2 holds one |
 | A hostile page's grid is enormous | The column and row caps compress a gap to one space or line and name the page |
 | A transliteration reads as the page's text | `transliterated` and `unencodable` count both kinds of change, and `transliterate` turns the tables off |
-| The WHATWG grant's reading changes | The single-byte tree is vendored on it already; H-90 rules both trees alike, and FT-19.7 waits on it |
+| The WHATWG grant's reading changes | The single-byte tree is vendored on it already, and ruling 23 reads both trees alike |
 | The CLDR rules change meaning across releases | The tree is pinned by SHA-256 and compiled at build time; a new release is a new pin, tested again |

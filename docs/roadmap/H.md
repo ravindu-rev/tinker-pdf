@@ -59,7 +59,6 @@ this file for [ruling 23](../rulings.md) or the ruling that states it.
 
 | ID | What the person obtains or does | Blocks |
 | --- | --- | --- |
-| H-90 | Confirm the reading of the WHATWG grant as BSD-3-Clause for the two vendored data trees, or add CC-BY-4.0 to the allowlist, or rule it wrong | FI-23, the FB2 and HTML rows as landed |
 | H-91 | Ratify the allowlist entries `W3C` and `OFL-1.1` | the allowlist as policy |
 | H-93 | Establish the print-production output suite's licence terms (no licence text on the pages fetched) | SD-11 milestone 2 |
 | H-94 | Rule on the licence walls: Symbol and ZapfDingbats stand-ins, the ICC profiles, the Mac encodings, the JPEG XR bitstreams, a shaping library's test faces, RAR | FT-03, NG-02, NG-03, NG-06 |
@@ -69,7 +68,7 @@ this file for [ruling 23](../rulings.md) or the ruling that states it.
 | H-99 | Obtain the T.832 conformance bitstreams | NG-06 |
 | H-100 | Purchase the colour test kit sold as print series | SD-11's X-4 evidence |
 | H-101 | Find the CGATS application notes Version 3 | SD-11's 2001/2002 levels |
-| H-102 | Purchase or obtain the standards the new rows need: ISO 21757-1 (ECMAScript for PDF), ISO 19444-1 (XFDF), ISO 24517-1 (PDF/E), ISO 16612-2/3 (PDF/VT), ISO 23504-1 (PDF/R), ISO 19593-1, ISO 17972-4, ISO 18619, ISO/IEC 18181 (JPEG XL), ISO 14739-1 (PRC); the free ones fetched (ECMA-363, ECMA-376, the XFA specification, the PostScript and PCL references, the ETSI standards) | FJ-18, AN-08, SD-13…15, FO-25, FO-26, RC-02, FI-07a/b, AN-11a, FI-02a–g, AN-27, FI-17a–c, FI-18a–c, SG-07, SG-12 |
+| H-102 | Purchase or obtain the standards the new rows need: ISO 21757-1 (ECMAScript for PDF), Adobe's XFDF 3.0 specification in place of ISO 19444-1 (ruling 23), ISO 24517-1 (PDF/E), ISO 16612-2/3 (PDF/VT), ISO 23504-1 (PDF/R), ISO 19593-1, ISO 17972-4, ISO 18619, ISO/IEC 18181 (JPEG XL), ISO 14739-1 (PRC); the free ones fetched (ECMA-363, ECMA-376, Adobe's XFA 3.3 specification, the PostScript and PCL references, the ETSI standards) | FJ-18, AN-08, SD-13…15, FO-25, FO-26, RC-02, FI-07a/b, AN-11a, FI-02a–g, AN-27, FI-17a–c, FI-18a–c, SG-07, SG-12 |
 | H-103 | A Swift toolchain (a person's Mac) to build and verify Swift | SU-13 |
 | H-104 | Verify the .NET binding where an SDK exists | SU-12's .NET column |
 | H-105 | Verify Java 22 and later (a person's run) | the "flagless from 22" claim |

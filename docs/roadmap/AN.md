@@ -112,7 +112,7 @@ rows. Form JavaScript has its own tier, next.
 
 **Exit criterion.** export then import reproduces every annotation dictionary; documents exchanged with a generated set match; `tpdf annots export` and `import` runs it on `testdata/` fixtures
 
-**Doc:** — · **Depends on:** H-102 (ISO 19444-1)
+**Doc:** — · **Depends on:** H-102 (Adobe's XFDF 3.0 specification)
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
