@@ -7,8 +7,8 @@
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
 //! the facade decides, the two refusals about an encrypted input included
 //! (below). It opens
-//! its inputs, makes the editor calls its name says —
-//! [`DocumentEditor::import_page`], [`DocumentEditor::keep_pages`],
+//! its inputs, makes the calls its name says —
+//! [`Merge`], [`DocumentEditor::keep_pages`],
 //! [`DocumentEditor::rotate_page`], [`DocumentEditor::attach_file`],
 //! [`DocumentEditor::import_page_as_form`] with [`DocumentEditor::stamp`],
 //! [`DocumentEditor::sanitise`], or none at all for the two that only change
@@ -44,17 +44,15 @@
 //! The price is the one a rewrite always has: a signature over the original
 //! bytes no longer covers the new ones.
 //!
-//! Two of the commands set one more [`WriteOptions`] field, each the option
-//! the editor call it makes documents as its other half. `split` sets
+//! Two of the commands set one more [`WriteOptions`] field. `split` sets
 //! [`WriteOptions::garbage_collect`]: a rewrite keeps objects nothing reaches
 //! unless asked otherwise, so without it every piece would carry every
 //! page's content, unreferenced and readable by anyone who scans the file,
 //! which is why [`DocumentEditor::keep_pages`]' documentation names that
 //! option as what makes its result a split. `merge` sets
-//! [`WriteOptions::deduplicate_streams`]: [`DocumentEditor::import_page`]
-//! copies each page with everything it reaches, so pages sharing one face or
-//! one picture arrive with a copy each, and its documentation names that
-//! option as what merges them again.
+//! [`WriteOptions::deduplicate_streams`]: a [`Merge`] copies what the pages of
+//! one document share once, and a face or a picture that two documents hold
+//! arrives with each of them.
 //!
 //! # An encrypted input
 //!
@@ -81,6 +79,7 @@
 //! change. Until then the C ABI and the bindings, which save through those
 //! doors without asking, rewrite an encrypted input decrypted.
 
+use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 
@@ -88,8 +87,9 @@ use tinker_pdf::write::{save, SaveOptions};
 use tinker_pdf::{
     BilevelCodec, ContinuousCodec, Document, DocumentBuilder, DocumentEditor, EmbeddedFile,
     Encryption, EntryHolder, FontPolicy, ImageOutcome, ImagePolicy, ImageRecoding, JpegHuffman,
-    JpegProcess, JpegTables, PathStep, Removal, Sanitise, SaveRefusal, StampPlacement,
-    SubsetOutcome, WriteMode, WriteOptions,
+    JpegProcess, JpegTables, Merge, MergeError, MergeOptions, Merged, NameKind, OutlineMode,
+    PathStep, Removal, Renamed, Sanitise, SaveRefusal, StampPlacement, SubsetOutcome, WriteMode,
+    WriteOptions,
 };
 
 use crate::{open, Options, Reads};
@@ -168,21 +168,21 @@ pub(crate) fn create(options: &Options) -> Result<Vec<String>, String> {
 }
 
 /// `tpdf merge <a.pdf> <b.pdf>... --out FILE`: the first file, with every
-/// page of each later one appended in order.
+/// page of each later one appended in order, and what each has beside its
+/// pages joined to what the first has.
 ///
-/// The first document is the one written out, so its catalog — outline,
-/// form, page labels, metadata — is the output's; the later ones contribute
-/// their pages and what those pages reach, which is what
-/// [`DocumentEditor::import_page`] copies.
+/// A document goes by its file's name, which is what `--renaming named` puts
+/// before a name of it that is taken, and what `--outline per-document` calls
+/// the item its outline is under.
 pub(crate) fn merge(options: &Options) -> Result<Vec<String>, String> {
-    takes(options, "merge", &[])?;
+    takes(options, "merge", &["--renaming", "--outline"])?;
     let out = needs_out(options, "merge", "FILE")?;
     let Some((first, rest)) = options.files.split_first() else {
         return Err("no input file".to_string());
     };
     let base = open_input(first, options)?;
     let mut editor = base.editor();
-    let mut lines = vec![format!("  {first}: {}", pages(base.page_count()))];
+    let mut counts = vec![base.page_count() as usize];
     let mut inputs = vec![(first.as_str(), base.is_encrypted())];
     let write = WriteOptions {
         deduplicate_streams: true,
@@ -191,22 +191,78 @@ pub(crate) fn merge(options: &Options) -> Result<Vec<String>, String> {
     // Asked after each input joins, so an encrypted one is refused before
     // the next is opened, in the order they were given.
     check(&editor, &write, &inputs, "merging it")?;
+    let how = MergeOptions {
+        renaming: options.renaming,
+        outline: match options.per_document {
+            true => OutlineMode::PerDocument { first: stem(first) },
+            false => OutlineMode::Joined,
+        },
+    };
+    let mut merge = Merge::new(&mut editor, how);
     for path in rest {
         let doc = open_input(path, options)?;
-        let count = doc.page_count();
-        for page in 0..count {
-            let at = u32::try_from(editor.page_refs().len())
-                .map_err(|_| "more pages than a page index can count".to_string())?;
-            editor
-                .import_page(doc.cos(), page, at)
-                .ok_or_else(|| format!("{path}: page {} could not be imported", page + 1))?;
-        }
-        lines.push(format!("  {path}: {}", pages(count)));
+        let put = merge.append(&doc, &stem(path)).map_err(|refusal| {
+            let whose = match refusal {
+                MergeError::NoPageTree | MergeError::DocumentLocked => first,
+                _ => path,
+            };
+            format!("{whose}: {refusal}")
+        })?;
+        counts.push(put.len());
         inputs.push((path.as_str(), doc.is_encrypted()));
-        check(&editor, &write, &inputs, "merging it")?;
+        check(merge.editor(), &write, &inputs, "merging it")?;
     }
+    let merged = merge.finish();
+    let mut lines = merged_lines(&options.files, &counts, &merged);
     lines.extend(save_to(options, &mut editor, out, write)?);
     Ok(lines)
+}
+
+/// How many names of one kind a merge lists as renamed, a document. Two files
+/// one program wrote have thousands alike, one for each page and each heading.
+const RENAMED_LISTED: usize = 20;
+
+/// What came of each file merged: its pages, each name of it that is another
+/// now, up to [`RENAMED_LISTED`] of a kind, and all it had that the merged
+/// document has not.
+fn merged_lines(files: &[String], counts: &[usize], merged: &Merged) -> Vec<String> {
+    let mut said: Vec<Vec<String>> = files
+        .iter()
+        .zip(counts)
+        .map(|(path, count)| vec![format!("  {path}: {}", pages(*count))])
+        .collect();
+    // In the order each kind of name first comes, a document.
+    let mut kinds: Vec<Vec<&Renamed>> = Vec::new();
+    let mut known: HashMap<(usize, &NameKind), usize> = HashMap::new();
+    for renamed in &merged.renamed {
+        let kind = *known
+            .entry((renamed.document, &renamed.kind))
+            .or_insert(kinds.len());
+        match kinds.get_mut(kind) {
+            Some(names) => names.push(renamed),
+            None => kinds.push(vec![renamed]),
+        }
+    }
+    for names in kinds {
+        let (listed, more) = names.split_at(names.len().min(RENAMED_LISTED));
+        let Some(lines) = listed.first().and_then(|name| said.get_mut(name.document)) else {
+            continue;
+        };
+        lines.extend(listed.iter().map(|name| format!("    {name}")));
+        if let Some(name) = more.first() {
+            lines.push(format!(
+                "    {} more {} names are renamed",
+                more.len(),
+                name.kind
+            ));
+        }
+    }
+    for warning in &merged.warnings {
+        if let Some(lines) = said.get_mut(warning.document) {
+            lines.push(format!("    {}", warning.kind));
+        }
+    }
+    said.concat()
 }
 
 /// `tpdf split <file.pdf> --out DIR [--pages LIST]`: one file per item of
@@ -1032,8 +1088,9 @@ mod tests {
     use tinker_pdf::typeset::{TextFont, TextStyle};
     use tinker_pdf::watermark::{Carrier, Occasion, Scale, Watermark, WatermarkSource};
     use tinker_pdf::{
-        Artwork, AuthLevel, Date, Dict, DocumentBuilder, ImageData, ObjRef, Object, PdfString,
-        RenderOptions, Target, XrefEntry,
+        Artwork, AuthLevel, Date, DestKind, Dict, DocumentBuilder, ImageData, NewField,
+        NewFieldKind, ObjRef, Object, OutlineEntry, PdfString, Rect, Renaming, RenderOptions, Tag,
+        Target, XrefEntry,
     };
 
     /// An empty directory of this test's own, named after it.
@@ -1333,8 +1390,8 @@ mod tests {
         held("the merged file", (&first, None), &out, None);
     }
 
-    /// Pages sharing one picture arrive with a copy each from `import_page`,
-    /// and the merge writes it once.
+    /// What pages share they share in the merged file, and what two files both
+    /// hold is written once too.
     #[test]
     fn a_merge_writes_a_resource_its_pages_share_once() {
         let dir = scratch("merge-shared");
@@ -1357,18 +1414,280 @@ mod tests {
 
         let out = format!("{dir}/merged.pdf");
         let first = fixture("simple-text.pdf");
-        merge(&parse(&[&first, &shared, "--out", &out])).expect("merges");
+        merge(&parse(&[&first, &shared, &shared, "--out", &out])).expect("merges");
         let merged = reopen(&out, None);
-        assert_eq!(merged.page_count(), 6);
+        assert_eq!(merged.page_count(), 9);
         assert_eq!(
             count_named(&merged, b"Subtype", b"Image"),
             1,
-            "three pages drawing one image carry one image"
+            "six pages drawing one image carry one image"
         );
-        for index in 3..6 {
+        for index in 3..9 {
             assert_eq!(merged.page(index).expect("page").images().len(), 1);
         }
         held("the merged file", (&first, None), &out, None);
+    }
+
+    /// The document `builder` is given two pages of text to, with an outline of
+    /// one item that leads to the second by the name `notes`, and the elements
+    /// `kind` tags them as.
+    fn two_pages(mut builder: DocumentBuilder, line: &str, kind: &[u8]) -> Vec<u8> {
+        builder.add_base_font(b"F0", b"Helvetica");
+        for (page, line) in [line, "notes"].into_iter().enumerate() {
+            builder.add_page(200.0, 100.0, |drawn| {
+                let tag = Tag::new(kind).id(format!("line {page}").as_bytes());
+                drawn.tagged_with(&tag, |drawn| drawn.text(b"F0", 12.0, 10.0, 50.0, line));
+            });
+        }
+        assert!(builder.add_named_destination(b"notes", 1, DestKind::Fit));
+        assert!(builder.set_outline(vec![OutlineEntry {
+            title: format!("Notes of {line}"),
+            target: Some(Target::Named(b"notes".to_vec())),
+            open: false,
+            children: Vec::new(),
+        }]));
+        let bytes = builder.finish();
+        authored("two pages with an outline", &bytes);
+        bytes
+    }
+
+    /// Two pages, on the first of which a field called `name` holds `value`.
+    fn a_form(line: &str, value: &str) -> Vec<u8> {
+        let input = two_pages(DocumentBuilder::new(), line, b"P");
+        let mut editor = Document::open(input.clone()).expect("it opens").editor();
+        let kind = NewFieldKind::Text {
+            page: 0,
+            rect: Rect {
+                x0: 10.0,
+                y0: 10.0,
+                x1: 90.0,
+                y1: 30.0,
+            },
+            value: Some(value.to_string()),
+            max_len: None,
+        };
+        editor
+            .add_field(&NewField::new("name", kind))
+            .expect("the field is made");
+        let bytes = editor.save(&rewrite());
+        rewritten("two pages with a field", input, bytes.clone());
+        bytes
+    }
+
+    /// Two pages tagged with a type the document maps to `standard`.
+    fn tagged(line: &str, standard: &[u8]) -> Vec<u8> {
+        let mut builder = DocumentBuilder::new();
+        builder.set_language("en");
+        assert!(builder.map_role(b"Line", standard));
+        two_pages(builder, line, b"Line")
+    }
+
+    /// What the facade makes of `second` put into `first`, each called after its
+    /// file.
+    fn put_together(first: &str, second: &str, how: MergeOptions) -> (Vec<u8>, Merged) {
+        let mut editor = reopen(first, None).editor();
+        let mut merge = Merge::new(&mut editor, how);
+        merge
+            .append(&reopen(second, None), &stem(second))
+            .expect("it is put in");
+        let merged = merge.finish();
+        let write = WriteOptions {
+            deduplicate_streams: true,
+            ..rewrite()
+        };
+        let saved = save(
+            &mut editor,
+            &SaveOptions {
+                write,
+                ..SaveOptions::default()
+            },
+        );
+        rewritten(
+            "the facade's merge",
+            std::fs::read(first).expect(first),
+            saved.bytes.clone(),
+        );
+        (saved.bytes, merged)
+    }
+
+    /// `merge` is the facade's merge: over two forms and over two tagged
+    /// documents it writes the bytes the facade's makes, under each renaming and
+    /// each outline mode, the first of each the default, and says what the facade
+    /// says was renamed.
+    #[test]
+    fn a_merge_of_two_forms_and_of_two_tagged_files_is_the_facades() {
+        let dir = scratch("merge-facade");
+        let write = |name: &str, bytes: Vec<u8>| write(&dir, name, &bytes);
+        let forms = [
+            write("letter.pdf", a_form("a letter", "Ann")),
+            write("reply.pdf", a_form("a reply", "Bob")),
+        ];
+        let books = [
+            write("novel.pdf", tagged("a novel", b"P")),
+            write("sequel.pdf", tagged("a sequel", b"H1")),
+        ];
+        for ([first, second], renamed) in [
+            (&forms, &["destination \"notes\"", "field \"name\""][..]),
+            (
+                &books,
+                &["destination \"notes\"", "structure type \"Line\""],
+            ),
+        ] {
+            let mut written: Vec<Vec<u8>> = Vec::new();
+            for (flags, renaming, each) in [
+                (&[][..], Renaming::Numbered, false),
+                (
+                    &["--renaming", "numbered", "--outline", "joined"],
+                    Renaming::Numbered,
+                    false,
+                ),
+                (&["--renaming", "named"], Renaming::Named, false),
+                (&["--outline", "per-document"], Renaming::Numbered, true),
+                (
+                    &["--outline", "per-document", "--renaming", "named"],
+                    Renaming::Named,
+                    true,
+                ),
+            ] {
+                let out = format!("{dir}/out.pdf");
+                let mut args = vec![first.as_str(), second.as_str(), "--out", &out];
+                args.extend(flags);
+                let lines = merge(&parse(&args)).expect("merges");
+                held("the merged file", (first, None), &out, None);
+
+                let how = MergeOptions {
+                    renaming,
+                    outline: match each {
+                        true => OutlineMode::PerDocument { first: stem(first) },
+                        false => OutlineMode::Joined,
+                    },
+                };
+                let (bytes, merged) = put_together(first, second, how);
+                let file = std::fs::read(&out).expect("the merged file");
+                assert!(file == bytes, "{flags:?} of {first} is not the facade's");
+
+                assert_eq!(merged.warnings, [], "{flags:?}");
+                let said = merged.renamed.iter().map(|name| format!("    {name}"));
+                let mut expected = vec![
+                    format!("  {first}: 2 pages"),
+                    format!("  {second}: 2 pages"),
+                ];
+                expected.extend(said);
+                expected.push(format!("wrote {out} (4 pages, {} bytes)", file.len()));
+                assert_eq!(lines[..expected.len()], expected, "{flags:?}");
+                for name in renamed {
+                    let to = match renaming {
+                        Renaming::Named => format!(" is \"{}_", stem(second)),
+                        _ => "_2\"".to_string(),
+                    };
+                    let mut lines = lines.iter();
+                    let listed = lines.any(|l| l.trim().starts_with(name) && l.contains(&to));
+                    assert!(listed, "{flags:?}: no {name} in {expected:?}");
+                }
+
+                let doc = reopen(&out, None);
+                let outline = doc.outline();
+                let titles: Vec<&str> = outline.iter().map(|item| item.title.as_str()).collect();
+                match each {
+                    true => assert_eq!(titles, [stem(first), stem(second)]),
+                    false => assert_eq!(titles.len(), 2, "{titles:?}"),
+                }
+                written.push(file);
+            }
+            let [plain, default, others @ ..] = &written[..] else {
+                panic!("{} files", written.len());
+            };
+            assert!(plain == default, "numbered and joined are the defaults");
+            for (at, file) in others.iter().enumerate() {
+                assert!(plain != file && !others[..at].contains(file), "{at}");
+            }
+        }
+    }
+
+    /// Two files one program wrote have the same names by the hundred. The first
+    /// twenty of a kind are listed, and the rest are counted.
+    #[test]
+    fn a_merge_lists_twenty_names_of_a_kind_and_counts_the_rest() {
+        let dir = scratch("merge-names");
+        let mut builder = DocumentBuilder::new();
+        builder.add_page(200.0, 100.0, |_| {});
+        for name in 0..23 {
+            let name = format!("section.{name:02}");
+            assert!(builder.add_named_destination(name.as_bytes(), 0, DestKind::Fit));
+        }
+        let bytes = builder.finish();
+        authored("twenty-three destinations", &bytes);
+        let (first, second) = (write(&dir, "a.pdf", &bytes), write(&dir, "b.pdf", &bytes));
+        let out = format!("{dir}/merged.pdf");
+        let lines = merge(&parse(&[&first, &second, "--out", &out])).expect("merges");
+        held("the merged file", (&first, None), &out, None);
+        let listed = (0..20)
+            .map(|at| format!("    destination \"section.{at:02}\" is \"section.{at:02}_2\""));
+        let mut expected = vec![format!("  {first}: 1 page"), format!("  {second}: 1 page")];
+        expected.extend(listed);
+        expected.push("    3 more destination names are renamed".to_string());
+        assert_eq!(lines[..expected.len()], expected);
+        assert!(
+            lines[expected.len()].starts_with(&format!("wrote {out} (2 pages")),
+            "{lines:?}"
+        );
+    }
+
+    /// What the merged file has not of one of them is said under its name, and a
+    /// file that cannot be merged into is refused by its own.
+    #[test]
+    fn a_merge_says_what_was_left_out_and_of_which_file() {
+        let dir = scratch("merge-left-out");
+        let first = fixture("simple-text.pdf");
+        let input = pages_saying(&["shown alone"]);
+        let mut editor = Document::open(input.clone()).expect("it opens").editor();
+        let mut preferences = Dict::new();
+        preferences.insert(editor.intern(b"CenterWindow"), Object::Bool(true));
+        editor
+            .set_entry("/Root/ViewerPreferences", Object::Dict(preferences))
+            .expect("the entry is set");
+        let bytes = editor.save(&rewrite());
+        rewritten("a page with preferences", input, bytes.clone());
+        let second = write(&dir, "second.pdf", &bytes);
+        let out = format!("{dir}/merged.pdf");
+        let lines = merge(&parse(&[&first, &second, &first, "--out", &out])).expect("merges");
+        held("the merged file", (&first, None), &out, None);
+        assert_eq!(
+            lines[..4],
+            [
+                format!("  {first}: 3 pages"),
+                format!("  {second}: 1 page"),
+                "    /ViewerPreferences is not the same in both, and was left out".to_string(),
+                format!("  {first}: 3 pages"),
+            ]
+        );
+
+        let bare = b"%PDF-1.7\n1 0 obj\n<< /Type /Catalog >>\nendobj\n\
+            trailer\n<< /Root 1 0 R /Size 2 >>\n";
+        let bare = write(&dir, "bare.pdf", bare);
+        let refused = format!("{dir}/refused.pdf");
+        assert_eq!(
+            merge(&parse(&[&bare, &first, "--out", &refused]))
+                .err()
+                .as_deref(),
+            Some(format!("{bare}: the document put into has no page tree").as_str())
+        );
+        assert!(!Path::new(&refused).exists(), "nothing was written");
+        for (flag, value, why) in [
+            (
+                "--renaming",
+                "counted",
+                "`--renaming counted`: the renamings are `numbered` and `named`",
+            ),
+            (
+                "--outline",
+                "none",
+                "`--outline none`: the outlines are `joined` and `per-document`",
+            ),
+        ] {
+            let args = strings(&[&first, &second, flag, value, "--out", &refused]);
+            assert_eq!(Options::parse(&args).err().as_deref(), Some(why));
+        }
     }
 
     #[test]
@@ -1960,6 +2279,16 @@ mod tests {
                     &source, "--stamp", &source, "--by", "90", "--out", &out,
                 ]))),
                 "stamp takes no --by",
+            ),
+            (
+                refused(split(&parse(&[
+                    &source,
+                    "--outline",
+                    "per-document",
+                    "--out",
+                    &out,
+                ]))),
+                "split takes no --outline",
             ),
             (
                 refused(decrypt(&parse(&[

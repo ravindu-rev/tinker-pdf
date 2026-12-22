@@ -625,6 +625,23 @@ committed value (`WATERMARKED_PAGE`): where each stands, by the turn's own sine
 and cosine and by what the letters cover. Before it hashes, it holds the two
 renders to be other pictures and the records to be read back.
 
+**Merged documents are pinned as files and as pictures.**
+`merged_documents_are_the_same_bytes_on_every_target` puts two documents into a
+third through `Merge`, one after its pages and one between them, and saves it
+under each renaming and each outline mode ([editing](editing.md)). The
+three have one of each kind of thing a merge joins, under one name: a destination
+that a link and an outline item say, an embedded file, a script, a field, a type and
+an identifier of the structure, a layer, page labels. It holds each file to the
+validate-on-save helper and its SHA-256 to a committed value (`MERGED_DOCUMENTS`),
+and the picture of every page, size and pixels, to another (`MERGED_PAGES`), one for
+both, since what a name is called draws nothing. The text is set in the face each
+document embeds, so a default build and a `bundled-fonts` one draw the same. Before
+it hashes, it holds each name of each document put in to be renamed, nothing to be
+warned of, each page to draw what it draws in its own document, each link to lead to
+the other page of its own, and the labels, layers, fields, files, scripts and
+outline items of all three to be there, so a merge that loses one fails rather than
+becoming the pin.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but

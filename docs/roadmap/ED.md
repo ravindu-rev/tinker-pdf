@@ -220,18 +220,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-12.4 | build | Split by barcode separator pages: pages whose decoded barcode (ED-50) matches a value start a piece. | `crates/tinker-pdf/src/split.rs` (new), `crates/tinker-pdf/tests/split.rs` (new) | `barcode_separators_split`: generated documents with barcode separator pages split into the expected pieces. | ED-12.1, ED-50 |
 | ED-12.5 | build | `tpdf split --by count\|outline\|size\|blank\|barcode`. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs` | CLI tests run each strategy over generated documents to the facade's pieces. | ED-12.2, ED-12.3, ED-12.4 |
 
-## ED-13 — Merge fidelity
-
-**Merge fidelity**: AcroForms merged with a renaming policy (with `/DR` and `/CO`), structure trees merged (parent tree renumbered, role maps, class maps, ID trees, namespaces), outlines per file or merged, named destinations renamed on conflict, page labels, optional content, attachments, output intents, JavaScript name trees, viewer preferences, links retargeted
-
-**Exit criterion.** a merged document of two forms fills both; a merged tagged document passes the PDF/UA checks each source passed; links land on the right pages
-
-**Doc:** [design/merge.md](../design/merge.md) · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-13.8 | build | `tpdf merge` takes the renaming policy and the outline mode, and a fingerprint of one merged document. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/editing.md` | CLI tests merge two forms and two tagged documents to the facade's output; the fingerprint holds on every K-07 target. | K-07 |
-
 ## ED-17 — Outline styling and document settings
 
 **Outline styling and document settings**: outline item colour and style (`/C`, `/F`) read and written; outline import and export as JSON and text; outlines generated from structure headings or font-size heuristics; `/Lang`, `/PageMode`, `/PageLayout` and `/MarkInfo` set on an existing document
@@ -622,11 +610,11 @@ API and by layout, each held to the strict validator (K-03).
 
 **Exit criterion.** inserted pages render as the opened document's pages; links retargeted; `tpdf convert --insert` runs it on `testdata/` fixtures
 
-**Doc:** — · **Depends on:** ED-13
+**Doc:** [design/merge.md](../design/merge.md) · **Depends on:** —
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-42.1 | build | Any opened document's pages inserted into an existing PDF: the PDF each format is synthesised into on open, merged at an index through ED-13's merge, its links retargeted. | `crates/tinker-pdf/src/merge`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/insert_converted.rs` (new), `docs/features/editing.md` | `insert_converted.rs` (new) `inserted_pages_render_as_the_opened_document`: for EPUB, XPS, CBZ, SVG, HTML, Markdown, FB2 and an image, the inserted pages render as the opened document's pages and its internal links land on the inserted pages. | — |
+| ED-42.1 | build | Any opened document's pages inserted into an existing PDF: the PDF each format is synthesised into on open, merged at an index through `Merge`, its links retargeted. | `crates/tinker-pdf/src/merge`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/insert_converted.rs` (new), `docs/features/editing.md` | `insert_converted.rs` (new) `inserted_pages_render_as_the_opened_document`: for EPUB, XPS, CBZ, SVG, HTML, Markdown, FB2 and an image, the inserted pages render as the opened document's pages and its internal links land on the inserted pages. | — |
 | ED-42.2 | build | `tpdf convert --insert` and a fingerprint of one document with inserted pages. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf convert --insert` runs over `testdata/` fixtures of each format to the facade's output; the fingerprint holds on every K-07 target. | ED-42.1, K-07 |
 
 ## ED-43 — HTML into a rectangle of an existing page

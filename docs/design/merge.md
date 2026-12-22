@@ -451,9 +451,11 @@ so is an outline deeper or longer than `Document::outline` reads.
    states, each warning typed. Beside it `a_layer_shows_what_it_showed_in_its_own_document`
    holds generated layers of three documents, under every configuration and for
    every use, to what each document shows alone.
-7. **The command and the fingerprint** (ED-13.8). Exit: `tpdf merge`'s tests over
-   two forms and two tagged documents write what the facade writes, and one
-   merged document's bytes and picture are the same on every target.
+7. **The command and the fingerprint** (ED-13.8). Exit:
+   `a_merge_of_two_forms_and_of_two_tagged_files_is_the_facades` in `tools/tpdf`:
+   `tpdf merge` writes what the facade writes, under each renaming and each outline
+   mode; and `determinism.rs`'s `merged_documents_are_the_same_bytes_on_every_target`
+   holds three merged documents' bytes and pictures on every target.
 
 ## Risks
 

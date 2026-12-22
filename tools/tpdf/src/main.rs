@@ -41,10 +41,10 @@ macro_rules! say {
 use tinker_pdf::{
     BilevelCodec, Bitmap, CosDocument, Dict, Document, FontPolicy, FontProvider, HeaderEvidence,
     InferenceOptions, InferredOrder, InferredTable, JpegPreset, LadderLevel, NetpbmKind, ObjRef,
-    Object, OrderedText, Page, PageTables, Parallelism, PixelFormat, ReadingOrder, RenderOptions,
-    Resampling, Sanitise, Screening, SearchSources, SimpleFontProvider, StreamObj, StructureTree,
-    TableEvidence, TableFormat, TableOptions, TableSource, TableWriter, TextFormat, TextWriter,
-    Tier, WriteMode, WriteOptions, XrefEntry,
+    Object, OrderedText, Page, PageTables, Parallelism, PixelFormat, ReadingOrder, Renaming,
+    RenderOptions, Resampling, Sanitise, Screening, SearchSources, SimpleFontProvider, StreamObj,
+    StructureTree, TableEvidence, TableFormat, TableOptions, TableSource, TableWriter, TextFormat,
+    TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
 };
 use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
 use tinker_pdf::{MathOptions, MathSource};
@@ -84,7 +84,8 @@ usage:
 writing (each writes a new file, and takes --font-policy; each but create
 takes the image flags too):
   tpdf create   <page.txt>... --out FILE
-  tpdf merge    <a.pdf> <b.pdf>... --out FILE
+  tpdf merge    <a.pdf> <b.pdf>... --out FILE [--renaming numbered|named]
+                           [--outline joined|per-document]
   tpdf split    <file.pdf> --out DIR [--pages LIST]
   tpdf rotate   <file.pdf> --by DEGREES --out FILE [--page N | --pages LIST]
   tpdf encrypt  <file.pdf> --out FILE [--user-password U] [--owner-password O]
@@ -294,6 +295,14 @@ writing options:
                covers, or the samples about it by a bicubic kernel
   --threshold-ppi N
                with --max-ppi, only images finer than N pixels an inch
+  --renaming numbered|named
+               with merge, what a name is called that an earlier file has for
+               something else: itself with a number after it (the default), or
+               with the name of its file before it
+  --outline joined|per-document
+               with merge, the files' outlines as one, in the order of the
+               pages (the default), or each under an item of its own, called
+               what its file is
   --by DEGREES with rotate, a multiple of 90, clockwise, on top of the turn
                each page already has
   --owner-password O
@@ -565,8 +574,14 @@ docs/features/creation.md has all of it, under Pages from text. A file is
 looked for beside the text that names it. The pages of one text follow those of
 the one before, and a slip in any is reported by its line, with nothing written.
 
-`merge` keeps the first file's catalog — outline, form, labels — and appends
-the pages of each later one, writing a resource those pages share once.
+`merge` appends the pages of each later file to the first one's and joins what
+the files have beside their pages: outlines, forms, named destinations,
+attachments, scripts, tags, page labels, layers, output intents. A link leads
+to the page it led to, a field is filled and drawn as in its own file, and what
+two files both hold, a face or a picture, is written once. A name that two
+files have for two things is another in the later one, as `--renaming` says,
+and is listed; what only one file can say of the whole is the first one's, and
+what a later one had of it is named.
 `split` writes one file per item of `--pages`, or one per page, and each piece
 carries only what its pages reach, with one exception it does not fix: a page
 the outline, a named destination or a link still names stays in the file,
@@ -848,6 +863,12 @@ struct Options {
     /// `--roll-back N`, for `revisions`: the one every later one is undone to,
     /// from 1.
     roll_back: Option<u32>,
+    /// `--renaming`, for `merge`: what a name is called that an earlier file
+    /// has for something else. The facade's default, numbered.
+    renaming: Renaming,
+    /// `--outline per-document`, for `merge`: each file's outline under an item
+    /// of its own (`OutlineMode::PerDocument`) rather than joined, the default.
+    per_document: bool,
 }
 
 /// `--pages 1-3,5` as inclusive 0-based ranges, in the order given.
@@ -993,6 +1014,8 @@ impl Options {
             extract: None,
             diff: None,
             roll_back: None,
+            renaming: Renaming::default(),
+            per_document: false,
         };
 
         let mut index = 0;
@@ -1345,6 +1368,32 @@ impl Options {
                 "--jpeg-subsampled" => options.jpeg_subsampled = true,
                 "--jpeg-progressive" => options.jpeg_progressive = true,
                 "--jpeg-optimised" => options.jpeg_optimised = true,
+                // The two `Renaming`s and the two `OutlineMode`s, by their
+                // names, and refused otherwise for `--font-policy`'s reason.
+                "--renaming" => {
+                    let raw = value()?;
+                    options.renaming = match raw.as_str() {
+                        "numbered" => Renaming::Numbered,
+                        "named" => Renaming::Named,
+                        _ => {
+                            return Err(format!(
+                                "`--renaming {raw}`: the renamings are `numbered` and `named`"
+                            ))
+                        }
+                    };
+                }
+                "--outline" => {
+                    let raw = value()?;
+                    options.per_document = match raw.as_str() {
+                        "joined" => false,
+                        "per-document" => true,
+                        _ => {
+                            return Err(format!(
+                                "`--outline {raw}`: the outlines are `joined` and `per-document`"
+                            ))
+                        }
+                    };
+                }
                 _ if arg.starts_with("--") => {
                     if !options.furniture.take(arg, value)? {
                         return Err(format!("unknown option `{arg}`"));

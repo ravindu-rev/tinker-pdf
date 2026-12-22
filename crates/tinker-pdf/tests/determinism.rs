@@ -12712,3 +12712,271 @@ fn a_page_of_artworks_is_the_same_on_every_target() {
          const PAGE_OF_ARTWORKS: &str = \"{hash}\";\n"
     );
 }
+
+// ---- merged documents (ED-13.8) --------------------------------------------------
+
+/// What `merged_documents_are_the_same_bytes_on_every_target` hashes, for each
+/// way its documents are put into one: the saved file; and, alike for both, the
+/// picture of every page. Recorded from the first target it runs on, which
+/// prints what to paste, and held on every other.
+const MERGED_DOCUMENTS: [(&str, &str); 2] = [
+    (
+        "numbered, their outlines as one",
+        "8e7428a292d885c9ab3872031c56d4ef3da319f4482d275ea4a6c396d305a09b",
+    ),
+    (
+        "named, an outline each",
+        "bf024f6fffeea3bcf35e70267259acb518de5c942a8fcee580a7f0b4e946743e",
+    ),
+];
+const MERGED_PAGES: &str = "2ecf3e7a2a1cb2cfa2a194c1d25a9d7ff32e411ce9225653df11ebd070f9b7f4";
+
+/// A document of two pages, each `width` points wide, for a merge with others
+/// made here: it has one of each kind of thing a merge joins, called what theirs
+/// is called. Its elements are of a type that it maps to `standard`, and its layer
+/// is shown where `shown` says so. It draws shapes, and text in the face it
+/// embeds, so a default build and a `bundled-fonts` one draw one picture.
+fn to_merge(width: u32, standard: &[u8], shown: bool) -> Vec<u8> {
+    use tinker_pdf::{
+        DestKind, Dict, EmbeddedFile, LabelStyle, NewField, NewFieldKind, Object, OutlineEntry,
+        PageLabelRange, PdfString, Rect, Tag, Target, WriteOptions,
+    };
+
+    let mut builder = DocumentBuilder::new();
+    assert!(builder.add_embedded_font(b"F0", b"Curvy", &curvy_font()));
+    assert!(builder.map_role(b"Line", standard));
+    builder.set_language("en");
+    let layer = builder.add_layer("Plans", shown).expect("a layer");
+    // Each page leads to the other, the first by a name and the second by itself.
+    let notes = || Target::Named(b"notes".to_vec());
+    let first = || Target::Page {
+        index: 0,
+        view: DestKind::Fit,
+    };
+    for (page, target) in [notes(), first()].iter().enumerate() {
+        let along = 12.5 * (page + 1) as f64;
+        builder.add_page(f64::from(width), 100.0, |drawn| {
+            let tag = Tag::new(b"Line").id(format!("line {page}").as_bytes());
+            drawn.tagged_with(&tag, |drawn| {
+                drawn.text(b"F0", 13.0, along, 70.0, &format!("Page {page} of {width}"));
+            });
+            assert!(drawn.optional(layer, |drawn| drawn.fill_rect(along, 40.0, 60.0, 20.5, 0.4)));
+            assert!(drawn.link(100.0, 5.0, 150.0, 30.0, target));
+        });
+    }
+    assert!(builder.add_named_destination(b"notes", 1, DestKind::Fit));
+    assert!(builder.set_outline(vec![OutlineEntry {
+        title: format!("Notes of {width}"),
+        target: Some(notes()),
+        open: false,
+        children: Vec::new(),
+    }]));
+    let input = built("a document to merge", builder);
+
+    let mut editor = Document::open(input.clone()).expect("it opens").editor();
+    let labels = PageLabelRange {
+        first_page: 0,
+        style: LabelStyle::RomanLower,
+        prefix: Some(format!("{width}-")),
+        start: 3,
+    };
+    editor.set_page_labels(&[labels]).expect("they are set");
+    let field = NewFieldKind::Checkbox {
+        page: 1,
+        rect: Rect {
+            x0: 20.0,
+            y0: 10.0,
+            x1: 36.0,
+            y1: 26.0,
+        },
+        export: "Yes".to_string(),
+        checked: true,
+    };
+    let field = editor.add_field(&NewField::new("agree", field));
+    field.expect("the field is made");
+    let file = EmbeddedFile {
+        name: "notes.txt".to_string(),
+        filename: "notes.txt".to_string(),
+        data: format!("of {width}").into_bytes(),
+        ..EmbeddedFile::default()
+    };
+    editor.attach_file(&file).expect("it is attached");
+    let text = |text: String| Object::String(PdfString::literal(text.into_bytes()));
+    let mut script = Dict::new();
+    let kind = Object::Name(editor.intern(b"JavaScript"));
+    script.insert(editor.intern(b"S"), kind);
+    script.insert(editor.intern(b"JS"), text(format!("var width = {width};")));
+    let filed = vec![text("open".to_string()), Object::Dict(script)];
+    let mut scripts = Dict::new();
+    scripts.insert(editor.intern(b"Names"), Object::Array(filed));
+    let scripts = editor.set_entry("/Root/Names/JavaScript", Object::Dict(scripts));
+    scripts.expect("they are filed");
+    let bytes = editor.save(&WriteOptions::default());
+    written_support::rewritten("a document to merge, with a form", &input, &bytes);
+    bytes
+}
+
+/// **Merged documents are the same bytes and draw the same pictures on every
+/// target** (ED-13.8, `docs/design/merge.md`): two documents put into a third,
+/// one after its pages and one between them, that have one of each kind of thing a
+/// merge joins under one name — a destination that a link and an outline item say,
+/// an embedded file, a script, a field, a type and an identifier of the structure,
+/// a layer and page labels — under both renamings and both outline modes, the
+/// files hashed, and the pictures of their pages.
+///
+/// Before it hashes, it holds each name to be renamed in each source and nothing
+/// to be warned of, each page to draw what it draws in its own document, each
+/// link to lead to the other page of its own, and what each has beside its pages
+/// to be read from the whole, so a merge that loses one of them fails rather than
+/// becomes the pin.
+#[test]
+fn merged_documents_are_the_same_bytes_on_every_target() {
+    use tinker_pdf::{
+        Action, Destination, Merge, MergeOptions, NameKind, OutlineMode, Renaming, WriteOptions,
+    };
+
+    let [first, second, third] = [
+        to_merge(180, b"P", true),
+        to_merge(200, b"H1", false),
+        to_merge(220, b"H2", true),
+    ];
+    let open = |bytes: &Vec<u8>| Document::open(bytes.clone()).expect("it opens");
+    let sources = [open(&first), open(&second), open(&third)];
+    // Which page of which document each is.
+    let pages = [(0, 0), (2, 0), (2, 1), (0, 1), (1, 0), (1, 1)];
+    let each = OutlineMode::PerDocument {
+        first: "first".to_string(),
+    };
+    let ways = [
+        (
+            Renaming::Numbered,
+            OutlineMode::Joined,
+            ["notes_2", "notes_3"],
+        ),
+        (Renaming::Named, each, ["second_notes", "third_notes"]),
+    ];
+    let mut moved = String::new();
+    let mut pictures = Vec::new();
+    for ((renaming, outline, notes), (name, pinned)) in ways.into_iter().zip(MERGED_DOCUMENTS) {
+        let mut editor = sources[0].editor();
+        let mut merge = Merge::new(&mut editor, MergeOptions { renaming, outline });
+        assert_eq!(merge.append(&sources[1], "second"), Ok(2..4), "{name}");
+        assert_eq!(merge.insert(&sources[2], "third", 1), Ok(1..3), "{name}");
+        let merged = merge.finish();
+        assert_eq!(merged.warnings, [], "{name}");
+        for (document, notes) in [1, 2].into_iter().zip(notes) {
+            let renamed = merged
+                .renamed
+                .iter()
+                .filter(|name| name.document == document);
+            let kinds: Vec<&NameKind> = renamed.clone().map(|name| &name.kind).collect();
+            for kind in [
+                NameKind::Destination,
+                NameKind::EmbeddedFile,
+                NameKind::Script,
+                NameKind::Field,
+                NameKind::StructureType,
+                NameKind::ElementId,
+            ] {
+                assert!(
+                    kinds.contains(&&kind),
+                    "{name}: no {kind} of {document}: {kinds:?}"
+                );
+            }
+            let mut called = renamed.map(|name| name.new_text());
+            assert!(called.any(|called| called == notes), "{name}: no {notes}");
+        }
+
+        let saved = editor.save(&WriteOptions {
+            deduplicate_streams: true,
+            ..WriteOptions::default()
+        });
+        written_support::rewritten("merged documents", &first, &saved);
+        let document = open(&saved);
+        assert_eq!(document.page_count(), 6, "{name}");
+        let mut drawn = Vec::new();
+        for (at, (source, page)) in (0..).zip(pages) {
+            let own = sources[source].page(page).expect("its page");
+            let here = document.page(at).expect("the page");
+            let picture = here.render(&RenderOptions::default());
+            let floor = 60;
+            assert!(
+                ink(&picture) > floor,
+                "{name}: page {at} is as good as blank"
+            );
+            let own = own.render(&RenderOptions::default());
+            assert!(
+                picture.data == own.data,
+                "{name}: page {at} is another picture"
+            );
+            drawn.extend_from_slice(&picture.width.to_be_bytes());
+            drawn.extend_from_slice(&picture.height.to_be_bytes());
+            drawn.extend_from_slice(&picture.data);
+
+            let led = pages
+                .iter()
+                .position(|(of, other)| *of == source && *other != page);
+            let led = led.map(|page| page as u32);
+            let links = here.links();
+            let [link] = &links[..] else {
+                panic!("{name}: page {at} has {} links", links.len());
+            };
+            let target = match &link.target {
+                Some(Action::GoTo(Destination::Named(name))) => {
+                    tinker_pdf_cos::dest::Resolver::new(document.cos()).resolve_named(name)
+                }
+                Some(Action::GoTo(target)) => Some(target.clone()),
+                other => panic!("{name}: page {at} leads to {other:?}"),
+            };
+            match target {
+                Some(Destination::Explicit { page_index, .. }) => {
+                    assert_eq!(page_index, led, "{name}: page {at}");
+                }
+                other => panic!("{name}: page {at} leads to {other:?}"),
+            }
+        }
+        pictures.push(sha(&drawn));
+
+        let labels = [
+            "180-iii", "220-iii", "220-iv", "180-iv", "200-iii", "200-iv",
+        ];
+        assert_eq!(document.page_labels(), labels, "{name}");
+        let layers: Vec<bool> = document
+            .layers()
+            .iter()
+            .map(|layer| layer.visible)
+            .collect();
+        assert_eq!(layers, [true, false, true], "{name}");
+        let beside = [
+            document.form_fields().len(),
+            document.attachments().len(),
+            document.document_scripts().len(),
+            document.outline().len(),
+        ];
+        assert_eq!(
+            beside, [3; 4],
+            "{name}: fields, files, scripts and outlines"
+        );
+
+        let hash = sha(&saved);
+        if hash != pinned {
+            moved.push_str(&format!("    (\"{name}\", \"{hash}\"),\n"));
+        }
+    }
+    assert!(
+        pictures[0] == pictures[1],
+        "the names a merge gives draw nothing"
+    );
+    if pictures[0] != MERGED_PAGES {
+        moved.push_str(&format!(
+            "const MERGED_PAGES: &str = \"{}\";\n",
+            pictures[0]
+        ));
+    }
+    assert!(
+        moved.is_empty(),
+        "the merged documents are not the bytes they were, or do not draw what they \
+         did. If two targets disagree, this is a determinism bug; if what a merge \
+         writes changed on purpose, read the document first, then paste:\n\n{moved}"
+    );
+}

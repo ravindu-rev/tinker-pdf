@@ -598,6 +598,13 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf-content/tests/regex_match.rs",
         test: "a_hostile_pattern_costs_work_linear_in_the_text",
     },
+    // ED-13.8: three documents merged under each renaming and each outline mode,
+    // with one of each kind of thing a merge joins, by their files and by the
+    // pictures of their pages.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "merged_documents_are_the_same_bytes_on_every_target",
+    },
     // The shaper's own fingerprints.
     Fingerprint {
         file: "crates/tinker-pdf-shape/tests/fingerprints.rs",

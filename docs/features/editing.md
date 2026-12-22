@@ -2070,8 +2070,8 @@ read back. `apply(&mut editor, &page, &[Edit])` edits one — `Edit::Remove`,
 `EditError`.
 
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
-`tools/tpdf/src/writing.rs`): `merge` is `import_page` for every page of each
-later file, `split` is `keep_pages` per piece, `rotate` is `rotate_page`,
+`tools/tpdf/src/writing.rs`): `merge` is `Merge` over the later files, in the
+order given, `split` is `keep_pages` per piece, `rotate` is `rotate_page`,
 `attach` is `attach_file`, `stamp` is `import_page_as_form` and then `stamp`
 per page, `sanitise` is `sanitise` with each flag one `Sanitise` field and
 `--all` `Sanitise::ALL` (no flag at all is refused, since the facade's
@@ -2098,18 +2098,30 @@ where a text is set anew; the date it records is always that of the change.
 rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
 subset and printing the report above, a program left whole named with its
 reason; the image policy is there too, off unless asked
-([writing](writing.md)). `split` sets `garbage_collect` and `merge`
-`deduplicate_streams`, the options `keep_pages`' and `import_page`'s own
-documentation pair them with. Each of these asks the editor before it writes
-whether the save would undo an encryption, and maps the answer into its own
-words: every one but `encrypt` and `decrypt` refuses an encrypted input, or a
-page or stamp copied in from one, which a rewrite asking for no encryption
-writes decrypted (`DocumentEditor::check_save`, `SaveRefusal::WouldDecrypt`),
-and those two refuse to lift an owner's restrictions with only the user's
-authority (`SaveRefusal::OwnerAuthorityNeeded`, `check_decrypt`;
+([writing](writing.md)). `split` sets `garbage_collect`, the option
+`keep_pages`' own documentation pairs with it, and `merge`
+`deduplicate_streams`, which writes once what two files both hold
+(`a_merge_writes_a_resource_its_pages_share_once`). Each of these asks the
+editor before it writes whether the save would undo an encryption, and maps the
+answer into its own words: every one but `encrypt` and `decrypt` refuses an
+encrypted input, or a page or stamp copied in from one, which a rewrite asking
+for no encryption writes decrypted (`DocumentEditor::check_save`,
+`SaveRefusal::WouldDecrypt`), and those two refuse to lift an owner's
+restrictions with only the user's authority
+(`SaveRefusal::OwnerAuthorityNeeded`, `check_decrypt`;
 [encryption](encryption.md)). The save doors do not ask, so the C ABI and a
 binding, which save without asking, rewrite an encrypted input decrypted;
 whether the save doors refuse is [ROADMAP](../ROADMAP.md) H-10.
+
+`merge`'s `--renaming numbered|named` and `--outline joined|per-document` are
+`MergeOptions`' two fields, and a file goes by its own name, without the
+extension, wherever its document's is said: what it writes is what the facade's
+merge writes (`a_merge_of_two_forms_and_of_two_tagged_files_is_the_facades`). Under
+each file's line it lists `Merged::renamed`, up to twenty names of one kind and then
+how many more there are, since two files one program wrote share a name for every
+page and heading (`a_merge_lists_twenty_names_of_a_kind_and_counts_the_rest`), and
+every one of `Merged::warnings`
+(`a_merge_says_what_was_left_out_and_of_which_file`).
 
 `tpdf revisions` (`tools/tpdf/src/revisions.rs`) lists a file's revisions with
 the length each left the file at, `--diff M,N` lists what changed from one to
