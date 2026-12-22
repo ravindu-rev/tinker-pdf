@@ -1,15 +1,17 @@
-//! A document's revisions: how many there are, and which bytes each is.
+//! A document's revisions: how many there are, which bytes each is, and the
+//! document as it was at each of them.
 
 mod written_support;
 
 use std::ops::Range;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use tinker_pdf_cos::{
-    CosDocument, DefectKind, DocumentBuilder, DocumentEditor, LadderLevel, ObjRef, WarningKind,
-    WriteMode, WriteOptions,
+    pages, ByteSource, CosDocument, CountingSource, DefectKind, Dict, DocumentBuilder,
+    DocumentEditor, Encryption, LadderLevel, Name, ObjRef, Object, RevisionError, SliceSource,
+    SourceMiss, Warning, WarningKind, WriteMode, WriteOptions,
 };
-use written_support::Expected;
+use written_support::{Expected, Key, Locked};
 
 /// `count` pages, each its own width.
 fn built(count: u32, object_streams: bool) -> Vec<u8> {
@@ -81,9 +83,12 @@ fn ranges(doc: &CosDocument) -> Vec<Range<u64>> {
     let ranges: Vec<Range<u64>> = (1..=doc.revision_count())
         .map(|number| doc.revision_range(number).expect("counted"))
         .collect();
-    assert_eq!(doc.revision_range(0), None);
-    assert_eq!(doc.revision_range(doc.revision_count() + 1), None);
-    assert_eq!(doc.revision_range(u32::MAX), None);
+    for number in [0, doc.revision_count() + 1, u32::MAX] {
+        let none = RevisionError::NoSuchRevision;
+        assert_eq!(doc.revision_range(number), Err(none.clone()));
+        assert_eq!(doc.revision_bytes(number), Err(none.clone()));
+        assert_eq!(doc.at_revision(number).err(), Some(none));
+    }
     ranges
 }
 
@@ -119,6 +124,238 @@ fn revisions_are_counted_with_their_ranges() {
             lengths.push(bytes.len());
         }
     }
+}
+
+/// Everything a document holds: each number's object, a stream's data with
+/// it, the trailer, how many pages it has, and what opening it met.
+type Held = (
+    Vec<(ObjRef, Arc<Object>, Option<Vec<u8>>)>,
+    Dict,
+    usize,
+    Vec<Warning>,
+);
+
+fn held(doc: &CosDocument) -> Held {
+    let objects = (0..=doc.max_object_number())
+        .map(|num| {
+            let at = ObjRef::new(num, 0);
+            let object = doc.get(at).expect("a read");
+            let data = object.as_stream();
+            let data = data.map(|_| doc.stream_decoded(at).expect("its data reads"));
+            (at, object, data)
+        })
+        .collect();
+    let pages = pages::collect(doc).len();
+    (objects, doc.trailer().clone(), pages, doc.warnings())
+}
+
+/// **Revision n is the file's own bytes up to where that save ended, and the
+/// document opened as of it is the one those bytes were**, for every save of
+/// every layout.
+#[test]
+fn revision_n_is_its_prefix() {
+    for (what, first) in [
+        ("classic tables", built(2, false)),
+        ("cross-reference streams", built(2, true)),
+        ("a linearized file", linearized()),
+        ("two sections", two_sections()),
+        ("a hybrid", hybrid()),
+    ] {
+        let mut saves = vec![first];
+        for _ in 0..4 {
+            saves.push(updated(saves.last().expect("the first")));
+        }
+        let doc = opened(saves.last().expect("the last"));
+        assert_eq!(doc.revision_count() as usize, saves.len());
+        for (number, save) in (1..).zip(&saves) {
+            let bytes = doc.revision_bytes(number).expect("it is there");
+            assert!(bytes == &save[..], "{what}: revision {number}");
+            let then = doc.at_revision(number).expect("it opens");
+            assert!(then.bytes() == &save[..], "{what}: opened at {number}");
+            assert_eq!(then.revision_count(), number, "{what}: opened at {number}");
+            assert_eq!(then.ladder_level(), LadderLevel::Trust, "{what}, {number}");
+            assert_eq!(held(&then), held(&opened(save)), "{what}, {number}");
+        }
+    }
+}
+
+/// Bytes past the last revision are none's, and the last revision is without
+/// them.
+#[test]
+fn a_revision_leaves_out_what_follows_the_last() {
+    let first = ending("\r\nleft by a mail gateway");
+    let doc = opened(&first);
+    let ends = first.len() - "left by a mail gateway".len();
+    assert_eq!(doc.revision_bytes(1), Ok(&first[..ends]));
+    let then = doc.at_revision(1).expect("it opens");
+    assert_eq!(then.bytes(), &first[..ends]);
+}
+
+/// A save that wrote no object is no document, and says so.
+#[test]
+fn a_revision_of_no_objects_does_not_open() {
+    let mut file = Hand::new();
+    let nothing = file.table(&[(0, &[0])], "/Size 1");
+    file.end(nothing, "\n");
+    let ends = file.bytes.len();
+    let catalog = file.object(1, "<< /Type /Catalog /Pages 2 0 R >>");
+    let pages = file.object(2, "<< /Type /Pages /Kids [] /Count 0 >>");
+    let table = file.table(
+        &[(1, &[catalog, pages])],
+        &format!("/Size 3 /Root 1 0 R /Prev {nothing}"),
+    );
+    file.end(table, "\n");
+    let doc = opened(&file.bytes);
+    assert_eq!(doc.revision_bytes(1), Ok(&file.bytes[..ends]));
+    assert_eq!(doc.revision_bytes(2), Ok(&file.bytes[..]));
+    assert_eq!(doc.at_revision(1).err(), Some(RevisionError::NoObjects));
+}
+
+/// A revision is unlocked as far as the document is, whose key is its own, and
+/// is not where it states another encryption.
+#[test]
+fn a_revision_is_as_unlocked_as_the_document() {
+    let first = DocumentEditor::new(opened(&built(1, false))).save(&WriteOptions {
+        mode: WriteMode::Rewrite,
+        encryption: Some(Encryption {
+            user_password: "open".to_string(),
+            owner_password: String::new(),
+            permissions: -1,
+            entropy: std::array::from_fn(|byte| byte as u8),
+        }),
+        ..WriteOptions::default()
+    });
+    let locked = |bytes: &[u8]| CosDocument::open(bytes.to_vec()).expect("it opens");
+    let unlocked = |bytes: &[u8]| {
+        let doc = locked(bytes);
+        doc.authenticate("open").expect("its password");
+        Arc::new(doc)
+    };
+    let mut editor = DocumentEditor::new(unlocked(&first));
+    let _ = editor.set_title("After");
+    let second = editor.save(&WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    });
+    for (what, bytes) in [("the first save, locked", &first), ("its update", &second)] {
+        let key = Key::Password("open");
+        let bytes = bytes.clone();
+        written_support::authored(what, Locked { bytes, key });
+    }
+    let title = |doc: &CosDocument| {
+        let info = doc.resolve_key(doc.trailer(), Name::INFO);
+        let info = info.as_dict().cloned().unwrap_or_default();
+        info.get_string(doc.intern(b"Title"))
+            .map(|title| title.bytes.clone())
+    };
+    let doc = unlocked(&second);
+    assert_eq!(title(&doc).as_deref(), Some(&b"After"[..]));
+    let then = doc.at_revision(1).expect("it opens");
+    assert_eq!(then.auth_level(), doc.auth_level());
+    assert_eq!(held(&then), held(&unlocked(&first)));
+
+    let still = locked(&second).at_revision(1).expect("it opens");
+    assert_eq!(still.auth_level(), locked(&first).auth_level());
+    assert_ne!(still.auth_level(), doc.auth_level());
+
+    // The first save's identifier, which a key may be made with (7.6.4.3), is
+    // here another's.
+    let mut other = second.clone();
+    let id = found(&other, b"/ID").expect("the first save states one");
+    let digit = id + found(&other[id..], b"<").expect("in hexadecimal") + 1;
+    other[digit] = if other[digit] == b'0' { b'1' } else { b'0' };
+    let then = unlocked(&other).at_revision(1).expect("it opens");
+    assert_eq!(then.auth_level(), locked(&first).auth_level());
+}
+
+/// A revision of a streamed document is read from its source as it is needed,
+/// no further than it reaches.
+#[test]
+fn a_revision_of_a_streamed_document_is_streamed() {
+    for (what, first) in [
+        ("classic tables", built(60, false)),
+        ("a linearized file", linearized()),
+    ] {
+        let second = updated(&first);
+        let source = Arc::new(CountingSource::new(SliceSource::new(second.clone())));
+        let doc = CosDocument::open_source(source.clone()).expect("it opens");
+        assert_eq!(doc.revision_count(), 2, "{what}");
+        assert_eq!(ranges(&doc), between(&[first.len(), second.len()]));
+        source.reset();
+        let then = doc.at_revision(1).expect("it opens");
+        assert!(then.is_streamed() && !then.whole_file_fetched(), "{what}");
+        assert!(then.bytes() == &first[..], "{what}");
+        assert!(!source.touched(&(first.len() as u64..u64::MAX)), "{what}");
+        assert_eq!(held(&then).0, held(&opened(&first)).0, "{what}");
+        assert!(!doc.whole_file_fetched(), "{what}");
+        assert_eq!(doc.revision_bytes(1), Ok(&first[..]), "{what}");
+        assert!(doc.whole_file_fetched(), "its bytes are the document's own");
+        // In hand, it is opened from there.
+        source.reset();
+        let then = doc.at_revision(1).expect("it opens");
+        assert!(then.bytes() == &first[..] && source.reads() == 0, "{what}");
+    }
+}
+
+/// A source that stops answering for some of its bytes.
+struct Lost {
+    source: SliceSource,
+    bytes: Mutex<Range<u64>>,
+}
+
+impl ByteSource for Lost {
+    fn len(&self) -> u64 {
+        self.source.len()
+    }
+
+    fn read(&self, range: Range<u64>) -> Result<Arc<[u8]>, SourceMiss> {
+        let lost = self.bytes.lock().expect("not poisoned").clone();
+        match range.start < lost.end && lost.start < range.end {
+            true => Err(SourceMiss::at(range)),
+            false => self.source.read(range),
+        }
+    }
+}
+
+/// A source that cannot supply a revision's bytes says which it wanted, and
+/// once it can the revision is there: a miss is never an answer.
+#[test]
+fn a_revision_whose_bytes_are_missing_says_which() {
+    let first = built(200, false);
+    let second = updated(&first);
+    let source = Arc::new(Lost {
+        source: SliceSource::new(second.clone()),
+        bytes: Mutex::new(0..0),
+    });
+    let doc = CosDocument::open_source(source.clone()).expect("it opens");
+    // Bytes no open reads: the middle of the first save's pages.
+    let middle = first.len() as u64 / 3;
+    *source.bytes.lock().expect("not poisoned") = middle..middle + 1;
+    let missed = doc.revision_bytes(1).expect_err("it is not all there");
+    let RevisionError::SourceUnavailable(miss) = missed else {
+        panic!("another refusal: {missed:?}");
+    };
+    assert!(miss.needed.contains(&middle), "{miss:?}");
+    *source.bytes.lock().expect("not poisoned") = 0..1;
+    assert!(matches!(
+        doc.at_revision(1),
+        Err(RevisionError::SourceUnavailable(_))
+    ));
+    *source.bytes.lock().expect("not poisoned") = 0..0;
+    assert_eq!(doc.revision_bytes(1), Ok(&first[..]));
+}
+
+/// A linearized file opened from its head is one revision, which ends with its
+/// last line as it does opened from a buffer.
+#[test]
+fn a_linearized_file_opened_from_its_head_is_one_revision() {
+    let first = linearized();
+    let doc = CosDocument::open_source(Arc::new(SliceSource::new(first.clone())));
+    let doc = doc.expect("it opens");
+    assert!(doc.first_page_end().is_some(), "from its head");
+    assert_eq!(ranges(&doc), between(&[first.len()]));
+    assert_eq!(doc.revision_bytes(1), Ok(&first[..]));
+    assert_eq!(held(&doc.at_revision(1).expect("it opens")).0, held(&doc).0);
 }
 
 /// A file written by hand, its offsets kept as it grows.

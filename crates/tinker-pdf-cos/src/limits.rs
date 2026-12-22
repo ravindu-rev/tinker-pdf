@@ -148,9 +148,8 @@ pub const OBJECT_WINDOW: u64 = 1024;
 /// linearized one does not: its first-page section is at the front and the
 /// only `%%EOF` is at the very end (Annex F part 11), so an unbounded forward
 /// search would read the whole document to answer a question the head-only
-/// open exists to avoid asking. Past this the revision is taken to end at the
-/// document, which is where it ends -- give or take the bytes after the
-/// marker, and `Revision::byte_range` on a streamed document says so.
+/// open exists to avoid asking. Past this the section is taken for such a one,
+/// and its revision ends where the section it leads to does.
 pub const REVISION_END_SCAN: u64 = 8192;
 
 /// Bytes fetched for the first-page cross-reference section of a linearized

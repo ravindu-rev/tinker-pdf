@@ -333,6 +333,8 @@ pub use tinker_pdf_content::{MAX_LAYOUT_COLUMNS, MAX_LAYOUT_ROWS};
 /// [`FontRequest::character_collection`] carries it to a [`FontProvider`].
 /// Re-exported for [`FontKind`]'s reason: a caller names what it is handed.
 pub use tinker_pdf_cos::CharacterCollection;
+/// Why [`Document::at_revision`] and its neighbours hand no revision back.
+pub use tinker_pdf_cos::RevisionError;
 /// The strict validator's verdict (ruling 13), behind [`Document::validate`].
 ///
 /// `kind_counts` and `tier_counts` are how a report says *which* rules a file
@@ -2940,6 +2942,32 @@ impl Document {
         })
     }
 
+    /// `inner`, this document with an update appended or taken off, under
+    /// everything this one was opened or set up with.
+    pub(crate) fn with_inner(&self, inner: CosDocument) -> Document {
+        // A cache of its own under this one's budget: an entry this one kept
+        // may be of an object the update replaces. Where that budget was
+        // stated at open, so that it charges the parsed objects, it charges
+        // `inner`'s too, as an open does; an object read through this document
+        // stays charged where it is held.
+        let cache = self
+            .cache_limits()
+            .map(|limits| Arc::new(cache::DocumentCache::new(limits)));
+        if let Some(cache) = cache.as_ref().filter(|_| self.inner.objects_charged()) {
+            inner.charge_objects_to(cache.accountant());
+        }
+        Document {
+            inner: Arc::new(inner),
+            // This document's own, already made effective: a `bundled-fonts`
+            // build's faces are chained behind a provider once, at open.
+            fonts: self.fonts.clone(),
+            metric_matching: self.metric_matching,
+            outlines: Arc::new(self.outlines.of_another()),
+            archive: self.archive.clone(),
+            cache,
+        }
+    }
+
     /// Opens bytes as a **Markdown** document (CommonMark 0.31.2, tier 5's
     /// formats row), laid out as a loose XHTML file is.
     ///
@@ -3299,6 +3327,73 @@ impl Document {
     #[must_use]
     pub fn validate(&self) -> Vec<Defect> {
         tinker_pdf_cos::validate(&self.inner)
+    }
+
+    /// How many revisions the file holds: the one it was first written as, and
+    /// one for every update appended to it (7.5.6), numbered from 1 to this,
+    /// the file as it is.
+    ///
+    /// ```
+    /// use tinker_pdf::{Document, DocumentBuilder, WriteMode, WriteOptions};
+    ///
+    /// let mut builder = DocumentBuilder::new();
+    /// builder.add_page(200.0, 100.0, |_| {});
+    /// let first = builder.finish();
+    /// let mut editor = Document::open(first.clone())?.editor();
+    /// editor.rotate_page(0, 90);
+    /// let saved = editor.save(&WriteOptions {
+    ///     mode: WriteMode::Incremental,
+    ///     ..WriteOptions::default()
+    /// });
+    ///
+    /// let doc = Document::open(saved)?;
+    /// assert_eq!(doc.revision_count(), 2);
+    /// assert_eq!(doc.revision_bytes(1)?, &first[..]);
+    /// let before = doc.at_revision(1)?;
+    /// assert_eq!(before.page(0).map(|page| page.rotation()), Some(0));
+    /// # Ok::<(), Box<dyn std::error::Error>>(())
+    /// ```
+    #[must_use]
+    pub fn revision_count(&self) -> u32 {
+        self.inner.revision_count()
+    }
+
+    /// The bytes revision `number` added to the file: what its save wrote,
+    /// from the end of the revision before it to the end of the line its
+    /// `%%EOF` is on (7.5.5).
+    ///
+    /// # Errors
+    /// [`RevisionError::NoSuchRevision`], and
+    /// [`RevisionError::SourceUnavailable`] on a streamed document, of whose
+    /// bytes it reads the ones the lines end in.
+    pub fn revision_range(&self, number: u32) -> Result<core::ops::Range<u64>, RevisionError> {
+        self.inner.revision_range(number)
+    }
+
+    /// The file as revision `number` left it: its own bytes from the first to
+    /// the last that revision wrote ([`Document::revision_range`]). A streamed
+    /// document is fetched whole for them.
+    ///
+    /// # Errors
+    /// [`RevisionError::NoSuchRevision`], and
+    /// [`RevisionError::SourceUnavailable`] on a streamed document whose bytes
+    /// cannot all be fetched.
+    pub fn revision_bytes(&self, number: u32) -> Result<&[u8], RevisionError> {
+        self.inner.revision_bytes(number)
+    }
+
+    /// The document as revision `number` left it, opened from
+    /// [`Document::revision_bytes`] under the settings this one has: its
+    /// fonts, its metric matching and its cache budget, over a cache of its
+    /// own. A streamed document's is streamed, and an encrypted document's
+    /// unlocked as far as this one is.
+    ///
+    /// # Errors
+    /// [`RevisionError::NoSuchRevision`]; [`RevisionError::NoObjects`] where
+    /// those bytes are no document, as [`OpenError::NotAPdf`] is; and
+    /// [`RevisionError::SourceUnavailable`] on a streamed document.
+    pub fn at_revision(&self, number: u32) -> Result<Document, RevisionError> {
+        Ok(self.with_inner(self.inner.at_revision(number)?))
     }
 
     /// Whether the document is encrypted.

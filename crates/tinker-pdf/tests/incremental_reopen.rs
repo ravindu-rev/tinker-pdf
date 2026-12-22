@@ -16,8 +16,8 @@ use std::sync::Arc;
 use tinker_pdf::write::{append, AppendError, AppendOptions, Appended};
 use tinker_pdf::{
     ByteSource, CacheLimits, Document, DocumentBuilder, DocumentEditor, FontProvider, FontRequest,
-    FullOpen, LadderLevel, OpenError, OpenOptions, Parallelism, RenderOptions, SliceSource,
-    SourceMiss, Stats, Warning, WriteMode, WriteOptions, CHUNK_SIZE,
+    FullOpen, LadderLevel, OpenError, OpenOptions, Parallelism, RenderOptions, RevisionError,
+    SliceSource, SourceMiss, Stats, Warning, WriteMode, WriteOptions, CHUNK_SIZE,
 };
 use tinker_pdf_cos::limits::MAX_REOPEN_DEPTH;
 use tinker_pdf_cos::{annot, Dict, Name, ObjRef, Object, Rect, StreamData};
@@ -704,6 +704,60 @@ fn an_update_to_an_update_reads_only_its_own_section() {
         joined(&original, &[&first, &second]),
     );
     reads_alike(&second.document, &fresh, 0.5, "the second update");
+}
+
+/// **A document at a revision reads as that save did, under the document's own
+/// settings**: two updates over a file opened with a provider, metric matching
+/// and a cache budget, each revision held to a fresh open of what was then the
+/// file under the same three; and a converted book's first save keeps the
+/// report of what it was converted from.
+#[test]
+fn a_document_at_a_revision_reads_as_that_save_did() {
+    let original = annotated(3);
+    let provider = Arc::new(Counting::default());
+    let limits = CacheLimits::new(64 << 20);
+    let options = OpenOptions::default()
+        .with_fonts(provider.clone())
+        .with_metric_matching(true)
+        .with_cache_limits(limits);
+    let doc = Document::open_with(original.clone(), &options).expect("it opens");
+    let first = append(&doc, &recolour(&doc, 3), &AppendOptions::default()).expect("it appends");
+    let (editor, _) = annotate(&first.document, 2);
+    let second = append(&first.document, &editor, &AppendOptions::default()).expect("it appends");
+    let last = joined(&original, &[&first, &second]);
+    authored("a file updated twice", last.clone());
+
+    let doc = Document::open_with(last.clone(), &options).expect("it opens");
+    let saves = [original.clone(), joined(&original, &[&first]), last];
+    assert_eq!(doc.revision_count(), 3);
+    let mut start = 0;
+    for (number, save) in (1..).zip(&saves) {
+        let end = save.len() as u64;
+        assert_eq!(doc.revision_range(number), Ok(start..end));
+        start = end;
+        assert!(doc.revision_bytes(number) == Ok(&save[..]), "{number}");
+        let then = doc.at_revision(number).expect("it opens");
+        assert_eq!(then.cache_limits(), Some(limits), "{number}");
+        assert!(then.metric_matching(), "{number}");
+        let asked = provider.asked();
+        let page = then.page(0).expect("the page");
+        let _ = page.render(&RenderOptions::default());
+        assert!(provider.asked() > asked, "{number}: the same provider");
+        let fresh = Document::open_with(save.clone(), &options).expect("it opens");
+        reads_alike(&then, &fresh, 0.5, &format!("revision {number}"));
+        // A document reopened over its updates holds the same three.
+        let then = second.document.at_revision(number).expect("it opens");
+        reads_alike(&then, &fresh, 0.5, &format!("revision {number}, reopened"));
+    }
+    let none = doc.at_revision(4).err();
+    assert_eq!(none, Some(RevisionError::NoSuchRevision));
+
+    let book = Document::open_markdown(b"# A heading\n".to_vec(), &OpenOptions::default());
+    let book = book.expect("it converts");
+    let appended = append(&book, &book.editor(), &AppendOptions::default()).expect("it appends");
+    let then = appended.document.at_revision(1).expect("it opens");
+    let carried = then.archive().expect("the report is carried");
+    assert!(std::ptr::eq(book.archive().expect("a report"), carried));
 }
 
 /// **A document counting its editor's work counts the reopen into it**: the

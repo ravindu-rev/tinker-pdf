@@ -172,8 +172,10 @@ impl XrefTable {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Revision {
     /// The document as of this revision: bytes `0..end`, where `end` is just
-    /// past this revision's `%%EOF`. That is exactly the byte range a
-    /// signature covers and exactly what "save the original revision" writes.
+    /// past this revision's `%%EOF`, which a signature over it reaches. The
+    /// end of the line the marker is on is this revision's too, and is in
+    /// [`CosDocument::revision_bytes`](crate::CosDocument::revision_bytes). On
+    /// a linearized file opened from its head it is the end of the file.
     pub byte_range: Range<u64>,
     /// Where this revision's cross-reference section starts (7.5.4, 7.5.8),
     /// after any header shift has been corrected for — the offset its own

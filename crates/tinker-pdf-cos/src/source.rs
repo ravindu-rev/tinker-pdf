@@ -149,6 +149,23 @@ impl ByteSource for SliceSource {
     }
 }
 
+/// The first `len` bytes of a source ([`Backing::front`]).
+struct Front {
+    source: Arc<dyn ByteSource>,
+    len: u64,
+}
+
+impl ByteSource for Front {
+    fn len(&self) -> u64 {
+        self.len
+    }
+
+    fn read(&self, range: Range<u64>) -> Result<Arc<[u8]>, SourceMiss> {
+        let end = range.end.min(self.len);
+        self.source.read(range.start.min(end)..end)
+    }
+}
+
 /// The bytes of `range` inside `buf`, clamped to it.
 fn clamped<'a>(buf: &'a [u8], range: &Range<u64>) -> &'a [u8] {
     let start = usize::try_from(range.start)
@@ -534,6 +551,35 @@ impl Backing {
                     .parts
                     .iter()
                     .map(|(_, part)| Arc::clone(part))
+                    .collect(),
+            ),
+        }
+    }
+
+    /// The document's first `end` bytes as a backing of their own: cut from
+    /// the bytes in hand, a buffer or a segment that lies inside them whole
+    /// being shared, and read from the source as they are needed where they
+    /// are not all in hand.
+    pub(crate) fn front(&self, end: u64) -> Backing {
+        let cut = |bytes: &Arc<[u8]>, end: u64| match end < bytes.len() as u64 {
+            true => Arc::from(clamped(bytes, &(0..end))),
+            false => Arc::clone(bytes),
+        };
+        match self {
+            Backing::Whole(bytes) => Backing::Whole(cut(bytes, end)),
+            Backing::Chunked(cache) => match cache.whole.get() {
+                Some(bytes) => Backing::Whole(cut(bytes, end)),
+                None => Backing::chunked(Arc::new(Front {
+                    source: Arc::clone(&cache.source),
+                    len: end.min(cache.len),
+                })),
+            },
+            Backing::Segments(segments) => Backing::segments(
+                segments
+                    .parts
+                    .iter()
+                    .take_while(|(start, _)| *start < end)
+                    .map(|(start, part)| cut(part, end - start))
                     .collect(),
             ),
         }
@@ -1522,8 +1568,9 @@ mod tests {
     /// byte of the two before a whole-file read and gathers only the reads
     /// that straddle the seam: the tail `startxref` is looked for in, and the
     /// search past the original's trailer for its `%%EOF`, each at most a
-    /// window, together a sliver of the original. A whole-file read then joins
-    /// them once, to the joined bytes, and a second joins nothing more.
+    /// window, together a sliver of the original. The document at its first
+    /// revision is the original, shared. A whole-file read then joins them
+    /// once, to the joined bytes, and a second joins nothing more.
     #[test]
     fn opening_over_two_segments_copies_neither() {
         use crate::write::{WriteMode, WriteOptions};
@@ -1568,6 +1615,12 @@ mod tests {
             assert!(!crate::pages::content_bytes(&doc, page).is_empty());
         }
         assert_eq!(pages[7].rotation, 90, "the update is read");
+
+        let first = doc.at_revision(1).expect("the original opens");
+        let Some(parts) = first.buffer.parts() else {
+            panic!("bytes in hand");
+        };
+        assert!(matches!(&parts[..], [part] if Arc::ptr_eq(part, &original)));
 
         let gathered = segments.copied.gathered.load(Ordering::Relaxed);
         assert_eq!(

@@ -638,17 +638,7 @@ impl CosDocument {
     ) -> Result<Reopened, OpenError> {
         let mut parts = match base.buffer.parts() {
             Some(parts) => parts,
-            None => {
-                let declare = !base.buffer.whole_fetched();
-                let bytes = base
-                    .buffer
-                    .materialise()
-                    .map_err(OpenError::SourceUnavailable)?;
-                if declare {
-                    base.warn(WarningKind::WholeFileFetched);
-                }
-                vec![bytes]
-            }
+            None => vec![base.fetched_whole().map_err(OpenError::SourceUnavailable)?],
         };
         parts.push(update);
         let document = CosDocument::open_backing(Backing::segments(parts), work)?;
@@ -823,7 +813,10 @@ impl CosDocument {
         self.base.as_ref().map_or(0, |reopen| reopen.depth)
     }
 
-    fn open_backing(backing: Backing, work: Option<&Work>) -> Result<CosDocument, OpenError> {
+    pub(crate) fn open_backing(
+        backing: Backing,
+        work: Option<&Work>,
+    ) -> Result<CosDocument, OpenError> {
         let mut sink = WarningSink::new();
         let opened = CosDocument::open_into(backing, &mut sink, work);
         // A failed open read what it read; a successful one has handed its
@@ -1443,16 +1436,16 @@ impl CosDocument {
     }
 
     /// Takes `from`'s security state — decryptor, file key and how far its
-    /// password got — for a document that is `from` with an update appended.
+    /// password got — for a document that is `from` with an update appended or
+    /// taken off.
     ///
     /// `pub(crate)` and nothing wider: this copies a handler from one document
     /// to another, and a handler is only right for the file whose `/Encrypt`
-    /// and `/ID` it was derived from. The one caller
-    /// is [`crate::edit::DocumentEditor::view`], whose bytes are `from`'s own
-    /// followed by an update sealed with this same key (7.6.2), so the
-    /// `/Encrypt` dictionary and the first `/ID` string are the ones the
-    /// handler was built over. A `from` that was never authenticated passes
-    /// nothing on, and the view is exactly as locked as the document.
+    /// and `/ID` it was derived from. An update sealed with this same key
+    /// (7.6.2) leaves both, so [`crate::edit::DocumentEditor::view`] and a
+    /// reopen take it whole, and [`CosDocument::at_revision`] where the
+    /// revision states the same of each. A `from` that was never authenticated
+    /// passes nothing on, and the other is exactly as locked as it is.
     pub(crate) fn inherit_security(&self, from: &CosDocument) {
         let (decryptor, installed, key, level) = {
             let security = from.security.read_lock();
@@ -1567,10 +1560,15 @@ impl CosDocument {
         self.buffer.whole()
     }
 
-    /// The bytes of `range`, as many as the document has, or `None` where a
-    /// streamed source cannot supply them.
-    pub(crate) fn bytes_at(&self, range: Range<u64>) -> Option<Arc<[u8]>> {
-        self.buffer.window(range).ok()
+    /// [`CosDocument::bytes`], shared, or the range a streamed source could not
+    /// supply.
+    pub(crate) fn fetched_whole(&self) -> Result<Arc<[u8]>, SourceMiss> {
+        let declare = !self.buffer.whole_fetched();
+        let bytes = self.buffer.materialise()?;
+        if declare {
+            self.warn(WarningKind::WholeFileFetched);
+        }
+        Ok(bytes)
     }
 
     /// What an update written after this document needs of it
