@@ -111,7 +111,8 @@ impl DocumentEditor {
         }
         let parted = self.part_fields(page);
         let annotations = self.second_annotations(page, own, &mut copy);
-        self.put(own, Object::Dict(copy.clone()));
+        // Here and below, every number of a copy is the document's own.
+        self.put_stated(own, Object::Dict(copy.clone()));
         self.record_copy(own, page);
         self.second_content(page, own, &copy, &annotations, &parted);
         own
@@ -184,7 +185,7 @@ impl DocumentEditor {
         }
         let widget = self.allocate();
         of_widget.insert(Name::PARENT, Object::Ref(field));
-        self.put(widget, Object::Dict(of_widget));
+        self.put_stated(widget, Object::Dict(of_widget));
         if self.push_to_list(&mut of_field, Name::KIDS, Object::Ref(widget)) {
             self.put(field, Object::Dict(of_field));
         }
@@ -241,7 +242,7 @@ impl DocumentEditor {
             if let Some(field) = field.filter(|_| self.is_widget(&dict)) {
                 self.another_widget(field, *annotation, *second);
             }
-            self.put(*second, Object::Dict(dict));
+            self.put_stated(*second, Object::Dict(dict));
             self.record_copy(*second, *annotation);
         }
         for entry in &mut list {
@@ -594,6 +595,49 @@ mod tests {
         }
         let fields: Vec<usize> = editor.fields().iter().map(|f| f.widgets.len()).collect();
         assert_eq!(fields, [2, 2]);
+    }
+
+    /// The copies have the numbers the document states, however closely: the
+    /// page's own and those the page tree hands it, an annotation's, and those
+    /// of a widget parted from its field.
+    #[test]
+    fn a_page_of_its_own_keeps_its_numbers() {
+        let mut editor = editor(&[
+            (1, "<< /Pages 2 0 R /AcroForm << /Fields [6 0 R] >> >>"),
+            (
+                2,
+                "<< /Type /Pages /Count 2 /Kids [3 0 R 3 0 R] /MediaBox [0 0 90.1234567891 90] >>",
+            ),
+            (
+                3,
+                "<< /Type /Page /Parent 2 0 R /Annots [5 0 R 6 0 R] /UserUnit 1.0000000125 >>",
+            ),
+            (5, "<< /Subtype /Square /Rect [0 0 9.00048828125 9] >>"),
+            (
+                6,
+                "<< /Subtype /Widget /T (a) /FT /Tx /Rect [0 0 7.00048828125 7] >>",
+            ),
+        ]);
+        let own = editor.part_page(1).expect("the page");
+        assert_eq!(own.num, 40);
+        for (number, expected) in [
+            (
+                40,
+                "<</Type /Page/Parent 2 0 R/Annots [43 0 R 42 0 R]/UserUnit 1.0000000125\
+                 /MediaBox [0 0 90.1234567891 90]>>",
+            ),
+            (
+                41,
+                "<</Subtype /Widget/Rect [0 0 7.00048828125 7]/Parent 6 0 R>>",
+            ),
+            (
+                42,
+                "<</Subtype /Widget/Rect [0 0 7.00048828125 7]/Parent 6 0 R>>",
+            ),
+            (43, "<</Subtype /Square/Rect [0 0 9.00048828125 9]>>"),
+        ] {
+            assert_eq!(written(&editor, number), expected, "{number}");
+        }
     }
 
     /// A page with nothing around it is parted as well, one that is no page is

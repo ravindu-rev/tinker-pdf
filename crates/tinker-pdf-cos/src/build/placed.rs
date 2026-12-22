@@ -17,7 +17,7 @@ use crate::on_page;
 use crate::operators::{contained, Next, Operators};
 use crate::pages::{self, Page};
 use crate::warn::WarningSink;
-use crate::write::StreamData;
+use crate::write::{StreamData, Written};
 
 /// The graphics state a page's content starts in (8.4.1 Table 52), said: a
 /// form starts in the state it is drawn in (8.10.1), whose colour and text
@@ -47,11 +47,11 @@ impl CopyInto for DocumentBuilder {
     }
 
     fn write(&mut self, at: ObjRef, object: Object) {
-        self.objects.insert(at.num, object);
+        self.objects.insert_copied(at.num, Written::Object(object));
     }
 
     fn write_stream(&mut self, at: ObjRef, stream: StreamData) {
-        self.objects.insert_stream(at.num, stream);
+        self.objects.insert_copied(at.num, Written::Stream(stream));
     }
 }
 
@@ -213,9 +213,10 @@ impl DocumentBuilder {
             dict.insert(self.names.intern(b"Group"), group);
         }
         dict.insert(Name::RESOURCES, Object::Dict(resources));
+        // Its matrix is made of the crop box's numbers, so all of them are the
+        // source's.
         let form = self.allocate();
-        self.objects
-            .insert_stream(form.num, StreamData { dict, data });
+        self.write_stream(form, StreamData { dict, data });
         self.layers.extend(copies.layers());
         Some(form)
     }
@@ -233,7 +234,7 @@ impl DocumentBuilder {
         // One the page names by reference was copied to a number of its own.
         let table = match resources.get(key) {
             Some(Object::Ref(at)) => match self.objects.get(at.num) {
-                Some(crate::write::Written::Object(Object::Dict(table))) => Some(table.clone()),
+                Some(Written::Object(Object::Dict(table))) => Some(table.clone()),
                 _ => None,
             },
             Some(Object::Dict(table)) => Some(table.clone()),
@@ -659,12 +660,18 @@ mod tests {
 
     /// A page drawing `content` with `resources`, `objects` numbered from 5.
     fn page(content: &str, resources: &str, objects: &[&str]) -> Arc<CosDocument> {
+        page_with(&format!("/Resources << {resources} >>"), content, objects)
+    }
+
+    /// A page with `entries` of its own, drawing `content`, `objects` numbered
+    /// from 5.
+    fn page_with(entries: &str, content: &str, objects: &[&str]) -> Arc<CosDocument> {
         let mut all = vec![
             "<< /Type /Catalog /Pages 2 0 R >>".to_owned(),
             "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_owned(),
             format!(
                 "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 10 10] /Contents 4 0 R \
-                 /Resources << {resources} >> >>"
+                 {entries} >>"
             ),
             format!(
                 "<< /Length {} >>\nstream\n{content}\nendstream",
@@ -837,6 +844,51 @@ mod tests {
         let before = builder.objects.len();
         assert_eq!(builder.add_placed_page(b"A", &source, 0), None);
         assert_eq!(builder.objects.len(), before);
+    }
+
+    /// What is copied keeps the numbers its document states, where they are
+    /// stated more closely than the six decimals the builder states its own
+    /// to: the page's box and the matrix that brings it to the origin, a table
+    /// of its resources, an object they name, and a stream's dictionary.
+    #[test]
+    fn a_placed_page_keeps_its_numbers() {
+        let source = page_with(
+            "/CropBox [0.123456789012345 0.5 9.98765432109876 9] \
+             /Resources << /ExtGState << /F << /FL 0.00048828125 >> >> \
+             /ColorSpace << /C [/CalGray 5 0 R] >> /XObject << /Fm 6 0 R >> >>",
+            "/F gs /Fm Do",
+            &[
+                "<< /WhitePoint [0.950455927051672 1 1.08905775075988] >>",
+                &stream(
+                    "/Subtype /Form /BBox [0 0 1 1] /Matrix [0.00048828125 0 0 0.00000000725 0 0]",
+                    "f",
+                ),
+            ],
+        );
+        let mut builder = DocumentBuilder::new();
+        let third = crate::ExtGState {
+            stroke_alpha: Some(1.0 / 3.0),
+            ..crate::ExtGState::default()
+        };
+        assert!(builder.add_ext_gstate(b"Third", &third));
+        assert!(builder.add_placed_page(b"P", &source, 0).is_some());
+        builder.add_page(10.0, 10.0, |page| {
+            page.image(b"P", 0.0, 0.0, 10.0, 10.0);
+        });
+        let written = builder.finish();
+        crate::written_support::authored("a placed page's numbers", written.clone());
+        let written = String::from_utf8_lossy(&written);
+        for kept in [
+            "[0.123456789012345 0.5 9.98765432109876 9]",
+            "[1 0 0 1 -0.123456789012345 -0.5]",
+            "/FL 0.00048828125",
+            "[0.950455927051672 1 1.08905775075988]",
+            "[0.00048828125 0 0 0.00000000725 0 0]",
+            // The builder's own.
+            "/CA 0.333333>>",
+        ] {
+            assert!(written.contains(kept), "{kept} of {written}");
+        }
     }
 
     /// A name a page already draws by is not taken for something else.

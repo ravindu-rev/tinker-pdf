@@ -11,7 +11,7 @@
 //! can only be updated this way, and phase 10's signing support is built on
 //! exactly this.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_crypto::aes::Aes;
 use tinker_pdf_pool::Parallelism;
@@ -498,6 +498,9 @@ pub enum Written {
 #[derive(Clone, Debug, Default)]
 pub struct ObjectSet {
     entries: BTreeMap<u32, Written>,
+    /// The numbers of those that are copies out of another document, whose
+    /// reals [`ObjectSet::round_reals`] leaves.
+    copied: BTreeSet<u32>,
     /// Trailer entries a cross-reference stream must carry in its own
     /// dictionary, since such a file has no `trailer` keyword (7.5.8.2).
     trailer_hints: Dict,
@@ -512,18 +515,33 @@ impl ObjectSet {
 
     /// Adds or replaces an object.
     pub fn insert(&mut self, num: u32, object: Object) {
+        self.copied.remove(&num);
         self.entries.insert(num, Written::Object(object));
     }
 
     /// Adds or replaces a stream.
     pub fn insert_stream(&mut self, num: u32, stream: StreamData) {
+        self.copied.remove(&num);
         self.entries.insert(num, Written::Stream(stream));
     }
 
-    /// Takes every real the set holds to six decimals: a set whose numbers
-    /// this engine worked out ([`round_reals`]).
+    /// Adds or replaces an object or a stream copied out of another document,
+    /// whose numbers are the ones that document states.
+    pub(crate) fn insert_copied(&mut self, num: u32, entry: Written) {
+        self.copied.insert(num);
+        self.entries.insert(num, entry);
+    }
+
+    /// Takes every real the set holds to six decimals, but those of its copies
+    /// ([`ObjectSet::insert_copied`]): a set whose other numbers this engine
+    /// worked out ([`round_reals`]).
     pub(crate) fn round_reals(&mut self) {
-        for entry in self.entries.values_mut() {
+        let copied = &self.copied;
+        let own = self
+            .entries
+            .iter_mut()
+            .filter(|(num, _)| !copied.contains(num));
+        for (_, entry) in own {
             match entry {
                 Written::Object(object) => round_reals(object, &[]),
                 Written::Stream(stream) => stream
