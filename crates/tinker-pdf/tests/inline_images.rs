@@ -531,20 +531,13 @@ fn an_inline_image_with_an_unknown_filter_is_reported() {
     );
 }
 
-/// **A Flate stream cut short is named as damage on both paths** (ruling 10;
-/// `RenderWarning::DamagedImage`, "a stream that ended short padded"). The
-/// same deflate bytes, cut a third short, inline and as an XObject, draw the
-/// same pixels, and each render names the image's damage by the same reasons
-/// — under the XObject's resource name for the one — which the XObject's
-/// listing in `Page::images` names as its render does.
-#[test]
-fn a_flate_stream_cut_short_is_named_damaged_on_both_paths() {
-    let samples: Vec<u8> = (0..16u32 * 16 * 3)
-        .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
-        .collect();
-    let mut cut = tinker_pdf_filters::zlib_compress(&samples);
-    cut.truncate(cut.len() * 2 / 3);
-    let coded = hex(&cut);
+/// Draws `coded` inline under the dictionary `inline` and as an XObject under
+/// `xobject`, and holds the two to the same pixels and to naming the image's
+/// damage by the same reasons — under the XObject's resource name for the one
+/// — which the XObject's listing in `Page::images` names as its render does.
+/// Those reasons.
+#[track_caller]
+fn damage_named_on_both_paths(inline: &str, xobject: &str, coded: &[u8]) -> Vec<String> {
     let damage = |bitmap: &tinker_pdf::Bitmap| -> Vec<(String, String)> {
         bitmap
             .warnings
@@ -561,26 +554,14 @@ fn a_flate_stream_cut_short_is_named_damaged_on_both_paths() {
         named.iter().map(|(_, reason)| reason.clone()).collect()
     };
 
-    let inline = render(page_with_inline(
-        "/W 16 /H 16 /CS /RGB /BPC 8 /F [/AHx /Fl]",
-        &coded,
-    ));
-    let bytes = page_with_xobject(
-        "/Width 16 /Height 16 /ColorSpace /DeviceRGB /BitsPerComponent 8\n\
-         /Filter [/ASCIIHexDecode /FlateDecode]",
-        &coded,
-    );
+    let inline = render(page_with_inline(inline, coded));
+    let bytes = page_with_xobject(xobject, coded);
     let xobject = render(bytes.clone());
     assert_eq!(
         inline.data, xobject.data,
         "the same bytes through both paths must produce the same pixels"
     );
     let named = damage(&xobject);
-    assert!(
-        !named.is_empty(),
-        "the XObject's stream cut short is named: {:?}",
-        xobject.warnings
-    );
     assert!(named.iter().all(|(name, _)| name == "Im0"), "{named:?}");
     assert_eq!(
         reasons(&named),
@@ -598,5 +579,60 @@ fn a_flate_stream_cut_short_is_named_damaged_on_both_paths() {
         listed[0].warnings,
         reasons(&named),
         "and its listing names them as its render does"
+    );
+    reasons(&named)
+}
+
+/// **A Flate stream cut short is named as damage on both paths** (ruling 10;
+/// `RenderWarning::DamagedImage`, "a stream that ended short padded"): the
+/// same deflate bytes, cut a third short.
+#[test]
+fn a_flate_stream_cut_short_is_named_damaged_on_both_paths() {
+    let samples: Vec<u8> = (0..16u32 * 16 * 3)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    let mut cut = tinker_pdf_filters::zlib_compress(&samples);
+    cut.truncate(cut.len() * 2 / 3);
+    let named = damage_named_on_both_paths(
+        "/W 16 /H 16 /CS /RGB /BPC 8 /F [/AHx /Fl]",
+        "/Width 16 /Height 16 /ColorSpace /DeviceRGB /BitsPerComponent 8\n\
+         /Filter [/ASCIIHexDecode /FlateDecode]",
+        &hex(&cut),
+    );
+    assert!(!named.is_empty(), "the stream cut short is named");
+}
+
+/// **A JPEG cut short is named as damage on both paths**, as a Flate stream
+/// is: its scan ends before its picture does, and what the rest is drawn as is
+/// no sample the file holds. The same file whole names none.
+#[test]
+fn a_jpeg_cut_short_is_named_damaged_on_both_paths() {
+    let samples: Vec<u8> = (0..32u32 * 32 * 3)
+        .map(|i| (i.wrapping_mul(2_654_435_761) >> 24) as u8)
+        .collect();
+    let whole = tinker_pdf_filters::jpeg_encode(
+        &tinker_pdf_filters::JpegSource {
+            width: 32,
+            height: 32,
+            colour: tinker_pdf_filters::JpegSourceColour::Rgb,
+            stride: 32 * 3,
+            data: &samples,
+        },
+        &tinker_pdf_filters::JpegOptions::default(),
+    )
+    .expect("a JPEG");
+    let named = |jpeg: &[u8]| {
+        damage_named_on_both_paths(
+            "/W 32 /H 32 /CS /RGB /BPC 8 /F [/AHx /DCT]",
+            "/Width 32 /Height 32 /ColorSpace /DeviceRGB /BitsPerComponent 8\n\
+             /Filter [/ASCIIHexDecode /DCTDecode]",
+            &hex(jpeg),
+        )
+    };
+    assert_eq!(named(&whole), Vec::<String>::new(), "a whole file");
+    assert_eq!(
+        named(&whole[..whole.len() * 2 / 3]),
+        [tinker_pdf_filters::Warning::TruncatedInput.as_str()],
+        "the same file cut a third short"
     );
 }

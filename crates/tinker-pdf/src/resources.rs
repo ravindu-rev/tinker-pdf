@@ -9638,6 +9638,18 @@ impl PageResources {
         }
     }
 
+    /// Names what a JPEG's decoder tolerated as the damage of the image `name`
+    /// names, as the other codecs' is. A frame of twelve bits narrowed to the
+    /// eight an image's bytes hold is none: a stream of sixteen bits a
+    /// component is narrowed the same.
+    fn report_damaged_jpeg(&self, name: &[u8], warnings: &[FilterWarning]) {
+        for warning in warnings {
+            if !matches!(warning, FilterWarning::JpegPrecisionNarrowed) {
+                self.report_damaged_image(name, *warning);
+            }
+        }
+    }
+
     /// Runs `decode`, and returns with its result every leniency
     /// [`Self::report_damaged_image`] heard while it ran — the warnings of the
     /// one image `decode` is decoding. Whatever was capturing before is
@@ -9943,6 +9955,7 @@ impl PageResources {
         // the decode reached its end.
         into.count_into(work);
         let frame = decoded.map_err(|e| format!("{e:?}"))?;
+        self.report_damaged_jpeg(name, &frame.warnings);
         stats::jpeg_held(work, frame.held.total());
         stats::jpeg_transformed(work, frame.transformed);
         let layout = frame.layout;
@@ -11244,7 +11257,10 @@ impl PageResources {
                     .map_err(|_| "DCTDecode".to_string())
                     .and_then(|raw| jpeg_samples(&raw, self.jpeg_transform(dict)));
                 match decoded {
-                    Ok(jpeg) => take_jpeg(&mut image, jpeg),
+                    Ok(jpeg) => {
+                        self.report_damaged_jpeg(name, &jpeg.warnings);
+                        take_jpeg(&mut image, jpeg);
+                    }
                     Err(why) => image.refused = Some(why),
                 }
             }
@@ -11386,7 +11402,10 @@ impl PageResources {
                 Ok(InlineSamples::Jpeg(bytes)) => {
                     image.codec = crate::SampleCodec::Dct;
                     match jpeg_samples(&bytes, self.jpeg_transform(dict)) {
-                        Ok(jpeg) => take_jpeg(&mut image, jpeg),
+                        Ok(jpeg) => {
+                            self.report_damaged_jpeg(INLINE_NAME.as_bytes(), &jpeg.warnings);
+                            take_jpeg(&mut image, jpeg);
+                        }
                         Err(why) => image.refused = Some(why),
                     }
                 }

@@ -290,10 +290,11 @@ family is reported as `Unreadable`. An image that will not decode is still
 listed, with no samples and `refused` naming why; a stream longer than its
 geometry is cut to it and a shorter one is reported short. What a decoder
 tolerated for an image — a fax row replicated from the one above, a JBIG2
-segment skipped, a JPEG 2000 codestream cut short, a Flate stream before its
-samples or its codec cut short — is on that image's
-`warnings`, named as the render's `RenderWarning::DamagedImage` names it
-(ruling 10), so a damaged image is not listed as a clean one.
+segment skipped, a JPEG or a JPEG 2000 codestream cut short, a Flate stream
+before its samples or its codec cut short — is on that image's `warnings`,
+named as the render's `RenderWarning::DamagedImage` names it (ruling 10), so a
+damaged image is not listed as a clean one. A twelve-bit JPEG's samples
+narrowed to eight are no damage and are not named.
 
 **Images in a tiling cell.** Where a fill, a stroke or a glyph paints with a
 tiling pattern — `GraphicsState::fill_pattern` for a fill and a glyph its mode
