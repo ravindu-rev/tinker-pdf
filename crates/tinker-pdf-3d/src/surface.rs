@@ -216,6 +216,22 @@ impl Surface {
         }
     }
 
+    /// The same, only so opaque.
+    pub(crate) fn thinned(self, opacity: f64) -> Surface {
+        let thin = opacity < 1.0;
+        match self {
+            Surface::Flat { look, seen_through } => Surface::Flat {
+                look: look.thinned(opacity),
+                seen_through: seen_through || thin,
+            },
+            Surface::Coated(coated) => Surface::Coated(Coated {
+                opacity: coated.opacity * opacity,
+                seen_through: coated.seen_through || thin,
+                ..coated
+            }),
+        }
+    }
+
     /// Whether anything behind it can be seen.
     pub(crate) fn seen_through(&self) -> bool {
         match self {

@@ -59,10 +59,10 @@ impl Eye {
 /// whose cosine is `turn[0]` and whose sine is `turn[1]` about its third axis,
 /// makes `size` times as large and puts somewhere.
 #[derive(Clone, Copy, Debug)]
-struct Block {
-    turn: [f64; 2],
-    size: f64,
-    at: Vector,
+pub(crate) struct Block {
+    pub(crate) turn: [f64; 2],
+    pub(crate) size: f64,
+    pub(crate) at: Vector,
 }
 
 impl Block {
@@ -77,7 +77,7 @@ impl Block {
 
     /// Where a corner of it is, by its number: a bit for each axis, as the
     /// writer's cube has them.
-    fn corner(&self, corner: usize) -> Vector {
+    pub(crate) fn corner(&self, corner: usize) -> Vector {
         let [x, y, z] = [0, 1, 2].map(|axis| if corner >> axis & 1 == 1 { 1.0 } else { -1.0 });
         let [c, s] = self.turn;
         plus(self.at, [x * c - y * s, x * s + y * c, z], self.size)
@@ -112,11 +112,52 @@ impl Block {
         }
         (enters.0 < leaves.0).then_some([enters, leaves])
     }
+
+    /// Where a section cuts its sides, by each it does: from one place to another.
+    /// A side that lies in the plane or only touches it is not cut.
+    fn through(&self, section: &Section) -> Vec<(usize, [Vector; 2])> {
+        let cut = |side: usize| {
+            let axis = side / 2;
+            let first = (side & 1) << axis;
+            let [u, v] = [1, 2].map(|next| 1usize << ((axis + next) % 3));
+            let round = [first, first | u, first | u | v, first | v];
+            let round = round.map(|corner| self.corner(corner));
+            let mut places = Vec::new();
+            for (one, other) in round.iter().zip(round.iter().cycle().skip(1)) {
+                let [here, there] = [one, other].map(|at| {
+                    let past = past(section, *at);
+                    if past.abs() < IN_PLANE {
+                        0.0
+                    } else {
+                        past
+                    }
+                });
+                if here == 0.0 {
+                    places.push(*one);
+                }
+                if here * there < 0.0 {
+                    let share = here / (here - there);
+                    places.push(plus(*one, plus(*other, *one, -1.0), share));
+                }
+            }
+            Some((side, places.try_into().ok()?))
+        };
+        (0..6).filter_map(cut).collect()
+    }
 }
+
+/// How far a place is on the side of a section that is cut away.
+fn past(section: &Section, at: Vector) -> f64 {
+    dot(&section.axes[0], &plus(at, section.centre, -1.0))
+}
+
+/// What is no farther from a section than this lies in its plane, and the square
+/// that shows it is so far out of that.
+const IN_PLANE: f64 = 0.00001;
 
 /// Which lines or dots of the blocks a mode draws.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Lines {
+pub(crate) enum Lines {
     /// The edges of the triangles: a block's own, and one across each side.
     All,
     /// A block's own twelve.
@@ -129,7 +170,7 @@ enum Lines {
 }
 
 /// What a picture is taken of and how, as the test knows it.
-struct Truth<'s> {
+pub(crate) struct Truth<'s> {
     blocks: &'s [Block],
     /// Whether the front and the back of the blocks' sides are drawn.
     sides: [bool; 2],
@@ -137,12 +178,15 @@ struct Truth<'s> {
     shot: Shot,
     /// The one colour of the sides, or nothing where each has its own; and how
     /// opaque those of each block are. Or nothing where no side is drawn.
-    faces: Option<(Option<Vector>, [f64; 2])>,
+    pub(crate) faces: Option<(Option<Vector>, [f64; 2])>,
     /// The same of the lines or the dots.
-    lines: Option<(Lines, Option<Vector>, [f64; 2])>,
+    pub(crate) lines: Option<(Lines, Option<Vector>, [f64; 2])>,
+    /// How wide the squares of its sections are.
+    pub(crate) wide: f64,
 }
 
-/// A side of a block where a ray meets it.
+/// A side of a block where a ray meets it. After the blocks come the squares of
+/// the sections, which have one side.
 #[derive(Clone, Copy, Debug)]
 struct Met {
     /// How far from the plane of the eye.
@@ -154,9 +198,11 @@ struct Met {
 /// Two places on the picture and what is between them.
 type Between = [[f64; 2]; 2];
 
-/// An edge or a corner of a block on the picture.
+/// An edge or a corner of a block on the picture, or where a section cuts it.
 struct Laid {
     ends: Between,
+    /// Half of how many pixels wide it is.
+    half: f64,
     /// Places along it, eight to a pixel: how far each is from the plane of the
     /// eye, and what is seen of the line there, or nothing where it is hidden.
     /// And whether that is sure.
@@ -182,13 +228,18 @@ const SHADERS: [[&str; 6]; 2] = [
 ];
 
 /// A scene of blocks, each side of each in a colour of its own.
-fn scene(blocks: &[Block], sides: u32) -> Scene<'static> {
+pub(crate) fn scene(blocks: &[Block], sides: u32) -> Scene<'static> {
     parsed(&of_blocks(blocks, sides, [1.0; 2], false))
 }
 
 /// Blocks that are so opaque each, or in their place shapes whose boxes they
 /// are.
-fn of_blocks(blocks: &[Block], sides: u32, opacity: [f32; 2], boxes: bool) -> Vec<Vec<u8>> {
+pub(crate) fn of_blocks(
+    blocks: &[Block],
+    sides: u32,
+    opacity: [f32; 2],
+    boxes: bool,
+) -> Vec<Vec<u8>> {
     let mut out = Vec::new();
     for (block, shaders) in blocks.iter().zip(SHADERS) {
         let name = shaders[0];
@@ -325,7 +376,7 @@ pub(crate) fn under(colour: Vector, over: Vector, opacity: f64) -> Vector {
 
 impl<'s> Truth<'s> {
     /// The blocks with each side in its own colour and nothing else.
-    fn new(blocks: &'s [Block], sides: u32, eye: Eye, shot: &Shot) -> Truth<'s> {
+    pub(crate) fn new(blocks: &'s [Block], sides: u32, eye: Eye, shot: &Shot) -> Truth<'s> {
         Truth {
             blocks,
             sides: [sides & 1 == 1, sides & 2 == 2],
@@ -333,6 +384,7 @@ impl<'s> Truth<'s> {
             shot: shot.clone(),
             faces: Some((None, [1.0; 2])),
             lines: None,
+            wide: 0.0,
         }
     }
 
@@ -364,13 +416,32 @@ impl<'s> Truth<'s> {
             (plus(self.eye.from, off, 1.0), self.eye.forward)
         };
         let [near, last] = self.planes();
+        let within = |far: f64| far > near && far < last;
+        let sections = &self.shot.sections;
         let mut met = Vec::with_capacity(4);
         for (block, own) in self.blocks.iter().enumerate() {
             let ends = own.met(from, along).into_iter().flatten().zip(self.sides);
             for ((far, side), drawn) in ends {
-                if drawn && far > near && far < last {
+                let at = plus(from, along, far);
+                let away = sections.iter().any(|own| past(own, at) > IN_PLANE);
+                if drawn && within(far) && !away {
                     met.push(Met { far, block, side });
                 }
+            }
+        }
+        for (block, own) in (self.blocks.len()..).zip(sections) {
+            let [away, ways @ ..] = &own.axes;
+            let middle = plus(own.centre, *away, IN_PLANE);
+            let far = dot(away, &plus(middle, from, -1.0)) / dot(away, &along);
+            let at = plus(plus(from, along, far), middle, -1.0);
+            let mut ways = ways.iter().map(|way| dot(way, &at).abs());
+            let inside = ways.all(|off| off < self.wide / 2.0);
+            if own.square.is_some() && within(far) && inside {
+                met.push(Met {
+                    far,
+                    block,
+                    side: 0,
+                });
             }
         }
         met.sort_by(|one, other| one.far.total_cmp(&other.far));
@@ -388,14 +459,19 @@ impl<'s> Truth<'s> {
         }
     }
 
+    /// The colour of a side and how opaque it is, where its like are drawn.
+    fn ink(&self, Met { block, side, .. }: &Met) -> Option<(Vector, f64)> {
+        if let Some(section) = block.checked_sub(self.blocks.len()) {
+            return self.shot.sections[section].square;
+        }
+        let (one, opacity) = self.faces?;
+        Some((one.unwrap_or(colour(*block, *side)), opacity[*block]))
+    }
+
     /// Lays sides over a colour, each nearer than the one before it.
     fn over<'m>(&self, mut colour: Vector, sides: impl Iterator<Item = &'m Met>) -> Vector {
-        let Some((one, opacity)) = self.faces else {
-            return colour;
-        };
-        for Met { block, side, .. } in sides {
-            let own = one.unwrap_or(self::colour(*block, *side));
-            colour = under(colour, own, opacity[*block]);
+        for (own, opacity) in sides.filter_map(|met| self.ink(met)) {
+            colour = under(colour, own, opacity);
         }
         colour
     }
@@ -440,14 +516,57 @@ impl<'s> Truth<'s> {
 
     /// Lays the lines on the picture.
     fn laid(&self) -> Vec<Laid> {
+        // Three quarters of a unit of the plane wide, and a dot twice that.
+        let half = (0.75 * self.shot.to_pixels[0]).max(1.0) / 2.0;
         let mut laid = Vec::new();
+        let sections = self.shot.sections.iter().enumerate();
+        let sections = sections.filter_map(|(which, own)| Some((which, own, own.lines?)));
+        for (which, section, ink) in sections {
+            for (block, own) in self.blocks.iter().enumerate() {
+                for (side, ends) in own.through(section) {
+                    let ends = self.kept(ends, Some(which));
+                    let line = |ends| self.line(ends, half, block, &[side], (ink, 1.0));
+                    laid.extend(ends.and_then(line));
+                }
+            }
+        }
+        let Some((lines, one, opacity)) = self.lines else {
+            return laid;
+        };
+        let half = if lines == Lines::Corners {
+            2.0 * half
+        } else {
+            half
+        };
         for (block, own) in self.blocks.iter().enumerate() {
             for (corners, sides) in self.marks(block) {
+                // A line's own colour is that of the first side it is on.
+                let side = sides.iter().min().copied().expect("a side");
+                let ink = (one.unwrap_or(colour(block, side)), opacity[block]);
                 let ends = corners.map(|corner| own.corner(corner));
-                laid.extend(self.line(ends, block, &sides));
+                let line = |ends| self.line(ends, half, block, &sides, ink);
+                laid.extend(self.kept(ends, None).and_then(line));
             }
         }
         laid
+    }
+
+    /// What of a line no section cuts away, but for the one it shows, if it shows
+    /// one.
+    fn kept(&self, mut ends: [Vector; 2], shows: Option<usize>) -> Option<[Vector; 2]> {
+        let sections = self.shot.sections.iter().enumerate();
+        for (_, section) in sections.filter(|(which, _)| shows != Some(*which)) {
+            let [here, there] = ends.map(|end| past(section, end));
+            match [here, there].map(|past| past > IN_PLANE) {
+                [true, true] => return None,
+                [false, false] => {}
+                [here_too, _] => {
+                    let meets = plus(ends[0], plus(ends[1], ends[0], -1.0), here / (here - there));
+                    ends[usize::from(!here_too)] = meets;
+                }
+            }
+        }
+        Some(ends)
     }
 
     /// The ends of a line as the camera has them, without what of it is beyond a
@@ -493,18 +612,23 @@ impl<'s> Truth<'s> {
         }
     }
 
-    fn line(&self, ends: [Vector; 2], block: usize, sides: &[usize]) -> Option<Laid> {
+    /// A line of a block's on these of its sides, in a colour and so opaque.
+    fn line(
+        &self,
+        ends: [Vector; 2],
+        half: f64,
+        block: usize,
+        sides: &[usize],
+        (own, opacity): (Vector, f64),
+    ) -> Option<Laid> {
         let ([a, b], [from, to]) = self.ends(ends)?;
         let whole = [to[0] - from[0], to[1] - from[1]];
         let count = (8.0 * whole[0].hypot(whole[1])).ceil().max(1.0);
 
-        let (_, one, opacity) = self.lines?;
-        // A line's own colour is that of the first side it is on.
-        let side = sides.iter().min().copied()?;
-        let own = one.unwrap_or(colour(block, side));
         // Nothing is behind a line that is seen through but what is behind all.
-        assert!(opacity == [1.0; 2] || self.faces.is_none());
-        let own = under(self.shot.background, own, opacity[block]);
+        let squares = self.shot.sections.iter().any(|own| own.square.is_some());
+        assert!(opacity == 1.0 || (self.faces.is_none() && !squares));
+        let own = under(self.shot.background, own, opacity);
         let place = |which: u32| {
             let share = (f64::from(which) + 0.5) / count;
             let at = [0, 1].map(|axis: usize| from[axis] + whole[axis] * share);
@@ -535,27 +659,25 @@ impl<'s> Truth<'s> {
                 && BESIDE
                     .iter()
                     .all(|by| same(&before(beside(at, *by)), &here));
-            let opaque = |met: &Met| {
-                self.faces
-                    .is_some_and(|(_, opaque)| opaque[met.block] == 1.0)
-            };
+            let opaque = |met: &Met| self.ink(met).is_some_and(|(_, opaque)| opaque == 1.0);
             let hidden = here.iter().any(opaque);
             let colour = self.over(own, here.iter().rev());
             (own_far, (!hidden).then_some(colour), sure)
         };
         Some(Laid {
             ends: [from, to],
+            half,
             places: (0..count as u32).map(place).collect(),
         })
     }
 
     /// What the lines show at a place of the picture, where one is there and
     /// seen; or `None` where that is not sure.
-    fn lined(&self, laid: &[&Laid], half: f64, at: [f64; 2]) -> Option<Option<Vector>> {
+    fn lined(&self, laid: &[&Laid], at: [f64; 2]) -> Option<Option<Vector>> {
         let mut nearest: Option<(f64, Vector)> = None;
         for line in laid {
             let (share, distance) = nearest_to(&line.ends, at);
-            if distance > half + 1.0 / 128.0 {
+            if distance > line.half + 1.0 / 128.0 {
                 continue;
             }
             let places = &line.places;
@@ -566,7 +688,7 @@ impl<'s> Truth<'s> {
                 return None;
             }
             let Some(colour) = seen else { continue };
-            if distance > half - 1.0 / 128.0 {
+            if distance > line.half - 1.0 / 128.0 {
                 return None;
             }
             if let Some((other, shown)) = nearest {
@@ -587,17 +709,12 @@ impl<'s> Truth<'s> {
     /// of one; or nothing where one of its samples is so near an edge that
     /// rounding a corner may move it over.
     ///
-    /// `edges` are those of the blocks, whichever of them are drawn.
-    fn pixel(
-        &self,
-        edges: &[Between],
-        laid: &[Laid],
-        half: f64,
-        corner: [f64; 2],
-    ) -> Option<(Vector, bool)> {
+    /// `edges` are those of the blocks and of the squares, whichever of them are
+    /// drawn.
+    fn pixel(&self, edges: &[Between], laid: &[Laid], corner: [f64; 2]) -> Option<(Vector, bool)> {
         let middle = beside(corner, [0.5; 2]);
         let near = |ends: &Between, most: f64| nearest_to(ends, middle).1 < most;
-        let laid = laid.iter().filter(|line| near(&line.ends, half + 1.0));
+        let laid = laid.iter().filter(|line| near(&line.ends, line.half + 1.0));
         let laid: Vec<&Laid> = laid.collect();
         let over = |seen: &[Met]| self.over(self.shot.background, seen.iter().rev());
         if laid.is_empty() && !edges.iter().any(|ends| near(ends, 1.0)) {
@@ -618,7 +735,7 @@ impl<'s> Truth<'s> {
         for sample in 0..16 {
             let at = [sample % 4, sample / 4].map(|step| (2 * step + 1) as f64 / 8.0);
             let at = beside(corner, at);
-            let colour = match self.lined(&laid, half, at)? {
+            let colour = match self.lined(&laid, at)? {
                 Some(colour) => colour,
                 None => {
                     let seen = self.met(at);
@@ -640,7 +757,7 @@ impl<'s> Truth<'s> {
     /// Holds the scene's picture to all this, pixel by pixel, of which not more
     /// than one in so many may be left out as unsure.
     #[track_caller]
-    fn holds(&self, picture: &Picture, one_in: usize) {
+    pub(crate) fn holds(&self, picture: &Picture, one_in: usize) {
         let width = self.shot.size[0] as usize;
         let laid = self.laid();
         let mut edges = Vec::new();
@@ -652,14 +769,22 @@ impl<'s> Truth<'s> {
                 }
             }
         }
-        // Three quarters of a unit of the plane wide, and a dot twice that.
-        let half = (0.75 * self.shot.to_pixels[0]).max(1.0) / 2.0;
-        let dots = matches!(self.lines, Some((Lines::Corners, ..)));
-        let half = if dots { 2.0 * half } else { half };
+        for section in &self.shot.sections {
+            let [_, across, up] = section.axes;
+            let half = self.wide / 2.0;
+            let corner = |[x, y]: [f64; 2]| {
+                let along = plus(section.centre, across, x * half);
+                plus(along, up, y * half)
+            };
+            let round = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(corner);
+            for (one, other) in round.iter().zip(round.iter().cycle().skip(1)) {
+                edges.extend(self.ends([*one, *other]).map(|(_, ends)| ends));
+            }
+        }
         let (mut mixed, mut left_out) = (0, 0);
         for (pixel, drawn) in picture.pixels.iter().enumerate() {
             let corner = [pixel % width, pixel / width].map(|at| at as f64);
-            let Some((colour, one)) = self.pixel(&edges, &laid, half, corner) else {
+            let Some((colour, one)) = self.pixel(&edges, &laid, corner) else {
                 left_out += 1;
                 continue;
             };
@@ -715,7 +840,7 @@ fn same(one: &[Met], other: &[Met]) -> bool {
 }
 
 /// Two boxes, the second of which runs into the first.
-const BLOCKS: [Block; 2] = [
+pub(crate) const BLOCKS: [Block; 2] = [
     Block {
         turn: [0.8, 0.6],
         size: 1.0,
@@ -728,7 +853,7 @@ const BLOCKS: [Block; 2] = [
     },
 ];
 
-const SIZE: [u32; 2] = [63, 47];
+pub(crate) const SIZE: [u32; 2] = [63, 47];
 
 #[test]
 fn a_cube_lands_where_the_camera_puts_it() {

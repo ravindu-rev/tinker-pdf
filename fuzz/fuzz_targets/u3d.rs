@@ -8,8 +8,9 @@
 //!
 //! - **a scene is what it says it is**: everything it declares is found by its
 //!   name, every place in the world is of a node it has and comes after the one
-//!   it hangs from, a list that was cut is as long as a list may be, and the
-//!   bytes of an image are no more than the file's;
+//!   it hangs from, whether or not a view lays the nodes otherwise, a list that
+//!   was cut is as long as a list may be, and the bytes of an image are no more
+//!   than the file's;
 //! - **what is decoded is what was stated**: a motion has the tracks and a set
 //!   of weights the positions its declaration says, or it is refused by name;
 //! - **a mesh can be drawn as it is**: every corner names a position, a normal,
@@ -18,7 +19,8 @@
 //! - **a picture is all there or refused**: it has the pixels it was asked for,
 //!   what it lacks is a node or a texture of the scene, and nothing but its
 //!   budget keeps it from being drawn, whatever lights it, whichever view of the
-//!   scene's it is shown in and whether or not its images can be decoded.
+//!   scene's it is shown in, whatever is made of its nodes, with planes that cut
+//!   it open and without, and whether or not its images can be decoded.
 //!
 //! # What this target cannot find, and what covers it instead
 //!
@@ -39,8 +41,9 @@
 use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_3d::{
-    Budget, Content, Geometry, Image, ImageFormat, ImageSource, LightingScheme, Mesh, Modifier,
-    Refused, RenderMode, RenderStyle, Scene, Shot, TextureChannels, View, Viewpoint, MAX_INSTANCES,
+    Budget, Content, Geometry, Image, ImageFormat, ImageSource, Instances, LightingScheme, Mesh,
+    Modifier, NodeOverride, Refused, RenderMode, RenderStyle, Scene, Section, Shot,
+    TextureChannels, View, Viewpoint, MAX_INSTANCES,
 };
 
 /// Holds every corner of a mesh to its lists and to its part.
@@ -86,8 +89,35 @@ fn plain(_: ImageFormat, bytes: &[u8], _: &mut Budget) -> Result<Image, Refused>
     })
 }
 
+/// Two planes that go through what is round the origin of the world, one of them
+/// with all that shows it.
+fn sections() -> Vec<Section> {
+    let turns = [None, Some(-30.0), Some(20.0)];
+    let mut shown = Section::new([0.25, 0.0, 0.5], turns).unwrap();
+    shown.square = Some(([0.0, 0.5, 1.0], 0.5));
+    shown.lines = Some([0.0, 1.0, 0.0]);
+    let turns = [Some(15.0), Some(0.0), None];
+    vec![shown, Section::new([0.0, 0.5, 0.75], turns).unwrap()]
+}
+
+/// Something made of each of the scene's first nodes, and of one it does not
+/// have.
+fn nodes(scene: &Scene<'_>) -> Vec<NodeOverride> {
+    let mut nodes = [0, 1, 2, 3, scene.nodes.len()].map(NodeOverride::new);
+    (nodes[0].visible, nodes[0].opacity) = (Some(true), Some(0.5));
+    let mut turned = [0.0; 16];
+    for (at, part) in [(1, 0.5), (4, -2.0), (10, 1.0), (12, 0.25), (15, 1.0)] {
+        turned[at] = part;
+    }
+    nodes[1].matrix = Some(turned);
+    nodes[2].mode = Some(RenderMode::new(RenderStyle::SolidWireframe));
+    nodes[3].visible = Some(false);
+    nodes[4].matrix = Some([f64::NAN; 16]);
+    nodes.to_vec()
+}
+
 /// Draws the scene from a place in some modes and lights, by turns in perspective
-/// and not.
+/// as it is, and without cut open and with its nodes changed.
 fn draws(
     scene: &Scene<'_>,
     viewpoint: Viewpoint,
@@ -98,6 +128,11 @@ fn draws(
     shot.view = view;
     for (style, lighting) in modes {
         shot.perspective = !shot.perspective;
+        (shot.sections, shot.nodes) = if shot.perspective {
+            (Vec::new(), Vec::new())
+        } else {
+            (sections(), nodes(scene))
+        };
         shot.mode = RenderMode::new(style);
         shot.lighting = lighting;
         let mut budget = Budget::of(1 << 24, 1 << 22).drawing(1 << 22);
@@ -137,6 +172,13 @@ fuzz_target!(|data: &[u8]| {
         assert!(place.parent.is_none_or(|above| above < at));
     }
     assert!(instances.places.len() <= MAX_INSTANCES);
+    let posed = scene.posed(&nodes(&scene));
+    assert_eq!(posed.cut, instances.cut);
+    let ways = |of: &Instances| -> Vec<_> {
+        let places = of.places.iter();
+        places.map(|place| (place.node, place.parent)).collect()
+    };
+    assert_eq!(ways(&posed), ways(&instances));
 
     for (_, texture) in scene.textures.iter() {
         for image in &texture.images {

@@ -114,6 +114,8 @@ pub(crate) struct Plan {
     /// The lines of line sets and the points of point sets.
     pub(crate) lines: Option<Ink>,
     pub(crate) points: Option<Ink>,
+    /// [`RenderMode::crease`].
+    pub(crate) crease: f64,
 }
 
 impl Plan {
@@ -145,6 +147,7 @@ impl Plan {
             vertices: None,
             lines: None,
             points: None,
+            crease: mode.crease,
         };
         // Whatever draws faces as their shaders have them draws the lines and
         // the points of a scene so.

@@ -1305,11 +1305,16 @@ impl<'a> Scene<'a> {
     /// A node nothing hangs in the world is not among them. One that hangs from
     /// itself is not followed into itself.
     pub fn instances(&self) -> Instances {
-        self.instances_within(MAX_INSTANCES)
+        self.instances_within(MAX_INSTANCES, |_| None)
     }
 
-    /// [`Scene::instances`] under a ceiling on the links it follows.
-    pub(crate) fn instances_within(&self, most: usize) -> Instances {
+    /// [`Scene::instances`] under a ceiling on the links it follows, and with
+    /// some of the nodes laid as `laid` has it in whatever they hang from.
+    pub(crate) fn instances_within(
+        &self,
+        most: usize,
+        laid: impl Fn(usize) -> Option<[f64; 16]>,
+    ) -> Instances {
         let hangs = self.links();
         let mut found = Instances::default();
         let mut on_the_way = vec![false; self.nodes.len()];
@@ -1338,13 +1343,13 @@ impl<'a> Scene<'a> {
             else {
                 continue;
             };
-            let Some(laid) = node.parents.get(link.parent) else {
+            let Some(hung) = node.parents.get(link.parent) else {
                 continue;
             };
             if std::mem::replace(on, true) {
                 continue;
             }
-            let own = laid.matrix.map(f64::from);
+            let own = laid(link.node).unwrap_or_else(|| hung.matrix.map(f64::from));
             let to_world = match parent.and_then(|at| found.places.get(at)) {
                 Some(place) => product(&place.to_world, &own),
                 None => own,
@@ -1562,10 +1567,10 @@ mod tests {
             assert!(place.parent.is_none_or(|above| above < at));
         }
         // And a list that is exactly as long as it may be is whole.
-        let small = scene.instances_within(3);
+        let small = scene.instances_within(3, |_| None);
         assert_eq!((small.places.len(), small.cut), (3, true));
         let one = self::scene(&[("A", group(&[("", IDENTITY)]))]);
-        let whole = one.instances_within(1);
+        let whole = one.instances_within(1, |_| None);
         assert_eq!((whole.places.len(), whole.cut), (1, false));
     }
 

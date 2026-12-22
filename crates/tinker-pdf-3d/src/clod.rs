@@ -172,8 +172,20 @@ impl Mesh {
         }
     }
 
+    /// A shape whose corners are at these places, which whoever draws it has
+    /// himself.
+    pub(crate) fn bare(shape: Shape, at: Vec<u32>) -> Mesh {
+        let mut mesh = Mesh {
+            shape,
+            at,
+            ..Mesh::default()
+        };
+        mesh.parts = vec![0; mesh.at.len() / mesh.corners()];
+        mesh
+    }
+
     /// What its lists take.
-    fn size(&self) -> u64 {
+    pub(crate) fn size(&self) -> u64 {
         let threes = [&self.positions, &self.normals].map(Vec::len);
         let fours = [&self.diffuse, &self.specular, &self.texture].map(Vec::len);
         let ones = [

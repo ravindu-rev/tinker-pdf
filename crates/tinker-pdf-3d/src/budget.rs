@@ -51,8 +51,9 @@ pub const MAX_DECODE_STEPS: u64 = 1 << 28;
 /// The most samples that drawing under one [`Budget`] may take: one for each
 /// sample of each pixel that a face or a line is laid on or that is shown, one
 /// for each corner, each face, each part of a model and each place along a line
-/// gone past, one for each shader, each light and each texture a colour is
-/// worked out from, and what putting the textures together takes.
+/// gone past, one more of these for each section it is held to, one for each
+/// shader, each light and each texture a colour is worked out from, and what
+/// putting the textures together takes.
 ///
 /// What would pass the cap is refused, [`Refused::TooLong`], and with it the
 /// picture.

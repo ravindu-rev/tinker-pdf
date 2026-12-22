@@ -71,6 +71,41 @@ fn crossing(one: (Corner, f64), other: (Corner, f64)) -> Corner {
     }
 }
 
+/// Where a plane meets a point, a line or a face, by its corners: from one place
+/// to another, which are one where it meets it in one.
+///
+/// The plane is `slack` out of its place to the side that is not kept, and what
+/// is no farther from that place lies in it. A face that lies in it meets it
+/// nowhere, since those round it do where it ends, and so does one that comes no
+/// nearer than to touch it with a corner.
+pub(super) fn met(corners: &[[f64; 3]], plane: &Plane, slack: f64) -> Option<[[f64; 3]; 2]> {
+    let side = |at: &[f64; 3]| {
+        let side = plane.of(at) - slack;
+        if side.abs() <= slack {
+            0.0
+        } else {
+            side
+        }
+    };
+    let next = corners.iter().cycle().skip(1);
+    let mut places = corners.iter().zip(next).flat_map(|(one, other)| {
+        let (here, there) = (side(one), side(other));
+        let bare = |at: &[f64; 3]| Corner {
+            at: *at,
+            share: [0.0; 3],
+        };
+        let within = (here == 0.0).then_some(*one);
+        let between = here * there < 0.0;
+        let between = between.then(|| crossing((bare(one), here), (bare(other), there)).at);
+        [within, between].into_iter().flatten()
+    });
+    match (places.next(), places.next(), places.next()) {
+        (Some(from), Some(to), None) => Some([from, to]),
+        (Some(at), None, None) if corners.len() < 3 => Some([at; 2]),
+        _ => None,
+    }
+}
+
 /// Has what is left of a face begin at the corner that comes first by where it
 /// is, wherever the face began. Two faces that lie on one another are then
 /// divided into the same triangles.

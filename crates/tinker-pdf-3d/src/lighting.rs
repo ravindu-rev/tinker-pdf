@@ -220,10 +220,11 @@ pub(crate) struct Setting {
 }
 
 impl Setting {
-    /// What a shot has of these, in a scene whose nodes stand at these places.
-    pub(crate) fn new(
+    /// What a shot has of these, in a scene of whose nodes those that stand at
+    /// these places are there.
+    pub(crate) fn new<'p>(
         scene: &Scene<'_>,
-        places: &[Instance],
+        places: impl Iterator<Item = &'p Instance>,
         shot: &Shot,
         budget: &mut Budget,
     ) -> Result<Setting, Refused> {

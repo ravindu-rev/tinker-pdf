@@ -15,15 +15,16 @@
 //! | `seen` | a whole scene, something of which is in a picture taken of it, with all its textures |
 //! | any other | a whole scene, all of it decoded |
 //!
-//! Two pictures are drawn of every scene in every render mode, in the light of
+//! Three pictures are drawn of every scene in every render mode, in the light of
 //! one scheme after another, and have all its models but those: one of all there
-//! is, and one of what the scene's first view is shown.
+//! is, one of what the scene's first view is shown, and one of a scene cut open
+//! in which something is made of each of its first nodes.
 
 use std::path::Path;
 
 use tinker_pdf_3d::{
-    Budget, Image, ImageFormat, LightingScheme, Modifier, Refused, RenderMode, RenderStyle, Scene,
-    Shot, TextureChannels, Viewpoint,
+    Budget, Image, ImageFormat, LightingScheme, Modifier, NodeOverride, Refused, RenderMode,
+    RenderStyle, Scene, Section, Shot, TextureChannels, Viewpoint,
 };
 
 const STYLES: [RenderStyle; 15] = [
@@ -119,13 +120,27 @@ fn every_seed_does_what_its_name_says() {
             Viewpoint::new(side, up, forward, [0.25, -4.0, 0.5]),
         );
         let first = scene.views.iter().next().map(|(_, view)| view);
+        let turns = [None, Some(-30.0), Some(20.0)];
+        let mut section = Section::new([0.25, 0.0, 0.5], turns).expect("a plane");
+        section.square = Some(([0.0, 0.5, 1.0], 0.5));
+        section.lines = Some([0.0, 1.0, 0.0]);
+        let mut nodes = [0, 1, 2, scene.nodes.len()].map(NodeOverride::new);
+        (nodes[0].visible, nodes[0].opacity) = (Some(true), Some(0.5));
+        nodes[1].mode = Some(RenderMode::new(RenderStyle::SolidWireframe));
+        nodes[2].visible = Some(false);
+        nodes[3].matrix = Some([f64::NAN; 16]);
         for (at, style) in STYLES.into_iter().enumerate() {
             shot.mode = RenderMode::new(style);
             // In a colour there is nothing else of.
             shot.mode.face_colour = Some([0.5; 3]);
             shot.lighting = SCHEMES[at % SCHEMES.len()];
-            for view in [None, first] {
+            for (view, changed) in [(None, false), (first, false), (None, true)] {
                 shot.view = view.cloned();
+                (shot.sections, shot.nodes) = if changed {
+                    (vec![section], nodes.to_vec())
+                } else {
+                    (Vec::new(), Vec::new())
+                };
                 let picture = scene.draw(&shot, &mut Budget::new());
                 let picture = picture.unwrap_or_else(|why| panic!("{name}, {style:?}: {why}"));
                 assert_eq!(picture.cut, of("crowded"), "{name}");

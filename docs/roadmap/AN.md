@@ -158,7 +158,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-11b.5 | build | Cross-sections and node visibility. | `crates/tinker-pdf-3d/src/raster.rs` | Unit tests: a cut cube and a hidden node render as computed. | AN-11b.3 |
 | AN-11b.6 | build | A 3D annotation's view drawn into its rectangle when the page renders, and a determinism fingerprint of one. | `crates/tinker-pdf/src/three_d.rs`, `crates/tinker-pdf/tests/three_d.rs`, `crates/tinker-pdf/tests/determinism.rs` | `views_draw_into_the_page`: the page's pixels in the rectangle equal the scene's render; the fingerprint holds on every K-07 target. | AN-11a.5a, AN-11b.4, AN-11b.5, K-07 |
 
 ## AN-11c — The 3D scripting API
@@ -172,7 +171,7 @@ rows. Form JavaScript has its own tier, next.
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | AN-11c.2 | build | The scene, node, camera and material objects bound through FJ-11's host objects. | `crates/tinker-pdf/src/three_d_script.rs` (new), `crates/tinker-pdf/tests/three_d.rs` | `the_3d_object_model_behaves_as_stated`: each member's behaviour holds to the expectations a person wrote under H-70. | AN-11c.1, AN-11b, FJ-11, H-70 |
-| AN-11c.3 | build | Events and the render loop: mouse, key and per-frame events driving AN-11b's renderer. | `crates/tinker-pdf/src/three_d_script.rs` (new), `crates/tinker-pdf/tests/three_d.rs` | `events_drive_the_render`: scripted events change the drawn view as the expectations state. | AN-11c.2 |
+| AN-11c.3 | build | Events and the render loop: mouse, key and per-frame events driving AN-11b's renderer, with the motions of the artwork laid on its nodes as time passes; and the square of a cross-section as wide as the artwork gets through all key frames of its motions (13.6.4.6). | `crates/tinker-pdf/src/three_d_script.rs` (new), `crates/tinker-pdf/tests/three_d.rs` | `events_drive_the_render`: scripted events change the drawn view as the expectations state. | AN-11c.2 |
 | AN-11c.4 | test | A coverage list of the object model's members: each implemented and held to an expectation, or throwing a typed refusal naming itself. | `crates/tinker-pdf/tests/three_d.rs` | The coverage test counts every listed member, and none is `undefined`. | AN-11c.3 |
 
 ## AN-12 — The multimedia model

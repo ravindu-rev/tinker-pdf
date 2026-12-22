@@ -231,7 +231,7 @@ impl<'p> Band<'p> {
             if item.faces.is_empty() || !item.meets(self.rows, margin) {
                 continue;
             }
-            budget.sample(item.mesh.len() as u64)?;
+            budget.sample(item.mesh.len() as u64 * stage.cost())?;
             item.pieces(stage, |piece| self.lay(which, item, &piece, budget))?;
         }
         self.lay_lines(budget)
@@ -260,7 +260,7 @@ impl<'p> Band<'p> {
             if item.marks.is_empty() || !item.meets(self.rows, self.margin) {
                 continue;
             }
-            budget.sample(item.marks.len() as u64)?;
+            budget.sample(item.marks.len() as u64 * self.stage.cost())?;
             for (mark, own) in item.marks.iter().enumerate() {
                 let Some((ends, along)) = item.line(self.stage, own) else {
                     continue;
