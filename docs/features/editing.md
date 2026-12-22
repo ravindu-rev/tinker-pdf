@@ -112,7 +112,8 @@ refused), `insert_page` (a blank page of the
 given size), `import_page` (a page and its resource closure copied from
 another `CosDocument`, or from the edited document itself, which duplicates
 the page and records every object it copies as a copy of its source —
-`record_copy`, below), `keep_pages` (the complement of delete, in one
+`record_copy`, below), `import_pages` (several, in the order asked for, what
+two of them reach copied once), `keep_pages` (the complement of delete, in one
 call), `append_content` (operators drawn after a page's content: `/Contents`
 becomes one new stream holding what its streams held between `q` and `Q`, then
 the operators between a `q` and `Q` of their own, and the page's old streams are
@@ -157,7 +158,10 @@ it was.
   with Table 159's `/S`, `/P` and `/St`, and `page_labels()` reads it. A list
   with no range at page 0 (12.4.2 requires one), a range past the last page,
   one numbering from 0 and two at one page are each a `PageLabelError`. An
-  empty list removes the labels.
+  empty list removes the labels. `shift_page_labels(index, count)` is for
+  pages about to come in: the labels of page `index` and those after it move on
+  by `count`, a range `index` is in the middle of going on from where it was,
+  and the pages that come in have no label.
 - `attach_file(&EmbeddedFile)` embeds a file (7.11.4): a `/Type
   /EmbeddedFile` stream whose `/Subtype` is the MIME type and whose `/Params`
   carry `/Size`, the MD5 `/CheckSum` Table 45 asks for and the dates given,
@@ -648,6 +652,52 @@ is at 1 000, the bound of the guard suite's A2
 ([performance](../design/performance.md)), with an object of each page removed and
 another recoloured, on the pages themselves and in a form of each page's own and one
 they all draw.
+
+**A table of contents.** `tinker_pdf::toc::TableOfContents` sets the
+document's outline (12.3.3) on pages of its own, and `insert(&mut editor,
+index)` puts them before page `index`, or after the last page. An entry is a
+line: its title, set in as far as its level (`indent`, and never past the
+middle), a row of dots, and the number of the page it goes to, against the far
+margin. `styles` has a `TextStyle` a level ([creation](creation.md)), a level
+past the last set in the last, and `heading`, `size`, `margins`, `levels` and
+`spacing` say what stands above the first entry, how large the pages are (as
+large as the page they are put before is shown, unless it is said), what is
+left free, how deep the entries go and how far apart they are.
+
+- **The number** is the page's label where the document has labels (12.4.2),
+  and its place in the document otherwise, the pages of the contents counted.
+  How wide the numbers are says how many pages the contents take, and that
+  what the numbers are: the entries are laid until the two agree. Labels stay
+  with their pages (`shift_page_labels`, below), and the pages of the contents
+  have none.
+- **The link.** The whole of an entry, from its title to its number, is a
+  `/Link` annotation carrying the outline entry's own `/Dest` or `/A`, so it
+  goes wherever the outline's goes: a page, a named destination, a URI. An
+  entry that goes to no page of the document has no number, and one that goes
+  nowhere no link.
+- **A long title** goes on under where it started, clear of the numbers. An
+  entry the page has no more room for starts the next, and one longer than a
+  page is broken between its lines, each part a link. A title is one line of
+  the outline: line ends and controls in it are spaces. An entry with no title
+  is left out, and those under it take its place.
+- **The dots** are a dashed line with round ends (8.4.3.6), in columns down the
+  page, and no text. The number is drawn on after a space that stands where the
+  title ends, so an entry reads as one line, its title and its number, where
+  two pieces of text as far apart would read as two columns.
+- **Read from the right**, the titles start at the right and the numbers stand
+  at the left: where the style's direction is right to left, or is left to the
+  text in a document whose `/ViewerPreferences` say `/R2L` (12.2).
+- **In a tagged document** the contents are a `TOC` (14.8.4.4.1) in the
+  document's structure, read where the pages stand: a `Caption`, and a `TOCI`
+  an entry with its text and its link in it and a `TOC` of the entries under
+  it; the dots are artifacts, and `/Tabs` is `/S`. In a document that claims to
+  be PDF/A the pages are drawn under its claim, as `Stamps` draws.
+
+`InsertedContents` says which pages the contents are, how many entries they
+have, and which characters no font had a glyph for. A document with no outline,
+an index past the last page, margins that leave no room for a line, and a font
+the document's archival part refuses are each a `TocError`, and nothing is
+changed.
 
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
@@ -1275,7 +1325,7 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `page_ref()`,
 `delete_page()`,
 `move_page()`, `rotate_page()`, `set_crop_box()`, `insert_page()`,
-`import_page()`,
+`import_page()`, `import_pages()`,
 `keep_pages()`, `append_content()`, `add_resource()`, `add_form()`,
 `import_page_as_form()`, `import_pages_as_forms()`, `stamp()`,
 `stamp_marked()`, `page_contents()`, `page_resources()`,
@@ -1283,7 +1333,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `add_annotation()`, `add_uri_link()`, `link_regions()`,
 `add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
 `set_art_box()`,
-`set_bleed_box()`, `set_page_labels()`, `attach_file()`, `set_outline()`,
+`set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
+`attach_file()`, `set_outline()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,
 `set_modification_date()`, `set_trapped()`, `set_xmp_metadata()`,
@@ -1317,6 +1368,17 @@ for index in 0..document.page_count() {
 }
 stamps.apply(&mut editor);
 let signed = editor.save(&WriteOptions::default());
+```
+
+`toc::TableOfContents` (`new`, `insert`) with its public fields,
+`toc::InsertedContents` and `toc::TocError` make a table of contents:
+
+```rust
+use tinker_pdf::toc::TableOfContents;
+
+let mut contents = TableOfContents::new(&TextStyle::new(&font, 11.0));
+contents.heading = Some(("Contents".to_string(), TextStyle::new(&font, 18.0)));
+let inserted = contents.insert(&mut editor, 1)?;
 ```
 
 `redact::{Redaction, RedactionReport, RedactionWarning, apply}`
@@ -1547,6 +1609,18 @@ encrypted input decrypted; whether the save doors refuse is
   page in the order they were drawn; in a marked document they are artifacts,
   and one that conforms to PDF/A-1 or PDF/A-2 still does; and a drawing goes
   with its page.
+- `crates/tinker-pdf/tests/toc.rs` — the contents of an outline of three
+  levels extract as its titles and the places of its pages, each entry as far
+  in as its level and its dots in columns
+  (`the_contents_page_reads_as_the_outline`); every link of contents over
+  several pages goes where the outline's entry goes and covers what the entry
+  says (`entries_link_to_their_targets`); labels are printed and stay with
+  their pages; long titles wrap and break across pages; contents read from the
+  right are mirrored; a tagged document keeps every PDF/UA rule it kept, with
+  the contents in its tree, and one that conforms to PDF/A still does; and what
+  cannot be made is refused, changing nothing. The determinism suite holds the
+  bytes and the pixels of two pages of contents
+  ([determinism](determinism.md)).
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,

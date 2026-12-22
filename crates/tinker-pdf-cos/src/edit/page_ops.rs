@@ -249,49 +249,77 @@ impl DocumentEditor {
     /// Returns the new page's reference, or `None` when the source has no such
     /// page.
     pub fn import_page(&mut self, source: &CosDocument, page: u32, index: u32) -> Option<ObjRef> {
+        self.import_pages(source, &[page], index)?.pop()
+    }
+
+    /// Copies pages of another document into this one, in the order given,
+    /// the first of them at `index`: each as
+    /// [`DocumentEditor::import_page`] copies it, with what several of them
+    /// reach — a font, an image, a form — copied once for all of them.
+    ///
+    /// Returns the new pages' references, or `None`, having changed nothing,
+    /// when the source does not have one of the pages or `index` is past the
+    /// end of this document.
+    pub fn import_pages(
+        &mut self,
+        source: &CosDocument,
+        pages: &[u32],
+        index: u32,
+    ) -> Option<Vec<ObjRef>> {
         if index > self.page_count() {
             return None;
         }
-
-        let from = pages::at_counted(source, page, self.work.as_deref())?;
-
-        // The page's own dictionary, minus the entries that describe where it
-        // sat in a tree it is leaving.
-        let object = source.get(from.reference).ok()?;
-        let mut dict = object.as_dict()?.clone();
-        dict = without(&dict, Name::PARENT);
-
-        // Inheritable attributes are resolved rather than inherited, because
-        // the ancestors that carried them are not coming along.
-        dict.insert(Name::MEDIA_BOX, rectangle(&from.media_box));
-        let crop = source.crop_box_name();
-        if dict.get(crop).is_none() && from.crop_box != from.media_box {
-            dict.insert(crop, rectangle(&from.crop_box));
+        // Counting builds the source's page index, which each of many pages
+        // is then looked up in rather than walked to.
+        if pages.len() > 1 {
+            let _ = pages::count_counted(source, self.work.as_deref());
         }
-        let resources = from.resources.clone().unwrap_or_default();
-        dict.insert(Name::RESOURCES, Object::Dict(resources));
-        if from.rotation != 0 {
-            dict.insert(
-                source.intern(b"Rotate"),
-                Object::Int(i64::from(from.rotation)),
-            );
+        let mut read = Vec::with_capacity(pages.len());
+        for page in pages {
+            let from = pages::at_counted(source, *page, self.work.as_deref())?;
+            // The page's own dictionary, minus the entries that describe
+            // where it sat in a tree it is leaving.
+            let object = source.get(from.reference).ok()?;
+            let dict = without(object.as_dict()?, Name::PARENT);
+            read.push((from, dict));
         }
 
         self.hold_encrypted(source);
-        let mut copied = Copies::default().dict(self, source, &dict, 0)?;
-        self.take_nothing_from_the_tree(&mut copied);
+        let mut copies = Copies::default();
+        let mut brought = Vec::with_capacity(pages.len());
+        for (from, mut dict) in read {
+            // Inheritable attributes are resolved rather than inherited,
+            // because the ancestors that carried them are not coming along.
+            dict.insert(Name::MEDIA_BOX, rectangle(&from.media_box));
+            let crop = source.crop_box_name();
+            if dict.get(crop).is_none() && from.crop_box != from.media_box {
+                dict.insert(crop, rectangle(&from.crop_box));
+            }
+            let resources = from.resources.clone().unwrap_or_default();
+            dict.insert(Name::RESOURCES, Object::Dict(resources));
+            if from.rotation != 0 {
+                dict.insert(
+                    source.intern(b"Rotate"),
+                    Object::Int(i64::from(from.rotation)),
+                );
+            }
+            let mut copied = copies.dict(self, source, &dict, 0)?;
+            self.take_nothing_from_the_tree(&mut copied);
 
-        let reference = self.allocate();
-        // Every number is the source's own.
-        self.put_stated(reference, Object::Dict(copied));
-        // A duplicate of one of the document's own pages, and every object it
-        // reaches, is recorded with what it copies, for the save path's
-        // readers (`DocumentEditor::record_copy`).
-        if self.is_own(source) {
-            self.record_copy(reference, from.reference);
+            let reference = self.allocate();
+            // Every number is the source's own.
+            self.put_stated(reference, Object::Dict(copied));
+            // A duplicate of one of the document's own pages, and every object
+            // it reaches, is recorded with what it copies, for the save path's
+            // readers (`DocumentEditor::record_copy`).
+            if self.is_own(source) {
+                self.record_copy(reference, from.reference);
+            }
+            brought.push(reference);
         }
-        self.ensure_order().insert(index as usize, reference);
-        Some(reference)
+        let at = index as usize;
+        self.ensure_order().splice(at..at, brought.iter().copied());
+        Some(brought)
     }
 
     /// States on `page`, which is coming into the page order, what this

@@ -296,19 +296,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-17.4 | build | Document settings on an existing document: `/Lang`, `/PageMode`, `/PageLayout` and `/MarkInfo` set through `DocumentEditor`. | `crates/tinker-pdf-cos/src/edit/docops.rs`, `crates/tinker-pdf-cos/src/edit/view.rs`, `crates/tinker-pdf/tests/outline_settings.rs` (new) | `settings_round_trip`: each key set on a fixture reads back as written and validates strictly. | — |
 | ED-17.5 | build | `tpdf bookmarks`, `tpdf labels` and `tpdf metadata`, each with get and set. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `docs/features/editing.md` | CLI tests get and set each over `testdata/` fixtures and read the result back through the facade. | ED-17.2, ED-17.4 |
 
-## ED-18 — A table-of-contents page
-
-**A table-of-contents page** with leaders, page numbers and links generated from the outline
-
-**Exit criterion.** the generated page's links land on their targets; text extracts as the outline
-
-**Doc:** — · **Depends on:** ED-45
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-18.1 | build | A table-of-contents page generated from the outline: titles shaped through ED-45, indented by level, dot leaders and page numbers, inserted at a given index. | `crates/tinker-pdf/src/toc.rs` (new), `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/toc.rs` (new), `docs/features/editing.md` | `toc.rs` (new) `the_contents_page_reads_as_the_outline`: the page's text extracts as the outline's titles and page numbers, in both builds. | ED-45.1 |
-| ED-18.2 | build | Links on each entry to its target, and the contents spilling onto further pages when long. | `crates/tinker-pdf/src/toc.rs` (new), `crates/tinker-pdf/tests/toc.rs` (new), `crates/tinker-pdf/tests/determinism.rs` | `entries_link_to_their_targets`: every entry's link lands on its outline target, page numbers shifted for the inserted pages; a fingerprint holds on every K-07 target. | ED-18.1, K-07 |
-
 ## ED-19 — Article threads and page transitions
 
 **Article threads and page transitions**: `/Threads` and beads read, followed and written; `/Trans` and `/Dur` read and written, and transition frames generated for a presenting host

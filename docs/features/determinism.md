@@ -583,6 +583,16 @@ line breaks, where each glyph stands on it, and the fonts that draw it. Before
 it hashes, it holds the page to read as the lines the box says it set, one of
 them to end at a soft hyphen, and the overflow to be reported.
 
+**A table of contents is pinned as a document and as pixels.**
+`a_table_of_contents_is_the_same_on_every_target` sets a built document's
+outline of two levels on pages of its own ([editing](editing.md), *A table of
+contents*), in an embedded Liberation face the test gives, saves the document,
+renders the pages of contents, and holds the SHA-256 of the file and the
+pixels to a committed value (`TABLE_OF_CONTENTS`): where each title breaks,
+where its number and its dots stand, and the links. Before it hashes, it holds
+the contents to two pages, a link an entry, and the last number to be its
+page's place.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but
@@ -934,6 +944,7 @@ a full-text index's dictionary and answers,
 a search pattern's hits under every switch, a
 selection's hits, quads and copied text, the five word-box formats' bytes,
 the links written from a page's detected links, a filled text box's document,
+a table of contents' document and its pages' pixels,
 every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
 formats, a page's vector data with its drawings and a template's values, a

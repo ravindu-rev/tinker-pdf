@@ -101,6 +101,39 @@ fn page_labels_read_back_after_both_saves() {
     }
 }
 
+/// Pages that come in have no label, and every page that was there keeps its
+/// own, one that was in the middle of a range with those after it.
+#[test]
+fn page_labels_stay_with_their_pages_when_pages_come_in() {
+    let doc = plain();
+    let mut labelled = doc.editor();
+    labelled.set_page_labels(&labels()).expect("writable");
+    let (_, labelled) = saved(&labelled, WriteMode::Rewrite, false);
+    for (index, expected) in [
+        (0, ["", "", "i", "ii", "Anhang 7"]),
+        (1, ["i", "", "", "ii", "Anhang 7"]),
+        (2, ["i", "ii", "", "", "Anhang 7"]),
+        (3, ["i", "ii", "Anhang 7", "", ""]),
+    ] {
+        let mut editor = labelled.editor();
+        editor.shift_page_labels(index, 2).expect("writable");
+        for _ in 0..2 {
+            editor.insert_page(index, 200.0, 200.0).expect("a page");
+        }
+        for mode in MODES {
+            let (_, reopened) = saved(&editor, mode, false);
+            assert_eq!(reopened.page_labels(), expected, "{mode:?} at {index}");
+        }
+    }
+
+    let mut editor = doc.editor();
+    editor.shift_page_labels(0, 2).expect("nothing to write");
+    assert!(
+        !editor.is_dirty(),
+        "a document with no labels is left alone"
+    );
+}
+
 /// A second call replaces the first: the old tree is deleted, not left beside
 /// the new one, and an empty list removes the labels outright.
 #[test]

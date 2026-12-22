@@ -191,14 +191,11 @@ impl TextBox {
         &self,
         builder: &mut DocumentBuilder,
         out: &mut Vec<u8>,
-        [a, b, c, d, e, f]: [f64; 6],
+        matrix: [f64; 6],
     ) -> bool {
         let mut written = Vec::new();
-        let drawn = self.lines.iter().all(|line| {
-            let (x, y) = (line.origin(), -line.baseline);
-            let matrix = [a, b, c, d, a * x + c * y + e, b * x + d * y + f];
-            line.line.write(builder, &mut written, matrix)
-        });
+        let mut lines = self.lines.iter();
+        let drawn = lines.all(|line| line.write(builder, &mut written, matrix));
         if drawn {
             out.extend_from_slice(&written);
         }
@@ -286,6 +283,18 @@ impl BoxLine {
     #[must_use]
     pub fn width(&self) -> f64 {
         self.line.shown()
+    }
+
+    /// Writes the line as [`TextBox::write`] writes every line of its box.
+    pub(crate) fn write(
+        &self,
+        builder: &mut DocumentBuilder,
+        out: &mut Vec<u8>,
+        [a, b, c, d, e, f]: [f64; 6],
+    ) -> bool {
+        let (x, y) = (self.origin(), -self.baseline);
+        let matrix = [a, b, c, d, a * x + c * y + e, b * x + d * y + f];
+        self.line.write(builder, out, matrix)
     }
 
     /// Where its first glyph stands.

@@ -44,33 +44,37 @@ impl OutlineItem {
 /// is not an error.
 #[must_use]
 pub fn outline(doc: &CosDocument) -> Vec<OutlineItem> {
-    let resolver = Resolver::new(doc);
-    let Some(catalog) = doc.catalog() else {
-        return Vec::new();
-    };
-    let outlines = doc.intern(b"Outlines");
-    let Some(root) = catalog.get_ref(outlines) else {
-        return Vec::new();
-    };
-
-    let first = doc.intern(b"First");
-    let mut visited = HashSet::new();
-    match doc.get(root) {
-        Ok(node) => match node.as_dict().and_then(|d| d.get_ref(first)) {
-            Some(child) => siblings(doc, &resolver, child, 0, &mut visited),
-            None => Vec::new(),
-        },
-        Err(_) => Vec::new(),
-    }
+    outline_with_references(doc).0
 }
 
-/// Walks one chain of `/Next` siblings, recursing into each one's `/First`.
+/// The outline tree, and the dictionary of each of its entries (Table 153), in
+/// the order [`OutlineItem::flatten`] has them: where an entry says what an
+/// [`OutlineItem`] does not, such as the action it is that goes nowhere in the
+/// document.
+#[must_use]
+pub fn outline_with_references(doc: &CosDocument) -> (Vec<OutlineItem>, Vec<ObjRef>) {
+    let mut entries = Vec::new();
+    let resolver = Resolver::new(doc);
+    let root = doc
+        .catalog()
+        .and_then(|catalog| doc.get(catalog.get_ref(doc.intern(b"Outlines"))?).ok());
+    let start = root.and_then(|root| root.as_dict()?.get_ref(doc.intern(b"First")));
+    let items = match start {
+        Some(start) => siblings(doc, &resolver, start, 0, &mut HashSet::new(), &mut entries),
+        None => Vec::new(),
+    };
+    (items, entries)
+}
+
+/// Walks one chain of `/Next` siblings, recursing into each one's `/First`,
+/// and adds each entry's dictionary to `entries` before those under it.
 fn siblings(
     doc: &CosDocument,
     resolver: &Resolver,
     start: ObjRef,
     depth: u32,
     visited: &mut HashSet<u32>,
+    entries: &mut Vec<ObjRef>,
 ) -> Vec<OutlineItem> {
     let mut out = Vec::new();
     if depth > limits::MAX_NEST_DEPTH {
@@ -104,8 +108,9 @@ fn siblings(
             .map(|s| decode_text_string(&s.bytes))
             .unwrap_or_default();
 
+        entries.push(node);
         let children = match dict.get_ref(first) {
-            Some(child) => siblings(doc, resolver, child, depth + 1, visited),
+            Some(child) => siblings(doc, resolver, child, depth + 1, visited, entries),
             None => Vec::new(),
         };
 
@@ -656,6 +661,43 @@ mod tests {
 trailer\n<< /Size 5 /Root 1 0 R /Info 4 0 R >>\n%%EOF\n"
         );
         CosDocument::open(bytes.into_bytes()).expect("it opens")
+    }
+
+    /// Each entry's dictionary is where `flatten` has the entry, whatever is
+    /// under the ones before it and wherever a chain breaks off.
+    #[test]
+    fn the_entries_dictionaries_are_in_the_order_they_are_read() {
+        let doc = CosDocument::open(
+            b"%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Outlines 3 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+3 0 obj\n<< /First 9 0 R /Last 6 0 R >>\nendobj\n\
+9 0 obj\n<< /Title (One) /First 8 0 R /Next 6 0 R >>\nendobj\n\
+8 0 obj\n<< /Title (One a) /First 5 0 R /Next 7 0 R >>\nendobj\n\
+5 0 obj\n<< /Title (One a i) /Next 9 0 R >>\nendobj\n\
+7 0 obj\n<< /Title (One b) >>\nendobj\n\
+6 0 obj\n<< /Title (Two) /First 20 0 R >>\nendobj\n\
+trailer\n<< /Size 10 /Root 1 0 R >>\n%%EOF\n"
+                .to_vec(),
+        )
+        .expect("it opens");
+        let (items, references) = outline_with_references(&doc);
+        let read: Vec<(u32, &str)> = OutlineItem::flatten(&items)
+            .into_iter()
+            .map(|(depth, item)| (depth, item.title.as_str()))
+            .collect();
+        assert_eq!(
+            read,
+            [
+                (0, "One"),
+                (1, "One a"),
+                (2, "One a i"),
+                (1, "One b"),
+                (0, "Two")
+            ]
+        );
+        let numbers: Vec<u32> = references.iter().map(|entry| entry.num).collect();
+        assert_eq!(numbers, [9, 8, 5, 7, 6]);
     }
 
     /// 7.9.7 does not say a number tree's root is an object of its own, and

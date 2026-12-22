@@ -1036,6 +1036,27 @@ impl Line {
         self.add(hyphen.font, glyphs);
     }
 
+    /// This line and `other` on one baseline, `other` starting `at` points
+    /// right of where this one does: one line, which reads as the text of the
+    /// two. Glyphs of one font are drawn as one text object however far apart
+    /// they are, which says that they are one line, where two pieces of text
+    /// as far apart are two columns.
+    pub(crate) fn beside(mut self, other: &Line, at: f64) -> Line {
+        let read = u32::try_from(self.text.len()).unwrap_or(u32::MAX);
+        for segment in &other.segments {
+            let mut glyphs = segment.glyphs.clone();
+            for glyph in &mut glyphs {
+                glyph.x += at;
+                glyph.cluster = glyph.cluster.saturating_add(read);
+            }
+            self.add(&segment.font, glyphs);
+        }
+        self.text.push_str(&other.text);
+        self.width = self.width.max(at + other.width);
+        self.ending = Ending::default();
+        self
+    }
+
     /// The text the line sets, and reads as: what was typed, a tab or a
     /// separator in it the space it is set as.
     #[must_use]

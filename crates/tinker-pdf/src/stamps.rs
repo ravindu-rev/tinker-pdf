@@ -205,7 +205,7 @@ impl Stamps {
 /// The claim of level A is the document's own, which drawing on it keeps by
 /// marking what is drawn an artifact; the builder's pages are no document of
 /// it, and are held to level B.
-fn profile_of(document: &Arc<CosDocument>) -> Option<ArchivalProfile> {
+pub(crate) fn profile_of(document: &Arc<CosDocument>) -> Option<ArchivalProfile> {
     let part = match claimed_part(document)? {
         Part::One => ArchivalPart::One,
         Part::Two => ArchivalPart::Two,

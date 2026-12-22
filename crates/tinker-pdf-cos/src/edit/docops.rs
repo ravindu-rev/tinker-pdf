@@ -16,6 +16,7 @@ use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::outline::LabelStyle;
+use crate::resolve::Resolve;
 use crate::text_string::{decode_text_string, encode_text_string, Date};
 use crate::trees::{self, TreeWriteError};
 use crate::viewer::{self, ViewerPreferences};
@@ -325,12 +326,9 @@ impl DocumentEditor {
     /// 0, a range past the last page, a range numbering from 0, two ranges at
     /// one page, or no catalog.
     pub fn set_page_labels(&mut self, ranges: &[PageLabelRange]) -> Result<(), PageLabelError> {
-        let key = self.intern(b"PageLabels");
-        let Some(catalog) = self.catalog() else {
+        if self.catalog().is_none() {
             return Err(PageLabelError::NoCatalog);
-        };
-        let old = catalog.get(key).cloned();
-
+        }
         let root = if ranges.is_empty() {
             None
         } else {
@@ -386,7 +384,73 @@ impl DocumentEditor {
                     .map_err(PageLabelError::Tree)?,
             )
         };
+        self.put_page_labels(root);
+        Ok(())
+    }
 
+    /// Keeps each page's label the one it has when `count` pages are about to
+    /// come in at `index`.
+    ///
+    /// 12.4.2 labels a page by its place, so pages put into a document would
+    /// take the labels of the pages they push on, and those the labels of the
+    /// ones after them. The labels of page `index` and the pages after it are
+    /// moved on with them, a range that starts before it going on from where
+    /// it was, and the pages that come in have no label until they are given
+    /// one ([`DocumentEditor::set_page_labels`]). A document with no labels
+    /// has none to keep, and is left alone.
+    ///
+    /// # Errors
+    ///
+    /// [`PageLabelError::Tree`] where the labels cannot be written, and then
+    /// nothing was.
+    pub fn shift_page_labels(&mut self, index: u32, count: u32) -> Result<(), PageLabelError> {
+        let key = self.intern(b"PageLabels");
+        let Some(old) = self.catalog().and_then(|catalog| catalog.get(key).cloned()) else {
+            return Ok(());
+        };
+        // One label a page, the last of a tree that has two.
+        let ranges: BTreeMap<i64, Object> = trees::number_tree_at(self, &old).into_iter().collect();
+        if ranges.is_empty() || count == 0 {
+            return Ok(());
+        }
+        let (at, count) = (i64::from(index), i64::from(count));
+        let mut moved: Vec<(i64, Object)> = Vec::with_capacity(ranges.len() + 2);
+        for (first, label) in &ranges {
+            let first = if *first < at {
+                *first
+            } else {
+                first.saturating_add(count)
+            };
+            moved.push((first, label.clone()));
+        }
+        // The range page `index` is in goes on after the pages that come in.
+        let around = ranges.range(..at).next_back();
+        if let (Some((first, label)), true) = (
+            around,
+            index < self.page_count() && !ranges.contains_key(&at),
+        ) {
+            if let Object::Dict(label) = Resolve::resolve(self, label).as_ref() {
+                let mut label = label.clone();
+                let start = self.intern(b"St");
+                let numbered = label.get_int(start).unwrap_or(1).max(1);
+                let number = numbered.saturating_add(at.saturating_sub(*first));
+                label.insert(start, Object::Int(number));
+                moved.push((at + count, Object::Dict(label)));
+            }
+        }
+        let mut none = Dict::new();
+        none.insert(Name::TYPE, self.name_object(b"PageLabel"));
+        moved.push((at, Object::Dict(none)));
+        let root = self.add_number_tree(moved).map_err(PageLabelError::Tree)?;
+        self.put_page_labels(Some(root));
+        Ok(())
+    }
+
+    /// Hangs the number tree at `root` from the catalog as the document's page
+    /// labels, or none, and deletes the nodes of the tree it had.
+    fn put_page_labels(&mut self, root: Option<ObjRef>) {
+        let key = self.intern(b"PageLabels");
+        let old = self.catalog().and_then(|catalog| catalog.get(key).cloned());
         self.update_catalog(|catalog| match root {
             Some(root) => {
                 catalog.insert(key, Object::Ref(root));
@@ -396,7 +460,6 @@ impl DocumentEditor {
         if let Some(old) = old {
             self.retire(&old, &[Name::KIDS]);
         }
-        Ok(())
     }
 
     /// Embeds a file (7.11.4) and files it under `file.name` in the catalog's

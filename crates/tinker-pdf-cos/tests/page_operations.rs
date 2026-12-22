@@ -149,6 +149,57 @@ fn importing_a_page_that_does_not_exist_is_refused() {
     assert!(!editor.is_dirty());
 }
 
+/// Several pages come in as one: in the order asked for, a page asked for
+/// twice twice, and what they share once.
+#[test]
+fn pages_imported_together_share_what_they_shared() {
+    let target = document(2, "target");
+    let source = document(3, "source");
+    let fonts = |doc: &CosDocument| {
+        let base = doc.intern(b"BaseFont");
+        let objects = (1..=doc.max_object_number()).filter_map(|number| {
+            let object = doc.get(tinker_pdf_cos::ObjRef::new(number, 0)).ok()?;
+            object.as_dict()?.get(base).cloned()
+        });
+        objects.count()
+    };
+    let texts = |doc: &CosDocument| -> Vec<bool> {
+        let wanted = [
+            "target page 0",
+            "source page 2",
+            "source page 0",
+            "source page 2",
+            "target page 1",
+        ];
+        let read = (0..).zip(wanted);
+        read.map(|(index, text)| text_of(doc, index).contains(text))
+            .collect()
+    };
+
+    let mut together = DocumentEditor::new(Arc::clone(&target));
+    let brought = together.import_pages(&source, &[2, 0, 2], 1);
+    let brought = brought.expect("each is there");
+    assert_eq!(together.page_refs()[1..4], brought);
+    let together = saved(&together);
+    assert_eq!(texts(&together), [true; 5]);
+    assert_eq!((fonts(&target), fonts(&together)), (1, 2));
+
+    let mut apart = DocumentEditor::new(Arc::clone(&target));
+    for (index, page) in (1..).zip([2, 0, 2]) {
+        assert!(apart.import_page(&source, page, index).is_some());
+    }
+    let apart = saved(&apart);
+    assert_eq!(texts(&apart), [true; 5]);
+    assert_eq!(fonts(&apart), 4, "one a page brought in on its own");
+
+    // All of them or none.
+    let mut editor = DocumentEditor::new(target);
+    assert!(editor.import_pages(&source, &[0, 3], 0).is_none());
+    assert!(editor.import_pages(&source, &[0], 3).is_none());
+    assert!(!editor.is_dirty());
+    assert_eq!(editor.import_pages(&source, &[], 0), Some(Vec::new()));
+}
+
 /// The split half: keep a subset, in the order given.
 #[test]
 fn keeping_a_subset_splits_a_document() {

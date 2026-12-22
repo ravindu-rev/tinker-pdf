@@ -58,6 +58,8 @@ mod copies;
 mod display;
 mod document_search;
 mod drawers;
+
+mod elements;
 mod embed;
 pub mod epub;
 mod fallback;
@@ -114,6 +116,8 @@ mod text_index;
 mod text_model;
 mod text_order;
 pub mod three_d;
+
+pub mod toc;
 pub mod typeset;
 mod vector;
 pub mod verdict;

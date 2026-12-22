@@ -12125,3 +12125,92 @@ fn a_filled_text_box_is_the_same_bytes_on_every_target() {
          const TEXT_BOX: &str = \"{hash}\";\n"
     );
 }
+
+// ---- a table of contents (ED-18) ------------------------------------------------
+
+/// What `a_table_of_contents_is_the_same_on_every_target` hashes: the saved
+/// document and the pixels of its pages of contents, recorded from the first
+/// target it runs on, which prints the line to paste, and held on every other.
+const TABLE_OF_CONTENTS: &str = "3100eb6d355fc2c195df0c383e4869acfeac683c62d48422197ed3d4f65c7591";
+
+/// **A table of contents is the same bytes and the same pixels on every
+/// target** (ED-18.2): the outline of a twenty-page document, two levels with
+/// one title longer than its line, set in an embedded face on the pages before
+/// the second one, saved, and the contents rendered. What it holds is where
+/// each title breaks and each number stands, the dots between them, the links
+/// and how many pages they all come to. Before it hashes, it holds the
+/// contents to two pages with a link for each entry, and the number of the
+/// last one to be its page's place, so contents that stop being made fail
+/// rather than becoming the pin.
+#[test]
+fn a_table_of_contents_is_the_same_on_every_target() {
+    use tinker_pdf::toc::TableOfContents;
+    use tinker_pdf::typeset::{TextFont, TextStyle};
+    use tinker_pdf::{DestKind, OutlineEntry, Target};
+
+    let entry = |title: String, index: u32, children: Vec<OutlineEntry>| OutlineEntry {
+        title,
+        target: Some(Target::Page {
+            index,
+            view: DestKind::Fit,
+        }),
+        open: false,
+        children,
+    };
+    let parts = (0..6u32).map(|part| {
+        let sections = (1..4u32).map(|section| {
+            let title = match section {
+                2 => format!("Section {part}.2, whose title goes on past the end of its line"),
+                _ => format!("Section {part}.{section}"),
+            };
+            entry(title, part * 3 + section, vec![])
+        });
+        entry(format!("Part {part}"), part * 3 + 1, sections.collect())
+    });
+    let mut builder = DocumentBuilder::new();
+    for page in 0..20 {
+        builder.add_page(220.0, 260.0, |drawn| {
+            drawn.fill_rect(20.0, 20.0, 40.0 + f64::from(page), 40.0, 0.5);
+        });
+    }
+    assert!(builder.set_outline(parts.collect()));
+    let input = built("the contents fingerprint's document", builder);
+    let document = Document::open(input.clone()).expect("it opens");
+
+    let face = include_bytes!("../../tinker-pdf-font/data/liberation/LiberationSerif-Regular.ttf");
+    let face = TextFont::new(face.to_vec()).expect("a face");
+    let mut contents = TableOfContents::new(&TextStyle::new(&face, 9.0));
+    contents.heading = Some(("Contents".to_owned(), TextStyle::new(&face, 14.0)));
+    contents.margins = [24.0; 4];
+    let mut editor = document.editor();
+    let inserted = contents.insert(&mut editor, 1).expect("an outline");
+    assert_eq!((inserted.pages.clone(), inserted.entries), (1..3, 24));
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    let made = written_support::rewritten("the contents fingerprint's file", &input, &saved);
+    let mut hashed = saved;
+    let mut links = 0;
+    for index in inserted.pages {
+        let page = made.page(index).expect("a page of the contents");
+        links += page.links().len();
+        let bitmap = page.render(&RenderOptions {
+            scale: 2.0,
+            ..RenderOptions::default()
+        });
+        assert!(ink(&bitmap) > 500, "page {index} draws its entries");
+        hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+        hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+        hashed.extend_from_slice(&bitmap.data);
+    }
+    assert_eq!(links, 24);
+    let read = made.page(2).expect("the second").text().plain_text();
+    assert_eq!(read.lines().last(), Some("Section 5.3 21"));
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, TABLE_OF_CONTENTS,
+        "the contents are not what they were. If two targets disagree, this is \
+         a determinism bug; if how contents are laid or drawn changed on \
+         purpose, read the pages first, then paste:\n\n\
+         const TABLE_OF_CONTENTS: &str = \"{hash}\";\n"
+    );
+}
