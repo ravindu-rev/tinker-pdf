@@ -122,11 +122,14 @@ use tinker_pdf_css::property::{
     Transform, TransformOrigin,
 };
 use tinker_pdf_font::base14::Standard14;
-use tinker_pdf_font::encoding::{base_char, glyph_name_for_char, glyph_name_to_char, BaseEncoding};
+use tinker_pdf_font::encoding::{
+    base_char, glyph_name_for_char, glyph_name_to_char, BaseEncoding, BuiltInEncoding,
+};
 use tinker_pdf_font::Sfnt;
+use tinker_pdf_layout::math::{MathChild, MathNode};
 use tinker_pdf_layout::metrics::{
-    FirstStrong, FontRequest, Metrics, Neighbour, PlacedGlyph, ShapedText, Shaper, ShapingContext,
-    Vertical, CONTEXT_BYTES,
+    FirstStrong, FontRequest, MathMetrics, Metrics, Neighbour, PlacedGlyph, ShapedText, Shaper,
+    ShapingContext, Vertical, CONTEXT_BYTES,
 };
 use tinker_pdf_layout::{
     BackgroundLayer, BoxFragment, BoxNode, ClipFragment, Content, Embedding, EmbeddingKind,
@@ -162,6 +165,10 @@ pub const OVERFLOW_CODES: usize = 224;
 
 /// The first code an overflow font uses.
 pub const OVERFLOW_FIRST: u8 = 32;
+
+/// The resource name of the Symbol font a formula is drawn in where no text
+/// face has its characters.
+const SYMBOL_RESOURCE: &[u8] = b"Bs";
 
 /// Which of the three generic families a run resolved to.
 ///
@@ -272,7 +279,8 @@ struct PlannedFamily {
     /// The book's faces this family names, best first for the run's weight
     /// and slope: `css-fonts-4` §5.2's slope distance, then its weight
     /// distance, then declaration order. The first of them that covers a
-    /// character is the one [`FaceSet::best`] would choose for it.
+    /// character is the one [`FaceSet::best`] would choose for it. For `math`,
+    /// [`FaceSet::mathematics`]' order.
     embedded: Vec<usize>,
     /// The standard face's generic family the name maps to, or `None` for a
     /// family this build substitutes nothing for, which §5's walk passes over.
@@ -330,6 +338,10 @@ impl<'f> FamilyPlan<'f> {
                 FontFamily::Monospace => PlannedFamily {
                     embedded: Vec::new(),
                     standard: Some(Generic::Monospace),
+                },
+                FontFamily::Math => PlannedFamily {
+                    embedded: faces.mathematics().collect(),
+                    standard: Some(Generic::Serif),
                 },
                 FontFamily::Named(name) => {
                     match named.iter().find(|(seen, _)| *seen == name.as_str()) {
@@ -463,7 +475,7 @@ impl<'f> FamilyPlan<'f> {
     /// order. The run's characters are gathered only where one of them
     /// reaches the fallback lookup. Where the set asks it, a base and the
     /// marks after it are matched whole ([`FamilyPlan::cluster`]).
-    fn each_in<'t>(
+    pub(super) fn each_in<'t>(
         &'t self,
         text: &'t str,
     ) -> impl Iterator<Item = (usize, char, Chosen)> + use<'t, 'f> {
@@ -644,6 +656,14 @@ impl<'f> FamilyPlan<'f> {
     fn walk(&self, ch: Option<char>) -> Option<Chosen> {
         for family in &self.families {
             for &index in &family.embedded {
+                // `math`'s last is a face the build carries, which is asked by
+                // the coverage the build keeps for it.
+                if index >= self.programs.len() {
+                    if ch.is_none_or(|ch| self.faces.face_covers(index, ch)) {
+                        return Some(Chosen::Embedded(index));
+                    }
+                    continue;
+                }
                 if ch.is_none_or(|ch| self.covers(index, ch)) {
                     return Some(Chosen::Embedded(self.drawn(index)));
                 }
@@ -687,6 +707,13 @@ pub(crate) fn choose_by_walk(faces: &FaceSet, font: &FontRequest<'_>, ch: Option
         }
         let generic = match family {
             FontFamily::Serif | FontFamily::Cursive | FontFamily::Fantasy => Generic::Serif,
+            FontFamily::Math => {
+                let covers = |index: &usize| ch.is_none_or(|ch| faces.face_covers(*index, ch));
+                if let Some(index) = faces.mathematics().find(covers) {
+                    return Chosen::Embedded(index);
+                }
+                Generic::Serif
+            }
             FontFamily::SansSerif => Generic::SansSerif,
             FontFamily::Monospace => Generic::Monospace,
             FontFamily::Named(name) => match Standard14::from_base_font(name) {
@@ -1068,7 +1095,7 @@ fn fallback_glyph(face: Face, ch: char) -> Option<(u16, f64)> {
 /// character's coverage, glyph and advance are each one `cmap` lookup in a
 /// table chosen once rather than a parse of the face for every question.
 #[cfg(feature = "bundled-fonts")]
-fn stand_in(face: Face) -> Option<&'static Sfnt<'static>> {
+pub(super) fn stand_in(face: Face) -> Option<&'static Sfnt<'static>> {
     static STAND_INS: std::sync::OnceLock<Vec<Option<Sfnt<'static>>>> = std::sync::OnceLock::new();
     STAND_INS
         .get_or_init(|| {
@@ -1083,7 +1110,7 @@ fn stand_in(face: Face) -> Option<&'static Sfnt<'static>> {
 
 /// No stand-in, in a build without `bundled-fonts`.
 #[cfg(not(feature = "bundled-fonts"))]
-fn stand_in(_face: Face) -> Option<&'static Sfnt<'static>> {
+pub(super) fn stand_in(_face: Face) -> Option<&'static Sfnt<'static>> {
     None
 }
 
@@ -1231,6 +1258,10 @@ impl Metrics for BookMetrics<'_> {
     fn shaper(&self) -> Option<&dyn Shaper> {
         Some(self)
     }
+
+    fn math(&self) -> Option<&dyn MathMetrics> {
+        Some(self)
+    }
 }
 
 /// Whether `letter-spacing` is added for `ch`: every character but a
@@ -1247,7 +1278,7 @@ impl Metrics for BookMetrics<'_> {
 /// was wider than the same word unpointed, by a spacing a mark. The class is
 /// the one [`mark_clusters`] and ruling 14's pairing test, so what is drawn
 /// as a mark is spaced as one.
-fn letter_spaced(ch: char) -> bool {
+pub(super) fn letter_spaced(ch: char) -> bool {
     bidi_class(ch) != BidiClass::NSM
 }
 
@@ -1508,7 +1539,7 @@ impl BookMetrics<'_> {
 /// The run is shaped at the size it is drawn at, in points
 /// ([`crate::shaping::at_size`]), so a face shaped through its AAT tables is
 /// tracked by its `trak` as [`shaped_glyphs`] draws it.
-fn shape_with(
+pub(super) fn shape_with(
     face: &EmbeddedFace,
     text: &str,
     font: &FontRequest<'_>,
@@ -1909,6 +1940,9 @@ pub struct Fonts<'a> {
     stated: RefCell<BTreeMap<usize, (usize, String)>>,
     /// Characters drawn in a face that has no glyph for them.
     uncovered: usize,
+    /// The characters of formulas drawn in Symbol ([`super::math_face`]), in
+    /// the order they were first met, which their codes follow.
+    symbol: Vec<char>,
 }
 
 impl<'a> Fonts<'a> {
@@ -1923,6 +1957,7 @@ impl<'a> Fonts<'a> {
             used_embedded: vec![false; faces.face_count()],
             unrepresented: 0,
             uncovered: 0,
+            symbol: Vec::new(),
             contexts: RefCell::new(BTreeMap::new()),
             shared: RefCell::new(std::collections::BTreeSet::new()),
             drawings: RefCell::new(BTreeMap::new()),
@@ -1943,6 +1978,15 @@ impl<'a> Fonts<'a> {
 
     /// Records every character one run will draw.
     pub fn note(&mut self, run: &TextRun) {
+        if super::math_face::is_symbol(run) {
+            // Never past the codes there are: Symbol has 190 glyphs.
+            for ch in run.text.chars() {
+                if !self.symbol.contains(&ch) {
+                    self.symbol.push(ch);
+                }
+            }
+            return;
+        }
         let font = request(run);
         for (range, chosen) in face_runs(self.faces, &font, &run.text) {
             let slice = run.text.get(range).unwrap_or("");
@@ -2032,9 +2076,10 @@ impl<'a> Fonts<'a> {
     /// Through `&self`, because drawing holds the registry shared; it is
     /// replaced whole per page, and read by nothing but [`draw_run`].
     pub fn set_contexts(&self, runs: &[TextRun], effects: &OnPage<'_>) {
+        // A formula's runs were each measured by itself, and are drawn so.
         let painted: Vec<&TextRun> = runs
             .iter()
-            .filter(|run| run.painted && !run.generated)
+            .filter(|run| run.painted && !run.generated && run.math.is_none())
             .collect();
         // A run's spacing as a reader measures it on the page: first, since
         // which runs share a line is measured so too.
@@ -2178,9 +2223,11 @@ impl<'a> Fonts<'a> {
         effects: &OnPage<'_>,
         tagging: Option<&super::tagging::Tagging<'_>>,
     ) {
+        // A formula in a line is not of the line's text, and there is one way
+        // to draw it.
         let painted: Vec<&TextRun> = runs
             .iter()
-            .filter(|run| run.painted && !run.generated)
+            .filter(|run| run.painted && !run.generated && run.math.is_none())
             .collect();
         *self.declared.borrow_mut() = tagging.map_or_else(BTreeMap::new, |tagging| {
             crate::sort::map(
@@ -3374,6 +3421,22 @@ impl<'a> Fonts<'a> {
                 &borrowed,
                 &widths,
             );
+        }
+        if !self.symbol.is_empty() {
+            let glyphs: Vec<(&str, u16)> = self
+                .symbol
+                .iter()
+                .map(|c| {
+                    (
+                        BuiltInEncoding::Symbol.name_for(*c).unwrap_or("space"),
+                        Standard14::Symbol
+                            .glyph(*c)
+                            .map_or(0, |glyph| glyph.advance),
+                    )
+                })
+                .collect();
+            let (names, widths): (Vec<&str>, Vec<u16>) = glyphs.into_iter().unzip();
+            builder.add_named_font(SYMBOL_RESOURCE, b"Symbol", OVERFLOW_FIRST, &names, &widths);
         }
         for (index, face) in self.faces.drawn() {
             if !self.used_embedded.get(index).copied().unwrap_or(false) {
@@ -6721,6 +6784,11 @@ fn draw_run_against(
     let mut refused = 0usize;
 
     set_fill(page, run.color);
+    if super::math_face::is_symbol(run) {
+        draw_symbol(page, run, frame, fonts, size, baseline);
+        decorate(page, run, frame, run.x + run.width);
+        return refused;
+    }
     // A run whose line [`Fonts::set_readings`] read back is written as it
     // planned the drawing it read, a standard-14 run's every face segment's
     // text objects in the order drawn ([`Fonts::plan_run`]): planned once.
@@ -6765,6 +6833,38 @@ fn draw_run_against(
 
     decorate(page, run, frame, x);
     refused
+}
+
+/// A formula's run in Symbol, whose every character [`Fonts::note`] gave a
+/// code. A reader has its text from the names of Symbol's glyphs (9.10.2).
+fn draw_symbol(
+    page: &mut PageBuilder,
+    run: &TextRun,
+    frame: &Frame,
+    fonts: &Fonts<'_>,
+    size: f64,
+    baseline: f64,
+) {
+    let codes: Vec<(char, u8)> = run
+        .text
+        .chars()
+        .filter_map(|ch| {
+            let at = fonts.symbol.iter().position(|known| *known == ch)?;
+            Some((ch, OVERFLOW_FIRST.checked_add(u8::try_from(at).ok()?)?))
+        })
+        .collect();
+    let segment = Segment {
+        stated: None,
+        resource: SYMBOL_RESOURCE.to_vec(),
+        composite: false,
+        unspaced: true,
+        codes: codes.iter().map(|(_, code)| *code).collect(),
+        glyphs: Vec::new(),
+        characters: codes.iter().map(|(ch, _)| *ch).collect(),
+        advances: Vec::new(),
+        x: run.x,
+    };
+    flush(page, &[segment], size, baseline, run, frame);
 }
 
 /// `run`'s face segments in the order [`draw_run_against`] draws them, each
@@ -6952,7 +7052,9 @@ pub fn hyphenate(runs: &mut [TextRun]) {
 /// again and does not meet the last one's end, and two table cells on one
 /// baseline are separated by their cells' own edges. An `outside` list
 /// marker is not part of any line's reordering: it sits where the list put
-/// it ([`beside_the_line`]).
+/// it ([`beside_the_line`]). Nor is a run a formula drew
+/// ([`TextRun::math`]): the formula has placed it, and as a whole is an atomic
+/// inline of the line it is in.
 ///
 /// # An `inside` marker is one unit, at the paragraph's level
 ///
@@ -7156,10 +7258,29 @@ impl Atomics {
             if let (Some(anchor), Some(inner)) = (node.anchor, here) {
                 out.within.entry(anchor).or_insert(inner);
             }
-            if let Content::Children(children) = &node.content {
-                for child in children.iter().rev() {
-                    stack.push((child, here));
+            match &node.content {
+                Content::Children(children) => {
+                    for child in children.iter().rev() {
+                        stack.push((child, here));
+                    }
                 }
+                // Everything a formula draws is set in the formula, or in what
+                // that is set in, and so are the boxes inside it.
+                Content::Math(formula) => {
+                    let mut inside: Vec<&MathNode> = vec![formula];
+                    while let Some(element) = inside.pop() {
+                        if let (Some(anchor), Some(inner)) = (element.anchor(), here) {
+                            out.within.entry(anchor).or_insert(inner);
+                        }
+                        for child in element.children() {
+                            match child {
+                                MathChild::Math(element) => inside.push(element),
+                                MathChild::Box { node, .. } => stack.push((node, here)),
+                            }
+                        }
+                    }
+                }
+                Content::Text(_) | Content::Replaced(_) => {}
             }
         }
         out
@@ -8063,7 +8184,13 @@ fn split_line(
     out: &mut Vec<TextRun>,
     mut ends: Option<&mut Vec<usize>>,
 ) -> usize {
-    let Some(LineLevels { levels, base, gaps }) = line_levels(line, places, paragraphs) else {
+    // A formula's token is drawn by itself, in the order its own characters
+    // give it, and is no unit of a line to be cut for.
+    let formula = line.iter().any(|run| run.math.is_some());
+    let Some(LineLevels { levels, base, gaps }) = (!formula)
+        .then(|| line_levels(line, places, paragraphs))
+        .flatten()
+    else {
         for run in line.drain(..) {
             out.push(run);
             if let Some(ends) = ends.as_deref_mut() {
@@ -8593,7 +8720,7 @@ fn near(p: f64, q: f64) -> bool {
 
 /// Whether `b` continues the line `a` is on. See [`visual_lines`].
 fn same_line(a: &TextRun, b: &TextRun) -> bool {
-    if beside_the_line(a) || beside_the_line(b) {
+    if beside_the_line(a) || beside_the_line(b) || a.math.is_some() || b.math.is_some() {
         return false;
     }
     let end = a.x + a.width;

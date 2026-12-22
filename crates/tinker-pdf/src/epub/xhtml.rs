@@ -103,6 +103,12 @@ pub struct Node {
     /// tree is read ([`read`]), since it is a fact about the element's
     /// content.
     pub auto_rtl: Option<bool>,
+    /// The rules of MathML Core's user agent stylesheet (Appendix A) that
+    /// apply to a MathML element where it stands, each a block of
+    /// declarations, a later one over an earlier; empty for every other
+    /// element. Worked out once the whole tree is read ([`read`]), since most
+    /// of them are about an element's place among its parent's children.
+    pub user_agent: Vec<&'static str>,
 }
 
 /// What sits inside an element.
@@ -189,8 +195,13 @@ impl CssElement for Node {
         self.style.as_deref()
     }
 
+    fn user_agent(&self) -> &[&'static str] {
+        &self.user_agent
+    }
+
     /// HTML §15.3.8's list numbering and §15.3.5's bidirectional text, as
-    /// the presentational hints they state.
+    /// the presentational hints they state, and for a MathML element its own
+    /// ([`super::mathml::hints`]).
     ///
     /// `<ol start="n">` is `counter-reset: list-item n−1` and `<li value="n">`
     /// is `counter-set: list-item n`, parsed by HTML's *rules for parsing
@@ -202,6 +213,9 @@ impl CssElement for Node {
     ///
     /// The bidirectional half is [`bidi_hints`]'s.
     fn presentational_hints(&self) -> Option<String> {
+        if self.is_mathml() {
+            return super::mathml::hints(self);
+        }
         let list = match self.name.as_str() {
             "ol" if self.attr("reversed").is_some() => {
                 Some("counter-reset: reversed(list-item)".to_owned())
@@ -675,6 +689,7 @@ fn read_reporting(source: &Source<'_>, limits: &XmlLimits) -> (Dom, Option<XmlEr
                     children: Vec::new(),
                     style: None,
                     auto_rtl: None,
+                    user_agent: Vec::new(),
                 };
                 for attribute in element.attributes() {
                     let name = attribute.name().qualified();
@@ -749,6 +764,7 @@ fn read_reporting(source: &Source<'_>, limits: &XmlLimits) -> (Dom, Option<XmlEr
         dom.defects.push(MarkupDefect::Empty);
     }
     adopt_formulas(&mut dom.nodes);
+    super::mathml::attach_rules(&mut dom.nodes);
     resolve_auto_directions(&mut dom.nodes);
     (dom, refusal)
 }
@@ -938,6 +954,7 @@ pub fn from_html(document: &tinker_pdf_xml::html::Document, limits: &XmlLimits) 
                     children: Vec::new(),
                     style: None,
                     auto_rtl: None,
+                    user_agent: Vec::new(),
                 };
                 for attribute in &element.attributes {
                     let name = attribute.qualified();
@@ -989,6 +1006,7 @@ pub fn from_html(document: &tinker_pdf_xml::html::Document, limits: &XmlLimits) 
     if dom.nodes.is_empty() {
         dom.defects.push(MarkupDefect::Empty);
     }
+    super::mathml::attach_rules(&mut dom.nodes);
     resolve_auto_directions(&mut dom.nodes);
     dom
 }

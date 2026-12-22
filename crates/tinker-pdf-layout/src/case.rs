@@ -89,9 +89,15 @@ impl CaseContext {
 pub fn transform(text: &str, how: TextTransform, context: &mut CaseContext) -> String {
     let chars: Vec<char> = text.chars().collect();
     let mut out = String::with_capacity(text.len());
+    // MathML Core 4.2: the whole of a one-letter text, and of no other.
+    let automatic = match how {
+        TextTransform::MathAuto => crate::math::letters::automatic(text),
+        _ => None,
+    };
     for (at, &c) in chars.iter().enumerate() {
         match how {
             TextTransform::None => out.push(c),
+            TextTransform::MathAuto => out.push(automatic.unwrap_or(c)),
             TextTransform::Uppercase => push_mapped(&mut out, c, unicode::to_upper(c)),
             TextTransform::Lowercase => {
                 if c == '\u{3a3}' && context.after_cased && !cased_follows(&chars[at + 1..]) {

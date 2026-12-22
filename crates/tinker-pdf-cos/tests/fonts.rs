@@ -1444,6 +1444,48 @@ fn a_font_says_what_looking_a_code_up_in_its_cmaps_may_take() {
     );
 }
 
+/// 9.10.2: a `/Differences` name of the Symbol font's (Annex D) reads as its
+/// character whatever font it is in: a mathematics face's `alpha` is its
+/// letter. The glyphs the published list gives a private value read as what
+/// Unicode has had for them since, the pieces of a tall bracket as its pieces
+/// and the second glyph of a legal mark as the mark, as do variants of them and
+/// a glyph made of two. A radical's bar is no character, and nor is a name on no
+/// list.
+#[test]
+fn a_name_of_the_symbol_set_reads_as_its_character() {
+    for base in ["Symbol", "ABCDEF+CMSY10"] {
+        let doc = document(&[format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /{base} /Encoding << /Differences \
+             [32 /alpha /summation /lessequal /parenlefttp /minus /registersans /radicalex \
+             /nameless /parenlefttp.alt /parenlefttp_lessequal] >> >>"
+        )
+        .into_bytes()]);
+        let font = font_at(&doc, 3);
+        let read: Vec<String> = font
+            .decode(&[32, 33, 34, 35, 36, 37, 38, 39, 40, 41])
+            .into_iter()
+            .map(|code| code.text)
+            .collect();
+        let known = [
+            "\u{3B1}",
+            "\u{2211}",
+            "\u{2264}",
+            "\u{239B}",
+            "\u{2212}",
+            "\u{AE}",
+            "",
+            "",
+            "\u{239B}",
+            "\u{239B}\u{2264}",
+        ];
+        assert_eq!(read, known, "{base}");
+        for (code, text) in (32..).zip(known) {
+            let stated = (!text.is_empty()).then(|| text.to_string());
+            assert_eq!(font.stated_text(code), stated, "{base} {code}");
+        }
+    }
+}
+
 /// **A symbolic standard font's codes take their names' advances**
 /// (`docs/design/symbol-faces.md`, FT-03.4): with no `/Widths`, a code of a
 /// font named Symbol or ZapfDingbats is laid out with the advance Adobe's

@@ -87,6 +87,8 @@
 //! front of it rather than on a list of specifications.
 
 mod formula;
+mod math_face;
+mod mathml;
 pub mod nav;
 pub mod obfuscation;
 pub mod ocf;
@@ -944,11 +946,13 @@ pub fn synthesise(
                     }
                 }
                 Some(bytes) => {
+                    let dom = read::markup(&bytes, &limits.xml);
+                    let scaled = scaled_for_formulas(&initial, &dom);
                     let context = read::Context {
                         pre_paginated: fixed,
+                        initial: scaled.as_ref().unwrap_or(&initial),
                         ..context
                     };
-                    let dom = read::markup(&bytes, &limits.xml);
                     let mut pass = PassOne {
                         css_budget: &mut css_budget,
                         census: &mut census,
@@ -1007,6 +1011,7 @@ pub fn synthesise(
             rules,
         });
     }
+    scale_formulas(book, &mut chapters, &faces, &context, &mut css_budget);
     // An SVG's text, measured with the faces it is set in, where a
     // bounding-box effect on it needed its box.
     let metrics = BookMetrics::with(&faces);
@@ -1112,6 +1117,62 @@ pub fn synthesise(
         pdf,
         ArchiveReport::book(warnings, pages, synthesised_bytes, *layout, cost),
     ))
+}
+
+/// The initial style of a document that holds a formula, where the mathematics
+/// face the build carries scales scripts otherwise than `initial` says: the
+/// face its formulas are set in, unless the book brings one.
+fn scaled_for_formulas(initial: &ComputedStyle, dom: &xhtml::Dom) -> Option<ComputedStyle> {
+    let scale = dom.has_formula().then(typeface::carried_math_scale)?;
+    (scale != initial.math_scale).then(|| ComputedStyle {
+        math_scale: scale,
+        ..initial.clone()
+    })
+}
+
+/// Cascades again each chapter that holds a formula and was read for another
+/// face than the one its formulas are set in, where the two scale scripts
+/// differently (MathML Core 4.5).
+///
+/// Which face that is depends on the faces the book brings, and those are known
+/// by the sheets the first reading read. A chapter the second reading refuses
+/// at a cap keeps the first (ruling 2), its scripts at the other face's sizes.
+fn scale_formulas<R: read::Resources + ?Sized>(
+    resources: &mut R,
+    chapters: &mut [Chapter],
+    faces: &FaceSet,
+    context: &read::Context<'_>,
+    css_budget: &mut CssBudget,
+) {
+    let mut initial: Option<ComputedStyle> = None;
+    for chapter in chapters {
+        let Some(reading) = chapter
+            .reading
+            .as_mut()
+            .filter(|reading| reading.dom.has_formula())
+        else {
+            continue;
+        };
+        let initial = initial.get_or_insert_with(|| ComputedStyle {
+            math_scale: faces.math_scale(),
+            ..context.initial.clone()
+        });
+        let read_for = reading.styles.styles.first().map(|style| style.math_scale);
+        if read_for == Some(initial.math_scale) {
+            continue;
+        }
+        let context = read::Context {
+            pre_paginated: chapter.fixed,
+            initial,
+            ..*context
+        };
+        let path = chapter.path.as_deref().unwrap_or_default();
+        let dom = reading.dom.clone();
+        if let Ok(again) = read::read_dom(resources, path, dom, &context, css_budget) {
+            reading.tree = again.tree;
+            reading.styles = again.styles;
+        }
+    }
 }
 
 /// What pass 1 accumulates across a spine, borrowed by each chapter's reading.
@@ -1533,6 +1594,11 @@ pub(crate) fn lay_out_one<R: read::Resources + ?Sized>(
                 declared: &mut declared,
                 warnings: &mut warnings,
             };
+            let scaled = scaled_for_formulas(&initial, &dom);
+            let context = read::Context {
+                initial: scaled.as_ref().unwrap_or(&initial),
+                ..context
+            };
             match read_markup(resources, name, name, dom, &context, &mut pass) {
                 Ok(reading) => (false, Some(reading), None, None),
                 Err(why) => (false, None, None, Some(why)),
@@ -1576,6 +1642,7 @@ pub(crate) fn lay_out_one<R: read::Resources + ?Sized>(
             rules,
         });
     }
+    scale_formulas(resources, &mut chapters, &faces, &context, &mut css_budget);
     // `synthesise`'s second read of an SVG, for the same reason.
     if let (Some(bytes), Some(scene)) = (
         svg_bytes,
@@ -1754,6 +1821,9 @@ fn write_chapters<R: read::Resources + ?Sized>(
                 // says what is set in each (`paint::Atomics`).
                 for page in &mut chapter.pages {
                     paint::hyphenate(&mut page.runs);
+                    // And a formula's characters in the faces that have them
+                    // (`math_face`).
+                    math_face::dress(&mut page.runs, faces);
                 }
                 let atomics = paint::Atomics::of(&reading.tree, &chapter.pages);
                 let (_, bases) = paint::split_at_levels(&mut chapter.pages, &metrics, &atomics);

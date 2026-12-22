@@ -1054,6 +1054,50 @@ decoded, each classified by magic bytes and never by name or by the manifest's
 (`ImageNotDrawn`, four defects) rather than leaving a hole the surrounding
 text closes over.
 
+**Mathematics** (`epub/mathml.rs`, `tinker_pdf_layout::math`;
+[design/mathml.md](../design/mathml.md)). A `<math>`, in the MathML namespace,
+in XHTML's or in none, is laid out as MathML Core has it: one piece that no
+line is broken in, on its line's baseline where it is inline, and with
+`display="block"` centred in its container clear of the floats beside it. One
+wider than its line runs past it and is counted (`LineOverflowed`). A token is
+as tall as its glyphs' ink, one of several words or holding elements a line of
+text; an `mi` of one letter is set in the mathematical italic; an `mo` is spaced
+by the operator dictionary the W3C publishes, by where it stands in its row and
+by its attributes; and `mrow`, `mstyle`, `merror`, `mphantom`, `maction`,
+`semantics`, `mspace` and `mpadded` are Core's 3.2.5 and 3.3, with any element
+Core does not define the row it says such a one is. What books write that Core
+left out is read as well: the `mathvariant` values, inherited from an `mstyle`,
+as the characters they stand for; `mfenced` as its fences and separators; MathML
+3's named spaces and its bare numbers; and the quotes an `ms` states
+(`mathml.rs`'s `tokens_rows_and_spaces_have_the_metrics_of_the_face`, each box
+computed in the test from the face's own tables).
+
+**A formula is styled by the cascade.** MathML Core's user agent sheet is each
+element's own declarations (`Element::user_agent`), found once by its name and
+its place, so no rule of it is tried on an element of a book without a formula;
+an author's sheet stands over it and reaches every element. `math-style`,
+`math-shift`, `math-depth` with `auto-add` and `add()`, `font-size: math`,
+`text-transform: math-auto`, `font-family: math` and the `math` values of
+`display` are Core's section 4, and `mathcolor`, `mathbackground`, `mathsize`,
+`displaystyle`, `scriptlevel` and `dir` its presentational hints. A script is
+scaled by the percentages of the face its formula is set in, so a chapter with a
+formula is cascaded again where the book brings a mathematics face that states
+others (`a_documents_own_face_scales_its_scripts`).
+
+**The mathematics face** is the first of the book's own with a `MATH` table,
+then Noto Sans Math in a build that carries it (`fallback-math`), then the
+serif; a family that is named and not carried, and whose name ends in `Math`,
+asks for it. Its table's constants, italics corrections and accent attachments
+are what the layout is made from ([fonts](fonts.md)), and a face with no table
+has Core's fallbacks (5.1) from its `OS/2` and `post`. A build with no
+mathematics face draws a character none of its faces covers by its like among
+the standard 14, a letter of the Mathematical Alphanumeric Symbols by the italic
+or the bold face's plain one and a Greek letter or an operator by Symbol, and
+measures it by the metrics Adobe publishes for it (`epub/math_face.rs`,
+`a_run_is_dressed_in_the_faces_it_was_measured_in`). The structure states a
+token's own characters by `/ActualText` where the page draws others: the `x` the
+italic 𝑥 is drawn for, or the times sign that is invisible.
+
 **Reflowable and fixed-layout.** A reflowable book is paginated into
 `OpenOptions::page` (default 432 × 648 pt, 36 pt margin, 12 pt base size);
 the same book at two boxes must be stable on every target *and differ*,
@@ -1298,7 +1342,11 @@ inside its `Link` element, with no `/Contents` and no `/Alt`, on a page with no
 | Fonts attached after open | `ArchiveWarning::FontsAttachedAfterPagination` | advances decide line breaks, so faces must arrive in `OpenOptions` | — |
 | Page box or font size the caller passed that cannot be used | `ArchiveWarning::UnusableOption(BookOptionDefect::{PageWidth, PageHeight, FontSize})`, and `Margin` from a creation call ([creation](creation.md)), which a book never reports since its margin is never the caller's | the default is laid out instead and the caller is told which number was thrown away — a warning, not a refusal, because it is a claim about the caller, not the file | — |
 | Encrypted resources, missing rootfile, unreadable package document, unsupported package version, empty spine, a book that could not be paginated | `ArchiveRefusal::{EncryptedResources, RootfileMissing, UnreadablePackageDocument, UnsupportedPackageVersion, EmptySpine, UnpaginatedBook, UnreadableContainer}` | refused at open, by name | [cbz](cbz.md) |
-| Scripting, MathML layout, media overlays | `ArchiveWarning::UnimplementedFeature` | declared in `properties`, reported, content rendered as its fallback text | [ROADMAP](../ROADMAP.md) CD-04, CD-05, CD-12 |
+| Scripting, media overlays | `ArchiveWarning::UnimplementedFeature` | declared in `properties`, reported, content rendered as its fallback text | [ROADMAP](../ROADMAP.md) CD-05, CD-12 |
+| A formula's fractions, radicals, scripts, limits and tables, and its stretched and large operators | `ArchiveWarning::UnimplementedFeature`, for the `mathml` a manifest item declares | the parts of each are set one after another as a row, at the sizes Core gives them, and an operator at its own size: every character is drawn, and not where it belongs | [ROADMAP](../ROADMAP.md) CD-04 |
+| `menclose`'s notations, and MathML 3's elementary mathematics (`mstack`, `mlongdiv`, `msgroup`, `msrow`, `mscarries`, `mscarry`, `msline`) | `tinker_pdf_layout::Warning::NotationNotDrawn` | MathML Core leaves both out, so the layout rules this engine follows have no place for their lines. Each is a row of what it holds, every character drawn, and is counted (`a_notation_core_leaves_out_is_a_row_and_is_counted`) | [design/mathml.md](../design/mathml.md) |
+| Breaking a formula across lines | `tinker_pdf_layout::Warning::LineOverflowed` | MathML Core has no algorithm for it: a formula wider than its line runs past it | [design/mathml.md](../design/mathml.md) |
+| An element inside a formula that floats or is positioned absolutely | `tinker_pdf_layout::Warning::OutOfFlowInFormula` | it is laid out in its place in the formula. A relative position moves it, as it does any box | [design/mathml.md](../design/mathml.md) |
 
 **SVG in the spine.** `sample-svg-in-spine.epub`'s six spine items are six
 pages that draw: an Illustrator cover of gradient-filled paths under a
@@ -1495,6 +1543,14 @@ rather than zero.
   container, so a build that passed the WOFF through would still name the face
   on the page. Damaged containers keep the refusal row and are asserted to
   carry the decoder's own reason.
+- `mathml.rs` — formulas laid out over the committed Noto Sans Math, whose
+  `MATH` table, `glyf` boxes and advances the test decodes for itself and
+  computes every expected box from; the layout crate's `src/math/tests.rs`, the
+  same rules over a face of round figures, and its `math_operators.rs`, the
+  dictionary held to rows of MathML Core's Appendix B; `src/epub/mathml.rs`'s
+  tests, each child's computed `math-depth`, `math-style` and `math-shift`
+  against Appendix A's selectors; and `src/epub/math_face.rs`'s, what the
+  standard faces answer.
 - `epub_validated.rs`: every synthesised book is held to the strict
   validator, its pages are read at the box the caller stated, its content
   streams are decoded operator by operator so a placeholder page and a page

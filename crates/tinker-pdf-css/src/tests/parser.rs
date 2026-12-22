@@ -2743,3 +2743,65 @@ fn font_feature_settings_reads_tags_on_and_off_and_refuses_an_alternate_index() 
         );
     }
 }
+
+/// MathML Core 4's values: the two words of `display` in either order,
+/// `math-depth`'s three forms, and each value that stands alone.
+#[test]
+fn mathml_cores_values_are_read() {
+    use crate::property::{
+        FontFamily, MathDepth, MathShift, MathStyle, Property, SpecifiedFontSize, TextTransform,
+    };
+    for (source, wanted) in [
+        ("display: math", Property::Display(Display::Math)),
+        ("display: block math", Property::Display(Display::Math)),
+        ("display: Math BLOCK", Property::Display(Display::Math)),
+        (
+            "display: inline math",
+            Property::Display(Display::InlineMath),
+        ),
+        (
+            "display: math inline",
+            Property::Display(Display::InlineMath),
+        ),
+        (
+            "math-style: compact",
+            Property::MathStyle(MathStyle::Compact),
+        ),
+        ("math-shift: normal", Property::MathShift(MathShift::Normal)),
+        (
+            "math-depth: auto-add",
+            Property::MathDepth(MathDepth::AutoAdd),
+        ),
+        (
+            "math-depth: add( -2 )",
+            Property::MathDepth(MathDepth::Add(-2)),
+        ),
+        ("math-depth: 3", Property::MathDepth(MathDepth::Integer(3))),
+        (
+            "font-size: math",
+            Property::FontSize(SpecifiedFontSize::Math),
+        ),
+        (
+            "text-transform: math-auto",
+            Property::TextTransform(TextTransform::MathAuto),
+        ),
+        (
+            "font-family: math",
+            Property::FontFamily(vec![FontFamily::Math]),
+        ),
+    ] {
+        assert_eq!(known(&format!("m {{ {source} }}")), [wanted], "{source}");
+    }
+    for refused in [
+        "display: math math",
+        "display: block math inline",
+        "display: table math",
+        "math-style: cramped",
+        "math-depth: add(1.5)",
+        "math-depth: add(1, 2)",
+        "math-depth: 1px",
+        "text-transform: math-auto uppercase",
+    ] {
+        assert_eq!(known(&format!("m {{ {refused} }}")), [], "{refused}");
+    }
+}

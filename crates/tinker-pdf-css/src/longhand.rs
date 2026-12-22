@@ -7,7 +7,7 @@
 //! [`Property`] is not one -- it always holds a specified value, and six of its
 //! variants stand for four names each, carrying a [`Side`].
 //!
-//! Hence a hundred and seventeen unit variants, one per name this build implements as a
+//! Hence a hundred and twenty unit variants, one per name this build implements as a
 //! longhand. The twenty shorthands and `css-break-3`'s three aliases are not
 //! here, because a shorthand is not a property:
 //! `crate::property::DEFAULTABLE_SHORTHANDS` expands each into the longhands
@@ -15,7 +15,7 @@
 //!
 //! # This file is generated, and it is checked in to be read
 //!
-//! A hundred and seventeen variants across four consumers is not hand-written code, and a
+//! A hundred and twenty variants across four consumers is not hand-written code, and a
 //! macro would put it somewhere nobody can grep. So it is generated from
 //! `property.rs` itself -- the variants, the names out of [`Property::name`],
 //! the inheritance out of [`Property::inherited`] -- and written here as
@@ -77,6 +77,12 @@ pub enum Longhand {
     ColorScheme,
     /// `font-kerning`
     FontKerning,
+    /// `math-style`
+    MathStyle,
+    /// `math-shift`
+    MathShift,
+    /// `math-depth`
+    MathDepth,
     /// `font-feature-settings`
     FontFeatureSettings,
     /// `font-variation-settings`
@@ -302,6 +308,9 @@ impl Longhand {
         Longhand::TextJustify,
         Longhand::ColorScheme,
         Longhand::FontKerning,
+        Longhand::MathStyle,
+        Longhand::MathShift,
+        Longhand::MathDepth,
         Longhand::FontFeatureSettings,
         Longhand::FontVariationSettings,
         Longhand::FontOpticalSizing,
@@ -425,6 +434,9 @@ impl Longhand {
             Longhand::TextJustify => "text-justify",
             Longhand::ColorScheme => "color-scheme",
             Longhand::FontKerning => "font-kerning",
+            Longhand::MathStyle => "math-style",
+            Longhand::MathShift => "math-shift",
+            Longhand::MathDepth => "math-depth",
             Longhand::FontFeatureSettings => "font-feature-settings",
             Longhand::FontVariationSettings => "font-variation-settings",
             Longhand::FontOpticalSizing => "font-optical-sizing",
@@ -552,6 +564,9 @@ impl Longhand {
             | Longhand::TextJustify
             | Longhand::ColorScheme
             | Longhand::FontKerning
+            | Longhand::MathStyle
+            | Longhand::MathShift
+            | Longhand::MathDepth
             | Longhand::FontFeatureSettings
             | Longhand::FontVariationSettings
             | Longhand::FontOpticalSizing
@@ -696,6 +711,9 @@ impl Property {
             Property::TextJustify(..) => Longhand::TextJustify,
             Property::ColorScheme(..) => Longhand::ColorScheme,
             Property::FontKerning(..) => Longhand::FontKerning,
+            Property::MathStyle(..) => Longhand::MathStyle,
+            Property::MathShift(..) => Longhand::MathShift,
+            Property::MathDepth(..) => Longhand::MathDepth,
             Property::FontFeatureSettings(..) => Longhand::FontFeatureSettings,
             Property::FontVariationSettings(..) => Longhand::FontVariationSettings,
             Property::FontOpticalSizing(..) => Longhand::FontOpticalSizing,

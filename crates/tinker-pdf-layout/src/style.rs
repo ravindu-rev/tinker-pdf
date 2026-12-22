@@ -416,6 +416,13 @@ pub fn consume(style: &ComputedStyle) -> Consumed {
         column_rule_color,
         column_span,
         column_fill,
+        // MathML Core 4.3 to 4.5. The first two are read of a formula's
+        // elements, by [`crate::math`]; the depth and the scale have been
+        // spent by the cascade, on `font-size: math`.
+        math_style: _,
+        math_shift: _,
+        math_depth: _,
+        math_scale: _,
         // <<< the layout proof's binding goes here >>>
     } = style;
 
@@ -601,7 +608,7 @@ impl Consumed {
     pub fn is_block_level(&self) -> bool {
         matches!(
             self.display,
-            Display::Block | Display::ListItem | Display::Table | Display::Flex
+            Display::Block | Display::ListItem | Display::Table | Display::Flex | Display::Math
         )
     }
 

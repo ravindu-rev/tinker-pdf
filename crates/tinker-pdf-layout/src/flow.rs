@@ -61,6 +61,7 @@
 //! is what a book uses to pull a drop cap up.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::sync::Arc;
 
 use tinker_pdf_css::cascade::ComputedStyle;
@@ -77,6 +78,7 @@ use crate::floats::{Ceilings, FloatContext, Placed};
 use crate::grapheme;
 use crate::hyphenate::{self, Dictionary};
 use crate::limits::MAX_EMBEDDING_DEPTH;
+use crate::math::{self, Formula, MathElement, MathNode};
 use crate::metrics::{
     FirstStrong, FontRequest, Metrics, Neighbour, Shaper, ShapingContext, CONTEXT_BYTES,
 };
@@ -86,8 +88,8 @@ use crate::text::{self, Collapser};
 use crate::uax14;
 use crate::unicode;
 use crate::{
-    BoxNode, Budget, Content, Embedding, EmbeddingKind, Intrinsic, Justified, Limits, Options,
-    Refusal, TextRun, Warning,
+    BoxFragment, BoxNode, Budget, Content, Embedding, EmbeddingKind, Intrinsic, Justified, Limits,
+    Options, Refusal, TextRun, Warning,
 };
 
 /// Slack for the comparisons a float's geometry and a line's fit need, in
@@ -242,8 +244,11 @@ pub(crate) struct LineBox {
     /// The runs on it, `x` already absolute and `y` relative to the baseline.
     pub runs: Vec<TextRun>,
     /// The atomic inline boxes on it, §9.2.2, `x` already absolute and `dy`
-    /// relative to the baseline.
+    /// relative to the baseline — or, on a formula's line, the boxes inside
+    /// the formula that are not laid out as mathematics.
     pub boxes: Vec<InlineBox>,
+    /// What a formula adds to the line it is set on, which holds nothing else.
+    pub math: Option<Box<MathLine>>,
     /// Which line of its block container this is, counting from zero.
     pub index_in_block: usize,
     /// How many lines that block container has in total. Patched once the
@@ -256,6 +261,27 @@ pub(crate) struct LineBox {
     /// Rule D: this line's block container, or one of its ancestors, has
     /// `page-break-inside: avoid`.
     pub avoid_inside: bool,
+}
+
+/// What a formula adds to its line ([`LineBox::math`]).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct MathLine {
+    /// The right edge of its margin box, which what it draws may stop short
+    /// of: the width a shrink-to-fit box round it takes.
+    pub right: f64,
+    /// Its elements' backgrounds and borders, `x` absolute and `y` from the
+    /// baseline.
+    pub decorations: Vec<BoxFragment>,
+}
+
+impl MathLine {
+    fn shift(&mut self, dx: f64, dy: f64) {
+        self.right += dx;
+        for decoration in &mut self.decorations {
+            decoration.x += dx;
+            decoration.y += dy;
+        }
+    }
 }
 
 /// A set of boxes that sit **beside** one another and cannot be separated.
@@ -567,6 +593,17 @@ struct Builder<'a, M: Metrics> {
     /// painter's UAX #9. Bounded by UAX #9's own depth, past which X1 ignores
     /// an embedding anyway ([`MAX_EMBEDDING_DEPTH`]).
     embeddings: EmbeddingStack,
+    /// Whether this is a trial whose lines are measured and thrown away
+    /// ([`Builder::measure_content`]).
+    trial: bool,
+    /// The formulas laid out and not yet set, by the address of the node each
+    /// was laid out from, which each keeps so that no other can take it.
+    ///
+    /// A formula is the same whatever room it is given, and the box round one
+    /// is laid out several times to find how wide it is — three times for a
+    /// table's cell, and again for each table that one stands in. An entry is
+    /// taken by the layout that is kept.
+    formulas: HashMap<usize, LaidFormula>,
     /// The float contexts of the formatting contexts a scroll container
     /// interrupted, innermost last: CSS 2.2 §9.4.1 makes one a block
     /// formatting context of its own, so its children are placed against a
@@ -604,6 +641,16 @@ struct Builder<'a, M: Metrics> {
     /// takes off the bottom edge it emits next, so the border box still ends
     /// at the padding box's used bottom.
     overhang: f64,
+}
+
+/// A formula laid out and waiting to be set ([`Builder::formulas`]).
+struct LaidFormula {
+    /// The node it was laid out from, whose address is its key.
+    node: Arc<MathNode>,
+    formula: Rc<Formula>,
+    /// What laying it out had to report, which setting it does: the trial it
+    /// is first laid out in reports nothing.
+    warnings: HashMap<Warning, usize>,
 }
 
 /// What [`Builder::horizontal`] decided about one block box.
@@ -740,6 +787,7 @@ impl FlexPass {
         style.display = match style.display {
             Display::Inline | Display::InlineBlock => Display::Block,
             Display::InlineFlex => Display::Flex,
+            Display::InlineMath => Display::Math,
             other => other,
         };
         match self {
@@ -1016,6 +1064,8 @@ pub(crate) fn build<M: Metrics>(
         paragraphs: 0,
         inside_marker: None,
         embeddings: EmbeddingStack::default(),
+        trial: false,
+        formulas: HashMap::new(),
         outer_floats: Vec::new(),
         clipping: 0,
         deferred: None,
@@ -1279,6 +1329,8 @@ impl<M: Metrics> Builder<'_, M> {
                 (border.left + padding.left, top_edge),
                 size,
             );
+        } else if let Content::Math(formula) = &node.content {
+            self.math(formula, &style, content_x, content_width, containing, depth)?;
         } else if style.is_table() {
             // CSS 2.2 §17. Everything above this line -- the margins, the
             // border, the padding, `width`, `box-sizing`, the page-break
@@ -1989,7 +2041,9 @@ impl<M: Metrics> Builder<'_, M> {
         let content = match run {
             Some(run) => Written::Children(run),
             None => match &node.content {
-                Content::Replaced(_) => Written::Replaced,
+                // Neither has children the flow sets: [`Builder::block`] has
+                // each laid out by itself.
+                Content::Replaced(_) | Content::Math(_) => Written::Replaced,
                 Content::Text(source) => Written::Text(source),
                 Content::Children(written) => Written::Children(written),
             },
@@ -2225,7 +2279,7 @@ impl<M: Metrics> Builder<'_, M> {
                 && !matches!(inner.position, Position::Absolute | Position::Fixed);
             let block_level = matches!(
                 inner.display,
-                Display::Block | Display::ListItem | Display::Table | Display::Flex
+                Display::Block | Display::ListItem | Display::Table | Display::Flex | Display::Math
             );
             if (in_flow && block_level) || self.holds_block(child, depth + 1, charged)? {
                 return Ok(true);
@@ -2331,7 +2385,7 @@ impl<M: Metrics> Builder<'_, M> {
         // second — one box on the line, placed rather than set, with nothing
         // inside it a line breaker may split.
         if matches!(style.display, Display::InlineBlock | Display::InlineFlex)
-            || matches!(node.content, Content::Replaced(_))
+            || matches!(node.content, Content::Replaced(_) | Content::Math(_))
         {
             // Here rather than beside the block builder for the reason the
             // warning that used to stand here gave: an `inline-block` is not
@@ -2348,8 +2402,8 @@ impl<M: Metrics> Builder<'_, M> {
         match &node.content {
             // Unreachable: the line above takes every replaced element, whether
             // its `display` is `inline`, `inline-block` or anything else the
-            // block dispatch did not claim first.
-            Content::Replaced(_) => {}
+            // block dispatch did not claim first, and every formula.
+            Content::Replaced(_) | Content::Math(_) => {}
             Content::Text(source) => {
                 let text =
                     collapser.push_transformed(source, style.white_space, style.text_transform);
@@ -2689,6 +2743,28 @@ impl<M: Metrics> Builder<'_, M> {
         containing: f64,
     ) -> Result<(), Refusal> {
         let width = self.float_width(node, style, containing, depth, false, false)?;
+        let atomic = self.set_apart(node, style, width, depth)?;
+        out.push(Piece {
+            text: "\u{FFFC}".to_string(),
+            style: style.clone(),
+            anchor: node.anchor,
+            order: self.order(),
+            generated: false,
+            embeddings: self.embeddings.shared(),
+            atomic: Some(atomic),
+        });
+        Ok(())
+    }
+
+    /// A box laid out `width` wide in a formatting context of its own, to be
+    /// placed as one thing: on a line, or in a formula.
+    fn set_apart(
+        &mut self,
+        node: &BoxNode,
+        style: &Consumed,
+        width: f64,
+        depth: usize,
+    ) -> Result<Atomic, Refusal> {
         let sub = self.sublayout(node, width, depth, false)?;
         // §10.8.1: *"the baseline of the last line box in the normal flow"*,
         // and the bottom margin edge where there is none. The **last** and not
@@ -2696,7 +2772,7 @@ impl<M: Metrics> Builder<'_, M> {
         // sitting on the line and hanging from it. An `inline-flex` is the
         // other way round: `css-flexbox-1` §8.5 gives a flex container its
         // items' **first** baseline set.
-        let baseline = if style.display == Display::InlineFlex {
+        let baseline = if style.is_flex() {
             first_baseline(&sub)
         } else {
             last_baseline(&sub)
@@ -2718,21 +2794,148 @@ impl<M: Metrics> Builder<'_, M> {
             }
             items.extend(float.items);
         }
-        out.push(Piece {
-            text: "\u{FFFC}".to_string(),
-            style: style.clone(),
-            anchor: node.anchor,
-            order: self.order(),
-            generated: false,
-            embeddings: self.embeddings.shared(),
-            atomic: Some(Atomic {
-                items,
-                blocks,
-                width,
-                height: sub.height,
-                baseline,
-            }),
-        });
+        Ok(Atomic {
+            items,
+            blocks,
+            width,
+            height: sub.height,
+            baseline,
+        })
+    }
+
+    /// The formula at `node`, laid out: once, however many times the box round
+    /// it is ([`Builder::formulas`]).
+    fn formula(&mut self, node: &Arc<MathNode>, depth: usize) -> Result<Rc<Formula>, Refusal> {
+        let key = Arc::as_ptr(node) as usize;
+        if let Some(laid) = self.formulas.get(&key) {
+            let formula = Rc::clone(&laid.formula);
+            // A copy costs what it holds, which is all that a second layout
+            // of the box round it costs here.
+            self.budget
+                .spend_layout(formula.runs.len() + formula.boxes.len())?;
+            return Ok(formula);
+        }
+        let outer = std::mem::take(&mut self.warnings);
+        let laid = math::lay_out(node, self, depth);
+        let warnings = std::mem::replace(&mut self.warnings, outer);
+        let formula = Rc::new(laid?);
+        self.formulas.insert(
+            key,
+            LaidFormula {
+                node: Arc::clone(node),
+                formula: Rc::clone(&formula),
+                warnings,
+            },
+        );
+        Ok(formula)
+    }
+
+    /// The content of a box that is a formula: the one line it is set on,
+    /// whose baseline is the formula's.
+    ///
+    /// There is no strut (CSS 2.2 §10.8.1), since this is no inline formatting
+    /// context: the line is as tall as the formula. A `math` element's content
+    /// is centred in its box where that is a block (MathML Core 2.1.1) and
+    /// starts it in a line; the box of any other element of a formula, such as
+    /// the row a table's cell holds (3.5.3), is aligned as the text of its
+    /// block would be. Neither leaves the box on its left.
+    #[inline(never)]
+    fn math(
+        &mut self,
+        node: &Arc<MathNode>,
+        style: &Consumed,
+        content_x: f64,
+        content_width: f64,
+        containing: f64,
+        depth: usize,
+    ) -> Result<(), Refusal> {
+        let formula = self.formula(node, depth)?;
+        if !self.trial {
+            let kept = self.formulas.remove(&(Arc::as_ptr(node) as usize));
+            debug_assert!(kept
+                .as_ref()
+                .is_none_or(|kept| Arc::ptr_eq(&kept.node, node)));
+            for (warning, count) in kept.map(|kept| kept.warnings).unwrap_or_default() {
+                *self.warnings.entry(warning).or_insert(0) += count;
+            }
+        }
+        let Formula {
+            width,
+            ascent,
+            descent,
+            mut runs,
+            mut boxes,
+            mut decorations,
+            stamps,
+        } = Rc::try_unwrap(formula).unwrap_or_else(|shared| (*shared).clone());
+
+        let (left, right) = self.band_with_room(
+            (ascent + descent).max(0.0),
+            content_x,
+            content_x + content_width,
+            |(left, right)| width > content_width + EPSILON || right - left >= width - EPSILON,
+        )?;
+        let slack = right - left - width;
+        if slack < -EPSILON {
+            self.warn(Warning::LineOverflowed);
+        }
+        let align = match (node.element(), style.display) {
+            // A trial asks how wide the content is, not where it would be put.
+            _ if self.trial => TextAlign::Left,
+            (MathElement::Math, Display::Math) => TextAlign::Center,
+            (MathElement::Math, _) => TextAlign::Start,
+            _ => style.text_align,
+        };
+        let start = if style.direction == Direction::Rtl {
+            1.0
+        } else {
+            0.0
+        };
+        let share = match align {
+            TextAlign::Left => 0.0,
+            TextAlign::Right => 1.0,
+            TextAlign::Center => 0.5,
+            TextAlign::Start | TextAlign::Justify => start,
+            TextAlign::End => 1.0 - start,
+        };
+        let x = left + slack.max(0.0) * share;
+
+        let before = self.sequence;
+        for run in &mut runs {
+            run.x += x;
+            run.order += before;
+        }
+        for placed in &mut boxes {
+            translate(&mut placed.items, &mut placed.blocks, x, 0.0);
+            each_order(&mut placed.items, &mut |order| *order += before);
+            placed.unit.x += x;
+            placed.unit.order += before;
+        }
+        self.sequence += stamps;
+        for decoration in &mut decorations {
+            decoration.x += x;
+        }
+        let line = LineBox {
+            baseline: ascent,
+            runs,
+            boxes,
+            math: Some(Box::new(MathLine {
+                right: x
+                    + width
+                    + style.padding_px(Side::Right, containing)
+                    + style.border_width.right
+                    + style.margin_px(Side::Right, containing),
+                decorations,
+            })),
+            index_in_block: 0,
+            lines_in_block: 1,
+            orphans: style.orphans,
+            widows: style.widows,
+            avoid_inside: !self.open_avoid.is_empty(),
+        };
+        self.commit_margin();
+        self.ceiling_line = self.ceiling_line.max(self.y);
+        self.emit(ascent + descent, ItemKind::Line(Box::new(line)), true);
         Ok(())
     }
 
@@ -2771,6 +2974,10 @@ impl<M: Metrics> Builder<'_, M> {
         // edge any **text** reached and a picture has none.
         if let Some((width, _)) = replaced_box(node, style, containing) {
             return Ok(width + extra + margins);
+        }
+        // A formula has one width, whatever it is offered: nothing in it wraps.
+        if let (Content::Math(formula), Size::Auto) = (&node.content, style.width) {
+            return Ok(self.formula(formula, depth)?.width + extra + margins);
         }
         if let Size::Length(length) = style.width {
             let specified = match length {
@@ -2817,7 +3024,9 @@ impl<M: Metrics> Builder<'_, M> {
         // reporting that to the caller would be reporting an answer this
         // function threw away.
         let warnings = std::mem::take(&mut self.warnings);
+        let outer = std::mem::replace(&mut self.trial, true);
         let trial = self.sublayout(node, measure, depth, avoid);
+        self.trial = outer;
         self.warnings = warnings;
         let trial = trial?;
         let (items, floats) = (trial.items, trial.floats);
@@ -2837,6 +3046,9 @@ impl<M: Metrics> Builder<'_, M> {
                         // an `inline-block` as the width of the words beside it.
                         for placed in &line.boxes {
                             extend(&placed.items, width);
+                        }
+                        if let Some(formula) = &line.math {
+                            *width = width.max(formula.right);
                         }
                     }
                     ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
@@ -4706,6 +4918,7 @@ impl<M: Metrics> Builder<'_, M> {
                         // The item's, for the painter; see `arm_marker`.
                         anchor: node.anchor,
                         order,
+                        math: None,
                     },
                 );
                 return;
@@ -4991,7 +5204,6 @@ impl<M: Metrics> Builder<'_, M> {
         let left = content_x;
         let right = content_x + content_width;
         let height = container.line_height.max(0.0);
-        let top = self.cursor();
         // What has to fit for the line to be worth setting here: the first
         // unbreakable run of it. A word longer than the whole measure would
         // never fit anywhere, so it is not a reason to go looking below a
@@ -4999,8 +5211,31 @@ impl<M: Metrics> Builder<'_, M> {
         let first = opportunities.first().map_or(content.len(), |o| o.at);
         let word = self.measure(content, spans, pieces, start, first, start)
             - self.trailing(content, spans, pieces, start, first);
+        let (band_left, band_right) = self.band_with_room(height, left, right, |band| {
+            word > full + EPSILON || band.1 - band.0 - indent >= word - EPSILON
+        })?;
+        Ok((
+            band_left + shift,
+            (band_right - band_left - indent).max(0.0),
+        ))
+    }
+
+    /// The measure between `left` and `right` that the floats leave a line
+    /// `height` tall: at the cursor, or below as many floats as it takes for
+    /// what is left to have `room`, the flow moved down to there.
+    fn band_with_room(
+        &mut self,
+        height: f64,
+        left: f64,
+        right: f64,
+        room: impl Fn((f64, f64)) -> bool,
+    ) -> Result<(f64, f64), Refusal> {
+        if self.floats.is_empty() {
+            return Ok((left, right));
+        }
+        let top = self.cursor();
         let mut chosen = top;
-        let (band_left, band_right) = loop {
+        let found = loop {
             // Two scans for the band and one for the step below it, each over
             // every float in this context.
             //
@@ -5011,7 +5246,7 @@ impl<M: Metrics> Builder<'_, M> {
             // this one fires first. The injection campaign is what said so.
             self.budget.spend_layout(3 * self.floats.len())?;
             let band = self.floats.band(chosen, chosen + height, left, right);
-            if word > full + EPSILON || band.1 - band.0 - indent >= word - EPSILON {
+            if room(band) {
                 break band;
             }
             match self.floats.next_bottom(chosen) {
@@ -5026,10 +5261,7 @@ impl<M: Metrics> Builder<'_, M> {
             self.commit_margin();
             self.emit(chosen - top, ItemKind::Edge, true);
         }
-        Ok((
-            band_left + shift,
-            (band_right - band_left - indent).max(0.0),
-        ))
+        Ok(found)
     }
 
     /// `hyphens: auto`'s points over one context's text (`css-text-3` §5.3,
@@ -5601,36 +5833,17 @@ impl<M: Metrics> Builder<'_, M> {
             // below, in the same order the runs are.
             if let Some(atomic) = atomic {
                 let unit = TextRun {
-                    x: 0.0,
                     y: shift,
-                    width: atomic.width,
-                    text: String::new(),
-                    font_size: style.font_size,
-                    families: style.families.clone(),
-                    weight: style.font_weight,
-                    style: style.font_style,
-                    variant: style.font_variant,
-                    kerning: style.font_kerning,
-                    features: style.font_features.clone(),
-                    variations: style.font_variations.clone(),
-                    optical_sizing: style.font_optical_sizing,
-                    language: style.language.clone(),
                     paragraph_rtl: paragraph,
                     paragraph: paragraph_number,
                     embeddings: pieces[*index].embeddings.clone(),
-                    bidi_level: None,
-                    bidi_gap: None,
-                    bidi_line_rtl: false,
-                    hyphenated: false,
-                    color: style.color,
-                    decoration: style.text_decoration,
                     painted: false,
                     letter_spacing: 0.0,
                     word_spacing: 0.0,
-                    justified: None,
                     generated: true,
                     anchor: pieces[*index].anchor,
                     order: pieces[*index].order,
+                    ..run_of(style, String::new(), atomic.width)
                 };
                 boxes.push((
                     runs.len(),
@@ -5669,36 +5882,15 @@ impl<M: Metrics> Builder<'_, M> {
                 + style.letter_spacing * self.spaced_chars(&text) as f64
                 + style.word_spacing * text.chars().filter(|c| *c == ' ').count() as f64;
             runs.push(TextRun {
-                x: 0.0,
                 y: shift,
-                width: advance,
-                text,
-                font_size: style.font_size,
-                families: style.families.clone(),
-                weight: style.font_weight,
-                style: style.font_style,
-                variant: style.font_variant,
-                kerning: style.font_kerning,
-                features: style.font_features.clone(),
-                variations: style.font_variations.clone(),
-                optical_sizing: style.font_optical_sizing,
-                language: style.language.clone(),
                 paragraph_rtl: paragraph,
                 paragraph: paragraph_number,
                 embeddings: pieces[*index].embeddings.clone(),
-                bidi_level: None,
-                bidi_gap: None,
-                bidi_line_rtl: false,
                 hyphenated: ends_hyphenated,
-                color: style.color,
-                decoration: style.text_decoration,
-                painted: style.visible,
-                letter_spacing: style.letter_spacing,
-                word_spacing: style.word_spacing,
-                justified: None,
                 generated: pieces[*index].generated,
                 anchor: pieces[*index].anchor,
                 order: pieces[*index].order,
+                ..run_of(style, text, advance)
             });
             spaced.push(style.text_justify != TextJustify::None);
             if offers_its_glyphs(style.text_justify) && style.visible {
@@ -5826,6 +6018,7 @@ impl<M: Metrics> Builder<'_, M> {
             baseline: above,
             runs,
             boxes,
+            math: None,
             index_in_block,
             lines_in_block: 0,
             orphans: container.orphans,
@@ -5847,6 +6040,79 @@ impl<M: Metrics> Builder<'_, M> {
         // rise above a line box that already holds earlier content.
         self.ceiling_line = self.ceiling_line.max(self.y);
         self.emit(height, ItemKind::Line(Box::new(line)), true);
+    }
+}
+
+impl<M: Metrics> math::Host for Builder<'_, M> {
+    fn metrics(&self) -> &dyn Metrics {
+        self.metrics
+    }
+
+    fn advance(&self, text: &str, style: &Consumed) -> f64 {
+        let spaces = text.chars().filter(|c| *c == ' ').count() as f64;
+        let own = match self.metrics.math() {
+            Some(math) => math.width(text, &style.font()),
+            None => self.advance_in(text, &style.font(), &ShapingContext::default()),
+        };
+        own + style.letter_spacing * self.spaced_chars(text) as f64 + style.word_spacing * spaces
+    }
+
+    fn spend(&mut self) -> Result<(), Refusal> {
+        self.spend_box()
+    }
+
+    fn boxed(&mut self, node: &BoxNode, depth: usize) -> Result<math::Boxed, Refusal> {
+        let mut style = consume(&node.style);
+        // A percentage is of a containing block that takes its width from what
+        // is in it, so it is no width (CSS 2.2 §10.2).
+        let relative = matches!(style.width, Size::Length(LengthPercentage::Percent(_)));
+        if relative {
+            style.width = Size::Auto;
+        }
+        let width = self.float_width(node, &style, MAX_MEASURE, depth, false, false)?;
+        if relative {
+            let margins = style.margin_px(Side::Left, MAX_MEASURE)
+                + style.margin_px(Side::Right, MAX_MEASURE);
+            self.flex_pass = Some(FlexPass::Used {
+                width: Some(width - margins),
+                height: None,
+            });
+        }
+        // What is inside a formula that is kept is kept with it.
+        let trial = std::mem::replace(&mut self.trial, false);
+        let atomic = self.set_apart(node, &style, width, depth);
+        self.trial = trial;
+        let Atomic {
+            items,
+            blocks,
+            width,
+            height,
+            baseline,
+        } = atomic?;
+        Ok(math::Boxed {
+            width,
+            ascent: baseline,
+            descent: height - baseline,
+            inline: InlineBox {
+                items,
+                blocks,
+                dy: -baseline,
+                height,
+                unit: TextRun {
+                    painted: false,
+                    generated: true,
+                    ..run_of(&style, String::new(), width)
+                },
+            },
+        })
+    }
+
+    fn warn(&mut self, warning: Warning) {
+        Builder::warn(self, warning);
+    }
+
+    fn max_depth(&self) -> usize {
+        self.limits.max_depth
     }
 }
 
@@ -6157,6 +6423,9 @@ fn hide(items: &mut [Item], blocks: &mut [BlockRecord], at: Option<f64>) {
                 for placed in &mut line.boxes {
                     hide(&mut placed.items, &mut placed.blocks, None);
                 }
+                if let Some(formula) = &mut line.math {
+                    formula.decorations.clear();
+                }
             }
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                 let Abreast { items, blocks } = &mut **band;
@@ -6278,6 +6547,9 @@ impl Reach {
                         for record in &placed.blocks {
                             self.span(record.x, record.x + record.width);
                         }
+                    }
+                    for decoration in line.math.iter().flat_map(|formula| &formula.decorations) {
+                        self.span(decoration.x, decoration.x + decoration.width);
                     }
                 }
                 ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
@@ -6558,8 +6830,9 @@ fn flex_boxes(container: &BoxNode) -> Vec<ItemBox<'_>> {
     match &container.content {
         // Unreachable: `css-display-3` §2.2 makes a replaced element's inner
         // display type ignored, so [`Builder::block`] never dispatches one to
-        // the flex driver. A picture has no flex items either way.
-        Content::Replaced(_) => {}
+        // the flex driver. A picture has no flex items either way, and a
+        // formula's `display` is never `flex`.
+        Content::Replaced(_) | Content::Math(_) => {}
         Content::Text(text) => {
             if !text.trim().is_empty() {
                 out.push(ItemBox::Anonymous(Box::new(anonymous_flex_item(
@@ -6930,6 +7203,9 @@ fn shift(items: &mut [Item], dx: f64, dy: f64) {
                     placed.unit.x += dx;
                     placed.unit.y += dy;
                 }
+                if let Some(formula) = &mut line.math {
+                    formula.shift(dx, dy);
+                }
             }
             ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
                 shift(&mut band.items, dx, dy);
@@ -6943,7 +7219,7 @@ fn shift(items: &mut [Item], dx: f64, dy: f64) {
     }
 }
 
-fn translate(items: &mut [Item], blocks: &mut [BlockRecord], dx: f64, dy: f64) {
+pub(crate) fn translate(items: &mut [Item], blocks: &mut [BlockRecord], dx: f64, dy: f64) {
     for item in items {
         item.y += dy;
         match &mut item.kind {
@@ -6954,6 +7230,9 @@ fn translate(items: &mut [Item], blocks: &mut [BlockRecord], dx: f64, dy: f64) {
                 for placed in &mut line.boxes {
                     translate(&mut placed.items, &mut placed.blocks, dx, 0.0);
                     placed.unit.x += dx;
+                }
+                if let Some(formula) = &mut line.math {
+                    formula.shift(dx, 0.0);
                 }
             }
             // A band's items are already relative to the band, so only the
@@ -6967,6 +7246,80 @@ fn translate(items: &mut [Item], blocks: &mut [BlockRecord], dx: f64, dy: f64) {
     }
     for block in blocks {
         block.x += dx;
+    }
+}
+
+/// Every reading-order stamp in some items ([`TextRun::order`]).
+fn each_order(items: &mut [Item], visit: &mut dyn FnMut(&mut usize)) {
+    for item in items {
+        match &mut item.kind {
+            ItemKind::Line(line) => {
+                for run in &mut line.runs {
+                    visit(&mut run.order);
+                }
+                for placed in &mut line.boxes {
+                    visit(&mut placed.unit.order);
+                    each_order(&mut placed.items, visit);
+                }
+            }
+            ItemKind::Rows(band) | ItemKind::FlexLine(band) | ItemKind::Columns(band) => {
+                each_order(&mut band.items, visit);
+            }
+            ItemKind::Margin(_) | ItemKind::Edge => {}
+        }
+    }
+}
+
+/// Moves the stamps of some items that were laid out together to the ones
+/// that follow `after`, and returns how many that is.
+pub(crate) fn restamp(items: &mut [Item], after: usize) -> usize {
+    let (mut first, mut last) = (usize::MAX, 0);
+    each_order(items, &mut |order| {
+        first = first.min(*order);
+        last = last.max(*order);
+    });
+    if first > last {
+        return 0;
+    }
+    each_order(items, &mut |order| *order = *order - first + after + 1);
+    last - first + 1
+}
+
+/// A run of `text`, `width` wide, in an element's style: at nought, on its
+/// baseline, in no paragraph, and no element's.
+pub(crate) fn run_of(style: &Consumed, text: String, width: f64) -> TextRun {
+    TextRun {
+        x: 0.0,
+        y: 0.0,
+        width,
+        text,
+        font_size: style.font_size,
+        families: style.families.clone(),
+        weight: style.font_weight,
+        style: style.font_style,
+        variant: style.font_variant,
+        kerning: style.font_kerning,
+        features: style.font_features.clone(),
+        variations: style.font_variations.clone(),
+        optical_sizing: style.font_optical_sizing,
+        language: style.language.clone(),
+        paragraph_rtl: None,
+        paragraph: 0,
+        embeddings: Arc::default(),
+        bidi_level: None,
+        bidi_gap: None,
+        bidi_line_rtl: false,
+        hyphenated: false,
+        color: style.color,
+        decoration: style.text_decoration,
+        painted: style.visible,
+        letter_spacing: style.letter_spacing,
+        word_spacing: style.word_spacing,
+        justified: None,
+        generated: false,
+        anchor: None,
+        order: 0,
+        math: None,
     }
 }
 

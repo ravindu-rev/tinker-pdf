@@ -1645,6 +1645,7 @@ fn an_unencodable_character_gets_one_stable_code() {
         generated: false,
         anchor: None,
         order: 1,
+        math: None,
     };
 
     let faces = super::typeface::FaceSet::new();
@@ -1773,6 +1774,7 @@ fn characters_past_the_overflow_font_are_counted() {
         generated: false,
         anchor: None,
         order: 1,
+        math: None,
     });
     assert_eq!(fonts.unrepresented(), 300 - OVERFLOW_CODES);
 }
@@ -1883,6 +1885,7 @@ fn a_run_cut_in_a_piece_per_character_finds_each_glyphs_piece_by_search() {
         generated: false,
         anchor: None,
         order: 1,
+        math: None,
     };
     let font = super::paint::request(&run);
     let (a, b) = (metrics.advance('a', &font), metrics.advance('b', &font));
@@ -2462,6 +2465,7 @@ fn the_public_draw_page_still_tags_a_page_from_its_element_tree() {
         generated: false,
         anchor: paragraph,
         order: 1,
+        math: None,
     };
     let faces = super::typeface::FaceSet::new();
     let mut fonts = Fonts::new(&faces);
@@ -2562,6 +2566,7 @@ fn a_run_is_drawn_from_its_plan_by_its_place_in_the_page() {
         generated: false,
         anchor: None,
         order,
+        math: None,
     };
     // A styled `?!` and a Hebrew word at a right-to-left level: a line the
     // read-back reads, since the `?!` may be drawn with its neutrals turned.

@@ -3,6 +3,8 @@
 
 #![allow(dead_code)]
 
+pub mod face;
+
 use tinker_pdf::{Document, StructElement, StructKid, MATHML_NAMESPACE};
 
 /// Every `/Formula` of the document, in reading order.
@@ -49,13 +51,18 @@ fn write(document: &Document, kid: &StructKid, out: &mut String) {
                     out.push_str(&format!(" {attribute}=\"{}\"", escaped(value)));
                 }
             }
-            if element.kids.is_empty() {
+            if element.kids.is_empty() && element.actual_text.is_none() {
                 out.push_str("/>");
                 return;
             }
             out.push('>');
-            for kid in &element.kids {
-                write(document, kid, out);
+            // What it states it is, over what draws it (14.9.4).
+            match &element.actual_text {
+                Some(text) => out.push_str(&escaped(text)),
+                None => element
+                    .kids
+                    .iter()
+                    .for_each(|kid| write(document, kid, out)),
             }
             out.push_str(&format!("</{name}>"));
         }

@@ -618,7 +618,13 @@ point, two characters — or as the list's specification spells it, `uni0410`; a
 suffix from the first period on names a variant, `a.sc`, which reads as its
 base; underscores join a ligature's components, `f_f_i`; and a name that
 numbers a glyph, `g12`, reads as nothing (`crates/tinker-pdf-cos`'s
-`a_differences_name_reads_as_the_glyph_list_gives_it`). Any other code reads as
+`a_differences_name_reads_as_the_glyph_list_gives_it`). The glyphs of the
+Symbol font the list gives a private value, in whatever font they are named,
+read as the characters Unicode has had for them since the list was written:
+`parenlefttp`, the upper hook of a tall parenthesis, as U+239B, and
+`registersans` as the mark `registered` is; `radicalex`, a radical's bar, is no
+character and reads as nothing
+(`a_name_of_the_symbol_set_reads_as_its_character`). Any other code reads as
 the character Annex D.2 gives it in the base encoding, MacRomanEncoding's
 `currency` at 0xDB and `space` at 0xCA among them; and a code MacRomanEncoding
 does not encode, one of the fifteen ISO 32000-2 Table 113 adds to it, reads as

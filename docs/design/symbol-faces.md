@@ -33,8 +33,10 @@ what follows from each of H-94's two answers.
 
 ## Non-goals
 
-- **Text extraction of these fonts.** The Unicode values could serve it; what
-  a Symbol or ZapfDingbats code extracts as stays what it is.
+- **Text extraction of these fonts' built-in codes.** The Unicode values could
+  serve it; what a Symbol or ZapfDingbats code no `/Differences` names extracts
+  as stays what it is. A name `/Differences` gives is read from both sets, as
+  9.10.2 has it ([content and text](../features/content-and-text.md)).
 - **An embedded Symbol or ZapfDingbats program.** It draws by its own
   encoding, as every embedded program does (9.6.6).
 - **Any other symbolic font.** Wingdings, a symbolic TrueType that embeds

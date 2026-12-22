@@ -24,6 +24,7 @@ pub struct Node {
     pub parent: Option<usize>,
     pub previous: Option<usize>,
     pub next: Option<usize>,
+    pub user_agent: Vec<&'static str>,
 }
 
 impl Element for Node {
@@ -64,6 +65,9 @@ impl Element for Node {
     /// language's presentational hints.
     fn presentational_hints(&self) -> Option<String> {
         self.attribute("hint").map(str::to_owned)
+    }
+    fn user_agent(&self) -> &[&'static str] {
+        &self.user_agent
     }
 }
 

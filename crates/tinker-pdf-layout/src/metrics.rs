@@ -373,6 +373,15 @@ pub trait Metrics {
     fn shaper(&self) -> Option<&dyn Shaper> {
         None
     }
+
+    /// The [`MathMetrics`] this provider is, if it is one: what a formula
+    /// asks of its face beyond an advance and a line's height.
+    ///
+    /// `None` — the default — is a provider with no mathematics face, whose
+    /// formulas are laid out by the measures it does have.
+    fn math(&self) -> Option<&dyn MathMetrics> {
+        None
+    }
 }
 
 /// Every character the same width — a monospaced face, in effect.
@@ -422,4 +431,191 @@ impl Metrics for FixedPitch {
             descent: self.descent * font.size,
         }
     }
+}
+
+// ---- mathematics ------------------------------------------------------------
+
+/// The direction an operator stretches in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StretchAxis {
+    /// The line's own: an arrow over a word, a brace over a sum.
+    Inline,
+    /// Across it: a fence round a fraction, a radical.
+    Block,
+}
+
+/// The measures MathML Core places a formula's parts by (5.1), in CSS pixels
+/// at the size a request asks for; the two last are fractions.
+///
+/// Each is a constant of the face's OpenType `MATH` table under its own name,
+/// or, for a face that has none, what 5.1 derives in its place
+/// ([`MathConstants::fallback`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[allow(
+    missing_docs,
+    reason = "each is the MATH table's own name for the constant"
+)]
+pub struct MathConstants {
+    pub display_operator_min_height: f64,
+    pub axis_height: f64,
+    pub accent_base_height: f64,
+    pub subscript_shift_down: f64,
+    pub subscript_top_max: f64,
+    pub subscript_baseline_drop_min: f64,
+    pub superscript_shift_up: f64,
+    pub superscript_shift_up_cramped: f64,
+    pub superscript_bottom_min: f64,
+    pub superscript_baseline_drop_max: f64,
+    pub sub_superscript_gap_min: f64,
+    pub superscript_bottom_max_with_subscript: f64,
+    pub space_after_script: f64,
+    pub upper_limit_gap_min: f64,
+    pub upper_limit_baseline_rise_min: f64,
+    pub lower_limit_gap_min: f64,
+    pub lower_limit_baseline_drop_min: f64,
+    pub stack_top_shift_up: f64,
+    pub stack_top_display_style_shift_up: f64,
+    pub stack_bottom_shift_down: f64,
+    pub stack_bottom_display_style_shift_down: f64,
+    pub stack_gap_min: f64,
+    pub stack_display_style_gap_min: f64,
+    pub stretch_stack_top_shift_up: f64,
+    pub stretch_stack_bottom_shift_down: f64,
+    pub stretch_stack_gap_above_min: f64,
+    pub stretch_stack_gap_below_min: f64,
+    pub fraction_numerator_shift_up: f64,
+    pub fraction_numerator_display_style_shift_up: f64,
+    pub fraction_denominator_shift_down: f64,
+    pub fraction_denominator_display_style_shift_down: f64,
+    pub fraction_numerator_gap_min: f64,
+    pub fraction_num_display_style_gap_min: f64,
+    pub fraction_rule_thickness: f64,
+    pub fraction_denominator_gap_min: f64,
+    pub fraction_denom_display_style_gap_min: f64,
+    pub overbar_vertical_gap: f64,
+    pub overbar_extra_ascender: f64,
+    pub underbar_vertical_gap: f64,
+    pub underbar_extra_descender: f64,
+    pub radical_vertical_gap: f64,
+    pub radical_display_style_vertical_gap: f64,
+    pub radical_rule_thickness: f64,
+    pub radical_extra_ascender: f64,
+    pub radical_kern_before_degree: f64,
+    pub radical_kern_after_degree: f64,
+    pub radical_degree_bottom_raise_percent: f64,
+}
+
+/// What a face without a `MATH` table still says of itself, from which 5.1
+/// derives the constants, in CSS pixels at the size asked for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FaceMeasures {
+    /// The font size itself.
+    pub em: f64,
+    /// `OS/2`'s `sxHeight`.
+    pub x_height: f64,
+    /// `post`'s `underlineThickness`, 5.1's default rule thickness.
+    pub rule: f64,
+    /// `OS/2`'s `ySubscriptYOffset`.
+    pub subscript_offset: f64,
+    /// `OS/2`'s `ySuperscriptYOffset`.
+    pub superscript_offset: f64,
+}
+
+impl MathConstants {
+    /// 5.1's fallback for every constant, in its order: nought where it names
+    /// the default fallback constant, and otherwise its own formula.
+    #[must_use]
+    pub fn fallback(face: &FaceMeasures) -> MathConstants {
+        let FaceMeasures {
+            em,
+            x_height,
+            rule,
+            subscript_offset,
+            superscript_offset,
+        } = *face;
+        MathConstants {
+            display_operator_min_height: 0.0,
+            axis_height: x_height / 2.0,
+            accent_base_height: x_height,
+            subscript_shift_down: subscript_offset,
+            subscript_top_max: x_height * 4.0 / 5.0,
+            subscript_baseline_drop_min: 0.0,
+            superscript_shift_up: superscript_offset,
+            superscript_shift_up_cramped: 0.0,
+            superscript_bottom_min: x_height / 4.0,
+            superscript_baseline_drop_max: 0.0,
+            sub_superscript_gap_min: rule * 4.0,
+            superscript_bottom_max_with_subscript: x_height * 4.0 / 5.0,
+            space_after_script: em / 24.0,
+            upper_limit_gap_min: 0.0,
+            upper_limit_baseline_rise_min: 0.0,
+            lower_limit_gap_min: 0.0,
+            lower_limit_baseline_drop_min: 0.0,
+            stack_top_shift_up: 0.0,
+            stack_top_display_style_shift_up: 0.0,
+            stack_bottom_shift_down: 0.0,
+            stack_bottom_display_style_shift_down: 0.0,
+            stack_gap_min: rule * 3.0,
+            stack_display_style_gap_min: rule * 7.0,
+            stretch_stack_top_shift_up: 0.0,
+            stretch_stack_bottom_shift_down: 0.0,
+            stretch_stack_gap_above_min: 0.0,
+            stretch_stack_gap_below_min: 0.0,
+            fraction_numerator_shift_up: 0.0,
+            fraction_numerator_display_style_shift_up: 0.0,
+            fraction_denominator_shift_down: 0.0,
+            fraction_denominator_display_style_shift_down: 0.0,
+            fraction_numerator_gap_min: rule,
+            fraction_num_display_style_gap_min: rule * 3.0,
+            fraction_rule_thickness: rule,
+            fraction_denominator_gap_min: rule,
+            fraction_denom_display_style_gap_min: rule * 3.0,
+            overbar_vertical_gap: rule * 3.0,
+            overbar_extra_ascender: rule,
+            underbar_vertical_gap: rule * 3.0,
+            underbar_extra_descender: rule,
+            radical_vertical_gap: rule * 5.0 / 4.0,
+            radical_display_style_vertical_gap: rule + x_height / 4.0,
+            radical_rule_thickness: rule,
+            radical_extra_ascender: rule,
+            radical_kern_before_degree: em * 5.0 / 18.0,
+            radical_kern_after_degree: -(em * 10.0 / 18.0),
+            radical_degree_bottom_raise_percent: 0.6,
+        }
+    }
+}
+
+/// A token's glyphs as mathematics measures them, in CSS pixels.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MathInk {
+    /// How far the ink reaches above the baseline; negative for ink wholly
+    /// below it.
+    pub ascent: f64,
+    /// How far it reaches below; negative for ink wholly above.
+    pub descent: f64,
+    /// The italics correction, where the text is one glyph that has one.
+    pub italic: f64,
+    /// The top accent attachment, likewise.
+    pub accent: Option<f64>,
+}
+
+/// What a formula asks of a face that the text around it does not: MathML
+/// Core's chapter 5, answered in numbers so that nothing here reads a font
+/// (`docs/design/mathml.md`).
+///
+/// A provider hands one out from [`Metrics::math`]. One that does not lays
+/// formulas out all the same, by its advances and its ascent and descent and
+/// 5.1's fallbacks: every position is this crate's, whoever answers.
+pub trait MathMetrics {
+    /// The constants of the first available face of `font`.
+    fn constants(&self, font: &FontRequest<'_>) -> MathConstants;
+
+    /// The advance of `text` set by itself as `font` asks, in the faces a
+    /// formula's characters are drawn in: a provider with no mathematics face
+    /// may draw them in others than it draws text in.
+    fn width(&self, text: &str, font: &FontRequest<'_>) -> f64;
+
+    /// The ink of `text` set as `font` asks, and, where it is one glyph, its
+    /// italics correction and its top accent attachment.
+    fn ink(&self, text: &str, font: &FontRequest<'_>) -> MathInk;
 }

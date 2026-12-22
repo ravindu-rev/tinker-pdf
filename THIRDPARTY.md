@@ -47,6 +47,7 @@ fails the same allowlist a crate licence would.
 | `crates/tinker-pdf-layout/data/hyphenation-pl` | Polish hyphenation patterns, `hyph-pl.tex` of the same collection at the same commit, taken under the MIT choice its header offers beside a public-domain notice | `MIT` |
 | `crates/tinker-pdf-layout/data/hyphenation-pt` | Portuguese hyphenation patterns, `hyph-pt.tex` of the same collection at the same commit | `BSD-3-Clause` |
 | `crates/tinker-pdf-layout/data/hyphenation-sk` | Slovak hyphenation patterns, `hyph-sk.tex` of the same collection at the same commit | `MIT` |
+| `crates/tinker-pdf-layout/data/mathml-operators` | MathML's operator dictionary, the `operator-dictionary` entries of `unicode.xml` from [w3c/xml-entities](https://github.com/w3c/xml-entities) at `efed20d` (2026-09-28, fetched 2026-12-22) | `W3C` |
 | `crates/tinker-pdf-font-cjk-jp/data/source-han-sans` | [adobe-fonts/source-han-sans](https://github.com/adobe-fonts/source-han-sans), release `2.005R` (2025-06-18), `SubsetOTF/JP/SourceHanSansJP-Regular.otf`, made WOFF2 by Debian's `woff2` 1.0.2-2 | `OFL-1.1` |
 | `crates/tinker-pdf-font-cjk-cn/data/source-han-sans` | The same release, `SubsetOTF/CN/SourceHanSansCN-Regular.otf`, made WOFF2 by the same encoder | `OFL-1.1` |
 | `crates/tinker-pdf-font-cjk-tw/data/source-han-sans` | The same release, `SubsetOTF/TW/SourceHanSansTW-Regular.otf`, made WOFF2 by the same encoder | `OFL-1.1` |
@@ -1355,6 +1356,48 @@ its licence and the reason it is not here (ruling 18): the American English
 patterns, for one, state an all-permissive notice (`FSFAP`) the allowlist does
 not admit, and are not committed.
 
+### `crates/tinker-pdf-layout/data/mathml-operators`
+
+The **operator dictionary**: for each operator of mathematics and each place it
+can stand in, before an operand, between two or after one, the space either
+side of it in eighteenths of an em and whether it stretches, is symmetric, is
+set large, moves its limits, or is a fence or a separator. It is what an `mo`
+is by default (MathML Core 3.2.4.2). The W3C keeps it in `unicode.xml`, the
+source its *XML Entity Definitions for Characters* are made from, and MathML
+Core's Appendix B is generated from the same entries.
+
+| File | Bytes | SHA-256 |
+| --- | ---: | --- |
+| `operator-dictionary.xml` | 151 109 | `1080e140ec75e6a9d0de03e17d6975abe732a071c37113a6e0b5a6285d166ca8` |
+| `LICENSE` | 2 701 | `df7429635bacfb82b3e92c2fff50553949afd97389890d53a67b67cbf9fba68e` |
+
+**What was taken.** `unicode.xml` at commit
+`efed20d963c6f4f9f26645f385b28439f069f4e3` is 10 963 791 bytes, SHA-256
+`8ad442b9360ea43f3ba0704f033c4e6db4c15356184838d000a4ac12182fb935`, and says
+far more of each character than how it is spaced. `operator-dictionary.xml` is
+the part of it that is the dictionary: every `character` element with an
+`operator-dictionary` child, 1 156 of them, on one line with its `id` and `dec`
+and those children, 1 177 of them, as they stand; the comment at its head is the
+file's own copyright notice and says what was changed and when, as the licence
+asks. `crates/tinker-pdf-layout/build.rs` compiles it into tables, and nothing
+under `data/` is opened at run time.
+
+**The licence.** The file states that its use and distribution are permitted
+under the *W3C Software Notice and License* at
+`http://www.w3.org/Consortium/Legal/2002/copyright-software-20021231.html`,
+which is SPDX `W3C`, already on `deny.toml`'s allowlist for XHTML's entity sets
+below; `LICENSE` is SPDX's canonical text of that identifier, byte for byte the
+file those have. The licence asks that its text travel with the work and its derivatives,
+so it is what the tables compiled from this tree are distributed under too.
+
+**What is not in it.** Three short tables the specification prints and
+publishes no data file for are transcribed into
+`crates/tinker-pdf-layout/src/math/`, as facts and in this repository's own
+form: which operators stretch along the line (Core's figure 28) and the
+characters a tall or wide operator is built from (B.4) in `operators.rs`, and
+the italic letter of each letter (C.1) in `letters.rs`, which the test of each
+holds to rows of the specification.
+
 ### `crates/tinker-pdf-shape/data/aots`
 
 Adobe's **annotated OpenType specification** test suite: the specification with
@@ -2288,7 +2331,7 @@ The rows were read as the page's index and name cells, the run from index 0,
 `.notdef`, to index 257, `dcroat`, unbroken; no name appears twice in it, and
 `sfnt.rs`'s tests hold the order's first and last names and several between.
 
-### The symbolic standard fonts' advances
+### The standard fonts' published metrics
 
 Transcribed into `crates/tinker-pdf-font/src/base14.rs` (`SYMBOL_ADVANCES`,
 `DINGBATS_ADVANCES`), as the twelve text faces' advances there are, and not
@@ -2296,11 +2339,36 @@ vendored: each glyph name the two files' character metrics list and its
 advance, `WX`, sorted by name — 190 rows from `Symbol.afm` and 202 from
 `ZapfDingbats.afm`.
 
+And into `crates/tinker-pdf-font/src/base14/ink.rs`, how far each glyph's ink
+reaches above and below the baseline, the two heights of its bounding box `B`:
+for Symbol's 190 names, and for the characters of `WinAnsiEncoding`, with their
+advances, in seven of the text faces' files.
+
 | Table | Source | Revision | Bytes | SHA-256 |
 | --- | --- | --- | ---: | --- |
 | `Core14_AFMs.zip` | Adobe's Core 14 AFM files as Adobe published them at `partners.adobe.com/public/developer/en/pdf/Core14_AFMs.zip`, read through the Internet Archive's copy, <http://web.archive.org/web/20161003133536/http://partners.adobe.com/public/developer/en/pdf/Core14_AFMs.zip> | archived 2016-10-03 | 127 150 | `8c892c3c49553cfd2d2a27c4495b4bb12e2875115be7fd127ed3876df19d8654` |
 | `SYMBOL_ADVANCES` | `Symbol.afm` in that archive | `Version 001.008`, created 1997-05-01 | 9 953 | `3d2128a820375a10de9bc8bf6cfb15ded482c01ca0f95cc0b3277f37ec8bde66` |
 | `DINGBATS_ADVANCES` | `ZapfDingbats.afm` in that archive | `Version 002.000`, created 1997-05-01 | 9 752 | `a32565c90afd1b57a7008fc567b78d95cf1c22adff5e086094d666d88b039859` |
+
+**The text faces' files**, and the box heights of `Symbol.afm`, were read from
+the copies the `matplotlib` 3.11.2 wheel on PyPI carries at
+`matplotlib/mpl-data/fonts/pdfcorefonts/`, fetched 2026-12-22 (the
+`cp313-manylinux2014_x86_64` wheel, 9 861 060 bytes, SHA-256
+`1944895967f87c84c9b4bad29a707b31f5b36df4a3a2339ea1f8ea3ce5105539`). Its files
+end their lines with LF alone. Given the CR and LF the archive's files have, its
+`Symbol.afm` and `ZapfDingbats.afm` are the archive's, digest for digest, so its
+text faces' files are taken for Adobe's as well; each digest here is of the
+file with those line ends.
+
+| Table | Source | Revision | Bytes | SHA-256 |
+| --- | --- | --- | ---: | --- |
+| `HELVETICA` | `Helvetica.afm` | `Version 002.000`, created 1997-05-01 | 77 343 | `da33f1870474c8e68bfe3e2353ff107ab6c6eea1f9836ce2aaf1e1a07b17982f` |
+| `HELVETICA_BOLD` | `Helvetica-Bold.afm` | `Version 002.000`, created 1997-05-01 | 72 096 | `b880d96baf56d0cc059f258f60b4d764ef49b555ab9db294b959c0016dee41f2` |
+| `TIMES_ROMAN` | `Times-Roman.afm` | `Version 002.000`, created 1997-05-01 | 62 879 | `768e1cabea085d489a63da3e80b96bc5abf0ec98d3073c9b4d6ba76e7bccba64` |
+| `TIMES_BOLD` | `Times-Bold.afm` | `Version 002.000`, created 1997-05-01 | 66 839 | `b4a000ed85cb22c6cdd985aa0fd3f6f78ed5079b7c6860dc4f0234e0d0e3c522` |
+| `TIMES_ITALIC` | `Times-Italic.afm` | `Version 002.000`, created 1997-05-01 | 68 995 | `ed37fa2e6a67b5b17dfd47f36fc7e90df32891a4408860dbc8d4cbbe9959e242` |
+| `TIMES_BOLD_ITALIC` | `Times-BoldItalic.afm` | `Version 002.000`, created 1997-05-01 | 62 026 | `93c4744ba955215de02c4aae0b777133442ada2f7ab5a2af30a040b792b3c55d` |
+| `COURIER` | `Courier.afm` | `Version 003.000`, created 1997-05-01 | 15 677 | `521e0d7c7521efd4be78a5a9c5398e4c67d0771e396115b0346bc4ef74ada53d` |
 
 **The files' codes agree with Annex D.** Each file's encoded `C`/`N` pairs are
 Table D.5's 189 and Table D.6's 188, code for code and name for name, as
@@ -2314,11 +2382,14 @@ distributed "for any purpose and without charge, with or without
 modification, provided that all copyright notices are retained" and that they
 are not distributed without it — SPDX `APAFML`, which is not on `deny.toml`'s
 allowlist. So nothing of the files is vendored or reproduced: what was taken
-is their facts, a glyph name and its advance, and the two notices they carry
-are recorded here:
+is their facts, a glyph name, its advance and its box, and the notices they
+carry are recorded here:
 
 ```
 Copyright (c) 1985, 1987, 1989, 1990, 1997 Adobe Systems Incorporated. All rights reserved.
+Copyright (c) 1985, 1987, 1989, 1990, 1993, 1997 Adobe Systems Incorporated.  All Rights Reserved.
+Copyright (c) 1989, 1990, 1991, 1992, 1993, 1997 Adobe Systems Incorporated.  All Rights Reserved.
+Helvetica and Times are trademarks of Linotype-Hell AG and/or its subsidiaries.
 Copyright (c) 1985, 1987, 1988, 1989, 1997 Adobe Systems Incorporated. All Rights Reserved.
 ITC Zapf Dingbats is a registered trademark of International Typeface Corporation.
 ```

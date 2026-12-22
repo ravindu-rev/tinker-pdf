@@ -18,6 +18,10 @@
 
 use crate::encoding::BuiltInEncoding;
 
+mod ink;
+
+pub use ink::StandardGlyph;
+
 /// Which of the standard faces a font resolves to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Standard14 {

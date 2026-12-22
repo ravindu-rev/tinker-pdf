@@ -734,6 +734,11 @@ there only where it names dingbats (`Standard14::built_in_encoding_of`), so
 Zapf Chancery, a text face, keeps its 600. Which face a font names is told once,
 when the font is read, so a glyph's width is a lookup and allocates nothing
 (`a_standard_faces_width_allocates_nothing`, in `guard_allocations.rs`).
+`Standard14::glyph` answers a character's advance and how far its ink reaches
+above the baseline and below, as the same files measure them: for every
+character `WinAnsiEncoding` has in a text face, and for each of Symbol's glyphs
+by the character it is (`BuiltInEncoding::name_for`). A caller that places by
+ink, as a formula does, has it in a build that carries no program for the face.
 
 **The symbolic fonts' built-in encodings** (Annex D.5, D.6). Symbol and
 ZapfDingbats each have an encoding of their own, and `BuiltInEncoding` holds
@@ -743,7 +748,9 @@ Unicode value the Adobe Glyph List — or, for ZapfDingbats' `a` names, the ITC
 Zapf Dingbats Glyph List — gives the name, and the fourteen names that list
 holds and Table D.6 does not encode
 ([design](../design/symbol-faces.md); the sources are in
-[THIRDPARTY.md](../../THIRDPARTY.md)). `substitute_glyph` is the route from
+[THIRDPARTY.md](../../THIRDPARTY.md)). `BuiltInEncoding::text_of` is what a
+name reads as (9.10.2): that value, but the character Unicode has since had for
+the pieces of Symbol's tall brackets, which the list gives private ones. `substitute_glyph` is the route from
 one of their codes to a substitute face's glyph: the face's own glyph names
 first — `Sfnt::glyph_for_name`, which reads every version of `post` over the
 258 standard Macintosh names in the order Apple's TrueType Reference Manual

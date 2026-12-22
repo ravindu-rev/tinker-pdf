@@ -10,9 +10,9 @@
 //! quadratic blowups live."*
 //!
 //! So the body is a **structured generator**: the bytes name a tree of boxes,
-//! their styles and their text, and the layout engine is driven over it. A
-//! target that handed these bytes to a parser would spend its whole session
-//! being refused at the door.
+//! their styles, their text and their formulas, and the layout engine is
+//! driven over it. A target that handed these bytes to a parser would spend
+//! its whole session being refused at the door.
 //!
 //! The control byte picks the **bounds** rather than the input, for gap 18a
 //! milestone 8's reason and `css`'s: a target whose limits are all at their
@@ -62,10 +62,11 @@ use tinker_pdf_css::cascade::{ComputedStyle, Language};
 use tinker_pdf_css::property::{
     BorderStyle, BoxSizing, Clear, Direction, Display, Float, Hyphens, LengthPercentage,
     LineBreakStrictness,
-    LineHeight, ListStyleType, MarginValue, Overflow, OverflowWrap, PageBreak, PageBreakInside,
-    Sides, Size,
+    LineHeight, ListStyleType, MarginValue, MathShift, MathStyle, Overflow, OverflowWrap,
+    PageBreak, PageBreakInside, Sides, Size,
     TextAlign, TextTransform, UnicodeBidi, Visibility, WhiteSpace, WordBreak,
 };
+use tinker_pdf_layout::math::{MathChild, MathElement, MathNode, Operator};
 use tinker_pdf_layout::metrics::FixedPitch;
 use tinker_pdf_layout::uax14::{self, opportunities, Tailoring};
 use tinker_pdf_layout::{layout_with, BoxNode, Budget, Content, Limits, Options};
@@ -84,10 +85,32 @@ const ALPHABET: [char; 25] = [
     '\u{05d0}', '\u{1f469}', '\u{ad}',
 ];
 
+/// The elements a formula is written in (MathML Core 2.1): the tokens, which
+/// hold characters, and the rest, which hold elements.
+const TOKENS: [&str; 5] = ["mi", "mn", "mo", "mtext", "ms"];
+const NOTATIONS: [&str; 17] = [
+    "math", "mrow", "mspace", "mpadded", "mfrac", "msqrt", "mroot", "msub", "msup", "msubsup",
+    "munder", "mover", "munderover", "mmultiscripts", "mprescripts", "menclose", "mstyle",
+];
+
+/// What a formula's tokens are written out of: a letter and a digit, and the
+/// characters the operator dictionary, the stretching and the invisible
+/// operators are about.
+const SYMBOLS: [char; 16] = [
+    'a', '0', ' ', '+', '(', ')', '|', '{', '\u{221a}', '\u{2211}', '\u{222b}', '\u{2192}',
+    '\u{23de}', '\u{302}', '\u{2062}', '\u{5d0}',
+];
+
+/// What a formula's attributes that are lengths say, a value that is none
+/// among them.
+const LENGTHS: [&str; 8] = ["-1em", "0", "2px", "50%", "1.5em", "40px", "thickmathspace", "x"];
+
 /// The bytes, one at a time, wrapping when they run out.
 struct Bytes<'a> {
     data: &'a [u8],
     at: usize,
+    /// Whether a leaf of the tree may be a formula.
+    formulas: bool,
 }
 
 impl Bytes<'_> {
@@ -324,6 +347,9 @@ fn style(bytes: &mut Bytes<'_>, block: bool) -> ComputedStyle {
 fn node(bytes: &mut Bytes<'_>, depth: usize) -> BoxNode {
     let shape = bytes.next();
     let block = depth == 0 || shape & 1 != 0;
+    if bytes.formulas && shape & 6 == 6 {
+        return BoxNode::math(formula(bytes, depth + 1));
+    }
     let style = style(bytes, block);
     if depth >= 9 || shape & 2 != 0 || bytes.spent() {
         let count = usize::from(shape >> 3) + 1;
@@ -342,6 +368,66 @@ fn node(bytes: &mut Bytes<'_>, depth: usize) -> BoxNode {
         }
     }
     BoxNode::element(style, children)
+}
+
+/// A formula, or an element of one: a token, or a notation round children that
+/// are elements again or, one in eight, a box of the flow, as an `mtext` with
+/// markup in it is.
+fn formula(bytes: &mut Bytes<'_>, depth: usize) -> MathNode {
+    let shape = bytes.next();
+    let mut style = style(bytes, true);
+    let more = bytes.next();
+    style.display = if more & 1 != 0 {
+        Display::Math
+    } else {
+        Display::InlineMath
+    };
+    style.math_style = if more & 2 != 0 {
+        MathStyle::Normal
+    } else {
+        MathStyle::Compact
+    };
+    style.math_shift = if more & 4 != 0 {
+        MathShift::Normal
+    } else {
+        MathShift::Compact
+    };
+    let length = LENGTHS[usize::from(more >> 4) % LENGTHS.len()];
+    let flag = if more & 8 != 0 { "true" } else { "false" };
+    let attribute = |name: &str| match name {
+        "width" | "height" | "depth" | "lspace" | "rspace" | "voffset" | "linethickness"
+        | "minsize" | "maxsize" => Some(length),
+        "accent" | "accentunder" | "stretchy" | "symmetric" | "largeop" | "movablelimits" => {
+            // Absent as often as stated, for the dictionary to answer.
+            (more & 128 != 0).then_some(flag)
+        }
+        _ => None,
+    };
+    if depth >= 9 || shape & 1 != 0 || bytes.spent() {
+        let name = TOKENS[usize::from(shape >> 1) % TOKENS.len()];
+        let mut text = String::new();
+        for _ in 0..usize::from(shape >> 6) + 1 {
+            text.push(SYMBOLS[usize::from(bytes.next()) % SYMBOLS.len()]);
+        }
+        let element = MathElement::read(name, attribute, &text, None);
+        return MathNode::new(element, style, Vec::new());
+    }
+    let name = NOTATIONS[usize::from(shape >> 3) % NOTATIONS.len()];
+    let mut children = Vec::new();
+    for _ in 0..usize::from((shape >> 1) & 3) + 1 {
+        children.push(if bytes.next() & 7 == 7 {
+            MathChild::Box {
+                node: Box::new(node(bytes, depth + 1)),
+                space_like: false,
+            }
+        } else {
+            formula(bytes, depth + 1).into()
+        });
+        if bytes.spent() {
+            break;
+        }
+    }
+    MathNode::new(MathElement::read(name, attribute, "", None), style, children)
 }
 
 /// The text a correct layout must produce: everything but what a
@@ -370,6 +456,25 @@ fn expected(node: &BoxNode, out: &mut String) {
         // caught by a wildcard, because a wildcard here is what would let the
         // *next* variant be added without anyone deciding what it conserves.
         Content::Replaced(_) => {}
+        Content::Math(formula) => expected_of(formula, out),
+    }
+}
+
+/// [`expected`] of a formula: its tokens' characters, in the order they are
+/// written. A token holds what `text-transform` made of them, which is folded
+/// back here as it is on the page.
+fn expected_of(element: &MathNode, out: &mut String) {
+    if let MathElement::Token { text, .. } | MathElement::Operator(Operator { text, .. }) =
+        element.element()
+    {
+        let drawn = text.chars().filter(|c| !c.is_whitespace());
+        out.extend(drawn.map(|c| c.to_ascii_lowercase()));
+    }
+    for child in element.children() {
+        match child {
+            MathChild::Math(element) => expected_of(element, out),
+            MathChild::Box { node, .. } => expected(node, out),
+        }
     }
 }
 
@@ -435,7 +540,13 @@ fuzz_target!(|data: &[u8]| {
         max_pages,
     };
 
-    let mut bytes = Bytes { data: body, at: 0 };
+    let mut bytes = Bytes {
+        data: body,
+        at: 0,
+        // One value of four, so that a tree of boxes alone stays reachable by
+        // the shape of its bytes.
+        formulas: (more >> 2) & 3 == 2,
+    };
     let tree = node(&mut bytes, 0);
     let options = Options::new(width, height);
     let metrics = FixedPitch::COURIER;

@@ -334,6 +334,11 @@ pub enum Display {
     Flex,
     /// `inline-flex`, §3. The same formatting context, inline-level outside.
     InlineFlex,
+    /// `block math`, MathML Core 4.1: a MathML element laid out as its own
+    /// notation, on a line of its own where it is the root of a formula.
+    Math,
+    /// `inline math`, 4.1: the same, in a line of text.
+    InlineMath,
 }
 
 impl Display {
@@ -356,6 +361,15 @@ impl Display {
                 | Display::TableColumnGroup
                 | Display::TableCaption
         )
+    }
+
+    /// Whether this is one of MathML Core 4.1's two `math` values. *"For
+    /// elements that are not MathML elements ... the computed value is block
+    /// flow and inline flow respectively"*, which is the caller's to say, since
+    /// which elements are MathML is its document language's.
+    #[must_use]
+    pub fn is_math(self) -> bool {
+        matches!(self, Display::Math | Display::InlineMath)
     }
 
     /// Whether this is one of the three row-group values, which §17.2 treats
@@ -851,6 +865,111 @@ pub enum SpecifiedFontSize {
     Larger,
     /// `smaller`
     Smaller,
+    /// `math`, MathML Core 4.5: the parent's size, scaled by how much deeper
+    /// into the formula the element's [`MathDepth`] is than its parent's.
+    Math,
+}
+
+/// `math-style`, MathML Core 4.3: whether a formula takes the height it reads
+/// best at or keeps low — TeX's display and text styles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MathStyle {
+    /// `normal`
+    Normal,
+    /// `compact`
+    Compact,
+}
+
+/// `math-shift`, MathML Core 4.4: how high a superscript is raised — TeX's
+/// cramped styles.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MathShift {
+    /// `normal`
+    Normal,
+    /// `compact`
+    Compact,
+}
+
+/// `math-depth`, MathML Core 4.5, as written: how many times over an element
+/// is a script of the formula it is in.
+///
+/// The computed value is an integer ([`MathDepth::compute`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MathDepth {
+    /// `auto-add`: one deeper where the inherited `math-style` is `compact`.
+    AutoAdd,
+    /// `add(<integer>)`: so many deeper than the parent.
+    Add(i32),
+    /// `<integer>`: this deep.
+    Integer(i32),
+}
+
+impl MathDepth {
+    /// The computed value, from the parent's own and the `math-style` the
+    /// element inherits.
+    #[must_use]
+    pub fn compute(self, inherited: i32, style: MathStyle) -> i32 {
+        match self {
+            MathDepth::AutoAdd => match style {
+                MathStyle::Compact => inherited.saturating_add(1),
+                MathStyle::Normal => inherited,
+            },
+            MathDepth::Add(more) => inherited.saturating_add(more),
+            MathDepth::Integer(depth) => depth,
+        }
+    }
+}
+
+/// What a formula's face scales its scripts by, which `font-size: math` is
+/// computed from (MathML Core 4.5 and 5.1): the `MATH` table's
+/// `scriptPercentScaleDown` and `scriptScriptPercentScaleDown`, as fractions.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MathScale {
+    /// A script's size, of its base's.
+    pub script: f64,
+    /// A script of a script's, of the first base's.
+    pub script_script: f64,
+}
+
+impl MathScale {
+    /// 5.1's fallbacks, for a face that states neither: 0.71 and its square.
+    pub const FALLBACK: MathScale = MathScale {
+        script: 0.71,
+        script_script: 0.5041,
+    };
+
+    /// 4.5's scale factor from the depth `from` to the depth `to`: the face's
+    /// own two steps where they are among the ones between, and 0.71 for each
+    /// of the rest. Going back out is the inverse of going in.
+    #[must_use]
+    pub fn between(self, from: i32, to: i32) -> f64 {
+        if from == to {
+            return 1.0;
+        }
+        let (outer, inner) = (from.min(to), from.max(to));
+        let mut steps = i64::from(inner) - i64::from(outer);
+        let mut scale = 1.0;
+        if outer <= 0 && inner >= 2 {
+            scale *= self.script_script;
+            steps -= 2;
+        } else if outer == 1 {
+            scale *= self.script_script / self.script;
+            steps -= 1;
+        } else if inner == 1 {
+            scale *= self.script;
+            steps -= 1;
+        }
+        // A step past the sixty-fourth is of a size nothing can show, and a
+        // document may ask for thousands of millions.
+        for _ in 0..steps.min(64) {
+            scale *= 0.71;
+        }
+        if to < from {
+            1.0 / scale
+        } else {
+            scale
+        }
+    }
 }
 
 /// `line-height`.
@@ -1008,6 +1127,9 @@ pub enum TextTransform {
     Uppercase,
     /// `lowercase`
     Lowercase,
+    /// `math-auto`, MathML Core 4.2: a text of one character set as its
+    /// mathematical italic character, where it has one.
+    MathAuto,
 }
 
 /// `font-kerning`, `css-fonts-4` §6.4.
@@ -1822,6 +1944,9 @@ pub enum FontFamily {
     Cursive,
     /// `fantasy`
     Fantasy,
+    /// `math`, `css-fonts-4` §2.1.3: a face with the characters and the
+    /// `MATH` table mathematics is set by.
+    Math,
 }
 
 // ---- the enum decision 5 is about -------------------------------------------
@@ -1872,6 +1997,12 @@ pub enum Property {
     ColorScheme(ColorScheme),
     /// `font-kerning`, `css-fonts-4` §6.4.
     FontKerning(FontKerning),
+    /// `math-style`, MathML Core 4.3.
+    MathStyle(MathStyle),
+    /// `math-shift`, 4.4.
+    MathShift(MathShift),
+    /// `math-depth`, 4.5.
+    MathDepth(MathDepth),
     /// `direction`, `css-writing-modes-3` §2.1.
     Direction(Direction),
     /// `hyphens`, `css-text-3` §5.3.
@@ -2070,6 +2201,9 @@ impl Property {
             Property::TextJustify(_) => "text-justify",
             Property::ColorScheme(_) => "color-scheme",
             Property::FontKerning(_) => "font-kerning",
+            Property::MathStyle(_) => "math-style",
+            Property::MathShift(_) => "math-shift",
+            Property::MathDepth(_) => "math-depth",
             Property::Direction(_) => "direction",
             Property::UnicodeBidi(_) => "unicode-bidi",
             Property::Hyphens(_) => "hyphens",
@@ -2221,6 +2355,10 @@ impl Property {
             // text in its `<em>`.
             | Property::FontKerning(_)
             | Property::FontFeatureSettings(_)
+            // MathML Core 4.3 to 4.5: *Inherited: yes*, each of the three.
+            | Property::MathStyle(_)
+            | Property::MathShift(_)
+            | Property::MathDepth(_)
             // §8.1 and §8.2: *inherited: yes* too, so a `<p>`'s instance is
             // its `<em>`'s.
             | Property::FontVariationSettings(_)
@@ -3491,6 +3629,9 @@ pub const IMPLEMENTED_NAMES: &[&str] = &[
     "margin-left",
     "margin-right",
     "margin-top",
+    "math-depth",
+    "math-shift",
+    "math-style",
     "max-height",
     "max-width",
     "min-height",
@@ -3558,6 +3699,12 @@ fn implemented(
         },
         "background-position" => background_position_property(significant),
         "background-size" => background_size_property(significant),
+        // MathML Core 4.1: `<display-outside> || [ <display-inside> | math ]`,
+        // whose two words come in either order. `math` alone is
+        // `css-display-3` §2's rule for an omitted outer type, `block`.
+        "display" if display_math(significant).is_some() => {
+            Implemented::Known(display_math(significant).into_iter().collect())
+        }
         "display" => keyword(one, single, |word| {
             Some(Property::Display(match word {
                 "inline" => Display::Inline,
@@ -3809,6 +3956,24 @@ fn implemented(
         // through `keyword`, because that helper would call
         // `uppercase full-width` malformed for having two words.
         "text-transform" => text_transform(significant),
+        "math-style" => keyword(one, single, |word| {
+            Some(Property::MathStyle(match word {
+                "normal" => MathStyle::Normal,
+                "compact" => MathStyle::Compact,
+                _ => return None,
+            }))
+        }),
+        "math-shift" => keyword(one, single, |word| {
+            Some(Property::MathShift(match word {
+                "normal" => MathShift::Normal,
+                "compact" => MathShift::Compact,
+                _ => return None,
+            }))
+        }),
+        "math-depth" => match one.filter(|_| single).and_then(math_depth) {
+            Some(depth) => Implemented::Known(vec![Property::MathDepth(depth)]),
+            None => Implemented::Malformed,
+        },
         "white-space" => keyword(one, single, |word| {
             Some(Property::WhiteSpace(match word {
                 "normal" => WhiteSpace::Normal,
@@ -6033,6 +6198,49 @@ fn counter_list(
     Some(CounterOutcome::Known(out))
 }
 
+/// MathML Core 4.1's `math` values of `display`, or `None` for any other.
+fn display_math(significant: &[&ComponentValue]) -> Option<Property> {
+    let mut words = Vec::with_capacity(2);
+    for value in significant {
+        match value.token() {
+            Some(Token::Ident(word)) if words.len() < 2 => words.push(word.to_ascii_lowercase()),
+            _ => return None,
+        }
+    }
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    match words.as_slice() {
+        ["math"] | ["block", "math"] | ["math", "block"] => Some(Property::Display(Display::Math)),
+        ["inline", "math"] | ["math", "inline"] => Some(Property::Display(Display::InlineMath)),
+        _ => None,
+    }
+}
+
+/// `math-depth`'s value, MathML Core 4.5: `auto-add | add(<integer>) |
+/// <integer>`. An integer past `i32`'s range is clamped, `css-values-4` §5.1's
+/// rule.
+fn math_depth(value: &ComponentValue) -> Option<MathDepth> {
+    let whole = |value: &ComponentValue| match value {
+        ComponentValue::Token(Token::Number {
+            value,
+            integer: true,
+        }) => Some(*value as i32),
+        _ => None,
+    };
+    match value {
+        ComponentValue::Token(Token::Ident(word)) if word.eq_ignore_ascii_case("auto-add") => {
+            Some(MathDepth::AutoAdd)
+        }
+        ComponentValue::Function { name, arguments } if name.eq_ignore_ascii_case("add") => {
+            let mut arguments = arguments
+                .iter()
+                .filter(|value| !matches!(value.token(), Some(Token::Whitespace)));
+            let more = whole(arguments.next()?)?;
+            arguments.next().is_none().then_some(MathDepth::Add(more))
+        }
+        value => whole(value).map(MathDepth::Integer),
+    }
+}
+
 /// `text-transform`'s value, `css-text-3` §2.1.
 fn text_transform(significant: &[&ComponentValue]) -> Implemented {
     let mut casing: Option<TextTransform> = None;
@@ -6046,6 +6254,10 @@ fn text_transform(significant: &[&ComponentValue]) -> Implemented {
             "none" => none = true,
             "capitalize" | "uppercase" | "lowercase" if casing.is_some() => {
                 return Implemented::Malformed
+            }
+            // MathML Core 4.2 adds it as a value that stands alone.
+            "math-auto" if significant.len() == 1 => {
+                return Implemented::Known(vec![Property::TextTransform(TextTransform::MathAuto)])
             }
             "capitalize" => casing = Some(TextTransform::Capitalize),
             "uppercase" => casing = Some(TextTransform::Uppercase),
@@ -6299,6 +6511,7 @@ fn font_size(value: Option<&ComponentValue>, single: bool) -> Option<SpecifiedFo
             match lower.as_str() {
                 "larger" => Some(SpecifiedFontSize::Larger),
                 "smaller" => Some(SpecifiedFontSize::Smaller),
+                "math" => Some(SpecifiedFontSize::Math),
                 _ => None,
             }
         }
@@ -6537,6 +6750,7 @@ fn font_family(values: &[ComponentValue]) -> Option<Vec<FontFamily>> {
                 "monospace" => Some(FontFamily::Monospace),
                 "cursive" => Some(FontFamily::Cursive),
                 "fantasy" => Some(FontFamily::Fantasy),
+                "math" => Some(FontFamily::Math),
                 _ => None,
             };
             if let Some(generic) = generic {

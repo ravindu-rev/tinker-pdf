@@ -25,8 +25,8 @@ use super::{sheet, tree, Node};
 use crate::cascade::{cascade, cascade_from, rank, resolve_lazily, ComputedStyle, Origin};
 use crate::property::{
     Color, ColumnCount, Direction, Display, Float, FontStyle, Gap, Inset, LengthPercentage,
-    LineHeight, MarginValue, MaxSize, MinSize, Position, Side, Size, Spacing, TextAlign,
-    UnicodeBidi, VerticalAlign, Visibility, ZIndex,
+    LineHeight, MarginValue, MathShift, MathStyle, MaxSize, MinSize, Position, Side, Size, Spacing,
+    TextAlign, UnicodeBidi, VerticalAlign, Visibility, ZIndex,
 };
 use crate::{Budget, Limits, Refusal, Stylesheet};
 
@@ -1995,4 +1995,172 @@ fn memoised_and_fresh_cascades_agree() {
         &initial,
     );
     assert_eq!(memoised, fresh, "from the caller's initial values");
+}
+
+// ---- MathML Core's properties ------------------------------------------------
+
+/// MathML Core 4.5's scale factor, with the face's two percentages at 0.6 and
+/// 0.5, which no power of 0.71 is.
+#[test]
+fn a_depth_is_scaled_by_the_faces_two_steps_and_then_by_a_power() {
+    use crate::property::MathScale;
+    let face = MathScale {
+        script: 0.6,
+        script_script: 0.5,
+    };
+    for (from, to, scale) in [
+        (0, 0, 1.0),
+        (3, 3, 1.0),
+        // The procedure's three cases, and a depth past them.
+        (0, 1, 0.6),
+        (0, 2, 0.5),
+        (1, 2, 0.5 / 0.6),
+        (0, 3, 0.5 * 0.71),
+        (1, 3, 0.5 / 0.6 * 0.71),
+        (2, 3, 0.71),
+        // `A <= 0`, and a depth below nought.
+        (-1, 1, 0.6 * 0.71),
+        (-2, 0, 0.71 * 0.71),
+        (-1, 2, 0.5 * 0.71),
+        // Coming back out inverts.
+        (1, 0, 1.0 / 0.6),
+        (3, 1, 1.0 / (0.5 / 0.6 * 0.71)),
+    ] {
+        let found = face.between(from, to);
+        assert!((found - scale).abs() < 1e-15, "{from} to {to}: {found}");
+    }
+    let far = MathScale::FALLBACK.between(0, i32::MAX);
+    assert!(far > 0.0 && far < 1e-6, "{far}");
+    assert!(MathScale::FALLBACK.between(i32::MAX, i32::MIN).is_finite());
+}
+
+/// `math-depth` is applied before `font-size`, `font-size` before the rest,
+/// whatever order the declarations sort in; `auto-add` asks the inherited
+/// `math-style` and not the element's own; and a size computed so is what the
+/// element's `em` is.
+#[test]
+fn a_font_size_of_math_follows_the_depth_it_is_declared_with() {
+    let nodes = tree(&[
+        ("math", None),
+        ("frac", Some(0)),
+        ("num", Some(1)),
+        ("inner", Some(2)),
+        ("up", Some(2)),
+        ("plain", Some(3)),
+    ]);
+    let parsed = sheet(
+        "* { font-size: math; padding-left: 1em }\n\
+         math { font-size: 20px; math-style: normal }\n\
+         frac { math-depth: auto-add; math-style: compact }\n\
+         num { math-style: compact; math-depth: auto-add }\n\
+         inner { math-depth: add(1); math-shift: compact }\n\
+         up { math-depth: 0 }\n\
+         plain { math-depth: inherit }",
+    );
+    let limits = Limits::DEFAULT;
+    let mut budget = Budget::new(&limits);
+    let mut initial = ComputedStyle::initial();
+    initial.math_scale = crate::property::MathScale {
+        script: 0.6,
+        script_script: 0.5,
+    };
+    let styled = cascade_from(
+        &[(Origin::Author, &parsed)],
+        &nodes,
+        &limits,
+        &mut budget,
+        &initial,
+    )
+    .expect("under every cap");
+    let sizes: Vec<(i32, f64)> = styled
+        .styles
+        .iter()
+        .map(|style| (style.math_depth, style.font_size))
+        .collect();
+    let script = 20.0 * 0.6;
+    let deeper = script * (0.5 / 0.6);
+    for (found, wanted) in sizes.iter().zip([
+        (0, 20.0),
+        // The root's style is normal, so the fraction is no deeper; its own
+        // compact is what its children inherit.
+        (0, 20.0),
+        (1, script),
+        (2, deeper),
+        (0, script * (1.0 / 0.6)),
+        (2, deeper),
+    ]) {
+        assert_eq!(found.0, wanted.0);
+        assert!((found.1 - wanted.1).abs() < 1e-12, "{found:?}, {wanted:?}");
+    }
+    assert_eq!(
+        styled.styles[3].padding.get(Side::Left),
+        LengthPercentage::Px(sizes[3].1)
+    );
+    assert_eq!(styled.styles[5].math_shift, MathShift::Compact, "inherited");
+}
+
+/// What an element says of its place is the user agent's: over the user
+/// agent's universal rule, one block over another in the order stated, under
+/// every author rule and hint, what an author's `revert` goes back to — and
+/// parsed once, however many elements say it.
+#[test]
+fn an_elements_own_user_agent_rules_are_the_user_agents() {
+    let mut nodes = tree(&[
+        ("math", None),
+        ("a", Some(0)),
+        ("b", Some(0)),
+        ("c", Some(0)),
+        ("d", Some(0)),
+    ]);
+    for node in &mut nodes[1..] {
+        node.user_agent = vec!["color: green; math-style: compact", "color: blue"];
+    }
+    nodes[3]
+        .attributes
+        .push(("hint".into(), "color: yellow".into()));
+    let user_agent = sheet("* { color: red; margin-top: 3px }");
+    let author = sheet("b { color: black } d { color: black; color: revert }");
+    let limits = Limits::DEFAULT;
+    let mut budget = Budget::new(&limits);
+    let styled = cascade(
+        &[(Origin::UserAgent, &user_agent), (Origin::Author, &author)],
+        &nodes,
+        &limits,
+        &mut budget,
+    )
+    .expect("under every cap");
+    // The colours by the one path a sheet reads them by.
+    let named =
+        |name: &str| styles(&format!("x {{ color: {name} }}"), &tree(&[("x", None)]))[0].color;
+    let colours: Vec<Color> = styled.styles.iter().map(|style| style.color).collect();
+    assert_eq!(
+        colours,
+        [
+            named("red"),
+            named("blue"),
+            named("black"),
+            named("yellow"),
+            named("blue")
+        ]
+    );
+    assert!(styled.styles[1..]
+        .iter()
+        .all(|style| style.math_style == MathStyle::Compact));
+    assert_eq!(styled.styles[0].math_style, MathStyle::Normal);
+
+    let spent = budget.declarations();
+    let mut again = Budget::new(&limits);
+    let one = cascade(
+        &[(Origin::UserAgent, &user_agent), (Origin::Author, &author)],
+        &nodes[..2],
+        &limits,
+        &mut again,
+    )
+    .expect("under every cap");
+    assert_eq!(one.styles[1].color, named("blue"));
+    assert_eq!(
+        spent - again.declarations(),
+        1,
+        "three more elements cost their hint's declaration and no other"
+    );
 }

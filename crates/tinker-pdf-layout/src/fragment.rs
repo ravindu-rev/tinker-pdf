@@ -42,7 +42,8 @@
 //! first is blank. With it, the break happens and [`Warning::BreakForcedPastTheRules`]
 //! says where the rules had to be given up.
 
-use crate::flow::{Abreast, BlockRecord, FloatRecord, Flow, Item, ItemKind};
+use crate::flow::{Abreast, BlockRecord, FloatRecord, Flow, Item, ItemKind, LineBox};
+use crate::style::BoxPaint;
 use crate::{
     AtomicFragment, BoxFragment, ClipFragment, Layout, Limits, Options, Page, Refusal,
     ReplacedFragment, Warning,
@@ -824,7 +825,13 @@ fn emit(
                 border_width: block.border_width,
                 border_style: block.border_style,
                 border_color: block.border_color,
-                radius: corner_radii(block, block.width, height, cut_top, cut_bottom),
+                radius: corner_radii(
+                    block.paint.as_deref(),
+                    block.width,
+                    height,
+                    cut_top,
+                    cut_bottom,
+                ),
                 outline: block.paint.as_ref().and_then(|paint| paint.outline),
                 image: block.paint.as_ref().and_then(|paint| paint.image.clone()),
                 shadows: block
@@ -852,33 +859,7 @@ fn emit(
     }
     for (at, item) in items[start..end].iter().enumerate() {
         match &item.kind {
-            ItemKind::Line(line) => {
-                let baseline = item.y + offset + line.baseline;
-                for run in &line.runs {
-                    let mut run = run.clone();
-                    // **Added, not assigned.** A run's `y` inside a line box is
-                    // CSS 2.2 §10.8.1's shift from the baseline, which
-                    // [`LineBox`] documents and `vertical-align` is; this is
-                    // where the two become one number on a page.
-                    run.y += baseline;
-                    out.runs.push(run);
-                }
-                // §9.2.2's atomic boxes, each a flow of its own hung from this
-                // line's baseline. Its runs keep their own reading-order
-                // stamps, so an `inline-block` reads where it was written.
-                for placed in &line.boxes {
-                    out.atomics.push(atomic_on(placed, baseline));
-                    emit(
-                        &placed.items,
-                        &placed.blocks,
-                        0,
-                        placed.items.len(),
-                        baseline + placed.dy,
-                        Cutting::NONE,
-                        out,
-                    );
-                }
-            }
+            ItemKind::Line(line) => draw_line(line, item.y + offset + line.baseline, out),
             // A band is a flow of its own at the band's origin, and it is cut
             // by height where this one is cut by index -- so it has its own
             // function rather than this one recursing. One function still, and
@@ -891,6 +872,49 @@ fn emit(
             }
             ItemKind::Margin(_) | ItemKind::Edge => {}
         }
+    }
+}
+
+/// Draws one line box whose baseline is at `baseline` on the page: its runs,
+/// what a formula set on it paints, and its atomic boxes.
+///
+/// One function for the column's lines and a band's, so that neither of the two
+/// walks gets to forget one of the three.
+fn draw_line(line: &LineBox, baseline: f64, out: &mut Page) {
+    for run in &line.runs {
+        let mut run = run.clone();
+        // **Added, not assigned.** A run's `y` inside a line box is CSS 2.2
+        // §10.8.1's shift from the baseline, which [`LineBox`] documents and
+        // `vertical-align` is; this is where the two become one number on a
+        // page.
+        run.y += baseline;
+        out.runs.push(run);
+    }
+    if let Some(formula) = &line.math {
+        out.boxes
+            .extend(formula.decorations.iter().map(|decoration| BoxFragment {
+                y: decoration.y + baseline,
+                ..decoration.clone()
+            }));
+    }
+    // §9.2.2's atomic boxes, each a flow of its own hung from this line's
+    // baseline. Its runs keep their own reading-order stamps, so an
+    // `inline-block` reads where it was written.
+    for placed in &line.boxes {
+        // A box inside a formula is a part of the formula's, and the formula
+        // is what stands on a line.
+        if line.math.is_none() {
+            out.atomics.push(atomic_on(placed, baseline));
+        }
+        emit(
+            &placed.items,
+            &placed.blocks,
+            0,
+            placed.items.len(),
+            baseline + placed.dy,
+            Cutting::NONE,
+            out,
+        );
     }
 }
 
@@ -949,7 +973,13 @@ fn clip(
     // §5.3: the padding edge's curve is the border edge's less the border
     // width on each axis. A clip unbounded in one axis has no corners.
     let radius = if block.clip.x && block.clip.y {
-        let outer = corner_radii(block, block.width, height, cut_top, cut_bottom);
+        let outer = corner_radii(
+            block.paint.as_deref(),
+            block.width,
+            height,
+            cut_top,
+            cut_bottom,
+        );
         let less = |(h, v): (f64, f64), across: f64, down: f64| {
             ((h - across).max(0.0), (v - down).max(0.0))
         };
@@ -987,14 +1017,14 @@ fn clip(
 /// `css-break-3` §5.4's `slice` would cut the unbroken box's shape. Stated in
 /// `docs/features/epub.md`; the unbroken shape would need drawing under a clip
 /// to the slice, since its corner can be taller than the slice is.
-fn corner_radii(
-    block: &BlockRecord,
+pub(crate) fn corner_radii(
+    paint: Option<&BoxPaint>,
     width: f64,
     height: f64,
     cut_top: bool,
     cut_bottom: bool,
 ) -> [(f64, f64); 4] {
-    let Some(paint) = block.paint.as_ref() else {
+    let Some(paint) = paint else {
         return [(0.0, 0.0); 4];
     };
     let resolve = |length: LengthPercentage, of: f64| match length {
@@ -1081,7 +1111,13 @@ fn draw_band(band: &Abreast, offset: f64, window: Slice, out: &mut Page) {
                 border_width: block.border_width,
                 border_style: block.border_style,
                 border_color: block.border_color,
-                radius: corner_radii(block, block.width, height, cut_top, cut_bottom),
+                radius: corner_radii(
+                    block.paint.as_deref(),
+                    block.width,
+                    height,
+                    cut_top,
+                    cut_bottom,
+                ),
                 outline: block.paint.as_ref().and_then(|paint| paint.outline),
                 image: block.paint.as_ref().and_then(|paint| paint.image.clone()),
                 shadows: block
@@ -1112,33 +1148,7 @@ fn draw_band(band: &Abreast, offset: f64, window: Slice, out: &mut Page) {
             continue;
         }
         match &item.kind {
-            ItemKind::Line(line) => {
-                let baseline = item.y + offset + line.baseline;
-                for run in &line.runs {
-                    let mut run = run.clone();
-                    // **Added, not assigned.** A run's `y` inside a line box is
-                    // CSS 2.2 §10.8.1's shift from the baseline, which
-                    // [`LineBox`] documents and `vertical-align` is; this is
-                    // where the two become one number on a page.
-                    run.y += baseline;
-                    out.runs.push(run);
-                }
-                // The same atomic boxes, drawn the same way: one function
-                // for a band and one for the column, and neither of them
-                // gets to forget an `inline-block`.
-                for placed in &line.boxes {
-                    out.atomics.push(atomic_on(placed, baseline));
-                    emit(
-                        &placed.items,
-                        &placed.blocks,
-                        0,
-                        placed.items.len(),
-                        baseline + placed.dy,
-                        Cutting::NONE,
-                        out,
-                    );
-                }
-            }
+            ItemKind::Line(line) => draw_line(line, item.y + offset + line.baseline, out),
             // A band inside a band is atomic here for a line box's reason:
             // this cut is one height across every cell of the outer band, and
             // the inner one has cells of its own that the same height would

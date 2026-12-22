@@ -4,6 +4,8 @@
 //! [`super::tagging`] opens the elements; this reads them out of the source.
 //! `docs/design/mathml.md`, *The structure*, is the design.
 
+use tinker_pdf_layout::math::MathElement;
+
 use super::xhtml::{Child, Dom, Node};
 
 /// The `/Alt` of the formula at `at` (14.9.3): its `alttext`, or the formula
@@ -50,6 +52,23 @@ pub(crate) fn attributes(node: &Node) -> impl Iterator<Item = (&str, &str)> {
                 )
                 && !name.starts_with("on")
         })
+}
+
+/// The characters a token element of a formula holds: its text, where it is
+/// nothing else. `None` for every other element.
+pub(crate) fn characters(node: &Node) -> Option<String> {
+    if !MathElement::is_token(&node.name) {
+        return None;
+    }
+    let text = node
+        .children
+        .iter()
+        .map(|child| match child {
+            Child::Text(text) => Some(text.as_str()),
+            Child::Element(_) => None,
+        })
+        .collect::<Option<String>>()?;
+    Some(collapsed(&text)).filter(|text| !text.is_empty())
 }
 
 /// White space collapsed as XML's token lists are, both ends trimmed.

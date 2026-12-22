@@ -3360,7 +3360,7 @@ fn a_stray_cell_outside_a_table_gets_an_anonymous_table() {
     let tree = BoxNode::element(block(), vec![cell_of("a"), cell_of("b"), para("after")]);
     let children = match &tree.content {
         Content::Children(children) => children,
-        Content::Text(_) | Content::Replaced(_) => unreachable!(),
+        _ => unreachable!(),
     };
     assert_eq!(table::misparented_run(children, 0), 2);
     let laid = run(&tree, 300.0, 400.0);

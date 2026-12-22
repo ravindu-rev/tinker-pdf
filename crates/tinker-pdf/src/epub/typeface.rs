@@ -88,8 +88,9 @@
 use std::sync::OnceLock;
 
 use tinker_pdf_css::font_face::{FontFace, FontFormat, FontSource};
-use tinker_pdf_css::property::{FontOpticalSizing, FontStyle, VariationSetting};
+use tinker_pdf_css::property::{FontOpticalSizing, FontStyle, MathScale, VariationSetting};
 use tinker_pdf_font::instance::instantiate;
+use tinker_pdf_font::math_table::{MathConstant, MathTable};
 use tinker_pdf_font::variation::{DesignSpace, Instance, Location, UserCoordinate, VariationError};
 use tinker_pdf_font::woff;
 use tinker_pdf_font::Sfnt;
@@ -516,6 +517,40 @@ fn write_instance(
     })
 }
 
+/// How a face scales its scripts: each percentage its `MATH` table states, and
+/// 5.1's fallback for one it leaves out or states as nought.
+fn scale_of(program: &[u8]) -> MathScale {
+    let sfnt = Sfnt::parse(program);
+    let table = sfnt.as_ref().and_then(MathTable::of);
+    let stated = |constant: MathConstant, own: f64| {
+        table
+            .and_then(|table| table.constant(constant))
+            .filter(|percent| *percent > 0)
+            .map_or(own, |percent| f64::from(percent) / 100.0)
+    };
+    MathScale {
+        script: stated(
+            MathConstant::ScriptPercentScaleDown,
+            MathScale::FALLBACK.script,
+        ),
+        script_script: stated(
+            MathConstant::ScriptScriptPercentScaleDown,
+            MathScale::FALLBACK.script_script,
+        ),
+    }
+}
+
+/// How the mathematics face the build carries scales its scripts, for a
+/// document read before its own faces are: [`FaceSet::math_scale`] of a set
+/// that holds no other.
+pub(crate) fn carried_math_scale() -> MathScale {
+    let carried = crate::fallback::carried();
+    carried
+        .slot(crate::fallback::MATH_FACE)
+        .and_then(|slot| carried.face(slot))
+        .map_or(MathScale::FALLBACK, |face| scale_of(face.program()))
+}
+
 /// A face's design space, for [`Instances::spaces`].
 fn space_of(program: &[u8]) -> Space {
     let Some(sfnt) = Sfnt::parse(program) else {
@@ -652,6 +687,30 @@ impl FaceSet {
         });
         made.as_ref()?;
         Some(self.fallback_base() + slot)
+    }
+
+    /// What `font-family: math` is (`css-fonts-4` 2.1.3, MathML Core 2.1.1):
+    /// the set's faces that carry a `MATH` table, in the order they were
+    /// declared, and then the mathematics face the build carries, if it does.
+    pub(crate) fn mathematics(&self) -> impl Iterator<Item = usize> + '_ {
+        let own = self
+            .faces
+            .iter()
+            .enumerate()
+            .filter(|(_, face)| {
+                Sfnt::parse(&face.program).is_some_and(|sfnt| MathTable::of(&sfnt).is_some())
+            })
+            .map(|(index, _)| index);
+        own.chain(self.fallback_slot(crate::fallback::MATH_FACE))
+    }
+
+    /// What a formula's scripts are scaled by (MathML Core 4.5): the first of
+    /// [`FaceSet::mathematics`]' own percentages, or 5.1's fallbacks.
+    pub(crate) fn math_scale(&self) -> MathScale {
+        self.mathematics()
+            .next()
+            .and_then(|index| self.face(index))
+            .map_or(MathScale::FALLBACK, |face| scale_of(&face.program))
     }
 
     /// Whether the face `index` names, as a

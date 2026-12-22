@@ -202,7 +202,7 @@ fn unset_is_the_same_as_never_declaring_it_for_every_longhand() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 117, "every longhand, not a sample");
+    assert_eq!(checked, 120, "every longhand, not a sample");
 }
 
 /// **`text-shadow` inherits without being asked to** (`css-text-decor-3` §4:
@@ -456,7 +456,7 @@ fn every_implemented_name_is_defaultable() {
             panic!("`{name}: inherit` names a property nothing here can default");
         }
     }
-    assert_eq!(longhands, 117, "a hundred and seventeen longhands");
+    assert_eq!(longhands, 120, "a hundred and twenty longhands");
     assert_eq!(
         shorthands, 23,
         "twenty shorthands and `css-break-3` §3.4's three aliases"

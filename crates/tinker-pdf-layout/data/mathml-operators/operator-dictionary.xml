@@ -1,0 +1,1175 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+The operator dictionary of unicode.xml, extracted.
+
+unicode.xml
+
+
+Copyright David Carlisle 1999-2025
+
+Use and distribution of this code are permitted under the terms of the
+W3C Software Notice and License.
+http://www.w3.org/Consortium/Legal/2002/copyright-software-20021231.html
+
+Changed on 2026-12-22: every "character" element with an
+"operator-dictionary" child is here, on one line, with its id and dec
+attributes and those children as they stand; the rest of the file is left out.
+-->
+<operator-dictionaries>
+<character id="U00021" dec="33"><operator-dictionary priority="280" form="prefix" lspace="0" rspace="0"/><operator-dictionary priority="820" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U00021-00021" dec="33-33"><operator-dictionary priority="820" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U00021-0003D" dec="33-61"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U00022" dec="34"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U00025" dec="37"><operator-dictionary form="infix" lspace="3" rspace="3" priority="640"/><operator-dictionary form="postfix" lspace="0" rspace="0" priority="820"/></character>
+<character id="U00026" dec="38"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U00026-00026" dec="38-38"><operator-dictionary priority="600" form="infix" lspace="4" rspace="4"/></character>
+<character id="U00027" dec="39"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U00028" dec="40"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U00029" dec="41"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U0002A" dec="42"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/></character>
+<character id="U0002A-0002A" dec="42-42"><operator-dictionary priority="760" form="infix" lspace="3" rspace="3"/></character>
+<character id="U0002A-0003D" dec="42-61"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0002B" dec="43"><operator-dictionary priority="400" form="infix" lspace="4" rspace="4"/><operator-dictionary priority="720" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U0002B-0002B" dec="43-43"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U0002B-0003D" dec="43-61"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0002C" dec="44"><operator-dictionary priority="160" form="infix" separator="true" lspace="0" rspace="3" linebreakstyle="after"/></character>
+<character id="U0002D" dec="45"><operator-dictionary priority="400" form="infix" lspace="4" rspace="4"/><operator-dictionary priority="720" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U0002D-0002D" dec="45-45"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U0002D-0003D" dec="45-61"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0002D-0003E" dec="45-62"><operator-dictionary priority="220" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0002E" dec="46"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/></character>
+<character id="U0002F" dec="47"><operator-dictionary priority="680" form="infix" lspace="4" rspace="4"/></character>
+<character id="U0002F-0002F" dec="47-47"><operator-dictionary priority="240" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0002F-0003D" dec="47-61"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0003A" dec="58"><operator-dictionary priority="180" form="infix" lspace="0" rspace="3"/></character>
+<character id="U0003A-0003D" dec="58-61"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0003B" dec="59"><operator-dictionary priority="140" form="infix" separator="true" lspace="0" rspace="3" linebreakstyle="after"/></character>
+<character id="U0003C" dec="60"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0003C-0003D" dec="60-61"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0003C-0003E" dec="60-62"><operator-dictionary priority="800" form="infix" lspace="3" rspace="3"/></character>
+<character id="U0003D" dec="61"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0003D-0003D" dec="61-61"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0003E" dec="62"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0003E-0003D" dec="62-61"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0003F" dec="63"><operator-dictionary priority="840" form="infix" lspace="3" rspace="3"/></character>
+<character id="U00040" dec="64"><operator-dictionary priority="560" form="infix" lspace="3" rspace="3"/></character>
+<character id="U0005B" dec="91"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U0005C" dec="92"><operator-dictionary form="infix" lspace="0" rspace="0" priority="660"/></character>
+<character id="U0005D" dec="93"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U0005E" dec="94"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0" stretchy="true"/><operator-dictionary priority="800" form="infix" lspace="3" rspace="3"/></character>
+<character id="U0005F" dec="95"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/><operator-dictionary priority="940" form="infix" lspace="0" rspace="0"/></character>
+<character id="U00060" dec="96"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U0007B" dec="123"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U0007C" dec="124"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5" fence="true"/><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U0007C-0007C" dec="124-124"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5" fence="true"/><operator-dictionary priority="120" form="prefix" fence="true" lspace="0" rspace="0"/><operator-dictionary priority="120" form="postfix" fence="true" lspace="0" rspace="0"/></character>
+<character id="U0007D" dec="125"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U0007E" dec="126"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0" stretchy="true"/></character>
+<character id="U000A8" dec="168"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U000AC" dec="172"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="280"/></character>
+<character id="U000AF" dec="175"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U000B0" dec="176"><operator-dictionary form="postfix" lspace="0" rspace="0" priority="920"/></character>
+<character id="U000B1" dec="177"><operator-dictionary priority="400" form="infix" lspace="4" rspace="4"/><operator-dictionary priority="720" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U000B2" dec="178"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U000B3" dec="179"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U000B4" dec="180"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U000B7" dec="183"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/></character>
+<character id="U000B8" dec="184"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U000B9" dec="185"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U000D7" dec="215"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U000F7" dec="247"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U002C6" dec="710"><operator-dictionary form="postfix" stretchy="true" lspace="0" rspace="0" priority="920"/></character>
+<character id="U002C7" dec="711"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U002C9" dec="713"><operator-dictionary form="postfix" stretchy="true" lspace="0" rspace="0" priority="920"/></character>
+<character id="U002CA" dec="714"><operator-dictionary form="postfix" lspace="0" rspace="0" priority="920"/></character>
+<character id="U002CB" dec="715"><operator-dictionary form="postfix" lspace="0" rspace="0" priority="920"/></character>
+<character id="U002CD" dec="717"><operator-dictionary form="postfix" stretchy="true" lspace="0" rspace="0" priority="920"/></character>
+<character id="U002D8" dec="728"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U002D9" dec="729"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U002DA" dec="730"><operator-dictionary form="postfix" lspace="0" rspace="0" priority="920"/></character>
+<character id="U002DC" dec="732"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U002DD" dec="733"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U002F7" dec="759"><operator-dictionary form="postfix" stretchy="true" lspace="0" rspace="0" priority="920"/></character>
+<character id="U00302" dec="770"><operator-dictionary form="postfix" stretchy="true" lspace="0" rspace="0" priority="920"/></character>
+<character id="U00311" dec="785"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U02016" dec="8214"><operator-dictionary priority="120" form="prefix" fence="true" stretchy="true" symmetric="true" lspace="0" rspace="0"/><operator-dictionary priority="120" form="postfix" fence="true" stretchy="true" symmetric="true" lspace="0" rspace="0"/></character>
+<character id="U02018" dec="8216"><operator-dictionary priority="100" form="prefix" fence="true" lspace="0" rspace="0"/></character>
+<character id="U02019" dec="8217"><operator-dictionary priority="100" form="postfix" fence="true" lspace="0" rspace="0"/></character>
+<character id="U0201A" dec="8218"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U0201B" dec="8219"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U0201C" dec="8220"><operator-dictionary priority="100" form="prefix" fence="true" lspace="0" rspace="0"/></character>
+<character id="U0201D" dec="8221"><operator-dictionary priority="100" form="postfix" fence="true" lspace="0" rspace="0"/></character>
+<character id="U0201E" dec="8222"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U0201F" dec="8223"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U02022" dec="8226"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02032" dec="8242"><operator-dictionary form="postfix" lspace="0" rspace="0" priority="820"/></character>
+<character id="U02033" dec="8243"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U02034" dec="8244"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U02035" dec="8245"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U02036" dec="8246"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U02037" dec="8247"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U0203E" dec="8254"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U02043" dec="8259"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02044" dec="8260"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U02057" dec="8279"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U02061" dec="8289"><operator-dictionary priority="880" form="infix" lspace="0" rspace="0"/></character>
+<character id="U02062" dec="8290"><operator-dictionary priority="620" form="infix" lspace="0" rspace="0"/></character>
+<character id="U02063" dec="8291"><operator-dictionary priority="160" form="infix" separator="true" lspace="0" rspace="0" linebreakstyle="after"/></character>
+<character id="U02064" dec="8292"><operator-dictionary priority="920" form="infix" lspace="0" rspace="0"/></character>
+<character id="U020DB" dec="8411"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U020DC" dec="8412"><operator-dictionary priority="920" form="postfix" lspace="0" rspace="0"/></character>
+<character id="U02145" dec="8517"><operator-dictionary priority="780" form="prefix" lspace="3" rspace="0"/></character>
+<character id="U02146" dec="8518"><operator-dictionary priority="780" form="prefix" lspace="3" rspace="0"/></character>
+<character id="U02190" dec="8592"><operator-dictionary priority="340" form="infix" lspace="5" rspace="5" stretchy="true"/></character>
+<character id="U02191" dec="8593"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02192" dec="8594"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02193" dec="8595"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02194" dec="8596"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02195" dec="8597"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02196" dec="8598"><operator-dictionary priority="340" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02197" dec="8599"><operator-dictionary priority="340" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02198" dec="8600"><operator-dictionary priority="340" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02199" dec="8601"><operator-dictionary priority="340" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0219A" dec="8602"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0219B" dec="8603"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0219C" dec="8604"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0219D" dec="8605"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0219E" dec="8606"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0219F" dec="8607"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021A0" dec="8608"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021A1" dec="8609"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021A2" dec="8610"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021A3" dec="8611"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021A4" dec="8612"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021A5" dec="8613"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021A6" dec="8614"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021A7" dec="8615"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021A8" dec="8616"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021A9" dec="8617"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021AA" dec="8618"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021AB" dec="8619"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021AC" dec="8620"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021AD" dec="8621"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021AE" dec="8622"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021AF" dec="8623"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021B0" dec="8624"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021B1" dec="8625"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021B2" dec="8626"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021B3" dec="8627"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021B4" dec="8628"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021B5" dec="8629"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021B6" dec="8630"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021B7" dec="8631"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021B8" dec="8632"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021B9" dec="8633"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021BA" dec="8634"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021BB" dec="8635"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021BC" dec="8636"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021BD" dec="8637"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021BE" dec="8638"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021BF" dec="8639"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021C0" dec="8640"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021C1" dec="8641"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021C2" dec="8642"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021C3" dec="8643"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021C4" dec="8644"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021C5" dec="8645"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021C6" dec="8646"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021C7" dec="8647"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021C8" dec="8648"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021C9" dec="8649"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021CA" dec="8650"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021CB" dec="8651"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021CC" dec="8652"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021CD" dec="8653"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021CE" dec="8654"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021CF" dec="8655"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021D0" dec="8656"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021D1" dec="8657"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021D2" dec="8658"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021D3" dec="8659"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021D4" dec="8660"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021D5" dec="8661"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021D6" dec="8662"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021D7" dec="8663"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021D8" dec="8664"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021D9" dec="8665"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021DA" dec="8666"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021DB" dec="8667"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021DC" dec="8668"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021DD" dec="8669"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021DE" dec="8670"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021DF" dec="8671"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021E0" dec="8672"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021E1" dec="8673"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021E2" dec="8674"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021E3" dec="8675"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021E4" dec="8676"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021E5" dec="8677"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021E6" dec="8678"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021E7" dec="8679"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021E8" dec="8680"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021E9" dec="8681"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021EA" dec="8682"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021EB" dec="8683"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021EC" dec="8684"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021ED" dec="8685"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021EE" dec="8686"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021EF" dec="8687"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021F0" dec="8688"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021F1" dec="8689"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021F2" dec="8690"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U021F3" dec="8691"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021F4" dec="8692"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021F5" dec="8693"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U021F6" dec="8694"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021F7" dec="8695"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021F8" dec="8696"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021F9" dec="8697"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021FA" dec="8698"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021FB" dec="8699"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021FC" dec="8700"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021FD" dec="8701"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021FE" dec="8702"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U021FF" dec="8703"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02200" dec="8704"><operator-dictionary priority="280" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U02201" dec="8705"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="720"/></character>
+<character id="U02202" dec="8706"><operator-dictionary priority="780" form="prefix" lspace="3" rspace="0"/></character>
+<character id="U02203" dec="8707"><operator-dictionary priority="280" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U02204" dec="8708"><operator-dictionary priority="280" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U02206" dec="8710"><operator-dictionary form="infix" lspace="0" rspace="0" priority="720"/></character>
+<character id="U02207" dec="8711"><operator-dictionary priority="780" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U02208" dec="8712"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02209" dec="8713"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0220A" dec="8714"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U0220B" dec="8715"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0220C" dec="8716"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0220D" dec="8717"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U0220F" dec="8719"><operator-dictionary priority="540" form="prefix" symmetric="true" largeop="true" movablelimits="true" lspace="3" rspace="3"/></character>
+<character id="U02210" dec="8720"><operator-dictionary priority="540" form="prefix" symmetric="true" largeop="true" movablelimits="true" lspace="3" rspace="3"/></character>
+<character id="U02211" dec="8721"><operator-dictionary priority="440" form="prefix" symmetric="true" largeop="true" movablelimits="true" lspace="3" rspace="3"/></character>
+<character id="U02212" dec="8722"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/><operator-dictionary priority="720" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U02213" dec="8723"><operator-dictionary priority="400" form="infix" lspace="4" rspace="4"/><operator-dictionary priority="720" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U02214" dec="8724"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02215" dec="8725"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U02216" dec="8726"><operator-dictionary priority="400" form="infix" lspace="4" rspace="4"/></character>
+<character id="U02217" dec="8727"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02218" dec="8728"><operator-dictionary priority="900" form="infix" lspace="3" rspace="3"/></character>
+<character id="U02219" dec="8729"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U0221A" dec="8730"><operator-dictionary priority="860" form="prefix" lspace="3" rspace="0"/></character>
+<character id="U0221B" dec="8731"><operator-dictionary form="prefix" lspace="3" rspace="0" priority="860"/></character>
+<character id="U0221C" dec="8732"><operator-dictionary form="prefix" lspace="3" rspace="0" priority="860"/></character>
+<character id="U0221D" dec="8733"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0221F" dec="8735"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U02220" dec="8736"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U02221" dec="8737"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U02222" dec="8738"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U02223" dec="8739"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02224" dec="8740"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02225" dec="8741"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02226" dec="8742"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02227" dec="8743"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U02228" dec="8744"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02229" dec="8745"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U0222A" dec="8746"><operator-dictionary form="infix" lspace="4" rspace="4" priority="360"/></character>
+<character id="U0222B" dec="8747"><operator-dictionary priority="480" form="prefix" symmetric="true" largeop="true" lspace="3" rspace="3"/></character>
+<character id="U0222C" dec="8748"><operator-dictionary form="prefix" symmetric="true" largeop="true" lspace="3" rspace="3" priority="480"/></character>
+<character id="U0222D" dec="8749"><operator-dictionary form="prefix" symmetric="true" largeop="true" lspace="3" rspace="3" priority="480"/></character>
+<character id="U0222E" dec="8750"><operator-dictionary priority="480" form="prefix" symmetric="true" largeop="true" lspace="3" rspace="3"/></character>
+<character id="U0222F" dec="8751"><operator-dictionary priority="480" form="prefix" symmetric="true" largeop="true" lspace="3" rspace="3"/></character>
+<character id="U02230" dec="8752"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02231" dec="8753"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02232" dec="8754"><operator-dictionary priority="480" form="prefix" symmetric="true" largeop="true" lspace="3" rspace="3"/></character>
+<character id="U02233" dec="8755"><operator-dictionary priority="480" form="prefix" symmetric="true" largeop="true" lspace="3" rspace="3"/></character>
+<character id="U02234" dec="8756"><operator-dictionary priority="200" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U02235" dec="8757"><operator-dictionary priority="200" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U02236" dec="8758"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U02237" dec="8759"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02238" dec="8760"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02239" dec="8761"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0223A" dec="8762"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0223B" dec="8763"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0223C" dec="8764"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/><operator-dictionary priority="280" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U0223D" dec="8765"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0223E" dec="8766"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02240" dec="8768"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/></character>
+<character id="U02241" dec="8769"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02242" dec="8770"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02243" dec="8771"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02244" dec="8772"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02245" dec="8773"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02246" dec="8774"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02247" dec="8775"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02248" dec="8776"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02249" dec="8777"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0224A" dec="8778"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0224B" dec="8779"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0224C" dec="8780"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0224D" dec="8781"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0224E" dec="8782"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0224F" dec="8783"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02250" dec="8784"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02251" dec="8785"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02252" dec="8786"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02253" dec="8787"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02254" dec="8788"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02255" dec="8789"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02256" dec="8790"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02257" dec="8791"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02258" dec="8792"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02259" dec="8793"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0225A" dec="8794"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0225B" dec="8795"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0225C" dec="8796"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0225D" dec="8797"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0225E" dec="8798"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0225F" dec="8799"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02260" dec="8800"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02261" dec="8801"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02262" dec="8802"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02263" dec="8803"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02264" dec="8804"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02265" dec="8805"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02266" dec="8806"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02267" dec="8807"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02268" dec="8808"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02269" dec="8809"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0226A" dec="8810"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0226B" dec="8811"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0226C" dec="8812"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0226D" dec="8813"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0226E" dec="8814"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0226F" dec="8815"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02270" dec="8816"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02271" dec="8817"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02272" dec="8818"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02273" dec="8819"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02274" dec="8820"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02275" dec="8821"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02276" dec="8822"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02277" dec="8823"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02278" dec="8824"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02279" dec="8825"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0227A" dec="8826"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0227B" dec="8827"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0227C" dec="8828"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0227D" dec="8829"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0227E" dec="8830"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0227F" dec="8831"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02280" dec="8832"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02281" dec="8833"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02282" dec="8834"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02283" dec="8835"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02284" dec="8836"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02285" dec="8837"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02286" dec="8838"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02287" dec="8839"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02288" dec="8840"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02289" dec="8841"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U0228A" dec="8842"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U0228B" dec="8843"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U0228C" dec="8844"><operator-dictionary form="infix" lspace="4" rspace="4" priority="360"/></character>
+<character id="U0228D" dec="8845"><operator-dictionary form="infix" lspace="4" rspace="4" priority="360"/></character>
+<character id="U0228E" dec="8846"><operator-dictionary priority="360" form="infix" lspace="4" rspace="4"/></character>
+<character id="U0228F" dec="8847"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02290" dec="8848"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02291" dec="8849"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02292" dec="8850"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02293" dec="8851"><operator-dictionary priority="380" form="infix" lspace="4" rspace="4"/></character>
+<character id="U02294" dec="8852"><operator-dictionary priority="360" form="infix" lspace="4" rspace="4"/></character>
+<character id="U02295" dec="8853"><operator-dictionary priority="400" form="infix" lspace="4" rspace="4"/></character>
+<character id="U02296" dec="8854"><operator-dictionary priority="400" form="infix" lspace="4" rspace="4"/></character>
+<character id="U02297" dec="8855"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/></character>
+<character id="U02298" dec="8856"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U02299" dec="8857"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/></character>
+<character id="U0229A" dec="8858"><operator-dictionary priority="900" form="infix" lspace="3" rspace="3"/></character>
+<character id="U0229B" dec="8859"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/></character>
+<character id="U0229C" dec="8860"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U0229D" dec="8861"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U0229E" dec="8862"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U0229F" dec="8863"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U022A0" dec="8864"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U022A1" dec="8865"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U022A2" dec="8866"><operator-dictionary priority="260" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022A3" dec="8867"><operator-dictionary priority="260" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022A6" dec="8870"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022A7" dec="8871"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U022A8" dec="8872"><operator-dictionary priority="260" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022A9" dec="8873"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U022AA" dec="8874"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U022AB" dec="8875"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U022AC" dec="8876"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U022AD" dec="8877"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U022AE" dec="8878"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U022AF" dec="8879"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U022B0" dec="8880"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022B1" dec="8881"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022B2" dec="8882"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022B3" dec="8883"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022B4" dec="8884"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022B5" dec="8885"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022B6" dec="8886"><operator-dictionary form="infix" lspace="5" rspace="5" priority="220"/></character>
+<character id="U022B7" dec="8887"><operator-dictionary form="infix" lspace="5" rspace="5" priority="220"/></character>
+<character id="U022B8" dec="8888"><operator-dictionary form="infix" lspace="5" rspace="5" priority="220"/></character>
+<character id="U022BA" dec="8890"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U022BB" dec="8891"><operator-dictionary form="infix" lspace="4" rspace="4" priority="420"/></character>
+<character id="U022BC" dec="8892"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U022BD" dec="8893"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U022BE" dec="8894"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U022BF" dec="8895"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U022C0" dec="8896"><operator-dictionary priority="520" form="prefix" symmetric="true" largeop="true" movablelimits="true" lspace="3" rspace="3"/></character>
+<character id="U022C1" dec="8897"><operator-dictionary priority="520" form="prefix" symmetric="true" largeop="true" movablelimits="true" lspace="3" rspace="3"/></character>
+<character id="U022C2" dec="8898"><operator-dictionary priority="520" form="prefix" lspace="3" rspace="3" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U022C3" dec="8899"><operator-dictionary priority="500" form="prefix" lspace="3" rspace="3" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U022C4" dec="8900"><operator-dictionary priority="900" form="infix" lspace="3" rspace="3"/></character>
+<character id="U022C5" dec="8901"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U022C6" dec="8902"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/></character>
+<character id="U022C7" dec="8903"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U022C8" dec="8904"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022C9" dec="8905"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U022CA" dec="8906"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U022CB" dec="8907"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U022CC" dec="8908"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U022CD" dec="8909"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022CE" dec="8910"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U022CF" dec="8911"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U022D0" dec="8912"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022D1" dec="8913"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022D2" dec="8914"><operator-dictionary priority="380" form="infix" lspace="4" rspace="4"/></character>
+<character id="U022D3" dec="8915"><operator-dictionary priority="360" form="infix" lspace="4" rspace="4"/></character>
+<character id="U022D4" dec="8916"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022D5" dec="8917"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022D6" dec="8918"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022D7" dec="8919"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022D8" dec="8920"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022D9" dec="8921"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022DA" dec="8922"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022DB" dec="8923"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022DC" dec="8924"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022DD" dec="8925"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022DE" dec="8926"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022DF" dec="8927"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022E0" dec="8928"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022E1" dec="8929"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022E2" dec="8930"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022E3" dec="8931"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022E4" dec="8932"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022E5" dec="8933"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022E6" dec="8934"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022E7" dec="8935"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022E8" dec="8936"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022E9" dec="8937"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U022EA" dec="8938"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022EB" dec="8939"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022EC" dec="8940"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022ED" dec="8941"><operator-dictionary priority="300" form="infix" lspace="5" rspace="5"/></character>
+<character id="U022F2" dec="8946"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022F3" dec="8947"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022F4" dec="8948"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022F5" dec="8949"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022F6" dec="8950"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022F7" dec="8951"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022F8" dec="8952"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022F9" dec="8953"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022FA" dec="8954"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022FB" dec="8955"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022FC" dec="8956"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022FD" dec="8957"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022FE" dec="8958"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U022FF" dec="8959"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02301" dec="8961"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02305" dec="8965"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02306" dec="8966"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02308" dec="8968"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U02309" dec="8969"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U0230A" dec="8970"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U0230B" dec="8971"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U02310" dec="8976"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="280"/></character>
+<character id="U02319" dec="8985"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="280"/></character>
+<character id="U02322" dec="8994"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U02323" dec="8995"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U02329" dec="9001"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U0232A" dec="9002"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U0237C" dec="9084"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0238B" dec="9099"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U023B4" dec="9140"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U023B5" dec="9141"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U023CD" dec="9165"><operator-dictionary form="postfix" lspace="0" rspace="0" priority="920"/></character>
+<character id="U023DC" dec="9180"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U023DD" dec="9181"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U023DE" dec="9182"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U023DF" dec="9183"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U023E0" dec="9184"><operator-dictionary form="postfix" stretchy="true" lspace="0" rspace="0" priority="920"/></character>
+<character id="U023E1" dec="9185"><operator-dictionary form="postfix" stretchy="true" lspace="0" rspace="0" priority="920"/></character>
+<character id="U02772" dec="10098"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U02773" dec="10099"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U02794" dec="10132"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02795" dec="10133"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/><operator-dictionary priority="720" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U02796" dec="10134"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/><operator-dictionary priority="720" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U02797" dec="10135"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U02798" dec="10136"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02799" dec="10137"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0279A" dec="10138"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0279B" dec="10139"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0279C" dec="10140"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0279D" dec="10141"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0279E" dec="10142"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0279F" dec="10143"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027A0" dec="10144"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027A1" dec="10145"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027A5" dec="10149"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027A6" dec="10150"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027A7" dec="10151"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U027A8" dec="10152"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027A9" dec="10153"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027AA" dec="10154"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027AB" dec="10155"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027AC" dec="10156"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027AD" dec="10157"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027AE" dec="10158"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027AF" dec="10159"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027B1" dec="10161"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027B2" dec="10162"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U027B3" dec="10163"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027B4" dec="10164"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U027B5" dec="10165"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027B6" dec="10166"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U027B7" dec="10167"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U027B8" dec="10168"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027B9" dec="10169"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U027BA" dec="10170"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027BB" dec="10171"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027BC" dec="10172"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027BD" dec="10173"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027BE" dec="10174"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027C0" dec="10176"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U027C2" dec="10178"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U027CB" dec="10187"><operator-dictionary form="infix" lspace="3" rspace="3" priority="680"/></character>
+<character id="U027CD" dec="10189"><operator-dictionary form="infix" lspace="3" rspace="3" priority="680"/></character>
+<character id="U027E6" dec="10214"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U027E7" dec="10215"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U027E8" dec="10216"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U027E9" dec="10217"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U027EA" dec="10218"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U027EB" dec="10219"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U027EC" dec="10220"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U027ED" dec="10221"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U027EE" dec="10222"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U027EF" dec="10223"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U027F0" dec="10224"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027F1" dec="10225"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027F2" dec="10226"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U027F3" dec="10227"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U027F4" dec="10228"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U027F5" dec="10229"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U027F6" dec="10230"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U027F7" dec="10231"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U027F8" dec="10232"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U027F9" dec="10233"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U027FA" dec="10234"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U027FB" dec="10235"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U027FC" dec="10236"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U027FD" dec="10237"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U027FE" dec="10238"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U027FF" dec="10239"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02900" dec="10496"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02901" dec="10497"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02902" dec="10498"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02903" dec="10499"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02904" dec="10500"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02905" dec="10501"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02906" dec="10502"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02907" dec="10503"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02908" dec="10504"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02909" dec="10505"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0290A" dec="10506"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0290B" dec="10507"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0290C" dec="10508"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0290D" dec="10509"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0290E" dec="10510"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0290F" dec="10511"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02910" dec="10512"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02911" dec="10513"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02912" dec="10514"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02913" dec="10515"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02914" dec="10516"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02915" dec="10517"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02916" dec="10518"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02917" dec="10519"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02918" dec="10520"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02919" dec="10521"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0291A" dec="10522"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0291B" dec="10523"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0291C" dec="10524"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0291D" dec="10525"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0291E" dec="10526"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0291F" dec="10527"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02920" dec="10528"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02921" dec="10529"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02922" dec="10530"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02923" dec="10531"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02924" dec="10532"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02925" dec="10533"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02926" dec="10534"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02927" dec="10535"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02928" dec="10536"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02929" dec="10537"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0292A" dec="10538"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0292B" dec="10539"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0292C" dec="10540"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0292D" dec="10541"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0292E" dec="10542"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0292F" dec="10543"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02930" dec="10544"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02931" dec="10545"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02932" dec="10546"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02933" dec="10547"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02934" dec="10548"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02935" dec="10549"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02936" dec="10550"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02937" dec="10551"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02938" dec="10552"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02939" dec="10553"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0293A" dec="10554"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0293B" dec="10555"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0293C" dec="10556"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0293D" dec="10557"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0293E" dec="10558"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U0293F" dec="10559"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02940" dec="10560"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02941" dec="10561"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02942" dec="10562"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02943" dec="10563"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02944" dec="10564"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02945" dec="10565"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02946" dec="10566"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02947" dec="10567"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02948" dec="10568"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02949" dec="10569"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0294A" dec="10570"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0294B" dec="10571"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0294C" dec="10572"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0294D" dec="10573"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0294E" dec="10574"><operator-dictionary priority="340" form="infix" lspace="5" rspace="5" stretchy="true"/></character>
+<character id="U0294F" dec="10575"><operator-dictionary priority="340" form="infix" lspace="5" rspace="5" stretchy="true"/></character>
+<character id="U02950" dec="10576"><operator-dictionary priority="340" form="infix" lspace="5" rspace="5" stretchy="true"/></character>
+<character id="U02951" dec="10577"><operator-dictionary priority="340" form="infix" lspace="5" rspace="5" stretchy="true"/></character>
+<character id="U02952" dec="10578"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02953" dec="10579"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02954" dec="10580"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02955" dec="10581"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02956" dec="10582"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02957" dec="10583"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02958" dec="10584"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02959" dec="10585"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U0295A" dec="10586"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U0295B" dec="10587"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U0295C" dec="10588"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U0295D" dec="10589"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U0295E" dec="10590"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U0295F" dec="10591"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02960" dec="10592"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02961" dec="10593"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02962" dec="10594"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02963" dec="10595"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02964" dec="10596"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02965" dec="10597"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02966" dec="10598"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02967" dec="10599"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02968" dec="10600"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02969" dec="10601"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0296A" dec="10602"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0296B" dec="10603"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0296C" dec="10604"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0296D" dec="10605"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0296E" dec="10606"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U0296F" dec="10607"><operator-dictionary priority="340" form="infix" stretchy="true" lspace="5" rspace="5"/></character>
+<character id="U02970" dec="10608"><operator-dictionary priority="340" form="infix" lspace="5" rspace="5" stretchy="true"/></character>
+<character id="U02971" dec="10609"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02972" dec="10610"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02973" dec="10611"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02974" dec="10612"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02975" dec="10613"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02976" dec="10614"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02977" dec="10615"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02978" dec="10616"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02979" dec="10617"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U0297A" dec="10618"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U0297B" dec="10619"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U0297C" dec="10620"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0297D" dec="10621"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0297E" dec="10622"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U0297F" dec="10623"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02980" dec="10624"><operator-dictionary priority="120" form="prefix" fence="true" stretchy="true" symmetric="true" lspace="0" rspace="0"/><operator-dictionary priority="120" form="postfix" fence="true" stretchy="true" symmetric="true" lspace="0" rspace="0"/></character>
+<character id="U02981" dec="10625"><operator-dictionary form="infix" lspace="5" rspace="5" priority="140"/></character>
+<character id="U02982" dec="10626"><operator-dictionary form="infix" lspace="5" rspace="5" priority="180"/></character>
+<character id="U02983" dec="10627"><operator-dictionary form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02984" dec="10628"><operator-dictionary form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02985" dec="10629"><operator-dictionary form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02986" dec="10630"><operator-dictionary form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02987" dec="10631"><operator-dictionary form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02988" dec="10632"><operator-dictionary form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02989" dec="10633"><operator-dictionary form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U0298A" dec="10634"><operator-dictionary form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U0298B" dec="10635"><operator-dictionary form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U0298C" dec="10636"><operator-dictionary form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U0298D" dec="10637"><operator-dictionary form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U0298E" dec="10638"><operator-dictionary form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U0298F" dec="10639"><operator-dictionary form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02990" dec="10640"><operator-dictionary form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02991" dec="10641"><operator-dictionary form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02992" dec="10642"><operator-dictionary form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02993" dec="10643"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="120" symmetric="true" fence="true" stretchy="true"/></character>
+<character id="U02994" dec="10644"><operator-dictionary form="postfix" lspace="0" rspace="0" priority="120" symmetric="true" fence="true" stretchy="true"/></character>
+<character id="U02995" dec="10645"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="120" symmetric="true" fence="true" stretchy="true"/></character>
+<character id="U02996" dec="10646"><operator-dictionary form="postfix" lspace="0" rspace="0" priority="120" symmetric="true" fence="true" stretchy="true"/></character>
+<character id="U02997" dec="10647"><operator-dictionary form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02998" dec="10648"><operator-dictionary form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02999" dec="10649"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U0299B" dec="10651"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U0299C" dec="10652"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U0299D" dec="10653"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U0299E" dec="10654"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U0299F" dec="10655"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029A0" dec="10656"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029A1" dec="10657"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029A2" dec="10658"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029A3" dec="10659"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029A4" dec="10660"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029A5" dec="10661"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029A6" dec="10662"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029A7" dec="10663"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029A8" dec="10664"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029A9" dec="10665"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029AA" dec="10666"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029AB" dec="10667"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029AC" dec="10668"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029AD" dec="10669"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029AE" dec="10670"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029AF" dec="10671"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="580"/></character>
+<character id="U029B6" dec="10678"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029B7" dec="10679"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029B8" dec="10680"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U029B9" dec="10681"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029BC" dec="10684"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U029C0" dec="10688"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029C1" dec="10689"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029C4" dec="10692"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U029C5" dec="10693"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U029C6" dec="10694"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/></character>
+<character id="U029C7" dec="10695"><operator-dictionary form="infix" lspace="3" rspace="3" priority="900"/></character>
+<character id="U029C8" dec="10696"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U029CE" dec="10702"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029CF" dec="10703"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U029D0" dec="10704"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U029D1" dec="10705"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029D2" dec="10706"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029D3" dec="10707"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029D4" dec="10708"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U029D5" dec="10709"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U029D6" dec="10710"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U029D7" dec="10711"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U029D8" dec="10712"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U029D9" dec="10713"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U029DA" dec="10714"><operator-dictionary priority="120" form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U029DB" dec="10715"><operator-dictionary priority="120" form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U029DF" dec="10719"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U029E1" dec="10721"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029E2" dec="10722"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U029E3" dec="10723"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029E4" dec="10724"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029E5" dec="10725"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029E6" dec="10726"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U029F4" dec="10740"><operator-dictionary form="infix" lspace="5" rspace="5" priority="220"/></character>
+<character id="U029F5" dec="10741"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U029F6" dec="10742"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U029F7" dec="10743"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U029F8" dec="10744"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U029F9" dec="10745"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U029FA" dec="10746"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U029FB" dec="10747"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U029FC" dec="10748"><operator-dictionary form="prefix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U029FD" dec="10749"><operator-dictionary form="postfix" symmetric="true" fence="true" stretchy="true" lspace="0" rspace="0" priority="120"/></character>
+<character id="U02A00" dec="10752"><operator-dictionary form="prefix" symmetric="true" largeop="true" movablelimits="true" lspace="3" rspace="3" priority="520"/></character>
+<character id="U02A01" dec="10753"><operator-dictionary form="prefix" symmetric="true" largeop="true" movablelimits="true" lspace="3" rspace="3" priority="460"/></character>
+<character id="U02A02" dec="10754"><operator-dictionary form="prefix" symmetric="true" largeop="true" movablelimits="true" lspace="3" rspace="3" priority="520"/></character>
+<character id="U02A03" dec="10755"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="500" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02A04" dec="10756"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="500" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02A05" dec="10757"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="520" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02A06" dec="10758"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="520" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02A07" dec="10759"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="520" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02A08" dec="10760"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="520" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02A09" dec="10761"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="520" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02A0A" dec="10762"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="440" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02A0B" dec="10763"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="440" symmetric="true" largeop="true"/></character>
+<character id="U02A0C" dec="10764"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A0D" dec="10765"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A0E" dec="10766"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A0F" dec="10767"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A10" dec="10768"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A11" dec="10769"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A12" dec="10770"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A13" dec="10771"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A14" dec="10772"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A15" dec="10773"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A16" dec="10774"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A17" dec="10775"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A18" dec="10776"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A19" dec="10777"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A1A" dec="10778"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A1B" dec="10779"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A1C" dec="10780"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="480" symmetric="true" largeop="true"/></character>
+<character id="U02A1D" dec="10781"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/><operator-dictionary form="prefix" lspace="3" rspace="3" priority="440" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02A1E" dec="10782"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/><operator-dictionary form="prefix" lspace="3" rspace="3" priority="440" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02A1F" dec="10783"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A20" dec="10784"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A21" dec="10785"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A22" dec="10786"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A23" dec="10787"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A24" dec="10788"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A25" dec="10789"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A26" dec="10790"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A27" dec="10791"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A28" dec="10792"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A29" dec="10793"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A2A" dec="10794"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A2B" dec="10795"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A2C" dec="10796"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A2D" dec="10797"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A2E" dec="10798"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A2F" dec="10799"><operator-dictionary priority="620" form="infix" lspace="3" rspace="3"/></character>
+<character id="U02A30" dec="10800"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A31" dec="10801"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A32" dec="10802"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A33" dec="10803"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A34" dec="10804"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A35" dec="10805"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A36" dec="10806"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A37" dec="10807"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A38" dec="10808"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U02A39" dec="10809"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A3A" dec="10810"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A3B" dec="10811"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A3C" dec="10812"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A3D" dec="10813"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A3E" dec="10814"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A3F" dec="10815"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A40" dec="10816"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A41" dec="10817"><operator-dictionary form="infix" lspace="4" rspace="4" priority="360"/></character>
+<character id="U02A42" dec="10818"><operator-dictionary form="infix" lspace="4" rspace="4" priority="360"/></character>
+<character id="U02A43" dec="10819"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A44" dec="10820"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A45" dec="10821"><operator-dictionary form="infix" lspace="4" rspace="4" priority="360"/></character>
+<character id="U02A46" dec="10822"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A47" dec="10823"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A48" dec="10824"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A49" dec="10825"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A4A" dec="10826"><operator-dictionary form="infix" lspace="4" rspace="4" priority="360"/></character>
+<character id="U02A4B" dec="10827"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A4C" dec="10828"><operator-dictionary form="infix" lspace="4" rspace="4" priority="360"/></character>
+<character id="U02A4D" dec="10829"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A4E" dec="10830"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02A4F" dec="10831"><operator-dictionary form="infix" lspace="4" rspace="4" priority="360"/></character>
+<character id="U02A50" dec="10832"><operator-dictionary form="infix" lspace="3" rspace="3" priority="620"/></character>
+<character id="U02A51" dec="10833"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U02A52" dec="10834"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A53" dec="10835"><operator-dictionary priority="600" form="infix" lspace="4" rspace="4"/></character>
+<character id="U02A54" dec="10836"><operator-dictionary priority="400" form="infix" lspace="4" rspace="4"/></character>
+<character id="U02A55" dec="10837"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U02A56" dec="10838"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A57" dec="10839"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A58" dec="10840"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U02A59" dec="10841"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U02A5A" dec="10842"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U02A5B" dec="10843"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A5C" dec="10844"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U02A5D" dec="10845"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A5E" dec="10846"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U02A5F" dec="10847"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U02A60" dec="10848"><operator-dictionary form="infix" lspace="4" rspace="4" priority="600"/></character>
+<character id="U02A61" dec="10849"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A62" dec="10850"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A63" dec="10851"><operator-dictionary form="infix" lspace="4" rspace="4" priority="400"/></character>
+<character id="U02A64" dec="10852"><operator-dictionary form="infix" lspace="3" rspace="3" priority="700"/></character>
+<character id="U02A65" dec="10853"><operator-dictionary form="infix" lspace="3" rspace="3" priority="700"/></character>
+<character id="U02A66" dec="10854"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A67" dec="10855"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A68" dec="10856"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A69" dec="10857"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A6A" dec="10858"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A6B" dec="10859"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A6C" dec="10860"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A6D" dec="10861"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A6E" dec="10862"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A6F" dec="10863"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A70" dec="10864"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A71" dec="10865"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A72" dec="10866"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A73" dec="10867"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A74" dec="10868"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A75" dec="10869"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02A76" dec="10870"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A77" dec="10871"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A78" dec="10872"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A79" dec="10873"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A7A" dec="10874"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A7B" dec="10875"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A7C" dec="10876"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A7D" dec="10877"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02A7E" dec="10878"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02A7F" dec="10879"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A80" dec="10880"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A81" dec="10881"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A82" dec="10882"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A83" dec="10883"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A84" dec="10884"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A85" dec="10885"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A86" dec="10886"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A87" dec="10887"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A88" dec="10888"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A89" dec="10889"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A8A" dec="10890"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A8B" dec="10891"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A8C" dec="10892"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A8D" dec="10893"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A8E" dec="10894"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A8F" dec="10895"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A90" dec="10896"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A91" dec="10897"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A92" dec="10898"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A93" dec="10899"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A94" dec="10900"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A95" dec="10901"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A96" dec="10902"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A97" dec="10903"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A98" dec="10904"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A99" dec="10905"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A9A" dec="10906"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A9B" dec="10907"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A9C" dec="10908"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A9D" dec="10909"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A9E" dec="10910"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02A9F" dec="10911"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AA0" dec="10912"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AA1" dec="10913"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02AA2" dec="10914"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02AA3" dec="10915"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AA4" dec="10916"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AA5" dec="10917"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AA6" dec="10918"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AA7" dec="10919"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AA8" dec="10920"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AA9" dec="10921"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AAA" dec="10922"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AAB" dec="10923"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AAC" dec="10924"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AAD" dec="10925"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AAE" dec="10926"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AAF" dec="10927"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02AB0" dec="10928"><operator-dictionary priority="320" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02AB1" dec="10929"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AB2" dec="10930"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AB3" dec="10931"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AB4" dec="10932"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AB5" dec="10933"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AB6" dec="10934"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AB7" dec="10935"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AB8" dec="10936"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AB9" dec="10937"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02ABA" dec="10938"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02ABB" dec="10939"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02ABC" dec="10940"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02ABD" dec="10941"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02ABE" dec="10942"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02ABF" dec="10943"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AC0" dec="10944"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AC1" dec="10945"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AC2" dec="10946"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AC3" dec="10947"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AC4" dec="10948"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AC5" dec="10949"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AC6" dec="10950"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AC7" dec="10951"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AC8" dec="10952"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AC9" dec="10953"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02ACA" dec="10954"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02ACB" dec="10955"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02ACC" dec="10956"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02ACD" dec="10957"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02ACE" dec="10958"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02ACF" dec="10959"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AD0" dec="10960"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AD1" dec="10961"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AD2" dec="10962"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AD3" dec="10963"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AD4" dec="10964"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AD5" dec="10965"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AD6" dec="10966"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AD7" dec="10967"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AD8" dec="10968"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02AD9" dec="10969"><operator-dictionary form="infix" lspace="5" rspace="5" priority="300"/></character>
+<character id="U02ADA" dec="10970"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02ADB" dec="10971"><operator-dictionary form="infix" lspace="4" rspace="4" priority="380"/></character>
+<character id="U02ADC" dec="10972"><operator-dictionary form="infix" lspace="3" rspace="3" priority="740"/></character>
+<character id="U02ADD" dec="10973"><operator-dictionary form="infix" lspace="3" rspace="3" priority="740"/></character>
+<character id="U02ADE" dec="10974"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02ADF" dec="10975"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AE0" dec="10976"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AE1" dec="10977"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AE2" dec="10978"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AE3" dec="10979"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AE4" dec="10980"><operator-dictionary priority="260" form="infix" lspace="5" rspace="5"/></character>
+<character id="U02AE5" dec="10981"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AE6" dec="10982"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AE7" dec="10983"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AE8" dec="10984"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AE9" dec="10985"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AEA" dec="10986"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AEB" dec="10987"><operator-dictionary form="infix" lspace="5" rspace="5" priority="260"/></character>
+<character id="U02AEC" dec="10988"><operator-dictionary priority="280" form="prefix" lspace="0" rspace="0"/></character>
+<character id="U02AED" dec="10989"><operator-dictionary form="prefix" lspace="0" rspace="0" priority="280"/></character>
+<character id="U02AEE" dec="10990"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AF2" dec="10994"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AF3" dec="10995"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AF4" dec="10996"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AF5" dec="10997"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AF6" dec="10998"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U02AF7" dec="10999"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AF8" dec="11000"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AF9" dec="11001"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AFA" dec="11002"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U02AFB" dec="11003"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U02AFC" dec="11004"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="520" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02AFD" dec="11005"><operator-dictionary form="infix" lspace="4" rspace="4" priority="680"/></character>
+<character id="U02AFE" dec="11006"><operator-dictionary form="infix" lspace="3" rspace="3" priority="680"/></character>
+<character id="U02AFF" dec="11007"><operator-dictionary form="prefix" lspace="3" rspace="3" priority="520" symmetric="true" largeop="true" movablelimits="true"/></character>
+<character id="U02B00" dec="11008"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B01" dec="11009"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B02" dec="11010"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B03" dec="11011"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B04" dec="11012"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B05" dec="11013"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B06" dec="11014"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B07" dec="11015"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B08" dec="11016"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B09" dec="11017"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B0A" dec="11018"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B0B" dec="11019"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B0C" dec="11020"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B0D" dec="11021"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B0E" dec="11022"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B0F" dec="11023"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B10" dec="11024"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B11" dec="11025"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B30" dec="11056"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B31" dec="11057"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B32" dec="11058"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B33" dec="11059"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B34" dec="11060"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B35" dec="11061"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B36" dec="11062"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B37" dec="11063"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B38" dec="11064"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B39" dec="11065"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B3A" dec="11066"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B3B" dec="11067"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B3C" dec="11068"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B3D" dec="11069"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B3E" dec="11070"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B3F" dec="11071"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B40" dec="11072"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B41" dec="11073"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B42" dec="11074"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B43" dec="11075"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B44" dec="11076"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B45" dec="11077"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B46" dec="11078"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B47" dec="11079"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B48" dec="11080"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B49" dec="11081"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B4A" dec="11082"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B4B" dec="11083"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B4C" dec="11084"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B4D" dec="11085"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B4E" dec="11086"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B4F" dec="11087"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B5A" dec="11098"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B5B" dec="11099"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B5C" dec="11100"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B5D" dec="11101"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B5E" dec="11102"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B5F" dec="11103"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B60" dec="11104"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B61" dec="11105"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B62" dec="11106"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B63" dec="11107"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B64" dec="11108"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B65" dec="11109"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B66" dec="11110"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B67" dec="11111"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B68" dec="11112"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B69" dec="11113"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B6A" dec="11114"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B6B" dec="11115"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B6C" dec="11116"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B6D" dec="11117"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B6E" dec="11118"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B6F" dec="11119"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B70" dec="11120"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B71" dec="11121"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B72" dec="11122"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B73" dec="11123"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B76" dec="11126"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B77" dec="11127"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B78" dec="11128"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B79" dec="11129"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B7A" dec="11130"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B7B" dec="11131"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B7C" dec="11132"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B7D" dec="11133"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B80" dec="11136"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B81" dec="11137"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B82" dec="11138"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B83" dec="11139"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B84" dec="11140"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B85" dec="11141"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B86" dec="11142"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B87" dec="11143"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02B88" dec="11144"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B89" dec="11145"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B8A" dec="11146"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B8B" dec="11147"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B8C" dec="11148"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B8D" dec="11149"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B8E" dec="11150"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B8F" dec="11151"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B94" dec="11156"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02B95" dec="11157"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BA0" dec="11168"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BA1" dec="11169"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BA2" dec="11170"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BA3" dec="11171"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BA4" dec="11172"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BA5" dec="11173"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BA6" dec="11174"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BA7" dec="11175"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BA8" dec="11176"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BA9" dec="11177"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BAA" dec="11178"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BAB" dec="11179"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BAC" dec="11180"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BAD" dec="11181"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BAE" dec="11182"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BAF" dec="11183"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BB0" dec="11184"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02BB1" dec="11185"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02BB2" dec="11186"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02BB3" dec="11187"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02BB4" dec="11188"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02BB5" dec="11189"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02BB6" dec="11190"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02BB7" dec="11191"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340"/></character>
+<character id="U02BB8" dec="11192"><operator-dictionary form="infix" lspace="5" rspace="5" priority="340" stretchy="true"/></character>
+<character id="U02BD1" dec="11217"><operator-dictionary form="infix" lspace="5" rspace="5" priority="320"/></character>
+<character id="U1EEF0" dec="126704"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+<character id="U1EEF1" dec="126705"><operator-dictionary priority="920" form="postfix" stretchy="true" lspace="0" rspace="0"/></character>
+</operator-dictionaries>

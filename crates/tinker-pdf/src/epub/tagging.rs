@@ -23,7 +23,7 @@ use tinker_pdf_cos::build::{
 };
 use tinker_pdf_cos::{is_language_tag, is_standard_structure_type};
 use tinker_pdf_css::cascade::ComputedStyle;
-use tinker_pdf_css::property::Display;
+use tinker_pdf_css::property::{Display, Visibility};
 use tinker_pdf_layout::{Page as LayoutPage, ReplacedFragment, TextRun};
 
 use super::formula;
@@ -332,6 +332,21 @@ impl Tagging<'_> {
                 self.is_shown(at)
             }));
         self.said(tag, element, level)
+    }
+
+    /// The characters of a formula's token whose drawn ones are not them: the
+    /// `x` a variable is, drawn as the italic letter mathematics has for it,
+    /// and an operator that is nothing on the page, function application or an
+    /// invisible times. `None` for one drawn as it is written, and for one its
+    /// style hides, which says nothing.
+    fn unlike(&self, element: usize, held: Held<'_, '_>) -> Option<String> {
+        let own = formula::characters(self.dom.nodes.get(element)?)?;
+        let hidden = self
+            .styles
+            .get(element)
+            .is_some_and(|style| style.visibility != Visibility::Visible);
+        let drawn: String = held.runs.iter().map(|run| run.text.as_str()).collect();
+        (!hidden && own != drawn).then_some(own)
     }
 
     /// Whether anything of `element` is shown: `false` for one its style takes
@@ -720,7 +735,10 @@ fn tag_mathml(
     if let Some(first) = held.runs.first() {
         *reads = tagging.order(first);
     }
-    let tag = tagging.tag(element, level, *reads);
+    let mut tag = tagging.tag(element, level, *reads);
+    if let Some(text) = tagging.unlike(element, held) {
+        tag = tag.actual_text(&text);
+    }
     page.tagged_with(&tag, |page| {
         let mut held = held;
         let children = tagging
@@ -729,12 +747,12 @@ fn tag_mathml(
             .get(element)
             .map_or(&[][..], |node| node.children.as_slice());
         for child in children {
+            // What the element draws itself, its own character data or a
+            // fence `mfenced` states, reads before the next element's.
+            let (own, rest) = held.split(held.led_by(level + 1, None));
+            pen.draw(page, own);
+            held = rest;
             let Child::Element(at) = child else {
-                // Character data reads where the runs of the element's own
-                // that it wrote stand, before the next element's.
-                let (own, rest) = held.split(held.led_by(level + 1, None));
-                pen.draw(page, own);
-                held = rest;
                 continue;
             };
             let count = held.led_by(level + 1, Some(*at));

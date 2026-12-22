@@ -120,6 +120,7 @@ pub mod fragment;
 pub use tinker_pdf_unicode::grapheme;
 pub mod hyphenate;
 pub mod limits;
+pub mod math;
 pub mod metrics;
 mod position;
 mod sort;
@@ -253,6 +254,18 @@ pub enum Content {
     /// container and no idea what a JPEG is, and a variant carrying bytes would
     /// have put all three here.
     Replaced(Intrinsic),
+    /// A formula: a `<math>` element, or another MathML element that stands in
+    /// a box of its own, laid out by [`math`] and set as one thing.
+    ///
+    /// For a node whose `display` is one of MathML Core's two: on a line of its
+    /// own under `Display::Math`, in a line of text under `Display::InlineMath`.
+    /// The formula's root repeats the node's style and tag, and the box itself,
+    /// its margins, border, padding and width, is the node's.
+    ///
+    /// **Shared**, so that the copies this crate makes of a node — a table's
+    /// anonymous boxes among them — are the same formula, which is laid out
+    /// once however many times the box round it is.
+    Math(Arc<math::MathNode>),
 }
 
 /// What a replaced element's own source says about its size, `css-images-3` §4.
@@ -353,6 +366,19 @@ impl BoxNode {
         }
     }
 
+    /// A formula, in the box its root's own style describes, under its root's
+    /// tag.
+    #[must_use]
+    pub fn math(formula: math::MathNode) -> Self {
+        Self {
+            style: formula.style().clone(),
+            anchor: formula.anchor(),
+            content: Content::Math(Arc::new(formula)),
+            span: CellSpan::ONE,
+            marker: None,
+        }
+    }
+
     /// The same node, tagged. See [`BoxNode::anchor`].
     #[must_use]
     pub fn with_anchor(mut self, anchor: u32) -> Self {
@@ -393,6 +419,7 @@ impl BoxNode {
             // contain it, and setting it would be one page character per image
             // that no source text answers.
             Content::Replaced(_) => {}
+            Content::Math(formula) => formula.collect_text(out),
         }
     }
 }
@@ -824,7 +851,19 @@ pub struct TextRun {
     /// it is holding; a caller that wants the order the words were written in
     /// has this.
     pub order: usize,
+    /// Set on a run a formula ([`Content::Math`]) drew: one of its tokens,
+    /// which its layout has placed by itself. `None` for all other text.
+    ///
+    /// A caller that orders a line's runs by UAX #9 leaves this one where it
+    /// is: it is no part of a paragraph ([`TextRun::paragraph`] is nought), and
+    /// the formula as a whole is what stands among the line's runs
+    /// ([`AtomicFragment`]).
+    pub math: Option<MathRun>,
 }
+
+/// What a run drawn by a formula says of itself ([`TextRun::math`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct MathRun {}
 
 /// One explicit level an inline box opens round its content
 /// (`css-writing-modes-3` §2.2): the bidi formatting character its
@@ -1129,6 +1168,14 @@ pub enum Warning {
     BreakForcedPastTheRules,
     /// Content that did not fit the width and was drawn outside the page box.
     ContentOverflowedPage,
+    /// An element inside a formula that floats or is positioned absolutely,
+    /// laid out in its place in the formula.
+    OutOfFlowInFormula,
+    /// A formula's `menclose`, or one of MathML 3's elementary mathematics
+    /// elements, set as a row of what it holds: its characters are drawn, and
+    /// the lines it would draw round them are not. MathML Core has neither.
+    /// Counted per element.
+    NotationNotDrawn,
     /// A table row taller than a whole page, drawn past the page bottom.
     /// Milestone 11.
     ///
@@ -1215,6 +1262,12 @@ impl fmt::Display for Warning {
                 f.write_str("a page break was taken where CSS 2.2 13.3.3 permits none")
             }
             Warning::ContentOverflowedPage => f.write_str("content is wider than the page box"),
+            Warning::OutOfFlowInFormula => f.write_str(
+                "a floated or positioned element inside a formula was left in its place",
+            ),
+            Warning::NotationNotDrawn => f.write_str(
+                "an enclosure or an elementary notation of a formula was set as a row of its parts",
+            ),
             Warning::TableRowTallerThanPage => {
                 f.write_str("a table row is taller than a page and overflows it")
             }

@@ -925,9 +925,9 @@ fn build(dom: &Dom, styles: &StyleTree, pictures: &Pictures, at: usize) -> BoxNo
 }
 
 /// What [`build_into`] reads, and the one record it keeps besides the tree.
-struct Build<'a> {
-    dom: &'a Dom,
-    styles: &'a StyleTree,
+pub(super) struct Build<'a> {
+    pub(super) dom: &'a Dom,
+    pub(super) styles: &'a StyleTree,
     pictures: &'a Pictures,
     /// The elements whose own `::first-letter` search has ended — it found the
     /// letter, or found that the first line has none — so that an ancestor's
@@ -950,7 +950,7 @@ struct Build<'a> {
 /// [`push_element`], [`push_replaced`]), whose frame is gone before the next
 /// level begins, and this one and [`build_with`] hold references and the
 /// child list.
-fn build_into(out: &mut Vec<BoxNode>, build: &mut Build<'_>, at: usize) {
+pub(super) fn build_into(out: &mut Vec<BoxNode>, build: &mut Build<'_>, at: usize) {
     let styles = build.styles;
     match styles.styles.get(at) {
         Some(style) => build_with(out, build, at, style),
@@ -988,6 +988,12 @@ fn build_with(out: &mut Vec<BoxNode>, build: &mut Build<'_>, at: usize, style: &
     // no ink. See [`pictures`].
     if let Some(size) = build.pictures.intrinsic_of(at) {
         push_replaced(out, style, size, anchor);
+        return;
+    }
+    // MathML Core 4.1: a MathML element whose `display` is still a math one is
+    // laid out as its own notation, and everything in it is the formula's.
+    if style.display.is_math() && node.is_mathml() {
+        super::mathml::push_formula(out, build, at, style);
         return;
     }
     // HTML §15.3.4 (Rendering, *Phrasing content*): `br { display-outside:
@@ -1139,11 +1145,19 @@ fn push_element(
     // rather than a `Text("")`: an empty `<p>` generates a block box with its
     // own margins, and one carrying an empty string would be an inline box
     // with none.
+    let mut own = style.clone();
+    // MathML Core 4.1: `block math` and `inline math` on an element that is
+    // not MathML's are `block` and `inline`.
+    own.display = match own.display {
+        Display::Math => Display::Block,
+        Display::InlineMath => Display::Inline,
+        display => display,
+    };
     out.push(BoxNode {
-        style: style.clone(),
+        span: cell_span(node, &own.display),
+        style: own,
         content: Content::Children(children),
         anchor: Some(anchor),
-        span: cell_span(node, &style.display),
         // `css-lists-3` §4's `list-item` counter, which the cascade walked over
         // the whole document: an `<ol start>`, an `<li value>` and every item
         // between are in this number, and the layout crate sees one box.
@@ -1219,7 +1233,7 @@ fn first_letter(
         let display = style.display;
         let breaks = tinker_pdf_layout::text::preserves_breaks(style.white_space);
         match &mut child.content {
-            Content::Replaced(_) => return LetterSearch::Stop,
+            Content::Replaced(_) | Content::Math(_) => return LetterSearch::Stop,
             Content::Text(text) => {
                 // A preserved segment break before the letter — a `<br>`'s
                 // ([`push_newline`]) or one written in a `pre` — ends the
@@ -1386,7 +1400,7 @@ fn letter_unit(text: &str) -> Option<(usize, usize)> {
 /// box carries the pseudo-element's own computed style, so `content: "x";
 /// display: block` is a block box and the default `display: inline` is not, and
 /// neither case is special-cased here.
-fn pseudo_box(generated: &PseudoBox, anchor: u32) -> BoxNode {
+pub(super) fn pseudo_box(generated: &PseudoBox, anchor: u32) -> BoxNode {
     let inner =
         BoxNode::text(inline_box(&generated.style), generated.text.clone()).with_anchor(anchor);
     BoxNode {

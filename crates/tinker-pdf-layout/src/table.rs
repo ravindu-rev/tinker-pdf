@@ -333,7 +333,7 @@ fn is_whitespace(node: &BoxNode) -> bool {
         // A picture is not white space, however little ink it has: rules 3 and
         // 4 remove boxes a table's markup did not mean to contain, and a
         // `<img>` between two `<td>`s is content the document wrote.
-        Content::Children(_) | Content::Replaced(_) => false,
+        Content::Children(_) | Content::Replaced(_) | Content::Math(_) => false,
     }
 }
 
@@ -343,8 +343,8 @@ fn kids(node: &BoxNode) -> &[BoxNode] {
         Content::Children(children) => children,
         // A replaced box's content is *"outside the scope of the CSS formatting
         // model"* (CSS 2.2 §3.1), so it has no children for §17.2.1 to generate
-        // boxes around.
-        Content::Text(_) | Content::Replaced(_) => &[],
+        // boxes around; and a formula's are its own.
+        Content::Text(_) | Content::Replaced(_) | Content::Math(_) => &[],
     }
 }
 

@@ -141,14 +141,14 @@ pub use parser::{parse, parse_inline, Declared, Report, StyleRule, Stylesheet};
 /// The element side of matching, and the whole of what this crate knows about
 /// a document.
 ///
-/// Seven required methods and seven provided ones, and the shape is what keeps
+/// Seven required methods and eight provided ones, and the shape is what keeps
 /// XHTML out of a CSS crate. [`Element::id`] and [`Element::classes`] exist
 /// rather than `attribute("id")` and `attribute("class")` because
 /// `selectors-4` §6.5 and §6.6 say the document language defines both — a
 /// matcher that read those two attribute names would have hard-coded HTML into
 /// a crate whose entire argument is that it has not.
 ///
-/// **The seven provided methods are the same sentence, seven more times.**
+/// **The provided methods are the same sentence, once more each.**
 /// `selectors-4` defers `:empty`'s idea of a child node, `:lang()`'s language,
 /// `:dir()`'s directionality, `:link`'s hyperlink and the whole of §12's form
 /// states to the document language, so each arrives as a question the caller
@@ -209,6 +209,21 @@ pub trait Element {
     /// that has no `ol`. The default is `None`.
     fn presentational_hints(&self) -> Option<String> {
         None
+    }
+
+    /// Declarations the document language's **user agent stylesheet** makes
+    /// for this element by where it stands, each a block in CSS's declaration
+    /// syntax, a later one over an earlier.
+    ///
+    /// They are what a rule like MathML Core's `mfrac > * { math-style:
+    /// compact }` says, whose subject is *whatever stands there*: as a selector
+    /// it is one more to try on every element of every document, a formula's
+    /// or not, and a mathematics book holds a million. The document language
+    /// knows an element's place as it reads the tree, so it answers here
+    /// instead, and the cascade files what it says at the user agent's origin,
+    /// where every author rule beats it. The default is none.
+    fn user_agent(&self) -> &[&'static str] {
+        &[]
     }
 
     /// Whether the element carries a class. Provided in terms of

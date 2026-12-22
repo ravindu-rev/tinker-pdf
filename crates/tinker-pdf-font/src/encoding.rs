@@ -548,6 +548,96 @@ impl BuiltInEncoding {
     }
 }
 
+impl BuiltInEncoding {
+    /// The character a glyph named `name` reads as (9.10.2):
+    /// [`BuiltInEncoding::unicode_of`], but for the glyphs of Symbol the
+    /// published list gives a private value, having been written before
+    /// Unicode had the pieces of the tall brackets, and for those its two sets
+    /// of legal marks are a second glyph of. `None` for a glyph that is no
+    /// character, a radical's bar.
+    #[must_use]
+    pub fn text_of(self, name: &str) -> Option<char> {
+        match symbol_reading(name) {
+            Some(read) if self == BuiltInEncoding::Symbol => read,
+            _ => self.unicode_of(name),
+        }
+    }
+
+    /// The name of the glyph that draws `c`, where the font has one:
+    /// `summation` in Symbol for U+2211. A Greek letter the list knows by the
+    /// sign it was drawn for, the micro, ohm and increment signs, and the
+    /// mathematical angle brackets it knows by the deprecated ones, are drawn
+    /// by those.
+    #[must_use]
+    pub fn name_for(self, c: char) -> Option<&'static str> {
+        let mut c = c;
+        if self == BuiltInEncoding::Symbol {
+            if let Ok(at) = SYMBOL_PIECES.binary_search_by_key(&c, |(known, _)| *known) {
+                return SYMBOL_PIECES.get(at).map(|(_, name)| *name);
+            }
+            c = match c {
+                '\u{0394}' => '\u{2206}',
+                '\u{03A9}' => '\u{2126}',
+                '\u{03BC}' => '\u{00B5}',
+                '\u{27E8}' => '\u{2329}',
+                '\u{27E9}' => '\u{232A}',
+                c => c,
+            };
+        }
+        self.codes()
+            .iter()
+            .find(|entry| entry.unicode == c)
+            .map(|entry| entry.name)
+    }
+}
+
+/// What a glyph of Symbol to whose name the Adobe Glyph List gives a private
+/// value reads as: the character Unicode has since had for it, or, a radical's
+/// bar, none. `None` for every other name.
+fn symbol_reading(name: &str) -> Option<Option<char>> {
+    // Every one of them is longer, and most names are a letter.
+    if name.len() < 7 {
+        return None;
+    }
+    match name {
+        "registerserif" | "registersans" => Some(Some('\u{00AE}')),
+        "copyrightserif" | "copyrightsans" => Some(Some('\u{00A9}')),
+        "trademarkserif" | "trademarksans" => Some(Some('\u{2122}')),
+        "radicalex" => Some(None),
+        _ => SYMBOL_PIECES
+            .iter()
+            .find(|(_, piece)| *piece == name)
+            .map(|(c, _)| Some(*c)),
+    }
+}
+
+/// The glyphs of Symbol that build tall brackets, integrals and arrows, by the
+/// characters Unicode has for them.
+const SYMBOL_PIECES: [(char, &str); 22] = [
+    ('\u{239B}', "parenlefttp"),
+    ('\u{239C}', "parenleftex"),
+    ('\u{239D}', "parenleftbt"),
+    ('\u{239E}', "parenrighttp"),
+    ('\u{239F}', "parenrightex"),
+    ('\u{23A0}', "parenrightbt"),
+    ('\u{23A1}', "bracketlefttp"),
+    ('\u{23A2}', "bracketleftex"),
+    ('\u{23A3}', "bracketleftbt"),
+    ('\u{23A4}', "bracketrighttp"),
+    ('\u{23A5}', "bracketrightex"),
+    ('\u{23A6}', "bracketrightbt"),
+    ('\u{23A7}', "bracelefttp"),
+    ('\u{23A8}', "braceleftmid"),
+    ('\u{23A9}', "braceleftbt"),
+    ('\u{23AA}', "braceex"),
+    ('\u{23AB}', "bracerighttp"),
+    ('\u{23AC}', "bracerightmid"),
+    ('\u{23AD}', "bracerightbt"),
+    ('\u{23AE}', "integralex"),
+    ('\u{23AF}', "arrowhorizex"),
+    ('\u{23D0}', "arrowvertex"),
+];
+
 /// A row of a built-in encoding's table, for the tables below.
 const fn c(code: u8, name: &'static str, unicode: char) -> BuiltInCode {
     BuiltInCode {
@@ -1212,19 +1302,35 @@ pub fn glyph_name_to_char(name: &str) -> Option<char> {
     glyph_name_to_char(base)
 }
 
+/// The character a glyph name reads as in a text: [`glyph_name_to_char`]'s,
+/// but for the glyphs of the Symbol font the list gives a private value, which
+/// says nothing to whoever is handed the text. They read as
+/// [`BuiltInEncoding::text_of`] has them, `parenlefttp` as U+239B.
+#[must_use]
+pub fn glyph_name_reading(name: &str) -> Option<char> {
+    let base = name.split_once('.').map_or(name, |(base, _)| base);
+    match symbol_reading(base) {
+        Some(read) => read,
+        None => glyph_name_to_char(name),
+    }
+}
+
 /// The text a glyph name stands for, by the Adobe Glyph List specification's
 /// whole reading: what is before the first period, in components an
 /// underscore joins — `f_f_i` the three letters of a ligature — each the
 /// character or the characters the list gives it, `daletpatah` a letter and
 /// its point, or the sequence `uni` spells, four hexadecimal digits a
-/// character. `None` where a component stands for nothing, since the rest
-/// would read as the whole.
+/// character; and a glyph of the Symbol font as [`glyph_name_reading`] has it.
+/// `None` where a component stands for nothing, since the rest would read as
+/// the whole.
 #[must_use]
 pub fn glyph_name_text(name: &str) -> Option<String> {
     let base = name.split_once('.').map_or(name, |(base, _)| base);
     let mut text = String::new();
     for component in base.split('_') {
-        if let Some(characters) = agl::characters(component) {
+        if let Some(read) = symbol_reading(component) {
+            text.push(read?);
+        } else if let Some(characters) = agl::characters(component) {
             text.extend(characters);
         } else if let Some(sequence) = spelled_sequence(component) {
             text.push_str(&sequence);
@@ -2009,6 +2115,40 @@ mod tests {
             "240 is not listed"
         );
         assert_eq!(BuiltInEncoding::Symbol.unicode_of("Euro"), Some('\u{20AC}'));
+    }
+
+    /// Every glyph of Symbol but a radical's bar reads as a character, none of
+    /// them a private one, and every character it is asked for by draws it.
+    #[test]
+    fn a_symbol_glyph_reads_as_a_character_and_is_found_by_it() {
+        let symbol = BuiltInEncoding::Symbol;
+        assert!(SYMBOL_PIECES.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        for entry in symbol.codes() {
+            let Some(c) = symbol.text_of(entry.name) else {
+                assert_eq!(entry.name, "radicalex");
+                continue;
+            };
+            assert!(!('\u{E000}'..='\u{F8FF}').contains(&c), "{}", entry.name);
+            // The two sets of legal marks are one set of characters, which a
+            // text face has.
+            if !matches!(c, '\u{A9}' | '\u{AE}' | '\u{2122}') {
+                assert_eq!(symbol.name_for(c), Some(entry.name), "{c}");
+            }
+        }
+        for (c, name) in [
+            ('\u{394}', "Delta"),
+            ('\u{3A9}', "Omega"),
+            ('\u{3BC}', "mu"),
+            ('\u{27E8}', "angleleft"),
+        ] {
+            assert_eq!(symbol.name_for(c), Some(name));
+        }
+        assert_eq!(symbol.name_for('x'), None);
+        assert_eq!(symbol.text_of("a1"), None);
+        assert_eq!(
+            BuiltInEncoding::ZapfDingbats.text_of("a1"),
+            Some('\u{2701}')
+        );
     }
 
     /// FT-03.2: Table D.6 lists 188 codes, 32 to 126, 161 to 239 and 241 to

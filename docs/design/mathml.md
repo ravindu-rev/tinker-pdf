@@ -46,9 +46,9 @@ Each is refused by name in [features/epub.md](../features/epub.md).
 - **Breaking a formula across lines.** MathML Core has no algorithm for it: a
   formula is one piece, and one wider than its line runs past it, counted.
 - **`menclose`'s notations and elementary mathematics** (`mstack`,
-  `mlongdiv`, `msgroup`, `msrow`, `mscarries`, `msline`), which MathML Core
-  leaves out. They are unknown elements there, which are rows: every character
-  is drawn, and the notation is counted as not drawn.
+  `mlongdiv`, `msgroup`, `msrow`, `mscarries`, `mscarry`, `msline`), which
+  MathML Core leaves out. They are unknown elements there, which are rows:
+  every character is drawn, and the notation is counted as not drawn.
 - **Content MathML.** An `annotation-xml` is hidden as Core's stylesheet hides
   it; a formula stated only in content markup is an unknown element's row.
 - **Kerning scripts by `MathKernInfo`.** MathML Core places scripts by the
@@ -64,27 +64,30 @@ Each is refused by name in [features/epub.md](../features/epub.md).
 ### The pieces
 
 ```text
-MATH table        tinker-pdf-font    math_table.rs   bytes to numbers
-operators         tinker-pdf-layout  math/operators  the dictionary, B.1's algorithm
-the formula       tinker-pdf-layout  math/mod.rs     MathNode in, positioned pieces out
-its style         tinker-pdf-css     property.rs     the math properties, computed
-its tree          tinker-pdf         epub/read.rs    <math> to MathNode
-its face, its ink tinker-pdf         epub/paint.rs   the seam's answers, the drawing
-its structure     tinker-pdf         epub/tagging.rs Formula and the MathML under it
+MATH table        tinker-pdf-font    math_table.rs      bytes to numbers
+operators         tinker-pdf-layout  math/operators.rs  the dictionary, B.1's algorithm
+letters           tinker-pdf-layout  math/letters.rs    the italic and the other styles
+the formula       tinker-pdf-layout  math/mod.rs        the elements, a MathNode each
+its layout        tinker-pdf-layout  math/arrange.rs    MathNode in, positioned pieces out
+its style         tinker-pdf-css     property.rs        the math properties, computed
+its tree          tinker-pdf         epub/mathml.rs     <math> to MathNode, and its sheet
+its face          tinker-pdf         epub/math_face.rs  the seam's answers
+its drawing       tinker-pdf         epub/paint.rs      the runs and the boxes
+its structure     tinker-pdf         epub/tagging.rs    Formula and the MathML under it
 ```
 
 The layout crate reads no font (ruling 8). What a formula asks of a face goes
 through `metrics::MathMetrics`, which `Metrics::math` hands out as
-`Metrics::shaper` hands out the shaper: the constants, a character's glyph with
-its advance, ink, italics correction and top accent, and the larger glyphs and
-the assembly it grows by, all in CSS pixels at the size asked for. The choice of
-a variant, the count of an assembly's extenders and every position are the
-layout crate's, computed from those answers. A provider that has no
-`MathMetrics` lays formulas out by its advances and its ascent and descent.
+`Metrics::shaper` hands out the shaper: the constants, a token's width, its ink,
+its italics correction and top accent, and the larger glyphs and the assembly a
+character grows by, all in CSS pixels at the size asked for. The choice of a
+variant, the count of an assembly's extenders and every position are the layout
+crate's, computed from those answers. A provider that has no `MathMetrics` lays
+formulas out by its advances and its ascent and descent.
 
 ### The tree
 
-`epub/read.rs` turns a `<math>` element into a `MathNode` tree: the element
+`epub/mathml.rs` turns a `<math>` element into a `MathNode` tree: the element
 with the attributes its layout reads, its `ComputedStyle`, its place in the
 document, and its children. A child is a node, or a box the flow lays out: an
 element whose computed `display` is not a math one — `mtable` first of all,
@@ -108,20 +111,25 @@ namespace writes it.
 `math-style`, `math-shift` and `math-depth` are properties of the cascade, with
 `math-depth`'s `auto-add` and `add()` computed against the parent as 4.5 has
 it. `font-size: math` multiplies the parent's size by 4.5's scale factor, whose
-percentages are the ones of the document's math face; they are read before the
-cascade and carried in the initial style, so the cascade asks no font anything.
+percentages are the ones of the document's math face; they are carried in the
+initial style, so the cascade asks no font anything. A chapter is read before
+the book's faces are loaded, since its sheets name them: one with a formula is
+cascaded for the face the build carries, and again where a face of the book's
+own turns out to be the formula's and states other percentages.
 
-Appendix A's rules for one element are in `ua.css`. Its positional rules —
-`mfrac > *`, `msub > :not(:first-child)` and the rest, and the universal one —
-are answered by the element itself (`Element::user_agent`), from its parent and
-its place, and enter the cascade as user agent declarations of the specificity
-the stylesheet's selectors have. As selectors they would each be tried on every
-element of every document, which is a cost a book with no formula would pay and
-a dense one could not.
+Appendix A's rules are answered by the element itself (`Element::user_agent`),
+from its name, its parent and its place, and enter the cascade as user agent
+declarations in the order of the specificity the stylesheet's selectors have.
+Nearly all of them have a subject only its parent names, `mfrac > *` and
+`msub > :not(:first-child)` among them, or none at all; as selectors of `ua.css`
+they would each be tried on every element of every document, which is a cost a
+book with no formula would pay and a dense one could not.
 
-`displaystyle`, `scriptlevel`, `mathcolor`, `mathbackground`, `mathsize`, `dir`,
-`mathvariant="normal"`, `mspace`'s and `mpadded`'s `width` and `mspace`'s height
-are presentational hints (2.1), as an `<img>`'s `width` is.
+`displaystyle`, `scriptlevel`, `mathcolor`, `mathbackground`, `mathsize`, `dir`
+and `mathvariant="normal"` are presentational hints (2.1), as an `<img>`'s
+`width` is. The sizes `mspace` and `mpadded` state are read by their layout
+instead, and a `width` or a `height` in a style is over them, as it is over a
+hint.
 
 `text-transform: math-auto` and the other `mathvariant` values change a letter to
 the character of the Mathematical Alphanumeric Symbols that has the style
@@ -130,7 +138,7 @@ reader extracts, as it is for `text-transform: uppercase`.
 
 ### The layout
 
-`math::Formula` lays a tree out bottom up into boxes that keep their children. A
+`math/arrange.rs` lays a tree out bottom up into boxes that keep their children. A
 box has its inline size, its line-ascent and line-descent, its ink ones, its
 italic correction and its top accent attachment (3.1.1), and is carried to its
 margin box by its padding, border and margin (3.1.2). An element's arrangement
@@ -157,6 +165,7 @@ figures draw or its own notes state:
 | 3.3.6.2, `mpadded`'s `lspace` | named and not used | the inner box's inline offset (figure 16) |
 | 3.4.2.3, 3.4.2.4, a limit's shift | the distance between baselines, from the base's ink edge, but left out of the box's metrics | the metrics contain the script where it is placed |
 | 3.4.2.3, 3.4.2.4, a script that is neither a limit nor on a stretchy base | the shift *is* `UnderbarVerticalGap`, `OverbarVerticalGap` or what `AccentBaseHeight` leaves | that is the gap to the script's nearer edge, as OpenType defines the two gaps, figures 20 and 21 draw them and 3.4.2.4's note measures the third |
+| 3.3.1.2, a row's italic correction | the last in-flow child's | an operator's own only where the row is that operator, since its scripts are then set by it and its spaces close the row otherwise |
 | 3.4.3.1, `mmultiscripts`'s width | postscripts widen it with the corrections' signs exchanged, and without the last space | the signs they are placed with, the space counted, so one pair is an `msubsup` as the note says |
 | 5.3.1, an assembly's connectors | every part's connectors bound the overlap, the first part's start and the last's end included | the connectors a joint uses |
 
@@ -166,9 +175,10 @@ figures draw or its own notes state:
 the W3C publishes in its entity definitions (`unicode.xml`, under the W3C
 Software Notice and License), the source MathML Core's Appendix B is generated
 from: an entry a character or string and form, with its spaces in eighteenths of
-an em and its properties. `build.rs` compiles it into a sorted table, and the
-one entry the two disagree on, U+002F infix, takes MathML Core's value. A lookup
-is B.1's algorithm. The characters that stretch along the line (figure 28) and
+an em and its properties. `build.rs` compiles it into runs of neighbouring
+characters that say the same. A lookup is B.1's algorithm, and where the source
+and B.1's own tables differ it answers as B.1 does: U+002F infix has no spaces,
+and `||` infix is no entry. The characters that stretch along the line (figure 28) and
 B.4's assemblies are transcribed beside it.
 
 An operator's form is its place's (3.2.4.2), decided at the outermost element it
@@ -201,8 +211,12 @@ In a build that carries no mathematics face and a book that embeds none, a
 formula is set in the standard 14, whose metrics the font crate carries: an
 italic letter of the Mathematical Alphanumeric Symbols by the italic face's plain
 letter, a bold one by the bold, and Greek, operators, radical and the pieces of
-the tall brackets by Symbol. What none of them has is drawn in the overflow
-face and counted, as for any text.
+the tall brackets by Symbol. Each run is cut into the stretches its faces draw
+before anything else reads a page's runs, by the function that measured them, so
+what is drawn takes the room it was given. Symbol is written with a
+`/Differences` that names each glyph, which is how a reader has its text
+(9.10.2). What none of them has is drawn in the overflow face and counted, as
+for any text.
 
 ### In a line, and as a block
 

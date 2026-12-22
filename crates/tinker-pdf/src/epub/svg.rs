@@ -2048,6 +2048,7 @@ fn note_nodes(nodes: &[Node], fonts: &mut Fonts<'_>) {
             generated: false,
             anchor: None,
             order: 0,
+            math: None,
         });
     }
 }

@@ -17,7 +17,7 @@ use std::sync::{Arc, OnceLock};
 
 use tinker_pdf_font::cmap::{collection_character, CMap, CodespaceRange};
 use tinker_pdf_font::{
-    base_char, base_glyph_name, glyph_name_text, glyph_name_to_char, mac_os_roman_char,
+    base_char, base_glyph_name, glyph_name_reading, glyph_name_text, mac_os_roman_char,
     BaseEncoding, BuiltInEncoding, Standard14,
 };
 
@@ -617,7 +617,9 @@ impl Font {
         self.cid_vertical.contains_key(&cid)
     }
 
-    /// The character a code stands for, before `/ToUnicode` is consulted.
+    /// The character a code stands for, before `/ToUnicode` is consulted: the
+    /// one its `/Differences` name reads as, where that is one alone, and
+    /// otherwise the base encoding's.
     ///
     /// A code MacRomanEncoding does not encode — Mac OS Roman's fifteen
     /// characters outside the standard Latin set (ISO 32000-2 Table 113) —
@@ -626,7 +628,7 @@ impl Font {
     fn char_of(&self, code: u32) -> Option<char> {
         let byte = u8::try_from(code).ok()?;
         if let Some(name) = self.differences.get(&code) {
-            return glyph_name_to_char(name);
+            return glyph_name_reading(name);
         }
         base_char(self.base_encoding, byte).or_else(|| {
             (self.base_encoding == BaseEncoding::MacRoman)

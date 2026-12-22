@@ -232,6 +232,18 @@ pub struct ComputedStyle {
     pub color_scheme: ColorScheme,
     /// `font-kerning`, `css-fonts-4` §6.4.
     pub font_kerning: FontKerning,
+    /// `math-style`, MathML Core 4.3.
+    pub math_style: MathStyle,
+    /// `math-shift`, 4.4.
+    pub math_shift: MathShift,
+    /// `math-depth`, 4.5, computed: how deep in scripts the element is.
+    pub math_depth: i32,
+    /// What `font-size: math` scales a step of depth by, 4.5. **Not a
+    /// property**: it is a fact of the face the document's mathematics is set
+    /// in, which no declaration states and this crate cannot read, so a caller
+    /// that knows the face says it in the initial style and every element
+    /// inherits it.
+    pub math_scale: MathScale,
     /// `font-feature-settings`, §6.12, in the order written; empty for
     /// `normal`.
     pub font_feature_settings: Vec<FeatureSetting>,
@@ -420,6 +432,10 @@ impl ComputedStyle {
             text_justify: TextJustify::Auto,
             color_scheme: ColorScheme::Normal,
             font_kerning: FontKerning::Auto,
+            math_style: MathStyle::Normal,
+            math_shift: MathShift::Normal,
+            math_depth: 0,
+            math_scale: MathScale::FALLBACK,
             font_feature_settings: Vec::new(),
             font_variation_settings: Vec::new(),
             font_optical_sizing: FontOpticalSizing::Auto,
@@ -528,6 +544,10 @@ impl ComputedStyle {
         style.text_justify = parent.text_justify;
         style.color_scheme = parent.color_scheme;
         style.font_kerning = parent.font_kerning;
+        style.math_style = parent.math_style;
+        style.math_shift = parent.math_shift;
+        style.math_depth = parent.math_depth;
+        style.math_scale = parent.math_scale;
         style.font_feature_settings = parent.font_feature_settings.clone();
         style.font_variation_settings = parent.font_variation_settings.clone();
         style.font_optical_sizing = parent.font_optical_sizing;
@@ -582,6 +602,9 @@ pub fn apply(property: &Property, style: &mut ComputedStyle, root_font_size: f64
                 // specification's own note gives.
                 SpecifiedFontSize::Larger => font_size * 1.2,
                 SpecifiedFontSize::Smaller => font_size / 1.2,
+                // MathML Core 4.5 scales it by the two depths, and the
+                // parent's is not in reach here: [`apply_winner`] writes it.
+                SpecifiedFontSize::Math => font_size,
             }
         }
         Property::FontStyle(value) => style.font_style = *value,
@@ -625,6 +648,13 @@ pub fn apply(property: &Property, style: &mut ComputedStyle, root_font_size: f64
         Property::TextJustify(value) => style.text_justify = *value,
         Property::ColorScheme(value) => style.color_scheme = *value,
         Property::FontKerning(value) => style.font_kerning = *value,
+        Property::MathStyle(value) => style.math_style = *value,
+        Property::MathShift(value) => style.math_shift = *value,
+        // Against what the element inherits, which is what both fields hold
+        // until this has run: [`apply_winners`] runs it before the rest.
+        Property::MathDepth(value) => {
+            style.math_depth = value.compute(style.math_depth, style.math_style);
+        }
         Property::FontFeatureSettings(value) => style.font_feature_settings = value.clone(),
         Property::FontVariationSettings(value) => style.font_variation_settings = value.clone(),
         Property::FontOpticalSizing(value) => style.font_optical_sizing = *value,
@@ -1220,6 +1250,7 @@ fn cascade_with<E: Element>(
 
     let matcher = Matcher::build(sheets);
     let mut report = Report::default();
+    let attached = Attached::of(elements, &mut report, budget)?;
     let mut styles: Vec<ComputedStyle> = Vec::with_capacity(elements.len());
     let mut generated: Vec<Generated> = Vec::with_capacity(elements.len());
     let mut root_font_size = initial.font_size;
@@ -1231,7 +1262,7 @@ fn cascade_with<E: Element>(
     for index in 0..elements.len() {
         // Matched and reported for every element: the winners are the key,
         // and what they reach on this element is this element's to report.
-        let (winners, keys) = matcher.winners(elements, index, &mut report, budget)?;
+        let (winners, keys) = matcher.winners(elements, index, &attached, &mut report, budget)?;
         let parent_number = elements[index]
             .parent()
             .map(|parent| numbers.get(parent).copied().unwrap_or(0));
@@ -1321,7 +1352,10 @@ fn cascade_with<E: Element>(
             after,
             first_letter,
         });
-        if style.text_transform != TextTransform::None {
+        if !matches!(
+            style.text_transform,
+            TextTransform::None | TextTransform::MathAuto
+        ) {
             let language = style.language.as_ref().map_or("", Language::as_str);
             if casing_needs_language(language) {
                 note(&mut report.unsupported, "text-transform");
@@ -1650,7 +1684,16 @@ enum Winner {
 }
 
 impl Winner {
-    /// Whether this is `font-size`, which [`apply_winners`] applies first.
+    /// Whether this is `math-depth`, which [`apply_winners`] applies before
+    /// anything: a `font-size: math` is computed from it.
+    fn is_math_depth(&self) -> bool {
+        match self {
+            Winner::Value(property) => matches!(property, Property::MathDepth(_)),
+            Winner::Default(longhand, _) => *longhand == Longhand::MathDepth,
+        }
+    }
+
+    /// Whether this is `font-size`, which [`apply_winners`] applies next.
     fn is_font_size(&self) -> bool {
         match self {
             Winner::Value(property) => matches!(property, Property::FontSize(_)),
@@ -1659,13 +1702,16 @@ impl Winner {
     }
 }
 
-/// Applies the winning declarations, `font-size` first.
+/// Applies the winning declarations, `math-depth` and then `font-size` first.
 ///
 /// The order is load-bearing and is not a tidiness choice: `text-indent: 2em`
 /// is two of **this element's** ems, and this element's em is whatever
 /// `font-size` won. A single pass in cascade order resolves the em against
 /// whatever the parent had whenever `font-size` happens to sort later, which is
-/// right about half the time and wrong silently the rest.
+/// right about half the time and wrong silently the rest. `math-depth` comes
+/// before it for the same reason one step back: `font-size: math` is computed
+/// from the element's depth (MathML Core 4.5), and the depth from nothing but
+/// what the element inherits.
 fn apply_winners(
     winners: &[Winner],
     style: &mut ComputedStyle,
@@ -1674,12 +1720,17 @@ fn apply_winners(
     root_font_size: f64,
 ) {
     for winner in winners {
+        if winner.is_math_depth() {
+            apply_winner(winner, style, parent, initial, root_font_size);
+        }
+    }
+    for winner in winners {
         if winner.is_font_size() {
             apply_winner(winner, style, parent, initial, root_font_size);
         }
     }
     for winner in winners {
-        if !winner.is_font_size() {
+        if !winner.is_font_size() && !winner.is_math_depth() {
             apply_winner(winner, style, parent, initial, root_font_size);
         }
     }
@@ -1729,6 +1780,15 @@ fn apply_winner(
     root_font_size: f64,
 ) {
     match winner {
+        // MathML Core 4.5: the parent's size, by the scale between the
+        // parent's depth and the element's, which [`apply_winners`] has
+        // already computed.
+        Winner::Value(Property::FontSize(SpecifiedFontSize::Math)) => {
+            style.font_size = parent.font_size
+                * parent
+                    .math_scale
+                    .between(parent.math_depth, style.math_depth);
+        }
         Winner::Value(property) => apply(property, style, root_font_size),
         Winner::Default(longhand, keyword) => {
             let from = match keyword {
@@ -2174,6 +2234,7 @@ impl<'a> Matcher<'a> {
         &self,
         elements: &[E],
         at: usize,
+        attached: &Attached,
         report: &mut Report,
         budget: &mut Budget,
     ) -> Result<(Vec<Winner>, Option<Vec<WinnerKey>>), Refusal> {
@@ -2189,6 +2250,26 @@ impl<'a> Matcher<'a> {
             None => Vec::new(),
         };
         let mut matched: Vec<(CascadeKey, Origin, &Declared)> = Vec::new();
+        // The document language's user agent rules for the element's place
+        // ([`Element::user_agent`]): the user agent sheet's own origin, no
+        // layer, a type selector's specificity — above a universal rule of
+        // that sheet, as a rule that names the element's place is — and the
+        // order they are stated in.
+        for (order, source) in elements[at].user_agent().iter().enumerate() {
+            for declared in attached.of_source(source) {
+                matched.push((
+                    CascadeKey {
+                        rank: rank(Origin::UserAgent, declared.important),
+                        attached: false,
+                        layer: self.layers.key(Origin::UserAgent, 0, declared.important),
+                        specificity: Specificity { a: 0, b: 0, c: 1 },
+                        order,
+                    },
+                    Origin::UserAgent,
+                    declared,
+                ));
+            }
+        }
         for declared in &hint_owned {
             matched.push((
                 CascadeKey {
@@ -2292,6 +2373,39 @@ impl<'a> Matcher<'a> {
             .map(|(longhand, index)| resolve_rollbacks(longhand, index, &matched))
             .unzip();
         Ok((resolved, (!own).then_some(keys)))
+    }
+}
+
+/// The declarations [`Element::user_agent`] states, parsed.
+///
+/// **Once each, before any element is styled**: a formula's elements state the
+/// same few over and over, and the memo keys a winner by the declaration's
+/// address, so two elements given one source are two that may share a style.
+#[derive(Default)]
+struct Attached {
+    sources: HashMap<&'static str, Vec<Declared>>,
+}
+
+impl Attached {
+    fn of<E: Element>(
+        elements: &[E],
+        report: &mut Report,
+        budget: &mut Budget,
+    ) -> Result<Attached, Refusal> {
+        let mut out = Attached::default();
+        for element in elements {
+            for source in element.user_agent() {
+                if !out.sources.contains_key(source) {
+                    let declared = parse_attached(source, report, budget)?;
+                    out.sources.insert(source, declared);
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    fn of_source(&self, source: &str) -> &[Declared] {
+        self.sources.get(source).map_or(&[], Vec::as_slice)
     }
 }
 
@@ -2521,7 +2635,8 @@ fn lazily<E: Element>(
             lazily(matcher, elements, root, report, budget)?.font_size
         }
     };
-    let (winners, _) = matcher.winners(elements, at, report, budget)?;
+    let attached = Attached::of(elements, report, budget)?;
+    let (winners, _) = matcher.winners(elements, at, &attached, report, budget)?;
     let initial = ComputedStyle::initial();
     apply_winners(
         &winners,
@@ -2579,6 +2694,9 @@ fn copy_computed(longhand: Longhand, from: &ComputedStyle, into: &mut ComputedSt
         Longhand::TextJustify => into.text_justify = from.text_justify,
         Longhand::ColorScheme => into.color_scheme = from.color_scheme,
         Longhand::FontKerning => into.font_kerning = from.font_kerning,
+        Longhand::MathStyle => into.math_style = from.math_style,
+        Longhand::MathShift => into.math_shift = from.math_shift,
+        Longhand::MathDepth => into.math_depth = from.math_depth,
         Longhand::FontFeatureSettings => {
             into.font_feature_settings = from.font_feature_settings.clone();
         }
