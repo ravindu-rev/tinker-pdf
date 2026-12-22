@@ -60,7 +60,7 @@ nothing.
 | --- | --- |
 | `span` | the bytes it was written in: from the end of the operation before it — white space, comments and stray delimiters included — to the end of its operator, or of `EI` for an inline image |
 | `operator`, `operands` | the operator's bytes, and the tokens of its span the interpreter reads |
-| `complete` | whether `operands` is every operand on the stack and every one the span writes. False past the 512-operand cap, and for the first operation of a nested stream begun with operands left on the stack: such an operator's bytes do not say all it did |
+| `complete` | whether `operands` is every token the span writes: false past the 512-operand cap, whose earliest the interpreter lets go, so that another reader may read the operator otherwise |
 | `stream`, `depth` | which stream it was written in — 0 for the page, and a form's, a mask group's or a glyph procedure's packed reference — and how many streams are running around it |
 | `text_matrix`, `line_matrix` | 9.4.2's two matrices before it |
 
@@ -411,7 +411,7 @@ steps of one unit in the last place, with no transcendental among them (ruling
 | Risk | Mitigation |
 | --- | --- |
 | The model inherits the interpreter's leniencies: a `q` past 64 deep and a `cm` that is not finite are ignored, a stray `Q` restores nothing, a path outlives a `q` | Every one is read off the interpreter's own reports and calls, never decided again beside it; an edit that would lean on one is refused by name |
-| A stream another reader reads otherwise — operands past the 512 cap, operands left over for a form's first operator | The report says its operands are not `complete`; such an operator is never copied elsewhere as the thing that set a state, and a run it shows is not re-encoded |
+| A stream another reader reads otherwise, its operands past the 512 cap | The report says its operands are not `complete`; such an operator is never copied elsewhere as the thing that set a state, and a run it shows is not re-encoded |
 | A matrix put back is a unit in the last place off, and a glyph crosses a pixel | Text and line matrices are written as numbers that read back bit for bit; a displacement and a `cm` are searched for the numbers the interpreter lands exactly with, and the nearest is taken only where none does |
 | An edit changes an object it does not name | Changes stand inside `q` … `Q` or are put back by the operators that made them; every edit's test compares the page with the one built that way, byte for byte, and holds the other operators' bytes |
 | Setting a run apart divides a text object that knocks out as one (9.3.8) | Colour, blend and dash are set in place, and only a matrix, or a colour that cannot be put back in place, sets a run apart; where glyphs of its text object overlap under transparency they then composite as separate objects |

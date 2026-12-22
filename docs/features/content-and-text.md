@@ -1100,6 +1100,28 @@ deduplicated — a page whose font is unknown says so once, not once per
 glyph — so "this page has no text" and "this page has text this build could
 not decode" stay distinguishable (ruling 2).
 
+**Where an operator was written.** A drawing call says what a stream draws and
+nothing of where it says so. A device that answers `Device::reads_operations`
+with true is handed an `Operation` before each operator runs
+(`Device::operation`, [design](../design/page-objects.md)): the bytes of its
+stream it was written in, its operator and its operands as tokens, which stream
+that is — 0 for the page's, a form's, a soft mask's group's or a Type 3 glyph
+procedure's packed reference — and how many are running around it, and the
+graphics state and the two text matrices in force before it. A span runs from
+the end of the operation before it, so the white space, comments and stray
+delimiters that lead an operator are its own, to the end of the operator, or of
+`EI` for an inline image; what follows the last operator is reported once with
+no operator, so the spans of a stream joined are the stream
+(`operator_spans_partition_the_stream`), and a device hears where each stream
+it is reported operations of ends. Whatever it is told between two reports of
+one depth is what the first of them did. An operator past the 512 operands the
+interpreter keeps says so (`Operation::complete`), and an interpretation
+cancelled reports nothing more. The question is asked once, as an interpretation
+starts, and `false` is the default, so a render, an extraction and a recording
+are told nothing and pay nothing
+(`a_device_without_the_method_sees_what_it_saw`); and a device that reads
+operations has every form interpreted, since a kept drawing holds none.
+
 **The recording device.** `tinker-pdf-content`'s `record.rs` carries a third
 `Device`, beside the text device here and the rasterising one in
 `tinker-pdf-render`: `RecordingDevice` keeps **every** call, in order, as a

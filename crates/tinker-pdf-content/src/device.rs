@@ -5,8 +5,11 @@
 //! The interpreter never knows which it is talking to, which is exactly why
 //! text extraction needs no rasterizer and Checkpoint A can exist.
 
+use core::ops::Range;
+
 use crate::interpret::{Group, MaskGroup};
 use crate::state::{GraphicsState, Matrix};
+use crate::tokenizer::Token;
 
 /// The plain values a `BDC`'s property list carries (14.6.2, 14.9).
 ///
@@ -244,6 +247,51 @@ pub struct GlyphQueries {
     /// The text of each glyph whose code the document states none for, read
     /// from its outline ([`Glyph::outline_match`]).
     pub outline_matches: bool,
+}
+
+/// One operation of a content stream — an operator and the operands before it
+/// (7.8.2) — as the interpreter reads it, handed to [`Device::operation`]
+/// before it runs.
+///
+/// It says where an operation was **written**, which none of the drawing
+/// calls does: the seam an editor of a stream works from
+/// (`docs/design/page-objects.md`), so that nothing outside the interpreter
+/// has to read the stream a second time to find it (ruling 7).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Operation<'a> {
+    /// The stream it was written in: 0 for the one the interpretation was
+    /// started on, or the identity [`crate::interpret_stream`] was given for
+    /// it, and for a nested one its own packed reference — a form's or a soft
+    /// mask's group's [`crate::Form::stream`], a Type 3 glyph procedure's
+    /// [`crate::Type3Glyph::stream`].
+    pub stream: u64,
+    /// How many streams are running around it: 0 in the stream the
+    /// interpretation was started on. What tells a nested stream reached
+    /// without a reference, whose identity is 0 too, from that one.
+    pub depth: u32,
+    /// The bytes of its stream it was written in: from the end of the
+    /// operation before it, so the white space, comments and stray delimiters
+    /// that lead it are its own, to the end of its operator — of `EI`, for the
+    /// `BI` of an inline image (8.9.7).
+    ///
+    /// The spans of a stream partition it: joined, they are the stream.
+    pub span: Range<usize>,
+    /// The operator. **Empty for the stream's end**: what stands after the
+    /// last operator, which runs nothing, is reported once with whatever
+    /// operands were left over, so the partition closes and a device hears
+    /// where each stream it was reported operations of stops.
+    pub operator: &'a [u8],
+    /// The operands before it, as tokens: what the operator reads.
+    pub operands: &'a [Token],
+    /// Whether [`Operation::operands`] is every token its span writes. False
+    /// past the 512 the interpreter keeps, whose earliest it lets go: such an
+    /// operator did here what its last 512 operands say, and another reader
+    /// may read them all.
+    pub complete: bool,
+    /// The text matrix before it (9.4.2).
+    pub text_matrix: Matrix,
+    /// The text line matrix before it.
+    pub line_matrix: Matrix,
 }
 
 /// What a content stream asks to be drawn.
@@ -556,6 +604,34 @@ pub trait Device {
     /// [`GraphicsState::fill_colorants`]: crate::GraphicsState::fill_colorants
     fn composites_colorants(&self) -> bool {
         false
+    }
+
+    /// Whether this device reads the operators of the content it is drawn
+    /// ([`Device::operation`]). Asked once, when an interpretation starts.
+    ///
+    /// The default, `false`, has none reported: a device that draws, records
+    /// or reads text pays nothing for a report it would drop. A device that
+    /// answers `true` is never handed a recorded drawing in place of
+    /// interpreting a form, since a recording is of what was drawn and holds
+    /// no operator.
+    fn reads_operations(&self) -> bool {
+        false
+    }
+
+    /// An operator is about to run, where [`Device::reads_operations`] asked:
+    /// where it was written, its operands, and `state`, the graphics state in
+    /// force **before** it.
+    ///
+    /// Every operator the interpreter runs is reported, once each and in
+    /// order, in the page's stream and in every form's, soft mask's group's
+    /// and Type 3 glyph procedure's it runs; and each stream's end, by an
+    /// [`Operation`] with no operator. So whatever this device is told between
+    /// two reports of one [`Operation::depth`] is what the first of them did —
+    /// the whole drawing of a form, for a `Do` — and the state after an
+    /// operator is the one the next report of its depth hands over. An
+    /// interpretation that is cancelled reports nothing more, ends included.
+    fn operation(&mut self, operation: &Operation<'_>, state: &GraphicsState) {
+        let _ = (operation, state);
     }
 
     /// What this device wants to be told about each glyph beyond its code,

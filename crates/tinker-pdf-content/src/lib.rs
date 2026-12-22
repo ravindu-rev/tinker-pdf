@@ -36,7 +36,8 @@ pub mod words;
 
 pub use cull::{Black, Cull, CullState, Culled};
 pub use device::{
-    Device, Glyph, GlyphExtent, GlyphQueries, ImageRef, MarkedProps, OutlineMatch, PathSegment,
+    Device, Glyph, GlyphExtent, GlyphQueries, ImageRef, MarkedProps, Operation, OutlineMatch,
+    PathSegment,
 };
 pub use emit::{write_number, write_operation, write_token};
 pub use interpret::{

@@ -6,7 +6,8 @@
 //! of the page.
 
 use crate::device::{
-    Device, Glyph, GlyphExtent, GlyphQueries, ImageRef, MarkedProps, OutlineMatch, PathSegment,
+    Device, Glyph, GlyphExtent, GlyphQueries, ImageRef, MarkedProps, Operation, OutlineMatch,
+    PathSegment,
 };
 use crate::record::{Answers, Event, RecordingDevice};
 use crate::replay::replay;
@@ -16,6 +17,7 @@ use crate::state::{
 };
 use crate::tokenizer::{Token, Tokenizer};
 use core::mem;
+use core::ops::Range;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use tinker_pdf_color::{ColorSpace, Function};
@@ -1522,6 +1524,7 @@ fn interpret_steps<F: FontSource>(
     let mut interp = Interpreter::new(device, fonts, initial, content.len());
     if stream != 0 {
         interp.streams.push(stream);
+        interp.running = stream;
     }
     interp.run(content);
     // 14.6.2: a stream may end with scopes still open, and a device left
@@ -1721,6 +1724,12 @@ impl Device for Out<'_> {
     // replay, which leaves the report alone.
     fn show_type3_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
         self.device.show_type3_glyph(glyph, state);
+    }
+
+    // Not taped either: a recording is of what a form draws and not of what
+    // wrote it, and a device that reads operations is handed no replay.
+    fn operation(&mut self, operation: &Operation<'_>, state: &GraphicsState) {
+        self.device.operation(operation, state);
     }
 
     fn begin_text(&mut self) {
@@ -1959,6 +1968,9 @@ struct Interpreter<'d, F: FontSource> {
     /// ([`Device::glyph_queries`]), asked once: on any device that asks
     /// nothing the source is asked nothing of the kind.
     queries: GlyphQueries,
+    /// Whether the device reads operations ([`Device::reads_operations`]),
+    /// asked once: on any other device none is reported.
+    operations: bool,
     stack: Vec<Token>,
     gs: GraphicsState,
     saved: Vec<GraphicsState>,
@@ -1984,6 +1996,11 @@ struct Interpreter<'d, F: FontSource> {
     /// stream that invoked it: that is the old behaviour, kept for the case
     /// where there is no better answer rather than asserted as one.
     streams: Vec<u64>,
+    /// The stream whose operators are running, for [`Operation::stream`]: the
+    /// innermost of any kind, which `streams` is not — a Type 3 glyph's
+    /// procedure writes no marked content of its own stream, and its operators
+    /// are its own stream's all the same.
+    running: u64,
     /// Groups and soft masks' groups whose content this interpretation has
     /// run, against [`MAX_GROUP_RUNS`].
     group_runs: u32,
@@ -2031,6 +2048,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
     fn new(device: &'d mut dyn Device, fonts: &'d F, initial: Matrix, len: usize) -> Self {
         let colorants = device.composites_colorants();
         let queries = device.glyph_queries();
+        let operations = device.reads_operations();
         Interpreter {
             device: Out {
                 device,
@@ -2040,6 +2058,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             defaults: fonts.device_defaults(),
             colorants,
             queries,
+            operations,
             stack: Vec::new(),
             gs: GraphicsState::new(initial),
             saved: Vec::new(),
@@ -2053,6 +2072,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             marked: 0,
             marked_over_cap: 0,
             streams: Vec::new(),
+            running: 0,
             group_runs: 0,
             group_budget_told: false,
             procedures: Vec::new(),
@@ -2084,9 +2104,15 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         self.in_text_object = outer;
     }
 
-    /// [`Interpreter::run`]'s tokens, operator by operator.
+    /// [`Interpreter::run`]'s tokens, operator by operator, each operation
+    /// reported before it runs to a device that reads them
+    /// ([`Device::operation`]).
     fn run_stream(&mut self, content: &[u8]) {
         let mut tokens = Tokenizer::new(content);
+        // Where the operation being read begins: at the end of the last.
+        let mut begun = 0usize;
+        // Whether the stack has let go of one of its operands.
+        let mut dropped = false;
 
         while let Some(token) = tokens.next_token() {
             if self.device.is_cancelled() {
@@ -2102,23 +2128,26 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 // bound it rather than accumulate forever.
                 if self.stack.len() > 512 {
                     self.stack.remove(0);
+                    dropped = true;
                 }
                 continue;
             };
             self.steps.operators = self.steps.operators.saturating_add(1);
 
-            match op.as_slice() {
-                b"BI" => {
-                    // 8.9.7: an inline image's data is not tokenizable, so the
-                    // span from here to `EI` is taken whole and handed to the
-                    // device, which is the layer that can read a dictionary
-                    // and run a filter chain.
-                    let rest = tokens.rest();
-                    let consumed = skip_inline_image(rest);
-                    let at = tokens.position();
-                    tokens.seek(at + consumed);
-
-                    let span = rest.get(..consumed).unwrap_or(rest);
+            // 8.9.7: an inline image's data is not tokenizable, so the span
+            // from here to `EI` is taken whole and handed to the device, which
+            // is the layer that can read a dictionary and run a filter chain.
+            let image = (op == b"BI").then(|| {
+                let rest = tokens.rest();
+                let consumed = skip_inline_image(rest);
+                tokens.seek(tokens.position() + consumed);
+                rest.get(..consumed).unwrap_or(rest)
+            });
+            if self.operations {
+                self.report(begun..tokens.position(), &op, !dropped);
+            }
+            match image {
+                Some(span) => {
                     let (dict, data) = split_inline_image(span);
                     self.device.draw_image(
                         &ImageRef {
@@ -2130,10 +2159,33 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                         &self.gs,
                     );
                 }
-                _ => self.operator(&op),
+                None => self.operator(&op),
             }
             self.stack.clear();
+            begun = tokens.position();
+            dropped = false;
         }
+        if self.operations {
+            self.report(begun..content.len(), b"", !dropped);
+        }
+    }
+
+    /// Reports the operation read over `span` of the stream running to the
+    /// device ([`Device::operation`]): `operator`, or the stream's end where
+    /// it is empty, with the operands on the stack, which are `complete` where
+    /// the stack let go of none.
+    fn report(&mut self, span: Range<usize>, operator: &[u8], complete: bool) {
+        let operation = Operation {
+            stream: self.running,
+            depth: self.depth,
+            span,
+            operator,
+            operands: &self.stack,
+            complete,
+            text_matrix: self.text_matrix,
+            line_matrix: self.line_matrix,
+        };
+        self.device.operation(&operation, &self.gs);
     }
 
     fn num(&self, from_end: usize) -> Option<f64> {
@@ -3661,9 +3713,11 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             _ => false,
         };
 
+        let outer_running = mem::replace(&mut self.running, form.stream);
         self.depth += 1;
         self.run(&form.content);
         self.depth -= 1;
+        self.running = outer_running;
 
         self.close_open_marked_content();
         self.close_open_saves();
@@ -3786,7 +3840,9 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         // A recording carries what its glyphs were asked when it was made,
         // and nothing says what that was: a device that asks anything of a
         // glyph has the form interpreted, so it is told what it asked.
-        if self.queries != GlyphQueries::default() {
+        // Nor does it hold an operator, which a device that reads them is told
+        // of only where the form is interpreted.
+        if self.queries != GlyphQueries::default() || self.operations {
             return false;
         }
         let point = |point: (f64, f64)| (point.0.to_bits(), point.1.to_bits());
@@ -4072,9 +4128,11 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             self.gs.blend = crate::state::BlendMode::Normal;
             self.gs.soft_masked = false;
 
+            let outer_running = mem::replace(&mut self.running, mask.form.stream);
             self.depth += 1;
             self.run(&mask.form.content);
             self.depth -= 1;
+            self.running = outer_running;
             self.close_open_marked_content();
             self.close_open_saves();
             self.device.end_soft_mask();
@@ -4298,7 +4356,9 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                     }
                     self.depth += 1;
                     self.device.save_state();
+                    let outer_running = mem::replace(&mut self.running, glyph.stream);
                     self.run(&glyph.content);
+                    self.running = outer_running;
                     self.close_open_marked_content();
                     self.close_open_saves();
                     self.device.restore_state();
@@ -8528,5 +8588,532 @@ mod tests {
             read(&showing, b"BT /T3 12 Tf (zw) Tj (y) Tj ET", true),
             seen(&[("p", Some(1)), ("p", Some(2)), ("p", Some(4))])
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // Operations reported (`docs/design/page-objects.md`).
+    // -----------------------------------------------------------------------
+
+    /// The page every report test reads: a comment before its first operator
+    /// and one that spells an operator, a carriage return, NULs and stray
+    /// delimiters between operations, an inline image whose samples spell
+    /// operators, a form that draws a form, a soft mask, a Type 3 glyph shown
+    /// twice, and operands no operator takes.
+    const REPORTED: &[u8] = b"%PDF q Q\n  q 2 0 0 2 5 6 cm\r% (f\n0.5 g/Outer Do\0{ )\
+        BI /W 2 /H 1 /BPC 8 /CS /G ID Q EI \0Q /Mask gs BT /T3 10 Tf (zz) Tj ET \
+        0 0 1 1 re f 1 2 (left) %end";
+
+    /// The streams [`REPORTED`] reaches, each under an identity of its own.
+    const REPORTED_STREAMS: [(u64, &[u8]); 5] = [
+        (0, REPORTED),
+        (7, b" 0 0 3 3 re % inner\n f"),
+        (9, b"/Inner Do Q /Inner Do\n"),
+        (11, b"1 g 0 0 4 4 re f"),
+        (13, b"1000 0 d0 0 0 1 1 re f\t"),
+    ];
+
+    fn reported_stream(identity: u64) -> Vec<u8> {
+        REPORTED_STREAMS
+            .iter()
+            .find(|(stream, _)| *stream == identity)
+            .map(|(_, content)| content.to_vec())
+            .expect("a stream the source holds")
+    }
+
+    /// A source over [`REPORTED_STREAMS`].
+    struct Reported;
+
+    impl FontSource for Reported {
+        fn decode(&self, _font: &[u8], bytes: &[u8]) -> Vec<(u32, String, f64)> {
+            bytes
+                .iter()
+                .map(|&b| (u32::from(b), char::from(b).to_string(), 500.0))
+                .collect()
+        }
+        fn vertical_metrics(&self, _font: &[u8], _code: u32) -> (f64, f64, f64) {
+            (0.0, 880.0, -1000.0)
+        }
+        fn form(&self, name: &[u8]) -> Option<Form> {
+            let stream = match name {
+                b"Inner" => 7,
+                b"Outer" => 9,
+                _ => return None,
+            };
+            Some(kept_form_of(&reported_stream(stream), stream, None))
+        }
+        fn ext_g_state(&self, name: &[u8]) -> Option<Arc<StateParameters>> {
+            (name == b"Mask").then(|| {
+                Arc::new(StateParameters {
+                    soft_mask: Some(SoftMask::Group(Box::new(MaskGroup {
+                        transfer_function: None,
+                        form: kept_form_of(&reported_stream(11), 11, None),
+                        luminosity: true,
+                        backdrop: None,
+                        transfer: None,
+                    }))),
+                    ..StateParameters::default()
+                })
+            })
+        }
+        fn type3_glyph(&self, font: &[u8], _code: u32) -> Option<Type3Glyph> {
+            (font == b"T3").then(|| Type3Glyph {
+                content: reported_stream(13),
+                matrix: Matrix::scale(0.001, 0.001),
+                stream: 13,
+                font: 0,
+            })
+        }
+    }
+
+    /// One report, kept.
+    #[derive(Clone, Debug, PartialEq)]
+    struct Report {
+        stream: u64,
+        depth: u32,
+        span: Range<usize>,
+        operator: String,
+        operands: Vec<Token>,
+        complete: bool,
+        text: Matrix,
+        line: Matrix,
+        state: GraphicsState,
+    }
+
+    /// A device that reads operations, beside a recorder that is handed every
+    /// drawing call it is handed.
+    struct ReadingOperations {
+        reports: Vec<Report>,
+        drawn: RecordingDevice,
+        /// How many operations it reads before it cancels.
+        until: usize,
+    }
+
+    impl ReadingOperations {
+        fn new() -> ReadingOperations {
+            ReadingOperations {
+                reports: Vec::new(),
+                drawn: RecordingDevice::new().answering(Answers {
+                    soft_masks: true,
+                    ..Answers::default()
+                }),
+                until: usize::MAX,
+            }
+        }
+
+        fn read<F: FontSource>(mut self, content: &[u8], fonts: &F) -> ReadingOperations {
+            interpret(content, Matrix::IDENTITY, &mut self, fonts);
+            self
+        }
+
+        /// The operators reported, a stream's end as `$`, each after the
+        /// identity of its stream.
+        fn operators(&self) -> Vec<String> {
+            self.reports
+                .iter()
+                .map(|report| {
+                    let operator = match report.operator.as_str() {
+                        "" => "$",
+                        operator => operator,
+                    };
+                    format!("{}:{operator}", report.stream)
+                })
+                .collect()
+        }
+    }
+
+    impl Device for ReadingOperations {
+        fn reads_operations(&self) -> bool {
+            true
+        }
+        fn operation(&mut self, operation: &Operation<'_>, state: &GraphicsState) {
+            self.reports.push(Report {
+                stream: operation.stream,
+                depth: operation.depth,
+                span: operation.span.clone(),
+                operator: String::from_utf8_lossy(operation.operator).into_owned(),
+                operands: operation.operands.to_vec(),
+                complete: operation.complete,
+                text: operation.text_matrix,
+                line: operation.line_matrix,
+                state: state.clone(),
+            });
+        }
+        fn is_cancelled(&self) -> bool {
+            self.reports.len() >= self.until
+        }
+        fn show_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
+            self.drawn.show_glyph(glyph, state);
+        }
+        fn begin_text(&mut self) {
+            self.drawn.begin_text();
+        }
+        fn end_text(&mut self) {
+            self.drawn.end_text();
+        }
+        fn fill_path(&mut self, path: &[PathSegment], state: &GraphicsState, even_odd: bool) {
+            self.drawn.fill_path(path, state, even_odd);
+        }
+        fn stroke_path(&mut self, path: &[PathSegment], state: &GraphicsState) {
+            self.drawn.stroke_path(path, state);
+        }
+        fn clip_path(&mut self, path: &[PathSegment], state: &GraphicsState, even_odd: bool) {
+            self.drawn.clip_path(path, state, even_odd);
+        }
+        fn save_state(&mut self) {
+            self.drawn.save_state();
+        }
+        fn restore_state(&mut self) {
+            self.drawn.restore_state();
+        }
+        fn draw_image(&mut self, image: &ImageRef, state: &GraphicsState) {
+            self.drawn.draw_image(image, state);
+        }
+        fn draw_shading(&mut self, name: &[u8], state: &GraphicsState) {
+            self.drawn.draw_shading(name, state);
+        }
+        fn begin_marked_content(
+            &mut self,
+            tag: &[u8],
+            visible: bool,
+            hidden_layer: Option<&str>,
+            props: Option<&MarkedProps>,
+        ) {
+            self.drawn
+                .begin_marked_content(tag, visible, hidden_layer, props);
+        }
+        fn end_marked_content(&mut self) {
+            self.drawn.end_marked_content();
+        }
+        fn begin_form(&mut self, id: u64, name: &[u8]) -> bool {
+            self.drawn.begin_form(id, name)
+        }
+        fn end_form(&mut self, id: u64) {
+            self.drawn.end_form(id);
+        }
+        fn begin_type3_glyph(&mut self, font: u64) {
+            self.drawn.begin_type3_glyph(font);
+        }
+        fn end_type3_glyph(&mut self) {
+            self.drawn.end_type3_glyph();
+        }
+        fn begin_group(&mut self, group: Group, state: &GraphicsState) -> bool {
+            self.drawn.begin_group(group, state)
+        }
+        fn end_group(&mut self) {
+            self.drawn.end_group();
+        }
+        fn begin_soft_mask(
+            &mut self,
+            mask: &MaskGroup,
+            bbox: &[PathSegment],
+            state: &GraphicsState,
+        ) -> bool {
+            self.drawn.begin_soft_mask(mask, bbox, state)
+        }
+        fn end_soft_mask(&mut self) {
+            self.drawn.end_soft_mask();
+        }
+        fn clear_soft_mask(&mut self) {
+            self.drawn.clear_soft_mask();
+        }
+        fn answers_alike(&self, events: &[Event]) -> bool {
+            self.drawn.answers_alike(events)
+        }
+    }
+
+    /// **The spans of a stream are the stream** (`docs/design/page-objects.md`,
+    /// "The operation report"): the reports of each run of each stream —
+    /// the page's, a form's inside a form, a soft mask's group's, a Type 3
+    /// procedure's — joined are its bytes, white space, comments, stray
+    /// delimiters and an inline image's samples with them; each operator is
+    /// reported once, in order, under the identity of the stream it is written
+    /// in; and each run ends with one report of no operator.
+    #[test]
+    fn operator_spans_partition_the_stream() {
+        let read = ReadingOperations::new().read(REPORTED, &Reported);
+
+        // The runs, innermost last: a report one deeper opens one, and a
+        // stream's end closes the one it is in.
+        let mut open: Vec<(u64, Vec<u8>, usize)> = Vec::new();
+        let mut ran: Vec<u64> = Vec::new();
+        for report in &read.reports {
+            let depth = usize::try_from(report.depth).expect("a small depth");
+            assert!(depth <= open.len(), "a stream opens one inside another");
+            if depth == open.len() {
+                open.push((report.stream, Vec::new(), 0));
+            }
+            let (stream, joined, at) = open.last_mut().expect("the run just opened");
+            assert_eq!(*stream, report.stream, "one stream to a run");
+            assert_eq!(
+                report.span.start, *at,
+                "each span begins where the last ended"
+            );
+            let content = reported_stream(report.stream);
+            joined.extend_from_slice(&content[report.span.clone()]);
+            *at = report.span.end;
+            if report.operator.is_empty() {
+                let (stream, joined, _) = open.pop().expect("the run it ends");
+                assert_eq!(joined, reported_stream(stream), "stream {stream}");
+                ran.push(stream);
+            } else {
+                assert!(
+                    report.operator == "BI"
+                        || content[report.span.clone()].ends_with(report.operator.as_bytes()),
+                    "a span ends with its operator: {report:?}"
+                );
+            }
+        }
+        assert!(open.is_empty(), "every stream was reported to its end");
+        assert_eq!(ran, [7, 7, 9, 11, 13, 13, 0]);
+
+        let inner = ["7:re", "7:f", "7:$"];
+        let glyph = ["13:d0", "13:re", "13:f", "13:$"];
+        let expected: Vec<&str> = ["0:q", "0:cm", "0:g", "0:Do", "9:Do"]
+            .into_iter()
+            .chain(inner)
+            .chain(["9:Q", "9:Do"])
+            .chain(inner)
+            .chain(["9:$", "0:BI", "0:Q", "0:gs"])
+            .chain(["11:g", "11:re", "11:f", "11:$"])
+            .chain(["0:BT", "0:Tf", "0:Tj"])
+            .chain(glyph)
+            .chain(glyph)
+            .chain(["0:ET", "0:re", "0:f", "0:$"])
+            .collect();
+        assert_eq!(read.operators(), expected);
+
+        // An inline image is one operation, its samples and its `EI` inside
+        // it, though they spell a `Q`.
+        let image = read
+            .reports
+            .iter()
+            .find(|report| report.operator == "BI")
+            .expect("the inline image");
+        assert_eq!(
+            &REPORTED[image.span.clone()],
+            b"\0{ )BI /W 2 /H 1 /BPC 8 /CS /G ID Q EI"
+        );
+        // What no operator takes is the end's.
+        let end = read.reports.last().expect("the page's end");
+        assert_eq!(
+            end.operands,
+            [
+                Token::Number(1.0),
+                Token::Number(2.0),
+                Token::String(b"left".to_vec())
+            ]
+        );
+
+        // A stream of nothing is reported ended, and one cancelled is not.
+        let empty = ReadingOperations::new().read(b"", &Reported);
+        assert_eq!(empty.operators(), ["0:$"]);
+        assert_eq!(empty.reports[0].span, 0..0);
+        let cancelled = ReadingOperations {
+            until: 3,
+            ..ReadingOperations::new()
+        }
+        .read(REPORTED, &Reported);
+        assert_eq!(cancelled.operators(), ["0:q", "0:cm", "0:g"]);
+    }
+
+    /// An inline image the stream ends inside is one operation to its end, and
+    /// the identity [`interpret_stream`] was given is the stream's.
+    #[test]
+    fn an_unended_image_and_a_named_stream_are_reported_whole() {
+        let content = b"q BI /W 1 ID abc";
+        let mut read = ReadingOperations::new();
+        interpret_stream(content, Matrix::IDENTITY, &mut read, &Reported, 44);
+        assert_eq!(read.operators(), ["44:q", "44:BI", "44:$"]);
+        assert_eq!(read.reports[1].span, 1..content.len());
+        assert_eq!(read.reports[2].span, content.len()..content.len());
+    }
+
+    /// **A device that reads no operations hears what it heard**: the page's
+    /// transcript is the calls below, whether or not the operators are
+    /// reported beside them, and a device that does not ask is never told.
+    #[test]
+    fn a_device_without_the_method_sees_what_it_saw() {
+        /// A device that answers nothing of operations and would fail on one.
+        struct Silent(usize);
+        impl Device for Silent {
+            fn operation(&mut self, operation: &Operation<'_>, _state: &GraphicsState) {
+                panic!("nobody asked for {operation:?}");
+            }
+            fn fill_path(&mut self, _: &[PathSegment], _: &GraphicsState, _: bool) {
+                self.0 += 1;
+            }
+        }
+        let mut silent = Silent(0);
+        interpret(REPORTED, Matrix::IDENTITY, &mut silent, &Reported);
+        assert_eq!(
+            silent.0, 5,
+            "two forms', two glyphs' and the page's own fill"
+        );
+
+        let mut recorded = RecordingDevice::new().answering(Answers {
+            soft_masks: true,
+            ..Answers::default()
+        });
+        interpret(REPORTED, Matrix::IDENTITY, &mut recorded, &Reported);
+        let kinds: Vec<EventKind> = recorded.events().iter().map(Event::kind).collect();
+        // Each form and the mask's group clip to a box of their own.
+        let form = [
+            EventKind::BeginForm,
+            EventKind::ClipPath,
+            EventKind::FillPath,
+            EventKind::EndForm,
+        ];
+        let glyph = [
+            EventKind::SaveState,
+            EventKind::FillPath,
+            EventKind::RestoreState,
+        ];
+        let outer = [
+            EventKind::SaveState,
+            EventKind::BeginForm,
+            EventKind::ClipPath,
+        ];
+        let expected: Vec<EventKind> = outer
+            .into_iter()
+            .chain(form)
+            .chain(form)
+            .chain([
+                EventKind::EndForm,
+                EventKind::DrawImage,
+                EventKind::RestoreState,
+                EventKind::BeginSoftMask,
+                EventKind::ClipPath,
+                EventKind::FillPath,
+                EventKind::EndSoftMask,
+                EventKind::BeginText,
+            ])
+            .chain(glyph)
+            .chain(glyph)
+            .chain([EventKind::EndText, EventKind::FillPath])
+            .collect();
+        assert_eq!(kinds, expected);
+
+        let read = ReadingOperations::new().read(REPORTED, &Reported);
+        same_calls(
+            read.drawn.events(),
+            recorded.events(),
+            "the operators reported beside them",
+        );
+        let work = Work::new();
+        let mut counted = RecordingDevice::new();
+        interpret_counted(
+            b"q 1 0 0 rg Q 1",
+            Matrix::IDENTITY,
+            &mut counted,
+            &Reported,
+            &work,
+        );
+        assert_eq!(
+            (work.stats().content_tokens_read, work.stats().operators_run),
+            (7, 3),
+            "and what is counted is what was counted"
+        );
+    }
+
+    /// A report's state is the one before its operator, with the text matrices
+    /// that place the next glyph: the pen after a string shown, and the line
+    /// matrix it did not move.
+    #[test]
+    fn a_report_carries_the_state_before_its_operator() {
+        let read = ReadingOperations::new().read(
+            b"q 2 0 0 2 0 0 cm 1 0 0 rg BT /F1 10 Tf 5 7 Td (ab) Tj [100 (c)] TJ T* ET Q",
+            &Reported,
+        );
+        let at = |operator: &str| {
+            read.reports
+                .iter()
+                .find(|report| report.operator == operator)
+                .unwrap_or_else(|| panic!("{operator} was reported"))
+        };
+        assert_eq!(at("cm").state.ctm, Matrix::IDENTITY);
+        assert_eq!(at("rg").state.ctm, Matrix::scale(2.0, 2.0));
+        assert_eq!(at("rg").state.fill_color, Rgb::BLACK);
+        assert_eq!(at("BT").state.fill_color, Rgb { r: 255, g: 0, b: 0 });
+        assert_eq!(at("Td").text, Matrix::IDENTITY);
+        let line = Matrix::translate(5.0, 7.0);
+        assert_eq!((at("Tj").text, at("Tj").line), (line, line));
+        // Two codes of half an em at ten units.
+        assert_eq!(at("TJ").text, Matrix::translate(15.0, 7.0));
+        assert_eq!(at("TJ").line, line);
+        // One back by the array's number, and one glyph on.
+        assert_eq!(at("T*").text, Matrix::translate(19.0, 7.0));
+        assert_eq!(at("Q").state.fill_color, Rgb { r: 255, g: 0, b: 0 });
+        let end = read.reports.last().expect("the end");
+        assert_eq!(end.state, GraphicsState::new(Matrix::IDENTITY));
+        assert!(read.reports.iter().all(|report| report.complete));
+    }
+
+    /// A report says when its operands are not all its span writes: past the
+    /// 512 the stack keeps the earliest are gone, and the operations after it
+    /// are whole again. A nested stream's first operation is whole, holding
+    /// none of the operands of the operator that ran it.
+    #[test]
+    fn a_report_says_when_the_stack_let_go_of_its_operands() {
+        let long = |count: usize| {
+            let mut content = b"1 ".repeat(count);
+            content.extend_from_slice(b"w 2 w");
+            ReadingOperations::new().read(&content, &Reported).reports
+        };
+        let kept = long(512);
+        assert!(kept[0].complete);
+        assert_eq!(kept[0].operands.len(), 512);
+        let past = long(513);
+        assert!(!past[0].complete, "the first of them was let go");
+        assert_eq!(past[0].operands.len(), 512);
+        assert!(past[1].complete, "and the next operation starts again");
+
+        let read = ReadingOperations::new().read(b"5 /Inner Do 1 w", &Reported);
+        assert!(read.reports.iter().all(|report| report.complete));
+        let first = read.reports.iter().find(|report| report.stream == 7);
+        assert_eq!(
+            first.map(|report| report.operands.as_slice()),
+            Some([0.0, 0.0, 3.0, 3.0].map(Token::Number).as_slice()),
+            "its own operands and not the two before `Do`"
+        );
+    }
+
+    /// A device that reads operations has every form interpreted, though the
+    /// source keeps a drawing of it and the device would answer as it records:
+    /// a recording holds no operator.
+    #[test]
+    fn a_kept_form_is_interpreted_for_a_device_that_reads_operations() {
+        let fonts = Keeping::new(1 << 20);
+        let content: &[u8] = b"/Fm Do /Fm Do";
+        let answers = Answers::default();
+        let _ = kept_drawing(content, &fonts, answers);
+        fonts.heard.borrow_mut().clear();
+        let _ = kept_drawing(content, &fonts, answers);
+        assert_eq!(
+            fonts.heard.borrow().as_slice(),
+            [
+                (b"Fm".to_vec(), Heard::Replayed),
+                (b"Fm".to_vec(), Heard::Replayed)
+            ],
+            "a device that only draws is handed the recording"
+        );
+
+        fonts.heard.borrow_mut().clear();
+        let read = ReadingOperations::new().read(content, &fonts);
+        assert_eq!(
+            fonts.heard.borrow().as_slice(),
+            [
+                (b"Fm".to_vec(), Heard::Interpreted),
+                (b"Fm".to_vec(), Heard::Interpreted)
+            ]
+        );
+        let form = ["7:re", "7:f", "7:m", "7:l", "7:S", "7:$"];
+        let expected: Vec<&str> = ["0:Do"]
+            .into_iter()
+            .chain(form)
+            .chain(["0:Do"])
+            .chain(form)
+            .chain(["0:$"])
+            .collect();
+        assert_eq!(read.operators(), expected);
     }
 }

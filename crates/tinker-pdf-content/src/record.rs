@@ -53,11 +53,15 @@
 //! agree with each other first — which is the property five ad-hoc recorders
 //! did not have.
 //!
-//! One call is not kept: [`Device::show_type3_glyph`](crate::device::Device::show_type3_glyph),
+//! Two calls are not kept. One is
+//! [`Device::show_type3_glyph`](crate::device::Device::show_type3_glyph),
 //! the text a Type 3 glyph stands for. What the glyph draws is its procedure's
 //! paints, which are kept as they were drawn, and a transcript is replayed only
 //! into a device that draws ([`Device::answers_alike`](crate::device::Device::answers_alike));
-//! the text reaches a device that reads it from the interpreter itself.
+//! the text reaches a device that reads it from the interpreter itself. The
+//! other is [`Device::operation`](crate::device::Device::operation), where an
+//! operator was written, which is a fact about the stream and not about the
+//! drawing a transcript is of.
 //!
 //! ## What an event carries, and what that costs
 //!
@@ -240,8 +244,8 @@ pub struct MarkedScope {
 /// One call to a [`Device`] method, with the state it saw.
 ///
 /// The variants are one per trait method that carries information, but for
-/// [`Device::show_type3_glyph`], which the module documentation says why this
-/// keeps none of; the three that ask a question also record the answer that
+/// [`Device::show_type3_glyph`] and [`Device::operation`], which the module
+/// documentation says why this keeps none of; the three that ask a question also record the answer that
 /// was given, because the matching `end_` event arrives only for a question
 /// answered `true`.
 #[derive(Clone, Debug, PartialEq)]

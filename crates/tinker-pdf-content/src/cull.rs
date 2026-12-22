@@ -20,16 +20,18 @@
 //! it — a renderer neither paints it, nor ends an image run for it, nor warns
 //! about it. The questions — [`Device::begin_form`], [`Device::begin_group`],
 //! [`Device::begin_soft_mask`], [`Device::is_cancelled`],
-//! [`Device::answers_alike`], [`Device::composites_colorants`] and
-//! [`Device::glyph_queries`] — are the inner device's to answer, so the interpreter runs exactly what it would
-//! run with the device unwrapped, and every other call that brackets or
-//! notices something is forwarded as it came. A form's drawing the
+//! [`Device::answers_alike`], [`Device::composites_colorants`],
+//! [`Device::glyph_queries`] and [`Device::reads_operations`] — are the inner
+//! device's to answer, so the interpreter runs exactly what it would run with
+//! the device unwrapped, and every other call that brackets or notices
+//! something is forwarded as it came, an operator's report among them: it says
+//! what the stream wrote and not what is drawn. A form's drawing the
 //! interpreter keeps is of the calls this filter is handed, before it drops
 //! any, so a replay of one is filtered as the drawing was.
 
 use std::sync::Arc;
 
-use crate::device::{Device, Glyph, GlyphQueries, ImageRef, MarkedProps, PathSegment};
+use crate::device::{Device, Glyph, GlyphQueries, ImageRef, MarkedProps, Operation, PathSegment};
 use crate::interpret::{Group, MaskGroup};
 use crate::state::{ColorFamily, ColorantTints, GraphicsState, Rgb, Rgb16};
 
@@ -524,6 +526,14 @@ impl<D: Device + ?Sized> Device for Culled<'_, D> {
 
     fn glyph_queries(&self) -> GlyphQueries {
         self.inner.glyph_queries()
+    }
+
+    fn reads_operations(&self) -> bool {
+        self.inner.reads_operations()
+    }
+
+    fn operation(&mut self, operation: &Operation<'_>, state: &GraphicsState) {
+        self.inner.operation(operation, state);
     }
 }
 
@@ -1138,6 +1148,42 @@ mod tests {
         let mut recorder = RecordingDevice::new();
         let culled = Culled::new(&mut recorder, Cull::NO_TEXT, Black::NONE);
         assert_eq!(culled.glyph_queries(), GlyphQueries::default());
+        assert!(!culled.reads_operations(), "a recorder reads none");
+    }
+
+    /// Where an operator was written is a fact of the stream and in no class:
+    /// a device behind the filter that reads operations is handed every one,
+    /// whichever class of drawing it is dropped.
+    #[test]
+    fn every_operator_is_reported_whatever_is_culled() {
+        struct Reads(Vec<String>);
+        impl Device for Reads {
+            fn reads_operations(&self) -> bool {
+                true
+            }
+            fn operation(&mut self, operation: &Operation<'_>, _state: &GraphicsState) {
+                let operator = String::from_utf8_lossy(operation.operator);
+                self.0.push(format!("{} {operator}", operation.depth));
+            }
+        }
+        for (what, cull) in culls() {
+            let mut reads = Reads(Vec::new());
+            let mut culled = Culled::new(&mut reads, cull, Black::NONE);
+            interpret(
+                b"BT /F1 9 Tf (a) Tj ET /Gp Do /Sh sh",
+                Matrix::IDENTITY,
+                &mut culled,
+                &Everything,
+            );
+            assert_eq!(
+                reads.0,
+                [
+                    "0 BT", "0 Tf", "0 Tj", "0 ET", "0 Do", "1 rg", "1 re", "1 f", "1 ", "0 sh",
+                    "0 "
+                ],
+                "{what} culled"
+            );
+        }
     }
 
     /// **Forced black paints black by colorant where the device composites
