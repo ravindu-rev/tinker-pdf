@@ -153,13 +153,13 @@ corpus censuses.
 
 ### What the evidence can adjudicate
 
-**Annex H.1.** The `ANNEX_H` constant in `jbig2.rs`'s tests is the whole T.88
-Annex H.1 datastream, byte for byte, and its generic-region picture is
-transcribed beside it. Its symbols are printed too: segment 0's "p" in Figure
-H.2, and the "c" and "a" of segments 2 and 9 in Figure H.4, which segment 2
-also carries uncompressed, twelve bytes for the two side by side. So are its
-text regions' placements, as the list segment 3 decodes to and segment 10
-decodes to again. What it pins:
+**Annex H.1.** The `ANNEX_H` constant in the filters crate's
+`tests/jbig2_support/annex_h.rs` is the whole T.88 Annex H.1 datastream, byte
+for byte, and its generic-region picture is transcribed in `jbig2.rs`'s tests.
+Its symbols are printed too: segment 0's "p" in Figure H.2, and the "c" and "a"
+of segments 2 and 9 in Figure H.4, which segment 2 also carries uncompressed,
+twelve bytes for the two side by side. So are its text regions' placements, as
+the list segment 3 decodes to and segment 10 decodes to again. What it pins:
 
 - **The dictionary, both ways.** Segment 2 carries two symbols with
   `SDHUFF = 1`, through height classes, a collective bitmap and Tables B.1,
@@ -447,8 +447,8 @@ only where MMR is 0 and GBTEMPLATE 0. Four pixels are fixed, (−1, −1), (0, �
   place, which puts all sixteen where template 0 has them, and
   `tpgdon_context(0)` serves both.
 - The adaptive pixels travel as a slice, four or twelve, through
-  `RolledContext` and `context()`. A region whose twelve are all at their
-  nominal places takes template 0's rolled road.
+  `RolledContext` and the tests' `context()`. A region whose twelve are all at
+  their nominal places takes template 0's rolled road.
 - D.4.2's flags gain two bits, 2 for a file with such regions and 3 for one
   with coloured ones. They announce and decide nothing, so neither is checked
   against what the file holds.
@@ -497,22 +497,24 @@ symbol, 246 988 by 1 against a page of 1 by 1.
 
 ### The generic-region encoder
 
-Not this document's lineage, but it shares the coder. `mq.rs`'s `MqEncoder` is
-public, and `jbig2/encode.rs` (`jbig2_generic_encode`,
-`jbig2_generic_region_segment`) walks the decoder's own row loop: the decision
-sequence is the same one and the context function is literally the decoder's
-`context()`. It takes a packed raster and a caller's stride rather than a
-`Bitmap`, copying with the padding bits past the width cleared, and
-`Jbig2EncodeError` refuses a caller that describes its own buffer or template
-wrongly. Ruling 2 does not apply to any of them; there is nothing to degrade
-to when the pixels asked for were never handed over.
+Not this document's lineage, but it shares the coder, and codes a symbol's
+pixels as it codes a region's. `mq.rs`'s `MqEncoder` is public, and
+`jbig2/encode.rs` (`jbig2_generic_encode`, `jbig2_generic_region_segment`) walks
+the decoder's own row loop: the decision sequence is the same one, and the
+contexts are the decoder's own `RolledContext`. It takes a packed raster and a
+caller's stride rather than a `Bitmap`, copying with the padding bits past the
+width cleared, and `Jbig2EncodeError` refuses a caller that describes its own
+buffer, its template or its adaptive pixels wrongly: a pixel outside Figure 7's
+field is one the decoder has not decided when it reads it. Ruling 2 does not
+apply to any of them; there is nothing to degrade to when the pixels asked for
+were never handed over.
 
-**What it writes, and what it does not.** All four templates at any AT
-positions, 6.2.5.7's TPGDON with the canonical SLTP choice, and 7.4.6's region
-segment *data*. Not: MMR generic regions (`ccitt_g4_encode` is the T.6 coder
-6.2.6 defers to, and a second copy is a second thing to get wrong), symbol
-dictionaries, text regions, refinement, halftones, pattern dictionaries,
-USESKIP, or any part of a JBIG2 file above one segment's data.
+**What it writes, and what it does not.** All four templates with the adaptive
+pixels anywhere in that field, 6.2.5.7's TPGDON with the canonical SLTP choice,
+and 7.4.6's region segment *data*. Not: MMR generic regions (`ccitt_g4_encode`
+is the T.6 coder 6.2.6 defers to, and a second copy is a second thing to get
+wrong), refinement, halftones, pattern dictionaries, USESKIP, or any part of a
+JBIG2 file above one segment's data.
 
 **What adjudicates it, and its limit.** Annex H.1 segment 11 — nine published
 bytes for a published picture at template 0 with TPGDON and the nominal AT
@@ -697,8 +699,8 @@ The rest of T.88 lands a step at a time, each held by unit tests in `jbig2.rs`:
 - `crates/tinker-pdf-filters/src/mq.rs` — `MqDecoder`, `MqContexts`, and
   `MqEncoder`; shared with JPX, and pinned by the Annex H.2 test.
 - `crates/tinker-pdf-filters/src/jbig2.rs` — `Segment`, `Reader`, `Bitmap`,
-  `RegionInfo`, `packed_size`, `Page`, the `ANNEX_H` fixture, and the
-  `Warning`/`Capability` enums in `lib.rs`.
+  `RegionInfo`, `packed_size`, `Page`, and the `Warning`/`Capability` enums in
+  `lib.rs`; `ANNEX_H` in `tests/jbig2_support/annex_h.rs`.
 - `crate::T6Rows` (the T.6 decoder `decode_mmr` reuses) for Huffman-variant
   collective bitmaps.
 - Corpus infrastructure: `cargo xtask corpus-fetch` / `corpus-run` and

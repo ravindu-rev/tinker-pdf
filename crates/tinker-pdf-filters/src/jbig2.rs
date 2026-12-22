@@ -68,7 +68,10 @@ mod encode;
 mod encode_symbols;
 mod file;
 
-pub use encode::{generic_encode, generic_region_segment, Jbig2EncodeError, Jbig2GenericSource};
+pub use encode::{
+    generic_encode, generic_region_segment, Jbig2EncodeError, Jbig2GenericSource, Jbig2Raster,
+};
+pub use encode_symbols::{symbol_dictionary_segment, Jbig2SymbolDictionarySource};
 pub use file::{stand_alone, Jbig2FileError};
 
 /// Segment types (T.88 7.3, Table 34) this decoder distinguishes by name.
@@ -4443,6 +4446,17 @@ impl RegionInfo {
             coloured,
         })
     }
+
+    /// Appends the field. Big-endian throughout, which is the one thing about
+    /// it that is invisible when it is wrong on a square region: a reader of a
+    /// byte-swapped width *equal to* a byte-swapped height decodes a
+    /// transposed picture and says nothing.
+    fn write(&self, out: &mut Vec<u8>) {
+        for field in [self.width, self.height, self.x, self.y] {
+            out.extend_from_slice(&field.to_be_bytes());
+        }
+        out.push((u8::from(self.coloured) << 3) | (self.op & 0x07));
+    }
 }
 
 /// Amendment 2's EXTTEMPLATE: bit 4 of 7.4.6.2's generic region flags, which
@@ -4496,17 +4510,6 @@ const fn tpgdon_context(template: u8) -> usize {
     }
 }
 
-/// The context value for the pixel at `(x, y)` (T.88 6.2.5.7, Figures 8-11).
-///
-/// **Transcribed from the figures, bit by bit.** The templates are pictures
-/// in the standard and the numbering is the reading order of those pictures,
-/// so there is nothing to derive: the current row's nearest neighbour is bit
-/// 0 and the count runs leftwards, then outwards through the rows above, with
-/// each AT pixel in the slot its nominal position would have occupied.
-///
-/// Every template is written out rather than folded into a loop. A loop over
-/// a table of offsets would be shorter and would make the four layouts look
-/// interchangeable, which is exactly the thing that is not true about them.
 /// The destination layer's fixed positions, 6.3.5.3 template 0.
 ///
 /// All are causal — the pixel being decoded is not written yet, so a position
@@ -5069,16 +5072,11 @@ fn refinement_offset(target: i64, reference: u32, coded: i32) -> i64 {
 /// **6.2.5.7's context, carried along the row rather than gathered again at
 /// every pixel.**
 ///
-/// [`context`] reads every pixel of a template afresh — sixteen bounds-checked
-/// reads a pixel at template 0, thirteen at 1, ten at 2 and 3 — and a generic
-/// decode spent most of its time there: P-11 measured `context` at 62 % of a
-/// generic page, and under the fuzz target's sanitizers, where every one of
-/// those reads is instrumented, a symbol dictionary spending its whole work
-/// budget at template 0 took 5.5 seconds a call — eleven a fuzz input, which
-/// decodes twice. But a template's *fixed* pixels are runs along at
-/// most three rows, and moving one pixel to the right shifts each run by one:
-/// so each run is kept as a window and the row being decoded enters through
-/// the pixel just decided.
+/// Reading every pixel of a template afresh is sixteen bounds-checked reads a
+/// pixel at template 0, thirteen at 1 and ten at 2 and 3. But a template's
+/// *fixed* pixels are runs along at most three rows, and moving one pixel to
+/// the right shifts each run by one: so each run is kept as a window and the
+/// row being decoded enters through the pixel just decided.
 ///
 /// **The rows above are read a byte at a time.** A window is a slice of its
 /// row's bits, so each row above is held as three of its bytes about the
@@ -5096,9 +5094,10 @@ fn refinement_offset(target: i64, reference: u32, coded: i32) -> i64 {
 /// current row to the right, where the pixel is not decided yet and reads as
 /// what the bitmap holds.
 ///
-/// The bit order is [`context`]'s, which stays as the transcription of the
-/// figures and as what the encoder and
-/// `the_rolled_context_is_the_transcribed_one_at_every_pixel` hold this to.
+/// The bit order is the figures' reading order, and the encoder forms its
+/// contexts here too. The tests' `context` is the figures transcribed a pixel
+/// at a time, and `the_rolled_context_is_the_transcribed_one_at_every_pixel`
+/// holds this to it.
 struct RolledContext {
     template: u8,
     /// Whether the adaptive pixels are at the figure's own places and in the
@@ -5195,7 +5194,7 @@ impl RolledContext {
         }
     }
 
-    /// The context of pixel `(x, y)`: [`context`]'s value, bit for bit.
+    /// The context of pixel `(x, y)`.
     fn at(&self, bitmap: &Bitmap, at: &[(i32, i32); 4], x: i32, y: i32) -> usize {
         let two = self.two.map_or(0, |row| row.window(x));
         let one = self.one.window(x);
@@ -5237,73 +5236,6 @@ impl RolledContext {
         self.one.advance(bitmap, x, y);
         self.here = ((self.here << 1) | (pixel & 1)) & self.here_mask;
     }
-}
-
-fn context(bitmap: &Bitmap, template: u8, at: &[(i32, i32); 4], x: i32, y: i32) -> usize {
-    let p = |dx: i32, dy: i32| bitmap.get(x + dx, y + dy);
-    let a = |i: usize| bitmap.get(x + at[i].0, y + at[i].1);
-    let value = match template {
-        0 => {
-            (a(3) << 15)
-                | (p(-1, -2) << 14)
-                | (p(0, -2) << 13)
-                | (p(1, -2) << 12)
-                | (a(2) << 11)
-                | (a(1) << 10)
-                | (p(-2, -1) << 9)
-                | (p(-1, -1) << 8)
-                | (p(0, -1) << 7)
-                | (p(1, -1) << 6)
-                | (p(2, -1) << 5)
-                | (a(0) << 4)
-                | (p(-4, 0) << 3)
-                | (p(-3, 0) << 2)
-                | (p(-2, 0) << 1)
-                | p(-1, 0)
-        }
-        1 => {
-            (p(-1, -2) << 12)
-                | (p(0, -2) << 11)
-                | (p(1, -2) << 10)
-                | (p(2, -2) << 9)
-                | (p(-2, -1) << 8)
-                | (p(-1, -1) << 7)
-                | (p(0, -1) << 6)
-                | (p(1, -1) << 5)
-                | (p(2, -1) << 4)
-                | (a(0) << 3)
-                | (p(-3, 0) << 2)
-                | (p(-2, 0) << 1)
-                | p(-1, 0)
-        }
-        2 => {
-            (p(-1, -2) << 9)
-                | (p(0, -2) << 8)
-                | (p(1, -2) << 7)
-                | (p(-2, -1) << 6)
-                | (p(-1, -1) << 5)
-                | (p(0, -1) << 4)
-                | (p(1, -1) << 3)
-                | (a(0) << 2)
-                | (p(-2, 0) << 1)
-                | p(-1, 0)
-        }
-        // Template 3 is the only one that reads a single row above (Figure
-        // 11), which is what makes it the cheap template for a striped page.
-        _ => {
-            (p(-3, -1) << 9)
-                | (p(-2, -1) << 8)
-                | (p(-1, -1) << 7)
-                | (p(0, -1) << 6)
-                | (p(1, -1) << 5)
-                | (a(0) << 4)
-                | (p(-4, 0) << 3)
-                | (p(-3, 0) << 2)
-                | (p(-2, 0) << 1)
-                | p(-1, 0)
-        }
-    };
-    value as usize
 }
 
 /// Decodes a generic region's pixels with the MQ coder (T.88 6.2.5.7).
@@ -6263,6 +6195,12 @@ impl Page {
     }
 }
 
+/// Declared here and not inside `tests`, whose directory a `#[path]` would
+/// start from and which does not exist.
+#[cfg(test)]
+#[path = "../tests/jbig2_support/annex_h.rs"]
+mod annex_h;
+
 #[cfg(test)]
 mod tests {
 
@@ -6275,7 +6213,7 @@ mod tests {
     /// larger than the 8 193-wide symbol the pixel-budget test builds, so a
     /// test that fails does so for the reason it was written for. The tests
     /// that *are* about the page-relative bound name their own page.
-    fn test_page(ceiling: usize) -> SymbolPage {
+    pub(super) fn test_page(ceiling: usize) -> SymbolPage {
         SymbolPage::new(
             1 << 16,
             1 << 16,
@@ -6490,100 +6428,7 @@ mod tests {
         }
     }
 
-    /// **ITU-T T.88 Annex H.1, "Datastream example" — the whole file, byte
-    /// for byte.** Three pages, twenty-one segments, and the only JBIG2 in
-    /// this repository that somebody else wrote.
-    ///
-    /// This is the artefact the plan's risk table calls the highest-value
-    /// single thing in the effort, and it is worth saying what it buys.
-    /// Pages 1 and 2 are **the same picture coded two different ways** — page
-    /// 1's generic region is MMR (segment 4), page 2's is arithmetic with
-    /// template 0 and TPGDON (segment 11) — so the two decoders in this file
-    /// share no code at all and must still agree pixel for pixel. A
-    /// round-trip against an encoder written here could not say that; nor
-    /// could it say that the context numbering matches the numbering the rest
-    /// of the world encodes against.
-    ///
-    /// Transcribed from the copy in SerenityOS's test corpus, which is
-    /// published under BSD-2-Clause and states that it reproduces the annex's
-    /// bitstream exactly; the bytes themselves are the standard's. Every
-    /// field was re-derived from clause 7.2 before it was trusted, which is
-    /// where the segment offsets below come from.
-    #[rustfmt::skip]
-    pub(super) const ANNEX_H: [u8; 860] = [
-        0x97, 0x4A, 0x42, 0x32, 0x0D, 0x0A, 0x1A, 0x0A, 0x01, 0x00, 0x00, 0x00,
-        0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x18,
-        0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0xE9, 0xCB,
-        0xF4, 0x00, 0x26, 0xAF, 0x04, 0xBF, 0xF0, 0x78, 0x2F, 0xE0, 0x00, 0x40,
-        0x00, 0x00, 0x00, 0x01, 0x30, 0x00, 0x01, 0x00, 0x00, 0x00, 0x13, 0x00,
-        0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x38, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01,
-        0x01, 0x00, 0x00, 0x00, 0x1C, 0x00, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00,
-        0x00, 0x00, 0x02, 0xE5, 0xCD, 0xF8, 0x00, 0x79, 0xE0, 0x84, 0x10, 0x81,
-        0xF0, 0x82, 0x10, 0x86, 0x10, 0x79, 0xF0, 0x00, 0x80, 0x00, 0x00, 0x00,
-        0x03, 0x07, 0x42, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x31, 0x00, 0x00,
-        0x00, 0x25, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00,
-        0x00, 0x01, 0x00, 0x0C, 0x09, 0x00, 0x10, 0x00, 0x00, 0x00, 0x05, 0x01,
-        0x10, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x0C, 0x40, 0x07, 0x08, 0x70, 0x41, 0xD0, 0x00,
-        0x00, 0x00, 0x04, 0x27, 0x00, 0x01, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00,
-        0x00, 0x36, 0x00, 0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00,
-        0x00, 0x0B, 0x00, 0x01, 0x26, 0xA0, 0x71, 0xCE, 0xA7, 0xFF, 0xFF, 0xFF,
-        0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
-        0xFF, 0xFF, 0xFF, 0xFF, 0xF8, 0xF0, 0x00, 0x00, 0x00, 0x05, 0x10, 0x01,
-        0x01, 0x00, 0x00, 0x00, 0x2D, 0x01, 0x04, 0x04, 0x00, 0x00, 0x00, 0x0F,
-        0x20, 0xD1, 0x84, 0x61, 0x18, 0x45, 0xF2, 0xF9, 0x7C, 0x8F, 0x11, 0xC3,
-        0x9E, 0x45, 0xF2, 0xF9, 0x7D, 0x42, 0x85, 0x0A, 0xAA, 0x84, 0x62, 0x2F,
-        0xEE, 0xEC, 0x44, 0x62, 0x22, 0x35, 0x2A, 0x0A, 0x83, 0xB9, 0xDC, 0xEE,
-        0x77, 0x80, 0x00, 0x00, 0x00, 0x06, 0x17, 0x20, 0x05, 0x01, 0x00, 0x00,
-        0x00, 0x57, 0x00, 0x00, 0x00, 0x20, 0x00, 0x00, 0x00, 0x24, 0x00, 0x00,
-        0x00, 0x10, 0x00, 0x00, 0x00, 0x0F, 0x00, 0x01, 0x00, 0x00, 0x00, 0x08,
-        0x00, 0x00, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x04, 0x00, 0x00, 0x00, 0xAA, 0xAA, 0xAA, 0xAA, 0x80, 0x08, 0x00, 0x80,
-        0x36, 0xD5, 0x55, 0x6B, 0x5A, 0xD4, 0x00, 0x40, 0x04, 0x2E, 0xE9, 0x52,
-        0xD2, 0xD2, 0xD2, 0x8A, 0xA5, 0x4A, 0x00, 0x20, 0x02, 0x23, 0xE0, 0x95,
-        0x24, 0xB4, 0x92, 0x8A, 0x4A, 0x92, 0x54, 0x92, 0xD2, 0x4A, 0x29, 0x2A,
-        0x49, 0x40, 0x04, 0x00, 0x40, 0x00, 0x00, 0x00, 0x07, 0x31, 0x00, 0x01,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x30, 0x00, 0x02, 0x00,
-        0x00, 0x00, 0x13, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x38, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x09, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x1B, 0x08, 0x00, 0x02,
-        0xFF, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x02, 0x4F, 0xE7, 0x8C,
-        0x20, 0x0E, 0x1D, 0xC7, 0xCF, 0x01, 0x11, 0xC4, 0xB2, 0x6F, 0xFF, 0xAC,
-        0x00, 0x00, 0x00, 0x0A, 0x07, 0x40, 0x00, 0x09, 0x02, 0x00, 0x00, 0x00,
-        0x1F, 0x00, 0x00, 0x00, 0x25, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00,
-        0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x0C, 0x08, 0x00, 0x00, 0x00, 0x05,
-        0x8D, 0x6E, 0x5A, 0x12, 0x40, 0x85, 0xFF, 0xAC, 0x00, 0x00, 0x00, 0x0B,
-        0x27, 0x00, 0x02, 0x00, 0x00, 0x00, 0x23, 0x00, 0x00, 0x00, 0x36, 0x00,
-        0x00, 0x00, 0x2C, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x0B, 0x00,
-        0x08, 0x03, 0xFF, 0xFD, 0xFF, 0x02, 0xFE, 0xFE, 0xFE, 0x04, 0xEE, 0xED,
-        0x87, 0xFB, 0xCB, 0x2B, 0xFF, 0xAC, 0x00, 0x00, 0x00, 0x0C, 0x10, 0x01,
-        0x02, 0x00, 0x00, 0x00, 0x1C, 0x06, 0x04, 0x04, 0x00, 0x00, 0x00, 0x0F,
-        0x90, 0x71, 0x6B, 0x6D, 0x99, 0xA7, 0xAA, 0x49, 0x7D, 0xF2, 0xE5, 0x48,
-        0x1F, 0xDC, 0x68, 0xBC, 0x6E, 0x40, 0xBB, 0xFF, 0xAC, 0x00, 0x00, 0x00,
-        0x0D, 0x17, 0x20, 0x0C, 0x02, 0x00, 0x00, 0x00, 0x3E, 0x00, 0x00, 0x00,
-        0x20, 0x00, 0x00, 0x00, 0x24, 0x00, 0x00, 0x00, 0x10, 0x00, 0x00, 0x00,
-        0x0F, 0x00, 0x02, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x09, 0x00,
-        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x87,
-        0xCB, 0x82, 0x1E, 0x66, 0xA4, 0x14, 0xEB, 0x3C, 0x4A, 0x15, 0xFA, 0xCC,
-        0xD6, 0xF3, 0xB1, 0x6F, 0x4C, 0xED, 0xBF, 0xA7, 0xBF, 0xFF, 0xAC, 0x00,
-        0x00, 0x00, 0x0E, 0x31, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x0F, 0x30, 0x00, 0x03, 0x00, 0x00, 0x00, 0x13, 0x00, 0x00, 0x00,
-        0x25, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x01, 0x00, 0x00,
-        0x00, 0x00, 0x16, 0x08, 0x00, 0x02, 0xFF, 0x00, 0x00, 0x00, 0x01, 0x00,
-        0x00, 0x00, 0x01, 0x4F, 0xE7, 0x8D, 0x68, 0x1B, 0x14, 0x2F, 0x3F, 0xFF,
-        0xAC, 0x00, 0x00, 0x00, 0x11, 0x00, 0x21, 0x10, 0x03, 0x00, 0x00, 0x00,
-        0x20, 0x08, 0x02, 0x02, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0x00, 0x00, 0x00,
-        0x03, 0x00, 0x00, 0x00, 0x02, 0x4F, 0xE9, 0xD7, 0xD5, 0x90, 0xC3, 0xB5,
-        0x26, 0xA7, 0xFB, 0x6D, 0x14, 0x98, 0x3F, 0xFF, 0xAC, 0x00, 0x00, 0x00,
-        0x12, 0x07, 0x20, 0x11, 0x03, 0x00, 0x00, 0x00, 0x25, 0x00, 0x00, 0x00,
-        0x25, 0x00, 0x00, 0x00, 0x08, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x00, 0x00, 0x8C, 0x12, 0x00, 0x00, 0x00, 0x04, 0xA9, 0x5C, 0x8B, 0xF4,
-        0xC3, 0x7D, 0x96, 0x6A, 0x28, 0xE5, 0x76, 0x8F, 0xFF, 0xAC, 0x00, 0x00,
-        0x00, 0x13, 0x31, 0x00, 0x03, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-        0x14, 0x33, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    ];
+    pub(super) use super::annex_h::ANNEX_H;
 
     /// Where each of Annex H.1's pages begins and ends inside [`ANNEX_H`],
     /// derived by walking clause 7.2's headers.
@@ -7049,7 +6894,11 @@ mod tests {
 
     /// A segment built in memory rather than parsed out of a stream, for the
     /// dictionary tests that call [`symbol_dictionary`] directly.
-    fn dictionary_segment<'a>(number: u32, referred: &[u32], data: &'a [u8]) -> Segment<'a> {
+    pub(super) fn dictionary_segment<'a>(
+        number: u32,
+        referred: &[u32],
+        data: &'a [u8],
+    ) -> Segment<'a> {
         Segment {
             number,
             kind: kind::SYMBOL_DICTIONARY,
@@ -8330,6 +8179,84 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The context value for the pixel at `(x, y)` (T.88 6.2.5.7, Figures 8-11).
+    ///
+    /// **Transcribed from the figures, bit by bit.** The templates are pictures
+    /// in the standard and the numbering is the reading order of those pictures,
+    /// so there is nothing to derive: the current row's nearest neighbour is bit
+    /// 0 and the count runs leftwards, then outwards through the rows above, with
+    /// each AT pixel in the slot its nominal position would have occupied.
+    ///
+    /// Every template is written out rather than folded into a loop. A loop over
+    /// a table of offsets would be shorter and would make the four layouts look
+    /// interchangeable, which is exactly the thing that is not true about them.
+    fn context(bitmap: &Bitmap, template: u8, at: &[(i32, i32); 4], x: i32, y: i32) -> usize {
+        let p = |dx: i32, dy: i32| bitmap.get(x + dx, y + dy);
+        let a = |i: usize| bitmap.get(x + at[i].0, y + at[i].1);
+        let value = match template {
+            0 => {
+                (a(3) << 15)
+                    | (p(-1, -2) << 14)
+                    | (p(0, -2) << 13)
+                    | (p(1, -2) << 12)
+                    | (a(2) << 11)
+                    | (a(1) << 10)
+                    | (p(-2, -1) << 9)
+                    | (p(-1, -1) << 8)
+                    | (p(0, -1) << 7)
+                    | (p(1, -1) << 6)
+                    | (p(2, -1) << 5)
+                    | (a(0) << 4)
+                    | (p(-4, 0) << 3)
+                    | (p(-3, 0) << 2)
+                    | (p(-2, 0) << 1)
+                    | p(-1, 0)
+            }
+            1 => {
+                (p(-1, -2) << 12)
+                    | (p(0, -2) << 11)
+                    | (p(1, -2) << 10)
+                    | (p(2, -2) << 9)
+                    | (p(-2, -1) << 8)
+                    | (p(-1, -1) << 7)
+                    | (p(0, -1) << 6)
+                    | (p(1, -1) << 5)
+                    | (p(2, -1) << 4)
+                    | (a(0) << 3)
+                    | (p(-3, 0) << 2)
+                    | (p(-2, 0) << 1)
+                    | p(-1, 0)
+            }
+            2 => {
+                (p(-1, -2) << 9)
+                    | (p(0, -2) << 8)
+                    | (p(1, -2) << 7)
+                    | (p(-2, -1) << 6)
+                    | (p(-1, -1) << 5)
+                    | (p(0, -1) << 4)
+                    | (p(1, -1) << 3)
+                    | (a(0) << 2)
+                    | (p(-2, 0) << 1)
+                    | p(-1, 0)
+            }
+            // Template 3 is the only one that reads a single row above (Figure
+            // 11), which is what makes it the cheap template for a striped page.
+            _ => {
+                (p(-3, -1) << 9)
+                    | (p(-2, -1) << 8)
+                    | (p(-1, -1) << 7)
+                    | (p(0, -1) << 6)
+                    | (p(1, -1) << 5)
+                    | (a(0) << 4)
+                    | (p(-4, 0) << 3)
+                    | (p(-3, 0) << 2)
+                    | (p(-2, 0) << 1)
+                    | p(-1, 0)
+            }
+        };
+        value as usize
     }
 
     /// **The rolled generic context is [`context`], at every pixel.**
@@ -10973,7 +10900,7 @@ mod tests {
         );
     }
 
-    /// The four refusals, each on the input that earns it.
+    /// Every refusal, each on the input that earns it.
     #[test]
     fn a_region_that_is_not_an_image_is_refused_rather_than_coded() {
         let data = [0u8; 64];
@@ -11008,6 +10935,36 @@ mod tests {
             Err(crate::Jbig2EncodeError::BadTemplate(4)),
             "there are four figures and no fifth"
         );
+        for (width, height) in [(1 << 31, 1), (1, 1 << 31)] {
+            assert_eq!(
+                crate::jbig2_generic_encode(&crate::Jbig2GenericSource {
+                    width,
+                    height,
+                    ..base
+                }),
+                Err(crate::Jbig2EncodeError::BadDimensions { width, height }),
+                "no template reads past an `i32`"
+            );
+        }
+        // Figure 7's field ends at the pixel being coded: the next one, that
+        // one and the one below are not decoded when it is.
+        for (x, y) in [(1, 0), (0, 0), (0, 1), (-128, 127)] {
+            assert_eq!(
+                crate::jbig2_generic_encode(&crate::Jbig2GenericSource {
+                    at: [(3, -1), (-3, -1), (2, -2), (x, y)],
+                    ..base
+                }),
+                Err(crate::Jbig2EncodeError::BadAdaptivePixel { x, y })
+            );
+            // Templates 1 to 3 have one adaptive pixel, so the others are not
+            // read and are not refused.
+            assert!(crate::jbig2_generic_encode(&crate::Jbig2GenericSource {
+                template: 1,
+                at: [(-1, 0), (x, y), (x, y), (x, y)],
+                ..base
+            })
+            .is_ok());
+        }
         assert_eq!(
             crate::jbig2_generic_encode(&crate::Jbig2GenericSource {
                 width: 32,

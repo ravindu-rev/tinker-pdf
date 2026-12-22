@@ -719,17 +719,23 @@ same row coder, G4 is smaller than all of them on every image, and a caller
 that wants one should have to ask.
 
 `jbig2_generic_encode` takes a `Jbig2GenericSource` and writes **T.88 6.2.5's
-arithmetically coded generic region**: all four templates of Figures 8 to 11 at
-any AT positions 7.4.6.3 can express, 6.2.5.7's typical prediction, over the
-public `MqEncoder`.
+arithmetically coded generic region**: all four templates of Figures 8 to 11
+with their adaptive pixels anywhere in Figure 7's field, 6.2.5.7's typical
+prediction, over the public `MqEncoder`.
 `jbig2_generic_region_segment` wraps that in 7.4.1's region information field
 and 7.4.6.2's flags, which is one segment's *data* and not a JBIG2 file: no
 page information segment, no file header, no D.3 embedded-stream assembly.
-Symbol dictionaries, text regions, refinement, halftones, pattern dictionaries
-and USESKIP are not written, each named in the module header with its reason.
-MMR generic regions are not written *here* either, because `ccitt_g4_encode`
-is the coder 6.2.6 defers to and a second copy would be a second thing to get
-wrong.
+Refinement, halftones, pattern dictionaries and USESKIP are not written, nor
+any part of the symbol lineage in Huffman codes. MMR generic regions are not
+written *here* either, because `ccitt_g4_encode` is the coder 6.2.6 defers to
+and a second copy would be a second thing to get wrong.
+
+**The symbol lineage is written without loss**
+([design/jbig2-symbol-text.md](../design/jbig2-symbol-text.md), "The symbol
+encoder"). `jbig2_symbol_dictionary_segment` takes a
+`Jbig2SymbolDictionarySource` — a template, its adaptive pixels and a list of
+`Jbig2Raster`s — and gives 7.4.2's segment data for a dictionary of those
+symbols, numbered as they are listed, in arithmetic coding by height class.
 
 **And a stand-alone JBIG2 file from an embedded stream.** `jbig2_file` takes a
 stream in T.88's embedded organisation (D.3) and the bytes of the globals it
@@ -763,7 +769,9 @@ agree, so it is never the claim:
   11 is nine bytes of arithmetic generic region at template 0 with TPGDON.
   Encoding the published picture and comparing with the published bytes leaves
   an encoder nowhere to hide. Annex H.2's thirty bytes pin the MQ coder
-  underneath independently.
+  underneath independently. H.1 prints its symbols too, and its two arithmetic
+  dictionaries, segments 9 and 16, are the bytes those symbols encode to
+  ([`jbig2_annex_h.rs`](../../crates/tinker-pdf-filters/tests/jbig2_annex_h.rs)).
 
 One limit is recorded rather than glossed: **no published bitstream can pin the
 context numbering.** A context index is a label into an array whose slots all
@@ -1332,7 +1340,9 @@ file or a `PngEncodeError`), `PngWriter` (takes a `PngLayout`, or a
 `jbig2_file` (takes an embedded stream and its globals, returns the file or a
 `Jbig2FileError`), `jbig2_generic_encode` / `jbig2_generic_region_segment` (take a
 `Jbig2GenericSource`, return the MQ bytes or the whole segment data, or a
-`Jbig2EncodeError`), with `MqEncoder` public beneath those two,
+`Jbig2EncodeError`), `jbig2_symbol_dictionary_segment` (takes a
+`Jbig2SymbolDictionarySource`, returns the segment data or a
+`Jbig2EncodeError`), with `MqEncoder` public beneath those three,
 `jpeg_encode` (takes a `JpegSource` and a `JpegOptions`, returns the whole
 interchange datastream or a `JpegEncodeError`), `jpx_encode` (takes a
 `JpxSource` and a `JpxOptions`, returns the codestream, bare or in a JP2 file,

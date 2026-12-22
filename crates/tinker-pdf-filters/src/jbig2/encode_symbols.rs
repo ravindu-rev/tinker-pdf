@@ -1,7 +1,8 @@
 //! Symbol-coded JBIG2, without loss: the writer's half of
 //! [`super::symbol_dictionary`] and [`super::text_region`] (ITU-T T.88 6.5 and
 //! 6.4). `docs/design/jbig2-symbol-text.md`, "The symbol encoder", has the
-//! design.
+//! design, and what adjudicates it: `tests/jbig2_annex_h.rs` codes what Annex
+//! H.1's segments decode to back to their bytes.
 //!
 //! A symbol is the shape of an 8-connected component of a page's black pixels,
 //! and [`Components`] finds them: two components of one size with the same
@@ -9,7 +10,135 @@
 //! is its component's own pixels and no others; components share no pixel, so
 //! every shape drawn where its components stand is the page again.
 
-use super::Bitmap;
+use super::encode::{adaptive, decisions, pack, write_adaptive_pixels};
+use super::{template_bits, Bitmap, Jbig2EncodeError, Jbig2Raster, INT_CONTEXTS};
+use crate::mq::encoder::MqEncoder;
+
+/// A symbol dictionary to be coded: its symbols, and what 7.4.2.1 says of how.
+#[derive(Clone, Copy, Debug)]
+pub struct Jbig2SymbolDictionarySource<'a> {
+    /// 7.4.2.1.1's SDTEMPLATE, 0 to 3, which every symbol is coded at.
+    pub template: u8,
+    /// 7.4.2.1.2's AT pixels, as [`crate::Jbig2GenericSource::at`].
+    pub at: [(i8, i8); 4],
+    /// The symbols, in the order the dictionary numbers and exports them.
+    /// Neighbours of one height are one of 6.5.5's height classes, so a list
+    /// sorted by height codes in the fewest.
+    pub symbols: &'a [Jbig2Raster<'a>],
+}
+
+/// The **data** of a symbol dictionary segment (T.88 7.4.2) holding `source`'s
+/// symbols: 7.4.2.1's flags, AT pixels and counts, then 6.5.5's procedure with
+/// SDHUFF and SDREFAGG 0. It imports no symbol, exports every one it has, and
+/// takes no context from another dictionary and leaves none to one.
+///
+/// What 7.2's segment header wraps, as [`crate::jbig2_generic_region_segment`]
+/// gives a region's.
+///
+/// # Errors
+/// Any [`Jbig2EncodeError`]: a symbol that is not a bitmap, a template or an
+/// adaptive pixel there is not, or more symbols than the segment can count.
+pub fn symbol_dictionary_segment(
+    source: &Jbig2SymbolDictionarySource<'_>,
+) -> Result<Vec<u8>, Jbig2EncodeError> {
+    let symbols = source
+        .symbols
+        .iter()
+        .map(pack)
+        .collect::<Result<Vec<Bitmap>, _>>()?;
+    dictionary_data(&symbols, source.template, &source.at)
+}
+
+/// [`symbol_dictionary_segment`], over symbols already packed.
+fn dictionary_data(
+    symbols: &[Bitmap],
+    template: u8,
+    at: &[(i8, i8); 4],
+) -> Result<Vec<u8>, Jbig2EncodeError> {
+    let reads = adaptive(template, at)?;
+    let count = i32::try_from(symbols.len()).map_err(|_| Jbig2EncodeError::TooMany {
+        count: symbols.len(),
+    })?;
+
+    // One coder and every procedure's contexts end to end in its array: the
+    // symbols' generic regions share theirs across the whole dictionary
+    // (6.5.8.1), and IADH, IADW and IAEX have their own.
+    let delta_height = 1 << template_bits(template);
+    let delta_width = delta_height + INT_CONTEXTS;
+    let export = delta_width + INT_CONTEXTS;
+    let mut coder = MqEncoder::new(export + INT_CONTEXTS);
+    let mut height = 0;
+    for class in symbols.chunk_by(|a, b| a.height == b.height) {
+        // `pack` bounds both sides to an `i32`, so no difference overflows one.
+        let tall = class[0].height as i32;
+        integer(&mut coder, delta_height, Some(tall - height));
+        height = tall;
+        let mut width = 0;
+        for symbol in class {
+            let wide = symbol.width as i32;
+            integer(&mut coder, delta_width, Some(wide - width));
+            width = wide;
+            decisions(symbol, template, false, &reads, |context, pixel| {
+                coder.encode_at(context, pixel);
+            });
+        }
+        integer(&mut coder, delta_width, None);
+    }
+    // 6.5.10's runs, the first of symbols not exported: there are none, and
+    // the next is every symbol there is.
+    integer(&mut coder, export, Some(0));
+    if count > 0 {
+        integer(&mut coder, export, Some(count));
+    }
+    let coded = coder.flush();
+
+    let mut out = Vec::with_capacity(coded.len() + 18);
+    // 7.4.2.1.1: bits 10 and 11 are SDTEMPLATE, and every other bit is 0.
+    out.extend_from_slice(&(u16::from(template) << 10).to_be_bytes());
+    write_adaptive_pixels(&mut out, template, at);
+    // SDNUMEXSYMS and SDNUMNEWSYMS.
+    out.extend_from_slice(&count.to_be_bytes());
+    out.extend_from_slice(&count.to_be_bytes());
+    out.extend_from_slice(&coded);
+    Ok(out)
+}
+
+/// Table A.1: the width of each field a magnitude is coded in, and the
+/// magnitude it starts from. A magnitude goes in the last that reaches down to
+/// it.
+const RANGES: [(u32, i64); 6] = [(2, 0), (4, 4), (6, 20), (8, 84), (12, 340), (32, 4436)];
+
+/// A.2, coding: `value`, or OOB for `None`, in the [`INT_CONTEXTS`] contexts
+/// from `base` on, for [`super::decode_int`] to read.
+fn integer(coder: &mut MqEncoder, base: usize, value: Option<i32>) {
+    // PREV: the bits coded so far, folded back at nine as the decoder folds
+    // them.
+    let mut prev = 1;
+    let mut code = |bit: bool| {
+        coder.encode_at(base + prev, u8::from(bit));
+        prev = (prev << 1) | usize::from(bit);
+        if prev >= 512 {
+            prev = (prev & 511) | 256;
+        }
+    };
+    // OOB is the zero that is negative.
+    let magnitude = value.map_or(0, |value| i64::from(value).abs());
+    code(value.is_none_or(|value| value < 0));
+    let range = RANGES
+        .iter()
+        .rposition(|&(_, from)| magnitude >= from)
+        .unwrap_or(0);
+    for _ in 0..range {
+        code(true);
+    }
+    if range + 1 < RANGES.len() {
+        code(false);
+    }
+    let (width, from) = RANGES[range];
+    for bit in (0..width).rev() {
+        code(((magnitude - from) >> bit) & 1 == 1);
+    }
+}
 
 /// Black pixels side by side: columns `start..end` of row `y`. Runs compare
 /// in raster order.
@@ -224,7 +353,7 @@ fn row_runs(bitmap: &Bitmap, y: u32, runs: &mut Vec<Run>) {
     let mut left = 0u8;
     let mut open = None;
     for (index, &byte) in row.iter().enumerate() {
-        let mut edges = byte ^ (byte >> 1 | left << 7);
+        let mut edges = byte ^ ((byte >> 1) | (left << 7));
         left = byte & 1;
         while edges != 0 {
             let bit = edges.leading_zeros();
@@ -262,6 +391,8 @@ fn blacken(bitmap: &mut Bitmap, run: &Run) {
 
 #[cfg(test)]
 mod tests {
+    use super::super::tests::{dictionary_segment, test_page};
+    use super::super::{symbol_dictionary, Jbig2Refusal, NOMINAL_AT};
     use super::*;
     use std::collections::BTreeMap;
 
@@ -278,7 +409,7 @@ mod tests {
     /// About one pixel in `one_in` black, by a hash of where it is.
     fn speckled(width: u32, height: u32, one_in: u64, seed: u64) -> Bitmap {
         drawn(width, height, |x, y| {
-            let mut hash = (u64::from(y) << 32 | u64::from(x)).wrapping_add(seed);
+            let mut hash = ((u64::from(y) << 32) | u64::from(x)).wrapping_add(seed);
             hash = (hash ^ (hash >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
             hash = (hash ^ (hash >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
             (hash ^ (hash >> 31)) % one_in == 0
@@ -317,6 +448,148 @@ mod tests {
             drawn(26, 23, |x, y| x.min(y).min(25 - x).min(22 - y) % 2 == 0),
         ));
         all
+    }
+
+    fn raster(bitmap: &Bitmap) -> Jbig2Raster<'_> {
+        Jbig2Raster {
+            width: bitmap.width,
+            height: bitmap.height,
+            stride: bitmap.stride,
+            data: &bitmap.bits,
+        }
+    }
+
+    fn nominal(template: u8) -> [(i8, i8); 4] {
+        NOMINAL_AT[usize::from(template)].map(|(x, y)| (x as i8, y as i8))
+    }
+
+    /// The symbols a dictionary's segment data decodes to, and what the
+    /// decoder said on the way.
+    fn decoded(data: &[u8]) -> (Option<Vec<Bitmap>>, Vec<Jbig2Refusal>) {
+        let mut refusals = Vec::new();
+        let symbols = symbol_dictionary(
+            &dictionary_segment(1, &[], data),
+            &[],
+            &[],
+            None,
+            &mut None,
+            &mut test_page(1 << 24),
+            &mut refusals,
+        );
+        (symbols, refusals)
+    }
+
+    /// **A dictionary decodes to its symbols, exactly**, at every template and
+    /// with the adaptive pixels at their nominal places and elsewhere: one of
+    /// no symbols, one of one, one whose heights and widths go down as well as
+    /// up, and one whose steps between them are in each of Table A.1's ranges
+    /// that a bitmap can be the size of.
+    #[test]
+    fn a_generated_dictionary_decodes_to_its_symbols() {
+        let sizes: [&[(u32, u32)]; 4] = [
+            &[],
+            &[(9, 7)],
+            &[(5, 9), (3, 9), (12, 9), (8, 4), (8, 4), (1, 30), (17, 11)],
+            &[
+                (3, 1),
+                (12, 1),
+                (60, 1),
+                (260, 1),
+                (900, 1),
+                (9_000, 1),
+                (2, 1),
+                (2, 6_000),
+            ],
+        ];
+        for sizes in sizes {
+            let symbols: Vec<Bitmap> = sizes
+                .iter()
+                .enumerate()
+                .map(|(index, &(width, height))| speckled(width, height, 3, index as u64))
+                .collect();
+            let rasters: Vec<Jbig2Raster<'_>> = symbols.iter().map(raster).collect();
+            for template in 0..4 {
+                for at in [
+                    nominal(template),
+                    [(-5, 0), (4, -1), (-128, -2), (127, -128)],
+                ] {
+                    let data = symbol_dictionary_segment(&Jbig2SymbolDictionarySource {
+                        template,
+                        at,
+                        symbols: &rasters,
+                    })
+                    .expect("a dictionary");
+                    let (decoded, refusals) = decoded(&data);
+                    assert!(
+                        decoded.as_ref() == Some(&symbols),
+                        "{} symbols at template {template}, {at:?}: {refusals:?}",
+                        symbols.len()
+                    );
+                    assert_eq!(refusals, []);
+                }
+            }
+        }
+    }
+
+    /// What a dictionary cannot be is refused, by what is wrong with it.
+    #[test]
+    fn a_symbol_that_is_not_a_bitmap_is_refused() {
+        let good = speckled(9, 4, 2, 0);
+        let dictionary = |template, at, symbol: Jbig2Raster<'_>| {
+            symbol_dictionary_segment(&Jbig2SymbolDictionarySource {
+                template,
+                at,
+                symbols: &[raster(&good), symbol],
+            })
+        };
+        assert!(dictionary(1, nominal(1), raster(&good)).is_ok());
+        assert_eq!(
+            dictionary(4, nominal(0), raster(&good)),
+            Err(Jbig2EncodeError::BadTemplate(4))
+        );
+        assert_eq!(
+            dictionary(2, [(0, 0); 4], raster(&good)),
+            Err(Jbig2EncodeError::BadAdaptivePixel { x: 0, y: 0 })
+        );
+        assert_eq!(
+            dictionary(
+                0,
+                nominal(0),
+                Jbig2Raster {
+                    width: 0,
+                    ..raster(&good)
+                }
+            ),
+            Err(Jbig2EncodeError::BadDimensions {
+                width: 0,
+                height: 4
+            })
+        );
+        assert_eq!(
+            dictionary(
+                0,
+                nominal(0),
+                Jbig2Raster {
+                    stride: 1,
+                    ..raster(&good)
+                }
+            ),
+            Err(Jbig2EncodeError::ShortStride {
+                stride: 1,
+                row_bytes: 2
+            })
+        );
+        assert_eq!(
+            dictionary(
+                0,
+                nominal(0),
+                Jbig2Raster {
+                    data: &good.bits[1..],
+                    ..raster(&good)
+                }
+            ),
+            Err(Jbig2EncodeError::ShortData { have: 7, need: 8 })
+        );
     }
 
     /// The components by another road: a flood from each black pixel no flood
