@@ -74,7 +74,6 @@ API and by layout, each held to the strict validator (K-03).
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | ED-04.5 | test | The corpus subset re-run: a census, run locally over the fetched corpora, that cleans every page of a pinned subset and compares its render with the original's. | `crates/tinker-pdf/tests/content_clean_census.rs` (new) | The census prints `RAN` and asserts every page of the subset renders byte-identically after cleaning, in a local run over the fetched corpora, recorded here. | ED-04.4, MS-11 |
-| ED-04.6 | build | `tpdf clean`, the speed row for cleaning 100 generated pages and a fingerprint of one cleaned page. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/benches/write.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/editing.md` | A CLI test cleans a fixture to the facade's bytes; the speed row is in the benchmark set; the fingerprint holds on every K-07 target. | ED-04.4, MS-04.8, K-07 |
 
 ## ED-05 — Text to outlines
 

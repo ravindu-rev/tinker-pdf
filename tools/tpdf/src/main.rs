@@ -5,11 +5,11 @@
 //! failure; it is the thing a corpus runner invokes, so every capability the
 //! runner needs has to be reachable from here; and its write half (`writing`)
 //! is how a person merges, converts, splits, rotates, encrypts, decrypts,
-//! attaches to, stamps, sanitises and puts headers, footers, Bates numbers and
-//! watermarks on a document, and makes one out of the text of its pages,
-//! without writing Rust either — each a wrapper over the facade (ruling 11),
-//! with the two refusals of its own that `writing`'s documentation names and
-//! the facade does not make yet — and `barcode` is how one makes a symbol.
+//! attaches to, stamps, sanitises, cleans and puts headers, footers, Bates
+//! numbers and watermarks on a document, and makes one out of the text of its
+//! pages, without writing Rust either — each a wrapper over the facade (ruling
+//! 11), with the two refusals of its own that `writing`'s documentation names
+//! and the facade does not make yet — and `barcode` is how one makes a symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
 //! sub-command plus flags, which needs no library.
@@ -38,6 +38,7 @@ macro_rules! say {
     }};
 }
 
+use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::{
     BilevelCodec, Bitmap, CosDocument, Dict, Document, FontPolicy, FontProvider, HeaderEvidence,
     InferenceOptions, InferredOrder, InferredTable, JpegPreset, LadderLevel, NetpbmKind, ObjRef,
@@ -121,6 +122,8 @@ takes the image flags too):
                            [--when always|view|print] [--date DATE]
                            [--page N | --pages RANGE] [--odd | --even]
                            [--update | --remove]
+  tpdf clean    <file.pdf> --out FILE [--normalise] [--balance] [--colours]
+                           [--isolate]
 
 making (a page the size of one symbol, from the symbology's data):
   tpdf barcode <symbology> <data>... --out FILE [--scale S] [--text SIZE]
@@ -404,6 +407,11 @@ writing options:
   --remove     with header-footer, bates and watermark, take off what that
                command has put on the file; with pages given, what is on none
                but those
+  --normalise, --balance, --colours, --isolate
+               with clean, only what is named of the four it does by default:
+               every operator on a line of its own in its shortest form; every
+               `q` given its `Q`; the colours nothing is painted in taken out;
+               and what a page's content leaves set or open closed at its end
 
 barcode options:
   --scale S    what the bars' own dimensions are multiplied by (default 1, the
@@ -607,6 +615,11 @@ carries only what its pages reach, with one exception it does not fix: a page
 the outline, a named destination or a link still names stays in the file,
 outside the page tree. `split` is not a redaction.
 
+`clean` changes nothing that is drawn or read: it writes the content of every
+page, and of every stream the pages name, plainly, with every `q` given its
+`Q`, without the colours nothing is painted in, and with what a page's content
+leaves set or open closed at its end. It prints how much of each it did.
+
 An encrypted input is refused by every writing command but `encrypt` and
 `decrypt`, because a rewrite that asks for no encryption writes the
 plaintext; so is an encrypted later input to `merge`, or `--insert` or
@@ -683,6 +696,7 @@ fn main() -> ExitCode {
         "header-footer" => writing::print(&options, writing::header_footer(&options)),
         "bates" => writing::print(&options, writing::bates(&options)),
         "watermark" => writing::print(&options, writing::watermark(&options)),
+        "clean" => writing::print(&options, writing::clean(&options)),
         other => Err(format!("unknown command `{other}`; try --help")),
     };
 
@@ -839,6 +853,9 @@ struct Options {
     /// `--javascript`, `--actions`, `--embedded-files` and `--metadata`, for
     /// `sanitise`, each one field; `--all` is `Sanitise::ALL`.
     sanitise: Sanitise,
+    /// `--normalise`, `--balance`, `--colours` and `--isolate`, for `clean`, each
+    /// one field; none of them is all of them.
+    clean: CleanOptions,
     /// `--images`, for every writing command: how a continuous-tone image is
     /// coded on the way out. With `--bilevel` and `--max-ppi`, the image
     /// policy; none of the three is the facade's default, keep every image.
@@ -1030,6 +1047,7 @@ impl Options {
             stamp_page: 0,
             under: false,
             sanitise: Sanitise::default(),
+            clean: CleanOptions::NONE,
             images: None,
             bilevel: None,
             max_ppi: None,
@@ -1323,6 +1341,10 @@ impl Options {
                 "--embedded-files" => options.sanitise.embedded_files = true,
                 "--metadata" => options.sanitise.metadata = true,
                 "--all" => options.sanitise = Sanitise::ALL,
+                "--normalise" => options.clean.normalise = true,
+                "--balance" => options.clean.balance = true,
+                "--colours" => options.clean.colours = true,
+                "--isolate" => options.clean.isolate = true,
                 // The codings `ContinuousCodec` and `BilevelCodec` have, by
                 // their names, and refused otherwise for `--font-policy`'s
                 // reason.

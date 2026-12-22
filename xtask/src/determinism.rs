@@ -745,6 +745,11 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "a_page_of_artworks_is_the_same_on_every_target",
     },
+    // ED-04.6: the file of one cleaned page and the form it draws.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "a_cleaned_page_is_the_same_bytes_on_every_target",
+    },
 ];
 
 /// `cargo xtask determinism`: the roster against its files.

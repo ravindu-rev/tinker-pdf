@@ -20,6 +20,8 @@ use criterion::{criterion_group, criterion_main, Criterion};
 use support::cli::Cli;
 use support::{colour, inputs, Group, Per};
 #[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::clean::{self, CleanOptions};
+#[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::page_objects::{self, Edit, ObjectColor, Reader};
 #[cfg(tinker_planning_baseline)]
 use tinker_pdf::redact::{self, Redaction};
@@ -256,6 +258,38 @@ fn is_sent(saved: Vec<u8>) {
     }
 }
 
+/// `letters` with the content of every page cleaned
+/// (`docs/features/editing.md`, "Cleaning"), and saved as an incremental update.
+#[cfg(not(tinker_planning_baseline))]
+fn cleaned(letters: &Document) -> Vec<u8> {
+    let mut editor = letters.editor();
+    let report = clean::apply(&mut editor, &CleanOptions::default());
+    assert_eq!((report.written.len(), report.wrapped), (100, 100));
+    editor.save(&incremental())
+}
+
+/// The planning baseline cleans nothing: its arm is the redaction [`sent`] times
+/// there, which reads the same content and writes it again.
+#[cfg(tinker_planning_baseline)]
+fn cleaned(letters: &Document) -> Vec<u8> {
+    sent(letters)
+}
+
+/// What [`cleaned`] saved, checked untimed: a hundred letters, each reading as
+/// it did, the planning baseline's less its stamp.
+fn is_cleaned(letters: &Document, saved: Vec<u8>) {
+    let doc = Document::open(saved).expect("the cleaned letters reopen");
+    assert_eq!(doc.page_count(), 100);
+    for (before, after) in letters.pages().iter().zip(doc.pages()) {
+        let mut text = before.text().plain_text();
+        if cfg!(tinker_planning_baseline) {
+            text = text.replace(inputs::STAMP, "");
+        }
+        let after = after.text().plain_text();
+        assert_eq!(after.trim_end(), text.trim_end());
+    }
+}
+
 /// `doc` saved under `options`, reopened, and its page count held to the
 /// original's.
 fn saved_reopens(doc: &Document, options: &WriteOptions) {
@@ -274,6 +308,10 @@ fn write(c: &mut Criterion) {
         let doc = small(1000);
         saved_reopens(&doc, &rewrite());
         doc
+    });
+    let letters_100 = LazyCell::new(|| {
+        let bytes = inputs::store().bytes("letters-100.pdf", || inputs::letters(100));
+        Document::open(bytes).expect("the letters open")
     });
     let image: LazyCell<Arc<[u8]>> = LazyCell::new(|| {
         inputs::store()
@@ -579,14 +617,27 @@ fn write(c: &mut Criterion) {
     // five times an iteration. The planning baseline, which edits no object,
     // redacts the stamp in its place.
     group.operation("edit two objects on each of 100 pages and save", |op| {
-        let letters =
-            Document::open(inputs::store().bytes("letters-100.pdf", || inputs::letters(100)))
-                .expect("the letters open");
-        is_sent(sent(&letters));
+        let letters: &Document = &letters_100;
+        is_sent(sent(letters));
         op.per(Per::Pages(5 * 100));
         op.iter(move || {
             for _ in 0..5 {
-                black_box(sent(&letters));
+                black_box(sent(letters));
+            }
+        });
+    });
+
+    // The same letters cleaned (ED-04.6), each page's content written plainly
+    // and set apart in a save of its own, and saved as an incremental update,
+    // ten times an iteration, sized by estimate for the window. The planning
+    // baseline, which cleans nothing, redacts the stamp in its place.
+    group.operation("clean 100 pages and save", |op| {
+        let letters: &Document = &letters_100;
+        is_cleaned(letters, cleaned(letters));
+        op.per(Per::Pages(10 * 100));
+        op.iter(move || {
+            for _ in 0..10 {
+                black_box(cleaned(letters));
             }
         });
     });

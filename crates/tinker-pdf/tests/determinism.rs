@@ -13230,3 +13230,82 @@ fn a_normalised_page_renders_identically() {
 fn a_cleaned_page_renders_identically() {
     cleaned_alike(&tinker_pdf::clean::CleanOptions::default());
 }
+
+/// What `a_cleaned_page_is_the_same_bytes_on_every_target` hashes: the saved
+/// file, recorded from the first target it runs on, which prints the line to
+/// paste, and held on every other.
+const CLEANED_DOCUMENT: &str = "73502e46be14c5bb1c0c85ce7825132af0ce1dfbf1bdf0c2ca7522e51c5c3a7d";
+
+/// **A cleaned page is the same bytes on every target** (ED-04.6): one page and
+/// the form it draws, by the SHA-256 of the file they are saved in. Numbers are
+/// written in their shortest form from what was read of them, exponents, signs
+/// and all; strings and names in every escape; an inline image as it stands. The
+/// page leaves a save, a colour, a text object and two sequences behind it, and
+/// sets colours it paints nothing in. Before it hashes, it holds the page to
+/// what it comes to, so one that is cleaned less fails rather than becoming the
+/// pin.
+#[test]
+fn a_cleaned_page_is_the_same_bytes_on_every_target() {
+    use tinker_pdf::clean::{self, CleanOptions, CleanReport};
+    use tinker_pdf::{DocumentBuilder, FormXObject, WriteOptions};
+
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F0", b"Helvetica");
+    builder.add_form(
+        b"Fm",
+        &FormXObject {
+            bbox: [0.0, 0.0, 50.0, 50.0],
+            matrix: None,
+            group: None,
+            content: b"Q 0 g .10 .20 .30 rg 0.0 0 50 5e1 re f q",
+        },
+    );
+    builder.add_page(200.0, 200.0, |page| {
+        page.raw(
+            b"Q 0 g 1 g 1.250 0 0 +1.25 -.0 0.3333333333333333 cm % drawn larger\n\
+              0.1 0.2 0.30000000000000004 rg/#46m Do 0 0 1 RG 1 0 0 RG \
+              1234567.5 -0.000001 m 100000000000 2.5e-3 l S \
+              q 9 0 0 9 60 60 cm BI/W 2/H 1/BPC 8/CS/G ID \x07\xf0 EI Q \
+              /Span<</ActualText(\\101\\)\\n)/E<414243>/MCID 0>>BDC \
+              q BT/F0 12.0 Tf 9 100.10 Td[(a\\(b\\)c\\\n)-120.00<4142>]TJ /Note BMC (\\7) Tj",
+        );
+    });
+    let input = builder.finish();
+    let document = Document::open(input.clone()).expect("it opens");
+    let mut editor = document.editor();
+    let report = clean::apply(&mut editor, &CleanOptions::default());
+    let content = page_content(&editor, 0).remove(0).1;
+    let expected = b"q\n1.25 0 0 1.25 -0 0.3333333333333333 cm\n0.1 0.2 0.30000000000000004 rg\n\
+        /Fm Do\n1 0 0 RG\n1234567.5 -0.000001 m\n100000000000. 0.0025 l\nS\nq\n\
+        9 0 0 9 60 60 cm\nBI/W 2/H 1/BPC 8/CS/G ID \x07\xf0 EI\nQ\n\
+        /Span <</ActualText (A\\)\n) /E (ABC) /MCID 0>> BDC\nq\nBT\n/F0 12 Tf\n9 100.1 Td\n\
+        [(a\\(b\\)c) -120 (AB)] TJ\n/Note BMC\n(\x07) Tj\nEMC\nET\nEMC\nQ\nQ\n";
+    assert_eq!(
+        String::from_utf8_lossy(&content),
+        String::from_utf8_lossy(expected)
+    );
+    let counted = CleanReport {
+        written: report.written.clone(),
+        restores_added: 2,
+        restores_dropped: 2,
+        colours_dropped: 4,
+        sequences_ended: 2,
+        wrapped: 1,
+        left: vec![],
+    };
+    assert_eq!((report.written.len(), &report), (2, &counted));
+
+    let saved = editor.save(&WriteOptions {
+        mode: tinker_pdf::WriteMode::Rewrite,
+        ..WriteOptions::default()
+    });
+    written_support::rewritten("a cleaned page", &input, saved.clone());
+    let hash = sha(&saved);
+    assert_eq!(
+        hash, CLEANED_DOCUMENT,
+        "the cleaned document is not the bytes it was. If two targets disagree, \
+         this is a determinism bug; if what a cleaning writes changed on purpose, \
+         read the content first, then paste:\n\n\
+         const CLEANED_DOCUMENT: &str = \"{hash}\";\n"
+    );
+}

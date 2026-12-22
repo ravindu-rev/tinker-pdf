@@ -2531,10 +2531,13 @@ order given, `convert` is a save of what `Document::open_with` opened, with
 `attach` is `attach_file`, `stamp` is `import_page_as_form` and then `stamp`
 per page, `sanitise` is `sanitise` with each flag one `Sanitise` field and
 `--all` `Sanitise::ALL` (no flag at all is refused, since the facade's
-`Sanitise::default()` is nothing), `header-footer` is `HeaderFooter::add`, and
-with `--update` or `--remove` the `replace` or the `remove` of what `recorded`
-finds, `bates` is one `BatesNumbering` over its files in the order they are
-given, or with `--remove` the `remove` of what its `recorded` finds in each,
+`Sanitise::default()` is nothing), `clean` is `clean::apply` with each flag one
+`CleanOptions` field and none of them the default, which is all four
+(`clean_writes_the_bytes_the_facade_does`), `header-footer` is
+`HeaderFooter::add`, and with `--update` or `--remove` the `replace` or the
+`remove` of what `recorded` finds, `bates` is one `BatesNumbering` over its files
+in the order they are given, or with `--remove` the `remove` of what its
+`recorded` finds in each,
 `watermark` is one `Watermark` of a text or of a page of `--stamp`'s file,
 whatever the facade opens that as, changed and taken off as headers are, and
 `encrypt` and `decrypt` change only `WriteOptions::encryption`.
@@ -2735,7 +2738,9 @@ password that opens it.
   keeps too; the colours and the sequences of a tagged page that leaks its state, with
   what a stamp and an appended stream then draw; and over arbitrary content in any
   number of streams, that it reads as the operators it did and is clean after one
-  cleaning. `determinism.rs` holds every fixture to its render and its text.
+  cleaning. `determinism.rs` holds every fixture to its render and its text, and the
+  file of one cleaned page to a fingerprint (`a_cleaned_page_is_the_same_bytes_on_every_target`).
+  The write benches time a hundred pages cleaned and saved.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

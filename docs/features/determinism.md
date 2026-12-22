@@ -655,6 +655,14 @@ of one to lead between them, so a conversion that loses one fails rather than
 becoming the pin. The hash is of the file alone: its text is set in standard faces
 it does not embed, which a `bundled-fonts` build draws and a default one does not.
 
+**A cleaned page is pinned as a file.**
+`a_cleaned_page_is_the_same_bytes_on_every_target` cleans a page and the form it
+draws ([editing](editing.md), "Cleaning"), holds the saved document to the
+validate-on-save helper and its SHA-256 to a committed value (`CLEANED_DOCUMENT`):
+numbers in their shortest form from what was read of them, strings and names in every
+escape, an inline image as it stands, and what the page leaves saved, set and open
+closed. Before it hashes, it holds the page's content to what it comes to.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but
@@ -1021,8 +1029,8 @@ document search's hits,
 a full-text index's dictionary and answers,
 a search pattern's hits under every switch, a
 selection's hits, quads and copied text, the five word-box formats' bytes,
-the links written from a page's detected links, a filled text box's document,
-a table of contents' document and its pages' pixels,
+the links written from a page's detected links, a cleaned page's file, a filled
+text box's document, a table of contents' document and its pages' pixels,
 a paginated document and one page's pixels, two numbered documents and a
 page's pixels of each, a watermarked page's document and its pixels for paper
 and for a screen, a page whose 3D annotations show their artwork,

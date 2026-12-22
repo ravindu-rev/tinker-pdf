@@ -1,7 +1,7 @@
 //! The write half: `merge`, `convert`, `split`, `rotate`, `encrypt`,
-//! `decrypt`, `attach`, `stamp`, `sanitise`, `header-footer`, `bates` and
-//! `watermark` — the commands that write a document out again — and `create`,
-//! which writes one that was not there. `header-footer`, `bates` and
+//! `decrypt`, `attach`, `stamp`, `sanitise`, `clean`, `header-footer`, `bates`
+//! and `watermark` — the commands that write a document out again — and
+//! `create`, which writes one that was not there. `header-footer`, `bates` and
 //! `watermark` are in a module of their own, [`furniture`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
@@ -11,13 +11,14 @@
 //! [`Merge`], [`DocumentEditor::keep_pages`],
 //! [`DocumentEditor::rotate_page`], [`DocumentEditor::attach_file`],
 //! [`DocumentEditor::import_page_as_form`] with [`DocumentEditor::stamp`],
-//! [`DocumentEditor::sanitise`], or none at all for the two that only change
-//! the cipher — and saves through [`tinker_pdf::write::save`], the facade's
-//! save door. That door is the one that carries the font policy, so **every
-//! one of these takes `--font-policy`**, and subsets by default because the
-//! facade does: the caller who needed the embedded programs cut down to the
-//! glyphs the document still draws is the caller who would have forgotten to
-//! ask. What the pass did is printed with every save, a program left whole
+//! [`DocumentEditor::sanitise`], [`tinker_pdf::clean::apply`], or none at all
+//! for the two that only change the cipher — and saves through
+//! [`tinker_pdf::write::save`], the facade's save door. That door is the one
+//! that carries the font policy, so **every one of these takes
+//! `--font-policy`**, and subsets by default because the facade does: the
+//! caller who needed the embedded programs cut down to the glyphs the document
+//! still draws is the caller who would have forgotten to ask. What the pass
+//! did is printed with every save, a program left whole
 //! named with its reason, because a subsetting pass that left one face whole
 //! left every outline in it in the file (ruling 10).
 //!
@@ -83,6 +84,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 
+use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::epub::{BookLayout, BookOptionDefect};
 use tinker_pdf::write::{save, SaveOptions};
 use tinker_pdf::{
@@ -808,6 +810,63 @@ fn removal(what: &Removal) -> String {
         Removal::Info => "the document information dictionary".to_string(),
         Removal::Metadata => "a metadata stream".to_string(),
     }
+}
+
+/// `tpdf clean <file.pdf> [--normalise] [--balance] [--colours] [--isolate]
+/// --out FILE`: the content of every page, and of every stream the pages name,
+/// written so that it draws what it drew.
+///
+/// Each flag is one [`CleanOptions`] field. With none of them the facade's
+/// default is done, which is all four.
+pub(crate) fn clean(options: &Options) -> Result<Vec<String>, String> {
+    takes(
+        options,
+        "clean",
+        &["--normalise", "--balance", "--colours", "--isolate"],
+    )?;
+    let out = needs_out(options, "clean", "FILE")?;
+    let path = only_input(options, "clean")?;
+    let doc = open_input(path, options)?;
+    let mut editor = doc.editor();
+    check(
+        &editor,
+        &rewrite(),
+        &[(path, doc.is_encrypted())],
+        "cleaning it",
+    )?;
+    let asked = match options.clean == CleanOptions::NONE {
+        true => CleanOptions::default(),
+        false => options.clean.clone(),
+    };
+    let report = tinker_pdf::clean::apply(&mut editor, &asked);
+
+    let mut lines = vec![
+        format!(
+            "  {path}: {} cleaned, {} written",
+            pages(doc.page_count()),
+            plural(report.written.len(), "object", "objects")
+        ),
+        format!(
+            "  content: {} added and {} taken out, {} taken out, {} ended, {} set apart",
+            plural(report.restores_added, "restore", "restores"),
+            report.restores_dropped,
+            plural(report.colours_dropped, "colour", "colours"),
+            plural(
+                report.sequences_ended,
+                "marked sequence",
+                "marked sequences"
+            ),
+            pages(report.wrapped)
+        ),
+    ];
+    for left in &report.left {
+        lines.push(format!(
+            "  content: {} {} R left as it was, since it would be more than 64 MiB longer",
+            left.num, left.gen
+        ));
+    }
+    lines.extend(save_to(options, &mut editor, out, rewrite())?);
+    Ok(lines)
 }
 
 /// The options every command here writes with: a rewrite, as this module's
@@ -2666,6 +2725,7 @@ mod tests {
             ("attach", attach(&with(&["--attach", &readme]))),
             ("stamp", stamp(&with(&["--stamp", &plain]))),
             ("sanitise", sanitise(&with(&["--javascript"]))),
+            ("clean", clean(&with(&[]))),
         ] {
             assert!(
                 refused
@@ -2821,6 +2881,10 @@ mod tests {
                     &out,
                 ]))),
                 "sanitise takes no --dpi",
+            ),
+            (
+                refused(clean(&parse(&[&source, "--pages", "1", "--out", &out]))),
+                "clean takes no --pages",
             ),
         ] {
             assert_eq!(got, want);
@@ -3232,6 +3296,80 @@ mod tests {
         held("the sanitised file", (&source, None), &all, None);
     }
 
+    /// **`clean` writes what the facade does** (ED-04.6): the file its default
+    /// cleaning saves, byte for byte, and with a flag what that part of it does
+    /// alone; and it says what was done.
+    #[test]
+    fn clean_writes_the_bytes_the_facade_does() {
+        let dir = scratch("clean");
+        let leaky = {
+            let mut builder = DocumentBuilder::new();
+            builder.add_page(99.0, 99.0, |page| {
+                page.raw(b"0 g q 1.50 0 0 1.5 0 0 cm 1 0 0 rg 9 9 9 9 re f");
+            });
+            builder.add_page(99.0, 99.0, |page| page.raw(b"q\n9 9 9 9 re\nf\nQ"));
+            write(&dir, "leaky.pdf", &builder.finish())
+        };
+        let part = |set: fn(&mut CleanOptions)| {
+            let mut options = CleanOptions::NONE;
+            set(&mut options);
+            options
+        };
+        let sources = [
+            fixture("simple-text.pdf"),
+            fixture("form-fields.pdf"),
+            fixture("outline-3level.pdf"),
+            leaky.clone(),
+        ];
+        for source in &sources {
+            let before = reopen(source, None);
+            for (flag, options) in [
+                (None, CleanOptions::default()),
+                (Some("--normalise"), part(|o| o.normalise = true)),
+                (Some("--balance"), part(|o| o.balance = true)),
+                (Some("--colours"), part(|o| o.colours = true)),
+                (Some("--isolate"), part(|o| o.isolate = true)),
+            ] {
+                let out = format!("{dir}/out.pdf");
+                let mut args = vec![source.as_str(), "--out", &out];
+                args.extend(flag);
+                let lines = clean(&parse(&args)).expect("it is cleaned");
+                let mut editor = before.editor();
+                let report = tinker_pdf::clean::apply(&mut editor, &options);
+                let facade = save(
+                    &mut editor,
+                    &SaveOptions {
+                        write: rewrite(),
+                        ..SaveOptions::default()
+                    },
+                );
+                let written = std::fs::read(&out).expect("the output");
+                assert!(written == facade.bytes, "{source} {flag:?}");
+                let (pages, objects) = (pages(before.page_count()), report.written.len());
+                assert_eq!(
+                    lines[0],
+                    format!(
+                        "  {source}: {pages} cleaned, {} written",
+                        plural(objects, "object", "objects")
+                    )
+                );
+                held("a cleaned file", (source, None), &out, None);
+            }
+        }
+
+        let out = format!("{dir}/out.pdf");
+        let lines = clean(&parse(&[&leaky, "--out", &out])).expect("it is cleaned");
+        assert_eq!(
+            lines[..2],
+            [
+                format!("  {leaky}: 2 pages cleaned, 1 object written"),
+                "  content: 1 restore added and 0 taken out, 0 colours taken out, 0 marked \
+                 sequences ended, 1 page set apart"
+                    .to_string(),
+            ]
+        );
+    }
+
     /// A single-input command given two files refuses rather than write them
     /// both to one `--out`, and each says what it is missing.
     #[test]
@@ -3255,6 +3393,7 @@ mod tests {
             (header_footer(&bare), "header-footer needs --out FILE"),
             (bates(&bare), "bates needs --out DIR"),
             (watermark(&bare), "watermark needs --out FILE"),
+            (clean(&bare), "clean needs --out FILE"),
         ] {
             assert_eq!(refused.err().as_deref(), Some(why));
         }

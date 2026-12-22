@@ -1220,9 +1220,9 @@ so the caps are properties of inputs, not of machines.
   `info`, `text`, `grep`, `render`, `fields`, `fonts`, `images`, `outline`,
   `objects`, `check` and `probe`, and its write commands `create`, `merge`,
   `convert`, `split`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`,
-  `sanitise`, `header-footer`, `bates` and `watermark`. `check --strict` runs
-  the validator and exits by its verdict; `probe` is what the corpus runner
-  spawns, and its record carries the strict pass.
+  `sanitise`, `clean`, `header-footer`, `bates` and `watermark`. `check
+  --strict` runs the validator and exits by its verdict; `probe` is what the
+  corpus runner spawns, and its record carries the strict pass.
   `render` writes `<stem>-NNNN.png` through `Bitmap::to_png` — PNG always,
   with no flag for anything else, because a debug tool with two output paths
   has one that is rarely taken and eventually wrong. The writers are wrappers
@@ -1241,7 +1241,8 @@ so the caps are properties of inputs, not of machines.
   `decrypt` from the user, an attachment's bytes and `/Subtype` back as given,
   a stamp's text over or under the page's, and each thing `sanitise` takes out
   gone from every stream — each of its flags alone taking out only what it
-  names, and no flag at all refused. The image flags are held the same way: no
+  names, and no flag at all refused — and `clean` writing the bytes the facade's
+  cleaning saves, whole and a flag at a time. The image flags are held the same way: no
   flag leaves every stream as stored, `--images flate --bilevel g4` gives back
   exactly the samples written, and so does `--bilevel jbig2-symbols` of a page
   of print, naming the stream of its letters; `--max-ppi 36` halves a 72 ppi
