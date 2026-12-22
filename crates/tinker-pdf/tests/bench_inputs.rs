@@ -1069,6 +1069,96 @@ fn the_sans_text_page_is_hinted_at_72_dpi_where_the_text_page_is_not() {
     assert_eq!(sans, text, "one text in two faces");
 }
 
+/// The render group's bold italic page takes every transform metric matching
+/// has, drawn through the upright regular face a host's provider answers it
+/// with: every glyph it draws is moved, and the `l`, a bare stem in that
+/// face, stands as tall as the font's x-height asks, as thick as its weight
+/// asks, both as wide as its width asks, and leaning by its angle.
+#[test]
+fn the_bold_italic_page_is_emboldened_scaled_fitted_and_sheared() {
+    use std::collections::BTreeMap;
+    use std::sync::Arc;
+    use tinker_pdf::{CommandKind, CommandStream, Document, SimpleFontProvider};
+    use tinker_pdf_font::Sfnt;
+
+    let regular = inputs::liberation("LiberationSans-Regular.ttf");
+    // Each glyph's outline as the page draws it, in em, by code: its
+    // operators and their numbers.
+    let drawn = |matching: bool| -> BTreeMap<u32, (Vec<u8>, Vec<f64>)> {
+        let page = Document::open(inputs::bold_italic_page())
+            .expect("the page opens")
+            .with_fonts(Arc::new(SimpleFontProvider::new(regular.clone())))
+            .with_metric_matching(matching)
+            .page(0)
+            .expect("a page");
+        let bytes = page.command_stream();
+        let stream = CommandStream::parse(&bytes).expect("the stream reads");
+        stream
+            .records()
+            .iter()
+            .filter(|record| record.command_kind() == Some(CommandKind::Outline))
+            .map(|record| {
+                let fields = record.read();
+                assert_eq!(fields.flag(3), Ok(true), "the face has the glyph");
+                (
+                    fields.unsigned32(2).expect("a code"),
+                    (
+                        fields.bytes(4).expect("operators").to_vec(),
+                        fields.reals(5).expect("numbers").to_vec(),
+                    ),
+                )
+            })
+            .collect()
+    };
+    let (off, on) = (drawn(false), drawn(true));
+    assert!(off.keys().eq(on.keys()), "one text");
+    assert!(on.len() > 50, "{} glyphs drawn", on.len());
+    for (code, outline) in &on {
+        assert!(
+            *outline != off[code] || outline.0.is_empty(),
+            "code {code} is drawn as the face draws it"
+        );
+    }
+
+    // `l`: a box of four points, its left and right edges and its height.
+    let stem = |outlines: &BTreeMap<u32, (Vec<u8>, Vec<f64>)>| {
+        let numbers = &outlines[&u32::from(b'l')].1;
+        let points: Vec<(f64, f64)> = numbers.chunks(2).map(|p| (p[0], p[1])).collect();
+        let top = points.iter().map(|p| p.1).fold(0.0, f64::max);
+        let edges = |at: f64| {
+            let row = points.iter().filter(|p| p.1 == at).map(|p| p.0);
+            (
+                row.clone().fold(f64::INFINITY, f64::min),
+                row.fold(f64::NEG_INFINITY, f64::max),
+            )
+        };
+        (edges(0.0), edges(top), top)
+    };
+    let (foot, head, height) = stem(&off);
+    assert_eq!(foot, head, "the face is upright");
+    let (matched_foot, matched_head, matched_height) = stem(&on);
+    let sfnt = Sfnt::parse(&regular).expect("the face parses");
+    let advance = sfnt.glyph_for_char('l').and_then(|g| sfnt.advance(g));
+    let fit = f64::from(inputs::bold_italic_width(&sfnt, b'l'))
+        / 1000.0
+        / (f64::from(advance.expect("an advance")) / 2048.0);
+    let near = |got: f64, want: f64, what: &str| {
+        assert!((got - want).abs() < 1e-9, "{what}: {got} against {want}");
+    };
+    // The face's x-height is 1082 of its 2048 units, and its weight 400.
+    near(matched_height / height, 0.54 / (1082.0 / 2048.0), "height");
+    near(
+        (matched_foot.1 - matched_foot.0) / (foot.1 - foot.0),
+        700.0 / 400.0 * fit,
+        "stem",
+    );
+    near(
+        (matched_head.0 - matched_foot.0) / matched_height,
+        tinker_pdf_math::tan(tinker_pdf_math::to_radians(12.0)),
+        "lean",
+    );
+}
+
 /// The fonts group's CFF and Type 1 hinting rows read programs whose glyphs
 /// declare hints: every 8th glyph of Source Han Sans JP and every glyph of
 /// the generated Type 1 program is one its hints fit at 12 pixels an em, or

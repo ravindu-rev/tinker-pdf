@@ -4252,6 +4252,54 @@ pub fn embed_pages(pages: usize, seed: u64) -> Vec<u8> {
     raw_document(&objects)
 }
 
+/// The width [`bold_italic_page`]'s font states for `code`, in thousandths of
+/// an em: its character's advance in Liberation Sans Regular and 25 to 45
+/// more, so that no glyph of that face has the width asked of it.
+pub fn bold_italic_width(face: &Sfnt<'_>, code: u8) -> u32 {
+    let advance = face
+        .glyph_for_char(char::from(code))
+        .and_then(|glyph| face.advance(glyph))
+        .unwrap_or(0);
+    (u32::from(advance) * 1000 + 1024) / 2048 + 25 + u32::from(code % 5) * 5
+}
+
+/// [`dense`]'s text, seed 0, on one A4 page in `/Arial,BoldItalic`, an
+/// unembedded non-symbolic TrueType font under `WinAnsiEncoding`: a bold
+/// italic a host with one upright regular face draws in that one. Its
+/// descriptor slopes 12 degrees, weighs 700 on a stem of 140 and stands a
+/// little taller than Liberation Sans Regular, and its every width is wider
+/// than that face's ([`bold_italic_width`]).
+pub fn bold_italic_page() -> Vec<u8> {
+    let face = liberation("LiberationSans-Regular.ttf");
+    let face = Sfnt::parse(&face).expect("the committed face parses");
+    let mut content = b"BT /F0 9 Tf 11 TL 36 806 Td\n".to_vec();
+    for line in &dense_text(1, 0)[0] {
+        content.extend_from_slice(format!("{} Tj T*\n", hex_string(&win_ansi(line))).as_bytes());
+    }
+    content.extend_from_slice(b"ET\n");
+    let (kids, page_objects) = raw_pages(5, "/Font << /F0 3 0 R >>", &[content]);
+    let widths: Vec<String> = (32..=255)
+        .map(|code| bold_italic_width(&face, code).to_string())
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!("<< /Type /Pages /Count 1 /Kids [{kids}] >>").into_bytes(),
+        format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /Arial,BoldItalic \
+             /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 255 /Widths [{}] \
+             /FontDescriptor 4 0 R >>",
+            widths.join(" ")
+        )
+        .into_bytes(),
+        b"<< /Type /FontDescriptor /FontName /Arial,BoldItalic /Flags 262240 \
+          /FontBBox [-600 -400 1400 1100] /ItalicAngle -12 /Ascent 905 /Descent -212 \
+          /XHeight 540 /CapHeight 716 /StemV 140 /FontWeight 700 >>"
+            .to_vec(),
+    ];
+    objects.extend(page_objects);
+    raw_document(&objects)
+}
+
 /// The ICC profiles the soft-proofing tests write byte by byte,
 /// `tests/icc_support/`'s: [`cmyk_proof_profile`] is its LUT CMYK proof
 /// profile and [`proof_page`]'s `ICCBased` fills its matrix/TRC RGB display

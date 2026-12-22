@@ -35,6 +35,12 @@
 //! metric matching, draws the page off in the on one's place, and no run has
 //! timed either, so the design's render table gives their window as untimed.
 //!
+//! The substituted bold italic page is the same text in an unembedded bold
+//! italic the host draws in the same upright regular face, metric matching on
+//! (FT-14.7): each glyph emboldened, scaled, fitted and sheared. The planning
+//! baseline draws the page as that revision does, in the face's own glyphs,
+//! and no run has timed it either.
+//!
 //! The two CJK operations draw a page of unembedded CJK text through the
 //! bundled face (FT-01.11), which a process makes ready on its first request
 //! for it: its first render through the CLI, a process a call, and a second
@@ -357,11 +363,11 @@ fn renders(page: &Page, dpi: f64, times: u64) -> Per {
     }
 }
 
-/// The substituted text page, `bytes`, opened with Liberation Sans as the
-/// host's provider and the document's metric matching `on` — off in the
-/// planning baseline, which has none — and its page: held before it is timed
-/// to draw through the face, reporting nothing and inking its glyphs, and,
-/// on, to draw otherwise than the page off does.
+/// A page of text in a font it does not embed, `bytes`, opened with
+/// Liberation Sans Regular as the host's provider and the document's metric
+/// matching `on` — off in the planning baseline, which has none — and its
+/// page: held before it is timed to draw through the face, reporting nothing
+/// and inking its glyphs, and, on, to draw otherwise than the page off does.
 fn substituted_page(bytes: &[u8], on: bool) -> Page {
     let provider: Arc<dyn FontProvider> = Arc::new(SimpleFontProvider::new(inputs::liberation(
         "LiberationSans-Regular.ttf",
@@ -1121,6 +1127,7 @@ fn render(c: &mut Criterion) {
     let cjk_pdf = LazyCell::new(|| inputs::store().file("cjk.pdf", || cjk_bytes.clone()));
 
     let substituted_bytes = LazyCell::new(|| stored("producer-1.pdf", || inputs::producer(1)));
+    let bold_italic_bytes = LazyCell::new(|| stored("bold-italic-1.pdf", inputs::bold_italic_page));
 
     let mut group = Group::new(c, "render");
 
@@ -2177,6 +2184,24 @@ fn render(c: &mut Criterion) {
         "the substituted text page at 150 dpi, metric matching on",
         |op| {
             let page = substituted_page(&substituted_bytes, true);
+            op.per(renders(&page, 150.0, 2));
+            op.iter(move || {
+                for _ in 0..2 {
+                    black_box(page.render(&RenderOptions::at_dpi(150.0)));
+                }
+            });
+        },
+    );
+
+    // FT-14.7: `inputs::bold_italic_page`, the text page's text in an
+    // unembedded bold italic a host draws in its one face, Liberation Sans
+    // Regular, with the document's metric matching on: each glyph
+    // emboldened, scaled to its font's heights, fitted to its width and
+    // sheared.
+    group.operation(
+        "the substituted bold italic page at 150 dpi, metric matching on",
+        |op| {
+            let page = substituted_page(&bold_italic_bytes, true);
             op.per(renders(&page, 150.0, 2));
             op.iter(move || {
                 for _ in 0..2 {

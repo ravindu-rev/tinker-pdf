@@ -439,10 +439,13 @@ this design records no figure.
    in the default and `bundled-fonts` builds; `determinism.rs`'s new page drawn
    with the fit, a shear and emboldening holds in
    `rendering_is_stable_across_targets`.
-6. **FT-14.7, the speed row.** Exit: `xtask/src/bench.rs`'s
-   `the_committed_baseline_agrees_with_the_tree` with the operation that
-   renders the substituted text page at 150 dpi, and `cargo bench -p
-   tinker-pdf` reporting its time.
+6. **FT-14.7, the speed row.** `the substituted bold italic page at 150 dpi,
+   metric matching on` in MS-04's render group: a page of text in an
+   unembedded bold italic drawn through an upright regular face, every glyph
+   fitted, sheared, scaled and emboldened. Exit: `xtask/src/bench.rs`'s
+   `the_committed_baseline_agrees_with_the_tree` with the operation, and
+   `bench_inputs.rs`'s
+   `the_bold_italic_page_is_emboldened_scaled_fitted_and_sheared`.
 7. **FT-14.9, the corpora.** FT-14.8, the watch step that held the row's
    corpus exit, left with the corpus workflow. Exit: a local `cargo xtask
    corpus-run --check` over the fetched corpora, in its three settings, prints
