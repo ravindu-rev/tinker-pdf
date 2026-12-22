@@ -182,6 +182,10 @@ pub struct Font {
     /// A standard face's built-in metrics, when the font names one and gives
     /// no widths of its own.
     standard: Option<Standard14>,
+    /// Simple fonts: the built-in encoding of the symbolic standard face the
+    /// font names ([`Font::built_in_encoding`]), told from the name once: every
+    /// glyph's width asks for it.
+    built_in: Option<BuiltInEncoding>,
     /// Vertical writing, from the encoding CMap (9.7.4.3).
     vertical: bool,
     /// Composite fonts: the descendant's `/CIDSystemInfo`, where it reads
@@ -506,10 +510,7 @@ impl Font {
     /// `None` for every other font, a composite or Type 3 one among them.
     #[must_use]
     pub fn built_in_encoding(&self) -> Option<BuiltInEncoding> {
-        if !matches!(self.kind, FontKind::Type1 | FontKind::TrueType) {
-            return None;
-        }
-        Standard14::built_in_encoding_of(&self.base_font)
+        self.built_in
     }
 
     /// The glyph name a code of a Symbol or ZapfDingbats font has: the one the
@@ -916,6 +917,10 @@ pub fn read_in<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Font {
 
     let mut font = Font {
         kind,
+        built_in: match kind {
+            FontKind::Type1 | FontKind::TrueType => Standard14::built_in_encoding_of(&base_font),
+            FontKind::Type0 | FontKind::Type3 => None,
+        },
         base_font: base_font.clone(),
         widths: HashMap::new(),
         missing_width: 0.0,

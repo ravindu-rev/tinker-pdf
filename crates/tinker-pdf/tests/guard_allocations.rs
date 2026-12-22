@@ -20,6 +20,7 @@ mod render_support;
 
 use guard_support::{allocations, allocations_of, Counting, A2_PAGES};
 use tinker_pdf::{Document, RenderOptions};
+use tinker_pdf_cos::{font, Dict, Object};
 
 #[global_allocator]
 static COUNTING: Counting = Counting;
@@ -102,6 +103,31 @@ fn a10_text_allocates_a_flat_amount_per_page() {
 #[test]
 fn a10_render_all_at_36_dpi_allocates_a_flat_amount_per_page() {
     flat("guard-a10-render", "render-all at 36 dpi", render);
+}
+
+/// A standard face's width is looked up and nothing else: which face a font
+/// names is told when the font is read, and not again for every glyph it shows
+/// (9.6.2.2).
+#[test]
+fn a_standard_faces_width_allocates_nothing() {
+    let document = Document::open(guard_support::document(0, 1)).expect("the document opens");
+    let cos = document.cos();
+    for face in ["Helvetica", "Times-BoldItalic", "Symbol", "ZapfDingbats"] {
+        let mut dict = Dict::new();
+        for (key, value) in [("Subtype", "Type1"), ("BaseFont", face)] {
+            let value = cos.intern(value.as_bytes());
+            dict.insert(cos.intern(key.as_bytes()), Object::Name(value));
+        }
+        let font = font::read(cos, &dict);
+        let (_, exact) = font.width_of(u32::from(b'a'));
+        assert!(exact, "{face} gives its own widths");
+        let allocated = allocations_of(|| {
+            for code in 0..256 {
+                std::hint::black_box(font.width_of(code));
+            }
+        });
+        assert_eq!(allocated, 0, "{face}: allocations over 256 codes");
+    }
 }
 
 /// Prints each operation's allocations per page at 1 000 and 4 000 pages,

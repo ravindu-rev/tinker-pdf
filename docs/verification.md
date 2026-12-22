@@ -2070,7 +2070,8 @@ live, and it holds what they stand on.
   render at 36 dpi allocate a page over every page of a thousand and of four
   thousand, and their ratios; the figures are what it prints, and A10's
   roster entries follow it ([performance](design/performance.md) states the
-  rule they are held to).
+  rule they are held to). `a_standard_faces_width_allocates_nothing` holds what
+  every glyph of a font without `/Widths` asks to no allocation at all.
 - **The generators**, each held to its shape by a test of its own: a balanced
   tree of ten thousand pages, ten kids a node over four levels; documents of
   a thousand and four thousand pages, a line of text each, for comparing one

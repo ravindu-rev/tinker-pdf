@@ -707,7 +707,9 @@ the name `/Differences` gives it, else a base encoding the dictionary names,
 else the built-in encoding's (`Font::symbolic_glyph_name`) — and a name the
 metrics do not list takes 600, reported as inexact. A name is ZapfDingbats
 there only where it names dingbats (`Standard14::built_in_encoding_of`), so
-Zapf Chancery, a text face, keeps its 600.
+Zapf Chancery, a text face, keeps its 600. Which face a font names is told once,
+when the font is read, so a glyph's width is a lookup and allocates nothing
+(`a_standard_faces_width_allocates_nothing`, in `guard_allocations.rs`).
 
 **The symbolic fonts' built-in encodings** (Annex D.5, D.6). Symbol and
 ZapfDingbats each have an encoding of their own, and `BuiltInEncoding` holds
