@@ -58,6 +58,15 @@ fuzz_target!(|data: &[u8]| {
         let _ = tree.element_count();
         let _ = tree.text_for_page(0, &page.text()).plain_text();
     }
+    // The page's formulas, the ones its structure tree states and then all of
+    // them by where its glyphs and bars stand, each written in both forms:
+    // boxes the input places, compared with one another, and elements nested
+    // as deep as the input nests them.
+    for hide_structure in [false, true] {
+        for zone in page.math(&tinker_pdf::MathOptions { hide_structure }) {
+            let _ = (zone.mathml(), zone.latex());
+        }
+    }
     // ISO 32000-2's listings on the catalog and the page: arrays the input
     // sizes, each entry copying strings within its listing's budget.
     let _ = doc.associated_files();

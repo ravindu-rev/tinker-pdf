@@ -154,8 +154,8 @@ impl Nested {
 ///   what they show;
 /// - **what draws nothing**: `mspace`, `mphantom`, annotations, the invisible
 ///   operators, an empty script, the empty cells after a row's last, a row or a
-///   column of a table that holds nothing, the table round one cell, and the
-///   white space between elements and round a token's text;
+///   column of a table that holds nothing, the table round one cell, control
+///   characters, and the white space between elements and round a token's text;
 /// - **spelling**: an `mfenced` is the row of its fences and what they enclose;
 ///   scripts set one after another on one base are one `mmultiscripts`, those
 ///   at one height with nothing between them at the other one script, and a
@@ -645,7 +645,9 @@ fn moves(base: &MathElement, form: Form) -> bool {
 
 /// A token as it is drawn; `None` where that is nothing.
 fn token(element: &MathElement, form: Form) -> Option<MathElement> {
-    let words: Vec<&str> = element.text.split_whitespace().collect();
+    let drawn = |c: &char| xml_char(*c) && (c.is_whitespace() || !c.is_control());
+    let text: String = element.text.chars().filter(drawn).collect();
+    let words: Vec<&str> = text.split_whitespace().collect();
     let text = words.join(" ");
     if text.is_empty() {
         return None;

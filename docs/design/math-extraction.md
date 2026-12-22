@@ -364,8 +364,8 @@ that what the comparison forgives is:
   child, and `mstyle`, `mpadded`, `maction` and `semantics` what they show;
 - **what draws nothing**: `mspace`, `mphantom`, annotations, the invisible
   operators, an empty script, the empty cells after a row's last, a row or a
-  column of a table that holds nothing, the table round one cell, and white
-  space round a token's text;
+  column of a table that holds nothing, the table round one cell, control
+  characters, and white space round a token's text;
 - **spelling**: an `mfenced` is its fences and what they enclose; scripts set
   one after another on one base are one `mmultiscripts`, those at one height
   with nothing between them at the other one script; limits that MathML moves

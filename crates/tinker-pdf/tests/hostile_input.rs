@@ -162,6 +162,58 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
         .position(|window| window == needle)
 }
 
+/// Whether `latex`, a formula's, holds what a file draws as text alone: every
+/// group opened in it closes, nothing ends the formula before it does, and no
+/// character is there that the format takes for an error, a comment, a
+/// parameter or a shift out of mathematics.
+fn is_contained(latex: &str) -> bool {
+    let inside = [("\\(", "\\)"), ("\\[", "\\]")]
+        .iter()
+        .find_map(|(open, close)| latex.strip_prefix(open)?.strip_suffix(close));
+    let Some(inside) = inside else {
+        return false;
+    };
+    let mut open = 0_usize;
+    let mut chars = inside.chars();
+    while let Some(c) = chars.next() {
+        match c {
+            // The name of a command, or a character written by one.
+            '\\' => {
+                if matches!(chars.next(), None | Some('(' | ')' | '[' | ']')) {
+                    return false;
+                }
+            }
+            '{' => open += 1,
+            '}' if open > 0 => open -= 1,
+            '}' | '$' | '%' | '#' => return false,
+            c if c.is_control() => return false,
+            _ => {}
+        }
+    }
+    open == 0
+}
+
+/// Reads the formulas of `page`, the ones its structure tree states and then all
+/// of them by where its glyphs and bars stand, and holds what is written of each:
+/// markup that nests no deeper than it says it does, and LaTeX in which no
+/// character of the file's is one of the language's. How many were read.
+fn hold_formulas(page: &tinker_pdf::Page) -> usize {
+    let mut read = 0;
+    for hide_structure in [false, true] {
+        for zone in page.math(&tinker_pdf::MathOptions { hide_structure }) {
+            let (markup, latex) = (zone.mathml(), zone.latex());
+            assert_eq!(markup.is_some(), latex.is_some());
+            let (Some(markup), Some(latex)) = (markup, latex) else {
+                continue;
+            };
+            assert!(tinker_pdf::math::canonical(&markup).is_some(), "{markup:?}");
+            assert!(is_contained(&latex), "{latex:?}");
+            read += 1;
+        }
+    }
+    read
+}
+
 /// Everything a caller can reach, run over one input.
 ///
 /// A document that opens and then panics on use is no better than one that
@@ -354,16 +406,8 @@ fn exercise(bytes: Vec<u8>) {
                 hide_structure: true,
             });
             let _ = (inferred.tables.len(), inferred.rules.len());
-            // And the formulas: the ones its structure tree states, and the
-            // ones its glyphs and bars say are there. What is written of one
-            // is markup that nests no deeper than it says it does.
-            for hide_structure in [false, true] {
-                for zone in page.math(&tinker_pdf::MathOptions { hide_structure }) {
-                    if let Some(markup) = zone.mathml() {
-                        assert!(tinker_pdf::math::canonical(&markup).is_some(), "{markup}");
-                    }
-                }
-            }
+            // And the formulas, stated and inferred.
+            hold_formulas(&page);
         }
 
         // Image extraction describes every image dictionary the page reaches
@@ -412,6 +456,134 @@ fn mutated_fixtures_never_panic() {
             exercise(mutated);
         }
     }
+}
+
+/// Formulas as a typesetter places them: a fraction over a radical, one in the
+/// text, a sum between its limits, scripts of scripts and an accent; a matrix
+/// between parentheses built of parts, beside a binomial; and the cases after a
+/// brace. The letters are in `/I`, an italic, the figures in `/R` and the signs
+/// in `/S`, the Symbol face.
+const FORMULAS: &str = "\
+     BT /I 10 Tf 1 0 0 1 100 200 Tm (x) Tj /S 10 Tf 1 0 0 1 107.22 200 Tm (\") Tj /I 10 \
+     Tf 1 0 0 1 116.69 206.77 Tm (a) Tj /R 10 Tf 1 0 0 1 123.91 206.77 Tm (+) Tj /S 10 Tf \
+     1 0 0 1 131.77 206.77 Tm ($) Tj /I 10 Tf 1 0 0 1 137.26 206.77 Tm (b) Tj /R 10 Tf 1 \
+     0 0 1 124.48 193.14 Tm (2) Tj /I 10 Tf 1 0 0 1 129.48 193.14 Tm (n) Tj /R 10 Tf 1 0 \
+     0 1 145.68 200 Tm (+) Tj /R 7 Tf 1 0 0 1 154.74 203.94 Tm (1) Tj /R 7 Tf 1 0 0 1 \
+     154.74 196.55 Tm (2) Tj /S 14 Tf 1 0 0 1 161.11 197.99 Tm (#) Tj /I 7 Tf 1 0 0 1 \
+     164.35 210.52 Tm (n) Tj /I 7 Tf 1 0 0 1 161.4 190.08 Tm (i) Tj /R 7 Tf 1 0 0 1 \
+     163.35 190.08 Tm (=) Tj /R 7 Tf 1 0 0 1 167.3 190.08 Tm (1) Tj /I 10 Tf 1 0 0 1 \
+     172.76 200 Tm (x) Tj /I 7 Tf 1 0 0 1 177.2 203.62 Tm (y) Tj /R 5 Tf 1 0 0 1 181.1 \
+     206.1 Tm (2) Tj /I 7 Tf 1 0 0 1 177.2 197.2 Tm (j) Tj /S 10 Tf 1 0 0 1 187.42 200 Tm \
+     (!) Tj /I 10 Tf 1 0 0 1 197.33 200 Tm (U) Tj /I 10 Tf 1 0 0 1 204.55 200 Tm (y) Tj \
+     /R 10 Tf 1 0 0 1 205.36 200 Tm (\\210) Tj /I 10 Tf 1 0 0 1 100 140 Tm (x) Tj /S 10 \
+     Tf 1 0 0 1 107.22 140 Tm (\") Tj /S 10 Tf 1 0 0 1 115.49 145.43 Tm (%) Tj /S 10 Tf 1 \
+     0 0 1 115.49 133.24 Tm (') Tj /I 10 Tf 1 0 0 1 121.83 146.1 Tm (a) Tj /I 10 Tf 1 0 0 \
+     1 139.33 146.1 Tm (b) Tj /R 10 Tf 1 0 0 1 146.55 146.1 Tm (+) Tj /R 10 Tf 1 0 0 1 \
+     154.41 146.1 Tm (1) Tj /R 10 Tf 1 0 0 1 119.33 134.1 Tm (12) Tj /I 10 Tf 1 0 0 1 \
+     145.9 134.1 Tm (d) Tj /I 7 Tf 1 0 0 1 150.9 132.6 Tm (i) Tj /S 10 Tf 1 0 0 1 159.41 \
+     145.43 Tm (\\() Tj /S 10 Tf 1 0 0 1 159.41 133.24 Tm (*) Tj /R 10 Tf 1 0 0 1 165.47 \
+     140 Tm (+) Tj /R 28.14 Tf 1 0 0 1 173.33 135.48 Tm (\\() Tj /I 10 Tf 1 0 0 1 182.7 \
+     146.77 Tm (n) Tj /I 10 Tf 1 0 0 1 182.98 133.14 Tm (k) Tj /R 28.14 Tf 1 0 0 1 187.7 \
+     135.48 Tm (\\)) Tj /I 10 Tf 1 0 0 1 100 80 Tm (f) Tj /S 10 Tf 1 0 0 1 105.56 80 Tm \
+     (!) Tj /S 10 Tf 1 0 0 1 115.47 88.35 Tm (-) Tj /S 10 Tf 1 0 0 1 115.47 78.25 Tm (.) \
+     Tj /S 10 Tf 1 0 0 1 115.47 68.15 Tm (/) Tj /I 10 Tf 1 0 0 1 120.41 86.82 Tm (x) Tj \
+     /I 10 Tf 1 0 0 1 140.34 86.82 Tm (y) Tj /S 10 Tf 1 0 0 1 147.56 86.82 Tm (\") Tj /R \
+     10 Tf 1 0 0 1 155.83 86.82 Tm (2) Tj /S 10 Tf 1 0 0 1 120.41 72.42 Tm (,) Tj /I 10 \
+     Tf 1 0 0 1 125.9 72.42 Tm (x) Tj /I 10 Tf 1 0 0 1 140.34 72.42 Tm (y) Tj /S 10 Tf 1 \
+     0 0 1 147.56 72.42 Tm (!) Tj /I 10 Tf 1 0 0 1 157.47 72.42 Tm (U) Tj ET 116.69 202.3 \
+     25.57 0.4 re f 137.26 215.54 5 0.4 re f 154.74 202.3 3.5 0.4 re f";
+
+/// **Formulas whose glyphs and bars are moved, resized, turned and changed**:
+/// what reads a formula compares where things stand, so what is hostile to it
+/// is a page's numbers, and damage to the file as bytes seldom leaves any to
+/// compare. Some of a page's numbers are changed here, and some of its strings
+/// for characters that MathML or LaTeX has a use for, and what is read is held
+/// as [`hold_formulas`] says.
+#[test]
+fn mutated_formulas_never_panic() {
+    use tinker_pdf::DocumentBuilder;
+
+    const SIGNS: [(&str, u16); 15] = [
+        ("element", 713),
+        ("lessequal", 549),
+        ("summation", 713),
+        ("radical", 549),
+        ("parenlefttp", 384),
+        ("parenleftex", 384),
+        ("parenleftbt", 384),
+        ("parenrighttp", 384),
+        ("parenrightex", 384),
+        ("parenrightbt", 384),
+        ("alpha", 631),
+        ("minus", 549),
+        ("bracelefttp", 494),
+        ("braceleftmid", 494),
+        ("braceleftbt", 494),
+    ];
+    const TEXTS: [&str; 16] = [
+        "(\\()",
+        "(\\))",
+        "([)",
+        "(|)",
+        "({)",
+        "(})",
+        "($)",
+        "(%)",
+        "(#)",
+        "(&)",
+        "(\\\\)",
+        "(^)",
+        "(_)",
+        "(lim)",
+        "(if)",
+        // A bell, a dollar, a percent and a brace, by what the page states.
+        "/Span <</ActualText <FEFF000700240025007D>>> BDC (x) Tj EMC ()",
+    ];
+    let changed = |word: &str, rng: &mut Rng| -> String {
+        let Ok(value) = word.parse::<f64>() else {
+            return TEXTS[rng.below(TEXTS.len())].to_owned();
+        };
+        let value = match rng.below(8) {
+            0 => 0.0,
+            1 => -value,
+            2 => value * 1e6,
+            3 => value / 7.0,
+            _ => value + rng.below(4001) as f64 / 100.0 - 20.0,
+        };
+        format!("{value}")
+    };
+
+    let words: Vec<&str> = FORMULAS.split(' ').collect();
+    let changes: Vec<usize> = (0..words.len())
+        .filter(|at| words[*at].starts_with('(') || words[*at].parse::<f64>().is_ok())
+        .collect();
+    let (names, widths): (Vec<&str>, Vec<u16>) = SIGNS.into_iter().unzip();
+    let mut rng = Rng(0x4D41_5448_4D4C_4C54);
+    let mut read = 0;
+    let cases = sweep(4000);
+    for case in 0..cases {
+        let mut words: Vec<String> = words.iter().map(|word| (*word).to_owned()).collect();
+        for _ in 0..rng.below(16) {
+            let at = changes[rng.below(changes.len())];
+            words[at] = changed(&words[at], &mut rng);
+        }
+        let content = words.join(" ");
+        let label = format!("case {case}: {content}");
+        let _guard = Guard(&label);
+        let mut builder = DocumentBuilder::new();
+        assert!(
+            builder.add_base_font(b"R", b"Times-Roman")
+                && builder.add_base_font(b"I", b"Times-Italic")
+                && builder.add_named_font(b"S", b"Symbol", b'!', &names, &widths)
+        );
+        builder.add_page(300.0, 300.0, |page| page.raw(content.as_bytes()));
+        let document = Document::open(builder.finish()).expect("a file of this engine's opens");
+        read += hold_formulas(&document.page(0).expect("a page"));
+    }
+    assert!(
+        read > cases,
+        "{read} formulas read over {cases} pages, each of three read twice"
+    );
 }
 
 /// The same document, over a source that answers one byte at a time.
@@ -921,6 +1093,24 @@ fn mutated_standalone_documents_never_panic() {
             b"<!DOCTYPE html><html><body><p>a<p>b<br><img src=x></body>".to_vec(),
         ),
         (
+            "mathml",
+            concat!(
+                r#"<?xml version="1.0" encoding="utf-8"?><html xmlns="http://www.w3.org/1999/xhtml">"#,
+                r#"<head><title>t</title></head><body><p>Let <math "#,
+                r#"xmlns="http://www.w3.org/1998/Math/MathML"><msubsup><mi>x</mi><mi>i</mi>"#,
+                r#"<mn>2</mn></msubsup><mo>≤</mo><mn>4</mn></math> hold.</p>"#,
+                r#"<math xmlns="http://www.w3.org/1998/Math/MathML" display="block"><munderover>"#,
+                r#"<mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mi>n</mi></munderover>"#,
+                r#"<mfrac linethickness="2px"><mi>a</mi><mroot><mi>b</mi><mn>3</mn></mroot></mfrac>"#,
+                r#"<mfenced open="[" separators=";"><mi>u</mi><mi>v</mi></mfenced><mo>(</mo>"#,
+                r#"<mtable columnalign="left"><mtr><mtd><mn>1</mn></mtd><mtd><mi>y</mi></mtd></mtr>"#,
+                r#"<mtr><mtd><mo>-</mo></mtd></mtr></mtable><mo>)</mo><mover accent="true"><mi>w</mi>"#,
+                r#"<mo>^</mo></mover><mtext>if #1 {a} $5 \\</mtext></math></body></html>"#
+            )
+            .as_bytes()
+            .to_vec(),
+        ),
+        (
             "fb2",
             concat!(
                 "<?xml version=\"1.0\" encoding=\"utf-8\"?><FictionBook ",
@@ -980,7 +1170,7 @@ fn mutated_standalone_documents_never_panic() {
             // The creation call reads the same markup through the same reader
             // with a stylesheet of the caller's in front, and what it builds is
             // finished and opened like anything else.
-            if matches!(*name, "xhtml" | "soup") {
+            if matches!(*name, "xhtml" | "soup" | "mathml") {
                 use tinker_pdf::{DocumentBuilder, FromHtml, PageBox};
                 if let Ok((builder, _)) = DocumentBuilder::from_html(
                     &mutated,

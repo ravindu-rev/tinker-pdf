@@ -1522,6 +1522,19 @@ mod tests {
         }
     }
 
+    /// A control character is no part of what is written: nothing draws one, and
+    /// the format takes it for an error.
+    #[test]
+    fn a_control_character_is_not_written() {
+        let tokens = vec![
+            MathElement::token("mtext", "a\u{0}\u{1B}\u{7F} \t\n\n b\u{9F}\u{FFFF}"),
+            MathElement::token("mo", "\u{2}"),
+            MathElement::token("mi", "x\u{8}"),
+        ];
+        let math = MathElement::holding("math", tokens);
+        assert_eq!(write(&math), "\\( \\textrm{a b} x \\)");
+    }
+
     /// The deepest a formula goes is written on a stack no larger than a thread
     /// may have, and the longest without looking back over what is written.
     #[test]
