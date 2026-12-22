@@ -1139,6 +1139,7 @@ target computes the same bytes) and through the tree's own writers elsewhere.
 | `bold_italic_page()` | `dense(1, 0)`'s lines on one A4 page in `/Arial,BoldItalic`, an unembedded non-symbolic TrueType font under `WinAnsiEncoding` whose descriptor slopes 12 degrees, weighs 700 on a stem of 140 and stands a little taller than Liberation Sans Regular, and whose every width is 25 to 45 thousandths of an em wider than that face's | `inputs.rs`, raw objects, the widths read from the committed face | — (FT-14.7's page) |
 | `embed_pages(n, seed)` | `dense`'s seeded words that are letters alone on n A4 pages, the lines alternating between standard-14 Helvetica and `/Arial`, an unembedded non-symbolic TrueType font under `WinAnsiEncoding` whose every width is 600: fonts no program embeds | `inputs.rs`, raw objects | — |
 | `small(n)` | n pages of one Helvetica line each, the line `three_pages()` writes | the builder's flat page tree, one `/Kids` of every page (`build.rs:8508-8516`) | "small pages", "10 000-page document", "4 000 small pages", "rewrite 100 / 1 000 / 3 000 pages" |
+| `letters(n)` | n A4 pages of a draft letter in standard-14 Helvetica: a filled band, a heading in it, eight lines of body text, a ruled line with a foot under it, and the word DRAFT last | the builder | — (ED-01.19's edited pages) |
 | `three_pages()` | the document `open/open a 3-page document` opens | `support/inputs.rs` | — |
 | `report(n)` | n A4 pages of two columns of body text in the embedded face, a running head and foot, a page number and one ruled table each; untagged | the builder | "5 text pages", "5 pages" of the analysis rows |
 | `claiming(n)` | `report(n)` tagged (`PageBuilder::tagged`, `build.rs:2980`) under `DocumentBuilder::archival` (`:9047`), claiming PDF/A-2b, PDF/UA-1 and PDF/X-1a:2003 (`set_info`'s `GTS_PDFXVersion`, `:7744`; an output intent, `:3306`, carrying `fuzz/corpus/icc_profile/cmyk-lut.icc`), so each validator runs its rules rather than reporting no claim | the builder | "5 pages" of the validation row |
@@ -1455,6 +1456,7 @@ set.
 | `write/edit an annotation, save, reopen, 1000 pages` | pages · 170 × 1 000 | `annotated(small(1000))`: the appearance replaced (`DocumentEditor::put_stream`) and appended through `write::append`, the update section written and the document reopened over it; the planning baseline saves under `WriteMode::Incremental` and reopens the bytes in its place | not measured → ≤ 2 plus output bytes; relation ≤ 2 × the 10-page one | ×170 | built |
 | `write/edit an annotation, save, reopen, 10 pages` | pages · 2 700 × 10 | `annotated(small(10))` | the relation's other side | ×2 700 | built |
 | `write/no-op incremental save of 100 pages` | pages · 2 000 × 100 | `small(100)`, its editor saved unchanged under `WriteMode::Incremental`, the original bytes its prefix | 0.015 → 0.02; held | ×2 000 | built |
+| `write/edit two objects on each of 100 pages and save` | pages · 5 × 100 | `letters(100)`: every page read into its objects through one `page_objects::Reader`, its band recoloured and its stamp removed by `page_objects::apply`, and the editor saved under `WriteMode::Incremental`; held before it is timed to reopen to every page's text without the stamp and to every band in its new colour; the planning baseline, which edits no object, redacts the stamp in its place | not in tier P's table; floor 1, against the planning baseline's redaction of the same pages; a target is the owner's (H-77) | untimed | built |
 | `write/write a page of colour glyphs` | pages · 10 | the render group's page of colour glyphs, written by `support/colour.rs`'s `colour_page`, each glyph's procedure once a document; held before it is timed to reopen to its lines' text; the planning baseline writes the same lines in the face's outlines in its place | not in tier P's table; floor 1, against the planning baseline's same lines in outlines; a target is the owner's (H-77, H-141) | untimed | built |
 | `write/rewrite 100 pages, CLI` | pages · 26 × 100 | `tpdf merge`, one input | 14.8 → 8; 1.85× | ×26 | built |
 | `write/rewrite 1000 pages, CLI` | pages · 6 × 1 000 | `tpdf merge`, one input | 668 → 60; 11.1× | ×6 | built |
@@ -1477,6 +1479,15 @@ plain glyphs, the comparison H-141 asks for; its page is stored under a name
 of its own, so no build reads another's. No run has timed either, so the
 named machine's entry names both unmeasured and their window is *untimed*:
 FT-06.17b takes their figures, in release and in debug, in the timing phase.
+
+The edited letters (ED-01.19, `docs/design/page-objects.md`) are the page
+objects' speed row. No run has timed them, so the calls an iteration makes are
+sized by instructions: as many as bring it level, in count mode, with an
+iteration of `write/rewrite 100 pages`, which sits near the window's middle. The
+planning baseline changes no object, so its arm does the nearest thing it has:
+it redacts the stamp, which walks every page and writes its content again, and
+recolours nothing. The named machine's entry names the operation unmeasured and
+its window is *untimed*: ED-01.19b takes its figure in the timing phase.
 
 **sign**
 

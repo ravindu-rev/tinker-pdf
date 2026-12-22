@@ -1,9 +1,9 @@
 # Page objects
 
-`DocumentEditor` can append operators to a page, stamp a form over it and,
-through redaction, cut its text. It cannot change what a page already draws: no
-call moves an image, recolours a path or replaces a word. This design is that
-model (ROADMAP row ED-01): a page is read into the **objects** its content
+`DocumentEditor` appends operators to a page, stamps a form over it and,
+through redaction, cuts its text. This design is the model that changes what a
+page already draws, so that a caller moves an image, recolours a path or replaces
+a word (ROADMAP row ED-01): a page is read into the **objects** its content
 draws, each with the operators that draw it and the state it is drawn with, and
 an edit to one is written back by replacing those operators and copying every
 other byte of the stream as it stands.
@@ -492,3 +492,72 @@ steps of one unit in the last place, with no transcendental among them (ruling
 | Setting a run apart divides a text object that knocks out as one (9.3.8) | Colour, blend and dash are set in place, and only a matrix, or a colour that cannot be put back in place, sets a run apart; where glyphs of its text object overlap under transparency they then composite as separate objects |
 | A page edited changes another page | Content parts, forms and resources something else draws are copied, never written; the scan of what draws what is one a reader |
 | A page edited twice from one reading undoes the first edit | `apply` compares the streams it would replace with what was read and refuses as `Stale` |
+
+## As built
+
+`crates/tinker-pdf-content/src/` holds what knows content: `emit.rs` the token
+writer, `objects.rs` the device over the reports, `splice.rs` the splice,
+`names.rs` which operand of an operation names a resource, and `whole.rs` whether
+operators a caller writes are whole objects. `crates/tinker-pdf/src/page_objects/`
+holds what knows a document:
+
+- `read.rs`, the `Reader` and the objects as the facade hands them out;
+- `plan.rs`, an edit list gathered by the stream each thing it names is written in;
+- `rewrite.rs`, one stream's replacements as they are gathered, to which
+  `remove.rs`, `state.rs`, `text.rs` and `insert.rs` add what each edit asks, with
+  `carry.rs` and `parameters.rs` making a state again where an object goes,
+  `codes.rs` spelling text in a font's codes, and `scope.rs` resolving and
+  registering names;
+- `forms.rs`, the order the streams are worked out in and the choice between a
+  form and a copy of it;
+- `write.rs`, what reaches the editor.
+
+`crates/tinker-pdf/src/drawers.rs` is the scan of what draws each form, which
+redaction asks as well. The tests are `crates/tinker-pdf/tests/page_objects.rs`,
+the unit tests beside each module, and `crates/tinker-pdf/tests/fuzz_seeds.rs`.
+
+**One view a reader, and it is counted.** A save takes views of its own, so
+`DocumentEditor::view` counts nothing, and a `Reader` takes `view_counted`: the
+tally a caller starts holds its own reading and never the save's.
+
+**One scan a reader, kept as the edits leave it.** Which streams the pages'
+`/Contents` name and what draws each form are kept for one
+`DocumentEditor::revision`. An `apply` brings them past its own edit by reading
+again only what it wrote (`Drawers::read_again`), so pages edited one after
+another from one `Reader` cost what they hold. A change made to the editor by any
+other call between two edits has both read whole again.
+
+**What draws a form is read in every scope that runs it.** A stream that brings no
+`/Resources` takes the names of whatever runs it (8.10.1), so it is another stream
+for each, and a file of a few megabytes may ask for thousands of readings of one.
+What is read again is bounded by `MAX_READ_AGAIN`. Past it a form that nothing
+read so far draws may be drawn all the same, and the two callers part: an edit
+copies it, which is right whatever else draws it, and redaction, whose copy would
+leave the text in the form, cuts every placement in the form itself and names it
+`RepeatedForm`.
+
+**A matrix is met to the bit where six numbers meet it.** The `cm` written is the
+matrix asked for times the inverse of the one in force, and for each row
+`state.rs` tries the numbers up to six units in the last place from that product,
+taking a pair the interpreter composes back to the row exactly. Some rows have no
+such pair; the nearest is written, and the matrix read back is a unit in the last
+place from the one asked for.
+
+**A character needs a code, and not only an outline.** The `/ToUnicode` the
+builder writes for a composite font maps the glyphs drawn through it, so a
+character no page draws in the font is refused as `NoCode`, whatever its program
+holds. Giving a font more codes is part of extending its subset, ED-02's.
+
+**The structure tree is neither read nor written.** An object that is moved takes
+the marked content it stands in with it or is refused. A form copied for some of
+its placements keeps the marked content of the one it was made of, and an `/MCR`
+whose `/Stm` names that form goes on naming it (14.7.4.2), so the copy's content is
+claimed by no element (`a_copy_of_a_form_is_claimed_by_no_element`). Claiming it is
+a structure edit, SD-08's.
+
+**An edit is tested against the page built so.** Each kind of edit makes a page
+that is compared, picture for picture at two resolutions, with one the builder
+drew with the edit made, and the bytes of the content no edit replaced are held to
+what they were. Every file saved goes through `written_support`'s strict
+validation, and every stream through `content_grammar_support`, which holds each
+operator to the object states of 8.2.

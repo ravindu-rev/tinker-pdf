@@ -871,6 +871,36 @@ pub fn small(pages: usize) -> Vec<u8> {
     builder.finish()
 }
 
+/// `pages` pages of a draft letter in standard-14 Helvetica: a filled band, a
+/// heading in it, eight lines of body text, a ruled line with a foot under it,
+/// and [`STAMP`] last, over nothing else the page draws.
+pub fn letters(pages: usize) -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F0", b"Helvetica");
+    for number in 1..=pages {
+        builder.add_page(595.0, 842.0, |page| {
+            page.raw(b"0.8 0.1 0.1 rg\n0 782 595 60 re f\n0 g");
+            page.text(b"F0", 16.0, 72.0, 804.0, &format!("Letter {number}"));
+            for line in 0..8 {
+                page.text(
+                    b"F0",
+                    11.0,
+                    72.0,
+                    740.0 - 14.0 * f64::from(line),
+                    "The quick brown fox jumps over the lazy dog and goes on its way.",
+                );
+            }
+            page.raw(b"0.5 w\n72 60 m 523 60 l S");
+            page.text(b"F0", 9.0, 72.0, 44.0, &format!("Page {number} of {pages}"));
+            page.text(b"F0", 48.0, 200.0, 380.0, STAMP);
+        });
+    }
+    builder.finish()
+}
+
+/// The word [`letters`] draws across each page, at (200, 380) in 48 pt.
+pub const STAMP: &str = "DRAFT";
+
 /// The 60-page linearized fixture of `crates/tinker-pdf/tests/streaming_open.rs`
 /// (`a_linearized_document`): pages of tens of kilobytes of filled paths,
 /// saved linearized with object streams off.

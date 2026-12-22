@@ -43,10 +43,11 @@ needs, for every step of SU-12 to apply.
 ## Non-goals
 
 - No new facade capability. Everything projected here exists on
-  `DocumentEditor` and `DocumentBuilder`; APIs the facade lacks
-  (e.g. content-editing beyond `append_content`) are out of scope.
-  Content editing is [ROADMAP](../ROADMAP.md) rows ED-01 and ED-02, and
-  reaches the facade first.
+  `DocumentEditor` and `DocumentBuilder`; APIs the facade lacks are out of
+  scope. Editing what a page draws is the facade's `page_objects`
+  ([page-objects](page-objects.md)), whose projection is
+  [ROADMAP](../ROADMAP.md) SU-12.54; editing its text as paragraphs is ED-02,
+  and reaches the facade first.
 - No callbacks into host code on the write surface. `FontProvider` stays the
   byte-blob `SimpleFontProvider` projection `tpdf_document_set_fonts` is; no
   host closure runs inside the engine on this surface, so no unwind crosses

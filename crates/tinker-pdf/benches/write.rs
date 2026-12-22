@@ -20,6 +20,10 @@ use criterion::{criterion_group, criterion_main, Criterion};
 use support::cli::Cli;
 use support::{colour, inputs, Group, Per};
 #[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::page_objects::{self, Edit, ObjectColor, Reader};
+#[cfg(tinker_planning_baseline)]
+use tinker_pdf::redact::{self, Redaction};
+#[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::write::AppendOptions;
 use tinker_pdf::write::{self, FontPolicy, ImagePolicy, SaveOptions};
 use tinker_pdf::{Document, WriteMode, WriteOptions};
@@ -35,6 +39,14 @@ mod embed_support;
 fn rewrite() -> WriteOptions {
     WriteOptions {
         mode: WriteMode::Rewrite,
+        ..WriteOptions::default()
+    }
+}
+
+/// An update after the original bytes, nothing of them rewritten.
+fn incremental() -> WriteOptions {
+    WriteOptions {
+        mode: WriteMode::Incremental,
         ..WriteOptions::default()
     }
 }
@@ -87,10 +99,7 @@ fn edit(doc: &Document, form: ObjRef) -> Edited {
 fn edit(doc: &Document, form: ObjRef) -> Edited {
     let mut editor = doc.editor();
     editor.put_stream(form, inputs::square_appearance(doc, 0.2));
-    let bytes = editor.save(&WriteOptions {
-        mode: WriteMode::Incremental,
-        ..WriteOptions::default()
-    });
+    let bytes = editor.save(&incremental());
     Document::open(bytes).expect("the update reopens")
 }
 
@@ -170,6 +179,81 @@ fn type1_document() -> (Vec<u8>, Document) {
     let doc = Document::open(bytes.clone()).expect("the Type 1 pages open");
     assert_eq!(doc.page_count(), 4);
     (bytes, doc)
+}
+
+/// What every letter's band is recoloured to.
+#[cfg(not(tinker_planning_baseline))]
+const BAND: ObjectColor = ObjectColor::Rgb([0.1, 0.3, 0.6]);
+
+/// `letters` with two objects of every page edited, its band given another
+/// colour and its stamp removed, and saved as an incremental update: each page
+/// read into its objects through one [`Reader`] and edited through
+/// [`page_objects::apply`] (`docs/design/page-objects.md`).
+#[cfg(not(tinker_planning_baseline))]
+fn sent(letters: &Document) -> Vec<u8> {
+    let mut editor = letters.editor();
+    let reader = Reader::new(&editor).expect("the letters read");
+    for index in 0..reader.page_count() {
+        let page = reader.page(index).expect("the page exists");
+        let stamp = page.objects().len() - 1;
+        let edits = [
+            Edit::Fill {
+                object: 0.into(),
+                color: BAND,
+            },
+            Edit::Remove {
+                object: stamp.into(),
+            },
+        ];
+        page_objects::apply(&mut editor, &page, &edits).expect("the page is edited");
+    }
+    editor.save(&incremental())
+}
+
+/// The planning baseline edits no object: its arm redacts the stamp, which
+/// reads every page and writes its content again without it, and saves the same
+/// way.
+#[cfg(tinker_planning_baseline)]
+fn sent(letters: &Document) -> Vec<u8> {
+    let stamp = Redaction {
+        area: tinker_pdf::Rect {
+            x0: 190.0,
+            y0: 370.0,
+            x1: 400.0,
+            y1: 430.0,
+        },
+        mark: false,
+    };
+    let mut editor = letters.editor();
+    for index in 0..letters.page_count() {
+        redact::apply(&mut editor, index, std::slice::from_ref(&stamp)).expect("the page exists");
+    }
+    editor.save(&incremental())
+}
+
+/// What [`sent`] saved, checked untimed: a hundred letters, none stamped, and
+/// each band in its new colour.
+fn is_sent(saved: Vec<u8>) {
+    let doc = Document::open(saved).expect("the edited letters reopen");
+    assert_eq!(doc.page_count(), 100);
+    for (at, page) in doc.pages().iter().enumerate() {
+        let text = page.text().plain_text();
+        let foot = format!("Page {} of 100", at + 1);
+        assert!(
+            text.contains(&foot) && !text.contains(inputs::STAMP),
+            "the letter is sent without its stamp: {text}"
+        );
+    }
+    #[cfg(not(tinker_planning_baseline))]
+    {
+        let editor = doc.editor();
+        let reader = Reader::new(&editor).expect("the edited letters read");
+        for index in 0..100 {
+            let page = reader.page(index).expect("the page exists");
+            let band = page.objects().first().expect("the band");
+            assert_eq!(band.fill.color, BAND, "page {index}");
+        }
+    }
 }
 
 /// `doc` saved under `options`, reopened, and its page count held to the
@@ -469,10 +553,7 @@ fn write(c: &mut Criterion) {
     group.operation("no-op incremental save of 100 pages", |op| {
         let original = small_bytes(100);
         let doc = Document::open(original.clone()).expect("the small pages open");
-        let incremental = WriteOptions {
-            mode: WriteMode::Incremental,
-            ..WriteOptions::default()
-        };
+        let incremental = incremental();
         let saved = doc.editor().save(&incremental);
         assert!(
             saved.starts_with(&original),
@@ -489,6 +570,23 @@ fn write(c: &mut Criterion) {
         op.iter(move || {
             for _ in 0..2000 {
                 black_box(doc.editor().save(&incremental));
+            }
+        });
+    });
+
+    // A hundred letters (ED-01.19), each read into its objects, its band
+    // recoloured and its stamp removed, and saved as an incremental update,
+    // five times an iteration. The planning baseline, which edits no object,
+    // redacts the stamp in its place.
+    group.operation("edit two objects on each of 100 pages and save", |op| {
+        let letters =
+            Document::open(inputs::store().bytes("letters-100.pdf", || inputs::letters(100)))
+                .expect("the letters open");
+        is_sent(sent(&letters));
+        op.per(Per::Pages(5 * 100));
+        op.iter(move || {
+            for _ in 0..5 {
+                black_box(sent(&letters));
             }
         });
     });
