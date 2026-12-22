@@ -7564,11 +7564,12 @@ impl DocumentBuilder {
             if !self.groups.contains(*form) {
                 return false;
             }
+            // The last form of the name, which is the one a page draws by it.
             let Some((_, reference)) = self
                 .resources
                 .forms
                 .iter()
-                .find(|(name, _)| name.as_slice() == *form)
+                .rfind(|(name, _)| name.as_slice() == *form)
             else {
                 return false;
             };
@@ -7769,6 +7770,8 @@ impl DocumentBuilder {
         self.resources.forms.push((resource.to_vec(), reference));
         if form.group.is_some() {
             self.groups.insert(resource.to_vec());
+        } else {
+            self.groups.remove(resource);
         }
         true
     }
@@ -13350,6 +13353,50 @@ mod graphics_tests {
             Some(1),
             "the refused state registered nothing"
         );
+    }
+
+    /// **A mask's group is the form its name stands for** as the state is
+    /// registered, which is the last one registered under it: another group
+    /// takes the name over, and under a form that is no group there is none
+    /// to mask with (11.6.5.2).
+    #[test]
+    fn a_soft_mask_is_the_last_form_of_its_name() {
+        let form = |content: &'static [u8], group| FormXObject {
+            bbox: [0.0, 0.0, 10.0, 10.0],
+            matrix: None,
+            group,
+            content,
+        };
+        let group = Some(TransparencyGroup {
+            color_space: DeviceSpace::Gray,
+            isolated: true,
+            knockout: false,
+        });
+        let masked = ExtGState {
+            soft_mask: Some(StateMask::Group {
+                kind: MaskKind::Luminosity,
+                form: b"Fm0",
+                backdrop: None,
+                transfer: None,
+            }),
+            ..ExtGState::default()
+        };
+        let mut builder = DocumentBuilder::new();
+        for (resource, content) in [(&b"GFirst"[..], b"0.25 g"), (b"GSecond", b"0.75 g")] {
+            assert!(builder.add_form(b"Fm0", &form(content, group)));
+            assert!(builder.add_ext_gstate(resource, &masked));
+        }
+        assert!(builder.add_form(b"Fm0", &form(b"0.5 g", None)));
+        assert!(!builder.add_ext_gstate(b"GThird", &masked), "no group");
+        builder.add_page(10.0, 10.0, |_| {});
+        let doc = opened(builder);
+        for (state, drawn) in [(&b"GFirst"[..], b"0.25 g"), (b"GSecond", b"0.75 g")] {
+            let mask = doc.resolve_key(&resource(&doc, b"ExtGState", state), doc.intern(b"SMask"));
+            let mask = mask.as_dict().expect("a mask dictionary");
+            let group = mask.get(doc.intern(b"G")).and_then(Object::as_objref);
+            let group = doc.stream_decoded(group.expect("the mask names its group"));
+            assert_eq!(group.expect("it decodes"), drawn);
+        }
     }
 
     /// Every way a graphics state can fail to be one, refused rather than
