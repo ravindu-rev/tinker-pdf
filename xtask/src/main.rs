@@ -1078,6 +1078,11 @@ const ALLOWED: &[(&str, &[&str])] = &[
             // UAX #14 allows and breaks an overlong word between UAX #29's
             // units. See the sixteenth amendment above.
             "tinker-pdf-unicode",
+            // The builder's arcs and sectors: an angle's sine and cosine by
+            // the pinned functions, so that a path is the same operators on
+            // every target (ruling 4). An edge into the bottom of the graph
+            // needs no argument.
+            "tinker-pdf-math",
         ],
     ),
     // Content interpretation emits to a `Device`; it never rasterizes. The

@@ -45,6 +45,9 @@ tinker-pdf-pool = { workspace = true }
 # nothing under it. The edge goes down into that leaf, which ruling 8 allows
 # without argument, and the leaf learns no PDF vocabulary from it.
 tinker-pdf-unicode = { workspace = true }
+# `src/build/draw.rs` turns an angle into the points of an arc, and the bytes
+# it writes are the same on every target only where the sines are (ruling 4).
+tinker-pdf-math = { workspace = true }
 
 [dev-dependencies]
 # Its default `fork` and `timeout` features, which no test uses, pull in

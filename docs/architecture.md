@@ -67,7 +67,7 @@ tinker-pdf-shape    → font
 tinker-pdf-layout   → css, unicode
 tinker-pdf-svg      → xml, css, math
 
-tinker-pdf-cos      → filters, crypto, font, pki, shape, pool, unicode
+tinker-pdf-cos      → filters, crypto, font, pki, shape, pool, unicode, math
 tinker-pdf-content  → cos, font, color, math
 tinker-pdf-render   → content, raster, font, color
 tinker-pdf          → every crate above but unicode and the face crates
@@ -145,16 +145,16 @@ colour crate's matrices rather than a copy of them).
 
 **An edge into `math` is not counted as leaf-to-leaf**: `color → math`,
 `raster → math` and `svg → math` exist, as do `3d → math` for a mesh's normals,
-`content → math` for hOCR's `textangle` and the facade's for metric matching's
-shear, and
-`tinker-pdf-math` is the bottom of the graph rather than a
+`content → math` for hOCR's `textangle`, `cos → math` for the builder's arcs and the facade's for metric
+matching's
+shear, and `tinker-pdf-math` is the bottom of the graph rather than a
 peer — `xtask`'s `ALLOWED` table calls the row above it *“nothing internal
 beyond the maths”* — so depending on it is the baseline every leaf starts
 from and not a coupling anyone has to argue for.
 
 **Three** of `cos`'s edges into a leaf need an argument — its full set is
-`filters`, `crypto`, `font`, `shape`, `pki`, `pool`, `unicode` — and the first
-two make the same argument:
+`filters`, `crypto`, `font`, `shape`, `pki`, `pool`, `unicode`, `math` — and
+the first two make the same argument:
 
 - `cos → font` — reading a font *dictionary* (`/Encoding`, `/ToUnicode`,
   standard-14 metrics) is object-model work that needs the leaf's CMap parser

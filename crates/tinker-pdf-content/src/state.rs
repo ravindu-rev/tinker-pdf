@@ -449,64 +449,16 @@ pub struct ColorantTint {
     pub zero: bool,
 }
 
-/// How a stroke's ends are finished (8.4.3.3, Table 54).
-///
-/// Restated here rather than imported: the rasterizer has the same three
-/// cases, but ruling 8 keeps this crate free of it, and a leaf crate must not
-/// learn PDF operator numbers to be usable.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LineCap {
-    /// 0: cut off square at the endpoint.
-    #[default]
-    Butt,
-    /// 1: a semicircle beyond the endpoint.
-    Round,
-    /// 2: a square extending half the width beyond.
-    Square,
-}
-
-impl LineCap {
-    /// Reads the operand of `J`. Anything else is the default (8.4.3.3).
-    #[must_use]
-    pub fn from_operand(value: f64) -> LineCap {
-        match value as i64 {
-            1 => LineCap::Round,
-            2 => LineCap::Square,
-            _ => LineCap::Butt,
-        }
-    }
-}
-
-/// How a stroke's corners are finished (8.4.3.4, Table 55).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum LineJoin {
-    /// 0: extended to a point, unless the miter limit is exceeded.
-    #[default]
-    Miter,
-    /// 1: rounded.
-    Round,
-    /// 2: cut off square.
-    Bevel,
-}
-
-impl LineJoin {
-    /// Reads the operand of `j`. Anything else is the default (8.4.3.4).
-    #[must_use]
-    pub fn from_operand(value: f64) -> LineJoin {
-        match value as i64 {
-            1 => LineJoin::Round,
-            2 => LineJoin::Bevel,
-            _ => LineJoin::Miter,
-        }
-    }
-}
+/// How a stroke's ends and its corners are finished, as the builder writes
+/// them (8.4.3.3, 8.4.3.4).
+pub use tinker_pdf_cos::{LineCap, LineJoin};
 
 /// How a source colour combines with what is already there (11.3.5).
 ///
 /// Restated here rather than imported from the rasteriser: ruling 8 keeps
-/// this crate free of any dependency on how pixels are made, exactly as
-/// `LineCap` and `LineJoin` are. The rendering device maps one onto the
-/// other, which is also where the two would be caught disagreeing.
+/// this crate free of any dependency on how pixels are made. The rendering
+/// device maps one onto the other, which is also where the two would be caught
+/// disagreeing.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BlendMode {
     /// The source replaces the backdrop, and the default.

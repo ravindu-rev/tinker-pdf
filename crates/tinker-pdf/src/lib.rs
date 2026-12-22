@@ -740,6 +740,11 @@ pub use tinker_pdf_cos::{
 pub use tinker_pdf_cos::{EntropySource, PubSecError, PublicKeyEncryption, Recipient, SealError};
 /// What [`DocumentEditor::add_to_unicode`] did, and why it did nothing.
 pub use tinker_pdf_cos::{ToUnicodeAdded, ToUnicodeError};
+
+/// Lines, shapes and curves for [`PageBuilder::draw`]: a [`Path`] and the
+/// [`Stroke`] and [`Fill`] of its [`PathStyle`]. A stroke's ends and corners
+/// are the [`LineCap`] and [`LineJoin`] a page's drawings are read back with.
+pub use tinker_pdf_cos::{Fill, Path, PathStyle, Stroke, QUARTER_ARC};
 pub use tinker_pdf_crypto::Permissions;
 /// 7.4.6 Table 11's `/CCITTFaxDecode` parameters, which
 /// [`ImageFilter::CcittFax`] carries and this facade would otherwise leave

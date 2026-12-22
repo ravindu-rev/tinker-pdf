@@ -20,10 +20,12 @@ use crate::text_string::encode_text_string;
 use crate::write::{rewrite, ObjectSet, StreamData, WriteOptions};
 
 mod cjk;
+mod draw;
 mod shown;
 mod text;
 
 pub use cjk::{CjkFont, CjkFontError};
+pub use draw::{Fill, LineCap, LineJoin, Path, PathStyle, Stroke, QUARTER_ARC};
 use text::{text_width, Code, SimpleFont, TextRun};
 
 /// Image data to embed.

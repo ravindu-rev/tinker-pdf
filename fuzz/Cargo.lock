@@ -149,6 +149,7 @@ dependencies = [
  "tinker-pdf-crypto",
  "tinker-pdf-filters",
  "tinker-pdf-font",
+ "tinker-pdf-math",
  "tinker-pdf-pki",
  "tinker-pdf-pool",
  "tinker-pdf-shape",

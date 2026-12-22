@@ -370,6 +370,35 @@ the page side applies them with `set_ext_gstate`, `form`,
 anything else. Each page-side call returns `false` when the named resource
 was never added — a typo is a `false`, never a dangling `/Resources` entry.
 
+**Drawing.** `PageBuilder::draw(&Path, &PathStyle)` paints lines and shapes in
+a `q … Q` of their own. A `Path` (8.5.2) is made by calls that each add to it
+and hand it back, so one path is as many shapes as are drawn alike; a point is
+its x and its y in the space the page's content is in.
+
+- **Lines.** `move_to`, `line_to`, `curve_to` and `close` are the operators
+  `m`, `l`, `c` and `h`; `line`, `polyline`, `polygon` and `rectangle` (`re`)
+  are whole subpaths, and `curve` and `quadratic` a Bézier curve, the second
+  as the cubic that is the same curve.
+- **Round shapes.** `circle` and `ellipse` are four curves from the right,
+  anticlockwise, whose control points stand `QUARTER_ARC`, 4/3 × (√2 − 1), of
+  the radius along the tangents at their ends. `arc` goes from one angle round
+  by another, in degrees, clockwise where that is negative, and `sector` joins
+  its two ends to the centre: equal pieces of a quarter turn at the most, each
+  piece of angle θ with its control points 4/3 × tan(θ/4) along. On an ellipse
+  that is no circle the angles are those of the circle it is stretched from.
+- **Zigzags.** `zigzag(from, to, height)` is a whole number of waves, each as
+  near four heights long as makes one, `height` to either side of its line.
+
+A `PathStyle` is a `Stroke`, a `Fill` or both, painted by the one operator
+that is both. A stroke states its width, cap, join, miter limit and dashes
+each time, so a line is what it says whatever the content before it set. A
+colour is red, green and blue, or `None` for the one in force, which is how a
+path is painted in an ICC, tint or pattern colour; and a `Fill::even_odd`
+leaves a shape inside another a hole. An opacity is `set_ext_gstate`'s. A path
+with nothing in it, a style with no paint, a number that is not finite, a line
+there is none of (8.4.3) and a colour an `ArchivalProfile` refuses draw
+nothing and return `false`.
+
 **A resource name may be any bytes.** Every operator that names one — `Tf`,
 `Do`, `gs`, `sh`, `cs`/`CS` and the pattern `scn`/`SCN` — writes it through
 the same 7.3.5 escaper the dictionary keys go through, so a delimiter, white
@@ -449,7 +478,7 @@ gets object streams, compression and every other writer property for free.
 ## API
 
 ```rust
-use tinker_pdf::{DocumentBuilder, ImageData};
+use tinker_pdf::{DocumentBuilder, Fill, ImageData, Path, PathStyle, Stroke};
 
 let mut b = DocumentBuilder::new();
 b.add_base_font(b"F1", b"Helvetica");
@@ -461,6 +490,9 @@ b.add_page(612.0, 792.0, |page| {
     page.text(b"F1", 12.0, 72.0, 720.0, "Hello");
     page.image(b"Im0", 72.0, 400.0, 200.0, 150.0);
     page.fill_rect(72.0, 72.0, 100.0, 20.0, 0.5);
+    let share = Path::new().sector([500.0, 700.0], [40.0, 40.0], 90.0, -120.0);
+    let red = Fill::of_color([0.8, 0.1, 0.1]);
+    page.draw(&share, &PathStyle { fill: Some(red), stroke: Some(Stroke::of_width(0.5)) });
 });
 
 b.set_info(b"Title", "Built");
@@ -471,7 +503,7 @@ let pdf: Vec<u8> = b.finish();
 `TransparencyGroup`, `FormXObject`, `Function`, `CalculatorOp`,
 `DeviceNAttributes`, `LayerId`, `Shading`, `ShadingPattern`,
 `TilingPattern`, `TilingType`, `Glyph`, `PlacedGlyph`, `ColourGlyph`, `BlendMode`, `MaskKind`,
-`StateMask`,
+`StateMask`, `Path`, `PathStyle`, `Stroke`, `Fill`, `LineCap`, `LineJoin`,
 `Target`, `OutlineEntry` and `WriteOptions` are re-exported from the facade,
 and so are `FontInstance` and `FontCoordinate`, the font crate's `Instance`
 and `UserCoordinate` under the names a document's caller reads them by.
@@ -665,6 +697,12 @@ outside any `/AF` sequence, and the call answers `false`
   hold the named font to its collection: the supplements it can have, which
   characters each holds, the widths its glyphs are drawn in, and when it says
   what its codes read as.
+- `crates/tinker-pdf-cos/tests/drawing_helpers.rs` reads the operators of the
+  page each helper is drawn on and holds them to the shape's points worked out
+  in closed form (`each_helper_draws_its_geometry`), holds every arc's curves
+  to the circle point by point and to the way round it was asked for, and
+  holds the paint and the line's operators to the style, and what cannot be
+  drawn to nothing at all.
 - `crates/tinker-pdf/tests/writer_layers.rs` reads every written layer back
   through `Document::layers()` with its name and default, renders a hidden
   layer unpainted until the editor shows it, renders an element in a hidden

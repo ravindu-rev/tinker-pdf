@@ -348,6 +348,12 @@ pub(crate) fn written_real(value: f64) -> f64 {
     format!("{value:.*}", OWN_DECIMALS).parse().unwrap_or(0.0)
 }
 
+/// Writes a `value` of this engine's own working out, to the six decimals it
+/// gives such a one ([`written_real`]).
+pub(crate) fn write_own_real(out: &mut Vec<u8>, value: f64) {
+    write_real(out, written_real(value));
+}
+
 /// Whether six decimals state `value`, so that rounding it changes nothing.
 ///
 /// A whole number of millionths below 2^53 divides by a million to the double
