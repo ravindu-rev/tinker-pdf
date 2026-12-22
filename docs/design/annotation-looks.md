@@ -73,18 +73,20 @@ can be selected and searched ([Text](#text)).
 
 ## Lettering
 
-Capitals, figures and a few marks, each a set of strokes on a grid six units
-from baseline to cap line, drawn 0.9 of a unit thick with round caps and
-joins. Curves are quarter ellipses between the points of the grid. Two letters
-stand 1.9 units apart, from the last stroke's middle to the first's, and two
-words 4.6. The widths run from nothing, an `I`, to six units, a `W`.
+Capitals, figures and ASCII's other printable characters, each a set of strokes
+on a grid six units from baseline to cap line, drawn 0.9 of a unit thick with
+round caps and joins, and none reaching below the one or above the other. Curves
+are quarter ellipses between the points of the grid, and a few cubics. Two
+letters stand 1.9 units apart, from the last stroke's middle to the first's, two
+words 4.6, and two baselines nine. The widths run from nothing, an `I`, to six
+units, a `W`. `appearance/lettering.rs` lists every stroke.
 
 What is lettered is a *name* (7.3.5), so the words are found in it: a name is
 cut where a small letter or a figure is followed by a capital, where a run of
 capitals is followed by a word (`SBApproved` is `SB` and `Approved`), and at an
 underscore, a hyphen or a space, and is written in capitals. A name that holds
-a character with no letterform — anything but the letters, the figures and
-`. , : / + ( ) '` — has no lettering, and what would show it is not drawn.
+any other character than those — one past ASCII, or a control — or that is longer
+than Annex C's 127 bytes has no lettering, and what would show it is not drawn.
 
 ## Text
 
@@ -113,7 +115,8 @@ With `s` the shorter side of `/Rect` and `t` a twentieth of `s`, no less than
   corners' radius less by one and a half `t`;
 - the words are lettered in the box three and a half `t` inside `/Rect`, on the
   one, two or three lines that make the letters largest — the fewest where two
-  are as large — each line centred, nine units from one baseline to the next.
+  ways are as large, and then those whose longest is shortest — each line
+  centred.
 
 The words are `/Name`'s: the standard's fourteen names give `APPROVED`, `AS IS`,
 `CONFIDENTIAL`, `DEPARTMENTAL`, `DRAFT`, `EXPERIMENTAL`, `EXPIRED`, `FINAL`,
@@ -124,7 +127,7 @@ own gives its own words. No `/Name` is `Draft` (Table 181).
 **An image stamp** — ISO 32000-2's `/IT /StampImage` — is its image: as large
 as fits `/Rect` in the image's own proportions, centred, with `/C`, where there
 is one, filling `/Rect` behind it. The dictionary has no entry for the image, so
-whoever adds the stamp hands it over. An `/IT` of `StampImage` or
+whoever adds the stamp hands it over (`add_image_stamp`). An `/IT` of `StampImage` or
 `StampSnapshot` with neither an image nor an appearance says the look was
 somewhere this file does not have, and none is drawn.
 

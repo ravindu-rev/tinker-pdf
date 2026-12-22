@@ -23,6 +23,7 @@ use crate::write::{rewrite, ObjectSet, StreamData, WriteOptions};
 mod cjk;
 mod content_text;
 mod draw;
+pub(crate) mod image;
 mod placed;
 mod shown;
 mod text;
@@ -501,123 +502,6 @@ pub struct CompressedImage<'a> {
     pub color_key_mask: Option<&'a [(u32, u32)]>,
     /// 11.6.5.3 `/SMask`, written as its own image XObject.
     pub soft_mask: Option<SoftMask<'a>>,
-}
-
-impl CompressedImage<'_> {
-    /// Whether all it says is of one image, which is all a document asks of it
-    /// but that a colour space it names is registered there.
-    pub(crate) fn holds_together(&self) -> bool {
-        if self.width == 0 || self.height == 0 || self.data.is_empty() {
-            return false;
-        }
-        if !is_legal_depth(self.bits_per_component) {
-            return false;
-        }
-        let components = self.color_space.components();
-        if !filter_describes(self.filter, components, self.bits_per_component, self.width) {
-            return false;
-        }
-
-        // 8.6.6.3: `/hival` is at most 255, and every index the samples can
-        // name has to be one the table holds — so a 4-bit indexed image may
-        // carry sixteen entries and a 1-bit one may carry two.
-        if let ImageColorSpace::Indexed { base, lookup } = self.color_space {
-            let per = base.components() as usize;
-            if lookup.is_empty() || lookup.len() % per != 0 {
-                return false;
-            }
-            let entries = lookup.len() / per;
-            if self.bits_per_component > 8 || entries > 1usize << self.bits_per_component {
-                return false;
-            }
-        }
-
-        // Table 89: a `/JPXDecode` image states neither its depth nor its
-        // space, so a colour-key mask would be ranges over samples of a width
-        // the dictionary does not say. Refused rather than written.
-        let jpx = self.filter == Some(ImageFilter::Jpx);
-        if jpx && self.color_key_mask.is_some() {
-            return false;
-        }
-
-        if let Some(ranges) = self.color_key_mask {
-            // 8.9.6.4: 2 x n integers, "each in the range 0 to
-            // 2^BitsPerComponent - 1", and a min above its max names an empty
-            // range that would mask nothing while looking as though it did.
-            if ranges.len() != components as usize {
-                return false;
-            }
-            let ceiling = max_sample(self.bits_per_component);
-            if ranges.iter().any(|&(lo, hi)| lo > hi || hi > ceiling) {
-                return false;
-            }
-        }
-
-        if let Some(mask) = &self.soft_mask {
-            if mask.width == 0 || mask.height == 0 || mask.data.is_empty() {
-                return false;
-            }
-            if !is_legal_depth(mask.bits_per_component) {
-                return false;
-            }
-            // A soft mask is one-component `/DeviceGray`, so its own predictor
-            // parameters are checked against that rather than against the
-            // image's.
-            if !filter_describes(mask.filter, 1, mask.bits_per_component, mask.width) {
-                return false;
-            }
-        }
-        true
-    }
-}
-
-/// Table 89: the five depths an image sample may have.
-const fn is_legal_depth(bits: u8) -> bool {
-    matches!(bits, 1 | 2 | 4 | 8 | 16)
-}
-
-/// The largest raw value a sample of this depth can hold.
-const fn max_sample(bits: u8) -> u32 {
-    // `bits` is one of Table 89's five, so the shift is at most 16.
-    (1u32 << bits) - 1
-}
-
-/// Whether a filter's declared `/DecodeParms` describe the image carrying it.
-///
-/// A `/Columns` that is not the width unfilters every row at the wrong stride
-/// and produces a picture that is scrambled rather than absent — the shape of
-/// failure that reads as a decoder bug and gets found late. There is no
-/// document in which these three legitimately differ from the image's own
-/// geometry, so a disagreement is refused rather than written out.
-fn filter_describes(filter: Option<ImageFilter>, components: u32, bits: u8, width: u32) -> bool {
-    match filter {
-        Some(
-            ImageFilter::FlatePngPredictor {
-                colors,
-                bits_per_component,
-                columns,
-            }
-            | ImageFilter::FlateTiffPredictor {
-                colors,
-                bits_per_component,
-                columns,
-            }
-            | ImageFilter::LzwTiffPredictor {
-                colors,
-                bits_per_component,
-                columns,
-            },
-        ) => colors == components && bits_per_component == u32::from(bits) && columns == width,
-        // 7.4.6: a fax is one bit per pixel and `/Columns` is the row length,
-        // so a `/CCITTFaxDecode` whose parameters disagree with the image
-        // dictionary describes a different raster from the one declared -
-        // which is the same failure `/Predictor`'s columns produce, one filter
-        // over.
-        Some(ImageFilter::CcittFax(p)) => {
-            components == 1 && bits == 1 && p.columns == width && p.rows > 0
-        }
-        _ => true,
-    }
 }
 
 // ---- the graphics state, groups, gradients and patterns -----------------
@@ -9407,75 +9291,46 @@ impl DocumentBuilder {
             return None;
         }
         let r = self.allocate();
-        let mut dict = Dict::new();
-        dict.insert(Name::TYPE, Object::Name(self.names.intern(b"XObject")));
-        dict.insert(
-            self.names.intern(b"Subtype"),
-            Object::Name(self.names.intern(b"Image")),
-        );
-
-        let data = match image {
-            ImageData::Jpeg(bytes) => {
-                // The dimensions live in the JPEG's own SOF marker and must
-                // agree with /Width and /Height, so they are read out of it
-                // rather than taken on trust.
-                let (width, height, components) = jpeg_shape(bytes)?;
-                dict.insert(self.names.intern(b"Width"), Object::Int(i64::from(width)));
-                dict.insert(self.names.intern(b"Height"), Object::Int(i64::from(height)));
-                dict.insert(self.names.intern(b"BitsPerComponent"), Object::Int(8));
-                dict.insert(
-                    self.names.intern(b"ColorSpace"),
-                    Object::Name(self.names.intern(match components {
-                        1 => b"DeviceGray".as_slice(),
-                        4 => b"DeviceCMYK",
-                        _ => b"DeviceRGB",
-                    })),
-                );
-                dict.insert(Name::FILTER, Object::Name(self.names.intern(b"DCTDecode")));
-                if jpeg_complemented(bytes) {
-                    dict.insert(self.names.intern(b"Decode"), complemented_decode());
-                }
-                bytes.to_vec()
-            }
-            ImageData::Rgb8 {
-                width,
-                height,
-                data,
-            }
-            | ImageData::Gray8 {
-                width,
-                height,
-                data,
-            } => {
-                let gray = matches!(image, ImageData::Gray8 { .. });
-                let n = if gray { 1 } else { 3 };
-                let expected = (*width as usize)
-                    .saturating_mul(*height as usize)
-                    .saturating_mul(n);
-                if *width == 0 || *height == 0 || data.len() < expected {
-                    return None;
-                }
-                dict.insert(self.names.intern(b"Width"), Object::Int(i64::from(*width)));
-                dict.insert(
-                    self.names.intern(b"Height"),
-                    Object::Int(i64::from(*height)),
-                );
-                dict.insert(self.names.intern(b"BitsPerComponent"), Object::Int(8));
-                dict.insert(
-                    self.names.intern(b"ColorSpace"),
-                    Object::Name(self.names.intern(if gray {
-                        b"DeviceGray".as_slice()
-                    } else {
-                        b"DeviceRGB"
-                    })),
-                );
-                data.get(..expected).unwrap_or(data).to_vec()
-            }
-            ImageData::Compressed(image) => self.compressed_image(&mut dict, image)?,
-        };
-
+        let registered = |space: ImageColorSpace<'_>| self.registered_space(space);
+        let written = image::image_xobject(&self.names, image, &registered)?;
+        let StreamData { mut dict, data } = written.image;
+        if let Some(mask) = written.mask {
+            let reference = self.allocate();
+            self.objects.insert_stream(reference.num, mask);
+            dict.insert(self.names.intern(b"SMask"), Object::Ref(reference));
+        }
         self.objects.insert_stream(r.num, StreamData { dict, data });
         Some(r)
+    }
+
+    /// The object of the colour space an image names by its resource name, when
+    /// one with that many components was registered under it.
+    fn registered_space(&self, space: ImageColorSpace<'_>) -> Option<ObjRef> {
+        let (resource, components, held) = match space {
+            ImageColorSpace::Icc {
+                resource,
+                components,
+            } => {
+                let held = usize::from(*self.resources.icc_channels.get(resource)?);
+                (resource, components, held)
+            }
+            ImageColorSpace::Tint {
+                resource,
+                components,
+            } => (resource, components, *self.resources.tints.get(resource)?),
+            ImageColorSpace::Cie {
+                resource,
+                components,
+            } => {
+                let held = self.resources.cie.get(resource)?.components();
+                (resource, components, held)
+            }
+            _ => return None,
+        };
+        if held != usize::from(components) {
+            return None;
+        }
+        self.color_space_ref(resource)
     }
 
     /// Stops later pages from inheriting the images registered so far.
@@ -9496,264 +9351,6 @@ impl DocumentBuilder {
     /// mistake to avoid rather than this method's to prevent.
     pub fn clear_image_resources(&mut self) {
         self.resources.images.clear();
-    }
-
-    /// Fills an image dictionary for bytes that are already encoded.
-    ///
-    /// Everything is checked **before** anything is written: a refused image
-    /// that had already inserted its `/SMask` would leave an unreferenced
-    /// stream in the file, and `add_image` returning false would stop being the
-    /// whole story.
-    fn compressed_image(
-        &mut self,
-        dict: &mut Dict,
-        image: &CompressedImage<'_>,
-    ) -> Option<Vec<u8>> {
-        if !image.holds_together() {
-            return None;
-        }
-        let jpx = image.filter == Some(ImageFilter::Jpx);
-
-        dict.insert(
-            self.names.intern(b"Width"),
-            Object::Int(i64::from(image.width)),
-        );
-        dict.insert(
-            self.names.intern(b"Height"),
-            Object::Int(i64::from(image.height)),
-        );
-        // `ImageFilter::Jpx` says why these two are not written for it: the
-        // codestream states both, and a `/ColorSpace` here would override it.
-        if jpx {
-            self.insert_filter(dict, ImageFilter::Jpx);
-            return self.soft_mask_then_data(dict, image);
-        }
-        dict.insert(
-            self.names.intern(b"BitsPerComponent"),
-            Object::Int(i64::from(image.bits_per_component)),
-        );
-        // A registered space is written as a **reference to its own array**,
-        // so one profile or one tint transform serves every image and page
-        // that names it. Not as the resource name: Table 89's `/ColorSpace`
-        // is a colour space, and only a content stream's `cs` looks a name up
-        // in `/Resources` (8.6.3) — an image XObject naming `/CS0` names a
-        // space no reader is obliged to find, and until September 2026 this
-        // repository's own reader did not find it and drew the samples as
-        // grey. Checked here, before the soft mask below writes anything.
-        let registered = match image.color_space {
-            ImageColorSpace::Icc {
-                resource,
-                components,
-            } => {
-                if self.resources.icc_channels.get(resource) != Some(&components) {
-                    return None;
-                }
-                Some(self.color_space_ref(resource)?)
-            }
-            ImageColorSpace::Tint {
-                resource,
-                components,
-            } => {
-                if self.resources.tints.get(resource) != Some(&usize::from(components)) {
-                    return None;
-                }
-                Some(self.color_space_ref(resource)?)
-            }
-            ImageColorSpace::Cie {
-                resource,
-                components,
-            } => {
-                let space = self.resources.cie.get(resource)?;
-                if space.components() != usize::from(components) {
-                    return None;
-                }
-                Some(self.color_space_ref(resource)?)
-            }
-            _ => None,
-        };
-        let space = match image.color_space {
-            ImageColorSpace::DeviceGray => Object::Name(self.names.intern(b"DeviceGray")),
-            ImageColorSpace::DeviceRgb => Object::Name(self.names.intern(b"DeviceRGB")),
-            ImageColorSpace::DeviceCmyk => Object::Name(self.names.intern(b"DeviceCMYK")),
-            // `registered` is never `None` here: both arms above returned
-            // `None` or set it.
-            ImageColorSpace::Icc { .. }
-            | ImageColorSpace::Tint { .. }
-            | ImageColorSpace::Cie { .. } => Object::Ref(registered?),
-            ImageColorSpace::Lab => {
-                let step = 256.0 / f64::from(1u32 << image.bits_per_component.clamp(1, 16));
-                let numbers = |values: &[f64]| {
-                    Object::Array(values.iter().map(|v| Object::Real(*v)).collect())
-                };
-                let mut dict = Dict::new();
-                dict.insert(
-                    self.names.intern(b"WhitePoint"),
-                    numbers(&[0.9642, 1.0, 0.8249]),
-                );
-                dict.insert(
-                    self.names.intern(b"Range"),
-                    numbers(&[-128.0, 128.0 - step, -128.0, 128.0 - step]),
-                );
-                Object::Array(vec![
-                    Object::Name(self.names.intern(b"Lab")),
-                    Object::Dict(dict),
-                ])
-            }
-            ImageColorSpace::Indexed { base, lookup } => Object::Array(vec![
-                Object::Name(self.names.intern(b"Indexed")),
-                Object::Name(self.names.intern(base.pdf_name())),
-                // Checked above to be at least one, so this cannot wrap.
-                Object::Int((lookup.len() / base.components() as usize) as i64 - 1),
-                // A hex string rather than a literal: a palette is arbitrary
-                // bytes, and hex needs no escaping decisions at all.
-                Object::String(PdfString::hex(lookup.to_vec())),
-            ]),
-        };
-        dict.insert(self.names.intern(b"ColorSpace"), space);
-        if let Some(filter) = image.filter {
-            self.insert_filter(dict, filter);
-        }
-        if image.filter == Some(ImageFilter::Dct) && jpeg_complemented(image.data) {
-            dict.insert(self.names.intern(b"Decode"), complemented_decode());
-        }
-        if let Some(ranges) = image.color_key_mask {
-            dict.insert(
-                self.names.intern(b"Mask"),
-                Object::Array(
-                    ranges
-                        .iter()
-                        .flat_map(|&(lo, hi)| {
-                            [Object::Int(i64::from(lo)), Object::Int(i64::from(hi))]
-                        })
-                        .collect(),
-                ),
-            );
-        }
-        self.soft_mask_then_data(dict, image)
-    }
-
-    /// The `/SMask`, if any, then the image's own bytes — the tail every
-    /// compressed image shares, `/JPXDecode` included.
-    fn soft_mask_then_data(
-        &mut self,
-        dict: &mut Dict,
-        image: &CompressedImage<'_>,
-    ) -> Option<Vec<u8>> {
-        if let Some(mask) = &image.soft_mask {
-            let reference = self.allocate();
-            let mut md = Dict::new();
-            md.insert(Name::TYPE, Object::Name(self.names.intern(b"XObject")));
-            md.insert(
-                self.names.intern(b"Subtype"),
-                Object::Name(self.names.intern(b"Image")),
-            );
-            md.insert(
-                self.names.intern(b"Width"),
-                Object::Int(i64::from(mask.width)),
-            );
-            md.insert(
-                self.names.intern(b"Height"),
-                Object::Int(i64::from(mask.height)),
-            );
-            md.insert(
-                self.names.intern(b"BitsPerComponent"),
-                Object::Int(i64::from(mask.bits_per_component)),
-            );
-            md.insert(
-                self.names.intern(b"ColorSpace"),
-                Object::Name(self.names.intern(b"DeviceGray")),
-            );
-            if let Some(filter) = mask.filter {
-                self.insert_filter(&mut md, filter);
-            }
-            self.objects.insert_stream(
-                reference.num,
-                StreamData {
-                    dict: md,
-                    data: mask.data.to_vec(),
-                },
-            );
-            dict.insert(self.names.intern(b"SMask"), Object::Ref(reference));
-        }
-
-        Some(image.data.to_vec())
-    }
-
-    /// Writes `/Filter` and, where the filter has any, `/DecodeParms`.
-    fn insert_filter(&mut self, dict: &mut Dict, filter: ImageFilter) {
-        // Written as a match with no wildcard on purpose: a `_ =>` arm here
-        // would silently name the wrong filter for every variant added after
-        // it, and "the bytes are right and the `/Filter` is wrong" is a page
-        // that renders as noise rather than as an error.
-        let name = match filter {
-            ImageFilter::Dct => b"DCTDecode".as_slice(),
-            ImageFilter::Flate
-            | ImageFilter::FlatePngPredictor { .. }
-            | ImageFilter::FlateTiffPredictor { .. } => b"FlateDecode",
-            ImageFilter::Lzw | ImageFilter::LzwTiffPredictor { .. } => b"LZWDecode",
-            ImageFilter::CcittFax(_) => b"CCITTFaxDecode",
-            ImageFilter::Jpx => b"JPXDecode",
-        };
-        dict.insert(Name::FILTER, Object::Name(self.names.intern(name)));
-
-        let predictor = match filter {
-            ImageFilter::FlatePngPredictor {
-                colors,
-                bits_per_component,
-                columns,
-            } => Some((15i64, colors, bits_per_component, columns)),
-            ImageFilter::FlateTiffPredictor {
-                colors,
-                bits_per_component,
-                columns,
-            }
-            | ImageFilter::LzwTiffPredictor {
-                colors,
-                bits_per_component,
-                columns,
-            } => Some((2, colors, bits_per_component, columns)),
-            _ => None,
-        };
-        if let Some((which, colors, bits_per_component, columns)) = predictor {
-            let mut parms = Dict::new();
-            // 7.4.4.4 Table 10, in the table's own order.
-            parms.insert(self.names.intern(b"Predictor"), Object::Int(which));
-            parms.insert(self.names.intern(b"Colors"), Object::Int(i64::from(colors)));
-            parms.insert(
-                self.names.intern(b"BitsPerComponent"),
-                Object::Int(i64::from(bits_per_component)),
-            );
-            parms.insert(
-                self.names.intern(b"Columns"),
-                Object::Int(i64::from(columns)),
-            );
-            dict.insert(Name::DECODE_PARMS, Object::Dict(parms));
-        }
-
-        if let ImageFilter::CcittFax(p) = filter {
-            // 7.4.6 Table 11, in the table's own order. Every entry is written
-            // rather than left to its default, because three of the defaults
-            // are wrong for a TIFF strip: `/Columns` is 1728, `/Rows` is 0 and
-            // `/EndOfBlock` is true where a strip carries no EOFB at all.
-            let mut parms = Dict::new();
-            parms.insert(self.names.intern(b"K"), Object::Int(i64::from(p.k)));
-            parms.insert(self.names.intern(b"EndOfLine"), Object::Bool(p.end_of_line));
-            parms.insert(
-                self.names.intern(b"EncodedByteAlign"),
-                Object::Bool(p.byte_align),
-            );
-            parms.insert(
-                self.names.intern(b"Columns"),
-                Object::Int(i64::from(p.columns)),
-            );
-            parms.insert(self.names.intern(b"Rows"), Object::Int(i64::from(p.rows)));
-            parms.insert(
-                self.names.intern(b"EndOfBlock"),
-                Object::Bool(p.end_of_block),
-            );
-            parms.insert(self.names.intern(b"BlackIs1"), Object::Bool(p.black_is_1));
-            dict.insert(Name::DECODE_PARMS, Object::Dict(parms));
-        }
     }
 
     /// Adds a page, drawing it with the given closure.

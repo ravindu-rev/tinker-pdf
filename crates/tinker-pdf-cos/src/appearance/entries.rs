@@ -129,8 +129,14 @@ pub(super) fn color_of(doc: &dyn Resolve, dict: &Dict, key: &[u8]) -> Entry<[f64
 /// entry is absent — the convention `Underline` and `StrikeOut` already
 /// follow here. An empty `/C` is 12.5.2's "transparent", and strokes nothing.
 pub(super) fn stroke_color_of(doc: &dyn Resolve, dict: &Dict) -> Entry<[f64; 3]> {
+    color_or(doc, dict, [0.0, 0.0, 0.0])
+}
+
+/// `/C` as a look's one colour: `default` when the entry is absent, and `None`
+/// when it is empty, 12.5.2's "transparent".
+pub(super) fn color_or(doc: &dyn Resolve, dict: &Dict, default: [f64; 3]) -> Entry<[f64; 3]> {
     match *doc.resolve_key(dict, doc.intern(b"C")) {
-        Object::Null => Ok(Some([0.0, 0.0, 0.0])),
+        Object::Null => Ok(Some(default)),
         _ => color_of(doc, dict, b"C"),
     }
 }

@@ -19,17 +19,17 @@
 mod written_support;
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use tinker_pdf::ocr::{add_text_layer, import};
 use tinker_pdf::{
     Bitmap, Document, DocumentBuilder, ImageData, RenderOptions, RenderWarning, SvgOptions,
     SvgWarning, WordBoxOptions, WriteMode, WriteOptions,
 };
-use tinker_pdf_cos::{CosDocument, Dict, DocumentEditor, FormXObject, ObjRef, StampPlacement};
+use tinker_pdf_cos::{Dict, FormXObject, ObjRef, StampPlacement};
 
 mod cbz_support;
 mod golden_support;
+mod look_support;
 mod render_support;
 mod surface_support;
 use cbz_support::{rgb_png, zip, Damage, ZipFile};
@@ -37,6 +37,9 @@ use golden_support::{
     assert_small_enough, disagreement, goldens_in, ppm_mismatch, ppm_samples, read_header,
     read_svg_header, reviewer_and_date, svg_body, svg_mismatch, to_ppm, to_svg_golden, Golden,
     Header, HeaderError, UNREVIEWED_MARK,
+};
+use look_support::{
+    annotated, curvy_objects, edited, page_file, pdf_file, stream_object, unlooked, FIRST_OBJECT,
 };
 use render_support::curvy_font;
 use surface_support::{book_options, built, converted};
@@ -46,7 +49,7 @@ use surface_support::{book_options, built, converted};
 const PER_SURFACE: u64 = 64 * 1024;
 
 /// The most bytes the surface goldens may be altogether.
-const ALL_SURFACES: u64 = 512 * 1024;
+const ALL_SURFACES: u64 = 1024 * 1024;
 
 /// A surface and the clause its golden draws.
 struct Surface {
@@ -87,6 +90,15 @@ const SURFACES: &[Surface] = &[
             draw: annotation_appearances,
             // About half of what the page paints, 6 895 pixels.
             least_ink: 3400,
+        },
+    },
+    Surface {
+        name: "stamp-looks",
+        clause: "ISO 32000-2 12.5.6.12; annotation-looks.md, Rubber stamps",
+        golden: Kind::Raster {
+            draw: stamp_looks,
+            // About half of what the page paints, 11 844 pixels.
+            least_ink: 5900,
         },
     },
     Surface {
@@ -173,9 +185,11 @@ const SURFACES: &[Surface] = &[
 
 /// The surfaces no person has read yet: exactly those whose golden's header
 /// reads `reviewer: unreviewed`. A surface leaves this list when a person has
-/// read its golden against its clause and put their name in it (H-73).
+/// read its golden against its clause and put their name in it (H-73, and H-66
+/// for the looks this engine states).
 const UNREVIEWED: &[&str] = &[
     "annotation-appearances",
+    "stamp-looks",
     "visible-signature",
     "epub-page",
     "html-page",
@@ -247,121 +261,85 @@ const ANNOTATIONS: [&str; 11] = [
      /BS << /W 1 >> /DA (/Cv 9 Tf 0.1 0.1 0.4 rg) /Contents (Free text in the curvy face) >>",
 ];
 
-/// `curvy_font` as a simple TrueType font, its descriptor and its program,
-/// objects 4, 5 and 6: the face the form's `/DR` names `/Cv`, which the free
-/// text annotation's `/DA` selects, so its text is drawn from an embedded
-/// program in every build.
-fn curvy_objects() -> Vec<Vec<u8>> {
-    let program = curvy_font();
-    let widths: Vec<&str> = (32..=126)
-        .map(|code| if code == 32 { "320" } else { "640" })
-        .collect();
-    let font = format!(
-        "<< /Type /Font /Subtype /TrueType /BaseFont /Curvy /Encoding /WinAnsiEncoding \
-         /FirstChar 32 /LastChar 126 /Widths [{}] /FontDescriptor 5 0 R >>",
-        widths.join(" ")
-    );
-    let descriptor = "<< /Type /FontDescriptor /FontName /Curvy /Flags 32 \
-                      /FontBBox [-500 -300 1500 1000] /ItalicAngle 0 /Ascent 750 \
-                      /Descent -250 /CapHeight 700 /StemV 80 /FontFile2 6 0 R >>";
-    let mut file = format!("<< /Length {0} /Length1 {0} >>\nstream\n", program.len()).into_bytes();
-    file.extend_from_slice(&program);
-    file.extend_from_slice(b"\nendstream");
-    vec![font.into_bytes(), descriptor.as_bytes().to_vec(), file]
-}
-
-/// A one-page file: the catalog, whose form's `/DR` holds the face, the
-/// page, the face's three objects, and each of [`ANNOTATIONS`] as an object
-/// of its own from object 7, on no page's `/Annots`.
-fn annotation_fixture() -> Vec<u8> {
-    let (width, height) = ANNOTATION_PAGE;
-    let mut bodies: Vec<Vec<u8>> = vec![
-        b"<< /Type /Catalog /Pages 2 0 R \
-          /AcroForm << /Fields [] /DR << /Font << /Cv 4 0 R >> >> >> >>"
-            .to_vec(),
-        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
-        format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /Resources << >> >>"
-        )
-        .into_bytes(),
-    ];
-    bodies.extend(curvy_objects());
-    bodies.extend(ANNOTATIONS.iter().map(|a| a.as_bytes().to_vec()));
-    pdf_file(&bodies)
-}
-
-/// A file of `bodies` as objects 1 onwards, object 1 its catalog, with a
-/// cross-reference table.
-fn pdf_file(bodies: &[Vec<u8>]) -> Vec<u8> {
-    let mut out = b"%PDF-1.7\n".to_vec();
-    let mut offsets = Vec::new();
-    for (index, body) in bodies.iter().enumerate() {
-        offsets.push(out.len());
-        out.extend_from_slice(format!("{} 0 obj\n", index + 1).as_bytes());
-        out.extend_from_slice(body);
-        out.extend_from_slice(b"\nendobj\n");
-    }
-    let xref = out.len();
-    out.extend_from_slice(
-        format!("xref\n0 {}\n0000000000 65535 f \n", bodies.len() + 1).as_bytes(),
-    );
-    for offset in offsets {
-        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
-    }
-    let size = bodies.len() + 1;
-    out.extend_from_slice(
-        format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
-    );
-    out
-}
-
-/// A stream object of `data` under the entries `dict`.
-fn stream_object(dict: &str, data: &[u8]) -> Vec<u8> {
-    let mut out = format!("<< {dict} /Length {} >>\nstream\n", data.len()).into_bytes();
-    out.extend_from_slice(data);
-    out.extend_from_slice(b"\nendstream");
-    out
-}
-
-/// 12.5.5 and 12.5.6: every annotation of [`ANNOTATIONS`] added through the
-/// editor, which synthesises its appearance, the file saved and opened again
-/// and its page rendered with its annotations.
-fn annotation_appearances() -> Bitmap {
-    let doc = Arc::new(CosDocument::open(annotation_fixture()).expect("the fixture opens"));
-    let mut editor = DocumentEditor::new(Arc::clone(&doc));
-    let ap = doc.intern(b"AP");
-    for num in (7u32..).take(ANNOTATIONS.len()) {
-        let dict = doc
-            .get(ObjRef { num, gen: 0 })
-            .ok()
-            .and_then(|object| object.as_dict().cloned())
-            .expect("each annotation is a dictionary");
-        assert!(!dict.contains_key(ap), "the fixture carries no /AP");
-        editor
-            .add_annotation(0, dict)
-            .expect("the annotation is added");
-    }
-    let saved = editor.save(&WriteOptions {
-        mode: WriteMode::Rewrite,
-        ..WriteOptions::default()
-    });
-    written_support::rewritten("annotation appearances", doc.bytes(), &saved);
-    let document = converted(
-        "annotation appearances",
-        Document::open(saved).expect("the saved file opens"),
-    );
+/// The page of `document`, whose annotations the editor drew, rendered: the
+/// file is held to have nothing wrong in it, and each annotation to have an
+/// appearance.
+fn drawn(name: &str, document: &Document) -> Bitmap {
+    let document = written_support::authored(name, document.cos().bytes());
     let page = document.page(0).expect("the page");
-    let annotations = page.annotations();
-    assert_eq!(
-        annotations.len(),
-        ANNOTATIONS.len(),
-        "every annotation is on the page"
-    );
     assert!(
-        annotations.iter().all(|a| a.has_appearance),
-        "and each was given an appearance"
+        page.annotations().iter().all(|a| a.has_appearance),
+        "{name}: each was given an appearance"
     );
     page.render(&RenderOptions::default())
+}
+
+/// 12.5.5 and 12.5.6: every annotation of [`ANNOTATIONS`], as the editor draws
+/// it.
+fn annotation_appearances() -> Bitmap {
+    let annotations: Vec<String> = ANNOTATIONS.iter().map(|a| (*a).to_owned()).collect();
+    let name = "annotation appearances";
+    drawn(name, &annotated(name, ANNOTATION_PAGE, &[], &annotations))
+}
+
+/// The standard's fourteen rubber stamps (12.5.6.12), three to a row, in the
+/// design's red and in a blue and a green of their own `/C`, and an image stamp
+/// over its `/C` in the last place.
+fn stamp_looks() -> Bitmap {
+    const NAMES: [&str; 14] = [
+        "Approved",
+        "AsIs",
+        "Confidential",
+        "Departmental",
+        "Draft",
+        "Experimental",
+        "Expired",
+        "Final",
+        "ForComment",
+        "ForPublicRelease",
+        "NotApproved",
+        "NotForPublicRelease",
+        "Sold",
+        "TopSecret",
+    ];
+    let place = |index: usize| {
+        let x = 1.0 + 60.0 * (index % 3) as f64;
+        let y = 97.0 - 24.0 * (index / 3) as f64;
+        format!("/Rect [{x} {y} {} {}]", x + 58.0, y + 22.0)
+    };
+    let mut objects: Vec<Vec<u8>> = NAMES
+        .iter()
+        .enumerate()
+        .map(|(index, name)| {
+            let colour = ["", "/C [0.1 0.3 0.7]", "/C [0.1 0.45 0.2]"][index % 3];
+            format!(
+                "<< /Type /Annot /Subtype /Stamp /Name /{name} {colour} {} >>",
+                place(index)
+            )
+            .into_bytes()
+        })
+        .collect();
+    objects.push(format!("<< /C [0.9 0.9 0.8] {} >>", place(NAMES.len())).into_bytes());
+    let file = page_file((180.0, 120.0), "", &objects);
+    let document = edited("stamp looks", file, |editor| {
+        for num in (FIRST_OBJECT..).take(NAMES.len()) {
+            let dict = unlooked(editor, num);
+            editor.add_annotation(0, dict).expect("the stamp is added");
+        }
+        // Two samples by two, a corner each, so that a flip or a turn shows.
+        let image = editor
+            .add_image(&ImageData::Rgb8 {
+                width: 2,
+                height: 2,
+                data: &[200, 30, 30, 30, 30, 200, 30, 150, 30, 240, 200, 40],
+            })
+            .expect("the image is added");
+        let dict = unlooked(editor, FIRST_OBJECT + NAMES.len() as u32);
+        editor
+            .add_image_stamp(0, dict, image)
+            .expect("the image stamp is added");
+    });
+    drawn("stamp looks", &document)
 }
 
 /// [`surface_support::visible_signature`]'s page, rendered with its widget.

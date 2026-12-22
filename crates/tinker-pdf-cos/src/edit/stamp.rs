@@ -16,7 +16,8 @@ use tinker_pdf_filters::xxh64;
 
 use super::unstamp::SAVE;
 use super::DocumentEditor;
-use crate::build::{all_finite, is_box, FormXObject};
+use crate::build::image::image_xobject;
+use crate::build::{all_finite, is_box, FormXObject, ImageData};
 use crate::copy::Copies;
 use crate::doc::CosDocument;
 use crate::limits;
@@ -449,6 +450,32 @@ impl DocumentEditor {
                 data: form.content.to_vec(),
             },
         );
+        Some(reference)
+    }
+
+    /// Writes an image XObject (8.9) as a new object, its soft mask as another,
+    /// and returns the image's, for [`DocumentEditor::add_image_stamp`] or
+    /// anything else that draws one.
+    ///
+    /// [`ImageData`] is [`crate::DocumentBuilder::add_image`]'s, checked the
+    /// same way, so an image a codec's reader hands over —
+    /// [`crate::png_image`], a JPEG's bytes — goes in as it is, its opacity
+    /// with it. An image in a space the *builder* registers by a resource name
+    /// ([`crate::ImageColorSpace::Icc`], `Tint` and `Cie`) is refused: an
+    /// editor registers none, so the name says nothing here.
+    ///
+    /// Returns `None`, changing nothing, for data that does not describe an
+    /// image of the size it claims.
+    pub fn add_image(&mut self, image: &ImageData<'_>) -> Option<ObjRef> {
+        let written = image_xobject(self.doc.names_table(), image, &|_| None)?;
+        let StreamData { mut dict, data } = written.image;
+        let reference = self.allocate();
+        if let Some(mask) = written.mask {
+            let soft_mask = self.allocate();
+            self.put_stream(soft_mask, mask);
+            dict.insert(self.intern(b"SMask"), Object::Ref(soft_mask));
+        }
+        self.put_stream(reference, StreamData { dict, data });
         Some(reference)
     }
 

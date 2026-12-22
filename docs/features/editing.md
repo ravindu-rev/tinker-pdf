@@ -1403,16 +1403,17 @@ no IRI has, an empty one, no quads and a corner that is not a finite number.
 the page, each link's `/QuadPoints` where it has a whole number of
 quadrilaterals inside its `/Rect`, and its `/Rect` otherwise.
 `add_annotation` inserts a dictionary into a page's `/Annots`, and
-`appearance.rs` synthesises an appearance stream for thirteen subtypes, so
-a viewer that draws only `/AP` (most of them) shows the annotation: eleven
-from what their dictionaries say, and `Text` and `Caret` from a look this
-repository states. What the standard names and does not draw — an icon, a
-stamp, a poster, a cloudy border — is drawn from such a design (ruling 23),
-each look written down in [annotation-looks](../design/annotation-looks.md)
-before it is drawn, and each a golden a person reads against it. The
-fourteen subtypes `appearance::UNDETERMINED_SUBTYPES` names are declined, as
-an unknown one is: twelve whose look is stated there and not drawn yet, and
-`Widget` and `TrapNet`, which have none (the refusal table below). What the
+`appearance.rs` synthesises an appearance stream for it where it has none, so
+a viewer that draws only `/AP` (most of them) shows the annotation: most
+subtypes from what their dictionaries say, and `Text`, `Caret` and `Stamp` from
+a look this repository states. What the standard names and does not draw — an
+icon, a stamp, a poster, a cloudy border — is drawn from such a design (ruling
+23), each look written down in
+[annotation-looks](../design/annotation-looks.md) before it is drawn, and each a
+golden a person reads against it. The subtypes
+`appearance::UNDETERMINED_SUBTYPES` names are declined, as an unknown one is:
+those whose look is stated there and not drawn yet, and `Widget` and `TrapNet`,
+which have none (the refusal table below). What the
 dictionary refers to — coordinates in an array of their own, a font the form's
 `/DR` names — is read as the editor has it, so a font put and an annotation
 that uses it can be one edit
@@ -1542,6 +1543,21 @@ annotation's rectangle, upright on a turned page where `NoRotate` asks for it,
 and in the layer the annotation's `/OC` names (8.11.3.3); one that is hidden,
 not viewed or a pop-up draws nothing. A 3D annotation is its normal appearance
 there, so a markup made for a view of its artwork (13.6.6) draws nothing either.
+
+**Annotation looks.** What each reads from its dictionary; the looks themselves are
+stated in [annotation-looks](../design/annotation-looks.md):
+
+- **`Stamp`** (12.5.6.12): the words of its `/Name`, lettered in capitals inside
+  a double frame the size of `/Rect`, all in `/C` — a deep red without one, and
+  no stamp for an empty one. The standard's fourteen names and any of a
+  producer's own are read the same way: `ForPublicRelease` says
+  `FOR PUBLIC RELEASE`. The letters are paths, so a stamp reads the same with no
+  fonts. An **image stamp** (ISO 32000-2's `/IT /StampImage`) is its image,
+  which no entry of the dictionary names, so it has a door of its own:
+  `add_image(&ImageData)` writes an image XObject in the editor, by the writer
+  `DocumentBuilder::add_image` uses and with its refusals, and
+  `add_image_stamp(page, annotation, image)` adds the stamp drawn from it, as
+  large as fits `/Rect` in the image's proportions, over `/C` where there is one.
 
 **Redaction.** The whole point is that the content is *gone*, not covered —
 a black rectangle over text leaves the text in the stream for any extractor
@@ -1876,11 +1892,12 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `move_page()`, `rotate_page()`, `set_crop_box()`, `insert_page()`,
 `import_page()`, `import_pages()`,
 `keep_pages()`, `part_page()`, `append_content()`, `add_resource()`, `add_form()`,
+`add_image()`,
 `import_page_as_form()`, `import_pages_as_forms()`, `stamp()`,
 `stamp_marked()`, `page_forms()`, `restamp()`, `unstamp()`,
 `delete_unreached()`, `page_contents()`, `page_resources()`,
 `name_resource()`, `page_box()`, `flatten_annotations()`,
-`add_annotation()`, `add_uri_link()`, `link_regions()`,
+`add_annotation()`, `add_image_stamp()`, `add_uri_link()`, `link_regions()`,
 `add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
 `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
@@ -2187,7 +2204,8 @@ password that opens it.
 | A free text annotation whose `/DA` names no font the form's `/DR` holds, or one it holds as a composite, Type 3 or symbolic font, or whose `/Contents` has a character that font's encoding gives no byte, or whose `/DA` does not lex cleanly | no appearance is synthesised, and the annotation renders only if it carries its own (`a_free_text_without_a_font_to_write_it_in_is_refused`, `a_free_text_is_written_in_the_bytes_its_fonts_encoding_gives`, `a_default_appearance_is_lexed_as_a_content_stream`) | the text is written a byte a glyph, each the byte the font's encoding draws that character with, and a font that is not there, a font addressed by multi-byte codes, a symbolic font's own glyphs or a character the encoding has no byte for would make a box of wrong text or question marks: this module draws none rather than a wrong one. A composite `/DA` font is what `fill.rs`'s shaped path writes for fields, and a free text annotation does not take one. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-03; for a missing font, a symbolic one and a character the encoding has no byte for, a substitute font is the alternative | 12.5.6.6, 12.7.3.3 |
 | A free text annotation's rich text (`/RC`), default style (`/DS`), and the operators of `/DA` other than its `Tf` and its `g`, `rg` or `k` | `/Contents` is drawn as plain text in the `/DA` font, size and colour; the rest is not read | `/RC` is XHTML and `/DS` CSS (12.7.3.4), which this module does not lay out — **not permanent**: [ROADMAP](../ROADMAP.md) AN-16; `/DA`'s other operators are the producer's text, and copying them into the appearance could unbalance its `q`/`Q` or `BT`/`ET` | 12.5.6.6 |
 | An appearance for a `Widget` or a `TrapNet` annotation that has none | `add_annotation` inserts the dictionary and synthesises no `/AP`, so the annotation renders only if it carries its own (`the_subtypes_no_dictionary_determines_are_declined`; `every_subtype_of_12_5_6_is_drawn_or_declined` fails if a subtype is neither drawn nor named in `appearance::UNDETERMINED_SUBTYPES`) | a widget's look is its field's, which the form filler builds from the value (`fill.rs`, 12.7) and the annotation alone does not say; a trap network's appearance is its traps (14.11.6.2), worked out from the colours that meet on the page and the inks they print in and printed over everything, so a picture put in their place is ink on the sheet. Permanent, for both; making the traps is [ROADMAP](../ROADMAP.md) FO-24 | 12.5.6.19, 12.5.6.21 |
-| An appearance for a `Stamp`, `FileAttachment`, `Sound`, `Movie`, `Screen`, `3D`, `RichMedia`, `Popup`, `PrinterMark`, `Watermark`, `Redact` or `Projection` annotation that has none | as the row above | each look is stated in [annotation-looks](../design/annotation-looks.md) and not drawn. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-02 | 12.5.6 |
+| An appearance for a `Stamp` that has none, where its `/IT` is `StampImage` or `StampSnapshot`, or its `/Name` holds a character that is not printable ASCII or more than 127 bytes | `add_annotation` inserts the dictionary and synthesises no `/AP` (`a_stamp_says_its_name_or_is_not_drawn`); an image stamp's image goes to `add_image_stamp` | the dictionary of a stamp that is a picture does not say which picture, and a name past ASCII has no letterform in the design. Permanent | 12.5.6.12, Annex C |
+| An appearance for a `FileAttachment`, `Sound`, `Movie`, `Screen`, `3D`, `RichMedia`, `Popup`, `PrinterMark`, `Watermark`, `Redact` or `Projection` annotation that has none | as the row above | each look is stated in [annotation-looks](../design/annotation-looks.md) and not drawn. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-02 | 12.5.6 |
 | A distance, an area, an angle or a slope worked out through a measure, and the text its number formats make of one | none: the measure is handed back as the file states it, and the arithmetic is the caller's | **Not ruled permanent**: [ROADMAP](../ROADMAP.md) AN-09 | 12.9 |
 | A place on a map whose coordinate system is stated by its EPSG code alone, by a definition with a projection the [design](../design/geospatial.md) does not list, or on a datum whose way to WGS 84 is a grid of differences | `GeoError::Code`, `Definition` or `NoTransformation` from the calls that need it; the system is handed back as the file states it, and what the file's own numbers answer is answered (`a_system_that_is_not_understood_says_so_and_answers_the_rest`) | the registry and the grids are data beside the document, under terms ruling 18 does not admit. Permanent | ISO 32000-2 12.10 |
 | Writing a measure of a subtype other than `/RL` and `/GEO` | `MeasureError::Invalid` with `Subtype`, nothing written; one the file has stays as it stands | a dictionary this engine cannot say the meaning of is one it cannot write | 12.9 |
@@ -2394,8 +2412,12 @@ password that opens it.
 - `crates/tinker-pdf-cos/tests/form_transactions.rs` — `transaction`
   restores the first four fields (the fifth, the trailer entries, is
   `trailer_overlay.rs`'s).
-- `crates/tinker-pdf/tests/annotation_appearances.rs` — synthesised
-  appearances render and flatten.
+- `crates/tinker-pdf/tests/annotation_appearances.rs` — an appearance is
+  clipped to its box and drawn where its flags and its usage say; and the looks
+  [annotation-looks](../design/annotation-looks.md) states, each read on the
+  rendered page at the places the test computes from that document's numbers and
+  the dictionary's entries: `stamps_are_drawn` holds each standard name's frame,
+  ink and words, and an image stamp's image and ground.
 - `crates/tinker-pdf/tests/appearance_synthesis.rs` — one fixture per
   subtype, its annotation written as PDF text with no `/AP`: added through
   the editor, saved, reopened through the facade and rendered, and the page
@@ -2429,8 +2451,9 @@ password that opens it.
   repository states: a line and a polyline with their endings, a square, a
   circle and a polygon, an ink path, the four text markups and a free text
   box in the `/DR`'s embedded face — held byte for byte in both builds and
-  listed unreviewed until a person reads it against 12.5.5 and 12.5.6.
-  `appearance.rs`'s own tests pin `Highlight`, `Underline`, `StrikeOut`,
+  listed unreviewed until a person reads it against 12.5.5 and 12.5.6; and
+  `stamp-looks`, the fourteen standard stamps and an image stamp, to be read
+  against the design. `appearance.rs`'s own tests pin `Highlight`, `Underline`, `StrikeOut`,
   `Square`, `Circle`, `Text` and `Link` byte for byte and
   each ending's path, decline every subtype whose appearance no dictionary
   determines and every dictionary with a malformed entry, fail if a subtype

@@ -8,6 +8,7 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::on_page;
 use crate::pages::{self, Rect};
 use crate::resolve::Resolve;
+use crate::write::StreamData;
 
 impl DocumentEditor {
     /// Draws a page's annotations into its content and removes them (12.5.5).
@@ -83,21 +84,72 @@ impl DocumentEditor {
     /// gets called otherwise, reading what the dictionary refers to as this
     /// editor has it, and the subtypes it declines are left bare.
     pub fn add_annotation(&mut self, page: u32, annotation: Dict) -> Option<ObjRef> {
-        let reference = self.page_ref(page)?;
-        let Some(Object::Dict(mut dict)) = self.get(reference) else {
-            return None;
+        self.page_dict(page)?;
+        let look = if annotation.contains_key(self.intern(b"AP")) {
+            None
+        } else {
+            crate::appearance::synthesize_in(self, &annotation)
         };
+        self.append_annotation(page, annotation, look)
+    }
 
-        let mut annotation = annotation;
-        let ap = self.intern(b"AP");
-        if !annotation.contains_key(ap) {
-            if let Some(stream) = crate::appearance::synthesize_in(self, &annotation) {
-                let form = self.allocate();
-                self.put_stream(form, stream);
-                let mut states = Dict::new();
-                states.insert(self.intern(b"N"), Object::Ref(form));
-                annotation.insert(ap, Object::Dict(states));
-            }
+    /// Adds a rubber stamp that is an image (12.5.6.12): `image` is an image
+    /// XObject of this editor's, one [`DocumentEditor::add_image`] wrote or one
+    /// the document has.
+    ///
+    /// The stamp is ISO 32000-2's `/IT /StampImage`, which has no `/Name`, and
+    /// is drawn from its image, since the annotation has no entry that names
+    /// one: as large as fits `/Rect` in the image's own proportions, centred,
+    /// over `/C` where `annotation` has one, at its `/CA`. `annotation` is
+    /// everything else the stamp says — its `/Rect`, `/Contents`, `/T` — and an
+    /// `/AP` it already carries is replaced.
+    ///
+    /// Returns `None`, changing nothing, for a page that does not exist, an
+    /// `image` that is not an image XObject, a `/Rect` that is not one, or an
+    /// entry the look reads that is malformed.
+    pub fn add_image_stamp(
+        &mut self,
+        page: u32,
+        annotation: Dict,
+        image: ObjRef,
+    ) -> Option<ObjRef> {
+        self.page_dict(page)?;
+        let mut annotation = without(&annotation, self.intern(b"Name"));
+        for (key, value) in [
+            (b"Type".as_slice(), b"Annot".as_slice()),
+            (b"Subtype", b"Stamp"),
+            (b"IT", b"StampImage"),
+        ] {
+            annotation.insert(self.intern(key), Object::Name(self.intern(value)));
+        }
+        let look = crate::appearance::image_stamp(self, &annotation, image)?;
+        self.append_annotation(page, annotation, Some(look))
+    }
+
+    /// Page `page`'s reference and dictionary, as this editor has them.
+    fn page_dict(&self, page: u32) -> Option<(ObjRef, Dict)> {
+        let reference = self.page_ref(page)?;
+        match self.get(reference) {
+            Some(Object::Dict(dict)) => Some((reference, dict)),
+            _ => None,
+        }
+    }
+
+    /// Writes `annotation` as an object of its own at the end of the page's
+    /// `/Annots`, with `look`, where there is one, as its normal appearance.
+    fn append_annotation(
+        &mut self,
+        page: u32,
+        mut annotation: Dict,
+        look: Option<StreamData>,
+    ) -> Option<ObjRef> {
+        let (reference, mut dict) = self.page_dict(page)?;
+        if let Some(stream) = look {
+            let form = self.allocate();
+            self.put_stream(form, stream);
+            let mut states = Dict::new();
+            states.insert(self.intern(b"N"), Object::Ref(form));
+            annotation.insert(self.intern(b"AP"), Object::Dict(states));
         }
 
         let annot_ref = self.allocate();

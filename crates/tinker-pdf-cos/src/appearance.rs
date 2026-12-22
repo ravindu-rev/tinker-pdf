@@ -15,9 +15,11 @@
 //!
 //! # What is drawn
 //!
-//! Thirteen subtypes, most of them because their dictionary determines their
-//! appearance — the geometry is in their own entries and 12.5.6 says what to
-//! do with it — and two because this module invents one:
+//! Most of these because their dictionary determines their appearance — the
+//! geometry is in their own entries and 12.5.6 says what to do with it — and
+//! the rest from a look this repository states
+//! (`docs/design/annotation-looks.md`; ruling 23, H-12), where the standard
+//! names a picture and draws none:
 //!
 //! - `Highlight`, `Underline`, `StrikeOut`, `Square`, `Circle` and `Text`, the
 //!   first six. For a dictionary that carries none of the entries they did
@@ -27,9 +29,11 @@
 //!   (`the_seven_first_subtypes_are_drawn_exactly_as_they_were`, over the
 //!   editor's own constructors' dictionaries); with one of those entries it
 //!   is drawn as the entry says, and with a malformed one it is declined.
-//!   `Link`, the seventh, draws nothing. `Text` is one of the two
-//!   inventions: 12.5.6.4's `/Name` names an icon the reader provides, as a
-//!   stamp's does, and the sticky note drawn for it is this module's.
+//!   `Link`, the seventh, draws nothing. `Text` is a stated look: 12.5.6.4's
+//!   `/Name` names an icon the reader provides, and the sticky note drawn for
+//!   it is this repository's.
+//! - `Stamp` (12.5.6.12), a stated look: `/Name`'s words lettered in a frame,
+//!   in `/C`.
 //! - `Line` (12.5.6.7): `/L`, Table 176's endings, Figure 60's leader lines.
 //! - `Square` and `Circle` (12.5.6.8) read `/RD` too, and draw their border
 //!   dashed when `/BS` says so.
@@ -37,8 +41,8 @@
 //!   a polygon, open with a line's endings for a polyline.
 //! - `Squiggly` (12.5.6.10), the fourth text markup: a zigzag in each quad's
 //!   own frame, at a cost per quad that does not grow with its length.
-//! - `Caret` (12.5.6.11): the typographic caret, filled, inside `/RD` — the
-//!   other invention, since 12.5.6.11 names the symbol and not its outline.
+//! - `Caret` (12.5.6.11): the typographic caret, filled, inside `/RD` — a
+//!   stated look, since 12.5.6.11 names the symbol and not its outline.
 //! - `Ink` (12.5.6.13): each of `/InkList`'s paths, stroked with round caps
 //!   and joins.
 //! - `FreeText` (12.5.6.6), when its `/DA` names a simple font the form's
@@ -56,19 +60,14 @@
 //! appearance ([`Malformed`]) rather than being read past, because what is
 //! drawn from what is left is a shape the producer never wrote.
 //!
-//! Every other subtype is declined. [`UNDETERMINED_SUBTYPES`] names the
-//! fourteen 12.5.6 and ISO 32000-2 define, with the reason for each; a
-//! subtype in it is declined exactly as one 12.5.6 does not name is, and the
-//! list is the record of which were considered, not a different behaviour.
-//!
-//! A look the standard names and does not draw is drawn from this
-//! repository's own design (ruling 23, H-12), stated in
-//! `docs/design/annotation-looks.md`, which also says which two of the
-//! fourteen have none and why.
+//! Every other subtype is declined. [`UNDETERMINED_SUBTYPES`] names those
+//! 12.5.6 and ISO 32000-2 define, with the reason for each; a subtype in it is
+//! declined exactly as one 12.5.6 does not name is, and the list is the record
+//! of which were considered, not a different behaviour.
 
 use crate::doc::CosDocument;
 use crate::name::Name;
-use crate::object::{Dict, Object};
+use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 use crate::write::StreamData;
@@ -77,10 +76,12 @@ mod caret;
 mod entries;
 mod free_text;
 mod icons;
+mod lettering;
 mod line;
 mod markup;
 mod paint;
 mod shapes;
+mod stamp;
 mod text;
 mod widget;
 
@@ -115,9 +116,8 @@ use entries::{opacity_of, rect_of};
 /// `docs/design/annotation-looks.md`), and each leaves the list as it is
 /// drawn:
 ///
-/// - `Stamp` (12.5.6.12), `FileAttachment` (12.5.6.15) and `Sound`
-///   (12.5.6.16): `/Name` names an icon — `Approved`, `PushPin`, `Speaker` —
-///   and 12.5.6 gives none of them an outline.
+/// - `FileAttachment` (12.5.6.15) and `Sound` (12.5.6.16): `/Name` names an
+///   icon — `PushPin`, `Speaker` — and 12.5.6 gives neither an outline.
 /// - `Movie` (12.5.6.17), `Screen` (12.5.6.18), `3D` (13.6.2) and
 ///   `RichMedia` (ISO 32000-2 13.7.2): the medium's own frame, poster or
 ///   view.
@@ -129,7 +129,6 @@ use entries::{opacity_of, rect_of};
 ///   the mark looks like before.
 /// - `Projection` (ISO 32000-2 12.5.6.24), which adds no entry at all.
 pub const UNDETERMINED_SUBTYPES: &[&str] = &[
-    "Stamp",
     "FileAttachment",
     "Sound",
     "Movie",
@@ -264,6 +263,7 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Stre
         b"Square" => shapes::square(doc, annotation, rect, out)?,
         b"Circle" => shapes::ellipse(doc, annotation, rect, out)?,
         b"Text" => icons::note(doc, annotation, rect, out)?,
+        b"Stamp" => stamp::stamp(doc, annotation, rect, out)?,
         b"Line" => line::line(doc, annotation, out)?,
         b"Polygon" => line::polygon(doc, annotation, out, true)?,
         b"PolyLine" => line::polygon(doc, annotation, out, false)?,
@@ -285,6 +285,23 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Stre
     if look.out.is_empty() {
         return None;
     }
+    let opacity = opacity_of(doc, annotation).ok()?;
+    Some(look.form(doc, rect, opacity))
+}
+
+/// The appearance of a rubber stamp that is the image XObject `image` (ISO
+/// 32000-2 12.5.6.12, `/IT /StampImage`): the annotation has no entry for one,
+/// so whoever adds the stamp hands it over.
+///
+/// `None` when `image` is not an image XObject or an entry read is malformed.
+pub(crate) fn image_stamp(
+    doc: &dyn Resolve,
+    annotation: &Dict,
+    image: ObjRef,
+) -> Option<StreamData> {
+    let rect = rect_of(doc, annotation)?;
+    let mut look = Look::default();
+    stamp::image(doc, annotation, rect, image, &mut look)?;
     let opacity = opacity_of(doc, annotation).ok()?;
     Some(look.form(doc, rect, opacity))
 }

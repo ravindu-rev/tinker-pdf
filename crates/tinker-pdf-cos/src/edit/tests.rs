@@ -747,6 +747,166 @@ fn an_appearance_is_drawn_from_what_the_editor_has() {
     }
 }
 
+/// An image the editor writes is the object a builder writes for the same
+/// data, its soft mask an object of its own, and what is not an image of the
+/// size it claims — or names a colour space only a builder registers — writes
+/// nothing.
+#[test]
+fn an_image_is_added_as_an_object_of_its_own() {
+    use crate::build::{CompressedImage, ImageColorSpace, ImageData, SoftMask};
+
+    let doc = document(1);
+    let mut editor = DocumentEditor::new(doc.clone());
+    let samples = ImageData::Rgb8 {
+        width: 2,
+        height: 1,
+        data: &[255, 0, 0, 0, 0, 255],
+    };
+    let plain = editor.add_image(&samples).expect("samples are an image");
+    let masked = ImageData::Compressed(CompressedImage {
+        width: 2,
+        height: 1,
+        bits_per_component: 8,
+        color_space: ImageColorSpace::DeviceGray,
+        filter: None,
+        data: &[0, 128],
+        soft_mask: Some(SoftMask {
+            width: 2,
+            height: 1,
+            bits_per_component: 8,
+            filter: None,
+            data: &[255, 64],
+        }),
+        color_key_mask: None,
+    });
+    let masked = editor.add_image(&masked).expect("so are masked samples");
+
+    let next = editor.next;
+    for refused in [
+        ImageData::Rgb8 {
+            width: 2,
+            height: 2,
+            data: &[0; 6],
+        },
+        ImageData::Jpeg(b"not a JPEG"),
+        ImageData::Compressed(CompressedImage {
+            width: 1,
+            height: 1,
+            bits_per_component: 8,
+            color_space: ImageColorSpace::Icc {
+                resource: b"CS0",
+                components: 3,
+            },
+            filter: None,
+            data: &[0; 3],
+            soft_mask: None,
+            color_key_mask: None,
+        }),
+    ] {
+        assert!(editor.add_image(&refused).is_none());
+    }
+    assert_eq!(editor.next, next, "a refused image takes no object number");
+
+    let saved = editor.save(&WriteOptions {
+        mode: WriteMode::Incremental,
+        ..WriteOptions::default()
+    });
+    let again = CosDocument::open(saved).expect("the saved file opens");
+    let dict = |r: ObjRef| {
+        let object = again.get(r).expect("an object");
+        object
+            .as_stream()
+            .map(|s| s.dict.clone())
+            .expect("a stream")
+    };
+    let int = |dict: &Dict, key: &[u8]| dict.get_int(again.intern(key));
+    let name = |dict: &Dict, key: &[u8]| dict.get_name(again.intern(key));
+
+    let image = dict(plain);
+    assert_eq!(name(&image, b"Subtype"), Some(again.intern(b"Image")));
+    assert_eq!(
+        name(&image, b"ColorSpace"),
+        Some(again.intern(b"DeviceRGB"))
+    );
+    assert_eq!(
+        (int(&image, b"Width"), int(&image, b"Height")),
+        (Some(2), Some(1))
+    );
+    assert!(!image.contains_key(again.intern(b"SMask")));
+    assert_eq!(
+        again.stream_decoded(plain).expect("its samples"),
+        [255, 0, 0, 0, 0, 255]
+    );
+    let mask = dict(masked)
+        .get_ref(again.intern(b"SMask"))
+        .expect("the mask is its own object");
+    assert_eq!(
+        name(&dict(mask), b"ColorSpace"),
+        Some(again.intern(b"DeviceGray"))
+    );
+    assert_eq!(again.stream_decoded(mask).expect("its samples"), [255, 64]);
+}
+
+/// A stamp that is an image is ISO 32000-2's `StampImage`, which has no
+/// `/Name`, keeps what else its dictionary says and is drawn from the image;
+/// without one, or with something else, nothing is added.
+#[test]
+fn an_image_stamp_is_added_with_its_look() {
+    let doc = document(1);
+    let mut editor = DocumentEditor::new(doc.clone());
+    let image = editor
+        .add_image(&crate::build::ImageData::Gray8 {
+            width: 1,
+            height: 2,
+            data: &[0, 255],
+        })
+        .expect("samples are an image");
+    let mut stamp = Dict::new();
+    let numbers = |values: [i64; 4]| Object::Array(values.map(Object::Int).to_vec());
+    stamp.insert(editor.intern(b"Rect"), numbers([10, 10, 50, 30]));
+    stamp.insert(
+        editor.intern(b"Name"),
+        Object::Name(editor.intern(b"Approved")),
+    );
+    stamp.insert(
+        editor.intern(b"T"),
+        Object::String(crate::object::PdfString::literal(b"A Person".to_vec())),
+    );
+
+    let before = editor.checkpoint();
+    let next = editor.next;
+    let page = editor.page_ref(0).expect("a page");
+    assert!(editor.add_image_stamp(0, stamp.clone(), page).is_none());
+    assert!(editor.add_image_stamp(9, stamp.clone(), image).is_none());
+    assert!(editor.add_image_stamp(0, Dict::new(), image).is_none());
+    assert_eq!(editor.next, next, "a refused stamp writes nothing");
+
+    let added = editor
+        .add_image_stamp(0, stamp.clone(), image)
+        .expect("an image stamp");
+    let dict = editor
+        .get(added)
+        .and_then(|o| o.as_dict().cloned())
+        .expect("a dictionary");
+    let name = |key: &[u8]| dict.get_name(editor.intern(key));
+    assert_eq!(name(b"Type"), Some(editor.intern(b"Annot")));
+    assert_eq!(name(b"Subtype"), Some(editor.intern(b"Stamp")));
+    assert_eq!(name(b"IT"), Some(editor.intern(b"StampImage")));
+    assert_eq!(name(b"Name"), None, "an image stamp has no /Name");
+    assert!(dict.contains_key(editor.intern(b"T")));
+    let look = dict
+        .get_dict(editor.intern(b"AP"))
+        .and_then(|ap| ap.get_ref(editor.intern(b"N")))
+        .expect("its look");
+    assert_eq!(
+        editor.stream_bytes(look).expect("its content"),
+        b"q\n10 0 0 20 25 10 cm\n/Im0 Do\nQ\n"
+    );
+
+    editor.restore(&before);
+    assert!(editor.get(added).is_none_or(|o| o.is_null()));
+}
+
 #[test]
 fn an_annotation_is_given_an_appearance_stream() {
     let doc = document(1);

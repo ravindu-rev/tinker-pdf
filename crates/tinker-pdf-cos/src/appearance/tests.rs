@@ -352,7 +352,7 @@ fn the_first_seven_draw_what_an_entry_they_did_not_read_says() {
 
 /// An annotation dictionary written as PDF text, its names interned in
 /// `doc`'s table.
-fn parsed(doc: &CosDocument, text: &str) -> Dict {
+pub(super) fn parsed(doc: &CosDocument, text: &str) -> Dict {
     let mut sink = crate::warn::WarningSink::new();
     let parsed = crate::parse::parse_object_at(text.as_bytes(), 0, doc.names_table(), &mut sink);
     match parsed.object {
@@ -361,7 +361,7 @@ fn parsed(doc: &CosDocument, text: &str) -> Dict {
     }
 }
 
-fn content_of(doc: &CosDocument, text: &str) -> Option<String> {
+pub(super) fn content_of(doc: &CosDocument, text: &str) -> Option<String> {
     synthesize(doc, &parsed(doc, text)).map(|stream| text_of(&stream))
 }
 
@@ -1085,7 +1085,7 @@ fn an_ink_annotation_strokes_each_of_its_paths() {
 
 /// A one-page file whose interactive form's `/DR` holds `fonts`, with
 /// `objects` from object 4 on, all written as PDF text.
-fn form_doc(fonts: &str, objects: &[&str]) -> CosDocument {
+pub(super) fn form_doc(fonts: &str, objects: &[&str]) -> CosDocument {
     let mut bodies = vec![
         format!(
             "<< /Type /Catalog /Pages 2 0 R \
@@ -1737,10 +1737,7 @@ fn every_subtype_of_12_5_6_is_drawn_or_declined() {
         );
         drawn += usize::from(!declined);
     }
-    assert_eq!(
-        drawn, 13,
-        "thirteen subtypes are drawn, and Link draws none"
-    );
+    assert_eq!(drawn, 14, "what is drawn, and Link draws none");
     assert_eq!(ALL.len(), drawn + 1 + UNDETERMINED_SUBTYPES.len());
 }
 
@@ -1866,7 +1863,23 @@ fn synthesis_never_panics_whatever_the_numbers() {
             doc.intern(b"LE"),
             Object::Array(vec![name(b"ClosedArrow"), name(b"Slash")]),
         );
-        dict.insert(doc.intern(b"IT"), name(b"FreeTextCallout"));
+        if SUBTYPES[which] == b"FreeText" {
+            dict.insert(doc.intern(b"IT"), name(b"FreeTextCallout"));
+        }
+        // `take` runs to nine, and each of these is some look's.
+        const NAMES: [&[u8]; 10] = [
+            b"NotForPublicRelease",
+            b"A",
+            b"Approved",
+            b"SB_A1",
+            b"Draft",
+            b"Sold",
+            b"@~|",
+            b"\xff",
+            b"Q",
+            b"AsIs",
+        ];
+        dict.insert(doc.intern(b"Name"), name(NAMES[take]));
         dict.insert(doc.intern(b"Q"), Object::Int(take as i64 - 3));
         let size = values.get(12).copied().unwrap_or(10.0);
         let da = raw_da

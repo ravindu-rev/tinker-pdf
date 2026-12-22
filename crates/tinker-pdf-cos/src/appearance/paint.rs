@@ -91,6 +91,39 @@ pub(super) fn circle(out: &mut Vec<u8>, cx: f64, cy: f64, r: f64) {
     out.extend_from_slice(b"h\n");
 }
 
+/// A rectangle's path.
+pub(super) fn boxed(out: &mut Vec<u8>, rect: Rect) {
+    op(
+        out,
+        &[rect.x0, rect.y0, rect.x1 - rect.x0, rect.y1 - rect.y0],
+        b"re",
+    );
+}
+
+/// A rectangle's path with its corners rounded by quarters of an ellipse
+/// `radii` across and high, each no more than half the side it is on: a plain
+/// rectangle's when either is zero.
+pub(super) fn rounded(out: &mut Vec<u8>, rect: Rect, radii: (f64, f64)) {
+    let Rect { x0, y0, x1, y1 } = rect;
+    let rx = radii.0.min((x1 - x0) / 2.0);
+    let ry = radii.1.min((y1 - y0) / 2.0);
+    if rx <= 0.0 || ry <= 0.0 {
+        return boxed(out, rect);
+    }
+    // How far short of the corner itself a corner's control points stand.
+    let (kx, ky) = (rx * (1.0 - QUARTER), ry * (1.0 - QUARTER));
+    op(out, &[x0 + rx, y0], b"m");
+    op(out, &[x1 - rx, y0], b"l");
+    op(out, &[x1 - kx, y0, x1, y0 + ky, x1, y0 + ry], b"c");
+    op(out, &[x1, y1 - ry], b"l");
+    op(out, &[x1, y1 - ky, x1 - kx, y1, x1 - rx, y1], b"c");
+    op(out, &[x0 + rx, y1], b"l");
+    op(out, &[x0 + kx, y1, x0, y1 - ky, x0, y1 - ry], b"c");
+    op(out, &[x0, y0 + ry], b"l");
+    op(out, &[x0, y0 + ky, x0 + kx, y0, x0 + rx, y0], b"c");
+    out.extend_from_slice(b"h\n");
+}
+
 /// How a line-like annotation is painted: its stroke, its interior and its
 /// width, already resolved.
 #[derive(Clone, Copy)]

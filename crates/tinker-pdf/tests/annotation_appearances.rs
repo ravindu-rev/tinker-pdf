@@ -12,10 +12,18 @@
 //! to its twin — the page with the annotation dropped where the usage hides
 //! it, and with its flags cleared but for `/Print` where it draws — byte for
 //! byte, directly and from a display list.
+//!
+//! And an annotation with no appearance is given the look
+//! `docs/design/annotation-looks.md` states for it, where the standard names a
+//! picture and draws none: each is held to the geometry that document gives,
+//! computed again here from its numbers and the dictionary's entries.
 
-use tinker_pdf::{Document, RenderOptions, RenderWarning, Usage};
+use tinker_pdf::{Document, ImageData, RenderOptions, RenderWarning, Usage};
 
+mod look_support;
 mod render_support;
+mod written_support;
+use look_support::{between, bytes, edited, near, page_file, unlooked, Look, FIRST_OBJECT, WHITE};
 use render_support::{placed_page, PLACED_FIT, PLACED_RECT};
 
 fn render(bytes: Vec<u8>) -> tinker_pdf::Bitmap {
@@ -417,5 +425,193 @@ fn no_zoom_and_no_rotate_keep_their_fixed_corner() {
                 );
             }
         }
+    }
+}
+
+// ---- the looks this engine states (docs/design/annotation-looks.md) -----------
+
+/// The standard's fourteen stamps (12.5.6.12 Table 181), and the words each
+/// one says.
+const STAMPS: [(&str, &str); 14] = [
+    ("Approved", "Approved"),
+    ("AsIs", "As_Is"),
+    ("Confidential", "Confidential"),
+    ("Departmental", "Departmental"),
+    ("Draft", "Draft"),
+    ("Experimental", "Experimental"),
+    ("Expired", "Expired"),
+    ("Final", "Final"),
+    ("ForComment", "For_Comment"),
+    ("ForPublicRelease", "For_Public_Release"),
+    ("NotApproved", "Not_Approved"),
+    ("NotForPublicRelease", "Not_For_Public_Release"),
+    ("Sold", "Sold"),
+    ("TopSecret", "Top_Secret"),
+];
+
+/// **Rubber stamps** (12.5.6.12, "Rubber stamps" of the design): each standard
+/// name gets an appearance the size of its `/Rect`, all of it in the ink its
+/// `/C` gives or the design's red, its frame where the design puts it, and its
+/// words centred in the frame and as large as go; and an image stamp gets its
+/// image, as large as fits `/Rect` in the image's proportions, over its `/C`.
+#[test]
+fn stamps_are_drawn() {
+    // (the rectangle, its /C, the ink that is)
+    let cases: [([f64; 4], &str, [f64; 3]); 4] = [
+        ([10.0, 10.0, 170.0, 60.0], "", [0.70, 0.10, 0.12]),
+        ([20.0, 5.0, 80.0, 65.0], "/C [0.1 0.3 0.6]", [0.1, 0.3, 0.6]),
+        ([10.0, 10.0, 150.0, 30.0], "/C [0.2]", [0.2; 3]),
+        ([15.0, 5.0, 40.0, 75.0], "/C [0 1 1 0.5]", [0.5, 0.0, 0.0]),
+    ];
+    let stamp = |rect: [f64; 4], entries: &str| {
+        let [x0, y0, x1, y1] = rect;
+        let text =
+            format!("<< /Type /Annot /Subtype /Stamp /Rect [{x0} {y0} {x1} {y1}] {entries} >>");
+        Look::alone((180.0, 80.0), &[], &text)
+    };
+    for (rect, colour, ink) in cases {
+        let ink = bytes(ink);
+        let [x0, y0, x1, y1] = rect;
+        let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+        let side = (x1 - x0).min(y1 - y0);
+        let rule = (side / 20.0).clamp(0.75, 3.0);
+        let mut pages: Vec<Vec<u8>> = Vec::new();
+        for (name, words) in STAMPS {
+            let what = format!("/{name} in {rect:?}");
+            let look = stamp(rect, &format!("/Name /{name} {colour}"));
+            assert_eq!(look.bbox, rect, "{what}: it is sized by /Rect");
+            for ((x, y), pixel) in look.pixels([0.0, 0.0, 180.0, 80.0]) {
+                let inside = (x0..x1).contains(&x) && (y0..y1).contains(&y);
+                assert!(
+                    pixel == WHITE || (inside && between(pixel, WHITE, ink)),
+                    "{what}: ({x}, {y}) is {pixel:?}, and the ink is {ink:?}"
+                );
+            }
+
+            // The frame, in from the middle of each side: a rule, paper, a
+            // thinner rule, paper.
+            for (dx, dy) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+                let inwards = |by: f64| {
+                    look.at(
+                        cx - dx * ((x1 - x0) / 2.0 - by),
+                        cy - dy * ((y1 - y0) / 2.0 - by),
+                    )
+                };
+                assert!(near(inwards(rule / 2.0), ink, 2), "{what}: the outer rule");
+                assert_eq!(inwards(1.45 * rule), WHITE, "{what}: the gap");
+                assert_ne!(inwards(2.0 * rule), WHITE, "{what}: the inner rule");
+                assert_eq!(inwards(2.8 * rule), WHITE, "{what}: the margin");
+            }
+            for (x, y) in [(x0, y0), (x1, y0), (x1, y1), (x0, y1)] {
+                let corner = (
+                    x + (cx - x).signum() * side / 40.0,
+                    y + (cy - y).signum() * side / 40.0,
+                );
+                assert_eq!(
+                    look.at(corner.0, corner.1),
+                    WHITE,
+                    "{what}: the corners are round"
+                );
+            }
+
+            // The words, in the box three and a half rules inside. The inner
+            // rule's round corners come within three of the outside.
+            let margin = 3.2 * rule;
+            let margin = [x0 + margin, y0 + margin, x1 - margin, y1 - margin];
+            let lettered = look.drawn_in(margin, WHITE).expect("the words");
+            let room = 3.5 * rule;
+            let left = lettered[0] - (x0 + room);
+            let below = lettered[1] - (y0 + room);
+            let right = (x1 - room) - lettered[2];
+            let above = (y1 - room) - lettered[3];
+            // A pixel, and what an edge laid on a pixel's own may spill.
+            let pixel = 1.5 / Look::SCALE;
+            assert!(
+                left > -pixel && below > -pixel,
+                "{what}: the words stay in their box: {left} {right} {below} {above}"
+            );
+            assert!(
+                (left - right).abs() <= pixel && (below - above).abs() <= pixel,
+                "{what}: the words are centred: {left} {right} {below} {above}"
+            );
+            assert!(
+                left.min(below) <= pixel,
+                "{what}: the words are as large as go: {left}, {below}"
+            );
+
+            let spelled = stamp(rect, &format!("/Name /{words} {colour}"));
+            assert_eq!(look.content, spelled.content, "{what} says its words");
+            assert!(
+                !pages.contains(&look.bitmap.data),
+                "{what} says something of its own"
+            );
+            pages.push(look.bitmap.data);
+        }
+    }
+
+    // Table 181's default, and a stamp half as opaque.
+    let rect = [10.0, 10.0, 170.0, 60.0];
+    assert_eq!(stamp(rect, "").content, stamp(rect, "/Name /Draft").content);
+    let faint = stamp(rect, "/C [0 0 1] /CA 0.5");
+    assert!(
+        near(faint.at(90.0, 11.25), [127, 127, 255], 1),
+        "/CA is the opacity of its ink"
+    );
+
+    // An image stamp: two samples side by side, and two one on the other.
+    let image = |rect: [f64; 4], size: (u32, u32), samples: &[u8; 6], entries: &str| {
+        let [x0, y0, x1, y1] = rect;
+        let annotation =
+            format!("<< /Contents (seal) /Rect [{x0} {y0} {x1} {y1}] {entries} >>").into_bytes();
+        let file = page_file((180.0, 80.0), "", &[annotation]);
+        Look::of(&edited("an image stamp", file, |editor| {
+            let samples = ImageData::Rgb8 {
+                width: size.0,
+                height: size.1,
+                data: samples,
+            };
+            let image = editor.add_image(&samples).expect("the image is added");
+            let annotation = unlooked(editor, FIRST_OBJECT);
+            editor
+                .add_image_stamp(0, annotation, image)
+                .expect("the stamp is added");
+        }))
+    };
+    let red_and_blue = [255, 0, 0, 0, 0, 255];
+    let (red, blue) = ([255, 0, 0], [0, 0, 255]);
+    // Twice as wide as high in a square: the middle half of its height.
+    let look = image([20.0, 10.0, 80.0, 70.0], (2, 1), &red_and_blue, "");
+    assert_eq!(look.bbox, [20.0, 10.0, 80.0, 70.0]);
+    for (x, y, want) in [
+        (21.0, 26.0, red),
+        (30.0, 54.0, red),
+        (70.0, 26.0, blue),
+        (79.0, 54.0, blue),
+        (50.0, 24.5, WHITE),
+        (50.0, 55.5, WHITE),
+        (19.5, 40.0, WHITE),
+        (80.5, 40.0, WHITE),
+    ] {
+        assert_eq!(look.at(x, y), want, "at ({x}, {y})");
+    }
+    // Twice as high as wide in the same square, over grey.
+    let look = image(
+        [20.0, 10.0, 80.0, 70.0],
+        (1, 2),
+        &red_and_blue,
+        "/C [0.5] /Name /Approved",
+    );
+    let grey = bytes([0.5; 3]);
+    for (x, y, want) in [
+        (36.0, 69.0, red),
+        (64.0, 55.0, red),
+        (36.0, 25.0, blue),
+        (64.0, 11.0, blue),
+        (34.5, 40.0, grey),
+        (65.5, 40.0, grey),
+        (20.5, 10.5, grey),
+        (19.5, 40.0, WHITE),
+    ] {
+        assert!(near(look.at(x, y), want, 1), "at ({x}, {y})");
     }
 }
