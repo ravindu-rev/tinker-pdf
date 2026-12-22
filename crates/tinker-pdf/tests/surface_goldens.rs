@@ -132,6 +132,15 @@ const SURFACES: &[Surface] = &[
         },
     },
     Surface {
+        name: "cloud-looks",
+        clause: "ISO 32000-2 12.5.4 Table 169; annotation-looks.md, Borders",
+        golden: Kind::Raster {
+            draw: cloud_looks,
+            // About half of what the page paints, 10 224 pixels.
+            least_ink: 5100,
+        },
+    },
+    Surface {
         name: "visible-signature",
         clause: "ISO 32000-1 12.7.4.5, 12.5.5",
         golden: Kind::Raster {
@@ -223,6 +232,7 @@ const UNREVIEWED: &[&str] = &[
     "icon-looks",
     "window-looks",
     "poster-looks",
+    "cloud-looks",
     "visible-signature",
     "epub-page",
     "html-page",
@@ -542,6 +552,30 @@ fn poster_looks() -> Bitmap {
         name,
         &annotated(name, (180.0, 120.0), &objects, &annotations),
     )
+}
+
+/// Cloudy borders. The first row: a square of intensity 1, one filled of
+/// intensity 2 and a circle. The second: a polygon with a corner that turns
+/// inwards, a dashed square over a text box, and a polygon that crosses itself.
+fn cloud_looks() -> Bitmap {
+    let annotations = [
+        "/Subtype /Square /Rect [2 62 54 108] /C [0.8 0.1 0.1] /BE << /S /C /I 1 >>",
+        "/Subtype /Square /Rect [56 62 108 108] /C [0.1 0.2 0.6] /IC [0.85 0.9 1] \
+         /BS << /W 2 >> /BE << /S /C /I 2 >>",
+        "/Subtype /Circle /Rect [110 62 158 108] /C [0.1 0.45 0.2] /IC [0.9 1 0.9] \
+         /BE << /S /C /I 1.2 >>",
+        "/Subtype /Polygon /Rect [2 2 54 58] /Vertices [9 9 47 9 47 51 28 27 9 51] \
+         /C [0.5 0 0.5] /IC [1 0.92 1] /BE << /S /C /I 1 >>",
+        "/Subtype /Square /Rect [56 32 108 58] /BS << /S /D /D [4 2] >> /C [0 0 0] \
+         /BE << /S /C /I 1.2 >>",
+        "/Subtype /FreeText /Rect [56 2 108 29] /DA (/Cv 8 Tf 0 0.3 0.6 rg) \
+         /C [1 0.96 0.8] /Contents (Cloud) /Q 1 /BE << /S /C /I 0.8 >>",
+        "/Subtype /Polygon /Rect [110 2 158 58] /Vertices [116 8 152 52 152 8 116 52] \
+         /C [0 0 0] /IC [1 1 0.75] /BE << /S /C /I 0.8 >>",
+    ]
+    .map(|entries| format!("<< /Type /Annot {entries} >>"));
+    let name = "cloud looks";
+    drawn(name, &annotated(name, (160.0, 110.0), &[], &annotations))
 }
 
 /// [`surface_support::visible_signature`]'s page, rendered with its widget.

@@ -64,7 +64,9 @@
 //!   callout.
 //!
 //! Each carries 12.5.6.2's `/CA` in the graphics state it selects, and each
-//! stroked border or line its `/BS` (or `/Border`) dash.
+//! stroked border or line its `/BS` (or `/Border`) dash. The border of a
+//! `Square`, a `Circle`, a `Polygon` and a `FreeText` box is a cloud where its
+//! `/BE` says so (12.5.4 Table 167), a stated look.
 //!
 //! An entry is read only when it is what its table says it is. One that is
 //! present and is not — a coordinate array holding something other than
@@ -86,6 +88,7 @@ use crate::resolve::Resolve;
 use crate::write::StreamData;
 
 mod caret;
+mod cloud;
 mod entries;
 mod free_text;
 mod icons;
@@ -285,8 +288,8 @@ pub(crate) fn synthesize_in(doc: &dyn Resolve, annotation: &Dict) -> Option<Stre
         b"Sound" => icons::sound(doc, annotation, rect, out)?,
         b"Stamp" => stamp::stamp(doc, annotation, rect, out)?,
         b"Line" => line::line(doc, annotation, out)?,
-        b"Polygon" => line::polygon(doc, annotation, out, true)?,
-        b"PolyLine" => line::polygon(doc, annotation, out, false)?,
+        b"Polygon" => line::polygon(doc, annotation, rect, out, true)?,
+        b"PolyLine" => line::polygon(doc, annotation, rect, out, false)?,
         b"Ink" => line::ink(doc, annotation, out)?,
         b"Caret" => caret::caret(doc, annotation, rect, out)?,
         b"FreeText" => {

@@ -2,8 +2,10 @@
 //! polyline (12.5.6.9) and an ink path (12.5.6.13), with Table 176's endings.
 
 use crate::object::{Dict, Object};
+use crate::pages::Rect;
 use crate::resolve::Resolve;
 
+use super::cloud::Cloud;
 use super::entries::{
     border_width, color_of, number_of, numbers_in, numbers_of, points_of, stroke_color_of,
     Malformed,
@@ -264,7 +266,7 @@ pub(super) fn leaving(from: Point, rest: impl Iterator<Item = Point>) -> Option<
 
 /// A polygon or a polyline (12.5.6.9): `/Vertices` joined by straight
 /// lines in `/C` at the `/BS` width and dash — closed and filled with
-/// `/IC` for a polygon; open for a polyline, with `/LE`'s endings at its
+/// `/IC` for a polygon, in a cloud where `/BE` says so; open for a polyline, with `/LE`'s endings at its
 /// first and last vertex and `/IC` filling only the closed ones (Table 178:
 /// "the polygon's (or polyline's line endings)").
 ///
@@ -275,6 +277,7 @@ pub(super) fn leaving(from: Point, rest: impl Iterator<Item = Point>) -> Option<
 pub(super) fn polygon(
     doc: &dyn Resolve,
     annotation: &Dict,
+    rect: Rect,
     out: &mut Vec<u8>,
     closed: bool,
 ) -> Option<()> {
@@ -301,7 +304,19 @@ pub(super) fn polygon(
         b"S\n"
     };
 
+    // Table 178: `/BE` is a polygon's alone.
+    let cloud = if closed {
+        Cloud::of(doc, annotation, rect, paint.width).ok()?
+    } else {
+        None
+    };
+
     let dashed = set_up(doc, annotation, &paint, out)?;
+    if let Some(cloud) = cloud {
+        cloud.polygon(out, &points);
+        out.extend_from_slice(painter);
+        return Some(());
+    }
     if closed || paint.strokes() {
         op(out, &[first.0, first.1], b"m");
         for (x, y) in points.iter().skip(1) {

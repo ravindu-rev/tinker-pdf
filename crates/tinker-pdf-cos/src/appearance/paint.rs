@@ -91,6 +91,53 @@ pub(super) fn circle(out: &mut Vec<u8>, cx: f64, cy: f64, r: f64) {
     out.extend_from_slice(b"h\n");
 }
 
+/// The direction half way from `from` to `to`, counter-clockwise and both unit
+/// vectors: half way round where they are the same.
+pub(super) fn halfway(from: Point, to: Point) -> Point {
+    let less_than_half = from.0 * to.1 - from.1 * to.0 > 0.0;
+    match unit(from.0 + to.0, from.1 + to.1) {
+        Some(middle) if less_than_half => middle,
+        Some((x, y)) => (-x, -y),
+        // Half a turn apart, the two have no middle to point at.
+        None => (-from.1, from.0),
+    }
+}
+
+/// Writes the arc of a circle from the direction `from` of its centre to the
+/// direction `to`, counter-clockwise and both unit vectors — all the way round
+/// where they are the same — for a path that stands at its start: cubics that
+/// each turn no more than a little over a quarter of the way, and are within a
+/// thousandth of the radius of the circle.
+pub(super) fn arc(out: &mut Vec<u8>, centre: Point, radius: f64, from: Point, to: Point) {
+    let (cos, sin) = (from.0 * to.0 + from.1 * to.1, from.0 * to.1 - from.1 * to.0);
+    if sin <= 0.0 || cos < -0.2 {
+        let middle = halfway(from, to);
+        arc(out, centre, radius, from, middle);
+        arc(out, centre, radius, middle, to);
+        return;
+    }
+    // How far along each tangent, in radii, the control points stand: four
+    // thirds of the tangent of a quarter of the turn, from the turn's cosine by
+    // the formulas for half an angle.
+    let (half_cos, half_sin) = (
+        ((1.0 + cos) / 2.0).sqrt(),
+        ((1.0 - cos) / 2.0).max(0.0).sqrt(),
+    );
+    let k = 4.0 / 3.0 * half_sin / (1.0 + half_cos);
+    let at = |(x, y): Point, along: f64| {
+        (
+            centre.0 + radius * (x - along * y),
+            centre.1 + radius * (y + along * x),
+        )
+    };
+    let (leave, arrive, end) = (at(from, k), at(to, -k), at(to, 0.0));
+    op(
+        out,
+        &[leave.0, leave.1, arrive.0, arrive.1, end.0, end.1],
+        b"c",
+    );
+}
+
 /// One step of a path that is written down rather than worked out: a letter's
 /// strokes, an icon's outline.
 #[derive(Clone, Copy)]

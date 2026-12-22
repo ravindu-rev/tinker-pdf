@@ -2068,7 +2068,15 @@ fn synthesis_never_panics_whatever_the_numbers() {
             }
         }
 
-        let look = synthesize(doc, &dict).map(|stream| (stream, 64 << 10));
+        // A cloud, whose size its bounds give and not the dictionary's.
+        let cloudy = take % 4 == 1;
+        if cloudy {
+            let effect = made(vec![(b"S", name(b"C")), (b"I", real(13))]);
+            dict.insert(doc.intern(b"BE"), effect);
+        }
+
+        let most = if cloudy { 4 << 20 } else { 64 << 10 };
+        let look = synthesize(doc, &dict).map(|stream| (stream, most));
         // A repeated overlay is as long as its region has room for, up to the
         // characters `redact.rs` stops at.
         let left = rect_of(doc, &dict)

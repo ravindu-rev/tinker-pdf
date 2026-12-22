@@ -4,6 +4,7 @@ use crate::object::{Dict, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 
+use super::cloud::Cloud;
 use super::entries::{
     border_width, color_of, drawn_rect, name_of, numbers_of, points_of, Entry, Malformed,
 };
@@ -12,7 +13,8 @@ use super::paint::{boxed, inset, op, set_up, Paint, Point};
 use super::text::{default_appearance, has_words, size_for, wrap, Quadding, Setting, Typeface};
 
 /// A free text annotation (12.5.6.6): its box — `/Rect` less `/RD` —
-/// filled with `/C`, bordered at the `/BS` width and dash, `/Contents`
+/// filled with `/C`, bordered at the `/BS` width and dash, in a cloud where
+/// `/BE` says so, `/Contents`
 /// written inside it in the `/DA` font, size and colour, aligned by `/Q`,
 /// and, for `/IT /FreeTextCallout`, the `/CL` callout line with its `/LE`
 /// ending at the point it calls out.
@@ -65,23 +67,37 @@ pub(super) fn free_text(
         width: border_width(doc, annotation).ok()?,
     };
     let interior = color_of(doc, annotation, b"IC").ok()?;
-    if let Some(fill) = paint.fill {
-        op(out, &fill, b"rg");
-        boxed(out, around);
-        out.extend_from_slice(b"f\n");
-    }
-    let dashed = set_up(
-        doc,
-        annotation,
-        &Paint {
-            fill: None,
-            ..paint
-        },
-        out,
-    )?;
+    let bordered = Paint {
+        fill: None,
+        ..paint
+    };
+    // The box the text goes in: a cloud's is where its scallops are centred.
+    let (around, dashed) = match Cloud::of(doc, annotation, rect, paint.width).ok()? {
+        Some(cloud) => {
+            let dashed = set_up(doc, annotation, &paint, out)?;
+            let mut path = Vec::new();
+            let around = cloud.boxed(&mut path, around);
+            if let Some(operator) = paint.closed() {
+                out.extend_from_slice(&path);
+                out.extend_from_slice(operator);
+            }
+            (around, dashed)
+        }
+        None => {
+            if let Some(fill) = paint.fill {
+                op(out, &fill, b"rg");
+                boxed(out, around);
+                out.extend_from_slice(b"f\n");
+            }
+            let dashed = set_up(doc, annotation, &bordered, out)?;
+            if paint.strokes() {
+                boxed(out, inset(around, paint.width / 2.0));
+                out.extend_from_slice(b"S\n");
+            }
+            (around, dashed)
+        }
+    };
     if paint.strokes() {
-        boxed(out, inset(around, paint.width / 2.0));
-        out.extend_from_slice(b"S\n");
         if let Some((points, kind)) = &callout {
             let ending_paint = Paint {
                 fill: interior,

@@ -4,19 +4,30 @@ use crate::object::Dict;
 use crate::pages::Rect;
 use crate::resolve::Resolve;
 
+use super::cloud::Cloud;
 use super::entries::{border_width, color_of, dash_of, drawn_rect};
-use super::paint::{dash, inset, op, Paint, QUARTER};
+use super::paint::{boxed, dash, inset, op, Paint, QUARTER};
 
-/// A square or a circle's border and interior, read: what paints it, the box
-/// its path runs along — `/Rect` less `/RD`, and half the border's width in,
-/// since a stroke is centred on its path — and its dash. `None` when there is
-/// nothing to paint or an entry is malformed.
-fn painted(
-    doc: &dyn Resolve,
-    annotation: &Dict,
-    rect: Rect,
-    out: &mut Vec<u8>,
-) -> Option<(Paint, Rect)> {
+/// A square or a circle, read.
+struct Shape {
+    paint: Paint,
+    /// `/Rect` less `/RD`, which a square is and a circle is inscribed in.
+    around: Rect,
+    /// What `/BE` makes of its border.
+    cloud: Option<Cloud>,
+}
+
+impl Shape {
+    /// The box a straight border's path runs along: half its width in, since a
+    /// stroke is centred on its path.
+    fn along(&self) -> Rect {
+        inset(self.around, self.paint.width / 2.0)
+    }
+}
+
+/// Reads a square or a circle and sets up what paints it, its dash with it.
+/// `None` when there is nothing to paint or an entry is malformed.
+fn painted(doc: &dyn Resolve, annotation: &Dict, rect: Rect, out: &mut Vec<u8>) -> Option<Shape> {
     let paint = Paint {
         width: border_width(doc, annotation).ok()?,
         stroke: color_of(doc, annotation, b"C").ok()?,
@@ -25,7 +36,8 @@ fn painted(
     if paint.stroke.is_none() && paint.fill.is_none() {
         return None;
     }
-    let along = inset(drawn_rect(doc, annotation, rect).ok()?, paint.width / 2.0);
+    let around = drawn_rect(doc, annotation, rect).ok()?;
+    let cloud = Cloud::of(doc, annotation, rect, paint.width).ok()?;
     let pattern = dash_of(doc, annotation).ok()?;
     if let Some(fill) = paint.fill {
         op(out, &fill, b"rg");
@@ -37,7 +49,11 @@ fn painted(
             dash(out, pattern, 0.0);
         }
     }
-    Some((paint, along))
+    Some(Shape {
+        paint,
+        around,
+        cloud,
+    })
 }
 
 /// Paints the path a square or a circle has drawn.
@@ -45,21 +61,22 @@ fn paint_shape(paint: &Paint, out: &mut Vec<u8>) {
     out.extend_from_slice(paint.closed().unwrap_or(b"S\n"));
 }
 
-/// A square annotation (12.5.6.8): `/Rect` less `/RD`, bordered in `/C` and
-/// filled with `/IC`.
+/// A square annotation (12.5.6.8): `/Rect` less `/RD`, bordered in `/C`, in a
+/// cloud where `/BE` says so, and filled with `/IC`.
 pub(super) fn square(
     doc: &dyn Resolve,
     annotation: &Dict,
     rect: Rect,
     out: &mut Vec<u8>,
 ) -> Option<()> {
-    let (paint, along) = painted(doc, annotation, rect, out)?;
-    op(
-        out,
-        &[along.x0, along.y0, along.x1 - along.x0, along.y1 - along.y0],
-        b"re",
-    );
-    paint_shape(&paint, out);
+    let shape = painted(doc, annotation, rect, out)?;
+    match &shape.cloud {
+        Some(cloud) => {
+            cloud.boxed(out, shape.around);
+        }
+        None => boxed(out, shape.along()),
+    }
+    paint_shape(&shape.paint, out);
     Some(())
 }
 
@@ -71,7 +88,13 @@ pub(super) fn ellipse(
     rect: Rect,
     out: &mut Vec<u8>,
 ) -> Option<()> {
-    let (paint, along) = painted(doc, annotation, rect, out)?;
+    let shape = painted(doc, annotation, rect, out)?;
+    if let Some(cloud) = &shape.cloud {
+        cloud.ellipse(out, shape.around);
+        paint_shape(&shape.paint, out);
+        return Some(());
+    }
+    let along = shape.along();
     let (cx, cy) = ((along.x0 + along.x1) / 2.0, (along.y0 + along.y1) / 2.0);
     let (rx, ry) = ((along.x1 - along.x0) / 2.0, (along.y1 - along.y0) / 2.0);
     let (ox, oy) = (rx * QUARTER, ry * QUARTER);
@@ -97,6 +120,6 @@ pub(super) fn ellipse(
         b"c",
     );
     out.extend_from_slice(b"h\n");
-    paint_shape(&paint, out);
+    paint_shape(&shape.paint, out);
     Some(())
 }

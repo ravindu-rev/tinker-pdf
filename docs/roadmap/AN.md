@@ -43,7 +43,6 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-04.1 | build | Cloudy borders: `/BE /S /C` with its intensity drawn as arcs along the rectangle or polygon. *Note:* If H-12 rules the cloudy look refused, this step records that instead and the row's refusal stays. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/annotation_borders.rs` (new) | `annotation_borders.rs` (new) `cloud_arcs_follow_their_geometry`: the arcs' centres and radii equal those the test computes from the intensity; a golden family awaiting H-66. | H-12, K-08.2 |
 | AN-04.2 | build | Beveled, inset and underline `/BS` styles, every dash pattern, and a `/Border`'s corner radii. | `crates/tinker-pdf-cos/src/appearance.rs`, `crates/tinker-pdf/tests/annotation_borders.rs` (new), `docs/features/editing.md` | `border_styles_draw_their_geometry`: the bevel's shading, the inset's, the underline, each dash and the rounded corners equal what the test computes; goldens awaiting H-66; the refusal rows go. | AN-04.1 |
 
 ## AN-05 — Line captions and leaders; a caret's paragraph symbol

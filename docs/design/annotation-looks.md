@@ -308,17 +308,32 @@ words on one line, as large as `/Rect` allows, in the `All` colorant.
 
 ## Borders
 
-**Cloudy** (`/BE`, Table 167). A cloud of intensity `I` is drawn with scallops
-of radius 5`I`: circles about points along the outline, of which only the arcs
-outside the others are drawn. An intensity of zero, the default, is no cloud,
-and the outline is straight. The points are at each corner and evenly between
-them, no more than one and a half radii apart; round an ellipse, evenly along
-its length from its left end. The outline is the shape's own — `/Rect` less
-`/RD` for a square, a circle and a text box, the vertices for a polygon — drawn
-in where that would put a scallop outside `/Rect`. The inside is filled out to
-the arcs, and the arcs are stroked at the border's width and dash, which Table
-167 has a cloud honour. An outline that would need more than 4 096 scallops has
-its scallops grow until it needs that many.
+**Cloudy** (`/BE`, Table 167). A cloud is the shape and a disc at each of a row
+of points along its outline, taken together, and its border goes round the two:
+the arcs of the discs' circles that are outside the shape and outside every
+other disc.
+
+- **The discs** have a radius of five times the intensity `/I`, and no more than
+  a quarter of the shorter side of `/Rect`. An intensity of zero, the default, is
+  no cloud, and the border is straight; one outside 0 to 2 is taken as the nearer
+  of them.
+- **The outline** is the shape's own — `/Rect` less `/RD` for a square and a text
+  box, the ellipse inside that for a circle, the vertices for a polygon — with
+  each corner of it, and of a circle's box, brought inside `/Rect` by a disc's
+  radius and half the border's width, so that no scallop is cut off.
+- **The points** are at each corner, and evenly between one and the next, as few
+  as leave no more than one and a half radii between two. A corner less than a
+  radius along the outline from the last point's is passed over, so that a line
+  drawn freehand has scallops as large as a straight one's. A circle has points at
+  its left and its right end, and evenly along its length between them.
+- **The bounds.** An outline longer than 4 096 radii has its discs grow until it
+  is not. A disc whose centre is within an eighth of a radius of another's is left
+  out, so that an outline that runs back over itself has one row of scallops there.
+
+The inside is filled out to the arcs, and the arcs are stroked at the border's
+width and dash, which Table 167 has a cloud honour, with round joins. What the
+discs enclose that is no part of the shape is not filled, and has a border of its
+own.
 
 **Beveled and inset** (`/BS /S /B` and `/I`, Table 166) are embossed as though
 lit from the upper left. The border is drawn at its width, and just inside it a
