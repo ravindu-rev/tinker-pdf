@@ -41,9 +41,18 @@ static instance there stores, which a test holds glyph by glyph at the
 committed variable face's instances. Character lookup goes through the
 font's `cmap`,
 including the 9.6.6.4 route for symbolic fonts whose (3,0) subtable maps codes
-into the private-use block. A symbolic font asks its `cmap` for the code
-first and for the character its `/ToUnicode` names after, a non-symbolic font
-the other way round: a symbolic font's table is keyed by its codes, and an
+into the private-use block. A non-symbolic font asks first by the glyph name
+the document gives the code, in `/Differences` or by a base encoding it names:
+the character the Adobe Glyph List gives the name, through the `cmap`, and
+where that reaches nothing the glyph the face's `post` table gives the name —
+the `post` table first for a name with a suffix, a variant's, which only the
+face's own name tells from its base. A code whose name reaches nothing is asked
+by the character it reads as, and then as it stands. What a code reads as is
+no statement of what it draws: a ligature's code named `fi` reads as two
+letters and draws one glyph (`tests/composite_fonts.rs`'s
+`a_truetype_code_draws_the_glyph_its_encoding_names`). A symbolic font asks its
+`cmap` for the code first and for the character its `/ToUnicode` names after,
+its names never: a symbolic font's table is keyed by its codes, and an
 office suite's subset numbers its glyphs in the order the document used them,
 so its space can be code 3 while U+0020, read as a code of the same table,
 reaches a letter. The validators read a glyph's advance through the same

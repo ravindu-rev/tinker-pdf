@@ -1314,8 +1314,7 @@ type IccCache = Flights<(u32, u16), Option<Arc<tinker_pdf_color::icc::Transforms
 /// order with a guess — *read the code as the glyph index* — which is what
 /// every reader does with a subset font whose producer dropped the `cmap`, and
 /// which is **not** a statement the font made. Two readers guessing are free
-/// to guess differently: this one reads the code, another reads the
-/// `/Differences` name through a `post` table the subsetter drops.
+/// to guess differently.
 ///
 /// A glyph kept on the strength of a guess is therefore a glyph some other
 /// reader may not draw, and — much worse — a glyph *dropped* because the guess
@@ -1328,9 +1327,16 @@ pub(crate) struct Selection {
     /// charstring's position in the order `Type1::parse` reads them.
     pub glyph: u16,
     /// Whether a mapping the font itself states chose it — its `cmap` through
-    /// a character, its `/CIDToGIDMap` through a CID, its CFF charset or its
-    /// Type 1 encoding through a name — rather than 9.6.6.4's closing guess.
+    /// a character, its `post` table through a glyph name, its `/CIDToGIDMap`
+    /// through a CID, its CFF charset or its Type 1 encoding through a name —
+    /// rather than 9.6.6.4's closing guess.
     pub stated: bool,
+    /// Whether it is the glyph a TrueType program's `post` table gives the
+    /// name of a code its `cmap` reaches nothing by (9.6.5.4). The font
+    /// states it, but a subset carries no `post` table and would state it no
+    /// longer, so a font any of whose shown codes landed here is left whole
+    /// too.
+    pub post: bool,
     /// A second glyph a subset keeps for the same code: the one a Type 1
     /// program's built-in encoding names where this renderer draws the
     /// code's text instead (`docs/design/subsetting.md`), which a reader that
@@ -1343,7 +1349,16 @@ impl Selection {
         Selection {
             glyph,
             stated: true,
+            post: false,
             also: None,
+        }
+    }
+
+    /// A glyph a face's `post` table names.
+    fn named_by_post(glyph: u16) -> Selection {
+        Selection {
+            post: true,
+            ..Selection::stated(glyph)
         }
     }
 
@@ -1351,6 +1366,7 @@ impl Selection {
         Selection {
             glyph,
             stated: false,
+            post: false,
             also: None,
         }
     }
@@ -9403,8 +9419,8 @@ impl PageResources {
             return Some(Selection::stated(self.cid_glyph(font, name, code)));
         }
 
-        if let Some(glyph) = simple_glyph_by_cmap(sfnt, font, code) {
-            return Some(Selection::stated(glyph));
+        if let Some(selection) = simple_sfnt_glyph(sfnt, font, code) {
+            return Some(selection);
         }
 
         // The last resort: a subset font whose `cmap` was dropped,
@@ -9516,8 +9532,8 @@ impl PageResources {
                 0
             })));
         }
-        if let Some(glyph) = simple_glyph_by_cmap(sfnt, font, code) {
-            return Some(Selection::stated(glyph));
+        if let Some(selection) = simple_sfnt_glyph(sfnt, font, code) {
+            return Some(selection);
         }
         Some(Selection::guessed(u16::try_from(code).ok()?))
     }
@@ -12750,7 +12766,7 @@ fn substitute_lacks(program: &[u8], font: &cos_font::Font, code: u32) -> bool {
 ///
 /// A simple font's code takes the two readings a face with a `cmap` admits —
 /// its character, and the code as the `cmap` reads a code, in
-/// [`simple_glyph_by_cmap`]'s order — and otherwise draws `.notdef`,
+/// [`simple_sfnt_glyph`]'s order — and otherwise draws `.notdef`,
 /// reported, never the code as a glyph index; a face with no `cmap` keeps
 /// that last resort. A CFF-flavoured face is read by the names the font's
 /// encoding gives, as an embedded CFF is ([`cff_glyph`]).
@@ -12914,12 +12930,20 @@ pub(crate) fn substitute_choice(
     unreached
 }
 
-/// The glyph a simple font's code reaches through an sfnt's `cmap`, by the
-/// two readings a `cmap` admits: the code's character — `/ToUnicode`'s, or
-/// its encoding's — and the code itself as the `cmap` reads a code, which
-/// for a `(3,0)` symbol subtable is the `F0xx` private-use block
-/// `glyph_for_char` maps it into (9.6.6.4). `None` where neither reaches a
-/// glyph other than `.notdef`.
+/// The glyph a simple font's code reaches through an sfnt's `cmap` (9.6.5.4):
+/// by the glyph name the document gives the code, by the character the code
+/// reads as — `/ToUnicode`'s, or its encoding's — and by the code itself as
+/// the `cmap` reads a code, which for a `(3,0)` symbol subtable is the `F0xx`
+/// private-use block `glyph_for_char` maps it into. `None` where none reaches
+/// a glyph other than `.notdef`.
+///
+/// **A non-symbolic font asks its encoding first**, where the document names
+/// the code's glyph (`/Differences`, or a base encoding it names): the
+/// character the Adobe Glyph List gives the name, through the `cmap`, and
+/// where that reaches nothing the glyph the face's `post` table gives the
+/// name. `/ToUnicode` says what a code reads as, not what it draws: the code
+/// of a ligature `/Differences` calls `fi` reads as two letters and draws
+/// one glyph.
 ///
 /// **A symbolic font asks its code first.** Its `cmap` is keyed by the codes,
 /// and the character a code's `/ToUnicode` names is another code of the same
@@ -12929,27 +12953,57 @@ pub(crate) fn substitute_choice(
 /// every such space drew the letter, and both validators read the letter's
 /// advance against the space's width (MS-14). A table keyed by Unicode
 /// answers the code with nothing, and the character still decides there.
-pub(crate) fn simple_glyph_by_cmap(
+pub(crate) fn simple_sfnt_glyph(
     sfnt: &Sfnt<'_>,
     font: &cos_font::Font,
     code: u32,
-) -> Option<u16> {
-    let text = font.text_of(code);
-    let ch = text.chars().next();
-    let by_text = || ch.and_then(|c| sfnt.glyph_for_char(c)).filter(|g| *g != 0);
+) -> Option<Selection> {
+    let drawn = |glyph: &u16| *glyph != 0;
+    // The no-break space and the soft hyphen are the space and the hyphen a
+    // face draws, typographically (Annex D.2's notes), for one that maps
+    // neither.
+    let of_char = |c: char| {
+        let alike = match c {
+            '\u{A0}' => Some(' '),
+            '\u{AD}' => Some('-'),
+            _ => None,
+        };
+        let mapped = |c: char| sfnt.glyph_for_char(c).filter(drawn);
+        mapped(c)
+            .or_else(|| alike.and_then(mapped))
+            .map(Selection::stated)
+    };
+    let by_name = || {
+        let name = font.glyph_name(code)?;
+        let listed = || tinker_pdf_font::glyph_name_to_char(name).and_then(of_char);
+        let named = || {
+            sfnt.glyph_for_name(name)
+                .filter(drawn)
+                .map(Selection::named_by_post)
+        };
+        // A name with a suffix is a variant's, which only the face's own name
+        // for it tells from the glyph it varies.
+        if name.contains('.') {
+            named().or_else(listed)
+        } else {
+            listed().or_else(named)
+        }
+    };
+    let by_text = || of_char(font.text_of(code).chars().next()?);
     let by_code = || {
         char::from_u32(code)
             .and_then(|c| sfnt.glyph_for_char(c))
-            .filter(|g| *g != 0)
+            .filter(drawn)
+            .map(Selection::stated)
     };
     if font.is_symbolic() {
         by_code().or_else(by_text)
     } else {
-        by_text().or_else(by_code)
+        by_name().or_else(by_text).or_else(by_code)
     }
 }
 
-/// [`simple_glyph_by_cmap`] over a **substituted** face, which reads a
+/// [`simple_sfnt_glyph`] over a **substituted** face, which reads a
 /// non-symbolic font's code as the code itself only where the faces the
 /// build carries have nothing for the character the code stands for: where
 /// one draws it, or the reading path reports its script
@@ -12977,7 +13031,7 @@ fn substitute_glyph_by_cmap(sfnt: &Sfnt<'_>, font: &cos_font::Font, code: u32) -
             }
         }
     }
-    simple_glyph_by_cmap(sfnt, font, code)
+    simple_sfnt_glyph(sfnt, font, code).map(|selection| selection.glyph)
 }
 
 /// Whether an sfnt's `post` table names its glyphs: versions 1.0, 2.0 and 2.5
@@ -13111,9 +13165,8 @@ pub(crate) fn type1_selection(
     Some(if named.is_none() {
         match (by_text, by_code) {
             (Some(text), Some(built_in)) if text != built_in => Selection {
-                glyph: text,
-                stated: true,
                 also: Some(built_in),
+                ..Selection::stated(text)
             },
             (_, Some(_)) => Selection::stated(drawn),
             _ => Selection::guessed(drawn),
@@ -15964,9 +16017,8 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n",
         assert_eq!(
             type1_selection(&type1, &unicode, 65),
             Some(Selection {
-                glyph: b,
-                stated: true,
                 also: Some(a),
+                ..Selection::stated(b)
             })
         );
 

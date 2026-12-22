@@ -1296,7 +1296,8 @@ fn read_back(
         let selected = match format {
             Format::TrueType => sfnt
                 .as_ref()
-                .and_then(|sfnt| resources::simple_glyph_by_cmap(sfnt, read, code)),
+                .and_then(|sfnt| resources::simple_sfnt_glyph(sfnt, read, code))
+                .map(|selection| selection.glyph),
             Format::Cff => cff
                 .as_ref()
                 .and_then(|cff| resources::cff_glyph(cff, read, code)),

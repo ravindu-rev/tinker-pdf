@@ -115,6 +115,11 @@ fn cmap_table(entries: &[(u16, u16)]) -> Vec<u8> {
 /// not — a subset font whose `cmap` a producer dropped is a real file, and it
 /// is the case the last-resort branch of the simple-font lookup exists for.
 fn boxes_font(sizes: &[i16], cmap: Option<Vec<u8>>) -> Vec<u8> {
+    named_boxes_font(sizes, cmap, None)
+}
+
+/// [`boxes_font`], its glyphs named by a `post` table where one is given.
+fn named_boxes_font(sizes: &[i16], cmap: Option<Vec<u8>>, post: Option<Vec<u8>>) -> Vec<u8> {
     let glyphs = sizes.len() as u16 + 1;
 
     let mut glyf: Vec<u8> = Vec::new();
@@ -154,6 +159,10 @@ fn boxes_font(sizes: &[i16], cmap: Option<Vec<u8>>) -> Vec<u8> {
     if !cmap.is_empty() {
         tables.insert(0, (b"cmap", &cmap));
     }
+    let post = post.unwrap_or_default();
+    if !post.is_empty() {
+        tables.push((b"post", &post));
+    }
 
     let mut out = Vec::new();
     out.extend_from_slice(&0x0001_0000u32.to_be_bytes());
@@ -172,6 +181,24 @@ fn boxes_font(sizes: &[i16], cmap: Option<Vec<u8>>) -> Vec<u8> {
     }
     out.extend_from_slice(&body);
     out
+}
+
+/// A `post` table in format 2 naming glyph 0 `.notdef` and each glyph after
+/// it as `names` does, every one of them a name of the face's own.
+fn post_table(names: &[&str]) -> Vec<u8> {
+    let mut post = 0x0002_0000u32.to_be_bytes().to_vec();
+    post.extend_from_slice(&[0; 28]);
+    post.extend_from_slice(&(names.len() as u16 + 1).to_be_bytes());
+    post.extend_from_slice(&0u16.to_be_bytes());
+    for (at, _) in names.iter().enumerate() {
+        // An index from 258 on is into the names the table carries itself.
+        post.extend_from_slice(&(258 + at as u16).to_be_bytes());
+    }
+    for name in names {
+        post.push(name.len() as u8);
+        post.extend_from_slice(name.as_bytes());
+    }
+    post
 }
 
 /// The four glyphs every fixture here uses, glyph 1 upward.
@@ -594,6 +621,64 @@ fn a_simple_font_still_selects_through_the_font_s_cmap() {
     let program = boxes_font(&SIZES, Some(decoy_cmap()));
     let page = render(simple_document(&program, b"A"));
     drew_box(&page, 900.0, "a simple font's code through its `cmap`");
+}
+
+/// **A code draws the glyph its encoding names** (9.6.5.4), whatever its
+/// `/ToUnicode` reads it as: `/fi` draws the ligature the face maps U+FB01
+/// to, though the code reads as `f` and `i`; a name the `cmap` reaches nothing
+/// by, and a variant's, draw the glyph the face's `post` table gives the name;
+/// and a name neither reaches leaves the code to the character it reads as. A
+/// no-break space the face does not map is its space. A symbolic font asks its
+/// code first, and its names never.
+#[test]
+fn a_truetype_code_draws_the_glyph_its_encoding_names() {
+    const F: u16 = b'f' as u16;
+    let program = named_boxes_font(
+        &SIZES,
+        Some(cmap_table(&[(1, 2), (0x20, 4), (F, 1), (0xFB01, 3)])),
+        Some(post_table(&["f", "ornament", "f_i", "f.alt"])),
+    );
+    let drawn = |flags: u32, name: &str, reads: &str| {
+        let units: String = reads.encode_utf16().map(|u| format!("{u:04X}")).collect();
+        let to_unicode = format!(
+            "/CIDInit /ProcSet findresource begin\n12 dict begin\nbegincmap\n\
+             1 begincodespacerange\n<00> <FF>\nendcodespacerange\n\
+             1 beginbfchar\n<01> <{units}>\nendbfchar\nendcmap\nend\nend\n"
+        );
+        let document = document(
+            &[
+                format!(
+                    "<< /Type /Font /Subtype /TrueType /BaseFont /Fixture /FirstChar 1 \
+                     /LastChar 1 /Widths [600] /FontDescriptor 6 0 R /ToUnicode 8 0 R \
+                     /Encoding << /Type /Encoding /Differences [1 /{name}] >> >>"
+                )
+                .into_bytes(),
+                format!(
+                    "<< /Type /FontDescriptor /FontName /Fixture /Flags {flags} \
+                     /FontFile2 7 0 R >>"
+                )
+                .into_bytes(),
+                stream("", &program),
+                stream("", to_unicode.as_bytes()),
+            ],
+            "BT /F0 48 Tf 20 30 Td (\\001) Tj ET",
+        );
+        render(document)
+    };
+    let nonsymbolic = 32;
+    for (name, reads, size) in [
+        ("fi", "fi", 600.0),
+        ("uniFB01", "fi", 600.0),
+        ("f", "fi", 300.0),
+        ("f.alt", "f", 450.0),
+        ("ornament", "*", 900.0),
+        ("f_i", "fi", 600.0),
+        ("g12", "f", 300.0),
+        ("nbspace", "\u{A0}", 450.0),
+    ] {
+        drew_box(&drawn(nonsymbolic, name, reads), size, name);
+    }
+    drew_box(&drawn(4, "fi", "fi"), 900.0, "a symbolic font's code");
 }
 
 /// The last resort, which gap 01 left in place and this gap narrows. A subset

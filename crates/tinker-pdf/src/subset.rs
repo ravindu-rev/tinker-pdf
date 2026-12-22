@@ -57,7 +57,8 @@
 //!   interpreted, so "no glyphs were shown through it" is ignorance rather
 //!   than a measurement. See [`UntouchedReason::ScopeNotWalked`].
 //! - **A font any of whose shown codes resolved only by 9.6.6.4's closing
-//!   guess** — read the code as the glyph index. See
+//!   guess** — read the code as the glyph index — **or by the glyph name a
+//!   `post` table gives**, which a subset does not carry. See
 //!   [`crate::resources::Selection`], which carries the argument.
 //! - **A font named in a Type 3 font's own `/Resources`**. Table 121 (9.6.5)
 //!   runs a procedure in its font's resources, as this engine does, and a
@@ -308,7 +309,9 @@ pub enum UntouchedReason {
     SubsetNotSmaller,
     /// Some code shown through this font resolved to a glyph only by 9.6.6.4's
     /// closing guess, so which glyphs the file needs is not something this
-    /// build can state. For a Type 3 font (9.6.5): a shown code its
+    /// build can state; or only by the name the program's `post` table gives
+    /// the glyph, which a subset does not carry, so that a reader of it would
+    /// be left the guess. For a Type 3 font (9.6.5): a shown code its
     /// `/Differences` gives no name, so which procedure a reader runs for it
     /// is a guess too.
     CodeNotMapped,
@@ -348,7 +351,7 @@ impl core::fmt::Display for UntouchedReason {
             UntouchedReason::ProgramNotRebuildable => "the font program cannot be rebuilt",
             UntouchedReason::SubsetNotSmaller => "the subset is no smaller than the face",
             UntouchedReason::CodeNotMapped => {
-                "a code shown through it selects a glyph only by guess (9.6.6.4, 9.6.5)"
+                "a code shown through it selects a glyph by nothing a subset keeps (9.6.5.4, 9.6.5)"
             }
             UntouchedReason::FieldResource => {
                 "a form field's /DA may draw it at any character (12.7.3.3)"
@@ -1479,7 +1482,7 @@ fn show(usage: &mut Usage, doc: &CosDocument, scope: &PageResources, font_id: u6
     }
 
     match scope.selection(font_id, code) {
-        Some(chosen) if chosen.stated => {
+        Some(chosen) if chosen.stated && !chosen.post => {
             let glyphs = usage.glyphs.entry(object).or_default();
             glyphs.insert(chosen.glyph);
             // A Type 1 code this renderer draws by its text and a reader
@@ -2999,24 +3002,23 @@ pub(crate) mod tests_support {
         !glyf::outline(&sfnt, glyph).expect("an outline").is_empty()
     }
 
-    /// The same face with its `cmap` renamed out of the table directory.
-    ///
-    /// Four bytes of a 16-byte table record, so every offset and length in the
+    /// The program with one table's tag renamed in the directory, `xmap` for
+    /// `cmap`: four bytes, so every offset in the
     /// file still points where it did and the tables themselves are untouched.
-    /// What comes out is a real TrueType program that maps no character —
-    /// which is what a producer's own subset frequently is, and the case
-    /// 9.6.6.4's closing guess exists for.
-    pub fn without_cmap(program: &[u8]) -> Vec<u8> {
+    /// Without its `cmap`, what comes out is a real TrueType program that maps
+    /// no character — which is what a producer's own subset frequently is, and
+    /// the case 9.6.6.4's closing guess exists for.
+    pub fn without_table(program: &[u8], tag: &[u8; 4]) -> Vec<u8> {
         let mut out = program.to_vec();
         let tables = usize::from(u16::from_be_bytes([out[4], out[5]]));
         for index in 0..tables {
             let at = 12 + index * 16;
-            if out.get(at..at + 4) == Some(b"cmap".as_slice()) {
+            if out.get(at..at + 4) == Some(tag.as_slice()) {
                 out[at] = b'x';
                 return out;
             }
         }
-        panic!("the vendored face carries a cmap to rename");
+        panic!("the vendored face carries the table to rename");
     }
 
     /// The glyph a character selects through the face's own `cmap`.
@@ -4191,42 +4193,64 @@ mod document_refusals {
     /// dropped on the strength of one guess is a glyph the other reader draws
     /// and no longer has.
     ///
-    /// The fixture renames the vendored face's `cmap` tag to `xmap` in its
-    /// table directory: four bytes, every offset still valid, and the result
-    /// is a real TrueType program with no character mapping — which is exactly
-    /// what a producer's own subset often is.
+    /// The fixture renames the vendored face's `cmap` and `post` tags in its
+    /// table directory: four bytes each, every offset still valid, and the
+    /// result is a real TrueType program with no character mapping — which is
+    /// exactly what a producer's own subset often is.
+    ///
+    /// **A name `post` gives is no guess** (9.6.5.4), and a font read by one is
+    /// left whole all the same: with its `cmap` gone and its `post` table kept
+    /// the face draws what its `cmap` drew, and a subset, which carries no
+    /// `post`, would leave a reader the guess.
     #[test]
     fn a_font_whose_codes_resolve_only_by_guess_is_left_whole_and_reported() {
-        let blinded = without_cmap(&face());
-        assert!(
-            Sfnt::parse(&blinded)
+        let sighted = face();
+        let named = without_table(&sighted, b"cmap");
+        let blinded = without_table(&named, b"post");
+        let parsed = |program: &[u8], tag: &[u8; 4]| {
+            Sfnt::parse(program)
                 .expect("still an sfnt")
-                .table(0x636D_6170)
-                .is_none(),
-            "the face no longer carries a cmap"
-        );
+                .table(u32::from_be_bytes(*tag))
+                .is_some()
+        };
+        assert!(!parsed(&named, b"cmap") && parsed(&named, b"post"));
+        assert!(!parsed(&blinded, b"cmap") && !parsed(&blinded, b"post"));
 
-        let mut builder = DocumentBuilder::new();
-        builder.set_subset_fonts(false);
-        assert!(builder.add_embedded_font(b"F0", b"Blinded", &blinded));
-        builder.add_page(300.0, 100.0, |page| {
-            page.text(b"F0", 24.0, 20.0, 40.0, "Handgloves");
-        });
-
-        let built = builder.finish();
-        written_support::authored(
-            "a font whose codes resolve only by guess is left whole and reported",
-            &built,
-        );
-        let (after, report) = subset(built);
-        assert_eq!(report.subsetted, Vec::new());
-        assert_eq!(report.untouched.len(), 1, "{:?}", report.untouched);
-        assert_eq!(report.untouched[0].reason, UntouchedReason::CodeNotMapped);
-        assert_eq!(
-            only_program(&open(after)).len(),
-            blinded.len(),
-            "the program went through as it was"
-        );
+        let drawn = |program: &[u8], text: &str| {
+            let mut builder = DocumentBuilder::new();
+            builder.set_subset_fonts(false);
+            assert!(builder.add_embedded_font(b"F0", b"Blinded", program));
+            builder.add_page(300.0, 100.0, |page| {
+                page.text(b"F0", 24.0, 20.0, 40.0, text);
+            });
+            let built = builder.finish();
+            written_support::authored(
+                "a font whose codes resolve only by guess is left whole and reported",
+                &built,
+            );
+            built
+        };
+        for (program, by_name) in [(&named, true), (&blinded, false)] {
+            let built = drawn(program, "Handgloves");
+            let pixels = render(built.clone()).data;
+            let (after, report) = subset(built);
+            assert_eq!(report.subsetted, Vec::new());
+            assert_eq!(report.untouched.len(), 1, "{:?}", report.untouched);
+            assert_eq!(report.untouched[0].reason, UntouchedReason::CodeNotMapped);
+            assert_eq!(
+                only_program(&open(after.clone())).len(),
+                program.len(),
+                "the program went through as it was"
+            );
+            assert!(render(after).data == pixels, "and draws what it drew");
+            // One letter, which stands where it does whatever its advance:
+            // the builder measures a program with no `cmap` by none.
+            assert_eq!(
+                render(drawn(&sighted, "H")).data == render(drawn(program, "H")).data,
+                by_name,
+                "a face read by its names draws what its cmap draws"
+            );
+        }
     }
 }
 

@@ -254,7 +254,7 @@ written in one editor transaction, and before it commits the pass reads the
 font back through the editor and its program back from what it wrote, and asks
 of every drawn code what a reader of the new file asks: the glyph the embedded
 program's mapping chooses — the renderer's own functions for an embedded
-program, `simple_glyph_by_cmap` for a TrueType program and `cff_glyph` for a
+program, `simple_sfnt_glyph` for a TrueType program and `cff_glyph` for a
 CFF one — the width it is laid out with, and the text it reads as. A code
 whose glyph, width or text differs from what the document drew and read
 before rolls the transaction back and leaves the font
