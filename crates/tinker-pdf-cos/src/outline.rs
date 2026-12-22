@@ -4,7 +4,8 @@ use crate::dest::{Destination, Resolver};
 use crate::doc::CosDocument;
 use crate::limits;
 use crate::name::Name;
-use crate::object::{ObjRef, Object};
+use crate::object::{Dict, ObjRef, Object};
+use crate::resolve::Resolve;
 use crate::text_string::{decode_text_string, parse_date, Date};
 use crate::trees;
 use crate::warn::WarningKind;
@@ -54,13 +55,18 @@ pub fn outline(doc: &CosDocument) -> Vec<OutlineItem> {
 #[must_use]
 pub fn outline_with_references(doc: &CosDocument) -> (Vec<OutlineItem>, Vec<ObjRef>) {
     let mut entries = Vec::new();
-    let resolver = Resolver::new(doc);
-    let root = doc
-        .catalog()
-        .and_then(|catalog| doc.get(catalog.get_ref(doc.intern(b"Outlines"))?).ok());
-    let start = root.and_then(|root| root.as_dict()?.get_ref(doc.intern(b"First")));
-    let items = match start {
-        Some(start) => siblings(doc, &resolver, start, 0, &mut HashSet::new(), &mut entries),
+    let Some(catalog) = doc.catalog() else {
+        return (Vec::new(), entries);
+    };
+    // It is to be an object of its own (Table 28), and one written in the
+    // catalog names its first item all the same.
+    let root = doc.resolve_key(&catalog, doc.intern(b"Outlines"));
+    let first = doc.intern(b"First");
+    let items = match root.as_dict().and_then(|root| root.get_ref(first)) {
+        Some(first) => {
+            let resolver = Resolver::new(doc);
+            siblings(doc, &resolver, first, 0, &mut HashSet::new(), &mut entries)
+        }
         None => Vec::new(),
     };
     (items, entries)
@@ -395,55 +401,99 @@ pub enum LabelStyle {
     None,
 }
 
+/// Pages labelled one way (12.4.2), from the first of them to the next run's
+/// first.
+///
+/// **Plumbing, not the surface**: a merge puts the runs of one document among
+/// another's, in another crate (`docs/design/merge.md`).
+#[doc(hidden)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct LabelRun {
+    /// The first of them, by index.
+    pub first: u32,
+    /// Their page label dictionary, as the tree has it, and null where they have
+    /// no label.
+    pub label: Object,
+    /// How many pages the dictionary numbered before the first of these, which
+    /// they go on from.
+    pub past: i64,
+}
+
+impl LabelRun {
+    /// The number the first of them has, `label` being their dictionary.
+    #[must_use]
+    pub fn start<R: Resolve + ?Sized>(&self, view: &R, label: &Dict) -> i64 {
+        let start = view.resolve_key(label, view.intern(b"St")).as_int();
+        start.unwrap_or(1).max(1).saturating_add(self.past)
+    }
+}
+
+/// How the `pages` pages of a document are labelled: every page is in one run,
+/// and the runs are in the order of the pages. Empty where the document defines
+/// no labels.
+#[doc(hidden)]
+#[must_use]
+pub fn label_runs<R: Resolve + ?Sized>(view: &R, pages: u32) -> Vec<LabelRun> {
+    let catalog = view.catalog().unwrap_or_default();
+    let Some(tree) = catalog.get(view.intern(b"PageLabels")) else {
+        return Vec::new();
+    };
+    let mut runs: Vec<LabelRun> = Vec::new();
+    for (key, label) in trees::number_tree_of(view, tree) {
+        if runs.is_empty() {
+            // The pages before the first range have no label at all.
+            runs.push(LabelRun {
+                first: 0,
+                label: Object::Null,
+                past: 0,
+            });
+        }
+        // The keys ascend, so nothing after one past the last page labels any.
+        let first = u32::try_from(key.max(0)).unwrap_or(u32::MAX);
+        if first >= pages {
+            break;
+        }
+        let past = i64::from(first).saturating_sub(key);
+        let run = LabelRun { first, label, past };
+        match runs.last_mut().filter(|last| last.first == first) {
+            Some(last) => *last = run,
+            None => runs.push(run),
+        }
+    }
+    runs
+}
+
 /// Page labels for every page, in order.
 ///
-/// Empty when the document defines none, which is the common case.
+/// Empty when the document defines none, which is the common case. A page past
+/// the [`limits::MAX_LABEL_BYTES`] of the labels before it has an empty one.
 #[must_use]
 pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
-    let Some(catalog) = doc.catalog() else {
-        return Vec::new();
-    };
-    let Some(tree) = catalog.get(doc.intern(b"PageLabels")) else {
-        return Vec::new();
-    };
-
-    let entries = trees::number_tree_of(doc, tree);
-    if entries.is_empty() {
+    let runs = label_runs(doc, page_count);
+    if runs.is_empty() {
         return Vec::new();
     }
 
     let s_key = doc.intern(b"S");
     let p_key = doc.intern(b"P");
-    let st_key = doc.intern(b"St");
 
     let mut out = Vec::with_capacity(page_count as usize);
-    let mut ahead = entries.iter().peekable();
-    let mut range = None;
-    for index in 0..page_count {
-        let index = i64::from(index);
-        while let Some(begun) = ahead.next_if(|(first, _)| *first <= index) {
-            range = Some(begun);
-        }
-        let Some((first, entry)) = range else {
-            // Pages before the first labelled range have no label at all.
-            out.push(String::new());
-            continue;
-        };
-        let resolved = doc.resolve(entry);
+    let mut room = limits::MAX_LABEL_BYTES;
+    let ends = runs.iter().skip(1).map(|run| run.first).chain([page_count]);
+    for (run, end) in runs.iter().zip(ends) {
+        let resolved = doc.resolve(&run.label);
         let Some(dict) = resolved.as_dict() else {
-            out.push(String::new());
+            out.extend((run.first..end).map(|_| String::new()));
             continue;
         };
 
-        let style = match dict.get(s_key) {
-            Some(Object::Name(n)) => match doc.name_bytes(*n).as_deref() {
-                Some(b"D") => LabelStyle::Decimal,
-                Some(b"R") => LabelStyle::RomanUpper,
-                Some(b"r") => LabelStyle::RomanLower,
-                Some(b"A") => LabelStyle::LettersUpper,
-                Some(b"a") => LabelStyle::LettersLower,
-                _ => LabelStyle::None,
-            },
+        let style = doc.resolve_key(dict, s_key).as_name();
+        let style = match style.and_then(|name| doc.name_bytes(name)).as_deref() {
+            Some(b"D") => LabelStyle::Decimal,
+            Some(b"R") => LabelStyle::RomanUpper,
+            Some(b"r") => LabelStyle::RomanLower,
+            Some(b"A") => LabelStyle::LettersUpper,
+            Some(b"a") => LabelStyle::LettersLower,
             _ => LabelStyle::None,
         };
 
@@ -453,11 +503,21 @@ pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
             .map(|s| decode_text_string(&s.bytes))
             .unwrap_or_default();
 
-        // The range's own start, plus how far into the range this page is.
-        let start = dict.get_int(st_key).unwrap_or(1).max(1);
-        let number = start.saturating_add(index.saturating_sub(*first));
-
-        out.push(format!("{prefix}{}", format_number(style, number)));
+        let start = run.start(doc, dict);
+        for index in run.first..end {
+            // A range has one prefix and any number of pages, which each
+            // have a copy of it.
+            let number = start.saturating_add(i64::from(index - run.first));
+            let number = format_number(style, number);
+            let left = room.checked_sub(prefix.len() + number.len());
+            let Some(left) = left else {
+                doc.warn(WarningKind::PageLabelsTruncated);
+                out.resize(page_count as usize, String::new());
+                return out;
+            };
+            room = left;
+            out.push(format!("{prefix}{number}"));
+        }
     }
 
     out

@@ -826,6 +826,7 @@ fn repair_tier(kind: WarningKind) -> Tier {
         | WarningKind::TreeOddEntries
         | WarningKind::OutlineCycle
         | WarningKind::OutlineTruncated
+        | WarningKind::PageLabelsTruncated
         | WarningKind::FilterUnknown
         | WarningKind::FilterParamsBad
         | WarningKind::ImageCodecNotDecoded

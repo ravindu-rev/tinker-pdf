@@ -291,7 +291,11 @@ declares ISO/TS 32005's (`DeveloperExtension::namespace_inclusion`) itself.
 **Page labels.** The `/PageLabels` number tree (12.4.2) yields one label
 per page: all five styles of Table 159 plus the bare prefix, with the
 letter styles repeating — 27 is "AA", not spreadsheet base-26 — and roman
-numerals capped so a hostile `/St` cannot emit a page of M's.
+numerals capped so a hostile `/St` cannot emit a page of M's. A page before the
+first range has an empty label, and so has one past the end of what the labels
+of a document may come to, `limits::MAX_LABEL_BYTES`: a range has one prefix and
+each of its pages a copy of it (`a_page_is_labelled_by_the_range_it_is_in`,
+`labels_are_read_up_to_a_bound`).
 
 ## API
 
@@ -508,6 +512,7 @@ a question about targets rather than about annotations (ruling 6).
 | An associated file whose MIME type is not one `/` between two runs of letters, digits, `_`, `-`, `+` and `.`, or whose relationship is `EncryptedPayload` | `NewAssociatedFile::is_writable` → `false` | veraPDF's PDF/A rule 6.8-1 tests that shape, which also keeps out the `;`, `=` and `#` the errata's Table 44 forbids; an encrypted payload needs an `/EP` dictionary this writer does not write | ISO 32000-2 7.11.4 |
 | A `/Count` that disagrees with the walk | `WarningKind::PageCountMismatch` | the count is a claim; the walk is the fact | [ruling 10](../rulings.md) |
 | An outline `/First`/`/Next` loop, or one past the caps | `WarningKind::OutlineCycle`, `OutlineTruncated` | a looping sibling chain never ends on its own | [ruling 1](../rulings.md) |
+| The label of a page past `MAX_LABEL_BYTES` of the labels before it | an empty one, `WarningKind::PageLabelsTruncated` | one prefix of any length is copied for any number of pages | [ruling 1](../rulings.md) |
 | A name/number tree cycle, cap breach, or odd-length leaf | `WarningKind::TreeCycle`, `TreeTruncated`, `TreeOddEntries` | the last key of an odd `/Names` array has no value | [ruling 10](../rulings.md) |
 | No readable version in header or catalog | `WarningKind::HeaderMissing` | the 1.7 baseline is reported and the guess stays on the record | [ruling 10](../rulings.md) |
 | `/Launch` and every other action | `Action::Launch`, `Action::Other` | reported, never executed — running a program because a document asked is not a service; every action typed and handed to the host as a request is a roadmap row, and the engine launches nothing | [architecture](../architecture.md); [ROADMAP](../ROADMAP.md) AN-20 |

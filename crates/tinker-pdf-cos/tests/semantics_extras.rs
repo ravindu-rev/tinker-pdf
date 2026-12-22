@@ -5,7 +5,8 @@
 //! `/Info` does not. None of the three was reachable.
 
 use tinker_pdf_cos::{
-    attachments, form, name_tree_lookup, outline, xmp_metadata, CosDocument, ObjRef, Resolver,
+    attachments, form, limits, name_tree_lookup, outline, xmp_metadata, CosDocument, ObjRef,
+    Resolver, WarningKind,
 };
 
 /// A document whose `/Dests` name tree has two levels and real `/Limits`, one
@@ -172,6 +173,102 @@ fn a_table_written_in_place_is_read() {
         let scripts: Vec<&str> = scripts.iter().map(|script| script.name.as_str()).collect();
         assert_eq!(scripts, ["all"], "own: {own}");
     }
+}
+
+/// An outline is to be an object of its own (Table 28), and one that a producer
+/// wrote in the catalog has its items all the same.
+#[test]
+fn an_outline_written_in_the_catalog_is_read() {
+    let root = "<< /Type /Outlines /First 4 0 R /Last 4 0 R /Count 1 >>";
+    for (outlines, own) in [("5 0 R", root), (root, "null")] {
+        let bytes = format!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Outlines {outlines} >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
+             3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] >>\nendobj\n\
+             4 0 obj\n<< /Title (One) /Parent 5 0 R /Dest [3 0 R /Fit] >>\nendobj\n\
+             5 0 obj\n{own}\nendobj\ntrailer\n<< /Size 6 /Root 1 0 R >>\n%%EOF\n"
+        );
+        let doc = CosDocument::open(bytes.as_bytes()).expect("it opens");
+        let items = outline::outline(&doc);
+        let titles: Vec<&str> = items.iter().map(|item| item.title.as_str()).collect();
+        assert_eq!(titles, ["One"], "{outlines}");
+        assert!(items.iter().all(|item| item.destination.is_some()));
+    }
+}
+
+/// A document whose page labels are the tree of `nums`, with `more` from object
+/// 4 on.
+fn labelled(nums: &str, more: &[&str]) -> CosDocument {
+    let mut bytes = format!(
+        "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /PageLabels << /Nums [{nums}] >> >>\n\
+         endobj\n2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n"
+    );
+    for (number, object) in (4..).zip(more) {
+        bytes.push_str(&format!("{number} 0 obj\n{object}\nendobj\n"));
+    }
+    bytes.push_str("trailer\n<< /Size 9 /Root 1 0 R >>\n%%EOF\n");
+    CosDocument::open(bytes.as_bytes()).expect("it opens")
+}
+
+/// A page has the label of the range it is in (12.4.2), whichever way that is
+/// written and whatever it numbers from.
+#[test]
+fn a_page_is_labelled_by_the_range_it_is_in() {
+    let of = |nums: &str, pages| {
+        let doc = labelled(nums, &["/R", "5", "(p\\055)"]);
+        outline::page_labels(&doc, pages)
+    };
+    // An entry of a dictionary may be an object of its own (7.3.10).
+    let labels = of("0 << /S 4 0 R /St 5 0 R /P 6 0 R >>", 3);
+    assert_eq!(labels, ["p-V", "p-VI", "p-VII"]);
+    // The pages before the first range have none, of two ranges at one page the
+    // last is it, and one past the last page labels none.
+    let labels = of(
+        "1 << /S /D >> 1 << /S /a >> 3 << /S /D /St 7 >> 9 << /S /R >>",
+        5,
+    );
+    assert_eq!(labels, ["", "a", "b", "7", "8"]);
+    assert_eq!(of("9 << /S /R >>", 2), ["", ""]);
+    // One that begins before the first page has numbered pages there are none of.
+    assert_eq!(of("-2 << /S /D >>", 2), ["3", "4"]);
+    // The last number there is has no next.
+    let last = i64::MAX.to_string();
+    let from_it = format!("0 << /S /D /St {last} >>");
+    assert_eq!(of(&from_it, 2), [&last[..], &last[..]]);
+    let before = format!("{} << /S /D >>", i64::MIN);
+    assert_eq!(of(&before, 1), [&last[..]]);
+}
+
+/// A tree with a range for each of many pages is gone through once, and not
+/// once a page.
+#[test]
+fn as_many_ranges_as_pages_are_read() {
+    let pages = 100_000;
+    let nums: String = (0..pages)
+        .map(|page| format!("{page} << /P (p{page}) >> "))
+        .collect();
+    let labels = outline::page_labels(&labelled(&nums, &[]), pages);
+    assert_eq!(labels.len(), pages as usize);
+    for (page, label) in labels.iter().enumerate() {
+        assert_eq!(*label, format!("p{page}"));
+    }
+}
+
+/// One range has a prefix of any length for any number of pages, and each page a
+/// copy of it: the labels are read as far as [`limits::MAX_LABEL_BYTES`] go.
+#[test]
+fn labels_are_read_up_to_a_bound() {
+    let prefix = "p".repeat(1 << 20);
+    let doc = labelled(&format!("0 << /P ({prefix}) >>"), &[]);
+    let labels = outline::page_labels(&doc, 100);
+    let read = labels.iter().take_while(|label| **label == prefix).count();
+    assert_eq!(read, limits::MAX_LABEL_BYTES >> 20);
+    assert_eq!(labels.len(), 100);
+    assert!(labels.iter().skip(read).all(String::is_empty));
+    let told = doc.warnings();
+    assert!(told
+        .iter()
+        .any(|warning| warning.kind == WarningKind::PageLabelsTruncated));
 }
 
 #[test]

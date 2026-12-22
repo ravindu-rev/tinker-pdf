@@ -59,6 +59,9 @@ pub enum WarningKind {
     OutlineCycle,
     /// 12.3.3: the outline exceeded its depth or entry cap.
     OutlineTruncated,
+    /// 12.4.2: the labels of the pages came to more than
+    /// [`limits::MAX_LABEL_BYTES`]; the pages after have none.
+    PageLabelsTruncated,
     /// 7.3.4.2: a literal string ran to end of input; it was closed there.
     UnterminatedString,
     /// 7.3.4.3: a hex string ran to end of input; it was closed there.
@@ -451,6 +454,7 @@ impl WarningKind {
             WarningKind::TreeOddEntries => "tree-odd-entries",
             WarningKind::OutlineCycle => "outline-cycle",
             WarningKind::OutlineTruncated => "outline-truncated",
+            WarningKind::PageLabelsTruncated => "page-labels-truncated",
             WarningKind::UnterminatedString => "unterminated-string",
             WarningKind::UnterminatedHexString => "unterminated-hex-string",
             WarningKind::NonHexInHexString => "non-hex-in-hex-string",

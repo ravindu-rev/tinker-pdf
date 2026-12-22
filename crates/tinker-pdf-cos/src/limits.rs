@@ -266,6 +266,13 @@ pub const MAX_HINTED_PAGE_OBJECTS: usize = 4096;
 /// carry destinations and labels in the hundreds, not the millions.
 pub const MAX_TREE_ENTRIES: usize = 1 << 18;
 
+/// Bytes the labels of all a document's pages may come to (12.4.2).
+///
+/// One range of the label tree has a prefix of any length for any number of
+/// pages, each of which is given a copy of it. [`MAX_PAGES`] labels of some
+/// thirty bytes come to this.
+pub const MAX_LABEL_BYTES: usize = 64 << 20;
+
 /// Longest `/AA` or `/Names /JavaScript` source surfaced, in decoded bytes
 /// (12.6.4.16).
 ///
