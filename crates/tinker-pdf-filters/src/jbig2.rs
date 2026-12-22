@@ -71,7 +71,10 @@ mod file;
 pub use encode::{
     generic_encode, generic_region_segment, Jbig2EncodeError, Jbig2GenericSource, Jbig2Raster,
 };
-pub use encode_symbols::{symbol_dictionary_segment, Jbig2SymbolDictionarySource};
+pub use encode_symbols::{
+    symbol_dictionary_segment, text_region_segment, Jbig2Instance, Jbig2SymbolDictionarySource,
+    Jbig2TextRegionSource,
+};
 pub use file::{stand_alone, Jbig2FileError};
 
 /// Segment types (T.88 7.3, Table 34) this decoder distinguishes by name.
@@ -7133,8 +7136,8 @@ mod tests {
     /// edge rather than its origin, the symbol code being as wide as the count
     /// needs, and the region landing where its segment says. It cannot prove
     /// the placement convention itself — both sides share one reading of the
-    /// clause — and T.88 Annex H.1's own page cannot either, for a reason the
-    /// test below records.
+    /// clause. The placements T.88 Annex H.1 prints can, and
+    /// `tests/jbig2_annex_h.rs` holds the encoder to them.
     #[test]
     fn a_text_region_places_its_symbols_where_6_4_5_computes() {
         // Two symbols, two and three wide, both two high.
@@ -7217,11 +7220,10 @@ mod tests {
     /// wrong symbol at the right place. A decoder that carried on would produce
     /// a page that looks like text and says something else.
     ///
-    /// **T.88 Annex H.1's page 2 is exactly this case**, which is why the
-    /// annex cannot adjudicate this milestone: its arithmetic text region
-    /// (segment 10) refers to segments 0 and 9, and segment 0 is page 1's
-    /// *Huffman* dictionary. The published page appears when the Huffman
-    /// variant lands, and until then this is what correct looks like.
+    /// **T.88 Annex H.1's page 2 is exactly this case** where the segments of
+    /// page 0 are not given with it: its arithmetic text region (segment 10)
+    /// refers to segments 0 and 9, and segment 0 is the dictionary the annex's
+    /// first two pages share.
     #[test]
     fn a_text_region_whose_dictionary_refused_is_refused_by_name() {
         let mut warnings = Vec::new();
@@ -7236,7 +7238,7 @@ mod tests {
 
         assert!(
             warnings.contains(&Warning::Jbig2VariantSkipped),
-            "the text region refers to a Huffman dictionary and must say so: \
+            "the text region refers to a dictionary that is not here and must say so: \
              {warnings:?}"
         );
         // And it drew nothing: the text region sits in the page's top rows,

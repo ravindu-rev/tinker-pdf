@@ -11,7 +11,10 @@
 //! every shape drawn where its components stand is the page again.
 
 use super::encode::{adaptive, decisions, pack, write_adaptive_pixels};
-use super::{template_bits, Bitmap, Jbig2EncodeError, Jbig2Raster, INT_CONTEXTS};
+use super::{
+    iaid_contexts, symbol_code_length, template_bits, Bitmap, Jbig2EncodeError, Jbig2Raster,
+    RegionInfo, INT_CONTEXTS,
+};
 use crate::mq::encoder::MqEncoder;
 
 /// A symbol dictionary to be coded: its symbols, and what 7.4.2.1 says of how.
@@ -101,6 +104,213 @@ fn dictionary_data(
     out.extend_from_slice(&count.to_be_bytes());
     out.extend_from_slice(&coded);
     Ok(out)
+}
+
+/// A symbol where a text region draws it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Jbig2Instance {
+    /// The symbol's number in [`Jbig2TextRegionSource::symbols`].
+    pub symbol: u32,
+    /// Where its upper left corner goes, from the region's own. What of it is
+    /// outside the region is not drawn.
+    pub x: i32,
+    pub y: i32,
+}
+
+/// A text region to be coded: the instances drawn in it, and what 7.4.3.1 says
+/// of how.
+#[derive(Clone, Copy, Debug)]
+pub struct Jbig2TextRegionSource<'a> {
+    pub width: u32,
+    pub height: u32,
+    /// The width and the height of every symbol the dictionaries the segment
+    /// refers to export, in the order it refers to them and they export them,
+    /// which is what numbers them. How many there are decides how many bits
+    /// each number takes.
+    pub symbols: &'a [(u32, u32)],
+    /// In any order: 6.4.5 codes them strip by strip and along each, and drawn
+    /// by OR they are one picture in every order.
+    pub instances: &'a [Jbig2Instance],
+    /// 7.4.3.1.1's SBSTRIPS, 1, 2, 4 or 8: how many rows a strip has.
+    /// Instances whose last rows are in one strip are coded together.
+    pub strip_rows: u8,
+    /// 7.4.3.1.1's SBDSOFFSET, -16 to 15: what every gap between an instance
+    /// and the one before it in its strip is coded less.
+    pub offset: i8,
+    /// How many strips above the region the coordinate the strips are counted
+    /// from starts, which is 6.4.5's initial STRIPT.
+    pub strips_above: u16,
+}
+
+/// The **data** of a text region segment (T.88 7.4.3) drawing `source`'s
+/// instances: 7.4.1's region field, 7.4.3.1's flags and count, then 6.4.5's
+/// procedure with SBHUFF and SBREFINE 0, each instance placed by its bottom
+/// left corner and drawn by OR on white.
+///
+/// `x`, `y` and `op` are the region's own placement, as
+/// [`crate::jbig2_generic_region_segment`] has them, and the segment header is
+/// the caller's as it is there: it has to refer to the dictionaries
+/// [`Jbig2TextRegionSource::symbols`] lists.
+///
+/// # Errors
+/// Any [`Jbig2EncodeError`]: a region of no size, a strip or an offset the
+/// flags cannot say, an instance of a symbol there is not, or one placed out of
+/// a coordinate's reach.
+pub fn text_region_segment(
+    source: &Jbig2TextRegionSource<'_>,
+    x: u32,
+    y: u32,
+    op: u8,
+) -> Result<Vec<u8>, Jbig2EncodeError> {
+    let (width, height) = (source.width, source.height);
+    if [width, height]
+        .iter()
+        .any(|&side| side == 0 || i32::try_from(side).is_err())
+    {
+        return Err(Jbig2EncodeError::BadDimensions { width, height });
+    }
+    if !matches!(source.strip_rows, 1 | 2 | 4 | 8) {
+        return Err(Jbig2EncodeError::BadStrip(source.strip_rows));
+    }
+    if !(-16..=15).contains(&source.offset) {
+        return Err(Jbig2EncodeError::BadOffset(source.offset));
+    }
+    let count = source.instances.len();
+    let count = u32::try_from(count).map_err(|_| Jbig2EncodeError::TooMany { count })?;
+    let placed = placed(source.symbols, source.instances, source.strip_rows)?;
+    let coded = code_instances(source, &placed)?;
+
+    let mut out = Vec::with_capacity(coded.len() + 23);
+    RegionInfo {
+        width,
+        height,
+        x,
+        y,
+        op,
+        coloured: false,
+    }
+    .write(&mut out);
+    // 7.4.3.1.1: the strip's logarithm in bits 2 and 3, SBDSOFFSET in 10 to
+    // 14, and 0 for the rest, which is BOTTOMLEFT, not transposed, OR, and
+    // white.
+    let flags =
+        ((source.strip_rows.trailing_zeros() as u16) << 2) | ((source.offset as u16 & 0x1F) << 10);
+    out.extend_from_slice(&flags.to_be_bytes());
+    out.extend_from_slice(&count.to_be_bytes());
+    out.extend_from_slice(&coded);
+    Ok(out)
+}
+
+/// An instance as 6.4.5 has it, by its bottom left corner.
+struct Placed<'a> {
+    instance: &'a Jbig2Instance,
+    /// The strip the corner's row is in, and which of the strip's it is.
+    strip: i64,
+    row: i64,
+    /// The instance's last column, where it leaves CURS.
+    end: i64,
+}
+
+impl Placed<'_> {
+    /// `value`, a coordinate of this instance's or its distance from another,
+    /// as T.88 holds one.
+    fn coordinate(&self, value: i64) -> Result<i32, Jbig2EncodeError> {
+        i32::try_from(value).map_err(|_| Jbig2EncodeError::BadPlacement {
+            x: self.instance.x,
+            y: self.instance.y,
+        })
+    }
+}
+
+/// `instances` in the order 6.4.5 codes them: by strip, then by S, and those
+/// that stand at one place as they were given.
+fn placed<'a>(
+    symbols: &[(u32, u32)],
+    instances: &'a [Jbig2Instance],
+    strip_rows: u8,
+) -> Result<Vec<Placed<'a>>, Jbig2EncodeError> {
+    let rows = i64::from(strip_rows);
+    let mut out = Vec::with_capacity(instances.len());
+    for instance in instances {
+        let &(width, height) =
+            symbols
+                .get(instance.symbol as usize)
+                .ok_or(Jbig2EncodeError::NoSymbol {
+                    symbol: instance.symbol,
+                    symbols: symbols.len(),
+                })?;
+        let bottom = i64::from(instance.y) + i64::from(height) - 1;
+        let placed = Placed {
+            instance,
+            strip: bottom.div_euclid(rows),
+            row: bottom.rem_euclid(rows),
+            end: i64::from(instance.x) + i64::from(width) - 1,
+        };
+        for coordinate in [bottom, placed.strip * rows, placed.end] {
+            placed.coordinate(coordinate)?;
+        }
+        out.push(placed);
+    }
+    out.sort_by_key(|placed| (placed.strip, placed.instance.x));
+    Ok(out)
+}
+
+/// 6.4.5, coding: `placed`, under `source`'s strip, offset and start.
+fn code_instances(
+    source: &Jbig2TextRegionSource<'_>,
+    placed: &[Placed<'_>],
+) -> Result<Vec<u8>, Jbig2EncodeError> {
+    // One coder, and the contexts of IADT, IAFS, IADS, IAIT and IAID in turn.
+    let id_length = symbol_code_length(source.symbols.len());
+    let delta_t = 0;
+    let first_s = delta_t + INT_CONTEXTS;
+    let delta_s = first_s + INT_CONTEXTS;
+    let in_strip = delta_s + INT_CONTEXTS;
+    let id = in_strip + INT_CONTEXTS;
+    let mut coder = MqEncoder::new(id + iaid_contexts(id_length));
+
+    integer(&mut coder, delta_t, Some(i32::from(source.strips_above)));
+    let mut strip = -i64::from(source.strips_above);
+    let mut first = 0;
+    for line in placed.chunk_by(|a, b| a.strip == b.strip) {
+        let above = line[0].coordinate(line[0].strip - strip)?;
+        integer(&mut coder, delta_t, Some(above));
+        strip = line[0].strip;
+        // A strip's first instance is coded from the first of the strip
+        // before, and each other from the last column of the one before it.
+        let mut end = None;
+        for at in line {
+            let s = i64::from(at.instance.x);
+            match end {
+                None => {
+                    integer(&mut coder, first_s, Some(at.coordinate(s - first)?));
+                    first = s;
+                }
+                Some(end) => {
+                    let gap = at.coordinate(s - end - i64::from(source.offset))?;
+                    integer(&mut coder, delta_s, Some(gap));
+                }
+            }
+            if source.strip_rows > 1 {
+                integer(&mut coder, in_strip, Some(at.row as i32));
+            }
+            symbol_id(&mut coder, id, id_length, at.instance.symbol);
+            end = Some(at.end);
+        }
+        integer(&mut coder, delta_s, None);
+    }
+    Ok(coder.flush())
+}
+
+/// A.3, coding: a symbol's number in `length` bits, each in the context of
+/// those before it, from `base` on, for [`super::decode_iaid`] to read.
+fn symbol_id(coder: &mut MqEncoder, base: usize, length: u32, number: u32) {
+    let mut prev = 1;
+    for at in (0..length).rev() {
+        let bit = (number >> at) & 1;
+        coder.encode_at(base + prev, bit as u8);
+        prev = (prev << 1) | bit as usize;
+    }
 }
 
 /// Table A.1: the width of each field a magnitude is coded in, and the
@@ -392,7 +602,10 @@ fn blacken(bitmap: &mut Bitmap, run: &Run) {
 #[cfg(test)]
 mod tests {
     use super::super::tests::{dictionary_segment, test_page};
-    use super::super::{symbol_dictionary, Jbig2Refusal, NOMINAL_AT};
+    use super::super::{
+        composite_signed, kind, symbol_dictionary, text_region, Jbig2Refusal, Segment, Work,
+        NOMINAL_AT,
+    };
     use super::*;
     use std::collections::BTreeMap;
 
@@ -590,6 +803,235 @@ mod tests {
             ),
             Err(Jbig2EncodeError::ShortData { have: 7, need: 8 })
         );
+    }
+
+    fn size(bitmap: &Bitmap) -> (u32, u32) {
+        (bitmap.width, bitmap.height)
+    }
+
+    /// `source` coded for a region at (7, 9), and read back as the decoder
+    /// reads the segment.
+    fn region(source: &Jbig2TextRegionSource<'_>, symbols: &[Bitmap]) -> Bitmap {
+        let data = text_region_segment(source, 7, 9, 2).expect("a region");
+        let mut refusals = Vec::new();
+        let segment = Segment {
+            kind: kind::IMMEDIATE_LOSSLESS_TEXT_REGION,
+            ..dictionary_segment(2, &[1], &data)
+        };
+        let read = text_region(
+            &segment,
+            symbols,
+            &[],
+            1 << 24,
+            &mut Work::new(1 << 24),
+            &mut refusals,
+        );
+        assert_eq!(refusals, []);
+        let (info, bitmap) = read.expect("the region decodes");
+        assert_eq!((info.x, info.y, info.op), (7, 9, 2));
+        bitmap
+    }
+
+    /// The instances drawn, with no text region between.
+    fn drawing(source: &Jbig2TextRegionSource<'_>, symbols: &[Bitmap]) -> Bitmap {
+        let mut bitmap = Bitmap::new(source.width, source.height, 1 << 20).expect("a region");
+        for at in source.instances {
+            let symbol = &symbols[at.symbol as usize];
+            composite_signed(&mut bitmap, symbol, i64::from(at.x), i64::from(at.y), 0);
+        }
+        bitmap
+    }
+
+    /// **A text region decodes to its placements, exactly**: symbols of every
+    /// size one to a cell and in disorder, and scattered over one another and
+    /// over every edge, for every strip there is, offsets from end to end of
+    /// their field, a coordinate that starts at the region or above it, and
+    /// numbers of no bits, one, two and five.
+    #[test]
+    fn a_generated_text_region_decodes_to_its_placements() {
+        let mut state = 7u64;
+        let mut below = |bound: u32| {
+            state = state
+                .wrapping_mul(6_364_136_223_846_793_005)
+                .wrapping_add(1_442_695_040_888_963_407);
+            ((state >> 33) % u64::from(bound)) as u32
+        };
+        for (count, instances) in [(1, 1), (2, 40), (4, 40), (17, 90), (17, 0)] {
+            let symbols: Vec<Bitmap> = (0..count)
+                .map(|index| speckled(1 + below(9), 1 + below(11), 2, index))
+                .collect();
+            let sizes: Vec<(u32, u32)> = symbols.iter().map(size).collect();
+            let named: Vec<u32> = (0..instances).map(|_| below(count as u32)).collect();
+            let apart: Vec<Jbig2Instance> = (0..instances)
+                .map(|index| index * 7 % instances.max(1))
+                .zip(&named)
+                .map(|(cell, &symbol)| Jbig2Instance {
+                    symbol,
+                    x: cell % 10 * 12,
+                    y: cell / 10 * 13,
+                })
+                .collect();
+            let scattered: Vec<Jbig2Instance> = named
+                .iter()
+                .map(|&symbol| Jbig2Instance {
+                    symbol,
+                    x: below(150) as i32 - 15,
+                    y: below(150) as i32 - 15,
+                })
+                .collect();
+            for instances in [&apart, &scattered] {
+                for (strip_rows, offset, strips_above) in
+                    [(1, 0, 0), (2, -16, 3), (4, 3, 1), (8, 15, 2), (8, -1, 0)]
+                {
+                    let source = Jbig2TextRegionSource {
+                        width: 121,
+                        height: 119,
+                        symbols: &sizes,
+                        instances,
+                        strip_rows,
+                        offset,
+                        strips_above,
+                    };
+                    assert_eq!(
+                        region(&source, &symbols),
+                        drawing(&source, &symbols),
+                        "{} of {count} symbols, strips of {strip_rows}, offset {offset}",
+                        instances.len()
+                    );
+                }
+            }
+        }
+    }
+
+    /// Gaps and strips as far apart as each of Table A.1's ranges reaches, both
+    /// ways: the first instance of a strip is coded from the first of the one
+    /// before, so a page that steps in and out has both signs.
+    #[test]
+    fn a_text_region_reaches_as_far_as_its_page() {
+        let symbols = [speckled(3, 2, 2, 5), speckled(5, 1, 2, 6)];
+        let sizes: Vec<(u32, u32)> = symbols.iter().map(size).collect();
+        let places = [
+            (0, 0),
+            (9, 0),
+            (40, 0),
+            (260, 0),
+            (1_200, 0),
+            (9_000, 0),
+            (8_000, 7),
+            (3, 90),
+            (12, 500),
+            (7_990, 6_000),
+        ];
+        let instances: Vec<Jbig2Instance> = places
+            .iter()
+            .enumerate()
+            .map(|(index, &(x, y))| Jbig2Instance {
+                symbol: index as u32 % 2,
+                x,
+                y,
+            })
+            .collect();
+        let source = Jbig2TextRegionSource {
+            width: 9_010,
+            height: 6_100,
+            symbols: &sizes,
+            instances: &instances,
+            strip_rows: 1,
+            offset: 0,
+            strips_above: 0,
+        };
+        let data = text_region_segment(&source, 0, 0, 0).expect("a region");
+        let segment = dictionary_segment(2, &[1], &data);
+        let mut refusals = Vec::new();
+        let (_, read) = text_region(
+            &segment,
+            &symbols,
+            &[],
+            1 << 24,
+            &mut Work::new(1 << 24),
+            &mut refusals,
+        )
+        .expect("the region decodes");
+        let mut expected = Bitmap::new(9_010, 6_100, 1 << 24).expect("a page");
+        for at in &instances {
+            let symbol = &symbols[at.symbol as usize];
+            expected.composite(symbol, at.x as u32, at.y as u32, 0);
+        }
+        assert!(read == expected, "{refusals:?}");
+    }
+
+    /// What a text region cannot be is refused, by what is wrong with it.
+    #[test]
+    fn a_region_that_cannot_be_placed_is_refused() {
+        let base = Jbig2TextRegionSource {
+            width: 20,
+            height: 10,
+            symbols: &[(3, 4), (2, 2)],
+            instances: &[Jbig2Instance {
+                symbol: 1,
+                x: 4,
+                y: 4,
+            }],
+            strip_rows: 4,
+            offset: 0,
+            strips_above: 0,
+        };
+        let refusal =
+            |source: &Jbig2TextRegionSource<'_>| text_region_segment(source, 0, 0, 0).err();
+        let at = |symbol, x, y| Jbig2Instance { symbol, x, y };
+        assert_eq!(refusal(&base), None);
+        for (width, height) in [(0, 10), (20, 0), (1 << 31, 10), (20, 1 << 31)] {
+            assert_eq!(
+                refusal(&Jbig2TextRegionSource {
+                    width,
+                    height,
+                    ..base
+                }),
+                Some(Jbig2EncodeError::BadDimensions { width, height })
+            );
+        }
+        for strip_rows in [0, 3, 16] {
+            assert_eq!(
+                refusal(&Jbig2TextRegionSource { strip_rows, ..base }),
+                Some(Jbig2EncodeError::BadStrip(strip_rows))
+            );
+        }
+        for offset in [-17, 16] {
+            assert_eq!(
+                refusal(&Jbig2TextRegionSource { offset, ..base }),
+                Some(Jbig2EncodeError::BadOffset(offset))
+            );
+        }
+        for (instances, error) in [
+            (
+                &[at(0, 0, 0), at(2, 0, 0)][..],
+                Jbig2EncodeError::NoSymbol {
+                    symbol: 2,
+                    symbols: 2,
+                },
+            ),
+            // The last row, the last column, and a gap past an `i32`.
+            (
+                &[at(0, 0, i32::MAX)],
+                Jbig2EncodeError::BadPlacement { x: 0, y: i32::MAX },
+            ),
+            (
+                &[at(1, i32::MAX, 3)],
+                Jbig2EncodeError::BadPlacement { x: i32::MAX, y: 3 },
+            ),
+            (
+                &[at(1, 1_000_000_000, 3), at(1, -2_000_000_000, 3)],
+                Jbig2EncodeError::BadPlacement {
+                    x: 1_000_000_000,
+                    y: 3,
+                },
+            ),
+        ] {
+            assert_eq!(
+                refusal(&Jbig2TextRegionSource { instances, ..base }),
+                Some(error)
+            );
+        }
     }
 
     /// The components by another road: a flood from each black pixel no flood

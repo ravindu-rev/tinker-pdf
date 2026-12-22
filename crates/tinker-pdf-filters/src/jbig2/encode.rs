@@ -129,8 +129,17 @@ pub enum Jbig2EncodeError {
     /// Fewer bytes than `stride x (height - 1) + row_bytes`. The last row is
     /// charged at its real width rather than at the stride.
     ShortData { have: usize, need: u64 },
-    /// More symbols than a segment's 32-bit field counts.
+    /// More symbols or instances than a segment's 32-bit field counts.
     TooMany { count: usize },
+    /// A text region's strip of some other number of rows than 1, 2, 4 or 8.
+    BadStrip(u8),
+    /// An SBDSOFFSET its five bits do not hold, which are -16 to 15.
+    BadOffset(i8),
+    /// An instance of a symbol past the last.
+    NoSymbol { symbol: u32, symbols: usize },
+    /// An instance whose place, or whose distance from the one coded before
+    /// it, no signed 32-bit coordinate holds.
+    BadPlacement { x: i32, y: i32 },
 }
 
 impl core::fmt::Display for Jbig2EncodeError {
@@ -150,7 +159,18 @@ impl core::fmt::Display for Jbig2EncodeError {
                 write!(f, "{have} bytes of raster, {need} needed")
             }
             Self::TooMany { count } => {
-                write!(f, "{count} symbols, past what a segment's field counts")
+                write!(
+                    f,
+                    "{count} symbols or instances, past what a segment counts"
+                )
+            }
+            Self::BadStrip(rows) => write!(f, "a strip of {rows} rows"),
+            Self::BadOffset(offset) => write!(f, "an SBDSOFFSET of {offset}"),
+            Self::NoSymbol { symbol, symbols } => {
+                write!(f, "an instance of symbol {symbol} of {symbols}")
+            }
+            Self::BadPlacement { x, y } => {
+                write!(f, "an instance at ({x}, {y}), out of a coordinate's reach")
             }
         }
     }

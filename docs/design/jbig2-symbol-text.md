@@ -193,7 +193,9 @@ trip says a choice is *load-bearing*, never that it is T.88's.
 coordinate accumulating, the out-of-band value ending a strip rather than the
 region, the gap being measured from the previous symbol's far edge rather than
 its origin, and the symbol code being as wide as the count needs; it cannot
-show that the placement convention itself is right.
+show that the placement convention itself is right. H.1's list of placements
+does: encoded, it is segment 10 byte for byte
+(`h1s_text_region_re_encodes_byte_for_byte`).
 
 **The corpus holds the twin the annex does not.** The pdf.js fixtures are one
 399 by 400 bitmap encoded a dozen ways — four generic templates, MMR, TPGDON,

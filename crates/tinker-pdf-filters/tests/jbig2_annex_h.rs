@@ -11,9 +11,22 @@ mod annex_h;
 use annex_h::ANNEX_H;
 use std::ops::Range;
 use tinker_pdf_filters::{
-    jbig2_decode, jbig2_symbol_dictionary_segment, Jbig2Params, Jbig2Raster,
-    Jbig2SymbolDictionarySource,
+    jbig2_decode, jbig2_symbol_dictionary_segment, jbig2_text_region_segment, Jbig2Instance,
+    Jbig2Params, Jbig2Raster, Jbig2SymbolDictionarySource, Jbig2TextRegionSource,
 };
+
+/// Figure H.2.
+#[rustfmt::skip]
+const LETTER_P: [&str; 8] = [
+    "####.",
+    "#...#",
+    "#...#",
+    "#...#",
+    "####.",
+    "#....",
+    "#....",
+    "#....",
+];
 
 /// Figure H.4 a).
 #[rustfmt::skip]
@@ -127,9 +140,18 @@ fn page_2(x: usize, y: usize, width: usize, height: usize) -> Vec<String> {
         .collect()
 }
 
+/// The symbols of segments 0 and 9, in the order 7.4.3 numbers them for the text
+/// region that refers to the two.
+const LETTERS: [&[&str]; 3] = [&LETTER_P, &LETTER_C, &LETTER_A];
+
+/// What segment 10 decodes to, as segment 3's list prints it: each symbol's
+/// number in [`LETTERS`] and where its *lower* left corner goes.
+const PLACED: [(u32, i32, i32); 5] = [(1, 0, 5), (2, 8, 5), (0, 16, 7), (2, 23, 5), (1, 31, 5)];
+
 /// **The letters here are the annex's.** Segment 2 carries the "c" and the "a"
 /// side by side and uncompressed (Figure H.3), six rows of twelve pixels before
-/// its export flags; and page 2 draws segment 9's where H.1 puts them.
+/// its export flags; and page 2 draws segment 0's and segment 9's where H.1
+/// puts them.
 #[test]
 fn the_letters_are_the_ones_the_annex_prints() {
     let side_by_side: Vec<String> = LETTER_C
@@ -145,8 +167,15 @@ fn the_letters_are_the_ones_the_annex_prints() {
             .any(|bytes| bytes == bitmap),
         "segment 2 holds {bitmap:02X?}"
     );
-    assert_eq!(page_2(4, 1, 6, 6), LETTER_C);
-    assert_eq!(page_2(12, 1, 6, 6), LETTER_A);
+    // Segment 10's region is at (4, 1).
+    for (symbol, x, bottom) in PLACED {
+        let letter = LETTERS[symbol as usize];
+        let top = 1 + bottom as usize + 1 - letter.len();
+        assert_eq!(
+            page_2(4 + x as usize, top, letter[0].len(), letter.len()),
+            letter
+        );
+    }
 }
 
 /// **H.1's arithmetic dictionaries, coded from the symbols they decode to, are
@@ -164,4 +193,32 @@ fn h1s_symbol_dictionary_re_encodes_byte_for_byte() {
         });
         assert_eq!(coded.as_deref(), Ok(segment(number)), "segment {number}");
     }
+}
+
+/// **H.1's arithmetic text region, coded from the placements it decodes to, is
+/// its segment**: strips of four rows, an SBDSOFFSET of 3, and a coordinate
+/// that starts one strip above the region.
+#[test]
+fn h1s_text_region_re_encodes_byte_for_byte() {
+    let sizes = LETTERS.map(|letter| (letter[0].len() as u32, letter.len() as u32));
+    let instances = PLACED.map(|(symbol, x, bottom)| Jbig2Instance {
+        symbol,
+        x,
+        y: bottom + 1 - LETTERS[symbol as usize].len() as i32,
+    });
+    let coded = jbig2_text_region_segment(
+        &Jbig2TextRegionSource {
+            width: 37,
+            height: 8,
+            symbols: &sizes,
+            instances: &instances,
+            strip_rows: 4,
+            offset: 3,
+            strips_above: 1,
+        },
+        4,
+        1,
+        0,
+    );
+    assert_eq!(coded.as_deref(), Ok(segment(10)));
 }
