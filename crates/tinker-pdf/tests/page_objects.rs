@@ -1354,6 +1354,52 @@ fn a_blend_mode_is_registered_on_the_page_alone() {
     }
 }
 
+/// What an edit copies onto a page and into a form, resources inherited or in
+/// an object of their own, keeps every number as the file states it there: a
+/// white point of seven decimals, and an alpha of eight.
+#[test]
+fn copied_resources_keep_the_numbers_the_file_states() {
+    const WHITE: &str = "[0.9504559 1.0000001 1.0890578]";
+    const ALPHA: &str = "/ca 0.12345678";
+    let calibrated = format!("/ColorSpace << /Cal [/CalRGB << /WhitePoint {WHITE} >>] >>");
+    let drawn = "0 0 9 9 re f /Fm0 Do";
+    let form = "1 1 5 5 re f";
+    let pdf = format!(
+        "%PDF-1.7\n\
+         1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+         2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 99 99] \
+         /Resources << /XObject << /Fm0 5 0 R >> /ExtGState 7 0 R {calibrated} >> >>\nendobj\n\
+         3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj\n\
+         4 0 obj\n<< /Length {} >>\nstream\n{drawn}\nendstream\nendobj\n\
+         5 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Resources 6 0 R \
+         /Length {} >>\nstream\n{form}\nendstream\nendobj\n\
+         6 0 obj\n<< /ExtGState 7 0 R {calibrated} >>\nendobj\n\
+         7 0 obj\n<< /GS0 << {ALPHA} >> >>\nendobj\n\
+         trailer\n<< /Size 8 /Root 1 0 R >>\n%%EOF\n",
+        drawn.len(),
+        form.len()
+    );
+    let mut editor = open(pdf.as_bytes()).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    let multiply = [Change::Blend(BlendMode::Multiply)];
+    // The page's rectangle, and the one its form draws.
+    let mut edits = changing_of(&0.into(), &multiply);
+    edits.extend(changing_of(&ObjectId::from(1).child(0), &multiply));
+    page_objects::apply(&mut editor, &page, &edits).expect("it applies");
+    let saved = editor.save(&WriteOptions {
+        mode: WriteMode::Rewrite,
+        compress: false,
+        object_streams: false,
+        ..WriteOptions::default()
+    });
+    let text = String::from_utf8_lossy(&saved);
+    // Each as the file has it, and as the page or the form was given it: the
+    // tree node's and the form's white points, and the graphics state both name.
+    assert_eq!(text.matches("/BM /Multiply").count(), 2, "{text}");
+    assert_eq!(text.matches(WHITE).count(), 4, "{text}");
+    assert_eq!(text.matches(ALPHA).count(), 3, "{text}");
+}
+
 /// Operators a producer wrote inside a path come out of it, before the `q`,
 /// where they do for the path and for what follows it all that they did.
 #[test]

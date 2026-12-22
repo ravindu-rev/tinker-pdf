@@ -238,7 +238,9 @@ fn write(
             }
             None => form,
         };
-        editor.put_stream(to, stream);
+        // Its resources may be copied from an object of their own, and every
+        // number among them is one the file states, as is all it said before.
+        editor.put_stream_stated(to, stream);
         applied.written.push(to);
     }
     let mut streams: Vec<ObjRef> = parts.iter().map(|(stream, _)| *stream).collect();
@@ -285,11 +287,12 @@ fn write(
             dict.insert(Name::CONTENTS, contents);
         }
         // Direct, and on this page alone: the dictionary it stands for may be
-        // inherited from the page tree or shared with other pages (7.7.3.4).
+        // inherited from the page tree or shared with other pages (7.7.3.4),
+        // and its numbers stay the ones the file states there.
         if let Some(resources) = resources {
             dict.insert(Name::RESOURCES, Object::Dict(resources));
         }
-        editor.put(page, Object::Dict(dict));
+        editor.put_stated(page, Object::Dict(dict));
         applied.written.push(page);
     }
     counted.revision = editor.revision();

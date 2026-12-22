@@ -1247,7 +1247,7 @@ fn apply_reading(
     dict.insert(contents, Object::Ref(content_ref));
     // Direct, and on this page alone: the dictionary it replaces may be
     // inherited from the page tree or shared by other pages (7.7.3.4), none
-    // of which draws the copies.
+    // of which draws the copies. Its numbers stay the ones the file states.
     if let Some(scope) = scope {
         dict.insert(Name::RESOURCES, Object::Dict(scope));
     }
@@ -1277,7 +1277,7 @@ fn apply_reading(
             _ => {}
         }
     }
-    editor.put(reference, Object::Dict(dict));
+    editor.put_stated(reference, Object::Dict(dict));
 
     Some(report)
 }
@@ -2865,7 +2865,9 @@ fn decide(
             dict.insert(Name::RESOURCES, Object::Dict(scope));
             data
         };
-        editor.put_stream(at, StreamData { dict, data });
+        // Every number of it, and of the resources written into it, is one the
+        // file states.
+        editor.put_stream_stated(at, StreamData { dict, data });
         report.glyphs += cut.glyphs;
         report.operations += cut.operations;
         report.images += cut.images;
@@ -9329,6 +9331,56 @@ mod editor_reads {
 
         let streams = all_streams(&CosDocument::open(saved(&editor)).expect("it reopens"));
         assert!(!streams.contains("SECRET"), "got: {streams}");
+    }
+
+    /// A page and a form given resources of their own, to draw a cut copy by
+    /// its new name, keep in them every number as the ones they were copied
+    /// from state it: a white point of seven decimals, on the page tree node
+    /// for the page and in an object of its own for the form.
+    #[test]
+    fn resources_written_for_a_cut_copy_keep_the_numbers_the_file_states() {
+        const WHITE: &str = "[0.9504559 1.0000001 1.0890578]";
+        let calibrated = format!("/ColorSpace << /Cal [/CalRGB << /WhitePoint {WHITE} >>] >>");
+        let form = |num: u32, resources: &str, content: &str| {
+            format!(
+                "{num} 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 200 200] \
+                 /Resources {resources} /Length {} >>\nstream\n{content}\nendstream\nendobj\n",
+                content.len()
+            )
+        };
+        let mut out = format!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 6 0 R] /MediaBox [0 0 200 200] \
+             /Resources << /XObject << /Fm1 9 0 R >> {calibrated} >> >>\nendobj\n\
+             3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 7 0 R >>\nendobj\n\
+             6 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 8 0 R >>\nendobj\n\
+             10 0 obj\n<< /XObject << /Fm0 11 0 R >> {calibrated} >>\nendobj\n"
+        );
+        out.push_str(&boxed_font(4, DEFAULT_FONT_MATRIX));
+        out.push_str(&stream_object(5, BOX_PROCEDURE));
+        let twice = "q /Fm1 Do Q q 1 0 0 1 0 100 cm /Fm1 Do Q";
+        out.push_str(&stream_object(7, twice));
+        out.push_str(&stream_object(8, "/Fm1 Do"));
+        out.push_str(&form(9, "10 0 R", "/Fm0 Do"));
+        let shown = "BT /F0 10 Tf 20 40 Td (SECRET) Tj ET";
+        out.push_str(&form(11, "<< /Font << /F0 4 0 R >> >>", shown));
+        out.push_str("trailer\n<< /Size 12 /Root 1 0 R >>\n%%EOF\n");
+
+        let mut editor = DocumentEditor::new(open(out.into_bytes()));
+        let report =
+            apply(&mut editor, 0, &[area(0.0, 0.0, 200.0, 60.0)]).expect("the page exists");
+        assert_eq!(report.glyphs, 6, "the lower placement's");
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        let bytes = editor.save(&tinker_pdf_cos::WriteOptions {
+            mode: tinker_pdf_cos::WriteMode::Rewrite,
+            compress: false,
+            object_streams: false,
+            ..tinker_pdf_cos::WriteOptions::default()
+        });
+        super::tests_support::held(&editor, &bytes);
+        let text = String::from_utf8_lossy(&bytes);
+        // The tree node's, the form's own, and the copy written of each.
+        assert_eq!(text.matches(WHITE).count(), 4, "{text}");
     }
 }
 
