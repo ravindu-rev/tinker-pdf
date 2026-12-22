@@ -151,6 +151,9 @@ tinker-pdf-zip = { workspace = true }
 # all, which is why those tests live here rather than in the leaf — a leaf that
 # reaches sideways to test itself is a leaf with an edge it did not need.
 tinker-pdf-xml = { workspace = true }
+# `tests/bounds_ledger.rs` reads the three ceilings a stream of 3D artwork is
+# read under. The crate has nothing under it, so the edge brings nothing else.
+tinker-pdf-3d = { workspace = true }
 # `tests/bounds_ledger.rs` reads gap 31 milestone 6's eight CSS constants and
 # the `limits.rs` they publish themselves in, which needs the crate in this one.
 # It is a dev-dependency and not a real one because the facade does not use CSS

@@ -1372,15 +1372,16 @@ mod tests {
     /// With the flag, no crate step carries a "cannot be proved" note; without
     /// it, sixteen do.
     ///
-    /// The sixteen is the measurement the flag exists for: eighteen of the
-    /// thirty-four crates have no internal dependency and can always be
-    /// dry-run, and the other sixteen cannot be without it. The eighteen
+    /// The sixteen is the measurement the flag exists for: nineteen of the
+    /// thirty-five crates have no internal dependency and can always be
+    /// dry-run, and the other sixteen cannot be without it. The nineteen
     /// with none are `math`, `crypto`, `pool`, `xml`, `css`, `unicode`,
-    /// `barcode`, the four CJK face crates, `font-cjk-cn`, `font-cjk-jp`,
-    /// `font-cjk-kr` and `font-cjk-tw`, and the seven fallback face crates,
-    /// `font-fallback-emoji`, `font-fallback-math`, `font-fallback-music`,
-    /// `font-fallback-scripts`, `font-fallback-scripts-historic`,
-    /// `font-fallback-scripts-limited` and `font-fallback-symbols`.
+    /// `barcode`, `3d`, the four CJK face crates, `font-cjk-cn`,
+    /// `font-cjk-jp`, `font-cjk-kr` and `font-cjk-tw`, and the seven fallback
+    /// face crates, `font-fallback-emoji`, `font-fallback-math`,
+    /// `font-fallback-music`, `font-fallback-scripts`,
+    /// `font-fallback-scripts-historic`, `font-fallback-scripts-limited` and
+    /// `font-fallback-symbols`.
     ///
     /// The number moves whenever a crate gains its first internal dependency
     /// (`filters → pool` made `filters` one of the sixteen), and moving it is

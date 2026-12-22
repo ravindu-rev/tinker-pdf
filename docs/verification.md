@@ -222,6 +222,16 @@ seeds' names say what each is for:
 `refused-` to a refusal and every other to a system that takes a place there
 and back.
 
+`u3d` has a signature, and one more thing the audit cannot see: its reader
+passes over what is wrong in a file, so a seed can be read and hold nothing.
+Its seeds' names say what each is for as well.
+`crates/tinker-pdf-3d/tests/u3d_seeds.rs`'s `every_seed_does_what_its_name_says`
+holds each to the word it begins with: `refused-` to no scene, `warned-` to one
+with a warning, `crowded-` to more places in the world than are listed,
+`spoilt-` to a motion that cannot be decoded, and every other to a scene
+without a warning, all of it decoded. `write_the_fuzz_seeds`, a test of the same
+crate, writes them.
+
 `regex` is text too: a knob byte, a search pattern and a text after its first
 NUL. `crates/tinker-pdf-content/tests/regex_seeds.rs`'s
 `every_seed_reaches_the_matcher` restates the target's carving and holds

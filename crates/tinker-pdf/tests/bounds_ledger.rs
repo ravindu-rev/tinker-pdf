@@ -1,5 +1,18 @@
 //! Gap 29's seven bounds, gap 30's and gap 31's, swept in one place.
 //!
+//! *Amended, 3D artwork (AN-11a.2).* **Three more rows.** `MAX_INSTANCES` is
+//! the places a scene's nodes are listed at: a node stands once for each way to
+//! it from the world, so forty nodes that each hang from the one before twice
+//! over have more places than there is time to list, and past the cap the list
+//! is cut and says so. `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS` are what is
+//! decoded under one budget, because a number that a context has learnt to
+//! expect takes next to no bits and the size of a stream therefore bounds
+//! neither. Past either, what was being decoded is refused by name and the rest
+//! of the scene stands; the firing test lowers the budget, which never goes
+//! over the caps. The `fixtures` are the scene built to pass the first and a
+//! hundred bytes that hold three thousand frames, and every yardstick is a
+//! zero, because none of the three formats holds 3D artwork.
+//!
 //! *Amended, the splice that writes an edited page (ED-01.6).* **One more row,
 //! `MAX_REPLACED_BYTES`, what the replacements of one stream may write.** An
 //! edit puts back what it interrupts by the bytes that set it, as long as a
@@ -721,6 +734,7 @@ use tinker_pdf::{MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_DEPTH, MAX_SEARCHED_ATTACH
 use tinker_pdf::{
     MAX_PATTERN_BYTES, MAX_PATTERN_NESTING, MAX_PATTERN_REPETITION, MAX_PATTERN_STATES,
 };
+use tinker_pdf_3d::{KeyFrame, MAX_DECODED_BYTES, MAX_DECODE_STEPS, MAX_INSTANCES};
 use tinker_pdf_color::icc::{
     MAX_CALC_DEPTH, MAX_CALC_OPERATIONS, MAX_CALC_STACK, MAX_CALC_TEMPORARIES, MAX_CALC_WORK,
     MAX_CLUT_ENTRIES, MAX_ICC_BYTES, MAX_ICC_TAGS, MAX_MPE_ELEMENTS, MAX_NAMED_COLOURS,
@@ -886,6 +900,12 @@ const TEXT_INDEX_FUZZY: &str = include_str!("../src/text_index/fuzzy.rs");
 /// model and fired by its suite.
 const TEXT_MODEL: &str = include_str!("../src/text_model.rs");
 const TEXT_MODEL_TESTS: &str = include_str!("text_model.rs");
+/// 3D artwork: the ceiling on a scene's places beside the scene and the two on
+/// decoding beside the budget that holds them, fired by the scene's tests and
+/// the reader's.
+const THREE_D_SCENE: &str = include_str!("../../tinker-pdf-3d/src/scene.rs");
+const THREE_D_BUDGET: &str = include_str!("../../tinker-pdf-3d/src/budget.rs");
+const THREE_D_TESTS: &str = include_str!("../../tinker-pdf-3d/src/u3d/tests.rs");
 const FUZZ_MANIFEST: &str = include_str!("../../../fuzz/Cargo.toml");
 const FUZZ_LIMITS: &str = include_str!("../../../fuzz/limits.tsv");
 const FUZZ_ASCII_FILTERS: &str = include_str!("../../../fuzz/fuzz_targets/ascii_filters.rs");
@@ -906,6 +926,7 @@ const FUZZ_PNG: &str = include_str!("../../../fuzz/fuzz_targets/png.rs");
 const FUZZ_PPMD: &str = include_str!("../../../fuzz/fuzz_targets/ppmd.rs");
 const FUZZ_STANDALONE: &str = include_str!("../../../fuzz/fuzz_targets/standalone.rs");
 const FUZZ_TIFF: &str = include_str!("../../../fuzz/fuzz_targets/tiff.rs");
+const FUZZ_U3D: &str = include_str!("../../../fuzz/fuzz_targets/u3d.rs");
 const FUZZ_WEBP: &str = include_str!("../../../fuzz/fuzz_targets/webp.rs");
 const FUZZ_WOFF: &str = include_str!("../../../fuzz/fuzz_targets/woff.rs");
 const FUZZ_ZSTD: &str = include_str!("../../../fuzz/fuzz_targets/zstd.rs");
@@ -3619,6 +3640,56 @@ fn ledger() -> Vec<Bound> {
             declared_in: CONTENT_SPLICE,
             fires_in: ("overlapping_replacements_are_refused", CONTENT_SPLICE),
         },
+        Bound {
+            name: "MAX_INSTANCES",
+            cap: MAX_INSTANCES as u128,
+            published: "262 144",
+            // The firing test lists a scene of more places to the cap.
+            fixtures: MAX_INSTANCES as u128,
+            // None of the three formats holds 3D artwork.
+            comic: 0,
+            document: 0,
+            book: 0,
+            reachable: (1 << 41) - 2,
+            reachable_because: "forty nodes that each hang from the one before twice over, the \
+                                `crowded-nodes-doubled` seed, whose places double forty times",
+            declared_in: THREE_D_SCENE,
+            fires_in: (
+                "a_scene_with_more_ways_than_a_list_takes_is_cut",
+                THREE_D_SCENE,
+            ),
+        },
+        Bound {
+            name: "MAX_DECODED_BYTES",
+            cap: u128::from(MAX_DECODED_BYTES),
+            published: "256 MiB",
+            // The firing test reads its hundred bytes of still frames to their
+            // end before it lowers the budget.
+            fixtures: 132_128,
+            comic: 0,
+            document: 0,
+            book: 0,
+            reachable: (1 << 32) * std::mem::size_of::<KeyFrame>() as u128,
+            reachable_because: "a track that states 2^32 frames, each the one before, whose \
+                                numbers take next to no bits",
+            declared_in: THREE_D_BUDGET,
+            fires_in: ("a_motion_stops_at_its_ceilings", THREE_D_TESTS),
+        },
+        Bound {
+            name: "MAX_DECODE_STEPS",
+            cap: u128::from(MAX_DECODE_STEPS),
+            published: "268 435 456",
+            // The same frames, fourteen numbers each.
+            fixtures: 42_015,
+            comic: 0,
+            document: 0,
+            book: 0,
+            reachable: (1 << 32) * 14,
+            reachable_because: "a track that states 2^32 frames, each fourteen numbers of its \
+                                contexts",
+            declared_in: THREE_D_BUDGET,
+            fires_in: ("a_motion_stops_at_its_ceilings", THREE_D_TESTS),
+        },
     ]
 }
 
@@ -3724,8 +3795,9 @@ fn segment_size() -> u128 {
 /// terms `MAX_EDIT_DISTANCE`; and the structured-text model's vector blocks
 /// add `MAX_VECTOR_BLOCKS`; and a page's viewports add `MAX_MEASURE_BYTES`;
 /// and the tables written out add `MAX_TABLE_SLOTS`, and those inside one
-/// another `MAX_TABLE_DEPTH`; and page objects add `MAX_OBJECT_BYTES`; and
-/// page objects add `MAX_OBJECT_BYTES` and `MAX_REPLACED_BYTES`. All **ninety-six** are
+/// another `MAX_TABLE_DEPTH`; and page objects add `MAX_OBJECT_BYTES` and
+/// `MAX_REPLACED_BYTES`; and 3D artwork adds `MAX_INSTANCES`,
+/// `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`. All **ninety-nine** are
 /// here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
@@ -3829,6 +3901,9 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_TABLE_DEPTH",
             "MAX_OBJECT_BYTES",
             "MAX_REPLACED_BYTES",
+            "MAX_INSTANCES",
+            "MAX_DECODED_BYTES",
+            "MAX_DECODE_STEPS",
         ],
         "a bound was added or renamed without a row in this sweep"
     );
@@ -3934,7 +4009,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 96, "the ledger is ninety-six rows");
+    assert_eq!(measured, 99, "the ledger is ninety-nine rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -3966,7 +4041,7 @@ fn no_bound_refuses_a_real_book() {
         );
     }
     // A sweep that found nothing to sweep is a sweep that does not run.
-    assert_eq!(ledger().len(), 96, "the ledger is ninety-six rows");
+    assert_eq!(ledger().len(), 99, "the ledger is ninety-nine rows");
 }
 
 /// **And the yardstick is not a number somebody made up.**
@@ -4288,6 +4363,8 @@ fn every_bound_names_a_test_that_exists() {
         VECTOR_DATA_TESTS,
         TEXT_INDEX_TESTS,
         TEXT_MODEL_TESTS,
+        THREE_D_SCENE,
+        THREE_D_TESTS,
     ] {
         assert!(
             !source.contains("Instant::now"),
@@ -5759,6 +5836,31 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                 outline(),
             ],
             vec![OUTLINE_CAP],
+        ),
+        written(
+            "u3d",
+            vec![
+                buffer(
+                    Input,
+                    PARSED,
+                    1,
+                    "the scene: a name in a list is two bytes of the file at least, and a node \
+                     and a resource a block of it",
+                ),
+                buffer(
+                    Row("MAX_INSTANCES"),
+                    std::mem::size_of::<tinker_pdf_3d::Instance>() as u128,
+                    1,
+                    "the places its nodes stand",
+                ),
+                buffer(
+                    Value(1 << 26),
+                    1,
+                    1,
+                    "the tracks and the weights decoded under the target's own budget",
+                ),
+            ],
+            vec![(FUZZ_U3D, "Budget::of(1 << 26, 1 << 26)")],
         ),
         written(
             "webp",

@@ -54,6 +54,7 @@ tinker-pdf-xml
 tinker-pdf-css
 tinker-pdf-unicode
 tinker-pdf-barcode
+tinker-pdf-3d
 tinker-pdf-color    → math
 tinker-pdf-raster   → math, color
 tinker-pdf-font     → filters, font-cjk-jp, font-cjk-cn, font-cjk-tw, font-cjk-kr,
@@ -81,10 +82,10 @@ tools: pdfcmp, tpdf, sysfonts (each on the facade and nothing below it; tpdf on 
 `unicode`, `font-fallback-scripts`, `font-fallback-scripts-limited`,
 `font-fallback-scripts-historic`, `font-fallback-emoji`,
 `font-fallback-math`, `font-fallback-music`, `font-fallback-symbols`,
-`barcode` — are bytes-in/values-out with zero PDF types (ruling 8 defines a
-leaf; the definition binds, not the list). `archive` is late rather than next
-to `zip` because the ordinals in `xtask`'s `ALLOWED` table are positions in
-this list.
+`barcode`, `3d` — are bytes-in/values-out with zero PDF types (ruling 8
+defines a leaf; the definition binds, not the list). `archive` is late rather
+than next to `zip` because the ordinals in `xtask`'s `ALLOWED` table are
+positions in this list.
 The four `font-cjk-*` crates are data, not code: each holds one region's CJK
 fallback face, Source Han Sans in WOFF2, as a `static`, and `font` alone
 reads them, behind `cjk-fonts`. They are four crates rather than files under
@@ -105,7 +106,10 @@ joins, their results joined in index order
 ([design/parallelism.md](design/parallelism.md)) — and has no internal edge.
 `barcode` has none either: a caller's data in, the modules, clear space and
 text of a symbol out, all in whole numbers of a stated unit, so the pinned
-maths is not under it ([design/barcodes.md](design/barcodes.md)).
+maths is not under it ([design/barcodes.md](design/barcodes.md)). Nor has
+`3d`: a stream of 3D artwork in, a scene of nodes, models, lights, views and
+what they look like out, by name as the file has them
+([design/3d.md](design/3d.md)).
 `filters → pool` is the one edge into it from a leaf: a JPEG 2000 decode
 hands its code-blocks to an executor beside its request, the engine's pool or
 a caller's own threads, and the pool learns nothing of what it schedules.
@@ -237,6 +241,7 @@ Convenient shortcuts between crates are how seams die.
 | `tinker-pdf-math` | pinned transcendentals, and the earth's datums and map projections worked out with them, `no_std` | [determinism](features/determinism.md), [design/geospatial.md](design/geospatial.md) | `coordinate_system` |
 | `tinker-pdf-pool` | the engine's thread pool: `Parallelism`, `Executor`, index-ordered `map` and `waves`, serial on the caller where no thread starts | [design/parallelism.md](design/parallelism.md) | — (no untrusted input) |
 | `tinker-pdf-barcode` | barcode symbologies: the postal codes whose posts publish them freely, and the Reed-Solomon coding the symbologies share | [design/barcodes.md](design/barcodes.md) | — (no untrusted input) |
+| `tinker-pdf-3d` | 3D artwork: a Universal 3D file read into one scene, where each node stands in the world, and its motions decoded | [design/3d.md](design/3d.md) | `u3d` |
 | `tinker-pdf-zip` | ZIP reader | [cbz](features/cbz.md) | `zip_archive` |
 | `tinker-pdf-archive` | the containers that are not ZIP: tar, 7z, RAR | [cbz](features/cbz.md), [design/comic-archives.md](design/comic-archives.md) | `tar`, `sevenz`, `rar`, `bzip2`, `ppmd`, `zstd` |
 | `tinker-pdf-xml` | XML pull parser; WHATWG HTML tokenizer and tree builder; the Encoding Standard's single-byte decoders and its legacy encoders | [xps](features/xps.md), [opening](features/opening.md) | `xml`, `html` |

@@ -569,6 +569,7 @@ version = "0.0.1"
 dependencies = [
  "criterion",
  "proptest",
+ "tinker-pdf-3d",
  "tinker-pdf-archive",
  "tinker-pdf-barcode",
  "tinker-pdf-color",
@@ -589,6 +590,10 @@ dependencies = [
  "tinker-pdf-xml",
  "tinker-pdf-zip",
 ]
+
+[[package]]
+name = "tinker-pdf-3d"
+version = "0.0.1"
 
 [[package]]
 name = "tinker-pdf-archive"

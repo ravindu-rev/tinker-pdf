@@ -981,6 +981,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
     // out, in whole numbers of a stated unit, so it takes no edge to the
     // maths either; what draws a symbol is above it.
     ("tinker-pdf-barcode", &[]),
+    // The twenty-ninth, with nothing internal under it: 3D artwork (row
+    // AN-11a, `docs/design/3d.md`). A stream's bytes in and a scene out; the
+    // dictionaries round the stream, and the page, are the facade's.
+    ("tinker-pdf-3d", &[]),
     // The eighth leaf, and the first with nothing under it since `crypto`.
     ("tinker-pdf-xml", &[]),
     // The ninth, and the fourth crate here with no internal dependency at all.
@@ -1157,6 +1161,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
             // encodes on a builder's page. The edge goes down into a leaf with
             // nothing under it, which ruling 8 allows without argument.
             "tinker-pdf-barcode",
+            // AN-11a. `tests/bounds_ledger.rs` reads the ceilings the 3D crate
+            // decodes under. The edge goes down into a leaf with nothing under
+            // it, which ruling 8 allows without argument.
+            "tinker-pdf-3d",
             // FT-14.3. Metric matching shears a substituted face by its
             // descriptor's italic angle, and the shear decides where a glyph's
             // ink lands, so its tangent is the pinned one (ruling 4). An edge

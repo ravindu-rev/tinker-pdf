@@ -114,6 +114,9 @@ fn signatures() -> BTreeMap<&'static str, Vec<Signature>> {
     m.insert("cos_document", vec![sig(0, b"%PDF-")]);
     // The command stream's magic (`docs/design/command-stream.md`).
     m.insert("command_stream", vec![sig(0, b"\x89TPCMD\r\n")]);
+    // The kind of the file header block, which ECMA-363 9.4.1 has a file begin
+    // with: `U3D` and a nought.
+    m.insert("u3d", vec![sig(0, b"U3D\0")]);
     // ICC.1's profile signature, at a fixed offset in the 128-byte header.
     m.insert("icc_profile", vec![sig(36, b"acsp")]);
     for name in ["sfnt", "truetype"] {

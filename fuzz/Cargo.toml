@@ -31,6 +31,7 @@ tinker-pdf-svg = { path = "../crates/tinker-pdf-svg" }
 tinker-pdf-layout = { path = "../crates/tinker-pdf-layout", features = ["hyphenation"] }
 tinker-pdf-shape = { path = "../crates/tinker-pdf-shape" }
 tinker-pdf-math = { path = "../crates/tinker-pdf-math" }
+tinker-pdf-3d = { path = "../crates/tinker-pdf-3d" }
 
 # Detaches from the parent workspace so `cargo build` at the root never tries
 # to build a libFuzzer target on a stable toolchain.
@@ -470,5 +471,11 @@ doc = false
 [[bin]]
 name = "coordinate_system"
 path = "fuzz_targets/coordinate_system.rs"
+test = false
+doc = false
+
+[[bin]]
+name = "u3d"
+path = "fuzz_targets/u3d.rs"
 test = false
 doc = false

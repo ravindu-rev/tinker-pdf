@@ -1,0 +1,13 @@
+[package]
+name = "tinker-pdf-3d"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+authors.workspace = true
+description = "3D artwork: a Universal 3D stream (ECMA-363) read into one scene of nodes, models, lights, views, materials, textures and motions. No PDF types"
+
+# No dependencies, internal or otherwise. `docs/design/3d.md` has the design;
+# `xtask`'s `ALLOWED` table declares the crate with no edge.
+[dependencies]
