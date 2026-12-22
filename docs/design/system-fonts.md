@@ -323,11 +323,14 @@ behind the lock and a mutex.
    `the_provider_is_told_the_collection_and_the_scripts` and `provider.rs`'s
    `a_document_font_resolves_through_its_collection_script_and_panose`; a
    composite request the engine would index by CID declined.
-7. **FT-13.7, the speed row.** Describing every face of a generated
-   many-member collection and writing one member out, in MS-04's fonts
-   group; the provider's directory search is I/O on a host's disk and has no
-   row. Exit: `xtask/src/bench.rs`'s
-   `the_committed_baseline_agrees_with_the_tree` holding the operation.
+7. **FT-13.7, the speed row.** `describe a collection and write one member
+   out` in MS-04's fonts group: a generated collection of 64 members, four
+   regions of sixteen designs, every member described and one written out;
+   the provider's directory search is I/O on a host's disk and has no row.
+   Exit: `xtask/src/bench.rs`'s
+   `the_committed_baseline_agrees_with_the_tree` holding the operation, and
+   `bench_inputs.rs`'s
+   `the_collection_is_described_as_each_member_was_written`.
 
 ## Risks
 

@@ -9,7 +9,8 @@
 //! upright and sideways, the varied one otherwise at its instance than the
 //! face as it stands, the AAT one through every table of its face, the
 //! Graphite one through its description whole and the justified one to a
-//! measure its lines fill, every face has its glyph count, every glyph of
+//! measure its lines fill, every member of the collection draws its every
+//! character, every face has its glyph count, every glyph of
 //! every program yields an outline, the hinted face runs nine in ten of its
 //! glyphs' programs and the hinted CFF and Type 1 programs fit every glyph
 //! that draws, the autohinter fits the count of the committed faces' glyphs
@@ -25,6 +26,8 @@ use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, Criterion};
 use support::{inputs, Group, Per};
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::{describe_faces, face_of_member, FaceDescription};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf_font::autohint::FaceAnalysis;
 #[cfg(not(tinker_planning_baseline))]
@@ -576,6 +579,29 @@ fn autohint_faces(faces: &[inputs::Fixture]) -> usize {
     outline_faces(faces)
 }
 
+/// One call of the collection operation: every face the file holds described,
+/// and one of them written out as a face of its own, as a provider of a
+/// system's faces reads a collection and hands the engine a member. The
+/// descriptions, and the member's bytes.
+#[cfg(not(tinker_planning_baseline))]
+fn read_collection(bytes: &[u8]) -> (Vec<FaceDescription>, Vec<u8>) {
+    (
+        describe_faces(bytes),
+        face_of_member(bytes, inputs::COLLECTION_MEMBER).expect("the member is written out"),
+    )
+}
+
+/// The planning baseline describes no face, and reads a collection as its
+/// first member: its arm outlines that member's every glyph as many times as
+/// the file has members, and writes none out.
+#[cfg(tinker_planning_baseline)]
+fn read_collection(bytes: &[u8]) -> (Vec<usize>, Vec<u8>) {
+    let outlined = (0..inputs::COLLECTION_MEMBERS)
+        .map(|_| outline_face(bytes))
+        .collect();
+    (outlined, bytes.to_vec())
+}
+
 /// Calls an iteration of the Type 42 operation makes.
 const TYPE42_CALLS: u64 = 15;
 
@@ -1065,6 +1091,27 @@ fn fonts(c: &mut Criterion) {
         op.iter(move || {
             for _ in 0..75 {
                 black_box(justify_paragraph(&face, &plans, &arabic_text));
+            }
+        });
+    });
+
+    // FT-13.7: a collection of 64 members read as a provider of a system's
+    // faces reads one.
+    group.operation("describe a collection and write one member out", |op| {
+        let bytes = inputs::store().bytes("bench-collection.ttc", inputs::collection);
+        let (faces, member) = read_collection(&bytes);
+        assert_eq!(faces.len(), inputs::COLLECTION_MEMBERS, "every member");
+        assert!(Sfnt::parse(&member).is_some(), "the member is a face");
+        #[cfg(not(tinker_planning_baseline))]
+        assert!(
+            faces
+                .iter()
+                .all(|face| face.drawn == inputs::COLLECTION_DRAWN),
+            "every member draws its every character"
+        );
+        op.iter(move || {
+            for _ in 0..2 {
+                black_box(read_collection(&bytes));
             }
         });
     });

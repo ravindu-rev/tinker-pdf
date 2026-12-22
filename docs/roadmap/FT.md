@@ -199,18 +199,6 @@ list, each held to first-party evidence.
 | --- | --- | --- | --- | --- | --- |
 | FT-11.10 | measure | Byte savings recorded: `cff_subset_census.rs` also cuts every Type 1 program, every CFF that renumbering refused and flattening now takes, and every Type 1 program converted, counting programs, refusals by reason and bytes before and after; its first corpus figures, from a local run of the census over the fetched corpora read to the end, are pinned in the census and quoted in `features/fonts.md` beside the committed fixtures' savings. | `crates/tinker-pdf/tests/cff_subset_census.rs`, `docs/features/fonts.md` | A local run of the census over the fetched corpora prints the new counts, recorded here, the commit after pins them as floors and quotes them in `features/fonts.md` beside `subset_breadth.rs`'s fixture savings, and the next run holds them; the census holds every glyph it keeps to the original's outline, as it does for CFF today. | FT-11.4, FT-11.6, FT-11.8, MS-11 |
 
-## FT-13 — A native system-font provider for the CLI and bindings
-
-**A native system-font provider for the CLI and bindings**, with a mapping-policy helper: name normalisation (subset prefixes, `,Bold`, `-BoldMT`), PANOSE and `sFamilyClass` matching, charset-based CJK defaults, per-script and emoji chains
-
-**Exit criterion.** the provider lives outside the engine crates; the policy helper is pure and held to a table of names and their resolved faces
-
-**Doc:** [design/system-fonts.md](../design/system-fonts.md) · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FT-13.7 | measure | The engine-side capability's speed row in MS-04's fonts group: describe every face of a generated many-member collection through FT-13.2's facade call and write one member out, sized into MS-04's window, with its baseline entry; the provider's directory scan is I/O on a host's disk and gets no row. *Note:* The benchmark set lives in the facade's crate, which cannot reach `tools/sysfonts`; the policy table is the helper's determinism check instead, pure and the same answers on every target `cargo test` runs on. No target is set here; one is the owner's (H-77). | `crates/tinker-pdf/benches/fonts.rs`, `crates/tinker-pdf/benches/baseline.json` | `xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree` holds the bench file and `baseline.json` to one list with the operation in it, and `cargo bench -p tinker-pdf` reports its time. | FT-13.2, MS-04 |
-
 ## FT-14 — Metric-matched substitution
 
 **Metric-matched substitution**: per-glyph horizontal fit to `/Widths`, weight emulation, descriptor-driven synthesis from weight, italic angle, x-height, cap height and stem

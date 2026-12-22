@@ -94,8 +94,9 @@ mod faces;
 
 #[allow(unused_imports, reason = "the fonts group reads them and no other")]
 pub use faces::{
-    aat_face, aat_paragraph, multiple_master_program, type42_program, varied_face,
-    varied_paragraph, MULTIPLE_MASTER_AT, MULTIPLE_MASTER_GLYPHS, VARIED_AT,
+    aat_face, aat_paragraph, collection, collection_member, member_panose, multiple_master_program,
+    type42_program, varied_face, varied_paragraph, COLLECTION_DRAWN, COLLECTION_MEMBER,
+    COLLECTION_MEMBERS, MULTIPLE_MASTER_AT, MULTIPLE_MASTER_GLYPHS, VARIED_AT,
 };
 
 /// The tests' EPUB support, for its OCF writer: the generated books go

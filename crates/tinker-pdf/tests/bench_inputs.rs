@@ -631,6 +631,58 @@ fn the_hyphenated_book_is_a_page_a_chapter_and_breaks_at_its_points() {
     }
 }
 
+/// Every member of the collection the fonts group describes is described as it
+/// was written: its family by region, its subfamily, weight and slope, its
+/// region's code page, and every character it maps to more than a blank glyph.
+/// The member the operation writes out is described alike as a face of its own.
+#[test]
+fn the_collection_is_described_as_each_member_was_written() {
+    use tinker_pdf::{describe_faces, face_of_member, FaceDescription};
+
+    let bytes = inputs::collection();
+    assert_eq!(bytes, inputs::collection(), "by formula");
+    let faces = describe_faces(&bytes);
+    assert_eq!(faces.len(), inputs::COLLECTION_MEMBERS);
+    for (index, face) in faces.iter().enumerate() {
+        let (weight, name, italic, region, bit) = inputs::collection_member(index);
+        let family = format!("Bench Collection {region}");
+        let style = match (name, italic) {
+            ("Regular", true) => "Italic".to_string(),
+            (name, true) => format!("{name} Italic"),
+            (name, false) => name.to_string(),
+        };
+        assert_eq!(
+            *face,
+            FaceDescription {
+                index: u32::try_from(index).expect("64 members"),
+                full_name: Some(format!("{family} {style}")),
+                postscript_name: Some(format!("{family}-{style}").replace(' ', "")),
+                family: Some(family),
+                subfamily: Some(style),
+                weight_class: Some(weight),
+                italic: Some(italic),
+                fixed_pitch: Some(false),
+                panose: Some(inputs::member_panose(weight)),
+                family_class: Some(0x0801),
+                code_page_ranges: Some([1 | 1 << bit, 0]),
+                unicode_ranges: Some([0x0287, 1 << 27, 0, 0]),
+                drawn: inputs::COLLECTION_DRAWN.to_vec(),
+            }
+        );
+    }
+    let member = inputs::COLLECTION_MEMBER;
+    let written = face_of_member(&bytes, member).expect("the member is written out");
+    let alone = describe_faces(&written);
+    assert_eq!(alone.len(), 1, "a face of its own");
+    assert_eq!(
+        alone[0],
+        FaceDescription {
+            index: 0,
+            ..faces[usize::try_from(member).expect("a member")].clone()
+        }
+    );
+}
+
 /// The Type 42 program the fonts group reads is Liberation Serif Regular
 /// wrapped whole, every glyph named: what its strings reassemble is the face,
 /// byte for byte.

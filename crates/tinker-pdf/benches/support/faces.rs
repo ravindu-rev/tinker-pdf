@@ -8,7 +8,8 @@
 //! these.
 
 use super::{
-    assembled, be16s, charstring_numbers, covering, one_lookup, sfnt_of, thousand, type1_cipher,
+    assembled, be16s, charstring_numbers, covering, one_lookup, sfnt_of, simple_glyph, thousand,
+    type1_cipher,
 };
 
 /// A header, with `slots[i]` patched to the `Offset32` of `parts[i]`, which
@@ -38,9 +39,37 @@ fn short(n: usize) -> u16 {
 }
 
 /// The tables every face here carries whatever it is for: `cmap` mapping
-/// `chars`, each to its glyph, `head` at 1000 units per em, `hhea`, `hmtx` of
-/// `advances`, one a glyph from `.notdef`, and `maxp`.
+/// `chars`, each to its glyph, and [`metric_tables`]' of `advances`.
 fn plain_tables(chars: &[(char, u16)], advances: &[u16]) -> Vec<([u8; 4], Vec<u8>)> {
+    let mut sorted = chars.to_vec();
+    sorted.sort_unstable();
+    let runs: Vec<(char, char, u16)> = sorted.into_iter().map(|(c, glyph)| (c, c, glyph)).collect();
+    let mut tables = vec![(*b"cmap", mapping(&runs))];
+    tables.extend(metric_tables(advances));
+    tables
+}
+
+/// A `cmap` of one subtable, format 12 under Windows' UCS-4 encoding: each
+/// run's first and last character, sorted, and the glyph of its first.
+fn mapping(runs: &[(char, char, u16)]) -> Vec<u8> {
+    let groups = u32::try_from(runs.len()).expect("a small cmap");
+    let mut cmap = be16s(&[0, 1, 3, 10]);
+    cmap.extend_from_slice(&12u32.to_be_bytes());
+    cmap.extend(be16s(&[12, 0]));
+    for value in [16 + groups * 12, 0, groups] {
+        cmap.extend_from_slice(&value.to_be_bytes());
+    }
+    for &(first, last, glyph) in runs {
+        for value in [u32::from(first), u32::from(last), u32::from(glyph)] {
+            cmap.extend_from_slice(&value.to_be_bytes());
+        }
+    }
+    cmap
+}
+
+/// `head` at 1000 units per em, `hhea`, `hmtx` of `advances`, one a glyph from
+/// `.notdef`, and `maxp`.
+fn metric_tables(advances: &[u16]) -> Vec<([u8; 4], Vec<u8>)> {
     let glyphs = short(advances.len());
     let mut head = vec![0u8; 54];
     head[0..4].copy_from_slice(&0x0001_0000u32.to_be_bytes());
@@ -55,23 +84,7 @@ fn plain_tables(chars: &[(char, u16)], advances: &[u16]) -> Vec<([u8; 4], Vec<u8
         .collect();
     let mut maxp = 0x0000_5000u32.to_be_bytes().to_vec();
     maxp.extend_from_slice(&glyphs.to_be_bytes());
-
-    let mut sorted = chars.to_vec();
-    sorted.sort_unstable();
-    let groups = u32::try_from(sorted.len()).expect("a small cmap");
-    let mut cmap = be16s(&[0, 1, 3, 10]);
-    cmap.extend_from_slice(&12u32.to_be_bytes());
-    cmap.extend(be16s(&[12, 0]));
-    for value in [16 + groups * 12, 0, groups] {
-        cmap.extend_from_slice(&value.to_be_bytes());
-    }
-    for (c, glyph) in sorted {
-        for value in [u32::from(c), u32::from(c), u32::from(glyph)] {
-            cmap.extend_from_slice(&value.to_be_bytes());
-        }
-    }
     vec![
-        (*b"cmap", cmap),
         (*b"head", head),
         (*b"hhea", hhea),
         (*b"hmtx", hmtx),
@@ -1024,4 +1037,334 @@ pub fn multiple_master_program() -> Vec<u8> {
     private.extend_from_slice(b"end\nend\n");
     out.extend(type1_cipher(&private, 55_665, &lead));
     out
+}
+
+// ---- A many-member collection (FT-13.7) -----------------------------------
+
+/// The weights of [`collection`]'s designs, `OS/2`'s `usWeightClass` and what
+/// each is called.
+const COLLECTION_WEIGHTS: [(u16, &str); 8] = [
+    (100, "Thin"),
+    (200, "ExtraLight"),
+    (300, "Light"),
+    (400, "Regular"),
+    (500, "Medium"),
+    (600, "SemiBold"),
+    (700, "Bold"),
+    (900, "Black"),
+];
+
+/// The regions each design is drawn for: what each adds to the family's name,
+/// and the bit of `OS/2`'s `ulCodePageRange1` that names it.
+const COLLECTION_REGIONS: [(&str, u32); 4] = [("JP", 17), ("SC", 18), ("KR", 19), ("TC", 20)];
+
+/// How many members [`collection`] holds: every weight, upright and italic,
+/// for every region.
+pub const COLLECTION_MEMBERS: usize = 64;
+
+/// The member written out as a face of its own: `Bench Collection SC`'s
+/// `Bold Italic`.
+pub const COLLECTION_MEMBER: u32 = 53;
+
+/// The characters every member draws, each run its first and last: ASCII's,
+/// the Latin letters to the end of Latin Extended-A, Greek's, Cyrillic's and
+/// 256 ideographs.
+pub const COLLECTION_DRAWN: [(char, char); 6] = [
+    ('!', '~'),
+    ('\u{A1}', '\u{17F}'),
+    ('\u{391}', '\u{3A1}'),
+    ('\u{3A3}', '\u{3C9}'),
+    ('\u{410}', '\u{44F}'),
+    ('\u{4E00}', '\u{4EFF}'),
+];
+
+/// A member of [`collection`] by its index, as its own tables state it: its
+/// weight and what that is called, whether it is italic, and its region.
+/// Members run through the regions first, then the slopes, then the weights,
+/// so the four that share a design stand together.
+pub fn collection_member(index: usize) -> (u16, &'static str, bool, &'static str, u32) {
+    let (region, bit) = COLLECTION_REGIONS[index % 4];
+    let (weight, name) = COLLECTION_WEIGHTS[index / 8];
+    (weight, name, index / 4 % 2 == 1, region, bit)
+}
+
+/// A TrueType collection as a family of CJK faces ships one: 64 members, eight
+/// weights upright and italic for four regions. The four regions of a design
+/// name one `glyf`, `loca`, `hmtx`, `head`, `hhea` and `maxp` between them, and
+/// each member has a `cmap`, `name`, `OS/2` and `post` of its own: 437 letters
+/// and three ideographs in four map alike in the four, and the fourth to a
+/// glyph of its region's.
+pub fn collection() -> Vec<u8> {
+    let mut pool: Vec<Vec<u8>> = Vec::new();
+    let mut members: Vec<Vec<([u8; 4], usize)>> = Vec::new();
+    for index in 0..COLLECTION_MEMBERS {
+        let (weight, name, italic, region, bit) = collection_member(index);
+        let mut tables: Vec<([u8; 4], usize)> = if index % 4 == 0 {
+            design_tables(weight, italic)
+                .into_iter()
+                .map(|(tag, table)| {
+                    pool.push(table);
+                    (tag, pool.len() - 1)
+                })
+                .collect()
+        } else {
+            let shared: &Vec<([u8; 4], usize)> = &members[index - index % 4];
+            shared
+                .iter()
+                .filter(|(tag, _)| {
+                    [b"glyf", b"head", b"hhea", b"hmtx", b"loca", b"maxp"].contains(&tag)
+                })
+                .copied()
+                .collect()
+        };
+        let own = [
+            (*b"cmap", mapping(&regional_runs(short(index % 4)))),
+            (*b"name", member_names(region, name, italic)),
+            (*b"OS/2", member_style(weight, italic, bit)),
+            (*b"post", member_post(italic)),
+        ];
+        for (tag, table) in own {
+            pool.push(table);
+            tables.push((tag, pool.len() - 1));
+        }
+        tables.sort_unstable();
+        members.push(tables);
+    }
+
+    // The header, each member's directory, then every table once, on a
+    // four-byte boundary.
+    let mut at = 12 + 4 * members.len();
+    let mut out = b"ttcf".to_vec();
+    out.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+    let place = |value: usize| u32::try_from(value).expect("a small file").to_be_bytes();
+    out.extend_from_slice(&place(members.len()));
+    for tables in &members {
+        out.extend_from_slice(&place(at));
+        at += 12 + 16 * tables.len();
+    }
+    let mut starts = Vec::new();
+    for table in &pool {
+        starts.push(at);
+        at += table.len().next_multiple_of(4);
+    }
+    for tables in &members {
+        out.extend_from_slice(&0x0001_0000u32.to_be_bytes());
+        out.extend(be16s(&[short(tables.len()), 0, 0, 0]));
+        for &(tag, table) in tables {
+            out.extend_from_slice(&tag);
+            out.extend_from_slice(&[0; 4]);
+            out.extend_from_slice(&place(starts[table]));
+            out.extend_from_slice(&place(pool[table].len()));
+        }
+    }
+    for table in &pool {
+        out.extend_from_slice(table);
+        out.resize(out.len().next_multiple_of(4), 0);
+    }
+    out
+}
+
+/// How many characters every member of [`collection`] draws before its
+/// ideographs, on glyphs from 2: `.notdef` is glyph 0 and the space's blank
+/// one glyph 1.
+fn collection_letters() -> usize {
+    COLLECTION_DRAWN[..5]
+        .iter()
+        .map(|&(first, last)| (first..=last).count())
+        .sum()
+}
+
+/// The `cmap` runs of region `region`'s members: the spaces to the blank
+/// glyph, the letters to theirs, and of every four ideographs the first to
+/// the region's own glyph and the other three to the glyphs all four share.
+fn regional_runs(region: u16) -> Vec<(char, char, u16)> {
+    let mut runs = vec![(' ', ' ', 1), ('\u{A0}', '\u{A0}', 1)];
+    let mut glyph = 2;
+    for &(first, last) in &COLLECTION_DRAWN[..5] {
+        runs.push((first, last, glyph));
+        glyph += short((first..=last).count());
+    }
+    let own = glyph + 192 + 64 * region;
+    let ideograph = |n: u16| char::from_u32(0x4E00 + u32::from(n)).expect("an ideograph");
+    for four in 0..64 {
+        let at = 4 * four;
+        runs.push((ideograph(at), ideograph(at), own + four));
+        runs.push((ideograph(at + 1), ideograph(at + 3), glyph + 3 * four));
+    }
+    runs.sort_unstable();
+    runs
+}
+
+/// Sixteen points round an octagon's corners and sides, in eighths of its
+/// radii, clockwise from its top.
+const RING: [(i16, i16); 16] = [
+    (0, 8),
+    (3, 7),
+    (6, 6),
+    (7, 3),
+    (8, 0),
+    (7, -3),
+    (6, -6),
+    (3, -7),
+    (0, -8),
+    (-3, -7),
+    (-6, -6),
+    (-7, -3),
+    (-8, 0),
+    (-7, 3),
+    (-6, 6),
+    (-3, 7),
+];
+
+/// The tables the four members of a design share: each glyph but `.notdef`
+/// and the space's a ring of two contours, sixteen points each and every
+/// other one off the curve, as thick as the weight is heavy, two in three
+/// with a stem beside it, all leaning a fifth where the design is italic.
+fn design_tables(weight: u16, italic: bool) -> Vec<([u8; 4], Vec<u8>)> {
+    let glyphs = 2 + collection_letters() + 192 + 4 * 64;
+    let stem = 20 + i16::try_from(weight / 6).expect("a weight");
+    let mut glyf = Vec::new();
+    let mut loca = Vec::new();
+    let mut advances = Vec::new();
+    for glyph in 0..glyphs {
+        loca.extend_from_slice(
+            &u32::try_from(glyf.len())
+                .expect("a small glyf")
+                .to_be_bytes(),
+        );
+        let g = i16::try_from(glyph).expect("under a thousand glyphs");
+        let (rx, ry) = (220 + g * 7 % 120, 280 + g * 11 % 110);
+        advances.push(u16::try_from(2 * rx + 160).expect("an advance"));
+        if glyph < 2 {
+            continue;
+        }
+        let ring = |rx: i16, ry: i16, k: usize| {
+            let (x, y) = RING[k];
+            (
+                80 + g % 7 * 4 + 220 + x * rx / 8,
+                350 + y * ry / 8,
+                k % 2 == 0,
+            )
+        };
+        let mut contours = vec![
+            (0..16).map(|k| ring(rx, ry, k)).collect::<Vec<_>>(),
+            (0..16)
+                .map(|k| ring(rx - stem, ry - stem, (16 - k) % 16))
+                .collect(),
+        ];
+        if g % 3 != 0 {
+            let (left, right) = (20, 20 + stem);
+            contours.push(vec![
+                (left, 0, true),
+                (left, 700, true),
+                (right, 700, true),
+                (right, 0, true),
+            ]);
+        }
+        if italic {
+            for (x, y, _) in contours.iter_mut().flatten() {
+                *x += *y / 5;
+            }
+        }
+        glyf.extend(simple_glyph(&contours));
+        glyf.resize(glyf.len().next_multiple_of(4), 0);
+    }
+    loca.extend_from_slice(
+        &u32::try_from(glyf.len())
+            .expect("a small glyf")
+            .to_be_bytes(),
+    );
+    let mut tables = metric_tables(&advances);
+    let head = &mut tables[0].1;
+    head[44..46].copy_from_slice(&be16s(&[u16::from(weight >= 700) | u16::from(italic) << 1]));
+    // `indexToLocFormat`: `loca` in 32-bit offsets.
+    head[50..52].copy_from_slice(&be16s(&[1]));
+    tables.push((*b"glyf", glyf));
+    tables.push((*b"loca", loca));
+    tables
+}
+
+/// A member's `name`: the family and subfamily as a style-linking and as a
+/// typographic reader ask for them, the full and the PostScript name, the
+/// first four of them a Macintosh record as well, as a system's faces have.
+fn member_names(region: &str, weight: &str, italic: bool) -> Vec<u8> {
+    let family = format!("Bench Collection {region}");
+    let style = match (weight, italic) {
+        (weight, false) => weight.to_string(),
+        ("Regular", true) => "Italic".to_string(),
+        (weight, true) => format!("{weight} Italic"),
+    };
+    let (linked, linked_style) = match (weight, italic) {
+        ("Regular" | "Bold", _) => (family.clone(), style.clone()),
+        (weight, false) => (format!("{family} {weight}"), "Regular".to_string()),
+        (weight, true) => (format!("{family} {weight}"), "Italic".to_string()),
+    };
+    let named = [
+        (1, linked),
+        (2, linked_style),
+        (4, format!("{family} {style}")),
+        (6, format!("{family}-{style}").replace(' ', "")),
+        (16, family),
+        (17, style),
+    ];
+    // Records in the order of their platform, encoding, language and name:
+    // the Macintosh ones, in ASCII, and then Windows', in UTF-16.
+    let mut records: Vec<([u16; 4], Vec<u8>)> = named[..4]
+        .iter()
+        .map(|(id, text)| ([1, 0, 0, *id], text.as_bytes().to_vec()))
+        .collect();
+    records.extend(named.iter().map(|(id, text)| {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        ([3, 1, 0x0409, *id], be16s(&units))
+    }));
+    let mut out = be16s(&[0, short(records.len()), short(6 + 12 * records.len())]);
+    let mut strings = Vec::new();
+    for (key, text) in &records {
+        out.extend(be16s(key));
+        out.extend(be16s(&[short(text.len()), short(strings.len())]));
+        strings.extend_from_slice(text);
+    }
+    out.extend(strings);
+    out
+}
+
+/// A member's PANOSE: a Latin text face, sans serif, of `weight`.
+pub fn member_panose(weight: u16) -> [u8; 10] {
+    let weight = u8::try_from(weight / 100).expect("a weight") + 1;
+    [2, 11, weight, 2, 2, 2, 2, 2, 2, 4]
+}
+
+/// A member's `OS/2`, version 4: its weight, PANOSE, sans-serif class, the
+/// Unicode blocks it covers, the code pages of Latin and of its region, and
+/// whether it is italic, bold or regular.
+fn member_style(weight: u16, italic: bool, region: u32) -> Vec<u8> {
+    let mut os2 = vec![0u8; 96];
+    let mut put = |at: usize, value: &[u8]| os2[at..at + value.len()].copy_from_slice(value);
+    put(0, &be16s(&[4, 600, weight, 5]));
+    put(30, &be16s(&[0x0801]));
+    put(32, &member_panose(weight));
+    // Bits 0 to 2, Latin to Latin Extended-A; 7, Greek; 9, Cyrillic; and 59,
+    // the ideographs.
+    for (at, range) in [(42, 0x0000_0287u32), (46, 1 << 27)] {
+        put(at, &range.to_be_bytes());
+    }
+    let selection = match (weight, italic) {
+        (400, false) => 0x0040,
+        (weight, italic) => u16::from(weight >= 700) << 5 | u16::from(italic),
+    };
+    put(62, &be16s(&[selection]));
+    put(78, &(1 | 1u32 << region).to_be_bytes());
+    os2
+}
+
+/// A member's `post`, version 3: no glyph names, twelve degrees of slant
+/// where it is italic, and not fixed-pitch.
+fn member_post(italic: bool) -> Vec<u8> {
+    let mut post = vec![0u8; 32];
+    post[0..4].copy_from_slice(&0x0003_0000u32.to_be_bytes());
+    if italic {
+        post[4..6].copy_from_slice(&signed(&[-12]));
+    }
+    post[8..12].copy_from_slice(&signed(&[-100, 50]));
+    post
 }
