@@ -1115,10 +1115,10 @@ no operator, so the spans of a stream joined are the stream
 (`operator_spans_partition_the_stream`), and a device hears where each stream
 it is reported operations of ends. Whatever it is told between two reports of
 one depth is what the first of them did. An operator past the 512 operands the
-interpreter keeps says so (`Operation::complete`), and an interpretation
-cancelled reports nothing more. The question is asked once, as an interpretation
-starts, and `false` is the default, so a render, an extraction and a recording
-are told nothing and pay nothing
+interpreter keeps says so (`Operation::complete`), as does an inline image the
+stream ends inside, and an interpretation cancelled reports nothing more. The
+question is asked once, as an interpretation starts, and `false` is the default,
+so a render, an extraction and a recording are told nothing and pay nothing
 (`a_device_without_the_method_sees_what_it_saw`); and a device that reads
 operations has every form interpreted, since a kept drawing holds none.
 
@@ -1150,9 +1150,11 @@ placement, since a form drawn twice draws under two states:
 - **Its state knows the operators that made it** (`SetBy`): for each parameter
   the last operator in force to set it, put back by a `Q` with the parameter,
   the operator that chose a colour's space beside the one that chose the
-  colour, and the `gs`s linked back in order, each with the CTM it ran under.
-  An editor puts a `/Separation` colour back by those operators' own bytes,
-  which the resolved colour could not say.
+  colour, and the `gs`s linked back in order, each with the CTM it ran under and,
+  where it left a soft mask in force, the state the mask's group begins with
+  (`a_soft_mask_knows_the_state_its_gs_ran_in`). An editor puts a `/Separation`
+  colour back by those operators' own bytes, which the resolved colour could not
+  say.
 - **Between two objects there is a `Gap`**, before the first and after the last
   too: the boundary between operations there that is least enclosed — outside a
   text object, a path under construction and a marked-content scope, then under
@@ -1163,12 +1165,16 @@ placement, since a form drawn twice draws under two states:
   the first moves from the line matrix, which is all that an edit ending the
   text object early has to put back. The matrices are in force until the next
   text object begins, so text shown between two, by the stream or by a form it
-  draws, is among what reads them (`a_text_objects_matrices_outlast_it`).
+  draws, is among what reads them (`a_text_objects_matrices_outlast_it`). It says
+  whether it clips too (9.3.6), which a Type 3 font's glyphs, having no outlines,
+  do not have it do (`a_type_3_run_clips_nothing`).
 - **A run says what it shows** (`TextRun::shown`): the numbers a `TJ` begins with,
   which move its first glyph, apart from its strings and the numbers among them.
   Where a run an editor writes would leave the pen is the interpreter's to say
-  too: `pen_after` runs its operators from a state and a place, and draws nothing
-  (`a_pen_is_left_where_the_stream_leaves_it`).
+  too: `state_after` runs its operators from a state and a place, and hands back
+  the ones they leave (`a_pen_is_left_where_the_stream_leaves_it`).
+  `interpret_from` is the same for a device that listens
+  (`operators_go_on_from_a_state`).
 
 What the objects of one interpretation hold is bounded by `MAX_OBJECT_BYTES`
 (64 MiB, the display list's budget), counted by constants that are the same on
@@ -1191,6 +1197,22 @@ overlap, stand out of order or reach outside the stream have no one meaning and
 are refused, `SpliceError`, naming the first that does
 (`overlapping_replacements_are_refused`), as is a list that writes more than
 `MAX_REPLACED_BYTES` (64 MiB).
+
+**Operators from elsewhere.** What an editor draws between two objects of a
+stream was not written there, so two questions are asked of it first. `whole.rs`
+asks whether operators read as **whole objects** by themselves
+(`whole::read`): every one stands where 8.2's Figure 9 admits it with the operands
+Annex A gives it, what they open they close, they close nothing else, and one
+thing at least is drawn. Content that breaks this the interpreter draws as well as
+it can; operators about to be written are refused instead, `NotWhole` naming the
+byte the first that breaks it begins at (`whole_objects_read_as_whole`).
+`names.rs` says which resources operators name: `named_resource`, the
+sub-dictionary and the operand of one operator, a property list's among them;
+`resources_named`, all that a stream bringing none of its own takes from what
+runs it, by itself or by the streams it runs that bring none either
+(`a_stream_says_what_it_names`); and `inline_color_space`, the space an inline
+image takes from the resources, by where it is written, so that it can be called
+something else (8.9.7).
 
 **The recording device.** `tinker-pdf-content`'s `record.rs` carries a third
 `Device`, beside the text device here and the rasterising one in

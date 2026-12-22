@@ -4,17 +4,18 @@
 //! built with the edit made.
 
 use tinker_pdf::page_objects::{
-    self, Applied, ClipShape, Edit, EditError, FillRule, ObjectColor, ObjectId, ObjectKind,
-    PageObject, PageObjects, ReadError, Reader, TextRun,
+    self, Applied, ClipShape, Edit, EditError, FillRule, Inserted, ObjectColor, ObjectCopy,
+    ObjectId, ObjectKind, PageObject, PageObjects, ReadError, Reader, TextRun, Tie,
 };
 use tinker_pdf::{
-    Bitmap, BlendMode, CieSpace, DeviceSpace, Document, DocumentBuilder, ExtGState, FontKind,
-    FormXObject, Function, Glyph, ImageData, ImagePath, LineCap, Object, Quad, RenderOptions,
-    Shading, WriteMode, WriteOptions,
+    Bitmap, BlendMode, CieSpace, DeviceSpace, Document, DocumentBuilder, DocumentEditor, ExtGState,
+    FontKind, FormXObject, Function, Glyph, ImageData, ImagePath, LineCap, MaskKind, Object, Quad,
+    RenderOptions, Shading, StateMask, TilingPattern, TilingType, TransparencyGroup, WriteMode,
+    WriteOptions,
 };
 use tinker_pdf_content::interpret::skip_inline_image;
 use tinker_pdf_content::{Token, Tokenizer};
-use tinker_pdf_cos::StreamData;
+use tinker_pdf_cos::{Dict, Resolve, StreamData};
 
 mod content_grammar_support;
 mod render_support;
@@ -1221,6 +1222,16 @@ fn a_state_edit_renders_as_the_page_built_with_that_state() {
 /// [`page_of`] with `/GM`, `/GD` and `/GX` registered besides, graphics states
 /// that multiply, darken and take the difference and set nothing else.
 fn page_with_modes(parts: &[&str]) -> Vec<u8> {
+    let mut builder = builder_with_modes();
+    builder.add_page(300.0, 300.0, |page| {
+        for part in parts {
+            page.raw(part.as_bytes());
+        }
+    });
+    builder.finish()
+}
+
+fn builder_with_modes() -> DocumentBuilder {
     let mut builder = builder();
     for (name, mode) in [
         (b"GM", BlendMode::Multiply),
@@ -1235,12 +1246,7 @@ fn page_with_modes(parts: &[&str]) -> Vec<u8> {
             }
         ));
     }
-    builder.add_page(300.0, 300.0, |page| {
-        for part in parts {
-            page.raw(part.as_bytes());
-        }
-    });
-    builder.finish()
+    builder
 }
 
 /// An edit that asks for what an object already is changes nothing, however it
@@ -2402,4 +2408,1486 @@ fn a_character_the_font_cannot_draw_is_refused_by_name() {
     let edited = edited("in part", &page_of_both(six, &[&long]), &[text("done")]);
     let is = page_objects::read(&edited.editor(), 0).expect("the page reads");
     assert_eq!(run(&is.objects()[1]).text, "done");
+}
+
+/// A document of 300-point pages, each drawing the parts given for it, with
+/// everything [`page_with_modes`] registers.
+fn pages_of(pages: &[&[&str]]) -> Vec<u8> {
+    let mut builder = builder_with_modes();
+    for parts in pages {
+        builder.add_page(300.0, 300.0, |page| {
+            for part in *parts {
+                page.raw(part.as_bytes());
+            }
+        });
+    }
+    builder.finish()
+}
+
+fn moved(object: impl Into<ObjectId>, before: impl Into<ObjectId>) -> Edit {
+    Edit::Move {
+        object: object.into(),
+        before: before.into(),
+    }
+}
+
+fn inserted(before: impl Into<ObjectId>, copy: ObjectCopy) -> Edit {
+    Edit::Insert {
+        before: before.into(),
+        content: Inserted::Object(copy),
+    }
+}
+
+fn written(before: impl Into<ObjectId>, operators: &str) -> Edit {
+    Edit::Insert {
+        before: before.into(),
+        content: Inserted::Operators(operators.as_bytes().to_vec()),
+    }
+}
+
+/// Page `index` of `bytes`, whose object `object` is to be drawn elsewhere.
+#[track_caller]
+fn copied(bytes: &[u8], index: u32, object: impl Into<ObjectId>) -> ObjectCopy {
+    let object = object.into();
+    let copy = objects(bytes, index).copy(&object);
+    copy.unwrap_or_else(|| panic!("page {index} draws no {object}"))
+}
+
+/// The state a page is in where what [`inserting_renders_as_the_page_built_with_it`]
+/// copies is drawn, which none of it sets itself.
+const OF_ITS_OWN: &str = "0.3 0.2 0.7 rg 0 0.4 0.4 RG 2 w 1 J 0.5 Tc 80 Tz /GS0 gs";
+
+/// **A page with an object of another inserted draws as the page built with
+/// it** (ED-01.14): A and C, with B between them read from another page, for
+/// every kind of B, against one page that draws the three, in the state B was
+/// drawn in: the same picture to the byte, every operator of A and of C as it
+/// was, and the text and the objects in the order drawn.
+#[test]
+fn inserting_renders_as_the_page_built_with_it() {
+    for (label, drawn) in EACH {
+        let bytes = pages_of(&[&[BEFORE, AFTER], &[AFTER, OF_ITS_OWN, drawn]]);
+        let mut editor = open(&bytes).editor();
+        let reader = Reader::new(&editor).expect("a reader");
+        let page = reader.page(0).expect("the page reads");
+        let copy = reader.page(1).expect("the other").copy(&2.into());
+        let edits = [inserted(2, copy.expect("the page draws it"))];
+        page_objects::apply(&mut editor, &page, &edits).expect("it applies");
+        for mode in [WriteMode::Incremental, WriteMode::Rewrite] {
+            let options = WriteOptions {
+                mode,
+                ..WriteOptions::default()
+            };
+            let saved = editor.save(&options);
+            let document = authored(label, Handed::from(saved).with_copies(editor.copies()));
+            content_grammar_support::holds(label, &document, 0);
+            let built = pages_of(&[&[BEFORE, "q", OF_ITS_OWN, drawn, "Q", AFTER]]);
+            draws_as(label, &document, &built);
+            assert_eq!(characters(&document), characters(&open(&built)), "{label}");
+            let was = content(&open(&bytes), 0);
+            keeps_the_rest(label, &was, &content(&document, 0), AFTER, AFTER);
+            assert_eq!(
+                content(&document, 1),
+                content(&open(&bytes), 1),
+                "{label}: the page it was read from is as it was"
+            );
+            let is = page_objects::read(&document.editor(), 0).expect("the page reads");
+            let kinds = |page: &PageObjects| -> Vec<&'static str> {
+                page.objects().iter().map(kind).collect()
+            };
+            assert_eq!(kinds(&is), kinds(&objects(&built, 0)), "{label}");
+        }
+    }
+}
+
+/// **A page reordered draws as the page built in that order** (ED-01.14): every
+/// kind of object moved to be the first drawn and to be the last, taking along
+/// the state it was drawn in; the same picture to the byte, and every operator
+/// of what was not moved as it was.
+#[test]
+fn reordering_renders_as_the_page_built_in_that_order() {
+    const PLAIN: &str = "0 Tc 100 Tz";
+    for (label, drawn) in EACH {
+        let bytes = pages_of(&[&[BEFORE, OF_ITS_OWN, drawn, PLAIN, AFTER]]);
+        let by_itself = format!("q 1 0 0 rg {OF_ITS_OWN} {drawn} Q");
+        let rest = format!("q {OF_ITS_OWN} {PLAIN} {AFTER} Q");
+        let (by_itself, rest) = (by_itself.as_str(), rest.as_str());
+        for (place, built) in [
+            (0, [by_itself, BEFORE, rest]),
+            (5, [BEFORE, rest, by_itself]),
+        ] {
+            let is = edited(label, &bytes, &[moved(2, place)]);
+            let built = pages_of(&[&built]);
+            draws_as(label, &is, &built);
+            assert_eq!(characters(&is), characters(&open(&built)), "{label}");
+            let text = String::from_utf8_lossy(&content(&is, 0)).into_owned();
+            for kept in [BEFORE, OF_ITS_OWN, PLAIN, AFTER] {
+                assert!(text.contains(kept), "{label}, to {place}: {text}");
+            }
+        }
+    }
+}
+
+/// An object moved to where it is already stays there: before itself, or before
+/// what is drawn next; nothing is written, and what else the list asks of it is
+/// done where it is.
+#[test]
+fn a_move_to_its_own_place_writes_nothing() {
+    for (label, drawn) in EACH {
+        let bytes = page_of(&[BEFORE, drawn, AFTER]);
+        let mut editor = open(&bytes).editor();
+        let page = page_objects::read(&editor, 0).expect("the page reads");
+        for edits in [
+            vec![moved(2, 2)],
+            vec![moved(2, 3)],
+            vec![moved(2, 0), moved(2, 5), moved(2, 3)],
+            (0..5).map(|object| moved(object, object + 1)).collect(),
+        ] {
+            let applied = page_objects::apply(&mut editor, &page, &edits);
+            assert_eq!(applied, Ok(Applied::default()), "{label}");
+            assert!(!editor.is_dirty(), "{label}");
+        }
+    }
+    let bytes = page_of(&[BEFORE, "0 0.5 0 rg 100 60 60 40 re f", AFTER]);
+    let grey = || changing(&[Change::Fill(ObjectColor::Gray(0.5))]);
+    let moved_too = [grey(), vec![moved(2, 3)]].concat();
+    let is = edited("recoloured where it is", &bytes, &moved_too);
+    let only = edited("recoloured", &bytes, &grey());
+    assert_eq!(content(&is, 0), content(&only, 0));
+}
+
+/// A page whose objects are drawn in a state each takes over from the ones
+/// before it: what the page writes for each, and what draws the same on a page
+/// that draws nothing else, `@` for the matrix a run was read at.
+const TAKING_OVER: [(&str, &str); 14] = [
+    (
+        "1 0 0 rg 0 0.5 0 RG 3 w 20 20 100 60 re B",
+        "1 0 0 rg 0 0.5 0 RG 3 w 20 20 100 60 re B",
+    ),
+    (
+        "/GS0 gs 40 40 60 70 re f",
+        "1 0 0 rg /GS0 gs 40 40 60 70 re f",
+    ),
+    (
+        "q 0 0 1 rg BT /F0 18 Tf 0.5 Tc 90 Tz 22 TL 20 150 Td (one ) Tj",
+        "0 0 1 rg /GS0 gs BT /F0 18 Tf 0.5 Tc 90 Tz @ (one ) Tj ET",
+    ),
+    (
+        "0 1 1 rg [(tw) -200 (o )] TJ",
+        "0 1 1 rg /GS0 gs BT /F0 18 Tf 0.5 Tc 90 Tz @ [(tw) -200 (o )] TJ ET",
+    ),
+    (
+        "1 Tr 0.5 w 3 0.2 (three ) \"",
+        "0 0.5 0 RG 0.5 w /GS0 gs BT /F0 18 Tf 0.2 Tc 3 Tw 90 Tz 1 Tr @ (three ) Tj ET",
+    ),
+    (
+        "0 Tr T* /C0 14 Tf 4 Ts <000300040005> Tj",
+        "0 1 1 rg /GS0 gs BT /C0 14 Tf 0.2 Tc 3 Tw 90 Tz 4 Ts @ <000300040005> Tj ET",
+    ),
+    (
+        "ET Q q 60 0 0 40 150 20 cm /Im0 Do Q",
+        "/GS0 gs 60 0 0 40 150 20 cm /Im0 Do",
+    ),
+    (
+        "q 150 90 100 60 re W n 0.5 g 140 80 60 60 re f",
+        "/GS0 gs 150 90 100 60 re W n 0.5 g 140 80 60 60 re f",
+    ),
+    ("/Sh0 sh", "/GS0 gs 150 90 100 60 re W n /Sh0 sh"),
+    ("Q 0.2 g /Fm0 Do", "/GS0 gs 0.2 g /Fm0 Do"),
+    (
+        "q 2 0 0 2 100 100 cm /Shade gs 0 0 1 rg 45 20 50 60 re f",
+        "/GS0 gs 2 0 0 2 100 100 cm /Shade gs 0 0 1 rg 45 20 50 60 re f",
+    ),
+    (
+        "1 0 0 1 -40 0 cm [2 1] 0 d 0 J 60 30 m 90 70 l S",
+        "/GS0 gs 2 0 0 2 100 100 cm /Shade gs 1 0 0 1 -40 0 cm 0 0.5 0 RG 3 w \
+         [2 1] 0 d 60 30 m 90 70 l S",
+    ),
+    (
+        "Q /Pattern cs /Tile scn 20 200 90 60 re f",
+        "/GS0 gs /Pattern cs /Tile scn 20 200 90 60 re f",
+    ),
+    (
+        "q 30 0 0 20 200 100 cm BI /W 2 /H 1 /BPC 8 /CS /G ID a~ EI Q",
+        "/GS0 gs 30 0 0 20 200 100 cm BI /W 2 /H 1 /BPC 8 /CS /G ID a~ EI",
+    ),
+];
+
+/// Pages of 300 points with everything here registered, `/Shade`, a graphics
+/// state that masks by a shape drawn in the state it is set in, and `/Tile`, a
+/// tiling pattern, besides.
+fn shaded_pages_of(pages: &[&[&str]]) -> Vec<u8> {
+    let mut builder = builder_with_modes();
+    assert!(builder.add_form(
+        b"Shape",
+        &FormXObject {
+            bbox: [0.0, 0.0, 100.0, 100.0],
+            matrix: None,
+            group: Some(TransparencyGroup {
+                color_space: DeviceSpace::Gray,
+                isolated: true,
+                knockout: false,
+            }),
+            content: b"50 10 m 100 60 l 20 90 l h f 0 0 40 100 re S",
+        }
+    ));
+    assert!(builder.add_ext_gstate(
+        b"Shade",
+        &ExtGState {
+            soft_mask: Some(StateMask::Group {
+                kind: MaskKind::Alpha,
+                form: b"Shape",
+                backdrop: None,
+                transfer: None,
+            }),
+            ..ExtGState::default()
+        }
+    ));
+    assert!(builder.add_tiling_pattern(
+        b"Tile",
+        &TilingPattern {
+            bbox: [0.0, 0.0, 10.0, 10.0],
+            x_step: 12.0,
+            y_step: 11.0,
+            matrix: Some([1.0, 0.2, 0.0, 1.0, 3.0, 4.0]),
+            tiling_type: TilingType::ConstantSpacing,
+            content: b"1 0 1 rg 1 1 6 7 re f",
+        }
+    ));
+    for parts in pages {
+        builder.add_page(300.0, 300.0, |page| {
+            for part in *parts {
+                page.raw(part.as_bytes());
+            }
+        });
+    }
+    builder.finish()
+}
+
+/// What draws each object of a page of [`TAKING_OVER`] by itself.
+fn by_themselves(page: &PageObjects) -> Vec<String> {
+    let drawn = page.objects().iter().zip(TAKING_OVER);
+    let alone = drawn.map(|(object, (_, alone))| {
+        let matrix = match &object.kind {
+            ObjectKind::Text(run) => run.text_matrix.map(|number| number.to_string()),
+            _ => Default::default(),
+        };
+        let placed = format!("{} Tm", matrix.join(" "));
+        format!("q {} Q", alone.replace('@', &placed))
+    });
+    alone.collect()
+}
+
+/// Asserts `is` draws page 0 of `built` at one pixel for two points.
+#[track_caller]
+fn looks_as(label: &str, is: &Document, built: &[u8]) {
+    let small = RenderOptions {
+        scale: 0.5,
+        ..RenderOptions::default()
+    };
+    let of = |document: &Document| document.page(0).expect("the page").render(&small);
+    same_picture(of(&open(built)), of(is), label);
+}
+
+/// **Every object of a page may go anywhere among the others** and takes its
+/// state along, however it came by it: each of [`TAKING_OVER`] in every gap
+/// between them draws as the page built in that order from each by itself. The
+/// one place that cannot take most of them is inside a clip that would cut them,
+/// which is refused by name.
+#[test]
+fn an_object_takes_its_state_wherever_it_goes() {
+    let parts = TAKING_OVER.map(|(drawn, _)| drawn);
+    let bytes = shaded_pages_of(&[&parts]);
+    let page = objects(&bytes, 0);
+    assert_eq!(page.objects().len(), parts.len());
+    let alone = by_themselves(&page);
+    let in_order = |order: &[usize]| {
+        let parts: Vec<&str> = order.iter().map(|at| alone[*at].as_str()).collect();
+        shaded_pages_of(&[&parts])
+    };
+    let every: Vec<usize> = (0..parts.len()).collect();
+    draws_as("as it is", &open(&bytes), &in_order(&every));
+
+    let mut refused = Vec::new();
+    for object in 0..parts.len() {
+        for before in 0..=parts.len() {
+            if before == object || before == object + 1 {
+                continue;
+            }
+            let label = format!("{object} before {before}");
+            let mut editor = open(&bytes).editor();
+            let read = page_objects::read(&editor, 0).expect("the page reads");
+            match page_objects::apply(&mut editor, &read, &[moved(object, before)]) {
+                Ok(_) => {}
+                Err(EditError::Clipped { before: at }) => {
+                    assert_eq!(at, before.into(), "{label}");
+                    refused.push((object, before));
+                    continue;
+                }
+                Err(other) => panic!("{label}: {other}"),
+            }
+            let saved = editor.save(&WriteOptions::default());
+            let is = authored(&label, Handed::from(saved).with_copies(editor.copies()));
+            content_grammar_support::holds(&label, &is, 0);
+            let mut order: Vec<usize> = every.iter().copied().filter(|at| *at != object).collect();
+            order.insert(before - usize::from(before > object), object);
+            looks_as(&label, &is, &in_order(&order));
+        }
+    }
+    // All but the inline image, which stands inside it.
+    let outside = (0..13).filter(|object| ![7, 8].contains(object));
+    let cut: Vec<(usize, usize)> = outside.map(|object| (object, 8)).collect();
+    assert_eq!(refused, cut);
+}
+
+/// `bytes` with every name of `names` that page `index` uses called by the
+/// other of its pair: in its content, and in resources of its own.
+fn renamed(bytes: &[u8], index: u32, names: &[(&str, &str)]) -> Vec<u8> {
+    let mut editor = open(bytes).editor();
+    let page = editor.page_ref(index).expect("the page");
+    let another = |name: &str| {
+        let pair = names.iter().find(|(from, _)| *from == name);
+        pair.map_or(name, |(_, to)| to).to_string()
+    };
+    let resources = editor.page_resources(page).expect("its resources");
+    let mut own = Dict::new();
+    for (category, table) in resources.iter() {
+        let resolved = Resolve::resolve(&editor, table);
+        let Some(table) = resolved.as_dict() else {
+            own.insert(*category, table.clone());
+            continue;
+        };
+        let mut called = Dict::new();
+        for (name, entry) in table.iter() {
+            let name = editor.document().name_bytes(*name).expect("a name");
+            let name = another(std::str::from_utf8(&name).expect("ASCII"));
+            called.insert(editor.intern(name.as_bytes()), entry.clone());
+        }
+        own.insert(*category, Object::Dict(called));
+    }
+    let Some(Object::Dict(mut dict)) = editor.get(page) else {
+        panic!("a page");
+    };
+    dict.insert(tinker_pdf_cos::Name::RESOURCES, Object::Dict(own));
+    editor.put(page, Object::Dict(dict));
+    for stream in editor.page_contents(page) {
+        let was = editor.stream_bytes(stream).expect("its content");
+        let was = String::from_utf8(was).expect("ASCII");
+        // No name is written but before white space.
+        let words = was.split_inclusive(char::is_whitespace).map(|word| {
+            let name = word.trim_end().strip_prefix('/');
+            name.map_or(word.to_string(), |name| {
+                format!("/{}{}", another(name), &word[name.len() + 1..])
+            })
+        });
+        let data = words.collect::<String>().into_bytes();
+        let dict = Dict::new();
+        editor.put_stream(stream, StreamData { dict, data });
+    }
+    let saved = editor.save(&WriteOptions::default());
+    written_support::rewritten("renamed", bytes, Handed::from(saved.clone()));
+    saved
+}
+
+/// **A copy draws what it did on any page**, whatever the page it is drawn on
+/// calls things: every object of [`TAKING_OVER`] read from a page whose fonts,
+/// graphics states and patterns go by each other's names or by names of their
+/// own, and drawn before everything on the page, inside a text object and after
+/// everything.
+#[test]
+fn a_copy_takes_its_state_and_its_resources_along() {
+    let parts = TAKING_OVER.map(|(drawn, _)| drawn);
+    let same = shaded_pages_of(&[&parts, &parts]);
+    let names = [
+        ("F0", "C0"),
+        ("C0", "F0"),
+        ("GS0", "Shade"),
+        ("Shade", "GS0"),
+        ("Tile", "Tile2"),
+        ("Im0", "Fm0"),
+        ("Fm0", "Im0"),
+        ("Sh0", "Shaded"),
+    ];
+    let bytes = renamed(&same, 1, &names);
+    let swapped = open(&bytes);
+    same_picture(
+        pictures(&swapped, 0)[0].clone(),
+        pictures(&swapped, 1)[0].clone(),
+        "renamed",
+    );
+    let alone = by_themselves(&objects(&bytes, 0));
+    for object in 0..parts.len() {
+        for before in [0, 4, parts.len()] {
+            let label = format!("{object} copied before {before}");
+            let mut editor = open(&bytes).editor();
+            let reader = Reader::new(&editor).expect("a reader");
+            let read = reader.page(0).expect("the page reads");
+            let copy = reader.page(1).expect("the other").copy(&object.into());
+            let edits = [inserted(before, copy.expect("the page draws it"))];
+            page_objects::apply(&mut editor, &read, &edits)
+                .unwrap_or_else(|refused| panic!("{label}: {refused}"));
+            let saved = editor.save(&WriteOptions::default());
+            let handed = Handed::from(saved).with_copies(editor.copies());
+            let is = written_support::rewritten(&label, &bytes, handed);
+            content_grammar_support::holds(&label, &is, 0);
+            let mut order: Vec<&str> = alone.iter().map(String::as_str).collect();
+            order.insert(before, &alone[object]);
+            looks_as(&label, &is, &shaded_pages_of(&[&order]));
+        }
+    }
+}
+
+/// What `edits` make of page 0 of `bytes`, as its content reads.
+#[track_caller]
+fn written_as(label: &str, bytes: &[u8], edits: &[Edit]) -> String {
+    let mut editor = open(bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    page_objects::apply(&mut editor, &page, edits)
+        .unwrap_or_else(|refused| panic!("{label}: {refused}"));
+    let saved = editor.save(&WriteOptions::default());
+    let handed = Handed::from(saved).with_copies(editor.copies());
+    let is = written_support::rewritten(label, bytes, handed);
+    content_grammar_support::holds(label, &is, 0);
+    String::from_utf8(content(&is, 0)).expect("ASCII")
+}
+
+/// Asserts `edits` of page 0 of `bytes` are refused so, and write nothing.
+#[track_caller]
+fn refused_as(label: &str, bytes: &[u8], edits: &[Edit], refused: EditError) {
+    let mut editor = open(bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    let applied = page_objects::apply(&mut editor, &page, edits);
+    assert_eq!(applied, Err(refused), "{label}");
+    assert!(!editor.is_dirty(), "{label}");
+}
+
+/// **An object moved stays in its marked content** (14.6): a sequence whose
+/// objects all go to one place goes with them, brackets and all; one that says
+/// nothing of itself is opened again where some of them go; and one that says
+/// which it is, or what it stands for, is never parted.
+#[test]
+fn a_move_takes_marked_content_along() {
+    let bytes = page_of(&[
+        "0.9 g 0 0 300 300 re f",
+        "/P <</MCID 0>> BDC 0 0 1 rg 20 20 90 90 re f",
+        "BT /F0 14 Tf 30 150 Td (in it) Tj ET EMC",
+        "/Span <</ActualText (said)>> BDC 1 0 0 rg 120 20 30 30 re f EMC",
+        "/Note BMC 0 1 0 rg 160 20 30 30 re f",
+        "200 20 30 30 re f EMC",
+        "BT /F0 14 Tf 30 250 Td (one ) Tj /Note BMC (two ) Tj EMC (three ) Tj ET",
+    ]);
+    let end = 9;
+    for (label, edits, count, tail) in [
+        (
+            "all of a sequence",
+            vec![moved(1, end), moved(2, end)],
+            [("/P <</MCID 0>> BDC", 1), ("/Note BMC", 2)],
+            "/P <</MCID 0>> BDC\nq\n0 0 1 rg\n 20 20 90 90 re f\nQ\nq\n0 0 1 rg\nBT\n\
+             1 0 0 1 30 150 Tm\n (in it) Tj\nET\nQ\nEMC\n",
+        ),
+        (
+            "all that a sequence draws",
+            vec![moved(3, end)],
+            [("/ActualText", 1), ("EMC", 4)],
+            "/Span <</ActualText (said)>> BDC\nq\n1 0 0 rg\n 120 20 30 30 re f\nQ\nEMC\n",
+        ),
+        (
+            "all that is left of a sequence",
+            vec![moved(4, end), Edit::Remove { object: 5.into() }],
+            [("/Note BMC", 2), ("EMC", 4)],
+            "/Note BMC\nq\n 160 20 30 30 re f\nQ\nEMC\n",
+        ),
+        (
+            "some of a sequence",
+            vec![moved(4, end)],
+            [("/Note BMC", 3), ("EMC", 5)],
+            "/Note BMC\nq\n 160 20 30 30 re f\nQ\nEMC\n",
+        ),
+        (
+            "out of a text object",
+            vec![moved(7, end)],
+            [("/Note BMC", 2), ("EMC", 4)],
+            "/Note BMC\nq\nBT\n1 0 0 1 61.36 250 Tm\n (two ) Tj\nET\nQ\nEMC\n",
+        ),
+    ] {
+        let is = written_as(label, &bytes, &edits);
+        for (bracket, times) in count {
+            assert_eq!(
+                is.matches(bracket).count(),
+                times,
+                "{label}: {bracket} in {is}"
+            );
+        }
+        assert!(is.trim_end().ends_with(tail.trim_end()), "{label}: {is}");
+    }
+
+    // Into a sequence, it is drawn in it; and past its end, or before its
+    // beginning, it is not.
+    let is = written_as("into a sequence", &bytes, &[moved(0, 2)]);
+    let inside = "BDC 0 0 1 rg 20 20 90 90 re f\nq\n0.9 g\n 0 0 300 300 re f\nQ\nBT";
+    assert!(is.contains(inside), "{is}");
+    let is = written_as("between two", &bytes, &[moved(0, 3)]);
+    let between = "(in it) Tj ET EMC\nq\n0.9 g\n 0 0 300 300 re f\nQ\n/Span";
+    assert!(is.contains(between), "{is}");
+
+    let shared = |object: usize| EditError::SharedSequence {
+        object: object.into(),
+    };
+    refused_as("one of two", &bytes, &[moved(1, end)], shared(1));
+    refused_as("the other", &bytes, &[moved(2, 0)], shared(2));
+    let parted = [moved(1, end), moved(0, end), moved(2, end)];
+    refused_as("with one between", &bytes, &parted, shared(1));
+    assert_eq!(
+        shared(1).to_string(),
+        "object 1 shares a marked-content sequence that cannot be parted"
+    );
+}
+
+/// A copy is drawn in what the object's marked content says of it wherever it
+/// is drawn: its layers, a hidden one too, and the text it stands for where it
+/// is all of what does; but under no `/MCID`, which names one sequence of a page
+/// (14.7.4.2).
+#[test]
+fn a_copy_is_drawn_in_the_marked_content_it_can_be() {
+    let mut builder = builder();
+    let hidden = builder.add_layer("Hidden", false).expect("a layer");
+    builder.add_page(300.0, 300.0, |page| page.raw(BEFORE.as_bytes()));
+    builder.add_page(300.0, 300.0, |page| {
+        page.raw(b"/P <</MCID 0>> BDC 0 0 1 rg 20 20 90 90 re f EMC");
+        page.raw(b"/Span <</ActualText (said) /MCID 1>> BDC 5 5 9 9 re f EMC");
+        page.raw(b"/Span <</ActualText (said)>> BDC 20 20 30 30 re f EMC");
+        page.raw(b"/Span <</Alt (both)>> BDC 60 20 30 30 re f 90 20 30 30 re f EMC");
+        page.raw(b"/P <</MCID 2>> BDC /Note BMC 9 9 9 9 re f EMC EMC");
+        assert!(page.optional(hidden, |page| page.raw(b"1 1 0 rg 160 100 30 30 re f")));
+    });
+    let bytes = builder.finish();
+    for (object, opened) in [
+        (0, vec![]),
+        (1, vec![]),
+        (2, vec!["/Span <</ActualText (said)>> BDC"]),
+        (3, vec![]),
+        (4, vec![]),
+        (5, vec!["/Note BMC"]),
+        (6, vec!["/OC /OC0 BDC"]),
+    ] {
+        let label = format!("a copy of {object}");
+        let mut editor = open(&bytes).editor();
+        let reader = Reader::new(&editor).expect("a reader");
+        let page = reader.page(0).expect("the page reads");
+        let copy = reader.page(1).expect("the other").copy(&object.into());
+        let edit = inserted(2, copy.expect("the page draws it"));
+        page_objects::apply(&mut editor, &page, &[edit])
+            .unwrap_or_else(|refused| panic!("{label}: {refused}"));
+        let saved = editor.save(&WriteOptions::default());
+        let is = authored(&label, Handed::from(saved).with_copies(editor.copies()));
+        content_grammar_support::holds(&label, &is, 0);
+        let text = String::from_utf8(content(&is, 0)).expect("ASCII");
+        let brackets: Vec<&str> = text
+            .lines()
+            .filter(|line| line.ends_with("BDC") || line.ends_with("BMC"))
+            .map(str::trim)
+            .collect();
+        assert_eq!(brackets, opened, "{label}: {text}");
+        let read = page_objects::read(&is.editor(), 0).expect("the page reads");
+        let hides = read.objects()[2].hidden_by.as_deref();
+        assert_eq!(hides, (object == 6).then_some("Hidden"), "{label}");
+    }
+}
+
+/// The places nothing can be drawn in, or not the object that is to be, are
+/// refused by name: under a clip, in a hidden layer, inside a path or before one
+/// that goes on from the last, in a text object that clips as one or inside a
+/// sequence opened in it, under 64 saved states, inside a form, and past the
+/// end.
+#[test]
+fn a_place_that_cannot_take_it_is_refused() {
+    let mut layered = builder();
+    let hidden = layered.add_layer("Hidden", false).expect("a layer");
+    layered.add_page(300.0, 300.0, |page| {
+        page.raw(b"0 0 9 9 re f");
+        let hides = |page: &mut tinker_pdf::PageBuilder| {
+            page.raw(b"1 1 0 rg 160 100 30 30 re f 5 5 9 9 re f");
+        };
+        assert!(page.optional(hidden, hides));
+    });
+    let layered = layered.finish();
+    let deep = format!(
+        "0 0 9 9 re f {} 1 1 5 5 re f 2 2 5 5 re f {}",
+        "q ".repeat(64),
+        "Q ".repeat(64)
+    );
+    let clipped = "0 0 9 9 re f q 50 50 60 60 re W n 0 0 99 99 re f 9 9 99 99 re f Q";
+    let round = "0 0 9 9 re f q 50 50 m 99 50 l 70 99 l h W n 0 0 99 99 re f 9 9 99 99 re f Q";
+    let path = "0 0 9 9 re f 20 20 5 5 re /Im0 Do 30 20 5 5 re f";
+    let leans = "0 0 9 9 re f 10 10 50 50 re f 60 60 70 70 v S";
+    let text = "0 0 9 9 re f BT /F0 20 Tf 5 Tr 20 20 Td (one) Tj (two) Tj ET 0 0 99 99 re f";
+    let sequence = "0 0 9 9 re f BT /F0 20 Tf 20 20 Td /P BMC (one) Tj (two) Tj EMC ET";
+    let form = "0 0 9 9 re f /Fm0 Do";
+    let at = |place: usize| ObjectId::from(place);
+    for (label, bytes, before, refused, said) in [
+        (
+            "a clip",
+            page_of(&[clipped]),
+            at(2),
+            EditError::Clipped { before: at(2) },
+            "a clip before object 2 would cut what is drawn there",
+        ),
+        (
+            "a clip of another shape",
+            page_of(&[round]),
+            at(2),
+            EditError::Clipped { before: at(2) },
+            "a clip before object 2 would cut what is drawn there",
+        ),
+        (
+            "a hidden layer",
+            layered,
+            at(2),
+            EditError::Hidden { before: at(2) },
+            "a hidden layer stands round the place before object 2",
+        ),
+        (
+            "a path",
+            page_of(&[path]),
+            at(2),
+            EditError::Entangled { object: at(2) },
+            "object 2 cannot be taken apart from what is drawn around it",
+        ),
+        (
+            "a path that goes on",
+            page_of(&[leans]),
+            at(2),
+            EditError::Entangled { object: at(2) },
+            "object 2 cannot be taken apart from what is drawn around it",
+        ),
+        (
+            "text that clips",
+            page_of(&[text]),
+            at(2),
+            EditError::ClippingText { object: at(2) },
+            "the text object of object 2 clips as one",
+        ),
+        (
+            "a sequence in a text object",
+            page_of(&[sequence]),
+            at(2),
+            EditError::SplitsSequence { object: at(2) },
+            "object 2 stands in marked content opened inside its text object",
+        ),
+        (
+            "64 saved states",
+            page_of(&[&deep]),
+            at(2),
+            EditError::TooDeep { object: at(2) },
+            "object 2 is drawn inside 64 saved states",
+        ),
+        (
+            "a form",
+            page_of(&[form]),
+            at(1).child(0),
+            EditError::InsideForm {
+                object: at(1).child(0),
+            },
+            "object 1/0 is drawn inside a form",
+        ),
+        (
+            "past the end",
+            page_of(&[form]),
+            at(3),
+            EditError::NoSuchObject { object: at(3) },
+            "the page draws no object 3",
+        ),
+    ] {
+        assert_eq!(refused.to_string(), said, "{label}");
+        let edits = [Edit::Insert {
+            before: before.clone(),
+            content: Inserted::Operators(b"0 0 300 300 re f".to_vec()),
+        }];
+        refused_as(label, &bytes, &edits, refused.clone());
+        // What is moved there is refused as well; nothing lets out of it what
+        // comes from elsewhere.
+        refused_as(label, &bytes, &[moved(0, before)], refused);
+    }
+
+    // What the clip holds may be drawn under it, and anything where it holds the
+    // page: a rectangle past every side of it cuts nothing.
+    let inside = [
+        written(2, "60 60 20 20 re f"),
+        written(2, "70 70 30 30 re f"),
+    ];
+    written_as("inside a clip", &page_of(&[clipped]), &inside);
+    let page = "0 0 9 9 re f q -1 -1 302 302 re W n 0 0 99 99 re f 9 9 99 99 re f Q";
+    let whole = [written(2, "0 0 300 300 re f"), written(2, "/Sh0 sh")];
+    written_as("a clip to the page", &page_of(&[page]), &whole);
+}
+
+/// **Operators a caller writes are drawn as if they began the page**: in the
+/// state a page begins with whatever is in force where they go, in a text object
+/// among its runs too, and with nothing of theirs in force after them.
+#[test]
+fn operators_written_begin_in_the_state_of_a_page() {
+    let state = "0 0.5 0 rg 1 0 0 RG 4 w 1 J [5 3] 0 d 3 Tc 5 Tw 70 Tz 19 TL 4 Ts 1 Tr /GS0 gs";
+    let around = "BT /F0 16 Tf 20 150 Td (Before) Tj";
+    let after = "(after) Tj";
+    let below = "0 -20 Td (below) Tj ET";
+    for (label, operators) in [
+        ("a path", "30 100 100 90 re B"),
+        (
+            "one that sets some of it",
+            "0 0 1 RG 2 w 30 100 100 90 re S",
+        ),
+        (
+            "text over two lines",
+            "BT /F0 20 Tf 40 140 Td (first) Tj T* (second) Tj ET",
+        ),
+        (
+            "text by quotes",
+            "BT /F0 20 Tf 40 140 Td 25 TL (first) Tj (second) ' 1 2 (th ird) \" ET",
+        ),
+        ("a form", "/Fm0 Do"),
+        ("an image", "q 60 0 0 40 40 120 cm /Im0 Do Q"),
+        (
+            "a colour space of the page's",
+            "/Spot cs 0.5 scn 30 100 100 90 re f",
+        ),
+        ("a state of the page's", "/GX gs 1 g 30 100 100 90 re f"),
+        (
+            "a clip of their own",
+            "40 110 60 60 re W n 0 0 200 200 re f",
+        ),
+        ("two of them", "30 100 20 90 re f 0.5 g 60 100 20 90 re f"),
+    ] {
+        let bytes = page_with_modes(&[state, around, after, below]);
+        let is = edited(label, &bytes, &[written(1, operators)]);
+        let built = page_with_modes(
+            &[
+                "q",
+                state,
+                around,
+                "ET Q q",
+                operators,
+                "Q q",
+                state,
+                "BT /F0 16 Tf 1 0 0 1 @ Tm",
+                after,
+                "1 0 0 1 20 150 Tm",
+                below,
+                "Q",
+            ]
+            .map(|part| part.replace('@', &pen_after(&bytes)))
+            .each_ref()
+            .map(String::as_str),
+        );
+        draws_as(label, &is, &built);
+        let text = String::from_utf8(content(&is, 0)).expect("ASCII");
+        assert!(text.contains(operators), "{label}: {text}");
+    }
+}
+
+/// Where the second run of page 0 of `bytes` stands, `x y`.
+fn pen_after(bytes: &[u8]) -> String {
+    let [_, _, _, _, x, y] = run(&objects(bytes, 0).objects()[1]).text_matrix;
+    format!("{x} {y}")
+}
+
+/// Operators that do not read as whole objects are refused with the place in
+/// them the first that does not stands at, and a name the page does not have is
+/// refused by it.
+#[test]
+fn operators_that_are_not_whole_are_refused() {
+    for (operators, at) in [
+        ("", 0),
+        ("1 g", 3),
+        ("0 0 5 5 re", 10),
+        ("0 0 5 5 re f 1 0 0", 12),
+        ("q 0 0 5 5 re f", 14),
+        ("0 0 5 5 re f Q", 12),
+        ("0 0 5 5 re f ET", 12),
+        ("(a) Tj", 0),
+        ("0 0 5 re f", 0),
+        ("/P BMC 0 0 5 5 re f", 19),
+        ("0 0 5 5 re f EMC", 12),
+        ("0 0 5 5 re f BX", 15),
+        ("BT /F0 9 Tf (a) Tj", 18),
+        ("BT 0 0 5 5 re f ET", 2),
+        ("0 0 5 5 re f 3 bogus", 12),
+        ("BI /W 1 /H 1 ID x", 0),
+    ] {
+        let before = ObjectId::from(1);
+        let refused = EditError::NotWhole { before, at };
+        let bytes = page_of(&[BEFORE]);
+        refused_as(operators, &bytes, &[written(1, operators)], refused);
+    }
+    let said = EditError::NotWhole {
+        before: 1.into(),
+        at: 12,
+    };
+    assert_eq!(
+        said.to_string(),
+        "the operators to draw before object 1 are not whole objects at byte 12"
+    );
+    for (operators, name) in [
+        ("/Gone Do 0 0 5 5 re f", "Gone"),
+        ("BT /F9 9 Tf (a) Tj ET 0 0 5 5 re f", "F9"),
+        ("/Cs9 cs 0.5 scn 0 0 5 5 re f", "Cs9"),
+        ("/GS9 gs 0 0 5 5 re f", "GS9"),
+    ] {
+        let refused = EditError::NoSuchResource {
+            object: 1.into(),
+            name: name.as_bytes().to_vec(),
+        };
+        refused_as(name, &page_of(&[BEFORE]), &[written(1, operators)], refused);
+    }
+    let deep = format!("{} 0 0 5 5 re f {}", "q ".repeat(64), "Q ".repeat(64));
+    let refused = EditError::TooDeep { object: 1.into() };
+    refused_as(
+        "too deep",
+        &page_of(&[BEFORE]),
+        &[written(1, &deep)],
+        refused,
+    );
+}
+
+/// More than one edit may write is refused as soon as it is written, not once
+/// everything the list asks for has been.
+#[test]
+fn drawing_more_than_an_edit_may_is_refused() {
+    let padded = format!("%{}\n0 0 5 5 re f", " ".repeat(8 << 20));
+    let many: Vec<Edit> = (0..20).map(|_| written(1, &padded)).collect();
+    let bytes = page_of(&[BEFORE]);
+    let mut editor = open(&bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    let applied = page_objects::apply(&mut editor, &page, &many);
+    let Err(EditError::TooLarge { bytes }) = applied else {
+        panic!("{applied:?}");
+    };
+    let cap = 64 << 20;
+    assert!(bytes > cap, "{bytes}");
+    assert!(bytes < cap + 2 * padded.len(), "{bytes}");
+    assert!(!editor.is_dirty());
+}
+
+/// `bytes` as `change` leaves the document.
+fn altered(bytes: &[u8], change: impl FnOnce(&mut DocumentEditor)) -> Vec<u8> {
+    let mut editor = open(bytes).editor();
+    change(&mut editor);
+    let saved = editor.save(&WriteOptions::default());
+    written_support::rewritten("altered", bytes, Handed::from(saved.clone()));
+    saved
+}
+
+/// A dictionary of `entries`.
+fn dictionary(editor: &DocumentEditor, entries: &[(&str, Object)]) -> Object {
+    let mut dict = Dict::new();
+    for (key, value) in entries {
+        dict.insert(editor.intern(key.as_bytes()), value.clone());
+    }
+    Object::Dict(dict)
+}
+
+/// The entry `name` in `category` of what page `index` names.
+fn resource(editor: &DocumentEditor, index: u32, category: &str, name: &str) -> Object {
+    let page = editor.page_ref(index).expect("the page");
+    let resources = editor.page_resources(page).expect("its resources");
+    let table = Resolve::resolve_key(editor, &resources, editor.intern(category.as_bytes()));
+    let table = table.as_dict().expect("a category");
+    let entry = table.get(editor.intern(name.as_bytes()));
+    entry.cloned().expect("a resource")
+}
+
+/// Has page `index` alone name `entry` so in `category`.
+fn give(editor: &mut DocumentEditor, index: u32, category: &str, name: &str, entry: Object) {
+    let page = editor.page_ref(index).expect("the page");
+    let mut resources = editor.page_resources(page).expect("its resources");
+    let key = editor.intern(category.as_bytes());
+    let table = Resolve::resolve_key(editor, &resources, key);
+    let mut table = table.as_dict().cloned().unwrap_or_default();
+    table.insert(editor.intern(name.as_bytes()), entry);
+    resources.insert(key, Object::Dict(table));
+    let Some(Object::Dict(mut dict)) = editor.get(page) else {
+        panic!("a page");
+    };
+    dict.insert(tinker_pdf_cos::Name::RESOURCES, Object::Dict(resources));
+    editor.put(page, Object::Dict(dict));
+}
+
+/// Page 0 of `bytes` with `edits` made, `copy` the object of page 1 whose place
+/// they are given.
+#[track_caller]
+fn copying(
+    bytes: &[u8],
+    object: impl Into<ObjectId>,
+    edits: impl FnOnce(ObjectCopy) -> Vec<Edit>,
+) -> Result<Vec<u8>, EditError> {
+    let mut editor = open(bytes).editor();
+    let reader = Reader::new(&editor).expect("a reader");
+    let page = reader.page(0).expect("the page reads");
+    let copy = reader.page(1).expect("the other").copy(&object.into());
+    let edits = edits(copy.expect("the page draws it"));
+    if let Err(refused) = page_objects::apply(&mut editor, &page, &edits) {
+        assert!(!editor.is_dirty(), "{refused}");
+        return Err(refused);
+    }
+    let saved = editor.save(&WriteOptions::default());
+    let handed = Handed::from(saved.clone()).with_copies(editor.copies());
+    let is = written_support::rewritten("a copy", bytes, handed);
+    content_grammar_support::holds("a copy", &is, 0);
+    Ok(saved)
+}
+
+/// **What else an edit list asks of an object it moves is done where the object
+/// goes**: its matrix, its colours, its blend mode and its dash, and what a run
+/// shows and in what font, each as where it stood.
+#[test]
+fn an_object_moved_is_changed_where_it_goes() {
+    use Change::{Blend, Dash, Fill, Matrix, Stroke};
+    let magenta = || ObjectColor::Rgb([1.0, 0.0, 1.0]);
+    let text = |text: &str| Edit::Text {
+        object: 2.into(),
+        text: text.to_string(),
+    };
+    let font = |font: &str, size: f64| Edit::Font {
+        object: 2.into(),
+        font: font.as_bytes().to_vec(),
+        size: Some(size),
+    };
+    let run = "0 0.5 0 rg 1 Tc BT /F0 20 Tf 100 60 Td (Drawn) Tj ET";
+    let turned = [0.8, 0.3, -0.3, 0.8, 40.0, 10.0];
+    for (label, drawn, edits, built) in [
+        (
+            "a path",
+            "0 0.5 0 rg 5 w 100 60 60 40 re B",
+            changing(&[
+                Matrix(turned),
+                Fill(magenta()),
+                Stroke(ObjectColor::Gray(0.5)),
+                Blend(BlendMode::Multiply),
+                Dash(vec![6.0, 2.0], 1.0),
+            ]),
+            "1 0 1 rg 0.5 G 5 w /GM gs [6 2] 1 d 0.8 0.3 -0.3 0.8 40 10 cm 100 60 60 40 re B",
+        ),
+        (
+            "an image",
+            "q 60 0 0 40 100 60 cm /Im0 Do Q",
+            changing(&[
+                Matrix([30.0, 9.0, 0.0, 80.0, 100.0, 60.0]),
+                Blend(BlendMode::Darken),
+            ]),
+            "/GD gs 30 9 0 80 100 60 cm /Im0 Do",
+        ),
+        (
+            "a run",
+            run,
+            [
+                changing(&[Matrix(turned), Fill(magenta()), Blend(BlendMode::Multiply)]),
+                vec![text("No other"), font("F0", 30.0)],
+            ]
+            .concat(),
+            "1 0 1 rg 1 Tc /GM gs 0.8 0.3 -0.3 0.8 40 10 cm \
+             BT /F0 30 Tf 100 60 Td (No other) Tj ET",
+        ),
+        (
+            "a run's words",
+            run,
+            vec![text("Words")],
+            "0 0.5 0 rg 1 Tc BT /F0 20 Tf 100 60 Td (Words) Tj ET",
+        ),
+        ("a run of no words", run, vec![text("")], ""),
+    ] {
+        let bytes = page_with_modes(&[BEFORE, drawn, AFTER]);
+        for (place, before) in [(0, 0), (4, 5)] {
+            let label = format!("{label}, drawn {place}");
+            let list = [vec![moved(2, before)], edits.clone()].concat();
+            let is = edited(&label, &bytes, &list);
+            let mut parts = vec![BEFORE.to_string(), "q 1 Tc".to_string(), AFTER.to_string()];
+            if !drawn.contains("Tc") {
+                parts[1] = "q".to_string();
+            }
+            parts.push("Q".to_string());
+            let first = if place == 0 { "q 0 g" } else { "q" };
+            parts.insert(place, format!("{first} {built} Q"));
+            let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+            draws_as(&label, &is, &page_with_modes(&parts));
+        }
+    }
+}
+
+/// **What a text object's outlines clip is clipped by them wherever it goes**
+/// (9.3.6), painting none of them again; what a Type 3 font shows has none, and
+/// clips nothing.
+#[test]
+fn an_object_clipped_by_text_is_clipped_where_it_goes() {
+    let outlines = "BT /F0 90 Tf 5 Tr 1 0 0 RG 2 w 20 100 Td (Dr) Tj /C0 60 Tf 7 Tr 90 Tz \
+                    <00030004> Tj ET";
+    let under = "0 0.5 0 rg 0 80 150 90 re f 0 0 1 rg 100 90 200 100 re f";
+    let bytes = page_of(&["0.9 g 0 0 300 300 re f q", outlines, under, "Q", AFTER]);
+    let read = objects(&bytes, 0);
+    // The ground, the two runs, the two under them, and what comes after.
+    assert_eq!(read.objects().len(), 7);
+    let is = edited("clipped by text", &bytes, &[moved(3, 7)]);
+    let clips = outlines.replace("5 Tr", "7 Tr");
+    let built = page_of(&[
+        "0.9 g 0 0 300 300 re f q",
+        outlines,
+        "0 0 1 rg 100 90 200 100 re f Q",
+        AFTER,
+        "q",
+        &clips,
+        "0 0.5 0 rg 0 80 150 90 re f Q",
+    ]);
+    draws_as("clipped by text", &is, &built);
+    // Two that come one after another are each under a clip of their own.
+    let is = edited("both of them", &bytes, &[moved(3, 7), moved(4, 7)]);
+    let built = page_of(&[
+        "0.9 g 0 0 300 300 re f q",
+        outlines,
+        "Q",
+        AFTER,
+        "q",
+        &clips,
+        under,
+        "Q",
+    ]);
+    draws_as("both of them", &is, &built);
+
+    // The run that clips cannot go, nor be drawn apart from its text object.
+    let clipping = |object: usize| EditError::ClippingText {
+        object: object.into(),
+    };
+    for run in [1, 2] {
+        for edit in [moved(run, 7), Edit::Remove { object: run.into() }] {
+            refused_as("what clips", &bytes, &[edit], clipping(run));
+        }
+    }
+    // Where nothing is drawn under it, it clips nothing.
+    let bytes = page_of(&["0.9 g 0 0 300 300 re f q", outlines, "Q", AFTER]);
+    let edits = [Edit::Remove { object: 1.into() }];
+    let is = edited("a clip of nothing", &bytes, &edits);
+    let built = page_of(&["0.9 g 0 0 300 300 re f", AFTER]);
+    draws_as("a clip of nothing", &is, &built);
+}
+
+/// An object a form draws is drawn as a page draws it: under the form's matrix,
+/// its box and the state it was run in, and in the layer the form is in.
+#[test]
+fn a_copy_out_of_a_form_draws_what_the_form_did() {
+    let mut layered = builder();
+    let layer = layered.add_layer("Notes", true).expect("a layer");
+    layered.add_page(300.0, 300.0, |page| {
+        page.raw(BEFORE.as_bytes());
+        page.raw(AFTER.as_bytes());
+    });
+    layered.add_page(300.0, 300.0, |page| {
+        page.raw(b"0.5 Tc 1 0 0 RG q 1 0 0 1 0 60 cm /Fm0 Do Q");
+        assert!(page.optional(layer, |page| page.raw(b"0 0 9 9 re f")));
+    });
+    let plain = layered.finish();
+    let layered = altered(&plain, |editor| {
+        let Object::Ref(form) = resource(editor, 1, "XObject", "Fm0") else {
+            panic!("a form");
+        };
+        let was = editor.get(form).and_then(|form| form.as_dict().cloned());
+        // Without what says how its bytes are written, which is the save's.
+        let of_the_bytes = [b"Length".as_slice(), b"Filter"].map(|key| editor.intern(key));
+        let mut dict = Dict::new();
+        for (key, value) in was.expect("a stream").iter() {
+            if !of_the_bytes.contains(key) {
+                dict.insert(*key, value.clone());
+            }
+        }
+        let layer = resource(editor, 1, "Properties", "OC0");
+        dict.insert(editor.intern(b"OC"), layer);
+        let data = editor.stream_bytes(form).expect("its content");
+        editor.put_stream(form, StreamData { dict, data });
+    });
+    for (label, bytes, in_a_layer) in [
+        ("a form", plain, false),
+        ("a form in a layer", layered, true),
+    ] {
+        for (child, drawn) in [
+            (0, "0 0.5 0 rg 5 5 20 10 re f"),
+            (1, "0 0.5 0 rg BT /F0 8 Tf 5 25 Td (in form) Tj ET"),
+        ] {
+            let label = format!("{label}, its {child}");
+            let id = ObjectId::from(0).child(child);
+            let is = copying(&bytes, id, |copy| vec![inserted(2, copy)]);
+            let is = open(&is.unwrap_or_else(|refused| panic!("{label}: {refused}")));
+            let built = pages_of(&[&[
+                BEFORE,
+                "q 0.5 Tc 1 0 0 1 0 60 cm 2 0 0 2 150 20 cm 0 0 60 40 re W n",
+                drawn,
+                "Q",
+                AFTER,
+            ]]);
+            draws_as(&label, &is, &built);
+            let text = String::from_utf8(content(&is, 0)).expect("ASCII");
+            assert_eq!(text.contains("/OC /MC0 BDC"), in_a_layer, "{label}: {text}");
+        }
+    }
+}
+
+/// An object drawn by a form inside a form that is a transparency group is
+/// drawn under both boxes and both matrices, in the colours and the line the
+/// outer one had it inherit; the alpha and the mode of the group it was in,
+/// which shaped the group's result, stay behind (11.6.6).
+#[test]
+fn a_copy_out_of_nested_forms_takes_what_each_gave_it() {
+    let mut builder = builder_with_modes();
+    let group = TransparencyGroup {
+        color_space: DeviceSpace::Rgb,
+        isolated: true,
+        knockout: false,
+    };
+    for (name, matrix, group, content) in [
+        (
+            b"Inner",
+            [1.0, 0.2, 0.0, 1.0, 10.0, 0.0],
+            None,
+            &b"0 1 1 rg 20 20 90 50 re B BT 0 12 Td (inner) Tj ET"[..],
+        ),
+        (
+            b"Outer",
+            [1.5, 0.0, 0.0, 1.5, 100.0, 100.0],
+            Some(group),
+            b"4 w 10 10 70 70 re W n q 0.5 0 0 1 0 0 cm /Inner Do Q 0 0 30 30 re S",
+        ),
+    ] {
+        let form = FormXObject {
+            bbox: [0.0, 0.0, 100.0, 60.0],
+            matrix: Some(matrix),
+            group,
+            content,
+        };
+        assert!(builder.add_form(name, &form));
+    }
+    let around = "/GS0 gs 0.4 0 0.4 RG BT /F0 14 Tf 2 Tc ET /Outer Do";
+    for parts in [[BEFORE, AFTER].join(" "), around.to_string()] {
+        builder.add_page(300.0, 300.0, |page| page.raw(parts.as_bytes()));
+    }
+    let bytes = builder.finish();
+    let outer = "q 0.4 0 0.4 RG 4 w 1.5 0 0 1.5 100 100 cm 0 0 100 60 re W n 10 10 70 70 re W n";
+    let inner = "0.5 0 0 1 0 0 cm 1 0.2 0 1 10 0 cm 0 0 100 60 re W n 0 1 1 rg";
+    let run = "BT /F0 14 Tf 2 Tc 0 12 Td (inner) Tj ET";
+    for (path, drawn) in [
+        (vec![0, 0, 0], [inner, "20 20 90 50 re B"]),
+        (vec![0, 0, 1], [inner, run]),
+        (vec![0, 1], ["", "0 0 30 30 re S"]),
+    ] {
+        let (first, inside) = path.split_first().expect("a place");
+        let id = inside
+            .iter()
+            .fold(ObjectId::from(*first), |id, at| id.child(*at));
+        let label = format!("a copy of {id}");
+        let is = copying(&bytes, id, |copy| vec![inserted(2, copy)]);
+        let is = open(&is.unwrap_or_else(|refused| panic!("{label}: {refused}")));
+        let built = pages_of(&[&[BEFORE, outer, drawn[0], drawn[1], "Q", AFTER]]);
+        draws_as(&label, &is, &built);
+    }
+    // The form itself goes with the state its group is drawn in.
+    let is = copying(&bytes, 0, |copy| vec![inserted(2, copy)]).expect("it applies");
+    let copied = page_objects::read(&open(&is).editor(), 0).expect("the page reads");
+    let form = &copied.objects()[2];
+    assert_eq!((form.fill.alpha, form.blend), (0.5, BlendMode::Multiply));
+    let inner = &children(form)[0];
+    assert_eq!((inner.fill.alpha, inner.blend), (1.0, BlendMode::Normal));
+}
+
+/// Has `/T3` on page `index` be a Type 3 font with no resources of its own whose
+/// glyph `a` is drawn by `procedure`.
+fn give_type3(editor: &mut DocumentEditor, index: u32, procedure: &str) {
+    let glyph = editor.allocate();
+    let data = procedure.as_bytes().to_vec();
+    let dict = Dict::new();
+    editor.put_stream(glyph, StreamData { dict, data });
+    let name = |editor: &DocumentEditor, name: &str| Object::Name(editor.intern(name.as_bytes()));
+    let numbers =
+        |numbers: &[f64]| Object::Array(numbers.iter().copied().map(Object::Real).collect());
+    let procedures = dictionary(editor, &[("a", Object::Ref(glyph))]);
+    let differences = Object::Array(vec![Object::Int(97), name(editor, "a")]);
+    let encoding = dictionary(
+        editor,
+        &[
+            ("Type", name(editor, "Encoding")),
+            ("Differences", differences),
+        ],
+    );
+    let entries = [
+        ("Type", name(editor, "Font")),
+        ("Subtype", name(editor, "Type3")),
+        ("FontBBox", numbers(&[0.0, 0.0, 1000.0, 1000.0])),
+        ("FontMatrix", numbers(&[0.001, 0.0, 0.0, 0.001, 0.0, 0.0])),
+        ("CharProcs", procedures),
+        ("Encoding", encoding),
+        ("FirstChar", Object::Int(97)),
+        ("LastChar", Object::Int(97)),
+        ("Widths", numbers(&[1000.0])),
+    ];
+    let font = dictionary(editor, &entries);
+    let at = editor.allocate();
+    editor.put(at, font);
+    give(editor, index, "Font", "T3", Object::Ref(at));
+}
+
+/// The form `name` of page 1 without its `/Resources`.
+fn strip_resources(editor: &mut DocumentEditor, name: &str) {
+    let Object::Ref(form) = resource(editor, 1, "XObject", name) else {
+        panic!("a form");
+    };
+    let was = editor.get(form).and_then(|form| form.as_dict().cloned());
+    let dropped = [b"Length".as_slice(), b"Filter", b"Resources"].map(|key| editor.intern(key));
+    let mut dict = Dict::new();
+    for (key, value) in was.expect("a stream").iter() {
+        if !dropped.contains(key) {
+            dict.insert(*key, value.clone());
+        }
+    }
+    let data = editor.stream_bytes(form).expect("its content");
+    editor.put_stream(form, StreamData { dict, data });
+}
+
+/// A form and a Type 3 font that bring no resources draw by the names of
+/// whatever draws them (8.10.1, 9.6.5): copied to a page that has none of a
+/// name, the page is given what it stood for, and to one where it stands for
+/// something else, they are refused.
+#[test]
+fn what_brings_no_resources_is_given_what_it_names() {
+    let own = "q 0.2 0.5 0.2 rg /Fm0 Do 40 0 0 40 20 200 cm BT /T3 1 Tf (aa) Tj ET Q";
+    let bytes = altered(&pages_of(&[&[BEFORE, AFTER], &[own]]), |editor| {
+        strip_resources(editor, "Fm0");
+        give_type3(
+            editor,
+            1,
+            "1000 0 d0 q 900 0 0 900 0 0 cm /Im7 Do Q 0 0 300 300 re f",
+        );
+        let image = resource(editor, 1, "XObject", "Im0");
+        give(editor, 1, "XObject", "Im7", image);
+        let simple = resource(editor, 1, "Font", "F0");
+        give(editor, 1, "Font", "F7", simple);
+        let Object::Ref(form) = resource(editor, 1, "XObject", "Fm0") else {
+            panic!("a form");
+        };
+        let dict = editor.get(form).and_then(|form| form.as_dict().cloned());
+        let data = b"0 0.5 0 rg 5 5 20 10 re f BT /F7 8 Tf 5 25 Td (in form) Tj ET".to_vec();
+        let mut kept = Dict::new();
+        for (key, value) in dict.expect("a stream").iter() {
+            if *key != editor.intern(b"Length") {
+                kept.insert(*key, value.clone());
+            }
+        }
+        editor.put_stream(form, StreamData { dict: kept, data });
+    });
+    let shown = objects(&bytes, 1);
+    assert_eq!(shown.objects().len(), 2);
+    for (object, category, name, (x0, y0, x1, y1)) in [
+        (0, "Font", "F7", (150, 20, 270, 90)),
+        (1, "XObject", "Im7", (20, 200, 100, 240)),
+    ] {
+        let label = format!("copying {object}");
+        let is = copying(&bytes, object, |copy| vec![inserted(2, copy)])
+            .unwrap_or_else(|refused| panic!("{label}: {refused}"));
+        let document = open(&is);
+        let entry = resource(&document.editor(), 0, category, name);
+        assert_eq!(entry, resource(&document.editor(), 1, category, name));
+        // What page 1 draws of it, page 0 does between the others.
+        let [was, is] = [1, 0].map(|index| pictures(&document, index)[0].clone());
+        for y in 300 - y1..300 - y0 {
+            let row = 3 * (300 * y + x0)..3 * (300 * y + x1);
+            assert_eq!(was.data[row.clone()], is.data[row], "{label}, row {y}");
+        }
+        assert!(
+            render_support::ink(&was) > 1000,
+            "{label}: something to see"
+        );
+
+        let taken = altered(&bytes, |editor| {
+            let other = match category {
+                "Font" => resource(editor, 0, "Font", "C0"),
+                _ => resource(editor, 0, "XObject", "Fm0"),
+            };
+            give(editor, 0, category, name, other);
+        });
+        let refused = EditError::TiedToPlace {
+            object: 2.into(),
+            by: Tie::Resources,
+        };
+        assert_eq!(
+            refused.to_string(),
+            "object 2 is drawn by the resources of another place"
+        );
+        let is = copying(&taken, object, |copy| vec![inserted(2, copy)]);
+        assert_eq!(is, Err(refused), "{label}");
+    }
+}
+
+/// What no operator makes again in another place is refused by what it is: the
+/// default colour spaces of its page, the space a pattern is placed by, and a
+/// value nothing sets.
+#[test]
+fn what_ties_an_object_to_its_place_is_named() {
+    let tied = |place: usize, by: Tie| EditError::TiedToPlace {
+        object: place.into(),
+        by,
+    };
+    // 8.6.5.6.
+    let plain = pages_of(&[&[BEFORE, AFTER], &["0.5 g 100 60 60 40 re f"]]);
+    let defaults = altered(&plain, |editor| {
+        let spot = resource(editor, 1, "ColorSpace", "Spot");
+        give(editor, 1, "ColorSpace", "DefaultGray", spot);
+    });
+    let is = copying(&defaults, 0, |copy| vec![inserted(2, copy)]);
+    assert_eq!(is, Err(tied(2, Tie::DefaultSpaces)));
+
+    // 8.7.2: the form's, which is twice the page's and moved.
+    let mut builder = builder();
+    let tile = TilingPattern {
+        bbox: [0.0, 0.0, 10.0, 10.0],
+        x_step: 12.0,
+        y_step: 11.0,
+        matrix: None,
+        tiling_type: TilingType::ConstantSpacing,
+        content: b"1 0 1 rg 1 1 6 7 re f",
+    };
+    assert!(builder.add_tiling_pattern(b"Tile", &tile));
+    for (name, matrix) in [
+        (b"Fm1", Some([2.0, 0.0, 0.0, 2.0, 5.0, 5.0])),
+        (b"Fm2", None),
+    ] {
+        assert!(builder.add_form(
+            name,
+            &FormXObject {
+                bbox: [0.0, 0.0, 90.0, 90.0],
+                matrix,
+                group: None,
+                content: b"/Pattern cs /Tile scn 10 10 60 60 re f",
+            }
+        ));
+    }
+    for parts in [[BEFORE, AFTER], ["/Fm1 Do", "/Fm2 Do"]] {
+        builder.add_page(300.0, 300.0, |page| {
+            for part in parts {
+                page.raw(part.as_bytes());
+            }
+        });
+    }
+    let bytes = builder.finish();
+    let of = |form: usize| ObjectId::from(form).child(0);
+    let is = copying(&bytes, of(0), |copy| vec![inserted(2, copy)]);
+    assert_eq!(is, Err(tied(2, Tie::PatternSpace)));
+    assert!(copying(&bytes, of(1), |copy| vec![inserted(2, copy)]).is_ok());
+
+    // A smoothness no operator unsets, a black DeviceGray does not name here,
+    // and no font.
+    let shades = "q 100 60 80 80 re W n /Sh0 sh Q /Smooth gs 5 5 9 9 re f 9 9 9 9 re f";
+    let smooth = altered(&page_of(&[shades]), |editor| {
+        let state = dictionary(editor, &[("SM", Object::Real(0.02))]);
+        give(editor, 0, "ExtGState", "Smooth", state);
+    });
+    let refused = tied(0, Tie::InitialState);
+    assert_eq!(
+        refused.to_string(),
+        "object 0 is drawn by a state no operator sets of another place"
+    );
+    refused_as("a smoothness", &smooth, &[moved(0, 3)], refused.clone());
+    let black = altered(
+        &page_of(&["5 5 9 9 re f 1 0 0 rg 9 9 9 9 re f 9 9 9 9 re f"]),
+        |editor| {
+            let spot = resource(editor, 0, "ColorSpace", "Spot");
+            give(editor, 0, "ColorSpace", "DefaultGray", spot);
+        },
+    );
+    refused_as("a black", &black, &[moved(0, 3)], refused);
+    let unnamed = [written(2, "BT 20 20 Td (a) Tj ET 0 0 9 9 re f")];
+    refused_as(
+        "no font",
+        &page_of(&[BEFORE, AFTER]),
+        &unnamed,
+        tied(2, Tie::InitialState),
+    );
+}
+
+/// A copy that cannot be drawn is refused by name: one of another document, one
+/// under a matrix that is no number or draws nothing, one that names what its
+/// own page does not have, and one whose colour was read only in part.
+#[test]
+fn a_copy_that_cannot_be_drawn_is_refused() {
+    let long = format!("/Spot cs {} scn 40 40 9 9 re f", "0.5 ".repeat(600));
+    let bytes = pages_of(&[
+        &[BEFORE, AFTER],
+        &[
+            "1 0 0 rg 0 0 9 9 re f",
+            "/Gone cs 0.5 scn 20 20 9 9 re f",
+            &long,
+        ],
+    ]);
+    let other = page_of(&["0 0 9 9 re f"]);
+    let foreign = copied(&other, 0, 0);
+    refused_as(
+        "another document's",
+        &bytes,
+        &[inserted(2, foreign)],
+        EditError::OtherDocument,
+    );
+    let numbers =
+        |matrix: [f64; 6]| copying(&bytes, 0, |copy| vec![inserted(2, copy.under(matrix))]);
+    let object = || ObjectId::from(2);
+    let nan = [f64::NAN, 0.0, 0.0, 1.0, 0.0, 0.0];
+    assert_eq!(numbers(nan), Err(EditError::BadNumber { object: object() }));
+    let flat = [1.0, 1.0, 1.0, 1.0, 0.0, 0.0];
+    assert_eq!(numbers(flat), Err(EditError::Singular { object: object() }));
+    let missing = EditError::NoSuchResource {
+        object: object(),
+        name: b"Gone".to_vec(),
+    };
+    let renamed = altered(&bytes, |editor| {
+        let simple = resource(editor, 1, "Font", "F0");
+        give(editor, 1, "Font", "Another", simple);
+    });
+    let is = |object: usize| copying(&renamed, object, |copy| vec![inserted(2, copy)]);
+    assert_eq!(is(1), Err(missing));
+    assert_eq!(is(2), Err(EditError::PartlyRead { object: object() }));
+
+    // Two copies of one object of one reading, under one matrix, are one.
+    let page = objects(&bytes, 1);
+    let copy = |at: usize| page.copy(&at.into()).expect("the page draws it");
+    assert_eq!(copy(0), copy(0));
+    assert_ne!(copy(0), copy(1));
+    assert_ne!(copy(0), copy(0).under([1.0, 0.0, 0.0, 1.0, 5.0, 5.0]));
+    assert!(page.copy(&9.into()).is_none());
+    assert_ne!(copy(0), objects(&bytes, 1).copy(&0.into()).expect("again"));
+}
+
+/// An inline image the content ends inside, with no `EI`, is given one where
+/// something is written after it: changed where it stands, and drawn again
+/// elsewhere.
+#[test]
+fn an_inline_image_without_an_end_is_ended() {
+    let drawn = "1 0 0 rg 5 5 9 9 re f q 60 0 0 40 100 60 cm BI /W 2 /H 1 /BPC 8 /CS /G ID a~";
+    let mut builder = builder_with_modes();
+    builder.add_page(300.0, 300.0, |page| page.raw(b"0 0 9 9 re f"));
+    let bytes = altered(&builder.finish(), |editor| {
+        let stream = editor.page_contents(editor.page_ref(0).expect("a page"))[0];
+        let (dict, data) = (Dict::new(), drawn.as_bytes().to_vec());
+        editor.put_stream(stream, StreamData { dict, data });
+    });
+    let mut editor = open(&bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    assert_eq!(kind(&page.objects()[1]), "inline image");
+    let content_now = |editor: &DocumentEditor| {
+        let stream = editor.page_contents(editor.page_ref(0).expect("a page"))[0];
+        String::from_utf8(editor.stream_bytes(stream).expect("its content")).expect("ASCII")
+    };
+    let blend = Edit::Blend {
+        object: 1.into(),
+        mode: BlendMode::Multiply,
+    };
+    page_objects::apply(&mut editor, &page, &[blend]).expect("it applies");
+    let is = content_now(&editor);
+    let ended = "/GM gs\n BI /W 2 /H 1 /BPC 8 /CS /G ID a~\nEI\nQ";
+    assert!(is.replace("\n\n", "\n").ends_with(ended), "{is}");
+
+    let mut editor = open(&bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    page_objects::apply(&mut editor, &page, &[moved(1, 0)]).expect("it applies");
+    let is = content_now(&editor);
+    let ended = "cm\n BI /W 2 /H 1 /BPC 8 /CS /G ID a~\nEI\nQ\n1 0 0 rg";
+    assert!(is.replace("\n\n", "\n").contains(ended), "{is}");
 }

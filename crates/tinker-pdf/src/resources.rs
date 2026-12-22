@@ -4161,6 +4161,72 @@ impl PageResources {
             .is_some_and(|(dict, _)| dict.contains_key(self.name(b"SMask")))
     }
 
+    /// What `name` stands for in the `category` subdictionary of this scope
+    /// (7.8.3), as its resources write it: a reference, or the object itself.
+    /// Every name in it goes through `intern`: each document has a table of its
+    /// own, and only a name's bytes mean the same in another.
+    pub(crate) fn entry(
+        &self,
+        category: &[u8],
+        name: &[u8],
+        intern: &dyn Fn(&[u8]) -> Name,
+    ) -> Option<Object> {
+        let resources = self.resources.as_deref()?;
+        let table = self.doc.resolve_key(resources, self.name(category));
+        let entry = table.as_dict()?.get(self.name(name))?;
+        Some(self.renamed(entry, intern, 0))
+    }
+
+    /// `value`, one of this scope's document, each name in it through `intern`.
+    fn renamed(&self, value: &Object, intern: &dyn Fn(&[u8]) -> Name, depth: u32) -> Object {
+        if depth > tinker_pdf_cos::limits::MAX_NEST_DEPTH {
+            return Object::Null;
+        }
+        let own = |name: &Name| intern(&self.doc.name_bytes(*name).unwrap_or_default());
+        match value {
+            Object::Name(name) => Object::Name(own(name)),
+            Object::Array(items) => {
+                let items = items.iter();
+                Object::Array(
+                    items
+                        .map(|item| self.renamed(item, intern, depth + 1))
+                        .collect(),
+                )
+            }
+            Object::Dict(dict) => {
+                let mut out = Dict::with_capacity(dict.len());
+                for (key, value) in dict.iter() {
+                    out.insert(own(key), self.renamed(value, intern, depth + 1));
+                }
+                Object::Dict(out)
+            }
+            value => value.clone(),
+        }
+    }
+
+    /// The `/OC` of the XObject `name` selects (8.11.4.4), as
+    /// [`PageResources::entry`] gives an entry.
+    pub(crate) fn layer_of(&self, name: &[u8], intern: &dyn Fn(&[u8]) -> Name) -> Option<Object> {
+        let (dict, _) = self.xobject(name)?;
+        let layer = dict.get(self.name(b"OC"))?;
+        Some(self.renamed(layer, intern, 0))
+    }
+
+    /// Whether every name stands for the same thing in the two scopes: they are
+    /// over one reading of the document, and one dictionary of it.
+    pub(crate) fn names_alike(&self, other: &PageResources) -> bool {
+        Arc::ptr_eq(&self.doc, &other.doc) && self.resources == other.resources
+    }
+
+    /// Whether the XObject `name` selects is a stencil mask, which paints in the
+    /// colour in force (8.9.6.2).
+    pub(crate) fn is_stencil(&self, name: &[u8]) -> bool {
+        self.xobject(name).is_some_and(|(dict, _)| {
+            let stencil = self.doc.resolve_key(&dict, self.name(b"ImageMask"));
+            stencil.as_bool() == Some(true)
+        })
+    }
+
     pub(crate) fn xobject(&self, name: &[u8]) -> Option<(Dict, tinker_pdf_cos::ObjRef)> {
         let resources = self.resources.as_deref()?;
         let value = self.doc.resolve_key(resources, Name::XOBJECT);

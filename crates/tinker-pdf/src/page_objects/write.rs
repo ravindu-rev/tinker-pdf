@@ -10,18 +10,22 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use tinker_pdf_content::objects::{self, StreamObjects, TextPlace, TextReads, TextRun};
+use tinker_pdf_content::objects::{self, ClipSource, StreamObjects, TextPlace, TextReads};
 use tinker_pdf_content::splice::{self, splice, Replacement, SpliceError};
-use tinker_pdf_content::{write_operation, FontSource, Matrix, Token, MAX_SAVED_STATES};
+use tinker_pdf_content::{
+    is_device_space, write_operation, FontSource, Matrix, Token, MAX_SAVED_STATES,
+};
 use tinker_pdf_cos::pages::Contents;
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve, StreamData};
 
 use super::codes::{Codes, Lacks};
+use super::insert::{Drawing, Unit};
 use super::read::{scope_of, Source};
 use super::state::{self, Change};
 use super::text::{self, Words};
 use super::{
-    remove, Applied, Edit, EditError, ObjectColor, ObjectId, ObjectKind, PageObjects, ShownGlyph,
+    remove, Applied, Edit, EditError, Inserted, ObjectColor, ObjectId, ObjectKind, PageObjects,
+    ShownGlyph,
 };
 use crate::redact::plain_stream_dict;
 use crate::resources::PageResources;
@@ -61,16 +65,19 @@ pub fn apply(
     let mut scope = Scope::new(resources.unwrap_or_default());
     let mut rewrite = Rewrite::new(&source.read.page, &source.content.bytes);
     let resources = ReadScope::new(source);
-    for (index, wanted) in wanted(page, edits)? {
-        if wanted.removed {
+    let plan = plan(page, edits)?;
+    for (&index, wanted) in &plan.objects {
+        let Wanted { change, words, .. } = wanted;
+        if !wanted.removed {
+            holds(index, change, editor, &scope, &resources)?;
+        }
+        if wanted.removed || wanted.moved.is_some() {
             remove::remove(&mut rewrite, index)?;
             continue;
         }
-        let Wanted { change, words, .. } = &wanted;
         if change.is_empty() && words.is_empty() {
             continue;
         }
-        holds(index, change, editor, &scope, &resources)?;
         match &source.read.page.objects[index].kind {
             objects::ObjectKind::Text(run) => {
                 let run = text::Run {
@@ -84,15 +91,53 @@ pub fn apply(
             _ => state::change(&mut rewrite, index, change, editor, &mut scope)?,
         }
     }
+    if !plan.gaps.is_empty() {
+        let wanted = |index: usize| plan.objects.get(&index);
+        let gone = |index: usize| wanted(index).is_some_and(|wanted| wanted.removed);
+        let drawing = Drawing::new(page, &resources, gone);
+        for (&index, units) in &plan.gaps {
+            let units = units.iter().map(|placed| match *placed {
+                Placed::Moved { object, .. } => {
+                    let Wanted { change, words, .. } = &plan.objects[&object];
+                    Unit::Moved(object, change, words)
+                }
+                Placed::Inserted(Inserted::Object(copy)) => Unit::Copy(copy),
+                Placed::Inserted(Inserted::Operators(operators)) => Unit::Operators(operators),
+            });
+            let units: Vec<Unit<'_>> = units.collect();
+            drawing.draw(&mut rewrite, index, &units, editor, &mut scope)?;
+        }
+    }
     write(editor, source, &rewrite.finish()?, &scope)
+}
+
+/// What an edit list asks, by the places in the stream it asks it of.
+#[derive(Default)]
+struct Plan<'e> {
+    objects: BTreeMap<usize, Wanted>,
+    /// What is drawn in the gap before each object, and in the one past the
+    /// last, in the order asked.
+    gaps: BTreeMap<usize, Vec<Placed<'e>>>,
 }
 
 /// What an edit list asks of one object.
 #[derive(Clone, Debug, Default)]
 struct Wanted {
     removed: bool,
+    /// Which edit of the list moves it, the last that does.
+    moved: Option<usize>,
     change: Change,
     words: Words,
+}
+
+/// Something drawn in a gap.
+enum Placed<'e> {
+    /// An object from elsewhere in the stream, by the edit that moves it.
+    Moved {
+        object: usize,
+        by: usize,
+    },
+    Inserted(&'e Inserted),
 }
 
 /// The resources a stream was read with, built where an edit first asks them
@@ -114,6 +159,10 @@ impl<'s> ReadScope<'s> {
     }
 
     pub(super) fn get(&self) -> &PageResources {
+        self.shared()
+    }
+
+    pub(super) fn shared(&self) -> &Arc<PageResources> {
         let Source { shared, page, .. } = self.source;
         self.built.get_or_init(|| scope_of(shared, page))
     }
@@ -164,13 +213,7 @@ fn holds(
             object: object(),
             name: name.to_vec(),
         };
-        // 8.6.3: the device spaces, and a pattern space that states no other,
-        // are named without a resource.
-        let device = matches!(
-            space.as_slice(),
-            b"DeviceGray" | b"DeviceRGB" | b"DeviceCMYK" | b"Pattern"
-        );
-        if !device && scope.named(editor, b"ColorSpace", space).is_none() {
+        if !is_device_space(space) && scope.named(editor, b"ColorSpace", space).is_none() {
             return Err(missing(space));
         }
         if let Some(pattern) = pattern {
@@ -228,6 +271,39 @@ impl Scope {
         }
     }
 
+    /// A name for `object` in `category`: `name`, where it is the object's
+    /// already or nothing's; another the object has; or a new one.
+    pub(super) fn bind(
+        &mut self,
+        editor: &DocumentEditor,
+        category: &[u8],
+        name: &[u8],
+        object: Object,
+    ) -> Vec<u8> {
+        let key = editor.intern(category);
+        let table = Resolve::resolve_key(editor, &self.resources, key);
+        let table = table.as_dict().cloned().unwrap_or_default();
+        match table.get(editor.intern(name)) {
+            Some(bound) if *bound == object => return name.to_vec(),
+            Some(_) => {}
+            None => {
+                let mut table = table;
+                table.insert(editor.intern(name), object);
+                self.resources.insert(key, Object::Dict(table));
+                self.changed = true;
+                return name.to_vec();
+            }
+        }
+        let bound = table.iter().find(|(_, entry)| *entry == object);
+        let bound = bound.and_then(|(name, _)| editor.document().name_bytes(*name));
+        if let Some(bound) = bound {
+            return bound.to_vec();
+        }
+        let digits = name.iter().rev().take_while(|byte| byte.is_ascii_digit());
+        let prefix = &name[..name.len() - digits.count()];
+        self.register(editor, category, prefix, object)
+    }
+
     /// Names `object` in `category` under a new name beginning with `prefix`.
     fn register(
         &mut self,
@@ -245,17 +321,31 @@ impl Scope {
     /// The name of a graphics state that sets the blend mode to `mode` and
     /// nothing else: one the resources have, or a new one's.
     pub(super) fn blend(&mut self, editor: &DocumentEditor, mode: BlendMode) -> Vec<u8> {
-        let wanted = mode.pdf_name();
+        let mut state = Dict::new();
+        let mode = Object::Name(editor.intern(mode.pdf_name()));
+        state.insert(editor.intern(b"BM"), mode);
+        self.state(editor, state)
+    }
+
+    /// The name of a graphics state that sets what `wanted` does and nothing
+    /// else: one the resources have, or a new one's.
+    pub(super) fn state(&mut self, editor: &DocumentEditor, wanted: Dict) -> Vec<u8> {
         let table = Resolve::resolve_key(editor, &self.resources, editor.intern(b"ExtGState"));
+        let is_it = |key: Name, value: &Object| {
+            let wanted = wanted.get(key);
+            wanted.is_some_and(|wanted| {
+                *value == *wanted || {
+                    let [value, wanted] = [value, wanted].map(|v| Resolve::resolve(editor, v));
+                    let numbers = value.as_number().zip(wanted.as_number());
+                    value == wanted || numbers.is_some_and(|(value, wanted)| value == wanted)
+                }
+            })
+        };
         let sets_it = |entry: &Object| {
             let state = Resolve::resolve(editor, entry);
             state.as_dict().is_some_and(|state| {
-                let only = state
-                    .iter()
-                    .all(|(key, _)| [Name::TYPE, editor.intern(b"BM")].contains(key));
-                let mode = Resolve::resolve_key(editor, state, editor.intern(b"BM"));
-                let mode = mode.as_name();
-                only && mode == Some(editor.intern(wanted))
+                let sets = || state.iter().filter(|(key, _)| *key != Name::TYPE);
+                sets().count() == wanted.len() && sets().all(|(key, value)| is_it(*key, value))
             })
         };
         let found = table
@@ -267,16 +357,44 @@ impl Scope {
         }
         let mut state = Dict::new();
         state.insert(Name::TYPE, Object::Name(editor.intern(b"ExtGState")));
-        state.insert(editor.intern(b"BM"), Object::Name(editor.intern(wanted)));
+        for (key, value) in wanted.iter() {
+            state.insert(*key, value.clone());
+        }
         self.register(editor, b"ExtGState", b"GS", Object::Dict(state))
     }
 }
 
 /// What `edits` ask of each object of the page's own content, by its place, less
-/// what each already is. Of two edits that set one thing the later wins.
-fn wanted(page: &PageObjects, edits: &[Edit]) -> Result<BTreeMap<usize, Wanted>, EditError> {
-    let mut wanted: BTreeMap<usize, Wanted> = BTreeMap::new();
-    for edit in edits {
+/// what each already is, and of the gaps between them. Of two edits that set one
+/// thing the later wins.
+fn plan<'e>(page: &PageObjects, edits: &'e [Edit]) -> Result<Plan<'e>, EditError> {
+    let Plan {
+        objects: mut wanted,
+        mut gaps,
+    } = Plan::default();
+    // The gap an edit names by the object after it, or by the place past the
+    // last.
+    let gap = |before: &ObjectId| match *before.path() {
+        [index] if index <= page.objects().len() => Ok(index),
+        [_, _, ..]
+            if before
+                .parent()
+                .is_some_and(|form| page.object(&form).is_some()) =>
+        {
+            Err(EditError::InsideForm {
+                object: before.clone(),
+            })
+        }
+        _ => Err(EditError::NoSuchObject {
+            object: before.clone(),
+        }),
+    };
+    for (by, edit) in edits.iter().enumerate() {
+        if let Edit::Insert { before, content } = edit {
+            let placed = Placed::Inserted(content);
+            gaps.entry(gap(before)?).or_default().push(placed);
+            continue;
+        }
         let object = edit.object().clone();
         if page.object(&object).is_none() {
             return Err(EditError::NoSuchObject { object });
@@ -284,7 +402,7 @@ fn wanted(page: &PageObjects, edits: &[Edit]) -> Result<BTreeMap<usize, Wanted>,
         let &[index] = object.path() else {
             return Err(EditError::InsideForm { object });
         };
-        let asked = wanted.entry(index).or_default();
+        let asked: &mut Wanted = wanted.entry(index).or_default();
         if asked.removed {
             return Err(EditError::Removed { object });
         }
@@ -301,6 +419,13 @@ fn wanted(page: &PageObjects, edits: &[Edit]) -> Result<BTreeMap<usize, Wanted>,
             Edit::Dash { dashes, phase, .. } => change.dash = Some((dashes.clone(), *phase)),
             Edit::Text { text, .. } => asked.words.text = Some(text.clone()),
             Edit::Font { font, size, .. } => asked.words.font = Some((font.clone(), *size)),
+            Edit::Move { before, .. } => {
+                asked.moved = Some(by);
+                let object = index;
+                let placed = Placed::Moved { object, by };
+                gaps.entry(gap(before)?).or_default().push(placed);
+            }
+            Edit::Insert { .. } => {}
         }
     }
     for (index, wanted) in &mut wanted {
@@ -325,7 +450,107 @@ fn wanted(page: &PageObjects, edits: &[Edit]) -> Result<BTreeMap<usize, Wanted>,
         // A run of no text is none.
         wanted.removed = wanted.words.text.as_deref() == Some("");
     }
-    Ok(wanted)
+    for (gap, placed) in &mut gaps {
+        placed.retain(|placed| match placed {
+            Placed::Moved { object, by } => {
+                let wanted = &wanted[object];
+                !wanted.removed && wanted.moved == Some(*by)
+            }
+            Placed::Inserted(_) => true,
+        });
+        // Drawn first after what is before it, or last before what is after
+        // it, an object is where it was.
+        let is = |placed: Option<&Placed<'_>>, index: usize| matches!(placed, Some(Placed::Moved { object, .. }) if *object == index);
+        let mut stays = Vec::new();
+        if gap
+            .checked_sub(1)
+            .is_some_and(|before| is(placed.first(), before))
+        {
+            stays.push(placed.remove(0));
+        }
+        if is(placed.last(), *gap) {
+            stays.extend(placed.pop());
+        }
+        for placed in stays {
+            if let Placed::Moved { object, .. } = placed {
+                wanted.entry(object).or_default().moved = None;
+            }
+        }
+    }
+    gaps.retain(|_, placed| !placed.is_empty());
+    let objects = wanted;
+    Ok(Plan { objects, gaps })
+}
+
+/// How many of the objects `counts` counts stand in each marked-content scope of
+/// `read`, those in the scopes it holds among them.
+pub(super) fn held(read: &StreamObjects, counts: impl Fn(usize) -> bool) -> Vec<usize> {
+    let mut held = vec![0; read.scopes.len()];
+    for (index, object) in read.objects.iter().enumerate() {
+        if let Some(scope) = object.scope.filter(|_| counts(index)) {
+            held[scope] += 1;
+        }
+    }
+    // A scope opens after the one around it.
+    for index in (0..held.len()).rev() {
+        if let Some(around) = read.scopes[index].around.filter(|around| *around < index) {
+            held[around] += held[index];
+        }
+    }
+    held
+}
+
+/// What an edit asks of a stream's objects together, worked out once.
+#[derive(Debug, Default)]
+pub(super) struct Facts {
+    /// The text objects whose outlines clip something drawn.
+    pub(super) clipping: HashSet<usize>,
+    /// Where the last path begins that is built on from a point left before it.
+    pub(super) leans: usize,
+    /// Whether a form leaves a `W` for the next path to take.
+    pub(super) waits: bool,
+    /// Whether text is shown outside any text object kept.
+    pub(super) strays: bool,
+}
+
+impl Facts {
+    fn of(read: &StreamObjects) -> Facts {
+        let mut facts = Facts::default();
+        let mut used = vec![false; read.clips.len()];
+        for object in &read.objects {
+            let mut clip = object.state.clip;
+            while let Some(index) = clip.filter(|index| !used[*index]) {
+                used[index] = true;
+                clip = read.clips[index].around;
+            }
+            match &object.kind {
+                objects::ObjectKind::Path(path) if path.operators.leans => {
+                    facts.leans = facts.leans.max(path.operators.paint.end);
+                }
+                objects::ObjectKind::Form(form) => {
+                    if form.leans {
+                        facts.leans = facts.leans.max(form.invoked.span.end);
+                    }
+                    facts.waits |= form.leaves_clip;
+                    facts.strays |= form.reads_pen;
+                }
+                objects::ObjectKind::Text(run) => facts.strays |= run.inside.is_none(),
+                _ => {}
+            }
+        }
+        for (clip, used) in read.clips.iter().zip(used) {
+            match &clip.made_by {
+                ClipSource::Text(text) if used => {
+                    facts.clipping.insert(*text);
+                }
+                ClipSource::Path { operators, .. } if operators.leans => {
+                    facts.leans = facts.leans.max(operators.paint.end);
+                }
+                _ => {}
+            }
+        }
+        facts
+    }
 }
 
 /// One stream's content being rewritten: what stands in place of what in it.
@@ -337,8 +562,13 @@ pub(super) struct Rewrite<'r> {
     /// What puts a text object's matrices back, before the operator there that
     /// reads one.
     places: BTreeMap<usize, Matrix>,
+    /// What is drawn in a gap, by where it is, with the object after it.
+    drawn: BTreeMap<usize, (usize, Vec<u8>)>,
     /// The spans replaced, each with the object it is of.
     replaced: Vec<(usize, Replacement)>,
+    /// How many bytes the two write.
+    with: usize,
+    facts: OnceCell<Facts>,
 }
 
 impl<'r> Rewrite<'r> {
@@ -347,8 +577,38 @@ impl<'r> Rewrite<'r> {
             read,
             bytes,
             places: BTreeMap::new(),
+            drawn: BTreeMap::new(),
             replaced: Vec::new(),
+            with: 0,
+            facts: OnceCell::new(),
         }
+    }
+
+    pub(super) fn facts(&self) -> &Facts {
+        self.facts.get_or_init(|| Facts::of(self.read))
+    }
+
+    /// Refuses to write `bytes` more where that is more than one splice may.
+    pub(super) fn room(&self, bytes: usize) -> Result<(), EditError> {
+        let bytes = self.with.saturating_add(bytes);
+        match bytes > splice::MAX_REPLACED_BYTES {
+            true => Err(EditError::TooLarge { bytes }),
+            false => Ok(()),
+        }
+    }
+
+    /// Counts `bytes` more written, where there is room for them.
+    fn writes(&mut self, bytes: usize) -> Result<(), EditError> {
+        self.room(bytes)?;
+        self.with += bytes;
+        Ok(())
+    }
+
+    /// Writes `with` at `at`, in the gap before the object at `index`.
+    pub(super) fn draw(&mut self, index: usize, at: usize, with: Vec<u8>) -> Result<(), EditError> {
+        self.writes(with.len())?;
+        self.drawn.insert(at, (index, with));
+        Ok(())
     }
 
     /// What the object at `index` here is called.
@@ -357,8 +617,15 @@ impl<'r> Rewrite<'r> {
     }
 
     /// Puts `with` in place of `span`, which is of the object at `index`.
-    pub(super) fn replace(&mut self, index: usize, span: Range<usize>, with: Vec<u8>) {
+    pub(super) fn replace(
+        &mut self,
+        index: usize,
+        span: Range<usize>,
+        with: Vec<u8>,
+    ) -> Result<(), EditError> {
+        self.writes(with.len())?;
         self.replaced.push((index, Replacement { span, with }));
+        Ok(())
     }
 
     /// The bytes written at `span`.
@@ -398,18 +665,20 @@ impl<'r> Rewrite<'r> {
         EditError::Entangled { object }
     }
 
-    /// Where the operators after `run` first show from the pen and first move
-    /// from the line matrix, as its text object leaves them. A run before any,
-    /// or in one not kept whole, may be followed by either.
-    pub(super) fn reads_after(&self, run: &TextRun) -> TextReads {
-        let begun = |text: &objects::TextObject| text.begin.start < run.span.start;
+    /// Where the operators from `at` on, a boundary between two, first show
+    /// from the pen and first move from the line matrix, as the text object
+    /// begun last before it leaves them. After one not kept whole, and before
+    /// the first where a stream shows text outside any, either may be.
+    pub(super) fn reads_from(&self, at: usize) -> TextReads {
         let texts = &self.read.texts;
-        let text = texts.partition_point(begun).checked_sub(1);
-        match text.and_then(|last| texts.get(last)).filter(|t| !t.cut) {
-            Some(text) => text.reads_after(run.span.end),
-            None => TextReads {
-                pen: Some(run.span.end),
-                line: Some(run.span.end),
+        let begun = texts.partition_point(|text| text.begin.end <= at);
+        let last = begun.checked_sub(1).and_then(|last| texts.get(last));
+        match last {
+            Some(text) if !text.cut => text.reads_after(at),
+            None if !self.facts().strays => TextReads::default(),
+            _ => TextReads {
+                pen: Some(at),
+                line: Some(at),
             },
         }
     }
@@ -443,24 +712,26 @@ impl<'r> Rewrite<'r> {
         Ok(())
     }
 
-    /// Every replacement, in the order of the stream: at one place what puts the
-    /// matrices back first, then what stands for the operator that reads them.
+    /// Every replacement, in the order of the stream: at one place what is drawn
+    /// there first, then what puts the matrices back, and then what stands for
+    /// the operator that reads them.
     ///
     /// # Errors
     ///
     /// Where two objects' replacements are of one operator, which content that
     /// draws one inside another's path could ask.
     fn finish(self) -> Result<Vec<Replacement>, EditError> {
-        let mut list: Vec<(usize, Replacement)> = self
-            .places
-            .iter()
-            .map(|(at, matrix)| {
-                let mut with = vec![b'\n'];
-                write_matrix(&mut with, matrix, b"Tm");
-                let span = *at..*at;
-                (usize::MAX, Replacement { span, with })
-            })
-            .collect();
+        let mut list: Vec<(usize, Replacement)> = Vec::new();
+        for (at, (index, with)) in &self.drawn {
+            let (span, with) = (*at..*at, with.clone());
+            list.push((*index, Replacement { span, with }));
+        }
+        for (at, matrix) in &self.places {
+            let mut with = vec![b'\n'];
+            write_matrix(&mut with, matrix, b"Tm");
+            let span = *at..*at;
+            list.push((usize::MAX, Replacement { span, with }));
+        }
         list.extend(self.replaced.iter().cloned());
         crate::sort::by_key(&mut list, |(_, r)| (r.span.start, r.span.end));
         let mut end = 0;

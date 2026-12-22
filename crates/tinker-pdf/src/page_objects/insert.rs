@@ -1,0 +1,955 @@
+//! Drawing something in a gap between two objects: one of the page's own from
+//! elsewhere on it, one read from any page of the document, or operators a
+//! caller writes. Each is one unit, `q` to `Q`, that takes nothing from the
+//! state in force there and leaves nothing behind it
+//! (`docs/design/page-objects.md`, "An edit list").
+
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
+use std::fmt;
+use std::sync::Arc;
+
+use tinker_pdf_content::objects::{self, Gap, ObjectKind};
+use tinker_pdf_content::whole::{self, NotWhole};
+use tinker_pdf_content::{
+    inline_color_space, write_operation, FontSource, Matrix, Token, MAX_SAVED_STATES,
+};
+
+use super::carry::{apart, clips_apart, stands_alone, Carry, Clipping, Drawn, Known, Stream};
+use super::parameters::taken;
+use super::read::{scope_of, unit_square, Area, PageObjects, Source};
+use super::state::{carrying, Change};
+use super::text::{self, Shown, Words};
+use super::write::{held, ReadScope, Rewrite, Scope};
+use super::{EditError, ObjectId, Tie};
+use crate::resources::PageResources;
+use crate::vector::{self, PathSegment};
+use crate::DocumentEditor;
+
+/// An object read from a page, to be drawn again in another place of its page,
+/// or on another page of the document: [`Edit::Insert`](super::Edit::Insert)'s.
+///
+/// It is drawn as it was read, in its own colours, line, font and blend mode and
+/// under its own clips and soft mask, whatever the page has become since; a
+/// transparency group it was drawn inside is left behind, with the alpha, the
+/// blend mode and the soft mask that shaped the group's result.
+#[derive(Clone)]
+pub struct ObjectCopy {
+    source: Arc<Source>,
+    id: ObjectId,
+    matrix: Option<Matrix>,
+}
+
+impl ObjectCopy {
+    /// The same object drawn under `matrix`, `[a, b, c, d, e, f]`, from the space
+    /// of the content it is drawn into: moved, scaled or turned. What it is
+    /// clipped by and masked by stay where they are, as
+    /// [`Edit::Matrix`](super::Edit::Matrix) has them.
+    #[must_use]
+    pub fn under(self, matrix: [f64; 6]) -> ObjectCopy {
+        let [a, b, c, d, e, f] = matrix;
+        ObjectCopy {
+            matrix: Some(Matrix { a, b, c, d, e, f }),
+            ..self
+        }
+    }
+}
+
+impl PartialEq for ObjectCopy {
+    /// Two copies of one object of one reading, drawn under one matrix.
+    fn eq(&self, other: &ObjectCopy) -> bool {
+        Arc::ptr_eq(&self.source, &other.source)
+            && self.id == other.id
+            && self.matrix == other.matrix
+    }
+}
+
+impl fmt::Debug for ObjectCopy {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ObjectCopy")
+            .field("id", &self.id)
+            .field("matrix", &self.matrix)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PageObjects {
+    /// The object `id` names, one inside a form among them, to be drawn again
+    /// on any page of the document; `None` where the page draws none there.
+    #[must_use]
+    pub fn copy(&self, id: &ObjectId) -> Option<ObjectCopy> {
+        self.object(id)?;
+        Some(ObjectCopy {
+            source: Arc::clone(&self.source),
+            id: id.clone(),
+            matrix: None,
+        })
+    }
+}
+
+/// Something to be drawn in a gap.
+pub(super) enum Unit<'e> {
+    /// An object of the stream, which goes from where it was, with what the edit
+    /// list changes of it.
+    Moved(usize, &'e Change, &'e Words),
+    Copy(&'e ObjectCopy),
+    Operators(&'e [u8]),
+}
+
+/// A stream being drawn into, and what is worked out once for all that is.
+pub(super) struct Drawing<'d> {
+    stream: Stream<'d>,
+    page: &'d PageObjects,
+    resources: &'d ReadScope<'d>,
+    /// What of the page can be seen: its boxes.
+    seen: Area,
+    /// How many of the objects in each marked-content scope the list leaves on
+    /// the page, those it moves among them.
+    kept: Vec<usize>,
+    known: Known,
+    /// The names of the pages copies were read from.
+    sources: RefCell<HashMap<*const Source, Arc<PageResources>>>,
+}
+
+/// A marked-content scope written round units, which the next may stand in too.
+struct Opened {
+    /// By its index in the stream.
+    scope: usize,
+    /// How many objects have been drawn in it, and the last of them.
+    drawn: usize,
+    last: usize,
+}
+
+impl<'d> Drawing<'d> {
+    /// Drawing into the page's own content, `gone` the objects of it that the
+    /// list takes off the page.
+    pub(super) fn new(
+        page: &'d PageObjects,
+        resources: &'d ReadScope<'d>,
+        gone: impl Fn(usize) -> bool,
+    ) -> Drawing<'d> {
+        let source = &*page.source;
+        let names = resources.shared();
+        let (crop, media) = (source.page.crop_box, source.page.media_box);
+        Drawing {
+            stream: Stream::outermost(&source.read.page, &source.content.bytes, names),
+            page,
+            resources,
+            seen: (
+                crop.x0.min(media.x0),
+                crop.y0.min(media.y0),
+                crop.x1.max(media.x1),
+                crop.y1.max(media.y1),
+            ),
+            kept: held(&source.read.page, |index| !gone(index)),
+            known: Known::default(),
+            sources: RefCell::default(),
+        }
+    }
+
+    /// Draws `units`, one after another, in the gap before the object at
+    /// `index`.
+    pub(super) fn draw(
+        &self,
+        rewrite: &mut Rewrite<'_>,
+        index: usize,
+        units: &[Unit<'_>],
+        editor: &DocumentEditor,
+        scope: &mut Scope,
+    ) -> Result<(), EditError> {
+        let before = rewrite.id(index);
+        let read = rewrite.read;
+        let gap = read.gaps.get(index);
+        let gap = gap.ok_or_else(|| rewrite.no_such_object(index))?;
+        admits(rewrite, index, gap)?;
+        let place = Drawn {
+            streams: std::slice::from_ref(&self.stream),
+            state: &gap.state,
+        };
+        let mut out = vec![b'\n'];
+        if gap.inside.is_some() {
+            out.extend_from_slice(b"ET\n");
+        }
+        let mut open: Vec<Opened> = Vec::new();
+        // Whether a text object begins among them, which resets the matrices.
+        let mut begun = gap.inside.is_some();
+        for unit in units {
+            let object = match unit {
+                Unit::Moved(index, ..) => rewrite.id(*index),
+                Unit::Copy(_) | Unit::Operators(_) => before.clone(),
+            };
+            let of_unit = &mut Carry::new(place, editor, &mut *scope, &self.known, &object);
+            // The object of this stream it is, or is a copy of.
+            let own = match unit {
+                Unit::Moved(index, ..) => Some(*index),
+                Unit::Copy(copy) if std::ptr::eq(&*copy.source, &*self.page.source) => {
+                    copy.id.path().first().copied()
+                }
+                Unit::Copy(_) | Unit::Operators(_) => None,
+            };
+            let own = own.and_then(|index| read.objects.get(index));
+            let stood_in = own.and_then(|object| object.scope);
+            self.hidden(gap, stood_in, &before)?;
+            let scopes = match unit {
+                Unit::Moved(..) => self.scopes_moved(gap, stood_in),
+                Unit::Copy(_) | Unit::Operators(_) => Vec::new(),
+            };
+            let both = open.iter().zip(&scopes);
+            let both = both.take_while(|(open, scope)| open.scope == **scope);
+            let both = both.count();
+            self.close(rewrite, &mut open, both, &mut out)?;
+            for scope in &scopes[both..] {
+                let begin = &read.scopes[*scope].begin;
+                out.extend_from_slice(rewrite.written(begin));
+                out.push(b'\n');
+                open.push(Opened {
+                    scope: *scope,
+                    drawn: 0,
+                    last: 0,
+                });
+            }
+            if let Unit::Moved(index, ..) = unit {
+                for scope in &mut open {
+                    scope.drawn += 1;
+                    scope.last = *index;
+                }
+            }
+            match unit {
+                Unit::Moved(index, change, words) => {
+                    let object = &read.objects[*index];
+                    let state = &object.state;
+                    let shown = match (&object.kind, words.is_empty()) {
+                        (ObjectKind::Text(run), false) => {
+                            let run = text::Run {
+                                index: *index,
+                                run,
+                                object: &self.page.objects()[*index],
+                                resources: self.resources,
+                            };
+                            let of = &*of_unit.scope;
+                            Some(text::reworded(rewrite, &run, state, words, editor, of)?)
+                        }
+                        _ => None,
+                    };
+                    let drawn = Drawn { state, ..place };
+                    let matrix = change.matrix;
+                    let asked = Asked {
+                        matrix,
+                        change: Some(change),
+                        shown: shown.as_ref(),
+                    };
+                    self.unit(of_unit, &drawn, object, &asked, &before)?;
+                    begun |= matches!(object.kind, ObjectKind::Text(_));
+                }
+                Unit::Copy(copy) => {
+                    begun |= self.copy(of_unit, copy, gap, &before)?;
+                }
+                Unit::Operators(content) => {
+                    begun |= self.operators(of_unit, content, gap, &before)?;
+                }
+            }
+            out.append(&mut of_unit.out);
+            out.push(b'\n');
+            rewrite.room(out.len())?;
+        }
+        self.close(rewrite, &mut open, 0, &mut out)?;
+        match &gap.inside {
+            Some(inside) => {
+                out.extend_from_slice(b"BT");
+                rewrite.put_back(index, rewrite.reads_from(gap.at), &inside.place)?;
+            }
+            None => {
+                // White space or a delimiter ends every operator but the first,
+                // which stands after none.
+                if gap.at > 0 {
+                    out.pop();
+                }
+                if begun && rewrite.reads_from(gap.at) != objects::TextReads::default() {
+                    return Err(rewrite.entangled(index));
+                }
+            }
+        }
+        rewrite.draw(index, gap.at, out)
+    }
+
+    /// Closes the scopes `open` past the first `kept` of them. One that every
+    /// object of it on the page was drawn in is the scope itself, whose brackets
+    /// then go from where it was; and one that says which sequence it is, or
+    /// what its content stands for, cannot be written twice.
+    fn close(
+        &self,
+        rewrite: &mut Rewrite<'_>,
+        open: &mut Vec<Opened>,
+        kept: usize,
+        out: &mut Vec<u8>,
+    ) -> Result<(), EditError> {
+        while open.len() > kept {
+            let Some(Opened { scope, drawn, last }) = open.pop() else {
+                break;
+            };
+            out.extend_from_slice(b"EMC\n");
+            let sequence = &rewrite.read.scopes[scope];
+            if self.kept.get(scope) == Some(&drawn) {
+                let ends = [Some(&sequence.begin), sequence.end.as_ref()];
+                for bracket in ends.into_iter().flatten() {
+                    rewrite.replace(last, bracket.clone(), Vec::new())?;
+                }
+            } else if sequence.props.as_ref().is_some_and(is_one) {
+                let object = rewrite.id(last);
+                return Err(EditError::SharedSequence { object });
+            }
+        }
+        Ok(())
+    }
+
+    /// The scopes an object standing in `scope` is written in, moved to `gap`:
+    /// the ones the gap is not in, outermost first.
+    fn scopes_moved(&self, gap: &Gap, scope: Option<usize>) -> Vec<usize> {
+        let scopes = &self.stream.read.scopes;
+        let around = |index: usize| scopes.get(index).and_then(|scope| scope.around);
+        apart(gap.scope, scope, around).1
+    }
+
+    /// Refuses a gap that stands in a scope `scope` does not, which hides what
+    /// is in it.
+    fn hidden(&self, gap: &Gap, scope: Option<usize>, before: &ObjectId) -> Result<(), EditError> {
+        let scopes = &self.stream.read.scopes;
+        let around = |index: usize| scopes.get(index).and_then(|scope| scope.around);
+        let (only, _) = apart(gap.scope, scope, around);
+        match only.iter().any(|index| scopes[*index].hidden_by.is_some()) {
+            true => Err(EditError::Hidden {
+                before: before.clone(),
+            }),
+            false => Ok(()),
+        }
+    }
+
+    /// Draws `object`, which was drawn in `drawn`, as one unit.
+    fn unit(
+        &self,
+        carry: &mut Carry<'_, '_>,
+        drawn: &Drawn<'_, '_>,
+        object: &objects::Object,
+        asked: &Asked<'_>,
+        before: &ObjectId,
+    ) -> Result<(), EditError> {
+        let (Some(stream), Some(own)) = (drawn.stream(), carry.place.stream()) else {
+            return Err(carry.entangled());
+        };
+        let (under, clips) = clips_apart(&carry.place, drawn);
+        // Where it is asked to be is in the space it is drawn into.
+        let (frame, matrix, ctm) = match &asked.matrix {
+            Some(matrix) => (own, matrix, matrix.then(&own.read.frame)),
+            None => (stream, &object.state.matrix, object.state.graphics.ctm),
+        };
+        if !under.is_empty() {
+            let boxes = clips.iter().filter_map(|clip| {
+                let (segments, _) = drawn.outline(*clip)?;
+                Some(grown(vector::points_box(segments)?, 1.0))
+            });
+            let reach = boxes.chain(reach(object, &ctm)).reduce(within);
+            self.clears(&carry.place, &under, reach, before)?;
+        }
+        carry.out.extend_from_slice(b"q\n");
+        carry.surround(drawn, &clips)?;
+        let changed = asked.change.map(Change::parameters).unwrap_or_default();
+        let shown = self.known.shows(stream, object).less(changed);
+        carry.settle(drawn, shown)?;
+        carry.under(frame, matrix, &ctm)?;
+        if let Some(change) = asked.change {
+            let set = change.operators(carry.editor, carry.scope);
+            carry.out.extend(set);
+        }
+        own_operators(carry, stream, object, asked.shown)?;
+        carry.out.extend_from_slice(b"\nQ");
+        Ok(())
+    }
+
+    /// Refuses a gap under a clip, of `under`, that could cut what is drawn: one
+    /// that is no rectangle holding all that can be seen, or all that `reach`
+    /// says the object paints.
+    fn clears(
+        &self,
+        place: &Drawn<'_, '_>,
+        under: &[Clipping],
+        reach: Option<Area>,
+        before: &ObjectId,
+    ) -> Result<(), EditError> {
+        let holds = |clip: Area, all: Area| {
+            clip.0 <= all.0 && clip.1 <= all.1 && clip.2 >= all.2 && clip.3 >= all.3
+        };
+        for clipping in under {
+            let clip = place.outline(*clipping);
+            let clip = clip.and_then(|(segments, _)| rectangle(segments));
+            let clears = clip.is_some_and(|clip| {
+                holds(clip, self.seen) || reach.is_some_and(|reach| holds(clip, reach))
+            });
+            if !clears {
+                let before = before.clone();
+                return Err(EditError::Clipped { before });
+            }
+        }
+        Ok(())
+    }
+
+    /// Draws a copy, in the layers and the scopes of its own it can take along:
+    /// 14.7.4.2 has an `/MCID` name one sequence of a stream, and which element
+    /// claims the copy is the structure tree's to say. Says whether it is text.
+    fn copy(
+        &self,
+        carry: &mut Carry<'_, '_>,
+        copy: &ObjectCopy,
+        gap: &Gap,
+        before: &ObjectId,
+    ) -> Result<bool, EditError> {
+        let source = &*copy.source;
+        if !Arc::ptr_eq(&source.shared.document, &carry.editor.shared_document()) {
+            return Err(EditError::OtherDocument);
+        }
+        let names = if std::ptr::eq(source, &*self.page.source) {
+            Arc::clone(&self.stream.names)
+        } else {
+            let mut sources = self.sources.borrow_mut();
+            let names = sources
+                .entry(std::ptr::from_ref(source))
+                .or_insert_with(|| scope_of(&source.shared, &source.page));
+            Arc::clone(names)
+        };
+        let found = Stream::drawing(source, &names, &copy.id);
+        let (streams, object) = found.ok_or_else(|| carry.entangled())?;
+        if copy.matrix.is_some_and(|matrix| !matrix.is_finite()) {
+            let object = before.clone();
+            return Err(EditError::BadNumber { object });
+        }
+        for stream in &streams {
+            self.same_defaults(carry, &stream.names)?;
+        }
+        let scopes = self.scopes_copied(carry, &streams, object, gap)?;
+        let drawn = Drawn {
+            streams: &streams,
+            state: &object.state,
+        };
+        let asked = Asked {
+            matrix: copy.matrix,
+            change: None,
+            shown: None,
+        };
+        carry.out.extend_from_slice(&scopes.concat());
+        self.unit(carry, &drawn, object, &asked, before)?;
+        for _ in scopes {
+            carry.out.extend_from_slice(b"\nEMC");
+        }
+        Ok(matches!(object.kind, ObjectKind::Text(_)))
+    }
+
+    /// What opens each scope a copy of `object` is written in.
+    fn scopes_copied(
+        &self,
+        carry: &mut Carry<'_, '_>,
+        streams: &[Stream<'_>],
+        object: &objects::Object,
+        gap: &Gap,
+    ) -> Result<Vec<Vec<u8>>, EditError> {
+        let editor = carry.editor;
+        let mut opened = Vec::new();
+        for (at, stream) in streams.iter().enumerate() {
+            // 8.11.4.4: a form's own layer hides all that it draws.
+            let around = at.checked_sub(1).and_then(|around| streams.get(around));
+            let form = stream.run_by.map(|form| &form.kind);
+            if let (Some(around), Some(ObjectKind::Form(form))) = (around, form) {
+                let intern = |bytes: &[u8]| editor.intern(bytes);
+                if let Some(layer) = around.names.layer_of(&form.invoked.name, &intern) {
+                    let name = carry.scope.bind(editor, b"Properties", b"MC0", layer);
+                    let mut open = Vec::new();
+                    let operands = [Token::Name(b"OC".to_vec()), Token::Name(name)];
+                    write_operation(&mut open, &operands, b"BDC");
+                    opened.push(open);
+                }
+            }
+            let next = streams.get(at + 1).and_then(|next| next.run_by);
+            let scope = next.unwrap_or(object).scope;
+            let scopes = &stream.read.scopes;
+            let here = std::ptr::eq(stream.read, self.stream.read);
+            let outer = gap.scope.filter(|_| here);
+            let around = |index: usize| scopes.get(index).and_then(|scope| scope.around);
+            let mut counted = None;
+            for index in apart(outer, scope, around).1 {
+                let scope = &scopes[index];
+                if let Some(props) = &scope.props {
+                    let whole = || {
+                        let held = counted.get_or_insert_with(|| held(stream.read, |_| true));
+                        held.get(index) == Some(&1)
+                    };
+                    if props.mcid.is_some() || (is_one(props) && !{ whole }()) {
+                        continue;
+                    }
+                }
+                let mut open = Vec::new();
+                match &scope.named {
+                    Some(name) if !carry.alike(&stream.names) => {
+                        let name = carry.named(&stream.names, b"Properties", name)?;
+                        let operands = [Token::Name(scope.tag.clone()), Token::Name(name)];
+                        write_operation(&mut open, &operands, b"BDC");
+                    }
+                    _ => {
+                        open.extend_from_slice(stream.written(&scope.begin));
+                        open.push(b'\n');
+                    }
+                }
+                opened.push(open);
+            }
+        }
+        Ok(opened)
+    }
+
+    /// Refuses an object of a scope where a device space stands for another than
+    /// it does here (8.6.5.6): no operator chooses the one it was drawn in.
+    fn same_defaults(&self, carry: &Carry<'_, '_>, names: &PageResources) -> Result<(), EditError> {
+        if carry.alike(names) {
+            return Ok(());
+        }
+        let intern = |bytes: &[u8]| carry.editor.intern(bytes);
+        let same = |name: &&[u8]| {
+            let of = |names: &PageResources| names.entry(b"ColorSpace", name, &intern);
+            of(names) == of(&self.stream.names)
+        };
+        let defaults: [&[u8]; 3] = [b"DefaultGray", b"DefaultRGB", b"DefaultCMYK"];
+        match defaults.iter().all(same) {
+            true => Ok(()),
+            false => Err(carry.tied(Tie::DefaultSpaces)),
+        }
+    }
+
+    /// Draws operators a caller wrote, which begin in the state a page does and
+    /// have to be whole objects by themselves. Says whether text is among them.
+    fn operators(
+        &self,
+        carry: &mut Carry<'_, '_>,
+        content: &[u8],
+        gap: &Gap,
+        before: &ObjectId,
+    ) -> Result<bool, EditError> {
+        let names = &self.stream.names;
+        let editor = carry.editor;
+        let frame = self.stream.read.frame;
+        let read = whole::read(content, frame, &**names);
+        let read = read.map_err(|NotWhole { at }| EditError::NotWhole {
+            before: before.clone(),
+            at,
+        })?;
+        for (category, name) in &read.names {
+            let then = names.entry(category, name, &|bytes| editor.intern(bytes));
+            let now = carry.scope.named(editor, category, name);
+            if then.is_none() || now.is_none() {
+                return Err(EditError::NoSuchResource {
+                    object: before.clone(),
+                    name: name.clone(),
+                });
+            }
+        }
+        if gap.saves + 1 + read.saves > MAX_SAVED_STATES {
+            let object = before.clone();
+            return Err(EditError::TooDeep { object });
+        }
+        let drawn = &read.objects.page;
+        let Some(first) = drawn.gaps.first() else {
+            return Err(carry.entangled());
+        };
+        // What they begin in is the state before the first of them, and no
+        // stream's operators set any of it.
+        let begin = Drawn {
+            streams: &[],
+            state: &first.state,
+        };
+        let (under, _) = clips_apart(&carry.place, &begin);
+        if !under.is_empty() {
+            for object in &drawn.objects {
+                let reach = reach(object, &object.state.graphics.ctm);
+                self.clears(&carry.place, &under, reach, before)?;
+            }
+        }
+        let shown = taken(content, &first.state.graphics, names);
+        carry.out.extend_from_slice(b"q\n");
+        carry.settle(&begin, shown)?;
+        carry.under(&self.stream, &Matrix::IDENTITY, &frame)?;
+        carry.out.extend_from_slice(content);
+        carry.out.extend_from_slice(b"\nQ");
+        Ok(read.text)
+    }
+}
+
+/// What is asked of an object drawn anew.
+struct Asked<'a> {
+    /// The matrix it is to be drawn under, from the frame of the stream it is
+    /// drawn into; `None` for the one it was.
+    matrix: Option<Matrix>,
+    change: Option<&'a Change>,
+    /// What a run is to show in place of what it does.
+    shown: Option<&'a Shown>,
+}
+
+/// Whether a property list says something one sequence alone can: which it is,
+/// or what all it holds stands for (14.9.3 to 14.9.5).
+fn is_one(props: &tinker_pdf_content::MarkedProps) -> bool {
+    props.mcid.is_some()
+        || props.actual_text.is_some()
+        || props.alt.is_some()
+        || props.expansion.is_some()
+}
+
+/// Refuses a gap nothing can be drawn in that is read as written, or that
+/// drawing in changes what comes after it.
+fn admits(rewrite: &Rewrite<'_>, index: usize, gap: &Gap) -> Result<(), EditError> {
+    let read = rewrite.read;
+    let facts = rewrite.facts();
+    let before = read.objects.get(..index).unwrap_or(&read.objects);
+    let unended = |object: &objects::Object| {
+        matches!(object.kind, ObjectKind::InlineImage { ended: false, .. })
+    };
+    // A `W` a form leaves is the next path's, whichever is next.
+    let nearest = || {
+        let clips =
+            |o: &&objects::Object| matches!(o.kind, ObjectKind::Path(_) | ObjectKind::Form(_));
+        before.iter().rev().find(clips)
+    };
+    let waits = |object: &objects::Object| match &object.kind {
+        ObjectKind::Form(form) => form.leaves_clip,
+        _ => false,
+    };
+    let depth = std::iter::successors(gap.scope, |scope| read.scopes[*scope].around).count();
+    if gap.in_path
+        || gap.at < facts.leans
+        || gap.scopes != depth
+        || before.last().is_some_and(unended)
+        || (facts.waits && nearest().is_some_and(waits))
+    {
+        return Err(rewrite.entangled(index));
+    }
+    let object = rewrite.id(index);
+    if gap.saves >= MAX_SAVED_STATES {
+        return Err(EditError::TooDeep { object });
+    }
+    let Some(inside) = &gap.inside else {
+        return Ok(());
+    };
+    // The text object ends for what is drawn, and another goes on after it.
+    let text = inside.object.and_then(|text| read.texts.get(text));
+    let Some(text) = text.filter(|text| !text.cut) else {
+        return Err(rewrite.entangled(index));
+    };
+    if text.clips {
+        return Err(EditError::ClippingText { object });
+    }
+    let innermost = gap.scope.and_then(|scope| read.scopes.get(scope));
+    if innermost.is_some_and(|scope| scope.begin.start >= text.begin.end) {
+        return Err(EditError::SplitsSequence { object });
+    }
+    Ok(())
+}
+
+/// The operators that draw `object` and nothing else of its stream's, in a text
+/// object of its own where it is a run, its names the ones of where it is drawn.
+fn own_operators(
+    carry: &mut Carry<'_, '_>,
+    stream: &Stream<'_>,
+    object: &objects::Object,
+    shown: Option<&Shown>,
+) -> Result<(), EditError> {
+    let names = &*stream.names;
+    let named = |carry: &mut Carry<'_, '_>, category: &[u8], name: &[u8], operator: &[u8]| {
+        let name = Token::Name(carry.named(names, category, name)?);
+        write_operation(&mut carry.out, &[name], operator);
+        carry.out.pop();
+        Ok(())
+    };
+    match &object.kind {
+        ObjectKind::Path(path) => {
+            let operators = &path.operators;
+            if !stands_alone(operators) {
+                return Err(carry.entangled());
+            }
+            // Without its `W`: what it clips, it clips where it was.
+            for span in &operators.construction {
+                carry.out.extend_from_slice(stream.written(span));
+            }
+            let paint = stream.written(&operators.paint);
+            carry.out.extend_from_slice(paint);
+            Ok(())
+        }
+        ObjectKind::Text(run) => {
+            // 9.6.5: the procedures of a Type 3 font that brings no resources
+            // take the names of whatever shows them.
+            let font = object.state.graphics.text.font.as_deref();
+            let font = font.filter(|_| !carry.alike(names)).unwrap_or_default();
+            let mut codes = HashSet::new();
+            for glyph in run.glyphs.iter().filter(|glyph| codes.insert(glyph.code)) {
+                let Some(procedure) = names.type3_glyph(font, glyph.code) else {
+                    continue;
+                };
+                if FontSource::type3_scope(names, procedure.font).is_none() {
+                    carry.takes_names(&procedure.content, names)?;
+                }
+            }
+            carry.out.extend_from_slice(b"BT\n");
+            let place = text::begins(run, shown);
+            let own = text::shown_from(stream.written(&run.span), run, shown, &place);
+            carry.out.extend(own);
+            carry.out.extend_from_slice(b"\nET");
+            Ok(())
+        }
+        ObjectKind::Image(image) => named(carry, b"XObject", &image.name, b"Do"),
+        ObjectKind::Form(form) => {
+            // It takes something of the stream that draws it, or leaves
+            // something there.
+            if form.leaves_clip || form.leans || form.reads_pen {
+                return Err(carry.entangled());
+            }
+            let name = &form.invoked.name;
+            if !carry.alike(names) && names.form_resources(name).is_none() {
+                let content = FontSource::form(names, name).map(|form| form.content);
+                carry.takes_names(&content.unwrap_or_default(), names)?;
+            }
+            named(carry, b"XObject", name, b"Do")
+        }
+        ObjectKind::Shading { name, .. } => named(carry, b"Shading", name, b"sh"),
+        ObjectKind::InlineImage { span, ended } => {
+            let mut image = stream.written(span);
+            let space = inline_color_space(image).filter(|_| !carry.alike(names));
+            if let Some((at, name)) = space {
+                let name = carry.named(names, b"ColorSpace", &name)?;
+                carry.out.extend_from_slice(&image[..at.start]);
+                write_operation(&mut carry.out, &[Token::Name(name)], b"");
+                image = &image[at.end..];
+            }
+            carry.out.extend_from_slice(image);
+            // The stream ends in its samples.
+            if !ended {
+                carry.out.extend_from_slice(b"\nEI");
+            }
+            Ok(())
+        }
+    }
+}
+
+/// The box of all that `object` paints, drawn under `ctm`, a unit wider on every
+/// side than it could be; `None` where nothing of its own bounds it.
+fn reach(object: &objects::Object, ctm: &Matrix) -> Option<Area> {
+    let state = &object.state.graphics;
+    let (x0, y0, x1, y1) = match &object.kind {
+        ObjectKind::Path(path) => {
+            let grow = match path.stroke {
+                // 8.4.3.5: a join reaches at most the miter limit's share of the
+                // width, and a square cap's corner the root of two's.
+                true => state.line_width * stretch(&state.ctm) * state.miter_limit.max(1.5) / 2.0,
+                false => 0.0,
+            };
+            grown(vector::points_box(&path.segments)?, grow)
+        }
+        // A glyph may be drawn past its em box; none goes an em past it.
+        ObjectKind::Text(run) => {
+            let of = |glyph: &objects::RunGlyph| {
+                let quad = glyph.em_box(state.text.size, run.vertical);
+                let em = stretch(&glyph.transform) + state.line_width * stretch(&state.ctm);
+                quad.is_finite().then(|| grown(quad.bounds(), em))
+            };
+            let boxes: Option<Vec<Area>> = run.glyphs.iter().map(of).collect();
+            boxes?.into_iter().reduce(both)?
+        }
+        ObjectKind::Image(_) | ObjectKind::InlineImage { .. } => unit_square(&state.ctm)?,
+        ObjectKind::Form(form) => {
+            let content = form.content.as_deref()?;
+            vector::points_box(content.bbox.as_deref()?)?
+        }
+        ObjectKind::Shading { .. } => return None,
+    };
+    if *ctm == state.ctm {
+        return Some(grown((x0, y0, x1, y1), 1.0));
+    }
+    // What stood at a point stands where the new matrix takes it.
+    let moved = carrying(&state.ctm, &Matrix::IDENTITY)?.then(ctm);
+    let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| {
+        let (x, y) = moved.apply(x, y);
+        PathSegment::LineTo { x, y }
+    });
+    Some(grown(vector::points_box(&corners)?, 1.0))
+}
+
+fn grown((x0, y0, x1, y1): Area, by: f64) -> Area {
+    (x0 - by, y0 - by, x1 + by, y1 + by)
+}
+
+fn both(a: Area, b: Area) -> Area {
+    (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3))
+}
+
+fn within(a: Area, b: Area) -> Area {
+    (a.0.max(b.0), a.1.max(b.1), a.2.min(b.2), a.3.min(b.3))
+}
+
+/// How much longer than it is a length may come out under `m`, at most.
+fn stretch(m: &Matrix) -> f64 {
+    (m.a * m.a + m.b * m.b + m.c * m.c + m.d * m.d).sqrt()
+}
+
+/// The rectangle `segments` outline, its sides along the axes; `None` for any
+/// other shape.
+fn rectangle(segments: &[PathSegment]) -> Option<Area> {
+    let mut corners: Vec<(f64, f64)> = Vec::new();
+    for (at, segment) in segments.iter().enumerate() {
+        match *segment {
+            PathSegment::MoveTo { x, y } if at == 0 => corners.push((x, y)),
+            PathSegment::LineTo { x, y } if at > 0 && at < 5 => corners.push((x, y)),
+            PathSegment::Close if at + 1 == segments.len() => {}
+            _ => return None,
+        }
+    }
+    if corners.len() == 5 && corners.last() == corners.first() {
+        corners.pop();
+    }
+    let [a, b, c, d] = corners[..] else {
+        return None;
+    };
+    let across = a.1 == b.1 && b.0 == c.0 && c.1 == d.1 && d.0 == a.0;
+    let up = a.0 == b.0 && b.1 == c.1 && c.0 == d.0 && d.1 == a.1;
+    let corners = (a.0.min(c.0), a.1.min(c.1), a.0.max(c.0), a.1.max(c.1));
+    (across || up).then_some(corners)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Reader;
+    use super::*;
+    use crate::subset::tests_support::{face, written_support::authored};
+    use crate::{Document, DocumentBuilder, FormXObject, ImageData, RenderOptions};
+
+    fn lines(points: &[(f64, f64)], closes: bool) -> Vec<PathSegment> {
+        let line = |(at, &(x, y)): (usize, &(f64, f64))| match at {
+            0 => PathSegment::MoveTo { x, y },
+            _ => PathSegment::LineTo { x, y },
+        };
+        let mut lines: Vec<PathSegment> = points.iter().enumerate().map(line).collect();
+        lines.extend(closes.then_some(PathSegment::Close));
+        lines
+    }
+
+    /// A rectangle is told whichever corner it begins at, whichever way round it
+    /// goes and however it ends; and nothing else is one.
+    #[test]
+    fn a_rectangle_is_told_from_any_other_shape() {
+        let corners = [(2.0, 3.0), (9.0, 3.0), (9.0, 7.0), (2.0, 7.0)];
+        for turn in 0..4 {
+            let mut round = corners;
+            round.rotate_left(turn);
+            for _ in 0..2 {
+                round.reverse();
+                let ended: Vec<(f64, f64)> = round.iter().chain(&round[..1]).copied().collect();
+                for segments in [
+                    lines(&round, false),
+                    lines(&round, true),
+                    lines(&ended, false),
+                    lines(&ended, true),
+                ] {
+                    assert_eq!(rectangle(&segments), Some((2.0, 3.0, 9.0, 7.0)));
+                }
+            }
+        }
+        let [a, b, c, d] = corners;
+        let curve = PathSegment::CurveTo {
+            x1: 9.0,
+            y1: 3.0,
+            x2: 9.0,
+            y2: 3.0,
+            x3: 9.0,
+            y3: 3.0,
+        };
+        for other in [
+            Vec::new(),
+            lines(&[a, b, c], true),
+            // Its sides cross.
+            lines(&[a, c, b, d], true),
+            lines(&[a, b, (8.0, 7.0), d], true),
+            lines(&[a, b, c, d, (3.0, 3.0)], true),
+            lines(&[a, b, c, d, a, b], true),
+            [lines(&[a, b, c, d], true), lines(&[a, b, c, d], true)].concat(),
+            [lines(&[a], false), vec![curve], lines(&[c, d], true)].concat(),
+        ] {
+            assert_eq!(rectangle(&other), None, "{other:?}");
+        }
+    }
+
+    /// **What is said to bound an object holds all that a render paints of it**,
+    /// where it stands and drawn under another matrix: a join drawn out to a
+    /// point, a cap's corners, a glyph as tall as its line, an image turned, a
+    /// form by its box. A shading's bound is not its own.
+    #[test]
+    fn what_an_object_reaches_holds_its_ink() {
+        let mut builder = DocumentBuilder::new();
+        builder.set_subset_fonts(false);
+        assert!(builder.add_embedded_font(b"F0", b"Serif", &face()));
+        let dark = ImageData::Gray8 {
+            width: 1,
+            height: 1,
+            data: &[0],
+        };
+        assert!(builder.add_image(b"Im0", &dark));
+        let form = FormXObject {
+            bbox: [0.0, 0.0, 60.0, 30.0],
+            matrix: Some([1.0, 0.0, 0.4, 1.0, 90.0, 90.0]),
+            group: None,
+            content: b"-50 -50 300 300 re f",
+        };
+        assert!(builder.add_form(b"Fm0", &form));
+        let cases = [
+            "120 130 40 20 re f",
+            // As long a point as a miter limit of 20 lets it have.
+            "6 w 20 M 90 140 m 150 143 l 90 146 l S",
+            "2 0 0 0.5 0 0 cm 20 w 2 J 60 240 m 75 300 l S",
+            "BT /F0 40 Tf 90 140 Td (fjgQ) Tj ET",
+            "BT /F0 1 Tf 2 Tr 0.1 w 50 0 20 40 110 140 Tm (W) Tj ET",
+            "50 20 -20 50 140 120 cm /Im0 Do",
+            "/Fm0 Do",
+        ];
+        let turned = Matrix {
+            a: 0.6,
+            b: 0.5,
+            c: -0.7,
+            d: 0.6,
+            e: 90.0,
+            f: -20.0,
+        };
+        for drawn in cases {
+            let under = |m: Matrix| {
+                let Matrix { a, b, c, d, e, f } = m;
+                format!("q {a} {b} {c} {d} {e} {f} cm {drawn} Q")
+            };
+            for content in [under(Matrix::IDENTITY), under(turned)] {
+                builder.add_page(300.0, 300.0, |page| page.raw(content.as_bytes()));
+            }
+        }
+        let document = authored("what objects reach", builder.finish());
+        let reader = Reader::new(&Document::editor(&document)).expect("a reader");
+        for (case, drawn) in cases.iter().enumerate() {
+            let pages = [0, 1].map(|page| 2 * case as u32 + page);
+            let page = reader.page(pages[0]).expect("the page reads");
+            let [object] = &page.source.read.page.objects[..] else {
+                panic!("one object");
+            };
+            let ctm = object.state.graphics.ctm;
+            for (index, ctm) in pages.into_iter().zip([ctm, ctm.then(&turned)]) {
+                let page = document.page(index).expect("the page");
+                let picture = page.render(&RenderOptions::default());
+                let (x0, y0, x1, y1) = reach(object, &ctm).expect("it is bounded");
+                let mut ink = 0;
+                for (at, pixel) in picture.data.chunks_exact(3).enumerate() {
+                    if pixel != [255; 3] {
+                        let (x, y) = ((at % 300) as f64, 299.0 - (at / 300) as f64);
+                        let holds = x0 <= x && y0 <= y && x1 >= x + 1.0 && y1 >= y + 1.0;
+                        assert!(holds, "{drawn}, page {index}: {x}, {y}");
+                        ink += 1;
+                    }
+                }
+                assert!(ink > 100, "{drawn}, page {index}: {ink} pixels");
+            }
+        }
+    }
+}

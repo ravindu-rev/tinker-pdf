@@ -17,7 +17,7 @@ pub(super) fn remove(rewrite: &mut Rewrite<'_>, index: usize) -> Result<(), Edit
         // 8.5.3.1: `n` ends a path and paints nothing, so a clip the path makes
         // is still made, and a point the next path begins at still set.
         ObjectKind::Path(path) if path.clip.is_some() || object.read_later => {
-            rewrite.replace(index, path.operators.paint.clone(), b"\nn".to_vec());
+            rewrite.replace(index, path.operators.paint.clone(), b"\nn".to_vec())?;
         }
         // What a form or a glyph's procedure leaves behind it — the point a path
         // begins at, a `W` nothing has taken — goes with the operator that ran
@@ -25,11 +25,20 @@ pub(super) fn remove(rewrite: &mut Rewrite<'_>, index: usize) -> Result<(), Edit
         _ if object.read_later => return Err(rewrite.entangled(index)),
         ObjectKind::Form(form) if form.leaves_clip => return Err(rewrite.entangled(index)),
         ObjectKind::Text(run) => {
-            remove_run(rewrite, index, run, &object.state.graphics.text)?;
+            // 9.3.6: its outlines are part of a clip, which with them gone would
+            // let less through, or everything where they are all there is.
+            let text = &object.state.graphics.text;
+            let clipping = &rewrite.facts().clipping;
+            let clips = |inside| read.cut || clipping.contains(&inside);
+            if text.render_mode.clips() && run.inside.is_none_or(clips) {
+                let object = rewrite.id(index);
+                return Err(EditError::ClippingText { object });
+            }
+            remove_run(rewrite, index, run, text)?;
         }
         _ => {
             for span in object.spans() {
-                rewrite.replace(index, span, Vec::new());
+                rewrite.replace(index, span, Vec::new())?;
             }
         }
     }
@@ -44,7 +53,7 @@ fn remove_run(
     run: &TextRun,
     text: &TextState,
 ) -> Result<(), EditError> {
-    let reads = rewrite.reads_after(run);
+    let reads = rewrite.reads_from(run.span.end);
     let mut with = Vec::new();
     let mut from = run.before.text;
     if matches!(run.show, Show::Quote | Show::DoubleQuote) {
@@ -69,8 +78,7 @@ fn remove_run(
     if !with.is_empty() {
         with.insert(0, b'\n');
     }
-    rewrite.replace(index, run.span.clone(), with);
-    Ok(())
+    rewrite.replace(index, run.span.clone(), with)
 }
 
 /// The `Tw` and `Tc` a `"` sets, as operators of their own.

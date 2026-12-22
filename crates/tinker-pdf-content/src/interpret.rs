@@ -1532,27 +1532,40 @@ pub fn interpret_counted<D: Device, F: FontSource>(
     work.add(Counter::OperatorsRun, steps.operators);
 }
 
-/// Where `content`, operators of a text object, leaves the text matrix and the
-/// line matrix (9.4.2), begun under `state` with the two at `place`: what a
-/// writer of a run asks to know where its pen ends, rather than work an advance
-/// out beside the interpreter that moves it.
-///
-/// Nothing is drawn: a device that listens to nothing is all it is run on.
+/// [`interpret`] for operators that go on from others: begun in `state`, with
+/// the text matrix and the line matrix (9.4.2) at `place`. Hands back the state
+/// they leave and where they leave the two, a `q` of theirs with no `Q` still
+/// open.
+pub fn interpret_from<D: Device, F: FontSource>(
+    content: &[u8],
+    state: &GraphicsState,
+    place: (Matrix, Matrix),
+    device: &mut D,
+    fonts: &F,
+) -> (GraphicsState, (Matrix, Matrix)) {
+    let mut interp = Interpreter::new(device, fonts, state.ctm, content.len());
+    interp.gs = state.clone();
+    (interp.text_matrix, interp.line_matrix) = place;
+    interp.run(content);
+    let left = interp.gs.clone();
+    interp.close_open_marked_content();
+    interp.close_open_saves();
+    (left, (interp.text_matrix, interp.line_matrix))
+}
+
+/// What [`interpret_from`] hands back, of operators nobody listens to: what a
+/// writer of them asks to know what they do, rather than work a pen's advance or
+/// a graphics state out beside the interpreter that runs them.
 #[must_use]
-pub fn pen_after<F: FontSource>(
+pub fn state_after<F: FontSource>(
     content: &[u8],
     state: &GraphicsState,
     place: (Matrix, Matrix),
     fonts: &F,
-) -> (Matrix, Matrix) {
+) -> (GraphicsState, (Matrix, Matrix)) {
     struct Nowhere;
     impl Device for Nowhere {}
-    let mut device = Nowhere;
-    let mut interp = Interpreter::new(&mut device, fonts, state.ctm, content.len());
-    interp.gs = state.clone();
-    (interp.text_matrix, interp.line_matrix) = place;
-    interp.run(content);
-    (interp.text_matrix, interp.line_matrix)
+    interpret_from(content, state, place, &mut Nowhere, fonts)
 }
 
 /// What one interpretation read.
@@ -2191,14 +2204,18 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             // 8.9.7: an inline image's data is not tokenizable, so the span
             // from here to `EI` is taken whole and handed to the device, which
             // is the layer that can read a dictionary and run a filter chain.
+            let mut ended = true;
             let image = (op == b"BI").then(|| {
                 let rest = tokens.rest();
-                let consumed = skip_inline_image(rest);
+                let end = inline_image_end(rest);
+                ended = end.is_some();
+                let consumed = end.unwrap_or(rest.len());
                 tokens.seek(tokens.position() + consumed);
                 rest.get(..consumed).unwrap_or(rest)
             });
             if self.operations {
-                self.report(begun..tokens.position(), &op, !dropped);
+                let span = begun..tokens.position();
+                self.report(content, span, &op, !dropped && ended);
             }
             match image {
                 Some(span) => {
@@ -2220,7 +2237,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             dropped = false;
         }
         if self.operations {
-            self.report(begun..content.len(), b"", !dropped);
+            self.report(content, begun..content.len(), b"", !dropped);
         }
     }
 
@@ -2228,10 +2245,11 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
     /// device ([`Device::operation`]): `operator`, or the stream's end where
     /// it is empty, with the operands on the stack, which are `complete` where
     /// the stack let go of none.
-    fn report(&mut self, span: Range<usize>, operator: &[u8], complete: bool) {
+    fn report(&mut self, content: &[u8], span: Range<usize>, operator: &[u8], complete: bool) {
         let operation = Operation {
             stream: self.running,
             depth: self.depth,
+            written: content.get(span.clone()).unwrap_or_default(),
             span,
             operator,
             operands: &self.stack,
@@ -4640,6 +4658,12 @@ fn is_inline_space(b: &u8) -> bool {
 /// so the interpreter and the rewrite cannot disagree about it.
 #[must_use]
 pub fn skip_inline_image(rest: &[u8]) -> usize {
+    inline_image_end(rest).unwrap_or(rest.len())
+}
+
+/// Where the inline image `rest` goes on with ends, past its `EI`; `None` where
+/// the stream ends inside it.
+fn inline_image_end(rest: &[u8]) -> Option<usize> {
     let mut i = 0usize;
     while i + 1 < rest.len() {
         if rest.get(i) == Some(&b'E') && rest.get(i + 1) == Some(&b'I') {
@@ -4650,12 +4674,12 @@ pub fn skip_inline_image(rest: &[u8]) -> usize {
             let after = rest.get(i + 2);
             let after_ok = after.is_none_or(|b| b.is_ascii_whitespace() || is_delimiter(*b));
             if before_ok && after_ok {
-                return i + 2;
+                return Some(i + 2);
             }
         }
         i += 1;
     }
-    rest.len()
+    None
 }
 
 fn is_delimiter(c: u8) -> bool {
@@ -5904,6 +5928,37 @@ mod tests {
         assert_eq!(d.count(EventKind::ShowGlyph), 2);
         assert_eq!(d.glyphs().next().map(|g| g.transform.e), Some(0.0));
         assert_eq!(d.glyphs().nth(1).map(|g| g.transform.e), Some(0.0));
+    }
+
+    /// Operators that go on from others begin in the state and at the matrices
+    /// they are given, and hand back the ones they leave; a `q` of theirs with no
+    /// `Q` leaves what is in force inside it, and the device is told of the end
+    /// of everything it was told the beginning of.
+    #[test]
+    fn operators_go_on_from_a_state() {
+        let mut state = GraphicsState {
+            ctm: Matrix::scale(2.0, 2.0),
+            fill_alpha: 0.25,
+            ..GraphicsState::default()
+        };
+        state.text.font = Some(b"F0".to_vec());
+        state.text.size = 10.0;
+        let place = (Matrix::translate(30.0, 40.0), Matrix::translate(20.0, 40.0));
+        let content = b"/Note BMC q 5 w (AB) Tj";
+        let mut device = RecordingDevice::new();
+        let (after, (pen, line)) = interpret_from(content, &state, place, &mut device, &Simple);
+        let shown: Vec<f64> = device.glyphs().map(|glyph| glyph.transform.e).collect();
+        assert_eq!(shown, [60.0, 70.0], "from the pen, under the matrix");
+        assert_eq!((pen.e, line.e), (40.0, 20.0));
+        assert_eq!((after.fill_alpha, after.line_width), (0.25, 5.0));
+        let ends = [EventKind::EndMarkedContent, EventKind::RestoreState];
+        for end in ends {
+            assert_eq!(device.count(end), 1, "{end:?}");
+        }
+        assert_eq!(
+            state_after(content, &state, place, &Simple),
+            (after, (pen, line))
+        );
     }
 
     #[test]
@@ -8692,6 +8747,7 @@ mod tests {
         stream: u64,
         depth: u32,
         span: Range<usize>,
+        written: Vec<u8>,
         operator: String,
         operands: Vec<Token>,
         complete: bool,
@@ -8751,6 +8807,7 @@ mod tests {
                 stream: operation.stream,
                 depth: operation.depth,
                 span: operation.span.clone(),
+                written: operation.written.to_vec(),
                 operator: String::from_utf8_lossy(operation.operator).into_owned(),
                 operands: operation.operands.to_vec(),
                 complete: operation.complete,
@@ -8870,7 +8927,8 @@ mod tests {
                 "each span begins where the last ended"
             );
             let content = reported_stream(report.stream);
-            joined.extend_from_slice(&content[report.span.clone()]);
+            assert_eq!(report.written, content[report.span.clone()], "its bytes");
+            joined.extend_from_slice(&report.written);
             *at = report.span.end;
             if report.operator.is_empty() {
                 let (stream, joined, _) = open.pop().expect("the run it ends");
@@ -8878,8 +8936,7 @@ mod tests {
                 ran.push(stream);
             } else {
                 assert!(
-                    report.operator == "BI"
-                        || content[report.span.clone()].ends_with(report.operator.as_bytes()),
+                    report.operator == "BI" || report.written.ends_with(report.operator.as_bytes()),
                     "a span ends with its operator: {report:?}"
                 );
             }
@@ -8910,10 +8967,7 @@ mod tests {
             .iter()
             .find(|report| report.operator == "BI")
             .expect("the inline image");
-        assert_eq!(
-            &REPORTED[image.span.clone()],
-            b"\0{ )BI /W 2 /H 1 /BPC 8 /CS /G ID Q EI"
-        );
+        assert_eq!(image.written, b"\0{ )BI /W 2 /H 1 /BPC 8 /CS /G ID Q EI");
         // What no operator takes is the end's.
         let end = read.reports.last().expect("the page's end");
         assert_eq!(

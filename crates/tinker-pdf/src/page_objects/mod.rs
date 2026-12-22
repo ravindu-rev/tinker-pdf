@@ -17,7 +17,10 @@
 //!
 //! [`DocumentEditor`]: crate::DocumentEditor
 
+mod carry;
 mod codes;
+mod insert;
+mod parameters;
 mod read;
 mod remove;
 mod state;
@@ -29,6 +32,7 @@ use std::fmt;
 use tinker_pdf_content::MarkedProps;
 use tinker_pdf_cos::{FontKind, ObjRef, OpenError};
 
+pub use insert::ObjectCopy;
 pub use read::{read, PageObjects, Reader};
 /// How a run's glyphs are painted (9.3.6): re-exported so a caller can name
 /// what it is handed (ruling 11).
@@ -460,10 +464,44 @@ pub enum Edit {
         /// The size; the run's own where `None`.
         size: Option<f64>,
     },
+    /// Draws something new between two objects, over everything drawn before it
+    /// and under everything after it. What is drawn around it stays as it is.
+    Insert {
+        /// The object it is drawn right before, or the place past the last
+        /// object of its stream, to be drawn after them all.
+        before: ObjectId,
+        /// What is drawn.
+        content: Inserted,
+    },
+    /// Draws an object earlier or later among the others, as it is where it
+    /// stands: under its own clips and soft mask, in its own marked content. The
+    /// other edits of the list that name it change it where it goes.
+    Move {
+        /// The object.
+        object: ObjectId,
+        /// The object it is to be drawn right before, as [`Edit::Insert`]'s.
+        before: ObjectId,
+    },
+}
+
+/// What [`Edit::Insert`] draws.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum Inserted {
+    /// An object read from a page of the same document
+    /// ([`PageObjects::copy`]). It is drawn in the layers it was, and claimed by
+    /// no element of the structure tree.
+    Object(ObjectCopy),
+    /// Operators, drawn as if they began the page's content: in the state a page
+    /// begins with and its default user space, their names the page's own
+    /// resources. They have to be whole objects by themselves, everything they
+    /// open closed and at least one thing drawn.
+    Operators(Vec<u8>),
 }
 
 impl Edit {
-    /// The object it changes.
+    /// The object it changes; for [`Edit::Insert`], the one drawn after what it
+    /// draws.
     #[must_use]
     pub fn object(&self) -> &ObjectId {
         match self {
@@ -474,7 +512,9 @@ impl Edit {
             | Edit::Blend { object, .. }
             | Edit::Dash { object, .. }
             | Edit::Text { object, .. }
-            | Edit::Font { object, .. } => object,
+            | Edit::Font { object, .. }
+            | Edit::Move { object, .. } => object,
+            Edit::Insert { before, .. } => before,
         }
     }
 }
@@ -611,6 +651,66 @@ pub enum EditError {
         /// The object.
         object: ObjectId,
     },
+    /// The place is under a clip that what is to be drawn there is not, and no
+    /// operator draws outside it (8.5.4): one that is no rectangle holding the
+    /// page, or all that the object paints.
+    Clipped {
+        /// The place, by the object after it.
+        before: ObjectId,
+    },
+    /// The place is inside a hidden layer (8.11) that what is to be drawn there
+    /// is not in, and would never show.
+    Hidden {
+        /// The place, by the object after it.
+        before: ObjectId,
+    },
+    /// The object shares a marked-content sequence with others that do not go
+    /// with it, and the sequence says which one it is or what it all stands for
+    /// — an `/MCID` (14.7.4.2), an `/ActualText`, an `/Alt` or an `/E` — so that
+    /// it can be neither written twice nor parted.
+    SharedSequence {
+        /// The object.
+        object: ObjectId,
+    },
+    /// The operators to be drawn do not read as whole objects: an operator
+    /// stands where 8.2 does not admit it or has other operands than Annex A
+    /// gives it, something is opened and not closed, or closed and not opened,
+    /// or nothing is drawn.
+    NotWhole {
+        /// The place they were to be drawn, by the object after it.
+        before: ObjectId,
+        /// Where in them the first operator that does not is written.
+        at: usize,
+    },
+    /// The object was drawn by something the place does not have and no operator
+    /// gives it there.
+    TiedToPlace {
+        /// The object, or for a copy the place it was to be drawn, by the object
+        /// after it.
+        object: ObjectId,
+        /// What it was drawn by.
+        by: Tie,
+    },
+}
+
+/// What ties an object to where it was read ([`EditError::TiedToPlace`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Tie {
+    /// The resources there have a device colour space stand for another space
+    /// than it does here (8.6.5.6).
+    DefaultSpaces,
+    /// It is painted with a pattern, which is placed by the space of the content
+    /// the object is written in (8.7.2), and that is another here.
+    PatternSpace,
+    /// It names resources it does not bring: a form, a Type 3 font or the group
+    /// of a soft mask with no `/Resources` of its own takes the names of whatever
+    /// draws it (8.10.1), and they stand for other things here.
+    Resources,
+    /// It is drawn by a value a page begins with, and once something else is in
+    /// force no operator chooses that again: no font at all, a smoothness never
+    /// set, or a black that DeviceGray does not name in these resources.
+    InitialState,
 }
 
 impl fmt::Display for EditError {
@@ -683,6 +783,35 @@ impl fmt::Display for EditError {
             ),
             EditError::TooDeep { object } => {
                 write!(f, "object {object} is drawn inside 64 saved states")
+            }
+            EditError::Clipped { before } => {
+                write!(
+                    f,
+                    "a clip before object {before} would cut what is drawn there"
+                )
+            }
+            EditError::Hidden { before } => {
+                write!(
+                    f,
+                    "a hidden layer stands round the place before object {before}"
+                )
+            }
+            EditError::SharedSequence { object } => write!(
+                f,
+                "object {object} shares a marked-content sequence that cannot be parted"
+            ),
+            EditError::NotWhole { before, at } => write!(
+                f,
+                "the operators to draw before object {before} are not whole objects at byte {at}"
+            ),
+            EditError::TiedToPlace { object, by } => {
+                let by = match by {
+                    Tie::DefaultSpaces => "the default colour spaces",
+                    Tie::PatternSpace => "the pattern space",
+                    Tie::Resources => "the resources",
+                    Tie::InitialState => "a state no operator sets",
+                };
+                write!(f, "object {object} is drawn by {by} of another place")
             }
         }
     }

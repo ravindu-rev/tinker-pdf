@@ -58,9 +58,9 @@ nothing.
 
 | `Operation` | Is |
 | --- | --- |
-| `span` | the bytes it was written in: from the end of the operation before it — white space, comments and stray delimiters included — to the end of its operator, or of `EI` for an inline image |
+| `span`, `written` | where in its stream it was written, and those bytes: from the end of the operation before it — white space, comments and stray delimiters included — to the end of its operator, or of `EI` for an inline image |
 | `operator`, `operands` | the operator's bytes, and the tokens of its span the interpreter reads |
-| `complete` | whether `operands` is every token the span writes: false past the 512-operand cap, whose earliest the interpreter lets go, so that another reader may read the operator otherwise |
+| `complete` | whether it is read as it was written, whole: false past the 512-operand cap, whose earliest the interpreter lets go, so that another reader may read the operator otherwise, and for an inline image the stream ends inside |
 | `stream`, `depth` | which stream it was written in — 0 for the page, and a form's, a mask group's or a glyph procedure's packed reference — and how many streams are running around it |
 | `text_matrix`, `line_matrix` | 9.4.2's two matrices before it |
 
@@ -269,33 +269,69 @@ one after it. The adjustments inside an old `TJ` go with the text they spaced.
 **Insert.** An object read from any page of the document, or operators the
 caller writes, is drawn in a gap as one unit: `q`, the operators that take the
 state in the gap to the object's, its own operators, `Q`, a run in a text object
-of its own. The state is rebuilt parameter by parameter, each the gap has
-otherwise than the object: by the bytes of the operator that set it for the
-object, or by value where its stream set it nowhere. A resource name is kept
-where the page binds it to the same object and otherwise registered afresh
-through `add_resource`, the operand written following it. A caller's operators
-must read as whole objects
-over the page's resources: one at least, with every `q`, `BT` and marked-content
-scope they open closed and nothing else closed, no path or operand left over.
+of its own. Where the gap is inside a text object, that one ends before the unit
+and another opens after it, its matrices put back as for a run set apart.
 
-A copy carries the layers and artifact scopes it was drawn in, and no `/MCID`:
-14.7.4.2 has an identifier name one sequence of a stream, and which element
-claims the copy is the structure tree's to say.
+The state is rebuilt parameter by parameter, each the gap has otherwise than the
+object and the object is drawn by:
 
-**Reorder** is that insertion at the new place and the removal at the old. The
-object takes its marked-content scopes with it: a scope with no identifier is
-written again, and a sequence with one **moves whole**, brackets and all, where
-the object is all it holds, so the structure element that claimed it still does.
-
-**Places refused**, for an insertion and a reorder alike:
-
-| Place | Why |
+| Parameter | Is made again by |
 | --- | --- |
-| Under a clip the object is not drawn under, unless the clip is a rectangle holding the page or the object's own box | no operator enlarges a clip (8.5.4), so the object would be cut |
-| Inside a hidden layer the object is not in | it would be drawn nowhere |
-| Inside a text object that clips | its outlines clip together at `ET` (9.3.6), so ending it early changes what follows |
-| Inside a path under construction, or after an inline image the stream ends inside | nothing can be written there that is read as written |
-| Anywhere out of a tagged sequence the object shares with others | the sequence cannot be written twice nor split without the structure tree |
+| A colour | the operators that set it, the one that chose its space first, their names the ones the place has for the same things |
+| A clip | the construction operators of its path, `W` or `W*` and `n`, or a form's box; for one of text, its runs once more in a mode that only clips (9.3.6); each under the matrix it ran under, outermost first |
+| A soft mask | its `gs`, under the matrix it ran under and in the state its group is drawn by, among the clips in the order they were made |
+| What only a graphics state sets | the `gs` that set it, where one set all that is wanted and nothing the object is drawn by otherwise, or an `/ExtGState` of the entries that did |
+| The line, the text state, the font, the intent, the flatness | their values, each of which its operator writes exactly |
+
+**What the object is drawn by** is asked of the interpreter, not worked out
+beside it: its operators are run once more from a state whose every value is one
+no content writes, over the names of its own scope and into every form, mask and
+glyph procedure they reach, and a parameter something is painted by while it
+still has that value is one nothing in them set. A value set by chance to the
+very one it was begun with is counted too, which costs an operator and is never
+wrong. An object that sets its own colour is so never refused for one it takes
+nothing from.
+
+A resource keeps its name where the page binds it to the same object or to
+nothing, and is registered under another otherwise, the operand written following
+it. A form, a Type 3 font or a mask's group with no `/Resources` takes the names
+of whatever draws it (8.10.1), so what it names is bound in the page as well, and
+one of those names that stands for something else there ties it to its place.
+
+A caller's operators must read as whole objects over the page's resources: one at
+least, each operator where 8.2 admits it with the operands of Annex A, with every
+`q`, `BT` and marked-content scope they open closed and nothing else closed, no
+path or operand left over. They are drawn as if they began the page, in its
+initial state.
+
+A copy carries the layers and the tags it was drawn in, an `/ActualText`, an
+`/Alt` or an `/E` where the object is all it stands for, and no `/MCID`: 14.7.4.2
+has an identifier name one sequence of a stream, and which element claims the
+copy is the structure tree's to say.
+
+**Reorder** is that insertion at the new place and the removal at the old, with
+what else the list asks of the object done on the way. The object takes its
+marked-content scopes with it, the ones the place is not in: one all of whose
+objects on the page go together **moves whole**, brackets and all, so the
+structure element that claimed it still does; one that says nothing of its own is
+written again; and one that has an identifier, or says what all it holds stands
+for, refuses to be parted.
+
+**Places and objects refused**, for an insertion and a reorder alike:
+
+| What | Why |
+| --- | --- |
+| A place under a clip the object is not drawn under, unless the clip is a rectangle holding the page or all that the object paints | no operator enlarges a clip (8.5.4), so the object would be cut |
+| A place inside a hidden layer the object is not in | it would be drawn nowhere |
+| A place inside a text object that clips | its outlines clip together at `ET` (9.3.6), so ending it early changes what follows |
+| A place inside marked content opened in a text object | 14.6.1 has the sequence end before the text object does |
+| A place inside a path under construction, before a path that is built on from the point another left, or after an inline image the stream ends inside | nothing can be written there that is read as written, or what follows would be read otherwise |
+| An object that shares a sequence of an identifier or of a text of its own with others that stay | the sequence can be neither written twice nor split without the structure tree |
+| An object drawn by what no operator gives it there: a default colour space of its page (8.6.5.6), a pattern placed by the space of a form it leaves (8.7.2), a value a page begins with that nothing sets — no font, no smoothness, a black DeviceGray does not name | it would be drawn otherwise |
+
+A place is the gap's, the least enclosed boundary between its two objects, so it
+is inside a sequence exactly where both of them are, and what is drawn there is
+drawn in the sequence.
 
 ### Inside a form
 

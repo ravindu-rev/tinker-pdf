@@ -5,6 +5,7 @@
 use tinker_pdf_content::objects::{ObjectKind, PathObject};
 use tinker_pdf_content::{write_operation, Matrix, Token};
 
+use super::parameters::{Parameter, Parameters};
 use super::remove::neighbours;
 use super::write::{write_matrix, Rewrite, Scope};
 use super::{EditError, ObjectColor, ObjectPaint, PageObject};
@@ -47,6 +48,19 @@ impl Change {
             && self.stroke.is_none()
             && self.blend.is_none()
             && self.dash.is_none()
+    }
+
+    /// The parameters it gives a value of its own, all of each.
+    pub(super) fn parameters(&self) -> Parameters {
+        let sets = [
+            (self.fill.is_some(), Parameter::Fill),
+            (self.stroke.is_some(), Parameter::Stroke),
+            (self.blend.is_some(), Parameter::Blend),
+        ];
+        let sets = sets.into_iter().filter(|(sets, _)| *sets);
+        sets.fold(Parameters::default(), |all, (_, parameter)| {
+            all | Parameters::of(&[parameter])
+        })
     }
 
     /// Whether every number asked for is one its operator admits.
@@ -190,9 +204,15 @@ pub(super) fn change(
     if let ObjectKind::Path(path) = &object.kind {
         return change_path(rewrite, index, path, change.matrix.is_some(), &set);
     }
+    // An inline image with no `EI` runs to the end of its stream, and would take
+    // the `Q` in.
+    let ends: &[u8] = match &object.kind {
+        ObjectKind::InlineImage { ended: false, .. } => b"\nEI",
+        _ => b"",
+    };
     for span in object.spans() {
-        let own = rewrite.written(&span);
-        rewrite.replace(index, span, apart(&set, own));
+        let own = [rewrite.written(&span), ends].concat();
+        rewrite.replace(index, span, apart(&set, &own))?;
     }
     Ok(())
 }
@@ -245,8 +265,7 @@ fn change_path(
     let start = spans
         .first()
         .map_or(operators.paint.start, |span| span.start);
-    rewrite.replace(index, start..operators.paint.end, with);
-    Ok(())
+    rewrite.replace(index, start..operators.paint.end, with)
 }
 
 /// The operand of a `cm` that takes `from` to `to` (8.4.4), its six numbers the

@@ -5,7 +5,7 @@
 
 use tinker_pdf_content::objects::{ColourSetBy, DrawnState, Show, TextRun};
 use tinker_pdf_content::{
-    pen_after, write_operation, FontSource, GraphicsState, Matrix, TextRenderMode, Token,
+    state_after, write_operation, FontSource, GraphicsState, Matrix, TextRenderMode, Token,
 };
 use tinker_pdf_cos::Object;
 
@@ -67,7 +67,7 @@ pub(super) struct Run<'r> {
 }
 
 /// What a run is to show, where it is not its own operator.
-struct Shown {
+pub(super) struct Shown {
     /// The state it is shown in: its own, but for the font.
     state: GraphicsState,
     /// `Tf`, where the font or the size is another, and what shows its glyphs
@@ -122,8 +122,8 @@ pub(super) fn change(
         let placed = carrying(ctm, &begins(run, shown).then(matrix));
         let placed = placed.ok_or_else(|| rewrite.singular(index))?;
         spacings(&mut with, run);
-        with.extend(shown_from(rewrite, run, shown, &placed));
-        rewrite.put_back(index, rewrite.reads_after(run), &run.after)?;
+        with.extend(shown_from(rewrite.written(&run.span), run, shown, &placed));
+        rewrite.put_back(index, rewrite.reads_from(run.span.end), &run.after)?;
     } else if let Some(shown) = shown {
         show_in_place(rewrite, edited, shown, &mut with)?;
     } else {
@@ -133,8 +133,7 @@ pub(super) fn change(
         with.push(b'\n');
         with.extend(back);
     }
-    rewrite.replace(index, run.span.clone(), with);
-    Ok(())
+    rewrite.replace(index, run.span.clone(), with)
 }
 
 /// Draws a run in a text object of its own, between a `q` and its `Q`, and has
@@ -160,10 +159,11 @@ fn set_apart(
     }
     with.extend(change.operators(editor, scope));
     with.extend_from_slice(b"BT\n");
-    with.extend(shown_from(rewrite, run, shown, &begins(run, shown)));
+    let own = rewrite.written(&run.span);
+    with.extend(shown_from(own, run, shown, &begins(run, shown)));
     with.extend_from_slice(b"\nET\nQ\nBT");
-    rewrite.replace(index, run.span.clone(), with);
-    rewrite.put_back(index, rewrite.reads_after(run), &run.after)
+    rewrite.replace(index, run.span.clone(), with)?;
+    rewrite.put_back(index, rewrite.reads_from(run.span.end), &run.after)
 }
 
 /// Shows what a run is to show where the run stands, `with` going before it, and
@@ -187,13 +187,13 @@ fn show_in_place(
         write_displacement(with, &lead);
     }
     with.extend_from_slice(&shown.operators);
-    let reads = rewrite.reads_after(run);
+    let reads = rewrite.reads_from(run.span.end);
     if reads.pen.is_none() {
         return Ok(());
     }
     let fonts = edited.resources.get();
     let from = (run.placed, run.after.line);
-    let (pen, _) = pen_after(&shown.operators, &shown.state, from, fonts);
+    let (_, (pen, _)) = state_after(&shown.operators, &shown.state, from, fonts);
     if pen == run.after.text {
         return Ok(());
     }
@@ -216,7 +216,7 @@ fn show_in_place(
 
 /// What a run is to show under `words`: its text in the codes of its font, or
 /// of the font asked for; or its own strings, where only their size is another.
-fn reworded(
+pub(super) fn reworded(
     rewrite: &Rewrite<'_>,
     edited: &Run<'_>,
     state: &DrawnState,
@@ -362,7 +362,7 @@ fn font_set(
 /// The text matrix a run is shown from: where its first glyph stands, for what
 /// is `shown` in its place; and for its own operator after the line feed of a
 /// `'` or a `"`, and before the numbers a `TJ` begins with, which stay its own.
-fn begins(run: &TextRun, shown: Option<&Shown>) -> Matrix {
+pub(super) fn begins(run: &TextRun, shown: Option<&Shown>) -> Matrix {
     match run.show {
         _ if shown.is_some() => run.placed,
         Show::Tj | Show::TJ => run.before.text,
@@ -371,10 +371,10 @@ fn begins(run: &TextRun, shown: Option<&Shown>) -> Matrix {
 }
 
 /// `Tm` to `place`, and what is `shown` in the run's place, or its own operator,
-/// which then shows and no more: a `'`'s line feed and a `"`'s spacings are the
-/// caller's.
-fn shown_from(
-    rewrite: &Rewrite<'_>,
+/// `written`, which then shows and no more: a `'`'s line feed and a `"`'s
+/// spacings are the caller's.
+pub(super) fn shown_from(
+    written: &[u8],
     run: &TextRun,
     shown: Option<&Shown>,
     place: &Matrix,
@@ -383,7 +383,7 @@ fn shown_from(
     write_matrix(&mut out, place, b"Tm");
     match (shown, run.show) {
         (Some(shown), _) => out.extend_from_slice(&shown.operators),
-        (None, Show::Tj | Show::TJ) => out.extend_from_slice(rewrite.written(&run.span)),
+        (None, Show::Tj | Show::TJ) => out.extend_from_slice(written),
         (None, Show::Quote | Show::DoubleQuote) => {
             let string = run.operands.last().map(std::slice::from_ref);
             write_operation(&mut out, string.unwrap_or_default(), b"Tj");

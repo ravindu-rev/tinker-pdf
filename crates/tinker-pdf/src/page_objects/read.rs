@@ -23,7 +23,7 @@ use crate::vector::{self, PathSegment};
 use crate::DocumentEditor;
 
 /// A box in the page's default user space, `(x0, y0, x1, y1)`.
-type Area = (f64, f64, f64, f64);
+pub(super) type Area = (f64, f64, f64, f64);
 
 /// One view of an editor, which any number of its pages are read from.
 ///
@@ -551,7 +551,7 @@ fn cut(a: Option<Area>, b: Option<Area>) -> Option<Area> {
 
 /// The box of the unit square under `ctm`, which an image is drawn into
 /// (8.9.5); `None` where a corner of it is not finite.
-fn unit_square(ctm: &Matrix) -> Option<Area> {
+pub(super) fn unit_square(ctm: &Matrix) -> Option<Area> {
     let corner = |(x, y): (f64, f64)| {
         let (x, y) = ctm.apply(x, y);
         PathSegment::LineTo { x, y }

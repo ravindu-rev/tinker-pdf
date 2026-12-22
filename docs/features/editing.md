@@ -369,7 +369,8 @@ operator shows from there, after what a `'` and a `"` do besides showing
 (`a_run_removed_leaves_the_others_where_they_were`); where nothing does, by
 nothing. An object that content written as 8.2 does not admit ties to what is
 around it — a form whose last point a later path begins at — is refused as
-`Entangled`.
+`Entangled`, and a run whose outlines clip what is drawn after it (9.3.6) as
+`ClippingText` (`an_object_clipped_by_text_is_clipped_where_it_goes`).
 
 `Edit::Matrix`, `Edit::Fill`, `Edit::Stroke`, `Edit::Blend` and `Edit::Dash`
 change the state one object is drawn in, and the page draws as one built with
@@ -394,9 +395,11 @@ A path that also clips is painted between the `q` and the `Q` and clips after
 them, by its own construction ended by `n`, where it did. Operators that only
 set a parameter, which producers write inside a path though 8.2 admits none
 there, go before it (`operators_inside_a_path_are_taken_out_of_it`); any other
-there refuses the edit as `Entangled`. Of two edits that set one thing of one
-object the later wins, and an edit that asks for what the object already has is
-no edit (`an_edit_that_restates_the_state_writes_nothing`).
+there refuses the edit as `Entangled`. An inline image the content ends inside is
+given the `EI` it lacks, since the `Q` would else be read among its samples
+(`an_inline_image_without_an_end_is_ended`). Of two edits that set one thing of
+one object the later wins, and an edit that asks for what the object already has
+is no edit (`an_edit_that_restates_the_state_writes_nothing`).
 
 A **run** takes the same edits inside its text object, where 8.2 admits no `q`,
 and what is shown before it and after it there draws as it did
@@ -448,6 +451,81 @@ A run given no text at all is taken off the page. A character the font has no
 code or no glyph for is refused by name, and the font with it
 (`a_character_the_font_cannot_draw_is_refused_by_name`). The marked content a run
 stands in stays as it was, its `/ActualText` with it.
+
+`Edit::Insert` draws something new between two objects, and `Edit::Move` draws an
+object of the page earlier or later among the others. The place is named by the
+object after it, or by the one past the last. What is drawn there is one unit,
+`q` to `Q`, in the gap the interpreter found between the two
+([content and text](content-and-text.md), "Page objects"): it takes nothing from
+the state in force there and leaves nothing behind it, and a text object open
+there ends before it and goes on after it, its matrices put back. It is one of
+three things:
+
+- **an object of the page**, moved: drawn as it is where it stands, under its own
+  clips and soft mask and in its own marked content, whatever set the state it is
+  drawn in (`reordering_renders_as_the_page_built_in_that_order`,
+  `an_object_takes_its_state_wherever_it_goes`: every kind, in every gap of a
+  page whose objects each take over state from the ones before). What else the
+  list asks of it is done where it goes
+  (`an_object_moved_is_changed_where_it_goes`), and one moved to where it is
+  already writes nothing (`a_move_to_its_own_place_writes_nothing`);
+- **a copy** of an object read from any page of the document,
+  `PageObjects::copy(&id)`, one a form draws among them, drawn where it was or
+  under `ObjectCopy::under`'s matrix
+  (`inserting_renders_as_the_page_built_with_it`,
+  `a_copy_out_of_a_form_draws_what_the_form_did`,
+  `a_copy_out_of_nested_forms_takes_what_each_gave_it`). A resource goes by the
+  name it had where that stands for it on this page or for nothing, and by
+  another where it stands for something else
+  (`a_copy_takes_its_state_and_its_resources_along`). What a form or a Type 3
+  font that brings no resources of its own names is given to the page too
+  (`what_brings_no_resources_is_given_what_it_names`);
+- **operators** a caller writes, drawn as if they began the page: in the state a
+  page begins with and its default user space, their names the page's
+  (`operators_written_begin_in_the_state_of_a_page`). They have to read as whole
+  objects by themselves, every operator where 8.2 admits it with the operands
+  Annex A gives it, everything they open closed, nothing else closed and one
+  thing at least drawn, or they are refused as `NotWhole` with the byte that is
+  not (`operators_that_are_not_whole_are_refused`).
+
+**The state is made again parameter by parameter**, each that the place has
+otherwise and that the object is drawn by: a colour by the operators that set it,
+a clip by the path or the outlines of the text it was made by, and a soft mask by
+its `gs`, each under the matrix it ran under; what is a number or a name of its
+own by its value; and what only a graphics state sets by the `gs` that set it, or
+by a graphics state of the entries that did. What an object is drawn by is the
+interpreter's to say, which runs its operators once more from a state no content
+sets.
+
+**Marked content goes with an object.** A sequence all of whose objects are moved
+to one place is moved, brackets and all, and one that says nothing of its own is
+opened again round the object. One that says which it is, by an `/MCID`, or what
+all it holds stands for, by an `/ActualText`, an `/Alt` or an `/E`, can be neither
+written twice nor parted, so an object that shares one is refused as
+`SharedSequence` unless the others go with it
+(`a_move_takes_marked_content_along`). A copy is drawn in the layers it was, and
+under no `/MCID`: 14.7.4.2 has an identifier name one sequence of a page, and
+which element claims the copy is the structure tree's to say
+(`a_copy_is_drawn_in_the_marked_content_it_can_be`). A place between two objects
+of one sequence is inside that sequence, so what is drawn there is part of what a
+structure element claims; a place where one sequence ends and another begins is
+in neither.
+
+What cannot be drawn in a place is refused by name
+(`a_place_that_cannot_take_it_is_refused`,
+`what_ties_an_object_to_its_place_is_named`,
+`a_copy_that_cannot_be_drawn_is_refused`):
+
+| `EditError` | Where |
+| --- | --- |
+| `Clipped` | the place is under a clip the object is not, which no operator enlarges (8.5.4), unless it is a rectangle holding the page or all that the object paints |
+| `Hidden` | the place is in a hidden layer the object is not in |
+| `ClippingText` | the place is in a text object that clips by all its outlines together, or the object is a run of one that clips something |
+| `SplitsSequence` | the place is in marked content opened inside a text object |
+| `Entangled` | the place is inside a path, or before one built on from what a path before it left, or after an inline image the content ends inside; or the object is such a path, or a form that takes something from what is around it |
+| `TooDeep` | 64 graphics states are saved there, or would be |
+| `NoSuchResource` | the operators name something the page does not have, or a copy something its own page did not |
+| `TiedToPlace` | the object is drawn by what no operator gives it there: another default colour space (8.6.5.6), a pattern placed by another form's space (8.7.2), the names of whatever draws a form with no resources, or a value a page begins with that no operator sets |
 
 `Applied::written` lists the objects written. A page is read again to be edited
 again: `page` is what it was, and applying to one whose content has changed since
@@ -1079,11 +1157,13 @@ if report.untouched.is_empty() {
 `page_objects` reads a page of an editor into objects: `read(&editor, page)` for
 one page and `Reader::new(&editor)` with `page(index)` and `page_count()` for
 several, each handing back a `PageObjects` — `objects()`, `object(&ObjectId)`,
-`walk()`, `clips()`, `scopes()`, `index()`, `drawn()`, `kept()` — or a
+`walk()`, `clips()`, `scopes()`, `index()`, `drawn()`, `kept()`, and
+`copy(&ObjectId)`, an `ObjectCopy` that `under(matrix)` places — or a
 `ReadError`: `NoSuchPage`, or `Unreadable` where the edited document does not
 read back. `apply(&mut editor, &page, &[Edit])` edits one — `Edit::Remove`,
-`Matrix`, `Fill`, `Stroke`, `Blend`, `Dash`, `Text`, `Font` — and returns
-`Applied` or an `EditError`.
+`Matrix`, `Fill`, `Stroke`, `Blend`, `Dash`, `Text`, `Font`, `Insert` with
+`Inserted::Object` or `Inserted::Operators`, `Move` — and returns `Applied` or an
+`EditError`.
 
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `import_page` for every page of each
@@ -1185,7 +1265,10 @@ encrypted input decrypted; whether the save doors refuse is
   the page built without it to the byte, at two scales, with every other
   operator's bytes kept and the text left where it was; and one with an object
   moved, recoloured, blended or dashed, or a run given other text or another
-  font, is the page built with it so.
+  font, is the page built with it so. A page with an object of another inserted,
+  one with its objects in another order and one with a caller's operators drawn
+  between two of its objects are the pages built so, whatever state each object
+  takes over and whatever the other page calls its resources.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

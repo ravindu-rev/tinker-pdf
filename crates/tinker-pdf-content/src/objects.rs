@@ -77,7 +77,7 @@ pub const SEGMENT_BYTES: usize = 56;
 pub const GLYPH_BYTES: usize = 96;
 /// What a state operator, a clip, a scope or a text object costs beside its
 /// operands, its segments and its names.
-pub const ENTRY_BYTES: usize = 256;
+pub const ENTRY_BYTES: usize = 288;
 /// What an operand, an operator of a path, or one that moves the pen of a text
 /// object costs.
 pub const ITEM_BYTES: usize = 32;
@@ -159,8 +159,11 @@ pub enum ObjectKind {
     Image(Invoked),
     /// An inline image (8.9.7).
     InlineImage {
-        /// `BI` through `EI` — or to the stream's end, where it has none.
+        /// `BI` through `EI`.
         span: Range<usize>,
+        /// Whether it has an `EI`: one without runs to the stream's end, and
+        /// nothing written after it there is read as anything but its samples.
+        ended: bool,
     },
     /// A shading painted over the clip (8.7.4.2).
     Shading {
@@ -195,6 +198,12 @@ pub struct FormObject {
     /// Whether it ends with a `W` no painting operator took, which the
     /// stream's next one does.
     pub leaves_clip: bool,
+    /// Whether a path it draws begins at a point the stream left before it
+    /// ([`Object::read_later`]).
+    pub leans: bool,
+    /// Whether it shows or moves outside any text object of its own, from where
+    /// the pen of the stream stands ([`MoveKind::Inherits`]).
+    pub reads_pen: bool,
 }
 
 /// The operators of one path (8.5), in its stream.
@@ -357,7 +366,8 @@ pub struct TextObject {
     /// Its `ET`; `None` where the stream ends inside it.
     pub end: Option<Range<usize>>,
     /// Whether a run of it is shown in a mode that clips (9.3.6), so that its
-    /// outlines join the clip at `ET`.
+    /// outlines join the clip at `ET`. A Type 3 font's glyphs have none, and the
+    /// mode does nothing to them.
     pub clips: bool,
     /// The operators that read or set its matrices, in order: the ones in it,
     /// and the ones between its `ET` and the next `BT`, which 8.2 does not admit
@@ -519,6 +529,9 @@ pub struct SetOperator {
     /// The CTM in force as it ran, from its stream's frame: what a `gs` draws
     /// a soft mask under (11.6.5.2).
     pub matrix: Matrix,
+    /// For a `gs` that left a soft mask in force, the state it ran in, which
+    /// the mask's group begins with.
+    pub under: Option<Arc<DrawnState>>,
     /// For a `gs`, the one in force before it.
     pub before: Option<usize>,
 }
@@ -565,6 +578,8 @@ pub struct Scope {
     pub end: Option<Range<usize>>,
     /// Its tag.
     pub tag: Vec<u8>,
+    /// The resource its property list is, where it names one (14.6.2).
+    pub named: Option<Vec<u8>>,
     /// What its property list says.
     pub props: Option<MarkedProps>,
     /// The layer that hides it, where one does (8.11.3.2).
@@ -580,8 +595,11 @@ pub struct Gap {
     pub at: usize,
     /// The state there.
     pub state: Arc<DrawnState>,
-    /// The innermost marked-content scope open there.
+    /// The innermost marked-content scope open there, of the ones kept.
     pub scope: Option<usize>,
+    /// How many are open there: more than [`Gap::scope`] and the ones around it
+    /// where one was opened past [`MAX_OBJECT_BYTES`].
+    pub scopes: usize,
     /// How many `q`s are open there.
     pub saves: usize,
     /// The text object open there, where one is.
@@ -610,7 +628,7 @@ impl Object {
             ObjectKind::Path(path) => path.operators.spans(),
             ObjectKind::Text(run) => vec![run.span.clone()],
             ObjectKind::Image(image) => vec![image.span.clone()],
-            ObjectKind::InlineImage { span } | ObjectKind::Shading { span, .. } => {
+            ObjectKind::InlineImage { span, .. } | ObjectKind::Shading { span, .. } => {
                 vec![span.clone()]
             }
             ObjectKind::Form(form) => vec![form.invoked.span.clone()],
@@ -839,6 +857,8 @@ struct Pending {
     /// What the two cost, which goes on being counted once they are let go of
     /// for costing more than there is.
     shown: usize,
+    /// Whether one of the glyphs is a font program's, which has an outline.
+    outlined: bool,
     vertical: bool,
     /// Whether it ran a stream that is none of the objects': a Type 3 glyph's
     /// procedure.
@@ -881,8 +901,8 @@ struct Frame {
     /// The one entry every clip past the cap shares.
     unkept_clip: Option<usize>,
     pending: Option<Pending>,
-    /// The best gap since the last object, with how many scopes are open in it.
-    gap: Option<(Gap, usize)>,
+    /// The best gap since the last object.
+    gap: Option<Gap>,
     /// Whether the form this is was paid for, so that it is kept.
     paid: bool,
     begun: bool,
@@ -1020,8 +1040,9 @@ impl ObjectDevice {
 
     /// A glyph is the run's that shows it, whichever stream does: the run's
     /// own, with its place, or one a Type 3 glyph's procedure shows, which is
-    /// text the run stands for and no glyph of its font.
-    fn glyph(&mut self, glyph: &Glyph) {
+    /// text the run stands for and no glyph of its font. `outlined` for one that
+    /// is no Type 3 glyph.
+    fn glyph(&mut self, glyph: &Glyph, outlined: bool) {
         let running = self.running;
         let Some(frame) = self.frames.last_mut().filter(|frame| !frame.ended) else {
             return;
@@ -1040,6 +1061,7 @@ impl ObjectDevice {
             .saturating_add(cost)
             .saturating_add(glyph.text.len().saturating_mul(2));
         pending.vertical |= own && glyph.vertical;
+        pending.outlined |= own && outlined;
         if self.budget.spent || pending.shown > self.budget.left {
             // More than may be kept, whatever else is: a string as long as its
             // stream is not gathered to be dropped.
@@ -1143,7 +1165,12 @@ impl Frame {
         // a pen move's are read from the stream where they are wanted.
         let keeps = matches!(
             verb,
-            Verb::Shows(_) | Verb::Invoke | Verb::Shade | Verb::Sets | Verb::Concat
+            Verb::Shows(_)
+                | Verb::Invoke
+                | Verb::Shade
+                | Verb::Sets
+                | Verb::Concat
+                | Verb::BeginScope
         );
         self.pending = Some(Pending {
             verb,
@@ -1170,6 +1197,7 @@ impl Frame {
             glyphs: Vec::new(),
             text: String::new(),
             shown: 0,
+            outlined: false,
             vertical: false,
             ran: false,
         });
@@ -1195,9 +1223,7 @@ impl Frame {
     fn end(&mut self, length: usize) {
         self.ended = true;
         self.out.length = length;
-        if let Some((gap, _)) = self.gap.take() {
-            self.out.gaps.push(gap);
-        }
+        self.out.gaps.extend(self.gap.take());
         self.link_moves();
     }
 
@@ -1206,12 +1232,12 @@ impl Frame {
     /// outside a text object and a path first, then in the fewest scopes, then
     /// under the fewest `q`s.
     fn weigh(&mut self, at: usize, place: TextPlace) {
-        let enclosed =
-            |gap: &Gap, scopes: usize| (gap.inside.is_some(), gap.in_path, scopes, gap.saves);
+        let enclosed = |gap: &Gap| (gap.inside.is_some(), gap.in_path, gap.scopes, gap.saves);
         let gap = Gap {
             at,
             state: Arc::clone(&self.now),
             scope: self.scope(),
+            scopes: self.open.len(),
             saves: self.saved.len(),
             inside: self.in_text.then_some(InText {
                 object: self.text,
@@ -1219,13 +1245,9 @@ impl Frame {
             }),
             in_path: self.path.is_some(),
         };
-        let scopes = self.open.len();
-        let better = self
-            .gap
-            .as_ref()
-            .is_none_or(|(kept, in_scopes)| enclosed(&gap, scopes) < enclosed(kept, *in_scopes));
-        if better {
-            self.gap = Some((gap, scopes));
+        let kept = self.gap.as_ref();
+        if kept.is_none_or(|kept| enclosed(&gap) < enclosed(kept)) {
+            self.gap = Some(gap);
         }
     }
 
@@ -1303,7 +1325,11 @@ impl Frame {
                 }
             }
             Verb::Image => {
-                self.draw(ObjectKind::InlineImage { span: did.span }, 0, budget);
+                let image = ObjectKind::InlineImage {
+                    span: did.span,
+                    ended: did.complete,
+                };
+                self.draw(image, 0, budget);
             }
             Verb::Save if did.saved => self.saved.push(Arc::clone(&self.now)),
             Verb::Restore if did.restored => {
@@ -1313,8 +1339,13 @@ impl Frame {
             }
             Verb::BeginScope => {
                 if let Some(mut scope) = did.scope.take() {
+                    scope.named = match did.operands.pop() {
+                        Some(Token::Name(name)) if did.operator == b"BDC" => Some(name),
+                        _ => None,
+                    };
                     let bytes = ENTRY_BYTES
                         .saturating_add(scope.tag.len())
+                        .saturating_add(scope.named.as_ref().map_or(0, Vec::len))
                         .saturating_add(scope.props.as_ref().map_or(0, props_bytes));
                     let mut entry = None;
                     if self.take(bytes, budget) {
@@ -1373,7 +1404,14 @@ impl Frame {
             return;
         }
         if noted {
-            let bytes = ENTRY_BYTES.saturating_add(operand_bytes(&did.operands));
+            let masked = state_operator && state.soft_masked;
+            let bytes = ENTRY_BYTES
+                .saturating_add(operand_bytes(&did.operands))
+                .saturating_add(if masked {
+                    state_bytes(&was.graphics)
+                } else {
+                    0
+                });
             if self.take(bytes, budget) {
                 let before = set_by.states.filter(|_| state_operator);
                 if state_operator {
@@ -1385,6 +1423,7 @@ impl Frame {
                     complete: did.complete,
                     span: did.span.clone(),
                     matrix: was.matrix,
+                    under: masked.then(|| Arc::clone(&was)),
                     before,
                 });
             } else {
@@ -1406,7 +1445,7 @@ impl Frame {
             let mut paid = self.paid_states.iter().flatten();
             paid.any(|paid| Arc::ptr_eq(paid, state))
         };
-        let gap = self.gap.as_ref().map(|(gap, _)| &gap.state);
+        let gap = self.gap.as_ref().map(|gap| &gap.state);
         gap.filter(|gap| !Arc::ptr_eq(gap, &self.now))
             .into_iter()
             .chain([&self.now])
@@ -1432,12 +1471,10 @@ impl Frame {
         }
         budget.kept += 1;
         self.paid_states = [
-            gap.as_ref().map(|(gap, _)| Arc::clone(&gap.state)),
+            gap.as_ref().map(|gap| Arc::clone(&gap.state)),
             Some(Arc::clone(&self.now)),
         ];
-        if let Some((gap, _)) = gap {
-            self.out.gaps.push(gap);
-        }
+        self.out.gaps.extend(gap);
         self.out.objects.push(Object {
             kind,
             state: Arc::clone(&self.now),
@@ -1579,7 +1616,7 @@ impl Frame {
                 _ => {}
             }
         }
-        if text_state.render_mode.clips() {
+        if text_state.render_mode.clips() && did.outlined {
             self.text_clips = self.in_text;
             if let Some(text) = self.text.and_then(|open| self.out.texts.get_mut(open)) {
                 text.clips = true;
@@ -1667,6 +1704,8 @@ impl Frame {
                 invoked,
                 content: None,
                 leaves_clip: false,
+                leans: false,
+                reads_pen: false,
             };
             self.draw(ObjectKind::Form(passed), bytes, budget);
             return;
@@ -1682,11 +1721,15 @@ impl Frame {
             .path
             .as_ref()
             .is_some_and(|path| !path.operators.marks.is_empty());
+        let leans = form.read_outside.0 || form.read_outside.1;
+        let reads_pen = form.reads_pen;
         let (paid, point, start) = (form.paid, form.point, form.start);
         let entered = FormObject {
             invoked,
             content: Some(Box::new(form.closed())),
             leaves_clip,
+            leans,
+            reads_pen,
         };
         let drawn = self.keep(ObjectKind::Form(entered), paid, budget);
         let owner = drawn.map_or(Owner::Nobody, Owner::Object);
@@ -1888,11 +1931,11 @@ impl Device for ObjectDevice {
     }
 
     fn show_glyph(&mut self, glyph: &Glyph, _state: &GraphicsState) {
-        self.glyph(glyph);
+        self.glyph(glyph, true);
     }
 
     fn show_type3_glyph(&mut self, glyph: &Glyph, _state: &GraphicsState) {
-        self.glyph(glyph);
+        self.glyph(glyph, false);
     }
 
     fn fill_path(&mut self, path: &[PathSegment], _state: &GraphicsState, even_odd: bool) {
@@ -1966,6 +2009,7 @@ impl Device for ObjectDevice {
                 begin: pending.span.clone(),
                 end: None,
                 tag: tag.to_vec(),
+                named: None,
                 props: props.cloned(),
                 hidden_by,
             });
@@ -2029,7 +2073,9 @@ impl Device for ObjectDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interpret::{interpret, pen_after, FontSource, Form, StateParameters, Type3Glyph};
+    use crate::interpret::{
+        interpret, state_after, FontSource, Form, SoftMask, StateParameters, Type3Glyph,
+    };
     use crate::record::{Answers, Event, RecordingDevice};
     use crate::state::{BlendMode, RenderingIntent, Rgb};
     use crate::tokenizer::Tokenizer;
@@ -2038,8 +2084,8 @@ mod tests {
     /// What every test here draws from: `/F1`, an ordinary font of half-em
     /// glyphs; `/V1`, one that writes vertically; `/T3`, a Type 3 font whose
     /// `p` paints and whose `s` shows a glyph of `/F1`; the forms below;
-    /// `/Cs1`, a space of one component; and `/GS1` and `/Wide`, graphics
-    /// states. Every other XObject is an image.
+    /// `/Cs1`, a space of one component; and `/GS1`, `/Wide`, `/Mask` and
+    /// `/Clear`, graphics states. Every other XObject is an image.
     struct Source;
 
     /// The forms, by name: their streams, their matrices and whether each is
@@ -2108,6 +2154,20 @@ mod tests {
                 },
                 b"Wide" => StateParameters {
                     line_width: Some(9.0),
+                    ..StateParameters::default()
+                },
+                b"Mask" => StateParameters {
+                    soft_mask: Some(SoftMask::Group(Box::new(MaskGroup {
+                        form: self.form(b"Gp")?,
+                        luminosity: true,
+                        backdrop: None,
+                        transfer: None,
+                        transfer_function: None,
+                    }))),
+                    ..StateParameters::default()
+                },
+                b"Clear" => StateParameters {
+                    soft_mask: Some(SoftMask::None),
                     ..StateParameters::default()
                 },
                 _ => return None,
@@ -2511,7 +2571,7 @@ mod tests {
             let run = run(object);
             let operator = &content[run.span.clone()];
             let before = (run.before.text, run.before.line);
-            let after = pen_after(operator, &object.state.graphics, before, &Source);
+            let (_, after) = state_after(operator, &object.state.graphics, before, &Source);
             assert_eq!(after, (run.after.text, run.after.line), "{:?}", run.text);
             quoted += usize::from(run.show != Show::Tj && run.show != Show::TJ);
         }
@@ -2619,9 +2679,17 @@ mod tests {
         );
         // Shown before any text object, it stands in none and goes on from
         // nothing that does.
-        let read = read(b"(a) Tj BT (b) Tj ET");
-        assert_eq!(run(&read.page.objects[0]).inside, None);
-        assert_eq!(read.page.texts[0].moves.len(), 1);
+        let unbegun = read(b"(a) Tj BT (b) Tj ET");
+        assert_eq!(run(&unbegun.page.objects[0]).inside, None);
+        assert_eq!(unbegun.page.texts[0].moves.len(), 1);
+        // A form says whether it is one that does, whatever came before it.
+        let read = read(b"/Stray Do /Placed Do /Fm Do");
+        let reads = |object: &Object| match &object.kind {
+            ObjectKind::Form(form) => form.reads_pen,
+            _ => panic!("a form"),
+        };
+        let reads: Vec<bool> = read.page.objects.iter().map(reads).collect();
+        assert_eq!(reads, [true, false, false]);
     }
 
     /// A state knows the operators that made it: the last to set each
@@ -2659,6 +2727,34 @@ mod tests {
         assert_eq!(written(shown.set_by.font), "/F1 9 Tf");
         assert_eq!(written(shown.set_by.horizontal_scale), "80 Tz");
         assert_eq!(shown.set_by.dash, None, "nothing here set it");
+    }
+
+    /// A soft mask's group begins with the state its `gs` ran in, so a `gs` that
+    /// leaves a mask in force keeps that state, and one that leaves none does
+    /// not.
+    #[test]
+    fn a_soft_mask_knows_the_state_its_gs_ran_in() {
+        let read = read(
+            b"/GS1 gs 1 0 0 rg 2 0 0 2 0 0 cm /Mask gs 0 1 0 rg 5 w /Wide gs \
+              0 0 1 1 re f /Clear gs 0 0 1 1 re f",
+        );
+        let [masked, bare] = read.page.objects.as_slice() else {
+            panic!("two rectangles");
+        };
+        assert!(masked.state.graphics.soft_masked && !bare.state.graphics.soft_masked);
+        let chain = |mut at: Option<usize>| {
+            let mut under = Vec::new();
+            while let Some(state) = at.map(|at| &read.page.operators[at]) {
+                let ran = state.under.as_ref();
+                under.push(ran.map(|ran| (ran.graphics.fill_color.g, ran.graphics.line_width)));
+                at = state.before;
+            }
+            under
+        };
+        // Newest first: `/Wide` ran after the mask was set, in what was in force.
+        let masked = chain(masked.state.set_by.states);
+        assert_eq!(masked, [Some((255, 5.0)), Some((0, 1.0)), None]);
+        assert_eq!(chain(bare.state.set_by.states)[0], None);
     }
 
     /// A colour in a space the resources do not resolve is what the stream
@@ -2747,7 +2843,7 @@ mod tests {
     #[test]
     fn a_clip_is_kept_beside_what_it_clips() {
         let content: &[u8] = b"0 0 9 9 re W n 0 0 1 1 re f q 1 1 7 7 re W* f 0 0 2 2 re f Q \
-            BT 7 Tr (a) Tj 0 0 3 3 re f ET 0 0 4 4 re f 5 5 re n";
+            BT /F1 9 Tf 7 Tr (a) Tj 0 0 3 3 re f ET 0 0 4 4 re f 5 5 re n";
         let read = read(content);
         let [first, painted, inner, _, in_text, last] = read.page.objects.as_slice() else {
             panic!("five paths and a run: {:?}", read.page.objects);
@@ -2773,6 +2869,25 @@ mod tests {
             panic!("a path");
         };
         assert_eq!((segments.len(), *matrix), (5, Matrix::IDENTITY));
+    }
+
+    /// The glyphs of a Type 3 font are procedures with no outlines, so a mode
+    /// that clips does nothing to them (9.3.6): a text object of them clips
+    /// nothing, and one that shows another font's as well clips by those. Nor
+    /// does one with no font at all, which shows no glyph.
+    #[test]
+    fn a_type_3_run_clips_nothing() {
+        let clips = |shown: &str| {
+            let read = read(format!("BT 7 Tr {shown} ET 0 0 1 1 re f").as_bytes());
+            let last = read.page.objects.last().expect("the rectangle");
+            assert_eq!(read.page.texts[0].clips, last.state.clip.is_some());
+            read.page.texts[0].clips
+        };
+        assert!(clips("/F1 9 Tf (a) Tj"));
+        assert!(!clips("(a) Tj"));
+        // One that paints, and one whose procedure shows a glyph of `/F1`.
+        assert!(!clips("/T3 9 Tf (ps) Tj"));
+        assert!(clips("/T3 9 Tf (p) Tj /F1 9 Tf (a) Tj /T3 9 Tf (p) Tj"));
     }
 
     /// Operators written inside a path are not the path's: its spans pass over
@@ -2864,6 +2979,8 @@ mod tests {
         let within = read.page.gaps[2].inside.expect("nothing outside `BT`");
         assert_eq!(within.object, Some(0));
         assert_eq!(read.page.gaps[2].scope, Some(1));
+        let scopes: Vec<usize> = read.page.gaps.iter().map(|gap| gap.scopes).collect();
+        assert_eq!(scopes, [0, 0, 1, 0, 0]);
         // The width set before the last rectangle is past its gap, and what is
         // set after the last object is past the last.
         assert_eq!(read.page.gaps[3].state.graphics.line_width, 1.0);
@@ -2959,7 +3076,7 @@ mod tests {
     #[test]
     fn objects_stand_in_their_marked_content() {
         let content: &[u8] = b"/P <</MCID 4>> BDC 0 0 1 1 re f /Span BMC 0 0 2 2 re f EMC \
-            0 0 3 3 re f EMC EMC 0 0 4 4 re f /Q BMC";
+            0 0 3 3 re f EMC EMC 0 0 4 4 re f /Q /MC0 BDC";
         let read = read(content);
         let scopes: Vec<Option<usize>> = read.page.objects.iter().map(|o| o.scope).collect();
         assert_eq!(scopes, [Some(0), Some(1), Some(0), None]);
@@ -2973,6 +3090,29 @@ mod tests {
         let ended = span.end.clone().expect("it ends");
         assert_eq!(operators_in(&content[ended]), "EMC");
         assert!(open.end.is_none());
+        // Its property list by name, and neither one written out nor a tag.
+        assert_eq!(open.named.as_deref(), Some(&b"MC0"[..]));
+        assert_eq!((&paragraph.named, &span.named), (&None, &None));
+    }
+
+    /// An inline image says whether the stream ends inside it, its samples
+    /// taking in whatever is written after them.
+    #[test]
+    fn an_inline_image_says_whether_it_ends() {
+        let ends = |content: &[u8]| -> Vec<bool> {
+            let read = read(content);
+            let ended = |object: &Object| match object.kind {
+                ObjectKind::InlineImage { ended, .. } => ended,
+                _ => panic!("an inline image"),
+            };
+            read.page.objects.iter().map(ended).collect()
+        };
+        let whole = b"BI /W 1 /H 1 /BPC 8 /CS /G ID x EI";
+        assert_eq!(ends(whole), [true]);
+        assert_eq!(
+            ends(&[whole, &b" "[..], &whole[..33]].concat()),
+            [true, false]
+        );
     }
 
     /// 8.5.2.1 has a path begin with `m` or `re`. One that begins with `v`
@@ -3016,9 +3156,20 @@ mod tests {
             leaned(b"0 0 1 1 re f /Fm Do 4 4 5 5 v S"),
             [(false, false), (false, true), (true, false)]
         );
+        let lean = b"0 0 1 1 re f /Lean Do 4 4 5 5 v S /Fm Do";
         assert_eq!(
-            leaned(b"0 0 1 1 re f /Lean Do 4 4 5 5 v S"),
-            [(false, true), (false, true), (true, false)]
+            leaned(lean),
+            [(false, true), (false, true), (true, false), (false, false)]
+        );
+        let forms = read(lean).page.objects.into_iter();
+        let leans = forms.filter_map(|object| match object.kind {
+            ObjectKind::Form(form) => Some(form.leans),
+            _ => None,
+        });
+        assert_eq!(
+            leans.collect::<Vec<_>>(),
+            [true, false],
+            "and the form says so"
         );
         // A glyph procedure's paths leave one too.
         assert_eq!(
@@ -3037,14 +3188,14 @@ mod tests {
         for at in 0..50 {
             content.extend_from_slice(format!("{at} 0 1 1 re f\n").as_bytes());
         }
-        content.extend_from_slice(b"/Fm Do 0 0 7 7 re W n 4 w BT (a) Tj ET /P BMC EMC ");
+        content.extend_from_slice(b"/Fm Do 0 0 7 7 re W n 4 w BT (a) Tj ET /P BMC 0 0 1 1 re f");
         let whole = read(&content);
-        assert_eq!((whole.drawn, whole.kept), (53, 53));
+        assert_eq!((whole.drawn, whole.kept), (54, 54));
 
         // Ten rectangles under one state: five segments and a row a span each.
         let each = OBJECT_BYTES + 5 * SEGMENT_BYTES + 24;
         let cut = read_keeping(&content, STATE_BYTES + 10 * each + each / 2);
-        assert_eq!((cut.drawn, cut.kept), (53, 10));
+        assert_eq!((cut.drawn, cut.kept), (54, 10));
         assert_eq!(cut.page.objects, whole.page.objects[..10]);
         let end = cut.page.gaps.last().expect("the end of the page");
         let at_end = whole.page.gaps.last().expect("the end of the page");
@@ -3054,6 +3205,9 @@ mod tests {
             cut.page.clips[end.state.clip.expect("a clip")].made_by,
             ClipSource::Unkept
         ));
+        // A scope that did not fit is still one it stands in.
+        assert_eq!((end.scope, end.scopes), (None, 1));
+        assert_eq!((at_end.scope, at_end.scopes), (Some(0), 1));
 
         // A form the cap falls inside keeps what fits of it.
         let mut content = b"/Outer Do ".repeat(3);

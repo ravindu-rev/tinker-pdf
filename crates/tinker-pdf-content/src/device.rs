@@ -276,6 +276,8 @@ pub struct Operation<'a> {
     ///
     /// The spans of a stream partition it: joined, they are the stream.
     pub span: Range<usize>,
+    /// Those bytes, as the stream spells them.
+    pub written: &'a [u8],
     /// The operator. **Empty for the stream's end**: what stands after the
     /// last operator, which runs nothing, is reported once with whatever
     /// operands were left over, so the partition closes and a device hears
@@ -283,10 +285,11 @@ pub struct Operation<'a> {
     pub operator: &'a [u8],
     /// The operands before it, as tokens: what the operator reads.
     pub operands: &'a [Token],
-    /// Whether [`Operation::operands`] is every token its span writes. False
-    /// past the [`MAX_OPERANDS`](crate::MAX_OPERANDS) the interpreter keeps,
-    /// whose earliest it lets go: such an operator did here what the ones kept
-    /// say, and another reader may read them all.
+    /// Whether the operation is read as it was written, whole. False past the
+    /// [`MAX_OPERANDS`](crate::MAX_OPERANDS) the interpreter keeps, whose
+    /// earliest it lets go: such an operator did here what the ones kept say,
+    /// and another reader may read them all. And false for an inline image the
+    /// stream ends inside, with no `EI` to say its samples stop.
     pub complete: bool,
     /// The text matrix before it (9.4.2).
     pub text_matrix: Matrix,
