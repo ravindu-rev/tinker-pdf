@@ -603,6 +603,10 @@ pub const PHRASE: &str = "quick brown fox";
 /// every dense page holds it accented, `crème`, once beside [`PHRASE`].
 pub const UNACCENTED: &str = "creme";
 
+/// The words the first and the last page of [`bookended`] hold and no other
+/// does: what the text group's document searches cross the document between.
+pub const BOOKEND: &str = "neither jam nor quince";
+
 /// The words a dense page is drawn from: about eighty distinct glyphs with
 /// a few accented letters, each in `WinAnsiEncoding`, so the standard-14
 /// pages [`producer`] writes draw the same text.
@@ -692,6 +696,16 @@ pub fn dense_sans(pages: usize, seed: u64) -> Vec<u8> {
     dense_in(b"LiberationSans", &sans, pages, seed)
 }
 
+/// [`dense`]'s pages, the first's and the last's middle line one that holds
+/// [`BOOKEND`], which no page between them does.
+pub fn bookended(pages: usize, seed: u64) -> Vec<u8> {
+    let mut text = dense_text(pages, seed);
+    for page in [0, pages - 1] {
+        text[page][35] = format!("There is {BOOKEND} on any page but the first and the last.");
+    }
+    dense_of(b"LiberationSerif", &serif(), &text)
+}
+
 /// [`dense`]'s pages marked up as a reader marks them, with vector graphics
 /// for the text model to read beside the text: an underline under the first
 /// two words of every third line, a highlight painted behind them on every
@@ -741,13 +755,19 @@ pub fn ruled(pages: usize, seed: u64) -> Vec<u8> {
 
 /// [`dense`]'s pages in `face`, embedded whole under `name`.
 fn dense_in(name: &[u8], face: &[u8], pages: usize, seed: u64) -> Vec<u8> {
+    dense_of(name, face, &dense_text(pages, seed))
+}
+
+/// Pages of `text`'s lines set as [`dense`]'s are, in `face`, embedded whole
+/// under `name`.
+fn dense_of(name: &[u8], face: &[u8], text: &[Vec<String>]) -> Vec<u8> {
     let mut builder = DocumentBuilder::new();
     builder.set_subset_fonts(false);
     assert!(
         builder.add_embedded_font(b"F0", name, face),
         "the face is embedded"
     );
-    for lines in dense_text(pages, seed) {
+    for lines in text {
         builder.add_page(595.0, 842.0, |page| {
             for (at, line) in lines.iter().enumerate() {
                 let y = 806.0 - 11.0 * at as f64;

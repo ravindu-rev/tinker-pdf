@@ -35,7 +35,10 @@ use criterion::{criterion_group, criterion_main, Criterion};
 use support::cli::Cli;
 use support::{inputs, Group, Per};
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf::{CharBoxes, LayoutOptions, ModelOptions, SearchPattern, TextOptions};
+use tinker_pdf::{
+    CharBoxes, DocumentSearchOptions, HitPlace, LayoutOptions, ModelOptions, SearchHit,
+    SearchPattern, SearchPosition, TextOptions,
+};
 use tinker_pdf::{Document, Page, Quad, SearchOptions, TextFormat, TextLine, TextPage, TextWriter};
 use tinker_pdf_content::{fold_diacritics, word_boundaries};
 
@@ -216,6 +219,35 @@ fn text(c: &mut Criterion) {
             }
             black_box(hits)
         });
+    });
+
+    // FT-21.6: the document search from a hit on the first of twenty dense
+    // pages to the next, on the last, and from that one back to the first,
+    // each page's text read as the cursor reaches it.
+    let bookended = LazyCell::new(|| {
+        let bytes = pages(
+            inputs::store().bytes("bookended-20.pdf", || inputs::bookended(20, 0)),
+            20,
+        );
+        let held = Document::open(Arc::clone(&bytes)).expect("it opens");
+        let on: Vec<u32> = held
+            .pages()
+            .iter()
+            .filter(|page| page.text().plain_text().contains(inputs::BOOKEND))
+            .map(Page::index)
+            .collect();
+        assert_eq!(on, [0, 19], "the pages the phrase stands on");
+        bytes
+    });
+    group.operation("search 20 dense pages, first to last", |op| {
+        assert_eq!(first_to_last(&bookended), [0, 19]);
+        op.per(Per::Pages(20));
+        op.iter(|| black_box(first_to_last(&bookended)));
+    });
+    group.operation("search 20 dense pages, last to first", |op| {
+        assert_eq!(last_to_first(&bookended), [19, 0]);
+        op.per(Per::Pages(20));
+        op.iter(|| black_box(last_to_first(&bookended)));
     });
 
     group.operation("search 100 pages' prebuilt text", |op| {
@@ -422,6 +454,61 @@ fn text(c: &mut Criterion) {
     });
 
     group.finish();
+}
+
+/// The pages the document opened from `bytes` holds [`inputs::BOOKEND`] on, as
+/// a search of it finds them from its start.
+#[cfg(not(tinker_planning_baseline))]
+fn first_to_last(bytes: &Arc<[u8]>) -> Vec<u32> {
+    let doc = Document::open(Arc::clone(bytes)).expect("it opens");
+    let search = doc.search(inputs::BOOKEND, &DocumentSearchOptions::default());
+    search.map(|hit| page_of(&hit)).collect()
+}
+
+/// The same pages, as the search finds them from the document's end back.
+#[cfg(not(tinker_planning_baseline))]
+fn last_to_first(bytes: &Arc<[u8]>) -> Vec<u32> {
+    let doc = Document::open(Arc::clone(bytes)).expect("it opens");
+    let mut search = doc.search(inputs::BOOKEND, &DocumentSearchOptions::default());
+    search.seek(SearchPosition::end());
+    std::iter::from_fn(|| search.previous())
+        .map(|hit| page_of(&hit))
+        .collect()
+}
+
+/// The page a hit of the page text is on.
+#[cfg(not(tinker_planning_baseline))]
+fn page_of(hit: &SearchHit) -> u32 {
+    match &hit.place {
+        HitPlace::Pages(pages) => pages[0].page,
+        other => panic!("a hit in the page text, not {other:?}"),
+    }
+}
+
+/// The planning baseline searches a page at a time and no document: its arms
+/// read and search every page for the same words, in order and in reverse.
+#[cfg(tinker_planning_baseline)]
+fn first_to_last(bytes: &Arc<[u8]>) -> Vec<u32> {
+    let doc = Document::open(Arc::clone(bytes)).expect("it opens");
+    (0..doc.page_count())
+        .filter(|&index| holds_bookend(&doc, index))
+        .collect()
+}
+
+#[cfg(tinker_planning_baseline)]
+fn last_to_first(bytes: &Arc<[u8]>) -> Vec<u32> {
+    let doc = Document::open(Arc::clone(bytes)).expect("it opens");
+    (0..doc.page_count())
+        .rev()
+        .filter(|&index| holds_bookend(&doc, index))
+        .collect()
+}
+
+/// Whether the page's own search finds the words on page `index`.
+#[cfg(tinker_planning_baseline)]
+fn holds_bookend(doc: &Document, index: u32) -> bool {
+    let page = doc.page(index).expect("a page");
+    !page.text().search(inputs::BOOKEND).is_empty()
 }
 
 /// The patterns the pattern search finds, each a construct family of the

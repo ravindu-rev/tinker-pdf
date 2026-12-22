@@ -224,18 +224,6 @@ list, each held to first-party evidence.
 | --- | --- | --- | --- | --- | --- |
 | FT-19.7 | build | The output encodings and transliteration tables FT-19.1 lists that need data H-116 rules on: the Encoding Standard's multi-byte indexes (H-116's 'multi-byte encoding indexes'), vendored in `tinker-pdf-xml` with their licence, declared in `THIRDPARTY.md` and compiled by its `build.rs`, with the standard's encoder for each; FT-19.1 names no transliteration table `deny.toml` does not admit. *Note:* Until the indexes are vendored, these encodings are refused by name, never approximated by a single-byte one. The multi-byte indexes join the existing tree, by their provenance (FT-19.1): one upstream, one grant, whose reading as BSD-3-Clause is H-90's to confirm, so this step waits on H-90 as FI-23.1 does, which vendors the same files for its decoders; whichever lands first vendors them and the other adds a consumer. H-116's Blocks column does not name FT-19 today; this step is why it would. Its own command: `cargo test -p tinker-pdf-xml`. | `crates/tinker-pdf-xml/data/encoding-indexes`, `crates/tinker-pdf-xml/build.rs`, `crates/tinker-pdf-xml/src/encoding.rs`, `THIRDPARTY.md`, `crates/tinker-pdf-xml/tests/encode_indexes.rs` (new) | `encode_indexes.rs`'s new `every_multi_byte_index_encodes_as_published`: for each newly vendored index, read by the test, every code point it maps encodes to the bytes the test derives from its pointer by that encoding's arithmetic in the standard, and each new transliteration is held to its table as FT-19.6's test holds its own; `cargo xtask vendor` passes. | FT-19.6, H-116, H-90 |
 
-## FT-21 — Search breadth
-
-**Search breadth**: incremental search across pages forwards and backwards with matches spanning pages, keep-lines, keep-paragraphs and keep-hyphens options; search inside annotations, form values, outline titles and attachments
-
-**Exit criterion.** fixtures for a match across a page break in both directions; each source searched with a known hit; `tpdf grep` across files runs it on `testdata/` fixtures
-
-**Doc:** [design/document-search.md](../design/document-search.md) · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FT-21.6 | measure | The capability's speed row in MS-04's text group: a document search from the first of 100 dense pages to a hit on the last, and the same search backwards, sized into MS-04's 20 to 300 ms window, with its baseline entry. *Note:* The operation joins its group's file and list, and each machine entry of `baseline.json` names it unmeasured until its figure is recorded as MS-04 records a new operation's. The row gives no target, so none is set here (H-77). | `crates/tinker-pdf/benches/text.rs`, `crates/tinker-pdf/benches/baseline.json` | `cargo xtask baseline` holds the operation in MS-04's text group with the bench file and `baseline.json` agreeing (`xtask/src/bench.rs`'s `the_committed_baseline_agrees_with_the_tree`), and `cargo bench -p tinker-pdf` reports its time. | FT-21.2, MS-04 |
-
 ## FT-22 — A multi-document full-text index
 
 **A multi-document full-text index** with boolean, proximity and error-tolerant queries

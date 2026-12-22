@@ -37,7 +37,7 @@ PDFs attached to a document, searched to a bounded depth and size; and
   `MAX_SEARCHED_ATTACHMENTS` in one search; an attachment those caps or a
   password stop is reported by name.
 - **`tpdf grep`** (FT-21.5): its arguments, its output and its exit status.
-- **The speed row** (FT-21.6): MS-04's text group's two document searches.
+- **The speed rows** (FT-21.6): MS-04's text group's two document searches.
 
 ## Non-goals
 
@@ -416,11 +416,13 @@ and the same search backwards, each its own operation.
    pages, with `encrypted-aes256.pdf` and `permissions-noprint.pdf` reported
    by name when no `--password` is given, and the status 2; `tpdf --help`
    lists the verb and its flags.
-6. **FT-21.6, the speed row.** `cargo xtask baseline` holds the two
-   operations in MS-04's text group, `xtask/src/bench.rs`'s
+6. **FT-21.6, the speed rows.** `search 20 dense pages, first to last` and
+   `search 20 dense pages, last to first` in MS-04's text group: a search of a
+   document whose first and last pages alone hold its needle, from its start
+   to its end and back, on as many pages as MS-04's window holds. Exit: `cargo
+   xtask baseline` holds the two operations, `xtask/src/bench.rs`'s
    `the_committed_baseline_agrees_with_the_tree` with the bench file and
-   `baseline.json` agreeing, and `cargo bench -p tinker-pdf` reports their
-   times.
+   `baseline.json` agreeing.
 
 ## Risks
 

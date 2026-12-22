@@ -1069,6 +1069,34 @@ fn the_sans_text_page_is_hinted_at_72_dpi_where_the_text_page_is_not() {
     assert_eq!(sans, text, "one text in two faces");
 }
 
+/// The pages the text group's document searches cross hold their words on the
+/// first page and the last and on none between, so a search from either end
+/// reads every page between its two hits.
+#[test]
+fn the_bookended_pages_hold_their_words_first_and_last() {
+    use tinker_pdf::{Document, DocumentSearchOptions, HitPlace, SearchPosition};
+
+    let doc = Document::open(inputs::bookended(4, 0)).expect("it opens");
+    let on: Vec<u32> = doc
+        .pages()
+        .iter()
+        .filter(|page| page.text().plain_text().contains(inputs::BOOKEND))
+        .map(tinker_pdf::Page::index)
+        .collect();
+    assert_eq!(on, [0, 3]);
+    let page = |hit: tinker_pdf::SearchHit| match hit.place {
+        HitPlace::Pages(pages) => pages[0].page,
+        other => panic!("a hit in the page text, not {other:?}"),
+    };
+    let options = DocumentSearchOptions::default();
+    let mut search = doc.search(inputs::BOOKEND, &options);
+    let forwards: Vec<u32> = search.by_ref().map(page).collect();
+    assert_eq!(forwards, [0, 3]);
+    search.seek(SearchPosition::end());
+    let backwards: Vec<u32> = std::iter::from_fn(|| search.previous()).map(page).collect();
+    assert_eq!(backwards, [3, 0]);
+}
+
 /// The ruled pages the text group reads the text model of hold the dense
 /// pages' text and, beside it, each kind of decoration the model finds: an
 /// underline, a highlight and a strike-out where the page draws one, and the
