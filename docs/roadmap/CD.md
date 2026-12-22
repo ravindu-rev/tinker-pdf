@@ -73,11 +73,10 @@ refusal table, and the layout engine's reach toward print-grade HTML.
 
 **Exit criterion.** MathML Core's layout rules held to analytic fixtures (box metrics computed in the test from the font's `MATH` table); the formulas tagged as `Formula` with MathML by namespace inclusion (SD-19)
 
-**Doc:** `design/mathml.md` (owed) · **Depends on:** —
+**Doc:** [design/mathml.md](../design/mathml.md) · **Depends on:** —
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| CD-04.1 | design | Create `docs/design/mathml.md`: MathML Core's layout on the layout engine, the font's `MATH` table and what happens with a face that has none, the operator dictionary as data, stretchy and large operators, how `<math>` sits in a line and as a block, the structure tagging through SD-19.4, a math face committed as test data, and milestones with analytic exit tests. | `docs/design/mathml.md` (new) | The doc exists in the design-doc order, names CD-04.2 to CD-04.8's exit tests. | — |
 | CD-04.2 | build | The OpenType `MATH` table read: constants, italics corrections, top-accent attachment, kerning, glyph variants and assemblies; a math face under OFL-1.1 committed as test data. | `crates/tinker-pdf-font/src/math_table.rs` (new), `crates/tinker-pdf-font/src/lib.rs`, `testdata`, `THIRDPARTY.md` | Every value read from the committed face equals the table bytes decoded by hand in the test. | CD-04.1 |
 | CD-04.3 | build | MathML parsed into a box tree: token elements, `mrow`, `mstyle`, `mspace`, `mpadded`, `mphantom` and `merror`, with the operator dictionary vendored under its licence. | `crates/tinker-pdf-layout/src/math/mod.rs` (new), `crates/tinker-pdf-layout/src/lib.rs`, `THIRDPARTY.md`, `crates/tinker-pdf/tests/mathml.rs` (new) | `mathml.rs` (new): each element's box metrics equal those computed in the test from the face's `MATH` constants. | CD-04.2 |
 | CD-04.4 | build | Fractions, radicals and scripts: `mfrac`, `msqrt`, `mroot`, `msub`, `msup`, `msubsup`, `munder`, `mover`, `munderover` and `mmultiscripts`, by MathML Core's rules. | `crates/tinker-pdf-layout/src/math/mod.rs` (new), `crates/tinker-pdf/tests/mathml.rs` (new) | Each layout's box metrics and child offsets equal those computed in the test from the `MATH` constants. | CD-04.3 |
