@@ -349,10 +349,10 @@ positions it drew.
    ISO-2022-JP's escapes included; `cargo xtask vendor` passes.
 7. **FT-19.8, the fingerprint and the speed row.** Exit: `determinism.rs`
    `layout_text_is_stable_across_targets`, the layout text of a built
-   multi-page document in each encoding FT-19.5 and FT-19.6 write, as a grid
-   and in the stream's order, entered in `xtask/src/determinism.rs`'s roster,
-   on Linux, Windows and `wasm32-wasip1`; FT-19.7's encodings join it when
-   they land. `xtask/src/bench.rs`'s
+   multi-page document in every encoding FT-19.5 and FT-19.7 write,
+   transliterated by FT-19.6's tables and not, as a grid and in the stream's
+   order, entered in `xtask/src/determinism.rs`'s roster, on Linux, Windows
+   and `wasm32-wasip1`. `xtask/src/bench.rs`'s
    `the_committed_baseline_agrees_with_the_tree` holds MS-04's text group's
    `layout text of 5 dense pages`, beside the `text of 5 dense pages` that
    reads the same pages' plain text.

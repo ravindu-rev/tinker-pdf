@@ -8476,7 +8476,7 @@ fn the_text_model_is_stable_across_targets() {
 /// What `layout_text_is_stable_across_targets` hashes: its document's layout
 /// text in every encoding and mode, recorded from the first target it runs
 /// on, which prints the line to paste, and held on every other.
-const LAYOUT_TEXT: &str = "020e16523609cf21ca456d45abb97241d6f95341e5cf58d8daf1f50bb005caef";
+const LAYOUT_TEXT: &str = "5a3e7aa633870be7d2340e2bfd5f7c7b4b0f37d2483d3d0b8317ce132fb3fd47";
 
 /// The characters the layout fingerprint writes that an encoding may lack: an
 /// accented letter, two ligatures, a superscript, an ellipsis, a fraction, a
@@ -8570,16 +8570,18 @@ fn layout_document() -> Document {
 /// **Layout text is the same bytes on every target** (FT-19.8,
 /// `docs/design/layout-text.md`): the layout text of [`layout_document`]'s
 /// pages in UTF-8, both UTF-16 byte orders and each of the Encoding Standard's
-/// single-byte encodings, transliterated and not, as a grid at the pages' own
-/// pitch and leading, as one at a pitch and a leading given in fractions with
-/// the watermark dropped and lines ended by CR LF, and in the order the stream
-/// drew, all hashed with their counts of what each encoding lacked. Before it
-/// hashes, it holds the UTF-16 to spell the UTF-8's text, some encodings to
-/// lack characters the tables replace and some characters no table does, and
-/// the three layouts to be three texts.
+/// single-byte and multi-byte encodings, transliterated and not, as a grid at
+/// the pages' own pitch and leading, as one at a pitch and a leading given in
+/// fractions with the watermark dropped and lines ended by CR LF, and in the
+/// order the stream drew, all hashed with their counts of what each encoding
+/// lacked. Before it hashes, it holds the UTF-16 to spell the UTF-8's text,
+/// every encoding of less than Unicode to lack characters the tables replace
+/// and some characters no table does, and the three layouts to be three texts.
 #[test]
 fn layout_text_is_stable_across_targets() {
-    use tinker_pdf::{LayoutMode, LayoutOptions, LineEnding, PageBreak, SingleByte, TextEncoding};
+    use tinker_pdf::{
+        LayoutMode, LayoutOptions, LineEnding, MultiByte, PageBreak, SingleByte, TextEncoding,
+    };
 
     let document = layout_document();
     let grid = LayoutOptions::default();
@@ -8611,7 +8613,8 @@ fn layout_text_is_stable_across_targets() {
         TextEncoding::Utf16Be,
     ]
     .into_iter()
-    .chain(SingleByte::ALL.map(TextEncoding::SingleByte));
+    .chain(SingleByte::ALL.map(TextEncoding::SingleByte))
+    .chain(MultiByte::ALL.map(TextEncoding::MultiByte));
 
     let mut answers = Vec::new();
     let mut texts = Vec::new();
@@ -8649,7 +8652,11 @@ fn layout_text_is_stable_across_targets() {
                         let spelled = text.strip_prefix('\u{FEFF}').expect("its mark");
                         assert!(texts.iter().any(|utf8| utf8 == spelled), "{name}, {label}");
                     }
-                    _ => {
+                    // The one of these that encodes all of Unicode.
+                    TextEncoding::MultiByte(MultiByte::Gb18030) => {
+                        assert_eq!((laid.transliterated, laid.unencodable), (0, 0), "{label}");
+                    }
+                    TextEncoding::SingleByte(_) | TextEncoding::MultiByte(_) => {
                         replaced += laid.transliterated;
                         lacked += laid.unencodable;
                         assert_eq!(laid.transliterated > 0, transliterate, "{name}, {label}");

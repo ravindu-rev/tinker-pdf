@@ -789,9 +789,10 @@ standard-14 Helvetica, then characters many encodings lack, a right-to-left
 line, wide characters and a line running up the page — as a grid at the
 pages' own pitch and leading, as one at a fractional pitch and leading with
 the watermark dropped, and in the order the stream drew, each in UTF-8, both
-UTF-16 byte orders and each of the Encoding Standard's single-byte encodings,
-transliterated and not, and hashes the bytes with their counts of what each
-encoding lacked ([content and text](content-and-text.md)).
+UTF-16 byte orders and each of the Encoding Standard's single-byte and
+multi-byte encodings, transliterated and not, and hashes the bytes with their
+counts of what each encoding lacked
+([content and text](content-and-text.md)).
 
 Three fixtures carry guarantees of different kinds: one is synthesised
 rather than parsed, so it pins the writer and parser to each other; one is
