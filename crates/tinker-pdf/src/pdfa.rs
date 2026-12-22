@@ -2336,8 +2336,8 @@ pub(crate) fn validate_counting(
 /// The part of ISO 19005 a document claims in its XMP packet, whether or not
 /// it holds to it: `None` for one that claims none, or a part there is not.
 pub(crate) fn claimed_part(document: &tinker_pdf_cos::CosDocument) -> Option<Part> {
-    let (part, _, _) = pdfaid(&crate::stats::xmp(document, None)?)?;
-    Part::from_number(part.trim().parse().ok()?)
+    let claimed = claimed(&crate::stats::xmp(document, None)?)?;
+    Some(claimed.part)
 }
 
 /// Reads `pdfaid:part` and `pdfaid:conformance` out of the XMP packet.
@@ -2420,6 +2420,18 @@ fn flavour_of(
     }
 
     Some(Flavour { part, level })
+}
+
+/// What an XMP packet claims its document to be, which is not judged: for a
+/// merge, which holds the claims of two documents against each other.
+pub(crate) fn claimed(packet: &[u8]) -> Option<Flavour> {
+    let (part, level, _) = pdfaid(packet)?;
+    let part = Part::from_number(part.trim().parse().ok()?)?;
+    let level = level.and_then(|level| Level::from_letter(&level));
+    Some(Flavour {
+        part,
+        level: level.filter(|level| part.allows(*level)),
+    })
 }
 
 /// `pdfaid:part` and `pdfaid:conformance`, wherever RDF put them.

@@ -4,17 +4,18 @@
 
 mod written_support;
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use tinker_pdf::{
-    ByteSource, Destination, Document, DocumentEditor, FieldKind, Merge, MergeError, MergeOptions,
-    MergeWarning, MergeWarningKind, Merged, NameKind, ObjRef, OutlineItem, OutlineMode,
-    PdfACoverage, PdfUaPart, Renaming, RenderOptions, SliceSource, SourceMiss, StructElement,
-    StructKid, WriteMode, WriteOptions, CHUNK_SIZE,
+    ByteSource, Destination, DeveloperExtension, Document, DocumentEditor, FieldKind, LayerNode,
+    LayerOptions, Merge, MergeError, MergeOptions, MergeWarning, MergeWarningKind, Merged,
+    NameKind, ObjRef, OutlineItem, OutlineMode, OutputIntent, PdfACoverage, PdfUaPart, Renamed,
+    Renaming, RenderOptions, SliceSource, SourceMiss, StructElement, StructKid, Usage, WriteMode,
+    WriteOptions, CHUNK_SIZE,
 };
 use tinker_pdf_cos::{limits, trees, Dict, Name, Object, PdfString, Resolve, Resolver, StreamData};
 
@@ -3041,6 +3042,7 @@ fn a_document_says_of_its_tags_what_its_own_pages_are() {
     let tagged_here = "1: the document it is in says that it is tagged, and it does not";
     let tagged_there = "1: it says that it is tagged, and the document it is in does not";
     let no_language = "1: /Lang is not the same in both, and was left out";
+    let titled_there = "1: /ViewerPreferences is not the same in both, and was left out";
     let english = with(100, MARKED);
     let french = "/MarkInfo << /Marked true /Suspects true /UserProperties true >> /Lang (fr)";
     let every = [
@@ -3130,7 +3132,7 @@ fn a_document_says_of_its_tags_what_its_own_pages_are() {
             &[],
             Some("en"),
             &["en", "de"],
-            &[tagged_there],
+            &[tagged_there, titled_there],
         ),
         (
             "into none",
@@ -3139,7 +3141,7 @@ fn a_document_says_of_its_tags_what_its_own_pages_are() {
             &every,
             Some("fr"),
             &["fr", "de"],
-            &[],
+            &[titled_there],
         ),
         (
             "into none, with none",
@@ -3148,7 +3150,7 @@ fn a_document_says_of_its_tags_what_its_own_pages_are() {
             &[("Marked", false)],
             Some("en"),
             &["en", "de"],
-            &[],
+            &[titled_there],
         ),
     ];
     for (label, first, second, marks, lang, langs, warnings) in cases {
@@ -4520,5 +4522,1456 @@ fn ranges_past_what_is_read_are_dropped_and_told_of() {
         let doc = opened(&saved(&editor, WriteMode::Rewrite));
         let labels = doc.page_labels();
         assert_eq!(labels[most - 2..], ["1", "1", "2", "3"], "{ranges}");
+    }
+}
+
+// ---- layers ------------------------------------------------------------------
+
+/// Numbers in no order, and the same ones each time.
+struct Dice(u64);
+
+impl Dice {
+    /// One of the numbers below `sides`.
+    fn roll(&mut self, sides: usize) -> usize {
+        let next = self.0.wrapping_mul(6_364_136_223_846_793_005);
+        self.0 = next.wrapping_add(1_442_695_040_888_963_407);
+        (self.0 >> 33) as usize % sides
+    }
+
+    /// True `chances` times in a hundred.
+    fn is(&mut self, chances: usize) -> bool {
+        self.roll(100) < chances
+    }
+
+    fn one_of<'t>(&mut self, all: &[&'t str]) -> &'t str {
+        all[self.roll(all.len())]
+    }
+}
+
+/// A document of one page, `width` points wide, that has up to four layers and
+/// says of them what the dice say: which it lists, what they are for, what each
+/// is under its default configuration and up to two others, in what order they are
+/// shown, which exclude each other and which are locked, any of it in place or in
+/// an object of its own. The page draws one square for each layer, and one for
+/// each of three membership dictionaries where every layer has an effect.
+fn layered(dice: &mut Dice, width: u32, letter: char) -> Vec<u8> {
+    const MARKS: usize = 3;
+    let count = 1 + dice.roll(4);
+    let is_plain = dice.is(50);
+    let first = 5 + usize::from(is_plain) * MARKS;
+    let group = |at: usize| format!("{} 0 R ", first + 1 + at);
+    let intent = |dice: &mut Dice| match is_plain {
+        true => "",
+        false => dice.one_of(&[
+            "",
+            "",
+            "/Intent /View",
+            "/Intent /Design",
+            "/Intent [/View /Design]",
+            "/Intent [/Design /Other]",
+            "/Intent /All",
+            "/Intent []",
+        ]),
+    };
+    let state = |dice: &mut Dice| dice.one_of(&["ON", "OFF"]);
+    let mut groups = Vec::new();
+    for at in 1..=count {
+        let intent = intent(dice);
+        let [view, print, export] = [state(dice), state(dice), state(dice)];
+        groups.push(format!(
+            "<< /Type /OCG /Name ({letter}{at}) {intent} /Usage << /View << /ViewState /{view} >> \
+             /Print << /PrintState /{print} >> /Export << /ExportState /{export} >> >> >>"
+        ));
+    }
+
+    let mut others: Vec<String> = Vec::new();
+    let next = first + 1 + count;
+    let mut place = |dice: &mut Dice, value: String| {
+        if dice.is(70) {
+            return value;
+        }
+        others.push(value);
+        format!("{} 0 R", next + others.len() - 1)
+    };
+    let some = |dice: &mut Dice, chances: usize| -> String {
+        let some = (0..count).filter(|_| dice.is(chances)).map(group);
+        some.collect()
+    };
+    let mut configuration = |dice: &mut Dice, chances: usize| {
+        let mut says = Vec::new();
+        let base = ["", "/ON", "/OFF", "/Unchanged"];
+        let base = base[dice.roll(base.len())];
+        if !base.is_empty() {
+            says.push(format!("/BaseState {base}"));
+        }
+        says.push(intent(dice).to_string());
+        for (key, chances) in [("ON", 25), ("OFF", 40), ("Locked", 20)] {
+            if dice.is(60) {
+                let some = some(dice, chances);
+                says.push(format!("/{key} {}", place(dice, format!("[{some}]"))));
+            }
+        }
+        if dice.is(chances) {
+            let mut order = String::new();
+            for _ in 0..1 + dice.roll(4) {
+                let [one, other] = [group(dice.roll(count)), group(dice.roll(count))];
+                order.push_str(&match dice.roll(6) {
+                    0 => format!("({letter} label) "),
+                    1 => format!("[{one}{other}] "),
+                    2 => format!("[({letter} of) {one}{other}] "),
+                    3 => format!("{one}[{other}] "),
+                    _ => one,
+                });
+            }
+            says.push(format!("/Order {}", place(dice, format!("[{order}]"))));
+        }
+        if dice.is(30) {
+            let radio = format!("[{}]", some(dice, 70));
+            says.push(format!("/RBGroups [{}]", place(dice, radio)));
+        }
+        if dice.is(50) {
+            let uses = ["View", "Print", "Export"].map(|event| {
+                let some = some(dice, 50);
+                place(
+                    dice,
+                    format!("<< /Event /{event} /Category [/{event}] /OCGs [{some}] >> "),
+                )
+            });
+            says.push(format!("/AS [{}]", uses.join(" ")));
+        }
+        if dice.is(60) {
+            let name = dice.one_of(&["Print", "Screen", "Everything"]);
+            says.push(format!("/Name ({name})"));
+        }
+        place(dice, format!("<< {} >>", says.join(" ")))
+    };
+    let default = configuration(dice, 60);
+    let alternates = (0..dice.roll(3)).map(|_| configuration(dice, 30));
+    let alternates: Vec<String> = alternates.collect();
+    let listed = some(dice, 90);
+    let properties = format!(
+        "<< /OCGs [{listed}] /D {default} /Configs [{}] >>",
+        alternates.join(" ")
+    );
+    let properties = match dice.is(90) {
+        true => format!("/OCProperties {}", place(dice, properties)),
+        false => String::new(),
+    };
+
+    let mut resources = String::new();
+    let mut drawn = String::new();
+    let mut draw = |name: &str, object: usize, x: usize, y: usize| {
+        resources.push_str(&format!("/{name} {object} 0 R "));
+        drawn.push_str(&format!("/OC /{name} BDC {x} {y} 4 4 re f EMC "));
+    };
+    for at in 0..count {
+        draw(&format!("G{at}"), first + 1 + at, 5 * at, 0);
+    }
+    let mut memberships = Vec::new();
+    if is_plain {
+        for at in 0..MARKS {
+            draw(&format!("M{at}"), 6 + at, 5 * at, 5);
+            let [one, other] = [group(dice.roll(count)), group(dice.roll(count))];
+            memberships.push(match dice.roll(5) {
+                0 => format!("<< /Type /OCMD /VE [/Not [/And {one}{other}]] >>"),
+                at => {
+                    let policy = ["AnyOn", "AllOn", "AnyOff", "AllOff"][at - 1];
+                    format!("<< /Type /OCMD /P /{policy} /OCGs [{one}{other}] >>")
+                }
+            });
+        }
+    }
+    let mut objects = vec![
+        format!("<< /Type /Catalog /Pages 2 0 R {properties} >>"),
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_string(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} 10] /Contents 4 0 R \
+             /Resources << /Properties 5 0 R >> >>"
+        ),
+        format!("<< /Length {} >>\nstream\n{drawn}\nendstream", drawn.len()),
+        format!("<< {resources} >>"),
+    ];
+    objects.extend(memberships);
+    objects.extend(groups);
+    objects.extend(others);
+    file(&objects.iter().map(String::as_str).collect::<Vec<_>>())
+}
+
+/// What the page at `index` shows under a configuration, to a use, with one layer
+/// turned on or off besides.
+type Shown = (Option<usize>, Option<Usage>, Option<(ObjRef, bool)>);
+
+fn picture(doc: &Document, index: u32, (configuration, usage, change): Shown) -> Vec<u8> {
+    let options = RenderOptions {
+        usage,
+        layers: LayerOptions {
+            configuration,
+            overrides: change.into_iter().collect(),
+            ..LayerOptions::default()
+        },
+        ..RenderOptions::default()
+    };
+    let page = doc.page(index).expect("a page");
+    page.render(&options).data.to_vec()
+}
+
+/// The nodes of a tree of layers, one below another, each with whether what it is
+/// is shown.
+fn layer_lines(nodes: &[LayerNode], depth: usize) -> Vec<String> {
+    let mut lines = Vec::new();
+    for node in nodes {
+        let (says, children) = match node {
+            LayerNode::Group {
+                name,
+                visible,
+                children,
+                ..
+            } => (format!("{name} {visible}"), children),
+            LayerNode::Label { text, children } => (format!("({text})"), children),
+            LayerNode::Nested { children } => ("-".to_string(), children),
+        };
+        lines.push(format!("{}{says}", "  ".repeat(depth)));
+        lines.extend(layer_lines(children, depth + 1));
+    }
+    lines
+}
+
+/// Whether a layer has an effect under a configuration of its document, which is
+/// for some uses of what is in it (8.11.2.3).
+fn has_effect(doc: &Document, configuration: Option<usize>, layer: ObjRef) -> bool {
+    let cos = doc.cos();
+    let at = |dict: &Dict, key: &str| cos.resolve_key(dict, cos.intern(key.as_bytes()));
+    let intents = |dict: &Dict| {
+        let said = at(dict, "Intent");
+        let said = match &*said {
+            Object::Null => return vec![b"View".to_vec()],
+            Object::Array(names) => names.clone(),
+            name => vec![name.clone()],
+        };
+        let names = said.iter().filter_map(Object::as_name);
+        names
+            .map(|name| cos.name_bytes(name).expect("a name").to_vec())
+            .collect()
+    };
+    let catalog = cos.catalog().expect("a catalog");
+    let properties = at(&catalog, "OCProperties");
+    let properties = properties.as_dict().expect("it has layers");
+    let configuration = match configuration {
+        None => at(properties, "D"),
+        Some(index) => {
+            let configs = at(properties, "Configs");
+            cos.resolve(&configs.as_array().expect("they are listed")[index])
+        }
+    };
+    let used: Vec<Vec<u8>> = intents(configuration.as_dict().expect("a configuration"));
+    let layer = cos.get(layer).expect("a layer");
+    let layer: Vec<Vec<u8>> = intents(layer.as_dict().expect("a layer"));
+    used.contains(&b"All".to_vec()) || layer.iter().any(|intent| used.contains(intent))
+}
+
+/// Holds the layers of `doc`, which `sources` were put into one after another, the
+/// page of each at the index beside it, to what each says of its own.
+fn same_layers(doc: &Document, sources: &[(&Document, u32)], what: &str) {
+    let mut configurations = vec![(None, 0)];
+    for (nth, (source, _)) in sources.iter().enumerate() {
+        let count = source.layer_configurations().len();
+        configurations.extend((0..count).map(|at| (Some(at), nth)));
+    }
+    assert_eq!(
+        doc.layer_configurations().len(),
+        configurations.len() - 1,
+        "{what}: the configurations"
+    );
+
+    let layers = doc.layers();
+    let own = sources.iter().flat_map(|(source, _)| source.layers());
+    let own: Vec<(String, bool)> = own.map(|layer| (layer.name, layer.visible)).collect();
+    let here = layers.iter().map(|layer| (&layer.name, layer.visible));
+    let here: Vec<(String, bool)> = here.map(|(name, on)| (name.clone(), on)).collect();
+    assert_eq!(here, own, "{what}: the layers");
+
+    let mut drawn: HashMap<(usize, Shown), Vec<u8>> = HashMap::new();
+    for (at, (theirs, of)) in configurations.into_iter().enumerate() {
+        let here = at.checked_sub(1);
+        let own = |nth: usize| theirs.filter(|_| nth == of);
+        let tree = |(nth, (source, _)): (usize, &(&Document, u32))| {
+            layer_lines(&source.layer_tree(own(nth)).nodes, 0)
+        };
+        let trees: Vec<String> = sources.iter().enumerate().flat_map(tree).collect();
+        let what = format!("{what}, configuration {here:?}");
+        assert_eq!(layer_lines(&doc.layer_tree(here).nodes, 0), trees, "{what}");
+
+        let mut before = 0;
+        for (nth, (source, page)) in sources.iter().enumerate() {
+            let own_layers = source.layers();
+            let uses = [
+                None,
+                Some(Usage::View),
+                Some(Usage::Print),
+                Some(Usage::Export),
+            ];
+            let mut asked: Vec<(Shown, Shown)> = uses
+                .into_iter()
+                .map(|usage| ((here, usage, None), (own(nth), usage, None)))
+                .collect();
+            for (layer, there) in own_layers.iter().zip(&layers[before..]) {
+                // One that has none in its own document cannot be turned off here,
+                // and so is not there to be turned on.
+                let is_idle = !has_effect(source, own(nth), layer.reference);
+                for on in [true, false] {
+                    if is_idle && on {
+                        continue;
+                    }
+                    asked.push((
+                        (here, None, Some((there.reference, on))),
+                        (own(nth), None, Some((layer.reference, on))),
+                    ));
+                }
+            }
+            before += own_layers.len();
+            for (here, theirs) in asked {
+                let own = drawn.entry((nth, theirs));
+                let own = own.or_insert_with(|| picture(source, 0, theirs));
+                let same = picture(doc, *page, here) == *own;
+                assert!(same, "{what}: page {page} as {here:?}");
+            }
+        }
+    }
+}
+
+/// **A layer shows what it showed in its own document**, whatever that says of it
+/// and whatever the other documents say of theirs: as the document opens, for each
+/// use, with each layer turned on and off, and in each other configuration, where
+/// the pages of the others are as they open. The layers are listed one document
+/// after the other.
+#[test]
+fn a_layer_shows_what_it_showed_in_its_own_document() {
+    let mut dice = Dice(7);
+    for nth in 0..40 {
+        let bytes = [(100, 'A'), (110, 'B'), (120, 'C')];
+        let bytes = bytes.map(|(width, letter)| layered(&mut dice, width, letter));
+        let [first, second, third] = bytes.each_ref().map(|bytes| opened(bytes));
+        let what = format!("documents {nth}");
+        let (at, on) = [(1, [0, 1, 2]), (0, [1, 0, 2])][nth % 2];
+        let sources = [(&second, "second", at), (&third, "third", 2)];
+        let (told, docs) = merged(&what, &bytes[0], &sources, Renaming::Numbered);
+        assert_eq!(told.warnings, [], "{what}");
+        let sources = [(&first, on[0]), (&second, on[1]), (&third, on[2])];
+        for (mode, doc) in docs {
+            same_layers(&doc, &sources, &format!("{what}, {mode:?}"));
+        }
+    }
+}
+
+/// The names of the configurations of `doc` but the default.
+fn configurations(doc: &Document) -> Vec<String> {
+    let all = doc.layer_configurations().into_iter().flatten();
+    all.map(|one| one.name.unwrap_or_default()).collect()
+}
+
+/// **Each of these reads back as the design has it** (`docs/design/merge.md`): a
+/// layer under every configuration as its own document has it there, or in
+/// another document's as it opens; an output intent that both have once, and of
+/// two for one use the document's, which is told of; and the document's
+/// preferences, about the pages they were about.
+#[test]
+fn layers_intents_and_preferences_merge() {
+    for (version, on_pages) in [("", false), ("/Version /2.0", true)] {
+        let catalog = format!(
+            "{version} /OCProperties << /OCGs [7 0 R 8 0 R] \
+             /D << /Name (Screen) /OFF [8 0 R] /Order [7 0 R 8 0 R] >> \
+             /Configs [<< /Name (Print) /BaseState /OFF /ON [8 0 R] >>] >> \
+             /OutputIntents [9 0 R 10 0 R] \
+             /ViewerPreferences << /HideToolbar true /NumCopies 2 /PrintPageRange [1 4] >>"
+        );
+        let first = tangled(
+            100,
+            (
+                "",
+                &catalog,
+                "",
+                &[
+                    "<< /Type /OCG /Name (Plan) >>",
+                    "<< /Type /OCG /Name (Notes) >>",
+                    "<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Coated) >>",
+                    "<< /Type /OutputIntent /S /ISO_PDFE1 /OutputConditionIdentifier (Screen) >>",
+                ],
+            ),
+        );
+        let second = tangled(
+            200,
+            (
+                "",
+                "/OCProperties << /OCGs [7 0 R 8 0 R] \
+                 /D << /BaseState /OFF /ON [8 0 R] /Order [[(Second) 7 0 R 8 0 R]] >> \
+                 /Configs [<< /Name (Print) /BaseState /ON >> << /Name (Blank) /BaseState /OFF >>] \
+                 >> /OutputIntents [9 0 R 10 0 R 11 0 R] \
+                 /ViewerPreferences << /HideToolbar false /PrintPageRange [1 1] >>",
+                "",
+                &[
+                    "<< /Type /OCG /Name (Wiring) >>",
+                    "<< /Type /OCG /Name (Pipes) >>",
+                    "<< /S /GTS_PDFX /Type /OutputIntent /OutputConditionIdentifier (Coated) >>",
+                    "<< /Type /OutputIntent /S /ISO_PDFE1 /OutputConditionIdentifier (Plotter) >>",
+                    "<< /Type /OutputIntent /S /Vendor /OutputConditionIdentifier (Own) >>",
+                ],
+            ),
+        );
+        let second = opened(&second);
+        let what = format!("pages say what they are for: {on_pages}");
+        let (merged, docs) = merged(&what, &first, &[(&second, "", 2)], Renaming::Numbered);
+
+        let called = |name: &Renamed| (name.kind.clone(), name.old_text(), name.new_text());
+        let renamed: Vec<_> = merged.renamed.iter().map(called).collect();
+        let kind = NameKind::LayerConfiguration;
+        let print = (kind, "Print".to_string(), "Print_2".to_string());
+        assert_eq!(renamed, [print], "{what}");
+        let kinds = [
+            MergeWarningKind::OutputIntentDiffers {
+                subtype: "ISO_PDFE1".to_string(),
+                condition: Some("Plotter".to_string()),
+                on_pages,
+            },
+            MergeWarningKind::NotCarried {
+                entry: "ViewerPreferences".to_string(),
+            },
+        ];
+        let warnings = kinds.map(|kind| MergeWarning { document: 1, kind });
+        assert_eq!(merged.warnings, warnings, "{what}");
+
+        for (mode, doc) in docs {
+            let what = format!("{what}, {mode:?}");
+            assert_eq!(configurations(&doc), ["Print", "Print_2", "Blank"]);
+            let shown = [
+                (None, [true, false, false, true]),
+                (Some(0), [false, true, false, true]),
+                (Some(1), [true, false, true, true]),
+                (Some(2), [true, false, false, false]),
+            ];
+            for (configuration, [plan, notes, wiring, pipes]) in shown {
+                let expected = [
+                    format!("Plan {plan}"),
+                    format!("Notes {notes}"),
+                    "(Second)".to_string(),
+                    format!("  Wiring {wiring}"),
+                    format!("  Pipes {pipes}"),
+                ];
+                let tree = doc.layer_tree(configuration);
+                let lines = layer_lines(&tree.nodes, 0);
+                assert_eq!(lines, expected, "{what}, {configuration:?}");
+            }
+
+            let conditions = |intents: Vec<OutputIntent>| -> Vec<String> {
+                let intents = intents.into_iter();
+                let conditions = intents.filter_map(|intent| intent.output_condition_identifier);
+                conditions.collect()
+            };
+            let meant = conditions(doc.output_intents());
+            assert_eq!(meant, ["Coated", "Screen", "Own"], "{what}");
+            for index in 0..8 {
+                let page = doc.page(index).expect("a page");
+                let meant = conditions(page.output_intents());
+                let is_theirs = (2..6).contains(&index) && on_pages;
+                let expected: &[&str] = if is_theirs { &["Plotter"] } else { &[] };
+                assert_eq!(meant, expected, "{what}, page {index}");
+            }
+
+            let preferences = doc.viewer_preferences();
+            assert_eq!(preferences.hide_toolbar, Some(true), "{what}");
+            assert_eq!(preferences.num_copies, Some(2), "{what}");
+            let printed = Some(vec![(1, 2), (7, 8)]);
+            assert_eq!(preferences.print_page_range, printed, "{what}");
+        }
+    }
+}
+
+/// A document of four pages with two layers, `letter`1 and `letter`2, of which the
+/// default configuration says `default`, and `others` what else is said of them.
+fn with_layers(width: u32, letter: char, default: &str, others: &str) -> Vec<u8> {
+    let layers = format!("/OCProperties << /OCGs [7 0 R 8 0 R] /D << {default} >> {others} >>");
+    let groups = ['1', '2'].map(|at| format!("<< /Type /OCG /Name ({letter}{at}) >>"));
+    let groups = groups.each_ref().map(String::as_str);
+    tangled(width, ("", &layers, "", &groups))
+}
+
+/// **A document without layers has those of the first put in it that has any**, all
+/// that is said of them with them, and the next one's are joined to those. What
+/// only one document can say of them all is what the document says, or the first.
+#[test]
+fn layers_come_whole_to_a_document_that_has_none() {
+    let none = tangled(100, ("", "", "", &[]));
+    let bare = opened(&none);
+    let first = opened(&with_layers(
+        200,
+        'B',
+        "/Name (Own) /Creator (Its) /ListMode /VisiblePages /Order [8 0 R 7 0 R] /Pick 7 0 R",
+        "/Vendor 0.123456789 /Alike 0.5",
+    ));
+    let second = opened(&with_layers(
+        300,
+        'C',
+        "/Name (Another) /Creator (Theirs) /Order [7 0 R 8 0 R] /Pick 8 0 R /More (more)",
+        "/Vendor 1 /Alike 0.50 /Another (also)",
+    ));
+    let sources = [(&bare, ""), (&first, ""), (&second, "")];
+    let (told, docs) = joined("whole", &none, &sources, Renaming::Numbered);
+    let entries = ["D/ListMode", "Vendor", "D/Pick"];
+    let warnings = entries.map(|entry| MergeWarning {
+        document: 3,
+        kind: MergeWarningKind::NotCarried {
+            entry: format!("OCProperties/{entry}"),
+        },
+    });
+    assert_eq!((told.renamed, &told.warnings[..]), (vec![], &warnings[..]));
+    for (mode, doc) in docs {
+        let editor = doc.editor();
+        let at = |path: &str| editor.object_at(&format!("/Root/OCProperties/{path}"));
+        let text = |of: &[u8]| Ok(Object::String(PdfString::literal(of.to_vec())));
+        assert_eq!(at("Vendor"), Ok(Object::Real(0.123_456_789)), "{mode:?}");
+        assert_eq!(at("Another"), text(b"also"), "{mode:?}");
+        assert_eq!(at("D/Name"), text(b"Own"), "{mode:?}");
+        assert_eq!(at("D/Creator"), text(b"Its"), "{mode:?}");
+        assert_eq!(at("D/More"), text(b"more"), "{mode:?}");
+        assert_eq!(at("D/Pick/Name"), text(b"B1"), "{mode:?}");
+        let lines = layer_lines(&doc.layer_tree(None).nodes, 0);
+        let expected = ["B2 true", "B1 true", "C1 true", "C2 true"];
+        assert_eq!(lines, expected, "{mode:?}");
+    }
+}
+
+/// **No two configurations are called alike that their documents tell apart**, and
+/// those one document calls alike still are. A default configuration that is called
+/// nothing is called what a source's is.
+#[test]
+fn configurations_are_called_apart() {
+    let configs = |names: &[&str]| {
+        let configs = names.iter().map(|name| match name.is_empty() {
+            true => "<< /ON [7 0 R] >> ".to_string(),
+            false => format!("<< /Name {name} >> "),
+        });
+        format!("/Configs [{}]", configs.collect::<String>())
+    };
+    // Two of the names are in UTF-16.
+    let theirs = ["(Print)", "(Print)", "<FEFF004E00650075>", "(Screen)", ""];
+    let second = opened(&with_layers(200, 'B', "/Name (Print)", &configs(&theirs)));
+    let named = |bytes: &[u8]| String::from_utf8_lossy(bytes).into_owned();
+    let own = configs(&["(Print)", "<FEFF004E00650075>", "(Print_2)"]);
+    for (renaming, default, expected, renamed) in [
+        (
+            Renaming::Numbered,
+            "/Name (Screen)",
+            ["Print_3", "Print_3", "Neu_2", "Screen_2", ""],
+            vec![
+                ("Print", "Print_3"),
+                ("Neu", "Neu_2"),
+                ("Screen", "Screen_2"),
+            ],
+        ),
+        (
+            Renaming::Named,
+            "",
+            ["b.v2_Print", "b.v2_Print", "b.v2_Neu", "Screen", ""],
+            vec![("Print", "b.v2_Print"), ("Neu", "b.v2_Neu")],
+        ),
+    ] {
+        let first = with_layers(100, 'A', default, &own);
+        let what = format!("{renaming:?}");
+        let (told, docs) = joined(&what, &first, &[(&second, "b.v2")], renaming);
+        assert_eq!(told.warnings, [], "{what}");
+        let is_configuration = |name: &Renamed| name.kind == NameKind::LayerConfiguration;
+        assert!(told.renamed.iter().all(is_configuration), "{what}");
+        let names = told.renamed.iter();
+        let names: Vec<_> = names.map(|n| (named(&n.old), named(&n.new))).collect();
+        let renamed: Vec<_> = renamed
+            .iter()
+            .map(|(old, new)| (old.to_string(), new.to_string()))
+            .collect();
+        assert_eq!(names, renamed, "{what}");
+        for (mode, doc) in docs {
+            let own = ["Print", "Neu", "Print_2"];
+            let expected: Vec<&str> = own.into_iter().chain(expected).collect();
+            assert_eq!(configurations(&doc), expected, "{what}, {mode:?}");
+            let default = doc.editor().object_at("/Root/OCProperties/D/Name");
+            let default = default.expect("it is called something");
+            let default = default.as_string().expect("a string").bytes.clone();
+            let is_theirs = renaming == Renaming::Named;
+            let expected = if is_theirs { "b.v2_Print" } else { "Screen" };
+            assert_eq!(named(&default), expected, "{what}, {mode:?}");
+        }
+    }
+}
+
+/// **An order in a document that says it is PDF/A of a part that has layers is of
+/// them all** (ISO 19005-2 6.9): of its own that it says none for, and of a
+/// source's. Elsewhere it is of the layers of each document that has one, and
+/// there is none where none has. What two documents that are accessible say of
+/// their layers is as PDF/UA has it still.
+#[test]
+fn an_order_is_of_every_layer_where_the_document_says_it_is() {
+    let of = |width, claims, layers: &str| {
+        let catalog = format!("{MARKED} {layers}");
+        let group = [
+            "<< /Type /OCG /Name (One) >>",
+            "<< /Type /OCG /Name (Two) >>",
+        ];
+        let elements = &[(0, "/S /P", Some(0)), (0, "/S /P", Some(1))];
+        let tagged = Tagged {
+            width,
+            claims,
+            elements,
+            catalog: &catalog,
+            more: &group,
+            ..Tagged::default()
+        };
+        tagged.file()
+    };
+    let ordered = "/OCProperties << /OCGs [40 0 R 41 0 R] \
+                   /D << /Name (Default) /Order [[(Both) 40 0 R 41 0 R]] >> \
+                   /Configs [<< /Name (Other) /OFF [40 0 R] >>] >>";
+    let plain = "/OCProperties << /OCGs [40 0 R 41 0 R] /D << /Name (Default) >> \
+                 /Configs [<< /Name (Other) /BaseState /OFF >>] >>";
+    let flat = ["One true", "Two true"];
+    let nested = ["(Both)", "  One true", "  Two true"];
+    let part_4 = "pdfaid:part=\"4\" pdfaid:rev=\"2020\"";
+    let none: &[&str] = &[];
+    for (claims, first, second, expected) in [
+        (ACCESSIBLE, ordered, plain, [&nested[..], &flat]),
+        (ACCESSIBLE, plain, ordered, [&flat, &nested]),
+        (ACCESSIBLE, plain, plain, [none, none]),
+        (ACCESSIBLE, "", plain, [none, none]),
+        (ACCESSIBLE, "", ordered, [none, &nested]),
+        (part_4, ordered, plain, [&nested, &flat]),
+        ("", ordered, plain, [&nested, none]),
+        ("", plain, plain, [none, none]),
+    ] {
+        let what = format!("{claims:?} {first:?} {second:?}");
+        let source = opened(&of(200, claims, second));
+        let first = of(100, claims, first);
+        let (_, docs) = joined(&what, &first, &[(&source, "")], Renaming::Numbered);
+        for (mode, doc) in docs {
+            let lines = layer_lines(&doc.layer_tree(None).nodes, 0);
+            assert_eq!(lines, expected.concat(), "{what}, {mode:?}");
+            if claims == ACCESSIBLE {
+                assert_eq!(doc.validate_pdfua().findings, [], "{what}, {mode:?}");
+            }
+        }
+    }
+}
+
+/// **What layers there is no room for is told of**: configurations past those a
+/// reader reads, what they list in all, and layers past those a list has.
+#[test]
+fn what_layers_there_is_no_room_for_is_told_of() {
+    let dropped = |document, names, count| MergeWarning {
+        document,
+        kind: MergeWarningKind::EntriesDropped { names, count },
+    };
+    let configs = |count: usize| format!("/Configs [{}]", "<< /BaseState /OFF >> ".repeat(count));
+    let first = with_layers(100, 'A', "", &configs(200));
+    let second = opened(&with_layers(200, 'B', "/OFF [7 0 R]", &configs(100)));
+    let (told, docs) = joined(
+        "configurations",
+        &first,
+        &[(&second, "")],
+        Renaming::Numbered,
+    );
+    assert_eq!(
+        told.warnings,
+        [dropped(1, NameKind::LayerConfiguration, 44)]
+    );
+    for (mode, doc) in docs {
+        assert_eq!(doc.layer_configurations().len(), 256, "{mode:?}");
+        for (at, of) in [(199, 'A'), (255, 'B')] {
+            let shown = doc.layer_tree(Some(at));
+            assert_eq!(shown.nodes, [], "{mode:?}, no order is said");
+            let editor = doc.editor();
+            let path = format!("/Root/OCProperties/Configs/{at}/OFF/0/Name");
+            let name = editor.object_at(&path).expect("it lists its own");
+            let name = name.as_string().expect("a name").bytes.clone();
+            assert_eq!(name, format!("{of}1").as_bytes(), "{mode:?}");
+        }
+    }
+
+    // As many layers, and configurations that decide each of them.
+    let of = |width, count: usize, configs: usize| {
+        let layers = (100..).take(count).map(|at| format!("{at} 0 R "));
+        let layers = layers.collect::<String>();
+        let configs = "<< /BaseState /Unchanged >> ".repeat(configs);
+        let layers = format!("/OCProperties << /OCGs [{layers}] /D << >> /Configs [{configs}] >>");
+        opened(&tangled(width, ("", &layers, "", &[])))
+    };
+    let all = limits::MAX_ARRAY_LEN;
+    let layers = NameKind::Other("OCGs".to_string());
+    let configuration = |document| dropped(document, NameKind::LayerConfiguration, 1);
+    for ((count, configs), expected, configurations, listed) in [
+        (
+            (4_100, 256),
+            vec![configuration(0), configuration(1)],
+            [vec![true; 255], vec![false]].concat(),
+            4_102,
+        ),
+        ((all - 1, 0), vec![dropped(1, layers, 1)], vec![true], all),
+    ] {
+        let first = of(100, count, configs);
+        let source = of(200, 2, 1);
+        let mut editor = first.editor();
+        let mut merge = Merge::new(&mut editor, MergeOptions::default());
+        assert_eq!(merge.append(&source, ""), Ok(4..8));
+        assert_eq!(merge.finish().warnings, expected);
+        let doc = opened(&saved(&editor, WriteMode::Rewrite));
+        let said = doc.layer_configurations();
+        let said: Vec<bool> = said.iter().map(Option::is_some).collect();
+        assert_eq!(said, configurations);
+        let layers = doc.editor().object_at("/Root/OCProperties/OCGs");
+        let layers = layers.expect("a list");
+        assert_eq!(layers.as_array().map(<[Object]>::len), Some(listed));
+    }
+}
+
+// ---- output intents, and what else a catalog has --------------------------------
+
+/// A profile for the colours `space` has the components of, which says `of`: the
+/// header of one, which is all of it that is looked at.
+fn profile(space: &str, of: u8) -> String {
+    let mut bytes = vec![0; 128];
+    bytes[8] = 2;
+    bytes[12..20].copy_from_slice(format!("prtr{space}").as_bytes());
+    bytes.push(of);
+    let hex: String = bytes.iter().map(|byte| format!("{byte:02X}")).collect();
+    let length = hex.len() + 1;
+    format!("<< /N 4 /Filter /ASCIIHexDecode /Length {length} >>\nstream\n{hex}>\nendstream")
+}
+
+/// An output intent for `subtype` by the profile that is the object `profile`.
+fn intent(subtype: &str, profile: usize, says: &str) -> String {
+    format!(
+        "<< /Type /OutputIntent /S /{subtype} /OutputConditionIdentifier (Custom) \
+         /Info ({says}) /DestOutputProfile {profile} 0 R >>"
+    )
+}
+
+/// What an output intent is for, what it says, and which profile it goes by.
+type Meant = (String, String, usize);
+
+/// What each of `intents` is, a profile being the first that one of them names, or
+/// the second.
+fn meant(intents: Vec<OutputIntent>) -> Vec<Meant> {
+    let mut profiles = Vec::new();
+    let intents = intents.into_iter().map(|intent| {
+        let profile = intent.destination_profile.expect("it has a profile");
+        let known = profiles.iter().position(|known| *known == profile);
+        let at = known.unwrap_or_else(|| {
+            profiles.push(profile);
+            profiles.len() - 1
+        });
+        let says = [intent.subtype, intent.info];
+        let [subtype, info] = says.map(Option::unwrap_or_default);
+        (subtype, info, at)
+    });
+    intents.collect()
+}
+
+/// The same, as a test writes it.
+fn means(intents: &[(&str, &str, usize)]) -> Vec<Meant> {
+    let intents = intents.iter();
+    let intents = intents.map(|(of, says, at)| (of.to_string(), says.to_string(), *at));
+    intents.collect()
+}
+
+fn differs(document: usize, subtype: &str, on_pages: bool) -> MergeWarning {
+    let kind = MergeWarningKind::OutputIntentDiffers {
+        subtype: subtype.to_string(),
+        condition: Some("Custom".to_string()),
+        on_pages,
+    };
+    MergeWarning { document, kind }
+}
+
+fn not_carried(document: usize, entry: &str) -> MergeWarning {
+    let kind = MergeWarningKind::NotCarried {
+        entry: entry.to_string(),
+    };
+    MergeWarning { document, kind }
+}
+
+/// **An output intent that the documents share is there once**, and so is a
+/// profile, whatever of a document names it. One for a use that the document has
+/// none for is added, and of two for one use the document's stands.
+#[test]
+fn an_output_intent_the_documents_share_is_there_once() {
+    let group =
+        |profile: usize| format!("/Group << /S /Transparency /CS [/ICCBased {profile} 0 R] >>");
+    let [coated, screen] = [profile("CMYK", 1), profile("CMYK", 2)];
+    let first = [&intent("GTS_PDFX", 8, "coated")[..], &coated];
+    let listed = "/OutputIntents [7 0 R]";
+    let first = tangled(100, ("", listed, &group(8), &first));
+    let second = [
+        &intent("GTS_PDFX", 12, "coated")[..],
+        &intent("GTS_PDFX", 12, "another"),
+        &intent("GTS_PDFA1", 12, "the same profile"),
+        &intent("ISO_PDFE1", 13, "a screen"),
+        &intent("ISO_PDFE1", 13, "a screen as well"),
+        &coated,
+        &screen,
+    ];
+    let listed = "/OutputIntents [7 0 R 8 0 R (no intent) 9 0 R 10 0 R 11 0 R]";
+    let second = opened(&tangled(200, ("", listed, &group(12), &second)));
+    let sources = [(&second, ""), (&second, "")];
+    let (told, docs) = joined("shared", &first, &sources, Renaming::Numbered);
+    let expected = [1, 2].map(|document| differs(document, "GTS_PDFX", false));
+    assert_eq!(told.warnings, expected);
+    for (mode, doc) in docs {
+        let expected = means(&[
+            ("GTS_PDFX", "coated", 0),
+            ("GTS_PDFA1", "the same profile", 0),
+            ("ISO_PDFE1", "a screen", 1),
+            ("ISO_PDFE1", "a screen as well", 1),
+        ]);
+        assert_eq!(meant(doc.output_intents()), expected, "{mode:?}");
+        let editor = doc.editor();
+        let named = |path: &str| editor.entry_at(path).expect("it is there");
+        let own = named("/Root/OutputIntents/0/DestOutputProfile");
+        for page in [0, 4, 8] {
+            let group = named(&format!("/Root/Pages/Kids/{page}/Group/CS/1"));
+            assert_eq!(group, own, "{mode:?}, page {page}");
+        }
+    }
+}
+
+/// **A document that says it is PDF/A goes by one profile** (ISO 19005-1 6.2.2): an
+/// intent by another is left out though it is for a use there is none for.
+#[test]
+fn a_document_of_pdf_a_goes_by_one_profile() {
+    type Has<'c> = &'c [(&'c str, &'c str, usize)];
+    let of = |width, intents: Has<'_>| {
+        let listed = (42..).take(intents.len()).map(|at| format!("{at} 0 R "));
+        let listed: String = listed.collect();
+        let catalog = match intents.is_empty() {
+            true => MARKED.to_string(),
+            false => format!("{MARKED} /OutputIntents [{listed}]"),
+        };
+        let mut more = vec![profile("CMYK", 1), profile("CMYK", 2)];
+        let intents = intents.iter();
+        more.extend(intents.map(|(of, says, at)| intent(of, MORE + at, says)));
+        let more: Vec<&str> = more.iter().map(String::as_str).collect();
+        let tagged = Tagged {
+            width,
+            claims: ACCESSIBLE,
+            elements: &[(0, "/S /P", Some(0))],
+            catalog: &catalog,
+            more: &more,
+            ..Tagged::default()
+        };
+        tagged.file()
+    };
+    const ARCHIVAL: &str = "GTS_PDFA1";
+    const PRINT: &str = "GTS_PDFX";
+    // What the document has, what each of two sources has, and what there is of
+    // them then.
+    let cases: [(Has<'_>, [Has<'_>; 2], Has<'_>, &[MergeWarning]); 4] = [
+        (
+            &[(ARCHIVAL, "own", 0)],
+            [
+                &[(ARCHIVAL, "own", 0)],
+                &[(ARCHIVAL, "its", 0), (PRINT, "its", 0)],
+            ],
+            &[(ARCHIVAL, "own", 0), (PRINT, "its", 0)],
+            &[differs(2, ARCHIVAL, false)],
+        ),
+        (
+            &[(ARCHIVAL, "own", 0)],
+            [&[(ARCHIVAL, "own", 1)], &[(PRINT, "its", 1)]],
+            &[(ARCHIVAL, "own", 0)],
+            &[differs(1, ARCHIVAL, false), differs(2, PRINT, false)],
+        ),
+        (
+            &[],
+            [&[], &[(ARCHIVAL, "its", 1), (PRINT, "its", 1)]],
+            &[(ARCHIVAL, "its", 0), (PRINT, "its", 0)],
+            &[],
+        ),
+        (
+            &[],
+            [
+                &[(ARCHIVAL, "its", 1), (PRINT, "its", 0)],
+                &[(PRINT, "also", 1)],
+            ],
+            &[(ARCHIVAL, "its", 0), (PRINT, "also", 0)],
+            &[differs(1, PRINT, false)],
+        ),
+    ];
+    for (nth, (first, sources, expected, warnings)) in cases.into_iter().enumerate() {
+        let first = of(100, first);
+        let [one, two] = [(200, sources[0]), (300, sources[1])].map(|(w, s)| opened(&of(w, s)));
+        let sources = [(&one, ""), (&two, "")];
+        let (told, docs) = joined(&nth.to_string(), &first, &sources, Renaming::Numbered);
+        assert_eq!(told.warnings, warnings, "{nth}");
+        for (mode, doc) in docs {
+            assert_eq!(
+                meant(doc.output_intents()),
+                means(expected),
+                "{nth}, {mode:?}"
+            );
+        }
+    }
+}
+
+/// **Pages say what they are for where the document says something else**, in PDF
+/// 2.0: all of one document by one object, but a page that says so itself; and what
+/// a page says for another use it goes on saying.
+#[test]
+fn pages_say_what_they_are_for_where_the_document_cannot() {
+    let listed = "/Version /2.0 /OutputIntents [7 0 R]";
+    let first = [&intent("GTS_PDFX", 8, "own")[..], &profile("CMYK", 1)];
+    let first = tangled(100, ("", listed, "", &first));
+    let direct = intent("GTS_PDFX", 8, "theirs");
+    let sources = [("7 0 R", "GTS_PDFX"), (&direct[..], "Vendor")];
+    let sources = sources.map(|(listed, subtype)| {
+        let objects = [
+            &direct[..],
+            &profile("CMYK", 2),
+            &intent(subtype, 10, "the page's"),
+            &profile("CMYK", 3),
+            "[9 0 R]",
+        ];
+        let catalog = format!("/Version /2.0 /OutputIntents [{listed}]");
+        let page = "/OutputIntents 11 0 R /Shared 11 0 R";
+        opened(&tangled(200, ("", &catalog, page, &objects)))
+    });
+    let put_in = [(&sources[0], ""), (&sources[1], "")];
+    let (told, docs) = joined("on pages", &first, &put_in, Renaming::Numbered);
+    let expected = [1, 2].map(|document| differs(document, "GTS_PDFX", true));
+    assert_eq!(told.warnings, expected);
+    for (mode, doc) in docs {
+        let own = means(&[("GTS_PDFX", "own", 0)]);
+        assert_eq!(meant(doc.output_intents()), own, "{mode:?}");
+        let theirs = means(&[("GTS_PDFX", "theirs", 0)]);
+        let itself = means(&[("GTS_PDFX", "the page's", 0)]);
+        let both = means(&[("Vendor", "the page's", 0), ("GTS_PDFX", "theirs", 1)]);
+        let editor = doc.editor();
+        for index in 0..12 {
+            let page = doc.page(index).expect("a page");
+            let expected = match index {
+                0..=3 => &Vec::new(),
+                4 => &itself,
+                8 => &both,
+                _ => &theirs,
+            };
+            assert_eq!(meant(page.output_intents()), *expected, "{mode:?}, {index}");
+            let named = |entry: &str| editor.entry_at(&format!("/Root/Pages/Kids/{index}/{entry}"));
+            if index == 9 {
+                // One object, though the document has it in its list.
+                let there = named("OutputIntents/0");
+                assert!(matches!(there, Ok(Object::Ref(_))), "{mode:?}: {there:?}");
+                let after = editor.entry_at("/Root/Pages/Kids/10/OutputIntents/0");
+                assert_eq!(there, after, "{mode:?}");
+            }
+            if index == 8 {
+                let shared = editor.object_at(&format!("/Root/Pages/Kids/{index}/Shared"));
+                let shared = shared.expect("it is there");
+                assert_eq!(shared.as_array().map(<[Object]>::len), Some(1), "{mode:?}");
+            }
+        }
+    }
+}
+
+/// **What the document says that it is and a source does not say of itself is told
+/// of**, and what the source says besides is not.
+#[test]
+fn a_claim_that_a_source_does_not_make_is_told_of() {
+    let of = |width, claims, printed: &str| {
+        let tagged = Tagged {
+            width,
+            claims,
+            elements: &[(0, "/S /P", Some(0))],
+            catalog: MARKED,
+            ..Tagged::default()
+        };
+        let bytes = tagged.file();
+        if printed.is_empty() {
+            return bytes;
+        }
+        let mut editor = opened(&bytes).editor();
+        editor.set_info(b"GTS_PDFXVersion", printed);
+        saved(&editor, WriteMode::Rewrite)
+    };
+    let part_2b = "pdfaid:part=\"2\" pdfaid:conformance=\"B\"";
+    let part_3a = "pdfaid:part=\"3\" pdfaid:conformance=\"A\"";
+    // What a document says in its metadata, and what its information does.
+    type Says<'s> = (&'s str, &'s str);
+    let cases: [(Says<'_>, Says<'_>, &[&str]); 9] = [
+        ((ACCESSIBLE, ""), (ACCESSIBLE, ""), &[]),
+        ((ACCESSIBLE, ""), ("", ""), &["PDF/A-2A", "PDF/UA-1"]),
+        ((ACCESSIBLE, ""), (part_2b, ""), &["PDF/A-2A", "PDF/UA-1"]),
+        ((part_2b, ""), (ACCESSIBLE, "PDF/X-4"), &[]),
+        ((part_3a, ""), (ACCESSIBLE, ""), &[]),
+        ((ACCESSIBLE_2, ""), (ACCESSIBLE, ""), &["PDF/UA-2"]),
+        (("", ""), (ACCESSIBLE, "PDF/X-3:2003"), &[]),
+        (("", "PDF/X-3:2003"), ("", "PDF/X-3:2003"), &[]),
+        (("", "PDF/X-3:2003"), ("", ""), &["PDF/X-3:2003"]),
+    ];
+    for (ours, theirs, expected) in cases {
+        let what = format!("{theirs:?} into {ours:?}");
+        let first = of(100, ours.0, ours.1);
+        let source = opened(&of(200, theirs.0, theirs.1));
+        let mut editor = opened(&first).editor();
+        let mut merge = Merge::new(&mut editor, MergeOptions::default());
+        assert_eq!(merge.append(&source, ""), Ok(3..6), "{what}");
+        let told = merge.finish();
+        let expected = expected.iter().map(|claim| {
+            let claim = claim.to_string();
+            let kind = MergeWarningKind::ClaimNotShared { claim };
+            MergeWarning { document: 1, kind }
+        });
+        assert_eq!(told.warnings, expected.collect::<Vec<_>>(), "{what}");
+    }
+}
+
+/// **An action goes to the article thread that it went to** (12.6.4.6), whatever it
+/// says it by: a reference, a number or a title, which the threads of every
+/// document have alike. One that went to none goes to none.
+#[test]
+fn an_action_goes_to_the_thread_of_its_own_document() {
+    let of = |width| {
+        let goes = ["0", "1", "2", "(Second)", "8 0 R", "(Third)", "3", "(No)"];
+        let goes = goes.iter().map(|to| format!("<< /S /Thread /D {to} >>"));
+        let goes = goes.chain(["<< /S /Thread /F (other.pdf) /D 1 >>".to_string()]);
+        let annots: String = goes
+            .map(|action| format!("<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A {action} >> "))
+            .collect();
+        // The last is no object of its own.
+        let last = "<< /Type /Thread /F 11 0 R /I << /Title (Third) >> >>";
+        let bead = |thread: &str, at: usize| {
+            let page = at - 6;
+            format!("<< /Type /Bead {thread} /N {at} 0 R /V {at} 0 R /P {page} 0 R /R [0 0 9 9] >>")
+        };
+        tangled(
+            width,
+            (
+                "",
+                &format!("/Threads [7 0 R 8 0 R {last}]"),
+                &format!("/Annots [{annots}]"),
+                &[
+                    "<< /Type /Thread /F 9 0 R /I << /Title (First) >> >>",
+                    "<< /Type /Thread /F 10 0 R /I << /Title (Second) >> >>",
+                    &bead("/T 7 0 R", 9),
+                    &bead("/T 8 0 R", 10),
+                    &bead("", 11),
+                ],
+            ),
+        )
+    };
+    // The title and the page of the thread each action of a page goes to.
+    let goes = |doc: &Document, index: usize| -> Vec<String> {
+        let editor = doc.editor();
+        let at = |path: &str| editor.object_at(path);
+        let thread = |path: &str| {
+            let title = at(&format!("{path}/I/Title")).expect("a title");
+            let page = editor.entry_at(&format!("{path}/F/P"));
+            let page = page.expect("a page").as_objref();
+            let pages = tinker_pdf_cos::pages::collect(doc.cos());
+            let page = pages.iter().find(|known| Some(known.reference) == page);
+            let width = page.expect("one of them").media_box.width();
+            let title = title.as_string().expect("a string").bytes.clone();
+            format!("{} on {width}", String::from_utf8_lossy(&title))
+        };
+        let titled = |title: &[u8]| {
+            let count = at("/Root/Threads").expect("threads");
+            let count = count.as_array().map_or(0, <[Object]>::len);
+            let mut threads = (0..count).map(|nth| format!("/Root/Threads/{nth}"));
+            threads.find(|path| {
+                let known = at(&format!("{path}/I/Title")).expect("a title");
+                known.as_string().is_some_and(|known| known.bytes == title)
+            })
+        };
+        let actions = (0..9).map(|nth| {
+            let action = format!("/Root/Pages/Kids/{index}/Annots/{nth}/A");
+            if at(&format!("{action}/F")).is_ok() {
+                let number = at(&format!("{action}/D")).expect("a number");
+                return format!("elsewhere {:?}", number.as_int());
+            }
+            let path = match editor.entry_at(&format!("{action}/D")) {
+                Ok(Object::Ref(thread)) => Some(format!("{} 0 R", thread.num)),
+                Ok(Object::Int(number)) => Some(format!("/Root/Threads/{number}")),
+                Ok(Object::String(title)) => titled(&title.bytes),
+                _ => None,
+            };
+            let path = path.filter(|path| at(path).is_ok());
+            path.map_or("nowhere".to_string(), |path| thread(&path))
+        });
+        actions.collect()
+    };
+    let own = |width: u32| {
+        let on = |title: &str, page| format!("{title} on {}", width + page);
+        let [first, second, third] = [on("First", 0), on("Second", 1), on("Third", 2)];
+        let nowhere = "nowhere".to_string();
+        let elsewhere = "elsewhere Some(1)".to_string();
+        let to = [
+            &first, &second, &third, &second, &second, &third, &nowhere, &nowhere,
+        ];
+        let to: Vec<String> = to.into_iter().cloned().collect();
+        [to, vec![elsewhere]].concat()
+    };
+    let bytes = [100, 200, 300].map(of);
+    let docs = bytes.each_ref().map(|bytes| opened(bytes));
+    for (doc, width) in docs.iter().zip([100, 200, 300]) {
+        assert_eq!(goes(doc, 0), own(width));
+    }
+    let sources = [(&docs[1], "", 0), (&docs[2], "", 8)];
+    let (told, saved) = merged("threads", &bytes[0], &sources, Renaming::Numbered);
+    assert_eq!(told, Merged::default());
+    for (mode, doc) in saved {
+        for (index, width) in [(4, 100), (0, 200), (8, 300)] {
+            assert_eq!(goes(&doc, index), own(width), "{mode:?}, {width}");
+        }
+    }
+}
+
+/// What `doc` does at `event`, each script and each name of what it does, in the
+/// order they are done.
+fn done(doc: &Document, action: &str) -> Vec<String> {
+    let editor = doc.editor();
+    let mut said = Vec::new();
+    let mut open = vec![action.to_string()];
+    while let Some(path) = open.pop() {
+        let at = |key: &str| editor.object_at(&format!("{path}{key}"));
+        let says = [at("/JS"), at("/N")].into_iter().flatten().next();
+        match says {
+            Some(Object::String(script)) => {
+                said.push(String::from_utf8_lossy(&script.bytes).into_owned());
+            }
+            Some(Object::Name(name)) => {
+                let name = editor.name_bytes(name).expect("a name");
+                said.push(String::from_utf8_lossy(&name).into_owned());
+            }
+            _ => {}
+        }
+        match at("/Next") {
+            Ok(Object::Array(all)) => {
+                let all = (0..all.len()).rev();
+                open.extend(all.map(|nth| format!("{path}/Next/{nth}")));
+            }
+            Ok(Object::Dict(_)) => open.push(format!("{path}/Next")),
+            _ => {}
+        }
+    }
+    said
+}
+
+/// **What is done at an event is done for each document**, one after the other, a
+/// script that is the same once. What else does what the document does then goes on
+/// doing that alone.
+#[test]
+fn what_is_done_at_an_event_is_done_for_each_document() {
+    let of = |width, events: &str, page: &str| {
+        let catalog = format!("/AcroForm << /Fields [8 0 R] >> /AA << {events} >>");
+        let field = "<< /FT /Tx /T (total) /V (1) >>";
+        let closing = "<< /S /JavaScript /JS (closing \\(\"total\"\\)) >>";
+        tangled(width, ("", &catalog, page, &[closing, field]))
+    };
+    let script = |says: &str| format!("<< /S /JavaScript /JS ({says}) >>");
+    let first = of(
+        100,
+        &format!(
+            "/WC 7 0 R /DP << /S /JavaScript /JS (before) /Next << /S /Named /N /Print >> >> \
+             /Vendor {}",
+            script("own")
+        ),
+        "/Annots [<< /Type /Annot /Subtype /Link /Rect [0 0 9 9] /A 7 0 R >>]",
+    );
+    let second = opened(&of(
+        200,
+        &format!(
+            "/WC 7 0 R /DP {} /WS {} /DS (no action)",
+            script("its"),
+            script("saving")
+        ),
+        "",
+    ));
+    let third = opened(&of(
+        300,
+        &format!(
+            "/WC {} /DP {} /WS {} /DS null",
+            script("third"),
+            script("before"),
+            script("saving")
+        ),
+        "",
+    ));
+    let sources = [(&second, ""), (&third, "")];
+    let (told, docs) = joined("events", &first, &sources, Renaming::Numbered);
+    // The second's own script says its field, though the document's is run for it.
+    let kind = MergeWarningKind::ScriptNames {
+        kind: NameKind::Field,
+        name: "total".to_string(),
+        scripts: 1,
+    };
+    assert_eq!(told.warnings, [MergeWarning { document: 1, kind }]);
+    for (mode, doc) in docs {
+        let events = entries(&doc, "/Root/AA").into_iter();
+        let events: Vec<String> = events.map(|(event, _)| event).collect();
+        assert_eq!(events, ["WC", "DP", "Vendor", "WS"], "{mode:?}");
+        let closing = "closing (\"total\")";
+        assert_eq!(done(&doc, "/Root/AA/WC"), [closing, "third"], "{mode:?}");
+        let printed = ["before", "Print", "its", "before"];
+        assert_eq!(done(&doc, "/Root/AA/DP"), printed, "{mode:?}");
+        assert_eq!(done(&doc, "/Root/AA/WS"), ["saving"], "{mode:?}");
+        assert_eq!(done(&doc, "/Root/AA/Vendor"), ["own"], "{mode:?}");
+        let link = "/Root/Pages/Kids/0/Annots/0/A";
+        assert_eq!(done(&doc, link), [closing], "{mode:?}");
+    }
+}
+
+/// **What documents need of a reader is said once**, and is handled by the script of
+/// each that handles it; the files they are associated with follow one another.
+#[test]
+fn what_documents_need_and_go_with_follows() {
+    let of = |width, checks: &str, name: &str| {
+        let catalog = format!(
+            "/Requirements [<< /S /EnableJavaScripts >> 7 0 R] /AF [8 0 R] \
+             /Names << /JavaScript << /Names [(check) << /S /JavaScript /JS ({checks}) >>] >> >>"
+        );
+        let handled = "<< /S /EnableJavaScripts /RH [<< /S /NoOp >> 9 0 R] >>";
+        let file = format!("<< /Type /Filespec /F ({name}) /UF ({name}) >>");
+        let handler = "<< /S /JS /Script (check) >>";
+        tangled(width, ("", &catalog, "", &[handled, &file, handler]))
+    };
+    let first = of(100, "one", "first.txt");
+    let sources = [
+        ("one", "same.txt"),
+        ("two", "other.txt"),
+        ("two", "last.txt"),
+    ];
+    let sources = sources.map(|(checks, name)| opened(&of(200, checks, name)));
+    let sources = sources.each_ref().map(|source| (source, ""));
+    let (told, docs) = joined("needs", &first, &sources, Renaming::Numbered);
+    assert_eq!(told.warnings, []);
+    for (mode, doc) in docs {
+        let editor = doc.editor();
+        let text = |path: String| {
+            let at = editor.object_at(&path).expect("it is there");
+            let bytes = at.as_string().expect("a string").bytes.clone();
+            String::from_utf8(bytes).expect("ASCII")
+        };
+        let count = |path: &str| {
+            let list = editor.object_at(path).expect("it is there");
+            list.as_array().map(<[Object]>::len)
+        };
+        assert_eq!(count("/Root/Requirements"), Some(3), "{mode:?}");
+        for (at, script) in [(1, "check"), (2, "check_2")] {
+            let handler = format!("/Root/Requirements/{at}/RH/1/Script");
+            assert_eq!(text(handler), script, "{mode:?}");
+        }
+        let files = (0..4).map(|at| text(format!("/Root/AF/{at}/F")));
+        let files: Vec<String> = files.collect();
+        let expected = ["first.txt", "same.txt", "other.txt", "last.txt"];
+        assert_eq!(files, expected, "{mode:?}");
+        assert_eq!(count("/Root/AF"), Some(4), "{mode:?}");
+    }
+}
+
+/// **The document says every extension that its pages use, and a version that has
+/// room for them**: 2.0 where a source is, and that of an extension where it is of
+/// a later one. Before 2.0 a developer has one extension, the first said.
+#[test]
+fn every_extension_is_declared_by_a_version_that_has_it() {
+    let extension = |level| format!("<< /BaseVersion /1.7 /ExtensionLevel {level} >>");
+    let of = |width, says: &str| tangled(width, ("", says, "", &[]));
+    let first = of(100, &format!("/Extensions << /ADBE {} >>", extension(3)));
+    let second = format!(
+        "/Extensions << /ADBE {} /ESIC {} >>",
+        extension(5),
+        extension(1)
+    );
+    let second = opened(&of(200, &second));
+    let later = "<< /BaseVersion /2.0 /ExtensionLevel 32001 >>";
+    let third = [
+        "/Version /2.0".to_string(),
+        format!("/Extensions << /ISO_ {later} /ADBE {} >>", extension(3)),
+    ];
+    let third = third.map(|says| opened(&of(300, &says)));
+    let adobe = |level| DeveloperExtension::new("ADBE", (1, 7), level);
+    let one = DeveloperExtension::new("ESIC", (1, 7), 1);
+    let iso = DeveloperExtension::new("ISO_", (2, 0), 32001);
+    let all = |level_5: &[DeveloperExtension], rest: &[DeveloperExtension]| {
+        [&[adobe(3)], level_5, std::slice::from_ref(&one), rest].concat()
+    };
+    for (nth, (sources, version, expected, warnings)) in [
+        (
+            vec![&second],
+            None,
+            all(&[], &[]),
+            vec![not_carried(1, "Extensions/ADBE")],
+        ),
+        (
+            vec![&second, &third[0]],
+            Some("2.0"),
+            all(&[adobe(5)], &[]),
+            vec![],
+        ),
+        (
+            vec![&second, &third[1]],
+            Some("2.0"),
+            all(&[adobe(5)], &[iso]),
+            vec![],
+        ),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let sources: Vec<(&Document, &str)> = sources.into_iter().map(|s| (s, "")).collect();
+        let (told, docs) = joined(&nth.to_string(), &first, &sources, Renaming::Numbered);
+        assert_eq!(told.warnings, warnings, "{nth}");
+        for (mode, doc) in docs {
+            assert_eq!(doc.extensions(), expected, "{nth}, {mode:?}");
+            let said = doc.editor().object_at("/Root/Version").ok();
+            let said = said.map(|_| entries(&doc, "/Root"));
+            let said = said.and_then(|all| all.into_iter().find(|(key, _)| key == "Version"));
+            let said = said.map(|(_, version)| version);
+            assert_eq!(said.as_deref(), version, "{nth}, {mode:?}");
+        }
+    }
+}
+
+/// **What only one document can say for all is what the document says**, nothing
+/// included, and what of a source's is not that is told of: of the way that a
+/// document opens and is shown only where it does more than go to a place.
+#[test]
+fn what_one_document_says_for_all_is_told_of() {
+    const KEYS: [(&str, &str, &str); 10] = [
+        (
+            "ViewerPreferences",
+            "<< /HideMenubar true >>",
+            "<< /HideMenubar false >>",
+        ),
+        ("URI", "<< /Base (one) >>", "<< /Base (two) >>"),
+        ("SpiderInfo", "<< /V 1.0 >>", "<< /V 1.1 >>"),
+        (
+            "PieceInfo",
+            "<< /Vendor << /Private 0.50 >> >>",
+            "<< /Vendor << /Private 1 >> >>",
+        ),
+        (
+            "Legal",
+            "<< /JavaScriptActions 0 >>",
+            "<< /JavaScriptActions 1 >>",
+        ),
+        ("Perms", "<< /Vendor 1 >>", "<< /Vendor 2 >>"),
+        ("DSS", "<< /VRI << >> >>", "<< /VRI << >> /Vendor 1 >>"),
+        ("Collection", "<< /View /D >>", "<< /View /T >>"),
+        ("DPartRoot", "<< /RecordLevel 0 >>", "<< /RecordLevel 1 >>"),
+        ("Vendor", "[1 2]", "[1 2 3]"),
+    ];
+    let all = |value: fn(&(&str, &str, &str)) -> String| -> String {
+        let all = KEYS.iter().map(|key| format!("/{} {} ", key.0, value(key)));
+        all.collect()
+    };
+    let one = all(|key| key.1.to_string());
+    let same = all(|key| key.1.replace("0.50", "0.5").replace("1.0", "1"));
+    let two = all(|key| key.2.to_string());
+    let metadata = "<< /Type /Metadata /Subtype /XML /Length 0 >>\nstream\n\nendstream";
+    let shown = "/PageLayout /TwoColumnLeft /PageMode /UseThumbs /NeedsRendering true \
+                 /Metadata 7 0 R /OpenAction [4 0 R /Fit]";
+    let of = |width, says: &str| tangled(width, ("", says, "", &[metadata]));
+    let told_of = |document| -> Vec<MergeWarning> {
+        let keys = KEYS.iter().map(|(key, ..)| not_carried(document, key));
+        keys.collect()
+    };
+    let sources = [&one, &same, &two, &two];
+    let shown_too = |says: &&String| opened(&of(200, &format!("{shown} {says}")));
+    let sources = sources.each_ref().map(shown_too);
+    let sources = sources.each_ref().map(|source| (source, ""));
+    for (first, expected) in [
+        (&one, [told_of(3), told_of(4)].concat()),
+        (&String::new(), (1..=4).flat_map(told_of).collect()),
+    ] {
+        let bytes = of(100, first);
+        let (told, docs) = joined("one says", &bytes, &sources, Renaming::Numbered);
+        assert_eq!(told.warnings, expected);
+        let own = entries(&opened(&bytes), "/Root");
+        for (mode, doc) in docs {
+            assert_eq!(entries(&doc, "/Root"), own, "{mode:?}");
+        }
+    }
+
+    // What the document does as it opens, what a source does, and whether that is
+    // told of.
+    let script = "<< /S /JavaScript /JS (one) >>";
+    let web = "<< /S /URI /URI (http://example.com/) >>";
+    let hides = "<< /S /Hide /T (total) >>";
+    for (ours, theirs, is_told) in [
+        ("", "[3 0 R /Fit]", false),
+        ("", "(a place)", false),
+        ("", "<< /D [3 0 R /Fit] /S /GoTo >>", false),
+        (
+            "",
+            "<< /S /GoTo /D [3 0 R /Fit] /Next << /S /Named /N /Print >> >>",
+            true,
+        ),
+        ("", script, true),
+        (script, script, false),
+        ("<< /S /JavaScript /JS (two) >>", script, true),
+        ("[3 0 R /Fit]", script, true),
+        (
+            "<< /S /Named /N /Print >>",
+            "<< /S /Named /N /Print >>",
+            false,
+        ),
+        (web, web, false),
+        // A field of one document is not the other's.
+        (hides, hides, true),
+    ] {
+        let of = |width, action: &str| match action.is_empty() {
+            true => of(width, ""),
+            false => of(width, &format!("/OpenAction {action}")),
+        };
+        let what = format!("{theirs} and {ours}");
+        let source = opened(&of(200, theirs));
+        let (told, _) = joined(&what, &of(100, ours), &[(&source, "")], Renaming::Numbered);
+        let expected = is_told.then(|| not_carried(1, "OpenAction"));
+        assert_eq!(told.warnings, Vec::from_iter(expected), "{what}");
+    }
+}
+
+/// What of a catalog there is no room for is told of: output intents past those
+/// that are looked at, extensions, and files past those a list has.
+#[test]
+fn what_a_catalog_has_no_room_for_is_told_of() {
+    let dropped = |names: &str, count| {
+        let names = NameKind::Other(names.to_string());
+        let kind = MergeWarningKind::EntriesDropped { names, count };
+        MergeWarning { document: 1, kind }
+    };
+    let intents = (0..300).map(|nth| format!("<< /S /Vendor /Info ({nth}) >> "));
+    let intents = format!("/OutputIntents [{}]", intents.collect::<String>());
+    let extensions = (0..1030).map(|nth| {
+        let extension = "<< /BaseVersion /1.7 /ExtensionLevel 1 >>";
+        format!("/P{nth} {extension} ")
+    });
+    let extensions = format!("/Extensions << {} >>", extensions.collect::<String>());
+    let files = format!("/AF [{}]", "0 ".repeat(limits::MAX_ARRAY_LEN - 1));
+    for (first, source, expected) in [
+        ("", &intents, dropped("OutputIntents", 44)),
+        ("", &extensions, dropped("Extensions", 6)),
+        (&files[..], &"/AF [1 2 3]".to_string(), dropped("AF", 2)),
+    ] {
+        let first = opened(&tangled(100, ("", first, "", &[])));
+        let source = opened(&tangled(200, ("", source, "", &[])));
+        let mut editor = first.editor();
+        let mut merge = Merge::new(&mut editor, MergeOptions::default());
+        merge.append(&source, "").expect("it is put in");
+        assert_eq!(merge.finish().warnings, [expected]);
+        let doc = opened(&saved(&editor, WriteMode::Rewrite));
+        let editor = doc.editor();
+        let files = editor.object_at("/Root/AF").ok();
+        let files = files.as_ref().and_then(Object::as_array);
+        assert!(files.is_none_or(|files| files.len() == limits::MAX_ARRAY_LEN));
+        let (intents, extensions) = (doc.output_intents(), doc.extensions());
+        assert!([0, 256].contains(&intents.len()), "{}", intents.len());
+        assert!(
+            [0, 1024].contains(&extensions.len()),
+            "{}",
+            extensions.len()
+        );
     }
 }

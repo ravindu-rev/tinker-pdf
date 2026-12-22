@@ -88,7 +88,7 @@ fn classes_in(view: &dyn Resolve, root: &Dict) -> Entries {
 }
 
 /// What `key` of `dict` lists.
-fn listed(view: &dyn Resolve, dict: &Dict, key: &[u8]) -> Vec<Object> {
+pub(super) fn listed(view: &dyn Resolve, dict: &Dict, key: &[u8]) -> Vec<Object> {
     let Some(value) = dict.get(view.intern(key)) else {
         return Vec::new();
     };

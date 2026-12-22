@@ -31,17 +31,19 @@ pub struct MergeWarning {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum MergeWarningKind {
-    /// Names whose entries were left out, because their tree has as many as a
-    /// reader reads (`limits::MAX_TREE_ENTRIES`), or their dictionary
-    /// (`limits::MAX_DICT_ENTRIES`). What says one of them leads nowhere.
+    /// Entries that were left out, because their tree has as many as a reader
+    /// reads (`limits::MAX_TREE_ENTRIES`), or their dictionary
+    /// (`limits::MAX_DICT_ENTRIES`), or their list. What says one of them by its
+    /// name leads nowhere.
     EntriesDropped {
-        /// What they are names of.
+        /// What they are names of, or a list of.
         names: NameKind,
         /// How many.
         count: usize,
     },
-    /// An entry of the catalog that both documents have and only one can: the
-    /// document's stands, and this one's was left out.
+    /// An entry of the catalog that only one document can say for all: what the
+    /// document has there stands, nothing included, and what this one has, which
+    /// is not the same, was left out.
     NotCarried {
         /// Its key, and the key of the dictionary it is in where that is not the
         /// catalog itself: `Names/Vendor`.
@@ -88,6 +90,25 @@ pub enum MergeWarningKind {
         /// How many.
         count: usize,
     },
+    /// An output intent (14.11.5) that is not the one the document has for the same
+    /// use: that one stands for the whole, since of two neither would say what the
+    /// colours are meant for.
+    OutputIntentDiffers {
+        /// What it is an intent for, `GTS_PDFX` or another (Table 365).
+        subtype: String,
+        /// The condition it names.
+        condition: Option<String>,
+        /// Whether this one's pages say it, each for itself, as they can from PDF
+        /// 2.0 on (ISO 32000-2 7.7.3.3), and mean what they meant. Otherwise it
+        /// was left out.
+        on_pages: bool,
+    },
+    /// The document says of itself that it conforms to something, and this one
+    /// does not say so of itself. What it says stays, and was not looked into.
+    ClaimNotShared {
+        /// What the document says: `PDF/A-2B`, `PDF/UA-1`, `PDF/X-1a:2003`.
+        claim: String,
+    },
     /// What the document's objects say of a page by its number, or of something
     /// by a name, came to more than is written out for each of those that share
     /// one saying of it (`limits::MAX_MERGED_REWRITTEN`). What was past that says
@@ -106,6 +127,26 @@ impl fmt::Display for MergeWarningKind {
             }
             MergeWarningKind::NotCarried { entry } => {
                 write!(f, "/{entry} is not the same in both, and was left out")
+            }
+            MergeWarningKind::OutputIntentDiffers {
+                subtype,
+                condition,
+                on_pages,
+            } => {
+                write!(f, "its /{subtype} output intent")?;
+                if let Some(condition) = condition {
+                    write!(f, " for {condition:?}")?;
+                }
+                f.write_str(match on_pages {
+                    true => " is not the document's, and is that of its pages alone",
+                    false => " is not the document's, and was left out",
+                })
+            }
+            MergeWarningKind::ClaimNotShared { claim } => {
+                write!(
+                    f,
+                    "it does not say that it is {claim}, and the document does"
+                )
             }
             MergeWarningKind::SignatureDropped { field } => {
                 write!(

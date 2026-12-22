@@ -20,6 +20,11 @@
 //!   (14.8.5.7).
 //! - A page says the template it was made from by the template's name (12.7.6),
 //!   and a rendition says its own for scripts to find it by (Table 266).
+//! - An action that goes to an article thread says it by reference, by its number
+//!   in the document's list of them or by its title (12.6.4.6), of which only the
+//!   first is no other document's here.
+//! - What handles a requirement of the document is a script it opens with, by that
+//!   script's name (12.10.2).
 //! - A default appearance says the font, the colour space, the pattern and the
 //!   graphics state it draws with by their names in the form's default
 //!   resources (12.7.3.3).
@@ -32,6 +37,7 @@ use std::sync::Arc;
 
 use tinker_pdf_cos::{decode_text_string, limits, Dict, Name, ObjRef, Object, PdfString, Resolve};
 
+use super::catalog::Threads;
 use super::forms;
 use super::names::{each_said, Sayings};
 use super::room::Room;
@@ -61,6 +67,7 @@ struct Keys {
     r: Name,
     reset_form: Name,
     s: Name,
+    script: Name,
     sd: Name,
     sr: Name,
     struct_parent: Name,
@@ -69,6 +76,7 @@ struct Keys {
     t: Name,
     table: Name,
     template: Name,
+    thread: Name,
 }
 
 /// What a document's names are called in the joined one.
@@ -82,12 +90,16 @@ pub(super) struct Called {
     /// Those of its renditions that are called something else, by the text of
     /// what they were called.
     pub(super) renditions: HashMap<String, Vec<u8>>,
+    /// Those of the scripts it opens with, in the same way.
+    pub(super) handlers: HashMap<String, Vec<u8>>,
     /// Those of its templates and named pages, as a name object says each.
     pub(super) templates: HashMap<Vec<u8>, Vec<u8>>,
     /// Those of its form, and what its fields say here.
     pub(super) form: forms::Called,
     /// Those of its structure, and the numbers it files things under.
     pub(super) structure: structure::Called,
+    /// Its article threads, once they are read.
+    pub(super) threads: Option<Threads>,
     /// Its scripts, which are read for the names they say.
     pub(super) scripts: Scripts,
 }
@@ -184,6 +196,7 @@ impl Rewriting {
                 r: name(b"R"),
                 reset_form: name(b"ResetForm"),
                 s: name(b"S"),
+                script: name(b"Script"),
                 sd: name(b"SD"),
                 sr: name(b"SR"),
                 struct_parent: name(b"StructParent"),
@@ -192,6 +205,7 @@ impl Rewriting {
                 t: name(b"T"),
                 table: name(b"Table"),
                 template: name(b"TemplateInstantiated"),
+                thread: name(b"Thread"),
             },
             whose,
             pages,
@@ -299,7 +313,15 @@ impl Rewriting {
             return self.template(view, value);
         }
         if key == keys.n && (self.does(view, dict, keys.mr) || self.does(view, dict, keys.sr)) {
-            return self.rendition(view, value);
+            return self.titled(view, value, &self.called.renditions);
+        }
+        if key == keys.script && self.does(view, dict, keys.js) {
+            return self.titled(view, value, &self.called.handlers);
+        }
+        // One with an `/F` goes to a thread of that file.
+        if key == keys.d && self.does(view, dict, keys.thread) && !dict.contains_key(keys.f) {
+            let threads = self.called.threads.as_ref()?;
+            return threads.called(&self.read(view, value));
         }
         if key == keys.da {
             return self.called.form.appearance(&self.read(view, value));
@@ -433,13 +455,17 @@ impl Rewriting {
         Some(Object::Name(view.intern(new)))
     }
 
-    /// What a rendition says it is called, where it is one that is called
-    /// something else here.
-    fn rendition<R: Resolve + ?Sized>(&self, view: &R, value: &Object) -> Option<Object> {
+    /// The name `value`, by the text it is, where `called` has something else for
+    /// it.
+    fn titled<R: Resolve + ?Sized>(
+        &self,
+        view: &R,
+        value: &Object,
+        called: &HashMap<String, Vec<u8>>,
+    ) -> Option<Object> {
         let name = self.read(view, value);
         let name = name.as_string()?;
-        let renditions = &self.called.renditions;
-        let new = renditions.get(&decode_text_string(&name.bytes))?;
+        let new = called.get(&decode_text_string(&name.bytes))?;
         Some(Object::String(PdfString {
             bytes: new.clone(),
             hex: name.hex,

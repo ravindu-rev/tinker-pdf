@@ -63,6 +63,8 @@ pub enum NameKind {
     AttributeClass,
     /// What tells a structure element from every other (14.7.2).
     ElementId,
+    /// A configuration of a document's layers (8.11.4.3).
+    LayerConfiguration,
     /// What another tree holds, by the key that the dictionary it is in has for
     /// it: one of the name dictionary's (7.7.4), or the parent tree of the
     /// structure (14.7.4.4).
@@ -85,6 +87,7 @@ impl fmt::Display for NameKind {
             NameKind::StructureType => "structure type",
             NameKind::AttributeClass => "attribute class",
             NameKind::ElementId => "structure element",
+            NameKind::LayerConfiguration => "layer configuration",
             NameKind::Other(key) => return write!(f, "/{key} entry"),
         })
     }
@@ -100,8 +103,8 @@ pub struct Renamed {
     pub document: usize,
     /// What it is a name of.
     pub kind: NameKind,
-    /// The name in its own document: its bytes, but a field's, which is the text
-    /// its bytes say, in UTF-8.
+    /// The name in its own document: its bytes, but a field's and a layer
+    /// configuration's, which is the text its bytes say, in UTF-8.
     pub old: Vec<u8>,
     /// The name in the joined one.
     pub new: Vec<u8>,
@@ -155,7 +158,7 @@ impl Spelled {
             NameKind::Resource(_) | NameKind::StructureType | NameKind::AttributeClass => {
                 Spelled::Name
             }
-            NameKind::Field => Spelled::Part,
+            NameKind::Field | NameKind::LayerConfiguration => Spelled::Part,
         }
     }
 
@@ -322,8 +325,8 @@ pub(super) fn first_part(name: &str) -> &str {
     name.split('.').next().unwrap_or(name)
 }
 
-/// `name`, a field's whose first part is `old`, with `new`, which is `old` with
-/// something added, for it. Its bytes stay but where there is more of it than
+/// `name`, whose first part is `old`, with `new`, which is `old` with something
+/// added, for it. Its bytes stay but where there is more of it than
 /// that, since what is added may be in another encoding than it is.
 pub(super) fn retitled(name: &PdfString, old: &str, new: &str) -> PdfString {
     let text = decode_text_string(&name.bytes);

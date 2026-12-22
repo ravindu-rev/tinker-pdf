@@ -12,11 +12,15 @@
 //! joined in memory ([`joined`]) and written once.
 
 mod alike;
+mod catalog;
+mod claims;
 mod copying;
 mod elements;
 mod forms;
+mod intents;
 mod joined;
 mod labels;
+mod layers;
 mod names;
 mod outline;
 mod place;
@@ -57,10 +61,13 @@ pub use report::{MergeWarning, MergeWarningKind, Merged};
 ///
 /// What a document has beside its pages comes with them: its destinations, the
 /// files embedded in it, the scripts it opens with, its form, what its pages are
-/// tagged with, their labels, and its outline, as [`MergeOptions::outline`] has
-/// it. A name that is taken for something else is renamed, with everything of its
-/// document that says it, as [`MergeOptions::renaming`] has it, and
-/// [`Merged::renamed`] lists it.
+/// tagged with, their labels, its layers, each shown where it was, what its colours
+/// are meant for, its article threads, what is done as it is closed, saved or
+/// printed, and its outline, as [`MergeOptions::outline`] has it. A name that is
+/// taken for something else is renamed, with everything of its document that says
+/// it, as [`MergeOptions::renaming`] has it, and [`Merged::renamed`] lists it.
+/// What only one document can say of the whole, how it is to be viewed among it, the
+/// document they are put into says.
 ///
 /// **Nothing is changed until [`Merge::finish`]**: one that is dropped before it
 /// leaves the editor as it was.

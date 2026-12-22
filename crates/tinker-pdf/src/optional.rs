@@ -27,8 +27,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use tinker_pdf_content::Layer;
-use tinker_pdf_cos::{decode_text_string, CosDocument, Dict, ObjRef, Object};
+use tinker_pdf_cos::{decode_text_string, CosDocument, Dict, ObjRef, Object, Resolve};
 
+use crate::copies::{followed, value};
 use crate::resources::{read_key, read_resolved};
 use crate::{LayerOptions, LayerUser, Usage};
 
@@ -157,8 +158,6 @@ impl OptionalContent {
     ) -> OptionalContent {
         #[cfg(test)]
         binds::counted();
-        let mut states = BTreeMap::new();
-
         let Some(catalog) = doc.catalog() else {
             return OptionalContent::default();
         };
@@ -172,59 +171,15 @@ impl OptionalContent {
         let all = refs_of(doc, properties, b"OCGs");
         let d = doc.resolve_key(properties, doc.intern(b"D"));
         let default = d.as_dict().cloned().unwrap_or_default();
-
-        // 8.11.4.3 Table 101: /BaseState sets every group listed in /OCGs,
-        // and /ON and /OFF then name the exceptions. Its default is /ON, so a
-        // configuration that says nothing shows everything.
-        let base_off = default
-            .get_name(doc.intern(b"BaseState"))
-            .and_then(|n| doc.name_bytes(n))
-            .is_some_and(|n| n.as_ref() == b"OFF");
-        for reference in &all {
-            states.insert(*reference, !base_off);
-        }
-
-        // The order is /ON then /OFF. The spec does not say what a group named
-        // by both means; applying /OFF last is what every reader does, and it
-        // is also the reading that keeps a file's intent to hide something
-        // legible rather than accidental.
-        for reference in refs_of(doc, &default, b"ON") {
-            states.insert(reference, true);
-        }
-        for reference in refs_of(doc, &default, b"OFF") {
-            states.insert(reference, false);
-        }
+        let mut states = opened(&Stated::of(doc, &default), &all);
 
         // Table 99: the chosen configuration is applied to the document as
-        // opened, so `/Unchanged` leaves each group as `/D` set it; a
-        // `/BaseState` that is missing or none of the three names is `/ON`,
-        // its default; `/OFF` is applied after `/ON`, as `/D`'s is.
+        // opened, so `/Unchanged` leaves each group as `/D` set it.
         let chosen = layers
             .configuration
             .and_then(|index| configuration_at(doc, properties, index));
         if let Some(chosen) = &chosen {
-            let base = chosen
-                .get_name(doc.intern(b"BaseState"))
-                .and_then(|n| doc.name_bytes(n));
-            match base.as_deref() {
-                Some(b"Unchanged") => {}
-                Some(b"OFF") => {
-                    for reference in &all {
-                        states.insert(*reference, false);
-                    }
-                }
-                _ => {
-                    for reference in &all {
-                        states.insert(*reference, true);
-                    }
-                }
-            }
-            for reference in refs_of(doc, chosen, b"ON") {
-                states.insert(reference, true);
-            }
-            for reference in refs_of(doc, chosen, b"OFF") {
-                states.insert(reference, false);
-            }
+            Stated::of(doc, chosen).apply(&all, &mut states);
         }
         let applied = chosen.as_ref().unwrap_or(&default);
 
@@ -272,7 +227,7 @@ impl OptionalContent {
 
         // 8.11.2.3: "If there is no match, the group shall have no effect on
         // visibility", and an empty set of intents uses no group at all.
-        let intents = configuration_intents(doc, applied);
+        let intents = Intents::of(doc, applied);
         let mut shared = BTreeMap::new();
         states.retain(|reference, _| counts(doc, *reference, &intents, &mut shared));
 
@@ -703,10 +658,78 @@ pub(crate) fn configuration_readable(doc: &CosDocument, index: usize) -> bool {
         .is_some_and(|properties| configuration_at(doc, properties, index).is_some())
 }
 
+/// Which groups a configuration turns on and which off (Table 99), in a
+/// document or in one an editor has changed.
+#[derive(Debug, Default)]
+pub(crate) struct Stated {
+    /// What `/BaseState` sets every group `/OCGs` lists to; `None` for
+    /// `/Unchanged`, which leaves each as it is. One that is missing or none of
+    /// the three names is `/ON`, its default, so a configuration that says
+    /// nothing shows everything.
+    pub(crate) base: Option<bool>,
+    /// The groups `/ON` names.
+    pub(crate) on: Vec<ObjRef>,
+    /// The groups `/OFF` names.
+    pub(crate) off: Vec<ObjRef>,
+}
+
+impl Stated {
+    /// What `configuration` states.
+    pub(crate) fn of<V: Resolve + ?Sized>(view: &V, configuration: &Dict) -> Stated {
+        let base = configuration
+            .get_name(view.intern(b"BaseState"))
+            .and_then(|name| view.name_bytes(name));
+        Stated {
+            base: match base.as_deref() {
+                Some(b"Unchanged") => None,
+                Some(b"OFF") => Some(false),
+                _ => Some(true),
+            },
+            on: refs_of(view, configuration, b"ON"),
+            off: refs_of(view, configuration, b"OFF"),
+        }
+    }
+
+    /// Sets `states` as it states them, `all` being the groups `/OCGs` lists:
+    /// `/BaseState` sets each of those, and `/ON` and `/OFF` then name the
+    /// exceptions.
+    ///
+    /// The order is `/ON` then `/OFF`. The spec does not say what a group named
+    /// by both means; applying `/OFF` last is what every reader does, and it
+    /// is also the reading that keeps a file's intent to hide something
+    /// legible rather than accidental.
+    pub(crate) fn apply(&self, all: &[ObjRef], states: &mut BTreeMap<ObjRef, bool>) {
+        if let Some(base) = self.base {
+            for reference in all {
+                states.insert(*reference, base);
+            }
+        }
+        for reference in &self.on {
+            states.insert(*reference, true);
+        }
+        for reference in &self.off {
+            states.insert(*reference, false);
+        }
+    }
+}
+
+/// The state each group has as its document opens, before a usage, a render's
+/// own changes and `/Intent`: what `default`, the document's `/D`, states of
+/// `all`, the groups `/OCGs` lists, and of those it names besides. There is
+/// nothing before it for `/Unchanged` to leave, so that is `/ON`.
+pub(crate) fn opened(default: &Stated, all: &[ObjRef]) -> BTreeMap<ObjRef, bool> {
+    let mut states = BTreeMap::new();
+    for reference in all {
+        states.insert(*reference, true);
+    }
+    default.apply(all, &mut states);
+    states
+}
+
 /// A configuration's set of intents (Table 99): every intent for `/All`
 /// among them, and otherwise the names it states.
-#[derive(Debug)]
-enum Intents {
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Intents {
     /// `/All`: "the set of all intents, including those not yet defined".
     All,
     /// The names stated, `/View` where the configuration states none; empty
@@ -714,30 +737,32 @@ enum Intents {
     Named(BTreeSet<Vec<u8>>),
 }
 
+impl Intents {
+    /// `configuration`'s `/Intent` (Table 99), `/View` by default.
+    pub(crate) fn of<V: Resolve + ?Sized>(view: &V, configuration: &Dict) -> Intents {
+        let mut held = None;
+        let stated = value(view, configuration, b"Intent", &mut held);
+        match stated.and_then(|stated| intent_names(view, stated)) {
+            Some(names) if names.iter().any(|name| name.as_slice() == b"All") => Intents::All,
+            Some(names) => Intents::Named(crate::sort::set(names)),
+            None => Intents::Named(crate::sort::set([b"View".to_vec()])),
+        }
+    }
+}
+
 /// The names an `/Intent` value states: a name, or an array's names read
 /// [`MAX_OPERANDS`] in; `None` for anything else, which is the default.
-fn intent_names(doc: &CosDocument, value: &Object) -> Option<Vec<Vec<u8>>> {
-    if let Some(name) = name_of(doc, value) {
+fn intent_names<V: Resolve + ?Sized>(view: &V, value: &Object) -> Option<Vec<Vec<u8>>> {
+    if let Some(name) = name_of(view, value) {
         return Some(vec![name]);
     }
     value.as_array().map(|items| {
         items
             .iter()
             .take(MAX_OPERANDS)
-            .filter_map(|item| read_resolved(doc, item, |item| name_of(doc, item)))
+            .filter_map(|item| name_of(view, followed(view, item, &mut None)))
             .collect()
     })
-}
-
-/// `configuration`'s `/Intent` (Table 99), `/View` by default.
-fn configuration_intents(doc: &CosDocument, configuration: &Dict) -> Intents {
-    match read_key(doc, configuration, b"Intent", |value| {
-        intent_names(doc, value)
-    }) {
-        Some(names) if names.iter().any(|name| name.as_slice() == b"All") => Intents::All,
-        Some(names) => Intents::Named(crate::sort::set(names)),
-        None => Intents::Named(crate::sort::set([b"View".to_vec()])),
-    }
 }
 
 /// Whether the group at `reference` is used in determining visibility under
@@ -747,8 +772,8 @@ fn configuration_intents(doc: &CosDocument, configuration: &Dict) -> Intents {
 /// reference that is no group dictionary. `shared` has the answer for each
 /// value of it that is an object of its own, which any number of groups may
 /// refer to.
-fn counts(
-    doc: &CosDocument,
+pub(crate) fn counts<V: Resolve + ?Sized>(
+    doc: &V,
     reference: ObjRef,
     intents: &Intents,
     shared: &mut BTreeMap<ObjRef, bool>,
@@ -785,7 +810,7 @@ struct Refs {
 
 /// The indirect references an array-valued key holds, each once, in order,
 /// the array read whole.
-fn refs_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Vec<ObjRef> {
+pub(crate) fn refs_of<V: Resolve + ?Sized>(doc: &V, dict: &Dict, key: &[u8]) -> Vec<ObjRef> {
     let mut left = usize::MAX;
     refs_within(doc, dict, key, &mut left).groups
 }
@@ -800,7 +825,7 @@ fn refs_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Vec<ObjRef> {
 /// Read where it lies, never cloned: a membership dictionary's `/OCGs` is
 /// read at every `BDC` naming it, and only the head of it, which a copy would
 /// have copied the whole array for.
-fn refs_within(doc: &CosDocument, dict: &Dict, key: &[u8], left: &mut usize) -> Refs {
+fn refs_within<V: Resolve + ?Sized>(doc: &V, dict: &Dict, key: &[u8], left: &mut usize) -> Refs {
     let none = Refs {
         groups: Vec::new(),
         whole: true,
@@ -1212,7 +1237,7 @@ pub(crate) mod binds {
 }
 
 /// The name `object` is, as bytes; `None` for anything else.
-fn name_of(doc: &CosDocument, object: &Object) -> Option<Vec<u8>> {
+fn name_of<V: Resolve + ?Sized>(doc: &V, object: &Object) -> Option<Vec<u8>> {
     object
         .as_name()
         .and_then(|n| doc.name_bytes(n))

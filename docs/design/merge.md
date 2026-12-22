@@ -96,6 +96,8 @@ the function knows dictionaries by the entries the standard gives them:
 | `/Dest`, and `/D` of a go-to action | a renamed destination's new name; an explicit destination that says its page by number says the page, and one whose number no page has says none |
 | in each target of a go-to-embedded action that is a file embedded in the action's own document (12.6.4.4), wherever on its way that comes, `/N`, and `/P` | a renamed embedded file's new name; a renamed destination's, or the number the page has once every page has come: a target says a page by number or by name, and by reference never |
 | `/D` of a go-to-embedded action whose way comes back to its own document | as `/P` of a target |
+| `/D` of an action that goes to an article thread of its own document, by its number or its title (12.6.4.6) | the thread, by reference; the number it has here where it is no object of its own; and null where it says none |
+| `/Script` of what handles a requirement (12.10.2) | the renamed script's new name |
 | the element that `/SD` of such an action says first, by its identifier | as the joined tree calls it |
 | `/TemplateInstantiated` of a page | the renamed template's new name |
 | `/N` of a rendition, which is its name in the tree (Table 266) | the renamed rendition's new name |
@@ -108,8 +110,9 @@ the function knows dictionaries by the entries the standard gives them:
 | `/DPart` of a page | left out |
 
 The document's own objects are read by the same function as the first source is
-put in, for the names they say and for a page's number that none of its pages
-has, which then says none: a page put in after them would have it. Its own
+put in, for the names they say and for a page's number, or a thread's number or
+title, that none of its own has, which then says none: one put in after them would
+have it. Its own
 destinations that say a page by number are given the reference before the first
 insertion that moves a page, and its own targets their pages' new numbers with
 the sources'. Appending moves none.
@@ -122,7 +125,8 @@ left out there too.
 
 One policy serves every name a merge can find taken: destinations, embedded
 files, scripts and the entries of the other name trees, fields, default
-resources, structure types, classes and identifiers.
+resources, structure types, classes and identifiers, and the configurations of
+the layers.
 
 - **A name keeps its bytes unless it is taken.** It is taken where the document,
   or a source merged before, has the name for something else.
@@ -155,10 +159,13 @@ resources, structure types, classes and identifiers.
   and one that the document says and has nothing under is not given to a source's
   thing. A standard font under the name every form has for it, `/Helv` or
   `/ZaDb`, is what a reader takes the name for where nothing has it, so such a
-  font neither takes another document's name nor loses its own.
+  font neither takes another document's name nor loses its own. What a page says of
+  the template it was made from, and what handles a requirement of its script, is
+  left as it is where its document has none of that name: no reader goes anywhere
+  by it.
 
 A name is compared by its bytes, which is how a tree is searched (7.9.6), and a
-field's as the text it is.
+field's and a configuration's as the text it is.
 
 ### What each structure becomes
 
@@ -176,19 +183,21 @@ The catalog (ISO 32000-2 Table 29):
 
 | Entry | The joined document has |
 | --- | --- |
-| `/Version` | the later, written where a source declares 2.0 or later and the document does not |
-| `/Extensions` | every extension either declares, by `declare_extension` |
+| `/Version` | the later, written where a source is of 2.0 or later and the document is not, and where one declares an extension of a later version than the document's (7.12.3) |
+| `/Extensions` | every extension either declares, by `declare_extension`. Below 2.0 a prefix has one (7.12.2): another that a source has under it is `NotCarried`, as `Extensions/` and the prefix |
 | `/PageLabels`, `/Outlines`, `/AcroForm`, `/StructTreeRoot`, `/MarkInfo`, `/Lang`, `/OCProperties`, `/OutputIntents` | as below |
 | `/Threads`, `/AF` | the source's after the document's |
-| `/Requirements` | the source's after the document's, but those the document has alike |
-| `/AA` | for each event, the document's action and then each source's, chained by `/Next` (12.6.2) |
-| `/ViewerPreferences`, `/URI`, `/SpiderInfo`, `/PieceInfo`, `/Legal`, `/Perms`, `/DSS`, `/Collection`, `/DPartRoot`, and an entry this table does not name | the document's; a source's that is not the same is reported, `MergeWarningKind::NotCarried` with its key |
-| `/OpenAction` | the document's: a document opens in one place. A source's is reported where it is more than a place to go to |
+| `/Requirements` | the source's after the document's, but those the document has alike, the scripts that handle one being called what they are here |
+| `/AA` | for each event, the document's action and then each source's, chained by `/Next` (12.6.2) after what the document's does. One that is alike the document's or the last source's, and says nothing of its own document, a script, a named action or a way out of it, is done once |
+| `/ViewerPreferences`, `/URI`, `/SpiderInfo`, `/PieceInfo`, `/Legal`, `/Perms`, `/DSS`, `/Collection`, `/DPartRoot`, and an entry this table does not name | the document's; a source's that is not the same is reported, `MergeWarningKind::NotCarried` with its key. The pages the document's `/PrintPageRange` prints (Table 147) are the pages it printed: a pair of them that others come into is as many pairs |
+| `/OpenAction` | the document's: a document opens in one place. A source's is reported where it is more than a place to go to, but for one that is alike and says nothing of its own document |
 | `/PageLayout`, `/PageMode`, `/Metadata`, `/NeedsRendering`, and the trailer's `/Info` | the document's |
 
 A document that says of itself what a source does not say (a PDF/A, PDF/UA or
 PDF/X claim in its metadata) is left saying it, and
-`MergeWarningKind::ClaimNotShared` names the claim.
+`MergeWarningKind::ClaimNotShared` names the claim. What a source says is enough
+where it asks for no less: a higher level of the same part of PDF/A, part 2 where
+the document is of part 3, and part 4 alone where it is of one of its levels.
 
 A document with no pages of its own says nothing of any: what the sources say of
 theirs, `/Marked` and `/Lang`, is then the joined document's.
@@ -341,27 +350,52 @@ does. Where no document has labels, nothing is written.
 ### Layers
 
 A group is shown when the joined document opens if it was shown when its own
-document did. The joined `/D` is the document's, with the source's groups added
-to `/OCGs`, to `/ON` or `/OFF` as `/BaseState` leaves them wrong, and to
-`/Order`, `/RBGroups`, `/Locked` and `/AS` after its own.
+document did, and in each configuration as it was in that of its own document.
+Where the document has no layers, those of the first source that has any are its,
+whole, and the next source's are joined to them.
 
+- **`/D`** is the document's, with the source's groups added to `/OCGs`, to `/ON`
+  or `/OFF` as `/BaseState` leaves them wrong, and to `/Order`, `/RBGroups`,
+  `/Locked` and `/AS` after its own. An array without a label is the sublayers of
+  the group before it (Table 99), so where the document's order ends with a group
+  and the source's begins with such an array, an empty one stands between them.
 - **`/Intent`** is the document's, with the source's names added where a group of
-  the source's would otherwise have no effect (8.11.2.3). A group that had none
-  in its own document, and that the wider set would give one, is listed as shown.
+  the source's would otherwise have no effect (8.11.2.3). A group that had none in
+  its own document, and that the wider set gives one, is listed as shown and is
+  locked, since there it could not be turned off, and the uses that `/AS` applies
+  the usages of the groups for leave it out. A membership dictionary has it as on.
+  One that a configuration names and `/OCGs` does not is left unknown, which is
+  shown too.
 - **`/Configs`** has both documents' alternates. An alternate decides its own
-  document's groups and leaves the others as `/D` shows them, so each that starts
-  from `/ON` or `/OFF` is rewritten to start from `/Unchanged` and to list its
-  own document's groups. `MAX_LISTED_GROUPS` bounds what that writes in all, and
-  an alternate past it is left out and reported.
+  document's groups and leaves the others as `/D` shows them, so each is rewritten
+  to start from `/Unchanged` and to list those of its own document's groups that
+  are otherwise than `/D` has them, or that it names itself. What `/D` has the
+  others locked in and used for it has too, since those are no alternate's from
+  `/D`; an order or radio buttons it has only where it has its own, since where it
+  has none it has `/D`'s (Table 99).
+- **What a configuration is called** is a name under the policy,
+  `NameKind::LayerConfiguration`: a reader is given the names to choose by. Two that
+  one document calls alike are still. Where the default is called nothing it is
+  called what the first source's that has a name is.
+- **`/ListMode`**, and any entry the standard does not name, is the document's; a
+  source's that is not the same is `NotCarried`, by its way from
+  `OCProperties/`, and the mode only where the source has an order, which is what
+  it is about. `/Creator` says whose the document's is.
+- **An order in PDF/A** of the parts that have layers is of every group (ISO
+  19005-2 6.9), so in a document that says it is one, a document that says no order
+  has its groups in the joined one, as it lists them.
 
 ### Output intents
 
 A source's intent the document has alike is the document's. One of a subtype the
-document has none of is added. One of a subtype the document has another of is
-not, since two would leave what a device colour means undecided:
-`MergeWarningKind::OutputIntentDiffers` names it, and where the joined document is
-PDF 2.0 the source's pages carry it instead (ISO 32000-2 7.7.3.3), unless they
-state their own.
+document has none of is added, and names the document's profile where it has that
+one alike. One of a subtype the document has another of is not added, since two
+would leave what a device colour means undecided: `MergeWarningKind::OutputIntentDiffers`
+names it, and where the joined document is PDF 2.0 the source's pages carry it
+instead (ISO 32000-2 7.7.3.3), unless they state their own of that subtype. The
+intents of a document that says it is PDF/A have one profile between them (ISO
+19005-1 6.2.2), so there one with another profile is not added whatever its
+subtype.
 
 ### Bounds
 
@@ -373,7 +407,10 @@ state their own.
 | `limits::MAX_DICT_ENTRIES` entries of the catalog's `/Dests` | in the name tree |
 | `limits::MAX_MERGED_COMPARED` bytes compared, and sixteen for each byte of the documents, to tell what two have under one name, or in one list, for one thing | taken for two things |
 | `limits::MAX_MERGED_REWRITTEN` bytes, and sixteen for each byte of a document, of what its objects say that is something else here: a value that many of them share is read for each, and written in each, since what one says as a destination another may say as a title | says what it said, `MergeWarningKind::NotAllRewritten` |
-| `MAX_LISTED_GROUPS` groups listed by the alternates of all documents | above |
+| `MAX_LISTED_GROUPS` groups decided and listed by the alternates of all documents | left out, `MergeWarningKind::EntriesDropped`, and one of the document's is null, which leaves the others their places |
+| 256 configurations, which is what a reader reads; 256 output intents of one document; 1 024 extensions that sources add | left out, `MergeWarningKind::EntriesDropped` |
+| 256 requirements of one document held against those of another | taken for others |
+| `limits::MAX_ARRAY_LEN` groups, threads, associated files or requirements | left out, `MergeWarningKind::EntriesDropped`, and a group is then unknown |
 | `limits::MAX_SCRIPT_TOTAL` bytes of one source's scripts searched for a renamed name | not searched, `MergeWarningKind::ScriptsUnread` |
 | `limits::MAX_ARRAY_LEN` fields the joined form lists, and `limits::MAX_DICT_ENTRIES` default resources of one category | left out, `MergeWarningKind::EntriesDropped` |
 
@@ -411,7 +448,9 @@ so is an outline deeper or longer than `Document::outline` reads.
 6. **The rest of the catalog** (ED-13.7). Exit:
    `layers_intents_and_preferences_merge`: the visibility of every group under
    every configuration, the intents and the preferences read back as this design
-   states, each warning typed.
+   states, each warning typed. Beside it `a_layer_shows_what_it_showed_in_its_own_document`
+   holds generated layers of three documents, under every configuration and for
+   every use, to what each document shows alone.
 7. **The command and the fingerprint** (ED-13.8). Exit: `tpdf merge`'s tests over
    two forms and two tagged documents write what the facade writes, and one
    merged document's bytes and picture are the same on every target.

@@ -51,6 +51,7 @@ impl Scripts {
                     | NameKind::StructureType
                     | NameKind::AttributeClass
                     | NameKind::ElementId
+                    | NameKind::LayerConfiguration
             ) {
                 continue;
             }

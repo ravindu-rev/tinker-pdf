@@ -399,6 +399,49 @@ nothing is written (`outlines_and_labels_merge`,
 `labels_are_joined_however_they_are_written`). A document's range for pages it has
 not is left out, since others would come to stand there.
 
+A layer is shown where it was shown (8.11): as the document opens, for a use such
+as printing, turned on or off by hand, and in each of its document's own
+configurations, where the layers of the others are as they open
+(`a_layer_shows_what_it_showed_in_its_own_document`,
+`layers_intents_and_preferences_merge`). The groups, their order, the radio buttons
+and what is locked are one document's after the other's; a document without layers
+has those of the first put into it that has some, whole
+(`layers_come_whole_to_a_document_that_has_none`). A group that had no effect in
+its own document, having an intent that nothing there asked for (8.11.2.3), and
+would have one under the other's, is shown as it was and locked. Two configurations
+of one name are called apart under `MergeOptions::renaming`
+(`configurations_are_called_apart`), and where the document says that it is PDF/A,
+an order of its layers is of them all
+(`an_order_is_of_every_layer_where_the_document_says_it_is`). Configurations and
+layers past what a reader reads, or past what the configurations may list
+together, are `EntriesDropped` (`what_layers_there_is_no_room_for_is_told_of`).
+
+An output intent (14.11.5) that both have alike is there once, with the one profile
+(`an_output_intent_the_documents_share_is_there_once`), and one for a use the
+document has none for is added. Of two for one use the document's stands and
+`OutputIntentDiffers` names the other, which a document of PDF 2.0 has on the pages
+it was for (`pages_say_what_they_are_for_where_the_document_cannot`). A document
+that says it is PDF/A has one profile between all of them
+(`a_document_of_pdf_a_goes_by_one_profile`). What a document says it conforms to,
+PDF/A, PDF/UA or PDF/X, it goes on saying, and `ClaimNotShared` tells of a source
+that does not say as much (`a_claim_that_a_source_does_not_make_is_told_of`).
+
+Article threads follow the document's, and an action goes to the one it went to,
+by its number or its title too
+(`an_action_goes_to_the_thread_of_its_own_document`). What a document does as it is
+closed, saved or printed (Table 200) is done for each, and a script that is the
+same once (`what_is_done_at_an_event_is_done_for_each_document`). The files a
+document is associated with follow one another, and what it needs of a reader is
+said once, handled by the script that handled it
+(`what_documents_need_and_go_with_follows`). The version is the later, and the
+extensions are those of both (`every_extension_is_declared_by_a_version_that_has_it`).
+How the document is viewed, what it does as it opens, and every entry that only one
+can say of the whole are the document's, the pages its preferences print being those
+they were, and a source's that is not the same is `NotCarried`
+(`what_one_document_says_for_all_is_told_of`,
+`layers_intents_and_preferences_merge`,
+`what_a_catalog_has_no_room_for_is_told_of`).
+
 **Scripts are not edited.** One that finds a field, a destination or a file by
 its name goes on asking for the old name, which may be the document's, and
 `ScriptNames` tells which renamed names a source's scripts say and how many do:
@@ -2113,7 +2156,7 @@ password that opens it.
 | Subsetting a program a `/FontDescriptor` embeds that **no font dictionary names** | whole face, `NoFontNamesIt` (`a_program_no_font_dictionary_names_is_left_whole_and_reported`) | there is no font, so no encoding and no glyph usage — nothing to subset it against. It is *reported* because a `Rewrite` keeps unreferenced objects unless `garbage_collect` asks otherwise, so every outline is still in the output | 9.8.1 |
 | Running the subsetter automatically from `DocumentEditor::save` | it cannot: `save` takes `&self` and the pass rewrites the editor, and `WriteOptions` is a crate below the interpreter that drives the walk. That door writes every program through as it arrived and does not offer to do otherwise | a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts`, which **defaults to subsetting** | [writing](writing.md) |
 | Dropping every reference to a page `keep_pages` or `delete_page` removed | the page leaves the page tree and nothing else: an outline item, a named destination, a link, the structure tree or `/OpenAction` that names it still does, so a rewrite keeps the page and its content outside the tree, and `garbage_collect` keeps them too, because they are reached — page 6 of `outline-3level.pdf` kept alone still carries the four pages its outline names (`tools/tpdf/src/writing.rs`'s `a_page_the_outline_names_stays_in_a_piece_that_dropped_it`) | which references to null and which entries to drop — an outline item, a link annotation, a structure element — is a sweep over every object the editor has with a decision per kind, and none is made. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-34. A document cut down with `keep_pages` is not a redaction | 7.7.3, 12.3 |
-| Merging a source's layers and its output intents, and whatever else its catalog holds that is not above | `Merge` copies the source's pages with what they reach, what the catalog names, the form, the structure, the outline and the labels, and leaves these behind | **not permanent**: [ROADMAP](../ROADMAP.md) ED-13 | [design](../design/merge.md) |
+| Merging what only one document can say of the whole: a second portfolio (`/Collection`), a hierarchy of document parts, an XFA form, a place to open at, preferences of how it is viewed | the document's stands, or it has none, and a source's that is not the same is a typed `MergeWarningKind`, `NotCarried` with its key (`what_one_document_says_for_all_is_told_of`, `what_a_form_leaves_behind_is_told_of`) | each is of its own document's pages, and of two a reader would take one | [design](../design/merge.md) |
 | Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
 | Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |

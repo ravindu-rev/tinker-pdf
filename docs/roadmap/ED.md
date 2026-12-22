@@ -230,8 +230,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-13.7 | build | Optional content, output intents and viewer preferences: OCGs and configurations joined, an identical output intent kept once and a differing one warned, the first source's viewer preferences kept. | `crates/tinker-pdf/src/merge`, `crates/tinker-pdf/tests/merge.rs` | `layers_intents_and_preferences_merge`: each kind reads back as the design states, the warning typed. | — |
-| ED-13.8 | build | `tpdf merge` takes the renaming policy and the outline mode, and a fingerprint of one merged document. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/editing.md` | CLI tests merge two forms and two tagged documents to the facade's output; the fingerprint holds on every K-07 target. | ED-13.7, K-07 |
+| ED-13.8 | build | `tpdf merge` takes the renaming policy and the outline mode, and a fingerprint of one merged document. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/editing.md` | CLI tests merge two forms and two tagged documents to the facade's output; the fingerprint holds on every K-07 target. | K-07 |
 
 ## ED-17 — Outline styling and document settings
 

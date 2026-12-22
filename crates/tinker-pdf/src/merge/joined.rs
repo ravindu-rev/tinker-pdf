@@ -11,9 +11,13 @@ use std::sync::Arc;
 use tinker_pdf_cos::{CosDocument, DocumentEditor, EditCheckpoint, Name, ObjRef, Object, Resolve};
 
 use super::alike::{Alike, Fuel};
+use super::catalog::Catalog;
+use super::claims::Claims;
 use super::copying::Copying;
 use super::forms::{self, Forms};
+use super::intents::OutputIntents;
 use super::labels::Labels;
+use super::layers::Layers;
 use super::outline::{self, Outline};
 use super::report::{MergeWarning, MergeWarningKind, Merged, Report};
 use super::rewrite::{Called, Rewriting, Whose};
@@ -47,6 +51,10 @@ pub(super) struct Joined {
     structure: Structure,
     outline: Outline,
     labels: Labels,
+    layers: Layers,
+    intents: OutputIntents,
+    catalog: Catalog,
+    claims: Claims,
     fuel: Fuel,
     /// How many bytes the documents have by now.
     bytes: u64,
@@ -80,6 +88,10 @@ impl Joined {
             structure: Structure::of(editor),
             outline: Outline::default(),
             labels: Labels::of(editor),
+            layers: Layers::default(),
+            intents: OutputIntents::of(editor),
+            catalog: Catalog::of(editor),
+            claims: Claims::of(editor),
             fuel: Fuel::of(editor.document()),
             bytes,
         }
@@ -134,6 +146,17 @@ impl Joined {
         let (of_structure, mut elements) = self.structure.settle(tagged, call, at, report);
         called.structure = of_structure;
         let outlined = self.outline.settle(outlined, label, &alike, report);
+        let layers = self.layers.settle(source, call, (&alike, &room), report);
+        self.catalog.declare(source, report);
+        let on_pages = self.catalog.has_intents_on_pages() && !pages.is_empty();
+        let meant = (on_pages, self.claims.is_archival());
+        let intents = self.intents.settle(source, meant, (&alike, &room), report);
+        let others = self
+            .catalog
+            .settle(source, &called, (&alike, &room), report);
+        let (threads, others) = others;
+        called.threads = Some(threads);
+        self.claims.settle(source, report);
         let renamed = report.merged.renamed.iter().skip(renamed);
         called.scripts = Scripts::of(renamed);
 
@@ -142,6 +165,7 @@ impl Joined {
         let mut copying = Copying::of(editor, source, rewriting);
         self.structure.prepare(&mut copying, &mut elements);
         self.outline.prepare(&mut copying, &outlined);
+        self.intents.prepare(&mut copying, &intents);
         let copies = copying.pages(count, index);
         self.pages.extend(copies.iter().map(|page| page.num));
         self.names.add(&mut copying, names, report);
@@ -153,6 +177,9 @@ impl Joined {
         let count = u32::try_from(copies.len()).unwrap_or(u32::MAX - index);
         self.labels
             .add(&mut copying, labels, (index, count), report);
+        self.layers.add(&mut copying, layers, report);
+        self.intents.add(&mut copying, intents, &copies);
+        self.catalog.add(&mut copying, others, report);
         let called = &copying.rewriting.called;
         self.names.heard(called);
         self.forms.heard(&called.form);
@@ -172,14 +199,16 @@ impl Joined {
 
     /// Reads the document's own objects: hears what they say by name, has what
     /// says a number that no page has say no page, since one that is put in would
-    /// have it, and where its pages are about to have other numbers (`moves`) has
-    /// what says one by its number say it by reference.
+    /// have it, and the same of an article thread, and where its pages are about to
+    /// have other numbers (`moves`) has what says one by its number say it by
+    /// reference.
     fn read_own(&mut self, editor: &mut DocumentEditor, moves: bool, merged: &mut Merged) {
         let pages = Arc::clone(&self.own_pages);
         let room = Room::of(editor.document().bytes().len() as u64);
         let mut called = self.names.own();
         called.form = self.forms.own();
         called.structure = self.structure.own();
+        called.threads = Some(self.catalog.own_threads(editor, &room));
         let own = Rewriting::new(editor, Whose::Own { moves }, pages, called, room);
         for num in editor.object_numbers() {
             if num >= self.first_new {
@@ -214,13 +243,20 @@ impl Joined {
         let (Some(root), Some(was)) = (root, editor.catalog()) else {
             return;
         };
-        let mut catalog = was.clone();
+        self.catalog.write_version(editor, merged);
+        let mut catalog = editor.catalog().unwrap_or_else(|| was.clone());
         let mut replaced = Vec::new();
         self.names.write(editor, &mut catalog, &mut replaced);
         self.forms.write(editor, &mut catalog, &mut replaced);
         (self.structure).write(editor, &mut catalog, &mut replaced, merged);
         self.outline.write(editor, &mut catalog);
         self.labels.write(editor, &mut catalog, &mut replaced);
+        let orders_all = self.claims.orders_every_layer();
+        let written = (&mut replaced, &mut *merged);
+        self.layers.write(editor, &mut catalog, orders_all, written);
+        self.intents.write(editor, &mut catalog, &mut replaced);
+        let own_pages = &self.own_pages;
+        (self.catalog).write(editor, &mut catalog, own_pages, &mut replaced);
         if catalog != was {
             editor.put_dict_stated(root, catalog);
         }

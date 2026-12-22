@@ -45,6 +45,11 @@ impl<'c> Copying<'c> {
         }
     }
 
+    /// The document that is copied.
+    pub(super) fn source(&self) -> &CosDocument {
+        self.map.source()
+    }
+
     /// Copies the first `count` pages of the source to `index`, in order, and
     /// returns them.
     pub(super) fn pages(&mut self, count: usize, index: u32) -> Vec<ObjRef> {

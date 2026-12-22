@@ -163,11 +163,6 @@ impl DocumentEditor {
     #[doc(hidden)]
     #[must_use]
     pub fn text_version(&self) -> (u8, u8) {
-        let catalog = self
-            .catalog()
-            .and_then(|c| c.get_name(self.intern(b"Version")))
-            .and_then(|name| self.doc.name_bytes(name))
-            .and_then(|bytes| String::from_utf8(bytes.to_vec()).ok());
-        crate::outline::text_version_of(self.doc.header_version(), catalog)
+        crate::outline::text_version(self)
     }
 }

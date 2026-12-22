@@ -951,8 +951,13 @@ fn claim_of(
 /// The part of ISO 14289 a document claims in its XMP packet, whether or not
 /// it holds to it: `None` for one that claims none, or a part there is not.
 pub(crate) fn claimed_part(document: &tinker_pdf_cos::CosDocument) -> Option<UaPart> {
-    let packet = crate::stats::xmp(document, None)?;
-    let part = identification(&packet).part?;
+    claimed(&crate::stats::xmp(document, None)?)
+}
+
+/// The part an XMP packet claims its document conforms to, which is not judged:
+/// for a merge, which holds the claims of two documents against each other.
+pub(crate) fn claimed(packet: &[u8]) -> Option<UaPart> {
+    let part = identification(packet).part?;
     UaPart::from_number(part.trim().parse().ok()?)
 }
 

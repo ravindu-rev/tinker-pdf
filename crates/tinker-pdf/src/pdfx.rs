@@ -61,7 +61,7 @@
 //! A file that claims nothing is not judged at all: every rule here is a rule
 //! *of a level*, and a file that names none has not asked to be held to one.
 
-use tinker_pdf_cos::{decode_text_string, CosDocument, Dict, ObjRef, Object};
+use tinker_pdf_cos::{decode_text_string, Dict, ObjRef, Object, Resolve};
 
 use crate::pdfa::{Clause, ConformanceFinding, FindingKind, Machinery, RuleGroup};
 use crate::stats::Work;
@@ -871,7 +871,7 @@ pub(crate) fn validate_counting(
         colour: groups.print,
     });
     let doc = &document.inner;
-    let claim = claim_of(doc);
+    let claim = claim_of(&**doc);
     let flavour = claim.as_ref().and_then(XFlavour::of);
 
     let mut raw: Vec<XRaw> = Vec::new();
@@ -932,10 +932,11 @@ fn abstentions(flavour: Option<XFlavour>) -> Vec<Abstention> {
 
 /// The document information dictionary, and the reference it is under when
 /// it is indirect (ruling 10's object for a finding about it).
-pub(crate) fn info(doc: &CosDocument) -> Option<(Dict, Option<ObjRef>)> {
+pub(crate) fn info<V: Resolve + ?Sized>(doc: &V) -> Option<(Dict, Option<ObjRef>)> {
     let key = doc.intern(b"Info");
-    let at = doc.trailer().get_ref(key);
-    let resolved = doc.resolve_key(doc.trailer(), key);
+    let trailer = doc.trailer();
+    let at = trailer.get_ref(key);
+    let resolved = doc.resolve_key(&trailer, key);
     resolved.as_dict().map(|dict| (dict.clone(), at))
 }
 
@@ -944,7 +945,7 @@ pub(crate) fn info(doc: &CosDocument) -> Option<(Dict, Option<ObjRef>)> {
 /// A value that is not a string is no claim: 14.3.3 makes every `/Info`
 /// value this standard uses a text string, and a name spelled
 /// `/PDF/X-1a:2003` is not the string the notes give.
-fn claim_of(doc: &CosDocument) -> Option<XClaim> {
+pub(crate) fn claim_of<V: Resolve + ?Sized>(doc: &V) -> Option<XClaim> {
     let (info, _) = info(doc)?;
     let version = text(doc, &info, b"GTS_PDFXVersion")?;
     let conformance = text(doc, &info, b"GTS_PDFXConformance");
@@ -955,7 +956,7 @@ fn claim_of(doc: &CosDocument) -> Option<XClaim> {
 }
 
 /// One `/Info` entry as a text string (7.9.2.2), if it is one.
-fn text(doc: &CosDocument, info: &Dict, key: &[u8]) -> Option<String> {
+fn text<V: Resolve + ?Sized>(doc: &V, info: &Dict, key: &[u8]) -> Option<String> {
     let value = doc.resolve_key(info, doc.intern(key));
     match value.as_ref() {
         Object::String(string) => Some(decode_text_string(&string.bytes)),

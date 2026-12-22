@@ -282,6 +282,7 @@ impl NameTrees {
 
         let mut files = HashMap::new();
         let (mut renditions, mut templates) = (HashMap::new(), HashMap::new());
+        let mut handlers = HashMap::new();
         for (key, value) in &source.trees {
             let (kind, clash, listed) = kept_as(key);
             let is_tree = listed || is_tree(source.doc, value);
@@ -357,6 +358,9 @@ impl NameTrees {
                         NameKind::Rendition => {
                             renditions.insert(decode_text_string(name), called.clone());
                         }
+                        NameKind::Script => {
+                            handlers.insert(decode_text_string(name), called.clone());
+                        }
                         // A page says what it was made from by a name object,
                         // which is the tree's string or the text it is; and what
                         // it says is a template before it is a named page.
@@ -393,6 +397,7 @@ impl NameTrees {
             dests_by_string,
             files: Sayings::of(files, call(Spelled::Text), names),
             renditions,
+            handlers,
             templates,
             ..Called::default()
         };
