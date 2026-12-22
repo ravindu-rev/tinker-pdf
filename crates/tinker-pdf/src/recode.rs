@@ -1334,7 +1334,7 @@ fn encode(
                         chrominance: tables.chrominance,
                     },
                     sampling,
-                    restart_interval: 0,
+                    ..JpegOptions::default()
                 },
             )
             .map_err(|e| encoder(&e))?;

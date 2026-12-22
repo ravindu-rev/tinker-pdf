@@ -13,14 +13,12 @@
 //! sequence, in `qm.rs`.
 //!
 //! **The models are not, because T.81 publishes no arithmetic-coded image.**
-//! Annex K was read section by section in September 2026: K.1 and K.2 are
-//! quantisation tables, K.3 Huffman tables and their byte lists, K.4 is the
-//! arithmetic coder test above and has no second subsection, K.5 to K.10 are
-//! filters and guidance with no data in them. T.83 | ISO/IEC 10918-2 is the
-//! compliance-test document and its own clause 4.4 says the data ships on
-//! diskettes rather than inside it; T.84 | ISO/IEC 10918-3 clause 4.2.1 says
-//! the same in its own words. `jpeg.rs`'s header records the URLs and what
-//! each returned.
+//! Of Annex K, K.1 and K.2 are quantisation tables and a procedure, K.3
+//! Huffman tables and their byte lists, K.4 is the arithmetic coder test above
+//! and has no second subsection, K.5 to K.10 are filters and guidance with no
+//! data in them. T.83 | ISO/IEC 10918-2 is the compliance-test document and
+//! its own clause 4.4 says the data ships on diskettes rather than inside it;
+//! T.84 | ISO/IEC 10918-3 clause 4.2.1 says the same in its own words.
 //!
 //! So what pins the models here is the next best thing and is named as such:
 //! **hand-derived decision sequences**. Each test below states the decisions

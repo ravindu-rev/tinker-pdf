@@ -363,7 +363,7 @@ mod tests {
             &JpegOptions {
                 quantisation: JpegQuantisation::AnnexK,
                 sampling: JpegSampling::FourFourFour,
-                restart_interval: 0,
+                ..JpegOptions::default()
             },
         )
         .expect("the JPEG encodes")

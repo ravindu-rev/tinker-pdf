@@ -898,7 +898,7 @@ fn baseline(n: u32) -> Vec<u8> {
         &JpegOptions {
             quantisation: JpegQuantisation::AnnexK,
             sampling: JpegSampling::FourTwoZero,
-            restart_interval: 0,
+            ..JpegOptions::default()
         },
     )
     .expect("a baseline frame")

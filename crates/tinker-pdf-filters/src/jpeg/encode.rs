@@ -1,5 +1,4 @@
-//! Baseline JPEG encoding (ITU-T T.81 Annex F.1.2) — the writer half of
-//! [`super`].
+//! JPEG encoding (ITU-T T.81 Annex F.1.2) — the writer half of [`super`].
 //!
 //! # What "baseline" bounds, and what is excluded by name
 //!
@@ -10,17 +9,14 @@
 //! everything else T.81 defines is excluded rather than half-built:
 //!
 //! - **Progressive (SOF2)** and **extended sequential (SOF1)**. The decoder
-//!   beside this reads both; nothing here writes them. A progressive scan is
-//!   not a different entropy coder but a different *schedule* — spectral
-//!   selection and successive approximation across many scans — and choosing
-//!   that schedule is a policy decision belonging to whoever wants it.
+//!   beside this reads both; nothing here writes them.
 //! - **Arithmetic coding** (SOF9 SOF10 SOF11 SOF13 SOF14 SOF15). Annex D's QM
-//!   coder. **The decoder beside this reads SOF9 and SOF10 as of 20 September
-//!   2026** — `crate::qm` is the coder and `super::arith` the models — so what
-//!   is missing here is not the coder but an encoder-side model: Figures F.4
-//!   to F.6 and G.9 to G.11 are a second transcription of Annex F and Annex G,
-//!   and nothing published would adjudicate it any more than it adjudicates
-//!   the decoder's (ruling 13, and that file's header).
+//!   coder. The decoder beside this reads SOF9 and SOF10 — `crate::qm` is the
+//!   coder and `super::arith` the models — so what is missing here is not the
+//!   coder but an encoder-side model: Figures F.4 to F.6 and G.9 to G.11 are a
+//!   second transcription of Annex F and Annex G, and nothing published would
+//!   adjudicate it any more than it adjudicates the decoder's (ruling 13, and
+//!   that file's header).
 //! - **Lossless (SOF3, SOF7)** and **hierarchical/differential (SOF5, SOF6,
 //!   SOF13..SOF15)**. Annexes H and J share no machinery with the DCT path.
 //! - **12-bit precision.** T.81 B.2.2 allows `P = 12` for the extended
@@ -30,14 +26,11 @@
 //!   APP14, which is not in T.81 or T.871, and inventing an APP14 here would be
 //!   writing a convention rather than a standard. [`JpegSourceColour`] carries
 //!   the two cases whose interpretation *is* published.
-//! - **Optimised Huffman tables.** K.2's procedure builds a table from an
-//!   image's own statistics; this writes Annex K's typical tables instead, and
-//!   K.3.3's argument for that is below.
 //! - **DNL**, multi-scan non-interleaved frames, and the abbreviated formats of
 //!   B.4 (tables without a frame, or a frame without tables). One
 //!   self-contained interchange-format datastream, SOI to EOI.
 //!
-//! # The three things this had to settle, each with its argument
+//! # The four things this had to settle, each with its argument
 //!
 //! ## Colour transforms, and how a component's sampling factors are chosen
 //!
@@ -103,6 +96,18 @@
 //! B.2.4.1 gives `Qk` the range 1 to 255 at `Pq = 0`, and a zero is a division
 //! the decoder cannot undo.
 //!
+//! ## The Huffman tables, and what building them costs
+//!
+//! A frame carries its own tables, so which they are changes what the stream
+//! weighs and nothing about what it holds. [`JpegHuffman::AnnexK`], the
+//! default, writes K.3.3's typical tables, which code every image, and the
+//! raster is transformed and coded a block at a time with nothing kept.
+//! [`JpegHuffman::Optimised`] writes the tables K.2's procedure builds from the
+//! symbols the scan codes (`optimise`). They are known only once every block
+//! has been coded, so the coefficients are kept, two bytes each, and the scan
+//! runs over them twice: once to count its symbols and once to write them. The
+//! coefficients are the same ones either way, and so is every decoded sample.
+//!
 //! ## An image whose dimensions are not a multiple of the MCU size
 //!
 //! **A.2.4, and its NOTE.** The clause requires the encoder to extend the
@@ -129,11 +134,10 @@
 //! ## Published tables, read twice
 //!
 //! `T-REC-T.81` — <https://www.w3.org/Graphics/JPEG/itu-t81.pdf>, the W3C's
-//! copy of CCITT Rec. T.81 (1992) | ISO/IEC 10918-1 : 1993, fetched 15
-//! September 2026 — was read **twice**, once out of the text layer `tpdf text`
-//! extracts and once off `tpdf render`'s pages at 200 dpi with a face supplied.
-//! The two readings agree on every one of the 604 entries the tables below are
-//! built from:
+//! copy of CCITT Rec. T.81 (1992) | ISO/IEC 10918-1 : 1993 — is read
+//! **twice**, once out of the text layer `tpdf text` extracts and once off
+//! `tpdf render`'s pages at 200 dpi with a face supplied. The two readings
+//! agree on every one of the 604 entries the tables below are built from:
 //!
 //! | Read | Entries | Where |
 //! | --- | --- | --- |
@@ -143,26 +147,30 @@
 //! | K.3.3.1, BITS and HUFFVAL for Tables K.3 and K.4 | 2 x (16 + 12) | rendered p. 158, text layer |
 //! | K.3.3.2, BITS and HUFFVAL for Tables K.5 and K.6 | 2 x (16 + 162) | rendered pp. 158-159, text layer |
 //!
-//! The text layer needed the second reading rather than merely confirming the
+//! The text layer needs the second reading rather than merely confirming the
 //! first. T.81's tables are typeset with column rules that `tpdf text` emits as
 //! a literal `1`, so Table K.1's first row arrives as `16111016124140151161`
 //! and is only resolvable into `16 11 10 16 24 40 51 61` against the picture.
-//! K.3.3's byte lists are running text and came out clean, which is why they,
+//! K.3.3's byte lists are running text and come out clean, which is why they,
 //! and not Tables K.3 to K.6's typeset grids, are what
 //! `the_huffman_tables_are_itu_t_t_81_annex_k_s` asserts
 //! against.
 //!
-//! ## Published bytes, not a round trip
+//! ## Published bytes and a published procedure, not a round trip
 //!
-//! Two of them, and both are output rather than input:
+//! Three of them, and all are output rather than input:
 //!
-//! - **Every DHT segment this writes is K.3.3's own byte list.** B.2.4.2's
-//!   payload after `Tc`/`Th` is exactly BITS followed by HUFFVAL, so the bytes
-//!   K.3.3.1 and K.3.3.2 print — `X'00010501010101010100000000000000'` and the
-//!   rest — appear in the encoder's output verbatim. `a_grayscale_datastream_
-//!   carries_annex_k_s_published_table_bytes` finds them there. A table
-//!   transcribed wrong changes those bytes and the test fails; no decoder is
-//!   involved on either side.
+//! - **Every DHT segment of a frame on Annex K's tables is K.3.3's own byte
+//!   list.** B.2.4.2's payload after `Tc`/`Th` is exactly BITS followed by
+//!   HUFFVAL, so the bytes K.3.3.1 and K.3.3.2 print —
+//!   `X'00010501010101010100000000000000'` and the rest — appear in the
+//!   encoder's output verbatim. `a_grayscale_datastream_carries_annex_k_s_
+//!   published_table_bytes` finds them there. A table transcribed wrong changes
+//!   those bytes and the test fails; no decoder is involved on either side.
+//! - **Every DHT segment of an optimised frame is K.2's procedure over the
+//!   symbols that frame codes.** `the_optimised_tables_are_k_2_s_over_the_
+//!   symbols_the_scan_codes` reads the symbols back out of the coded segment
+//!   and works the procedure through on its own.
 //! - **Two whole entropy-coded segments are derived from the published code
 //!   words rather than from this crate.** Tables K.3 and K.5 print a code
 //!   length and a binary code word per symbol, and for two images the coded
@@ -176,59 +184,28 @@
 //!
 //! ## What is *not* adjudicated, said plainly
 //!
-//! - **ITU-T T.83 | ISO/IEC 10918-2, the compliance-test data published to
-//!   adjudicate exactly this, could not be obtained, and it is not merely
-//!   paywalled — the data is not in the document.** T.83 clause 4.4 says so
-//!   itself: "The compliance test data for the encoder compliance tests and the
-//!   generic decoder compliance tests are available on 3 diskettes and are
-//!   included with the copy of this ITU-T Recommendation | ISO/IEC
-//!   International Standard", "of the 1.4 M-byte high-density double-sided 96
-//!   tracks per inch MS-DOS format". What was tried, on 15 September 2026 and
-//!   again on 16 September with the same answers:
-//!   `https://www.itu.int/rec/dologin_pub.asp?lang=e&id=T-REC-T.83-199411-I!!PDF-E&type=items`
-//!   returns **HTTP 500** with a 1 208-byte IIS error body, to `curl` and to
-//!   `WebFetch` alike, and the `-S` id returns HTTP 200 with the body
-//!   `<title>Document Not Found</title>`;
-//!   <https://www.itu.int/rec/T-REC-T.83/en> answers 200 and says the document
-//!   "is only available through payment"; <https://www.iso.org/standard/20689.html>
-//!   returns **HTTP 403** to `curl` and to `WebFetch` alike, so the price on it
-//!   is not a number this file will quote. The Internet Archive holds nothing:
-//!   its full-text search finds no copy, its availability API answered 429 on
-//!   16 September, and a direct Wayback fetch of the preview below is a 404.
-//!
-//!   `https://cdn.standards.iteh.ai/samples/20689/c18c6efaec8c4aeab1373fd6e4f09ccf/ISO-IEC-10918-2-1995.pdf`
-//!   **did** return a document, and it is the standards-preview extract, read
-//!   here with `tpdf`: 15 PDF pages carrying the front matter and the
-//!   Recommendation's **numbered pages 1 to 11**, ending mid-sentence in clause
-//!   5.2.1. Clause 3's definitions, clause 4's rationale and clause 4.4 quoted
-//!   above are in it. Its own contents page puts clause 6's encoder compliance
-//!   tests on p. 19, Annex B's compliance quantisation tables on p. 28, Annex
-//!   C's compressed test data stream structure on p. 30 and Annex E's
-//!   greater-accuracy data on p. 53 — every one of them past where the preview
-//!   stops. (An earlier draft of this header called the preview "11 of 58
-//!   pages"; 58 is where Annex H *starts* in that contents list, not the
-//!   document's length, and the number is struck rather than re-guessed.)
-//!
-//!   So **no published DCT vector set adjudicates the coefficients this
-//!   produces.** `the_forward_dct_matches_a_3_3_s_equation`
+//! - **No published DCT vector set adjudicates the coefficients this
+//!   produces.** ITU-T T.83 | ISO/IEC 10918-2 is the compliance-test data
+//!   published to do exactly that, and the data is not in the document: its
+//!   clause 4.4 says it is "available on 3 diskettes" that "are included with
+//!   the copy of this ITU-T Recommendation | ISO/IEC International Standard",
+//!   and the Recommendation is only available through payment.
+//!   `the_forward_dct_matches_a_3_3_s_equation`
 //!   holds the fixed-point transform to A.3.3's equation recomputed in `f64` in
 //!   the test, which is the standard's *formula* and not the standard's
 //!   *numbers*; it is a real check on the implementation, and it is not T.83.
-//!   The roadmap row and `docs/features/filters.md` say the same in the same
-//!   words.
+//!   `docs/features/filters.md` says the same in the same words.
 //!
 //! - **The decoder beside this is not itself adjudicated by anything
 //!   third-party, so "held to this decoder" is worth less than it sounds.**
-//!   This was checked rather than assumed. Every fixture in `jpeg.rs`'s test
-//!   module is built by that module's own `BitWriter` and `marker` helpers;
-//!   `fuzz/corpus/jpeg/` is six files written out of those same fixtures,
-//!   two of them the arithmetic seeds added with `qm.rs`;
-//!   `crates/tinker-pdf/tests/cbz/source/page3.jpg` is 169 bytes and is one of
-//!   them; `crates/tinker-pdf/tests/jpeg_census.rs` walks 10 606 real streams
-//!   but counts *frame types* and never compares a pixel; and there is no JPEG
-//!   equivalent of the PngSuite files that adjudicate `png.rs` in both
-//!   directions. The round-trip tests here therefore say "round trip" in their
-//!   own doc comments and claim nothing else.
+//!   Every fixture in `jpeg.rs`'s test module is built by that module's own
+//!   `BitWriter` and `marker` helpers; `fuzz/corpus/jpeg/` is files written out
+//!   of those same fixtures; `crates/tinker-pdf/tests/cbz/source/page3.jpg` is
+//!   one of them; `crates/tinker-pdf/tests/jpeg_census.rs` counts *frame types*
+//!   and never compares a pixel; and there is no JPEG equivalent of the
+//!   PngSuite files that adjudicate `png.rs` in both directions. The round-trip
+//!   tests here therefore say "round trip" in their own doc comments and claim
+//!   nothing else.
 //!
 //! # The shape, and the two rulings that fix it
 //!
@@ -236,9 +213,9 @@
 //! reason `ccitt/encode.rs` gives at more length: a borrowed raster with an
 //! explicit stride, plain numbers beside it, a free function returning
 //! `Result<Vec<u8>, _>`, and a refusal enum whose variants are all a caller
-//! mis-describing its own buffer. **Ruling 8** is satisfied — six integers, two
-//! enums and a byte slice cross the boundary, and no COS type or PDF name is
-//! among them. **Ruling 11** does not reach here: it makes `tinker_pdf` the
+//! mis-describing its own buffer. **Ruling 8** is satisfied — six integers, a
+//! few enums and a byte slice cross the boundary, and no COS type or PDF name
+//! is among them. **Ruling 11** does not reach here: it makes `tinker_pdf` the
 //! surface for a *document*, and a raster is not one; `png_encode` is projected
 //! by the facade as `Bitmap::to_png` because a facade caller holds a rendered
 //! page, and if one ever wants a JPEG of a page that projection is where it
@@ -246,13 +223,13 @@
 //!
 //! # Who calls this
 //!
-//! **Nothing in this repository outside `jpeg.rs`'s own tests**, which is where
-//! `ccitt/encode.rs` and `jbig2/encode.rs` also stand. The writer does not
-//! re-encode image bytes by contract, and promoting a coder does not change a
-//! contract. What would call it is a writer building a `/DCTDecode` image
-//! XObject from a raster, and partial image redaction — both of which need a
-//! decision about when a lossy coding is acceptable that belongs to whoever
-//! writes them.
+//! The facade's image pass, on a save that names a JPEG coding and the tables
+//! it is quantised by (`tinker_pdf::ContinuousCodec::Jpeg`). When a lossy
+//! coding is acceptable is the caller's to say, there and here.
+
+mod optimise;
+#[cfg(test)]
+mod tests;
 
 use super::ZIGZAG;
 
@@ -317,6 +294,21 @@ pub enum JpegQuantisation {
     },
 }
 
+/// Which Huffman tables the frame carries and is coded with.
+///
+/// Every decoder reads either, and the coefficients are the same under both;
+/// what differs is how many bits they take.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum JpegHuffman {
+    /// T.81 Tables K.3 to K.6 exactly as printed, which code every image.
+    #[default]
+    AnnexK,
+    /// Tables of the frame's own symbols, by T.81 K.2's procedure. The
+    /// coefficients are kept, two bytes each, and coded twice: once to count
+    /// what the tables are built from, and once with them.
+    Optimised,
+}
+
 /// Everything about the encode that is not the pixels.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct JpegOptions {
@@ -325,6 +317,7 @@ pub struct JpegOptions {
     /// T.81 4.10's restart interval, in MCUs. Zero writes no DRI segment and
     /// no RST markers.
     pub restart_interval: u16,
+    pub huffman: JpegHuffman,
 }
 
 /// An interleaved 8-bit raster, and where its rows begin.
@@ -418,26 +411,28 @@ pub(super) const ANNEX_K2_CHROMINANCE: [u8; 64] = [
 ];
 
 /// A Huffman table as B.2.4.2 carries it: sixteen code-length counts, then the
-/// values, longest-code last. These are literally K.3.3's published byte lists.
-pub(super) struct HuffSpec {
+/// values, longest-code last. The constants below are literally K.3.3's
+/// published byte lists.
+#[derive(Clone, Copy)]
+pub(super) struct HuffSpec<'a> {
     pub(super) bits: [u8; 16],
-    pub(super) values: &'static [u8],
+    pub(super) values: &'a [u8],
 }
 
 /// T.81 Table K.3, luminance DC. K.3.3.1's first byte list.
-pub(super) const ANNEX_K3_DC_LUMA: HuffSpec = HuffSpec {
+pub(super) const ANNEX_K3_DC_LUMA: HuffSpec<'static> = HuffSpec {
     bits: [0, 1, 5, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0, 0, 0],
     values: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
 };
 
 /// T.81 Table K.4, chrominance DC. K.3.3.1's second byte list.
-pub(super) const ANNEX_K4_DC_CHROMA: HuffSpec = HuffSpec {
+pub(super) const ANNEX_K4_DC_CHROMA: HuffSpec<'static> = HuffSpec {
     bits: [0, 3, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0, 0, 0, 0, 0],
     values: &[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
 };
 
 /// T.81 Table K.5, luminance AC. K.3.3.2's first byte list, 162 values.
-pub(super) const ANNEX_K5_AC_LUMA: HuffSpec = HuffSpec {
+pub(super) const ANNEX_K5_AC_LUMA: HuffSpec<'static> = HuffSpec {
     bits: [0, 2, 1, 3, 3, 2, 4, 3, 5, 5, 4, 4, 0, 0, 1, 0x7D],
     values: &[
         0x01, 0x02, 0x03, 0x00, 0x04, 0x11, 0x05, 0x12, 0x21, 0x31, 0x41, 0x06, 0x13, 0x51, 0x61,
@@ -455,7 +450,7 @@ pub(super) const ANNEX_K5_AC_LUMA: HuffSpec = HuffSpec {
 };
 
 /// T.81 Table K.6, chrominance AC. K.3.3.2's second byte list, 162 values.
-pub(super) const ANNEX_K6_AC_CHROMA: HuffSpec = HuffSpec {
+pub(super) const ANNEX_K6_AC_CHROMA: HuffSpec<'static> = HuffSpec {
     bits: [0, 2, 1, 2, 4, 4, 3, 4, 7, 5, 4, 4, 0, 1, 2, 0x77],
     values: &[
         0x00, 0x01, 0x02, 0x03, 0x11, 0x04, 0x05, 0x21, 0x31, 0x06, 0x12, 0x41, 0x51, 0x07, 0x61,
@@ -487,7 +482,7 @@ pub(super) struct Code {
 /// assignment `HuffmanTable::build` inverts, written out here rather
 /// than shared with it because the two want opposite indexings and a shared
 /// intermediate would be a third representation to keep honest.
-pub(super) fn canonical_codes(spec: &HuffSpec) -> [Code; 256] {
+pub(super) fn canonical_codes(spec: &HuffSpec<'_>) -> [Code; 256] {
     let mut table = [Code::default(); 256];
     let mut code = 0u16;
     let mut index = 0usize;
@@ -653,34 +648,35 @@ fn magnitude_bits(value: i32, size: u8) -> u16 {
 /// Accumulates entropy-coded bits, stuffing per F.1.2.3 as it goes.
 struct BitWriter {
     out: Vec<u8>,
+    /// The bits not yet written, in its low `count` bits.
     accumulator: u32,
+    /// Under eight between pushes.
     count: u32,
 }
 
 impl BitWriter {
-    fn new() -> BitWriter {
+    /// A writer that goes on from the end of `out`, on a byte boundary.
+    fn after(out: Vec<u8>) -> BitWriter {
         BitWriter {
-            out: Vec::new(),
+            out,
             accumulator: 0,
             count: 0,
         }
     }
 
+    /// The low `length` bits of `bits`, at most sixteen of them.
     fn push(&mut self, bits: u16, length: u8) {
-        for i in (0..length).rev() {
-            let bit = (u32::from(bits) >> i) & 1;
-            self.accumulator = (self.accumulator << 1) | bit;
-            self.count += 1;
-            if self.count == 8 {
-                let byte = (self.accumulator & 0xFF) as u8;
-                self.out.push(byte);
-                // F.1.2.3: an X'FF' in the entropy-coded segment is followed by
-                // a stuffed zero, so that no marker can be read out of it.
-                if byte == 0xFF {
-                    self.out.push(0x00);
-                }
-                self.accumulator = 0;
-                self.count = 0;
+        let length = u32::from(length.min(16));
+        self.accumulator = (self.accumulator << length) | (u32::from(bits) & ((1 << length) - 1));
+        self.count += length;
+        while self.count >= 8 {
+            self.count -= 8;
+            let byte = (self.accumulator >> self.count) as u8;
+            self.out.push(byte);
+            // F.1.2.3: an X'FF' in the entropy-coded segment is followed by a
+            // stuffed zero, so that no marker can be read out of it.
+            if byte == 0xFF {
+                self.out.push(0x00);
             }
         }
     }
@@ -692,22 +688,276 @@ impl BitWriter {
     /// B.1.1.5 NOTE 1: pad the final byte of a segment with 1-bits. A byte of
     /// all ones so produced is itself stuffed, which [`Self::push`] does.
     fn pad_to_byte(&mut self) {
-        while self.count != 0 {
-            self.push(1, 1);
+        if self.count != 0 {
+            self.push(0xFF, (8 - self.count) as u8);
         }
     }
 }
 
-/// One component's plane, padded to whole blocks, plus its sampling factors.
-struct Plane {
-    /// Component identifier written into SOF0 and SOS.
+/// What a scan codes into: a count of its symbols, or its segment.
+///
+/// One function codes a scan into either, so the symbols counted are the
+/// symbols written.
+trait Sink {
+    /// A DC difference's category, under the DC table at `table`.
+    fn dc(&mut self, table: u8, category: u8);
+    /// A run and a size, or a code that stands for no coefficient, under the
+    /// AC table at `table`.
+    fn ac(&mut self, table: u8, symbol: u8);
+    /// The low `size` bits of `value`, as they are.
+    fn bits(&mut self, value: u16, size: u8);
+    /// The end of the restart interval `index`, counted from zero.
+    fn restart(&mut self, index: usize);
+}
+
+/// The times a scan codes each symbol, for the two DC and the two AC tables.
+struct Counts {
+    dc: [[u64; 256]; 2],
+    ac: [[u64; 256]; 2],
+}
+
+impl Counts {
+    fn new() -> Counts {
+        Counts {
+            dc: [[0; 256]; 2],
+            ac: [[0; 256]; 2],
+        }
+    }
+
+    fn count(tables: &mut [[u64; 256]; 2], table: u8, symbol: u8) {
+        if let Some(count) = tables
+            .get_mut(usize::from(table))
+            .and_then(|table| table.get_mut(usize::from(symbol)))
+        {
+            *count += 1;
+        }
+    }
+}
+
+impl Sink for Counts {
+    fn dc(&mut self, table: u8, category: u8) {
+        Counts::count(&mut self.dc, table, category);
+    }
+
+    fn ac(&mut self, table: u8, symbol: u8) {
+        Counts::count(&mut self.ac, table, symbol);
+    }
+
+    fn bits(&mut self, _: u16, _: u8) {}
+
+    fn restart(&mut self, _: usize) {}
+}
+
+/// The Huffman tables a scan is coded with, by destination: 0 for luminance, 1
+/// for chrominance.
+struct Tables<'a> {
+    dc: [HuffSpec<'a>; 2],
+    ac: [HuffSpec<'a>; 2],
+}
+
+/// T.81 Tables K.3 to K.6.
+const ANNEX_K_TABLES: Tables<'static> = Tables {
+    dc: [ANNEX_K3_DC_LUMA, ANNEX_K4_DC_CHROMA],
+    ac: [ANNEX_K5_AC_LUMA, ANNEX_K6_AC_CHROMA],
+};
+
+/// A scan's entropy-coded segment.
+struct Segment {
+    writer: BitWriter,
+    dc: [[Code; 256]; 2],
+    ac: [[Code; 256]; 2],
+}
+
+impl Segment {
+    /// A segment coded with `tables`, after `out`.
+    fn after(out: Vec<u8>, tables: &Tables<'_>) -> Segment {
+        Segment {
+            writer: BitWriter::after(out),
+            dc: tables.dc.each_ref().map(canonical_codes),
+            ac: tables.ac.each_ref().map(canonical_codes),
+        }
+    }
+
+    fn write(&mut self, code: Option<Code>) {
+        if let Some(code) = code {
+            self.writer.code(code);
+        }
+    }
+
+    /// The datastream with the segment at its end, whole bytes of it.
+    fn finish(mut self) -> Vec<u8> {
+        self.writer.pad_to_byte();
+        self.writer.out
+    }
+}
+
+/// The code `symbol` has in the table at `table`.
+fn code_of(tables: &[[Code; 256]; 2], table: u8, symbol: u8) -> Option<Code> {
+    tables
+        .get(usize::from(table))
+        .and_then(|codes| codes.get(usize::from(symbol)))
+        .copied()
+}
+
+impl Sink for Segment {
+    fn dc(&mut self, table: u8, category: u8) {
+        self.write(code_of(&self.dc, table, category));
+    }
+
+    fn ac(&mut self, table: u8, symbol: u8) {
+        self.write(code_of(&self.ac, table, symbol));
+    }
+
+    fn bits(&mut self, value: u16, size: u8) {
+        self.writer.push(value, size);
+    }
+
+    /// F.1.2.3 and 4.10: the interval ends on a byte boundary, and the marker
+    /// follows, RST0 to RST7 in turn.
+    fn restart(&mut self, index: usize) {
+        self.writer.pad_to_byte();
+        self.writer.out.push(0xFF);
+        self.writer.out.push(0xD0 + (index % 8) as u8);
+    }
+}
+
+/// One component of a frame: what its headers say of it, and how wide it is.
+#[derive(Clone, Copy)]
+struct Component {
+    /// Component identifier written into the frame and scan headers.
     id: u8,
     h: usize,
     v: usize,
     /// Quantisation and Huffman destination: 0 for luminance, 1 otherwise.
     table: u8,
-    width: usize,
+    /// Blocks across its plane, those that complete the MCUs included.
+    across: usize,
+}
+
+/// One component's samples, padded to whole blocks.
+struct Plane {
+    component: Component,
     data: Vec<u8>,
+}
+
+/// A frame's quantisation tables in natural order, by destination.
+type Quantisers = [[u8; 64]; 2];
+
+/// The quantised coefficients of the block at (`bx`, `by`) of `plane`, in
+/// zig-zag order.
+fn transform(plane: &Plane, quantisers: &Quantisers, bx: usize, by: usize) -> [i32; 64] {
+    let width = plane.component.across * 8;
+    let mut samples = [0i32; 64];
+    for (y, line) in samples.chunks_exact_mut(8).enumerate() {
+        let at = (by * 8 + y) * width + bx * 8;
+        let row = plane.data.get(at..at + 8).unwrap_or(&[128; 8]);
+        for (slot, &value) in line.iter_mut().zip(row) {
+            // A.3.1's level shift, `2^(P-1)` with `P = 8`.
+            *slot = i32::from(value) - 128;
+        }
+    }
+    let mut coefficients = [0i32; 64];
+    let table = usize::from(plane.component.table).min(1);
+    forward_dct_quantise(&samples, &quantisers[table], &mut coefficients);
+    coefficients
+}
+
+/// Where a scan takes its blocks from.
+trait Blocks {
+    /// The quantised coefficients of the block at (`bx`, `by`) of the
+    /// component at `component`, in zig-zag order.
+    fn block(&mut self, component: usize, bx: usize, by: usize) -> [i32; 64];
+}
+
+/// Blocks transformed as the scan reaches them, and not kept.
+struct Passing<'a> {
+    planes: &'a [Plane],
+    quantisers: &'a Quantisers,
+}
+
+impl Blocks for Passing<'_> {
+    fn block(&mut self, component: usize, bx: usize, by: usize) -> [i32; 64] {
+        self.planes
+            .get(component)
+            .map_or([0; 64], |plane| transform(plane, self.quantisers, bx, by))
+    }
+}
+
+/// Every block of the frame, transformed once and kept at two bytes a
+/// coefficient.
+struct Kept {
+    /// Each component's blocks across, and its coefficients.
+    components: Vec<(usize, Vec<i16>)>,
+}
+
+impl Kept {
+    /// The blocks of `planes`, whose samples go as their coefficients come.
+    fn of(planes: Vec<Plane>, quantisers: &Quantisers) -> Kept {
+        let keep = |plane: Plane| {
+            let across = plane.component.across;
+            let blocks = plane.data.len() / 64;
+            let mut kept = Vec::with_capacity(blocks * 64);
+            for at in 0..blocks {
+                let block = transform(&plane, quantisers, at % across, at / across);
+                // `forward_dct_quantise` clamps to what sixteen bits hold.
+                kept.extend(block.iter().map(|&value| value as i16));
+            }
+            (across, kept)
+        };
+        Kept {
+            components: planes.into_iter().map(keep).collect(),
+        }
+    }
+}
+
+impl Blocks for Kept {
+    fn block(&mut self, component: usize, bx: usize, by: usize) -> [i32; 64] {
+        let mut out = [0i32; 64];
+        if let Some((across, kept)) = self.components.get(component) {
+            let at = (by * across + bx) * 64;
+            for (slot, &value) in out.iter_mut().zip(kept.get(at..at + 64).unwrap_or(&[])) {
+                *slot = i32::from(value);
+            }
+        }
+        out
+    }
+}
+
+/// The frame's MCUs, across and down, and the interval between restarts.
+#[derive(Clone, Copy)]
+struct Grid {
+    mcus: (usize, usize),
+    restart_interval: usize,
+}
+
+/// Codes a sequential frame's one scan (F.1.2): every component's blocks, MCU
+/// by MCU, whole blocks of them.
+fn sequential_scan(
+    components: &[Component],
+    blocks: &mut impl Blocks,
+    grid: Grid,
+    sink: &mut impl Sink,
+) {
+    let mut predictors = [0i32; 3];
+    for mcu in 0..grid.mcus.0 * grid.mcus.1 {
+        if grid.restart_interval != 0 && mcu != 0 && mcu % grid.restart_interval == 0 {
+            // F.1.2.3 and 4.10: every DC predictor goes back to zero.
+            sink.restart(mcu / grid.restart_interval - 1);
+            predictors = [0i32; 3];
+        }
+        let (mx, my) = (mcu % grid.mcus.0, mcu / grid.mcus.0);
+        for ((index, component), predictor) in
+            components.iter().enumerate().zip(predictors.iter_mut())
+        {
+            for by in 0..component.v {
+                for bx in 0..component.h {
+                    let block = blocks.block(index, mx * component.h + bx, my * component.v + by);
+                    encode_block(sink, &block, block[0] - *predictor, component.table);
+                    *predictor = block[0];
+                }
+            }
+        }
+    }
 }
 
 /// A.2.4's completion of partial MCUs, by the NOTE's replication.
@@ -742,9 +992,7 @@ pub(super) fn pad_plane(data: &mut [u8], dst_w: usize, dst_h: usize, src_w: usiz
 }
 
 /// The two tables, natural order, checked against B.2.4.1's range.
-fn quantisation_tables(
-    quantisation: &JpegQuantisation,
-) -> Result<([u8; 64], [u8; 64]), JpegEncodeError> {
+fn quantisation_tables(quantisation: &JpegQuantisation) -> Result<Quantisers, JpegEncodeError> {
     let halve = |table: &[u8; 64]| {
         let mut out = [0u8; 64];
         for (slot, &value) in out.iter_mut().zip(table.iter()) {
@@ -779,7 +1027,7 @@ fn quantisation_tables(
             });
         }
     }
-    Ok((luma, chroma))
+    Ok([luma, chroma])
 }
 
 fn marker(out: &mut Vec<u8>, code: u8, body: &[u8]) {
@@ -801,9 +1049,9 @@ fn dqt(out: &mut Vec<u8>, destination: u8, table: &[u8; 64]) {
     marker(out, 0xDB, &body);
 }
 
-/// B.2.4.2's DHT: `Tc`/`Th`, then BITS, then HUFFVAL — which for these tables
-/// is K.3.3's published byte list verbatim.
-fn dht(out: &mut Vec<u8>, class: u8, destination: u8, spec: &HuffSpec) {
+/// B.2.4.2's DHT: `Tc`/`Th`, then BITS, then HUFFVAL — which for Annex K's
+/// tables is K.3.3's published byte list verbatim.
+fn dht(out: &mut Vec<u8>, class: u8, destination: u8, spec: &HuffSpec<'_>) {
     let mut body = Vec::with_capacity(1 + 16 + spec.values.len());
     body.push(((class & 0x0F) << 4) | (destination & 0x0F));
     body.extend_from_slice(&spec.bits);
@@ -831,8 +1079,7 @@ pub fn jpeg_encode(
     // In `u64` throughout and compared before anything is converted, for
     // `png_encode`'s reason: on a 32-bit target `width x components` overflows
     // a `usize` while still being a width B.2.2 permits.
-    let components = u64::from(source.colour.components());
-    let row_bytes = u64::from(width) * components;
+    let row_bytes = u64::from(width) * u64::from(source.colour.components());
     if (source.stride as u64) < row_bytes {
         return Err(JpegEncodeError::ShortStride {
             stride: source.stride,
@@ -849,18 +1096,26 @@ pub fn jpeg_encode(
         });
     }
 
-    let (luma_quant, chroma_quant) = quantisation_tables(&options.quantisation)?;
+    let quantisers = quantisation_tables(&options.quantisation)?;
 
-    let (mcu_w, mcu_h) = match options.sampling {
-        JpegSampling::FourFourFour => (8usize, 8usize),
-        JpegSampling::FourTwoZero => (16usize, 16usize),
+    let mcu = match options.sampling {
+        JpegSampling::FourFourFour => 8usize,
+        JpegSampling::FourTwoZero => 16usize,
     };
-    let src_w = width as usize;
-    let src_h = height as usize;
-    let padded_w = src_w.div_ceil(mcu_w) * mcu_w;
-    let padded_h = src_h.div_ceil(mcu_h) * mcu_h;
-
-    let planes = build_planes(source, options, padded_w, padded_h, src_w, src_h);
+    let (src_w, src_h) = (width as usize, height as usize);
+    let grid = Grid {
+        mcus: (src_w.div_ceil(mcu), src_h.div_ceil(mcu)),
+        restart_interval: usize::from(options.restart_interval),
+    };
+    let planes = build_planes(
+        source,
+        options,
+        grid.mcus.0 * mcu,
+        grid.mcus.1 * mcu,
+        src_w,
+        src_h,
+    );
+    let components: Vec<Component> = planes.iter().map(|plane| plane.component).collect();
 
     let mut out = Vec::new();
     out.extend_from_slice(&[0xFF, 0xD8]); // SOI
@@ -881,181 +1136,138 @@ pub fn jpeg_encode(
             ],
         );
     }
-
-    dqt(&mut out, 0, &luma_quant);
-    if source.colour == JpegSourceColour::Rgb {
-        dqt(&mut out, 1, &chroma_quant);
-    }
-
-    // B.2.2's SOF0.
-    let mut frame = Vec::with_capacity(6 + 3 * planes.len());
-    frame.push(8); // P
-    frame.push((height >> 8) as u8);
-    frame.push((height & 0xFF) as u8);
-    frame.push((width >> 8) as u8);
-    frame.push((width & 0xFF) as u8);
-    frame.push(planes.len() as u8);
-    for plane in &planes {
-        frame.push(plane.id);
-        frame.push(((plane.h as u8) << 4) | (plane.v as u8));
-        frame.push(plane.table);
-    }
-    marker(&mut out, 0xC0, &frame);
-
-    dht(&mut out, 0, 0, &ANNEX_K3_DC_LUMA);
-    dht(&mut out, 1, 0, &ANNEX_K5_AC_LUMA);
-    if source.colour == JpegSourceColour::Rgb {
-        dht(&mut out, 0, 1, &ANNEX_K4_DC_CHROMA);
-        dht(&mut out, 1, 1, &ANNEX_K6_AC_CHROMA);
-    }
-
-    if options.restart_interval != 0 {
-        marker(
-            &mut out,
-            0xDD,
-            &[
-                (options.restart_interval >> 8) as u8,
-                (options.restart_interval & 0xFF) as u8,
-            ],
-        );
-    }
-
-    // B.2.3's SOS. One scan, every component, the whole spectrum, no
-    // successive approximation -- which is what makes it baseline.
-    let mut scan = Vec::with_capacity(4 + 2 * planes.len());
-    scan.push(planes.len() as u8);
-    for plane in &planes {
-        scan.push(plane.id);
-        scan.push((plane.table << 4) | plane.table);
-    }
-    scan.push(0); // Ss
-    scan.push(63); // Se
-    scan.push(0); // Ah / Al
-    marker(&mut out, 0xDA, &scan);
-
-    let dc_codes = [
-        canonical_codes(&ANNEX_K3_DC_LUMA),
-        canonical_codes(&ANNEX_K4_DC_CHROMA),
-    ];
-    let ac_codes = [
-        canonical_codes(&ANNEX_K5_AC_LUMA),
-        canonical_codes(&ANNEX_K6_AC_CHROMA),
-    ];
-
-    let mut writer = BitWriter::new();
-    let mut predictors = [0i32; 3];
-    let mut samples = [0i32; 64];
-    let mut coefficients = [0i32; 64];
-    let mcus_x = padded_w / mcu_w;
-    let mcus_y = padded_h / mcu_h;
-    let mut restarts = 0u32;
-
-    for mcu in 0..(mcus_x * mcus_y) {
-        if options.restart_interval != 0
-            && mcu != 0
-            && mcu % usize::from(options.restart_interval) == 0
-        {
-            // F.1.2.3 and 4.10: the segment ends on a byte boundary, the marker
-            // follows, and every DC predictor goes back to zero.
-            writer.pad_to_byte();
-            writer.out.push(0xFF);
-            writer.out.push(0xD0 + (restarts % 8) as u8);
-            restarts += 1;
-            predictors = [0i32; 3];
+    for (destination, table) in (0u8..).zip(&quantisers) {
+        if uses(&components, destination) {
+            dqt(&mut out, destination, table);
         }
+    }
+    frame_header(&mut out, 0xC0, (width, height), &components);
 
-        let (mx, my) = (mcu % mcus_x, mcu / mcus_x);
-        for (ci, plane) in planes.iter().enumerate() {
-            let quant = if plane.table == 0 {
-                &luma_quant
-            } else {
-                &chroma_quant
+    let mut out = match options.huffman {
+        JpegHuffman::AnnexK => {
+            let mut blocks = Passing {
+                planes: &planes,
+                quantisers: &quantisers,
             };
-            for bv in 0..plane.v {
-                for bh in 0..plane.h {
-                    let x0 = (mx * plane.h + bh) * 8;
-                    let y0 = (my * plane.v + bv) * 8;
-                    for y in 0..8usize {
-                        for x in 0..8usize {
-                            let value = plane
-                                .data
-                                .get((y0 + y) * plane.width + x0 + x)
-                                .copied()
-                                .unwrap_or(128);
-                            if let Some(slot) = samples.get_mut(y * 8 + x) {
-                                // A.3.1's level shift, `2^(P-1)` with `P = 8`.
-                                *slot = i32::from(value) - 128;
-                            }
-                        }
-                    }
-                    forward_dct_quantise(&samples, quant, &mut coefficients);
-
-                    let destination = usize::from(plane.table).min(1);
-                    let dc = dc_codes.get(destination);
-                    let ac = ac_codes.get(destination);
-                    let predictor = predictors.get(ci).copied().unwrap_or(0);
-                    let dc_value = coefficients.first().copied().unwrap_or(0);
-                    if let Some(slot) = predictors.get_mut(ci) {
-                        *slot = dc_value;
-                    }
-                    encode_block(&mut writer, &coefficients, dc_value - predictor, dc, ac);
-                }
-            }
+            sequential_segments(out, &components, &mut blocks, grid, &ANNEX_K_TABLES)
         }
-    }
-
-    writer.pad_to_byte();
-    out.extend_from_slice(&writer.out);
+        JpegHuffman::Optimised => {
+            let mut blocks = Kept::of(planes, &quantisers);
+            let mut counts = Counts::new();
+            sequential_scan(&components, &mut blocks, grid, &mut counts);
+            let dc = counts.dc.each_ref().map(optimise::table);
+            let ac = counts.ac.each_ref().map(optimise::table);
+            let tables = Tables {
+                dc: dc.each_ref().map(optimise::Built::spec),
+                ac: ac.each_ref().map(optimise::Built::spec),
+            };
+            sequential_segments(out, &components, &mut blocks, grid, &tables)
+        }
+    };
     out.extend_from_slice(&[0xFF, 0xD9]); // EOI
     Ok(out)
 }
 
+/// Whether any of `components` takes its tables from `destination`.
+fn uses(components: &[Component], destination: u8) -> bool {
+    components.iter().any(|c| c.table == destination)
+}
+
+/// A sequential frame from its Huffman tables on: the tables, the restart
+/// interval, and the one scan coded with them.
+fn sequential_segments(
+    mut out: Vec<u8>,
+    components: &[Component],
+    blocks: &mut impl Blocks,
+    grid: Grid,
+    tables: &Tables<'_>,
+) -> Vec<u8> {
+    for (destination, (dc, ac)) in (0u8..).zip(tables.dc.iter().zip(&tables.ac)) {
+        if uses(components, destination) {
+            dht(&mut out, 0, destination, dc);
+            dht(&mut out, 1, destination, ac);
+        }
+    }
+    restart_definition(&mut out, grid.restart_interval);
+    // The whole spectrum and no successive approximation -- which is what
+    // makes it baseline.
+    scan_header(&mut out, components, (0, 63), (0, 0));
+    let mut segment = Segment::after(out, tables);
+    sequential_scan(components, blocks, grid, &mut segment);
+    segment.finish()
+}
+
+/// B.2.2's frame header, under the SOF marker `code`.
+fn frame_header(out: &mut Vec<u8>, code: u8, size: (u32, u32), components: &[Component]) {
+    let (width, height) = size;
+    let mut body = Vec::with_capacity(6 + 3 * components.len());
+    body.push(8); // P
+    body.push((height >> 8) as u8);
+    body.push((height & 0xFF) as u8);
+    body.push((width >> 8) as u8);
+    body.push((width & 0xFF) as u8);
+    body.push(components.len() as u8);
+    for component in components {
+        body.push(component.id);
+        body.push(((component.h as u8) << 4) | (component.v as u8));
+        body.push(component.table);
+    }
+    marker(out, code, &body);
+}
+
+/// B.2.4.4's DRI, where there is an interval to define.
+fn restart_definition(out: &mut Vec<u8>, interval: usize) {
+    if interval != 0 {
+        marker(out, 0xDD, &[(interval >> 8) as u8, (interval & 0xFF) as u8]);
+    }
+}
+
+/// B.2.3's scan header: `components`, the band from `Ss` to `Se`, and the bit
+/// positions `Ah` and `Al`.
+fn scan_header(
+    out: &mut Vec<u8>,
+    components: &[Component],
+    (start, end): (u8, u8),
+    (high, low): (u8, u8),
+) {
+    let mut body = Vec::with_capacity(4 + 2 * components.len());
+    body.push(components.len() as u8);
+    for component in components {
+        body.push(component.id);
+        body.push((component.table << 4) | component.table);
+    }
+    body.extend_from_slice(&[start, end, (high << 4) | low]);
+    marker(out, 0xDA, &body);
+}
+
 /// F.1.2's coding of one block: the DC difference, then the AC coefficients in
 /// zig-zag order as run/size pairs.
-fn encode_block(
-    writer: &mut BitWriter,
-    coefficients: &[i32; 64],
-    diff: i32,
-    dc: Option<&[Code; 256]>,
-    ac: Option<&[Code; 256]>,
-) {
-    let Some(dc) = dc else { return };
-    let Some(ac) = ac else { return };
-
+fn encode_block(sink: &mut impl Sink, coefficients: &[i32; 64], diff: i32, table: u8) {
     let size = category(diff);
-    if let Some(&code) = dc.get(usize::from(size)) {
-        writer.code(code);
-    }
+    sink.dc(table, size);
     if size != 0 {
-        writer.push(magnitude_bits(diff, size), size);
+        sink.bits(magnitude_bits(diff, size), size);
     }
 
     let mut run = 0u8;
-    for k in 1..64usize {
-        let value = coefficients.get(k).copied().unwrap_or(0);
+    for &value in &coefficients[1..] {
         if value == 0 {
             run += 1;
             continue;
         }
         // F.1.2.2.1: X'F0' is ZRL, sixteen zeros with no coefficient after it.
         while run > 15 {
-            if let Some(&code) = ac.get(0xF0) {
-                writer.code(code);
-            }
+            sink.ac(table, 0xF0);
             run -= 16;
         }
         let size = category(value);
-        if let Some(&code) = ac.get(usize::from((run << 4) | (size & 0x0F))) {
-            writer.code(code);
-        }
-        writer.push(magnitude_bits(value, size), size);
+        sink.ac(table, (run << 4) | (size & 0x0F));
+        sink.bits(magnitude_bits(value, size), size);
         run = 0;
     }
     // F.1.2.2.1: EOB, when every remaining coefficient is zero.
     if run > 0 {
-        if let Some(&code) = ac.first() {
-            writer.code(code);
-        }
+        sink.ac(table, 0x00);
     }
 }
 
@@ -1070,6 +1282,18 @@ fn build_planes(
     src_h: usize,
 ) -> Vec<Plane> {
     let stride = source.stride;
+    // Component 1 is luminance and takes the first tables, the others the
+    // second.
+    let plane = |id: u8, factor: usize, width: usize, data: Vec<u8>| Plane {
+        component: Component {
+            id,
+            h: factor,
+            v: factor,
+            table: u8::from(id != 1),
+            across: width / 8,
+        },
+        data,
+    };
     match source.colour {
         JpegSourceColour::Gray => {
             let mut data = vec![0u8; padded_w * padded_h];
@@ -1082,14 +1306,7 @@ fn build_planes(
                 }
             }
             pad_plane(&mut data, padded_w, padded_h, src_w, src_h);
-            vec![Plane {
-                id: 1,
-                h: 1,
-                v: 1,
-                table: 0,
-                width: padded_w,
-                data,
-            }]
+            vec![plane(1, 1, padded_w, data)]
         }
         JpegSourceColour::Rgb => {
             let mut luma = vec![0u8; padded_w * padded_h];
@@ -1123,30 +1340,9 @@ fn build_planes(
 
             match options.sampling {
                 JpegSampling::FourFourFour => vec![
-                    Plane {
-                        id: 1,
-                        h: 1,
-                        v: 1,
-                        table: 0,
-                        width: padded_w,
-                        data: luma,
-                    },
-                    Plane {
-                        id: 2,
-                        h: 1,
-                        v: 1,
-                        table: 1,
-                        width: padded_w,
-                        data: cb,
-                    },
-                    Plane {
-                        id: 3,
-                        h: 1,
-                        v: 1,
-                        table: 1,
-                        width: padded_w,
-                        data: cr,
-                    },
+                    plane(1, 1, padded_w, luma),
+                    plane(2, 1, padded_w, cb),
+                    plane(3, 1, padded_w, cr),
                 ],
                 JpegSampling::FourTwoZero => {
                     let (half_w, half_h) = (padded_w / 2, padded_h / 2);
@@ -1176,30 +1372,9 @@ fn build_planes(
                         out
                     };
                     vec![
-                        Plane {
-                            id: 1,
-                            h: 2,
-                            v: 2,
-                            table: 0,
-                            width: padded_w,
-                            data: luma,
-                        },
-                        Plane {
-                            id: 2,
-                            h: 1,
-                            v: 1,
-                            table: 1,
-                            width: half_w,
-                            data: shrink(&cb),
-                        },
-                        Plane {
-                            id: 3,
-                            h: 1,
-                            v: 1,
-                            table: 1,
-                            width: half_w,
-                            data: shrink(&cr),
-                        },
+                        plane(1, 2, padded_w, luma),
+                        plane(2, 1, half_w, shrink(&cb)),
+                        plane(3, 1, half_w, shrink(&cr)),
                     ]
                 }
             }

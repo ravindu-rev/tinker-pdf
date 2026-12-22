@@ -772,12 +772,11 @@ abbreviated form. Everything else T.81 defines is excluded rather than
 half-built, each named in the module header with its reason: progressive and
 extended sequential, arithmetic (Annex D's QM coder — which the decoder beside
 it reads, and writing one would need an encoder-side model this does not have),
-lossless, hierarchical and differential, 12-bit precision,
+lossless, hierarchical and differential, 12-bit precision, and
 four-component CMYK and YCCK — whose meaning comes from Adobe's APP14 and not
-from T.81 or T.871, so writing one would be inventing a convention — and K.2's
-procedure for optimising a Huffman table from an image's own statistics.
+from T.81 or T.871, so writing one would be inventing a convention.
 
-Three things are settled, each against a published clause rather than against
+Four things are settled, each against a published clause rather than against
 what other encoders do:
 
 - **Colour.** T.81 A.1 specifies no colour space at all; it codes numbered
@@ -801,6 +800,13 @@ what other encoders do:
   put a number in this crate's public API that no published document
   adjudicates. What the format carries is the table, so a caller who wants a
   specific quality supplies the table and gets exactly it.
+- **Huffman tables.** `JpegOptions::huffman` is Annex K's typical tables by
+  default, which code every image and keep nothing. `JpegHuffman::Optimised`
+  gives the frame tables of its own symbols, built by **K.2's procedure**: the
+  coefficients are kept, two bytes each, and the scan runs over them twice,
+  once to count its symbols and once to write them. A frame carries its
+  tables, so every decoder reads either, and the coefficients and every
+  decoded sample are the same; the stream is smaller.
 
 **An image whose dimensions are not a multiple of the MCU size** is completed
 by **A.2.4 and its NOTE**: the right-most column and the bottom line are
@@ -820,12 +826,14 @@ emits as a literal `1`: Table K.1's first row arrives as `16111016124140151161`
 and is only resolvable into `16 11 10 16 24 40 51 61` against the picture. The
 two readings agree on all 604 entries behind Figure A.6's zig-zag, Tables K.1
 and K.2, and K.3.3's four byte lists. Two of those readings then appear in the
-**output**: every DHT segment this writes is K.3.3's published byte list
-verbatim, because B.2.4.2's payload after `Tc`/`Th` is exactly BITS then
+**output**: every DHT segment on Annex K's tables is K.3.3's published byte
+list verbatim, because B.2.4.2's payload after `Tc`/`Th` is exactly BITS then
 HUFFVAL; and two whole entropy-coded segments are derived from Tables K.3's and
 K.5's *printed code words* with no implementation in the middle — a flat
 mid-grey block is `DIFF = 0` then EOB, which K.3 category 0 (`00`) and K.5 0/0
-(`1010`) fix at `001010`, padded per B.1.1.5 NOTE 1 to `X'2B'`.
+(`1010`) fix at `001010`, padded per B.1.1.5 NOTE 1 to `X'2B'`. An optimised
+frame's tables are held to the published procedure instead: the test reads the
+symbols back out of the scan and works K.2 through over them on its own.
 
 **But no published DCT vector set adjudicates the coefficients.** ITU-T T.83
 (ISO/IEC 10918-2) is the compliance data published for exactly this, and its own
@@ -1452,6 +1460,15 @@ wants the reason to survive it.
   stopped at every ceiling, damaged, and followed by bytes; its large-window
   streams are built from RFC 9841 §6, one of them copying from more than
   16 MiB back.
+- `src/jpeg/encode/tests.rs` — the JPEG encoder's frames read back by T.81's
+  text rather than by the decoder: the segments of a datastream, every symbol
+  its scans code and the coefficients they stand for, over rasters flat,
+  smooth, sharp-edged and noise in both colours and samplings, with restart
+  intervals and without. An optimised frame's tables are K.2's procedure,
+  worked through in the test over the symbols the scan codes, its coefficients
+  are the frame's on Annex K's tables, and the decoder makes the same samples
+  of both; and K.2 at its limits, over frequencies that ask for codes past
+  sixteen bits and past the thirty-two its figures allow for.
 - `src/brotli_encode/tests.rs` — the Brotli encoder at every level: text,
   operators, records, noise, single bytes and repeats at distances and lengths
   the test draws, read back by the decoder; each part read back alone — prefix

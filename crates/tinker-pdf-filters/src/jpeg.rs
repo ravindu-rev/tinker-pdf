@@ -8,40 +8,24 @@
 //!
 //! # The arithmetic frames, and what stands behind them
 //!
-//! SOF9 and SOF10 landed in September 2026. The coder is `crate::qm`, which
-//! T.81 K.4.1's published test sequence adjudicates outright. The statistical
-//! models that pick its contexts are in [`arith`], and **nothing published
-//! adjudicates those** — the search that establishes it is below, because a
-//! failed fixture hunt that is not written down gets repeated.
+//! The coder is `crate::qm`, which T.81 K.4.1's published test sequence
+//! adjudicates outright. The statistical models that pick its contexts are in
+//! [`arith`], and **nothing published adjudicates those.**
 //!
-//! **What was searched, on 20 September 2026.** *T.81 itself* —
-//! <https://www.w3.org/Graphics/JPEG/itu-t81.pdf>, the W3C's copy of CCITT
-//! Rec. T.81 (1992) | ISO/IEC 10918-1 : 1993, **HTTP 200** to `curl` that day,
-//! 1 058 883 bytes, SHA-256
-//! `631031d4ba56b06abee3e312a0f235b9422da9c7267d1c8f7604418795768bf0`, byte for
-//! byte the file `encode.rs`'s header names from 15 September. (That header
-//! records a 403 from `curl`; it answers 200 now, which is what bot protection
-//! does and is the fifth time a "not obtainable" here has needed retesting.)
-//! Searched: the contents list, then Annex K section by section. K.1 and K.2 are quantisation
-//! tables; K.3 is Huffman tables and K.3.3 their byte lists; **K.4.1 is the
-//! arithmetic coder test sequence — 256 decisions, the 32 bytes they encode
-//! to, and Tables K.7 and K.8's symbol-by-symbol encoder and decoder traces**;
-//! K.4 has no other subsection; K.5 to K.10 are downsampling filters,
+//! *T.81 itself* prints an arithmetic *coder* vector and no arithmetic-coded
+//! *image*. Of Annex K, K.1 and K.2 are quantisation tables and a procedure,
+//! K.3 is Huffman tables and K.3.3 their byte lists; **K.4.1 is the arithmetic
+//! coder test sequence — 256 decisions, the 32 bytes they encode to, and
+//! Tables K.7 and K.8's symbol-by-symbol encoder and decoder traces**; K.4 has
+//! no other subsection; and K.5 to K.10 are downsampling filters,
 //! applicability guidance, AC prediction and a point-transform example, with
-//! no data. A sweep of the whole document for hexadecimal runs finds three
-//! places only: K.3.3's Huffman byte lists, K.4.1's two sequences, and
-//! `X'FFFF0000'` inside D.1. **So T.81 publishes an arithmetic *coder* vector
-//! and no arithmetic-coded *image*.**
-//!
-//! *The other two parts*: T.83 | ISO/IEC 10918-2 is the compliance-testing
-//! document and its clause 4.4 says its test data "are available on 3
-//! diskettes and are included with the copy of this ITU-T Recommendation"
-//! rather than inside it; T.84 | ISO/IEC 10918-3, fetched whole on 20
-//! September 2026, says in clause 4.2.1 that compliance test data is
-//! "available from ISO and ITU to parties who wish to determine compliance"
-//! and its Annex G specifies the *structure* of those streams without
-//! printing one. URLs and what each returned are in `encode.rs`'s header for
-//! T.83 and in [`arith`]'s for the rest.
+//! no data. *The other two parts* carry none either: T.83 | ISO/IEC 10918-2 is
+//! the compliance-testing document, whose clause 4.4 says its test data "are
+//! available on 3 diskettes and are included with the copy of this ITU-T
+//! Recommendation" rather than inside it; T.84 | ISO/IEC 10918-3 says in
+//! clause 4.2.1 that compliance test data is "available from ISO and ITU to
+//! parties who wish to determine compliance", and its Annex G specifies the
+//! *structure* of those streams without printing one.
 //!
 //! So the models are transcribed from F.1.4.4, Tables F.4 and F.5, and Table
 //! G.2, checked against the document a second time, and pinned against
@@ -87,8 +71,8 @@ mod encode;
 mod streams;
 
 pub use encode::{
-    jpeg_encode, JpegEncodeError, JpegOptions, JpegQuantisation, JpegSampling, JpegSource,
-    JpegSourceColour,
+    jpeg_encode, JpegEncodeError, JpegHuffman, JpegOptions, JpegQuantisation, JpegSampling,
+    JpegSource, JpegSourceColour,
 };
 
 use crate::qm::QmDecoder;
@@ -4280,9 +4264,8 @@ mod tests {
     /// **This is the standard's formula, not the standard's numbers.** ITU-T
     /// T.83's compliance data — the published vector set that would adjudicate
     /// these coefficients — is on three MS-DOS diskettes bundled with the paid
-    /// Recommendation (T.83 clause 4.4) and could not be obtained; the module
-    /// header lists the URLs tried and what each returned. What this test can
-    /// and does say is that the integer path rounds the ideal transform
+    /// Recommendation (T.83 clause 4.4) and could not be obtained. What this
+    /// test can and does say is that the integer path rounds the ideal transform
     /// **correctly to within 0.012 of a quantiser step** on every coefficient of
     /// every block below — 0.5117 measured, where 0.5 is a correct rounding —
     /// which is enough to catch a transposed basis function, a quantiser
@@ -4653,7 +4636,7 @@ mod tests {
             let options = JpegOptions {
                 quantisation: JpegQuantisation::AnnexKHalved,
                 sampling,
-                restart_interval: 0,
+                ..JpegOptions::default()
             };
             let bytes = jpeg_encode(&source, &options).unwrap();
             let image = decode(&bytes, 1 << 24).expect("the encoder's own output decodes");
@@ -4972,8 +4955,8 @@ mod tests {
                     luminance: [1; 64],
                     chrominance: [1; 64],
                 },
-                sampling: JpegSampling::FourFourFour,
                 restart_interval,
+                ..JpegOptions::default()
             },
         )
         .expect("a flat grayscale raster encodes")
@@ -6528,7 +6511,7 @@ mod tests {
                     &JpegOptions {
                         quantisation: JpegQuantisation::AnnexKHalved,
                         sampling,
-                        restart_interval: 0,
+                        ..JpegOptions::default()
                     },
                 )
                 .expect("a flat raster encodes");
@@ -6921,7 +6904,7 @@ mod tests {
             &JpegOptions {
                 quantisation: JpegQuantisation::AnnexKHalved,
                 sampling: JpegSampling::FourTwoZero,
-                restart_interval: 0,
+                ..JpegOptions::default()
             },
         )
         .expect("it encodes");
