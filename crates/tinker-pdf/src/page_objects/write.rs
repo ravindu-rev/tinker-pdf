@@ -4,6 +4,8 @@
 //! nothing else.
 
 use std::borrow::Cow;
+use std::cell::{OnceCell, RefCell};
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -14,10 +16,15 @@ use tinker_pdf_content::{write_operation, FontSource, Matrix, Token, MAX_SAVED_S
 use tinker_pdf_cos::pages::Contents;
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve, StreamData};
 
+use super::codes::{Codes, Lacks};
 use super::read::{scope_of, Source};
 use super::state::{self, Change};
-use super::{remove, text, Applied, Edit, EditError, ObjectColor, ObjectId, PageObjects};
+use super::text::{self, Words};
+use super::{
+    remove, Applied, Edit, EditError, ObjectColor, ObjectId, ObjectKind, PageObjects, ShownGlyph,
+};
 use crate::redact::plain_stream_dict;
+use crate::resources::PageResources;
 use crate::{BlendMode, DocumentEditor};
 
 /// Applies `edits` to the page `page` was read from.
@@ -53,18 +60,28 @@ pub fn apply(
     let resources = editor.page_resources(source.page.reference);
     let mut scope = Scope::new(resources.unwrap_or_default());
     let mut rewrite = Rewrite::new(&source.read.page, &source.content.bytes);
+    let resources = ReadScope::new(source);
     for (index, wanted) in wanted(page, edits)? {
         if wanted.removed {
             remove::remove(&mut rewrite, index)?;
-        } else if !wanted.change.is_empty() {
-            let change = &wanted.change;
-            holds(page, index, change, editor, &scope)?;
-            match &source.read.page.objects[index].kind {
-                objects::ObjectKind::Text(run) => {
-                    text::change(&mut rewrite, index, run, change, editor, &mut scope)?;
-                }
-                _ => state::change(&mut rewrite, index, change, editor, &mut scope)?,
+            continue;
+        }
+        let Wanted { change, words, .. } = &wanted;
+        if change.is_empty() && words.is_empty() {
+            continue;
+        }
+        holds(index, change, editor, &scope, &resources)?;
+        match &source.read.page.objects[index].kind {
+            objects::ObjectKind::Text(run) => {
+                let run = text::Run {
+                    index,
+                    run,
+                    object: &page.objects()[index],
+                    resources: &resources,
+                };
+                text::change(&mut rewrite, &run, change, words, editor, &mut scope)?;
             }
+            _ => state::change(&mut rewrite, index, change, editor, &mut scope)?,
         }
     }
     write(editor, source, &rewrite.finish()?, &scope)
@@ -75,16 +92,63 @@ pub fn apply(
 struct Wanted {
     removed: bool,
     change: Change,
+    words: Words,
+}
+
+/// The resources a stream was read with, built where an edit first asks them
+/// something of a font or a colour space.
+pub(super) struct ReadScope<'s> {
+    source: &'s Source,
+    built: OnceCell<Arc<PageResources>>,
+    /// Each font text was asked of, by its name there.
+    codes: RefCell<BTreeMap<Vec<u8>, Codes>>,
+}
+
+impl<'s> ReadScope<'s> {
+    fn new(source: &'s Source) -> ReadScope<'s> {
+        ReadScope {
+            source,
+            built: OnceCell::new(),
+            codes: RefCell::default(),
+        }
+    }
+
+    pub(super) fn get(&self) -> &PageResources {
+        let Source { shared, page, .. } = self.source;
+        self.built.get_or_init(|| scope_of(shared, page))
+    }
+
+    /// `text` as a string of the font `name`, as [`Codes::encoded`] writes one:
+    /// a font is read backwards once, however many runs are shown in it.
+    pub(super) fn encoded(
+        &self,
+        text: &str,
+        own: &[ShownGlyph],
+        seen: bool,
+        name: &[u8],
+    ) -> Result<Vec<u8>, Lacks> {
+        let resources = self.get();
+        let mut read = self.codes.borrow_mut();
+        let codes = match read.entry(name.to_vec()) {
+            Entry::Occupied(codes) => codes.into_mut(),
+            Entry::Vacant(place) => {
+                let first = text.chars().next().unwrap_or_default();
+                let (font, _) = resources.named_font(name).ok_or(Lacks::Code(first))?;
+                place.insert(Codes::of(font))
+            }
+        };
+        codes.encoded(text, own, seen, name, resources)
+    }
 }
 
 /// Refuses a change that names a colour space or a pattern the page's resources
 /// do not hold, or gives a space another number of components than it has.
 fn holds(
-    page: &PageObjects,
     index: usize,
     change: &Change,
     editor: &DocumentEditor,
     scope: &Scope,
+    resources: &ReadScope<'_>,
 ) -> Result<(), EditError> {
     for color in [&change.fill, &change.stroke].into_iter().flatten() {
         let ObjectColor::In {
@@ -115,8 +179,7 @@ fn holds(
             }
             continue;
         }
-        let resources = scope_of(&page.source.shared, &page.source.page);
-        let wants = FontSource::color_components(&*resources, space);
+        let wants = FontSource::color_components(resources.get(), space);
         if wants.is_some_and(|wants| wants != components.len()) {
             return Err(EditError::BadColor { object: object() });
         }
@@ -151,6 +214,34 @@ impl Scope {
         table.as_dict()?.get(editor.intern(name)).cloned()
     }
 
+    /// The name of the font `font`: one the resources have for it, or a new
+    /// one.
+    pub(super) fn font(&mut self, editor: &DocumentEditor, font: Object) -> Vec<u8> {
+        let table = Resolve::resolve_key(editor, &self.resources, Name::FONT);
+        let named = table
+            .as_dict()
+            .and_then(|table| table.iter().find(|(_, entry)| *entry == font))
+            .and_then(|(name, _)| editor.document().name_bytes(*name));
+        match named {
+            Some(name) => name.to_vec(),
+            None => self.register(editor, b"Font", b"F", font),
+        }
+    }
+
+    /// Names `object` in `category` under a new name beginning with `prefix`.
+    fn register(
+        &mut self,
+        editor: &DocumentEditor,
+        category: &[u8],
+        prefix: &[u8],
+        object: Object,
+    ) -> Vec<u8> {
+        self.changed = true;
+        editor
+            .name_resource(&mut self.resources, category, prefix, object)
+            .unwrap_or_default()
+    }
+
     /// The name of a graphics state that sets the blend mode to `mode` and
     /// nothing else: one the resources have, or a new one's.
     pub(super) fn blend(&mut self, editor: &DocumentEditor, mode: BlendMode) -> Vec<u8> {
@@ -177,15 +268,7 @@ impl Scope {
         let mut state = Dict::new();
         state.insert(Name::TYPE, Object::Name(editor.intern(b"ExtGState")));
         state.insert(editor.intern(b"BM"), Object::Name(editor.intern(wanted)));
-        self.changed = true;
-        editor
-            .name_resource(
-                &mut self.resources,
-                b"ExtGState",
-                b"GS",
-                Object::Dict(state),
-            )
-            .unwrap_or_default()
+        self.register(editor, b"ExtGState", b"GS", Object::Dict(state))
     }
 }
 
@@ -216,18 +299,31 @@ fn wanted(page: &PageObjects, edits: &[Edit]) -> Result<BTreeMap<usize, Wanted>,
             Edit::Stroke { color, .. } => change.stroke = Some(color.clone()),
             Edit::Blend { mode, .. } => change.blend = Some(*mode),
             Edit::Dash { dashes, phase, .. } => change.dash = Some((dashes.clone(), *phase)),
+            Edit::Text { text, .. } => asked.words.text = Some(text.clone()),
+            Edit::Font { font, size, .. } => asked.words.font = Some((font.clone(), *size)),
         }
     }
     for (index, wanted) in &mut wanted {
         let Some(object) = page.objects().get(*index).filter(|_| !wanted.removed) else {
             continue;
         };
-        if !wanted.change.is_writable() {
+        if !wanted.change.is_writable() || !wanted.words.is_writable() {
             return Err(EditError::BadNumber {
                 object: ObjectId::from(*index),
             });
         }
         wanted.change.settle(object);
+        match &object.kind {
+            ObjectKind::Text(run) => wanted.words.settle(run),
+            _ if wanted.words.is_empty() => {}
+            _ => {
+                return Err(EditError::NotText {
+                    object: ObjectId::from(*index),
+                });
+            }
+        }
+        // A run of no text is none.
+        wanted.removed = wanted.words.text.as_deref() == Some("");
     }
     Ok(wanted)
 }

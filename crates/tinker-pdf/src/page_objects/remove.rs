@@ -59,7 +59,10 @@ fn remove_run(
     let to = run.after.text;
     if reads.pen.is_some() && from != to {
         match displacement(text, &from, &to, run.vertical) {
-            Some(numbers) => write_displacement(&mut with, &numbers),
+            Some(numbers) => {
+                let numbers: Vec<Token> = numbers.into_iter().map(Token::Number).collect();
+                write_displacement(&mut with, &numbers);
+            }
             None => rewrite.put_back(index, reads, &run.after)?,
         }
     }
@@ -83,9 +86,9 @@ pub(super) fn spacings(out: &mut Vec<u8>, run: &TextRun) {
 }
 
 /// `[numbers] TJ`: a displacement and nothing shown (9.4.3).
-fn write_displacement(out: &mut Vec<u8>, numbers: &[f64]) {
+pub(super) fn write_displacement(out: &mut Vec<u8>, numbers: &[Token]) {
     let mut operands = vec![Token::ArrayOpen];
-    operands.extend(numbers.iter().map(|number| Token::Number(*number)));
+    operands.extend_from_slice(numbers);
     operands.push(Token::ArrayClose);
     write_operation(out, &operands, b"TJ");
 }
@@ -97,7 +100,12 @@ const NEIGHBOURS: i64 = 48;
 /// interpreter moves it, to the bit: one where one does, or two, the second a
 /// correction of the first's rounding. `None` where the two stand apart by more
 /// than a displacement along the baseline, or where none lands exactly.
-fn displacement(text: &TextState, from: &Matrix, to: &Matrix, vertical: bool) -> Option<Vec<f64>> {
+pub(super) fn displacement(
+    text: &TextState,
+    from: &Matrix,
+    to: &Matrix,
+    vertical: bool,
+) -> Option<Vec<f64>> {
     let lands = |numbers: &[f64]| {
         let at = numbers
             .iter()

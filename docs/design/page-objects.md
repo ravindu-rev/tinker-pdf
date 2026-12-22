@@ -253,13 +253,18 @@ scaled: `SplitsSequence` and `ClippingText` refuse the rest.
 **Text and font.** Each character of the new text is written as the code the
 font's own mapping gives it: read backwards from `/ToUnicode` or the encoding,
 checked forwards — the code decodes to that character — and its glyph looked up
-in the embedded program. A character that fails either is refused by name. The
-run becomes one `TJ` of the new codes and a number that takes up the change of
-advance, so the pen ends where it ended. The advance is not computed beside the
-interpreter: the new operator is run from the run's own state, and the number is
-the one that leaves the interpreter's pen, bit for bit, where the old operator
-left it. Another font is a `Tf` before the run and the old one after it. The
-adjustments inside an old `TJ` go with the text they spaced.
+in the embedded program. A font may have several codes for one character, so the
+run's own come first, which say which form of it the run is set in, and then the
+lowest; a character with no code alone takes that of a ligature it is in. One
+that fails either is refused by name.
+
+The first glyph stands where the old one stood: the numbers a `TJ` begins with
+are kept, at the size they were written for. After the new codes a displacement
+takes up the change of advance, so the pen ends where it ended. The advance is
+not computed beside the interpreter: the new operator is run from the run's own
+state, and the number is the one that leaves the interpreter's pen, bit for bit,
+where the old operator left it. Another font is a `Tf` before the run and the old
+one after it. The adjustments inside an old `TJ` go with the text they spaced.
 
 **Insert.** An object read from any page of the document, or operators the
 caller writes, is drawn in a gap as one unit: `q`, the operators that take the

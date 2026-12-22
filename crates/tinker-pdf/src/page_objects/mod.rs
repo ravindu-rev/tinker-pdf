@@ -17,6 +17,7 @@
 //!
 //! [`DocumentEditor`]: crate::DocumentEditor
 
+mod codes;
 mod read;
 mod remove;
 mod state;
@@ -438,6 +439,27 @@ pub enum Edit {
         /// How far into them it starts.
         phase: f64,
     },
+    /// Shows other text in a run's place, in its font. What is shown after it
+    /// stays where it is, however wide the new text is, and the adjustments
+    /// between the old text's glyphs go with it.
+    Text {
+        /// The run.
+        object: ObjectId,
+        /// The text, each character of which the font has a code and a glyph
+        /// for. None at all takes the run off the page.
+        text: String,
+    },
+    /// Shows a run in another font, at another size, or both. What is shown
+    /// after it stays where it is.
+    Font {
+        /// The run.
+        object: ObjectId,
+        /// The font's resource name, which the page's resources held as the
+        /// page was read.
+        font: Vec<u8>,
+        /// The size; the run's own where `None`.
+        size: Option<f64>,
+    },
 }
 
 impl Edit {
@@ -450,7 +472,9 @@ impl Edit {
             | Edit::Fill { object, .. }
             | Edit::Stroke { object, .. }
             | Edit::Blend { object, .. }
-            | Edit::Dash { object, .. } => object,
+            | Edit::Dash { object, .. }
+            | Edit::Text { object, .. }
+            | Edit::Font { object, .. } => object,
         }
     }
 }
@@ -524,6 +548,44 @@ pub enum EditError {
         /// The object.
         object: ObjectId,
     },
+    /// The object shows no text, which an edit of a run's text or font asks it
+    /// to.
+    NotText {
+        /// The object.
+        object: ObjectId,
+    },
+    /// The font has no code that stands for a character of the text.
+    NoCode {
+        /// The run.
+        object: ObjectId,
+        /// The character.
+        character: char,
+        /// The font, by its `/BaseFont` or, where it states none, its resource
+        /// name.
+        font: String,
+    },
+    /// The font's own program has no glyph for a character of the text: its
+    /// face never had one, or a subset left it out.
+    NoGlyph {
+        /// The run.
+        object: ObjectId,
+        /// The character.
+        character: char,
+        /// The font, as [`EditError::NoCode`]'s.
+        font: String,
+    },
+    /// The run shows a glyph nothing says the text of, so that what it says
+    /// cannot be shown in another font.
+    NoText {
+        /// The run.
+        object: ObjectId,
+    },
+    /// The run is written with more operands than the interpreter reads of one
+    /// operator, 512, so that all it shows is not known to show again.
+    PartlyRead {
+        /// The run.
+        object: ObjectId,
+    },
     /// A number asked for is not one its operator admits: one that is not
     /// finite, or a dash below zero or of nothing but zeros.
     BadNumber {
@@ -580,6 +642,29 @@ impl fmt::Display for EditError {
             ),
             EditError::Singular { object } => {
                 write!(f, "a matrix object {object} is drawn under is singular")
+            }
+            EditError::NotText { object } => write!(f, "object {object} shows no text"),
+            EditError::NoCode {
+                object,
+                character,
+                font,
+            } => write!(
+                f,
+                "object {object}: the font {font} has no code for {character:?}"
+            ),
+            EditError::NoGlyph {
+                object,
+                character,
+                font,
+            } => write!(
+                f,
+                "object {object}: the font {font} has no glyph for {character:?}"
+            ),
+            EditError::NoText { object } => {
+                write!(f, "object {object} shows a glyph nothing says the text of")
+            }
+            EditError::PartlyRead { object } => {
+                write!(f, "object {object} has more operands than are read of one")
             }
             EditError::BadNumber { object } => {
                 write!(

@@ -1164,6 +1164,11 @@ placement, since a form drawn twice draws under two states:
   text object early has to put back. The matrices are in force until the next
   text object begins, so text shown between two, by the stream or by a form it
   draws, is among what reads them (`a_text_objects_matrices_outlast_it`).
+- **A run says what it shows** (`TextRun::shown`): the numbers a `TJ` begins with,
+  which move its first glyph, apart from its strings and the numbers among them.
+  Where a run an editor writes would leave the pen is the interpreter's to say
+  too: `pen_after` runs its operators from a state and a place, and draws nothing
+  (`a_pen_is_left_where_the_stream_leaves_it`).
 
 What the objects of one interpretation hold is bounded by `MAX_OBJECT_BYTES`
 (64 MiB, the display list's budget), counted by constants that are the same on

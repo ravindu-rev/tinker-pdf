@@ -421,6 +421,34 @@ text matrix instead, which carries its glyphs as the matrix asked for would; the
 width and the dash of a stroke it does not carry, so a stroked run there is
 moved and not scaled (`a_run_that_cannot_be_set_apart_is_placed_or_refused`).
 
+`Edit::Text` shows other text in a run's place, and `Edit::Font` shows a run in
+another font the page's resources name, at another size, or both; the page draws,
+and its text reads, as one built with the run so
+(`a_run_given_new_text_renders_as_built`,
+`a_run_given_another_font_renders_as_built`):
+
+- **each character is written by a code of the font that says it**, read
+  backwards from `/ToUnicode` or a simple font's encoding and checked forwards,
+  with a glyph of the font's own program, or a procedure, to draw it: the code
+  the run already shows it by, where it has one, else the lowest, or a
+  ligature's where it has none alone (`a_run_is_encoded_as_its_font_says`,
+  `every_kind_of_font_is_given_text`). A run that is not drawn, an OCR layer's,
+  needs no glyph, and a font that embeds no program is drawn by whatever face
+  its reader has;
+- **the first glyph stands where the old one did**, and what follows the run
+  stays where it was: a displacement takes up the change of advance, found by
+  running the new operator through the interpreter from the run's own state;
+- **another font** is selected before the run and the old one after it, by the
+  bytes of the `Tf` that selected it, or by its name where a graphics state did
+  (`a_font_a_graphics_state_selected_is_put_back_by_name`);
+- **the adjustments between the old glyphs** go with the text they spaced, and
+  stay, at the new size, where only the size is another.
+
+A run given no text at all is taken off the page. A character the font has no
+code or no glyph for is refused by name, and the font with it
+(`a_character_the_font_cannot_draw_is_refused_by_name`). The marked content a run
+stands in stays as it was, its `/ActualText` with it.
+
 `Applied::written` lists the objects written. A page is read again to be edited
 again: `page` is what it was, and applying to one whose content has changed since
 is refused as `Stale`, one the editor no longer has as `PageGone`, and one read
@@ -1054,8 +1082,8 @@ several, each handing back a `PageObjects` — `objects()`, `object(&ObjectId)`,
 `walk()`, `clips()`, `scopes()`, `index()`, `drawn()`, `kept()` — or a
 `ReadError`: `NoSuchPage`, or `Unreadable` where the edited document does not
 read back. `apply(&mut editor, &page, &[Edit])` edits one — `Edit::Remove`,
-`Matrix`, `Fill`, `Stroke`, `Blend`, `Dash` — and returns `Applied` or an
-`EditError`.
+`Matrix`, `Fill`, `Stroke`, `Blend`, `Dash`, `Text`, `Font` — and returns
+`Applied` or an `EditError`.
 
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `import_page` for every page of each
@@ -1131,6 +1159,8 @@ encrypted input decrypted; whether the save doors refuse is
 | Reading an XFA form's scripts to decide what to keep | `/XFA` is removed whole under `javascript` (`Removal::XfaForm`) | XFA's packets carry `<script>` elements this engine does not parse | [forms](forms.md); [ROADMAP](../ROADMAP.md) AN-27, AN-30 |
 | Changing how a page's object is drawn where it cannot be: under a matrix that draws nothing, or where the one in force cannot be undone; by a number its operator does not admit; in a colour space or a pattern the page's resources do not name, or with another number of components than the space has; and where 64 graphics states are saved already | `EditError::Singular`, `BadNumber`, `NoSuchResource`, `BadColor` and `TooDeep`, each naming the object, and nothing written (`a_state_edit_that_cannot_be_made_is_refused`) | the object would be drawn otherwise than asked, or not at all: the interpreter opens no `q` past the sixty-fourth | 8.4.2, 8.6.8 |
 | Scaling or turning a **stroked** run that cannot leave its text object: one in marked content opened inside the object, or in an object that clips by its outlines | `EditError::SplitsSequence` and `ClippingText`, and nothing written (`a_run_that_cannot_be_set_apart_is_placed_or_refused`) | a text matrix scales no stroke (9.3.6 has its width in user space), and the CTM cannot be changed inside `BT`; ending the object there would cut the sequence in two, or clip what follows by less. Permanent | 8.2, 9.3.6, 14.6.1 |
+| Giving a run a character its font cannot show: one no code of it stands for, or one its own program has no glyph for, left out of a subset or never in the face | `EditError::NoCode` and `NoGlyph`, each naming the character and the font, and nothing written (`a_character_the_font_cannot_draw_is_refused_by_name`) | the run would draw `.notdef`, or a glyph that says something else. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-02 extends the subset, or shows the character in another face | 9.10.2, 9.6.6.4 |
+| Showing a run in another font where a glyph of it has no text, or in another font or size where it is written with more operands than are read | `EditError::NoText` and `PartlyRead`, and nothing written | what the run says is not known whole, so what would be shown again is not what it shows. Either may be given text instead | 9.10.2 |
 | Paying for the walk on a save that changed one annotation | `FontPolicy::Keep` on `write::save`, or `DocumentEditor::save`, which does not subset | the pass is whole-document and order-dependent and costs a full interpretation of every page. The default is `Subset`, because forgetting costs a disclosure and paying costs time | [writing](writing.md) |
 
 ## Verified
@@ -1154,7 +1184,8 @@ encrypted input decrypted; whether the save doors refuse is
   the strict validator beside it. A page with an object of each kind removed is
   the page built without it to the byte, at two scales, with every other
   operator's bytes kept and the text left where it was; and one with an object
-  moved, recoloured, blended or dashed is the page built with it so.
+  moved, recoloured, blended or dashed, or a run given other text or another
+  font, is the page built with it so.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

@@ -248,10 +248,11 @@ pub(crate) fn asked_weight(doc: &CosDocument, font: &Dict) -> Option<u16> {
 }
 
 /// The most codes of a composite font's `/ToUnicode` read for its mapped
-/// text ([`FontRequest::scripts`]): the lowest this many, every code a
-/// two-byte code space holds, so a range that spans four billion codes is
-/// read as far as this and no further (ruling 1). A simple font has 256.
-const MAX_MAPPED_CODES: usize = 1 << 16;
+/// text ([`FontRequest::scripts`], and an edit's text shown in its codes): the
+/// lowest this many, every code a two-byte code space holds, so a range that
+/// spans four billion codes is read as far as this and no further (ruling 1). A
+/// simple font has 256.
+pub(crate) const MAX_MAPPED_CODES: usize = 1 << 16;
 
 /// The text a font's codes map to, read for its request
 /// ([`FontRequest::scripts`], [`FontRequest::emoji`] and

@@ -294,6 +294,34 @@ pub struct TextRun {
     pub inside: Option<usize>,
 }
 
+impl TextRun {
+    /// What it shows, parted where its first glyph stands: the numbers a `TJ`
+    /// begins with, and then its strings with the numbers between them and after
+    /// them.
+    #[must_use]
+    pub fn shown(&self) -> (&[Token], &[Token]) {
+        let shown = shown(self.show, &self.operands);
+        let first = shown.iter().position(shows).unwrap_or(shown.len());
+        shown.split_at(first)
+    }
+}
+
+/// What a text-showing operator shows of its operands: its string, or what the
+/// array of a `TJ` holds.
+fn shown(show: Show, operands: &[Token]) -> &[Token] {
+    if show != Show::TJ {
+        return &operands[operands.len().saturating_sub(1)..];
+    }
+    let open = operands.iter().rposition(|t| *t == Token::ArrayOpen);
+    let held = open.map_or(operands, |open| &operands[open + 1..]);
+    held.strip_suffix(&[Token::ArrayClose]).unwrap_or(held)
+}
+
+/// Whether an operand is a string with something to show.
+fn shows(operand: &Token) -> bool {
+    matches!(operand, Token::String(bytes) if !bytes.is_empty())
+}
+
 /// One glyph of a run.
 #[derive(Clone, Debug, PartialEq)]
 pub struct RunGlyph {
@@ -1532,15 +1560,7 @@ impl Frame {
         );
         // 9.4.3: `TJ`'s operand is what stands after its bracket, and every
         // other operator's the string before it.
-        let shown = match show {
-            Show::TJ => did
-                .operands
-                .iter()
-                .rposition(|token| *token == Token::ArrayOpen)
-                .map_or(did.operands.as_slice(), |open| &did.operands[open + 1..]),
-            _ => &did.operands[did.operands.len().saturating_sub(1)..],
-        };
-        let shows = |token: &Token| matches!(token, Token::String(bytes) if !bytes.is_empty());
+        let shown = shown(show, &did.operands);
         if !shown.iter().any(shows) {
             return;
         }
@@ -2009,7 +2029,7 @@ impl Device for ObjectDevice {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::interpret::{interpret, FontSource, Form, StateParameters, Type3Glyph};
+    use crate::interpret::{interpret, pen_after, FontSource, Form, StateParameters, Type3Glyph};
     use crate::record::{Answers, Event, RecordingDevice};
     use crate::state::{BlendMode, RenderingIntent, Rgb};
     use crate::tokenizer::Tokenizer;
@@ -2475,6 +2495,27 @@ mod tests {
         let last = &read.page.objects[3].state.graphics.text;
         assert_eq!((last.word_spacing, last.char_spacing), (1.0, 2.0));
         assert_eq!(read.page.objects[2].state.graphics.text.char_spacing, 0.0);
+    }
+
+    /// An operator run by itself from the state and the place it was run in
+    /// leaves the pen where the stream had it: with every parameter an advance
+    /// is made of, in a vertical font, a Type 3 one and one nothing holds.
+    #[test]
+    fn a_pen_is_left_where_the_stream_leaves_it() {
+        let content: &[u8] = b"q 1.5 0.1 0 1.5 7 7 cm BT /F1 9.3 Tf 0.7 Tc 2 Tw 88 Tz 3 Ts 13 TL \
+            1 0.2 0 1 30.1 40.7 Tm (a b) Tj [(c ) -33.3 (d) 7] TJ (e f) ' 1 2 (g) \" \
+            /V1 11 Tf (vw) Tj [5 (x)] TJ /T3 8 Tf (ps) Tj /Gone 9 Tf (y) Tj ET Q";
+        let read = read(content);
+        let mut quoted = 0;
+        for object in &read.page.objects {
+            let run = run(object);
+            let operator = &content[run.span.clone()];
+            let before = (run.before.text, run.before.line);
+            let after = pen_after(operator, &object.state.graphics, before, &Source);
+            assert_eq!(after, (run.after.text, run.after.line), "{:?}", run.text);
+            quoted += usize::from(run.show != Show::Tj && run.show != Show::TJ);
+        }
+        assert_eq!((read.page.objects.len(), quoted), (8, 2));
     }
 
     /// What a text object reads of its matrices after a point in it: the pen

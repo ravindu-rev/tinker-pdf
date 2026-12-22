@@ -1532,6 +1532,29 @@ pub fn interpret_counted<D: Device, F: FontSource>(
     work.add(Counter::OperatorsRun, steps.operators);
 }
 
+/// Where `content`, operators of a text object, leaves the text matrix and the
+/// line matrix (9.4.2), begun under `state` with the two at `place`: what a
+/// writer of a run asks to know where its pen ends, rather than work an advance
+/// out beside the interpreter that moves it.
+///
+/// Nothing is drawn: a device that listens to nothing is all it is run on.
+#[must_use]
+pub fn pen_after<F: FontSource>(
+    content: &[u8],
+    state: &GraphicsState,
+    place: (Matrix, Matrix),
+    fonts: &F,
+) -> (Matrix, Matrix) {
+    struct Nowhere;
+    impl Device for Nowhere {}
+    let mut device = Nowhere;
+    let mut interp = Interpreter::new(&mut device, fonts, state.ctm, content.len());
+    interp.gs = state.clone();
+    (interp.text_matrix, interp.line_matrix) = place;
+    interp.run(content);
+    (interp.text_matrix, interp.line_matrix)
+}
+
 /// What one interpretation read.
 #[derive(Clone, Copy, Debug, Default)]
 struct Steps {

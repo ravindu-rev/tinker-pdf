@@ -1839,3 +1839,567 @@ fn what_is_shown_outside_a_text_object_stays_where_it_was() {
         assert_eq!(was.objects().last(), is.objects().last(), "{label}");
     }
 }
+
+/// What `shows` shows, alone in a text object, in the font `font` at `size`, set
+/// down where the first glyph of the run `object` was read, after `state`.
+fn set_down(state: &str, object: &PageObject, font: &str, size: f64, shows: &str) -> String {
+    let shown = run(object);
+    let [a, b, c, d, e, f] = shown.text_matrix;
+    format!(
+        "q {state} BT /{font} {size} Tf {} Tc {} Tw {a} {b} {c} {d} {e} {f} Tm {shows} ET Q",
+        shown.char_spacing, shown.word_spacing
+    )
+}
+
+/// `Tj` of `text` in the codes of the simple font `/F0`.
+fn in_codes(text: &str) -> String {
+    let escaped = text.replace('\\', "\\\\");
+    format!("({}) Tj", escaped.replace('(', "\\(").replace(')', "\\)"))
+}
+
+/// What the glyphs of `/C0` stand for on a page of [`page_of_both`], from the
+/// first on; the last of them has no outline.
+const GLYPHS: [&str; 7] = ["n", "o", "d", "e", "s", "c", " "];
+
+/// `Tj` of `text` in the codes of the composite font `/C0`.
+fn in_glyphs(text: &str) -> String {
+    let mut out = String::from("<");
+    for character in text.chars() {
+        let glyph = GLYPHS.iter().position(|glyph| glyph.starts_with(character));
+        let glyph = glyph.unwrap_or_else(|| panic!("no glyph for {character:?}"));
+        out += &format!("{:04x}", glyph + 1);
+    }
+    out + "> Tj"
+}
+
+/// A page that draws a run of every glyph of `glyphs` in `/C0`, whose mapping
+/// they make, and then `parts`.
+fn page_of_both(glyphs: &[&str], parts: &[&str]) -> Vec<u8> {
+    let mut builder = builder();
+    builder.add_page(300.0, 300.0, |page| {
+        let glyphs: Vec<Glyph<'_>> = (1..)
+            .zip(glyphs)
+            .map(|(id, text)| Glyph { id, text })
+            .collect();
+        assert!(page.glyphs(b"C0", 12.0, 20.0, 30.0, &glyphs));
+        for part in parts {
+            page.raw(part.as_bytes());
+        }
+    });
+    builder.finish()
+}
+
+/// Makes the edits `make` gives of the run that says `"second "`, which `drawn`
+/// writes between the comments `%2` and `%3` of a text object, and asserts the
+/// page draws as the one with every run in a text object of its own where it was
+/// read and `second` in the place of that one; that everything but it is what it
+/// was; and that it says `says`.
+#[track_caller]
+fn shows_as_built(
+    label: &str,
+    drawn: &str,
+    make: impl Fn(ObjectId) -> Vec<Edit>,
+    second: impl Fn(&str, &PageObject) -> String,
+    says: &str,
+) {
+    let state = "0 0.4 0 rg 1 0 0 RG 2 Tr 0.5 w";
+    let ground = "0.9 g 0 190 300 30 re f";
+    let whole = format!("q {state} BT {drawn} ET Q");
+    let bytes = page_of_both(&GLYPHS, &[ground, &whole, AFTER]);
+    let was = objects(&bytes, 0);
+    let edited_at = place(&was, "second ");
+    let changed = edited(label, &bytes, &make(edited_at.into()));
+
+    let mut parts = vec![ground.to_string()];
+    let runs = 2..was.objects().len() - 2;
+    for (at, object) in was
+        .objects()
+        .iter()
+        .enumerate()
+        .take(runs.end)
+        .skip(runs.start)
+    {
+        let own = run(object);
+        let (font, shows) = match own.font.name.as_deref() {
+            Some(b"C0") => ("C0", in_glyphs(&own.text)),
+            _ => ("F0", in_codes(&own.text)),
+        };
+        parts.push(match at == edited_at {
+            true => second(state, object),
+            false => set_down(state, object, font, own.size, &shows),
+        });
+    }
+    parts.push(AFTER.to_string());
+    let parts: Vec<&str> = parts.iter().map(String::as_str).collect();
+    let built = page_of_both(&GLYPHS, &parts);
+    draws_as(label, &changed, &built);
+    // A run placed by its text matrix is carried by one product where the page
+    // built so makes two, so its glyphs may stand a rounding apart.
+    let (are, were) = (characters(&changed), characters(&open(&built)));
+    assert_eq!(are.len(), were.len(), "{label}");
+    for ((is, at), (was, stood)) in are.iter().zip(&were) {
+        let apart = (at.0 - stood.0).abs().max((at.1 - stood.1).abs());
+        assert!(is == was && apart < 1e-9, "{label}: {is:?} at {at:?}");
+    }
+    let text = changed.page(0).expect("the page").text().plain_text();
+    assert!(text.contains(says.trim()), "{label}: {text}");
+
+    let is = page_objects::read(&changed.editor(), 0).expect("the page reads");
+    assert_eq!(was.objects().len(), is.objects().len(), "{label}");
+    for (at, (was, is)) in was.objects().iter().zip(is.objects()).enumerate() {
+        if at == edited_at {
+            assert_eq!(run(is).text, says, "{label}");
+        } else {
+            assert_eq!(was, is, "{label}: object {at} is as it was");
+        }
+    }
+    let (was, is) = (content(&open(&bytes), 0), content(&changed, 0));
+    keeps_the_rest(label, &was, &is, " %2", " %3");
+}
+
+/// The operators that show `"second "` in the middle of a text object of each
+/// font, and what follows it there, in the font's codes: with the pen, a number
+/// or a line it goes on from, a place of its own, and nothing.
+const SIMPLE: &str = "/F0 20 Tf 0.5 Tc 24 TL 20 200 Td (first ) Tj";
+const SIMPLE_SECOND: [&str; 4] = [
+    "(second ) Tj",
+    "[-300 (sec) 120 (ond ) -80] TJ",
+    "(second ) '",
+    "4 1 (second ) \"",
+];
+const SIMPLE_AFTER: [&str; 6] = [
+    "(third) Tj",
+    "[-300 (third) 9] TJ",
+    "T* (third) Tj",
+    "(third) '",
+    "1 0 0 1 90 160 Tm (third) Tj",
+    "",
+];
+const COMPOSITE: &str = "/C0 20 Tf 0.5 Tc 24 TL 20 200 Td <0002000100060004> Tj";
+const COMPOSITE_SECOND: [&str; 2] = [
+    "<0005000400060002000100030007> Tj",
+    "[70 <00050004> -90 <00060002000100030007>] TJ",
+];
+const COMPOSITE_AFTER: [&str; 3] = ["<0003000200010004> Tj", "T* <0003000200010004> Tj", ""];
+
+/// **A run given new text draws as the page built with that text in its place**
+/// (ED-01.13), in a simple font and in a composite one: longer, shorter, or of
+/// characters a string escapes, whatever operator showed the run and wherever
+/// what follows shows from. The page's text reads the new text, and every other
+/// run is where it was. A run given none is taken off the page.
+#[test]
+fn a_run_given_new_text_renders_as_built() {
+    let given = |text: &'static str| {
+        move |object: ObjectId| {
+            let text = text.to_string();
+            vec![Edit::Text { object, text }]
+        }
+    };
+    let texts = ["a longer (second) one \\ ", "2", "seconds"];
+    let mut turn = texts.iter().cycle();
+    for second in SIMPLE_SECOND {
+        for after in SIMPLE_AFTER {
+            let text = turn.next().expect("it cycles");
+            let label = format!("{second} given {text:?} before {after:?}");
+            let drawn = format!("{SIMPLE} %2\n{second} %3\n{after}");
+            let built = |state: &str, object: &PageObject| {
+                set_down(state, object, "F0", 20.0, &in_codes(text))
+            };
+            shows_as_built(&label, &drawn, given(text), built, text);
+        }
+    }
+    let texts = ["one second ", "so", "seconds"];
+    let mut turn = texts.iter().cycle();
+    for second in COMPOSITE_SECOND {
+        for after in COMPOSITE_AFTER {
+            let text = turn.next().expect("it cycles");
+            let label = format!("{second} given {text:?} before {after:?}");
+            let drawn = format!("{COMPOSITE} %2\n{second} %3\n{after}");
+            let built = |state: &str, object: &PageObject| {
+                set_down(state, object, "C0", 20.0, &in_glyphs(text))
+            };
+            shows_as_built(&label, &drawn, given(text), built, text);
+        }
+    }
+
+    let drawn = format!("BT {SIMPLE} (second ) Tj (third) Tj ET");
+    let bytes = page_of(&[&drawn]);
+    let none = Edit::Text {
+        object: 1.into(),
+        text: String::new(),
+    };
+    let without = edited("no text", &bytes, &[none]);
+    let removed = edited("removed", &bytes, &[Edit::Remove { object: 1.into() }]);
+    assert_eq!(content(&without, 0), content(&removed, 0));
+}
+
+/// **A run given another font, or another size, draws as the page built with it
+/// so** (ED-01.13), from a simple font to a composite one, back, and in its own:
+/// with new text, another colour and another matrix as well; and what follows
+/// shows in the font it did, where it did.
+#[test]
+fn a_run_given_another_font_renders_as_built() {
+    let given = |font: &'static [u8], size: Option<f64>| {
+        move |object: ObjectId| {
+            let font = font.to_vec();
+            vec![Edit::Font { object, font, size }]
+        }
+    };
+    for after in SIMPLE_AFTER {
+        for second in SIMPLE_SECOND {
+            let drawn = format!("{SIMPLE} %2\n{second} %3\n{after}");
+            let label = format!("{second} in the composite font before {after:?}");
+            let built = |state: &str, object: &PageObject| {
+                set_down(state, object, "C0", 13.5, &in_glyphs("second "))
+            };
+            shows_as_built(&label, &drawn, given(b"C0", Some(13.5)), built, "second ");
+
+            // Its own strings, and the numbers between them, at the new size.
+            let label = format!("{second} larger, before {after:?}");
+            let built = |state: &str, object: &PageObject| {
+                let shows = match second.ends_with("TJ") {
+                    true => "[(sec) 120 (ond ) -80] TJ",
+                    false => "(second ) Tj",
+                };
+                set_down(state, object, "F0", 31.0, shows)
+            };
+            shows_as_built(&label, &drawn, given(b"F0", Some(31.0)), built, "second ");
+        }
+    }
+    for after in COMPOSITE_AFTER {
+        for second in COMPOSITE_SECOND {
+            let drawn = format!("{COMPOSITE} %2\n{second} %3\n{after}");
+            let label = format!("{second} in the simple font before {after:?}");
+            let built = |state: &str, object: &PageObject| {
+                set_down(state, object, "F0", 20.0, "(second ) Tj")
+            };
+            shows_as_built(&label, &drawn, given(b"F0", None), built, "second ");
+        }
+    }
+
+    let everything = |object: ObjectId| {
+        vec![
+            Edit::Font {
+                object: object.clone(),
+                font: b"C0".to_vec(),
+                size: Some(30.0),
+            },
+            Edit::Text {
+                object: object.clone(),
+                text: "seconds".to_string(),
+            },
+            Edit::Fill {
+                object: object.clone(),
+                color: ObjectColor::Rgb([1.0, 0.0, 1.0]),
+            },
+            Edit::Matrix {
+                object,
+                matrix: [1.0, 0.0, 0.0, 1.0, -20.0, -75.0],
+            },
+        ]
+    };
+    let built = |state: &str, object: &PageObject| {
+        let state = format!("{state} 1 0 1 rg 1 0 0 1 -20 -75 cm");
+        set_down(&state, object, "C0", 30.0, &in_glyphs("seconds"))
+    };
+    for second in SIMPLE_SECOND {
+        let label = format!("{second} given everything");
+        let drawn = format!("{SIMPLE} %2\n{second} %3\n(third) Tj");
+        shows_as_built(&label, &drawn, everything, built, "seconds");
+        // Where it cannot be set apart, all of it is put back after it.
+        let label = format!("{second} given everything in marked content");
+        let drawn = format!("{SIMPLE} /P <</MCID 0>> BDC %2\n{second} EMC %3\n(third) Tj");
+        shows_as_built(&label, &drawn, everything, built, "seconds");
+    }
+}
+
+/// A font a graphics state selected (8.4.5) is put back after a run given
+/// another by the name the page's resources have for it, or by a new one where
+/// they have none.
+#[test]
+fn a_font_a_graphics_state_selected_is_put_back_by_name() {
+    let drawn = "/GF gs BT 20 200 Td (nod ) Tj (second ) Tj (nodes) Tj ET";
+    for named in [true, false] {
+        let mut editor = open(&page_of_both(&GLYPHS, &[drawn])).editor();
+        let page = editor.page_ref(0).expect("the page");
+        let resources = editor.page_resources(page).expect("its resources");
+        let fonts = match resources.get(editor.intern(b"Font")) {
+            Some(Object::Ref(fonts)) => editor.get(*fonts),
+            direct => direct.cloned(),
+        };
+        let Some(Object::Dict(mut fonts)) = fonts else {
+            panic!("a dictionary of fonts");
+        };
+        let simple = fonts.get(editor.intern(b"F0")).cloned().expect("/F0");
+        let mut state = tinker_pdf::Dict::new();
+        let selects = Object::Array(vec![simple, Object::Int(20)]);
+        state.insert(editor.intern(b"Font"), selects);
+        let mut states = tinker_pdf::Dict::new();
+        states.insert(editor.intern(b"GF"), Object::Dict(state));
+        if !named {
+            let simple = editor.intern(b"F0");
+            let mut others = tinker_pdf::Dict::new();
+            for (name, font) in fonts.iter().filter(|(name, _)| *name != simple) {
+                others.insert(*name, font.clone());
+            }
+            fonts = others;
+        }
+        let mut resources = tinker_pdf::Dict::new();
+        resources.insert(editor.intern(b"Font"), Object::Dict(fonts));
+        resources.insert(editor.intern(b"ExtGState"), Object::Dict(states));
+        let Some(Object::Dict(mut dict)) = editor.get(page) else {
+            panic!("a page is a dictionary");
+        };
+        dict.insert(editor.intern(b"Resources"), Object::Dict(resources));
+        editor.put(page, Object::Dict(dict));
+        let bytes = editor.save(&WriteOptions::default());
+
+        let was = objects(&bytes, 0);
+        let label = format!("its font named: {named}");
+        let changed = edited(
+            &label,
+            &bytes,
+            &[Edit::Font {
+                object: 2.into(),
+                font: b"C0".to_vec(),
+                size: Some(30.0),
+            }],
+        );
+        let is = page_objects::read(&changed.editor(), 0).expect("the page reads");
+        for kept in [1, 3] {
+            let (was, is) = (run(&was.objects()[kept]), run(&is.objects()[kept]));
+            assert_eq!(was.font.name.is_some(), named, "{label}");
+            assert!(is.font.name.is_some(), "{label}: a `Tf` names it");
+            let unnamed = |run: &TextRun| {
+                let mut run = run.clone();
+                run.font.name = None;
+                run
+            };
+            assert_eq!(unnamed(was), unnamed(is), "{label}");
+        }
+    }
+}
+
+/// The run at `place` on page 0 of `bytes` given `text`: the codes it then shows
+/// it by.
+fn given_text(bytes: &[u8], place: usize, text: &str) -> Result<Vec<u32>, EditError> {
+    let mut editor = open(bytes).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    let edit = Edit::Text {
+        object: place.into(),
+        text: text.to_string(),
+    };
+    page_objects::apply(&mut editor, &page, &[edit])?;
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    let run = run(&page.objects()[place]);
+    assert_eq!(run.text, text);
+    Ok(run.glyphs.iter().map(|glyph| glyph.code).collect())
+}
+
+/// A run keeps the codes it shows its characters by, where a font has several
+/// for one; a character no code stands for alone is shown by the code of the
+/// ligature it is in; and one of a run that is not drawn needs no glyph.
+#[test]
+fn a_run_is_encoded_as_its_font_says() {
+    // Two glyphs that say `s`, and one that says `fi`.
+    let glyphs = ["s", "s", "fi", "n", "e", "o", " "];
+    let own = page_of_both(&glyphs, &["BT /C0 20 Tf 20 200 Td <000200050002> Tj ET"]);
+    assert_eq!(given_text(&own, 1, "ness"), Ok(vec![4, 5, 2, 2]));
+    let other = page_of_both(&glyphs, &["BT /C0 20 Tf 20 200 Td <00040005> Tj ET"]);
+    assert_eq!(given_text(&other, 1, "ness"), Ok(vec![4, 5, 1, 1]));
+    assert_eq!(given_text(&other, 1, "fine"), Ok(vec![3, 4, 5]));
+    let refused = given_text(&other, 1, "if").expect_err("no code says an `i`");
+    assert!(matches!(refused, EditError::NoCode { character: 'i', .. }));
+
+    // A subset holds the glyphs of what the page shows, here `a` and `b`, and
+    // no others.
+    let subset = |mode: &str| {
+        let mut builder = DocumentBuilder::new();
+        assert!(builder.add_embedded_font(b"F0", b"Curvy", &curvy_font()));
+        builder.add_page(300.0, 300.0, |page| {
+            page.raw(b"BT /F0 20 Tf 20 100 Td (b) Tj ET");
+            page.raw(format!("BT /F0 20 Tf {mode} 20 200 Td (a) Tj ET").as_bytes());
+        });
+        builder.finish()
+    };
+    assert_eq!(given_text(&subset("0 Tr"), 1, "ab"), Ok(vec![0x61, 0x62]));
+    let refused = given_text(&subset("0 Tr"), 1, "abc").expect_err("no glyph draws a `c`");
+    assert!(matches!(refused, EditError::NoGlyph { character: 'c', .. }));
+    let unseen = given_text(&subset("3 Tr"), 1, "abc");
+    assert_eq!(unseen, Ok(vec![0x61, 0x62, 0x63]));
+}
+
+/// A run is given text in any kind of font: one whose codes are of one byte and
+/// of two, one whose glyphs are procedures, and one that embeds no program and
+/// is drawn by whatever face a reader has.
+#[test]
+fn every_kind_of_font_is_given_text() {
+    // Page 3 shows `string` in the font object 4 is.
+    let page_in = |font: &str, streams: &[&str], string: &str| {
+        let shown = format!("BT /T0 20 Tf 20 200 Td {string} Tj ET");
+        let mut out = String::from(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+             2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 300 300] >>\nendobj\n\
+             3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 10 0 R \
+             /Resources << /Font << /T0 4 0 R >> >> >>\nendobj\n",
+        );
+        out += &format!("4 0 obj\n<< /Type /Font {font} >>\nendobj\n");
+        for (number, stream) in (10..).zip([&[shown.as_str()], streams].concat()) {
+            out += &format!(
+                "{number} 0 obj\n<< /Length {} >>\nstream\n{stream}\nendstream\nendobj\n",
+                stream.len()
+            );
+        }
+        out += "trailer\n<< /Size 20 /Root 1 0 R >>\n%%EOF\n";
+        out.into_bytes()
+    };
+
+    let mixed = "/Subtype /Type0 /BaseFont /Mixed /Encoding 11 0 R /ToUnicode 12 0 R \
+        /DescendantFonts [<< /Type /Font /Subtype /CIDFontType2 /BaseFont /Mixed /DW 500 \
+        /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> >>]";
+    let spaces = "2 begincodespacerange <20> <7e> <8140> <fefe> endcodespacerange";
+    let encoding = format!(
+        "/CMapName /Mixed def begincmap {spaces} \
+         2 begincidrange <20> <7e> 1 <8140> <817e> 200 endcidrange endcmap"
+    );
+    let says =
+        format!("begincmap {spaces} 2 beginbfchar <41> <0041> <8141> <3042> endbfchar endcmap");
+    let bytes = page_in(mixed, &[&encoding, &says], "<41>");
+    let codes = given_text(&bytes, 0, "A\u{3042}A\u{3042}");
+    assert_eq!(codes, Ok(vec![0x41, 0x8141, 0x41, 0x8141]));
+
+    let type3 = "/Subtype /Type3 /FontBBox [0 0 1000 1000] /FontMatrix [0.001 0 0 0.001 0 0] \
+        /CharProcs << /a 11 0 R /b 11 0 R >> /Encoding << /Differences [97 /a /b /c] >> \
+        /FirstChar 97 /LastChar 99 /Widths [500 600 700]";
+    let bytes = page_in(type3, &["500 0 d0 0 0 400 700 re f"], "(a)");
+    assert_eq!(given_text(&bytes, 0, "bab"), Ok(vec![98, 97, 98]));
+    let refused = given_text(&bytes, 0, "abc").expect_err("no procedure draws a `c`");
+    assert!(matches!(refused, EditError::NoGlyph { character: 'c', .. }));
+
+    let absent = "/Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding";
+    let bytes = page_in(absent, &[], "(a)");
+    assert_eq!(given_text(&bytes, 0, "\u{20AC}1"), Ok(vec![0x80, 0x31]));
+}
+
+/// **A character the run's font cannot show is refused by name** (ED-01.13), the
+/// font named with it, whether it has no code for it or no glyph; so is a run
+/// whose glyphs nothing says the text of, asked to be shown in another font; and
+/// a refusal, like a run given the text and the font it has, leaves the editor
+/// as it was.
+#[test]
+fn a_character_the_font_cannot_draw_is_refused_by_name() {
+    let object = || ObjectId::from(1);
+    let text = |text: &str| Edit::Text {
+        object: object(),
+        text: text.to_string(),
+    };
+    let font = |font: &[u8], size: Option<f64>| Edit::Font {
+        object: object(),
+        font: font.to_vec(),
+        size,
+    };
+    let no_code = |character: char, font: &str| EditError::NoCode {
+        object: object(),
+        character,
+        font: font.to_string(),
+    };
+    let simple = "BT /F0 20 Tf 20 200 Td [(node) -200 (s)] TJ ET";
+    let unmapped = "BT /C0 20 Tf 20 200 Td <00010107> Tj ET";
+    let gone = "BT /Gone 20 Tf 20 200 Td (nodes) Tj ET";
+    let long = format!(
+        "BT /F0 20 Tf 20 200 Td [(no){}(des)] TJ ET",
+        " 1".repeat(600)
+    );
+    let six = &GLYPHS[..6];
+    let cases: Vec<(&str, Vec<Edit>, EditError, &str)> = vec![
+        (
+            simple,
+            vec![text("no\u{2603}")],
+            no_code('\u{2603}', "Curvy"),
+            "object 1: the font Curvy has no code for '\u{2603}'",
+        ),
+        (
+            simple,
+            vec![font(b"C0", None), text("nodz")],
+            no_code('z', "CurvyCid"),
+            "object 1: the font CurvyCid has no code for 'z'",
+        ),
+        (
+            unmapped,
+            vec![font(b"F0", None)],
+            EditError::NoText { object: object() },
+            "object 1 shows a glyph nothing says the text of",
+        ),
+        (
+            gone,
+            vec![text("node")],
+            no_code('n', "Gone"),
+            "object 1: the font Gone has no code for 'n'",
+        ),
+        (
+            simple,
+            vec![font(b"Gone", None)],
+            EditError::NoSuchResource {
+                object: object(),
+                name: b"Gone".to_vec(),
+            },
+            "object 1 has no resource /Gone",
+        ),
+        (
+            simple,
+            vec![font(b"F0", Some(f64::NAN))],
+            EditError::BadNumber { object: object() },
+            "a number asked for object 1 is not one it can take",
+        ),
+        (
+            &long,
+            vec![font(b"F0", Some(10.0))],
+            EditError::PartlyRead { object: object() },
+            "object 1 has more operands than are read of one",
+        ),
+        (
+            "q 9 0 0 9 9 9 cm /Im0 Do Q",
+            vec![text("node")],
+            EditError::NotText { object: object() },
+            "object 1 shows no text",
+        ),
+        (
+            "q 9 0 0 9 9 9 cm /Im0 Do Q",
+            vec![text("")],
+            EditError::NotText { object: object() },
+            "object 1 shows no text",
+        ),
+    ];
+    for (drawn, edits, refused, said) in cases {
+        let mut editor = open(&page_of_both(six, &[drawn])).editor();
+        let page = page_objects::read(&editor, 0).expect("the page reads");
+        assert_eq!(refused.to_string(), said);
+        let applied = page_objects::apply(&mut editor, &page, &edits);
+        assert_eq!(applied, Err(refused), "{drawn}");
+        assert!(!editor.is_dirty(), "{drawn}");
+    }
+
+    // What the run is already, and what a later edit takes back.
+    let mut editor = open(&page_of_both(six, &[simple])).editor();
+    let page = page_objects::read(&editor, 0).expect("the page reads");
+    for edits in [
+        vec![text("nodes")],
+        vec![font(b"F0", None)],
+        vec![font(b"F0", Some(20.0))],
+        vec![
+            text("n"),
+            font(b"C0", Some(3.0)),
+            text("nodes"),
+            font(b"F0", None),
+        ],
+    ] {
+        let applied = page_objects::apply(&mut editor, &page, &edits);
+        assert_eq!(applied, Ok(Applied::default()), "{edits:?}");
+        assert!(!editor.is_dirty(), "{edits:?}");
+    }
+
+    // A run read only in part may be given other text, the whole of it.
+    let edited = edited("in part", &page_of_both(six, &[&long]), &[text("done")]);
+    let is = page_objects::read(&edited.editor(), 0).expect("the page reads");
+    assert_eq!(run(&is.objects()[1]).text, "done");
+}
