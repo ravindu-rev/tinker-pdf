@@ -726,6 +726,19 @@ over a table of logarithms that integer arithmetic made. Before it hashes, the
 test holds each stream to decode to its input and a slower level to write less.
 One table serves both builds, and nothing is read at run time.
 
+**The JPEG encoder is pinned by its bytes.**
+`jpeg_encoding_is_stable_across_targets` writes generated pictures through
+`tinker_pdf_filters::jpeg_encode` ([filters](filters.md)) — in colour at the
+encoder's defaults, in colour at 4:2:0 by the progressive process with a
+restart interval, and in grey by the same process, both progressive ones on
+Huffman tables of each scan's own and under a preset of their own — and holds
+the SHA-256 of each datastream to a committed value (`JPEG_ENCODINGS`). The
+colour transform, the forward DCT, the quantiser and the choice of codes are
+integer arithmetic. Before it hashes, the test holds a progressive frame to
+decode to its baseline twin's samples, in fewer bytes where it has no restart
+interval, and the twin to its picture. One table serves both builds, and
+nothing is read at run time.
+
 **A full-text index is pinned by its answers.**
 `text_index_answers_are_stable_across_targets` indexes the five PDFs of
 `testdata/`, included by their bytes and the two encrypted ones opened with
@@ -889,7 +902,8 @@ selection's hits, quads and copied text, the five word-box formats' bytes,
 the links written from a page's detected links, every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
 formats, a page's vector data with its drawings and a template's values, a
-page's image listing and its images' files, the JPEG 2000 encoder's output, its
+page's image listing and its images' files, the output of the JPEG 2000, JPEG
+and Brotli encoders, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved

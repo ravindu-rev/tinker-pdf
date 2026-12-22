@@ -361,7 +361,7 @@ mod tests {
                 data: &samples,
             },
             &JpegOptions {
-                quantisation: JpegQuantisation::AnnexK,
+                quantisation: JpegQuantisation::default(),
                 sampling: JpegSampling::FourFourFour,
                 ..JpegOptions::default()
             },

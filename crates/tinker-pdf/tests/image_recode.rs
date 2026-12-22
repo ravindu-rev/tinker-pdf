@@ -14,7 +14,8 @@
 
 use tinker_pdf::{
     write::save, BilevelCodec, ContinuousCodec, Document, ImageCoding, ImageOutcome, ImagePolicy,
-    ImageRecoding, ImageReport, JpegTables, RenderOptions, SaveOptions, UntouchedImageReason,
+    ImageRecoding, ImageReport, JpegHuffman, JpegPreset, JpegProcess, JpegTables, RenderOptions,
+    SaveOptions, UntouchedImageReason,
 };
 use tinker_pdf_cos::{CosDocument, ObjRef, WriteMode, WriteOptions};
 
@@ -826,6 +827,95 @@ fn jpeg_decodes_within_the_bound_the_callers_tables_give() {
                         );
                     }
                 }
+            }
+        }
+    }
+}
+
+/// **A preset's tables are taken by its name, and how a JPEG is laid out
+/// changes no sample of it**: the DQT segments carry the tables the preset
+/// states, and under either process and on either Huffman tables the images
+/// decode to the same samples and the page draws the same pixels, in fewer
+/// bytes on tables of each image's own.
+#[test]
+fn a_jpeg_takes_a_preset_by_name_and_its_layout_changes_no_sample() {
+    let colour: Vec<u8> = textured(64, 48, 0x51ED_2701)
+        .into_iter()
+        .zip(textured(64, 48, 0x1F12_3BB5))
+        .zip(textured(64, 48, 0x2545_F491))
+        .flat_map(|((r, g), b)| [r, g, b])
+        .collect();
+    let bytes = pdf(
+        "q 64 0 0 48 0 0 cm /G Do Q q 64 0 0 48 100 0 cm /C Do Q",
+        200,
+        100,
+        "<< /XObject << /G 5 0 R /C 6 0 R >> >>",
+        &[
+            hex_image(
+                "/Width 64 /Height 48 /ColorSpace /DeviceGray /BitsPerComponent 8",
+                &textured(64, 48, 0x0BAD_F00D),
+            ),
+            hex_image(
+                "/Width 64 /Height 48 /ColorSpace /DeviceRGB /BitsPerComponent 8",
+                &colour,
+            ),
+        ],
+    );
+    for preset in JpegPreset::ALL {
+        let (luminance, chrominance) = preset.tables();
+        let plain = ImageRecoding::new(
+            ContinuousCodec::Jpeg(JpegTables::preset(preset)),
+            BilevelCodec::Keep,
+        );
+        let baseline = (JpegProcess::Baseline, JpegHuffman::AnnexK);
+        let mut first = None;
+        for (process, huffman) in [
+            baseline,
+            (JpegProcess::Baseline, JpegHuffman::Optimised),
+            (JpegProcess::Progressive, JpegHuffman::Optimised),
+        ] {
+            let label = format!("{preset:?} {process:?} {huffman:?}");
+            let recoding = plain
+                .clone()
+                .with_jpeg_process(process)
+                .with_jpeg_huffman(huffman);
+            if (process, huffman) == baseline {
+                assert_eq!(
+                    recoding, plain,
+                    "what nobody names is baseline on Annex K's"
+                );
+            }
+            let (document, report) = saved(
+                bytes.clone(),
+                &SaveOptions {
+                    images: ImagePolicy::Recode(recoding),
+                    ..SaveOptions::default()
+                },
+            );
+            assert_eq!(report.recoded.len(), 2, "{label}: {report:?}");
+            let cos = document.cos();
+            let coded: Vec<_> = [5, 6]
+                .map(|number| cos.stream_raw(ObjRef::new(number, 0)).expect("bytes"))
+                .into_iter()
+                .collect();
+            assert_eq!(tables_in(&coded[0]).0, vec![(0, luminance)], "{label}");
+            assert_eq!(
+                tables_in(&coded[1]).0,
+                vec![(0, luminance), (1, chrominance)],
+                "{label}"
+            );
+            let decoded = [0, 1].map(|at: usize| {
+                let image = tinker_pdf_filters::jpeg_decode(&coded[at], 1 << 20).expect("decodes");
+                image.data
+            });
+            let size = report.bytes_after();
+            let drawn = render(&document);
+            let (held, page, whole) =
+                first.get_or_insert_with(|| (decoded.clone(), drawn.clone(), size));
+            assert_eq!(&decoded, held, "{label}");
+            assert_eq!(&drawn, page, "{label}");
+            if huffman == JpegHuffman::Optimised {
+                assert!(size < *whole, "{label}: {size} bytes against {whole}");
             }
         }
     }

@@ -794,14 +794,17 @@ what other encoders do:
   did not ask for it should not silently get chroma back through a box filter
   and a replicate.
 - **Quantisation, and the caller who wants a quality number.** T.81 publishes
-  exactly two settings — Tables K.1 and K.2, and K.1's own "if these
-  quantization values are divided by 2" — and this offers exactly those two
-  plus the caller's own tables. There is deliberately **no `quality: u8` from
-  1 to 100**: every such scale in circulation is some program's private
-  convention, none of them is in T.81, T.83 or T.871, and shipping one would
-  put a number in this crate's public API that no published document
-  adjudicates. What the format carries is the table, so a caller who wants a
-  specific quality supplies the table and gets exactly it.
+  one pair of tables, K.1 and K.2, and one thing to do to it: K.1's own "if
+  these quantization values are divided by 2, the resulting reconstructed image
+  is usually nearly indistinguishable from the source image". `JpegPreset`
+  names those two settings and one on either side of them, each a scaling of
+  the printed tables (below), and `JpegQuantisation::Tables` takes the caller's
+  own. There is deliberately **no `quality: u8` from 1 to 100**: every such
+  scale in circulation is some program's private convention, none of them is in
+  T.81, T.83 or T.871, and shipping one would put a number in this crate's
+  public API that no published document adjudicates. What the format carries is
+  the table, so a caller who wants a quality no preset is supplies the table
+  and gets exactly it.
 - **Huffman tables.** `JpegOptions::huffman` is Annex K's typical tables by
   default, which code every image and keep nothing. `JpegHuffman::Optimised`
   gives the frame tables of its own symbols, built by **K.2's procedure**: the
@@ -822,6 +825,56 @@ what other encoders do:
   a band are ended together, up to Table G.1's 32 767 of them, on the scan's
   own tables; Annex K's have a code for one. An MCU is one block where a scan
   has one component (A.2.2), and `restart_interval` counts those.
+
+**The presets, table by table.** A preset is named for what is done to T.81's
+printed tables, and says nothing about how the result looks. Each entry is the
+printed one times the preset's scaling, rounded half up, and a coefficient
+comes back at most half its entry from where it was, so each preset bounds
+about twice the error of the one before it. Here each is given in natural order,
+eight entries a row as T.81 prints them: the luminance table, from K.1, on the
+left, and the chrominance table, from K.2, on the right.
+
+```text
+annex-k-quartered: the printed entries times 1/4
+  4   3   3   4   6  10  13  15      4   5   6  12  25  25  25  25
+  3   3   4   5   7  15  15  14      5   5   7  17  25  25  25  25
+  4   3   4   6  10  14  17  14      6   7  14  25  25  25  25  25
+  4   4   6   7  13  22  20  16     12  17  25  25  25  25  25  25
+  5   6   9  14  17  27  26  19     25  25  25  25  25  25  25  25
+  6   9  14  16  20  26  28  23     25  25  25  25  25  25  25  25
+ 12  16  20  22  26  30  30  25     25  25  25  25  25  25  25  25
+ 18  23  24  25  28  25  26  25     25  25  25  25  25  25  25  25
+
+annex-k-halved: the printed entries times 1/2
+  8   6   5   8  12  20  26  31      9   9  12  24  50  50  50  50
+  6   6   7  10  13  29  30  28      9  11  13  33  50  50  50  50
+  7   7   8  12  20  29  35  28     12  13  28  50  50  50  50  50
+  7   9  11  15  26  44  40  31     24  33  50  50  50  50  50  50
+  9  11  19  28  34  55  52  39     50  50  50  50  50  50  50  50
+ 12  18  28  32  41  52  57  46     50  50  50  50  50  50  50  50
+ 25  32  39  44  52  61  60  51     50  50  50  50  50  50  50  50
+ 36  46  48  49  56  50  52  50     50  50  50  50  50  50  50  50
+
+annex-k: the printed entries
+ 16  11  10  16  24  40  51  61     17  18  24  47  99  99  99  99
+ 12  12  14  19  26  58  60  55     18  21  26  66  99  99  99  99
+ 14  13  16  24  40  57  69  56     24  26  56  99  99  99  99  99
+ 14  17  22  29  51  87  80  62     47  66  99  99  99  99  99  99
+ 18  22  37  56  68 109 103  77     99  99  99  99  99  99  99  99
+ 24  35  55  64  81 104 113  92     99  99  99  99  99  99  99  99
+ 49  64  78  87 103 121 120 101     99  99  99  99  99  99  99  99
+ 72  92  95  98 112 100 103  99     99  99  99  99  99  99  99  99
+
+annex-k-doubled: the printed entries times 2
+ 32  22  20  32  48  80 102 122     34  36  48  94 198 198 198 198
+ 24  24  28  38  52 116 120 110     36  42  52 132 198 198 198 198
+ 28  26  32  48  80 114 138 112     48  52 112 198 198 198 198 198
+ 28  34  44  58 102 174 160 124     94 132 198 198 198 198 198 198
+ 36  44  74 112 136 218 206 154    198 198 198 198 198 198 198 198
+ 48  70 110 128 162 208 226 184    198 198 198 198 198 198 198 198
+ 98 128 156 174 206 242 240 202    198 198 198 198 198 198 198 198
+144 184 190 196 224 200 206 198    198 198 198 198 198 198 198 198
+```
 
 **An image whose dimensions are not a multiple of the MCU size** is completed
 by **A.2.4 and its NOTE**: the right-most column and the bottom line are
@@ -1487,7 +1540,8 @@ wants the reason to survive it.
   frame's scans are held to G.1.1.1's control — the order of its bands, one
   bit a scan, one component to an AC scan — and come to the baseline frame's
   coefficients and samples, and each scan of an optimised one has K.2's tables
-  for its own symbols.
+  for its own symbols. Each preset's tables are the ones listed above, and the
+  ones its frame defines.
 - `src/brotli_encode/tests.rs` — the Brotli encoder at every level: text,
   operators, records, noise, single bytes and repeats at distances and lengths
   the test draws, read back by the decoder; each part read back alone — prefix

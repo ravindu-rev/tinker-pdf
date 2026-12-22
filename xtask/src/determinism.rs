@@ -237,6 +237,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "brotli_encoding_is_stable_across_targets",
     },
+    // The datastreams the JPEG encoder writes at its defaults, and by the
+    // progressive process on Huffman tables of each scan's own (ED-28.4).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "jpeg_encoding_is_stable_across_targets",
+    },
     // The archival packet's hash.
     Fingerprint {
         file: "crates/tinker-pdf/tests/pdfa_writer.rs",

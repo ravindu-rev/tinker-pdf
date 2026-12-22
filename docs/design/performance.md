@@ -1388,6 +1388,7 @@ as they take the set's.
 | `encode/Brotli a line of page-like data, dense level` | bytes · 89 280 | the 24 rows of `page_like()`'s first line of words, `brotli_compress` at `BrotliLevel::Dense`, held likewise; the planning baseline deflates the whole of `page_like()` in its place | not in tier P's table; floor 1, paired with the baseline's deflate of the whole, whose time is of the same order; a target is the owner's (H-77) | untimed | built |
 | `encode/reversible JPEG 2000 of the 310x438 photo` | pixels · 310×438 | `photo(310, 438, 0)`, `jpx_encode` by the 5/3 behind the RCT, at the encoder's defaults otherwise; held before it is timed to decode to the photo; the planning baseline, which writes no JPEG 2000, decodes `data/reversible-310x438.jp2`, the same picture without loss, in its place | not in tier P's table; floor 1, against the planning baseline's decode of the same picture; a target is the owner's (H-77) | untimed | built |
 | `encode/irreversible JPEG 2000 of the 310x438 photo` | pixels · 310×438 | the same photo by the 9/7 behind the ICT, in derived steps, 256 over the range of each sub-band of the highest resolution and twice as many at each resolution below; held before it is timed to decode at a peak signal-to-noise ratio of 40 dB or more, and not to the photo itself; the planning baseline runs the same decode in its place | the same | untimed | built |
+| `encode/progressive JPEG of the 1240x1754 photo` | pixels · 1240×1754 | `photo(1240, 1754, 0)`, `jpeg_encode` by the progressive process on Huffman tables of each scan's own, at the encoder's defaults otherwise; held before it is timed to decode to the samples of the baseline JPEG of the same photo; the planning baseline, which writes no progressive JPEG, writes that baseline one in its place | not in tier P's table; floor 1, against the planning baseline's encode of the same picture; a target is the owner's (H-77) | untimed | built |
 | `encode/write a page's images as files` | pages · 1 | `kinds_of_image_page()`, `Page::image_files`: each image decoded for the list, then the JPEG, the fax in a TIFF and the JBIG2 segments passed through and the 16-bit RGB samples written as a PNG with their soft mask as its alpha (FT-29.10, [image files](image-files.md)); held before it is timed to a file of each kind that carries all its image says; the planning baseline, which writes no image file, lists the page's images with their samples in its place | not in tier P's table; floor 1; a target is the owner's (H-77) | untimed | built |
 
 The fast level's two operations take one call on the ratio level's inputs.
@@ -1409,6 +1410,12 @@ baseline has: the same picture's coefficients through the same coding passes
 and wavelet the other way. No run has timed them, so the named machine's
 entry names both unmeasured and their window is *untimed*: ED-26.14b takes
 their figures in the timing phase.
+
+The progressive JPEG encode (ED-28, [filters](../features/filters.md)) keeps
+every coefficient and codes each scan twice, once for its Huffman tables, where
+the planning baseline's arm codes the same coefficients once, a block at a
+time. No run has timed it, so the named machine's entry names it unmeasured and
+its window is *untimed*: ED-28.4b takes its figure in the timing phase.
 
 **decode** — each through its `tinker-pdf-filters` entry point
 (`crates/tinker-pdf-filters/src/lib.rs:70-93`, `:721`, `:738`).

@@ -38,11 +38,11 @@ macro_rules! say {
 
 use tinker_pdf::{
     BilevelCodec, Bitmap, CosDocument, Dict, Document, FontPolicy, FontProvider, HeaderEvidence,
-    InferenceOptions, InferredOrder, InferredTable, LadderLevel, NetpbmKind, ObjRef, Object,
-    OrderedText, Page, PageTables, Parallelism, PixelFormat, ReadingOrder, RenderOptions, Sanitise,
-    Screening, SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence,
-    TableFormat, TableOptions, TableSource, TableWriter, TextFormat, TextWriter, Tier, WriteMode,
-    WriteOptions, XrefEntry,
+    InferenceOptions, InferredOrder, InferredTable, JpegPreset, LadderLevel, NetpbmKind, ObjRef,
+    Object, OrderedText, Page, PageTables, Parallelism, PixelFormat, ReadingOrder, RenderOptions,
+    Sanitise, Screening, SearchSources, SimpleFontProvider, StreamObj, StructureTree,
+    TableEvidence, TableFormat, TableOptions, TableSource, TableWriter, TextFormat, TextWriter,
+    Tier, WriteMode, WriteOptions, XrefEntry,
 };
 use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
 use tinker_pdf::{TextClip, TextOptions, TextRect};
@@ -227,11 +227,21 @@ writing options:
                how images of more than one bit are coded on the way out; with
                none of --images, --bilevel and --max-ppi every image is
                written as the file stored it (the default)
+  --jpeg-preset annex-k-quartered|annex-k-halved|annex-k|annex-k-doubled
+               with --images jpeg, the quantisation tables by name: ITU-T T.81
+               Annex K's under the scaling the name says, finest first
   --jpeg-tables FILE
-               with --images jpeg, the quantisation tables: 128 bytes, the
-               luminance table then the chrominance one, natural order
+               with --images jpeg, the quantisation tables themselves: 128
+               bytes, the luminance table then the chrominance one, natural
+               order
   --jpeg-subsampled
                with --images jpeg, 4:2:0 chrominance rather than 4:4:4
+  --jpeg-progressive
+               with --images jpeg, the progressive process: the same samples,
+               coarse to fine
+  --jpeg-optimised
+               with --images jpeg, Huffman tables made for each image: the same
+               samples in fewer bytes
   --bilevel keep|flate|g4|jbig2
                how one-bit images are coded on the way out
   --max-ppi N  no placement of an image finer than N pixels an inch
@@ -408,8 +418,8 @@ program it left whole is named with the reason, because that program still
 carries every outline it had. The image flags are the library's image policy
 on the same door, off unless one is given: a coding per kind of image and a
 resolution, each image recoded or named with why it was left as stored. JPEG
-codes with the tables `--jpeg-tables` names, because the library takes the
-caller's and this tool chooses none.
+codes with the tables `--jpeg-preset` or `--jpeg-tables` names, because the
+library takes the caller's and this tool chooses none.
 
 Every one of them writes the whole file afresh, never an update appended to
 the old bytes: an update keeps the original as its prefix, so the pages a
@@ -661,11 +671,19 @@ struct Options {
     /// `--max-ppi N`: the finest resolution any placement of an image is left
     /// at.
     max_ppi: Option<f64>,
+    /// `--jpeg-preset NAME`, with `--images jpeg`: the quantisation tables by
+    /// name.
+    jpeg_preset: Option<JpegPreset>,
     /// `--jpeg-tables FILE`, with `--images jpeg`: the caller's quantisation
     /// tables, 64 luminance bytes and then 64 chrominance, natural order.
     jpeg_tables: Option<String>,
     /// `--jpeg-subsampled`, with `--images jpeg`: 4:2:0 chrominance.
     jpeg_subsampled: bool,
+    /// `--jpeg-progressive`, with `--images jpeg`: the progressive process.
+    jpeg_progressive: bool,
+    /// `--jpeg-optimised`, with `--images jpeg`: Huffman tables of each image's
+    /// own symbols.
+    jpeg_optimised: bool,
     /// `--files`, with `images --out`: each image written as the file the
     /// facade hands back (`Page::image_files`) rather than its samples;
     /// `--out` alone writes the samples.
@@ -779,8 +797,11 @@ impl Options {
             images: None,
             bilevel: None,
             max_ppi: None,
+            jpeg_preset: None,
             jpeg_tables: None,
             jpeg_subsampled: false,
+            jpeg_progressive: false,
+            jpeg_optimised: false,
             as_files: false,
             given: Vec::new(),
         };
@@ -1093,8 +1114,20 @@ impl Options {
                     }
                     options.max_ppi = Some(ppi);
                 }
+                "--jpeg-preset" => {
+                    let raw = value()?;
+                    options.jpeg_preset = Some(JpegPreset::named(&raw).ok_or_else(|| {
+                        let names = JpegPreset::ALL.map(|preset| format!("`{}`", preset.name()));
+                        format!(
+                            "`--jpeg-preset {raw}`: the presets are {}",
+                            names.join(", ")
+                        )
+                    })?);
+                }
                 "--jpeg-tables" => options.jpeg_tables = Some(value()?),
                 "--jpeg-subsampled" => options.jpeg_subsampled = true,
+                "--jpeg-progressive" => options.jpeg_progressive = true,
+                "--jpeg-optimised" => options.jpeg_optimised = true,
                 _ if arg.starts_with("--") => return Err(format!("unknown option `{arg}`")),
                 _ => options.files.push(arg.to_string()),
             }

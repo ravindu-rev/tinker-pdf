@@ -10,8 +10,8 @@
 
 use super::optimise;
 use super::{
-    jpeg_encode, JpegHuffman, JpegOptions, JpegProcess, JpegQuantisation, JpegSampling, JpegSource,
-    JpegSourceColour,
+    jpeg_encode, JpegHuffman, JpegOptions, JpegPreset, JpegProcess, JpegQuantisation, JpegSampling,
+    JpegSource, JpegSourceColour,
 };
 use crate::jpeg::decode;
 use std::collections::HashMap;
@@ -586,7 +586,7 @@ fn codings(colour: JpegSourceColour) -> Vec<JpegOptions> {
     let mut out = Vec::new();
     for &sampling in samplings {
         for quantisation in [
-            JpegQuantisation::AnnexK,
+            JpegQuantisation::default(),
             JpegQuantisation::Tables {
                 luminance: [1; 64],
                 chrominance: [2; 64],
@@ -660,6 +660,64 @@ fn the_optimised_tables_are_k_2_s_over_the_symbols_the_scan_codes() {
             );
         }
     }
+}
+
+/// **Each preset's tables are the ones `docs/features/filters.md` lists**, the
+/// luminance table on the left and the chrominance one on the right, and a
+/// frame quantised by its name defines them.
+#[test]
+fn the_presets_are_the_tables_the_feature_doc_lists() {
+    let doc = include_str!("../../../../../docs/features/filters.md");
+    let mut listed = Vec::new();
+    for preset in JpegPreset::ALL {
+        let name = preset.name();
+        assert_eq!(JpegPreset::named(name), Some(preset));
+        let heading = format!("\n{name}: ");
+        assert_eq!(doc.matches(&heading).count(), 1, "{name} is listed once");
+        let (_, after) = doc.split_once(&heading).expect("it is listed");
+        let (mut luminance, mut chrominance) = (Vec::new(), Vec::new());
+        for row in after.lines().skip(1).take(8) {
+            let row: Vec<u8> = row
+                .split_whitespace()
+                .map(|entry| entry.parse().expect("an entry"))
+                .collect();
+            assert_eq!(row.len(), 16, "{name}: {row:?}");
+            luminance.extend_from_slice(&row[..8]);
+            chrominance.extend_from_slice(&row[8..]);
+        }
+        let tables = preset.tables();
+        assert_eq!(
+            (&tables.0[..], &tables.1[..]),
+            (&luminance[..], &chrominance[..]),
+            "{name}"
+        );
+        listed.push(name);
+
+        for picture in pictures() {
+            let written = picture.encode(&JpegOptions {
+                quantisation: JpegQuantisation::Preset(preset),
+                ..JpegOptions::default()
+            });
+            let own = picture.encode(&JpegOptions {
+                quantisation: JpegQuantisation::Tables {
+                    luminance: tables.0,
+                    chrominance: tables.1,
+                },
+                ..JpegOptions::default()
+            });
+            assert_eq!(written, own, "{name} {}", picture.label);
+        }
+    }
+    let others = doc
+        .lines()
+        .filter_map(|line| line.split_once(':'))
+        .filter(|(name, _)| name.starts_with("annex-k") && !listed.contains(name));
+    assert_eq!(others.count(), 0, "the doc lists a preset there is not");
+    assert_eq!(JpegPreset::named("annex-k-90"), None);
+    assert_eq!(
+        JpegQuantisation::default(),
+        JpegQuantisation::Preset(JpegPreset::AnnexK)
+    );
 }
 
 /// Every scan of a datastream read, and what each asked of its tables.

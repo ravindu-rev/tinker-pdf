@@ -11274,6 +11274,170 @@ fn brotli_encoding_is_stable_across_targets() {
     );
 }
 
+// ---- the JPEG encoder (ED-28.4) ----------------------------------------------------
+
+/// What `jpeg_encoding_is_stable_across_targets` hashes: the datastream
+/// `tinker_pdf_filters::jpeg_encode` writes for each of [`jpeg_encodes`], by its
+/// name, recorded from the first target it runs on, which prints the lines to
+/// paste, and held on every other.
+const JPEG_ENCODINGS: [(&str, &str); 3] = [
+    (
+        "baseline",
+        "0f629cd72345aeac9db5ce65732c8300d03e024d901581360b6b8b317e4f7314",
+    ),
+    (
+        "progressive",
+        "187e298673044d6e0058e7bcab92be5f567aa7c27e09a45863367d97a57be608",
+    ),
+    (
+        "progressive grey",
+        "ec684c7bcb68cb03e5b2ce971ea383b733ab85656c4ebd70212cca14aa76b302",
+    ),
+];
+
+/// The size of the picture each of [`jpeg_encodes`] writes: a whole number of
+/// MCUs on neither side.
+const JPEG_PICTURE: (u32, u32) = (107, 74);
+
+/// The encodes the fingerprint covers: the encoder's defaults, and progressive
+/// frames on tables of each scan's own, in colour at 4:2:0 with a restart
+/// interval and in grey, each under another preset.
+fn jpeg_encodes() -> [(
+    &'static str,
+    tinker_pdf_filters::JpegSourceColour,
+    tinker_pdf_filters::JpegOptions,
+); 3] {
+    use tinker_pdf_filters::{
+        JpegHuffman, JpegOptions, JpegPreset, JpegProcess, JpegQuantisation, JpegSampling,
+        JpegSourceColour,
+    };
+    let progressive = |preset| JpegOptions {
+        quantisation: JpegQuantisation::Preset(preset),
+        process: JpegProcess::Progressive,
+        huffman: JpegHuffman::Optimised,
+        ..JpegOptions::default()
+    };
+    [
+        ("baseline", JpegSourceColour::Rgb, JpegOptions::default()),
+        (
+            "progressive",
+            JpegSourceColour::Rgb,
+            JpegOptions {
+                sampling: JpegSampling::FourTwoZero,
+                restart_interval: 9,
+                ..progressive(JpegPreset::AnnexKHalved)
+            },
+        ),
+        (
+            "progressive grey",
+            JpegSourceColour::Gray,
+            progressive(JpegPreset::AnnexKQuartered),
+        ),
+    ]
+}
+
+/// The samples of a picture of [`JPEG_PICTURE`]'s size, interleaved: a ramp at a
+/// slope of its own in each component, turned over inside a rectangle, under
+/// noise that grows from left to right, so its blocks run from the nearly
+/// empty to the full.
+fn jpeg_picture(components: u8) -> Vec<u8> {
+    let (width, height) = JPEG_PICTURE;
+    let mut noise = 0x2545_F491u32;
+    let mut samples = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            for component in 0..u32::from(components) {
+                noise ^= noise << 13;
+                noise ^= noise >> 17;
+                noise ^= noise << 5;
+                let ramp = 16 + (x * (component + 1) + 2 * y) % 180;
+                let turned = (30..70).contains(&x) && (20..45).contains(&y);
+                let value = if turned { 212 - ramp } else { ramp };
+                samples.push((value + (noise >> 8) % (1 + x / 3)) as u8);
+            }
+        }
+    }
+    samples
+}
+
+/// **The JPEG encoder writes the same bytes on every target** (ED-28.4, K-07):
+/// the datastream `jpeg_encode` writes for each of [`jpeg_encodes`], hashed to
+/// its committed value. The colour transform, the forward DCT, the quantiser
+/// and K.2's choice of codes are integer arithmetic, and nothing holds the
+/// filters crate to that but this, so a width assumption, or an order a target
+/// gives two equal counts, is another hash. Before it hashes, it holds a
+/// progressive frame to decode to its baseline twin's samples, in fewer bytes
+/// where it has no restart interval, and the twin to the picture, so an
+/// encoder that stops writing the picture fails rather than becomes the pin.
+#[test]
+fn jpeg_encoding_is_stable_across_targets() {
+    use tinker_pdf_filters::{
+        jpeg_decode, jpeg_encode, JpegHuffman, JpegOptions, JpegProcess, JpegSource,
+    };
+    let (width, height) = JPEG_PICTURE;
+    let mut moved = String::new();
+    for ((name, colour, options), (pinned_name, pinned)) in
+        jpeg_encodes().into_iter().zip(JPEG_ENCODINGS)
+    {
+        assert_eq!(name, pinned_name);
+        let data = jpeg_picture(colour.components());
+        let encode = |options: &JpegOptions| {
+            let source = JpegSource {
+                width,
+                height,
+                colour,
+                stride: data.len() / height as usize,
+                data: &data,
+            };
+            jpeg_encode(&source, options).expect("the picture encodes")
+        };
+        let samples = |written: &[u8]| {
+            let image = jpeg_decode(written, 1 << 20).expect("what the encoder writes decodes");
+            assert_eq!((image.width, image.height), (width, height));
+            assert!(image.warnings.is_empty(), "{name}: {:?}", image.warnings);
+            image.data
+        };
+        let written = encode(&options);
+        let twin = encode(&JpegOptions {
+            process: JpegProcess::Baseline,
+            huffman: JpegHuffman::AnnexK,
+            ..options
+        });
+        let read = samples(&twin);
+        assert_eq!(read.len(), data.len(), "{name}");
+        if options.process == JpegProcess::Progressive {
+            assert_eq!(samples(&written), read, "{name}: its twin's samples");
+            // An interval counts the MCUs of each scan, which are single blocks
+            // in all but two of the scans, so its markers outweigh the tables
+            // of a picture this size.
+            if options.restart_interval == 0 {
+                assert!(written.len() < twin.len(), "{name}: fewer bytes");
+            }
+        } else {
+            assert_eq!(written, twin, "{name}: the default is baseline");
+        }
+        let apart = read
+            .iter()
+            .zip(&data)
+            .map(|(a, b)| u64::from(a.abs_diff(*b)));
+        let mean = apart.sum::<u64>() / data.len() as u64;
+        assert!(mean < 12, "{name}: {mean} from the picture's samples");
+
+        let hash = sha(&written);
+        if hash != pinned {
+            moved.push_str(&format!("    (\"{name}\", \"{hash}\"),\n"));
+        }
+    }
+    assert!(
+        moved.is_empty(),
+        "the JPEG encoder's output is not what it was. If two targets disagree, \
+         this is a determinism bug -- find the arithmetic that is not \
+         target-stable, do not update the pin. If the encoder writes something \
+         else on purpose, `tinker-pdf-filters`' `jpeg/encode/tests.rs` holds what \
+         it writes now; then paste into `JPEG_ENCODINGS`:\n\n{moved}"
+    );
+}
+
 // ---- the full-text index (FT-22.5) -------------------------------------------
 
 /// What `text_index_answers_are_stable_across_targets` hashes: the index's

@@ -8,9 +8,9 @@
 //! that use these compare two decodes of the same bytes.
 
 use super::encode::{
-    jpeg_encode, HuffSpec, JpegHuffman, JpegOptions, JpegProcess, JpegQuantisation, JpegSampling,
-    JpegSource, JpegSourceColour, ANNEX_K3_DC_LUMA, ANNEX_K4_DC_CHROMA, ANNEX_K5_AC_LUMA,
-    ANNEX_K6_AC_CHROMA,
+    jpeg_encode, HuffSpec, JpegHuffman, JpegOptions, JpegPreset, JpegProcess, JpegQuantisation,
+    JpegSampling, JpegSource, JpegSourceColour, ANNEX_K3_DC_LUMA, ANNEX_K4_DC_CHROMA,
+    ANNEX_K5_AC_LUMA, ANNEX_K6_AC_CHROMA,
 };
 
 /// A xorshift generator: the same numbers on every target.
@@ -391,7 +391,7 @@ pub(super) fn encoded() -> Vec<(String, Vec<u8>)> {
                     data: &samples,
                 };
                 let options = JpegOptions {
-                    quantisation: JpegQuantisation::AnnexKHalved,
+                    quantisation: JpegQuantisation::Preset(JpegPreset::AnnexKHalved),
                     sampling,
                     restart_interval,
                     huffman,

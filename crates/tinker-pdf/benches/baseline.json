@@ -585,6 +585,8 @@
           "per_iteration": 135780, "calls": 1, "gate": { "floor": 1 } },
         { "name": "irreversible JPEG 2000 of the 310x438 photo", "unit": "pixels",
           "per_iteration": 135780, "calls": 1, "gate": { "floor": 1 } },
+        { "name": "progressive JPEG of the 1240x1754 photo", "unit": "pixels",
+          "per_iteration": 2174960, "calls": 1, "gate": { "floor": 1 } },
         { "name": "write a page's images as files", "unit": "pages",
           "per_iteration": 1, "calls": 1, "gate": { "floor": 1 } }
       ]
@@ -979,6 +981,7 @@
         "encode/Brotli a line of page-like data, dense level",
         "encode/reversible JPEG 2000 of the 310x438 photo",
         "encode/irreversible JPEG 2000 of the 310x438 photo",
+        "encode/progressive JPEG of the 1240x1754 photo",
         "encode/write a page's images as files",
         "decode/inflate page-like data",
         "decode/inflate near-incompressible data",

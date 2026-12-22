@@ -80,8 +80,8 @@ use std::path::Path;
 use tinker_pdf::write::{save, SaveOptions};
 use tinker_pdf::{
     BilevelCodec, ContinuousCodec, Document, DocumentEditor, EmbeddedFile, Encryption, EntryHolder,
-    ImageOutcome, ImagePolicy, ImageRecoding, JpegTables, PathStep, Removal, Sanitise, SaveRefusal,
-    StampPlacement, SubsetOutcome, WriteMode, WriteOptions,
+    ImageOutcome, ImagePolicy, ImageRecoding, JpegHuffman, JpegProcess, JpegTables, PathStep,
+    Removal, Sanitise, SaveRefusal, StampPlacement, SubsetOutcome, WriteMode, WriteOptions,
 };
 
 use crate::{open, Options, Reads};
@@ -98,15 +98,16 @@ const SYSTEM_ENTROPY: Option<&str> = Some("/dev/urandom");
 #[cfg(not(unix))]
 const SYSTEM_ENTROPY: Option<&str> = None;
 
-/// `--images`: [`ContinuousCodec`]'s three codings by name, before
-/// `--jpeg-tables` has been read for the third.
+/// `--images`: [`ContinuousCodec`]'s three codings by name, before the tables
+/// of the third have been read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Continuous {
     /// [`ContinuousCodec::Keep`].
     Keep,
     /// [`ContinuousCodec::Flate`].
     Flate,
-    /// [`ContinuousCodec::Jpeg`], with the tables `--jpeg-tables` names.
+    /// [`ContinuousCodec::Jpeg`], with the tables `--jpeg-preset` or
+    /// `--jpeg-tables` names.
     Jpeg,
 }
 
@@ -583,15 +584,19 @@ fn save_to(
 /// [`ImagePolicy::Keep`], its default, when none of the three is given, and
 /// otherwise a recoding whose unnamed kind is kept as stored.
 ///
-/// `--images jpeg` needs `--jpeg-tables`: the facade codes with the caller's
-/// quantisation tables and has no quality setting, and a table this command
-/// chose would be a default of its own (ruling 11). A table the encoder will
-/// not take — a zero entry — is the facade's to refuse, image by image, in
-/// the report.
+/// `--images jpeg` needs `--jpeg-preset` or `--jpeg-tables`: the facade codes
+/// with the caller's quantisation tables and has no quality setting, and a
+/// table this command chose would be a default of its own (ruling 11). A table
+/// the encoder will not take — a zero entry — is the facade's to refuse, image
+/// by image, in the report.
 fn image_policy(options: &Options) -> Result<ImagePolicy, String> {
     let jpeg = options.images == Some(Continuous::Jpeg);
-    if !jpeg && (options.jpeg_tables.is_some() || options.jpeg_subsampled) {
-        return Err("--jpeg-tables and --jpeg-subsampled are for --images jpeg".to_string());
+    if let Some(flag) = options
+        .given
+        .iter()
+        .find(|flag| !jpeg && flag.starts_with("--jpeg-"))
+    {
+        return Err(format!("{flag} is for --images jpeg"));
     }
     if options.images.is_none() && options.bilevel.is_none() && options.max_ppi.is_none() {
         return Ok(ImagePolicy::Keep);
@@ -601,22 +606,43 @@ fn image_policy(options: &Options) -> Result<ImagePolicy, String> {
         Some(Continuous::Flate) => ContinuousCodec::Flate,
         Some(Continuous::Jpeg) => ContinuousCodec::Jpeg(jpeg_tables(options)?),
     };
-    let recoding = ImageRecoding::new(continuous, options.bilevel.unwrap_or(BilevelCodec::Keep));
+    let mut recoding =
+        ImageRecoding::new(continuous, options.bilevel.unwrap_or(BilevelCodec::Keep));
+    if options.jpeg_progressive {
+        recoding = recoding.with_jpeg_process(JpegProcess::Progressive);
+    }
+    if options.jpeg_optimised {
+        recoding = recoding.with_jpeg_huffman(JpegHuffman::Optimised);
+    }
     Ok(ImagePolicy::Recode(match options.max_ppi {
         Some(ppi) => recoding.with_max_ppi(ppi),
         None => recoding,
     }))
 }
 
-/// `--jpeg-tables FILE`: exactly 128 bytes, the luminance table and then the
-/// chrominance one, each in natural row-major order as [`JpegTables`] takes
-/// them.
+/// `--jpeg-preset NAME`, or `--jpeg-tables FILE`: exactly 128 bytes, the
+/// luminance table and then the chrominance one, each in natural row-major
+/// order as [`JpegTables`] takes them.
 fn jpeg_tables(options: &Options) -> Result<JpegTables, String> {
-    let path = options.jpeg_tables.as_deref().ok_or_else(|| {
-        "--images jpeg needs --jpeg-tables FILE: the facade codes with the caller's \
-         quantisation tables, and this command chooses none"
-            .to_string()
-    })?;
+    let path = match (options.jpeg_preset, options.jpeg_tables.as_deref()) {
+        (Some(_), Some(_)) => {
+            return Err("choose one of --jpeg-preset and --jpeg-tables".to_string())
+        }
+        (Some(preset), None) => {
+            return Ok(JpegTables {
+                subsampled: options.jpeg_subsampled,
+                ..JpegTables::preset(preset)
+            })
+        }
+        (None, Some(path)) => path,
+        (None, None) => {
+            return Err(
+                "--images jpeg needs --jpeg-preset NAME or --jpeg-tables FILE: the facade \
+                 codes with the caller's quantisation tables, and this command chooses none"
+                    .to_string(),
+            )
+        }
+    };
     let bytes = std::fs::read(path).map_err(|e| format!("--jpeg-tables {path}: {e}"))?;
     let (Some(luminance), Some(chrominance), 128) = (
         bytes.get(..64).and_then(|t| <[u8; 64]>::try_from(t).ok()),
@@ -772,7 +798,7 @@ fn refused(refusal: SaveRefusal, path: &str, doing: &str) -> String {
 
 /// The flags every writing command takes: where it writes, how quietly, the
 /// password that opens an encrypted input, and the save door's two policies.
-const SAVE_FLAGS: [&str; 9] = [
+const SAVE_FLAGS: [&str; 12] = [
     "--out",
     "--quiet",
     "--password",
@@ -780,8 +806,11 @@ const SAVE_FLAGS: [&str; 9] = [
     "--images",
     "--bilevel",
     "--max-ppi",
+    "--jpeg-preset",
     "--jpeg-tables",
     "--jpeg-subsampled",
+    "--jpeg-progressive",
+    "--jpeg-optimised",
 ];
 
 /// Refuses a flag `command` would ignore: one outside [`SAVE_FLAGS`] and its
@@ -2333,16 +2362,62 @@ mod tests {
         .expect("merges");
         assert_eq!(image_filters(&reopen(&jpeg, None)), vec!["DCTDecode", ""]);
         held("the images, recoded as JPEG", (&source, None), &jpeg, None);
+        let samples_of = |path: &str| {
+            let drawn = reopen(path, None).page(0).expect("page").images();
+            drawn[0].samples.clone()
+        };
+        let mut before: Option<u64> = None;
+        for extra in [
+            &[][..],
+            &["--jpeg-optimised"][..],
+            &["--jpeg-progressive", "--jpeg-optimised"][..],
+        ] {
+            let named = format!("{dir}/named{}.pdf", extra.len());
+            let mut args = vec![source.as_str(), "--images", "jpeg"];
+            args.extend(["--jpeg-preset", "annex-k-halved", "--out", &named]);
+            args.extend(extra);
+            merge(&parse(&args)).expect("merges");
+            held("the images, by a preset", (&source, None), &named, None);
+            let filters = image_filters(&reopen(&named, None));
+            assert_eq!(filters, vec!["DCTDecode", ""]);
+            let plain = format!("{dir}/named0.pdf");
+            assert_eq!(samples_of(&named), samples_of(&plain), "{extra:?}");
+            let size = std::fs::metadata(&named).expect("it is there").len();
+            if let Some(larger) = before {
+                assert!(size < larger, "{extra:?}: {size} bytes, {larger} without");
+            }
+            if extra.is_empty() {
+                before = Some(size);
+            }
+        }
 
         let short = write(&dir, "short", &[1u8; 100]);
         for (args, why) in [
             (
                 vec![source.as_str(), "--images", "jpeg", "--out", &jpeg],
-                "--images jpeg needs --jpeg-tables FILE",
+                "--images jpeg needs --jpeg-preset NAME or --jpeg-tables FILE",
             ),
             (
                 vec![source.as_str(), "--jpeg-tables", &ones, "--out", &jpeg],
-                "--jpeg-tables and --jpeg-subsampled are for --images jpeg",
+                "--jpeg-tables is for --images jpeg",
+            ),
+            (
+                vec![source.as_str(), "--jpeg-optimised", "--out", &jpeg],
+                "--jpeg-optimised is for --images jpeg",
+            ),
+            (
+                vec![
+                    source.as_str(),
+                    "--images",
+                    "jpeg",
+                    "--jpeg-preset",
+                    "annex-k",
+                    "--jpeg-tables",
+                    &ones,
+                    "--out",
+                    &jpeg,
+                ],
+                "choose one of --jpeg-preset and --jpeg-tables",
             ),
             (
                 vec![
@@ -2371,6 +2446,12 @@ mod tests {
                 "--images",
                 "png",
                 "`--images png`: the codings are `keep`, `flate` and `jpeg`",
+            ),
+            (
+                "--jpeg-preset",
+                "90",
+                "`--jpeg-preset 90`: the presets are `annex-k-quartered`, `annex-k-halved`, \
+                 `annex-k`, `annex-k-doubled`",
             ),
             (
                 "--bilevel",

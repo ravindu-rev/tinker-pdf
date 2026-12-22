@@ -72,8 +72,8 @@ mod encode;
 mod streams;
 
 pub use encode::{
-    jpeg_encode, JpegEncodeError, JpegHuffman, JpegOptions, JpegProcess, JpegQuantisation,
-    JpegSampling, JpegSource, JpegSourceColour,
+    jpeg_encode, JpegEncodeError, JpegHuffman, JpegOptions, JpegPreset, JpegProcess,
+    JpegQuantisation, JpegSampling, JpegSource, JpegSourceColour,
 };
 
 use crate::qm::QmDecoder;
@@ -4635,7 +4635,7 @@ mod tests {
                 data: &pixels,
             };
             let options = JpegOptions {
-                quantisation: JpegQuantisation::AnnexKHalved,
+                quantisation: JpegQuantisation::Preset(JpegPreset::AnnexKHalved),
                 sampling,
                 ..JpegOptions::default()
             };
@@ -4794,7 +4794,7 @@ mod tests {
         let fine = jpeg_encode(
             &gray_source(&pixels, 32, 32),
             &JpegOptions {
-                quantisation: JpegQuantisation::AnnexKHalved,
+                quantisation: JpegQuantisation::Preset(JpegPreset::AnnexKHalved),
                 ..JpegOptions::default()
             },
         )
@@ -6510,7 +6510,7 @@ mod tests {
                         data: &raster,
                     },
                     &JpegOptions {
-                        quantisation: JpegQuantisation::AnnexKHalved,
+                        quantisation: JpegQuantisation::Preset(JpegPreset::AnnexKHalved),
                         sampling,
                         ..JpegOptions::default()
                     },
@@ -6903,7 +6903,7 @@ mod tests {
                 data: &raster,
             },
             &JpegOptions {
-                quantisation: JpegQuantisation::AnnexKHalved,
+                quantisation: JpegQuantisation::Preset(JpegPreset::AnnexKHalved),
                 sampling: JpegSampling::FourTwoZero,
                 ..JpegOptions::default()
             },

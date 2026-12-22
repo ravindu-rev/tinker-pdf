@@ -1225,7 +1225,9 @@ so the caps are properties of inputs, not of machines.
   `--images flate --bilevel g4` gives back exactly the samples written,
   `--max-ppi 36` halves a 72 ppi image and names the one-bit image it would
   not box-filter, and `--images jpeg` writes `DCTDecode` with the tables
-  named. What a writer would ignore is refused with nothing written — a flag
+  named, from a file or by a preset's name, whose samples `--jpeg-optimised`
+  and `--jpeg-progressive` leave as they are in a smaller file. What a writer
+  would ignore is refused with nothing written — a flag
   it does not take, `--password` on an input that is not encrypted, and a page
   or a split piece the list names twice.
 - **`pdfcmp`** (`tools/pdfcmp`): the canonical perceptual comparator. Gates
@@ -1404,6 +1406,13 @@ committed lossless codestream of the same picture (`benches/data/README.md`),
 and a floor of 1 against that decode is their only gate: tier P sets them no
 target. No run has timed them, so the named machine's entry names both
 unmeasured.
+
+Its progressive JPEG operation writes a generated 1240 × 1754 RGB picture on
+Huffman tables of each scan's own ([filters](features/filters.md)), held before
+its runs to decode to the samples of the baseline JPEG of the same picture. The
+planning baseline writes no progressive JPEG, so its arm writes that baseline
+one, and a floor of 1 is the operation's only gate. No run has timed it, so the
+named machine's entry names it unmeasured.
 
 **An operation is defined when criterion first runs it.** The harness runs an
 operation's definition — what it builds and checks, its routine — the first

@@ -15,7 +15,10 @@ use support::{inputs, Group, Per};
 use tinker_pdf::{Bitmap, Document, Page, RenderOptions};
 #[cfg(not(tinker_planning_baseline))]
 use tinker_pdf::{ImageFile, ImageFileKind, ImageFileRefusal};
-use tinker_pdf_filters::{inflate_raw, jpx_decode, png_decode, Limits};
+use tinker_pdf_filters::{
+    inflate_raw, jpeg_decode, jpeg_encode, jpx_decode, png_decode, JpegOptions, JpegSource,
+    JpegSourceColour, Limits,
+};
 
 /// The first page of `bytes` at 150 dpi.
 fn at_150(bytes: Vec<u8>) -> Bitmap {
@@ -268,6 +271,53 @@ fn jpeg_2000_round_trip(photo: &[u8], size: (u32, u32), reversible: bool) {
 #[cfg(tinker_planning_baseline)]
 fn jpeg_2000_round_trip(_codestream: &[u8], _size: (u32, u32), _reversible: bool) {}
 
+/// `photo`'s RGB as a JPEG, as `options` say.
+fn jpeg_of(photo: &[u8], (width, height): (u32, u32), options: &JpegOptions) -> Vec<u8> {
+    let source = JpegSource {
+        width,
+        height,
+        colour: JpegSourceColour::Rgb,
+        stride: 3 * width as usize,
+        data: photo,
+    };
+    jpeg_encode(&source, options).expect("the photo encodes")
+}
+
+/// `photo` by the progressive process, on Huffman tables of each scan's own.
+#[cfg(not(tinker_planning_baseline))]
+fn progressive_jpeg(photo: &[u8], size: (u32, u32)) -> Vec<u8> {
+    let options = JpegOptions {
+        process: tinker_pdf_filters::JpegProcess::Progressive,
+        huffman: tinker_pdf_filters::JpegHuffman::Optimised,
+        ..JpegOptions::default()
+    };
+    jpeg_of(photo, size, &options)
+}
+
+/// The planning baseline writes no progressive JPEG: its arm writes the
+/// baseline one, of the same coefficients.
+#[cfg(tinker_planning_baseline)]
+fn progressive_jpeg(photo: &[u8], size: (u32, u32)) -> Vec<u8> {
+    jpeg_of(photo, size, &JpegOptions::default())
+}
+
+/// `photo` as a progressive JPEG, decoded to the samples of the baseline one
+/// and no larger than it.
+fn progressive_jpeg_round_trip(photo: &[u8], size: (u32, u32)) {
+    let baseline = jpeg_of(photo, size, &JpegOptions::default());
+    let progressive = progressive_jpeg(photo, size);
+    let samples = |jpeg: &[u8]| {
+        let image = jpeg_decode(jpeg, 1 << 28).expect("the JPEG decodes");
+        assert_eq!((image.width, image.height), size);
+        image.data
+    };
+    assert!(
+        samples(&progressive) == samples(&baseline),
+        "the progressive JPEG decodes to the baseline's samples exactly"
+    );
+    assert!(progressive.len() <= baseline.len(), "in no more bytes");
+}
+
 fn encode(c: &mut Criterion) {
     // A render's bitmap, which crosses a paired run as its pixels.
     let text = LazyCell::new(|| {
@@ -301,6 +351,12 @@ fn encode(c: &mut Criterion) {
 
     let picture_size = inputs::scan_part(8);
     let picture = LazyCell::new(|| jpeg_2000_input(picture_size));
+    let photo_size = inputs::scan_part(2);
+    let photo = LazyCell::new(|| {
+        inputs::store().bytes("photo-1240x1754.rgb", || {
+            inputs::photo(photo_size.0, photo_size.1, 0)
+        })
+    });
 
     let mut group = Group::new(c, "encode");
 
@@ -355,6 +411,11 @@ fn encode(c: &mut Criterion) {
         jpeg_2000_round_trip(&picture, picture_size, false);
         op.per(area(picture_size));
         op.iter(|| black_box(jpeg_2000(&picture, picture_size, false)));
+    });
+    group.operation("progressive JPEG of the 1240x1754 photo", |op| {
+        progressive_jpeg_round_trip(&photo, photo_size);
+        op.per(area(photo_size));
+        op.iter(|| black_box(progressive_jpeg(&photo, photo_size)));
     });
 
     // FT-29.10: a page's images handed back as files, each decoded for the

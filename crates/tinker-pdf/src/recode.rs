@@ -41,10 +41,13 @@
 //!   downsampled — a box filter makes grey of black and white, which a
 //!   one-bit image cannot hold.
 //! - **Continuous**: everything else, coded as [`ContinuousCodec`] says:
-//!   deflate, lossless at any depth, or baseline JPEG (T.81) with **the
-//!   caller's quantisation tables**, which needs eight bits and one or three
-//!   components. There is no quality number, for the reason
-//!   `tinker_pdf_filters::jpeg_encode`'s header gives at length.
+//!   deflate, lossless at any depth, or JPEG (T.81) with **the caller's
+//!   quantisation tables**, their own or a [`JpegPreset`]'s, which needs eight
+//!   bits and one or three components. There is no quality number, for the
+//!   reason `tinker_pdf_filters::jpeg_encode`'s header gives at length. Which
+//!   process a JPEG is written by, and on which Huffman tables, change what it
+//!   weighs and no sample of it ([`ImageRecoding::jpeg_process`],
+//!   [`ImageRecoding::jpeg_huffman`]).
 //!
 //! An image that is another image's `/SMask` or `/Mask` is coverage rather
 //! than a picture, and is coded losslessly whatever the continuous codec: a
@@ -109,6 +112,7 @@ use tinker_pdf_content::{interpret, Device, FontSource, Form, GraphicsState, Ima
 use tinker_pdf_cos::{
     CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, StreamData, XrefEntry,
 };
+pub use tinker_pdf_filters::{JpegHuffman, JpegPreset, JpegProcess};
 
 /// What a save does to the document's images. See [`crate::write::SaveOptions::images`].
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -128,6 +132,12 @@ pub enum ImagePolicy {
 pub struct ImageRecoding {
     /// Images of more than one bit, or more than one component.
     pub continuous: ContinuousCodec,
+    /// The process a [`ContinuousCodec::Jpeg`] is written by, baseline unless
+    /// named: its samples are the same under both.
+    pub jpeg_process: JpegProcess,
+    /// The Huffman tables it is coded with, Annex K's unless named: its
+    /// samples are the same on both.
+    pub jpeg_huffman: JpegHuffman,
     /// One-bit, one-component images, `/ImageMask` included.
     pub bilevel: BilevelCodec,
     /// The finest resolution, in pixels per inch on either axis, any
@@ -142,9 +152,25 @@ impl ImageRecoding {
     pub fn new(continuous: ContinuousCodec, bilevel: BilevelCodec) -> ImageRecoding {
         ImageRecoding {
             continuous,
+            jpeg_process: JpegProcess::default(),
+            jpeg_huffman: JpegHuffman::default(),
             bilevel,
             max_ppi: None,
         }
+    }
+
+    /// The same, a JPEG written by `process`.
+    #[must_use]
+    pub fn with_jpeg_process(mut self, process: JpegProcess) -> ImageRecoding {
+        self.jpeg_process = process;
+        self
+    }
+
+    /// The same, a JPEG coded with `huffman`'s tables.
+    #[must_use]
+    pub fn with_jpeg_huffman(mut self, huffman: JpegHuffman) -> ImageRecoding {
+        self.jpeg_huffman = huffman;
+        self
     }
 
     /// The same, with no placement finer than `ppi` on either axis.
@@ -164,11 +190,12 @@ pub enum ContinuousCodec {
     Keep,
     /// `/FlateDecode`, lossless.
     Flate,
-    /// Baseline JPEG (`/DCTDecode`) with these tables.
+    /// JPEG (`/DCTDecode`) with these tables.
     Jpeg(JpegTables),
 }
 
-/// The caller's quantisation tables for [`ContinuousCodec::Jpeg`].
+/// The caller's quantisation tables for [`ContinuousCodec::Jpeg`]: their own, or
+/// a preset's ([`JpegTables::preset`]).
 ///
 /// Natural row-major order, **not** zig-zag (the encoder applies B.2.4.1's
 /// zig-zag in the DQT segment); every element must be 1 to 255. A grey image
@@ -182,6 +209,19 @@ pub struct JpegTables {
     /// 4:2:0 chrominance (each chrominance sample covers two by two pixels)
     /// rather than 4:4:4. Off is the one whose error the tables alone bound.
     pub subsampled: bool,
+}
+
+impl JpegTables {
+    /// The tables `preset` names, at 4:4:4.
+    #[must_use]
+    pub fn preset(preset: JpegPreset) -> JpegTables {
+        let (luminance, chrominance) = preset.tables();
+        JpegTables {
+            luminance,
+            chrominance,
+            subsampled: false,
+        }
+    }
 }
 
 /// How a bilevel image is coded. All three are lossless.
@@ -204,7 +244,7 @@ pub enum BilevelCodec {
 pub enum ImageCoding {
     /// `/FlateDecode`.
     Flate,
-    /// `/DCTDecode`, baseline.
+    /// `/DCTDecode`.
     Jpeg,
     /// `/CCITTFaxDecode`, G4.
     CcittG4,
@@ -246,7 +286,7 @@ pub enum UntouchedImageReason {
         /// `/BitsPerComponent`.
         bits: u8,
     },
-    /// A component count baseline JPEG cannot carry (it codes one or three).
+    /// A component count the JPEG coding cannot carry (it codes one or three).
     Components {
         /// How many.
         count: u8,
@@ -282,10 +322,7 @@ impl core::fmt::Display for UntouchedImageReason {
             UntouchedImageReason::Indexed => f.write_str("its samples are palette indices"),
             UntouchedImageReason::Depth { bits } => write!(f, "{bits} bits per component"),
             UntouchedImageReason::Components { count } => {
-                write!(
-                    f,
-                    "{count} components, and baseline JPEG codes one or three"
-                )
+                write!(f, "{count} components, and a JPEG codes one or three")
             }
             UntouchedImageReason::Bilevel => f.write_str("one bit: a box filter makes grey"),
             UntouchedImageReason::Unplaced => f.write_str("no walked content stream draws it"),
@@ -997,7 +1034,11 @@ fn recode_one(
                 if layout.colour_key {
                     return Outcome::Untouched(UntouchedImageReason::ColourKeyMask);
                 }
-                Some(Target::Jpeg(tables))
+                Some(Target::Jpeg {
+                    tables,
+                    process: recoding.jpeg_process,
+                    huffman: recoding.jpeg_huffman,
+                })
             }
         }
     };
@@ -1041,7 +1082,11 @@ fn recode_one(
 #[derive(Clone, Copy)]
 enum Target {
     Flate,
-    Jpeg(JpegTables),
+    Jpeg {
+        tables: JpegTables,
+        process: JpegProcess,
+        huffman: JpegHuffman,
+    },
     CcittG4,
     Jbig2,
 }
@@ -1050,7 +1095,7 @@ impl Target {
     fn coding(self) -> ImageCoding {
         match self {
             Target::Flate => ImageCoding::Flate,
-            Target::Jpeg(_) => ImageCoding::Jpeg,
+            Target::Jpeg { .. } => ImageCoding::Jpeg,
             Target::CcittG4 => ImageCoding::CcittG4,
             Target::Jbig2 => ImageCoding::Jbig2Generic,
         }
@@ -1305,7 +1350,11 @@ fn encode(
             filter: b"FlateDecode",
             parms: None,
         }),
-        Target::Jpeg(tables) => {
+        Target::Jpeg {
+            tables,
+            process,
+            huffman,
+        } => {
             use tinker_pdf_filters::{
                 jpeg_encode, JpegOptions, JpegQuantisation, JpegSampling, JpegSource,
                 JpegSourceColour,
@@ -1334,6 +1383,8 @@ fn encode(
                         chrominance: tables.chrominance,
                     },
                     sampling,
+                    huffman,
+                    process,
                     ..JpegOptions::default()
                 },
             )

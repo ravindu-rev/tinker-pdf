@@ -452,9 +452,16 @@ names a coding per image kind and, optionally, a resolution
 
 - a **continuous** image (more than one bit or one component) as
   `ContinuousCodec::Keep` (as stored, unless resampled — then deflated),
-  `Flate`, or `Jpeg(JpegTables)` — baseline T.81 with **the caller's**
-  luminance and chrominance tables in natural order and 4:4:4 unless
-  `subsampled`, eight bits and one or three components only;
+  `Flate`, or `Jpeg(JpegTables)` — T.81 with **the caller's** luminance and
+  chrominance tables in natural order, or the pair a preset names
+  (`JpegTables::preset(JpegPreset::AnnexKHalved)`), each a stated scaling of
+  Annex K's tables and listed in [filters](filters.md); at 4:4:4 unless
+  `subsampled`; eight bits and one or three components only.
+  `with_jpeg_process(JpegProcess::Progressive)` writes it by the progressive
+  process and `with_jpeg_huffman(JpegHuffman::Optimised)` on Huffman tables of
+  its own symbols, neither unless asked: both leave every sample as it is, and
+  what they change is the order a reader gets the image in and how many bytes
+  it takes;
 - a **bilevel** image (one bit, one component, `/ImageMask` included) as
   `BilevelCodec::Keep`, `Flate`, `CcittG4` (`/K -1`, `BlackIs1` false, so a
   sample's bits go through as they are) or `Jbig2Generic` (D.3's embedded
@@ -506,10 +513,12 @@ touched.
 From the command line, every `tpdf` command that writes takes the policy:
 `--images keep|flate|jpeg` for the continuous kind, `--bilevel
 keep|flate|g4|jbig2` for the one-bit kind, and `--max-ppi N`, none of them
-meaning `ImagePolicy::Keep`. `--images jpeg` needs `--jpeg-tables FILE`, the
-two tables as 128 bytes in natural order, because this door takes the
-caller's tables and the CLI chooses none (ruling 11); the report is printed an
-image a line.
+meaning `ImagePolicy::Keep`. `--images jpeg` needs its tables, because this
+door takes the caller's and the CLI chooses none (ruling 11): `--jpeg-preset
+NAME`, a preset by the name [filters](filters.md) lists it under, or
+`--jpeg-tables FILE`, the two tables as 128 bytes in natural order. It takes
+`--jpeg-subsampled`, `--jpeg-progressive` and `--jpeg-optimised` beside them;
+the report is printed an image a line.
 
 **Missing fonts, on the same door, off by default.** `SaveOptions::embed` is a
 `FontEmbedding`, `Leave` by default: the pass is not entered, and a save writes
@@ -671,7 +680,7 @@ of the page before the edit, by the rectangle the edit changed
 | An image switch on `WriteOptions` | none, and deliberately; the switch is `SaveOptions::images` | a resolution is where an image is drawn, which only the interpreter's walk knows, and `WriteOptions`' writer promises never to re-encode image bytes | [ROADMAP](../ROADMAP.md) |
 | Recoding an image stored through an image codec (`DCTDecode`, `JPXDecode`, `CCITTFaxDecode`, `JBIG2Decode`), `Crypt`, an unknown filter or an external `/F` | `UntouchedImageReason::Filter { name }` | the pass reads samples through the general filters only; a codec's samples *in their own colour space* are the read side's images row, and a second decoder here would be a second answer to what those bytes mean | [ROADMAP](../ROADMAP.md) |
 | A lossy coding or a resample of an image with a colour-key `/Mask`; a resample of a `/Matte` soft mask or its image, an `/Indexed` image, one not at eight bits, a bilevel one, or one no walked stream draws | `UntouchedImageReason::ColourKeyMask`, `Matte`, `Indexed`, `Depth { bits }`, `Bilevel`, `Unplaced` — on `untouched`, or on `Recoded::resolution_kept` when a lossless coding still ran | each would change what the page shows: masked pixels decided by exact equality, a matte relation that needs equal dimensions, palette indices, grey from black and white, or a resolution with nothing to measure it by (a tiling pattern's cell, a Type 3 glyph and a soft mask's group are not walked) | 8.9.6.4, 11.6.5.3 |
-| JPEG for four components or an image that is not eight bits | `UntouchedImageReason::Components { count }`, `Depth { bits }` | baseline T.81 as `jpeg_encode` writes it: one or three components, eight bits | [filters](filters.md) |
+| JPEG for four components or an image that is not eight bits | `UntouchedImageReason::Components { count }`, `Depth { bits }` | T.81 as `jpeg_encode` writes it: one or three components, eight bits | [filters](filters.md) |
 | A recoding no smaller than what the file stored | `UntouchedImageReason::NotSmaller` | the stored stream is both smaller and the producer's own | — |
 | Recoding into an incremental save | `ImageOutcome::RecodedButTheOriginalsRemain` | 7.5.6: every stored image stays in the prefix, so the file grows; the pass still runs, because the recoded streams are what a reader draws | 7.5.6 |
 | Embedding a missing font whose face's licence forbids embedding it, or a subset of it | `LeftReason::EmbeddingForbidden`, `LeftReason::SubsettingForbidden` | a face's `OS/2` `fsType` is its licence, and the pass embeds a subset (`a_face_whose_licence_forbids_it_is_left`) | 9.9.1 |
@@ -826,7 +835,10 @@ those tables in the DQT segments, and holds every sample within a bound
 computed from them: T.81 A.3.3's basis applied to half of each quantiser,
 widened by what a 1/16384 basis and a flooring integer IDCT can add, and for
 RGB carried through T.871's inverse with the encoder's rounding and the
-decoder's truncation. `what_cannot_be_kept_is_left_whole_by_name` reaches
+decoder's truncation. `a_jpeg_takes_a_preset_by_name_and_its_layout_changes_no_sample`
+finds each preset's tables in the DQT segments, and the same samples and the
+same page under either process and on either Huffman tables.
+`what_cannot_be_kept_is_left_whole_by_name` reaches
 every `UntouchedImageReason` a page can, and
 `a_hostile_document_never_panics_the_pass` saves mutated documents under three
 policies.

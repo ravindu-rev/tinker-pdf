@@ -803,8 +803,9 @@ pub use verdict::{
 pub use write::{
     AppendError, AppendOptions, Appended, BilevelCodec, ContinuousCodec, EmbedReport, EmbedWarning,
     EmbeddedFont, EmbeddedFormat, FontEmbedding, FontPolicy, ImageCoding, ImageOutcome,
-    ImagePolicy, ImageRecoding, ImageReport, JpegTables, LeftFont, LeftReason, Recoded,
-    SaveOptions, Saved, SubsetOutcome, UntouchedImage, UntouchedImageReason,
+    ImagePolicy, ImageRecoding, ImageReport, JpegHuffman, JpegPreset, JpegProcess, JpegTables,
+    LeftFont, LeftReason, Recoded, SaveOptions, Saved, SubsetOutcome, UntouchedImage,
+    UntouchedImageReason,
 };
 /// Fixed documents: the other thing a `PK\x03\x04` can be (gap 30).
 pub use xps::{Dialect, XpsElementDefect, XpsPageDefect};

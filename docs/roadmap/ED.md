@@ -453,7 +453,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-28.4 | doc | Named table presets: each a stated scaling of Annex K's tables, documented table by table in the feature doc and taken by name from the save options and the CLI, with no 1-to-100 scale. | `crates/tinker-pdf-filters/src/jpeg/encode.rs`, `crates/tinker-pdf/src/write.rs`, `docs/features/filters.md`, `crates/tinker-pdf/tests/determinism.rs` | A test holds each preset's tables to the ones the feature doc lists; a progressive encode with optimised tables is fingerprinted on every K-07 target. | ED-28.3, K-07 |
+| ED-28.4b | measure | The wall-clock figure of the encoder's speed row, `encode/progressive JPEG of the 1240x1754 photo`, taken in the timing phase on the named machine with nothing else running (ruling 15) by MS-04.10's fifteen runs, and committed as ruling 16 says. *Note:* The operation landed with the presets, unmeasured, one call an iteration, sized by a look at one call. It is not in tier P's table and sits at a floor of 1 against the planning baseline's baseline-process encode of the same picture, since that revision writes no progressive JPEG: a target, or a floor under 1, is the owner's (H-77, H-78); one outside MS-04's window on a run is sized again before its figure is committed. | `crates/tinker-pdf/benches/baseline.json` | The figure is committed and `cargo xtask baseline` holds it. | MS-04.10 |
 
 ## ED-29 — Undo and redo
 

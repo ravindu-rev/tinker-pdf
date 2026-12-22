@@ -75,22 +75,24 @@
 //!
 //! ## The quantisation tables, and the caller who wants a specific quality
 //!
-//! **T.81 publishes exactly two quantiser settings, and this offers exactly
-//! those two plus the caller's own.** Tables K.1 and K.2 are the first;
-//! K.1's own second paragraph is the second — "if these quantization values are
-//! divided by 2, the resulting reconstructed image is usually nearly
-//! indistinguishable from the source image". [`JpegQuantisation`] is those two
-//! rungs and a `Tables` variant.
+//! **T.81 publishes one pair of tables and one thing to do to it.** Tables K.1
+//! and K.2 are the pair, and K.1's own second paragraph is the other: "if
+//! these quantization values are divided by 2, the resulting reconstructed
+//! image is usually nearly indistinguishable from the source image".
+//! [`JpegPreset`] names those two and a rung on either side of them, and each
+//! name is a scaling of the printed tables — a quarter of them, half, as they
+//! are printed, twice — rather than a claim about how the result looks.
+//! `docs/features/filters.md` lists every preset's tables, entry by entry.
+//! [`JpegQuantisation::Tables`] is everything else: the caller's own.
 //!
-//! There is deliberately **no `quality: u8` from 1 to 100**, and the caller who
-//! wants one should read this paragraph rather than the roadmap. Every such
-//! scale in circulation is some *program's* private convention — a linear
-//! ramp, a reciprocal above 50, a floor at 1, a ceiling at 255, each choice
-//! arbitrary and none of them in T.81, T.83 or T.871. Shipping one would put a
-//! number in this crate's public API that no published document adjudicates,
-//! and then every later change to it would be a silent change to every
-//! caller's bytes. What the format actually carries is the table, so a caller
-//! who wants a specific quality supplies the table and gets exactly it. T.83
+//! There is deliberately **no `quality: u8` from 1 to 100**. Every such scale
+//! in circulation is some *program's* private convention — a linear ramp, a
+//! reciprocal above 50, a floor at 1, a ceiling at 255, each choice arbitrary
+//! and none of them in T.81, T.83 or T.871. Shipping one would put a number in
+//! this crate's public API that no published document adjudicates, and then
+//! every later change to it would be a silent change to every caller's bytes.
+//! What the format actually carries is the table, so a caller who wants a
+//! quality no preset is supplies the table and gets exactly it. T.83
 //! clause 4.3.3 makes the same point from the other end: "required accuracy is
 //! a function of the quantization tables used in these tests ... an encoder
 //! which passes the test with a moderately coarse quantization table will not
@@ -291,20 +293,89 @@ pub enum JpegSampling {
     FourTwoZero,
 }
 
-/// Which quantisation tables to write.
+/// A pair of quantisation tables by name: T.81 Tables K.1 and K.2 under one
+/// scaling, each entry rounded half up.
 ///
-/// The module header argues at length for why there is no 1-to-100 quality
-/// number here.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum JpegQuantisation {
-    /// T.81 Tables K.1 and K.2 exactly as printed.
+/// A coefficient comes back a multiple of its table's entry, at most half of it
+/// away, so every preset bounds about twice the error of the one before it. The
+/// module header argues at length for why there is no 1-to-100 quality number
+/// instead.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum JpegPreset {
+    /// A quarter of the printed values.
+    AnnexKQuartered,
+    /// Half of them, the one other setting T.81 names: K.1's "if these
+    /// quantization values are divided by 2, the resulting reconstructed image
+    /// is usually nearly indistinguishable from the source image".
+    AnnexKHalved,
+    /// The tables exactly as printed.
     #[default]
     AnnexK,
-    /// Those tables halved, rounding up, which is the one other setting T.81
-    /// names: K.1's "if these quantization values are divided by 2, the
-    /// resulting reconstructed image is usually nearly indistinguishable from
-    /// the source image".
-    AnnexKHalved,
+    /// Twice the printed values.
+    AnnexKDoubled,
+}
+
+impl JpegPreset {
+    /// Every preset, the finest tables first.
+    pub const ALL: [JpegPreset; 4] = [
+        JpegPreset::AnnexKQuartered,
+        JpegPreset::AnnexKHalved,
+        JpegPreset::AnnexK,
+        JpegPreset::AnnexKDoubled,
+    ];
+
+    /// The name a command line or a settings file spells it by.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            JpegPreset::AnnexKQuartered => "annex-k-quartered",
+            JpegPreset::AnnexKHalved => "annex-k-halved",
+            JpegPreset::AnnexK => "annex-k",
+            JpegPreset::AnnexKDoubled => "annex-k-doubled",
+        }
+    }
+
+    /// The preset of that name.
+    #[must_use]
+    pub fn named(name: &str) -> Option<JpegPreset> {
+        JpegPreset::ALL
+            .into_iter()
+            .find(|preset| preset.name() == name)
+    }
+
+    /// What the printed tables are multiplied by and then divided by.
+    #[must_use]
+    pub fn scaling(self) -> (u8, u8) {
+        match self {
+            JpegPreset::AnnexKQuartered => (1, 4),
+            JpegPreset::AnnexKHalved => (1, 2),
+            JpegPreset::AnnexK => (1, 1),
+            JpegPreset::AnnexKDoubled => (2, 1),
+        }
+    }
+
+    /// The luminance table and the chrominance one, in natural row-major order.
+    #[must_use]
+    pub fn tables(self) -> ([u8; 64], [u8; 64]) {
+        let (by, over) = self.scaling();
+        let (by, over) = (u16::from(by), u16::from(over));
+        // The printed entries run from 10 to 121, so under every scaling here
+        // they stay in B.2.4.1's 1 to 255.
+        let scaled = |entry: u8| ((2 * u16::from(entry) * by + over) / (2 * over)) as u8;
+        (
+            ANNEX_K1_LUMINANCE.map(scaled),
+            ANNEX_K2_CHROMINANCE.map(scaled),
+        )
+    }
+}
+
+/// Which quantisation tables to write.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum JpegQuantisation {
+    /// T.81 Tables K.1 and K.2, as printed or under one of the scalings that
+    /// have a name.
+    Preset(JpegPreset),
     /// The caller's own tables, in natural row-major order — *not* zig-zag;
     /// the zig-zag B.2.4.1 requires in the DQT segment is applied here.
     ///
@@ -314,6 +385,13 @@ pub enum JpegQuantisation {
         luminance: [u8; 64],
         chrominance: [u8; 64],
     },
+}
+
+/// Tables K.1 and K.2 as printed.
+impl Default for JpegQuantisation {
+    fn default() -> Self {
+        JpegQuantisation::Preset(JpegPreset::default())
+    }
 }
 
 /// Which Huffman tables the frame carries and is coded with.
@@ -1109,19 +1187,8 @@ pub(super) fn pad_plane(data: &mut [u8], dst_w: usize, dst_h: usize, src_w: usiz
 
 /// The two tables, natural order, checked against B.2.4.1's range.
 fn quantisation_tables(quantisation: &JpegQuantisation) -> Result<Quantisers, JpegEncodeError> {
-    let halve = |table: &[u8; 64]| {
-        let mut out = [0u8; 64];
-        for (slot, &value) in out.iter_mut().zip(table.iter()) {
-            // Round up, so no element can reach zero from a legal one.
-            *slot = value.div_ceil(2);
-        }
-        out
-    };
     let (luma, chroma) = match quantisation {
-        JpegQuantisation::AnnexK => (ANNEX_K1_LUMINANCE, ANNEX_K2_CHROMINANCE),
-        JpegQuantisation::AnnexKHalved => {
-            (halve(&ANNEX_K1_LUMINANCE), halve(&ANNEX_K2_CHROMINANCE))
-        }
+        JpegQuantisation::Preset(preset) => preset.tables(),
         JpegQuantisation::Tables {
             luminance,
             chrominance,

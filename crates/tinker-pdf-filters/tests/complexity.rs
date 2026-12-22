@@ -896,7 +896,7 @@ fn baseline(n: u32) -> Vec<u8> {
             data: &raster,
         },
         &JpegOptions {
-            quantisation: JpegQuantisation::AnnexK,
+            quantisation: JpegQuantisation::default(),
             sampling: JpegSampling::FourTwoZero,
             ..JpegOptions::default()
         },
