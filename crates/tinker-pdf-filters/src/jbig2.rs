@@ -8,13 +8,12 @@
 //! arithmetic coder against a template of already-decoded neighbours (6.2.5)
 //! or with the same MMR coding a G4 fax uses (6.2.6). That is what a scanner
 //! emits. The **symbol dictionary plus text region** lineage builds a
-//! dictionary of glyph bitmaps and then places them, and that is what
-//! `jbig2enc` and OCRmyPDF emit — most PDFs that have been through an OCR
-//! pipeline. The **halftone** lineage stamps the patterns of a pattern
+//! dictionary of glyph bitmaps and then places them, and that is what an OCR
+//! pipeline emits. The **halftone** lineage stamps the patterns of a pattern
 //! dictionary over a grid. This module decodes all three, with clause 6.3's
 //! refinement beside them, and **refuses by name** what it does not decode:
-//! the colour palette segment, the random-access organisation, and every
-//! reference that does not resolve ([`Jbig2Refusal`]).
+//! the colour palette segment, a generic region at Amendment 2's extended
+//! template, and every reference that does not resolve ([`Jbig2Refusal`]).
 //!
 //! # The refusal is the feature
 //!
@@ -308,8 +307,8 @@ fn note_warning(warnings: &mut Vec<Warning>, warning: Warning) {
 /// performs is named" is checkable rather than claimed.
 ///
 /// It exists because the JBIG2 `Warning` variants are too coarse to schedule
-/// against. [`Warning::Jbig2SegmentSkipped`] alone covers the random-access
-/// organisation, an unknown segment data length, a segment type nobody has
+/// against. [`Warning::Jbig2SegmentSkipped`] alone covers a file whose
+/// headers never end, an unknown segment data length, a segment type nobody has
 /// implemented, and a region whose callee already refused for a reason of its
 /// own — four different sentences to show a human, and four different answers
 /// to the question that decides a roadmap row: is this a capability this
@@ -320,10 +319,11 @@ fn note_warning(warnings: &mut Vec<Warning>, warning: Warning) {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Jbig2Refusal {
     // --- file organisation and segment headers (clause 7.2, Annex D) ---
-    /// Annex D.1's random-access organisation — all headers, then all data.
-    /// It cannot appear in a PDF, and parsing it as sequential would read
-    /// data blocks as headers and invent segments the file does not have.
-    RandomAccessOrganisation,
+    /// A file in D.2's random-access organisation, every header and then every
+    /// segment's data, whose headers stop short of the end-of-file segment's.
+    /// D.2 makes that one the last because nothing else says where the headers
+    /// end, so there is no telling where the first segment's data begins.
+    UnendedHeaders,
     /// 7.2.7's unknown data length (`0xFFFFFFFF`). Legal only for an
     /// immediate generic region, and finding the end means scanning for a row
     /// terminator that depends on the region's own coding, so nothing after
@@ -504,7 +504,7 @@ impl Jbig2Refusal {
     #[must_use]
     pub const fn warning(self) -> Warning {
         match self {
-            Self::RandomAccessOrganisation
+            Self::UnendedHeaders
             | Self::UnknownDataLength
             | Self::UnhandledSegmentType(_)
             | Self::ExtendedTemplate
@@ -562,7 +562,8 @@ impl Jbig2Refusal {
     pub const fn is_malformed(self) -> bool {
         matches!(
             self,
-            Self::SymbolHeightOutOfRange
+            Self::UnendedHeaders
+                | Self::SymbolHeightOutOfRange
                 | Self::SymbolWidthOutOfRange
                 | Self::RefinedSizeOutOfRange
                 | Self::MoreSymbolsThanDeclared
@@ -585,28 +586,25 @@ impl Jbig2Refusal {
 
 /// Splits a stream into segments (T.88 7.2), in the order they appear.
 ///
-/// This is the *embedded* organisation of Annex D.3, which is the only one a
-/// PDF may use: every segment header is immediately followed by its own data.
-/// The sequential file organisation of D.2 is the same layout with a file
-/// header in front, so a whole file pasted into a stream parses too.
-///
-/// The random-access organisation — all headers, then all data — cannot
-/// appear in a PDF and is not guessed at: it is recorded and the stream ends
-/// there, because parsing it as sequential would read data blocks as headers
-/// and invent segments that are not in the file.
+/// Annex D has three organisations, and they differ in where a segment's data
+/// stands. In D.3's *embedded* one, the only one a PDF may use, it follows the
+/// segment's own header, and in D.1's *sequential* file it does too, behind a
+/// file header; in D.2's *random-access* file it follows every header there
+/// is. A whole file pasted into a stream is read whichever it is, and what
+/// comes out is the same list.
 fn segments<'a>(data: &'a [u8], warnings: &mut Vec<Jbig2Refusal>) -> Vec<Segment<'a>> {
     let mut reader = Reader::new(data);
     if data.starts_with(&FILE_HEADER) {
         let _ = reader.skip(FILE_HEADER.len());
         let flags = reader.u8().unwrap_or(0);
-        // D.4.2 bit 0: 1 is sequential, 0 is random access. Bit 1: 0 means
-        // the number of pages is known and follows as four bytes.
-        if flags & 1 == 0 {
-            note(warnings, Jbig2Refusal::RandomAccessOrganisation);
-            return Vec::new();
-        }
+        // D.4.2 bit 1: 0 means the number of pages is known and follows as
+        // four bytes (D.4.3).
         if flags & 2 == 0 {
             let _ = reader.skip(4);
+        }
+        // Bit 0: 1 is sequential, 0 is random access.
+        if flags & 1 == 0 {
+            return random_access(&mut reader, warnings);
         }
     }
 
@@ -626,14 +624,57 @@ fn segments<'a>(data: &'a [u8], warnings: &mut Vec<Jbig2Refusal>) -> Vec<Segment
     out
 }
 
-/// One segment header and its data (T.88 7.2).
-fn read_segment<'a>(
+/// The segments of a file in D.2's random-access organisation, read from after
+/// its file header: every header to the end-of-file segment's, which D.2 makes
+/// the last, and then every segment's data in the headers' order.
+///
+/// Data cut short ends the list at the segment it was cut in, as it ends a
+/// sequential file's: the headers after it are of segments whose data is gone.
+fn random_access<'a>(
     reader: &mut Reader<'a>,
     warnings: &mut Vec<Jbig2Refusal>,
-) -> Option<Segment<'a>> {
+) -> Vec<Segment<'a>> {
+    // A header is eleven bytes at the very least, so the input bounds the list.
+    let mut headers = Vec::new();
+    loop {
+        let Some(header) = read_header(reader) else {
+            note(warnings, Jbig2Refusal::UnendedHeaders);
+            return Vec::new();
+        };
+        let last = header.kind == kind::END_OF_FILE;
+        headers.push(header);
+        if last {
+            break;
+        }
+    }
+    let mut out = Vec::with_capacity(headers.len());
+    for header in headers {
+        let Some((segment, whole)) = header.take(reader, warnings) else {
+            break;
+        };
+        out.push(segment);
+        if !whole {
+            break;
+        }
+    }
+    out
+}
+
+/// One segment's header (T.88 7.2), its data still to be taken: the two are
+/// the parts 7.2.1 names, and the file's organisation says which follows which.
+struct SegmentHeader {
+    number: u32,
+    kind: u8,
+    referred: Vec<u32>,
+    page: u32,
+    /// 7.2.7: the data's length, or `u32::MAX` where it is not known.
+    length: u32,
+}
+
+/// One segment header (T.88 7.2).
+fn read_header(reader: &mut Reader<'_>) -> Option<SegmentHeader> {
     let number = reader.u32()?;
     let flags = reader.u8()?;
-    let kind = flags & 0x3F;
     // 7.2.3 bit 6: the page association field is four bytes rather than one.
     let long_page = flags & 0x40 != 0;
 
@@ -686,50 +727,72 @@ fn read_segment<'a>(
         u32::from(reader.u8()?)
     };
 
-    let length = reader.u32()?;
-    if length == u32::MAX {
-        // 7.2.7: an unknown data length is legal only for an immediate generic
-        // region, and its end is found by scanning for the row terminator the
-        // region's own coding uses. Any other segment type saying this is a
-        // header nothing after it can be located from, so the stream ends
-        // there rather than being guessed at.
-        if !matches!(
-            kind,
-            kind::IMMEDIATE_GENERIC_REGION | kind::IMMEDIATE_LOSSLESS_GENERIC_REGION
-        ) {
-            note(warnings, Jbig2Refusal::UnknownDataLength);
-            return None;
-        }
-        let Some(length) = unknown_length_extent(reader.rest()) else {
-            note(warnings, Jbig2Refusal::UnknownDataLength);
-            return None;
+    Some(SegmentHeader {
+        number,
+        kind: flags & 0x3F,
+        referred,
+        page,
+        length: reader.u32()?,
+    })
+}
+
+impl SegmentHeader {
+    /// The segment, its data taken from where `reader` stands, and whether all
+    /// of it was there.
+    ///
+    /// `None` is 7.2.7's unknown length where nothing says what it is: the
+    /// next segment cannot be found, so the stream ends there.
+    fn take<'a>(
+        self,
+        reader: &mut Reader<'a>,
+        warnings: &mut Vec<Jbig2Refusal>,
+    ) -> Option<(Segment<'a>, bool)> {
+        let unknown_length = self.length == u32::MAX;
+        let length = if unknown_length {
+            // 7.2.7: an unknown data length is legal only for an immediate
+            // generic region, and its end is found by scanning for the row
+            // terminator the region's own coding uses. Any other segment type
+            // saying this is a header nothing after it can be located from, so
+            // the stream ends there rather than being guessed at.
+            let extent = match self.kind {
+                kind::IMMEDIATE_GENERIC_REGION | kind::IMMEDIATE_LOSSLESS_GENERIC_REGION => {
+                    unknown_length_extent(reader.rest())
+                }
+                _ => None,
+            };
+            let Some(extent) = extent else {
+                note(warnings, Jbig2Refusal::UnknownDataLength);
+                return None;
+            };
+            extent
+        } else {
+            self.length as usize
         };
         let (data, whole) = reader.take(length);
         if !whole {
             note(warnings, Jbig2Refusal::Truncated);
         }
-        return Some(Segment {
-            number,
-            kind,
-            referred,
-            page,
+        let segment = Segment {
+            number: self.number,
+            kind: self.kind,
+            referred: self.referred,
+            page: self.page,
             data,
-            unknown_length: true,
-        });
+            unknown_length,
+        };
+        Some((segment, whole))
     }
-    let (data, whole) = reader.take(length as usize);
-    if !whole {
-        note(warnings, Jbig2Refusal::Truncated);
-    }
+}
 
-    Some(Segment {
-        number,
-        kind,
-        referred,
-        page,
-        data,
-        unknown_length: false,
-    })
+/// One segment header and the data right after it, as D.1's sequential and
+/// D.3's embedded organisation lay them (T.88 7.2).
+fn read_segment<'a>(
+    reader: &mut Reader<'a>,
+    warnings: &mut Vec<Jbig2Refusal>,
+) -> Option<Segment<'a>> {
+    let header = read_header(reader)?;
+    let (segment, _) = header.take(reader, warnings)?;
+    Some(segment)
 }
 
 /// **7.2.7: where a segment of unknown data length ends.**
@@ -9441,15 +9504,226 @@ mod tests {
         assert_eq!(parsed[0].data, &[9]);
     }
 
-    #[test]
-    fn random_access_organisation_is_recorded_rather_than_guessed() {
-        let mut stream = FILE_HEADER.to_vec();
-        stream.push(0b10); // random access, page count absent
-        stream.extend(header(0, kind::PAGE_INFORMATION, 1, &[9]));
+    /// One segment's two parts as they stand in a stream, and its page.
+    struct Part {
+        page: u32,
+        header: Vec<u8>,
+        data: Vec<u8>,
+    }
 
+    /// The parts of a run of segments with each header beside its data, walked
+    /// by clause 7.2 here rather than through [`read_header`]; `unknown` is how
+    /// long the data of a segment that does not say is.
+    fn parts(run: &[u8], unknown: usize) -> Vec<Part> {
+        let be32 = |at: usize| u32::from_be_bytes(run[at..at + 4].try_into().expect("four bytes"));
+        let mut out = Vec::new();
+        let mut at = 0;
+        while at < run.len() {
+            let start = at;
+            let number = be32(at);
+            let flags = run[at + 4];
+            at += 5;
+            let mut count = usize::from(run[at] >> 5);
+            if count == 7 {
+                count = (be32(at) & 0x1FFF_FFFF) as usize;
+                at += 4 + (count + 1).div_ceil(8);
+            } else {
+                at += 1;
+            }
+            at += count
+                * match number {
+                    0..=256 => 1,
+                    257..=65536 => 2,
+                    _ => 4,
+                };
+            let page = if flags & 0x40 != 0 {
+                at += 4;
+                be32(at - 4)
+            } else {
+                at += 1;
+                u32::from(run[at - 1])
+            };
+            let length = match be32(at) {
+                u32::MAX => unknown,
+                stated => stated as usize,
+            };
+            at += 4;
+            out.push(Part {
+                page,
+                header: run[start..at].to_vec(),
+                data: run[at..at + length].to_vec(),
+            });
+            at += length;
+        }
+        out
+    }
+
+    /// D.4's file header: the identification string, the flags, and the page
+    /// count where it is `known`.
+    fn file_header(random: bool, known: bool) -> Vec<u8> {
+        let mut out = FILE_HEADER.to_vec();
+        out.push(u8::from(!random) | u8::from(!known) << 1);
+        if known {
+            out.extend_from_slice(&1u32.to_be_bytes());
+        }
+        out
+    }
+
+    /// D.1's sequential file of `parts`.
+    fn sequential(parts: &[Part], known: bool) -> Vec<u8> {
+        let mut out = file_header(false, known);
+        for part in parts {
+            out.extend_from_slice(&part.header);
+            out.extend_from_slice(&part.data);
+        }
+        out
+    }
+
+    /// D.2's random-access file of `parts`, and how many bytes stand before
+    /// the first segment's data.
+    fn random_access_file(parts: &[Part], known: bool) -> (Vec<u8>, usize) {
+        let mut out = file_header(true, known);
+        out.extend(parts.iter().flat_map(|part| part.header.iter().copied()));
+        let headers = out.len();
+        out.extend(parts.iter().flat_map(|part| part.data.iter().copied()));
+        (out, headers)
+    }
+
+    /// [`segments`], and what it noted.
+    fn read(stream: &[u8]) -> (Vec<Segment<'_>>, Vec<Jbig2Refusal>) {
+        let mut refusals = Vec::new();
+        let read = segments(stream, &mut refusals);
+        (read, refusals)
+    }
+
+    /// **A random-access file decodes as its sequential twin** (D.2, FI-16.2):
+    /// the standard's own file, Annex H.1, put in D.2's order, is the same
+    /// segments, and a file of each of its three pages, with the segments they
+    /// share, is the same page. Neither order says anything about it.
+    #[test]
+    fn a_random_access_file_decodes_as_its_sequential_twin() {
+        let annex = parts(&ANNEX_H[13..], 0);
+        assert_eq!(annex.len(), 21, "Annex H.1's twenty-one segments");
+        assert_eq!(sequential(&annex, true)[13..], ANNEX_H[13..]);
+        for known in [false, true] {
+            let twin = sequential(&annex, known);
+            let (file, _) = random_access_file(&annex, known);
+            assert_ne!(file, twin, "the two orders are one order");
+            let expected = read(&twin);
+            assert_eq!(expected.0.len(), 21);
+            assert_eq!(expected.1, []);
+            assert_eq!(read(&file), expected);
+        }
+
+        for (page, width, height) in [(1u32, 64u32, 56u32), (2, 64, 56), (3, 37, 8)] {
+            // The end-of-file segment is of page 0, as the shared ones are.
+            let mut own = parts(&ANNEX_H[13..], 0);
+            own.retain(|part| part.page == page || part.page == 0);
+            let (file, _) = random_access_file(&own, true);
+            let (rows, refusals) = rows_of(&file, (width, height));
+            assert_eq!(refusals, [], "page {page}");
+            assert_eq!(
+                (rows, refusals),
+                rows_of(&sequential(&own, true), (width, height)),
+                "page {page}"
+            );
+        }
+    }
+
+    /// 7.2.7's unknown data length, in a file whose data stands apart from its
+    /// headers: the region's end is looked for where its own data begins, after
+    /// the data of the segments before it, and the next segment's is found
+    /// after that.
+    #[test]
+    fn a_random_access_file_finds_an_unknown_length_in_its_turn() {
+        let first = bitmap_from(&["#.#.", ".##.", "#..#"]);
+        let second = bitmap_from(&["..##", "#...", ".#.#"]);
+        let mut open = replacing(&first, 0, 0);
+        open.extend_from_slice(&3u32.to_be_bytes());
+        let mut run = header(0, kind::PAGE_INFORMATION, 1, &page_info(8, 3, 0));
+        let mut region = header(1, kind::IMMEDIATE_GENERIC_REGION, 1, &open);
+        region[7..11].copy_from_slice(&u32::MAX.to_be_bytes());
+        run.extend(region);
+        run.extend(header(
+            2,
+            kind::IMMEDIATE_LOSSLESS_GENERIC_REGION,
+            1,
+            &replacing(&second, 4, 0),
+        ));
+        run.extend(header(3, kind::END_OF_FILE, 0, &[]));
+
+        let own = parts(&run, open.len());
+        let (file, _) = random_access_file(&own, true);
+        let (read_back, refusals) = read(&file);
+        assert_eq!(refusals, []);
+        assert_eq!(read_back[1].data, open);
+        assert!(read_back[1].unknown_length);
+        assert_eq!((read_back, refusals), read(&sequential(&own, true)));
+        let (rows, refusals) = rows_of(&file, (8, 3));
+        assert_eq!(rows, ["#.#...##", ".##.#...", "#..#.#.#"]);
+        assert_eq!(refusals, []);
+    }
+
+    /// Data cut short at every byte is the sequential twin cut at the same
+    /// one: the segments before it whole, the one it is cut in with what there
+    /// was, nothing after it, and [`Jbig2Refusal::Truncated`].
+    #[test]
+    fn a_random_access_file_cut_short_is_its_twin_cut_short() {
+        let annex = parts(&ANNEX_H[13..], 0);
+        let (file, headers) = random_access_file(&annex, true);
+        for cut in headers..file.len() {
+            let mut twin = file_header(false, true);
+            let mut left = cut - headers;
+            for part in &annex {
+                twin.extend_from_slice(&part.header);
+                let have = left.min(part.data.len());
+                twin.extend_from_slice(&part.data[..have]);
+                if have < part.data.len() {
+                    break;
+                }
+                left -= have;
+            }
+            let (read_back, refusals) = read(&file[..cut]);
+            assert_eq!(refusals, [Jbig2Refusal::Truncated], "cut at {cut}");
+            assert_eq!((read_back, refusals), read(&twin), "cut at {cut}");
+        }
+    }
+
+    /// D.2: "the last segment must be an end of file segment; otherwise, it is
+    /// impossible for the decoder to determine when it has read the last
+    /// segment header". Headers that stop short of one, cut anywhere or written
+    /// without it, are refused by name, and none of the data is read as a
+    /// header's.
+    #[test]
+    fn a_random_access_file_with_no_end_is_refused_by_name() {
+        let mut annex = parts(&ANNEX_H[13..], 0);
+        let (file, headers) = random_access_file(&annex, true);
+        for cut in FILE_HEADER.len()..headers {
+            assert_eq!(
+                read(&file[..cut]),
+                (Vec::new(), vec![Jbig2Refusal::UnendedHeaders]),
+                "cut at {cut}"
+            );
+        }
+        annex.pop();
+        let (file, _) = random_access_file(&annex, true);
+        assert_eq!(
+            read(&file),
+            (Vec::new(), vec![Jbig2Refusal::UnendedHeaders])
+        );
+        assert!(Jbig2Refusal::UnendedHeaders.is_malformed());
+        let params = Jbig2Params {
+            globals: &[],
+            width: 64,
+            height: 56,
+            work_ceiling: None,
+        };
         let mut warnings = Vec::new();
-        assert!(segments(&stream, &mut warnings).is_empty());
-        assert_eq!(warnings, vec![Jbig2Refusal::RandomAccessOrganisation]);
+        assert_eq!(
+            decode(&file, &params, 1 << 20, &mut warnings),
+            Err(FilterError::Unsupported(Capability::Jbig2))
+        );
+        assert_eq!(warnings, [Warning::Jbig2SegmentSkipped]);
     }
 
     #[test]

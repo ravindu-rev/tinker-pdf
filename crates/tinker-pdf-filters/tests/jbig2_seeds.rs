@@ -1,7 +1,7 @@
 //! The committed JBIG2 fuzz seeds, replayed on stable.
 //!
-//! `fuzz/corpus/jbig2/` is twenty-eight inputs a fuzzer found or a person
-//! wrote, and the target that consumes them needs nightly. So the seeds were only ever
+//! `fuzz/corpus/jbig2/` is inputs a fuzzer found or a person wrote, and the
+//! target that consumes them needs nightly. So the seeds were only ever
 //! exercised when somebody ran `cargo fuzz`, which is not on every commit — and
 //! a seed corpus nothing reads is a corpus that stops describing the decoder
 //! without anybody noticing.

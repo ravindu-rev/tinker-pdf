@@ -6,7 +6,7 @@
 //! segment and no end-of-file segment; a page's shared segments — a symbol
 //! dictionary its text regions read, usually — may be kept in a second
 //! stream of globals, associated with page 0. A file is the sequential
-//! organisation (D.2), which is the same run of segments with D.4's header in
+//! organisation (D.1), which is the same run of segments with D.4's header in
 //! front and the page and the file ended, so the file is assembled without
 //! touching a segment:
 //!

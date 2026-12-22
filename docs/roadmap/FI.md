@@ -361,7 +361,6 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-16.2 | build | Random-access organisation: every segment header first, then the data. | `crates/tinker-pdf-filters/src/jbig2.rs` | Unit tests: a stream in random-access organisation decodes as its sequential twin. | FI-16.1 |
 | FI-16.3 | build | Colour palette and colour extension segments. | `crates/tinker-pdf-filters/src/jbig2.rs` | Unit tests hold them to T.88's text and the amendments' examples where published. | FI-16.1 |
 | FI-16.4 | build | The other T.88 amendment features the design lists. | `crates/tinker-pdf-filters/src/jbig2.rs`, `docs/features/filters.md` | Unit tests hold each to the amendment's text and examples where published. | FI-16.3 |
 

@@ -6,9 +6,9 @@
 //! build refuse this file?*
 //!
 //! The reason it needs a test of its own is that the warning a render reports
-//! cannot say. `Warning::Jbig2SegmentSkipped` covers the random-access
-//! organisation, an unknown segment data length, a segment type nobody has
-//! implemented, and a region whose callee already refused — and
+//! cannot say. `Warning::Jbig2SegmentSkipped` covers a random-access file
+//! whose headers never end, an unknown segment data length, a segment type
+//! nobody has implemented, and a region whose callee already refused — and
 //! `Warning::Jbig2SymbolLimitHit` covers a hardening cap, a malformed
 //! dimension, and a stream that contradicts its own header. Those are
 //! different answers to the question the roadmap asks of every refusal: is

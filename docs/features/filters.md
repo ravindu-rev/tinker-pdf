@@ -266,7 +266,10 @@ write them back once, and its renormalisation shifts by a leading-zero
 count, a step for each byte it reads, deciding exactly as E.3's flowcharts,
 which its tests keep as the reference. Around it: clause 7 segment
 headers with their referred-to lists, the embedded organisation of D.3 with
-`/JBIG2Globals` read first, generic regions under templates 0–3 with AT pixels
+`/JBIG2Globals` read first, a whole file pasted into a stream in either of
+Annex D's orders — each segment's data after its own header (D.1), or every
+header to the end-of-file segment's and then every segment's data (D.2) —
+generic regions under templates 0–3 with AT pixels
 and typical prediction (TPGDON, 6.2.5.7), and MMR (6.2.6) through the same T.6
 decoder a fax uses. 7.2.7's **unknown segment data length** is read too: a
 header may decline to say how long an immediate generic region is, and the end

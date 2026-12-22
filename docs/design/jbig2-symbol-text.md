@@ -118,7 +118,7 @@ maps each onto the closed `Warning` set:
 
 | Warning | What it covers |
 | --- | --- |
-| `Jbig2SegmentSkipped` | A segment this build does not decode (the colour palette, a region at the extended template, the random-access organisation, an unknown data length it cannot resolve), a coloured region's colours, data that is not what it claims to be, or a callee's refusal |
+| `Jbig2SegmentSkipped` | A segment this build does not decode (the colour palette, a region at the extended template, a random-access file whose headers have no end, an unknown data length it cannot resolve), a coloured region's colours, data that is not what it claims to be, or a callee's refusal |
 | `Jbig2VariantSkipped` | A reference that does not resolve — a missing or wrong-shaped retained context, a custom table the segment does not refer to, a text region whose dictionary is absent or refused — and a reserved table selector or refinement with no refinement tables |
 | `Jbig2SymbolLimitHit` | A cap, or symbol data that contradicts itself or its header |
 | `Jbig2RegionTooLarge` | A region or page above the caller's output ceiling |
@@ -344,10 +344,10 @@ Three things T.88 and its amendments define are read by their own steps. None
 of them can be in a PDF by its own rules — ISO 32000-1 7.4.7 has a stream use
 the embedded organisation, and an image of the filter is one bit a pixel — so
 each matters for a file pasted into a stream whole, or a producer that did not
-read that clause. None is met in silence before its step lands: the
-organisation, the palette and the extended template are refused by name
-(`RandomAccessOrganisation`, `UnhandledSegmentType(54)`, `ExtendedTemplate`),
-and a coloured region is drawn as its shape and named (`ColourExtension`).
+read that clause. Random access is read. The other two are not met in silence
+before their steps land: the palette and the extended template are refused by
+name (`UnhandledSegmentType(54)`, `ExtendedTemplate`), and a coloured region is
+drawn as its shape and named (`ColourExtension`).
 
 **Random access (FI-16.2).** D.2 is D.4's header with bit 0 of the flags byte
 clear, every segment's header in order, and then every segment's data in the
