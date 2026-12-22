@@ -590,6 +590,22 @@ down them, and the fixtures to read two columns, footnotes, a running head,
 a page number and a table, so a fixture that stops exercising the inference
 fails rather than becoming the pin.
 
+**A document's tables are pinned as they are written out.**
+`table_exports_are_stable_across_targets` writes the tables of three built
+pages as CSV, Markdown, JSON and HTML
+([design/table-reconstruction.md](../design/table-reconstruction.md),
+"Exports") and hashes the four together to a committed value
+(`TABLE_EXPORTS`): a ruled table joined over two pages under a header it
+repeats, with a cell over two rows, one over two columns, one that holds a
+table of its own, one of two lines and every character a format escapes; a
+table set in columns with no rule; and one its tags state, counted from the
+right, with a summary, a header of each scope and a cell that names its
+headers. The text is drawn in Helvetica, whose widths every build compiles
+in, so one value holds a default build and a `bundled-fonts` one, and every
+box is arithmetic on the page's quads written to three places. Before it
+hashes, it holds each format to hold what it writes of each of them, so a page
+that stops reading fails rather than becoming the pin.
+
 **A page's vector data is pinned with its drawings.**
 `vector_data_is_stable_across_targets` reads a built page's fills, strokes
 and clips (`Page::vector_data`, `docs/design/vector-data.md`), its annotation
@@ -817,9 +833,9 @@ a full-text index's dictionary and answers,
 a search pattern's hits under every switch, a
 selection's hits, quads and copied text, the five word-box formats' bytes,
 the links written from a page's detected links, every annotation's text, the
-inferred reading order with its regions, a page's vector data with its
-drawings and a template's values, a page's image listing and its images'
-files, the JPEG 2000 encoder's output, its
+inferred reading order with its regions, a document's tables in their four
+formats, a page's vector data with its drawings and a template's values, a
+page's image listing and its images' files, the JPEG 2000 encoder's output, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved

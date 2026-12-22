@@ -1140,6 +1140,7 @@ target computes the same bytes) and through the tree's own writers elsewhere.
 | `three_pages()` | the document `open/open a 3-page document` opens | `support/inputs.rs` | — |
 | `report(n)` | n A4 pages of two columns of body text in the embedded face, a running head and foot, a page number and one ruled table each; untagged | the builder | "5 text pages", "5 pages" of the analysis rows |
 | `claiming(n)` | `report(n)` tagged (`PageBuilder::tagged`, `build.rs:2980`) under `DocumentBuilder::archival` (`:9047`), claiming PDF/A-2b, PDF/UA-1 and PDF/X-1a:2003 (`set_info`'s `GTS_PDFXVersion`, `:7744`; an output intent, `:3306`, carrying `fuzz/corpus/icc_profile/cmyk-lut.icc`), so each validator runs its rules rather than reporting no claim | the builder | "5 pages" of the validation row |
+| `tables(n)` | n A4 pages of ruled tables in the embedded face, four pages a table: a caption over its first page, a shaded header repeated on each, thirty-nine rows of three cells a page, a running head and a page number; untagged | the builder | the analysis group's row of a document's tables |
 | `photo(w, h, seed)` | RGB samples by formula: smooth fields, hard edges and a few levels of seeded noise | `samples.rs` | the photographic content of every image input |
 | `page_like()` | 1240×1755 RGB (6 528 600 bytes) of text-like marks on white, about a tenth of the pixels inked, by formula — never a render, so it cannot move with the renderer | `samples.rs`; its length and SHA-256 pinned beside the level-6 counts | "page-like data" |
 | `photo_like()` | `photo(1240, 1755, 0)`, 6 528 600 bytes, pinned the same way | `samples.rs` | "photo-like data" |
@@ -1251,9 +1252,9 @@ run either, and MS-04.10's take their figures the same way.
 **analysis** — every relation's "text of the same pages" is the group's own
 text of the document the operation reads, so all six stay inside the group.
 The two page-analysis rows (RC-17) read the render group's text page,
-`dense(1, 0)`, under the same stored name, and the vector-data row (FT-26.4) a
-page of paths; none is in tier P's table, and no run has timed them, so their
-window is *untimed*.
+`dense(1, 0)`, under the same stored name, the vector-data row (FT-26.4) a page
+of paths, and the row of a document's tables (FT-32) pages of its own; none is
+in tier P's table, and no run has timed them, so their window is *untimed*.
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
@@ -1268,6 +1269,7 @@ window is *untimed*.
 | `analysis/the text page's box, transparency and overprint at 150 dpi` | pages · 5 | `dense(1, 0)`'s display list, recorded once untimed: `DisplayList::analysis` at 150 dpi (`crates/tinker-pdf/src/analysis.rs`), one walk of its events answering the box, transparency and overprint together; held before it is timed to a box over the page's lines inside the page, no transparency and no overprint; the planning baseline, which has no analysis, renders the page from the same list at 150 dpi in its place | not in tier P's table; floor 1, against the planning baseline's render of the same page; a target is the owner's (H-77) | untimed | built |
 | `analysis/the text page's grey test at 72 dpi` | pixels · 2 × 595×842 | `dense(1, 0)`, `Page::greyness` at 72 dpi with the default thresholds: the page drawn and every pixel read; held before it is timed to grey with no pixel coloured; the planning baseline, which has no grey test, draws the same render in its place | the same | untimed | built |
 | `analysis/vector items and drawings of a 5000-path page` | pages · 1 | `paths(5000)`, the render group's path page at the 5 000 paths its row is rescaled from, since reading a path costs less than drawing it: `Page::vector_data`, every fill and stroke an item and the items that meet clustered into drawings (FT-26.4, [vector data](vector-data.md)); held before it is timed to an item a path and each item in one drawing; the planning baseline, which hands out no path, records the page's display list in its place | the same | untimed | built |
+| `analysis/100 pages of tables inferred, joined and written out` | pages · 100 | `tables(100)`, `Document::tables` (`crates/tinker-pdf/src/tables/across.rs`) over every page, each table joined across its four pages and written out by a `TableWriter` in CSV, Markdown, JSON and HTML; held before it is timed to twenty-five tables of four pages and 157 rows; the planning baseline, which joins no table and writes none, infers each page's tables by itself and writes its text as JSON | the same | untimed | built |
 
 **render** — a page render is `Page::render` (`lib.rs:2247`) at
 `RenderOptions::at_dpi` (`:724`); "the text page" is `dense(1, 0)`'s page; a

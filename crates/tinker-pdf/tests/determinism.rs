@@ -9547,6 +9547,244 @@ fn the_inferred_order_is_stable_across_targets() {
     );
 }
 
+// ---- tables written out (FT-32.7a) ---------------------------------------------
+
+/// What `table_exports_are_stable_across_targets` hashes: a document's tables
+/// in the four formats, recorded from the first target it runs on, which prints
+/// the line to paste, and held on every other.
+const TABLE_EXPORTS: &str = "cc3c55085998a81423e0e5cbe698cf36ee32be7dc2a8f3c489c1531283e186cf";
+
+/// The rectangles, drawn as `ruled` cells `(x, y, width, height)`, and the
+/// lines, `(x, y, size, text)`, of a page of the export fingerprint.
+type RuledPage<'a> = (&'a [[u32; 4]], &'a [(u32, u32, u32, &'a str)]);
+
+/// The three pages the export fingerprint writes the tables of, built here so
+/// the `wasm32-wasip1` leg needs no file. From the foot of the first to the
+/// head of the second, a ruled table under a shaded header that is repeated,
+/// with a cell over two rows, one over two columns, one that holds a table of
+/// its own, one of two lines, one of nothing, and every character a format
+/// escapes. Under it on the second page, a table set in columns with no rule.
+/// And on the third a table its tags state, counted from the right, with a
+/// summary, a header of each scope and cells that name theirs.
+fn exported_tables() -> Document {
+    use tinker_pdf::{TableAttributes, TableScope, Tag};
+    let first: RuledPage<'_> = (
+        &[
+            [72, 240, 140, 20],
+            [212, 240, 180, 20],
+            [392, 240, 120, 20],
+            [72, 200, 140, 40],
+            [212, 200, 180, 40],
+            [392, 200, 120, 40],
+            [72, 110, 140, 90],
+            [212, 140, 180, 60],
+            [392, 140, 120, 60],
+            [212, 110, 180, 30],
+            [392, 110, 120, 30],
+            [72, 80, 320, 30],
+            [392, 80, 120, 30],
+            [222, 170, 80, 20],
+            [302, 170, 80, 20],
+            [222, 150, 80, 20],
+            [302, 150, 80, 20],
+        ],
+        &[
+            (72, 700, 10, "What the season sold is over the page."),
+            (76, 246, 10, "Item"),
+            (216, 246, 10, "Notes"),
+            (396, 246, 10, "Price"),
+            (76, 226, 10, "Pears, \"Conference\""),
+            (216, 226, 10, "a < b & c"),
+            (216, 214, 10, "d | e; *f* _g_ `h` [i] ~j~"),
+            (396, 226, 10, "1.20"),
+            (76, 186, 10, "Boxes"),
+            (226, 176, 8, "Small"),
+            (306, 176, 8, "36"),
+            (226, 156, 8, "Large"),
+            (306, 156, 8, "44"),
+            (396, 186, 10, "3.10"),
+            (216, 126, 10, "each"),
+            (396, 126, 10, "=1+1"),
+            (76, 96, 10, "In all"),
+            (396, 96, 10, "4.30"),
+        ],
+    );
+    let second: RuledPage<'_> = (
+        &[
+            [72, 700, 140, 20],
+            [212, 700, 180, 20],
+            [392, 700, 120, 20],
+            [72, 670, 140, 30],
+            [212, 670, 180, 30],
+            [392, 670, 120, 30],
+            [72, 640, 140, 30],
+            [212, 640, 180, 30],
+            [392, 640, 120, 30],
+        ],
+        &[
+            (76, 706, 10, "Item"),
+            (216, 706, 10, "Notes"),
+            (396, 706, 10, "Price"),
+            (76, 686, 10, "Figs"),
+            (396, 686, 10, "0.60"),
+            (76, 656, 10, "Dates"),
+            (216, 656, 10, "new"),
+            (396, 656, 10, "0.15"),
+            (
+                72,
+                580,
+                10,
+                "And what each of the markets took of it, by the week.",
+            ),
+            (72, 500, 10, "North"),
+            (232, 500, 10, "12"),
+            (392, 500, 10, "0.4"),
+            (72, 486, 10, "South"),
+            (232, 486, 10, "7"),
+            (392, 486, 10, "0.2"),
+            (72, 472, 10, "East"),
+            (232, 472, 10, "31"),
+            (392, 472, 10, "0.9"),
+            (72, 458, 10, "West"),
+            (232, 458, 10, "5"),
+            (392, 458, 10, "0.1"),
+        ],
+    );
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    assert!(builder.set_info(b"CreationDate", "D:20260102030405Z"));
+    for (cells, lines) in [first, second] {
+        builder.add_page(612.0, 792.0, |page| {
+            // The first three cells are the header's, shaded.
+            let mut content = String::from("0.9 g\n");
+            for [x, y, width, height] in &cells[..3] {
+                content.push_str(&format!("{x} {y} {width} {height} re f\n"));
+            }
+            content.push_str("0 g 0.5 w\n");
+            for [x, y, width, height] in cells {
+                content.push_str(&format!("{x} {y} {width} {height} re S\n"));
+            }
+            page.raw(content.as_bytes());
+            for (x, y, size, text) in lines {
+                page.text(b"F1", (*size).into(), (*x).into(), (*y).into(), text);
+            }
+        });
+    }
+    builder.add_page(612.0, 792.0, |page| {
+        let mut about = TableAttributes::default();
+        about.summary = Some("What each weighs".to_string());
+        let rows = [
+            [
+                ("Item", Some(TableScope::Both)),
+                ("Weight", Some(TableScope::Column)),
+            ],
+            [("Pear", Some(TableScope::Row)), ("180.5 g", None)],
+        ];
+        page.tagged_with(&Tag::new(b"Table").table(about), |page| {
+            for (row, cells) in (0u32..).zip(rows) {
+                page.tagged_with(&Tag::new(b"TR"), |page| {
+                    for (x, (text, scope)) in [300.0, 100.0].into_iter().zip(cells) {
+                        let mut attributes = TableAttributes::default();
+                        attributes.scope = scope;
+                        let tag = if scope.is_some() {
+                            Tag::new(b"TH").id(text.as_bytes())
+                        } else {
+                            attributes.headers = vec![b"Weight".to_vec(), b"Pear".to_vec()];
+                            Tag::new(b"TD")
+                        };
+                        let y = 700.0 - 20.0 * f64::from(row);
+                        page.tagged_with(&tag.table(attributes), |page| {
+                            page.text(b"F1", 10.3, x, y, text);
+                        });
+                    }
+                });
+            }
+        });
+    });
+    Document::open(built("the exported tables", builder)).expect("it opens")
+}
+
+/// **A document's tables are written out as the same bytes on every target**
+/// (FT-32, `docs/design/table-reconstruction.md`, "Exports"): the tables of
+/// three pages in CSV, Markdown, JSON and HTML, hashed together. Each box is
+/// arithmetic on the page's quads, so a last-place difference between targets
+/// is another hash wherever it reaches a third place. Before it hashes, it holds
+/// the pages to have what the formats write: a table joined over two pages under
+/// a header it repeats, one inside a cell of it, spans, one inferred from
+/// alignment and one the tree states, so pages that stop reading fail rather
+/// than become the pin.
+#[test]
+fn table_exports_are_stable_across_targets() {
+    use tinker_pdf::{TableFormat, TableOptions, TableWriter};
+
+    let document = exported_tables();
+    let mut answers = Vec::new();
+    for (name, format, holds) in [
+        (
+            "csv",
+            TableFormat::Csv,
+            &[
+                "# pages 1-2, table 1\r\nItem,Notes,Price\r\n",
+                "\"Pears, \"\"Conference\"\"\"",
+                "# page 2, table 2\r\nNorth,12,0.4\r\n",
+                "# page 3, table 1\r\nItem,Weight\r\n",
+            ][..],
+        ),
+        (
+            "md",
+            TableFormat::Markdown,
+            &[
+                "## Pages 1-2, table 1\n\n| Item | Notes | Price |\n",
+                "d \\| e; \\*f\\* \\_g\\_ \\`h\\` \\[i\\] \\~j\\~",
+            ],
+        ),
+        (
+            "json",
+            TableFormat::Json,
+            &[
+                "\"evidence\":\"ruled\",\"header_evidence\":\"fill-beneath\",\"rows\":7,",
+                "\"evidence\":\"aligned\"",
+                "\"source\":\"stated\",\"summary\":\"What each weighs\"",
+                "\"tables\":[{\"at\":[0,",
+                "\"repeated\":1}]",
+                "\"rtl\":true",
+            ],
+        ),
+        (
+            "html",
+            TableFormat::Html,
+            &[
+                "<td rowspan=\"2\">Boxes</td>",
+                "<td colspan=\"2\">In all</td>",
+                "a &lt; b &amp; c<br>d | e",
+                "<th scope=\"row\">Pear</th>",
+                " dir=\"rtl\"",
+            ],
+        ),
+    ] {
+        let mut writer = TableWriter::new(format);
+        for page in document.tables(0..document.page_count(), &TableOptions::default()) {
+            writer.page(&page);
+        }
+        let written = writer.finish();
+        for part in holds {
+            assert!(written.contains(part), "{name} has no {part:?}:\n{written}");
+        }
+        answers.extend_from_slice(name.as_bytes());
+        answers.push(0);
+        answers.extend_from_slice(&(written.len() as u64).to_be_bytes());
+        answers.extend_from_slice(written.as_bytes());
+    }
+    let hash = sha(&answers);
+    assert_eq!(
+        hash, TABLE_EXPORTS,
+        "the exported tables are not the ones they were. If two targets \
+         disagree, this is a determinism bug; if an export or the inference \
+         changed on purpose, read what it writes first, then paste:\n\n\
+         const TABLE_EXPORTS: &str = \"{hash}\";\n"
+    );
+}
+
 // ---- vector data and its drawings (FT-26.3) ------------------------------------
 
 /// What `vector_data_is_stable_across_targets` hashes: the items, scopes and

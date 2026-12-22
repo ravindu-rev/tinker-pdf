@@ -214,6 +214,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "jpx_encoding_is_stable_across_targets",
     },
+    // A document's tables, joined, nested, aligned and stated, written out in
+    // the four formats (FT-32.7a).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "table_exports_are_stable_across_targets",
+    },
     // The archival packet's hash.
     Fingerprint {
         file: "crates/tinker-pdf/tests/pdfa_writer.rs",

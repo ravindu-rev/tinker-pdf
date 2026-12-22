@@ -3,8 +3,9 @@
 //! validators — each over the same five pages, so that each relation tier P
 //! states divides by the text of the pages it read; what a page draws, read
 //! without its pixels or from them (RC-17): the text page's box, transparency
-//! and overprint from its display list, and its grey test; and a page's paths
-//! as data, clustered into drawings (FT-26.4).
+//! and overprint from its display list, and its grey test; a page's paths as
+//! data, clustered into drawings (FT-26.4); and a hundred pages of tables,
+//! read, joined across the pages and written out (FT-32).
 //!
 //! The harness, the sampling and the rules every name here keeps are
 //! `support/mod.rs`'s; `baseline.json`'s `analysis` list names these
@@ -12,11 +13,12 @@
 //! inside the set's 20-300 ms window on the hosted runner
 //! (`docs/design/performance.md`); the redaction and the validators, shorter,
 //! repeat inside an iteration, their unit counting every call. The page
-//! analysis rows and the vector data's have no target in tier P's table and no
-//! run has timed them, so the design's analysis table gives their window as
-//! untimed; the planning baseline, which has none of the three answers,
-//! renders the same page in the first two's place and records the paths'
-//! display list in the third's.
+//! analysis rows, the vector data's and the tables' have no target in tier P's
+//! table and no run has timed them, so the design's analysis table gives their
+//! window as untimed; the planning baseline, which has none of the four
+//! answers, renders the same page in the first two's place, records the paths'
+//! display list in the third's, and in the last's infers each page's tables by
+//! itself and writes its text.
 
 mod support;
 
@@ -31,7 +33,12 @@ use tinker_pdf::{
     TableSource,
 };
 #[cfg(not(tinker_planning_baseline))]
-use tinker_pdf::{GreyThresholds, Greyness, PageAnalysis, VectorOptions, VectorPage};
+use tinker_pdf::{
+    GreyThresholds, Greyness, PageAnalysis, TableFormat, TableGrid, TableOptions, TableWriter,
+    VectorOptions, VectorPage,
+};
+#[cfg(tinker_planning_baseline)]
+use tinker_pdf::{TextFormat, TextWriter};
 
 /// The pages each operation reads.
 const PAGES: usize = 5;
@@ -165,6 +172,69 @@ fn holds_the_paths(page: &Page) {
 /// The planning baseline answers nothing to hold.
 #[cfg(tinker_planning_baseline)]
 fn holds_the_paths(_page: &Page) {}
+
+/// The pages of tables an iteration reads.
+const TABLE_PAGES: usize = 100;
+
+/// How much is written of a document's tables, each joined across its pages
+/// and written out a page at a time in all four formats.
+#[cfg(not(tinker_planning_baseline))]
+fn tables_written(doc: &Document) -> usize {
+    let mut writers = [
+        TableFormat::Csv,
+        TableFormat::Markdown,
+        TableFormat::Json,
+        TableFormat::Html,
+    ]
+    .map(TableWriter::new);
+    let mut written = 0;
+    for page in doc.tables(0..doc.page_count(), &TableOptions::default()) {
+        for writer in &mut writers {
+            writer.page(&page);
+            written += writer.take().len();
+        }
+    }
+    let rest = writers.map(|writer| writer.finish().len());
+    written + rest.iter().sum::<usize>()
+}
+
+/// The planning baseline joins no table and writes none: its arm infers each
+/// page's tables by itself and writes the page's text as JSON, the writing it
+/// has.
+#[cfg(tinker_planning_baseline)]
+fn tables_written(doc: &Document) -> usize {
+    let mut writer = TextWriter::new(TextFormat::Json);
+    let mut written = 0;
+    for page in doc.pages() {
+        black_box(page.tables(TableSource::Inferred));
+        writer.page(&page.text_frame(), &page.text());
+        written += writer.take().len();
+    }
+    written + writer.finish().len()
+}
+
+/// Before its runs, the pages of tables hold the tables they were drawn with:
+/// one for each run of its pages, whole, under one header.
+#[cfg(not(tinker_planning_baseline))]
+fn holds_the_tables(doc: &Document) {
+    let pages = doc.tables(0..doc.page_count(), &TableOptions::default());
+    let tables: Vec<(usize, usize)> = pages
+        .flat_map(|page| page.tables)
+        .map(|table| match table.grid {
+            TableGrid::Inferred(grid) => (table.parts.len(), grid.rows),
+            TableGrid::Stated(_) => panic!("the pages are untagged"),
+        })
+        .collect();
+    let whole = (
+        inputs::TABLE_PAGES,
+        1 + inputs::TABLE_PAGES * inputs::TABLE_ROWS,
+    );
+    assert_eq!(tables, [whole; TABLE_PAGES / inputs::TABLE_PAGES]);
+}
+
+/// The planning baseline joins nothing to hold.
+#[cfg(tinker_planning_baseline)]
+fn holds_the_tables(_doc: &Document) {}
 
 /// A render's pixels, as many times as an iteration draws it.
 fn pixels_of(bitmap: &Bitmap, times: u64) -> Per {
@@ -361,6 +431,24 @@ fn analysis(c: &mut Criterion) {
         op.per(Per::Pages(1));
         op.iter(move || black_box(path_data(&paths)));
     });
+
+    // ---- a document's tables (FT-32) ------------------------------------
+
+    // Every page read once, each table joined across its four pages and
+    // written out in the four formats as it ends.
+    let ruled = LazyCell::new(|| {
+        let name = format!("tables-{TABLE_PAGES}.pdf");
+        Document::open(inputs::store().bytes(&name, || inputs::tables(TABLE_PAGES)))
+            .expect("the pages of tables open")
+    });
+    group.operation(
+        "100 pages of tables inferred, joined and written out",
+        |op| {
+            holds_the_tables(&ruled);
+            op.per(Per::Pages(TABLE_PAGES as u64));
+            op.iter(|| black_box(tables_written(&ruled)));
+        },
+    );
 
     group.finish();
 }

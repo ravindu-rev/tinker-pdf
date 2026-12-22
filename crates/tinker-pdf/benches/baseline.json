@@ -551,7 +551,9 @@
         { "name": "the text page's grey test at 72 dpi", "unit": "pixels",
           "per_iteration": 1001980, "calls": 2, "gate": { "floor": 1 } },
         { "name": "vector items and drawings of a 5000-path page", "unit": "pages",
-          "per_iteration": 1, "calls": 1, "gate": { "floor": 1 } }
+          "per_iteration": 1, "calls": 1, "gate": { "floor": 1 } },
+        { "name": "100 pages of tables inferred, joined and written out", "unit": "pages",
+          "per_iteration": 100, "calls": 1, "gate": { "floor": 1 } }
       ]
     },
     {
@@ -955,6 +957,7 @@
         "analysis/the text page's box, transparency and overprint at 150 dpi",
         "analysis/the text page's grey test at 72 dpi",
         "analysis/vector items and drawings of a 5000-path page",
+        "analysis/100 pages of tables inferred, joined and written out",
         "encode/PNG of the 1240x1755 text page",
         "encode/PNG of the near-blank page",
         "encode/deflate page-like data",

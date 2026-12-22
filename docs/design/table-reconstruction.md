@@ -594,9 +594,12 @@ and the scores are over what producers said, which is the honest sentence.
 11. The command. Exit: `tools/tpdf/tests/text_tables.rs` runs each format over a
     two-table fixture and re-reads both grids; an unknown format is a usage
     error, status 2.
-12. **FT-32.7, the price and the fingerprint.** Exit: tables inferred, joined
-    and exported over a hundred generated pages is a benchmark operation, and
-    the four exports of a fixed table are a determinism fingerprint.
+12. The price and the fingerprint. Exit: tables inferred, joined and exported
+    over a hundred generated pages is an operation of the benchmark set
+    (`benches/analysis.rs`), held before its runs to the tables its pages were
+    drawn with; and `determinism.rs`
+    `table_exports_are_stable_across_targets` pins the four exports of three
+    pages' tables.
 
 ## Dependencies
 

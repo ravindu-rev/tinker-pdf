@@ -1105,6 +1105,58 @@ pub fn report(pages: usize) -> Vec<u8> {
     builder.finish()
 }
 
+/// The pages one table of [`tables`] lies on.
+pub const TABLE_PAGES: usize = 4;
+
+/// The rows of a table each page of [`tables`] holds under the header.
+pub const TABLE_ROWS: usize = 39;
+
+/// `pages` pages of ruled tables, untagged: each page a shaded header row and
+/// [`TABLE_ROWS`] rows of three cells in Liberation Serif Regular embedded,
+/// between a running head and a page number, and each table on [`TABLE_PAGES`]
+/// pages, under a caption on the first of them and its header on each, so what
+/// is one table is found by joining its pages.
+pub fn tables(pages: usize) -> Vec<u8> {
+    let mut builder = DocumentBuilder::new();
+    assert!(
+        builder.add_embedded_font(b"F0", b"LiberationSerif", &serif()),
+        "the face is embedded"
+    );
+    let mut words = Seeded::new(11);
+    let widths = [180.0, 120.0, 120.0];
+    for page in 0..pages {
+        let (table, part) = (page / TABLE_PAGES, page % TABLE_PAGES);
+        let mut rows = vec![["Item", "Units", "Share"].map(String::from)];
+        rows.extend((1..=TABLE_ROWS).map(|row| {
+            [
+                format!("Item {}", part * TABLE_ROWS + row),
+                format!("{}", words.below(9000) + 1000),
+                format!("{}.{:02}", words.below(90) + 10, words.below(100)),
+            ]
+        }));
+        builder.add_page(595.0, 842.0, |to| {
+            line(to, 9.0, 80.0, 815.0, "What was counted, and its share");
+            if part == 0 {
+                let what = WORDS[table % WORDS.len()];
+                let caption = format!("Table {}. The count of {what}", table + 1);
+                line(to, 9.0, 80.0, 786.0, &caption);
+            }
+            to.raw(b"q 0.9 g 80 762 420 18 re f Q\n");
+            to.raw(&table_rules(80.0, 780.0, widths, rows.len()));
+            for (at, cells) in rows.iter().enumerate() {
+                let y = 780.0 - 18.0 * at as f64 - 13.0;
+                let mut x = 84.0;
+                for (cell, width) in cells.iter().zip(widths) {
+                    line(to, 9.0, x, y, cell);
+                    x += width;
+                }
+            }
+            line(to, 8.0, 290.0, 30.0, &format!("{}", page + 1));
+        });
+    }
+    builder.finish()
+}
+
 /// The CMYK output profile the fuzz corpus commits, which the claiming
 /// pages name as their destination.
 fn cmyk_profile() -> Vec<u8> {
