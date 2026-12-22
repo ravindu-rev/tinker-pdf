@@ -1153,6 +1153,10 @@ const ALLOWED: &[(&str, &[&str])] = &[
             // (ruling 23's answer to H-16). The edge goes down into a leaf with
             // nothing under it, which ruling 8 allows without argument.
             "tinker-pdf-pool",
+            // ED-49. `src/barcode.rs` draws the symbols the barcode crate
+            // encodes on a builder's page. The edge goes down into a leaf with
+            // nothing under it, which ruling 8 allows without argument.
+            "tinker-pdf-barcode",
             // FT-14.3. Metric matching shears a substituted face by its
             // descriptor's italic angle, and the shear decides where a glyph's
             // ink lands, so its tangent is the pinned one (ruling 4). An edge

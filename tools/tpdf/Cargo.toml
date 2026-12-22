@@ -6,7 +6,7 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 authors.workspace = true
-description = "The CLI over the facade: reading commands (info, text, render, objects, ...) and writing ones (merge, split, rotate, encrypt, ...)"
+description = "The CLI over the facade: reading commands (info, text, render, objects, ...) and writing ones (merge, split, rotate, encrypt, barcode, ...)"
 # Never crates.io: a debug CLI for this repository, not a product.
 # `cargo xtask check` fails if this line goes missing.
 publish = false

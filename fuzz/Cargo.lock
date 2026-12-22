@@ -86,6 +86,7 @@ name = "tinker-pdf"
 version = "0.0.1"
 dependencies = [
  "tinker-pdf-archive",
+ "tinker-pdf-barcode",
  "tinker-pdf-color",
  "tinker-pdf-content",
  "tinker-pdf-cos",
@@ -111,6 +112,10 @@ version = "0.0.1"
 dependencies = [
  "tinker-pdf-filters",
 ]
+
+[[package]]
+name = "tinker-pdf-barcode"
+version = "0.0.1"
 
 [[package]]
 name = "tinker-pdf-color"

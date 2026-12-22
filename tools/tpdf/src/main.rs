@@ -7,11 +7,13 @@
 //! is how a person merges, splits, rotates, encrypts, decrypts, attaches to,
 //! stamps and sanitises a document without writing Rust either — each a
 //! wrapper over the facade (ruling 11), with the two refusals of its own that
-//! `writing`'s documentation names and the facade does not make yet.
+//! `writing`'s documentation names and the facade does not make yet — and
+//! `barcode` is how one makes a symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
 //! sub-command plus flags, which needs no library.
 
+mod barcode;
 #[cfg(test)]
 mod doubled_peak;
 mod grep;
@@ -85,6 +87,13 @@ writing (each writes a new file, and takes --font-policy and the image flags):
                            [--page N | --pages LIST]
   tpdf sanitise <file.pdf> --out FILE [--javascript] [--actions]
                            [--embedded-files] [--metadata] [--all]
+
+making (a page the size of one symbol, from the symbology's data):
+  tpdf barcode <symbology> <data>... --out FILE [--scale S] [--text SIZE]
+    intelligent-mail TRACKING [ROUTING]
+    australia-post   SORTING-CODE [--digits D | --characters C | --bars B]
+                                  [--format 11|59|62]
+    japan-post       POSTCODE [ADDRESS-NUMBER]
 
 options:
   --page N     one page, 1-based; the default is every page
@@ -244,6 +253,21 @@ writing options:
   --javascript, --actions, --embedded-files, --metadata
                with sanitise, what to take out, at least one of them
   --all        with sanitise, all four
+
+barcode options:
+  --scale S    what the bars' own dimensions are multiplied by (default 1, the
+               size their post prints); the clear space keeps its length
+  --text SIZE  the human-readable text beside the symbol, in Helvetica at SIZE
+               points, for a symbology that prints one (default none)
+  --digits D, --characters C, --bars B
+               with australia-post, the customer information: digits by the N
+               encoding table, characters by the C encoding table, or bars of
+               the customer's own, a letter each: F for a full bar, A for an
+               ascender, D for a descender and T for a tracker
+  --format 11|59|62
+               with australia-post, the format control code (default the
+               shortest format that holds the customer information)
+  --           what follows is data, whatever it starts with
 
 Passwords are taken on the command line, where another user of the machine
 can read a running process's arguments and a shell may keep them in its
@@ -414,6 +438,23 @@ fn main() -> ExitCode {
     if args.is_empty() || args[0] == "-h" || args[0] == "--help" {
         print!("{USAGE}");
         return ExitCode::SUCCESS;
+    }
+
+    // A symbology's data is no list of files, so the command reads its own
+    // arguments.
+    if args[0] == "barcode" {
+        return match barcode::run(&args[1..]) {
+            Ok(lines) => {
+                for line in lines {
+                    println!("{line}");
+                }
+                ExitCode::SUCCESS
+            }
+            Err(message) => {
+                eprintln!("tpdf: {message}");
+                ExitCode::FAILURE
+            }
+        };
     }
 
     let options = match Options::parse(&args[1..]) {

@@ -270,34 +270,38 @@ field another one requires — and refuses the rest by the field's name.
 
 ### Drawing
 
-`crates/tinker-pdf/src/barcode.rs` is the facade's door: it re-exports the
-crate's functions and draws a `Symbol` on a `PageBuilder`. The edge is
-`tinker-pdf → tinker-pdf-barcode` and no other. `tinker-pdf-cos` learns nothing
-of symbols; it is handed the operators of a path as any drawing is.
+`crates/tinker-pdf/src/barcode.rs` is the facade's door, `tinker_pdf::barcode`:
+it re-exports the crate's encoders and types, and draws a `Symbol` on a
+`PageBuilder`. The edge is `tinker-pdf → tinker-pdf-barcode` and no other.
+`tinker-pdf-cos` learns nothing of symbols; it is handed the operators of a path
+as any drawing is.
 
-- The caller gives the lower left corner of the symbol's extent, clear space and
-  text included, and a scale: a module's width in points for rows, a matrix and
-  hexagons, a factor of the post's own dimensions for four-state bars. The
-  extent is a question of its own, so a caller lays a symbol out, or makes a
-  page its size, before drawing it.
+- `draw` takes the lower left corner of the symbol's extent, clear space and
+  text included, and a `SymbolStyle`, whose scale multiplies a post's own
+  dimensions for four-state bars and is a module's width in points for rows, a
+  matrix and hexagons. `extent` answers how large that is, so a caller lays a
+  symbol out, or makes a page its size, before drawing it.
 - Each run of dark modules in a row is one rectangle, and each four-state bar
   is one. All of a symbol's rectangles are one path, filled once. Filled one at
   a time, two rectangles that share an edge each leave part of the pixel that
-  edge crosses unpainted, and a light seam runs through the symbol.
-- The fill is black, or the page's own fill colour where the caller asks for
-  it, which is how a symbol is printed in a spot colour or an ICC one. A white
-  ground under the whole extent is drawn only where the caller asks for one,
-  for a page that is not white. The page's own graphics state is left as it
-  was.
-- Human-readable text is set in the font resource and at the size the caller
-  names, a piece to its span, beyond the clear space on its side; it is left
-  out where the caller names no font. A symbol says what it holds without its
-  text, so nothing about the bars depends on it.
+  edge crosses unpainted, and a light seam runs through the symbol. The
+  rectangles are written in the shape's own measures under one matrix that
+  carries the scale, so each is the number the symbol states.
+- The fill is black whatever the page is filling with, or the page's own fill
+  colour where the style asks for it, which is how a symbol is printed in a spot
+  colour or an ICC one. Nothing is drawn beneath: a page that is not white wants
+  a light ground first, and the extent is its rectangle. The page's graphics
+  state is left as it was.
+- Human-readable text is set in the font resource and at the size the style
+  names, each piece from where its span starts, in a line as tall as its size
+  beyond the clear space on its side; it is left out where the style names no
+  font. A symbol says what it holds without its text, so nothing about the bars
+  depends on it.
 - A tagged page's structure is the caller's: the door draws inside whatever
   element is open, and the symbol's data is there for its `/Alt`.
 
-`tpdf barcode` writes a page the size of one symbol's extent, the symbology,
-the data, the options and the scale on its command line.
+`tpdf barcode` writes a page the size of one symbol's extent, with the
+symbology, its data, its options and the scale on the command line.
 
 ### Reading back
 

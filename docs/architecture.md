@@ -69,7 +69,7 @@ tinker-pdf-svg      → xml, css, math
 tinker-pdf-cos      → filters, crypto, font, pki, shape, pool, unicode
 tinker-pdf-content  → cos, font, color, math
 tinker-pdf-render   → content, raster, font, color
-tinker-pdf          → every crate above but unicode, barcode and the face crates
+tinker-pdf          → every crate above but unicode and the face crates
 tinker-pdf-ffi      → tinker-pdf, sysfonts
 
 tools: pdfcmp, tpdf, sysfonts (each on the facade and nothing below it; tpdf on sysfonts too)

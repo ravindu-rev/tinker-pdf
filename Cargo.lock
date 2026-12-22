@@ -570,6 +570,7 @@ dependencies = [
  "criterion",
  "proptest",
  "tinker-pdf-archive",
+ "tinker-pdf-barcode",
  "tinker-pdf-color",
  "tinker-pdf-content",
  "tinker-pdf-cos",

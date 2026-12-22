@@ -47,6 +47,7 @@ mod analysis;
 mod annotations;
 mod annots;
 mod associated_files;
+pub mod barcode;
 mod bilevel;
 mod cache;
 pub mod cbz;

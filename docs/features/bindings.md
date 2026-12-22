@@ -1494,6 +1494,7 @@ cargo xtask bindings-coverage
 | SU-12.46 | `xps::opc::*`, `xps::markup::*`, `xps::geometry::*`, `xps::Limits`, `xps::Routing`, `xps::route`, `xps::dialect_of`, `xps::fixed_representation_dialect`, `xps::FIXED_DOCUMENT_MEDIA_TYPE`, `xps::FIXED_DOCUMENT_SEQUENCE_MEDIA_TYPE`, `xps::FIXED_PAGE_MEDIA_TYPE`, `xps::MAX_XPS_COLOUR_CHANNELS`, `xps::MAX_XPS_ELEMENTS`, `xps::MAX_XPS_GLYPHS`, `xps::MAX_XPS_PAGES`, `xps::MAX_XPS_PARTS`, `xps::MAX_XPS_RESOURCE_DEPTH`, `xps::MAX_XPS_SEGMENTS`, `xps::MAX_XPS_VISUAL_DEPTH`, `xps::OPENXPS_FIXED_REPRESENTATION`, `xps::OPENXPS_NAMESPACE`, `xps::OPENXPS_REQUIRED_RESOURCE`, `xps::UNITS_TO_POINTS`, `xps::XPS_1_0_FIXED_REPRESENTATION`, `xps::XPS_1_0_NAMESPACE`, `xps::XPS_1_0_REQUIRED_RESOURCE` | every | an XPS document's readers hand back parts, trees and figures of their own, which SU-12.26 sorts from the pipeline's plumbing |
 | SU-12.47 | `xps::brush::*`, `xps::glyphs::*`, `xps::font::*`, `xps::profiles::*`, `xps::resources::*`, `xps::paint::*` | every | an XPS page's paint is the converter's own pipeline, whose stages SU-12.26 sorts |
 | SU-12.48 | `cbz::*` | every | an archive's readers hand back entries, pages and errors of their own, and the synthesiser a document and its report |
+| SU-12.50 | `barcode::*` | every | a symbol is a struct of its bars, its clear space and its lines of text, made by an encoder a symbology and drawn on a page being built in a style of plain numbers and an optional font, and what its data breaks is an enum with a payload |
 
 ## Refused by name
 

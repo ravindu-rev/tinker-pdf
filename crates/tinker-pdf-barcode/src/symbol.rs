@@ -76,17 +76,16 @@ pub struct FourStateBars {
 
 impl FourStateBars {
     fn size(&self) -> (u32, u32) {
-        let steps = self.bars.len().saturating_sub(1) as u32;
-        let width = if self.bars.is_empty() {
-            0
-        } else {
-            steps * self.pitch + self.width
-        };
-        (width, self.descent + self.tracker + self.ascent)
+        let bars = u32::try_from(self.bars.len()).unwrap_or(u32::MAX);
+        let width = bars.checked_sub(1).map_or(0, |steps| {
+            steps.saturating_mul(self.pitch).saturating_add(self.width)
+        });
+        let height = self.descent.saturating_add(self.tracker);
+        (width, height.saturating_add(self.ascent))
     }
 
     fn rectangles(&self) -> Vec<Rectangle> {
-        let mut x = 0;
+        let mut x: u32 = 0;
         self.bars
             .iter()
             .map(|bar| {
@@ -100,9 +99,9 @@ impl FourStateBars {
                     x,
                     y: self.descent - below,
                     width: self.width,
-                    height: below + self.tracker + above,
+                    height: below.saturating_add(self.tracker).saturating_add(above),
                 };
-                x += self.pitch;
+                x = x.saturating_add(self.pitch);
                 rectangle
             })
             .collect()

@@ -256,6 +256,19 @@ was never added — a typo is a `false`, never a dangling `/Resources` entry.
 the same 7.3.5 escaper the dictionary keys go through, so a delimiter, white
 space, `#` or a byte outside `!`..`~` is a `#xx` escape on both sides.
 
+**Barcodes.** `tinker_pdf::barcode` encodes a caller's data and draws the
+symbol as vector paths ([design/barcodes.md](../design/barcodes.md)).
+`intelligent_mail(tracking, routing)`, `australia_post(sorting_code,
+information, format)` and `japan_post(postcode, address)` return a `Symbol` —
+its bars, the clear space its post asks for and the text printed with them — or
+a `BarcodeError` naming the field that breaks the post's rule.
+`draw(page, &symbol, x, y, &SymbolStyle)` writes one on a page as a single path
+filled once, inside a `q … Q` of its own, and `extent(&symbol, &style)` answers
+how much room that takes. The style is the bars' scale, the font resource and
+the size of the text, which is left out where no font is named, and whether the
+fill is black or the colour the page is filling with. `tpdf barcode` writes a
+symbol on a page of its own size.
+
 **Layers.** `add_layer(name, visible)` writes an optional content group
 (8.11.2.1) and returns a `LayerId`; `optional(layer, |page| ...)` draws
 inside `/OC /OCn BDC … EMC` (8.11.3.2) with the group in the page's
@@ -441,6 +454,7 @@ outside any `/AF` sequence, and the call answers `false`
 | A `Target::Uri` outside 7-bit ASCII | `link` returns `false` | 12.6.4.7's `/URI` is ASCII; an unwritable target writes nothing rather than a plausible-and-wrong action | [ROADMAP](../ROADMAP.md) ED-47 |
 | Layout on the builder's own methods | none — positions are the caller's | a programmatic layout API is [ROADMAP](../ROADMAP.md) ED-44; [epub](epub.md)'s layout engine is a *consumer* of this API, and `FromHtml` is where a caller reaches it: a constructor in the facade, because ruling 8 keeps the layout engine out of `tinker-pdf-cos` | — |
 | A cascade or layout cap spent | `HtmlError::{StyleRefused, LayoutRefused}` | a book keeps the page as a placeholder; a creation call has no page count to keep, so it is refused by which half refused it | [epub](epub.md) |
+| A barcode symbology other than Intelligent Mail, Australia Post's and Japan Post's | there is no encoder of its name, and `tpdf barcode` names the ones there are | each is held to its specification's own worked examples, and waits for that specification | [design/barcodes.md](../design/barcodes.md), [ROADMAP](../ROADMAP.md) ED-49 |
 | Everything an `ArchivalProfile` forbids | the call returns `false` and pushes a typed `ArchivalRefusal` naming its clause; `finish_archival` returns `Err` for what only a finished document can be judged on | a builder that emitted what the validator rejects would make the validator the last line of defence rather than the second | [pdfa](pdfa.md) |
 
 ## Verified
@@ -486,6 +500,14 @@ outside any `/AF` sequence, and the call answers `false`
   and the caller's own sheet past its rule or byte cap — and a provider
   answering a `<link>`. `hostile_input.rs` runs `from_html` over its damaged
   markup.
+- `crates/tinker-pdf/tests/barcodes.rs` draws each symbology's symbol at
+  several scales, with its text above, below and left out, and reads the page
+  back: one path filled once in black, its rectangles the symbol's bars at that
+  scale, the extent their box with the clear space and the line of text round
+  them, and the text the symbol's own, on its baseline from the first bar on.
+  Beside it: the page's own colour taken only where it is asked for and left as
+  it was, and nothing drawn for a place or a size no drawing has. The encoders
+  are held to their posts' published examples in `tinker-pdf-barcode`.
 - `crates/tinker-pdf/tests/png_passthrough.rs` asserts a PNG's IDAT reaches
   the page untouched and decodes identically.
 - `crates/tinker-pdf/tests/colour_fonts.rs` writes colour glyphs and reads
