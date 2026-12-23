@@ -122,15 +122,16 @@ pub struct LayoutOptions {
     /// box whatever [`TextOptions::boxes`] says, and the raw mode in the
     /// content stream's order whatever [`TextOptions::content_order`] says.
     pub text: TextOptions,
-    /// A column's width in points, or `None` for the median em-box advance
-    /// of the page's characters that are not white space on lines within
-    /// five degrees of the page's x axis. A value that is not a finite
-    /// positive number is `None`, and a pitch is at least one point.
+    /// A column's width in units of the page's default user space, or `None`
+    /// for the median em-box advance of the page's characters that are not
+    /// white space on lines within five degrees of the page's x axis. A value
+    /// that is not a finite positive number is `None`, and a pitch is at
+    /// least one.
     pub pitch: Option<f64>,
-    /// A row's height in points, or `None` for the median distance between
-    /// consecutive baselines of one block on the x axis, or 1.2 times the
-    /// median size where no block has two. A value that is not a finite
-    /// positive number is `None`, and a leading is at least one point.
+    /// A row's height in the same units, or `None` for the median distance
+    /// between consecutive baselines of one block on the x axis, or 1.2 times
+    /// the median size where no block has two. A value that is not a finite
+    /// positive number is `None`, and a leading is at least one.
     pub leading: Option<f64>,
     /// Whether a line that leans five degrees or more from both of the
     /// page's axes — a watermark at 45 degrees — is left out, in the grid and

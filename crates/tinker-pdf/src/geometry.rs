@@ -25,7 +25,8 @@ use tinker_pdf_cos::{DocumentEditor, OpenError, PageBoundary, Rect};
 use crate::stamps::part_pages;
 
 /// How far something is from each side of a page or of a box on it, the page
-/// as it is shown, in points. Less than nothing is as far outside.
+/// as it is shown, in points, whatever the page's `/UserUnit`. Less than
+/// nothing is as far outside.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Insets {
     /// From the left side.
@@ -50,15 +51,11 @@ impl Insets {
         }
     }
 
-    /// The same on `page`'s own sides, before `/Rotate` turns it clockwise to
-    /// be shown.
-    fn unturned(self, page: &Page) -> Insets {
-        let Insets {
-            left,
-            bottom,
-            right,
-            top,
-        } = self;
+    /// The same in `page`'s space: from its own sides, before `/Rotate` turns
+    /// it clockwise to be shown, and in its units, each `/UserUnit` points.
+    fn within(self, page: &Page) -> Insets {
+        let sides = [self.left, self.bottom, self.right, self.top];
+        let [left, bottom, right, top] = sides.map(|side| side / page.user_unit);
         let [left, bottom, right, top] = match page.rotation {
             90 => [top, left, bottom, right],
             180 => [right, top, left, bottom],
@@ -84,7 +81,8 @@ impl Insets {
 #[non_exhaustive]
 pub enum BoxExtent {
     /// At the same place on every page: the left side, the bottom, the right
-    /// side and the top of a rectangle in the page's default user space.
+    /// side and the top of a rectangle in the page's default user space, in
+    /// its units.
     At([f64; 4]),
     /// So far within a box the page has.
     Inside {
@@ -106,7 +104,7 @@ impl BoxExtent {
                 y1: y0.max(y1),
             },
             BoxExtent::Inside { boundary, by } => {
-                let (had, by) = (page.boundary(boundary), by.unturned(page));
+                let (had, by) = (page.boundary(boundary), by.within(page));
                 Rect {
                     x0: had.x0 + by.left,
                     y0: had.y0 + by.bottom,

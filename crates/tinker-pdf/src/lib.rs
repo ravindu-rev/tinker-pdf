@@ -928,7 +928,8 @@ pub fn build_info() -> BuildInfo {
 /// How a page should be rendered.
 #[derive(Clone, Debug)]
 pub struct RenderOptions {
-    /// Pixels per PDF point. 1.0 renders at 72 dpi.
+    /// Pixels per point, 1/72 inch, of the page's size ([`Page::size`], which
+    /// has a `/UserUnit` in it). 1.0 renders at 72 dpi.
     pub scale: f64,
     /// The viewer's zoom, beside the resolution [`RenderOptions::scale`] is:
     /// 1, the default, unless the caller states one — a render at 300 dpi of
@@ -4452,14 +4453,16 @@ impl Page {
         self.inner.index
     }
 
-    /// `/MediaBox`, as `(x0, y0, x1, y1)` in points.
+    /// `/MediaBox`, as `(x0, y0, x1, y1)` in the page's default user space,
+    /// a unit of which is [`Page::user_unit`] points.
     #[must_use]
     pub fn media_box(&self) -> (f64, f64, f64, f64) {
         let r = self.inner.media_box;
         (r.x0, r.y0, r.x1, r.y1)
     }
 
-    /// `/CropBox`, clipped to the media box.
+    /// `/CropBox`, clipped to the media box, in the space
+    /// [`Page::media_box`] is in.
     #[must_use]
     pub fn crop_box(&self) -> (f64, f64, f64, f64) {
         let r = self.inner.crop_box;
@@ -4491,7 +4494,8 @@ impl Page {
         self.boundary(PageBoundary::ArtBox)
     }
 
-    /// Any of the five boundaries, as `(x0, y0, x1, y1)` in points.
+    /// Any of the five boundaries, as `(x0, y0, x1, y1)` in the space
+    /// [`Page::media_box`] is in.
     #[must_use]
     pub fn boundary(&self, boundary: PageBoundary) -> (f64, f64, f64, f64) {
         let r = self.inner.boundary(boundary);
@@ -4504,11 +4508,27 @@ impl Page {
         self.inner.rotation
     }
 
+    /// `/UserUnit` (Table 30): how many points, seventy-seconds of an inch,
+    /// one unit of the page's default user space is — the page's own positive
+    /// number, and 1 where it states none, which is almost every page.
+    ///
+    /// Everything placed on the page is in those units: its boxes, the quads
+    /// of [`Page::text`], a link's and an annotation's rectangle, a
+    /// destination, a selection, and every coordinate an edit takes. What is
+    /// measured on paper has the unit in it already: [`Page::size`] and a
+    /// [`CommandStream`]'s are in points, and the pixels of a render, of
+    /// [`Page::pixel_size`], [`Page::word_boxes`] and [`Page::user_to_view`]
+    /// are that many to a point.
+    #[must_use]
+    pub fn user_unit(&self) -> f64 {
+        self.inner.user_unit
+    }
+
     /// The page's size in points after rotation, which is what a viewer lays
-    /// out.
+    /// out: the crop box's sides by [`Page::user_unit`].
     #[must_use]
     pub fn size(&self) -> (f64, f64) {
-        self.inner.display_size()
+        self.inner.size()
     }
 
     /// The size in pixels of the bitmap [`Page::render`] produces for these
@@ -4569,7 +4589,7 @@ impl Page {
             ..RenderOptions::default()
         };
         let (_, scale) = self.scales(&render);
-        tinker_pdf_render::page_view_transform(self.crop_box(), self.rotation(), scale)
+        self.base_at(scale)
     }
 
     /// The scale asked for and the scale that will be used, in that order
@@ -4578,12 +4598,13 @@ impl Page {
         self.sheet().scales(options)
     }
 
-    /// What a render reads of this page's geometry: its crop box and its
-    /// rotation ([`Sheet`]), its size held by its area.
+    /// What a render reads of this page's geometry: its crop box, its
+    /// rotation and its unit ([`Sheet`]), its size held by its area.
     pub(crate) fn sheet(&self) -> Sheet {
         Sheet {
             crop: self.crop_box(),
             rotation: self.rotation(),
+            unit: self.user_unit(),
             clamp: Clamp::Area,
         }
     }
@@ -5311,16 +5332,20 @@ impl Page {
 }
 
 /// What a render reads of the page it draws, apart from the page: its crop
-/// box and its `/Rotate` — the view a render's pixels are a rectangle of and
-/// the transform it draws through. A page has one ([`Page::sheet`]) and so
-/// does a command stream, whose `Page` record holds both, so both draw through
-/// [`draw_sheet`], the one pipeline (ruling 5).
+/// box, its `/Rotate` and its `/UserUnit` — the view a render's pixels are a
+/// rectangle of and the transform it draws through. A page has one
+/// ([`Page::sheet`]) and so does a command stream, whose `Page` record holds
+/// all three, so both draw through [`draw_sheet`], the one pipeline
+/// (ruling 5).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Sheet {
-    /// The crop box, clipped to the media box, as `(x0, y0, x1, y1)`.
+    /// The crop box, clipped to the media box, as `(x0, y0, x1, y1)` in
+    /// default user space.
     pub(crate) crop: (f64, f64, f64, f64),
     /// `/Rotate`, normalized to 0, 90, 180 or 270.
     pub(crate) rotation: u16,
+    /// `/UserUnit`: the points a unit of default user space is.
+    pub(crate) unit: f64,
     /// How the page's size is held: by its area, as every render drawn whole
     /// and [`Page::pixel_size`] hold it, or by each side, as a render in bands
     /// holds it ([`Sheet::in_bands`]).
@@ -5343,7 +5368,7 @@ impl Sheet {
     /// The size in points after rotation: [`Page::size`]'s.
     pub(crate) fn size(&self) -> (f64, f64) {
         let (x0, y0, x1, y1) = self.crop;
-        let (w, h) = (x1 - x0, y1 - y0);
+        let (w, h) = ((x1 - x0) * self.unit, (y1 - y0) * self.unit);
         if self.rotation == 90 || self.rotation == 270 {
             (h, w)
         } else {
@@ -5437,7 +5462,7 @@ impl Sheet {
         // caller named no region. Already trimmed to the page, so it is never
         // "clamped" in `RegionClamped`'s sense: what lies off the page is what
         // the page render does not show either.
-        let frame = frame.map(|rect| frame_region(self.crop, self.rotation, applied, rect, full));
+        let frame = frame.map(|rect| frame_region(&self.base_at(applied), rect, full));
         let asked = options.region;
         let view = asked
             .or(frame)
@@ -5454,10 +5479,10 @@ impl Sheet {
     }
 
     /// The transform from the page's default space to its pixels at
-    /// `applied` — rotation and the crop box's origin in it, never a region
-    /// (ruling 5).
+    /// `applied`, pixels a point — rotation, the crop box's origin and the
+    /// unit in it, never a region (ruling 5).
     pub(crate) fn base_at(&self, applied: f64) -> Matrix {
-        tinker_pdf_render::page_view_transform(self.crop, self.rotation, applied)
+        tinker_pdf_render::page_view_transform(self.crop, self.rotation, applied * self.unit)
     }
 }
 
@@ -6164,21 +6189,14 @@ pub(crate) fn sheeted<S: Drawn>(
 }
 
 /// A rectangle of the page's default user space as the pixels of the page's
-/// own render it covers: its corners through the page's view transform — the
-/// same one `Page::render` draws with — bounded, rounded outward and trimmed to
-/// the page.
+/// own render it covers: its corners through `view`, the page's view transform
+/// — the same one `Page::render` draws with ([`Sheet::base_at`]) — bounded,
+/// rounded outward and trimmed to the page.
 ///
 /// A rectangle with a non-finite corner is the whole page, which is what a
 /// form with no usable `/BBox` draws over; one wholly off the page is no
 /// pixels, which is what the page render shows of it.
-fn frame_region(
-    crop: (f64, f64, f64, f64),
-    rotation: u16,
-    applied: f64,
-    rect: (f64, f64, f64, f64),
-    full: PixelRegion,
-) -> PixelRegion {
-    let view = tinker_pdf_render::page_view_transform(crop, rotation, applied);
+fn frame_region(view: &Matrix, rect: (f64, f64, f64, f64), full: PixelRegion) -> PixelRegion {
     let (x0, y0, x1, y1) = rect;
     let corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)].map(|(x, y)| view.apply(x, y));
     if corners
@@ -6270,6 +6288,7 @@ mod tests {
         let square = Sheet {
             crop: (0.0, 0.0, 100.0, 100.0),
             rotation: 0,
+            unit: 1.0,
             clamp: Clamp::Area,
         };
         let banded = square.in_bands();

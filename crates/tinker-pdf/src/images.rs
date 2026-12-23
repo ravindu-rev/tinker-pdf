@@ -884,28 +884,6 @@ impl Page {
             .map(|position| listing.file(position))
             .collect()
     }
-
-    /// The page's `/UserUnit`, as [`user_unit`] reads it.
-    fn user_unit(&self) -> f64 {
-        user_unit(&self.doc, self.inner.reference)
-    }
-}
-
-/// The `/UserUnit` of the page object `page` (Table 30): the size of a unit
-/// of its default user space in seventy-seconds of an inch, 1 where it states
-/// none, or none that is a finite number above zero. The page's own entry:
-/// Table 30 does not make it inheritable.
-pub(crate) fn user_unit(doc: &tinker_pdf_cos::CosDocument, page: ObjRef) -> f64 {
-    let Ok(object) = doc.get(page) else {
-        return 1.0;
-    };
-    let Some(dict) = object.as_dict() else {
-        return 1.0;
-    };
-    doc.resolve_key(dict, doc.intern(b"UserUnit"))
-        .as_number()
-        .filter(|unit| unit.is_finite() && *unit > 0.0)
-        .unwrap_or(1.0)
 }
 
 // ---- Image files (FT-29, `docs/design/image-files.md`) ---------------------
@@ -1710,7 +1688,7 @@ fn decode_reversed(image: &PageImage) -> bool {
 ///
 /// The one measure of a placement: [`PageImage::resolutions`] and the save's
 /// resolution cap (`recode.rs`'s `Shortest`) both take their lengths here,
-/// each then in inches of the page's `/UserUnit` ([`user_unit`]).
+/// each then in inches of the page's `/UserUnit` ([`Page::user_unit`]).
 pub(crate) fn placement_axes(placement: &[f64; 6]) -> (f64, f64) {
     let [a, b, c, d, _, _] = *placement;
     ((a * a + b * b).sqrt(), (c * c + d * d).sqrt())

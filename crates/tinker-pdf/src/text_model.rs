@@ -35,9 +35,10 @@
 //! thousandth of a point, at any turn: its corners a parallelogram whose
 //! diagonals are equal, and, where it is only stroked, closed, so the stroke
 //! draws all four. It is a [`VectorFlags::RULE`] where it is a straight
-//! segment stroked no wider than 2 points, or a filled rectangle whose shorter
-//! side is 2 points or less — the table inference's `RULE_MAX_WIDTH`, since a
-//! rule's weight is set in points. A rule has a centre line and a width: a
+//! segment stroked no wider than 2 units of the page's space — points, but on
+//! a page with a `/UserUnit` — or a filled rectangle whose shorter side is 2
+//! or less: the table inference's `RULE_MAX_WIDTH`, since a rule's weight is
+//! set as a length and not in ems. A rule has a centre line and a width: a
 //! stroke's segment, lengthened by half its width at each end under a round or
 //! a projecting cap (8.4.3.3), and its device width; a rectangle's long axis
 //! and its shorter side, a stroke round a filled rectangle growing both by its
@@ -424,9 +425,9 @@ impl VectorFlags {
     /// One subpath of four straight sides meeting at right angles, at any
     /// turn.
     pub const RECTANGLE: VectorFlags = VectorFlags(1 << 2);
-    /// A straight segment stroked no wider than 2 points, or a filled
-    /// rectangle whose shorter side is 2 points or less; or such rules
-    /// painted end to end, merged.
+    /// A straight segment stroked no wider than 2 units of default user
+    /// space, or a filled rectangle whose shorter side is 2 or less; or such
+    /// rules painted end to end, merged.
     pub const RULE: VectorFlags = VectorFlags(1 << 3);
     /// Under a line's text, in the band below its baseline: its characters
     /// are [`CharFlags::UNDERLINE`].

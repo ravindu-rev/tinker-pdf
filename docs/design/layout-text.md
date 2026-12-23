@@ -54,8 +54,8 @@ default first:
 | --- | --- | --- |
 | `mode` | `LayoutMode`: `Grid`, `Raw` | the grid, or the stream's order |
 | `text` | `TextOptions` | how the page's text is read, FT-17's clip among them |
-| `pitch` | `Option<f64>`, `None` | a column's width in points; `None` computes it |
-| `leading` | `Option<f64>`, `None` | a row's height in points; `None` computes it |
+| `pitch` | `Option<f64>`, `None` | a column's width in units of the page's space; `None` computes it |
+| `leading` | `Option<f64>`, `None` | a row's height in units of the page's space; `None` computes it |
 | `drop_diagonal` | `bool`, `false` | leave out lines turned past the tolerance |
 | `line_ending` | `LineEnding`: `Lf`, `CrLf`, `Cr` | what ends each line |
 | `page_break` | `PageBreak`: `FormFeed`, `None` | what follows each page |
@@ -105,6 +105,9 @@ first origin, so a column of CJK text or a spine label stands as a column of
 cells.
 
 ### The grid
+
+Lengths are in units of the page's default user space, which are points but on a
+page with a `/UserUnit`; "point" here is one of them.
 
 - **The origin.** Column 0 is the smallest origin `x` of the characters laid
   out, and row 0 the largest baseline `y`, so a page's margins are not written

@@ -259,8 +259,8 @@ pub struct TableRule {
     pub from: f64,
     /// Where it ends along its length.
     pub to: f64,
-    /// Its weight, in points: a stroke's width, or a filled rectangle's
-    /// thinner dimension.
+    /// Its weight, in the same units: a stroke's width, or a filled
+    /// rectangle's thinner dimension.
     pub width: f64,
 }
 

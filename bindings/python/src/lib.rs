@@ -409,7 +409,8 @@ impl PyDocument {
 
     /// One of a page's boundaries (14.11.2) — "media", "crop", "bleed",
     /// "trim" or "art" — as `(x0, y0, x1, y1)`, resolved the way the reader
-    /// resolves an absent one.
+    /// resolves an absent one, in the page's default user space, a unit of
+    /// which is a point but on a page with a `/UserUnit`.
     fn page_box(&self, index: u32, boundary: &str) -> PyResult<(f64, f64, f64, f64)> {
         let boundary = docops::boundary(boundary)?;
         self.inner

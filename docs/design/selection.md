@@ -46,8 +46,8 @@ same page.
 
 ### The frame
 
-Points and rectangles are in **default user space**, `y` upward, with
-`/Rotate` not applied: the space every `Quad` of a `TextPage` is in
+Points and rectangles are in **default user space**, in its units, `y` upward,
+with `/Rotate` not applied: the space every `Quad` of a `TextPage` is in
 (`serialize.rs`'s model) and the space the writers report, so a selection's
 quads come back in the space of the points that made them and need no second
 carriage. A caller holding a point on a picture of the page — a render at
@@ -55,10 +55,10 @@ carriage. A caller holding a point on a picture of the page — a render at
 `Page::view_to_user(x, y, resolution)` (new): the inverse of
 `tinker_pdf_render::page_view_transform(crop_box, rotation, scale)`, the
 transform `Page::render` and `Page::word_boxes` place a page with, at the scale
-`resolution / 72` and with `Page::render`'s clamp for an enormous page. Its
-twin `Page::user_to_view` carries a quad's corners out. So a rectangle drawn on
-a turned page's picture is carried back through the turn before it is asked of
-the text, which is FT-23.3's case.
+`resolution / 72` times the page's `/UserUnit` and with `Page::render`'s clamp
+for an enormous page. Its twin `Page::user_to_view` carries a quad's corners
+out. So a rectangle drawn on a turned page's picture is carried back through the
+turn before it is asked of the text, which is FT-23.3's case.
 
 ### The hit test
 

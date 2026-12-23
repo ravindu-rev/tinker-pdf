@@ -640,9 +640,10 @@ pub unsafe extern "C" fn tpdf_editor_set_xmp_metadata(
 
 /// Sets one of a page's boundaries (14.11.2) -- `set_page_boundary`, and
 /// with it `set_bleed_box`, `set_trim_box` and `set_art_box`, which are that
-/// call with the boundary named. `boundary` is a [`TpdfPageBoundary`]; any
-/// other number is [`TpdfStatus::BadArgument`]. Refused for a rectangle with
-/// no area, a non-finite number, or a page that does not exist.
+/// call with the boundary named -- in the space `tpdf_page_boundary` reports
+/// one in. `boundary` is a [`TpdfPageBoundary`]; any other number is
+/// [`TpdfStatus::BadArgument`]. Refused for a rectangle with no area, a
+/// non-finite number, or a page that does not exist.
 ///
 /// # Safety
 ///
@@ -676,8 +677,11 @@ pub unsafe extern "C" fn tpdf_editor_set_page_boundary(
 }
 
 /// A page's boundary as the reader resolves it -- its own entry, or the
-/// default 14.11.2 gives an absent one -- as `x0 y0 x1 y1`. `boundary` is a
-/// [`TpdfPageBoundary`]; any other number is [`TpdfStatus::BadArgument`].
+/// default 14.11.2 gives an absent one -- as `x0 y0 x1 y1` in the page's
+/// default user space, a unit of which is a point but on a page with a
+/// `/UserUnit` (Table 30); a page's size is in points on every page.
+/// `boundary` is a [`TpdfPageBoundary`]; any other number is
+/// [`TpdfStatus::BadArgument`].
 ///
 /// # Safety
 ///

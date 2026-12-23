@@ -31,6 +31,8 @@ const CONTENT: ObjRef = ObjRef { num: 4, gen: 0 };
 const IMAGE: ObjRef = ObjRef { num: 9, gen: 0 };
 /// The optional content group the layered page's content is drawn in.
 const LAYER: ObjRef = ObjRef { num: 10, gen: 0 };
+/// The number a page of another unit than a point states its `/UserUnit` by.
+const UNIT: ObjRef = ObjRef { num: 11, gen: 0 };
 
 /// `A`'s rectangle.
 const A_RECT: [f64; 4] = [40.0, 30.0, 100.0, 80.0];
@@ -78,36 +80,49 @@ fn object(text: &str) -> Vec<u8> {
     text.as_bytes().to_vec()
 }
 
-/// How a fixture's page is turned and cropped.
+/// How a fixture's page is turned and cropped, and the points in a unit of
+/// its space.
 #[derive(Clone, Copy, Debug)]
 struct Layout {
     rotate: u16,
     crop: Option<[f64; 4]>,
+    unit: f64,
 }
 
 /// The layouts every edit is patched on: upright, a quarter turn, the other
-/// quarter turn cropped, a half turn cropped, and upright cropped, each crop
-/// box offset from the media box on both axes.
-const LAYOUTS: [Layout; 5] = [
+/// quarter turn cropped, a half turn cropped, upright cropped, and a quarter
+/// turn cropped in units of a point and a half, each crop box offset from the
+/// media box on both axes.
+const LAYOUTS: [Layout; 6] = [
     Layout {
         rotate: 0,
         crop: None,
+        unit: 1.0,
     },
     Layout {
         rotate: 90,
         crop: None,
+        unit: 1.0,
     },
     Layout {
         rotate: 270,
         crop: Some([15.0, 10.0, 185.0, 140.0]),
+        unit: 1.0,
     },
     Layout {
         rotate: 180,
         crop: Some([5.0, 20.0, 190.0, 150.0]),
+        unit: 1.0,
     },
     Layout {
         rotate: 0,
         crop: Some([25.0, 15.0, 195.0, 145.0]),
+        unit: 1.0,
+    },
+    Layout {
+        rotate: 90,
+        crop: Some([15.0, 10.0, 185.0, 140.0]),
+        unit: 1.5,
     },
 ];
 
@@ -131,8 +146,9 @@ fn content(layered: bool) -> String {
 /// A 200 x 150 pt page laid out as `layout`, its content [`content`], with two
 /// square annotations over it, `A` and `B`, each with an appearance of its
 /// own. Objects: 1 the catalog, 2 the page tree, 3 the page, 4 its content,
-/// 5 and 6 `A` and its appearance, 7 and 8 `B` and its, 9 the image, and 10
-/// the layer, which only the layered page's catalog and content name.
+/// 5 and 6 `A` and its appearance, 7 and 8 `B` and its, 9 the image, 10 the
+/// layer, which only the layered page's catalog and content name, and 11 the
+/// page's unit, which only a page of another unit than a point names.
 fn annotated(layout: Layout, layered: bool) -> Vec<u8> {
     pdf(&annotated_objects(layout, layered))
 }
@@ -149,6 +165,11 @@ fn annotated_objects(layout: Layout, layered: bool) -> Vec<Vec<u8>> {
         0 => String::new(),
         turn => format!("/Rotate {turn}"),
     };
+    let unit = if layout.unit == 1.0 {
+        ""
+    } else {
+        "/UserUnit 11 0 R"
+    };
     let (catalog, properties) = if layered {
         (
             "<< /Type /Catalog /Pages 2 0 R \
@@ -163,7 +184,7 @@ fn annotated_objects(layout: Layout, layered: bool) -> Vec<Vec<u8>> {
         object(catalog),
         object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
         object(&format!(
-            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 150] {crop}{rotate}\n\
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 150] {crop}{rotate}{unit}\n\
              /Resources << /XObject << /Im 9 0 R >> {properties}>> /Contents 4 0 R\n\
              /Annots [5 0 R 7 0 R] >>"
         )),
@@ -188,6 +209,7 @@ fn annotated_objects(layout: Layout, layered: bool) -> Vec<Vec<u8>> {
             b"FF000000FF000000FFFFFFFF>",
         ),
         object("<< /Type /OCG /Name (L1) >>"),
+        object(&layout.unit.to_string()),
     ]
 }
 
@@ -702,21 +724,23 @@ fn an_edit_that_changes_no_pixel_patches_nothing() {
 /// **Every page the patch cannot take is rendered whole, and says why**, the
 /// bitmap the full render after the edit all the same: a page inserted before
 /// it (`OtherPage`), the page's content, an object its resources reach, its
-/// crop box, its turn, a turn it inherits from its tree, and the layer its
-/// content is drawn in (`ContentChanged`), two annotations left alone that
-/// swap places (`Reordered`), an annotation added with no `/BBox`
-/// (`Unbounded`), and bitmaps that are not the page's render — another scale,
-/// another format, a region asked for, premultiplied otherwise, a stride too
-/// narrow, too few bytes (`Mismatch`) — or that carry a warning
-/// (`PreviousWarned`). Swapping two annotations of which one changed reorders
-/// nothing left alone, and is patched. A page past the reopened document's
-/// last is no patch, and the bitmap is untouched.
+/// crop box, its turn, a turn it inherits from its tree, the layer its content
+/// is drawn in, and the unit its space is in, stated by an object the page
+/// names (`ContentChanged`), two annotations left alone that swap places
+/// (`Reordered`), an annotation added with no `/BBox` (`Unbounded`), and
+/// bitmaps that are not the page's render — another scale, another format, a
+/// region asked for, premultiplied otherwise, a stride too narrow, too few
+/// bytes (`Mismatch`) — or that carry a warning (`PreviousWarned`). Swapping
+/// two annotations of which one changed reorders nothing left alone, and is
+/// patched. A page past the reopened document's last is no patch, and the
+/// bitmap is untouched.
 #[test]
 fn every_page_the_patch_cannot_take_is_rendered_whole_and_says_why() {
     let original = annotated(LAYOUTS[0], false);
     let layered = annotated(LAYOUTS[2], true);
+    let in_units = annotated(LAYOUTS[5], false);
     let options = at(1.0);
-    let cases: [(&str, &[u8], EditFn, PatchFallback); 9] = [
+    let cases: [(&str, &[u8], EditFn, PatchFallback); 10] = [
         (
             "a page inserted before",
             original.as_slice(),
@@ -793,6 +817,14 @@ fn every_page_the_patch_cannot_take_is_rendered_whole_and_says_why() {
             layered.as_slice(),
             Box::new(|editor: &mut DocumentEditor, _: &Document| {
                 assert!(editor.set_layer_visible(LAYER, false));
+            }),
+            PatchFallback::ContentChanged,
+        ),
+        (
+            "the unit of its space",
+            in_units.as_slice(),
+            Box::new(|editor: &mut DocumentEditor, _: &Document| {
+                editor.put(UNIT, Object::Int(2));
             }),
             PatchFallback::ContentChanged,
         ),

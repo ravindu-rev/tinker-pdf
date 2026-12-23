@@ -2061,8 +2061,17 @@ fn info_lines(path: &str, doc: &Document) -> Vec<String> {
 
     if let Some(page) = doc.page(0) {
         let (w, h) = page.size();
+        // A page's boxes, text and annotations are in units of its default
+        // user space, which its size is not: a unit that is not a point is
+        // said, so the numbers of the two can be put together.
+        let unit = page.user_unit();
+        let unit = if unit == 1.0 {
+            String::new()
+        } else {
+            format!(", in units of {unit} pt")
+        };
         lines.push(format!(
-            "  first page  {w} x {h} pt, rotated {}",
+            "  first page  {w} x {h} pt, rotated {}{unit}",
             page.rotation()
         ));
     }
@@ -3848,8 +3857,9 @@ fn cropping(
     }
 
     // A quarter in from each edge, snapped to whole pixels at this scale so the
-    // sub-rectangle lands on pixel boundaries.
-    let scale = render.scale;
+    // sub-rectangle lands on pixel boundaries. The box is in units of the
+    // page's default user space, each `/UserUnit` points.
+    let scale = render.scale * page.user_unit();
     let inset_x = ((width / 4.0) * scale).floor() / scale;
     let inset_y = ((height / 4.0) * scale).floor() / scale;
     if inset_x <= 0.0 || inset_y <= 0.0 {
@@ -4559,10 +4569,10 @@ fn probe_to(
     let bytes = std::fs::metadata(path).map(|m| m.len()).unwrap_or(0);
     let objects = doc.cos().xref().len();
     let pixels = doc.page(0).map_or(0u64, |page| {
-        let (x0, y0, x1, y1) = page.crop_box();
+        let (width, height) = page.size();
         let scale = f64::from(options.dpi as f32) / 72.0;
-        let w = ((x1 - x0) * scale).abs().ceil().max(0.0);
-        let h = ((y1 - y0) * scale).abs().ceil().max(0.0);
+        let w = (width * scale).abs().ceil().max(0.0);
+        let h = (height * scale).abs().ceil().max(0.0);
         if w.is_finite() && h.is_finite() {
             (w as u64) * (h as u64)
         } else {
@@ -5274,6 +5284,55 @@ mod tests {
             }
         } else {
             assert!(marks.is_empty(), "only Linux marks: {record:?}");
+        }
+    }
+
+    /// **A page of another unit than a point is measured in points** (ISO
+    /// 32000-1, Table 30): `info` gives its size on paper and says the unit
+    /// its boxes are in, which a page in points has no need of, and the probe
+    /// counts the pixels it renders and holds its turn, its crop — a box in
+    /// the page's unit, a quarter in at whole pixels — and its doubled render
+    /// to the page.
+    #[test]
+    fn a_page_of_another_unit_is_measured_in_points() {
+        let page = |entries: &str| {
+            file_of(&[
+                b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+                b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+                format!(
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 60] {entries}\n\
+                     /Contents 4 0 R >>"
+                )
+                .into_bytes(),
+                stream_of(
+                    "",
+                    b"0.2 0.4 0.8 rg 12 8 70 40 re f 1 0 0 RG 3 w 20 10 m 80 50 l S",
+                ),
+            ])
+        };
+        let first = |bytes: &[u8]| {
+            let doc = Document::open(bytes.to_vec()).expect("it opens");
+            let lines = info_lines("a page", &doc);
+            let line = lines.iter().find(|line| line.starts_with("  first page"));
+            line.expect("the first page").clone()
+        };
+        assert_eq!(first(&page("")), "  first page  100 x 60 pt, rotated 0");
+        let in_units = page("/UserUnit 2.5");
+        assert_eq!(
+            first(&in_units),
+            "  first page  250 x 150 pt, rotated 0, in units of 2.5 pt"
+        );
+
+        let record = probe_record(&in_units, &["--dpi", "72"], "units");
+        let cost = record.iter().find(|line| line.starts_with("cost "));
+        let cost = cost.expect("the cost of the page");
+        assert!(cost.ends_with(&format!(" pixels {}", 250 * 150)), "{cost}");
+        for relation in ["rotate", "crop", "dpi"] {
+            let held = format!("meta {relation} held ");
+            assert!(
+                record.iter().any(|line| line.starts_with(&held)),
+                "{relation}: {record:#?}"
+            );
         }
     }
 

@@ -450,7 +450,8 @@ impl PdfEditor {
 #[wasm_bindgen]
 impl PdfDocument {
     /// One of a page's boundaries (14.11.2) as `[x0, y0, x1, y1]`, resolved
-    /// the way the reader resolves an absent one.
+    /// the way the reader resolves an absent one, in the page's default user
+    /// space, a unit of which is a point but on a page with a `/UserUnit`.
     #[wasm_bindgen(js_name = pageBox)]
     pub fn page_box(&self, index: u32, which: &str) -> Result<Vec<f64>, JsError> {
         let which = boundary(which)?;

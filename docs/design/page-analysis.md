@@ -123,7 +123,8 @@ fill, an image or a shading whose box has no area, which covers no pixel. A
 stroke of zero width is a mark, at its path's own box, because a render draws
 it as the thinnest line it can (8.4.3.2).
 
-Each mark's box, in the page frame — default user space, in points:
+Each mark's box, in the page frame — default user space, in its units, a point
+each but on a page with a `/UserUnit`:
 
 | Mark | Its box |
 | --- | --- |

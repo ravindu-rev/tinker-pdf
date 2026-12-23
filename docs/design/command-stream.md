@@ -56,7 +56,7 @@ read, for roadmap row RC-18, and names the test that holds each part.
 stream  := magic major minor record* end
 magic   := 89 54 50 43 4D 44 0D 0A          ("\x89TPCMD\r\n")
 major   := u16, little-endian                 (1)
-minor   := u16, little-endian                 (6)
+minor   := u16, little-endian                 (7)
 record  := kind:varint length:varint field*   (length counts the fields' bytes)
 end     := the record of kind 0, with no fields, and nothing after it
 field   := tag:u8 value
@@ -106,6 +106,11 @@ Minor 6 adds kinds 39 and 40, `BeginType3Glyph` and `EndType3Glyph`, the
 bracket of a Type 3 glyph's procedure that runs in its font's own resources
 (9.6.5, Table 121), which a reader of an earlier minor steps over, and lets
 `Scope`'s fourth field name a Type 3 font as it names a mask group's stream.
+Minor 7 appends a field to `Page`, its `/UserUnit` — the points a unit of its
+default user space is (Table 30) — written only where it is not 1: a reader
+takes a page that ends before it as one whose unit is a point, which is how a
+reader of an earlier minor draws every page. A unit that is not a finite
+number above zero is refused.
 
 A reference is a field `Unsigned(i)`, the `i`th record of its table counted
 from zero in stream order, or `Nothing` for none. Every definition precedes
@@ -192,7 +197,7 @@ events it stands for, in their order.
 
 | Kind | Record | Fields |
 | ---: | --- | --- |
-| 64 | `Page` | crop box, rotation, the page group's space, usage, page index |
+| 64 | `Page` | crop box, rotation, the page group's space, usage, page index, and, from minor 7 and only where it is not 1, the points a unit of the page's space is |
 | 65 | `Annotation` | scope: the commands after it, up to the next `Annotation` or `End`, are one annotation's appearance, which starts in no clip, no soft mask and no text object, whatever the commands before it leave in force |
 | 66 | `MissingFont` | name: a font the page's interpretation could not resolve, said where the replay reaches it |
 | 67 | `RepairedSpace` | name, repair: a colour space the interpretation read with a repair, likewise |

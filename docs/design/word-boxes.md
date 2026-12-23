@@ -93,10 +93,11 @@ its crop box, `/Rotate` applied (7.7.3.3) — with the origin at the top-left
 corner, `x` running right and `y` running down, in pixels of
 `1 / resolution` inch. That is a render's frame: the transform is
 `tinker_pdf_render::page_view_transform(crop_box, rotation, scale)` at the
-scale `Page::render` uses for `RenderOptions::scale = resolution / 72`, its
-clamp for an enormous page included, and the page's `width` and `height` are
-`Page::pixel_size` at that scale. So the boxes land on the pixels of a render
-at the same resolution, which is how a recogniser's boxes stand on its scan.
+scale `Page::render` uses for `RenderOptions::scale = resolution / 72`, the
+page's `/UserUnit` in it and its clamp for an enormous page included, and the
+page's `width` and `height` are `Page::pixel_size` at that scale. So the boxes
+land on the pixels of a render at the same resolution, which is how a
+recogniser's boxes stand on its scan.
 `WordBoxOptions::resolution` is 72 by default, which makes a pixel a point; a
 value that is not a finite positive number is read as 72.
 

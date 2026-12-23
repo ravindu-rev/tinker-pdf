@@ -335,7 +335,10 @@ public final class Document implements AutoCloseable {
         }
     }
 
-    /** A page boundary, with the inheritance and defaults 14.11.2 gives it. */
+    /**
+     * A page boundary, with the inheritance and defaults 14.11.2 gives it, in the page's default user space, a unit
+     * of which is a point but on a page with a {@code /UserUnit}.
+     */
     public Rect pageBox(int index, PageBoundary boundary) {
         try (Arena arena = Arena.ofConfined()) {
             MemorySegment box = Native.slot(arena, 32);

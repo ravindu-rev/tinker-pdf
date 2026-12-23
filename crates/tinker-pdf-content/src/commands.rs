@@ -79,8 +79,10 @@ pub const MAJOR: u16 = 1;
 /// that runs in its font's own `/Resources` (9.6.5, Table 121), which a
 /// reader of an earlier minor steps over, and lets that field name the font
 /// dictionary whose own resources a scope is, as it names a mask group's
-/// stream.
-pub const MINOR: u16 = 6;
+/// stream. Minor 7 appends to [`CommandKind::Page`] the page's `/UserUnit`
+/// (Table 30), the points a unit of its default user space is, written only
+/// where it is not 1, so a page record that ends before it reads as 1.
+pub const MINOR: u16 = 7;
 
 /// The most glyphs one [`CommandKind::GlyphRun`] holds; a longer run of one
 /// font and state is written as several.
@@ -289,7 +291,7 @@ kinds! {
     38 DepthRefused "DepthRefused" []
     39 BeginType3Glyph "BeginType3Glyph" ["font"]
     40 EndType3Glyph "EndType3Glyph" []
-    64 Page "Page" ["crop box", "rotation", "group space", "usage", "page index"]
+    64 Page "Page" ["crop box", "rotation", "group space", "usage", "page index", "user unit"]
     65 Annotation "Annotation" ["scope", "widget"]
     66 MissingFont "MissingFont" ["name"]
     67 RepairedSpace "RepairedSpace" ["name", "repair"]
@@ -1025,6 +1027,17 @@ impl<'a> Fields<'a> {
             return Ok(None);
         }
         self.unsigned(at).map(Some)
+    }
+
+    /// A real field a later minor appended to its kind: the value where the
+    /// record carries it, and `None` where the record ends before it —
+    /// written by an earlier minor, or by a writer that writes the field only
+    /// where it is not its default.
+    pub fn appended_real(&self, at: usize) -> Result<Option<f64>, CommandError> {
+        if at >= self.fields.len() {
+            return Ok(None);
+        }
+        self.real(at).map(Some)
     }
 
     /// A reals field of exactly `len` reals a later minor appended to its
@@ -4405,6 +4418,8 @@ mod tests {
         assert_eq!(CommandKind::GlyphRun.fields().len(), 12);
         // Minor 3's pattern space is the thirty-first.
         assert_eq!(CommandKind::State.fields().len(), 31);
+        // Minor 7's unit is the page's sixth.
+        assert_eq!(CommandKind::Page.fields().len(), 6);
     }
 
     /// The xorshift a seeded campaign draws from: the same choices on every

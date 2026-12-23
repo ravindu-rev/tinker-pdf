@@ -137,10 +137,12 @@ fn plan(
 fn content_changed(before: &Page, after: &Page, changed: &BTreeSet<u32>) -> bool {
     let (old_doc, new_doc) = (&*before.doc, &*after.doc);
     let (old, new) = (&before.inner, &after.inner);
-    // What the page inherits, resolved: the boxes, the turn and the resources.
+    // The page's geometry, resolved — the boxes and the turn as inherited,
+    // the unit through a reference — and the resources it inherits.
     if old.media_box != new.media_box
         || old.crop_box != new.crop_box
         || old.rotation != new.rotation
+        || old.user_unit != new.user_unit
         || written(old_doc, old.resources.as_ref()) != written(new_doc, new.resources.as_ref())
     {
         return true;
@@ -457,16 +459,10 @@ fn fits(page: &Page, previous: &Bitmap, options: &RenderOptions) -> Result<(), P
 fn rectangle(page: &Page, drawn: &[Rect], options: &RenderOptions) -> Option<PixelRegion> {
     let (width, height) = page.pixel_size(options);
     let full = PixelRegion::new(0, 0, width, height);
-    let applied = page.scales(options).1;
+    let view = page.base_at(page.scales(options).1);
     let mut hull: Option<(u32, u32, u32, u32)> = None;
     for rect in drawn {
-        let covered = frame_region(
-            page.crop_box(),
-            page.rotation(),
-            applied,
-            (rect.x0, rect.y0, rect.x1, rect.y1),
-            full,
-        );
+        let covered = frame_region(&view, (rect.x0, rect.y0, rect.x1, rect.y1), full);
         if covered.is_empty() {
             continue;
         }

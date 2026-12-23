@@ -479,8 +479,8 @@ impl AnnotationFlags {
 #[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct Border {
-    /// The width in points: `/BS /W`, or `/Border`'s third number. 1 by
-    /// default, and 0 for no border.
+    /// The width in units of default user space: `/BS /W`, or `/Border`'s
+    /// third number. 1 by default, and 0 for no border.
     pub width: f64,
     /// `/BS /S`: `S` solid (the default), `D` dashed, `B` beveled, `I` inset,
     /// `U` underline. `/Border` has no style and reads as `S`, or `D` with a

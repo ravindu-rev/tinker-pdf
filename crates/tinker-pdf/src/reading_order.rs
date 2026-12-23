@@ -292,10 +292,10 @@ pub enum DeclineReason {
 #[non_exhaustive]
 pub enum InferenceWarning {
     /// A whitespace gap came within a factor of two of separating columns and
-    /// did not: the page was read as one column. `gap` is its width, in
-    /// points.
+    /// did not: the page was read as one column. `gap` is its width, in units
+    /// of default user space.
     ColumnsAmbiguous {
-        /// The near miss's width, in points.
+        /// The near miss's width, in units of default user space.
         gap: f64,
     },
     /// Fewer than [`MIN_COLUMN_LINES`] lines of body text, so no columns were

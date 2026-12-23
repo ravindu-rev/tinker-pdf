@@ -52,9 +52,8 @@ inline or by reference, as a node's `/Kids` and `/Count` and a page's array of
 `/Contents` are. A node without `/Kids` is a leaf whatever its
 `/Type` claims, because plenty of files claim nothing. Geometry is
 normalised: corners ordered, `/CropBox` clipped to `/MediaBox` and equal to
-it when absent (7.7.3.3), `/Rotate` reduced to {0, 90, 180, 270} with
-off-quarter values rounding to the nearest turn, and `Page::size()`
-reporting the displayed size with the quarter-turn axis swap applied.
+it when absent (7.7.3.3), and `/Rotate` reduced to {0, 90, 180, 270} with
+off-quarter values rounding to the nearest turn.
 What a page draws is the stream its `/Contents` names, or each of an array of
 them in turn, the array written inline or an object of its own.
 `/Count` is a claim like any other: a document that lies about it gets
@@ -99,6 +98,21 @@ four attributes inheritable and these are not among them, so a value on a
 the way a crop box that misses it reads as the media box. `PageBoundary`
 names the five, and is also what a viewer preference's area and clip
 entries hold.
+
+**A page's unit.** `Page::user_unit` is the page's `/UserUnit` (Table 30): how
+many points, each 1/72 inch, a unit of its default user space is — the page's
+own entry, which a `/Pages` node cannot hand down, and 1 where the page states
+none or none that is a finite number above zero. What a page is on paper has
+it in: `Page::size` is the crop box as displayed, turned and in points, and a
+render at 72 dpi is a pixel a point whatever the unit
+([rendering](rendering.md), page geometry). What stands on a page is in the
+page's units, as the file's own numbers are: its five boxes, its text and its
+images' placements, its links and annotations, destinations, and every
+coordinate an edit takes or an extractor hands back. So two of those compare
+as they are, and `Page::user_to_view` and `view_to_user` carry a point of the
+page to a picture of it and back. A page with no `/UserUnit` has a unit of a
+point, and the two are one space (`user_unit_pages_measure_in_their_unit`,
+`the_user_unit_is_the_page_s_own_and_sizes_it_in_points`).
 
 **Viewer preferences.** `/ViewerPreferences` (12.2) is read whole and typed:
 all eighteen entries of ISO 32000-2 Table 147, the six flags, the page mode,
@@ -623,8 +637,10 @@ a question about targets rather than about annotations (ruling 6).
   action, an unwritable target is refused leaving nothing behind, and an
   outline round-trips its shape, destinations and open flags.
 - `crates/tinker-pdf/tests/page_geometry.rs` — rendered assertions that
-  `/Rotate` moves ink to the right corner at every quarter turn and a
-  shifted `/CropBox` origin lands content where it should.
+  `/Rotate` moves ink to the right corner at every quarter turn, a shifted
+  `/CropBox` origin lands content where it should, and a page with a
+  `/UserUnit` is its twin without one at so many times the scale, by every way
+  a page is drawn or measured, with its boxes and its text in its units.
 - `crates/tinker-pdf/tests/attachments.rs` — each way a specification names its
   stream and its file, a checksum and a size that are and are not the file's, with
   the warnings they raise, and the files of `testdata/annotations.pdf`.

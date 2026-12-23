@@ -35,8 +35,8 @@ fn main() {
     println!("pages     {}", doc.page_count());
 
     if let Some(page) = doc.page(0) {
-        let (x0, y0, x1, y1) = page.crop_box();
-        println!("page 1    {:.0} x {:.0} pt", x1 - x0, y1 - y0);
+        let (width, height) = page.size();
+        println!("page 1    {width:.0} x {height:.0} pt");
     }
 
     // The first page carrying any text at all, which for a book with a cover

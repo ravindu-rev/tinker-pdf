@@ -485,7 +485,8 @@ public sealed partial class Editor
 
 public sealed partial class Document
 {
-    /// <summary>One of a page's boundaries, resolved the way the reader resolves an absent one.</summary>
+    /// <summary>One of a page's boundaries, resolved the way the reader resolves an absent one, in the page's
+    /// default user space, a unit of which is a point but on a page with a <c>/UserUnit</c>.</summary>
     public (double X0, double Y0, double X1, double Y1) PageBox(uint index, PageBoundary boundary)
     {
         Native.Check(Native.tpdf_page_boundary(

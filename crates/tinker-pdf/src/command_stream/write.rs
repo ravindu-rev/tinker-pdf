@@ -536,6 +536,7 @@ fn page_record(list: &DisplayList) -> PageRecord {
         group: list.resources().page_group_space(&page.inner),
         usage: list.usage(),
         index: page.index(),
+        unit: page.user_unit(),
     }
 }
 

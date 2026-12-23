@@ -85,8 +85,7 @@ impl Page {
         // An enormous page is drawn at a smaller scale than the one asked for,
         // and its frame is the one it is drawn in.
         let resolution = if scale < wanted { scale * 72.0 } else { asked };
-        let to_frame =
-            tinker_pdf_render::page_view_transform(self.crop_box(), self.rotation(), scale);
+        let to_frame = self.base_at(scale);
 
         let text = self.text();
         let mut blocks = Vec::new();

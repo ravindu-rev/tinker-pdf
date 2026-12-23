@@ -120,6 +120,8 @@ pub(crate) struct PageRecord {
     pub(crate) group: Option<GroupSpace>,
     pub(crate) usage: Option<Usage>,
     pub(crate) index: u32,
+    /// `/UserUnit`: the points a unit of default user space is.
+    pub(crate) unit: f64,
 }
 
 fn usage_field(usage: Option<Usage>) -> Field {
@@ -134,12 +136,19 @@ fn usage_field(usage: Option<Usage>) -> Field {
 impl PageRecord {
     pub(crate) fn record(&self) -> Record {
         let (x0, y0, x1, y1) = self.crop;
-        Record::new(CommandKind::Page)
+        let record = Record::new(CommandKind::Page)
             .with(reals(&[x0, y0, x1, y1]))
             .with(Field::Unsigned(u64::from(self.rotation)))
             .with(group_space_field(self.group))
             .with(usage_field(self.usage))
-            .with(Field::Unsigned(u64::from(self.index)))
+            .with(Field::Unsigned(u64::from(self.index)));
+        // Appended by minor 7, and written only where it is not 1, so the
+        // record of a page with no `/UserUnit` is the one minor 6 wrote.
+        if self.unit == 1.0 {
+            record
+        } else {
+            record.with(Field::Real(self.unit))
+        }
     }
 
     pub(crate) fn read(fields: &Fields<'_>) -> Result<PageRecord, CommandError> {
@@ -155,12 +164,20 @@ impl PageRecord {
             Some(2) => Some(Usage::Export),
             Some(other) => return Err(fields.wrong(format!("a usage {other}"))),
         };
+        // Minor 7's; a record that ends before it is of a page whose unit is
+        // a point.
+        let unit = match fields.appended_real(5)? {
+            None => 1.0,
+            Some(unit) if unit.is_finite() && unit > 0.0 => unit,
+            Some(other) => return Err(fields.wrong(format!("a unit of {other}"))),
+        };
         Ok(PageRecord {
             crop: (crop[0], crop[1], crop[2], crop[3]),
             rotation,
             group: group_space_at(fields, 2)?,
             usage,
             index: fields.unsigned32(4)?,
+            unit,
         })
     }
 }

@@ -393,10 +393,10 @@ pub struct Drawing {
     pub bbox: (f64, f64, f64, f64),
 }
 
-/// The padding, in points of default user space, round each item's
+/// The padding, in units of default user space, round each item's
 /// [`PathItem::visible`] box when items are clustered into drawings: a
 /// figure's parts — a dash, an arrowhead off its shaft, a leader and its
-/// callout — stand a few points apart, and two figures by at least a margin,
+/// callout — stand a few units apart, and two figures by at least a margin,
 /// a line of text and more, so boxes up to twice this apart join and a figure
 /// a line of body text away from its neighbour does not.
 pub const DRAWING_PADDING: f64 = 3.0;

@@ -911,6 +911,8 @@ module TinkerPdf
       Native.tpdf_warnings_free(handle) if handle
     end
 
+    # One of a page's boundaries as [x0, y0, x1, y1], in the page's default
+    # user space, a unit of which is a point but on a page with a /UserUnit.
     def page_box(index, boundary)
       x0, y0, x1, y1 = Array.new(4) { Raw.slot }
       Raw.check(Native.tpdf_page_boundary(@pointer, index, boundary, x0, y0, x1, y1))

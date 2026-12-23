@@ -182,6 +182,15 @@ pub struct Page {
     pub art_box: Rect,
     /// `/Rotate` normalized to 0, 90, 180 or 270.
     pub rotation: u16,
+    /// `/UserUnit` (Table 30): how many points, seventy-seconds of an inch,
+    /// one unit of the page's default user space is. The page's own, finite
+    /// and above zero, and 1 where it states none or anything else.
+    ///
+    /// **Not inherited**, as the production boxes are not: Table 30 marks it
+    /// neither inheritable nor clipped to anything. The boxes above are in
+    /// default user space, as the page's content and annotations are, so each
+    /// is this many times as large on paper ([`Page::size`]).
+    pub user_unit: f64,
     /// `/Resources`, inherited and already resolved.
     ///
     /// The dictionary itself rather than a reference to it, because 7.7.3.3
@@ -204,7 +213,9 @@ impl Page {
         }
     }
 
-    /// The page's size after rotation, which is what a viewer lays out.
+    /// How wide and how high the crop box is after rotation, in the units of
+    /// the page's default user space, which its content is placed in.
+    /// [`Page::size`] is the same in points.
     #[must_use]
     pub fn display_size(&self) -> (f64, f64) {
         let (w, h) = (self.crop_box.width(), self.crop_box.height());
@@ -214,9 +225,17 @@ impl Page {
             (w, h)
         }
     }
+
+    /// The page's size after rotation in points, which is what a viewer lays
+    /// out: [`Page::display_size`] by the page's [`Page::user_unit`].
+    #[must_use]
+    pub fn size(&self) -> (f64, f64) {
+        let (w, h) = self.display_size();
+        (w * self.user_unit, h * self.user_unit)
+    }
 }
 
-/// Attributes that descend the tree (7.7.3.4), and three that do not.
+/// Attributes that descend the tree (7.7.3.4), and four that do not.
 #[derive(Clone, Debug, Default)]
 struct Inherited {
     media_box: Option<Rect>,
@@ -228,6 +247,8 @@ struct Inherited {
     /// parent's, so what reaches a leaf is the leaf's own (Table 30 does not
     /// make them inheritable).
     own_boxes: [Option<Rect>; 3],
+    /// `/UserUnit` of the last node extended over, alone, for the same reason.
+    own_unit: Option<f64>,
 }
 
 impl Inherited {
@@ -256,6 +277,14 @@ impl Inherited {
                 PageBoundary::ArtBox,
             ]
             .map(|boundary| rect(doc.intern(boundary.key()))),
+            // Looked up and not interned: a page that states one had its key
+            // interned as it was read, and the names of every other document
+            // keep the numbers they have without the question.
+            own_unit: doc
+                .names_table()
+                .lookup(b"UserUnit")
+                .and_then(|key| doc.resolve_key(dict, key).as_number())
+                .filter(|unit| unit.is_finite() && *unit > 0.0),
         }
     }
 }
@@ -784,6 +813,7 @@ fn leaf(reference: ObjRef, index: u32, inherited: Inherited, doc: &CosDocument) 
         trim_box,
         art_box,
         rotation: normalize_rotation(inherited.rotation.unwrap_or(0)),
+        user_unit: inherited.own_unit.unwrap_or(1.0),
         resources: inherited.resources,
     }
 }
@@ -1235,6 +1265,46 @@ mod tests {
         out
     }
 
+    /// `/UserUnit` (Table 30) is the page's own positive number, written
+    /// directly or through a reference: one on a `/Pages` node is no page's,
+    /// and anything else is 1. The size in points is the crop box's, turned,
+    /// times it, and no box is.
+    #[test]
+    fn the_user_unit_is_the_page_s_own_and_sizes_it_in_points() {
+        let read = |above: &str, entry: &str| {
+            let doc = CosDocument::open(pdf(&[
+                "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+                format!("<< /Type /Pages /Count 1 /Kids [3 0 R] {above} >>"),
+                format!(
+                    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 50 70] \
+                     /CropBox [10 20 40 60] /Rotate 90 {entry} >>"
+                ),
+                "2.5".to_string(),
+            ]))
+            .expect("it opens");
+            let page = at(&doc, 0).expect("the page");
+            assert_eq!(page.display_size(), (40.0, 30.0));
+            assert_eq!(
+                (page.crop_box.x0, page.crop_box.y0, page.crop_box.x1),
+                (10.0, 20.0, 40.0)
+            );
+            (page.user_unit, page.size())
+        };
+        assert_eq!(read("", ""), (1.0, (40.0, 30.0)));
+        assert_eq!(read("", "/UserUnit 2"), (2.0, (80.0, 60.0)));
+        assert_eq!(read("", "/UserUnit 0.5"), (0.5, (20.0, 15.0)));
+        assert_eq!(read("", "/UserUnit 4 0 R"), (2.5, (100.0, 75.0)));
+        assert_eq!(read("/UserUnit 2", ""), (1.0, (40.0, 30.0)));
+        assert_eq!(read("/UserUnit 2", "/UserUnit 3"), (3.0, (120.0, 90.0)));
+        for no_unit in ["0", "-2", "/Two", "(2)", "[2]", "null", "9 0 R"] {
+            assert_eq!(
+                read("", &format!("/UserUnit {no_unit}")),
+                (1.0, (40.0, 30.0)),
+                "{no_unit}"
+            );
+        }
+    }
+
     /// `/Contents` is one stream or an array of them (7.7.3.3, Table 31), and
     /// either is written directly or through a reference, as any value may be
     /// (7.3.10): an array reached through one, or through two, is the array.
@@ -1658,6 +1728,7 @@ mod tests {
             trim_box: Rect::US_LETTER,
             art_box: Rect::US_LETTER,
             rotation: 0,
+            user_unit: 1.0,
             resources: None,
         };
         assert_eq!(page.display_size(), (612.0, 792.0));

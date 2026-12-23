@@ -41,9 +41,10 @@
 //! length and no wider than [`RULE_MAX_WIDTH`], or a filled rectangle no
 //! thicker than that in one dimension. Every other filled rectangle is a
 //! [`Fill`], which is what a shaded header row is. Curves are neither. The
-//! thresholds are design/table-reconstruction.md's and are in points, because
-//! a rule's weight is a typesetter's choice made in points rather than in ems
-//! of the text it rules.
+//! thresholds are design/table-reconstruction.md's and are lengths in the
+//! page's default user space — points, but on a page with a `/UserUnit`, which
+//! reads as it does without — because a rule's weight is a typesetter's choice
+//! made in points rather than in ems of the text it rules.
 //!
 //! The recorder keeps no accumulated clip, and neither does the interpreter's
 //! device seam: `q`, `Q`, a form's bracket and each `W` arrive as calls. So

@@ -17,7 +17,7 @@
 //!
 //! # Where a paint can land
 //!
-//! It keeps, as rectangles in the page frame — default user space, in points —
+//! It keeps, as rectangles in the page frame — its default user space —
 //! what the renderer keeps to decide where a paint lands: the clip's box, and
 //! the soft mask's. `q`, a form, a transparency group and a mask group save
 //! both and their ends restore them, as `Renderer` saves and restores its clip
@@ -57,7 +57,8 @@ use crate::three_d::on_page::{Scenes, Sitting};
 use crate::{Bitmap, DisplayList, Page, PixelRegion, RenderOptions};
 
 /// How finely a stroke's outline is flattened before its box is read, in
-/// points: the box falls short of a curved outline by at most this.
+/// units of default user space: the box falls short of a curved outline by at
+/// most this.
 const STROKE_TOLERANCE: f64 = 0.01;
 
 /// What a page draws, read from its drawing: [`Page::analysis`].
@@ -108,11 +109,12 @@ impl Overprint {
     }
 }
 
-/// The box a page's marks fill, in points and in pixels.
+/// The box a page's marks fill, on the page and in pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Marks {
     /// `(x0, y0, x1, y1)` in default user space, `x0 <= x1` and `y0 <= y1`,
-    /// inside the crop box: the numbers a `/CropBox` is written in.
+    /// inside the crop box: the numbers a `/CropBox` is written in, a point
+    /// each but on a page with a `/UserUnit` ([`Page::user_unit`]).
     pub points: (f64, f64, f64, f64),
     /// The same box in the bitmap [`Page::render`] returns for the options
     /// the analysis was asked with: carried by the page's view transform at
@@ -922,10 +924,9 @@ impl<'r> Analyser<'r> {
 /// carried by the transform the renderer draws the page through, rounded
 /// outward, at least a pixel a side and inside the page's pixels.
 fn pixel_box(page: &Page, options: &RenderOptions, rect: Rect) -> PixelRegion {
-    let (width, height) = page.size();
     let (_, applied) = page.scales(options);
-    let (full_width, full_height) = tinker_pdf_render::page_pixels(width, height, applied);
-    let view = tinker_pdf_render::page_view_transform(page.crop_box(), page.rotation(), applied);
+    let (full_width, full_height) = page.pixel_size(options);
+    let view = page.base_at(applied);
     let Some(device) = rect.mapped(&view) else {
         return PixelRegion::new(0, 0, 0, 0);
     };

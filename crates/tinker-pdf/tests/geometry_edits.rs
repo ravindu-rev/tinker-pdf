@@ -721,12 +721,14 @@ fn same_pages(label: &str, one: &Document, other: &Document) {
 }
 
 /// How far within a page is as far within it as it is shown, however it is
-/// turned: what is left of the picture is the part of it that is so far from
-/// its sides.
+/// turned and whatever a unit of its space is: what is left of the picture is
+/// the part of it that is so far from its sides, in points.
 #[test]
 fn insets_are_those_of_the_page_as_it_is_shown() {
-    for turn in [0, 90, 180, 270] {
-        let input = document(PLAIN, None, &format!("/Rotate {turn}"));
+    let turns = [0, 90, 180, 270].into_iter();
+    for (turn, unit) in turns.flat_map(|turn| [(turn, 1), (turn, 2)]) {
+        let entries = format!("/Rotate {turn} /UserUnit {unit}");
+        let input = document(PLAIN, None, &entries);
         let before = open(&input);
         let mut editor = before.editor();
         let by = Insets {
@@ -739,7 +741,7 @@ fn insets_are_those_of_the_page_as_it_is_shown() {
         let inside = BoxExtent::Inside { boundary, by };
         let changed = set_boxes(&mut editor, &[0], PageBoundary::CropBox, inside);
         assert_eq!(changed.expect("a box"), [0]);
-        let after = saved(&format!("insets, turned by {turn}"), &input, &editor);
+        let after = saved(&format!("insets, {entries}"), &input, &editor);
         let drawn = |document: &Document| {
             let page = document.page(0).expect("a page");
             page.render(&RenderOptions::default())
@@ -754,7 +756,11 @@ fn insets_are_those_of_the_page_as_it_is_shown() {
             bitmap.data[from..from + part.width as usize * bitmap.components()].to_vec()
         };
         for y in 0..part.height {
-            assert_eq!(row(&part, 0, y), row(&whole, 3, y + 9), "{turn}: row {y}");
+            assert_eq!(
+                row(&part, 0, y),
+                row(&whole, 3, y + 9),
+                "{entries}: row {y}"
+            );
         }
     }
 }

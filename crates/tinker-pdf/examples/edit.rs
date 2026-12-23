@@ -32,6 +32,7 @@ fn main() {
     }
     // A quarter in from each edge of whatever the page already is. 14.11.2's
     // crop box is what a viewer shows; the media box underneath is unchanged.
+    // Both are in the page's default user space, as the box set is.
     if let Some(page) = doc.page(0) {
         let (x0, y0, x1, y1) = page.crop_box();
         let (dx, dy) = ((x1 - x0) / 4.0, (y1 - y0) / 4.0);
@@ -60,11 +61,9 @@ fn main() {
 
     let again = Document::open(saved).expect("the saved document reopens");
     let page = again.page(0).expect("a first page");
-    let (x0, y0, x1, y1) = page.crop_box();
+    let (width, height) = page.size();
     println!(
-        "page 1    now {:.0} x {:.0} pt, rotated {}",
-        x1 - x0,
-        y1 - y0,
+        "page 1    now {width:.0} x {height:.0} pt, rotated {}",
         page.rotation()
     );
 }

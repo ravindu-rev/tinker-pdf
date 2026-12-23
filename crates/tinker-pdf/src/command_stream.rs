@@ -141,6 +141,7 @@ impl CommandStream {
             group: None,
             usage: None,
             index: 0,
+            unit: 1.0,
         })
     }
 
@@ -220,13 +221,14 @@ impl CommandStream {
         .into_bitmap()
     }
 
-    /// What a render reads of the page's geometry: the page record's crop box
-    /// and rotation.
+    /// What a render reads of the page's geometry: the page record's crop
+    /// box, rotation and unit.
     fn sheet(&self) -> Sheet {
         let page = self.page();
         Sheet {
             crop: page.crop,
             rotation: page.rotation,
+            unit: page.unit,
             clamp: crate::Clamp::Area,
         }
     }

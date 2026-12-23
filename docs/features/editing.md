@@ -561,9 +561,10 @@ at the ones named (`part_page`), and returns the places of those it changed;
 
 - `set_boxes(editor, pages, boundary, extent)` gives pages one of their five boxes:
   `BoxExtent::At` a rectangle of default user space, or `BoxExtent::Inside`
-  another box of the page by `Insets`, which are measured from the sides of the
-  page as it is shown, whatever its `/Rotate`, and reach outside where they are
-  less than nothing. The box is stated as it comes out, uncut, as `set_crop_box`
+  another box of the page by `Insets`, which are measured in points from the sides
+  of the page as it is shown, whatever its `/Rotate` and `/UserUnit`, and reach
+  outside where they are less than nothing. The box is stated as it comes out, in
+  the units of the page's space and uncut, as `set_crop_box`
   states one, and one without room on a page is refused.
 - `normalise_origins(editor, pages)` has pages measured from the lower left corner
   of their media boxes, which is at 0, 0 afterwards.

@@ -2436,13 +2436,14 @@ reader and a copied rectangle agree on what a rectangle holds. A copy is the
 characters the page draws: nothing is rejoined, folded or added.
 
 **The frame.** A selection's points and a copied rectangle are in default user
-space, the space the page's quads are in. `Page::view_to_user(x, y,
-resolution)` carries a point on a picture of the page — a render at
-`resolution` pixels an inch, `y` down from its top-left corner, or word boxes
-in their frame — back into it, through the inverse of the transform
-`Page::render` and `Page::word_boxes` place the page with: `/Rotate`, the crop
-box's origin and the render's clamp for an enormous page included, a
-resolution that is not a finite positive number being 72.
+space, in its units: the space the page's quads are in.
+`Page::view_to_user(x, y, resolution)` carries a point on a picture of the
+page — a render at `resolution` pixels an inch, `y` down from its top-left
+corner, or word boxes in their frame — back into it, through the inverse of the
+transform `Page::render` and `Page::word_boxes` place the page with: `/Rotate`,
+the crop box's origin, the page's `/UserUnit` and the render's clamp for an
+enormous page included, a resolution that is not a finite positive number being
+72.
 `Page::user_to_view` is its twin, carrying a point, or a quad's corners one at
 a time, onto the picture. A rectangle drawn on a turned page's picture is
 carried back corner by corner and its corners' least and greatest coordinates
@@ -2504,12 +2505,12 @@ monospace face, and with `LayoutMode::Raw` the order the content stream drew
 — the page read by `Page::text_with` with `content_order` set, each line's
 text on a line of its own in the page's line order, with no grid.
 `LayoutOptions` holds the mode, the `TextOptions` the page is read with, a
-`pitch` and a `leading` in points, each computed from the page where `None`,
-whether diagonal lines are dropped, `drop_diagonal`, the `line_ending` that
-ends every row, the `page_break` that follows every page of a document, the
-`encoding` the text is written in and whether a character it lacks is
-transliterated first, `transliterate`; it is `Copy`,
-and its `Default` is the grid over `Page::text`'s reading, a line feed after
+`pitch` and a `leading` in units of the page's space, each computed from the
+page where `None`, whether diagonal lines are dropped, `drop_diagonal`, the
+`line_ending` that ends every row, the `page_break` that follows every page of
+a document, the `encoding` the text is written in and whether a character it
+lacks is transliterated first, `transliterate`; it is `Copy`, and its
+`Default` is the grid over `Page::text`'s reading, a line feed after
 each row, a form feed after each page, UTF-8 and transliteration. The
 returned `LayoutText` holds the `bytes`, the counts of characters the
 encoding lacks that were transliterated, `transliterated`, and written as
@@ -2547,10 +2548,10 @@ lays several ranges out one after another as one text, which is what a list
 of pages needs once a byte-order mark is written. `tpdf text --layout` writes
 `Document::layout_text_ranges`' bytes for the pages listed, in the order
 listed, a wrapper with no logic of its own (ruling 11): `--raw` for the raw
-mode, `--pitch` and `--leading` in points, `--eol lf|crlf|cr`,
+mode, `--pitch` and `--leading` in units of the page's space, `--eol lf|crlf|cr`,
 `--no-page-break`, `--encoding <label>`, read by the facade's label lookup,
 standard error saying how many characters the encoding lacked,
-`--no-diagonal` and `--region <x0,y0,x1,y1>`, the rectangle in points of the
+`--no-diagonal` and `--region <x0,y0,x1,y1>`, the rectangle in units of the
 page's default user space, its corners in either order. It is refused
 beside `--json`, `--xml`, `--html`, `--order`, `--tables`, `--regions` and
 `--math`, which are other texts, and its own flags are refused without it.
@@ -2785,14 +2786,16 @@ A **span** is a run of consecutive characters on one line sharing a font name
 and a size, and is where the font name is carried. The name is `/BaseFont` as
 the file writes it — subset tag included, since two subsets of one face are
 two fonts to the file — and absent (`null` in JSON) where the font states
-none. Coordinates are PDF user space, y upward, with `rotation` **not**
-applied, at three decimal places, trailing zeros and a `-0`'s sign dropped —
+none. Coordinates are PDF default user space, y upward, with `rotation` **not**
+applied, in the page's units, which are points but on a page with a
+`/UserUnit` (`Page::user_unit`; the frame does not carry it, and `box` is in
+units too), at three decimal places, trailing zeros and a `-0`'s sign dropped —
 the bytes `format!("{value:.3}")` and that trim give, written straight into
 the output, so the ten numbers a character carries allocate nothing; a
 non-finite number is `null` in JSON and an absent attribute in XML. JSON has `pages` as an array, XML a `document`
 element of `page` elements with the model in attributes, and HTML a page of
-absolutely positioned lines with the model in `data-` attributes — the font
-name only ever in `data-font`, never in CSS.
+absolutely positioned lines, a unit a CSS `pt`, with the model in `data-`
+attributes — the font name only ever in `data-font`, never in CSS.
 
 **Spans kept unmerged** (the design's option 11). `TextWriter::new(format)`
 is `TextWriter::with_options(format, WriterOptions::default())`, the writing
@@ -3306,15 +3309,15 @@ the calls a walk makes is twice the nodes).
 `Page::word_boxes(&WordBoxOptions)` returns a `WordPage`: the page's words
 with their boxes in the frame of a render at `WordBoxOptions::resolution`
 pixels per inch (72 by default, so a pixel is a point; a value that is not a
-finite positive number reads as 72) — the page as displayed, crop box and
-`/Rotate` applied, origin at the top-left, `y` down, with `Page::render`'s
-own clamp for an enormous page, so each box stands on the pixels a render at
-that resolution draws its word in. `Document::word_boxes` returns a
-`WordBoxes` of every page, with `created` and `modified` from the information
-dictionary's `/CreationDate` and `/ModDate` as XML Schema `dateTime`s, each
-standing for the other where only one reads as a date. The model is plain
-data with public fields — `WordBoxes`, `WordPage` (`index`, `width` and
-`height` in the frame's pixels, `resolution`, `image`), `WordBlock`,
+finite positive number reads as 72) — the page as displayed, crop box,
+`/Rotate` and `/UserUnit` applied, origin at the top-left, `y` down, with
+`Page::render`'s own clamp for an enormous page, so each box stands on the
+pixels a render at that resolution draws its word in. `Document::word_boxes`
+returns a `WordBoxes` of every page, with `created` and `modified` from the
+information dictionary's `/CreationDate` and `/ModDate` as XML Schema
+`dateTime`s, each standing for the other where only one reads as a date. The
+model is plain data with public fields — `WordBoxes`, `WordPage` (`index`,
+`width` and `height` in the frame's pixels, `resolution`, `image`), `WordBlock`,
 `WordParagraph`, `WordLine` (with a `LineDirection`) and `WordBox` (`text`, a
 `Quad` in the frame, and a `confidence` from 0 to 100) — so a recogniser
 fills one with no page at all ([design/word-boxes.md](../design/word-boxes.md)).
@@ -3602,12 +3605,18 @@ kids reach through indexes rather than walks
 `a_tree_of_many_keyed_elements_costs_its_elements` count every kid's order
 read and every key compared).
 
-Coordinates are PDF user space, y upward — the space the page's own boxes
-are in; a display transform is the caller's. The `Device` trait, the
-interpreter, `TextDevice` and `RecordingDevice` live in `tinker-pdf-content`
-and are architecture rather than public API — the facade projects none of
-them, and ruling 11 is about what a *document* exposes, not about whether a
-crate has an API of its own; see [architecture](../architecture.md).
+Coordinates are PDF default user space, y upward — the space the page's own
+boxes are in; a display transform is the caller's. Its unit is a point but on
+a page with a `/UserUnit`, which `Page::user_unit` gives
+([document model](document-model.md)), and everything read off a page is in
+it: quads and boxes, a font's size, an image's placement, a rule's weight, and
+the measures the readings here compare with one — a rule no wider than 2, a
+figure's padding of 3 — so a page reads the same with the entry and without
+it. The `Device` trait, the interpreter, `TextDevice` and `RecordingDevice`
+live in `tinker-pdf-content` and are architecture rather than public API — the
+facade projects none of them, and ruling 11 is about what a *document* exposes,
+not about whether a crate has an API of its own; see
+[architecture](../architecture.md).
 
 ## Refused by name
 

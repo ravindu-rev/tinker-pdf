@@ -266,7 +266,8 @@ func (e *Editor) SetPageBoundary(index uint32, boundary PageBoundary, x0, y0, x1
 }
 
 // PageBox is one of a page's boundaries, resolved the way the reader
-// resolves an absent one.
+// resolves an absent one, in the page's default user space, a unit of which
+// is a point but on a page with a /UserUnit.
 func (d *Document) PageBox(index uint32, boundary PageBoundary) (x0, y0, x1, y1 float64, err error) {
 	var a, b, c, e C.double
 	err = call(func() C.enum_TpdfStatus {

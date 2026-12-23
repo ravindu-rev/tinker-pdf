@@ -2169,10 +2169,17 @@ checksum (`/MD5`) is not that of the artwork there is drawn and said
 
 **Page geometry.** `page_view_transform` applies `/Rotate` (7.7.3.3,
 normalised to quarter turns) and the `/CropBox` origin, so the bitmap is the
-page's displayed size. Pixel dimensions round *outward* — a page never loses
-its last row or column; A4 at 150 dpi is 1240×1755. A page whose area would
-exceed `MAX_PAGE_PIXELS` (67.1 Mpx) renders whole at a smaller scale and
-says so, because a complete page at lower resolution beats a fragment.
+page's displayed size, and its scale has the page's `/UserUnit` in it (Table
+30: the points a unit of its default user space is), so `RenderOptions::scale`
+is pixels a point of paper on every page and a page of 100 units of two points
+renders at twice the pixels one of 100 points does
+(`user_unit_pages_measure_in_their_unit`). Every render of a page goes through
+that one scale — whole, a region, bands, a form, an annotation, a display
+list, a command stream — and so do `Page::view_to_user` and `user_to_view`,
+word boxes, a page's analysis and a patch. Pixel dimensions round *outward* — a
+page never loses its last row or column; A4 at 150 dpi is 1240×1755. A page
+whose area would exceed `MAX_PAGE_PIXELS` (67.1 Mpx) renders whole at a smaller
+scale and says so, because a complete page at lower resolution beats a fragment.
 Annotation appearance streams draw over the content when asked (12.5.5), each as
 the transparency group it is: isolated or a knockout group where its form's
 `/Group` says so, and in the blend mode its annotation's `/BM` names (ISO 32000-2,
@@ -2353,7 +2360,7 @@ a scope of its own, its record saying
 whether it is a widget's, an appearance `/NoZoom` or `/NoRotate` places at
 render time written placed as a render at magnification 1 places it. The
 page's crop box,
-rotation, group space, usage and index lead the stream. What the
+rotation, unit, group space, usage and index lead the stream. What the
 interpretation met is written where a replay reaches it: a retained list's
 after its content, as its renders note it, and an interpretation's — a list
 that is not retained is interpreted into the writer, as `to_svg` writes it —
@@ -2577,11 +2584,11 @@ read through it; `Page::to_svg` keeps what it computes for the write alone.
 (`crates/tinker-pdf/src/svg_out.rs`), fed by replaying the page's display list
 rather than interpreting the page again, so `DisplayList::to_svg` writes the
 same bytes from a list already held. The decisions, each stated in the
-module header: coordinates are the page's displayed points (crop box and
-`/Rotate` applied, `y` down), with the root sized in `pt` so the picture keeps
-the page's physical size; numbers are rounded to four places, never `-0`,
-`inf` or `NaN`, and a path segment with a point that is not finite is
-dropped as the rasterizer drops it — so a clip whose every point overflows
+module header: coordinates are the page's displayed points (crop box,
+`/Rotate` and `/UserUnit` applied, `y` down), with the root sized in `pt` so
+the picture keeps the page's physical size; numbers are rounded to four places,
+never `-0`, `inf` or `NaN`, and a path segment with a point that is not finite
+is dropped as the rasterizer drops it — so a clip whose every point overflows
 installs no clip, as on a render, rather than one of no area that hides the
 page; every path carries its transform already applied, so only an
 image, a gradient and a stroke under a map that is not a similarity carry a

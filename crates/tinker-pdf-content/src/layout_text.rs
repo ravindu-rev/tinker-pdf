@@ -71,15 +71,15 @@ const AXIS_TOLERANCE: f64 = 0.087_488_663_525_924;
 /// How [`grid`] measures a page. `Default` computes both from the page.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct GridOptions {
-    /// A column's width in points, or `None` for the median em-box advance
-    /// of the page's characters that are not white space on lines on the x
-    /// axis. A value that is not a finite positive number is `None`, and a
-    /// pitch is at least one point.
+    /// A column's width in units of the page's default user space, or `None`
+    /// for the median em-box advance of the page's characters that are not
+    /// white space on lines on the x axis. A value that is not a finite
+    /// positive number is `None`, and a pitch is at least one.
     pub pitch: Option<f64>,
-    /// A row's height in points, or `None` for the median distance between
-    /// consecutive baselines of one block on the x axis. A value that is not
-    /// a finite positive number is `None`, and a leading is at least one
-    /// point.
+    /// A row's height in the same units, or `None` for the median distance
+    /// between consecutive baselines of one block on the x axis. A value that
+    /// is not a finite positive number is `None`, and a leading is at least
+    /// one.
     pub leading: Option<f64>,
     /// Whether a diagonal line ([`diagonal`]) is left out rather than laid
     /// out on the axis it leans nearer to. A line on the y axis, a vertical
@@ -91,9 +91,9 @@ pub struct GridOptions {
 /// A page laid out on the grid.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Grid {
-    /// A column's width, in points.
+    /// A column's width, in units of the page's default user space.
     pub pitch: f64,
-    /// A row's height, in points.
+    /// A row's height, in the same units.
     pub leading: f64,
     /// Every row, top to bottom, the blank ones included.
     pub rows: Vec<GridRow>,

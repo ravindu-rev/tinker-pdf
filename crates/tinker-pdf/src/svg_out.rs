@@ -11,14 +11,15 @@
 //!
 //! # What the output is, decided
 //!
-//! - **Coordinates are the page's displayed points**, crop box and `/Rotate`
-//!   applied and `y` running down — `page_view_transform` at scale 1 — with a
-//!   root `width` and `height` in `pt` and a `viewBox` of the same numbers,
-//!   so one user unit is one point and the picture has the page's physical
-//!   size. Every path is written with its transform already applied; only an
-//!   image, a gradient and a stroke under a map that is not a similarity
-//!   carry a `transform`, because a unit square and a gradient axis are not
-//!   points and such a pen is not one page width.
+//! - **Coordinates are the page's displayed points**, crop box, `/Rotate`
+//!   and `/UserUnit` applied and `y` running down — the transform a render at
+//!   scale 1 places the page with — with a root `width` and `height` in `pt`
+//!   and a `viewBox` of the same numbers, so one user unit is one point and
+//!   the picture has the page's physical size. Every path is written with its
+//!   transform already applied; only an image, a gradient and a stroke under
+//!   a map that is not a similarity carry a `transform`, because a unit
+//!   square and a gradient axis are not points and such a pen is not one page
+//!   width.
 //! - **Numbers are written to four decimal places** — a ten-thousandth of a
 //!   point — rounded, with trailing zeros dropped. Deterministic on every
 //!   target (ruling 4): the rounding is `f64::round` and the printing is the
@@ -148,13 +149,13 @@ use tinker_pdf_content::{
 };
 use tinker_pdf_cos::pages as cos_pages;
 use tinker_pdf_render::{
-    page_pixels, page_scale, page_view_transform, region_canvas_clear, user_space_pen,
-    DecodedImage, GlyphSource, ImageRequest, PatternPaint, PixelRegion, Renderer, Shading,
+    page_pixels, page_scale, region_canvas_clear, user_space_pen, DecodedImage, GlyphSource,
+    ImageRequest, PatternPaint, PixelRegion, Renderer, Shading,
 };
 
 use crate::annots::{self, AppearanceDevice, Kept};
 use crate::resources::PageResources;
-use crate::{DisplayList, LayerOptions, Page, PixelFormat, RenderWarning};
+use crate::{DisplayList, LayerOptions, Page, PixelFormat, RenderWarning, Sheet};
 
 /// How a page is written as SVG. See [`Page::to_svg`].
 #[derive(Clone, Debug, PartialEq)]
@@ -370,7 +371,7 @@ impl DisplayList {
     pub fn to_svg(&self, options: &SvgOptions) -> Svg {
         let page = self.page();
         let (width, height) = page.size();
-        let base = page_view_transform(page.crop_box(), page.rotation(), 1.0);
+        let base = page.base_at(1.0);
         if !self.is_retained()
             || self.usage().is_some()
             || *self.layers() != LayerOptions::default()
@@ -483,8 +484,7 @@ struct ClipEntry {
 
 /// The page's geometry, for a rasterised paint to be drawn in.
 struct Geometry {
-    crop: (f64, f64, f64, f64),
-    rotation: u16,
+    sheet: Sheet,
     width: f64,
     height: f64,
 }
@@ -555,8 +555,7 @@ impl<'a> Writer<'a> {
             pushed: Vec::new(),
             base,
             geometry: Geometry {
-                crop: page.crop_box(),
-                rotation: page.rotation(),
+                sheet: page.sheet(),
                 width,
                 height,
             },
@@ -1145,8 +1144,7 @@ impl<'a> Writer<'a> {
             bounds[3].min(clip[3]),
         ];
         let Geometry {
-            crop,
-            rotation,
+            sheet,
             width,
             height,
         } = self.geometry;
@@ -1168,7 +1166,7 @@ impl<'a> Writer<'a> {
         // bounds far below `u32::MAX`.
         let region = PixelRegion::new(x0 as u32, y0 as u32, (x1 - x0) as u32, (y1 - y0) as u32);
         let canvas = region_canvas_clear(region, PixelFormat::Rgba8);
-        let base = page_view_transform(crop, rotation, scale);
+        let base = sheet.base_at(scale);
         let mut renderer =
             Renderer::new(canvas, base, &*self.glyphs).with_page_size(full_w, full_h);
         let unclipped = GraphicsState::default();

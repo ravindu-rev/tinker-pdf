@@ -81,12 +81,14 @@
 //! ([`TextChar::show`]), so that a span is what one operator drew. The cut is
 //! [`span_ranges`], which a walk of the facade's text model reads as well.
 //!
-//! Every coordinate is **PDF user space, y upward** — the space the page's own
-//! boxes are in, and the one [`crate::Quad`] reports — and is written to three
-//! decimal places, a thousandth of a point. `box` is the page's crop box in
-//! that space and `rotation` its `/Rotate`, which the coordinates do **not**
-//! have applied: a consumer that wants the page as a viewer shows it turns it
-//! by that much. A `bbox` is `[x0, y0, x1, y1]`; a character's `quad` is its
+//! Every coordinate is **PDF default user space, y upward** — the space the
+//! page's own boxes are in, and the one [`crate::Quad`] reports — in its
+//! units, which are points but on a page with a `/UserUnit` (Table 30), and is
+//! written to three decimal places, a thousandth of one. HTML shows a unit as
+//! a CSS `pt`. `box` is the page's crop box in that space and `rotation` its
+//! `/Rotate`, which the coordinates do **not** have applied: a consumer that
+//! wants the page as a viewer shows it turns it by that much. A `bbox` is
+//! `[x0, y0, x1, y1]`; a character's `quad` is its
 //! four corners, upper-left, upper-right, lower-left, lower-right, which is
 //! the order [`crate::Quad`] names them in. A number that is not finite —
 //! which extraction does not produce, and a writer must not assume — is JSON
@@ -144,7 +146,8 @@ pub enum TextFormat {
 pub struct PageFrame {
     /// The page's zero-based index in its document.
     pub index: u32,
-    /// The visible box, `(x0, y0, x1, y1)` in user space — the crop box.
+    /// The visible box, `(x0, y0, x1, y1)` in default user space — the crop
+    /// box — in the units the text's coordinates are in.
     pub bounds: (f64, f64, f64, f64),
     /// `/Rotate`, which the text's coordinates do not have applied.
     pub rotation: u16,
@@ -858,8 +861,9 @@ pub fn html_escape(out: &mut String, text: &str) {
     }
 }
 
-/// A length in points for a `style` attribute: digits, a point and a sign
-/// only, so it needs no escaping in either of the contexts it sits in.
+/// A length for a `style` attribute, a unit of the page's default user space
+/// a `pt`: digits, a point and a sign only, so it needs no escaping in either
+/// of the contexts it sits in.
 fn css_points(out: &mut String, value: f64) {
     if !write_number(out, value) {
         out.push('0');

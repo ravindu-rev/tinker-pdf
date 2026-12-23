@@ -843,7 +843,7 @@ fn walk(view: &Arc<CosDocument>, work: Option<&Arc<crate::stats::Work>>) -> Plac
     let mut device = Placer::over(PageResources::unscoped(view, op.clone()));
     for page in crate::stats::pages(view, work) {
         // Its content and its annotations' appearances are measured on it.
-        device.unit = crate::images::user_unit(view, page.reference);
+        device.unit = page.user_unit;
         let content = crate::stats::content(view, &page, work);
         let scope = PageResources::new_in(view, &page, None, op.clone());
         device.run(&content, Matrix::IDENTITY, Arc::new(scope));

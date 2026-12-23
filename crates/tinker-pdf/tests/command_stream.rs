@@ -701,6 +701,93 @@ fn a_function_based_shading_s_matrix_travels_in_its_definition() {
     );
 }
 
+/// A page of 100 by 60 of its units, cropped and turned, its dictionary's
+/// other entries `entries`: a red block and a blue stroke.
+fn page_in_units(entries: &str) -> Vec<u8> {
+    raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 60] /CropBox [10 5 90 55] \
+             /Rotate 90 {entries} /Contents 4 0 R >>"
+        )
+        .into_bytes(),
+        raw_stream(
+            "",
+            b"1 0 0 rg 12 8 40 20 re f 0 0 1 RG 3 w 20 10 m 80 50 l S",
+        ),
+    ])
+}
+
+/// **A page's `/UserUnit` travels in its record** (Table 30; the design's
+/// minor 7): the stream of a page with one is the page's size in points and
+/// draws what the page draws, and reads back to its bytes, its page record
+/// carrying the unit as its appended field; the record of a page without one
+/// ends before it, as minor 6 wrote it, and reads at minor 6 as a page whose
+/// unit is a point. A unit that is no size, or no number, is refused.
+#[test]
+fn a_page_s_unit_travels_in_its_record() {
+    let (document, stream) = page_and_stream(page_in_units("/UserUnit 2.5"));
+    let page = document.page(0).expect("a page");
+    assert_eq!(page.size(), (125.0, 200.0));
+    assert_eq!(stream.size(), page.size());
+    for scale in [1.0, 1.5] {
+        let options = RenderOptions {
+            scale,
+            ..RenderOptions::default()
+        };
+        assert_eq!(stream.pixel_size(&options), page.pixel_size(&options));
+        same(
+            &stream.render(&options),
+            &page.render(&options),
+            &format!("the page in units at {scale}x"),
+        );
+    }
+    assert_eq!(
+        stream.to_bytes(),
+        page.command_stream(),
+        "read and written back"
+    );
+    assert_eq!(CommandKind::Page.fields()[5], "user unit");
+    let mut records = stream.records().to_vec();
+    assert_eq!(records[0].kind, CommandKind::Page.number());
+    assert_eq!(records[0].fields.len(), 6);
+    assert_eq!(records[0].fields[5], CommandField::Real(2.5));
+
+    for (unit, why) in [
+        (CommandField::Real(0.0), "of no size"),
+        (CommandField::Real(-1.0), "below zero"),
+        (CommandField::Real(f64::NAN), "that is no number"),
+        (CommandField::Real(f64::INFINITY), "past every number"),
+        (CommandField::Unsigned(2), "that is not a real"),
+    ] {
+        records[0].fields[5] = unit;
+        assert!(
+            matches!(
+                CommandStream::from_records(&records).err(),
+                Some(CommandStreamError::Malformed { kind, .. })
+                    if kind == CommandKind::Page.number()
+            ),
+            "a unit {why}"
+        );
+    }
+
+    let (plain, without) = page_and_stream(page_in_units(""));
+    assert_eq!(without.records()[0].fields.len(), 5, "no unit, no field");
+    records[0].fields.truncate(5);
+    assert_eq!(records, without.records(), "and the same records else");
+    let older = tinker_pdf_content::commands::write_stream_at(COMMAND_STREAM_MAJOR, 6, &records);
+    let older = CommandStream::parse(&older).expect("minor 6 reads");
+    let plain = plain.page(0).expect("a page");
+    assert_eq!(older.size(), (50.0, 80.0));
+    let options = RenderOptions::default();
+    same(
+        &older.render(&options),
+        &plain.render(&options),
+        "minor 6's record, a point a unit",
+    );
+}
+
 /// A 40 x 40 page whose group `/P` is on in `/D` and off in print, under an
 /// `/AS` entry for print: a red square in the group, a blue one outside it.
 fn print_usage_page() -> Vec<u8> {
