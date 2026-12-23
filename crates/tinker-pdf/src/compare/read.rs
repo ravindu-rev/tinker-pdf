@@ -65,7 +65,7 @@ use super::formats::{self, Formats};
 use super::margins::{self, Begins};
 use super::{ChangeRegion, MAX_COMPARED_WORDS};
 use crate::reading_order::{InferenceOptions, InferredOrder, InferredPages, Role};
-use crate::structure::{streams_alone, Place, Places, StructureTree};
+use crate::structure::{streams_alone, Place, Places, Within};
 use crate::Document;
 
 /// Which of the three texts of a document a block is in.
@@ -650,7 +650,7 @@ struct Draft {
 impl Draft {
     fn of(document: &Document, most: usize, lexicon: &mut Lexicon) -> Draft {
         let tree = document.structure();
-        let places = tree.as_ref().map(StructureTree::places);
+        let places = tree.as_ref().map(|tree| tree.places(Within::default()));
         let places = places.unwrap_or_default();
         // With the tree hidden the inference reads what `/Artifact` scopes
         // draw too: text of the page, if none of the tree's.

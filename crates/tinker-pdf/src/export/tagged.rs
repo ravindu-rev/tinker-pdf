@@ -22,13 +22,14 @@ use super::{
     ExportItem, ExportWarning, Inline,
 };
 use crate::math::Formulas;
-use crate::structure::{self, heading_level, Places, StructElement, StructKid};
+use crate::structure::{self, heading_level, Places, StructElement, StructKid, Within};
 use crate::tables::StatedIndex;
 use crate::{Document, Page};
 
 /// Reads the pages `pages` of `document`, whose structure tree is `index`'s.
 pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>) -> Export {
-    let places = index.tree().places();
+    let start = Within::FORMULAS;
+    let places = index.tree().places(start);
     let mut says = Says::default();
     says.read(&index.tree().kids);
     let mut sheets = Sheets {
@@ -65,7 +66,11 @@ pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>)
         warnings: Vec::new(),
     };
     let mut flow = Flow::default();
-    walk.kids(&index.tree().kids, Context::default(), &mut flow);
+    let context = Context {
+        within: start,
+        ..Context::default()
+    };
+    walk.kids(&index.tree().kids, context, &mut flow);
     walk.close(&mut flow);
     let mut out = Export {
         blocks: flow.blocks,
@@ -218,6 +223,7 @@ impl Sheets<'_> {
         }
         let mut reader = self.drawn.page(number, zones);
         let of = |stream: u64, mcid: u32| self.places.of(number, stream, mcid, &alone);
+        reader.match_formulas(chars(), |c| of(c.stream, c.mcid?));
         for lines in text.blocks() {
             let block = reader.block();
             for line in &lines.lines {
@@ -361,8 +367,8 @@ struct Context {
     /// How many `Sect` elements enclose it.
     sects: u8,
     text: Kind,
-    /// Whether an element's stated text says what is here.
-    stated: bool,
+    /// Whether an element's stated text says what is here, or a formula does.
+    within: Within,
     /// Whether what is here is no part of the document's text.
     left_out: bool,
     /// The page of the element that holds it, where that names one.
@@ -404,6 +410,8 @@ struct Entered {
     table: Option<usize>,
     /// What an element's stated text says, on the glyphs it replaces.
     said: Vec<Atom>,
+    /// Whether the text an element round it states replaces it.
+    replaced: bool,
     /// Where the walk of its kids is.
     inside: Context,
 }
@@ -450,17 +458,18 @@ impl Walk<'_> {
             link,
             ..marks_of(element)
         };
+        let within = context.within.of(element);
         let mut inside = Context {
+            within: within.inside(element),
             page: element.page.or(context.page),
             marks: context.marks.with(own),
             ..context
         };
         let mut said = Vec::new();
-        if element.actual_text.is_some() && !context.stated {
+        if element.actual_text.is_some() && !within.stated {
             let at = self.places.stated.get(self.stated).map(|stated| stated.at);
             said = at.and_then(|at| self.left.remove(&at)).unwrap_or_default();
             self.stated += 1;
-            inside.stated = true;
         }
         inside.sects = inside
             .sects
@@ -468,6 +477,7 @@ impl Walk<'_> {
         Entered {
             table,
             said,
+            replaced: within.stated,
             inside,
         }
     }
@@ -535,6 +545,12 @@ impl Walk<'_> {
     /// Adds `atoms` to the text at `context`.
     fn say(&mut self, atoms: &[Atom], context: Context, flow: &mut Flow) {
         if context.left_out {
+            // A formula left out is not one that could not be written.
+            let pieces = atoms.iter().filter_map(|atom| match atom {
+                Atom::Piece(at) => self.drawn.formula_of(*at),
+                Atom::Image(_) => None,
+            });
+            self.formulas.extend(pieces.map(|(number, _)| number));
             return;
         }
         for atom in atoms {
@@ -637,7 +653,7 @@ impl Walk<'_> {
         flow: &mut Flow,
     ) {
         let inside = entered.inside;
-        if context.stated || context.left_out {
+        if entered.replaced || context.left_out {
             self.kids(&element.kids, inside, flow);
             return;
         }
@@ -865,7 +881,7 @@ impl Walk<'_> {
         for kid in &element.kids {
             match kid {
                 StructKid::Element(inner)
-                    if inner.standard_type == "Lbl" && !entered.inside.stated =>
+                    if inner.standard_type == "Lbl" && !entered.inside.within.stated =>
                 {
                     let mut own = Flow::default();
                     self.element(inner, entered.inside, &mut own);

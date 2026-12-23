@@ -174,7 +174,10 @@ impl Line {
     /// Reads `line`, or leaves all it draws out of the text.
     fn read(reader: &mut Reader<'_>, line: &TextLine, kept: bool) -> Line {
         let at = reader.block();
-        let place = Place { at, stated: None };
+        let place = Place {
+            at,
+            ..Place::default()
+        };
         reader.line(at, line, &mut |c| (kept && !c.artifact).then_some(place));
         let along = direction(line);
         let mut size = 0.0f64;
@@ -487,7 +490,7 @@ impl Sheets {
             for atom in &line.atoms {
                 let Atom::Piece(piece) = atom else { continue };
                 line.letters += self.drawn.letters(*piece);
-                match self.drawn.pieces.get(*piece).and_then(|piece| piece.zone) {
+                match self.drawn.formula_of(*piece) {
                     Some((number, here)) => parts.push((number - formulas, here)),
                     None => line.prose = true,
                 }

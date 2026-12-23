@@ -36,6 +36,7 @@ use tinker_pdf_cos::{
 };
 
 use crate::copies::{decodes_to_nothing, value, Copies};
+use crate::math;
 use tinker_pdf_shape::bidi::BaseDirection;
 
 /// How deep the `/K` tree may nest before a subtree is refused (14.7.2).
@@ -2443,6 +2444,8 @@ pub(crate) struct Places {
     pub(crate) objects: BTreeSet<ObjRef>,
     /// The page a reference that names none is on ([`StructureTree::unpaged`]).
     unpaged: Option<u32>,
+    /// How many formulas have a number ([`Place::formula`]).
+    formulas: u32,
 }
 
 /// One element's `/ActualText`, and where the walk reaches the element.
@@ -2455,10 +2458,13 @@ pub(crate) struct StatedElement {
     /// The first page whose own content holds what it replaces: the element's
     /// `/Pg`, or a content reference's inside it. `None` where no page does.
     pub(crate) page: Option<u32>,
+    /// The formula it is stated for or for a part of, as [`Place::formula`]
+    /// says it.
+    pub(crate) formula: Option<u32>,
 }
 
 /// Where the walk reaches one sequence.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Place {
     /// How many places the walk had made before it. The sequences one
     /// element's `/ActualText` replaces are at one place.
@@ -2466,6 +2472,73 @@ pub(crate) struct Place {
     /// The text that replaces what the sequence draws, in
     /// [`Places::stated`].
     pub(crate) stated: Option<u32>,
+    /// The formula the sequence draws a part of ([`Within::in_formula`]), by a
+    /// number no other has.
+    pub(crate) formula: Option<u32>,
+}
+
+/// What a walk of the tree is in, of what is read in the place of the elements it
+/// meets: a text stated for one round them, or a formula. Every walk that numbers
+/// the texts elements state goes by it, so that those of one reader number them
+/// alike. The default is where the walk of a reader of texts alone starts, to whom
+/// a formula is the text its element encloses.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Within {
+    /// Whether an element's `/ActualText` replaces what is here (14.9.4).
+    pub(crate) stated: bool,
+    formula: InFormula,
+}
+
+/// Where something is in a `Formula` that states its MathML.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum InFormula {
+    /// To a reader who tells no formula from the text it stands in.
+    #[default]
+    Untold,
+    /// In none, or in one that a text stated round it replaces.
+    No,
+    /// Beside its `math` element.
+    Beside,
+    /// In its `math` element.
+    Math,
+}
+
+impl Within {
+    /// Where the walk of a reader starts who reads a formula as the mathematics
+    /// its element states.
+    pub(crate) const FORMULAS: Within = Within {
+        stated: false,
+        formula: InFormula::No,
+    };
+
+    /// What `element`, met in this, is in itself. A text of its own that stands
+    /// beside the `math` element of a formula is no part of that, and what is
+    /// stated for the formula is not said for it.
+    pub(crate) fn of(self, element: &StructElement) -> Within {
+        match self.formula {
+            InFormula::Beside if math::is_beside(element) => Within::FORMULAS,
+            _ => self,
+        }
+    }
+
+    /// What the kids of `element` are in, `element` being in this.
+    pub(crate) fn inside(self, element: &StructElement) -> Within {
+        let formula = match self.formula {
+            InFormula::No if !self.stated && math::math_of(element).is_some() => InFormula::Beside,
+            InFormula::Beside if math::is_math(element) => InFormula::Math,
+            other => other,
+        };
+        Within {
+            stated: self.stated || element.actual_text.is_some(),
+            formula,
+        }
+    }
+
+    /// Whether what is here is a part of a formula the tree states in MathML
+    /// and is read as that, any text stated for the formula or in it too.
+    pub(crate) fn in_formula(self) -> bool {
+        matches!(self.formula, InFormula::Beside | InFormula::Math)
+    }
 }
 
 impl Places {
@@ -2557,16 +2630,24 @@ pub(crate) fn streams_alone(drawn: impl Iterator<Item = (u32, u64)>) -> BTreeMap
 
 impl StructureTree {
     /// Every place of one walk of the tree, for a reader of the whole
-    /// document in the tree's order.
-    pub(crate) fn places(&self) -> Places {
-        fn walk(kids: &[StructKid], stated: Option<Place>, next: &mut u32, out: &mut Places) {
+    /// document in the tree's order whose walk starts in `start`.
+    pub(crate) fn places(&self, start: Within) -> Places {
+        /// Where the walk is.
+        #[derive(Clone, Copy, Default)]
+        struct Here {
+            within: Within,
+            /// The place of the text that replaces what is here.
+            stated: Option<Place>,
+            formula: Option<u32>,
+        }
+        fn walk(kids: &[StructKid], here: Here, next: &mut u32, out: &mut Places) {
             for kid in kids {
                 match kid {
                     StructKid::Content { stream_owner, .. } => {
                         let Some(key) = sequence(kid, out.unpaged) else {
                             continue;
                         };
-                        let element = stated.and_then(|place| place.stated);
+                        let element = here.stated.and_then(|place| place.stated);
                         if let Some(element) = element
                             .and_then(|at| usize::try_from(at).ok())
                             .and_then(|at| out.stated.get_mut(at))
@@ -2577,31 +2658,51 @@ impl StructureTree {
                         if out.claims.contains_key(&key) {
                             continue;
                         }
-                        let place = stated.unwrap_or(Place {
+                        let place = here.stated.unwrap_or(Place {
                             at: *next,
                             stated: None,
+                            formula: here.formula,
                         });
-                        if stated.is_none() {
+                        if here.stated.is_none() {
                             *next = next.saturating_add(1);
                         }
                         out.claims.insert(key, place);
                     }
                     StructKid::Element(element) => {
-                        let inside = match (&stated, &element.actual_text) {
-                            (None, Some(text)) => {
+                        let own = here.within.of(element);
+                        let within = own.inside(element);
+                        let formula = match (own.in_formula(), within.in_formula()) {
+                            (true, _) => here.formula,
+                            (false, true) => {
+                                let number = out.formulas;
+                                out.formulas = number.saturating_add(1);
+                                Some(number)
+                            }
+                            (false, false) => None,
+                        };
+                        let stated = match &element.actual_text {
+                            _ if own.stated => here.stated,
+                            Some(text) => {
                                 let place = Place {
                                     at: *next,
                                     stated: u32::try_from(out.stated.len()).ok(),
+                                    formula,
                                 };
                                 *next = next.saturating_add(1);
                                 out.stated.push(StatedElement {
                                     text: text.clone(),
                                     at: place.at,
                                     page: element.page,
+                                    formula,
                                 });
                                 Some(place)
                             }
-                            _ => stated,
+                            None => None,
+                        };
+                        let inside = Here {
+                            within,
+                            stated,
+                            formula,
                         };
                         walk(&element.kids, inside, next, out);
                     }
@@ -2615,7 +2716,11 @@ impl StructureTree {
             unpaged: self.unpaged(),
             ..Places::default()
         };
-        walk(&self.kids, None, &mut 0, &mut out);
+        let here = Here {
+            within: start,
+            ..Here::default()
+        };
+        walk(&self.kids, here, &mut 0, &mut out);
         out
     }
 }
@@ -3761,7 +3866,7 @@ trailer\n<< /Size 14 /Root 1 0 R >>\n%%EOF\n",
              stream\n\nendstream\nendobj\n\
              32 0 obj\n<< /Type /Annot /Subtype /Stamp /Rect [0 0 1 1] >>\nendobj\n",
         );
-        let places = tree.places();
+        let places = tree.places(Within::default());
         let [form, note, image] = [31, 32, 33].map(|num| ObjRef { num, gen: 0 });
         let (form, note) = (stream_id(form), stream_id(note));
         let none = BTreeMap::new();
@@ -3804,6 +3909,79 @@ trailer\n<< /Size 14 /Root 1 0 R >>\n%%EOF\n",
             .collect();
         assert_eq!(stated, [("as said", 3, Some(0)), ("a map", 4, None)]);
         assert!(!places.is_empty() && Places::default().is_empty());
+    }
+
+    /// What the element of a formula that states its MathML holds is a part of it,
+    /// with the text stated for it or in it: but not a label, a caption or a note
+    /// beside its `math` element, for which that text is not said, nor any of a
+    /// formula that a text stated round it replaces. To a reader of texts alone, the
+    /// text stated for the formula replaces all that it encloses.
+    #[test]
+    fn a_walk_says_what_is_read_in_a_formula() {
+        let element = |kind: &str, kids: &str, entries: &str| {
+            format!("<< /S /{kind} /Pg 3 0 R /K [{kids}] {entries} >>")
+        };
+        let math = |kids: &str| element("math", kids, "/NS 10 0 R");
+        let formula = |kids: &str, entries: &str| element("Formula", kids, entries);
+        let inner = formula(&math("5"), "");
+        let whole = [
+            math(&format!(
+                "0 {}",
+                element("mi", "1", "/NS 10 0 R /ActualText (x)")
+            )),
+            element("Lbl", "2", ""),
+            element("Span", "3", ""),
+            element("Caption", &format!("4 {inner}"), ""),
+        ];
+        let kids = [
+            formula(&whole.concat(), "/ActualText (a formula)"),
+            element("P", &formula(&math("6"), ""), "/ActualText (said)"),
+            formula("7", ""),
+            formula(&math(&element("Lbl", "8", "")), ""),
+        ];
+        let tree = tree(
+            &format!("/K [{}]", kids.concat()),
+            "10 0 obj\n<< /Type /Namespace /NS (http://www.w3.org/1998/Math/MathML) >>\nendobj\n",
+        );
+        let walked = |start: Within| {
+            let places = tree.places(start);
+            let none = BTreeMap::new();
+            let at = [0, 1, 2, 3, 4, 5, 6, 7, 8].map(|mcid| {
+                let place = places.of(0, 0, mcid, &none).expect("it is claimed");
+                (place.at, place.stated, place.formula)
+            });
+            let stated = places.stated.into_iter();
+            let stated: Vec<(String, Option<u32>)> = stated
+                .map(|element| (element.text, element.formula))
+                .collect();
+            (at, stated)
+        };
+        let whole = (0, Some(0), Some(0));
+        let (at, stated) = walked(Within::FORMULAS);
+        assert_eq!(
+            at,
+            [
+                whole,
+                whole,
+                (1, None, None),
+                whole,
+                (2, None, None),
+                (3, None, Some(1)),
+                (4, Some(1), None),
+                (5, None, None),
+                (6, None, Some(2)),
+            ]
+        );
+        let texts = |formula| [("a formula".into(), formula), ("said".into(), None)];
+        assert_eq!(stated, texts(Some(0)));
+        let whole = (0, Some(0), None);
+        let (at, stated) = walked(Within::default());
+        assert_eq!(at[..6], [whole; 6]);
+        assert_eq!(
+            at[6..],
+            [(1, Some(1), None), (2, None, None), (3, None, None)]
+        );
+        assert_eq!(stated, texts(None));
     }
 
     /// A document with no `/StructTreeRoot` — which is most of them — reports

@@ -3753,9 +3753,11 @@ stands against its word, none between two characters of a script that sets none,
 none after a hyphen or a dash that stays, and a word a hyphen cuts in one piece,
 as `rejoin_hyphens` reads it, so a word a column broke is one word. An image and
 a formula stand in it where they stand in its line. A formula is `Page::math`'s,
-with its MathML and its LaTeX, wherever all that draws it is one block's, and
-its characters where it is not or could not be read
-(`ExportWarning::FormulaUnread`).
+with its MathML and its LaTeX, wherever all that it is made of is one block's,
+the texts its element states for it and in it as much as its glyphs, and none of
+that is said beside it. It is its characters where it is not or could not be read
+(`ExportWarning::FormulaUnread`). An equation's number, a caption or a note in its
+element is a text of its own.
 
 **What stands out in it is marked** (`Inline::Emphasis`), strong or emphasised
 or both: as the tree's `Strong` and `Em` elements say, where it has any, and
@@ -4428,12 +4430,12 @@ replaces, a heading's level from its type or its sections, a list's numbers from
 its attributes or its labels, a figure's images by their sequences and by
 reference, a glyph's ink and a hidden image that are none, content in a form and
 in an appearance, a note after its text, a table that does not add up as it is
-stated, a run of pages with what they draw, a formula whole or as its
-characters, and what no element claims named
-(`what_no_element_claims_is_named`). Pages built with no tree, and the same
-documents with theirs hidden, export their body in its inferred order, their
-images where they stand and their tables as the tagged reading has them, with no
-running head, running foot or page number
+stated, a run of pages with what they draw, a formula with all that its element
+holds (`a_formula_says_all_that_its_element_holds`) or as its characters, and
+what no element claims named (`what_no_element_claims_is_named`). Pages built
+with no tree, and the same documents with theirs hidden, export their body in
+its inferred order, their images where they stand and their tables as the tagged
+reading has them, with no running head, running foot or page number
 (`an_untagged_page_exports_its_body_tables_and_images_without_its_furniture`); a
 table two pages hold is one, its cells holding images and a table inside them, a
 paragraph ends at a gap and at no exponent, turned line or image that stands in

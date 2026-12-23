@@ -119,14 +119,22 @@ blocks of lines the page has the two halves in. What an element's or a sequence'
 where the glyphs it stands for are.
 
 **A formula is one object of its block's text**, `Page::math`'s zone, stated or
-inferred, wherever that zone has a tree and every character that draws it is one
-block's, written where the line of text it stands in has it. Its characters are
-read in no other place: flattened among the letters round it, a fraction or a
-matrix reads as something else. One that cannot be read, or that the tree gives
-to two blocks, is its characters, and `ExportWarning::FormulaUnread` names its
-page. A formula the tree states says more than the text an element round it
-states, and that text more than a formula an inference finds. To the sentences,
-an image and a formula are each U+FFFC.
+inferred, wherever that zone has a tree and all that it is made of is one
+block's, written where the line of text it stands in has it. What it is made of
+is read in no other place: flattened among the letters round it, a fraction or a
+matrix reads as something else. To the sentences, an image and a formula are
+each U+FFFC.
+
+A formula the tree states is made of all that its element holds: the characters
+that draw it, white space of a width of its own among them, and the texts stated
+for it and in it, as one is for a letter whose glyph is an italic of mathematics
+or for an operator that draws nothing. Only a label, a caption or a note beside
+its `math` is a text of its own, which stands where the tree has it, as an
+equation's number does. An inferred formula is made of its glyphs and the white
+space between them. A text stated for what holds a formula replaces the formula
+with the rest (14.9.4). A formula that cannot be read, or that the tree gives to
+two blocks, is its characters, as they are stated where a text is stated for
+them, and `ExportWarning::FormulaUnread` names its page.
 
 ### The tagged reading
 

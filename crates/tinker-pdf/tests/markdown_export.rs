@@ -1414,6 +1414,140 @@ fn a_formula_is_exported_whole_or_as_its_characters() {
     );
 }
 
+/// The namespace of MathML, as an object of a document.
+const NAMESPACE: (u32, &str) = (
+    50,
+    "<< /Type /Namespace /NS (http://www.w3.org/1998/Math/MathML) >>",
+);
+
+/// An element of [`NAMESPACE`] on the first page.
+fn mathml(kind: &str, kids: &str, entries: &str) -> String {
+    element(kind, 0, kids, &format!("/NS 50 0 R {entries}"))
+}
+
+/// All that the element of a formula holds is read in the formula, and nothing of
+/// it beside that: a letter drawn as another, which its element states, an
+/// operator that draws nothing, white space of a width of its own, and the text
+/// the formula's own element states. A text stated round the formula is read in
+/// its place, and one that stands in its element beside the mathematics is a text.
+#[test]
+fn a_formula_says_all_that_its_element_holds() {
+    let (namespace, says) = NAMESPACE;
+    let reads =
+        "3 beginbfrange\n<61> <7A> <4E00>\n<7C> <7C> <2265>\n<7E> <7E> <2009>\nendbfrange\n";
+    let objects = [(namespace, says.to_string()), (6, stream("", reads))];
+    let shown = [
+        "/F0 12 Tf (Let \\() Tj",
+        "(a) Tj",
+        "/F1 12 Tf 40 Tz (~) Tj 100 Tz",
+        "(|) Tj",
+        "/F0 12 Tf (1) Tj",
+        "(\\) hold.) Tj",
+        "0 -20 Td (The first) Tj",
+    ];
+    let shown = shown.iter().enumerate();
+    let shown: String = shown
+        .map(|(mcid, show)| format!("/Span << /MCID {mcid} >> BDC {show} EMC\n"))
+        .collect();
+    let content = format!("BT 20 200 Td {shown}ET\n");
+    let tokens = [
+        mathml("mi", "1", "/ActualText (x)"),
+        mathml("mo", "", "/ActualText <FEFF2062>"),
+        mathml("mtext", "2", ""),
+        mathml("mo", "3", ""),
+        mathml("mn", "4", ""),
+    ];
+    let math = mathml("math", &tokens.concat(), "");
+    let stated = "/ActualText (x is at least 1)";
+    let p = |kids: &str, entries: &str| element("P", 0, kids, entries);
+    let line = |formula: &str, entries: &str| {
+        let formula = element("Formula", 0, &math, formula);
+        p(&format!("0 {formula} 5"), entries) + &p("6", "")
+    };
+    let read = |tree: &str| tagged(&[&content], &format!("[{tree}]"), &objects);
+
+    for entries in ["", stated] {
+        let export = exports(
+            &read(&line(entries, "")),
+            r"
+            page 0
+            p Let ([\( x \geq 1 \)]) hold.
+            p The first
+            ",
+        );
+        assert_eq!(boxes(&export.blocks[1]).len(), 3, "the formula between two");
+    }
+    let doc = read(&line(stated, "/ActualText (Let x be 1 or more.)"));
+    exports(
+        &doc,
+        "
+        page 0
+        p Let x be 1 or more.
+        p The first
+        ",
+    );
+    // As it is drawn, the letter is an upright one and the brackets are the formula's,
+    // and so is the white space.
+    exports_with(
+        &doc,
+        &hidden(),
+        r"
+        page 0
+        p Let [\( (\mathrm{a} \geq 1) \)] hold. The first
+        ",
+        &[],
+    );
+
+    for (kind, wanted) in [
+        ("Lbl", r"p [\( x \geq 1 \)] The first"),
+        ("Caption", "formula \\( x \\geq 1 \\)\np The first"),
+        ("Note", "formula \\( x \\geq 1 \\)\np The first"),
+    ] {
+        for entries in ["", stated] {
+            let beside = element(kind, 0, "6", "");
+            let formula = element("Formula", 0, &format!("{math} {beside}"), entries);
+            let doc = read(&(p("0", "") + &formula + &p("5", "")));
+            exports(&doc, &format!("page 0\np Let (\n{wanted}\np ) hold."));
+        }
+    }
+}
+
+/// A formula that two blocks have parts of is its characters in each, as its
+/// element states them, and is named, but for one that is left out whole.
+#[test]
+fn a_formula_in_two_blocks_is_its_characters_as_stated() {
+    let (namespace, says) = NAMESPACE;
+    let content = [
+        marked(0, 20, 200, "(a)"),
+        marked(1, 30, 200, "(=)"),
+        marked(2, 40, 200, "(b)"),
+    ];
+    let note = element("Note", 0, "2", "");
+    let tokens = [
+        mathml("mi", "0", "/ActualText (x)"),
+        mathml("mo", "1", ""),
+        mathml("mtext", &note, ""),
+    ];
+    let formula = element("Formula", 0, &mathml("math", &tokens.concat(), ""), "");
+    let read = |tree: &str| tagged(&[&content.concat()], tree, &[(namespace, says.to_string())]);
+    exports_with(
+        &read(&formula),
+        &ExportOptions::default(),
+        "
+        page 0
+        p x =
+        p b
+        ",
+        &[ExportWarning::FormulaUnread { page: 0 }],
+    );
+    exports(
+        &read(&element("Artifact", 0, &formula, "")),
+        "
+        page 0
+        ",
+    );
+}
+
 /// **An untagged page exports its body, its tables and its images without its
 /// furniture** (FT-25.4): the text in the order it is read, a column after the
 /// other, whichever order the page draws it in; the notes after the body; each
@@ -4174,6 +4308,18 @@ fn characters(written: &str) -> String {
     texts.flatten().collect()
 }
 
+/// What the glyphs that spell `text` are drawn for: a letter for each italic one of
+/// mathematics, as a converted document draws a variable where the build has a face with
+/// one, and states the letter.
+fn letters(text: &str) -> String {
+    let letter = |c: char| match u32::from(c) {
+        at @ 0x1D434..=0x1D44D => char::from_u32(at - 0x1D434 + 0x41),
+        at @ 0x1D44E..=0x1D467 => char::from_u32(at - 0x1D44E + 0x61),
+        _ => Some(c),
+    };
+    text.chars().filter_map(letter).collect()
+}
+
 /// Where a chunk is drawn: its boxes, one after another, hold each of its characters once,
 /// a formula's too, and no character of any other, though they stand on one line, and its
 /// pages are theirs.
@@ -4214,7 +4360,7 @@ fn provenance_boxes_cover_exactly_the_chunk_s_characters() {
                         let (x0, y0, x1, y1) = c.quad.bounds();
                         let (x, y) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
                         if !c.artifact && left <= x && x <= right && foot <= y && y <= top {
-                            held.push_str(c.text.trim());
+                            held.push_str(&letters(c.text.trim()));
                         }
                     }
                 }
