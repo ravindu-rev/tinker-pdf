@@ -2452,10 +2452,30 @@ fn general_pixels(data: &[u8], layout: &SampleLayout<'_>) -> (Vec<u8>, Vec<u8>) 
     (rgb, alpha)
 }
 
-/// Component `c` of a sample whose raw value is `value`, as the sample loop
-/// reads it: scaled into 0..1 by `max`, the depth's largest value — an indexed
-/// space's component is the index itself — then through `/Decode`, or Table
-/// 90's default where the array stops short of it.
+/// What an image read as `layout` says keeps of its samples `data` for a canvas of
+/// sixteen bits a component: the light of one of that depth at its own precision, held
+/// to the bytes `rgb` has. A stencil has no colour of its own, and a proof's is the
+/// device's.
+fn deep_light(data: &[u8], layout: &SampleLayout<'_>, rgb: &[u8]) -> DecodedWide {
+    let pixels = (layout.width as usize).saturating_mul(layout.height as usize);
+    let deep = layout.bpc == 16 && !layout.mask && layout.proof.is_none();
+    if !deep || rgb.len() != pixels.saturating_mul(3) {
+        return DecodedWide::default();
+    }
+    let (space, n) = (layout.space, layout.n);
+    DecodedWide {
+        rgb: light16(
+            space,
+            data,
+            pixels,
+            n,
+            layout.decode,
+            layout.conversion,
+            rgb,
+        ),
+    }
+}
+
 /// `value` held into the 16-bit interval of `byte`.
 fn held_wide(value: u16, byte: u8) -> u16 {
     let low = u16::from(byte) << 8;
@@ -2513,6 +2533,10 @@ fn light_of(
     out
 }
 
+/// Component `c` of a sample whose raw value is `value`, as the sample loop
+/// reads it: scaled into 0..1 by `max`, the depth's largest value — an indexed
+/// space's component is the index itself — then through `/Decode`, or Table
+/// 90's default where the array stops short of it.
 fn component(space: &ColorSpace, decode: &[(f64, f64)], c: usize, value: u32, max: f64) -> f64 {
     let indexed = matches!(space, ColorSpace::Indexed { .. });
     let raw = if indexed {
@@ -10904,16 +10928,7 @@ impl PageResources {
             .filter(|_| !is_mask)
             .and_then(|plan| plate_samples(&data, &layout, &rgb, plan));
 
-        // For a 16-bit canvas, an image of sixteen bits a component at its own
-        // precision, held to the bytes above; a proof's are the device's.
-        let pixels = (width as usize).saturating_mul(height as usize);
-        let wide = ask.sixteen.then(|| DecodedWide {
-            rgb: if bpc == 16 && !is_mask && ask.proof.is_none() && rgb.len() == pixels * 3 {
-                light16(&space, &data, pixels, n, &decode, conversion, &rgb)
-            } else {
-                Vec::new()
-            },
-        });
+        let wide = ask.sixteen.then(|| deep_light(&data, &layout, &rgb));
         let image = DecodedImage {
             wide,
             width,
@@ -11202,7 +11217,7 @@ impl PageResources {
                     named,
                     INLINE_NAME.as_bytes(),
                     DecodeAsk {
-                        sixteen: false,
+                        sixteen: request.sixteen,
                         request,
                         conversion,
                         room: None,
@@ -11228,7 +11243,7 @@ impl PageResources {
                     named,
                     INLINE_NAME.as_bytes(),
                     DecodeAsk {
-                        sixteen: false,
+                        sixteen: request.sixteen,
                         request,
                         conversion,
                         room: None,
@@ -11271,10 +11286,11 @@ impl PageResources {
         let plates = plates
             .filter(|_| !is_mask)
             .and_then(|plan| plate_samples(&bytes, &layout, &rgb, plan));
+        let wide = request.sixteen.then(|| deep_light(&bytes, &layout, &rgb));
 
         Ok((
             DecodedImage {
-                wide: None,
+                wide,
                 width,
                 height,
                 rgb,

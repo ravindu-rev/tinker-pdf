@@ -842,3 +842,43 @@ fn a_twelve_bit_jpeg_keeps_its_precision_on_a_sixteen_bit_page() {
         "not the byte widened"
     );
 }
+
+/// **An inline image keeps the precision a named one does** (8.9.7): the samples of a
+/// sixteen-bit image and those of a twelve-bit JPEG, drawn from the content stream
+/// itself, give a 16-bit page the pixels they give it from an object of their own.
+#[test]
+fn an_inline_image_keeps_the_precision_of_a_named_one() {
+    let deep: Vec<u32> = (0..48).map(|at| (at * 13_001 + 1_234) % 65_536).collect();
+    let jpeg = twelve_bit_jpeg();
+    for (what, side, components, named, inline, data) in [
+        (
+            "sixteen bits in DeviceRGB",
+            4,
+            3,
+            "/ColorSpace /DeviceRGB /BitsPerComponent 16",
+            "/CS /RGB /BPC 16",
+            big_endian(&deep),
+        ),
+        (
+            "a JPEG of twelve bits",
+            8,
+            1,
+            "/ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode",
+            "/CS /G /BPC 8 /F /DCT",
+            jpeg,
+        ),
+    ] {
+        let (_, named) = both(&page_with_image(side, side, named, &data));
+        let size = f64::from(side);
+        let mut content =
+            format!("q {side} 0 0 {side} 0 0 cm BI /W {side} /H {side} {inline} ID ").into_bytes();
+        content.extend_from_slice(&data);
+        content.extend_from_slice(b"\nEI Q");
+        let mut builder = DocumentBuilder::new();
+        builder.add_page(size, size, |page| page.raw(&content));
+        let (_, inline) = both(&built(what, builder));
+        assert_eq!(inline.data, named.data, "{what}");
+        let low = (0..components).any(|c| sample(&inline, 1, 1, c) % 257 != 0);
+        assert!(low, "{what}: a page of bytes widened shows nothing");
+    }
+}

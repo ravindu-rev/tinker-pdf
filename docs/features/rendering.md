@@ -1002,7 +1002,8 @@ beside its size, so a display list rendered at both depths never hands a
 sixteen bits beside its bytes (`DecodedImage::wide`), which the sampler
 draws (`ImageSource::wide`):
 
-- an image of `/BitsPerComponent 16`, each pixel's components read through
+- an image of `/BitsPerComponent 16`, an object's or inline, each pixel's
+  components read through
   `/Decode` as the sample loop reads them and converted by
   `ColorSpace::to_rgb16_in`, held to the byte its 8-bit read gives;
 - a JPEG 2000 codestream above eight bits, at its own precision: in DeviceGray
