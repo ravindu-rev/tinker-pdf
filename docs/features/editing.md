@@ -147,12 +147,16 @@ widget another widget of the same field, a field that was its own widget
 on the page has one on the copy as well (14.7.4).
 
 A save that states the page order hangs every page from the root of the page
-tree. What the nodes between the two handed a page (7.7.3.4) is then stated on
-the page, so it keeps its resources, its size, its crop and its turn;
-resources a node held directly are written once, for the pages under it to
-share. A page inserted or imported takes no crop box and no turn from the
-root it comes to hang from, and an imported one brings what its own tree
-handed it.
+tree, and a page reads there as it read where it was. What the nodes between
+the two gave it (7.7.3.4) is stated on the page, as the nearest of them states
+it, so it keeps its resources, its size, its crop and its turn; resources a
+node held directly are written once, for the pages under it to share. A page
+new to the tree is given its own default for what the root states and it never
+had: its whole media box shown, no turn, no resources
+(`a_page_keeps_what_the_nodes_above_it_gave_it`,
+`a_page_new_to_the_tree_takes_nothing_from_its_root`). A tree with no node
+between its root and its pages costs a save no walk
+(`a_page_under_the_root_alone_is_written_as_it_was`).
 
 `page_count` and `page_ref(index)` read the editor's own page
 order once an edit has made one, and the document's page index until then —

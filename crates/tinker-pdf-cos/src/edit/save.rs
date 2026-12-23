@@ -384,20 +384,6 @@ impl DocumentEditor {
         sealing: Option<write::Sealing<'_>>,
         work: Option<&Work>,
     ) -> Vec<u8> {
-        // A reordered page tree needs its /Kids and /Count rewritten.
-        //
-        // Computed once and applied to whichever object set the chosen mode
-        // builds. Writing it only into the incremental set — which is what
-        // this did — meant a *rewrite* silently dropped every page operation:
-        // the tree kept its original /Kids, so an inserted page was written
-        // into the file and never referenced, and a reordering did nothing at
-        // all. Nothing caught it because the page-operation tests all saved
-        // incrementally.
-        //
-        // `changed_set` has already folded these into the incremental set;
-        // the binding stays because the rewrite arm below needs them too.
-        let tree_updates = self.page_tree_updates();
-
         // The document's trailer with this editor's entries over it, for both
         // modes: an `/Info` created here is named by it or by nothing.
         let trailer = self.merged_trailer();
@@ -517,8 +503,11 @@ impl DocumentEditor {
                         Written::Stream(stream) => all.insert_stream(*num, stream.clone()),
                     }
                 }
-                for (num, object) in &tree_updates {
-                    all.insert(*num, object.clone());
+                // The page tree as it was reordered, which `update_parts` folds
+                // into the set an update writes: left out of either, that save
+                // would drop every page operation, keeping the original /Kids.
+                for (num, object) in self.page_tree_updates() {
+                    all.insert(num, object);
                 }
                 self.catalog_stated(&mut all, &mut trailer, &mut Vec::new());
                 if options.garbage_collect {

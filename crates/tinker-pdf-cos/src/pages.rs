@@ -9,6 +9,7 @@ use crate::doc::CosDocument;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
+use crate::resolve::Resolve;
 use crate::store::MutexExt;
 use crate::warn::WarningKind;
 use crate::work::{Counter, Work};
@@ -276,6 +277,113 @@ fn integer(doc: &CosDocument, dict: &Dict, key: Name) -> Option<i64> {
         Object::Int(value) => Some(*value),
         other => doc.resolve(other).as_int(),
     }
+}
+
+/// The four attributes a page inherits (7.7.3.4), each as one node states it
+/// and in the order [`inheritable_keys`] gives their keys; `None` where the
+/// node states none that reads.
+pub(crate) type Stated = [Option<Object>; 4];
+
+/// The keys of [`Stated`]: `/Resources`, `/MediaBox`, `/CropBox`, `/Rotate`.
+pub(crate) fn inheritable_keys(doc: &CosDocument) -> [Name; 4] {
+    [
+        Name::RESOURCES,
+        Name::MEDIA_BOX,
+        doc.crop_box_name(),
+        doc.rotate_name(),
+    ]
+}
+
+/// What `dict`, a page or a node above one, states of the attributes a page
+/// inherits, each as it is written there: those [`Inherited::extend`] would
+/// take from it, and `None` for one it would pass over for the parent's.
+pub(crate) fn stated<R: Resolve + ?Sized>(view: &R, dict: &Dict) -> Stated {
+    let [resources, media_box, crop_box, rotate] = inheritable_keys(view.document());
+    let entry = |key: Name, reads: fn(&Object) -> bool| {
+        let value = dict.get(key)?;
+        reads(&view.resolve(value)).then(|| value.clone())
+    };
+    let boxed = |value: &Object| value.as_array().and_then(Rect::from_array).is_some();
+    [
+        entry(resources, |value| value.as_dict().is_some()),
+        entry(media_box, boxed),
+        entry(crop_box, boxed),
+        entry(rotate, |value| value.as_int().is_some()),
+    ]
+}
+
+/// What each page of `view`'s tree takes from the nodes between it and the
+/// tree's root, by the page's number: what a page moved to stand under the
+/// root alone has to state itself to read as it did.
+///
+/// Every page the tree reaches is here, at the first place it stands, one that
+/// takes nothing from such a node with nothing stated. The walk is
+/// [`collect`]'s, its order, its cycle guard and its caps, and counts as one
+/// ([`Counter::PageWalks`]).
+pub(crate) fn from_inner_nodes<R: Resolve + ?Sized>(
+    view: &R,
+    work: Option<&Work>,
+) -> HashMap<u32, Stated> {
+    fn walk<R: Resolve + ?Sized>(
+        view: &R,
+        node: ObjRef,
+        inner: &Stated,
+        depth: u32,
+        path: &mut HashSet<u32>,
+        out: &mut HashMap<u32, Stated>,
+        work: Option<&Work>,
+    ) {
+        if depth > limits::MAX_NEST_DEPTH || out.len() >= limits::MAX_PAGES {
+            return;
+        }
+        if !path.insert(node.num) {
+            return;
+        }
+        tally(work, Counter::PageNodesVisited);
+        let object = view.get(node).ok();
+        if let Some(dict) = object.as_deref().and_then(Object::as_dict) {
+            // The nearest that states an attribute is the one a page reads.
+            let mut nearest = stated(view, dict);
+            match view.resolve_key(dict, Name::KIDS).as_array() {
+                Some(kids) => {
+                    if depth > 0 {
+                        for (own, above) in nearest.iter_mut().zip(inner) {
+                            if own.is_none() {
+                                own.clone_from(above);
+                            }
+                        }
+                    } else {
+                        // The root goes on standing over its pages.
+                        nearest = Stated::default();
+                    }
+                    for kid in kids.iter().filter_map(Object::as_objref) {
+                        walk(view, kid, &nearest, depth + 1, path, out, work);
+                    }
+                }
+                None => {
+                    out.entry(node.num).or_insert_with(|| {
+                        let mut taken = inner.clone();
+                        for (taken, own) in taken.iter_mut().zip(&nearest) {
+                            if own.is_some() {
+                                *taken = None;
+                            }
+                        }
+                        taken
+                    });
+                }
+            }
+        }
+        path.remove(&node.num);
+    }
+
+    let mut out = HashMap::new();
+    let Some(tree) = view.catalog().and_then(|root| root.get_ref(Name::PAGES)) else {
+        return out;
+    };
+    tally(work, Counter::PageWalks);
+    let mut path = HashSet::new();
+    walk(view, tree, &Stated::default(), 0, &mut path, &mut out, work);
+    out
 }
 
 /// Every page one walk found, kept on the document (P-01's index): the pages

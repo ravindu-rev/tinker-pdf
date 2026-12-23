@@ -10,7 +10,7 @@ use crate::doc::CosDocument;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
-use crate::pages::{self, Rect};
+use crate::pages::{self, Rect, Stated};
 use crate::resolve::Resolve;
 use crate::write::StreamData;
 
@@ -95,9 +95,45 @@ impl DocumentEditor {
     pub(super) fn ensure_order(&mut self) -> &mut Vec<ObjRef> {
         self.changes();
         if self.page_order.is_none() {
-            self.page_order = Some(self.page_refs());
+            let order = self.page_refs();
+            self.share_resources_of_nodes(&order);
+            self.page_order = Some(order);
         }
         self.page_order.get_or_insert_with(Vec::new)
+    }
+
+    /// Gives the resources a node between the page tree's root and the pages
+    /// of `order` holds itself an object of their own, for the node to name.
+    ///
+    /// Such a node goes when a save writes the tree over a page order, and
+    /// what it gave a page the page then states as the node did
+    /// ([`DocumentEditor::placed`]): this way the pages under it go on sharing
+    /// one dictionary.
+    fn share_resources_of_nodes(&mut self, order: &[ObjRef]) {
+        let catalog = self.catalog();
+        let Some(tree) = catalog.and_then(|catalog| catalog.get_ref(Name::PAGES)) else {
+            return;
+        };
+        let pages: HashSet<u32> = order.iter().map(|page| page.num).collect();
+        let mut seen = HashSet::from([tree.num]);
+        let mut open = vec![tree];
+        while let Some(reference) = open.pop() {
+            let Some(Object::Dict(mut node)) = self.get(reference) else {
+                continue;
+            };
+            let kids = self.resolve_key(&node, Name::KIDS);
+            let kids = kids.as_array().unwrap_or_default().iter();
+            let nodes = kids.filter_map(Object::as_objref);
+            open.extend(nodes.filter(|kid| !pages.contains(&kid.num) && seen.insert(kid.num)));
+            let own = match node.get(Name::RESOURCES) {
+                Some(Object::Dict(own)) if reference != tree => own.clone(),
+                _ => continue,
+            };
+            let shared = self.allocate();
+            self.put_stated(shared, Object::Dict(own));
+            node.insert(Name::RESOURCES, Object::Ref(shared));
+            self.put_stated(reference, Object::Dict(node));
+        }
     }
 
     /// Removes a page. Returns false when the index does not exist.
@@ -127,7 +163,8 @@ impl DocumentEditor {
     }
 
     /// Rotates a page by a quarter-turn multiple, relative to its current
-    /// rotation.
+    /// rotation: its own `/Rotate`, or the nearest a node above it states
+    /// (7.7.3.4).
     ///
     /// Returns false, having changed nothing, for a turn that is not a
     /// multiple of 90 (7.7.3.3: `/Rotate` "shall be a multiple of 90"): the
@@ -223,7 +260,6 @@ impl DocumentEditor {
             ]),
         );
         dict.insert(Name::RESOURCES, Object::Dict(Dict::new()));
-        self.take_nothing_from_the_tree(&mut dict);
         // /Parent is written by `save`, which is the only place that knows
         // what the tree will look like once every operation has been applied.
         self.put(reference, Object::Dict(dict));
@@ -288,21 +324,18 @@ impl DocumentEditor {
         for (from, mut dict) in read {
             // Inheritable attributes are resolved rather than inherited,
             // because the ancestors that carried them are not coming along.
-            dict.insert(Name::MEDIA_BOX, rectangle(&from.media_box));
-            let crop = source.crop_box_name();
-            if dict.get(crop).is_none() && from.crop_box != from.media_box {
-                dict.insert(crop, rectangle(&from.crop_box));
+            let [_, media_box, crop_box, rotate] = pages::inheritable_keys(source);
+            let [_, _, own_crop, _] = pages::stated(source, &dict);
+            dict.insert(media_box, rectangle(&from.media_box));
+            if own_crop.is_none() && from.crop_box != from.media_box {
+                dict.insert(crop_box, rectangle(&from.crop_box));
             }
             let resources = from.resources.clone().unwrap_or_default();
             dict.insert(Name::RESOURCES, Object::Dict(resources));
             if from.rotation != 0 {
-                dict.insert(
-                    source.intern(b"Rotate"),
-                    Object::Int(i64::from(from.rotation)),
-                );
+                dict.insert(rotate, Object::Int(i64::from(from.rotation)));
             }
-            let mut copied = copies.dict(self, source, &dict, 0)?;
-            self.take_nothing_from_the_tree(&mut copied);
+            let copied = copies.dict(self, source, &dict, 0)?;
 
             let reference = self.allocate();
             // Every number is the source's own.
@@ -318,29 +351,6 @@ impl DocumentEditor {
         let at = index as usize;
         self.ensure_order().splice(at..at, brought.iter().copied());
         Some(brought)
-    }
-
-    /// States on `page`, which is coming into the page order, what this
-    /// document's page tree would hand it (7.7.3.4): a crop box and a turn the
-    /// tree's root has are those of the pages it had, and not of a page
-    /// brought to it.
-    fn take_nothing_from_the_tree(&self, page: &mut Dict) {
-        let tree = self
-            .catalog()
-            .and_then(|catalog| catalog.get_ref(Name::PAGES))
-            .and_then(|tree| self.get(tree));
-        let Some(Object::Dict(tree)) = tree else {
-            return;
-        };
-        let (crop, rotate) = (self.intern(b"CropBox"), self.intern(b"Rotate"));
-        if tree.get(crop).is_some() && page.get(crop).is_none() {
-            if let Some(media) = page.get(Name::MEDIA_BOX).cloned() {
-                page.insert(crop, media);
-            }
-        }
-        if tree.get(rotate).is_some() && page.get(rotate).is_none() {
-            page.insert(rotate, Object::Int(0));
-        }
     }
 
     /// An inheritable attribute of `page`, a page or a node of the page tree,
@@ -493,6 +503,12 @@ impl DocumentEditor {
     ///
     /// Returned rather than applied, because the two save modes build
     /// different object sets and both need them.
+    ///
+    /// The tree written is one node, the root, over every page in order, and
+    /// a page reads under it as it read where it was
+    /// ([`DocumentEditor::placed`]). Finding out what the nodes that go gave
+    /// their pages takes a walk of the tree, counted, and only a tree that has
+    /// such nodes over a page that stays is walked.
     pub(super) fn page_tree_updates(&self) -> Vec<(u32, Object)> {
         let Some(order) = &self.page_order else {
             return Vec::new();
@@ -507,8 +523,8 @@ impl DocumentEditor {
             return Vec::new();
         };
 
+        let above = self.above_pages(&tree, order);
         let mut out = Vec::with_capacity(order.len() + 1);
-        let handed_down = self.handed_down(&tree, order, &mut out);
         tree.insert(
             Name::KIDS,
             Object::Array(order.iter().map(|r| Object::Ref(*r)).collect()),
@@ -521,102 +537,97 @@ impl DocumentEditor {
         // it belongs to — needs it. An inserted or imported page has never had
         // one, and a moved page may have belonged to a node that is no longer
         // in the tree, so the whole flattened list is pointed at the root
-        // rather than only the new arrivals. What such a node handed a page it
-        // no longer can, so the page states it.
+        // rather than only the new arrivals.
         for reference in order {
             if let Some(Object::Dict(mut page)) = self.get(*reference) {
-                if let Some(mut stated) = handed_down.get(&reference.num).cloned() {
-                    for (key, value) in self.stated(&page).iter() {
-                        stated.insert(*key, value.clone());
-                    }
-                    for (key, value) in stated.iter() {
-                        page.insert(*key, value.clone());
-                    }
-                }
                 page.insert(Name::PARENT, Object::Ref(tree_ref));
+                self.placed(reference.num, &mut page, &above);
                 out.push((reference.num, Object::Dict(page)));
             }
         }
         out
     }
 
-    /// The attributes 7.7.3.3 Table 30 calls inheritable that `node`, a page or
-    /// a node of the page tree, states itself, those a reader makes something
-    /// of.
-    pub(super) fn stated(&self, node: &Dict) -> Dict {
-        let mut out = Dict::new();
-        for key in [Name::MEDIA_BOX, self.intern(b"CropBox")] {
-            let value = self.resolve_key(node, key);
-            if let Some(rect) = value.as_array().and_then(Rect::from_array) {
-                out.insert(key, rectangle(&rect));
-            }
+    /// What stands over the pages of `order` in the tree as this editor has
+    /// it, whose root is `tree`.
+    fn above_pages(&self, tree: &Dict, order: &[ObjRef]) -> AbovePages {
+        let direct: HashSet<u32> = self
+            .resolve_key(tree, Name::KIDS)
+            .as_array()
+            .unwrap_or_default()
+            .iter()
+            .filter_map(Object::as_objref)
+            .map(|kid| kid.num)
+            .collect();
+        // A page of the document's own that is not the root's own kid stands
+        // under a node between them; one with a number past the document's is
+        // new, and stands nowhere yet.
+        let last = self.doc.max_object_number();
+        let inner = order
+            .iter()
+            .any(|page| page.num <= last && !direct.contains(&page.num))
+            .then(|| pages::from_inner_nodes(self, self.work.as_deref()));
+        AbovePages {
+            root: pages::stated(self, tree),
+            direct,
+            inner: inner.unwrap_or_default(),
         }
-        let rotate = self.intern(b"Rotate");
-        if let Some(turn) = self.resolve_key(node, rotate).as_int() {
-            out.insert(rotate, Object::Int(turn));
-        }
-        let resources = node.get(Name::RESOURCES);
-        if let Some(resources) = resources.filter(|value| self.resolve(value).as_dict().is_some()) {
-            out.insert(Name::RESOURCES, resources.clone());
-        }
-        out
     }
 
-    /// What the nodes between the root of the page tree `tree` and each page
-    /// of `order` hand it (7.7.3.4), by the page's object number, each value as
-    /// the nearest node states it: read down the tree, as a reader reads it,
-    /// and nothing for a page that hangs from the root itself.
-    ///
-    /// Resources a node holds directly are written to `out` as an object of
-    /// their own, above every number this editor has given out, so that the
-    /// pages under it share them still.
-    fn handed_down(
-        &self,
-        tree: &Dict,
-        order: &[ObjRef],
-        out: &mut Vec<(u32, Object)>,
-    ) -> HashMap<u32, Dict> {
-        let pages: HashSet<u32> = order.iter().map(|page| page.num).collect();
-        let kids = |node: &Dict| -> Vec<ObjRef> {
-            let kids = self.resolve_key(node, Name::KIDS);
-            let kids = kids.as_array().unwrap_or_default().iter();
-            kids.rev().filter_map(Object::as_objref).collect()
-        };
-        let mut handed_down = HashMap::new();
-        let mut unused = self.next;
-        let mut seen = HashSet::new();
-        let mut open: Vec<(ObjRef, u32, Dict)> = kids(tree)
-            .into_iter()
-            .map(|kid| (kid, 0, Dict::new()))
-            .collect();
-        while let Some((reference, depth, mut handed)) = open.pop() {
-            if depth > limits::MAX_NEST_DEPTH || !seen.insert(reference.num) {
-                continue;
-            }
-            if pages.contains(&reference.num) {
-                if !handed.is_empty() {
-                    handed_down.insert(reference.num, handed);
-                }
-                continue;
-            }
-            let Some(Object::Dict(node)) = self.get(reference) else {
-                continue;
-            };
-            for (key, value) in self.stated(&node).iter() {
-                let value = match value {
-                    Object::Dict(_) => {
-                        let shared = ObjRef::new(unused, 0);
-                        unused = unused.saturating_add(1);
-                        out.push((shared.num, value.clone()));
-                        Object::Ref(shared)
-                    }
-                    other => other.clone(),
-                };
-                handed.insert(*key, value);
-            }
-            let kids = kids(&node).into_iter();
-            open.extend(kids.map(|kid| (kid, depth + 1, handed.clone())));
+    /// Gives `page`, object `num`, what it needs of its own to read under the
+    /// tree's root alone as it read where it was (7.7.3.4): what a node that
+    /// goes gave it, as that node states it; and, for a page new to the tree,
+    /// its own default for what the root states and the page never had — its
+    /// whole media box shown, no turn, no resources.
+    fn placed(&self, num: u32, page: &mut Dict, above: &AbovePages) {
+        if above.direct.contains(&num) {
+            return;
         }
-        handed_down
+        let keys = pages::inheritable_keys(&self.doc);
+        if let Some(taken) = above.inner.get(&num) {
+            for (key, value) in keys.into_iter().zip(taken) {
+                if let Some(value) = value {
+                    page.insert(key, value.clone());
+                }
+            }
+            return;
+        }
+        let [resources, media_box, crop_box, rotate] = keys;
+        let own = pages::stated(self, page);
+        let [root_resources, _, root_crop, root_rotate] = &above.root;
+        let [own_resources, _, own_crop, own_rotate] = &own;
+        if own_resources.is_none() && root_resources.is_some() {
+            page.insert(resources, Object::Dict(Dict::new()));
+        }
+        let rect = |object: &Object| {
+            let read = Resolve::resolve(self, object);
+            read.as_array().and_then(Rect::from_array)
+        };
+        if let (None, Some(crop), Some(media)) = (own_crop, root_crop, page.get(media_box).cloned())
+        {
+            let shown = rect(crop).zip(rect(&media));
+            if shown.is_some_and(|(crop, media)| {
+                crop.intersect(&media).is_some_and(|shown| shown != media)
+            }) {
+                page.insert(crop_box, media);
+            }
+        }
+        let turned = root_rotate.as_ref().map(|turn| self.resolve(turn));
+        let turned = turned.and_then(|turn| turn.as_int());
+        if own_rotate.is_none() && turned.is_some_and(|turn| pages::normalize_rotation(turn) != 0) {
+            page.insert(rotate, Object::Int(0));
+        }
     }
+}
+
+/// What stands over the pages of a tree that is about to be one node
+/// ([`DocumentEditor::placed`]).
+struct AbovePages {
+    /// What the root states of what a page inherits.
+    root: Stated,
+    /// The root's own kids.
+    direct: HashSet<u32>,
+    /// What each page takes from the nodes between it and the root, where a
+    /// page of the order has any.
+    inner: HashMap<u32, Stated>,
 }

@@ -12,6 +12,7 @@ use super::{without, DocumentEditor};
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
+use crate::pages;
 use crate::resolve::Resolve;
 use crate::trees;
 
@@ -95,12 +96,14 @@ impl DocumentEditor {
         // nodes above the page hand it. An article's beads are on one page
         // each (12.4.3), and that is the page there was.
         let mut copy = without(dict, self.intern(b"B"));
+        let keys = pages::inheritable_keys(&self.doc);
+        let mut had = pages::stated(self, dict);
         let mut node = dict.clone();
         for _ in 0..=limits::MAX_NEST_DEPTH {
-            let had = self.stated(&copy);
-            for (key, value) in self.stated(&node).iter() {
-                if had.get(*key).is_none() {
+            for ((key, had), value) in keys.iter().zip(&mut had).zip(pages::stated(self, &node)) {
+                if let (None, Some(value)) = (&had, value) {
                     copy.insert(*key, value.clone());
+                    *had = Some(value);
                 }
             }
             let above = node.get_ref(Name::PARENT);

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use tinker_pdf_cos::{
     annot, pages, ColourGlyph, CosDocument, Dict, DocumentBuilder, DocumentEditor, FormXObject,
-    Glyph, Object, PlacedGlyph, Rect, TilingPattern, TilingType, WriteMode, WriteOptions,
+    Glyph, Name, Object, PlacedGlyph, Rect, TilingPattern, TilingType, WriteMode, WriteOptions,
 };
 
 fn document(pages: usize, label: &str) -> Arc<CosDocument> {
@@ -1518,6 +1518,241 @@ fn a_tree_whose_kids_are_an_object_of_their_own_keeps_its_pages() {
             assert!(text.contains(&format!("apart page {page}")), "{text}");
         }
     }
+}
+
+/// `objects` as a file of its own, numbered from one, the first the catalog.
+fn file(objects: &[&str]) -> Vec<u8> {
+    let mut out = b"%PDF-1.7\n".to_vec();
+    let mut offsets = Vec::new();
+    for (index, body) in objects.iter().enumerate() {
+        offsets.push(out.len());
+        out.extend_from_slice(format!("{} 0 obj\n{body}\nendobj\n", index + 1).as_bytes());
+    }
+    let xref = out.len();
+    let size = objects.len() + 1;
+    out.extend_from_slice(format!("xref\n0 {size}\n0000000000 65535 f \n").as_bytes());
+    for offset in offsets {
+        out.extend_from_slice(format!("{offset:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer\n<< /Size {size} /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n").as_bytes(),
+    );
+    out
+}
+
+/// Five pages under two nodes and the root, which give them everything a page
+/// inherits: 4 and 5 all four attributes from node 3, 5 with a crop box of its
+/// own; 7 its resources from node 6, its media box from node 3 above that and
+/// its turn from the root; 8 everything of its own; 9 all but its media box
+/// from the root.
+fn tree_of_inherited_attributes() -> Vec<u8> {
+    file(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R 8 0 R 9 0 R] /Count 5 /Rotate 180 \
+         /Resources << /Font << /Root 10 0 R >> >> >>",
+        "<< /Type /Pages /Parent 2 0 R /Kids [4 0 R 5 0 R 6 0 R] /Count 3 \
+         /MediaBox [0 0 200 300] /CropBox [10 20 110 220] /Rotate 90 /Resources 11 0 R >>",
+        "<< /Type /Page /Parent 3 0 R >>",
+        "<< /Type /Page /Parent 3 0 R /CropBox [50 50 80 80] >>",
+        "<< /Type /Pages /Parent 3 0 R /Kids [7 0 R] /Count 1 /CropBox null /Rotate 180 \
+         /Resources << /Font << /Inner 10 0 R >> >> >>",
+        "<< /Type /Page /Parent 6 0 R >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Rotate 0 /Resources << >> >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 500] >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        "<< /Font << /Shared 10 0 R >> >>",
+    ])
+}
+
+/// How page `index` of `doc` reads: its boxes, its turn and the fonts its
+/// resources name.
+fn reads(doc: &CosDocument, index: usize) -> (Rect, Rect, u16, Vec<String>) {
+    let collected = pages::collect(doc);
+    let page = &collected[index];
+    let resources = page.resources.clone().unwrap_or_default();
+    let fonts = doc.resolve_key(&resources, Name::FONT);
+    let fonts = fonts.as_dict().cloned().unwrap_or_default();
+    let named = fonts
+        .iter()
+        .filter_map(|(name, _)| doc.name_bytes(*name))
+        .map(|name| String::from_utf8_lossy(&name).into_owned())
+        .collect();
+    (page.media_box, page.crop_box, page.rotation, named)
+}
+
+/// 7.7.3.4: a page operation writes the page tree as one node, and a page
+/// reads there as it read under the nodes that went, whatever they gave it.
+#[test]
+fn a_page_keeps_what_the_nodes_above_it_gave_it() {
+    type Operation = fn(&mut DocumentEditor, &CosDocument) -> Vec<usize>;
+    let operations: [(&str, Operation); 5] = [
+        ("a page deleted", |editor, _| {
+            assert!(editor.delete_page(3));
+            vec![0, 1, 2, 4]
+        }),
+        ("a page moved", |editor, _| {
+            assert!(editor.move_page(0, 4));
+            vec![1, 2, 3, 4, 0]
+        }),
+        ("pages kept", |editor, _| {
+            assert!(editor.keep_pages(&[4, 2, 0]));
+            vec![4, 2, 0]
+        }),
+        ("every page imported again", |editor, doc| {
+            for page in 0..5 {
+                assert!(editor.import_page(doc, page, 5 + page).is_some());
+            }
+            vec![0, 1, 2, 3, 4, 0, 1, 2, 3, 4]
+        }),
+        ("the attributes changed first", |editor, _| {
+            let node = tinker_pdf_cos::ObjRef::new(3, 0);
+            let Some(Object::Dict(mut dict)) = editor.get(node) else {
+                panic!("node 3 is a dictionary");
+            };
+            dict.insert(editor.intern(b"Rotate"), Object::Int(90));
+            editor.put(node, Object::Dict(dict));
+            assert!(editor.move_page(4, 4));
+            vec![0, 1, 2, 3, 4]
+        }),
+    ];
+    let bytes = tree_of_inherited_attributes();
+    let doc = Arc::new(CosDocument::open(bytes).expect("it opens"));
+    let before: Vec<_> = (0..5).map(|index| reads(&doc, index)).collect();
+    assert_eq!(before[0].2, 90, "the premise: node 3's turn");
+    assert_eq!(before[0].3, ["Shared"], "and its resources");
+    assert_eq!(before[2].0.y1, 300.0, "node 3's box, through node 6");
+    assert_eq!(before[2].3, ["Inner"], "the nearer node's resources");
+    for (what, operation) in operations {
+        for mode in [WriteMode::Incremental, WriteMode::Rewrite] {
+            let mut editor = DocumentEditor::new(Arc::clone(&doc));
+            let order = operation(&mut editor, &doc);
+            let saved = CosDocument::open(held_save(
+                what,
+                &editor,
+                &WriteOptions {
+                    mode,
+                    ..WriteOptions::default()
+                },
+            ))
+            .expect("it reopens");
+            assert_eq!(pages::count(&saved) as usize, order.len(), "{what}");
+            for (now, was) in order.iter().enumerate() {
+                assert_eq!(
+                    reads(&saved, now),
+                    before[*was],
+                    "{what}, {mode:?}: page {was}, now {now}"
+                );
+            }
+            assert!(saved.warnings().is_empty(), "{:?}", saved.warnings());
+        }
+    }
+}
+
+/// A page the nodes above gave nothing is written with its new parent and
+/// nothing more, and a tree whose pages stand under its root alone is not
+/// walked for a save.
+#[test]
+fn a_page_under_the_root_alone_is_written_as_it_was() {
+    let doc = document(3, "flat");
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    editor.count_work();
+    assert!(editor.move_page(2, 0));
+    let walks = |editor: &DocumentEditor| editor.work().expect("counting").stats().page_walks;
+    let before = walks(&editor);
+    let out = saved(&editor);
+    assert_eq!(walks(&editor), before, "no walk for a flat tree");
+    let first = pages::collect(&out)[0].reference;
+    let keys = |doc: &CosDocument, r| -> Vec<Vec<u8>> {
+        let object = doc.get(r).expect("it reads");
+        let dict = object.as_dict().expect("a page");
+        dict.iter()
+            .filter_map(|(key, _)| doc.name_bytes(*key))
+            .map(|key| key.to_vec())
+            .collect()
+    };
+    assert_eq!(keys(&out, first), keys(&doc, first));
+
+    let nested = Arc::new(CosDocument::open(tree_of_inherited_attributes()).expect("it opens"));
+    let mut editor = DocumentEditor::new(nested);
+    editor.count_work();
+    assert!(editor.move_page(4, 0));
+    let before = walks(&editor);
+    let _ = saved(&editor);
+    assert_eq!(walks(&editor), before + 1, "one walk of the nodes that go");
+}
+
+/// A page new to a tree whose root states what a page inherits reads as it
+/// was made or as it read in its own document, never as the root turns,
+/// crops or dresses its own pages.
+#[test]
+fn a_page_new_to_the_tree_takes_nothing_from_its_root() {
+    let bytes = file(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] /Rotate 270 \
+         /CropBox [20 20 40 40] /Resources << /Font << /Root 4 0 R >> >> >>",
+        "<< /Type /Page /Parent 2 0 R >>",
+        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]);
+    let doc = Arc::new(CosDocument::open(bytes).expect("it opens"));
+    let bare = CosDocument::open(file(&[
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 70] >>",
+    ]))
+    .expect("it opens");
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    assert!(editor.insert_page(1, 30.0, 50.0).is_some());
+    assert!(editor.import_page(&bare, 0, 2).is_some());
+    let out = saved(&editor);
+    assert_eq!(reads(&out, 0), reads(&doc, 0), "the root's own page");
+    let whole = |x1: f64, y1: f64| Rect {
+        x0: 0.0,
+        y0: 0.0,
+        x1,
+        y1,
+    };
+    assert_eq!(
+        reads(&out, 1),
+        (whole(30.0, 50.0), whole(30.0, 50.0), 0, Vec::new()),
+        "a blank page, all of it, upright"
+    );
+    assert_eq!(
+        reads(&out, 2),
+        (whole(60.0, 70.0), whole(60.0, 70.0), 0, Vec::new()),
+        "an imported page, as its own document shows it"
+    );
+}
+
+/// A turn counts from the rotation a page has, a node above it stating one
+/// for a page that does not; and a page's box is the page's in the order as
+/// it stands, inherited alike.
+#[test]
+fn a_turn_and_a_page_box_read_what_a_page_inherits() {
+    let doc = Arc::new(CosDocument::open(tree_of_inherited_attributes()).expect("it opens"));
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    assert!(editor.insert_page(0, 30.0, 50.0).is_some());
+    let boxes: Vec<(f64, f64)> = (0..editor.page_count())
+        .filter_map(|index| editor.page_box(index))
+        .map(|rect| (rect.width(), rect.height()))
+        .collect();
+    assert_eq!(
+        boxes,
+        [
+            (30.0, 50.0),
+            (200.0, 300.0),
+            (200.0, 300.0),
+            (200.0, 300.0),
+            (400.0, 400.0),
+            (500.0, 500.0),
+        ]
+    );
+    assert_eq!(editor.page_box(6), None, "past the last page");
+    for index in 0..6 {
+        assert!(editor.rotate_page(index, 90));
+    }
+    let out = saved(&editor);
+    let turned: Vec<u16> = (0..6).map(|index| reads(&out, index).2).collect();
+    assert_eq!(turned, [90, 180, 180, 270, 90, 270]);
 }
 
 /// What `builder` writes, held to the validate-on-save helper as a document
