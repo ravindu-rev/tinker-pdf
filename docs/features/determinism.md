@@ -481,12 +481,14 @@ the two differ in bytes and in page count. The book's two digests are each
 build's own, for the faces a build carries draw what a default build's do
 not ([fonts](fonts.md), "The fallback lookup"): its Japanese line is drawn
 from FT-01's Source Han Sans JP where the build carries `cjk-fonts` (a
-`bundled-fonts` build among them), and its NON-BREAKING HYPHEN from Noto
-Sans where it carries `fallback-scripts`. The `epub` row of each table, a
-page of the book that draws the hyphen and no Japanese, is one value
-without `fallback-scripts` and another with it; its command stream, which
-names the face by its slot among the faces the build carries, is another
-again with `cjk-fonts` too. A fourth pins the save door's
+`bundled-fonts` build among them), and its NON-BREAKING HYPHEN from Noto Sans
+where it carries `fallback-scripts`. The digests with both are of a build that
+carries every fallback group, as `fallback-fonts` does: the writer names a face
+by its slot among those the build carries, and the region faces' slots are the
+last. The `epub` row of each table, a page of the book that draws the hyphen
+and no Japanese, is one value without `fallback-scripts` and another with it;
+its command stream, which names the face by its slot among the faces the build
+carries, is another again with `cjk-fonts` too. A fourth pins the save door's
 embedding pass (`docs/design/font-embedding.md`):
 `the_rewritten_document_with_embedded_faces_is_the_same_bytes_on_every_target`
 saves a standard-14 page and an unembedded TrueType page with

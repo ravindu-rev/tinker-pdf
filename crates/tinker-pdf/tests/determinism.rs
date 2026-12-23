@@ -7251,7 +7251,10 @@ fn sha(bytes: &[u8]) -> String {
 /// The synthesised book's digests at [`BOOK_BOX`] and [`OTHER_BOOK_BOX`] in
 /// this build: its Japanese line drawn from FT-01's Source Han Sans JP where
 /// the build carries the region faces (ruling 23), and its NON-BREAKING
-/// HYPHEN from Noto Sans where it carries the `fallback-scripts` faces.
+/// HYPHEN from Noto Sans where it carries the `fallback-scripts` faces. The
+/// pair with both is of a build that carries every fallback group, as
+/// `fallback-fonts` does: a face is named by its slot among those the build
+/// carries, and the region faces' slots are the last.
 const fn book_digests() -> (&'static str, &'static str) {
     match (
         cfg!(feature = "cjk-fonts"),
@@ -7270,8 +7273,8 @@ const fn book_digests() -> (&'static str, &'static str) {
             "2bad84a40c689414305b03d44008df2f187b94a5fc2e7009875a5a1db6f9f66d",
         ),
         (true, true) => (
-            "677a073727fbf141cbf24abdacf8ebfa5b0eb28666e61a5ada7c4cb137e491ea",
-            "8b5f9cf014c8167fdf82f1d2a85d9414645439b2a9005eb5f778e7002c77521a",
+            "4ea769a22246efa4f42e70910e0231015d1e63ed996b0bc1aa29bd53cb7bb8b7",
+            "b28603858458b17b4aebf26b1ee95d83f923aa4e60182dc914705f08e5304655",
         ),
     }
 }
