@@ -172,6 +172,58 @@ fn rotating_a_page_accumulates_and_normalizes() {
     assert_eq!(pages::collect(&saved)[0].rotation, 90);
 }
 
+/// A turn is taken on top of the rotation a page is seen in, whether that is the page's
+/// own or the tree's above it (7.7.3.4), stated in place or as an object of its own, and
+/// no other page turns with it.
+#[test]
+fn a_page_is_turned_from_the_rotation_it_inherits() {
+    for (tree, own, turned) in [
+        (Some(90), None, 180),
+        (Some(270), None, 0),
+        (Some(90), Some(180), 270),
+        (Some(90), Some(0), 90),
+        (None, Some(180), 270),
+        (None, None, 90),
+    ] {
+        for apart in [false, true] {
+            let mut editor = DocumentEditor::new(document(2));
+            let page = editor.page_refs()[0];
+            let parent = editor.get(page).and_then(|page| {
+                let page = page.as_dict()?;
+                page.get_ref(Name::PARENT)
+            });
+            for (node, stated) in [(parent.expect("its parent"), tree), (page, own)] {
+                let Some(stated) = stated.map(|turn| Object::Int(i64::from(turn))) else {
+                    continue;
+                };
+                let Some(Object::Dict(mut dict)) = editor.get(node) else {
+                    panic!("a node of the tree is a dictionary");
+                };
+                let stated = if apart {
+                    let object = editor.allocate();
+                    editor.put(object, stated);
+                    Object::Ref(object)
+                } else {
+                    stated
+                };
+                dict.insert(editor.intern(b"Rotate"), stated);
+                editor.put(node, Object::Dict(dict));
+            }
+            let what = format!("{own:?} under {tree:?}, apart: {apart}");
+            let saved = reopen(&editor, WriteMode::Rewrite);
+            let seen = own.or(tree).unwrap_or(0);
+            assert_eq!(pages::collect(&saved)[0].rotation, seen, "{what}");
+
+            let mut editor = DocumentEditor::new(Arc::new(saved));
+            assert!(editor.rotate_page(0, 90));
+            let saved = reopen(&editor, WriteMode::Incremental);
+            let pages = pages::collect(&saved);
+            assert_eq!(pages[0].rotation, turned, "{what}");
+            assert_eq!(pages[1].rotation, tree.unwrap_or(0), "{what}");
+        }
+    }
+}
+
 /// **A `/Rotate` the document chose cannot overflow a turn** (ruling 1).
 ///
 /// The existing value was added to the caller's before either was reduced,
