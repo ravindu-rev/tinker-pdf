@@ -2003,6 +2003,117 @@ more than one as `QueryError::NotOneWord`, naming it, and an `And`, `Or` or
 nothing. `TextIndex::query_counted` answers as `query` does and counts each
 prefix an error-tolerant term's walk entered (`Stats::fuzzy_prefixes`).
 
+### Comparing two documents
+
+`Document::compare_text(&new)` says what changed in the text from one document
+to another. It answers with a `Comparison`: its `changes`, each a
+`ComparisonChange` of a `ChangeClass` — `Insert`, `Delete` or `Replace` — with
+its two sides, `old` and `new`. A `ChangeSide` has the words as its document
+reads them, and the `regions` they are drawn in, each a `ChangeRegion`: a page
+and a quad in that page's default user space, one for each stretch of the
+change along a line. The side that has no words has the `place` they would
+stand instead, a quad of no width at the end of the word before, or at the
+start of the word after where none is before (`known_edits_are_found` holds
+the words of every change of its generated pairs to the edits made, each
+region to the characters under it, and each place to the word it is beside). A
+document `Document::readable` refuses is not compared, and
+`CompareError::Unreadable` names which of the two it is and why
+(`a_locked_document_is_refused`).
+
+**What is compared.** The pages are read once each, by
+`Document::inferred_pages`, into three flows, and each flow is compared with
+the other document's:
+
+- **The text** runs on from the foot of one page to the head of the next, so
+  words that are only set on another line or another page are no change. An
+  untagged document's is in the order inferred for its pages. A tagged one's
+  is in its structure tree's, on whichever pages the tree puts it, and what no
+  element claims stands after what is before it on its page
+  (`a_tagged_document_is_read_in_its_trees_order`). An `/ActualText`, an
+  element's or a span's, is read for what it replaces and stands on those
+  glyphs: letter for letter where there are as many of each, and otherwise
+  where the two read the same, all that lies between on every glyph there. It
+  is read once for an element over several pages, and one that replaces a
+  picture is compared with no region
+  (`a_stated_text_is_compared_where_its_glyphs_are`,
+  `a_stated_text_stands_on_what_it_replaces`).
+- **The notes** at the foot of the pages run on from page to page too, apart
+  from the text, so a note that goes to another page with its mark is no
+  change (`notes_are_compared_with_the_notes`).
+- **The lines that stand on the pages** run through neither: running heads and
+  feet, page numbers, what an `/Artifact` scope draws, and a block no order was
+  found for. A line is compared with those of the pages that have its page's
+  text in the other document, so a text that grows by a page has no head more,
+  and a line changed on many pages is one change with a region on each
+  (`a_running_head_changed_is_one_change_on_every_page`,
+  `a_line_missing_from_one_page_is_a_change`). A number in such a line that
+  goes up as the pages do, in digits or in roman numerals, is the page's, and
+  one after it that says how many pages there are is the document's: each is
+  the same as the other document's there whatever it is
+  (`a_number_that_goes_up_with_the_pages_is_theirs`).
+
+A block the two documents read in different flows — a title that stands in the
+margin of a two-page document and is the text's in one of three — is compared
+with the one it is, where the two share more than half of the longer one's
+words (`a_block_read_two_ways_is_one_block`). The changes are in the new
+document's order, those of the text first, then the notes', then those of the
+lines that stand on the pages.
+
+**What a word is.** A flow is cut into words by this rule, and two words are
+the same where their spellings are:
+
+- A word is what stands between two word boundaries of UAX #29 and is not
+  white space. So a mark of punctuation is a word, `3.50` is one, and a Han
+  character, a Hiragana letter or a Thai one is one, while a stretch of
+  Katakana is one word (`a_text_without_spaces_is_compared_by_the_character`).
+- Two words are apart too where the pen moved on past the first by more than
+  the gap `TextOptions::insert_spaces` reads as a space with none drawn, and
+  where a line ends; between two characters of a script that sets no spaces,
+  only by an em or more, and never where a line ends inside a block.
+- A hyphen at a line's end belongs to the line where the rule
+  `PlainTextOptions::rejoin_hyphens` rejoins by says so, and the word it cuts
+  is one word without it, with a region on each line
+  (`a_word_cut_at_a_lines_end_is_whole`). It is the words' own where either
+  document has the same two halves with a hyphen between them inside a line
+  (`a_hyphen_of_its_own_is_kept_at_a_lines_end`).
+- A word is spelled by its characters: a ligature form is its letters,
+  canonically equivalent sequences are one, and a character that draws nothing
+  and changes nothing drawn — a soft hyphen, a zero-width space, a mark of
+  direction — is no part of it. Case, accents, and the kind of a hyphen or of
+  a quotation mark count (`a_word_is_its_spelling`,
+  `a_text_is_numbered_by_its_spelling`).
+
+**Which changes.** They are the fewest words deleted and inserted that make
+the one text of the other: words deleted and inserted at one place are
+replaced, and all others are deleted or inserted (`the_edits_are_the_fewest`).
+Where several choices are as few — `very` put in before a `very`, or after it —
+two changes that can be one are one, and a change stands where its two ends
+are the best places to cut a text: at a block's start before a sentence's, and
+that before a word's (`changes_that_can_meet_are_one`,
+`a_change_stands_where_a_text_is_cut`).
+
+**What it costs.** The search for the fewest goes through at most
+`MAX_EDITS_SEARCHED` words deleted and inserted at once. Two texts further
+apart are held equal first where a stretch of eight words stands once in each,
+in one order, and what lies between two of those is searched by itself; a part
+that is still further apart is cut where the search had come furthest and
+searched on from there. So the steps are bounded for each word however little
+the two share (`unrelated_texts_cost_no_more_than_the_bound`), the changes are
+changes between the two documents all the same, and
+`CompareWarning::NotTheFewest` says how often a part was cut
+(`unrelated_documents_are_compared_and_the_cuts_said`). A document's pages are
+read until it has `MAX_COMPARED_WORDS` words, and
+`CompareWarning::TooManyWords` names the first page not read
+(`a_page_past_the_limit_is_not_read`).
+
+```rust
+let old = Document::open(std::fs::read("contract-1.pdf")?)?;
+let new = Document::open(std::fs::read("contract-2.pdf")?)?;
+for change in old.compare_text(&new)?.changes {
+    for region in &change.new.regions { /* a page and a quad */ }
+}
+```
+
 ### Link detection
 
 `Page::detected_links()` finds the links a page's text writes and reports

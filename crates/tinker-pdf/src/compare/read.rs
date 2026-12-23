@@ -1,0 +1,1387 @@
+//! A document's text as the words a comparison compares.
+//!
+//! # The order
+//!
+//! The pages are read once each, by [`Document::inferred_pages`]: the blocks,
+//! their lines and what each block is taken to be, with what the pages'
+//! `/Artifact` scopes draw. An untagged document's order is that one. A
+//! tagged one's is its structure tree's (14.8), which one walk of the whole
+//! tree gives ([`Places`]): each line is cut where the sequences its
+//! characters were shown in are not one after the other in the tree, and the
+//! parts stand in the tree's order, on whichever page they are. A part no
+//! element claims stands after the part before it on the page. What an
+//! element's `/ActualText` replaces (14.9.4) reads as that text, stood on the
+//! glyphs it replaces.
+//!
+//! # The flows
+//!
+//! Text that goes on past the foot of a page goes on at the head of the next,
+//! past whatever the two pages have there, so a document is read in three
+//! flows ([`Flow`]): the text, its notes, and the lines that stand on a page
+//! and run through neither, which [`super::furniture`] compares.
+//!
+//! # A word
+//!
+//! A line's text is cut at UAX #29's word boundaries, and each piece that is
+//! not white space is a word: a mark of punctuation is one, and so is each
+//! character of a script that sets no spaces. Two words are also apart where
+//! the pen moved on by more than [`INSERTED_SPACE_GAP`] of an em with no
+//! space drawn, as `TextOptions::insert_spaces` reads a space there. A word a
+//! line's end cuts at a hyphen is one word without it
+//! ([`hyphen_join`]) — but not where either document has the two halves with
+//! the hyphen between them inside a line, which says the hyphen is their own.
+//!
+//! # Its spelling
+//!
+//! Two words are equal where their spellings are ([`spelling`]): the
+//! characters they are drawn with, a ligature form as its letters and
+//! canonically equivalent sequences as one. Characters that draw nothing and
+//! change nothing drawn ([`silent`]) are no part of a word. Case, accents and
+//! the kind of a hyphen or a quotation mark are.
+
+use std::borrow::Cow;
+use std::collections::BTreeMap;
+use std::ops::Range;
+use std::sync::Arc;
+
+use tinker_pdf_content::text::{ligature_letters, INSERTED_SPACE_GAP};
+use tinker_pdf_content::words::oriented_union;
+use tinker_pdf_content::{
+    hyphen_join, word_boundaries, HyphenJoin, Quad, TextChar, TextLine, WritingMode,
+};
+use tinker_pdf_shape::unicode::{decomposed, script, Script};
+
+use super::diff::{align, Edge, Run};
+use super::{gaps, ChangeRegion, MAX_COMPARED_WORDS};
+use crate::reading_order::{InferenceOptions, InferredOrder, Role};
+use crate::structure::{Place, Places, StructureTree};
+use crate::Document;
+
+/// Which of the three texts of a document a block is in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Flow {
+    /// What is read from one end of the document to the other.
+    Body,
+    /// The notes at the foot of the pages.
+    Notes,
+    /// The running heads and feet and the page numbers, what an `/Artifact`
+    /// scope draws (14.8.2.2), and a block no order could be found for: a
+    /// turned or a vertical line among horizontal ones, and a block in a
+    /// margin of a document with too few pages to say whether it runs.
+    Aside,
+}
+
+impl Flow {
+    pub(super) const ALL: [Flow; 3] = [Flow::Body, Flow::Notes, Flow::Aside];
+
+    fn of(role: Role, declined: bool) -> Flow {
+        match role {
+            // A page nothing was inferred for is read as its stream drew it.
+            _ if declined => Flow::Body,
+            Role::Body | Role::Table => Flow::Body,
+            Role::Footnote => Flow::Notes,
+            Role::RunningHead
+            | Role::RunningFoot
+            | Role::PageNumber
+            | Role::Unplaced
+            | Role::Artifact => Flow::Aside,
+        }
+    }
+}
+
+/// Every distinct text the two documents' words read, by number, with the
+/// number of the text that spells it.
+#[derive(Default)]
+pub(super) struct Spellings {
+    numbers: BTreeMap<Arc<str>, u32>,
+    texts: Vec<Arc<str>>,
+    keys: Vec<u32>,
+}
+
+impl Spellings {
+    /// The number of `text`.
+    fn number(&mut self, text: &str) -> u32 {
+        if let Some(number) = self.numbers.get(text) {
+            return *number;
+        }
+        let spelled = spelling(text);
+        let key = (spelled != text).then(|| match self.numbers.get(&*spelled) {
+            Some(number) => self.key(*number),
+            None => self.add(&spelled, None),
+        });
+        self.add(text, key)
+    }
+
+    fn add(&mut self, text: &str, key: Option<u32>) -> u32 {
+        // Two documents of at most [`MAX_COMPARED_WORDS`] and one page's
+        // words over have fewer texts than a `u32` counts.
+        let number = u32::try_from(self.texts.len()).unwrap_or(u32::MAX);
+        let text: Arc<str> = Arc::from(text);
+        self.texts.push(Arc::clone(&text));
+        self.keys.push(key.unwrap_or(number));
+        self.numbers.insert(text, number);
+        number
+    }
+
+    pub(super) fn text(&self, number: u32) -> &str {
+        let at = usize::try_from(number).ok();
+        at.and_then(|at| self.texts.get(at)).map_or("", |text| text)
+    }
+
+    /// The number of the text that spells the text `number`: the same for
+    /// two texts exactly where a comparison holds them equal.
+    fn key(&self, number: u32) -> u32 {
+        let at = usize::try_from(number).ok();
+        at.and_then(|at| self.keys.get(at).copied())
+            .unwrap_or(number)
+    }
+}
+
+/// `text`'s letters: each ligature form as the letters it stands for, and
+/// canonically equivalent sequences (the Unicode Standard's D70) as one.
+fn spelling(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    if !text.chars().any(|c| ligature_letters(c).is_some()) {
+        return decomposed(text);
+    }
+    let mut letters = String::with_capacity(text.len());
+    for c in text.chars() {
+        match ligature_letters(c) {
+            Some(form) => letters.extend(form),
+            None => letters.push(c),
+        }
+    }
+    Cow::Owned(decomposed(&letters).into_owned())
+}
+
+/// Whether `c` draws nothing and changes nothing drawn, and so is no part of
+/// a word: a soft hyphen, a zero-width space, a word joiner, a byte order
+/// mark, and the marks and controls that state a direction. A joiner and a
+/// non-joiner change the letters beside them, and are kept.
+fn silent(c: char) -> bool {
+    matches!(
+        c,
+        '\u{AD}'
+            | '\u{61C}'
+            | '\u{200B}'
+            | '\u{200E}'
+            | '\u{200F}'
+            | '\u{202A}'..='\u{202E}'
+            | '\u{2060}'
+            | '\u{2066}'..='\u{2069}'
+            | '\u{FEFF}'
+    )
+}
+
+/// Whether `text` is a hyphen drawn at a line's end alike where it is the
+/// word's own and where it is not.
+fn is_hyphen(text: &str) -> bool {
+    matches!(text, "-" | "\u{2010}")
+}
+
+/// Whether `c` is of a script that sets no space between its words, or a mark
+/// of such a script's: between two of them a line's end is no space, and
+/// nothing less than their own space, an em wide, is one.
+fn unspaced(c: char) -> bool {
+    matches!(
+        script(c),
+        Script::Bopomofo
+            | Script::Han
+            | Script::Hiragana
+            | Script::Katakana
+            | Script::Khmer
+            | Script::Lao
+            | Script::Myanmar
+            | Script::Thai
+    ) || matches!(c, '\u{3001}'..='\u{30FF}' | '\u{FF01}'..='\u{FF9F}')
+}
+
+/// Whether the end of `before` and the start of `after` are both
+/// [`unspaced`].
+fn no_space_between(before: &str, after: &str) -> bool {
+    before.chars().next_back().is_some_and(unspaced) && after.chars().next().is_some_and(unspaced)
+}
+
+/// One word of a document.
+pub(super) struct Word {
+    /// The number of the text that spells it: the same for two words of the
+    /// two documents exactly where a comparison holds them equal.
+    pub(super) key: u32,
+    /// Its own text's number.
+    pub(super) text: u32,
+    /// Whether the page sets it apart from the word before it.
+    apart: bool,
+    /// How good a place to cut the text is just before it.
+    pub(super) edge: Edge,
+    /// The block it begins in, counted through the document.
+    pub(super) block: u32,
+    /// Its pieces: where in [`Reading::drawn`] their numbers are.
+    drawn: Range<usize>,
+}
+
+/// A part of a word on one line.
+struct Piece {
+    quad: Quad,
+    /// Its line, in [`Reading::lines`].
+    line: usize,
+    /// Its place among all the document's pieces, those of one line together
+    /// and in order along it: two pieces are beside each other exactly where
+    /// their places are.
+    place: usize,
+    /// Whether it is read from its far end along the line to its near one.
+    back: bool,
+}
+
+/// A line of a page.
+#[derive(Clone, Copy)]
+struct Line {
+    page: u32,
+    /// The direction its baseline runs in, or, for a vertical line, down it.
+    along: (f64, f64),
+    vertical: bool,
+    rtl: bool,
+}
+
+impl Line {
+    fn of(page: u32, line: &TextLine) -> Line {
+        let vertical = line.wmode == WritingMode::Vertical;
+        let along = line
+            .chars
+            .iter()
+            .find_map(|c| {
+                let (from, to) = if vertical {
+                    (c.quad.ul, c.quad.ll)
+                } else {
+                    (c.quad.ll, c.quad.lr)
+                };
+                let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+                let length = (dx * dx + dy * dy).sqrt();
+                (length.is_finite() && length > 1e-9).then(|| (dx / length, dy / length))
+            })
+            .unwrap_or((1.0, 0.0));
+        Line {
+            page,
+            along,
+            vertical,
+            rtl: line.rtl,
+        }
+    }
+
+    /// How far along the line `point` is.
+    fn at(&self, point: (f64, f64)) -> f64 {
+        point.0 * self.along.0 + point.1 * self.along.1
+    }
+
+    /// How far across it.
+    fn across(&self, point: (f64, f64)) -> f64 {
+        point.1 * self.along.0 - point.0 * self.along.1
+    }
+
+    /// Where along the line the middle of `quad` is.
+    fn middle(&self, quad: &Quad) -> f64 {
+        let (x0, y0, x1, y1) = quad.bounds();
+        self.at(((x0 + x1) / 2.0, (y0 + y1) / 2.0))
+    }
+
+    /// From where to where along the line `quad` is.
+    fn extent(&self, quad: &Quad) -> (f64, f64) {
+        [quad.ll, quad.lr, quad.ul, quad.ur]
+            .into_iter()
+            .map(|corner| self.at(corner))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), at| {
+                (low.min(at), high.max(at))
+            })
+    }
+}
+
+/// One line of the lines that stand on a page and run through no text.
+pub(super) struct Standing {
+    pub(super) page: u32,
+    /// Its words, in [`Reading::words`].
+    pub(super) words: Range<usize>,
+}
+
+/// A document's words in reading order, flow after flow.
+pub(super) struct Reading {
+    pub(super) words: Vec<Word>,
+    /// Where in `words` each flow's are, in [`Flow::ALL`]'s order.
+    flows: [Range<usize>; 3],
+    /// The lines of [`Flow::Aside`], in order.
+    pub(super) standing: Vec<Standing>,
+    /// The numbers of each word's pieces, a word's together.
+    drawn: Vec<usize>,
+    pieces: Vec<Piece>,
+    lines: Vec<Line>,
+    /// How many pages the document has.
+    pub(super) pages: u32,
+    /// The first page not read, past [`MAX_COMPARED_WORDS`].
+    pub(super) unread: Option<u32>,
+}
+
+/// The words of `old` and of `new`, spelled by one table.
+pub(super) fn both(old: &Document, new: &Document) -> (Spellings, Reading, Reading) {
+    both_within(old, new, MAX_COMPARED_WORDS)
+}
+
+/// [`both`], reading no page once a document has `most` words.
+fn both_within(old: &Document, new: &Document, most: usize) -> (Spellings, Reading, Reading) {
+    let mut spellings = Spellings::default();
+    let old = Draft::of(old, most, &mut spellings);
+    let new = Draft::of(new, most, &mut spellings);
+    let mut hyphened = Hyphened::new();
+    old.hyphened(&spellings, &mut hyphened);
+    new.hyphened(&spellings, &mut hyphened);
+    let old = old.reading(&hyphened, &mut spellings);
+    let new = new.reading(&hyphened, &mut spellings);
+    (spellings, old, new)
+}
+
+impl Reading {
+    /// Where in [`Reading::words`] the words of `flow` are.
+    pub(super) fn flow(&self, flow: Flow) -> Range<usize> {
+        match flow {
+            Flow::Body => self.flows[0].clone(),
+            Flow::Notes => self.flows[1].clone(),
+            Flow::Aside => self.flows[2].clone(),
+        }
+    }
+
+    /// The numbers the words at `words` are compared by, and how good a place
+    /// to cut the text is before each.
+    pub(super) fn compared(&self, words: Range<usize>) -> (Vec<u32>, Vec<Edge>) {
+        let words = self.words.get(words).unwrap_or_default();
+        words.iter().map(|word| (word.key, word.edge)).unzip()
+    }
+
+    /// The words at `words` as the document reads them, a space between two
+    /// it sets apart.
+    pub(super) fn text(&self, words: &[usize], spellings: &Spellings) -> String {
+        let mut out = String::new();
+        for word in words.iter().filter_map(|at| self.words.get(*at)) {
+            if word.apart && !out.is_empty() {
+                out.push(' ');
+            }
+            out.push_str(spellings.text(word.text));
+        }
+        out
+    }
+
+    /// Whether some word at `words` holds a letter.
+    pub(super) fn letters(&self, words: Range<usize>, spellings: &Spellings) -> bool {
+        let words = self.words.get(words).unwrap_or_default();
+        let mut texts = words.iter().map(|word| spellings.text(word.text));
+        texts.any(|text| text.chars().any(char::is_alphabetic))
+    }
+
+    /// The pieces of the word at `at`, in reading order.
+    fn pieces(&self, at: usize) -> impl DoubleEndedIterator<Item = &Piece> {
+        let drawn = self.words.get(at).map(|word| word.drawn.clone());
+        let numbers = drawn.and_then(|drawn| self.drawn.get(drawn));
+        let numbers = numbers.unwrap_or_default().iter();
+        numbers.filter_map(|number| self.pieces.get(*number))
+    }
+
+    /// The page the word at `at` begins on, where it is drawn at all.
+    pub(super) fn page(&self, at: usize) -> Option<u32> {
+        let line = self.pieces(at).next()?.line;
+        self.lines.get(line).map(|line| line.page)
+    }
+
+    /// Where the words at `words` are drawn: a quad for each stretch of them
+    /// along a line with no other word between, line by line as they are read.
+    pub(super) fn regions(&self, words: &[usize]) -> Vec<ChangeRegion> {
+        let mut pieces: Vec<&Piece> = words.iter().flat_map(|at| self.pieces(*at)).collect();
+        let mut out = Vec::new();
+        for line in pieces.chunk_by_mut(|a, b| a.line == b.line) {
+            crate::sort::by_key(line, |piece| piece.place);
+            let number = line.first().map(|piece| piece.line);
+            let Some(page) = number.and_then(|at| self.lines.get(at)).map(|l| l.page) else {
+                continue;
+            };
+            for beside in line.chunk_by(|a, b| a.place + 1 >= b.place) {
+                let quad = oriented_union(beside.iter().map(|piece| piece.quad));
+                out.extend(quad.map(|quad| ChangeRegion { page, quad }));
+            }
+        }
+        out
+    }
+
+    /// The end of the word at `at`, or its start, as a quad of no width.
+    pub(super) fn edge(&self, at: usize, end: bool) -> Option<ChangeRegion> {
+        let mut pieces = self.pieces(at);
+        let piece = if end {
+            pieces.next_back()
+        } else {
+            pieces.next()
+        }?;
+        let line = self.lines.get(piece.line)?;
+        let q = piece.quad;
+        // The far side along the line is where a word read forwards ends and
+        // one read backwards starts.
+        let quad = match (line.vertical, end != piece.back) {
+            (false, true) => Quad {
+                ul: q.ur,
+                ll: q.lr,
+                ..q
+            },
+            (false, false) => Quad {
+                ur: q.ul,
+                lr: q.ll,
+                ..q
+            },
+            (true, true) => Quad {
+                ul: q.ll,
+                ur: q.lr,
+                ..q
+            },
+            (true, false) => Quad {
+                ll: q.ul,
+                lr: q.ur,
+                ..q
+            },
+        };
+        let page = line.page;
+        Some(ChangeRegion { page, quad })
+    }
+}
+
+/// The words with a hyphen between them inside a line of either document, by
+/// their spellings, each with whether the second stands apart from it in every
+/// such place: `well-known`, and `pre- and post-war`.
+type Hyphened = BTreeMap<(u32, u32), bool>;
+
+/// One word as its line reads it, before the words a line's end cuts are put
+/// back together.
+struct Token {
+    text: u32,
+    apart: bool,
+    /// Its pieces' numbers.
+    drawn: Range<usize>,
+}
+
+/// A stretch of a line, or an element's stated text, read in one go.
+struct Stretch {
+    flow: Flow,
+    /// Its place in the structure tree's order; the pages' order where that
+    /// is the same.
+    rank: u32,
+    page: u32,
+    block: u32,
+    /// Where in [`Draft::tokens`] its words are.
+    tokens: Range<usize>,
+    /// Whether it ends in a soft hyphen.
+    soft: bool,
+}
+
+/// A part of a line whose characters the structure tree puts at one place.
+struct Part<'a> {
+    line: &'a TextLine,
+    /// The line's number, in [`Draft::lines`].
+    number: usize,
+    chars: Range<usize>,
+    flow: Flow,
+    rank: u32,
+    block: u32,
+    /// The element whose `/ActualText` replaces it.
+    stated: Option<u32>,
+}
+
+/// What an element's `/ActualText` replaces, as far as the pages were read.
+struct Replaced {
+    /// Its stretch, in [`Draft::stretches`].
+    stretch: usize,
+    /// The characters, each with its line's number.
+    chars: Vec<(TextChar, usize)>,
+}
+
+/// A document's lines read into words.
+#[derive(Default)]
+struct Draft {
+    tokens: Vec<Token>,
+    stretches: Vec<Stretch>,
+    pieces: Vec<Piece>,
+    lines: Vec<Line>,
+    blocks: u32,
+    /// The place in the tree's order of the last part it claims.
+    last: u32,
+    replaced: BTreeMap<u32, Replaced>,
+    pages: u32,
+    unread: Option<u32>,
+}
+
+impl Draft {
+    fn of(document: &Document, most: usize, spellings: &mut Spellings) -> Draft {
+        let tree = document.structure();
+        let places = tree.as_ref().map(StructureTree::places);
+        let places = places.unwrap_or_default();
+        // With the tree hidden the inference reads what `/Artifact` scopes
+        // draw too: text of the page, if none of the tree's.
+        let options = InferenceOptions {
+            hide_structure: true,
+        };
+        let mut out = Draft {
+            pages: document.page_count(),
+            ..Draft::default()
+        };
+        for (page, order) in document.inferred_pages(0..out.pages, &options) {
+            if out.tokens.len() >= most {
+                out.unread = Some(page);
+                break;
+            }
+            out.page(page, &order, &places, spellings);
+        }
+        out.state(&places, spellings);
+        out
+    }
+
+    /// Reads a page: its lines cut where the tree's order leaves them, and
+    /// the parts that go on from each other there read as one.
+    fn page(
+        &mut self,
+        page: u32,
+        order: &InferredOrder,
+        places: &Places,
+        spellings: &mut Spellings,
+    ) {
+        let declined = order.declined().is_some();
+        let alone = if places.is_empty() {
+            BTreeMap::new()
+        } else {
+            streams_alone(order)
+        };
+        let mut parts: Vec<Part<'_>> = Vec::new();
+        for block in &order.blocks {
+            let number = self.blocks;
+            self.blocks = self.blocks.saturating_add(1);
+            for line in &block.lines {
+                let artifact = line.chars.first().is_some_and(|c| c.artifact);
+                let whole = Part {
+                    line,
+                    number: self.lines.len(),
+                    chars: 0..line.chars.len(),
+                    flow: if artifact {
+                        Flow::Aside
+                    } else {
+                        Flow::of(block.role, declined)
+                    },
+                    rank: 0,
+                    block: number,
+                    stated: None,
+                };
+                self.lines.push(Line::of(page, line));
+                self.cut(whole, |c| places.of(page, c, &alone), &mut parts);
+            }
+        }
+        crate::sort::by_key(&mut parts, |part| (part.flow, part.rank));
+        let mut parts = parts.into_iter().peekable();
+        while let Some(mut part) = parts.next() {
+            while let Some(next) = parts.next_if(|next| {
+                next.number == part.number
+                    && next.chars.start == part.chars.end
+                    && next.flow == part.flow
+                    && next.stated.is_none()
+                    && part.stated.is_none()
+            }) {
+                part.chars.end = next.chars.end;
+            }
+            self.part(page, &part, spellings);
+        }
+    }
+
+    /// Cuts `whole`, a line, where its characters' places in the tree's order
+    /// change. A part no element claims takes the place of the one before it.
+    fn cut<'a>(
+        &mut self,
+        whole: Part<'a>,
+        place: impl Fn(&TextChar) -> Option<Place>,
+        parts: &mut Vec<Part<'a>>,
+    ) {
+        let places: Vec<Option<Place>> = whole.line.chars.iter().map(place).collect();
+        let mut start = 0usize;
+        for same in places.chunk_by(|a, b| a == b) {
+            let place = same.first().copied().flatten();
+            let rank = match (whole.flow, place) {
+                // What stands on a page is in the pages' order.
+                (Flow::Aside, _) => 0,
+                (_, Some(place)) => {
+                    self.last = place.at;
+                    place.at
+                }
+                (_, None) => self.last,
+            };
+            parts.push(Part {
+                chars: start..start + same.len(),
+                rank,
+                stated: place.and_then(|place| place.stated),
+                ..whole
+            });
+            start += same.len();
+        }
+    }
+
+    /// Reads a part into words, or keeps its characters for the text that
+    /// replaces them.
+    fn part(&mut self, page: u32, part: &Part<'_>, spellings: &mut Spellings) {
+        let Some(line) = self.lines.get(part.number).copied() else {
+            return;
+        };
+        let chars = part.line.chars.get(part.chars.clone()).unwrap_or_default();
+        let on = self.on_lines(chars, part.number, &line);
+        let stretch = Stretch {
+            flow: part.flow,
+            rank: part.rank,
+            page,
+            block: part.block,
+            tokens: 0..0,
+            soft: false,
+        };
+        if let Some(element) = part.stated {
+            let next = self.stretches.len();
+            let held = self.replaced.entry(element).or_insert_with(|| Replaced {
+                stretch: next,
+                chars: Vec::new(),
+            });
+            held.chars
+                .extend(on.into_iter().map(|(c, number)| (c.clone(), number)));
+            if held.stretch == next {
+                self.stretches.push(stretch);
+            }
+            return;
+        }
+        let read = Spaced::of(chars, &line);
+        let tokens = self.tokens(&read, &on, spellings);
+        self.stretches.push(Stretch {
+            tokens,
+            soft: read.text.trim_end().ends_with('\u{AD}'),
+            ..stretch
+        });
+    }
+
+    /// `chars`, of the line `line`, each with the number of the line it is
+    /// drawn on: `number`, the line's own, but for the glyphs of a text a span
+    /// states, which are read on the line the span begins on wherever they
+    /// are drawn, and are each given the line they are.
+    fn on_lines<'c>(
+        &mut self,
+        chars: &'c [TextChar],
+        number: usize,
+        line: &Line,
+    ) -> Vec<(&'c TextChar, usize)> {
+        let mut out = Vec::with_capacity(chars.len());
+        // The heights and the numbers of the line itself and of the one the
+        // last glyph is on.
+        let mut own: Option<f64> = None;
+        let mut last: Option<(f64, usize)> = None;
+        for c in chars {
+            let height = line.across(c.origin);
+            let own = *own.get_or_insert(height);
+            let near = |other: f64| (height - other).abs() <= 0.5 * c.size;
+            let on = if c.stated.is_none() || near(own) {
+                number
+            } else {
+                match last.filter(|(at, _)| near(*at)) {
+                    Some((_, on)) => on,
+                    None => {
+                        self.lines.push(*line);
+                        self.lines.len() - 1
+                    }
+                }
+            };
+            last = Some((height, on));
+            out.push((c, on));
+        }
+        out
+    }
+
+    /// Reads each element's stated text into words, stood on the glyphs it
+    /// replaces; one whose content draws no text is read all the same, drawn
+    /// nowhere this can say.
+    fn state(&mut self, places: &Places, spellings: &mut Spellings) {
+        let mut replaced = std::mem::take(&mut self.replaced);
+        for (number, element) in (0u32..).zip(&places.stated) {
+            let held = replaced.remove(&number);
+            let read = |page: &u32| self.unread.is_none_or(|unread| *page < unread);
+            let Some(page) = element.page.filter(read) else {
+                continue;
+            };
+            let (stretch, glyphs) = match held {
+                Some(held) => (Some(held.stretch), held.chars),
+                None => (None, Vec::new()),
+            };
+            let read = Spaced::over(&element.text, &glyphs);
+            let chars: Vec<(&TextChar, usize)> = glyphs.iter().map(|(c, on)| (c, *on)).collect();
+            let tokens = self.tokens(&read, &chars, spellings);
+            match stretch.and_then(|at| self.stretches.get_mut(at)) {
+                Some(stretch) => stretch.tokens = tokens,
+                None => {
+                    self.stretches.push(Stretch {
+                        flow: Flow::Body,
+                        rank: element.at,
+                        page,
+                        block: self.blocks,
+                        tokens,
+                        soft: false,
+                    });
+                    self.blocks = self.blocks.saturating_add(1);
+                }
+            }
+        }
+    }
+
+    /// The words of `read`, whose characters are `chars`, each with its
+    /// line's number.
+    fn tokens(
+        &mut self,
+        read: &Spaced,
+        chars: &[(&TextChar, usize)],
+        spellings: &mut Spellings,
+    ) -> Range<usize> {
+        let from = self.tokens.len();
+        let mut apart = true;
+        // The first character that ends past the segment's start, and one
+        // past the last that starts before its end.
+        let (mut first, mut past) = (0usize, 0usize);
+        for ends in word_boundaries(&read.text).windows(2) {
+            let &[start, end] = ends else {
+                continue;
+            };
+            let segment = read.text.get(start..end).unwrap_or_default();
+            let word: String = segment
+                .chars()
+                .filter(|c| *c != ' ' && !silent(*c))
+                .collect();
+            if word.is_empty() {
+                apart |= segment.contains(' ');
+                continue;
+            }
+            while read.spans.get(first).is_some_and(|span| span.end <= start) {
+                first += 1;
+            }
+            past = past.max(first);
+            while read.spans.get(past).is_some_and(|span| span.start < end) {
+                past += 1;
+            }
+            let drawn = self.draw(chars.get(first..past).unwrap_or_default());
+            self.tokens.push(Token {
+                text: spellings.number(&word),
+                apart,
+                drawn,
+            });
+            apart = false;
+        }
+        from..self.tokens.len()
+    }
+
+    /// The pieces of the word `chars` spell: one, but for a text stated over
+    /// glyphs of several lines, which has one on each. A character a span
+    /// states that no glyph draws has the box of the whole span, and is none
+    /// of the word's where another of it has a glyph.
+    fn draw(&mut self, chars: &[(&TextChar, usize)]) -> Range<usize> {
+        let from = self.pieces.len();
+        for piece in chars.chunk_by(|a, b| a.1 == b.1) {
+            let glyphs = || piece.iter().filter(|(c, _)| c.glyph.is_some());
+            let quad = oriented_union(glyphs().map(|(c, _)| c.quad))
+                .or_else(|| oriented_union(piece.iter().map(|(c, _)| c.quad)));
+            let Some((quad, number)) = quad.zip(piece.first().map(|(_, number)| *number)) else {
+                continue;
+            };
+            let Some(line) = self.lines.get(number) else {
+                continue;
+            };
+            let middle = |c: Option<&(&TextChar, usize)>| c.map(|(c, _)| line.middle(&c.quad));
+            let back = match middle(piece.first()).zip(middle(piece.last())) {
+                Some((first, last)) if first != last => last < first,
+                _ => line.rtl,
+            };
+            self.pieces.push(Piece {
+                quad,
+                line: number,
+                place: 0,
+                back,
+            });
+        }
+        from..self.pieces.len()
+    }
+
+    /// Adds every two words with a hyphen between them inside a line.
+    fn hyphened(&self, spellings: &Spellings, out: &mut Hyphened) {
+        for stretch in &self.stretches {
+            let tokens = self.tokens.get(stretch.tokens.clone()).unwrap_or_default();
+            for words in tokens.windows(3) {
+                let [a, hyphen, b] = words else {
+                    continue;
+                };
+                if !hyphen.apart && is_hyphen(spellings.text(hyphen.text)) {
+                    let halves = (spellings.key(a.text), spellings.key(b.text));
+                    *out.entry(halves).or_insert(true) &= b.apart;
+                }
+            }
+        }
+    }
+
+    /// The words in order, those a line's end cuts put back together.
+    fn reading(mut self, hyphened: &Hyphened, spellings: &mut Spellings) -> Reading {
+        crate::sort::by_key(&mut self.stretches, |stretch| (stretch.flow, stretch.rank));
+        let mut out = Reading {
+            words: Vec::with_capacity(self.tokens.len()),
+            flows: [0..0, 0..0, 0..0],
+            standing: Vec::new(),
+            drawn: Vec::with_capacity(self.pieces.len()),
+            pieces: placed(self.pieces, &self.lines),
+            lines: self.lines,
+            pages: self.pages,
+            unread: self.unread,
+        };
+        for (flow, slot) in Flow::ALL.into_iter().zip(0usize..) {
+            let from = out.words.len();
+            let mut soft = false;
+            for stretch in self.stretches.iter().filter(|s| s.flow == flow) {
+                let tokens = self.tokens.get(stretch.tokens.clone()).unwrap_or_default();
+                let Some((first, rest)) = tokens.split_first() else {
+                    continue;
+                };
+                // A line that runs through no text goes on in its own block.
+                let last = out.words.len().checked_sub(1).filter(|at| *at >= from);
+                let last = last.filter(|at| {
+                    let block = out.words.get(*at).map(|word| word.block);
+                    flow != Flow::Aside || block == Some(stretch.block)
+                });
+                let start = out.words.len();
+                out.line_start(last, first, stretch, soft, hyphened, spellings);
+                // A word put back together is the line's it begins on.
+                let start = start.min(out.words.len());
+                for token in rest {
+                    out.push(token, token.apart, stretch.block, spellings);
+                }
+                if flow == Flow::Aside {
+                    if let Some(line) = out.standing.last_mut() {
+                        line.words.end = line.words.end.min(start);
+                    }
+                    if start < out.words.len() {
+                        out.standing.push(Standing {
+                            page: stretch.page,
+                            words: start..out.words.len(),
+                        });
+                    }
+                }
+                soft = stretch.soft;
+            }
+            state_edges(out.words.get_mut(from..).unwrap_or_default(), spellings);
+            if let Some(range) = out.flows.get_mut(slot) {
+                *range = from..out.words.len();
+            }
+        }
+        out
+    }
+}
+
+impl Reading {
+    fn push(&mut self, token: &Token, apart: bool, block: u32, spellings: &Spellings) {
+        let from = self.drawn.len();
+        self.drawn.extend(token.drawn.clone());
+        self.words.push(Word {
+            key: spellings.key(token.text),
+            text: token.text,
+            apart,
+            edge: Edge::Word,
+            block,
+            drawn: from..self.drawn.len(),
+        });
+    }
+
+    /// Reads `token`, the first word of `stretch`, after the word at `last`,
+    /// the last of the line before, where the text goes on from it: as the
+    /// rest of a word a hyphen cuts, or as a word of its own. `soft` says that
+    /// line ends in a soft hyphen.
+    fn line_start(
+        &mut self,
+        last: Option<usize>,
+        token: &Token,
+        stretch: &Stretch,
+        soft: bool,
+        hyphened: &Hyphened,
+        spellings: &mut Spellings,
+    ) {
+        let next = spellings.text(token.text);
+        let begins = next.starts_with(char::is_alphanumeric);
+        let word = |at: Option<usize>| at.and_then(|at| self.words.get(at));
+        let (Some(at), Some(before)) = (last, word(last)) else {
+            self.push(token, true, stretch.block, spellings);
+            return;
+        };
+        if soft && begins {
+            self.join(at, at + 1, token, spellings);
+            return;
+        }
+        let hyphen = !before.apart && is_hyphen(spellings.text(before.text));
+        let half = at.checked_sub(1).filter(|_| hyphen);
+        let apart = match word(half).zip(half) {
+            None => {
+                let one = before.block == stretch.block;
+                !(one && no_space_between(spellings.text(before.text), next))
+            }
+            Some((word, half)) => {
+                match hyphened.get(&(word.key, spellings.key(token.text))) {
+                    Some(apart) => *apart,
+                    None => {
+                        let line = [word.text, before.text].map(|text| spellings.text(text));
+                        if hyphen_join(&line.concat(), Some(next)) == Some(HyphenJoin::Hard) {
+                            self.join(half, at, token, spellings);
+                            return;
+                        }
+                        // A hyphen that stands against the word before it
+                        // stands against the one after.
+                        !begins
+                    }
+                }
+            }
+        };
+        self.push(token, apart, stretch.block, spellings);
+    }
+
+    /// Puts `token` to the word at `half`, whose hyphen, where it is a word
+    /// of its own, is every word from `rest` on.
+    fn join(&mut self, half: usize, rest: usize, token: &Token, spellings: &mut Spellings) {
+        let from = self.drawn.len();
+        let after = self.words.get(rest..).unwrap_or_default();
+        let words = self.words.get(half).into_iter().chain(after);
+        let drawn: Vec<Range<usize>> = words.map(|word| word.drawn.clone()).collect();
+        for number in drawn.into_iter().flatten() {
+            self.drawn.extend(self.drawn.get(number).copied());
+        }
+        self.drawn.extend(token.drawn.clone());
+        self.words.truncate(rest);
+        if let Some(word) = self.words.get_mut(half) {
+            let whole = [word.text, token.text].map(|text| spellings.text(text));
+            let whole = whole.concat();
+            word.text = spellings.number(&whole);
+            word.key = spellings.key(word.text);
+            word.drawn = from..self.drawn.len();
+        }
+    }
+}
+
+/// A line's text as its words are cut from it: with one space wherever its
+/// characters are set apart, and no other white space.
+struct Spaced {
+    text: String,
+    /// Where in it each character's text is, in order.
+    spans: Vec<Range<usize>>,
+}
+
+/// `c`, or the one white-space character a [`Spaced`] text has.
+fn spaced(c: char) -> char {
+    if c.is_whitespace() {
+        ' '
+    } else {
+        c
+    }
+}
+
+impl Spaced {
+    /// `text`, which an element states for what `glyphs` draw (14.9.4), with
+    /// what of it each glyph stands for: letter for letter where the two have
+    /// as many, and otherwise where they read the same, with all that lies
+    /// between two such places standing on every glyph that does. What no
+    /// glyph is left for stands on the one before it.
+    fn over(text: &str, glyphs: &[(TextChar, usize)]) -> Spaced {
+        let text: String = text.chars().map(spaced).collect();
+        let letter = |c: &char| !c.is_whitespace();
+        let (letters, at): (Vec<u32>, Vec<Range<usize>>) = text
+            .char_indices()
+            .filter(|(_, c)| letter(c))
+            .map(|(at, c)| (u32::from(c), at..at + c.len_utf8()))
+            .unzip();
+        let (drawn, by): (Vec<u32>, Vec<usize>) = glyphs
+            .iter()
+            .enumerate()
+            .flat_map(|(at, (glyph, _))| {
+                let letters = glyph.text.chars().filter(letter);
+                letters.map(move |c| (u32::from(c), at))
+            })
+            .unzip();
+        let runs = if letters.len() == drawn.len() {
+            vec![Run {
+                old: 0,
+                new: 0,
+                len: letters.len(),
+            }]
+        } else {
+            align(&letters, &drawn).runs
+        };
+        // Each glyph with the first and the last of the letters it stands
+        // for.
+        let mut stands: Vec<Option<(usize, usize)>> = vec![None; glyphs.len()];
+        let mut stand = |glyph: Option<&usize>, (first, last): (usize, usize)| {
+            if let Some(slot) = glyph.and_then(|at| stands.get_mut(*at)) {
+                let (from, to) = slot.unwrap_or((first, last));
+                *slot = Some((from.min(first), to.max(last)));
+            }
+        };
+        for run in &runs {
+            for by_letter in 0..run.len {
+                let letter = run.old + by_letter;
+                stand(by.get(run.new + by_letter), (letter, letter));
+            }
+        }
+        for (stated, left) in gaps(&runs, &(0..letters.len()), &(0..drawn.len())) {
+            let Some(last) = stated.end.checked_sub(1).filter(|at| *at >= stated.start) else {
+                continue;
+            };
+            if left.is_empty() {
+                let before = left.start.checked_sub(1).unwrap_or(left.start);
+                stand(by.get(before), (stated.start, last));
+            }
+            for glyph in by.get(left).unwrap_or_default() {
+                stand(Some(glyph), (stated.start, last));
+            }
+        }
+        let mut end = 0usize;
+        let spans = stands.into_iter().map(|letters| {
+            let span =
+                letters.and_then(|(first, last)| Some(at.get(first)?.start..at.get(last)?.end));
+            let span = span.unwrap_or(end..end);
+            end = span.end;
+            span
+        });
+        let spans = spans.collect();
+        Spaced { text, spans }
+    }
+
+    fn push(&mut self, text: &str) {
+        let start = self.text.len();
+        self.text.extend(text.chars().map(spaced));
+        self.spans.push(start..self.text.len());
+    }
+
+    /// The text of `chars` on `line`, a space put in where the pen moved on
+    /// past the word before by more than [`INSERTED_SPACE_GAP`] of an em, in
+    /// either direction, as the inserted-space option reads a space — by an em
+    /// between two characters of a script that sets none ([`unspaced`]) —
+    /// along a horizontal line, and never inside a text a span states, which
+    /// states its own spaces.
+    fn of(chars: &[TextChar], line: &Line) -> Spaced {
+        let mut out = Spaced {
+            text: String::new(),
+            spans: Vec::with_capacity(chars.len()),
+        };
+        // How far the word being read reaches along the line, with its last
+        // character.
+        let mut word: Option<((f64, f64), &TextChar)> = None;
+        for c in chars {
+            if c.text.chars().all(char::is_whitespace) {
+                word = word.filter(|_| c.text.is_empty());
+                out.push(&c.text);
+                continue;
+            }
+            let here = line.extent(&c.quad);
+            if let Some(((low, high), last)) = word {
+                let gap = (here.0 - high).max(low - here.1);
+                let least = if no_space_between(&last.text, &c.text) {
+                    1.0
+                } else {
+                    INSERTED_SPACE_GAP
+                };
+                let one = last.stated.is_some() && last.stated == c.stated;
+                if gap > least * last.size.max(c.size) && !line.vertical && !one {
+                    out.text.push(' ');
+                    word = None;
+                }
+            }
+            let (low, high) =
+                word.map_or(here, |((low, high), _)| (low.min(here.0), high.max(here.1)));
+            word = Some(((low, high), c));
+            out.push(&c.text);
+        }
+        out
+    }
+}
+
+/// `pieces` with each one's place among them, by line and then along it.
+fn placed(mut pieces: Vec<Piece>, lines: &[Line]) -> Vec<Piece> {
+    let along = |piece: &Piece| {
+        let line = lines.get(piece.line);
+        (
+            piece.line,
+            line.map_or(0.0, |line| line.middle(&piece.quad)),
+        )
+    };
+    let at: Vec<(usize, f64)> = pieces.iter().map(along).collect();
+    let mut order: Vec<usize> = (0..pieces.len()).collect();
+    crate::sort::by(&mut order, |a, b| match (at.get(*a), at.get(*b)) {
+        (Some(a), Some(b)) => a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)),
+        _ => std::cmp::Ordering::Equal,
+    });
+    for (place, at) in order.into_iter().enumerate() {
+        if let Some(piece) = pieces.get_mut(at) {
+            piece.place = place;
+        }
+    }
+    pieces
+}
+
+/// For each `/MCID` the page's characters carry, the one stream that numbers
+/// it, or `None` where several do ([`Places::of`]).
+fn streams_alone(order: &InferredOrder) -> BTreeMap<u32, Option<u64>> {
+    let mut out: BTreeMap<u32, Option<u64>> = BTreeMap::new();
+    let lines = order.blocks.iter().flat_map(|block| &block.lines);
+    for c in lines.flat_map(|line| &line.chars) {
+        let Some(mcid) = c.mcid else {
+            continue;
+        };
+        let only = out.entry(mcid).or_insert(Some(c.stream));
+        if *only != Some(c.stream) {
+            *only = None;
+        }
+    }
+    out
+}
+
+/// States how good a place to cut the text is before each word: at a block's
+/// start, after a sentence's last mark and what closes round it, and where a
+/// space is.
+fn state_edges(words: &mut [Word], spellings: &Spellings) {
+    let mut block = None;
+    // Whether a sentence has just ended, and whether its mark is one a space
+    // follows.
+    let mut ended: Option<bool> = None;
+    for word in words {
+        let text = spellings.text(word.text);
+        word.edge = if block != Some(word.block) {
+            Edge::Block
+        } else if ended.is_some_and(|spaced| word.apart || !spaced) {
+            Edge::Sentence
+        } else if word.apart {
+            Edge::Word
+        } else {
+            Edge::Inside
+        };
+        block = Some(word.block);
+        ended = match text {
+            "." | "!" | "?" | "\u{2026}" | "\u{61F}" | "\u{6D4}" | "\u{964}" => Some(true),
+            "\u{3002}" | "\u{FF01}" | "\u{FF1F}" | "\u{FF61}" => Some(false),
+            ")" | "]" | "\"" | "'" | "\u{2019}" | "\u{201D}" | "\u{BB}" | "\u{300D}"
+            | "\u{300F}" | "\u{FF09}" => ended.filter(|_| !word.apart),
+            _ => None,
+        };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tinker_pdf_cos::build::{DocumentBuilder, PageBuilder};
+
+    /// A document with a page for each of `pages`, drawn by its content.
+    fn document(pages: &[&str]) -> Document {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F1", b"Helvetica");
+        for content in pages {
+            builder.add_page(612.0, 792.0, |page: &mut PageBuilder| {
+                page.raw(content.as_bytes());
+            });
+        }
+        let bytes = builder.finish();
+        crate::subset::tests_support::written_support::authored("words to compare", &bytes)
+    }
+
+    /// The document's words in a flow, each with what is before it: `|` for a
+    /// block's start, `.` for a sentence's, a space, or nothing.
+    fn read(document: &Document, flow: Flow) -> String {
+        let (spellings, reading, _) = both(document, document);
+        shown(&spellings, &reading, flow)
+    }
+
+    fn shown(spellings: &Spellings, reading: &Reading, flow: Flow) -> String {
+        let words = reading.words.get(reading.flow(flow)).unwrap_or_default();
+        let mut out = String::new();
+        for word in words {
+            out.push_str(match word.edge {
+                Edge::Block => "|",
+                Edge::Sentence if word.apart => ". ",
+                Edge::Sentence => ".",
+                Edge::Word => " ",
+                Edge::Inside => "",
+            });
+            out.push_str(spellings.text(word.text));
+        }
+        out
+    }
+
+    fn line(y: f64, text: &str) -> String {
+        format!("BT /F1 12 Tf 72 {y} Td ({text}) Tj ET\n")
+    }
+
+    /// A paragraph read over its lines, with the hyphen a line ends in and
+    /// the ones a word owns; and the edges of its sentences.
+    #[test]
+    fn a_paragraph_is_read_over_its_lines() {
+        let text = [
+            line(600.0, "One well-known pre- and post-war exam-"),
+            line(586.0, "ple. \"It is.\" So it was \\(once.\\) A well-"),
+            line(572.0, "known pre-"),
+            line(558.0, "and post-Roman Franco-"),
+            line(544.0, "Prussian 1990-"),
+            line(530.0, "95 set - "),
+            line(516.0, "apart."),
+        ];
+        assert_eq!(
+            read(&document(&[&text.concat()]), Flow::Body),
+            "|One well-known pre- and post-war example.. \"It is.\". So it was (once.). \
+             A well-known pre- and post-Roman Franco-Prussian 1990-95 set - apart."
+        );
+    }
+
+    /// Past the most words, no page is read, and which is the first is kept;
+    /// the page the limit is met on is read whole.
+    #[test]
+    fn a_page_past_the_limit_is_not_read() {
+        let page = |word: &str| line(600.0, &[word; 6].join(" "));
+        let pages = [page("one"), page("two"), page("three")];
+        let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
+        let document = document(&pages);
+        let read = |most: usize| {
+            let (spellings, reading, _) = both_within(&document, &document, most);
+            let body = shown(&spellings, &reading, Flow::Body);
+            (reading.unread, body.matches(' ').count() + 1)
+        };
+        assert_eq!(read(18), (None, 16));
+        assert_eq!(read(12), (Some(2), 11));
+        assert_eq!(read(7), (Some(2), 11));
+        assert_eq!(read(6), (Some(1), 6));
+        assert_eq!(read(0), (Some(0), 1));
+    }
+
+    /// The texts of `glyphs`, `from` numbering their lines, with nothing else
+    /// a stated text is stood by.
+    fn drawn(glyphs: &[(&str, usize)]) -> Vec<(TextChar, usize)> {
+        let document = document(&[&line(600.0, "x")]);
+        let page = document.page(0).expect("a page").text();
+        let lines = page.lines();
+        let one = lines.first().and_then(|line| line.chars.first());
+        let one = one.expect("a character");
+        let of = |(text, line): &(&str, usize)| {
+            let c = TextChar {
+                text: (*text).to_owned(),
+                ..one.clone()
+            };
+            (c, *line)
+        };
+        glyphs.iter().map(of).collect()
+    }
+
+    /// What an element states stands on its glyphs where they read the same,
+    /// all of a part that does not on all of the glyphs left there, and where
+    /// there are as many of one as of the other, one on each.
+    #[test]
+    fn a_stated_text_stands_on_what_it_replaces() {
+        let over = |text: &str, glyphs: &[&str]| -> Vec<String> {
+            let glyphs: Vec<(&str, usize)> = glyphs.iter().map(|text| (*text, 0)).collect();
+            let read = Spaced::over(text, &drawn(&glyphs));
+            assert_eq!(read.text, text);
+            assert!(read.spans.windows(2).all(|pair| pair[0].end <= pair[1].end));
+            let part = |span: &Range<usize>| text[span.clone()].to_owned();
+            read.spans.iter().map(part).collect()
+        };
+        // A hyphen the text has not, and a ligature.
+        assert_eq!(
+            over("a find", &["a", "\u{AD}", "fi", "n", "d"]),
+            ["a", "", "fi", "n", "d"]
+        );
+        // As many letters, none read alike.
+        assert_eq!(over("ab c", &["1", "2", " ", "3"]), ["a", "b", "", "c"]);
+        // More letters than glyphs: what lies between two read alike is on
+        // all the glyphs there.
+        assert_eq!(
+            over("x = 1/2 y", &["x", "=", "\u{BD}", "y"]),
+            ["x", "=", "1/2", "y"]
+        );
+        // And what no glyph is left for is on the one before, or the first.
+        assert_eq!(over("ab", &["a"]), ["ab"]);
+        assert_eq!(over("ab", &["b"]), ["ab"]);
+        assert_eq!(over("ab", &[]), Vec::<String>::new());
+    }
+
+    /// The end and the start of a word on a line set down the page.
+    #[test]
+    fn a_vertical_word_ends_at_its_foot() {
+        let line = Line {
+            page: 4,
+            along: (0.0, -1.0),
+            vertical: true,
+            rtl: false,
+        };
+        let quad = Quad {
+            ul: (10.0, 90.0),
+            ur: (22.0, 90.0),
+            ll: (10.0, 60.0),
+            lr: (22.0, 60.0),
+        };
+        let word = |drawn: Range<usize>| Word {
+            key: 0,
+            text: 0,
+            apart: true,
+            edge: Edge::Block,
+            block: 0,
+            drawn,
+        };
+        let piece = |back: bool| Piece {
+            quad,
+            line: 0,
+            place: 0,
+            back,
+        };
+        let reading = Reading {
+            words: vec![word(0..1), word(1..2), word(2..2)],
+            flows: [0..3, 3..3, 3..3],
+            standing: Vec::new(),
+            drawn: vec![0, 1],
+            pieces: vec![piece(false), piece(true)],
+            lines: vec![line],
+            pages: 5,
+            unread: None,
+        };
+        let height = |at: usize, end: bool| {
+            let region = reading.edge(at, end)?;
+            assert_eq!(region.page, 4);
+            assert_eq!(
+                (region.quad.ll, region.quad.lr),
+                (region.quad.ul, region.quad.ur)
+            );
+            assert_eq!((region.quad.ll.0, region.quad.lr.0), (10.0, 22.0));
+            Some(region.quad.ll.1)
+        };
+        assert_eq!(height(0, true), Some(60.0));
+        assert_eq!(height(0, false), Some(90.0));
+        // One read up the line ends at its head.
+        assert_eq!(height(1, true), Some(90.0));
+        // And one drawn nowhere has no end.
+        assert_eq!(height(2, true), None);
+    }
+
+    /// Two texts of one spelling have one number to be compared by, whichever
+    /// is met first, and each keeps its own to be shown.
+    #[test]
+    fn a_text_is_numbered_by_its_spelling() {
+        for turned in [false, true] {
+            let mut spellings = Spellings::default();
+            let mut texts = ["\u{FB01}ne", "fine", "caf\u{E9}", "cafe\u{301}", "cafe"];
+            if turned {
+                texts.reverse();
+            }
+            let numbers = texts.map(|text| spellings.number(text));
+            let shown = numbers.map(|number| spellings.text(number).to_owned());
+            assert_eq!(shown, texts);
+            let key = |text: &str| {
+                let at = texts.iter().position(|t| *t == text).unwrap_or_default();
+                spellings.key(numbers[at])
+            };
+            assert_eq!(key("\u{FB01}ne"), key("fine"));
+            assert_eq!(key("caf\u{E9}"), key("cafe\u{301}"));
+            assert_ne!(key("caf\u{E9}"), key("cafe"));
+            assert_ne!(key("fine"), key("cafe"));
+        }
+    }
+}

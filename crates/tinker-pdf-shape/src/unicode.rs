@@ -17,6 +17,8 @@
 //! wrongly, which is the shape of failure this whole crate is organised
 //! around.
 
+use std::borrow::Cow;
+
 /// UAX #9's `Bidi_Class`, at Unicode 17.0's twenty-three values.
 ///
 /// The names are the specification's abbreviations rather than spelled-out
@@ -939,6 +941,34 @@ pub fn canonical_composite(sequence: &[char]) -> Option<char> {
         .map(|(c, _)| *c)
 }
 
+/// `text` in Normalization Form D (UAX #15): each character fully
+/// decomposed, a Hangul syllable to its jamo, and each run of marks put in
+/// canonical order ([`canonical_order`]). Two texts are canonically
+/// equivalent (the Unicode Standard's D70) exactly where this makes one text
+/// of both. Borrowed where nothing changes.
+#[must_use]
+pub fn decomposed(text: &str) -> Cow<'_, str> {
+    if text.is_ascii() {
+        return Cow::Borrowed(text);
+    }
+    let mut characters: Vec<(char, u32)> = Vec::with_capacity(text.len());
+    for c in text.chars() {
+        if let Some((lead, vowel, trail)) = hangul_decomposition(c) {
+            characters.extend([(lead, 0), (vowel, 0)]);
+            characters.extend(trail.map(|trail| (trail, 0)));
+        } else if let Some(parts) = canonical_decomposition(c) {
+            characters.extend(parts.iter().map(|part| (*part, 0)));
+        } else {
+            characters.push((c, 0));
+        }
+    }
+    canonical_order(&mut characters);
+    if characters.iter().map(|(c, _)| *c).eq(text.chars()) {
+        return Cow::Borrowed(text);
+    }
+    Cow::Owned(characters.into_iter().map(|(c, _)| c).collect())
+}
+
 /// A character's `Canonical_Combining_Class`, from field 3 of the vendored
 /// `UnicodeData.txt`: 0 for a starter and for every code point the file does
 /// not list, which is the property's own default.
@@ -1520,6 +1550,28 @@ mod tests {
         );
         assert_eq!(canonical_composite(&['q', '\u{301}']), None);
         assert_eq!(canonical_composite(&['e']), None);
+    }
+
+    /// Canonically equivalent texts have one Normalization Form D: a
+    /// precomposed letter and its base with the mark, a singleton and what it
+    /// stands for, marks of different classes typed either way round, and a
+    /// Hangul syllable and its jamo. Marks of one class keep their order,
+    /// a compatibility character is itself, and a text nothing changes comes
+    /// back as it was.
+    #[test]
+    fn equivalent_texts_have_one_decomposed_form() {
+        use super::decomposed;
+        use std::borrow::Cow;
+        assert_eq!(decomposed("caf\u{E9}"), "cafe\u{301}");
+        assert_eq!(decomposed("\u{212B}"), decomposed("A\u{30A}"));
+        assert_eq!(decomposed("\u{1EC7}"), "e\u{323}\u{302}");
+        assert_eq!(decomposed("e\u{302}\u{323}"), "e\u{323}\u{302}");
+        assert_eq!(decomposed("\u{D4DB}"), "\u{1111}\u{1171}\u{11B6}");
+        assert_eq!(decomposed("\u{AC00}"), "\u{1100}\u{1161}");
+        assert_ne!(decomposed("a\u{301}\u{302}"), decomposed("a\u{302}\u{301}"));
+        for same in ["plain", "", "\u{FB01}", "cafe\u{301}", "\u{5E9}\u{5C1}"] {
+            assert!(matches!(decomposed(same), Cow::Borrowed(text) if text == same));
+        }
     }
 
     /// FT-08.15: a precomposed Hangul syllable's jamo, by the Unicode

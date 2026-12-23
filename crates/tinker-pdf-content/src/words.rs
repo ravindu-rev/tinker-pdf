@@ -682,7 +682,9 @@ pub(crate) fn segments(line: &TextLine) -> Vec<Segment> {
 /// rotated line it is the rotated rectangle a selection would draw; an
 /// axis-aligned one would cover the text's neighbours as well as the text.
 /// Non-finite quads are skipped, and `None` means nothing finite was left.
-pub(crate) fn oriented_union(quads: impl Iterator<Item = Quad>) -> Option<Quad> {
+#[doc(hidden)]
+#[must_use]
+pub fn oriented_union(quads: impl Iterator<Item = Quad>) -> Option<Quad> {
     let quads: Vec<Quad> = quads.filter(Quad::is_finite).collect();
     let first = quads.first()?;
     let (dx, dy) = (first.lr.0 - first.ll.0, first.lr.1 - first.ll.1);

@@ -2212,6 +2212,145 @@ fn count(kids: &[StructKid], predicate: &dyn Fn(&StructKid) -> bool) -> usize {
     total
 }
 
+/// Where one walk of the whole tree reaches the marked-content sequences of
+/// the document's pages: the order 14.8 makes reading order, a page's content
+/// among the other pages' where the tree puts it there.
+#[derive(Debug, Default)]
+pub(crate) struct Places {
+    /// Each sequence some element claims — its page, its stream as
+    /// [`TextChar::stream`] says it, its `/MCID` — at the first reference to
+    /// it. A reference that names no `/Stm` is to stream 0, the page's own.
+    claims: BTreeMap<(u32, u64, u32), Place>,
+    /// Each element whose `/ActualText` replaces what it encloses (14.9.4),
+    /// the outermost where one is inside another, by the number a [`Place`]
+    /// has it under.
+    pub(crate) stated: Vec<StatedElement>,
+}
+
+/// One element's `/ActualText`, and where the walk reaches the element.
+#[derive(Clone, Debug)]
+pub(crate) struct StatedElement {
+    /// The text.
+    pub(crate) text: String,
+    /// Its place, which every sequence it replaces has.
+    pub(crate) at: u32,
+    /// The first page that holds what it replaces: the element's own `/Pg`,
+    /// or a content reference's inside it. `None` where no page does.
+    pub(crate) page: Option<u32>,
+}
+
+/// Where the walk reaches one sequence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Place {
+    /// How many places the walk had made before it. The sequences one
+    /// element's `/ActualText` replaces are at one place.
+    pub(crate) at: u32,
+    /// The text that replaces what the sequence draws, in
+    /// [`Places::stated`].
+    pub(crate) stated: Option<u32>,
+}
+
+impl Places {
+    /// Whether no element claims a sequence.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.claims.is_empty()
+    }
+
+    /// The place of the sequence `c` was shown in, on page `page`, or `None`
+    /// for a character no element claims. `alone` holds, for each `/MCID` the
+    /// page's characters carry, the one stream that numbers it, or `None`
+    /// where several do: a reference that names no stream is to that one
+    /// where the page's own stream has no such sequence, the leniency
+    /// [`Join::resolve`] takes.
+    pub(crate) fn of(
+        &self,
+        page: u32,
+        c: &TextChar,
+        alone: &BTreeMap<u32, Option<u64>>,
+    ) -> Option<Place> {
+        let mcid = c.mcid?;
+        let stated = self.claims.get(&(page, c.stream, mcid));
+        let assumed = || {
+            (alone.get(&mcid) == Some(&Some(c.stream)))
+                .then(|| self.claims.get(&(page, 0, mcid)))
+                .flatten()
+        };
+        stated.or_else(assumed).copied()
+    }
+}
+
+impl StructureTree {
+    /// Every place of one walk of the tree, for a reader of the whole
+    /// document in the tree's order. An annotation's appearance
+    /// (`/StmOwn`) is no page's content and has none.
+    pub(crate) fn places(&self) -> Places {
+        fn walk(
+            kids: &[StructKid],
+            unpaged: Option<u32>,
+            stated: Option<Place>,
+            next: &mut u32,
+            out: &mut Places,
+        ) {
+            for kid in kids {
+                match kid {
+                    StructKid::Content {
+                        page,
+                        mcid,
+                        stream,
+                        stream_owner: None,
+                    } => {
+                        let Some(page) = page.or(unpaged) else {
+                            continue;
+                        };
+                        let element = stated.and_then(|place| place.stated);
+                        if let Some(element) = element
+                            .and_then(|at| usize::try_from(at).ok())
+                            .and_then(|at| out.stated.get_mut(at))
+                        {
+                            element.page.get_or_insert(page);
+                        }
+                        let key = (page, stream.map_or(0, stream_id), *mcid);
+                        if out.claims.contains_key(&key) {
+                            continue;
+                        }
+                        let place = stated.unwrap_or(Place {
+                            at: *next,
+                            stated: None,
+                        });
+                        if stated.is_none() {
+                            *next = next.saturating_add(1);
+                        }
+                        out.claims.insert(key, place);
+                    }
+                    StructKid::Element(element) => {
+                        let inside = match (&stated, &element.actual_text) {
+                            (None, Some(text)) => {
+                                let place = Place {
+                                    at: *next,
+                                    stated: u32::try_from(out.stated.len()).ok(),
+                                };
+                                *next = next.saturating_add(1);
+                                out.stated.push(StatedElement {
+                                    text: text.clone(),
+                                    at: place.at,
+                                    page: element.page,
+                                });
+                                Some(place)
+                            }
+                            _ => stated,
+                        };
+                        walk(&element.kids, unpaged, inside, next, out);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let mut out = Places::default();
+        walk(&self.kids, self.unpaged(), None, &mut 0, &mut out);
+        out
+    }
+}
+
 fn collect_elements<'a>(kids: &'a [StructKid], out: &mut Vec<&'a StructElement>) {
     for kid in kids {
         if let StructKid::Element(element) = kid {
@@ -3171,6 +3310,81 @@ trailer\n<< /Size 14 /Root 1 0 R >>\n%%EOF\n",
         assert_eq!(found, expected);
         assert_eq!(read(&references[0]), Some(String::new()));
         assert_eq!(tree.claims(1, &text).take(references[0]), None);
+    }
+
+    /// One walk of the tree gives each sequence its place, in the order the
+    /// walk reaches them: a sequence claimed twice the first claim's, those an
+    /// `/ActualText` replaces one place, and that of the outermost, and one an
+    /// annotation's appearance numbers none. A character is found by its page,
+    /// its stream and its number, and by its page and number alone where the
+    /// one stream that numbers it is not the page's.
+    #[test]
+    fn a_walk_gives_each_sequence_its_place() {
+        let tree = tree(
+            "/K [10 0 R 11 0 R 12 0 R]",
+            "10 0 obj\n<< /S /P /Pg 3 0 R /K [4 \
+              << /Type /MCR /MCID 0 /Stm 31 0 R >> \
+              << /Type /MCR /MCID 9 /Stm 31 0 R /StmOwn 32 0 R >>] >>\nendobj\n\
+             11 0 obj\n<< /S /P /ActualText (as said) /K [1 13 0 R 4] >>\nendobj\n\
+             12 0 obj\n<< /S /Figure /ActualText (a map) /K [] >>\nendobj\n\
+             13 0 obj\n<< /S /Span /ActualText (unsaid) /Pg 3 0 R /K 2 >>\nendobj\n\
+             31 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 0 >>\n\
+             stream\n\nendstream\nendobj\n\
+             32 0 obj\n<< /Type /Annot /Subtype /Stamp /Rect [0 0 1 1] >>\nendobj\n",
+        );
+        let places = tree.places();
+        let form = stream_id(ObjRef { num: 31, gen: 0 });
+        let c = |stream: u64, mcid: Option<u32>| TextChar {
+            inserted: false,
+            show: None,
+            text: "x".to_owned(),
+            quad: tinker_pdf_content::Quad {
+                ul: (0.0, 1.0),
+                ur: (1.0, 1.0),
+                ll: (0.0, 0.0),
+                lr: (1.0, 0.0),
+            },
+            size: 1.0,
+            origin: (0.0, 0.0),
+            mcid,
+            stream,
+            font: None,
+            stated: None,
+            artifact: false,
+            glyph: None,
+            flags: Default::default(),
+            lang: None,
+        };
+        let none = BTreeMap::new();
+        let at = |stream: u64, mcid: u32| {
+            let place = places.of(0, &c(stream, Some(mcid)), &none)?;
+            Some((place.at, place.stated))
+        };
+        assert_eq!(at(0, 4), Some((0, None)));
+        assert_eq!(at(form, 0), Some((1, None)));
+        assert_eq!(
+            (at(0, 1), at(0, 2)),
+            (Some((2, Some(0))), Some((2, Some(0))))
+        );
+        assert_eq!((at(form, 9), at(0, 0), at(0, 7)), (None, None, None));
+        assert_eq!(places.of(1, &c(0, Some(4)), &none), None);
+        assert_eq!(places.of(0, &c(0, None), &none), None);
+        // A stream that numbers `/MCID 4` alone on the page, and not alone.
+        let place = |alone: Option<u64>| {
+            let alone = BTreeMap::from([(4, alone)]);
+            places
+                .of(0, &c(form, Some(4)), &alone)
+                .map(|place| place.at)
+        };
+        assert_eq!((place(Some(form)), place(None)), (Some(0), None));
+
+        let stated: Vec<(&str, u32, Option<u32>)> = places
+            .stated
+            .iter()
+            .map(|element| (element.text.as_str(), element.at, element.page))
+            .collect();
+        assert_eq!(stated, [("as said", 2, Some(0)), ("a map", 3, None)]);
+        assert!(!places.is_empty() && Places::default().is_empty());
     }
 
     /// A document with no `/StructTreeRoot` — which is most of them — reports

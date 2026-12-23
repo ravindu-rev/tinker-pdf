@@ -1,0 +1,588 @@
+//! The lines that stand on two documents' pages and run through none of
+//! their text ([`Flow::Aside`](super::read::Flow::Aside)): running heads and
+//! feet, page numbers, stamps, and what no order was found for.
+//!
+//! # Whose they are
+//!
+//! Such a line is its page's. A text that grows by a page has one running
+//! head more, one page number more, and another number on each page after, and
+//! none of that is an edit: it is what laying a text out on pages makes
+//! (14.8.2.2), and makes anew each time. So a line is looked for on the pages
+//! that have its page's text in the other document ([`Spans`]), and is
+//! changed where none of them has it.
+//!
+//! # A page's number
+//!
+//! A number that goes up with the pages is its page's, and is compared as
+//! that whatever it is, as the number of pages after it is
+//! ([`state_numbers`]): `Page 3 of 12` and `Page 4 of 13` are one line.
+//!
+//! # One change for all the pages
+//!
+//! A running head is one line on many pages. The lines changed are compared
+//! once each, word by word, and a change is on every page that has it.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
+
+use super::diff::{shared, Edge, Run, Side};
+use super::read::{Reading, Spellings};
+use super::{gaps, ChangeClass, ChangeRegion, ChangeSide, ComparisonChange};
+use crate::reading_order::numeral;
+
+/// What a page's number is compared by, written in digits; the two after are
+/// for a small roman numeral and a capital one. No text's number is as high.
+const PAGE_NUMBER: u32 = u32::MAX - 2;
+
+/// What the number of pages is compared by, and the two after it, likewise.
+const PAGE_COUNT: u32 = u32::MAX - 5;
+
+/// For each page of one document that shares words with the other, the first
+/// and the last of the other's pages they are on.
+#[derive(Default)]
+struct Spans(BTreeMap<u32, (u32, u32)>);
+
+impl Spans {
+    fn add(&mut self, page: u32, other: u32) {
+        let span = self.0.entry(page).or_insert((other, other));
+        *span = (span.0.min(other), span.1.max(other));
+    }
+
+    /// The first and the last of the pages that have the text of `page` in
+    /// the other document. A page that shares no word with it stands between
+    /// the page before that does and the page after.
+    fn of(&self, page: u32) -> (u32, u32) {
+        if let Some(span) = self.0.get(&page) {
+            return *span;
+        }
+        let before = self.0.range(..page).next_back();
+        let after = self.0.range(page..).next();
+        let from = before.map_or(0, |(_, span)| span.1);
+        let to = after.map_or(u32::MAX, |(_, span)| span.0);
+        (from.min(to), from.max(to))
+    }
+}
+
+/// One line on one page.
+struct Line {
+    page: u32,
+    words: Range<usize>,
+    /// What its words are compared by.
+    keys: Vec<u32>,
+}
+
+/// A numeral in a line.
+struct Number {
+    /// The line's words with its numerals left open, by number.
+    form: usize,
+    /// Which of the line's words it is.
+    at: usize,
+    /// 0 for the old document, 1 for the new.
+    side: usize,
+    page: u32,
+    line: usize,
+    value: i64,
+    /// 0 for digits, 1 for a small roman numeral, 2 for a capital one.
+    kind: u32,
+}
+
+impl Number {
+    /// What it is past its page's place in the document: one number for every
+    /// page of a text whose pages are numbered on from each other.
+    fn past(&self) -> i64 {
+        self.value - i64::from(self.page)
+    }
+}
+
+/// A line one document has where the other does not.
+struct Changed {
+    keys: Vec<u32>,
+    /// Its words on each page it is changed on, with the page.
+    places: Vec<(u32, Range<usize>)>,
+}
+
+impl Changed {
+    /// The word `at` words into the line, on the first page that has it.
+    fn word(&self, at: usize) -> Option<usize> {
+        let (_, words) = self.places.first()?;
+        Some(words.start + at).filter(|at| *at < words.end)
+    }
+}
+
+/// The lines that stand on the pages of two documents, compared.
+pub(super) struct Furniture {
+    /// The lines changed, the old document's and the new one's.
+    changed: [Vec<Changed>; 2],
+    /// Which pages of the other document have the text of each page.
+    spans: [Spans; 2],
+}
+
+impl Furniture {
+    /// Compares the lines of `old` and `new`, whose texts share the words
+    /// `runs`.
+    pub(super) fn of(
+        spellings: &Spellings,
+        old: &Reading,
+        new: &Reading,
+        runs: impl Iterator<Item = Run>,
+    ) -> Furniture {
+        let mut spans = [Spans::default(), Spans::default()];
+        for run in runs {
+            for by in 0..run.len {
+                if let Some((a, b)) = old.page(run.old + by).zip(new.page(run.new + by)) {
+                    spans[0].add(a, b);
+                    spans[1].add(b, a);
+                }
+            }
+        }
+        let mut lines = [lines(old), lines(new)];
+        state_numbers(&mut lines, [old, new], spellings);
+
+        // Each line as the number its words have, which of the like lines of
+        // its page it is, and its page.
+        let mut numbers: BTreeMap<&[u32], usize> = BTreeMap::new();
+        let stands = lines.each_ref().map(|lines| {
+            let mut on_page: BTreeMap<(u32, usize), usize> = BTreeMap::new();
+            let mut stands: Vec<(usize, usize, u32)> = Vec::with_capacity(lines.len());
+            for line in lines {
+                let next = numbers.len();
+                let number = *numbers.entry(&line.keys).or_insert(next);
+                let like = on_page.entry((line.page, number)).or_insert(0);
+                stands.push((number, *like, line.page));
+                *like += 1;
+            }
+            stands
+        });
+        let changed = [(0usize, 1usize), (1, 0)].map(|(here, there)| {
+            let there = crate::sort::set(stands[there].iter().copied());
+            let mut slots: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+            let mut changed: Vec<Changed> = Vec::new();
+            for (line, (number, like, page)) in lines[here].iter().zip(&stands[here]) {
+                let (from, to) = spans[here].of(*page);
+                let kept = (*number, *like, from)..=(*number, *like, to);
+                if there.range(kept).next().is_some() {
+                    continue;
+                }
+                let next = changed.len();
+                let slot = *slots.entry((*number, *like)).or_insert(next);
+                if slot == next {
+                    changed.push(Changed {
+                        keys: line.keys.clone(),
+                        places: Vec::new(),
+                    });
+                }
+                if let Some(line_changed) = changed.get_mut(slot) {
+                    line_changed.places.push((*page, line.words.clone()));
+                }
+            }
+            changed
+        });
+        Furniture { changed, spans }
+    }
+
+    /// The blocks of the lines changed on one page alone, the old document's
+    /// (`side` 0) or the new one's: such a one may be a block of the other's
+    /// text.
+    pub(super) fn blocks(
+        &self,
+        side: usize,
+        reading: &Reading,
+        spellings: &Spellings,
+    ) -> Vec<Range<usize>> {
+        let block = |at: usize| reading.words.get(at).map(|word| word.block);
+        let mut out: Vec<Range<usize>> = Vec::new();
+        for line in self.changed.get(side).into_iter().flatten() {
+            let [(_, words)] = line.places.as_slice() else {
+                continue;
+            };
+            match out.last_mut() {
+                Some(last)
+                    if last.end == words.start && block(last.start) == block(words.start) =>
+                {
+                    last.end = words.end;
+                }
+                _ => out.push(words.clone()),
+            }
+        }
+        out.retain(|words| reading.letters(words.clone(), spellings));
+        out
+    }
+
+    /// Leaves out the lines whose words are `taken`, compared elsewhere: the
+    /// old document's (`side` 0) or the new one's.
+    pub(super) fn leave(&mut self, side: usize, taken: &[bool]) {
+        if let Some(lines) = self.changed.get_mut(side) {
+            lines.retain(|line| {
+                let word = line.word(0).and_then(|word| taken.get(word));
+                word != Some(&true)
+            });
+        }
+    }
+
+    /// The changes between the lines that are left.
+    pub(super) fn changes(
+        &self,
+        spellings: &Spellings,
+        old: &Reading,
+        new: &Reading,
+        cuts: &mut usize,
+    ) -> Vec<ComparisonChange> {
+        let [olds, news] = &self.changed;
+        let (a, b) = (Words::of(olds, old), Words::of(news, new));
+        let runs = shared(a.side(), b.side(), cuts);
+        let mut out = Vec::new();
+        for (gone, come) in gaps(&runs, &(0..a.at.len()), &(0..b.at.len())) {
+            let gone_words = a.at.get(gone.clone()).unwrap_or_default();
+            let come_words = b.at.get(come.clone()).unwrap_or_default();
+            let mut change = ComparisonChange {
+                class: match (gone.is_empty(), come.is_empty()) {
+                    (true, _) => ChangeClass::Insert,
+                    (_, true) => ChangeClass::Delete,
+                    _ => ChangeClass::Replace,
+                },
+                old: side(olds, old, spellings, gone_words),
+                new: side(news, new, spellings, come_words),
+            };
+            // A number that is its page's in the one document alone.
+            if change.old.text == change.new.text {
+                continue;
+            }
+            if gone.is_empty() {
+                let place = self.place(1, (news, new, come_words), (olds, old), (&a, gone.start));
+                change.old.place = place;
+            } else if come.is_empty() {
+                let place = self.place(0, (olds, old, gone_words), (news, new), (&b, come.start));
+                change.new.place = place;
+            }
+            out.push(change);
+        }
+        out
+    }
+
+    /// Where the words `words`, which the document `side` alone has, would
+    /// stand in the other: beside the word its line has beside them, and for
+    /// a whole line, which stands by no other, where the page itself has it.
+    fn place(
+        &self,
+        side: usize,
+        (lines, here, words): (&[Changed], &Reading, &[(usize, usize)]),
+        (others, there): (&[Changed], &Reading),
+        (all, at): (&Words, usize),
+    ) -> Option<ChangeRegion> {
+        let (first, last) = (words.first()?, words.last()?);
+        let beside = |at: Option<usize>, end: bool| {
+            let (line, word) = all.at.get(at?)?;
+            there.edge(others.get(*line)?.word(*word)?, end)
+        };
+        let before = (first.1 > 0).then(|| beside(at.checked_sub(1), true));
+        let ends = lines.get(last.0)?.keys.len();
+        let after = || (last.1 + 1 < ends).then(|| beside(Some(at), false));
+        if let Some(place) = before.flatten().or_else(|| after().flatten()) {
+            return Some(place);
+        }
+        let line = lines.get(first.0)?;
+        let start = here.edge(line.word(first.1)?, false)?;
+        let (from, to) = self.spans.get(side)?.of(start.page);
+        let page = start.page.clamp(from, to).min(there.pages.checked_sub(1)?);
+        Some(ChangeRegion { page, ..start })
+    }
+}
+
+/// The lines' words one after the other.
+struct Words {
+    keys: Vec<u32>,
+    edges: Vec<Edge>,
+    /// Which line each is of, and which of its words.
+    at: Vec<(usize, usize)>,
+}
+
+impl Words {
+    fn of(lines: &[Changed], reading: &Reading) -> Words {
+        let mut out = Words {
+            keys: Vec::new(),
+            edges: Vec::new(),
+            at: Vec::new(),
+        };
+        for (number, line) in lines.iter().enumerate() {
+            for (at, key) in line.keys.iter().enumerate() {
+                let word = line.word(at).and_then(|at| reading.words.get(at));
+                let edge = word
+                    .filter(|_| at > 0)
+                    .map_or(Edge::Block, |word| word.edge);
+                out.keys.push(*key);
+                out.edges.push(edge);
+                out.at.push((number, at));
+            }
+        }
+        out
+    }
+
+    fn side(&self) -> Side<'_> {
+        Side {
+            words: &self.keys,
+            edges: &self.edges,
+        }
+    }
+}
+
+/// A change's side: its words as the first page has them, and where every
+/// page does.
+fn side(
+    lines: &[Changed],
+    reading: &Reading,
+    spellings: &Spellings,
+    words: &[(usize, usize)],
+) -> ChangeSide {
+    let first = |(line, at): &(usize, usize)| lines.get(*line)?.word(*at);
+    let first: Vec<usize> = words.iter().filter_map(first).collect();
+    let mut regions = Vec::new();
+    for of_line in words.chunk_by(|a, b| a.0 == b.0) {
+        let line = of_line.first().and_then(|(line, _)| lines.get(*line));
+        for (_, place) in line.into_iter().flat_map(|line| &line.places) {
+            let words: Vec<usize> = of_line.iter().map(|(_, at)| place.start + at).collect();
+            regions.extend(reading.regions(&words));
+        }
+    }
+    crate::sort::by_key(&mut regions, |region| region.page);
+    ChangeSide {
+        text: reading.text(&first, spellings),
+        regions,
+        place: None,
+    }
+}
+
+fn lines(reading: &Reading) -> Vec<Line> {
+    let line = |standing: &super::read::Standing| Line {
+        page: standing.page,
+        words: standing.words.clone(),
+        keys: reading.compared(standing.words.clone()).0,
+    };
+    reading.standing.iter().map(line).collect()
+}
+
+/// Gives each number that is its page's what a page's number is compared by,
+/// and each that says how many pages there are what that is.
+///
+/// The numerals of the lines that are the same but for their numerals are
+/// compared from page to page, each with the one in its place. Where at least
+/// half of them, in both documents together, go up by as much as the pages
+/// do, that place in the line is where the page's number is; and a numeral
+/// there that goes up with another is its page's, or, in a document with one
+/// such line, one that is as far past its page as those of the other are. The
+/// number of pages is a numeral after it, of the document's pages or of the
+/// last page numbered so.
+fn state_numbers(lines: &mut [Vec<Line>; 2], readings: [&Reading; 2], spellings: &Spellings) {
+    let mut forms: BTreeMap<Vec<u32>, usize> = BTreeMap::new();
+    let mut numbers: Vec<Number> = Vec::new();
+    for (side, (lines, reading)) in lines.iter().zip(readings).enumerate() {
+        for (number, line) in lines.iter().enumerate() {
+            let words = reading.words.get(line.words.clone()).unwrap_or_default();
+            let from = numbers.len();
+            let mut form = line.keys.clone();
+            for ((at, word), slot) in words.iter().enumerate().zip(&mut form) {
+                let text = spellings.text(word.text);
+                let Some(value) = numeral(text) else {
+                    continue;
+                };
+                let kind = match text.chars().find(|c| c.is_alphanumeric()) {
+                    Some(c) if c.is_lowercase() => 1,
+                    Some(c) if c.is_uppercase() => 2,
+                    _ => 0,
+                };
+                *slot = PAGE_NUMBER + kind;
+                numbers.push(Number {
+                    form: 0,
+                    at,
+                    side,
+                    page: line.page,
+                    line: number,
+                    value,
+                    kind,
+                });
+            }
+            let found = numbers.get_mut(from..).unwrap_or_default();
+            if !found.is_empty() {
+                let next = forms.len();
+                let form = *forms.entry(form).or_insert(next);
+                found.iter_mut().for_each(|number| number.form = form);
+            }
+        }
+    }
+    crate::sort::by_key(&mut numbers, |n| (n.form, n.at, n.side, n.page, n.line));
+
+    // Where in each line its page's number is, and the last number of each
+    // form.
+    let mut own: BTreeMap<(usize, usize), usize> = BTreeMap::new();
+    let mut last: BTreeMap<(usize, usize), i64> = BTreeMap::new();
+    let mut rest: Vec<&Number> = Vec::new();
+    for same in numbers.chunk_by(|a, b| (a.form, a.at) == (b.form, b.at)) {
+        let mut past = BTreeSet::new();
+        let (mut with, mut against) = (0usize, 0usize);
+        for pair in same.windows(2) {
+            let [a, b] = pair else {
+                continue;
+            };
+            if a.side != b.side || a.page == b.page {
+                continue;
+            }
+            if a.past() == b.past() {
+                with += 1;
+                past.insert(a.past());
+            } else {
+                against += 1;
+            }
+        }
+        for number in same {
+            if with < against || !past.contains(&number.past()) {
+                rest.push(number);
+                continue;
+            }
+            own.entry((number.side, number.line)).or_insert(number.at);
+            let last = last
+                .entry((number.side, number.form))
+                .or_insert(number.value);
+            *last = number.value.max(*last);
+            let key = PAGE_NUMBER + number.kind;
+            state(lines, number, key);
+        }
+    }
+    for number in rest {
+        let after = own
+            .get(&(number.side, number.line))
+            .is_some_and(|at| *at < number.at);
+        let pages = readings
+            .get(number.side)
+            .map(|reading| i64::from(reading.pages));
+        let last = last.get(&(number.side, number.form)).copied();
+        if after && (Some(number.value) == pages || Some(number.value) == last) {
+            state(lines, number, PAGE_COUNT + number.kind);
+        }
+    }
+}
+
+/// Has `number` compared by `key`.
+fn state(lines: &mut [Vec<Line>; 2], number: &Number, key: u32) {
+    let line = lines
+        .get_mut(number.side)
+        .and_then(|lines| lines.get_mut(number.line));
+    if let Some(slot) = line.and_then(|line| line.keys.get_mut(number.at)) {
+        *slot = key;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::Document;
+    use tinker_pdf_cos::build::DocumentBuilder;
+
+    /// A document with a foot on each page, the lines of each its own.
+    fn feet(pages: &[&[&str]]) -> Document {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F1", b"Helvetica");
+        for lines in pages {
+            builder.add_page(612.0, 792.0, |page| {
+                for (row, line) in lines.iter().enumerate() {
+                    page.raw(b"/Artifact BMC\n");
+                    page.text(b"F1", 9.0, 72.0, 60.0 - 20.0 * row as f64, line);
+                    page.raw(b"EMC\n");
+                }
+            });
+        }
+        let bytes = builder.finish();
+        crate::subset::tests_support::written_support::authored("feet to compare", &bytes)
+    }
+
+    /// Each foot as it is compared: `#` for a number that is its page's and
+    /// `@` for one that is how many there are.
+    fn compared_as(old: &Document, new: &Document) -> [Vec<String>; 2] {
+        let (spellings, old, new) = super::super::read::both(old, new);
+        let mut all = [lines(&old), lines(&new)];
+        state_numbers(&mut all, [&old, &new], &spellings);
+        let readings = [&old, &new];
+        let mut out = [Vec::new(), Vec::new()];
+        for (side, lines) in all.iter().enumerate() {
+            for line in lines {
+                let words = line.words.clone().zip(&line.keys);
+                let words: Vec<String> = words
+                    .map(|(at, key)| match *key {
+                        key if key >= PAGE_NUMBER => "#".repeat((key - PAGE_NUMBER + 1) as usize),
+                        key if key >= PAGE_COUNT => "@".repeat((key - PAGE_COUNT + 1) as usize),
+                        _ => spellings.text(readings[side].words[at].text).to_owned(),
+                    })
+                    .collect();
+                out[side].push(words.join(" "));
+            }
+        }
+        out
+    }
+
+    /// A number that goes up with the pages is its page's, in digits or in
+    /// small or capital roman numerals, from whatever number the first page
+    /// has, and the number of pages after it is one; a number that stays or
+    /// goes its own way is itself.
+    #[test]
+    fn a_number_that_goes_up_with_the_pages_is_theirs() {
+        let numbered = feet(&[
+            &["Page 1 of 3", "Volume 3", "iv"],
+            &["Page 2 of 3", "Volume 3", "v"],
+            &["Page 3 of 3", "Volume 3", "vi"],
+        ]);
+        let one = ["Page # of @", "Volume 3", "##"];
+        assert_eq!(
+            compared_as(&numbered, &numbered)[0],
+            [one, one, one].concat()
+        );
+
+        // One page of its own: numbered as the other document's are, or not.
+        let alone = |foot: &[&str]| compared_as(&feet(&[foot]), &numbered)[0].clone();
+        assert_eq!(alone(&["Page 1 of 1", "iv"]), ["Page # of @", "##"]);
+        assert_eq!(alone(&["Page 7 of 9", "ix"]), ["Page 7 of 9", "ix"]);
+
+        // Sections: some pages in a row have a number one higher than the
+        // page before, and no more than some.
+        let sections = feet(&[
+            &["Section 1"],
+            &["Section 1"],
+            &["Section 1"],
+            &["Section 2"],
+            &["Section 2"],
+        ]);
+        assert_eq!(
+            compared_as(&sections, &sections)[0],
+            [
+                "Section 1",
+                "Section 1",
+                "Section 1",
+                "Section 2",
+                "Section 2"
+            ]
+        );
+
+        // A page whose number is not its own among pages whose are.
+        let misnumbered = feet(&[&["4"], &["5"], &["9"], &["7"], &["8"]]);
+        assert_eq!(
+            compared_as(&misnumbered, &misnumbered)[1],
+            ["#", "#", "9", "#", "#"]
+        );
+    }
+
+    /// A page's text is on the pages its words are on, and a page that shares
+    /// none stands between those before it and after it that do.
+    #[test]
+    fn a_page_that_shares_no_word_stands_between_its_neighbours() {
+        let mut spans = Spans::default();
+        assert_eq!(spans.of(4), (0, u32::MAX));
+        spans.add(2, 3);
+        spans.add(2, 5);
+        spans.add(2, 4);
+        spans.add(6, 6);
+        assert_eq!(spans.of(2), (3, 5));
+        assert_eq!(spans.of(0), (0, 3));
+        assert_eq!(spans.of(4), (5, 6));
+        assert_eq!(spans.of(9), (6, u32::MAX));
+        // Pages the other document has the other way round.
+        spans.add(8, 1);
+        assert_eq!(spans.of(7), (1, 6));
+    }
+}

@@ -55,6 +55,7 @@ mod cache;
 pub mod cbz;
 pub mod colour_glyphs;
 mod command_stream;
+mod compare;
 mod copies;
 mod display;
 mod document_search;
@@ -437,6 +438,11 @@ pub use bilevel::{Bilevel, Screening};
 pub use command_stream::{
     CommandBudgets, CommandField, CommandKind, CommandRecord, CommandStream, CommandStreamError,
     COMMAND_STREAM_MAJOR, COMMAND_STREAM_MINOR,
+};
+/// What two documents differ in: [`Document::compare_text`].
+pub use compare::{
+    ChangeClass, ChangeRegion, ChangeSide, CompareError, CompareWarning, ComparedDocument,
+    Comparison, ComparisonChange, MAX_COMPARED_WORDS, MAX_EDITS_SEARCHED,
 };
 /// A page rendered in bands into a sink ([`Page::render_into`]), and the
 /// sink that writes a PNG as the bands arrive.
