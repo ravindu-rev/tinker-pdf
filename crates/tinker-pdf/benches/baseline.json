@@ -561,6 +561,10 @@
         { "name": "vector items and drawings of a 5000-path page", "unit": "pages",
           "per_iteration": 1, "calls": 1, "gate": { "floor": 1 } },
         { "name": "100 pages of tables inferred, joined and written out", "unit": "pages",
+          "per_iteration": 100, "calls": 1, "gate": { "floor": 1 } },
+        { "name": "100 tagged pages exported as Markdown and in chunks", "unit": "pages",
+          "per_iteration": 100, "calls": 1, "gate": { "floor": 1 } },
+        { "name": "100 untagged pages exported as Markdown and in chunks", "unit": "pages",
           "per_iteration": 100, "calls": 1, "gate": { "floor": 1 } }
       ]
     },
@@ -982,6 +986,8 @@
         "analysis/the text page's grey test at 72 dpi",
         "analysis/vector items and drawings of a 5000-path page",
         "analysis/100 pages of tables inferred, joined and written out",
+        "analysis/100 tagged pages exported as Markdown and in chunks",
+        "analysis/100 untagged pages exported as Markdown and in chunks",
         "encode/PNG of the 1240x1755 text page",
         "encode/PNG of the near-blank page",
         "encode/deflate page-like data",

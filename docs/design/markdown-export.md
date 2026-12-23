@@ -595,10 +595,11 @@ fingerprint (`determinism.rs` `markdown_export_is_stable_across_targets`).
    each document; `determinism.rs` `markdown_export_is_stable_across_targets`,
    a built book's Markdown and chunks hashed, in the roster, on Linux, Windows
    and `wasm32-wasip1`.
-10. **FT-25.11, the speed rows.** Exit: `xtask/src/bench.rs`'s
+10. **The speed rows.** Exit: `xtask/src/bench.rs`'s
     `the_committed_baseline_agrees_with_the_tree` holds MS-04's analysis
-    group's two new operations, the export and chunking of 100 generated
-    tagged pages and of 100 untagged ones.
+    group's two operations, the export and chunking of 100 generated tagged
+    pages and of the same pages untagged, each held before its runs to the
+    blocks the pages were drawn with (`benches/analysis.rs`).
 
 ## Risks
 

@@ -1453,6 +1453,50 @@ fn the_pages_of_mathematics_hold_two_formulas_a_paragraph() {
     }
 }
 
+/// **The pages of text with its structure are read** (FT-25.11a): `inputs::chapters`
+/// writes the same bytes every time, and each of its pages is exported as what the
+/// generator draws, whether its tags say so or how it is drawn does: a heading, two
+/// paragraphs, a list and a table, and neither its running head nor its number. Which
+/// row heads the table is the tags' alone to say, since nothing drawn does.
+#[test]
+fn the_pages_of_text_export_alike_by_their_tags_and_by_how_they_are_drawn() {
+    use tinker_pdf::export::ExportOptions;
+
+    let exported = |tagged: bool| {
+        let bytes = inputs::chapters(4, tagged);
+        assert_eq!(bytes, inputs::chapters(4, tagged), "seeded");
+        let doc = written_support::authored("four pages of text and its structure", bytes);
+        let export = doc.export(&ExportOptions::default());
+        assert!(export.warnings.is_empty(), "{:?}", export.warnings);
+        export.markdown()
+    };
+    let tagged = exported(true);
+    assert_eq!(tagged.replace("th>", "td>"), exported(false));
+    assert!(!tagged.contains("Of words and of lines"), "{tagged}");
+    let pages: Vec<&str> = tagged.split("<div id=").skip(1).collect();
+    assert_eq!(pages.len(), 4, "{tagged}");
+    for (at, page) in pages.into_iter().enumerate() {
+        let number = at + 1;
+        let blocks: Vec<&str> = page.trim_end().split("\n\n").collect();
+        let [start, heading, first, second, list, table] = blocks[..] else {
+            panic!("six blocks, not {blocks:#?}")
+        };
+        assert_eq!(start, format!("\"page-{number}\"></div>"));
+        assert!(
+            heading.starts_with(&format!("# On page {number}: ")),
+            "{heading}"
+        );
+        assert!(first.starts_with("**Said first:** "), "{first}");
+        assert!(second.len() > 200, "{second}");
+        let items = list.lines().enumerate();
+        let items = items.filter(|(at, item)| item.starts_with(&format!("{}. ", at + 1)));
+        assert_eq!(items.count(), 3, "{list}");
+        let head = "<table>\n<tr><th>Item</th><th>Units</th><th>Share</th></tr>\n";
+        assert!(table.starts_with(head), "{table}");
+        assert_eq!(table.matches("<tr><td>Item ").count(), 2, "{table}");
+    }
+}
+
 /// How many of a render's pixels are inked — a channel under half — and how
 /// many of those are a colour rather than a grey, their largest and smallest
 /// channels a quarter of the range apart or more.

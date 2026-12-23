@@ -1187,6 +1187,149 @@ pub fn tables(pages: usize) -> Vec<u8> {
     builder.finish()
 }
 
+/// How far `text` goes in `face` at `size` points, on Liberation's em of 2 048
+/// units.
+fn set_width(face: &Sfnt<'_>, size: f64, text: &str) -> f64 {
+    let advance = |c| {
+        let glyph = face.glyph_for_char(c);
+        glyph.and_then(|glyph| face.advance(glyph)).unwrap_or(0)
+    };
+    let units: u32 = text.chars().map(|c| u32::from(advance(c))).sum();
+    size * f64::from(units) / 2048.0
+}
+
+/// The start of `text` in `face` at `size` points, a row for each of `rooms`:
+/// each is filled as a paragraph's are, so that the next word has no room on it,
+/// and the last ends with a full stop.
+fn filled_rows(text: &str, face: &Sfnt<'_>, size: f64, rooms: &[f64]) -> Vec<String> {
+    let mut rest = text.split(' ').peekable();
+    let filled = |room: &f64| {
+        let mut row = String::new();
+        while let Some(word) = rest.peek() {
+            let longer = match row.as_str() {
+                "" => (*word).to_string(),
+                _ => format!("{row} {word}"),
+            };
+            if set_width(face, size, &longer) > *room {
+                break;
+            }
+            row = longer;
+            rest.next();
+        }
+        row
+    };
+    let mut rows: Vec<String> = rooms.iter().map(filled).collect();
+    if let Some(last) = rows.last_mut() {
+        *last = format!("{}.", last.trim_end_matches('.'));
+    }
+    rows
+}
+
+/// One page of [`chapters`], in the faces `F0` and `F1`, which are `regular` and
+/// `bold`: its running head and its number, a heading, two paragraphs of three
+/// rows, the first opening in bold, a list of three numbered items and a ruled
+/// table of three rows. A tagged page puts each in its element, its head and its
+/// number in artifact scopes; an untagged one draws the same and marks nothing.
+fn chapter_page(
+    page: &mut PageBuilder,
+    number: usize,
+    words: &mut Seeded,
+    [regular, bold]: &[Sfnt<'_>; 2],
+    tagged: bool,
+) {
+    let put = |page: &mut PageBuilder, tag: &[u8], draw: &dyn Fn(&mut PageBuilder)| {
+        if tagged {
+            page.tagged(tag, |page| draw(page));
+        } else {
+            draw(page);
+        }
+    };
+    let furniture = |page: &mut PageBuilder, x: f64, y: f64, text: &str| {
+        if tagged {
+            page.raw(b"/Artifact BMC");
+        }
+        line(page, 8.0, x, y, text);
+        if tagged {
+            page.raw(b"EMC");
+        }
+    };
+    let in_bold = |page: &mut PageBuilder, size: f64, y: f64, text: &str| {
+        page.encoded_text(b"F1", size, 72.0, y, (0.0, 0.0), &win_ansi(text), text);
+    };
+    furniture(page, 72.0, 806.0, "Of words and of lines");
+    let heading = format!("On page {number}: {}", column_lines(words, 1)[0]);
+    put(page, b"H1", &|page| in_bold(page, 14.0, 770.0, &heading));
+    let measure = 451.0;
+    let opening = set_width(bold, 10.0, "Said first:") + set_width(regular, 10.0, " ");
+    let rows = [measure - opening, measure, 0.6 * measure];
+    let first = filled_rows(&paragraph(words), regular, 10.0, &rows);
+    put(page, b"P", &|page| {
+        in_bold(page, 10.0, 745.0, "Said first:");
+        for (row, text) in first.iter().enumerate() {
+            let x = if row == 0 { 72.0 + opening } else { 72.0 };
+            line(page, 10.0, x, 745.0 - 12.0 * row as f64, text);
+        }
+    });
+    let rows = [measure, measure, 0.6 * measure];
+    let second = filled_rows(&paragraph(words), regular, 10.0, &rows);
+    put(page, b"P", &|page| {
+        for (row, text) in second.iter().enumerate() {
+            line(page, 10.0, 72.0, 703.0 - 12.0 * row as f64, text);
+        }
+    });
+    let items = column_lines(words, 3);
+    put(page, b"L", &|page| {
+        for (at, text) in items.iter().enumerate() {
+            let y = 655.0 - 12.0 * at as f64;
+            put(page, b"LI", &|page| {
+                let label = format!("{}.", at + 1);
+                put(page, b"Lbl", &|page| line(page, 10.0, 72.0, y, &label));
+                put(page, b"LBody", &|page| line(page, 10.0, 86.0, y, text));
+            });
+        }
+    });
+    let cells = table_cells(words, number);
+    let cells = &cells[..3];
+    let widths = [180.0, 120.0, 120.0];
+    page.raw(&table_rules(80.0, 610.0, widths, cells.len()));
+    put(page, b"Table", &|page| {
+        for (row, cells) in cells.iter().enumerate() {
+            let y = 610.0 - 18.0 * row as f64 - 13.0;
+            put(page, b"TR", &|page| {
+                let mut x = 84.0;
+                for (cell, width) in cells.iter().zip(widths) {
+                    let tag: &[u8] = if row == 0 { b"TH" } else { b"TD" };
+                    put(page, tag, &|page| line(page, 9.0, x, y, cell));
+                    x += width;
+                }
+            });
+        }
+    });
+    furniture(page, 290.0, 30.0, &number.to_string());
+}
+
+/// `pages` pages that a document's text with its structure is read from, tagged
+/// or not: a running head, a heading, two short paragraphs, a numbered list, a
+/// ruled table and a page number each, about eight hundred characters, in
+/// Liberation Serif Regular and Bold embedded. The two draw the same pages.
+pub fn chapters(pages: usize, tagged: bool) -> Vec<u8> {
+    let programs = [serif(), liberation("LiberationSerif-Bold.ttf")];
+    let mut builder = DocumentBuilder::new();
+    assert!(
+        builder.add_embedded_font(b"F0", b"LiberationSerif", &programs[0])
+            && builder.add_embedded_font(b"F1", b"LiberationSerif-Bold", &programs[1]),
+        "the faces are embedded"
+    );
+    let faces = [0, 1].map(|at| Sfnt::parse(&programs[at]).expect("a committed face parses"));
+    let mut words = Seeded::new(25);
+    for number in 1..=pages {
+        builder.add_page(595.0, 842.0, |page| {
+            chapter_page(page, number, &mut words, &faces, tagged)
+        });
+    }
+    builder.finish()
+}
+
 /// The CMYK output profile the fuzz corpus commits, which the claiming
 /// pages name as their destination.
 fn cmyk_profile() -> Vec<u8> {

@@ -1144,6 +1144,7 @@ target computes the same bytes) and through the tree's own writers elsewhere.
 | `report(n)` | n A4 pages of two columns of body text in the embedded face, a running head and foot, a page number and one ruled table each; untagged | the builder | "5 text pages", "5 pages" of the analysis rows |
 | `claiming(n)` | `report(n)` tagged (`PageBuilder::tagged`, `build.rs:2980`) under `DocumentBuilder::archival` (`:9047`), claiming PDF/A-2b, PDF/UA-1 and PDF/X-1a:2003 (`set_info`'s `GTS_PDFXVersion`, `:7744`; an output intent, `:3306`, carrying `fuzz/corpus/icc_profile/cmyk-lut.icc`), so each validator runs its rules rather than reporting no claim | the builder | "5 pages" of the validation row |
 | `tables(n)` | n A4 pages of ruled tables in the embedded face, four pages a table: a caption over its first page, a shaded header repeated on each, thirty-nine rows of three cells a page, a running head and a page number; untagged | the builder | the analysis group's row of a document's tables |
+| `chapters(n, tagged)` | n A4 pages of a heading in bold, two paragraphs of three rows filled as a paragraph's are, the first opening in bold, a list of three numbered items and a ruled table of three rows, between a running head and a page number, in two embedded faces, about eight hundred characters a page; tagged (`PageBuilder::tagged`), the head and the number in artifact scopes, or drawn the same with nothing marked | the builder | the analysis group's two rows of the export |
 | `formulas(n)` | n A4 pages, untagged, of seven paragraphs of five lines of `dense`'s seeded words, each begun by a formula and with a displayed one under it: a fraction over a radical beside a sum between its limits, or a matrix in parentheses drawn of parts beside a binomial; the words in Liberation Serif Regular and the letters in its italic, embedded whole, and the signs in Symbol, named and not embedded, each glyph where TeX puts it at ten points | the builder, `add_named_font` and `PageBuilder::raw` | — (FT-34.7's pages of mathematics) |
 | `photo(w, h, seed)` | RGB samples by formula: smooth fields, hard edges and a few levels of seeded noise | `samples.rs` | the photographic content of every image input |
 | `page_like()` | 1240×1755 RGB (6 528 600 bytes) of text-like marks on white, about a tenth of the pixels inked, by formula — never a render, so it cannot move with the renderer | `samples.rs`; its length and SHA-256 pinned beside the level-6 counts | "page-like data" |
@@ -1258,8 +1259,9 @@ text of the document the operation reads, so all six stay inside the group.
 The mathematics row (FT-34) reads pages of its own, `formulas(5)`, the two
 page-analysis rows (RC-17) the render group's text page, `dense(1, 0)`, under
 the same stored name, the vector-data row (FT-26.4) a page of paths, and the
-row of a document's tables (FT-32) pages of its own; none is in tier P's table,
-and no run has timed them, so their window is *untimed*.
+row of a document's tables (FT-32) and the two of its export (FT-25) pages of
+their own; none is in tier P's table, and no run has timed them, so their window
+is *untimed*.
 
 | Id | Unit · an iteration | Input | Tier P | Window | Step |
 | --- | --- | --- | --- | --- | --- |
@@ -1276,6 +1278,8 @@ and no run has timed them, so their window is *untimed*.
 | `analysis/the text page's grey test at 72 dpi` | pixels · 2 × 595×842 | `dense(1, 0)`, `Page::greyness` at 72 dpi with the default thresholds: the page drawn and every pixel read; held before it is timed to grey with no pixel coloured; the planning baseline, which has no grey test, draws the same render in its place | the same | untimed | built |
 | `analysis/vector items and drawings of a 5000-path page` | pages · 1 | `paths(5000)`, the render group's path page at the 5 000 paths its row is rescaled from, since reading a path costs less than drawing it: `Page::vector_data`, every fill and stroke an item and the items that meet clustered into drawings (FT-26.4, [vector data](vector-data.md)); held before it is timed to an item a path and each item in one drawing; the planning baseline, which hands out no path, records the page's display list in its place | the same | untimed | built |
 | `analysis/100 pages of tables inferred, joined and written out` | pages · 100 | `tables(100)`, `Document::tables` (`crates/tinker-pdf/src/tables/across.rs`) over every page, each table joined across its four pages and written out by a `TableWriter` in CSV, Markdown, JSON and HTML; held before it is timed to twenty-five tables of four pages and 157 rows; the planning baseline, which joins no table and writes none, infers each page's tables by itself and writes its text as JSON | the same | untimed | built |
+| `analysis/100 tagged pages exported as Markdown and in chunks` | pages · 100 | `chapters(100, true)`, `Document::export` (`crates/tinker-pdf/src/export/mod.rs`) from the structure tree, `Export::markdown` and `Export::chunks` of 1 000 characters written as JSON; held before it is timed to a page start, a heading, two paragraphs, a list and a table a page, with nothing it had to tolerate; the planning baseline, which exports nothing, writes each page's text as JSON | the same | untimed | built |
+| `analysis/100 untagged pages exported as Markdown and in chunks` | pages · 100 | `chapters(100, false)`, the same pages with no tree: the reading order, the paragraphs, the heading, the list and the table inferred, and the rest the same | the same | untimed | built |
 
 **render** — a page render is `Page::render` (`lib.rs:2247`) at
 `RenderOptions::at_dpi` (`:724`); "the text page" is `dense(1, 0)`'s page; a

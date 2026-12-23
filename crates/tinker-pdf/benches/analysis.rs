@@ -5,8 +5,9 @@
 //! over five pages that hold some; what a page draws, read without its pixels
 //! or from them (RC-17): the text page's box, transparency and overprint from
 //! its display list, and its grey test; a page's paths as data, clustered into
-//! drawings (FT-26.4); and a hundred pages of tables, read, joined across the
-//! pages and written out (FT-32).
+//! drawings (FT-26.4); a hundred pages of tables, read, joined across the
+//! pages and written out (FT-32); and a hundred pages, tagged and not, exported
+//! with their structure and written as Markdown and in chunks (FT-25).
 //!
 //! The harness, the sampling and the rules every name here keeps are
 //! `support/mod.rs`'s; `baseline.json`'s `analysis` list names these
@@ -14,13 +15,13 @@
 //! inside the set's 20-300 ms window on the hosted runner
 //! (`docs/design/performance.md`); the redaction and the validators, shorter,
 //! repeat inside an iteration, their unit counting every call. The
-//! mathematics, the page analysis rows, the vector data's and the tables' have
-//! no target in tier P's table and no run has timed them, so the design's
-//! analysis table gives their window as untimed; the planning baseline, which
-//! has none of the five answers, reads the text of the pages of mathematics in
+//! mathematics, the page analysis rows, the vector data's, the tables' and the
+//! export's have no target in tier P's table and no run has timed them, so the
+//! design's analysis table gives their window as untimed; the planning baseline,
+//! which has none of the answers, reads the text of the pages of mathematics in
 //! the first one's place, renders the same page in the next two's, records the
-//! paths' display list in the fourth's, and in the last's infers each page's
-//! tables by itself and writes its text.
+//! paths' display list in the fourth's, in the tables' infers each page's by
+//! itself and writes its text, and in the export's writes each page's text.
 
 mod support;
 
@@ -28,7 +29,9 @@ use std::cell::LazyCell;
 use std::hint::black_box;
 
 use criterion::{criterion_group, criterion_main, Criterion};
-use support::{inputs, Group, Per};
+use support::{inputs, Group, Op, Per};
+#[cfg(not(tinker_planning_baseline))]
+use tinker_pdf::export::{ChunkOptions, Export, ExportBlock, ExportOptions};
 use tinker_pdf::redact::{self, Redaction};
 use tinker_pdf::{
     Bitmap, DisplayList, Document, InferenceOptions, Page, PageTables, Rect, RenderOptions,
@@ -274,6 +277,84 @@ fn holds_the_tables(doc: &Document) {
 #[cfg(tinker_planning_baseline)]
 fn holds_the_tables(_doc: &Document) {}
 
+/// The pages of text an iteration exports.
+const EXPORTED_PAGES: usize = 100;
+
+/// The most characters of a chunk an iteration cuts: a few paragraphs.
+#[cfg(not(tinker_planning_baseline))]
+const CHUNK: ChunkOptions = ChunkOptions { budget: 1_000 };
+
+/// How much is written of a document's text with its structure
+/// (`Document::export`), once as Markdown and once in chunks as JSON.
+#[cfg(not(tinker_planning_baseline))]
+fn exported(doc: &Document) -> usize {
+    let export = doc.export(&ExportOptions::default());
+    export.markdown().len() + export.chunks(&CHUNK).to_json().len()
+}
+
+/// The planning baseline exports nothing: its arm writes each page's text as
+/// JSON, the writing it has that says where the text is.
+#[cfg(tinker_planning_baseline)]
+fn exported(doc: &Document) -> usize {
+    let mut writer = TextWriter::new(TextFormat::Json);
+    let mut written = 0;
+    for page in doc.pages() {
+        writer.page(&page.text_frame(), &page.text());
+        written += writer.take().len();
+    }
+    written + writer.finish().len()
+}
+
+/// Before its runs, the export has what each page was drawn with and nothing it
+/// had to tolerate, whether the page's tags say it or how it is drawn does: its
+/// start, a heading, two paragraphs, a list and a table, and no running head and
+/// no number; and there are chunks enough to have cut them.
+#[cfg(not(tinker_planning_baseline))]
+fn holds_the_export(doc: &Document) {
+    let export: Export = doc.export(&ExportOptions::default());
+    assert!(export.warnings.is_empty(), "{:?}", export.warnings);
+    assert_eq!(export.blocks.len(), 6 * EXPORTED_PAGES, "six blocks a page");
+    for page in export.blocks.chunks(6) {
+        assert!(
+            matches!(
+                page,
+                [
+                    ExportBlock::PageStart { .. },
+                    ExportBlock::Heading { level: 1, .. },
+                    ExportBlock::Paragraph { .. },
+                    ExportBlock::Paragraph { .. },
+                    ExportBlock::List { ordered: true, .. },
+                    ExportBlock::Table {
+                        rows: 3,
+                        columns: 3,
+                        ..
+                    },
+                ]
+            ),
+            "a page as it was drawn: {page:#?}"
+        );
+    }
+    let chunks = export.chunks(&CHUNK).chunks;
+    assert!(chunks.len() >= EXPORTED_PAGES, "a chunk a heading");
+}
+
+/// The planning baseline answers nothing to hold.
+#[cfg(tinker_planning_baseline)]
+fn holds_the_export(_doc: &Document) {}
+
+/// The pages of text, `tagged` or not, opened once and exported whole an
+/// iteration.
+fn exports(op: &mut Op<'_>, tagged: bool) {
+    let kind = if tagged { "tagged" } else { "untagged" };
+    let name = format!("chapters-{kind}-{EXPORTED_PAGES}.pdf");
+    let written = || inputs::chapters(EXPORTED_PAGES, tagged);
+    let doc =
+        Document::open(inputs::store().bytes(&name, written)).expect("the pages of text open");
+    holds_the_export(&doc);
+    op.per(Per::Pages(EXPORTED_PAGES as u64));
+    op.iter(move || black_box(exported(&doc)));
+}
+
 /// A render's pixels, as many times as an iteration draws it.
 fn pixels_of(bitmap: &Bitmap, times: u64) -> Per {
     Per::Pixels(u64::from(bitmap.width) * u64::from(bitmap.height) * times)
@@ -501,6 +582,20 @@ fn analysis(c: &mut Criterion) {
             op.per(Per::Pages(TABLE_PAGES as u64));
             op.iter(|| black_box(tables_written(&ruled)));
         },
+    );
+
+    // ---- a document's text with its structure (FT-25) --------------------
+
+    // One document drawn twice, once with a structure tree and once without:
+    // read from its tags, or from how it is drawn, then written as Markdown and
+    // cut into chunks.
+    group.operation(
+        "100 tagged pages exported as Markdown and in chunks",
+        |op| exports(op, true),
+    );
+    group.operation(
+        "100 untagged pages exported as Markdown and in chunks",
+        |op| exports(op, false),
     );
 
     group.finish();
