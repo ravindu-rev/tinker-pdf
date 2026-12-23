@@ -1011,10 +1011,17 @@ pub(crate) fn blend_of(doc: &CosDocument, annotation: &Dict) -> BlendMode {
     name.map_or(BlendMode::Normal, |name| BlendMode::from_name(&name))
 }
 
-/// `annotation`'s `/F`, every bit clear where it has none.
+/// `annotation`'s `/F`, every bit clear where it has none, as it is drawn by: a text
+/// annotation, which is a sticky note, has `/NoZoom` and `/NoRotate` whatever it states
+/// (12.5.6.4).
 fn flags_of(doc: &CosDocument, annotation: &Dict) -> AnnotationFlags {
     let flags = doc.resolve_key(annotation, doc.intern(b"F")).as_int();
-    AnnotationFlags::from_raw(flags.unwrap_or(0))
+    let flags = AnnotationFlags::from_raw(flags.unwrap_or(0));
+    let is_note = subtype(doc, annotation).is_some_and(|name| name.as_ref() == b"Text");
+    match is_note {
+        true => flags.with_no_zoom(true).with_no_rotate(true),
+        false => flags,
+    }
 }
 
 /// Where an annotation draws on its page, as [`draw`] would draw it, read

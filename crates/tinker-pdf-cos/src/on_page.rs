@@ -20,7 +20,7 @@ use crate::write::write_name;
 const INVISIBLE: i64 = 1;
 const HIDDEN: i64 = 1 << 1;
 const PRINT: i64 = 1 << 2;
-pub(crate) const NO_ROTATE: i64 = 1 << 4;
+const NO_ROTATE: i64 = 1 << 4;
 const NO_VIEW: i64 = 1 << 5;
 
 /// Where an annotation is seen (12.5.3).
@@ -116,6 +116,14 @@ fn flags_of(on: &impl Resolve, annotation: &Dict) -> i64 {
     flags.as_int().unwrap_or(0)
 }
 
+/// Whether `annotation` stands upright however its page is turned: its `/F` has
+/// `NoRotate` (12.5.3), or it is a text annotation, a sticky note, which behaves as
+/// though it always had (12.5.6.4).
+pub(crate) fn is_upright(on: &impl Resolve, annotation: &Dict) -> bool {
+    flags_of(on, annotation) & NO_ROTATE != 0
+        || subtype_of(on, annotation).as_deref() == Some(b"Text")
+}
+
 /// [`appearance`] for an annotation that is known to be shown, or `None` where it has
 /// none a rectangle has room for.
 pub(crate) fn shown(on: &impl Resolve, annotation: &Dict, turn: u16) -> Option<Appearance> {
@@ -123,8 +131,7 @@ pub(crate) fn shown(on: &impl Resolve, annotation: &Dict, turn: u16) -> Option<A
     let form = normal_form(on, annotation)?;
     let (bbox, matrix) = box_and_matrix(on, form);
     let fitted = fit(bbox, matrix, rect)?;
-    let stays = flags_of(on, annotation) & NO_ROTATE != 0;
-    let turned = if stays { turn } else { 0 };
+    let turned = if is_upright(on, annotation) { turn } else { 0 };
     // An `/OC` that is no dictionary is no layer, and hides nothing.
     let layer = annotation.get(on.intern(b"OC"));
     let layer = layer.filter(|layer| on.resolve(layer).as_dict().is_some());
@@ -386,14 +393,17 @@ mod tests {
     /// 12.5.3: about its upper left corner, against the page's turn.
     #[test]
     fn an_annotation_that_does_not_turn_stands_upright() {
-        let entries = "/Subtype /Square /Rect [10 20 40 30] /F 16 /AP << /N 4 0 R >>";
-        for (turn, matrix) in [
-            (0, [30.0, 0.0, 0.0, 10.0, 10.0, 20.0]),
-            (90, [0.0, 30.0, -10.0, 0.0, 20.0, 30.0]),
-            (180, [-30.0, 0.0, 0.0, -10.0, 10.0, 40.0]),
-            (270, [0.0, -30.0, 10.0, 0.0, 0.0, 30.0]),
-        ] {
-            assert_eq!(shown(entries, turn), Some((4, matrix)), "{turn}");
+        // A text annotation is one whether or not it says so (12.5.6.4).
+        for which in ["/Subtype /Square /F 16", "/Subtype /Text"] {
+            let entries = format!("{which} /Rect [10 20 40 30] /AP << /N 4 0 R >>");
+            for (turn, matrix) in [
+                (0, [30.0, 0.0, 0.0, 10.0, 10.0, 20.0]),
+                (90, [0.0, 30.0, -10.0, 0.0, 20.0, 30.0]),
+                (180, [-30.0, 0.0, 0.0, -10.0, 10.0, 40.0]),
+                (270, [0.0, -30.0, 10.0, 0.0, 0.0, 30.0]),
+            ] {
+                assert_eq!(shown(&entries, turn), Some((4, matrix)), "{which} {turn}");
+            }
         }
     }
 }

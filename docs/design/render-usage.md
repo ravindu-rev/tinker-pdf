@@ -250,6 +250,9 @@ space, before the page's view transform:
 - **`/NoRotate`** turns it about `P` counter-clockwise by the page's `/Rotate`,
   which the view's clockwise turn of the page undoes, so it stands as on an
   unturned page.
+- **A text annotation** has both, whatever its `/F` says: "Text annotations shall
+  not scale and rotate with the page; they shall behave as if the NoZoom and
+  NoRotate annotation flags … were always set" (12.5.6.4).
 
 Both are computed in the page's frame from the magnification and `/Rotate`
 alone, never from a region, so a tile draws the page's pixels (ruling 5).

@@ -553,6 +553,42 @@ fn no_zoom_and_no_rotate_keep_their_fixed_corner() {
     }
 }
 
+/// **A text annotation, a sticky note, keeps its size and stands upright** whatever its
+/// flags say (12.5.6.4: it behaves as if `NoZoom` and `NoRotate` were always set): it is
+/// drawn as another annotation that has both is, on its page, from a display list and
+/// alone. Its flags are read as they are stated.
+#[test]
+fn a_text_annotation_keeps_its_size_and_stands_upright() {
+    for rotation in [0u16, 90, 180, 270] {
+        let page = |flags: i64| placed_page(rotation, flags, PLACED_RECT, None);
+        let flagged = Document::open(page(4 | 8 | 16)).expect("it opens");
+        let flagged = flagged.page(0).expect("a page");
+        let note = String::from_utf8(page(4)).expect("ASCII");
+        let note = note.replacen("/Subtype /Square", "/Subtype /Text  ", 1);
+        let note = Document::open(note.into_bytes()).expect("it opens");
+        let note = note.page(0).expect("a page");
+        let stated = note.annotations();
+        assert_eq!(stated[0].flags.raw(), 4, "/Rotate {rotation}");
+        for magnification in [0.5, 1.0, 2.0] {
+            let options = RenderOptions {
+                magnification,
+                ..RenderOptions::default()
+            };
+            let case = format!("/Rotate {rotation}, magnification {magnification}");
+            let want = flagged.render(&options);
+            assert!(note.render(&options).data == want.data, "{case}");
+            let listed = note.display_list().render(&options);
+            assert!(listed.data == want.data, "{case}: from a display list");
+            let [note, flagged] = [&note, &flagged].map(|page| {
+                let alone = page.render_annotation(0, &options);
+                let alone = alone.unwrap_or_else(|why| panic!("{case}: {why}"));
+                (alone.width, alone.height, alone.data)
+            });
+            assert!(note == flagged, "{case}: alone");
+        }
+    }
+}
+
 // ---- blend modes (ISO 32000-2 12.5.5) -------------------------------------------
 
 /// The page's ground, and the two colours an appearance paints: the first on its left,

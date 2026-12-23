@@ -363,13 +363,15 @@ impl AnnotationFlags {
         self.bit(3)
     }
 
-    /// Bit 4: do not scale the annotation with the page.
+    /// Bit 4: do not scale the annotation with the page. A text annotation is not,
+    /// whether or not it has this set (12.5.6.4).
     #[must_use]
     pub const fn no_zoom(self) -> bool {
         self.bit(4)
     }
 
-    /// Bit 5: do not rotate the annotation with the page.
+    /// Bit 5: do not rotate the annotation with the page. A text annotation is not,
+    /// whether or not it has this set (12.5.6.4).
     #[must_use]
     pub const fn no_rotate(self) -> bool {
         self.bit(5)

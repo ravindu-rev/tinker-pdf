@@ -2469,7 +2469,8 @@ whatever is asked of its layers (`each_policy_keeps_its_survivors`):
   stream of its own after the page's; and outside whatever those leave changed or open.
 - One whose annotation has a `/BM` (ISO 32000-2) is still painted in that blend mode,
   which a graphics state selects, as one transparency group: its form where that says it
-  is one, and else a copy of the form that does. One whose annotation has `NoRotate` is
+  is one, and else a copy of the form that does. One whose annotation has `NoRotate`, or
+  is a text annotation, which never turns (12.5.6.4), is
   painted upright on a page that is shown turned, and one that has `NoZoom` as large as
   it is at the page's own size.
 - An appearance is flattened as it is drawn: the one state there is where no `/AS`

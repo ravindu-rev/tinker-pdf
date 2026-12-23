@@ -2162,7 +2162,9 @@ corner in default user space, `(min x, max y)` — "the annotation pivots
 around that point" — a `/NoZoom` appearance, after 12.5.5's fit, is scaled by
 `1 / magnification`, so it keeps the size it has at magnification 1, and a
 `/NoRotate` one is turned counter-clockwise by the page's `/Rotate`, which
-the view's clockwise turn undoes, so it stands upright on a turned page. Both
+the view's clockwise turn undoes, so it stands upright on a turned page. A
+text annotation, a sticky note, is placed by both whatever its `/F` says
+(12.5.6.4, `a_text_annotation_keeps_its_size_and_stands_upright`). Both
 are computed in the page's frame from the magnification and `/Rotate` alone,
 in exact quarter turns and an exact reciprocal, never from a region, so a tile
 draws the page's pixels (ruling 5). `Page::render_annotation`'s viewport is

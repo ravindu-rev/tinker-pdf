@@ -20,7 +20,7 @@ use crate::lexer::{Token, TokenKind};
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, PdfString};
-use crate::on_page::NO_ROTATE;
+use crate::on_page::is_upright;
 use crate::operators::{Next, Operators};
 use crate::pages::{PageBoundary, Rect};
 use crate::resolve::Resolve;
@@ -1014,13 +1014,12 @@ impl DocumentEditor {
     /// Takes what `annotation` states in the space of its page (12.5.2, 12.5.6)
     /// through `change`.
     fn change_annotation(&mut self, annotation: &mut Dict, change: &Change, moving: &mut Moving) {
-        let [rect, flags] = [&b"Rect"[..], b"F"].map(|key| self.intern(key));
+        let rect = self.intern(b"Rect");
         let kind = annotation.get_name(Name::SUBTYPE);
         let kind = kind.and_then(|kind| self.doc.name_bytes(kind));
         let kind = kind.as_deref().unwrap_or_default();
         let had = self.rect_of(annotation, rect);
-        let flags = self.resolve_key(annotation, flags).as_int().unwrap_or(0);
-        let upright = had.filter(|_| change.quarters != 0 && flags & NO_ROTATE != 0);
+        let upright = had.filter(|_| change.quarters != 0 && is_upright(self, annotation));
         let upright = upright.map(|had| change.upright_at([had.x0, had.y1]));
         let change = upright.as_ref().unwrap_or(change);
         if let Some(had) = had {
@@ -2119,7 +2118,7 @@ pub(super) mod tests {
     /// Whatever an annotation states of where it is and how large.
     #[test]
     fn annotations_go_along() {
-        let cases: [(&str, [&str; 3]); 9] = [
+        let cases: [(&str, [&str; 3]); 10] = [
             (
                 "<< /Subtype /Square /Rect [20 30 60 50] /RD [1 2 3 4] /Border [5 6 1 [3 2]] >>",
                 [
@@ -2208,13 +2207,22 @@ pub(super) mod tests {
                     "<< /Subtype /3D /Rect [10 50 30 90] /3DB [-10 -20 10 20] >>",
                 ],
             ),
-            // One that does not turn hangs from its upper left corner.
+            // One that does not turn hangs from its upper left corner, and so does a
+            // text annotation, which never does.
             (
-                "<< /Subtype /Text /F 16 /Rect [20 30 40 60] >>",
+                "<< /Subtype /Stamp /F 16 /Rect [20 30 40 60] >>",
                 [
-                    "<< /Subtype /Text /F 16 /Rect [10 10 30 40] >>",
-                    "<< /Subtype /Text /F 16 /Rect [20 20 60 80] >>",
-                    "<< /Subtype /Text /F 16 /Rect [40 60 60 90] >>",
+                    "<< /Subtype /Stamp /F 16 /Rect [10 10 30 40] >>",
+                    "<< /Subtype /Stamp /F 16 /Rect [20 20 60 80] >>",
+                    "<< /Subtype /Stamp /F 16 /Rect [40 60 60 90] >>",
+                ],
+            ),
+            (
+                "<< /Subtype /Text /Rect [20 30 40 60] >>",
+                [
+                    "<< /Subtype /Text /Rect [10 10 30 40] >>",
+                    "<< /Subtype /Text /Rect [20 20 60 80] >>",
+                    "<< /Subtype /Text /Rect [40 60 60 90] >>",
                 ],
             ),
             // On paper of the page's size its corner is a quarter across and a
