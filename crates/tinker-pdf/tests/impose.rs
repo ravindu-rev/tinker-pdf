@@ -492,11 +492,10 @@ fn n_up_sheets_render_as_placed() {
     assert_eq!(forms(0)[0].1, forms(1)[2].1);
 }
 
-/// A page that is turned, cropped and of a unit of its own, with an annotation,
-/// is on a sheet what it is by itself.
-#[test]
-fn a_page_stands_on_a_sheet_as_it_is_shown() {
-    let bytes = render_support::raw_pdf(&[
+/// A page that is shown 120 points wide and 200 high: turned, cropped and of a
+/// unit of its own, with an annotation.
+fn shown_otherwise() -> Document {
+    open(&render_support::raw_pdf(&[
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
         b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 300] /CropBox [20 30 120 90] \
@@ -508,8 +507,13 @@ fn a_page_stands_on_a_sheet_as_it_is_shown() {
             "/Type /XObject /Subtype /Form /BBox [0 0 10 10]",
             b"0 0 1 rg 0 0 10 5 re f",
         ),
-    ]);
-    let source = open(&bytes);
+    ]))
+}
+
+/// A page is on a sheet what it is by itself, however it is stated.
+#[test]
+fn a_page_stands_on_a_sheet_as_it_is_shown() {
+    let source = shown_otherwise();
     let sheets = Grid::of(1, 1).sheets(&source, &[0]).expect("a sheet");
     let editor = impose(&source, &sheets).expect("a document");
     let made = made("a page on a sheet of its own", &editor);
@@ -571,6 +575,51 @@ fn booklets_order_and_place() {
                 let label = format!("side {index} of a booklet of {count}, {right_to_left}");
                 let [side, wanted] = [made.page(index), wanted.page(0)];
                 same_page(&label, &side.expect("a side"), &wanted.expect("a page"));
+            }
+        }
+    }
+}
+
+/// Holds `part` to the pixels of `whole` from the column and the row given.
+#[track_caller]
+fn same_region(label: &str, part: &Bitmap, whole: &Bitmap, [left, top]: [u32; 2]) {
+    let pixel = whole.components();
+    let wide = part.width as usize * pixel;
+    for row in 0..part.height {
+        let from = (top + row) as usize * whole.stride + left as usize * pixel;
+        let of = row as usize * part.stride;
+        let rows = (
+            part.data.get(of..of + wide),
+            whole.data.get(from..from + wide),
+        );
+        assert!(rows.0.is_some() && rows.0 == rows.1, "{label}: row {row}");
+    }
+}
+
+/// Each piece of a page is byte for byte what the page shows there, however it
+/// is stated, at any scale that has the pieces' edges at whole pixels.
+#[test]
+fn tiles_render_as_their_regions() {
+    let plain = open(&document(&[LYING, STANDING]));
+    for (source, pieces) in [
+        (plain, vec![[50, 80], [40, 100]]),
+        (shown_otherwise(), vec![[30, 100]]),
+    ] {
+        let sheets = Tiles::of(4, 2).sheets(&source, &every_page(&source));
+        let editor = impose(&source, &sheets.expect("pieces")).expect("a document");
+        let made = made("pieces of pages", &editor);
+        assert_eq!(made.page_count() as usize, 8 * pieces.len());
+        for (page, [width, height]) in (0u32..).zip(pieces) {
+            let whole = pictures(&source.page(page).expect("a page"));
+            for at in 0..8 {
+                let piece = made.page(8 * page + at).expect("a piece");
+                assert_eq!(piece.size(), (f64::from(width), f64::from(height)));
+                for ((piece, whole), halves) in pictures(&piece).iter().zip(&whole).zip([2, 5]) {
+                    let size = [width, height].map(|side| side * halves / 2);
+                    assert_eq!([piece.width, piece.height], size);
+                    let corner = [at % 4 * piece.width, at / 4 * piece.height];
+                    same_region(&format!("piece {at} of {page}"), piece, whole, corner);
+                }
             }
         }
     }
