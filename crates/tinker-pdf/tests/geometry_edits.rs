@@ -23,13 +23,16 @@ use tinker_pdf::geometry::{
     add_bleed, add_margins, flatten_inherited, flatten_rotation, normalise_origins, resize, scale,
     set_boxes, Bleed, BoxExtent, GeometryError, Insets, PaperSize, Resize, Scale,
 };
+use tinker_pdf::ocr::{add_text_layer, import};
 use tinker_pdf::page_ranges::PageRanges;
 use tinker_pdf::pagination::{HeaderFooter, Tokens};
+use tinker_pdf::toc::TableOfContents;
+use tinker_pdf::watermark::{Carrier, Watermark, WatermarkSource};
 use tinker_pdf::{
-    Bitmap, Dict, Document, DocumentEditor, ObjRef, Object, Page, PageBoundary, Quad, Rect,
-    RenderOptions, WriteOptions,
+    Artwork, Bitmap, Dict, Document, DocumentEditor, ObjRef, Object, Page, PageBoundary, Quad,
+    Rect, RenderOptions, StampPlacement, Stamps, WriteOptions,
 };
-use tinker_pdf_cos::synthesize_appearance;
+use tinker_pdf_cos::{synthesize_appearance, StreamData};
 use written_support::{rewritten, Handed};
 
 /// Where on its page a document writes what stands at a place of the page as
@@ -467,11 +470,15 @@ fn numbers(document: &Document, number: u32, keys: &[&str]) -> Vec<f64> {
 /// `document` with a look for every annotation of its first page that has none,
 /// made from what the annotation states, and its field filled in anew.
 fn with_looks(document: &Document) -> Document {
-    open(&looked(document))
+    open(&looked(document, document))
 }
 
-/// The same, as it is written.
-fn looked(document: &Document) -> Vec<u8> {
+/// The same, as it is written, the looks made from what the annotations state in
+/// `of`: the document itself, or one that has it in units of another size. A look
+/// is fitted to the rectangle of its annotation (12.5.5), so it is as large as
+/// that is, and it is the same look then, where one made anew has the digits of
+/// its numbers cut off elsewhere.
+fn looked(document: &Document, of: &Document) -> Vec<u8> {
     let mut editor = document.editor();
     let looks = editor.intern(b"AP");
     let normal = editor.intern(b"N");
@@ -484,7 +491,17 @@ fn looked(document: &Document) -> Vec<u8> {
         if dict.contains_key(looks) {
             continue;
         }
-        if let Some(look) = synthesize_appearance(document.cos(), &dict) {
+        let [look, same] = [document, of].map(|document| {
+            let states = document.cos().get(annotation).expect("the annotation");
+            synthesize_appearance(document.cos(), states.as_dict().expect("its entries"))
+        });
+        if let (Some(mut look), Some(same)) = (look, same) {
+            let around = numbers(of, annotation.num, &["Rect"]);
+            let around = around.into_iter().map(Object::Real).collect();
+            let form = &mut look.form;
+            form.dict
+                .insert(editor.intern(b"BBox"), Object::Array(around));
+            form.data = same.form.data;
             let form = editor.add_drawn(look);
             let mut states = Dict::default();
             states.insert(normal, Object::Ref(form));
@@ -497,7 +514,30 @@ fn looked(document: &Document) -> Vec<u8> {
         made, 8,
         "a square, three kinds of lines, ink, a note, a highlight and a pop-up"
     );
-    assert!(editor.set_field_value("field", "Filled again"));
+    // The field's is the same one, too: its text is two units of its page in from the
+    // sides of its box, however large those are.
+    let mut same = of.editor();
+    for editor in [&mut editor, &mut same] {
+        assert!(editor.set_field_value("field", "Filled again"));
+    }
+    let [(look, mut form), (same_look, same_form)] = [&editor, &same].map(|editor| {
+        let entry = |held: Option<Object>, key: &[u8]| match held {
+            Some(Object::Dict(held)) => held.get(editor.intern(key)).cloned(),
+            _ => None,
+        };
+        let looks = entry(editor.get(ObjRef::new(32, 0)), b"AP");
+        let Some(Object::Ref(look)) = entry(looks, b"N") else {
+            panic!("the field has a look");
+        };
+        let Some(Object::Dict(form)) = editor.get(look) else {
+            panic!("that is a form");
+        };
+        (look, form)
+    });
+    let around = same_form.get(same.intern(b"BBox")).expect("its box");
+    form.insert(editor.intern(b"BBox"), around.clone());
+    let data = same.stream_bytes(same_look).expect("its operators");
+    editor.put_stream(look, StreamData { dict: form, data });
     editor.save(&WriteOptions::default())
 }
 
@@ -1010,7 +1050,8 @@ fn rotation_flattens_into_content() {
         let label = format!("turned by {turn}");
         let input = document(ASTRAY, None, &cropped(ASTRAY, PART, turn));
         // With looks that are drawn as the page has them, and without.
-        for input in [looked(&open(&input)), input] {
+        let document = open(&input);
+        for input in [looked(&document, &document), input] {
             let before = open(&input);
             let mut editor = before.editor();
             let changed = flatten_rotation(&mut editor, &[0, 1]);
@@ -1037,6 +1078,253 @@ fn rotation_flattens_into_content() {
     assert_eq!(flatten_rotation(&mut editor, &[0, 1]).expect("pages"), []);
     assert!(!editor.is_dirty());
 }
+
+/// What is put on a page stands there as large on paper as what is asked for
+/// says, in points, however many of them a unit of the page's space is, and
+/// where a call takes places in that space they are in its units.
+#[test]
+fn placements_on_user_unit_pages() {
+    let one = |size: [f64; 2], unit: f64, content: &str| {
+        let [width, height] = size;
+        let page = format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {width} {height}] /UserUnit {unit} \
+             /Contents 4 0 R >>"
+        );
+        raw_pdf(&[
+            b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+            b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+            page.into_bytes(),
+            raw_stream("", content.as_bytes()),
+        ])
+    };
+    // A page of 120 by 80 points, a unit of two, with a mark that is 40 by 20
+    // of them from 20, 10, and one of 250 by 200, a unit of two and a half.
+    let source = open(&one([60.0, 40.0], 2.0, "1 0 0 rg 10 5 20 10 re f"));
+    let input = one([100.0, 80.0], 2.5, "");
+    let red = |label: &str, editor: &DocumentEditor| {
+        let page = saved(label, &input, editor).page(0).expect("a page");
+        let picture = page.render(&RenderOptions::default());
+        assert_eq!((picture.width, picture.height), (250, 200), "{label}");
+        let red = |x: u32, y: u32| pixel(&picture, x, y) == (255, 0, 0);
+        let red = (0..200).flat_map(|y| (0..250).filter(move |x| red(*x, y)).map(move |x| (x, y)));
+        let red: Vec<(u32, u32)> = red.collect();
+        let ends = red.first().copied().zip(red.last().copied());
+        (red.len(), ends.expect("something red"))
+    };
+    // As it is, from the lower left corner of the page: a point of it is two
+    // fifths of a unit there. And half as large as that from 30, 10, where the
+    // mark is 8 by 4 units from 34, 12, which is 20 by 10 points from 85, 30.
+    for (label, matrix, wanted) in [
+        ("a page as it is", None, (40 * 20, ((20, 170), (59, 189)))),
+        (
+            "half as large, at a place",
+            Some([0.2, 0.0, 0.0, 0.2, 30.0, 10.0]),
+            (20 * 10, ((85, 160), (104, 169))),
+        ),
+    ] {
+        let mut editor = open(&input).editor();
+        let matrix = matrix.unwrap_or([0.4, 0.0, 0.0, 0.4, 0.0, 0.0]);
+        let form = editor.import_page_as_form(source.cos(), 0, Some(matrix));
+        let form = form.expect("a form");
+        assert!(editor.stamp(0, form, StampPlacement::Over).is_some());
+        assert_eq!(red(label, &editor), wanted, "{label}");
+    }
+    // What is drawn on it is drawn in points.
+    let mut editor = open(&input).editor();
+    let mut stamps = Stamps::new(&editor).expect("a document");
+    assert_eq!(stamps.page_size(0), Some((250.0, 200.0)));
+    let drawn = stamps.draw(0, StampPlacement::Over, |_, page| {
+        page.raw(b"1 0 0 rg 85 30 20 10 re f\n");
+    });
+    assert!(drawn && stamps.apply(&mut editor));
+    let wanted = (20 * 10, ((85, 160), (104, 169)));
+    assert_eq!(red("a drawing", &editor), wanted);
+
+    // Everything that is put on a page or done to it, on one whose unit is two
+    // points and on the one that is written in points.
+    let twice = Space {
+        times: 2.0,
+        x: 60.0,
+        y: -41.0,
+    };
+    let measured = document(
+        ASTRAY,
+        None,
+        &format!("{} /UserUnit 2", cropped(ASTRAY, PART, 90)),
+    );
+    let twin = document(twice, Some(ASTRAY), &cropped(twice, PART, 90));
+    let style = style();
+    let header = |text: &str| {
+        let mut header = HeaderFooter::new(Tokens::new(DATE));
+        header.header = band(text, "", "{page}");
+        header.footer = band("", "of {pages}", "");
+        header
+    };
+    let draft = |carrier: Carrier| Watermark {
+        carrier,
+        scale: Scale::Within(0.5),
+        at: [0.25, 1.0],
+        offset: [3.0, -6.0],
+        rotation: 90.0,
+        opacity: 0.5,
+        ..Watermark::new(DATE)
+    };
+    let over = Carrier::Content {
+        placement: StampPlacement::Over,
+        layer: None,
+    };
+    let recognised = import(SCAN.as_bytes()).expect("a page of words");
+    let paper = PaperSize {
+        width: 720.0,
+        height: 650.0,
+    };
+    let inset = Insets {
+        left: 12.0,
+        bottom: 4.0,
+        right: 6.5,
+        top: 1.0,
+    };
+    let all = |editor: &DocumentEditor| PageRanges::default().pages(editor.page_count());
+    type Change<'a> = Box<dyn Fn(&mut DocumentEditor, &Document) + 'a>;
+    let changes: Vec<(&str, Change<'_>)> = vec![
+        ("as it is", Box::new(|_, _| ())),
+        (
+            "a drawing",
+            Box::new(|editor, _| {
+                let mut stamps = Stamps::new(editor).expect("a document");
+                assert_eq!(stamps.page_size(0), Some((285.0, 360.0)));
+                stamps.draw(0, StampPlacement::Under, |_, page| {
+                    page.raw(b"0 0.6 0 rg 15 25 60 130 re f 3 w 100 200 m 170 310 l S\n");
+                });
+                assert!(stamps.apply(editor));
+            }),
+        ),
+        (
+            "a header and a footer",
+            Box::new(|editor, _| {
+                header("Header").add(editor, &style).expect("a header");
+            }),
+        ),
+        (
+            "a header in place of another",
+            Box::new(|editor, _| {
+                header("Header").add(editor, &style).expect("a header");
+                let had = HeaderFooter::recorded(editor);
+                let [had] = <[_; 1]>::try_from(had).expect("one header");
+                had.replace(editor, &header("Another"), &style)
+                    .expect("another");
+            }),
+        ),
+        (
+            "a watermark",
+            Box::new(|editor, _| {
+                let text = WatermarkSource::Text {
+                    text: "DRAFT",
+                    style: &style,
+                    color: Some([0.8, 0.0, 0.0]),
+                };
+                draft(over.clone()).add(editor, text).expect("a watermark");
+            }),
+        ),
+        (
+            "the page itself, as an annotation",
+            Box::new(|editor, document| {
+                let artwork = Artwork::page(document, 0).expect("a page");
+                assert_eq!(artwork.size(), (285.0, 360.0));
+                draft(Carrier::Annotation)
+                    .add(editor, WatermarkSource::Artwork(&artwork))
+                    .expect("a watermark");
+            }),
+        ),
+        (
+            "the words of a scan",
+            Box::new(|editor, _| {
+                let words = recognised.pages.first().expect("a page");
+                let layered = add_text_layer(editor, 0, words, None).expect("a layer");
+                assert_eq!(layered.drawn, 2);
+            }),
+        ),
+        (
+            "contents before it",
+            Box::new(|editor, _| {
+                let contents = TableOfContents::new(&style);
+                let inserted = contents.insert(editor, 0).expect("an outline");
+                assert_eq!(inserted.pages, 0..1);
+            }),
+        ),
+        (
+            "scaled",
+            Box::new(|editor, _| {
+                scale(editor, &all(editor), 1.5).expect("pages");
+            }),
+        ),
+        (
+            "on other paper",
+            Box::new(|editor, _| {
+                resize(editor, &[0], &Resize::to(paper)).expect("a page");
+            }),
+        ),
+        (
+            "with margins",
+            Box::new(|editor, _| {
+                add_margins(editor, &[0], inset).expect("a page");
+            }),
+        ),
+        (
+            "with a bleed",
+            Box::new(|editor, _| {
+                add_bleed(editor, &[0], inset, Bleed::Drawn).expect("a page");
+            }),
+        ),
+        (
+            "from its corner",
+            Box::new(|editor, _| {
+                normalise_origins(editor, &[0]).expect("a page");
+            }),
+        ),
+        (
+            "without its turn",
+            Box::new(|editor, _| {
+                flatten_rotation(editor, &[0]).expect("a page");
+            }),
+        ),
+        (
+            "trimmed",
+            Box::new(|editor, _| {
+                let boundary = PageBoundary::CropBox;
+                let inside = BoxExtent::Inside {
+                    boundary,
+                    by: inset,
+                };
+                set_boxes(editor, &[0], PageBoundary::TrimBox, inside).expect("a page");
+            }),
+        ),
+    ];
+    for (label, change) in changes {
+        let [one, other] = [&measured, &twin].map(|input| {
+            // With a look for every annotation, which are drawn then.
+            let input = looked(&open(input), &open(&measured));
+            let document = open(&input);
+            let mut editor = document.editor();
+            change(&mut editor, &document);
+            saved(label, &input, &editor)
+        });
+        assert_eq!(one.page_count(), other.page_count(), "{label}");
+        for index in 0..one.page_count() {
+            let [one, other] = [&one, &other].map(|of| of.page(index).expect("a page"));
+            let label = format!("{label}, page {index}");
+            same_as_shown(&label, &one, &other);
+        }
+    }
+}
+
+/// What a recogniser read off a scan: two words of a line.
+const SCAN: &str = "<html><body>\
+    <div class='ocr_page' title='bbox 0 0 570 720'>\
+    <span class='ocr_line' title='bbox 60 80 400 120'>\
+    <span class='ocrx_word' title='bbox 60 80 200 120'>Scanned</span> \
+    <span class='ocrx_word' title='bbox 240 80 400 120'>words</span>\
+    </span></div></body></html>";
 
 /// The pages of two documents of which nothing else is read: what [`same`]
 /// says of a document and its twin.

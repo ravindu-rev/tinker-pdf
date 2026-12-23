@@ -260,7 +260,7 @@ impl TableOfContents {
         let letter = (Rect::US_LETTER.width(), Rect::US_LETTER.height());
         let size = self
             .size
-            .or_else(|| beside.map(|page| page.display_size()))
+            .or_else(|| beside.map(|page| page.size()))
             .unwrap_or(letter);
         let labels = outline::page_labels(&view, had);
         let numbered = |count: u32| -> Vec<Option<String>> {

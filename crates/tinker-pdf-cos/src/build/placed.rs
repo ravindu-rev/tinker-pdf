@@ -109,7 +109,7 @@ impl DocumentBuilder {
             Some(made) => made,
             None => {
                 let from = pages::at(source, page)?;
-                let size = from.display_size();
+                let size = from.size();
                 if !super::is_box(&[0.0, 0.0, size.0, size.1]) {
                     return None;
                 }
@@ -215,13 +215,15 @@ impl DocumentBuilder {
         let real =
             |values: &[f64]| Object::Array(values.iter().map(|v| Object::Real(*v)).collect());
         let crop = page.crop_box;
-        // `/Rotate` turns the page clockwise (7.7.3.3).
+        // `/Rotate` turns the page clockwise (7.7.3.3), and a unit of its space
+        // is `/UserUnit` points.
         let matrix = match page.rotation {
             90 => [0.0, -1.0, 1.0, 0.0, -crop.y0, crop.x1],
             180 => [-1.0, 0.0, 0.0, -1.0, crop.x1, crop.y1],
             270 => [0.0, 1.0, -1.0, 0.0, crop.y1, -crop.x0],
             _ => [1.0, 0.0, 0.0, 1.0, -crop.x0, -crop.y0],
         };
+        let matrix = matrix.map(|number| number * page.user_unit);
         let mut dict = Dict::new();
         dict.insert(Name::TYPE, Object::Name(self.names.intern(b"XObject")));
         dict.insert(
@@ -241,8 +243,8 @@ impl DocumentBuilder {
             dict.insert(self.names.intern(b"Group"), group);
         }
         dict.insert(Name::RESOURCES, Object::Dict(resources));
-        // Its matrix is made of the crop box's numbers, so all of them are the
-        // source's.
+        // Its matrix is made of the crop box's numbers and the page's unit, so
+        // all of them are the source's.
         let form = self.allocate();
         self.write_stream(form, StreamData { dict, data });
         self.layers.extend(copies.layers());

@@ -124,8 +124,8 @@ nothing, in a font whose glyphs are empty, which would paint nothing either.
   own content streams stay the objects they were. The form's space is the
   displayed page in points, so every number the layer writes is a point to
   six decimals and carries back to well inside a thousandth of the file's
-  unit; its `/Matrix` turns that space back into the page's own, and its
-  `/BBox` is the file's page placed on it.
+  unit; its `/Matrix` turns that space back into the page's own, whose unit is
+  the page's `/UserUnit`, and its `/BBox` is the file's page placed on it.
 - **The glyph-less font.** A Type 0 font under `/Identity-H` over a
   CIDFontType2 whose embedded TrueType program has `.notdef` and one empty
   glyph, each 1 000 units wide on a 1 000-unit em, in `glyf`, `head`,

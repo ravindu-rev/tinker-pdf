@@ -418,11 +418,11 @@ one source that share them, and a page placed under two names is one form
   it is, with the appearances a viewer shows of its annotations, each where
   12.5.5 puts it, in the blend mode its `/BM` names and in the layer it is in.
   Links and fields do nothing there.
-  `size()` is how large the source shows it, in points; an SVG's is what its
-  root element says, by its `width` and `height`, by one of them and the shape
-  of its `viewBox`, or by the `viewBox` alone, a unit of it a CSS pixel.
-  `report()` names what of an SVG was not drawn, and bytes that are no SVG, or
-  one that cannot be read, are no `Artwork`.
+  `size()` is how large the source shows it, in points, whatever the page's
+  `/UserUnit`; an SVG's is what its root element says, by its `width` and
+  `height`, by one of them and the shape of its `viewBox`, or by the `viewBox`
+  alone, a unit of it a CSS pixel. `report()` names what of an SVG was not drawn,
+  and bytes that are no SVG, or one that cannot be read, are no `Artwork`.
 - **How it looks** is not changed by where it is drawn: it starts in the
   graphics state a page starts in (8.4.1), whatever colour, line and text
   parameters are in force there. A clip, an opacity and a blend mode are, as

@@ -13,7 +13,7 @@
 //! [`Merge`] or [`DocumentEditor::import_pages`],
 //! [`DocumentEditor::keep_pages`], [`DocumentEditor::rotate_page`],
 //! [`DocumentEditor::attach_file`],
-//! [`DocumentEditor::import_page_as_form`] with [`DocumentEditor::stamp`],
+//! [`DocumentEditor::import_pages_as_forms`] with [`DocumentEditor::stamp`],
 //! [`DocumentEditor::sanitise`], [`tinker_pdf::clean::apply`],
 //! [`tinker_pdf::outline_text::apply`], or none at all
 //! for the two that only change the cipher — and saves through
@@ -102,8 +102,8 @@ use tinker_pdf::{
     BilevelCodec, ContinuousCodec, Document, DocumentBuilder, DocumentEditor, EmbeddedFile,
     Encryption, EntryHolder, FontPolicy, ImageOutcome, ImagePolicy, ImageRecoding, JpegHuffman,
     JpegProcess, JpegTables, Merge, MergeError, MergeOptions, Merged, NameKind, OpenOptions,
-    OutlineMode, PathStep, Removal, Renamed, Sanitise, SaveRefusal, StampPlacement, SubsetOutcome,
-    WriteMode, WriteOptions,
+    OutlineMode, PageForm, PathStep, Removal, Renamed, Sanitise, SaveRefusal, StampPlacement,
+    SubsetOutcome, WriteMode, WriteOptions,
 };
 
 use crate::{open, prepared, read_file, Options, Reads};
@@ -721,9 +721,10 @@ pub(crate) fn attach_as(
 /// over — or with `--under`, beneath — each page named, or every page.
 ///
 /// The stamp is the facade's form of that page: its content, its crop box as
-/// the form's `/BBox`, in the stamped page's own user space and unscaled. Its
-/// `/Rotate` is not applied, since a form has none, and this states no
-/// matrix of its own to make up for it.
+/// the form's `/BBox`, in the stamped page's own user space and as large on
+/// paper as it is by itself, whatever the `/UserUnit` of either page. Its
+/// `/Rotate` is not applied, since a form has none, and nothing here makes up
+/// for it.
 pub(crate) fn stamp(options: &Options) -> Result<Vec<String>, String> {
     takes(
         options,
@@ -746,9 +747,26 @@ pub(crate) fn stamp(options: &Options) -> Result<Vec<String>, String> {
     let stamp = open_input(source, options)?;
     let stamped = write_pages(options, doc.page_count(), path)?;
 
+    // The units the stamped pages have: one, but in a document of mixed ones.
+    let unit = |page: u32| doc.page(page).map_or(1.0, |page| page.user_unit());
+    let mut units = Vec::new();
+    for unit in stamped.iter().map(|&page| unit(page)) {
+        if !units.contains(&unit) {
+            units.push(unit);
+        }
+    }
+    if units.is_empty() {
+        units.push(1.0);
+    }
+    let wanted = units.iter().map(|unit| PageForm {
+        page: options.stamp_page,
+        matrix: (*unit != 1.0).then(|| [1.0 / unit, 0.0, 0.0, 1.0 / unit, 0.0, 0.0]),
+        ..PageForm::default()
+    });
+    let wanted: Vec<PageForm> = wanted.collect();
     let mut editor = doc.editor();
-    let form = editor
-        .import_page_as_form(stamp.cos(), options.stamp_page, None)
+    let forms = editor
+        .import_pages_as_forms(stamp.cos(), &wanted)
         .ok_or_else(|| {
             format!(
                 "{source}: page {} cannot be a stamp: it has {}, or the page's crop box has no area",
@@ -767,8 +785,8 @@ pub(crate) fn stamp(options: &Options) -> Result<Vec<String>, String> {
         false => StampPlacement::Over,
     };
     for &page in &stamped {
-        editor
-            .stamp(page, form, placement)
+        let of = units.iter().position(|had| *had == unit(page));
+        of.and_then(|of| editor.stamp(page, *forms.get(of)?, placement))
             .ok_or_else(|| format!("{path}: page {} could not be stamped", page + 1))?;
     }
     let mut lines = vec![format!(
@@ -3343,6 +3361,51 @@ pub(crate) mod tests {
         assert!(missing
             .err()
             .is_some_and(|e| e.starts_with(&format!("{mark}: page 3 cannot be a stamp"))));
+    }
+
+    /// A stamp is as large on paper as its page is by itself, on a page whose
+    /// unit is a point and on one whose unit is two.
+    #[test]
+    fn a_stamp_is_as_large_on_paper_whatever_a_pages_unit_is() {
+        let dir = scratch("stamp-units");
+        let mut mark = DocumentBuilder::new();
+        mark.add_page(60.0, 40.0, |page| {
+            page.fill_rect(10.0, 5.0, 20.0, 10.0, 0.0)
+        });
+        let mark = mark.finish();
+        authored("a mark", &mark);
+        let mark = write(&dir, "mark.pdf", &mark);
+
+        let mut pages = DocumentBuilder::new();
+        pages.add_page(200.0, 100.0, |_| {});
+        pages.add_page(100.0, 50.0, |_| {});
+        let pages = authored("two pages", pages.finish());
+        let mut editor = pages.editor();
+        let second = editor.page_ref(1).expect("a page");
+        let entries = editor.get(second);
+        let mut entries = entries
+            .and_then(|page| page.as_dict().cloned())
+            .expect("its entries");
+        entries.insert(editor.intern(b"UserUnit"), Object::Int(2));
+        editor.put(second, Object::Dict(entries));
+        let pages = editor.save(&rewrite());
+        authored("two pages, one in units of two points", &pages);
+        let source = write(&dir, "pages.pdf", &pages);
+
+        let out = format!("{dir}/stamped.pdf");
+        stamp(&parse(&[&source, "--stamp", &mark, "--out", &out])).expect("stamps");
+        held("two pages stamped", (&source, None), &out, None);
+        let stamped = reopen(&out, None);
+        let [one, other] = [0, 1].map(|page| {
+            let page = stamped.page(page).expect("a page");
+            page.render(&RenderOptions::default())
+        });
+        assert_eq!((one.width, one.height), (200, 100));
+        assert_eq!((other.width, other.height), (200, 100));
+        let bytes = one.data.len() / (200 * 100);
+        let dark = one.data.chunks(bytes).filter(|pixel| pixel[0] == 0);
+        assert_eq!(dark.count(), 20 * 10);
+        assert!(one.data == other.data);
     }
 
     /// A document carrying one of each thing `sanitise` takes out: a

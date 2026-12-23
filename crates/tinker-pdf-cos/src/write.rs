@@ -354,6 +354,26 @@ pub(crate) fn write_own_real(out: &mut Vec<u8>, value: f64) {
     write_real(out, written_real(value));
 }
 
+/// The matrix this engine writes for one of its own working out: how far it
+/// moves what it takes to six decimals ([`written_real`]), and its other four
+/// numbers, which are ratios, to six significant digits of the largest where
+/// that is more. A unit of a page's space may be thousands of points
+/// (`/UserUnit`), and a point is a small part of one then.
+pub(crate) fn written_matrix(matrix: [f64; 6]) -> [f64; 6] {
+    let [a, b, c, d, e, f] = matrix;
+    let largest = [a, b, c, d].into_iter().map(f64::abs).fold(0.0, f64::max);
+    let digits = decimals_of(largest).saturating_sub(SIGNIFICANT_DIGITS);
+    let ratio = |value: f64| {
+        if !value.is_finite() {
+            return 0.0;
+        }
+        let digits = OWN_DECIMALS + digits;
+        format!("{value:.digits$}").parse().unwrap_or(0.0)
+    };
+    let [a, b, c, d] = [a, b, c, d].map(ratio);
+    [a, b, c, d, written_real(e), written_real(f)]
+}
+
 /// Whether six decimals state `value`, so that rounding it changes nothing.
 ///
 /// A whole number of millionths below 2^53 divides by a million to the double
@@ -2504,6 +2524,29 @@ mod tests {
         assert_eq!(written_real(1.0 / 3.0), 0.333_333);
         assert_eq!(written_real(4e-7), 0.0);
         assert_eq!(written_real(f64::INFINITY), 0.0);
+    }
+
+    /// The ratios of a matrix keep six digits however small they are, those
+    /// that are nothing beside the largest are nothing, and how far it moves
+    /// is a number like any other.
+    #[test]
+    fn a_matrix_worked_out_keeps_the_digits_of_its_ratios() {
+        let small = 1.0 / 75_000.0;
+        assert_eq!(
+            written_matrix([small, 0.0, 0.0, -small, 1.0 / 3.0, 1e-9]),
+            [0.000_013_333_3, 0.0, 0.0, -0.000_013_333_3, 0.333_333, 0.0]
+        );
+        let (sin, cos) = (1.0 / 3.0, 2.0 / 3.0);
+        assert_eq!(
+            written_matrix([cos, sin, -sin, cos, 0.1 + 0.2, -720.0]),
+            [0.666_667, 0.333_333, -0.333_333, 0.666_667, 0.3, -720.0]
+        );
+        // What is left of a sine that is none.
+        assert_eq!(
+            written_matrix([6.1e-17, 0.5, -0.5, 6.1e-17, 0.0, 0.0]),
+            [0.0, 0.5, -0.5, 0.0, 0.0, 0.0]
+        );
+        assert_eq!(written_matrix([f64::NAN; 6]), [0.0; 6]);
     }
 
     #[test]

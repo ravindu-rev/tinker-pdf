@@ -834,10 +834,13 @@ before an unclosed `q` is undone too. "Changes the state" includes `TD` and
 with nothing to restore — gets one `q` before and one `Q` after, which
 isolates the stamp only when that content's own operators balance. An `Under`
 stamp needs no bracket: it runs in the initial state and `Do` restores
-whatever the form changes (8.10.1). `stamp_marked` is `stamp` with the form
-drawn in a marked-content sequence of its own (14.6), a tag and a property
-list written out where it stands: `Artifact`, for what is no part of the
-document's content (14.8.2.2).
+whatever the form changes (8.10.1). A form stands where its `/Matrix` puts it in
+the page's default user space, a unit of which is as many points as the page's
+`/UserUnit` says ([document model](document-model.md)): what is to be as large as
+it was drawn, in points, takes the unit back in its matrix. `stamp_marked` is
+`stamp` with the form drawn in a marked-content sequence of its own (14.6), a tag
+and a property list written out where it stands: `Artifact`, for what is no part
+of the document's content (14.8.2.2).
 
 **Taking a stamp off.** `page_forms(page)` lists the forms a page can draw,
 each by the name its resources have for it, which for a stamp is what `stamp`
@@ -868,13 +871,15 @@ that group as a form (11.4.7): what it blends blends with the page under the
 stamp, unless the group is isolated.
 `import_pages_as_forms(source, &[PageForm])` does so for many, copying what
 two of them draw with once and making one form of two that come out alike; a
-`PageForm` states a page, the form's `/Matrix` and what else its dictionary
-has. A page drawn inside other content is no piece of the structure it was
-written for, so marks that name an element of it (`/MCID`, 14.7.4.2) or say
-what is an artifact of its page are left out, of its content and of every form
-it draws, and what its content leaves open is closed. The layers it draws in
-come along, are listed in this document's `/OCProperties` and are shown or
-hidden as the source's default configuration has them; a page of the
+`PageForm` states a page, the matrix that places it and what else the form's
+dictionary has. A form has no `/UserUnit`, so the matrix is of the page in points:
+the form of a page that states a unit has that in its `/Matrix` first, and is as
+large as the page is on paper. A page drawn inside other content is no piece of
+the structure it was written for, so marks that name an element of it (`/MCID`,
+14.7.4.2) or say what is an artifact of its page are left out, of its content and
+of every form it draws, and what its content leaves open is closed. The layers it
+draws in come along, are listed in this document's `/OCProperties` and are shown
+or hidden as the source's default configuration has them; a page of the
 document's own draws in the layers it always did.
 
 **Drawing on a page.** `tinker_pdf::Stamps` draws on the pages of an opened
@@ -882,10 +887,10 @@ document with everything a new page is drawn with: shaped text, paths, images,
 placed pages ([creation](creation.md)). `Stamps::new(&editor)` holds a
 `DocumentBuilder` (`builder()`, where a font, an image or a form is
 registered), and `draw(index, StampPlacement, |builder, page| …)` hands over a
-page as large as page `index` is shown, `page_size(index)`, its origin the
-corner shown at the lower left and its `y` going up the page as it is read,
-whatever the page's crop box and `/Rotate` are. `apply(&mut editor)` then
-brings what was drawn into the document, each page's drawing a form that
+page as large as page `index` is shown, `page_size(index)`, in points, its origin
+the corner shown at the lower left and its `y` going up the page as it is read,
+whatever the page's crop box, `/Rotate` and `/UserUnit` are. `apply(&mut editor)`
+then brings what was drawn into the document, each page's drawing a form that
 `stamp` draws over the page or under it, so the page's own content is not
 touched, and its fonts and images are written once for all of them. Two
 drawings that are alike are one form. A drawing stays with its page: moved, it
@@ -1404,7 +1409,8 @@ for the top of the pages and one for their foot, `left`, `center` and `right`,
 and the tokens, the margins and a colour. `add(&mut editor, &style)` sets them
 on the pages the tokens say, shaped ([creation](creation.md)), each page's
 header a form and its footer a form, laid over the page as `Stamps` lays what
-it draws: as the page is shown, whatever its `/Rotate` and crop box.
+it draws: as the page is shown, whatever its `/Rotate`, crop box and
+`/UserUnit`.
 
 - **Where they stand.** A header hangs from the top margin and a footer stands
   on the bottom one, between the left margin and the right. The three texts of
@@ -1479,9 +1485,9 @@ text no font of its style draws. A page that paints a ground of its own, as a
 scanned one does, hides what is under it.
 
 - **Where it stands** is said of the page as it is shown, whatever its
-  `/Rotate` and crop box: how large it is (`Scale::Times`, so many times as
-  large as by itself, `Within`, as large as fits in a part of the page, or
-  `Cover`), how far it is turned about its middle, `at` which part of the
+  `/Rotate`, crop box and `/UserUnit`: how large it is (`Scale::Times`, so many
+  times as large as by itself, `Within`, as large as fits in a part of the page,
+  or `Cover`), how far it is turned about its middle, `at` which part of the
   page's width and height, and how far from there in points. Its `opacity` is
   that of the whole of it: where it draws over itself it is no darker, since it
   is a transparency group (11.4).
@@ -3176,12 +3182,12 @@ ColourLeft, WhyLeft, apply}`.
 order given, `convert` is a save of what `Document::open_with` opened, with
 `Merge::insert` of what `--insert` names, `split` is `keep_pages` per item of its list of pages, `collate` is
 `DuplexScan::collated` over one file or over two put together with
-`import_pages`, and `keep_pages` in that order,
-`rotate` is `rotate_page`,
-`attach` is `attach_file`, `stamp` is `import_page_as_form` and then `stamp`
-per page, `sanitise` is `sanitise` with each flag one `Sanitise` field and
-`--all` `Sanitise::ALL` (no flag at all is refused, since the facade's
-`Sanitise::default()` is nothing), `clean` is `clean::apply` with each flag one
+`import_pages`, and `keep_pages` in that order, `rotate` is `rotate_page`,
+`attach` is `attach_file`, `stamp` is `import_pages_as_forms` of one page, as
+large on paper as it is by itself, and then `stamp` per page, `sanitise` is
+`sanitise` with each flag one `Sanitise` field and `--all` `Sanitise::ALL` (no
+flag at all is refused, since the facade's `Sanitise::default()` is nothing),
+`clean` is `clean::apply` with each flag one
 `CleanOptions` field and none of them the default, which is all four
 (`clean_writes_the_bytes_the_facade_does`), `outline-text` is `outline_text::apply`
 with the faces of `--fonts` and `--metric-matching`
@@ -3515,7 +3521,10 @@ password that opens it.
   so do pages of every turn that are scaled, put on larger and on smaller paper,
   magnified, given margins and given a bleed (`scale_resize_and_margins`). A page
   whose turn is flattened is shown as it was, pixel for pixel, with everything that
-  stands on it (`rotation_flattens_into_content`).
+  stands on it (`rotation_flattens_into_content`). A page with a `/UserUnit` comes
+  out of each of these, and of a stamp, an imported page, a drawing, a watermark
+  and a text layer put on it, as the page does that has the same said in points
+  (`placements_on_user_unit_pages`).
   Insets leave the part of the picture that is so far from its sides at every
   turn; what a page draws beyond its edge is a bleed and never on a margin; a page
   at two places is changed at the one; a header put on before a change is replaced

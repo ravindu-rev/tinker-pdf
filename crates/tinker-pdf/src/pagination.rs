@@ -429,7 +429,7 @@ fn lay(
             (*edge, templates.each_ref().map(fill))
         });
         let filled: Vec<(Edge, [String; 3])> = filled.collect();
-        let Some(rows) = settings.rows(&filled, style, page.display_size()) else {
+        let Some(rows) = settings.rows(&filled, style, page.size()) else {
             laid.without_room.push(index);
             continue;
         };

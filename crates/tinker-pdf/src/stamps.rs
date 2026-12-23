@@ -131,16 +131,16 @@ impl Stamps {
     /// turned as the page is. `None` past the last page.
     #[must_use]
     pub fn page_size(&self, index: u32) -> Option<(f64, f64)> {
-        pages::at(&self.view, index).map(|page| page.display_size())
+        pages::at(&self.view, index).map(|page| page.size())
     }
 
     /// Draws on page `index`, over what the page draws or under it.
     ///
     /// `draw` is given the builder and a page as large as page `index` is
-    /// shown ([`Stamps::page_size`]), whose origin is the corner shown at the
-    /// lower left and whose `y` goes up the page as it is read, whatever its
-    /// `/Rotate` and its crop box are. What it draws beyond the page's edges
-    /// is cut off there.
+    /// shown ([`Stamps::page_size`]), in points, whose origin is the corner
+    /// shown at the lower left and whose `y` goes up the page as it is read,
+    /// whatever its `/Rotate`, its crop box and its `/UserUnit` are. What it
+    /// draws beyond the page's edges is cut off there.
     ///
     /// Drawn after and drawn over is on top: two drawings on one page are laid
     /// in the order they were drawn, those over the page after its content and
@@ -156,7 +156,7 @@ impl Stamps {
         let Some(page) = pages::at(&self.view, index) else {
             return false;
         };
-        let (width, height) = page.display_size();
+        let (width, height) = page.size();
         let mut drawn = self.builder.begin_page(width, height);
         draw(&mut self.builder, &mut drawn);
         self.builder.push_page(drawn);
@@ -348,15 +348,18 @@ pub(crate) fn profile_of(document: &Arc<CosDocument>) -> Option<ArchivalProfile>
     })
 }
 
-/// What takes a point of `page` as it is shown, from the corner at its lower
-/// left, to the page's own space: `/Rotate` turns the page clockwise
-/// (7.7.3.3), so this turns back.
+/// What takes a point of `page` as it is shown, in points from the corner at its
+/// lower left, to the page's own space, a unit of which is `/UserUnit` points.
 pub(crate) fn as_shown(page: &Page) -> [f64; 6] {
-    shown_in(page.crop_box, page.rotation)
+    let [a, b, c, d, e, f] = shown_in(page.crop_box, page.rotation);
+    let [a, b, c, d] = [a, b, c, d].map(|ratio| ratio / page.user_unit);
+    [a, b, c, d, e, f]
 }
 
-/// [`as_shown`] for a page of which `bounds` is shown, turned by so many
-/// degrees.
+/// What takes a point of a page of which `bounds` is shown, turned by so many
+/// degrees, to the page's own space, from the corner at its lower left and in
+/// the units of that space: `/Rotate` turns the page clockwise (7.7.3.3), so
+/// this turns back.
 pub(crate) fn shown_in(bounds: Rect, turned: u16) -> [f64; 6] {
     let Rect { x0, y0, x1, y1 } = bounds;
     match turned {

@@ -15,8 +15,8 @@
 //! its lower-left corner, `y` up: every number the layer writes is a point to
 //! six decimals, which carries back to well inside a thousandth of any unit a
 //! recogniser states, and the form's `/Matrix` turns that space back into the
-//! page's own — the crop box's offset and the quarter turn `/Rotate` states,
-//! whose entries are exact.
+//! page's own — the crop box's offset, the quarter turn `/Rotate` states, whose
+//! entries are exact, and the unit `/UserUnit` does.
 //!
 //! # The font
 //!
@@ -137,7 +137,7 @@ pub fn add_text_layer(
     let view = editor.view().map_err(|_| LayerError::NoSuchPage { page })?;
     let geometry = tinker_pdf_cos::pages::at(&view, page).ok_or(LayerError::NoSuchPage { page })?;
     let crop = geometry.crop_box;
-    let displayed = geometry.display_size();
+    let displayed = geometry.size();
     let frame = Frame::new(imported, onto, displayed)?;
 
     let mut characters = Characters::default();
@@ -188,7 +188,7 @@ pub fn add_text_layer(
     let view_transform = tinker_pdf_render::page_view_transform(
         (crop.x0, crop.y0, crop.x1, crop.y1),
         geometry.rotation,
-        1.0,
+        geometry.user_unit,
     );
     let to_user = inverse(&view_transform).ok_or(LayerError::NoArea)?;
     let matrix = flip.then(&to_user);

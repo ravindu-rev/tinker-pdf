@@ -117,18 +117,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-08.5 | build | Posters: tiles with overlap, crop marks and registration marks in the margins. | `crates/tinker-pdf/src/impose.rs` (new), `crates/tinker-pdf/tests/impose.rs` (new) | `posters_overlap_and_mark`: neighbouring tiles share the asked overlap and the marks lie where the test computes them. | ED-08.4 |
 | ED-08.6 | build | `tpdf impose`, a speed row for imposing 100 generated pages 4-up and a fingerprint of one sheet. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/benches/write.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf impose` runs each layout over `testdata/` fixtures to the facade's output; the speed row is in the benchmark set; the fingerprint holds on every K-07 target. | ED-08.3, ED-08.5, MS-04.8, K-07 |
 
-## ED-09 — Page geometry
-
-**Page geometry**: set boxes over page ranges, scale to a paper size, resize and zoom, add margins or bleed, flatten `/Rotate` into content, normalise box origins, read `/UserUnit` everywhere a placement is measured, flatten inherited page attributes
-
-**Exit criterion.** fixtures per operation with renders equal to the twin built directly; a `/UserUnit` page's placements measured in its unit
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-09.5 | fix | `/UserUnit` read where editing places content: stamps, forms imported from pages and ED-09.2's scaling. | `crates/tinker-pdf-cos/src/edit/stamp.rs`, `crates/tinker-pdf/src/geometry.rs`, `crates/tinker-pdf/tests/geometry_edits.rs` | `placements_on_user_unit_pages`: a stamp and an imported page land where the test computes in the target's unit. | ED-09.4, ED-09.2 |
-
 ## ED-10 — Overlay and underlay with page maps
 
 **Overlay and underlay with page maps**: pages of one document on or under another's, by from/to/repeat maps, as forms, optionally in a layer

@@ -26,7 +26,7 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::operators::{contained, Next, Opened, Operators};
 use crate::pages::{self, named_contents, ContentsEntry};
 use crate::resolve::Resolve;
-use crate::write::{round_reals, written_real, StreamData, Written};
+use crate::write::{round_reals, written_matrix, StreamData, Written};
 
 /// Where [`DocumentEditor::stamp`] draws a form relative to the page's own
 /// content.
@@ -46,8 +46,10 @@ pub enum StampPlacement {
 pub struct PageForm {
     /// The page of the source, counted from zero.
     pub page: u32,
-    /// The form's `/Matrix` (8.10.2 Table 95), or none, which leaves the
-    /// page's space as it is.
+    /// What takes the page, in points from the origin of its space, to where
+    /// the form is drawn, or none, which leaves it where it is: the form's
+    /// `/Matrix` (8.10.2 Table 95), after the page's `/UserUnit`, where it has
+    /// one.
     pub matrix: Option<[f64; 6]>,
     /// What the form's dictionary has besides what makes it one — an `/OC`, a
     /// `/PieceInfo` — in this document's names and objects, and a `/BBox`
@@ -334,8 +336,9 @@ impl DocumentEditor {
     /// and not copied: they stay the objects they were, byte for byte, which
     /// is what keeps an incremental save small and leaves a signature over
     /// them able to say the content it signed is still what the page draws.
-    /// The form's own `/Matrix` places it; a caller wanting it elsewhere makes
-    /// the form with a different matrix.
+    /// The form's own `/Matrix` places it in the page's default user space, a
+    /// unit of which is as many points as the page's `/UserUnit` says; a caller
+    /// wanting it elsewhere makes the form with a different matrix.
     ///
     /// # When the page's content is wrapped in `q` … `Q`
     ///
@@ -485,8 +488,15 @@ impl DocumentEditor {
             }
             dict.insert(self.intern(b"Group"), Object::Dict(entry));
         }
+        for value in dict.values_mut() {
+            round_reals(value, &[]);
+        }
+        if let Some(matrix) = form.matrix {
+            let matrix = written_matrix(matrix).map(Object::Real);
+            dict.insert(self.intern(b"Matrix"), Object::Array(matrix.to_vec()));
+        }
         let reference = self.allocate();
-        self.put_stream(
+        self.put_stream_stated(
             reference,
             StreamData {
                 dict,
@@ -550,8 +560,9 @@ impl DocumentEditor {
     /// reach, renumbered into this document. What two of the pages draw with
     /// is copied once, and two forms that come out alike are one. `/Rotate`
     /// is **not** applied — a form has no such key — so a caller importing a
-    /// rotated page states the turn in [`PageForm::matrix`]. The page's
-    /// annotations stay behind.
+    /// rotated page states the turn in [`PageForm::matrix`]. It has no
+    /// `/UserUnit` either: the form of a page that states one is as large, in
+    /// points, as the page is on paper. The page's annotations stay behind.
     ///
     /// # What ties a page to its document
     ///
@@ -594,7 +605,13 @@ impl DocumentEditor {
         for (wanted, (page, bbox)) in pages.iter().zip(read) {
             // What is copied keeps the numbers its document states, and what is
             // asked for is taken as an edit's numbers are.
-            let matrix = wanted.matrix.map(|matrix| matrix.map(written_real));
+            let unit = page.user_unit;
+            let stays = (unit != 1.0).then_some([1.0, 0.0, 0.0, 1.0, 0.0, 0.0]);
+            let matrix = wanted.matrix.or(stays).map(|matrix| {
+                let [a, b, c, d, e, f] = matrix;
+                let [a, b, c, d] = [a, b, c, d].map(|ratio| ratio * unit);
+                written_matrix([a, b, c, d, e, f])
+            });
             let form = page_form(self, &mut copies, source, &page, &bbox, matrix)?;
             let StreamData { mut dict, data } = form;
             for (key, value) in wanted.entries.iter() {

@@ -86,7 +86,7 @@ impl Artwork {
         Some(Artwork {
             source: Arc::clone(&document.inner),
             page: index,
-            size: page.display_size(),
+            size: page.size(),
             report: document.archive.clone(),
         })
     }

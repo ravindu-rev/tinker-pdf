@@ -36,7 +36,7 @@ use crate::marks::{self, DrawnBy, Entries, Mark, RecordedStyle, Said, Set};
 use crate::pagination::PageSet;
 use crate::pdfua::{self, UaPart};
 use crate::placing::{are_parts, Placing};
-use crate::stamps::{as_shown, builder_for, part_pages, profile_of, stamp_over, turned};
+use crate::stamps::{builder_for, part_pages, profile_of, shown_in, stamp_over, turned};
 use crate::typeset::TextStyle;
 use crate::{Alignment, Artwork, Document, RenderOptions};
 
@@ -789,7 +789,8 @@ fn pixels(image: &ImageData<'_>) -> Option<(f64, f64)> {
     Some((f64::from(width), f64::from(height)))
 }
 
-/// Where a watermark is on a page as it is shown.
+/// Where a watermark is on a page as it is shown, from the corner at its lower
+/// left.
 struct Place {
     /// What takes it there from where it was drawn by itself.
     matrix: [f64; 6],
@@ -799,8 +800,31 @@ struct Place {
     around: [f64; 4],
 }
 
+impl Place {
+    /// `None` where a number does not say where it is.
+    fn usable(self) -> Option<Place> {
+        let mut numbers = self.matrix.iter().chain(&self.around);
+        let usable = numbers.all(|number| number.is_finite());
+        usable.then_some(self)
+    }
+}
+
 impl Watermark {
-    /// Where one of `shown`'s size is on a page shown as large as `page`.
+    /// Where one of `shown`'s size is on `page`, in the units of the page's own
+    /// space, each of which is `/UserUnit` points.
+    fn place_on(&self, shown: &Shown, page: &Page) -> Option<Place> {
+        let place = self.place(shown, page.size())?;
+        let in_units = |points: f64| points / page.user_unit;
+        let place = Place {
+            matrix: place.matrix.map(in_units),
+            bounds: place.bounds.map(in_units),
+            around: place.around.map(in_units),
+        };
+        place.usable()
+    }
+
+    /// Where one of `shown`'s size is on a page shown as large as `page`, in
+    /// points.
     fn place(&self, shown: &Shown, page: (f64, f64)) -> Option<Place> {
         let placing = Placing {
             scale: self.scale,
@@ -815,9 +839,7 @@ impl Watermark {
             bounds: turned([0.0, 0.0, width, height], matrix),
             around: turned(shown.bounds, matrix),
         };
-        let numbers = place.matrix.iter().chain(&place.around);
-        let usable = numbers.clone().all(|number| number.is_finite());
-        usable.then_some(place)
+        place.usable()
     }
 
     /// The property list of the artifact it is on a page (14.8.2.2.2), in
@@ -941,9 +963,9 @@ struct Laying<'a> {
     text: Option<String>,
     /// The optional content group of its layer.
     group: Option<ObjRef>,
-    /// The form of every page that is shown as another is, by the crop box and
-    /// the turn of one.
-    forms: HashMap<[u64; 5], ObjRef>,
+    /// The form of every page that is shown as another is, by the crop box, the
+    /// turn and the unit of one.
+    forms: HashMap<[u64; 6], ObjRef>,
     /// What the pages name no longer.
     gone: Vec<ObjRef>,
 }
@@ -953,7 +975,8 @@ impl Laying<'_> {
     fn form(&mut self, editor: &mut DocumentEditor, page: &Page, place: &Place) -> ObjRef {
         let crop = page.crop_box;
         let [x0, y0, x1, y1] = [crop.x0, crop.y0, crop.x1, crop.y1].map(f64::to_bits);
-        let shown = [x0, y0, x1, y1, u64::from(page.rotation)];
+        let unit = page.user_unit.to_bits();
+        let shown = [x0, y0, x1, y1, u64::from(page.rotation), unit];
         if let Some(form) = self.forms.get(&shown) {
             return *form;
         }
@@ -964,7 +987,7 @@ impl Laying<'_> {
         let content = format!("{state}{a} {b} {c} {d} {e} {f} cm ").into_bytes();
         let record = marks::record(editor, self.set, KIND, self.settings.date);
         let more = |form: &mut Entries<'_>| {
-            form.numbers(b"Matrix", &as_shown(page));
+            form.numbers(b"Matrix", &shown_in(crop, page.rotation));
             if let Some(group) = self.group {
                 form.put(b"OC", Object::Ref(group));
             }
@@ -998,7 +1021,7 @@ impl Laying<'_> {
         old: Option<Mark>,
     ) -> bool {
         let form = self.form(editor, page, place);
-        let own = as_shown(page);
+        let own = shown_in(page.crop_box, page.rotation);
         match &self.settings.carrier {
             Carrier::Content { placement, .. } => {
                 let bounds = turned(place.bounds, own);
@@ -1054,7 +1077,7 @@ fn lay(
         let Some(page) = pages::at(&view, index) else {
             continue;
         };
-        let place = settings.place(&shown, page.display_size());
+        let place = settings.place_on(&shown, &page);
         let place = place.ok_or(WatermarkError::Setting("scale"))?;
         placed.insert(index, (page, place));
     }
