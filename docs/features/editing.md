@@ -3464,7 +3464,9 @@ ColourLeft, WhyLeft, apply}`.
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `Merge` over the later files, in the
 order given, `convert` is a save of what `Document::open_with` opened, with
-`Merge::insert` of what `--insert` names, `split` is `keep_pages` per item of its list of pages, `collate` is
+`Merge::insert` of what `--insert` names, `split` is `keep_pages` per item of its
+list of pages, or with `--by` each piece of `split::by_count`, `by_outline`,
+`by_size` or `by_blank_pages` through `Piece::save`, `collate` is
 `DuplexScan::collated` over one file or over two put together with
 `import_pages`, and `keep_pages` in that order, `rotate` is `rotate_page`,
 `attach` is `attach_file`, `stamp` is `import_pages_as_forms` of one page, as
@@ -3522,8 +3524,9 @@ reason; the image policy is there too, off unless asked
 `outline_text`'s and `remove_annotation`'s own documentation pair with them, and
 `merge`, `convert --insert` and `collate` of two files `deduplicate_streams`,
 which writes once what two files both hold
-(`a_merge_writes_a_resource_its_pages_share_once`). Each of these asks the
-editor before it writes whether the save would undo an encryption, and maps the
+(`a_merge_writes_a_resource_its_pages_share_once`). The size `split --by size`
+keeps within is that of the files it writes, whatever flags it is given. Each of
+these asks the editor before it writes whether the save would undo an encryption, and maps the
 answer into its own words: every one but `encrypt` and `decrypt` refuses an
 encrypted input, or a page or stamp copied in from one, which a rewrite asking
 for no encryption writes decrypted (`DocumentEditor::check_save`,
@@ -3915,7 +3918,9 @@ password that opens it.
   piece, and a page with anything on it parts none (`blank_separators_split`).
   `crates/tinker-pdf/src/split.rs`'s tests hold the names, and
   `crates/tinker-pdf-cos/src/edit/removed.rs`'s what is taken out of a document
-  with a page, kind by kind, with nothing left that leads to one.
+  with a page, kind by kind, with nothing left that leads to one. `tpdf split
+  --by` writes the facade's pieces, each under its name, and nothing where there
+  is nothing to split by (`split_by_writes_the_pieces_of_the_facade`).
 - `crates/tinker-pdf/tests/page_maps.rs` — maps of every kind over documents of
   several lengths put the page expected on each page and on no other, over what
   it draws and under it, by the forms it has and by the picture

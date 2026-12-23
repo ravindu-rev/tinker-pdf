@@ -1,21 +1,25 @@
-//! `collate`, `overlay` and `impose`: a document put together of pages that were
-//! apart, or of the pages of another on sheets of paper.
+//! `collate`, `overlay` and `impose`, a document put together of pages that were
+//! apart, or of the pages of another on sheets of paper; and `split --by`, one
+//! taken apart.
 //!
 //! The facade says how: the order the sides of a stack of sheets have once they
 //! are together is [`DuplexScan`]'s, which page is laid on which, where and how
-//! large, is [`Overlay`]'s, and what stands where on a sheet is said by the layouts
-//! of [`tinker_pdf::impose`]. What this adds is opening the files the pages are in
-//! and saving the one they come to.
+//! large, is [`Overlay`]'s, what stands where on a sheet is said by the layouts of
+//! [`tinker_pdf::impose`], and where the pieces of a document are by
+//! [`tinker_pdf::split`]. What this adds is opening the files the pages are in and
+//! saving the ones they come to.
 
 use tinker_pdf::geometry::{Insets, PaperSize};
 use tinker_pdf::impose::{self, Booklet, Grid, Order, Poster, PosterSize, Sheet, Tiles};
 use tinker_pdf::overlay::{Overlay, PageMap};
 use tinker_pdf::page_ranges::{BackOrder, DuplexScan, PageRanges};
+use tinker_pdf::split::{by_blank_pages, by_count, by_outline, by_size};
 use tinker_pdf::{Document, WriteOptions};
 
 use super::furniture::{finite, pair, parsed, read, Furniture};
 use super::{
-    check, needs_out, only_input, open_input, pages, plural, rewrite, save_to, takes, within,
+    check, needs_out, only_input, open_input, pages, plural, rewrite, save_options, save_to, stem,
+    takes, within, write_saved,
 };
 use crate::{page_list, Options};
 
@@ -46,6 +50,10 @@ pub(crate) struct Assembly {
     overlap: Option<f64>,
     /// `--no-marks`.
     no_marks: bool,
+    /// `--each N`: the pages of a piece.
+    each: Option<u32>,
+    /// `--limit SIZE`: how many bytes a piece may have.
+    limit: Option<usize>,
 }
 
 /// How pages are put on sheets, and what says how many of them.
@@ -180,6 +188,11 @@ impl Assembly {
             "--border" => self.border = Some(read(flag, &value()?, "a width in points", finite)?),
             "--overlap" => self.overlap = Some(read(flag, &value()?, "a width in points", finite)?),
             "--no-marks" => self.no_marks = true,
+            "--each" => self.each = Some(read(flag, &value()?, "a number of pages", parsed)?),
+            "--limit" => {
+                let what = "a number of bytes, or one with KB, MB, GB, KiB, MiB or GiB behind it";
+                self.limit = Some(read(flag, &value()?, what, bytes)?);
+            }
             _ => return Ok(false),
         }
         Ok(true)
@@ -274,6 +287,28 @@ impl Assembly {
         };
         sheets.map_err(|error| error.to_string())
     }
+}
+
+/// A number of bytes, in thousands or in 1024s of them where a unit says so.
+fn bytes(raw: &str) -> Option<usize> {
+    let units: [(&str, u64); 6] = [
+        ("KiB", 1 << 10),
+        ("MiB", 1 << 20),
+        ("GiB", 1 << 30),
+        ("KB", 1_000),
+        ("MB", 1_000_000),
+        ("GB", 1_000_000_000),
+    ];
+    let unit = units.into_iter().find_map(|(unit, many)| {
+        let at = raw.len().checked_sub(unit.len())?;
+        let (number, named) = (raw.get(..at)?, raw.get(at..)?);
+        named.eq_ignore_ascii_case(unit).then_some((number, many))
+    });
+    let Some((number, many)) = unit else {
+        return parsed(raw);
+    };
+    let bytes = finite(number)? * many as f64;
+    (bytes >= 0.0).then_some(bytes as usize)
 }
 
 /// `CxR`: how many side by side, and how many one above the other.
@@ -473,6 +508,73 @@ pub(crate) fn impose(options: &Options) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
+/// `tpdf split <file.pdf> --out DIR` with `--by count --each N`, `--by outline`,
+/// `--by size --limit SIZE` or `--by blank`: a file for each piece the facade parts
+/// the document into ([`tinker_pdf::split`]), named after the input and the piece.
+///
+/// A piece of this is a document of its pages alone: what the other pages are
+/// named by is left out of it, which [`super::split`] of a list leaves in.
+pub(super) fn split_by(options: &Options, by: &str) -> Result<Vec<String>, String> {
+    let own: &[&str] = match by {
+        "count" => &["--by", "--each"],
+        "size" => &["--by", "--limit"],
+        "outline" | "blank" => &["--by"],
+        _ => {
+            return Err(format!(
+                "`--by {by}`: a file is split by `count`, `outline`, `size` or `blank`"
+            ))
+        }
+    };
+    takes(options, &format!("split --by {by}"), own)?;
+    let dir = needs_out(options, "split", "DIR")?;
+    let path = only_input(options, "split")?;
+    let doc = open_input(path, options)?;
+    let write = WriteOptions {
+        garbage_collect: true,
+        ..rewrite()
+    };
+    let inputs = [(path, doc.is_encrypted())];
+    check(&doc.editor(), &write, &inputs, "splitting it")?;
+    let save = save_options(options, write)?;
+    let asked = &options.assembly;
+    let split = match by {
+        "count" => {
+            let each = asked.each;
+            let each = each.ok_or("split --by count needs --each N, how many pages a piece has")?;
+            by_count(&doc, each)
+        }
+        "size" => {
+            let limit = asked.limit;
+            let limit =
+                limit.ok_or("split --by size needs --limit SIZE, how large a file may be")?;
+            by_size(&doc, limit, &save)
+        }
+        "outline" => by_outline(&doc),
+        _ => Ok(by_blank_pages(&doc)),
+    };
+    let split = split.map_err(|error| format!("{path}: {error}"))?;
+    if split.pieces.is_empty() {
+        return Err(format!("{path}: there is no page that is not blank"));
+    }
+    std::fs::create_dir_all(dir).map_err(|e| format!("creating {dir}: {e}"))?;
+
+    let mut lines = vec![format!(
+        "  {path}: {}, {}",
+        pages(doc.page_count()),
+        plural(split.pieces.len(), "piece", "pieces")
+    )];
+    let warnings = split.warnings.iter();
+    lines.extend(warnings.map(|warning| format!("  {path}: {warning}")));
+    let stem = stem(path);
+    for piece in &split.pieces {
+        let saved = piece.save(&doc, &save);
+        let saved = saved.map_err(|error| format!("{path}: {error}"))?;
+        let file = format!("{dir}/{stem}-{}.pdf", piece.name);
+        lines.extend(write_saved(&file, piece.pages.len(), &saved)?);
+    }
+    Ok(lines)
+}
+
 #[cfg(test)]
 mod tests {
     use super::super::tests::{
@@ -483,6 +585,8 @@ mod tests {
     use super::*;
     use crate::written_support::authored;
     use tinker_pdf::impose::Scale;
+    use tinker_pdf::write::SaveOptions;
+    use tinker_pdf::{DestKind, OutlineEntry, Target};
     use tinker_pdf::{DocumentBuilder, ImageData};
 
     /// What a scanner reads of a side of a sheet.
@@ -1084,5 +1188,197 @@ mod tests {
             Some(true)
         );
         assert_eq!(poster_size("large"), None);
+    }
+
+    /// Nine pages of which the third and the seventh are blank, with an outline
+    /// of three items, two of one title.
+    fn bound() -> Vec<u8> {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F0", b"Helvetica");
+        for number in 1..=9u32 {
+            builder.add_page(200.0, 100.0, |page| {
+                if number != 3 && number != 7 {
+                    page.text(b"F0", 12.0, 10.0, 50.0, &format!("page {number}"));
+                }
+            });
+        }
+        let item = |title: &str, page: u32| OutlineEntry {
+            title: title.to_string(),
+            target: Some(Target::Page {
+                index: page,
+                view: DestKind::Fit,
+            }),
+            open: false,
+            children: Vec::new(),
+        };
+        let items = vec![item("Part: one", 0), item("Notes", 3), item("Notes", 7)];
+        builder.set_outline(items);
+        let bytes = builder.finish();
+        authored("nine pages in three parts", &bytes);
+        bytes
+    }
+
+    /// Each way of splitting writes a file for each piece the facade has, with the
+    /// facade's bytes and named after it, and no other.
+    #[test]
+    fn split_by_writes_the_pieces_of_the_facade() {
+        let dir = scratch("split-by");
+        let source = write(&dir, "bound.pdf", &bound());
+        let doc = reopen(&source, None);
+        let save = SaveOptions {
+            write: WriteOptions {
+                garbage_collect: true,
+                ..rewrite()
+            },
+            ..SaveOptions::default()
+        };
+        let whole = by_count(&doc, 9).expect("one piece").pieces[0].save(&doc, &save);
+        let limit = whole.expect("it is written").bytes.len() * 3 / 5;
+        let limited = limit.to_string();
+        let sized = by_size(&doc, limit, &save).expect("pieces");
+        assert!((2..9).contains(&sized.pieces.len()), "{sized:?}");
+        for (by, args, split, names) in [
+            (
+                "count",
+                &["--each", "4"][..],
+                by_count(&doc, 4).expect("pieces"),
+                Some(&["0001-0004", "0005-0008", "0009"][..]),
+            ),
+            (
+                "outline",
+                &[],
+                by_outline(&doc).expect("pieces"),
+                Some(&["Part_ one", "Notes", "Notes (2)"]),
+            ),
+            ("size", &["--limit", &limited], sized, None),
+            (
+                "blank",
+                &[],
+                by_blank_pages(&doc),
+                Some(&["0001-0002", "0004-0006", "0008-0009"]),
+            ),
+        ] {
+            let out = format!("{dir}/{by}");
+            let asked = [&[&source, "--out", &out, "--by", by], args].concat();
+            let lines = super::super::split(&parse(&asked)).expect(by);
+            let pieces = plural(split.pieces.len(), "piece", "pieces");
+            assert_eq!(lines[0], format!("  {source}: 9 pages, {pieces}"));
+            let given: Vec<&str> = split
+                .pieces
+                .iter()
+                .map(|piece| piece.name.as_str())
+                .collect();
+            if let Some(names) = names {
+                assert_eq!(given, names, "{by}");
+            }
+            for piece in &split.pieces {
+                let file = format!("{out}/bound-{}.pdf", piece.name);
+                let written = std::fs::read(&file).expect(&file);
+                let facade = piece.save(&doc, &save).expect("it is written").bytes;
+                assert!(written == facade, "{file}");
+                let pages = piece.pages.iter().map(|page| match page {
+                    2 | 6 => String::new(),
+                    page => format!("page {}", page + 1),
+                });
+                assert_eq!(
+                    texts(&reopen(&file, None)),
+                    pages.collect::<Vec<_>>(),
+                    "{file}"
+                );
+                held(&file, (&source, None), &file, None);
+            }
+            let written = std::fs::read_dir(&out).expect("the directory").count();
+            assert_eq!(written, split.pieces.len(), "{by}");
+        }
+    }
+
+    /// Nothing is written where the way of splitting is none, lacks what it is
+    /// measured by or has no use for a flag, or where there is nothing to split
+    /// by.
+    #[test]
+    fn split_by_refuses_what_it_cannot_split() {
+        let dir = scratch("split-by-refused");
+        let out = format!("{dir}/pieces");
+        let source = fixture("simple-text.pdf");
+        let mut blank = DocumentBuilder::new();
+        blank.add_page(50.0, 50.0, |_| {});
+        let blank = blank.finish();
+        authored("a blank page", &blank);
+        let blank = write(&dir, "blank.pdf", &blank);
+        for (path, args, says) in [
+            (
+                &source,
+                &["--by", "pages"][..],
+                "`--by pages`: a file is split by `count`",
+            ),
+            (
+                &source,
+                &["--by", "90"],
+                "`--by 90`: a file is split by `count`",
+            ),
+            (
+                &source,
+                &["--by", "count"],
+                "split --by count needs --each N",
+            ),
+            (
+                &source,
+                &["--by", "size"],
+                "split --by size needs --limit SIZE",
+            ),
+            (
+                &source,
+                &["--by", "outline", "--each", "2"],
+                "split --by outline takes no --each",
+            ),
+            (
+                &source,
+                &["--by", "blank", "--pages", "1"],
+                "split --by blank takes no --pages",
+            ),
+            (&source, &["--each", "2"], "split takes no --each"),
+            (
+                &source,
+                &["--by", "outline"],
+                "no item of an outline goes to one of the pages",
+            ),
+            (
+                &source,
+                &["--by", "count", "--each", "0"],
+                "no document can be split by this count",
+            ),
+            (
+                &blank,
+                &["--by", "blank"],
+                "there is no page that is not blank",
+            ),
+        ] {
+            let args = [&[path.as_str(), "--out", &out], args].concat();
+            let error = super::super::split(&parse(&args)).expect_err("it is refused");
+            assert!(error.contains(says), "{error}");
+        }
+        assert!(!std::path::Path::new(&out).exists());
+    }
+
+    /// A size is a number of bytes, or one of thousands or of 1024s of them.
+    #[test]
+    fn a_size_is_read_in_its_unit() {
+        for (raw, size) in [
+            ("0", Some(0)),
+            ("1500", Some(1_500)),
+            ("1.5MB", Some(1_500_000)),
+            ("10kb", Some(10_000)),
+            ("2KiB", Some(2_048)),
+            ("0.5 GiB", Some(1 << 29)),
+            ("3GB", Some(3_000_000_000)),
+            ("1.5", None),
+            ("MB", None),
+            ("-1MB", None),
+            ("10TB", None),
+            ("ten", None),
+            ("\u{e9}KB", None),
+        ] {
+            assert_eq!(bytes(raw), size, "{raw}");
+        }
     }
 }

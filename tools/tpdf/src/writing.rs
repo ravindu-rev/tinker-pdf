@@ -97,7 +97,7 @@ use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::epub::{BookLayout, BookOptionDefect};
 use tinker_pdf::outline_text::OutlineOptions;
 use tinker_pdf::page_ranges::{PageRangeProblem, PageRanges};
-use tinker_pdf::write::{save, SaveOptions};
+use tinker_pdf::write::{save, SaveOptions, Saved};
 use tinker_pdf::{
     BilevelCodec, ContinuousCodec, Document, DocumentBuilder, DocumentEditor, EmbeddedFile,
     Encryption, EntryHolder, FontPolicy, ImageOutcome, ImagePolicy, ImageRecoding, JpegHuffman,
@@ -463,7 +463,13 @@ fn merged_lines(mut said: Vec<Vec<String>>, merged: &Merged) -> Vec<String> {
 /// the catalog and the garbage collector follows every reference in it
 /// (`a_page_the_outline_names_stays_in_a_piece_that_dropped_it`). A split is
 /// not a redaction.
+///
+/// With `--by` the pieces are the ones the facade parts a document into, and what
+/// each carries is said there ([`assembly::split_by`]).
 pub(crate) fn split(options: &Options) -> Result<Vec<String>, String> {
+    if let Some(by) = &options.by {
+        return assembly::split_by(options, by);
+    }
     takes(options, "split", &["--page", "--pages"])?;
     let dir = needs_out(options, "split", "DIR")?;
     let path = only_input(options, "split")?;
@@ -550,9 +556,13 @@ fn ends(piece: &[u32]) -> Option<(u32, u32)> {
 /// multiple on top of the turn it already has (7.7.3.3).
 pub(crate) fn rotate(options: &Options) -> Result<Vec<String>, String> {
     takes(options, "rotate", &["--by", "--page", "--pages"])?;
-    let by = options
-        .by
-        .ok_or_else(|| "rotate needs --by DEGREES".to_string())?;
+    let raw = options.by.as_deref();
+    let raw = raw.ok_or_else(|| "rotate needs --by DEGREES".to_string())?;
+    // Passed to `rotate_page` as given: a turn that is not a multiple of 90 is
+    // the facade's to refuse (7.7.3.3).
+    let by: i64 = raw
+        .parse()
+        .map_err(|_| format!("`--by {raw}` is not a number"))?;
     let out = needs_out(options, "rotate", "FILE")?;
     let path = only_input(options, "rotate")?;
     let doc = open_input(path, options)?;
@@ -1009,19 +1019,28 @@ pub(crate) fn save_to(
     out: &str,
     write: WriteOptions,
 ) -> Result<Vec<String>, String> {
-    let saved = save(
-        editor,
-        &SaveOptions {
-            write,
-            fonts: options.font_policy,
-            images: image_policy(options)?,
-            ..SaveOptions::default()
-        },
-    );
+    let saved = save(editor, &save_options(options, write)?);
+    write_saved(out, editor.page_refs().len(), &saved)
+}
+
+/// What a command saves with: `write`, and the font and image policies asked
+/// for.
+fn save_options(options: &Options, write: WriteOptions) -> Result<SaveOptions, String> {
+    Ok(SaveOptions {
+        write,
+        fonts: options.font_policy,
+        images: image_policy(options)?,
+        ..SaveOptions::default()
+    })
+}
+
+/// Writes a document of so many pages that was saved as `out`, and says what was
+/// written and what each pass did.
+fn write_saved(out: &str, count: usize, saved: &Saved) -> Result<Vec<String>, String> {
     std::fs::write(out, &saved.bytes).map_err(|e| format!("writing {out}: {e}"))?;
     let mut lines = vec![format!(
         "wrote {out} ({}, {} bytes)",
-        pages(editor.page_refs().len()),
+        pages(count),
         saved.bytes.len()
     )];
     lines.extend(font_lines(&saved.fonts));
@@ -2641,12 +2660,13 @@ pub(crate) mod tests {
                 .as_str()
             )
         );
-        assert!(!Path::new(&refused).exists());
-        let args = strings(&[&source, "--by", "right", "--out", &twice]);
         assert_eq!(
-            Options::parse(&args).err().as_deref(),
+            rotate(&parse(&[&source, "--by", "right", "--out", &refused]))
+                .err()
+                .as_deref(),
             Some("`--by right` is not a number")
         );
+        assert!(!Path::new(&refused).exists());
         assert_eq!(
             rotate(&parse(&[&source, "--out", &twice])).err().as_deref(),
             Some("rotate needs --by DEGREES")

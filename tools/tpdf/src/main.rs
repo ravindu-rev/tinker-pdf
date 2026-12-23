@@ -109,7 +109,8 @@ takes the image flags too):
   tpdf convert  <file> --out FILE [--page-size W,H] [--font-size S]
                            [--insert FILE [--before N] [--renaming numbered|named]
                             [--outline joined|per-document]]
-  tpdf split    <file.pdf> --out DIR [--pages LIST]
+  tpdf split    <file.pdf> --out DIR [--pages LIST | --by count --each N
+                           | --by outline | --by size --limit SIZE | --by blank]
   tpdf collate  <scan.pdf> --out FILE [--backs reversed|forward]
   tpdf collate  <fronts.pdf> <backs.pdf> --out FILE [--backs reversed|forward]
   tpdf rotate   <file.pdf> --by DEGREES --out FILE [--page N | --pages LIST]
@@ -382,6 +383,16 @@ writing options:
                after the last
   --by DEGREES with rotate, a multiple of 90, clockwise, on top of the turn
                each page already has
+  --by count|outline|size|blank
+               with split, where one piece ends and the next begins: after every
+               --each N pages; where the items at the top of the outline go, each
+               file named by the title of its item; where one more page would make
+               the file larger than --limit SIZE; or at the blank pages, which are
+               in no piece
+  --each N, --limit SIZE
+               with split --by count, how many pages a piece has, and with --by
+               size, how large its file may be: a number of bytes, or one with KB,
+               MB or GB, or with KiB, MiB or GiB, behind it
   --backs reversed|forward
                with collate, the order the backs were scanned in: that of the
                last sheet first, as they come of a stack that is turned over
@@ -770,6 +781,10 @@ carries only what its pages reach, with one exception it does not fix: a page
 the outline, a named destination or a link still names stays in the file,
 outside the page tree. `split` is not a redaction.
 
+With `--by`, a piece keeps of the outline, the named destinations, the links, the
+fields and the structure what is about its own pages, so that it names no other
+and none stays in the file.
+
 `clean` changes nothing that is drawn or read: it writes the content of every
 page, and of every stream the pages name, plainly, with every `q` given its
 `Q`, without the colours nothing is painted in, and with what a page's content
@@ -1048,8 +1063,10 @@ struct Options {
     /// `--font-policy`: what a command that rewrites a document does to its
     /// embedded font programs on the way out. The facade's default, subset.
     font_policy: FontPolicy,
-    /// `--by DEGREES`, for `rotate`: a quarter-turn multiple, clockwise.
-    by: Option<i64>,
+    /// `--by DEGREES`, for `rotate`: a quarter-turn multiple, clockwise; and
+    /// `--by count|outline|size|blank`, for `split`. Which it is to be is the
+    /// command's to say.
+    by: Option<String>,
     /// `--user-password`, for `encrypt`: what a reader needs to open the file.
     user_password: Option<String>,
     /// `--owner-password`, for `encrypt`: what lifts the restrictions.
@@ -1580,15 +1597,7 @@ impl Options {
                         }
                     };
                 }
-                // Passed to `rotate_page` as given: a turn that is not a
-                // multiple of 90 is the facade's to refuse (7.7.3.3).
-                "--by" => {
-                    let raw = value()?;
-                    let degrees: i64 = raw
-                        .parse()
-                        .map_err(|_| format!("`--by {raw}` is not a number"))?;
-                    options.by = Some(degrees);
-                }
+                "--by" => options.by = Some(value()?),
                 "--user-password" => options.user_password = Some(value()?),
                 "--owner-password" => options.owner_password = Some(value()?),
                 "--permissions" => {

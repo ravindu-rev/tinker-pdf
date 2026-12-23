@@ -122,7 +122,7 @@ API and by layout, each held to the strict validator (K-03).
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
 | ED-12.4 | build | Split by barcode separator pages: pages whose decoded barcode (ED-50) matches a value start a piece. | `crates/tinker-pdf/src/split.rs`, `crates/tinker-pdf/tests/split.rs` | `barcode_separators_split`: generated documents with barcode separator pages split into the expected pieces. | ED-12.1, ED-50 |
-| ED-12.5 | build | `tpdf split --by count\|outline\|size\|blank\|barcode`. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs` | CLI tests run each strategy over generated documents to the facade's pieces. | ED-12.2, ED-12.3, ED-12.4 |
+| ED-12.5b | build | `tpdf split --by barcode`, with the value a separator page's barcode has, beside `count`, `outline`, `size` and `blank`. | `tools/tpdf/src/writing/assembly.rs`, `tools/tpdf/src/main.rs` | A CLI test runs it over a generated document to the facade's pieces. | ED-12.4 |
 
 ## ED-17 — Outline styling and document settings
 
