@@ -414,49 +414,73 @@ drawn over.
 ### Writing CommonMark
 
 `Export::markdown() -> String` writes CommonMark 0.31.2, which
-`tinker_pdf::markdown::to_html` reads back. Blocks are separated by one blank
-line.
+`tinker_pdf::markdown::to_html` reads back. One blank line stands between two
+blocks, but in a tight list.
 
 - **A page marker** is `<div id="page-N"></div>` on a line of its own, `N`
   the page's index plus one: an HTML block (§4.6, whose condition 6 opens one
   at a `div`) that draws nothing and gives a link in the document something to
-  point at. A page's marker is written once,
-  before its first block in the export's order; a page with no block has its
-  marker before the next page's.
+  point at. A page's marker is written once, before its first block in the
+  export's order, in an item of a list or a cell of a table where that block is;
+  a page with no block has its marker before the next page's.
 - **A heading** is an ATX heading: `N` `#` and a space, then its content.
-- **A paragraph** is its content on one line.
-- **A list** is `-` items, or `N.` items numbered from its start, each item's
-  continuation and nested blocks indented to its content's column, so CommonMark
-  nests them as the model does; a list whose items hold one paragraph each is
-  tight, otherwise loose.
-- **A table** is an HTML block: `<table>`, a `<tr>` a row, `<th>` or `<td>` a
-  cell with `rowspan` and `colspan` where they are not 1, written on
-  consecutive lines with no blank line inside, since a blank line ends an HTML
-  block (§4.6, condition 6). Cell text is escaped as HTML (`&`, `<`, `>`, and
-  `"` inside an attribute), and marks inside a cell are written as `<em>`,
-  `<strong>` and `<a href="…">`, because an HTML block's content is passed
-  through rather than read as Markdown.
+- **A paragraph** is its content on one line, and so is an image or a formula
+  that stands alone.
+- **A list** is `-` items, or `N.` items, each with its own number as far as a
+  marker has one, from 0 to 999,999,999 (§5.2), and each item's continuation and
+  nested blocks are indented to its content's column, so CommonMark nests them
+  as the model does. A list is tight where each item holds one paragraph, or
+  nothing, and after it only lists that are read as such on the line under a
+  paragraph, whose first item is not empty and has the number 1 where it has
+  one; otherwise it is loose. Of two lists of one kind, one straight after the
+  other, the second has the kind's other marker, `*` or `N)`, or the two would
+  be read as one, and so has a list that opens an item of a `-` list, since
+  three hyphens on a line are a thematic break (§4.1). A label that is no number
+  is the model's alone.
+- **A table** is an HTML block: `<table>`, a `<tr>` a row and a line, `<th>` or
+  `<td>` a cell with `rowspan` and `colspan` where they are not 1, with no blank
+  line inside, since a blank line ends an HTML block (§4.6, condition 6). What a
+  cell holds is the HTML for it, since an HTML block's content is passed through
+  rather than read as Markdown: `<em>`, `<strong>`, `<a href="…">` and
+  `<img src="…" alt="…" />`, `<p>` and `<h1>` to `<h6>`, `<ul>` and `<ol>`, and
+  a table in it, with text escaped as HTML (`&`, `<`, `>` and `"`). A cell of
+  one paragraph, or of one with lists after it, has no `<p>`.
 - **An image reference** is `![alt](pNNNN-NNN)`: the page from 1 in four digits
   and the placement's position in `Page::images()` from 0 in three, the name
   `tpdf images` gives a page's image after the document's stem, so a caller
   that writes the images maps each reference to its file; an empty destination
-  for a figure that names none.
+  for a figure that names none. A figure of several images is one reference for
+  each, its words with the first.
+- **A formula** is its `<math>` element, which is inline HTML (§6.6) that any
+  reader passes through and `Document::open_markdown` reads as a formula. The
+  text between its tags is Markdown to a reader, so a character of it that would
+  open something is written as a numeric character reference (§2.5).
 - **Emphasis** is `*…*`, strong `**…**` and both `***…***` where CommonMark's
   flanking rules (§6.2) make the runs open and close exactly the marked
-  characters, and `<em>` and `<strong>` where they would not — a mark beside
-  punctuation that a letter touches outside it.
-- **A link** is `[content](destination)`: a URI written in the
-  `<…>` form with `<`, `>` and a line feed escaped; a page in the document as
-  `#page-N`, the page marker's anchor; a remote file as its name with RFC
-  8118's `#page=N`.
+  characters, and `<em>` and `<strong>` where they would not: a mark beside
+  punctuation that a letter touches outside it, one that starts where another
+  ends, since the two runs would be one, and one whose opening run would be read
+  as the end of a mark round it. The writer asks the reader's own rule for each
+  run (`markdown::flanking`), with what stands beside it as it is written.
+- **A link** is `[content](destination)`: a URI in the `<…>` form, with `<`,
+  `>`, `\` and an `&` that a character reference would open escaped and a
+  control character percent-encoded; a page in the document as `#page-N`, the
+  page marker's anchor, whether the page is one exported or not; a remote file
+  as its name, percent-encoded, or as the URL that a file specification may be
+  (ISO 32000 7.11.5), with RFC 8118's `#page=N` or `#nameddest=`.
 - **Escaping.** Text is escaped so that it reads back as text (§2.4: any ASCII
-  punctuation may be escaped with a backslash): everywhere, `\`, `` ` ``, `*`,
-  `_`, `[`, `]`, `<` and `&`; at a line's start, `#`, `>`, `-`, `+`, `=` and
-  `~`, and the `.` or `)` after a run of up to nine digits; a heading's
-  trailing `#`. White space at a line's ends is not written, a tab is a space,
-  and a character XML cannot carry is U+FFFD, as the reader's document path
-  reads it. So a line that opens `# `, `1. `, `- ` or `>`, and a run of `*`,
-  `_`, `[`, `<` or backticks, reads back as the characters it is.
+  punctuation may be escaped with a backslash), and only where it would not:
+  everywhere, `\`, `` ` ``, `*`, `_`, `[`, `]` and `<`; an `&` where a character
+  reference would start (§2.5) and a `!` before a link; at a block's start, the
+  character that would open another block there — a `>`, a heading's `#`s, a
+  fence, a thematic break, which two hyphens behind an item's `-` are too, or a
+  bullet or a number that is an item's marker (`markdown::opens_block`, the
+  reader's own rules); and a `#` that ends a heading behind a space. White space
+  is one space, with none at a line's ends, and a character HTML has no place
+  for, a control character or a noncharacter, is U+FFFD. So a line that opens
+  `# `, `1. `, `- ` or `>`, and a run of `*`, `_`, `[`, `<` or backticks, reads
+  back as the characters it is, and `3.5 million`, `-5` and `AT&T` are written
+  as they stand.
 
 ### Sentences, and the chunks
 

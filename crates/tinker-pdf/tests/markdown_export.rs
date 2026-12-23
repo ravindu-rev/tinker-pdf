@@ -6,16 +6,22 @@
 //! headings, lists, tables and images are there to be read in the source, and
 //! pages written here whose tags are written with them. Each is compared as an
 //! outline of the whole export ([`outline`]), so a block too many or in the
-//! wrong place fails as one that is missing does.
+//! wrong place fails as one that is missing does, and each is written as
+//! Markdown and read back ([`reads_back`]).
 
 mod cbz_support;
 mod epub_support;
+mod export_support;
 mod written_support;
 
 use std::fmt::Write as _;
 
 use epub_support::{ocf_zip, OcfEntry};
-use tinker_pdf::export::{ExportImage, ExportWarning, Inline, LinkTarget};
+use export_support::reads_back;
+use tinker_pdf::export::{
+    ExportCell, ExportFormula, ExportImage, ExportItem, ExportWarning, ImagePlacement, Inline,
+    LinkTarget, Provenance,
+};
 use tinker_pdf::{
     DeclineReason, Document, Export, ExportBlock, ExportOptions, InferenceOptions, OpenOptions,
     TableWarning,
@@ -153,6 +159,7 @@ fn exports_with(
     let export = doc.export(options);
     assert_eq!(outline(&export.blocks), stated(wanted));
     assert_eq!(export.warnings, warnings);
+    reads_back(&export);
     export
 }
 
@@ -3253,4 +3260,650 @@ A [*long* one](https://example.com/long), of which there is so much that the lin
         wanted,
         &[ExportWarning::LinksUnread { page: 0 }],
     );
+}
+
+/// A book's Markdown is CommonMark that reads back to the headings, the lists and the
+/// tables the book has, with its links, its images and what it emphasises, as every
+/// other document of this suite does ([`exports_with`]); and it is that of the same
+/// pages read with their tags hidden.
+#[test]
+fn the_markdown_re_reads_to_the_same_headings_lists_and_tables() {
+    let body = concat!(
+        "<h1>Of lists &amp; tables</h1>",
+        r#"<p>A <a href="https://example.com/a_b?c=(d)&amp;copy=1">link <b>and more</b></a>, "#,
+        r##"<i>it<b>al</b>ic</i>, <b>bold</b> and 2 * 3 = 6 in <a href="#there">there</a>.</p>"##,
+        r#"<p><img src="dot.png" alt="A [dot] of *colour*"/></p>"#,
+        "<h2>Lists, C# and F #</h2>",
+        "<ul><li>one<ul><li>under it</li><li>and beside<ol><li>numbered</li></ol></li></ul></li>",
+        "<li>two</li></ul>",
+        r#"<ol start="3"><li><p>three</p><p>and more of it</p></li><li><p>four</p></li></ol>"#,
+        r#"<h6 id="there">There</h6>"#,
+        r#"<table border="1"><tr><th rowspan="2">Kind</th><th colspan="2">How &lt;many&gt;</th></tr>"#,
+        r#"<tr><th>now</th><th>then</th></tr>"#,
+        r#"<tr><td>dots</td><td><p>a <b>few</b></p><p>or more</p></td>"#,
+        r##"<td>as<ol start="2"><li>two</li><li><a href="#there">three</a></li></ol></td></tr></table>"##,
+        "<p>The end.</p>",
+    );
+    let doc = book("", body, &OpenOptions::default());
+    let export = doc.export(&ExportOptions::default());
+    reads_back(&export);
+    let written = r##"<div id="page-1"></div>
+
+# Of lists & tables
+
+A [link **and more**](<https://example.com/a_b?c=(d)&copy=1>), *it**al**ic*, **bold** and 2 \* 3 = 6 in [there](#page-1).
+
+![A \[dot\] of \*colour\*](p0001-000)
+
+## Lists, C# and F \#
+
+- one
+  - under it
+  - and beside
+    1. numbered
+- two
+
+3. three
+
+   and more of it
+
+4. four
+
+###### There
+
+<table>
+<tr><th rowspan="2">Kind</th><th colspan="2">How &lt;many&gt;</th></tr>
+<tr><th>now</th><th>then</th></tr>
+<tr><td>dots</td><td><p>a <strong>few</strong></p><p>or more</p></td><td>as<ol start="2"><li>two</li><li><a href="#page-1">three</a></li></ol></td></tr>
+</table>
+
+The end.
+"##;
+    assert_eq!(export.markdown(), written);
+    reads_back(&doc.export(&hidden()));
+
+    // A formula is one to a reader of formulas, whatever its signs are to one of Markdown.
+    let formula = concat!(
+        "A <math><mi>f</mi><mo>*</mo><msub><mi>g</mi><mi>n</mi></msub>",
+        "<mo>[</mo><mi>x</mi><mo>]</mo></math> here."
+    );
+    let first = markdown(formula, &OpenOptions::default()).export(&ExportOptions::default());
+    reads_back(&first);
+    let written = first.markdown();
+    let (start, rest) = written.split_once("\n\n").expect("a page's start");
+    assert_eq!(start, r#"<div id="page-1"></div>"#);
+    let again = markdown(rest, &OpenOptions::default()).export(&ExportOptions::default());
+    assert_eq!(outline(&again.blocks), outline(&first.blocks));
+
+    // Nothing is said of a document with no page.
+    let nothing = doc.export(&pages(7..9));
+    assert_eq!(
+        (nothing.blocks.len(), nothing.markdown()),
+        (0, String::new())
+    );
+}
+
+/// A text is what it is wherever Markdown would have it be something else: each
+/// paragraph here is read back as the characters it is, and nothing that would have been
+/// read as itself has a backslash.
+#[test]
+fn text_that_looks_like_markdown_stays_text() {
+    // What a paragraph says, and how it is written.
+    let said = [
+        ("# not a heading", r"\# not a heading"),
+        ("####### nor this", "####### nor this"),
+        ("#hash", "#hash"),
+        ("1. not an item", r"1\. not an item"),
+        ("2) nor this", r"2\) nor this"),
+        (
+            "1984. The year is an item's number too",
+            r"1984\. The year is an item's number too",
+        ),
+        (
+            "3.5 million, and 1234567890. more",
+            "3.5 million, and 1234567890. more",
+        ),
+        ("- not an item", r"\- not an item"),
+        ("+ nor this", r"\+ nor this"),
+        ("-5 and +44 20", "-5 and +44 20"),
+        ("* * *", r"\* \* \*"),
+        ("- - -", r"\- - -"),
+        ("---", r"\---"),
+        ("===", "==="),
+        ("> not a quotation", r"\> not a quotation"),
+        ("~~~ no code", r"\~~~ no code"),
+        ("```", r"\`\`\`"),
+        (
+            "*no* **strong** _no_ __strong__",
+            r"\*no\* \*\*strong\*\* \_no\_ \_\_strong\_\_",
+        ),
+        (
+            "[no](link) ![no](image) [no]: one",
+            r"\[no\](link) !\[no\](image) \[no\]: one",
+        ),
+        (
+            "<b>no tag</b> <http://no.link>",
+            r"\<b>no tag\</b> \<http://no.link>",
+        ),
+        (
+            "&amp; &#35; are no signs, R&D; is not &c.",
+            r"\&amp; \&#35; are no signs, R\&D; is not &c.",
+        ),
+        ("`no code` ``nor this``", r"\`no code\` \`\`nor this\`\`"),
+        (r"a \* b\", r"a \\\* b\\"),
+    ];
+    // The face's encoding has a backtick at 0301 and an apostrophe at 0251 (Annex D.2).
+    let operand = |text: &str| {
+        let text = text
+            .replace('\\', r"\\")
+            .replace('(', r"\(")
+            .replace(')', r"\)");
+        format!("({})", text.replace('`', r"\301").replace('\'', r"\251"))
+    };
+    let lines = (0u32..).zip(&said);
+    let lines = lines.map(|(at, (text, _))| marked(at, 5, 230 - 10 * at, &operand(text)));
+    let mut content: String = lines.collect();
+    content.push_str(&marked(90, 200, 220, "(Not C #)"));
+    content.push_str(&marked(91, 200, 200, "(In C#)"));
+    let kids: String = (0..said.len())
+        .map(|at| element("P", 0, &at.to_string(), ""))
+        .collect();
+    let headings = element("H1", 0, "90", "") + &element("H2", 0, "91", "");
+    let doc = tagged(&[&content], &format!("[{kids} {headings}]"), &[]);
+    let texts = said.iter().map(|(text, _)| format!("p {text}\n"));
+    let export = exports(
+        &doc,
+        &format!(
+            "page 0\n{}h1 Not C #\nh2 In C#\n",
+            texts.collect::<String>()
+        ),
+    );
+    let written = said.iter().map(|(_, written)| format!("{written}\n\n"));
+    assert_eq!(
+        export.markdown(),
+        format!(
+            "<div id=\"page-1\"></div>\n\n{}# Not C \\#\n\n## In C#\n",
+            written.collect::<String>()
+        )
+    );
+}
+
+/// What opens anything in CommonMark, and what comes near it.
+const SYNTAX: &[&str] = &[
+    "!",
+    "\"",
+    "#",
+    "$",
+    "%",
+    "&",
+    "'",
+    "(",
+    ")",
+    "*",
+    "+",
+    ",",
+    "-",
+    ".",
+    "/",
+    ":",
+    ";",
+    "<",
+    "=",
+    ">",
+    "?",
+    "@",
+    "[",
+    "\\",
+    "]",
+    "^",
+    "_",
+    "`",
+    "{",
+    "|",
+    "}",
+    "~",
+    "##",
+    "######",
+    "**",
+    "***",
+    "__",
+    "``",
+    "```",
+    "~~~",
+    "--",
+    "---",
+    "- - -",
+    "* * *",
+    "_ _ _",
+    "===",
+    "1.",
+    "1)",
+    "0.",
+    "12)",
+    "123456789.",
+    "1234567890.",
+    "[a]:",
+    "[a]: b",
+    "[a](b)",
+    "![a](b)",
+    "![",
+    "](b)",
+    "<b>",
+    "</b>",
+    "<br/>",
+    "<!-- a",
+    "<?a",
+    "<!A>",
+    "<![CDATA[",
+    "<div>",
+    "<a:b>",
+    "<a@b.c>",
+    "&amp;",
+    "&#35;",
+    "&#x23;",
+    "&copy",
+    "\\*",
+    "\\\\",
+    "`a`",
+    "*a*",
+    "**a**",
+    "_a_",
+    "a\\",
+];
+
+fn plain(text: &str) -> Inline {
+    Inline::Text(text.to_string())
+}
+
+/// `content` as emphasis of the kind `kind`, 1 to 3.
+fn stressed(kind: usize, content: Vec<Inline>) -> Inline {
+    Inline::Emphasis {
+        strong: kind & 1 != 0,
+        emphasis: kind & 2 != 0,
+        content,
+    }
+}
+
+fn leads(to: &str, content: Vec<Inline>) -> Inline {
+    let target = LinkTarget::Uri(to.to_string());
+    Inline::Link { target, content }
+}
+
+fn picture_of(words: &str, images: &[usize]) -> ExportImage {
+    let placed = images.iter().map(|image| ImagePlacement {
+        page: 0,
+        image: *image,
+        placement: 0,
+    });
+    ExportImage {
+        alt: Some(words.to_string()),
+        placements: placed.collect(),
+    }
+}
+
+fn paragraph(content: Vec<Inline>) -> ExportBlock {
+    ExportBlock::Paragraph {
+        content,
+        provenance: Provenance::default(),
+    }
+}
+
+fn heading(level: u8, content: Vec<Inline>) -> ExportBlock {
+    ExportBlock::Heading {
+        level,
+        content,
+        provenance: Provenance::default(),
+    }
+}
+
+fn list(ordered: bool, start: i32, items: Vec<Vec<ExportBlock>>) -> ExportBlock {
+    let items = items.into_iter().map(|blocks| ExportItem {
+        blocks,
+        ..ExportItem::default()
+    });
+    ExportBlock::List {
+        ordered,
+        start,
+        items: items.collect(),
+        inferred: false,
+    }
+}
+
+/// A table of one row, of a cell for each of `cells`.
+fn row(cells: Vec<Vec<ExportBlock>>) -> ExportBlock {
+    let columns = cells.len();
+    let cells = cells.into_iter().enumerate();
+    let cells = cells.map(|(column, blocks)| ExportCell {
+        row: 0,
+        column,
+        row_span: 1,
+        col_span: 1,
+        header: column == 0,
+        blocks,
+    });
+    ExportBlock::Table {
+        cells: cells.collect(),
+        rows: 1,
+        columns,
+        inferred: false,
+    }
+}
+
+fn of(blocks: Vec<ExportBlock>) -> Export {
+    Export {
+        blocks,
+        warnings: Vec::new(),
+    }
+}
+
+/// Every character and every run of them that opens anything in CommonMark is text
+/// wherever a text may have it: at the start of a paragraph, a heading, an item and a
+/// cell, at their ends and between, in each emphasis and beside it, whatever stands on
+/// its other side, in a link's text, an image's words, and in each of these in another.
+#[test]
+fn what_opens_markdown_is_text_wherever_it_stands() {
+    for syntax in SYNTAX {
+        for (before, after) in [
+            ("", ""),
+            ("", " a"),
+            ("", "a"),
+            ("a", ""),
+            ("a ", ""),
+            ("a", "a"),
+            ("a ", " a"),
+        ] {
+            let text = format!("{before}{syntax}{after}");
+            let says = || vec![plain(&text)];
+            let one = || paragraph(says());
+            let mut blocks = vec![
+                one(),
+                heading(1, says()),
+                list(
+                    false,
+                    1,
+                    vec![vec![one()], vec![one(), list(true, 1, vec![vec![one()]])]],
+                ),
+                list(false, 1, vec![vec![list(false, 1, vec![vec![one()]])]]),
+                list(
+                    true,
+                    7,
+                    vec![vec![one(), one()], vec![heading(2, says()), one()]],
+                ),
+                row(vec![
+                    says()
+                        .into_iter()
+                        .map(|part| paragraph(vec![part]))
+                        .collect(),
+                    vec![one(), one()],
+                ]),
+                ExportBlock::Image {
+                    image: picture_of(&text, &[0, 1]),
+                    provenance: Provenance::default(),
+                },
+                paragraph(vec![plain("a"), leads(&text, says()), plain("a")]),
+                paragraph(vec![plain("!"), leads("a", says()), plain("(a)")]),
+            ];
+            for kind in 1..4 {
+                for beside in ["", "a", " ", "(", "*"] {
+                    blocks.push(paragraph(vec![
+                        plain(beside),
+                        stressed(kind, says()),
+                        plain(beside),
+                    ]));
+                    blocks.push(paragraph(vec![
+                        stressed(kind, vec![plain("a")]),
+                        plain(&text),
+                        stressed(kind, vec![plain("a")]),
+                        plain(beside),
+                    ]));
+                }
+                let picture = Inline::Image(picture_of(&text, &[2]));
+                let inside = vec![stressed(kind, says()), plain(&text), picture];
+                blocks.push(paragraph(vec![leads("a", inside.clone())]));
+                blocks.push(paragraph(vec![stressed(kind, vec![leads("a", inside)])]));
+            }
+            reads_back(&of(blocks));
+        }
+    }
+}
+
+/// Lists as they are written: with no empty line where each item is a paragraph with no
+/// more than lists under it that are read as such there, each item with its own number,
+/// and the other marker of its kind for one straight after another or straight in a `-`.
+#[test]
+fn a_list_is_tight_where_it_may_be_and_is_never_read_with_another() {
+    let one = |text: &str| paragraph(vec![plain(text)]);
+    let bullets = |items: Vec<Vec<ExportBlock>>| list(false, 1, items);
+    let written = |blocks: Vec<ExportBlock>| {
+        let export = of(blocks);
+        reads_back(&export);
+        export.markdown()
+    };
+    let inner = list(
+        true,
+        1,
+        vec![
+            vec![one("c")],
+            vec![one("d"), bullets(vec![vec![one("e")]])],
+        ],
+    );
+    assert_eq!(
+        written(vec![bullets(vec![
+            vec![one("a"), inner],
+            Vec::new(),
+            vec![one("b")]
+        ])]),
+        "- a\n  1. c\n  2. d\n     - e\n-\n- b\n"
+    );
+    // One of two paragraphs, one with a list that goes on from another number, and one
+    // whose list starts with nothing.
+    assert_eq!(
+        written(vec![bullets(vec![
+            vec![one("a"), one("b")],
+            vec![one("c")]
+        ])]),
+        "- a\n\n  b\n\n- c\n"
+    );
+    assert_eq!(
+        written(vec![bullets(vec![vec![
+            one("a"),
+            list(true, 2, vec![vec![one("b")]])
+        ]])]),
+        "- a\n\n  2. b\n"
+    );
+    assert_eq!(
+        written(vec![bullets(vec![vec![
+            one("a"),
+            bullets(vec![Vec::new(), vec![one("b")]])
+        ]])]),
+        "- a\n\n  -\n  - b\n"
+    );
+    let single = |ordered: bool, text: &str| list(ordered, 9, vec![vec![one(text)]]);
+    assert_eq!(
+        written(vec![
+            single(false, "a"),
+            single(false, "b"),
+            single(false, "c"),
+            single(true, "d"),
+            single(true, "e"),
+            one("f"),
+            single(true, "g"),
+        ]),
+        "- a\n\n* b\n\n- c\n\n9. d\n\n9) e\n\nf\n\n9. g\n"
+    );
+    let nested = bullets(vec![vec![bullets(vec![vec![bullets(vec![vec![one(
+        "a",
+    )]])]])]]);
+    assert_eq!(written(vec![nested]), "- * - a\n");
+
+    // A number a marker has no digits for is the nearest that it has, and one an item
+    // states is the one it has.
+    let mut numbered = list(
+        true,
+        -3,
+        vec![vec![one("a")], vec![one("b")], vec![one("c")]],
+    );
+    if let ExportBlock::List { items, .. } = &mut numbered {
+        items[1].value = Some(12);
+        items[2].value = Some(i32::MAX);
+    }
+    assert_eq!(written(vec![numbered]), "0. a\n12. b\n999999999. c\n");
+}
+
+/// Numbers one after another, the same ones every time.
+struct Dice(u64);
+
+impl Dice {
+    /// The next, below `sides`.
+    fn of(&mut self, sides: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005);
+        self.0 = self.0.wrapping_add(1_442_695_040_888_963_407);
+        usize::try_from(self.0 >> 40).expect("it is short") % sides
+    }
+
+    fn text(&mut self) -> String {
+        const PLAIN: &[&str] = &[
+            "a",
+            "b",
+            "word",
+            "\u{E9}",
+            "\u{6587}",
+            "7",
+            " ",
+            " ",
+            " ",
+            "  ",
+            "\n",
+            "\t",
+            "\u{A0}",
+            "\u{2003}",
+            "\u{85}",
+            "\u{2028}",
+            "\u{201C}",
+            "\u{2014}",
+            "\u{20AC}",
+            "\u{301}",
+            "\u{1F600}",
+            "\u{200D}",
+            "\u{0}",
+            "\u{1B}",
+            "\u{7F}",
+            "\u{FFFE}",
+            "\u{FEFF}",
+        ];
+        let parts = (0..self.of(5)).map(|_| {
+            let from = if self.of(2) == 0 { PLAIN } else { SYNTAX };
+            from[self.of(from.len())]
+        });
+        parts.collect()
+    }
+
+    fn inlines(&mut self, depth: usize, formulas: &[ExportFormula]) -> Vec<Inline> {
+        let mut out = Vec::new();
+        for _ in 0..1 + self.of(4) {
+            let kind = self.of(if depth == 0 { 4 } else { 10 });
+            out.push(match kind {
+                0..=2 => plain(&self.text()),
+                3 if self.of(2) == 0 => {
+                    Inline::Formula(Box::new(formulas[self.of(formulas.len())].clone()))
+                }
+                3 => {
+                    let images: Vec<usize> = (0..self.of(3)).map(|_| self.of(3)).collect();
+                    Inline::Image(picture_of(&self.text(), &images))
+                }
+                4..=7 => stressed(1 + self.of(3), self.inlines(depth - 1, formulas)),
+                _ => {
+                    let target = match self.of(4) {
+                        0 => LinkTarget::Page {
+                            page: 4,
+                            named: Some(self.text()),
+                        },
+                        1 => LinkTarget::Remote {
+                            file: format!("a{}", self.text()),
+                            page: (self.of(2) == 0).then_some(1),
+                            named: (self.of(2) == 0).then(|| self.text()),
+                        },
+                        _ => LinkTarget::Uri(format!("a{}", self.text())),
+                    };
+                    Inline::Link {
+                        target,
+                        content: self.inlines(depth - 1, formulas),
+                    }
+                }
+            });
+        }
+        out
+    }
+
+    fn blocks(&mut self, depth: usize, formulas: &[ExportFormula]) -> Vec<ExportBlock> {
+        let mut out = Vec::new();
+        for _ in 0..self.of(4) {
+            let kind = self.of(if depth == 0 { 6 } else { 12 });
+            out.push(match kind {
+                0 => ExportBlock::PageStart {
+                    page: u32::try_from(self.of(3)).expect("it is short"),
+                },
+                1 => heading(
+                    u8::try_from(self.of(8)).expect("it is short"),
+                    self.inlines(2, formulas),
+                ),
+                2..=4 => paragraph(self.inlines(3, formulas)),
+                5 if self.of(2) == 0 => ExportBlock::Formula {
+                    formula: Box::new(formulas[self.of(formulas.len())].clone()),
+                    provenance: Provenance::default(),
+                },
+                5 => ExportBlock::Image {
+                    image: picture_of(&self.text(), &[self.of(3)]),
+                    provenance: Provenance::default(),
+                },
+                6..=10 => {
+                    let mut items = Vec::new();
+                    for _ in 0..self.of(4) {
+                        items.push(ExportItem {
+                            label: None,
+                            value: (self.of(5) == 0).then(|| [-1, 0, 1, 5, i32::MAX][self.of(5)]),
+                            blocks: self.blocks(depth - 1, formulas),
+                        });
+                    }
+                    ExportBlock::List {
+                        ordered: self.of(2) == 0,
+                        start: [1, 1, 1, 0, 7, -3][self.of(6)],
+                        items,
+                        inferred: false,
+                    }
+                }
+                _ => {
+                    let cells = (0..1 + self.of(3)).map(|_| self.blocks(depth - 1, formulas));
+                    row(cells.collect())
+                }
+            });
+        }
+        out
+    }
+}
+
+/// Whatever a document may say, however its marks, its lists and its tables are nested,
+/// its Markdown is read back as that.
+#[test]
+fn any_export_reads_back_as_what_it_says() {
+    let formulas = "<math><mi>x</mi><mo>*</mo><mi>y</mi><mo>[</mo><mn>1</mn><mo>]</mo></math>\n\n\
+                    <math display=\"block\"><mi>a</mi><mo>&lt;</mo><mfrac><mi>b</mi><mi>c</mi></mfrac></math>";
+    let doc = markdown(formulas, &OpenOptions::default());
+    let read = doc.export(&ExportOptions::default()).blocks;
+    let formulas: Vec<ExportFormula> = read
+        .iter()
+        .filter_map(|block| match block {
+            ExportBlock::Formula { formula, .. } => Some(formula.as_ref().clone()),
+            ExportBlock::Paragraph { content, .. } => match &content[..] {
+                [Inline::Formula(formula)] => Some(formula.as_ref().clone()),
+                other => panic!("{other:?}"),
+            },
+            _ => None,
+        })
+        .collect();
+    assert_eq!(formulas.len(), 2, "{read:?}");
+    let mut dice = Dice(0);
+    for _ in 0..2_000 {
+        reads_back(&of(dice.blocks(3, &formulas)));
+    }
 }

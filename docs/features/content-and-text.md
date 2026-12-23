@@ -3780,6 +3780,27 @@ for each line its characters are on, the smallest along the line that encloses
 them and none of another block's; `Provenance::inferred()` says whether an
 inference made the block, and not the tree.
 
+**`Export::markdown()` writes it as Markdown**: CommonMark 0.31.2, which
+`markdown::to_html`, as any reader of it, reads back to the same headings,
+paragraphs, lists, tables and links.
+
+```rust
+let export = doc.export(&ExportOptions::default());
+std::fs::write("report.md", export.markdown())?;
+```
+
+A list is `-` items or items with their own numbers, nested as the document's
+are. A table is an HTML `<table>`, which CommonMark passes on, having no syntax
+for one that spans; its cells hold HTML. `<div id="page-5"></div>` stands where
+the fifth page starts, and a link to that page leads to it as `#page-5`. An
+image is `![its words](p0005-000)`, named by its page from 1 and its place in
+`Page::images()` from 0 as `tpdf images` names the file it writes for it, and a
+formula its `<math>` element, which `Document::open_markdown` reads. Emphasis is
+between asterisks, or in `<em>` and `<strong>` where CommonMark would not read
+asterisks as that. Text that would be read as Markdown has a backslash before
+what would open something, and nothing else has: `1\. ` at a paragraph's start,
+`\*` anywhere, and `3.5 million` as it is.
+
 ## Refused by name
 
 | What | Typed name | Why (one line) | See |
@@ -4420,8 +4441,23 @@ on both readings, with one that is round nothing and one that goes nowhere named
 (`links_mark_exactly_their_characters`); what an element claims is held against
 where its annotation is, and one link against another over it, a `/Rect` its
 quadrilaterals leave and a picture
-(`a_link_is_an_element_s_or_else_what_it_is_over`). Beside the code,
-`export/marks.rs` holds the nesting of marks and the angle at which a box leans,
+(`a_link_is_an_element_s_or_else_what_it_is_over`).
+
+Every one of these documents is written as Markdown too, and that is read again,
+by `to_html` and `tinker_pdf_xml::html::parse`, to the blocks of its export:
+each heading's level, each list's first number and items, each table's grid and
+spans, and what each block says to the character, with its emphasis, links,
+images and formulas; a book of all of them is held to its Markdown as written
+(`the_markdown_re_reads_to_the_same_headings_lists_and_tables`). Paragraphs that
+look like Markdown read back as themselves, with a backslash only where one is
+needed (`text_that_looks_like_markdown_stays_text`), and so does every character
+and every run of them that opens anything in CommonMark, in each place a text
+has: a paragraph's, a heading's, an item's and a cell's start, end and middle,
+in and beside each kind of emphasis, in a link and in an image's words
+(`what_opens_markdown_is_text_wherever_it_stands`). Exports built at random, of
+nested lists, tables, marks and links, read back as what they say
+(`any_export_reads_back_as_what_it_says`). Beside the code, `export/marks.rs`
+holds the nesting of marks and the angle at which a box leans,
 `export/classify.rs` and the modules under it hold the marks and the numbers of
 lists, the sizes of headings, the measure of a document's rows and the nesting
 of items, `export/text.rs` the cutting of a text wherever a sentence may end,

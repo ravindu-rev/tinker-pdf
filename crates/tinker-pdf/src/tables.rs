@@ -104,7 +104,7 @@ use crate::structure::{self, ElementRun, StructElement, StructKid, StructureTree
 use crate::Page;
 
 mod across;
-mod export;
+pub(crate) mod export;
 
 pub(crate) use across::{headed, shaded_rows, Joiner};
 pub use across::{DocumentTable, DocumentTables, TableGrid, TablePage, TablePart, CAPTION_EMS};
@@ -221,7 +221,7 @@ const SLOTS_A_CELL: usize = 64;
 
 /// Whether a grid of `rows` by `columns` holding `cells` cells is too sparse to
 /// write a field for each of its slots ([`MAX_TABLE_SLOTS`]).
-fn sparse_grid(rows: usize, columns: usize, cells: usize) -> bool {
+pub(crate) fn sparse_grid(rows: usize, columns: usize, cells: usize) -> bool {
     rows.saturating_mul(columns) > MAX_TABLE_SLOTS.max(cells.saturating_mul(SLOTS_A_CELL))
 }
 

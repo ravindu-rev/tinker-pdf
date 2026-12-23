@@ -638,7 +638,7 @@ fn extent(quad: &Quad, (x, y): (f64, f64)) -> (f64, f64) {
 /// Whether `c` is white space that any amount of is one space: a space, a tab
 /// or a line's end. A space of a width of its own, or one no line is broken
 /// at, is a character of the text.
-fn collapses(c: char) -> bool {
+pub(super) fn collapses(c: char) -> bool {
     matches!(c, ' ' | '\t'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
 }
 

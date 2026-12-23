@@ -837,8 +837,9 @@ fn xml_numbers(out: &mut String, name: &str, values: &[f64]) {
 // ---------------------------------------------------------------------------
 
 /// Whether the HTML parser takes a character without a parse error: not a
-/// control other than tab and line feed, and not a noncharacter.
-fn html_char(c: char) -> bool {
+/// control other than tab and line feed, and not a noncharacter. Also the
+/// exported Markdown's, which is read as HTML (`tinker_pdf::export`).
+pub fn html_char(c: char) -> bool {
     let code = u32::from(c);
     let noncharacter = (0xFDD0..=0xFDEF).contains(&code) || (code & 0xFFFE) == 0xFFFE;
     (!c.is_control() || c == '\t' || c == '\n') && !noncharacter

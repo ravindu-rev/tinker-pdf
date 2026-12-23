@@ -16,6 +16,8 @@
 //! line's end — but none between two characters of a script that sets none —
 //! and a word a line's end cuts at a hyphen in one piece, with its emphasis and its
 //! links round the parts of it that have some ([`marks`], [`links`]).
+//!
+//! [`Export::markdown`] writes the blocks as CommonMark ([`markdown`]).
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -33,6 +35,7 @@ use crate::Document;
 pub(crate) mod classify;
 mod inferred;
 mod links;
+mod markdown;
 mod marks;
 mod tagged;
 mod text;

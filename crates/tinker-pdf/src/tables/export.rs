@@ -850,12 +850,61 @@ const HTML_ROWS: usize = 65_534;
 
 /// A cell as HTML has it, or a part of one that spans more than a cell may: its
 /// first part holds what the cell does, and the others hold its place, empty.
-struct HtmlCell<'a> {
-    row: usize,
-    column: usize,
-    row_span: usize,
-    col_span: usize,
-    held: Option<&'a Placed<'a>>,
+pub(crate) struct HtmlCell<C> {
+    pub(crate) row: usize,
+    pub(crate) column: usize,
+    pub(crate) row_span: usize,
+    pub(crate) col_span: usize,
+    pub(crate) held: Option<C>,
+}
+
+/// `cells` as HTML has them, row by row, each no further than the table of `rows` and
+/// `columns`: a span the file runs past it would widen the table for a reader. The
+/// spans of a `sparse` grid have no bound but the file's arithmetic, so what is past
+/// the most a cell may span is not written.
+pub(crate) fn html_cells<C>(
+    cells: impl ExactSizeIterator<Item = HtmlCell<C>>,
+    rows: usize,
+    columns: usize,
+    sparse: bool,
+) -> Vec<HtmlCell<C>> {
+    let count = cells.len();
+    let mut out = Vec::with_capacity(count);
+    for mut cell in cells {
+        let room = |of: usize, from: usize| of.saturating_sub(from).max(1);
+        let mut high = cell.row_span.clamp(1, room(rows, cell.row));
+        let mut wide = cell.col_span.clamp(1, room(columns, cell.column));
+        if sparse {
+            (high, wide) = (high.min(HTML_ROWS), wide.min(HTML_COLUMNS));
+        }
+        for down in (0..high).step_by(HTML_ROWS) {
+            for along in (0..wide).step_by(HTML_COLUMNS) {
+                out.push(HtmlCell {
+                    row: cell.row + down,
+                    column: cell.column + along,
+                    row_span: (high - down).min(HTML_ROWS),
+                    col_span: (wide - along).min(HTML_COLUMNS),
+                    held: cell.held.take(),
+                });
+            }
+        }
+    }
+    if out.len() > count {
+        crate::sort::by_key(&mut out, |cell| (cell.row, cell.column));
+    }
+    out
+}
+
+impl<C> HtmlCell<C> {
+    /// Writes the start of the cell's own start tag: its `name`, and its spans.
+    pub(crate) fn open(&self, name: &str, out: &mut String) {
+        let _ = write!(out, "<{name}");
+        for (span, count) in [("rowspan", self.row_span), ("colspan", self.col_span)] {
+            if count > 1 {
+                let _ = write!(out, " {span}=\"{count}\"");
+            }
+        }
+    }
 }
 
 impl Grid<'_> {
@@ -896,50 +945,24 @@ impl Grid<'_> {
         out.push_str("</table>");
     }
 
-    /// The cells as HTML has them, row by row, each no further than the table:
-    /// a span the file runs past it would widen the table for a reader.
-    fn html_cells(&self) -> Vec<HtmlCell<'_>> {
-        let mut out = Vec::with_capacity(self.cells.len());
-        for cell in &self.cells {
-            let room = |of: usize, from: usize| of.saturating_sub(from).max(1);
-            let mut rows = cell.row_span.min(room(self.rows, cell.row));
-            let mut columns = cell.col_span.min(room(self.columns, cell.column));
-            // A sparse grid's spans have no bound but the file's arithmetic, so
-            // the parts of them are not written.
-            if self.sparse {
-                (rows, columns) = (rows.min(HTML_ROWS), columns.min(HTML_COLUMNS));
-            }
-            let mut held = Some(cell);
-            for down in (0..rows).step_by(HTML_ROWS) {
-                for along in (0..columns).step_by(HTML_COLUMNS) {
-                    out.push(HtmlCell {
-                        row: cell.row + down,
-                        column: cell.column + along,
-                        row_span: (rows - down).min(HTML_ROWS),
-                        col_span: (columns - along).min(HTML_COLUMNS),
-                        held: held.take(),
-                    });
-                }
-            }
-        }
-        if out.len() > self.cells.len() {
-            crate::sort::by_key(&mut out, |cell| (cell.row, cell.column));
-        }
-        out
+    fn html_cells(&self) -> Vec<HtmlCell<&Placed<'_>>> {
+        let cells = self.cells.iter().map(|cell| HtmlCell {
+            row: cell.row,
+            column: cell.column,
+            row_span: cell.row_span,
+            col_span: cell.col_span,
+            held: Some(cell),
+        });
+        html_cells(cells, self.rows, self.columns, self.sparse)
     }
 }
 
-impl HtmlCell<'_> {
+impl HtmlCell<&Placed<'_>> {
     fn write(&self, out: &mut String, right_to_left: bool) {
         let stated = self.held.and_then(|cell| cell.stated);
         let header = stated.filter(|cell| cell.header);
         let name = if header.is_some() { "th" } else { "td" };
-        let _ = write!(out, "<{name}");
-        for (span, count) in [("rowspan", self.row_span), ("colspan", self.col_span)] {
-            if count > 1 {
-                let _ = write!(out, " {span}=\"{count}\"");
-            }
-        }
+        self.open(name, out);
         match header.and_then(|cell| cell.scope) {
             Some(TableScope::Row) => out.push_str(" scope=\"row\""),
             Some(TableScope::Column) => out.push_str(" scope=\"col\""),
