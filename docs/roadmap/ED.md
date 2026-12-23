@@ -276,18 +276,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-32.2 | build | A structure-tree check and repair: parents that disagree with their children, cycles, spans that do not add up and table attributes, each found and fixed by name. | `crates/tinker-pdf/src/structure.rs`, `crates/tinker-pdf/tests/repair_on_demand.rs` (new) | `structure_repairs_hold_to_known_defects`: fixtures with each known defect are reported and repaired as the test expects, and a sound tree is left byte-identical. | — |
 | ED-32.3 | build | `tpdf repair`, with the structure check as an option. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | `tpdf repair` runs over `testdata/` fixtures to the facade's output. | ED-32.1, ED-32.2 |
 
-## ED-34 — References to removed pages dropped on save
-
-**References to removed pages dropped on save** (in `tinker-pdf-cos`)
-
-**Exit criterion.** a page dropped by `keep_pages` or `delete_page` no longer reachable from anything the saved document keeps: references to it nulled or pruned on save, the pinned test inverted
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-34.3 | fix | On save, structure elements whose `/Pg` is a removed page pruned with their parent-tree entries, and an `/OpenAction` naming a removed page removed. | `crates/tinker-pdf-cos/src/edit/save.rs`, `crates/tinker-pdf-cos/src/edit/removed.rs`, `crates/tinker-pdf-cos/tests/removed_pages.rs` (new), `docs/features/editing.md` | Every case of `no_removed_page_is_reachable` passes; a tagged split still passes the PDF/UA checks it passed before; the feature doc's limit is removed. | — |
-
 ## ED-35 — Type 3 glyph procedures rewritten under redaction
 
 **Type 3 glyph procedures rewritten under redaction** (redaction clause (a))

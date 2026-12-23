@@ -240,11 +240,13 @@ What a save writes leads to no page that `delete_page` or `keep_pages` took out
 out of the file, each kind of it as the table under *Splitting a document* has it:
 the items under an item of the outline that went there take its place, a link
 with nowhere to go is not on its page, a structure element with no content left
-is not in the tree. So a rewrite with `WriteOptions::garbage_collect` has nothing
-of the page in it, and an update, or a rewrite without, has it as an object
-nothing names. The editor keeps all of it until then, and its `view` with it, so a
-page put back before the save, by a rollback or among the page tree's `/Kids`, is
-the page it was with what led to it (`a_page_that_is_put_back_is_as_it_was`).
+is neither in the tree nor in the trees that find elements, and a document that
+opened at the page opens as one that says nothing of it. So a rewrite with
+`WriteOptions::garbage_collect` has nothing of the page in it, and an update, or a
+rewrite without, has it as an object nothing names. The editor keeps all of it until
+then, and its `view` with it, so a page put back before the save, by a rollback or
+among the page tree's `/Kids`, is the page it was with what led to it
+(`a_page_that_is_put_back_is_as_it_was`).
 Three things a save leaves as they are: a page that has been made a template since,
 which is out of the page tree on purpose (12.7.6, `a_page_made_a_template_stays`);
 one that `remove_entry` took from `/Kids`, which stays for what else names it, as
@@ -1683,7 +1685,7 @@ page operation leaves it out, each kind so that what is left is whole:
 | Links, and the actions of a document, a page, an annotation and an item | a link that would have nowhere to go is not there; an action that would is not either, and what follows it in its chain takes its place |
 | Form fields | the widgets on a page of the piece; a field with none is gone, and the form with its last field. An XFA form, which says every field over again, goes as soon as one does |
 | Articles | the beads on a page of the piece, one after another; an article goes with its last |
-| Structure elements | those with content on a page of the piece, with that content, and those that never had any; the rest are out of the tree and of the parent and ID trees |
+| Structure elements | those with content on a page of the piece, with that content, and those that never had any; the rest are out of the tree and of the parent and ID trees, and no cell of a table names one as its header |
 | Document parts | those with a page of the piece, from its first to its last of them |
 | Page labels | each page's own, in a piece; a save after `keep_pages` leaves them with the places they are for |
 
@@ -1692,6 +1694,14 @@ the document's, and in every piece. So no page of the document but a piece's own
 is reached in it, and `Piece::save`, which always writes the whole document anew
 without what is not reached, whatever `WriteOptions` say of either, writes none.
 A piece can be made of any pages, in any order, by a `Piece` of a caller's own.
+
+What a page left says of itself stands as it was, a heading's level among it. Where
+the heading over it went with its page, the headings left begin at the second level,
+or leave one out, and `validate_pdfua` says so of a document that claims PDF/UA-1
+(`HeadingLevelSkipped`, ISO 14289-1, 7.4.2). Every other rule it checks, a tagged
+document that kept it keeps, as a piece and with its pages taken out
+(`a_tagged_split_passes_what_it_passed`). A table cut below its row of headers has
+cells without one.
 
 **Cleaning.** `clean::apply(&mut editor, &CleanOptions::default())` cleans the content
 of a document, and `clean::page` that of one page. Nothing is drawn or read otherwise
@@ -4116,13 +4126,16 @@ password that opens it.
   page made one of its own brings: its annotations and what they name, a
   field's second widget and the structure's second items.
 - `crates/tinker-pdf-cos/tests/removed_pages.rs` — every page of documents whose
-  outline, named destinations and links go to pages in every way there is taken
-  out, by itself, with another and as all but one, in each mode of saving:
-  nothing in the file leads to a page that is not in the page tree, and one that
-  collects has none. The outline that is left is written out in the test; a page
-  put back is as it was; a page that came with an edit goes as well; and a signed
-  save leads to none. Other suites that take pages out hold what they save to the
-  same check (`removed_support`).
+  outline, named destinations, links, structure, form, articles, parts and actions
+  go to pages in every way there is taken out, by itself, with another and as all
+  but one, in each mode of saving: nothing in the file leads to a page that is not
+  in the page tree, and one that collects has none. The outline and the structure
+  that are left are written out in the test, the elements held to the tree that
+  finds them, and so is what the document opens with; a page put back is as it was;
+  a page that came with an edit goes as well; and a signed save leads to none. Other
+  suites that take pages out hold what they save to the same check
+  (`removed_support`), and `crates/tinker-pdf/tests/split.rs` holds a document that
+  claims PDF/UA-1 to the rules it kept, as a piece and with its pages taken out.
 - `crates/tinker-pdf-cos/tests/editor_to_unicode.rs` — text added to a simple
   font keeps its encoding's and its `/ToUnicode`'s, and to a composite one is
   written in the widths of its codes; a code no string shows is named and left;

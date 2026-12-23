@@ -4,11 +4,11 @@
 mod removed_support;
 mod written_support;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use tinker_pdf_cos::{
-    links, outline, pages, CosDocument, DestKind, Destination, Dict, DigestAlgorithm,
+    links, outline, pages, trees, CosDocument, DestKind, Destination, Dict, DigestAlgorithm,
     DocumentEditor, Name, ObjRef, Object, OutlineEntry, OutlineItem, SignError, SignRefused,
     Signer, SigningRequest, SigningTarget, Target, WriteMode, WriteOptions,
 };
@@ -33,9 +33,9 @@ fn file(objects: &[String]) -> Vec<u8> {
     out
 }
 
-/// A document of four pages, objects 3 to 6, each saying which it is, with
-/// `catalog` in its catalog, `on` in each page and `more` objects from the
-/// twelfth on.
+/// A document of four pages, objects 3 to 6, each saying which it is in the
+/// first of two marked sequences, with `catalog` in its catalog, `on` in each
+/// page and `more` objects from the twelfth on.
 fn document(catalog: &str, on: [&str; 4], more: &[&str]) -> Vec<u8> {
     let mut objects = vec![
         format!("<< /Type /Catalog /Pages 2 0 R {catalog} >>"),
@@ -50,7 +50,10 @@ fn document(catalog: &str, on: [&str; 4], more: &[&str]) -> Vec<u8> {
         ));
     }
     for page in 1..=4 {
-        let says = format!("BT /F 12 Tf 20 20 Td (page {page}) Tj ET");
+        let says = format!(
+            "/P << /MCID 0 >> BDC BT /F 12 Tf 20 20 Td (page {page}) Tj ET EMC \
+             /P << /MCID 1 >> BDC BT /F 12 Tf 20 60 Td (more) Tj ET EMC"
+        );
         let length = says.len();
         objects.push(format!("<< /Length {length} >>\nstream\n{says}\nendstream"));
     }
@@ -146,6 +149,80 @@ fn linked() -> Vec<u8> {
     )
 }
 
+/// A tagged document: elements with what is in them on one page, on two and on
+/// pages that only it or the element over it names, and trees that find them.
+fn tagged() -> Vec<u8> {
+    document(
+        "/StructTreeRoot 12 0 R /MarkInfo << /Marked true >> /Lang (en)",
+        [
+            "/StructParents 0",
+            "/StructParents 1",
+            "/StructParents 2 /Annots [23 0 R]",
+            "/StructParents 3",
+        ],
+        &[
+            "<< /Type /StructTreeRoot /K 13 0 R /ParentTree 22 0 R /ParentTreeNextKey 5 \
+             /IDTree << /Names [(four) 21 0 R (one) 15 0 R] >> >>",
+            "<< /Type /StructElem /S /Document /P 12 0 R /K [14 0 R 17 0 R 20 0 R] >>",
+            "<< /Type /StructElem /S /Sect /P 13 0 R /Pg 3 0 R /K [15 0 R 16 0 R] >>",
+            "<< /Type /StructElem /S /H1 /P 14 0 R /Pg 3 0 R /ID (one) /K 0 >>",
+            "<< /Type /StructElem /S /P /P 14 0 R /Pg 3 0 R \
+             /K [1 << /Type /MCR /Pg 4 0 R /MCID 0 >>] >>",
+            "<< /Type /StructElem /S /Sect /P 13 0 R /K [18 0 R 19 0 R] >>",
+            "<< /Type /StructElem /S /P /P 17 0 R /Pg 4 0 R /K << /Type /MCR /MCID 1 >> >>",
+            "<< /Type /StructElem /S /Link /P 17 0 R /Pg 5 0 R \
+             /K [0 1 << /Type /OBJR /Obj 23 0 R >>] >>",
+            "<< /Type /StructElem /S /Sect /P 13 0 R /K 21 0 R >>",
+            "<< /Type /StructElem /S /P /P 20 0 R /Pg 6 0 R /ID (four) /K [0 1] >>",
+            "<< /Nums [0 [15 0 R 16 0 R] 1 [16 0 R 18 0 R] 2 [19 0 R 19 0 R] \
+             3 [21 0 R 21 0 R] 4 19 0 R] >>",
+            &link("/StructParent 4 /Contents (the last page) /Dest [6 0 R /Fit]"),
+        ],
+    )
+}
+
+/// A document that opens with `does`.
+fn opening(does: &str) -> Vec<u8> {
+    document(&format!("/OpenAction {does}"), [""; 4], &[])
+}
+
+/// What a document opens with that goes to its second page, and then to its
+/// fourth.
+const CHAIN: &str = "<< /S /GoTo /D [4 0 R /Fit] /Next << /S /GoTo /D [6 0 R /FitH 40] >> >>";
+
+/// A form with a field on two of the pages and one on another, an article over
+/// three, parts of the document and what is done when something happens.
+fn everything_else() -> Vec<u8> {
+    let widget =
+        |more: &str| format!("<< /Type /Annot /Subtype /Widget /Rect [30 9 50 20] /F 4 {more} >>");
+    document(
+        "/AcroForm << /Fields [12 0 R 15 0 R] /CO [12 0 R 15 0 R] >> /Threads [16 0 R] \
+         /DPartRoot 20 0 R /AA << /WP << /S /Hide /T 14 0 R >> \
+         /DP << /S /GoTo /D [5 0 R /Fit] >> >>",
+        [
+            "/Annots [13 0 R] /B [17 0 R] /DPart 22 0 R",
+            "/B [18 0 R] /DPart 22 0 R /AA << /O << /S /Thread /D 0 >> >>",
+            "/Annots [14 0 R 24 0 R] /DPart 23 0 R",
+            "/Annots [15 0 R] /B [19 0 R] /DPart 23 0 R",
+        ],
+        &[
+            "<< /FT /Tx /T (both) /Kids [13 0 R 14 0 R] >>",
+            &widget("/Parent 12 0 R /P 3 0 R"),
+            &widget("/Parent 12 0 R /P 5 0 R"),
+            &widget("/FT /Tx /T (last) /P 6 0 R"),
+            "<< /Type /Thread /F 17 0 R /I << /Title (an article) >> >>",
+            "<< /Type /Bead /T 16 0 R /N 18 0 R /V 19 0 R /P 3 0 R /R [0 0 99 99] >>",
+            "<< /Type /Bead /T 16 0 R /N 19 0 R /V 17 0 R /P 4 0 R /R [0 0 99 99] >>",
+            "<< /Type /Bead /T 16 0 R /N 17 0 R /V 18 0 R /P 6 0 R /R [0 0 99 99] >>",
+            "<< /Type /DPartRoot /DPartRootNode 21 0 R /NodeNameList [/All /Half] >>",
+            "<< /Type /DPart /Parent 20 0 R /DParts [[22 0 R 23 0 R]] >>",
+            "<< /Type /DPart /Parent 21 0 R /Start 3 0 R /End 4 0 R >>",
+            "<< /Type /DPart /Parent 21 0 R /Start 5 0 R /End 6 0 R >>",
+            &link("/A << /S /Thread /D 19 0 R >>"),
+        ],
+    )
+}
+
 /// The documents whose pages are taken out, by what names them.
 fn cases() -> Vec<(&'static str, Vec<u8>)> {
     let fixture = include_bytes!("../../../testdata/outline-3level.pdf");
@@ -154,6 +231,10 @@ fn cases() -> Vec<(&'static str, Vec<u8>)> {
         ("an outline", outlined()),
         ("named destinations", named()),
         ("links", linked()),
+        ("a structure", tagged()),
+        ("where a document opens", opening("[5 0 R /XYZ 0 90 0]")),
+        ("what a document opens with", opening(CHAIN)),
+        ("a form, an article, parts and actions", everything_else()),
     ]
 }
 
@@ -354,6 +435,191 @@ fn document_with_one_item() -> Vec<u8> {
     )
 }
 
+/// What is in an element of the structure of `doc`, by its kind: other elements,
+/// the sequences of marked content as the page they are on, counted from one as
+/// the pages say it, and their number there, and annotations. Each element's
+/// place in the tree of parents is held to be what it has.
+struct Elements<'d> {
+    doc: &'d CosDocument,
+    /// What the tree of parents has for each place.
+    filed: BTreeMap<i64, Object>,
+    /// The places that something in an element is filed at.
+    met: BTreeSet<i64>,
+}
+
+impl Elements<'_> {
+    /// The place in the tree of parents that `at`, a page or an annotation, has
+    /// under `key`, and what is filed there.
+    fn at(&mut self, at: ObjRef, key: &[u8]) -> &Object {
+        let object = self.doc.get(at).expect("it reads");
+        let dict = object.as_dict().expect("a dictionary");
+        let place = dict.get_int(self.doc.intern(key)).expect("a place");
+        self.met.insert(place);
+        &self.filed[&place]
+    }
+
+    fn told(&mut self, element: ObjRef) -> String {
+        let doc = self.doc;
+        let itself = doc.get(element).expect("it reads");
+        let itself = itself.as_dict().expect("an element");
+        let key = |key: &[u8]| doc.intern(key);
+        let page = itself.get_ref(key(b"Pg"));
+        let kids = doc.resolve_key(itself, key(b"K"));
+        let kids = match kids.as_array() {
+            Some(kids) => kids.to_vec(),
+            None => vec![itself.get(key(b"K")).cloned().expect("it has something")],
+        };
+        let mut told = Vec::new();
+        for kid in kids {
+            let (page, mcid) = match &*doc.resolve(&kid) {
+                Object::Int(mcid) => (page, *mcid),
+                Object::Dict(dict) if dict.contains_key(key(b"MCID")) => {
+                    let mcid = dict.get_int(key(b"MCID")).expect("a number");
+                    (dict.get_ref(key(b"Pg")).or(page), mcid)
+                }
+                Object::Dict(dict) if dict.contains_key(key(b"Obj")) => {
+                    let object = dict.get_ref(key(b"Obj")).expect("an object");
+                    assert_eq!(self.at(object, b"StructParent"), &Object::Ref(element));
+                    told.push("a link".to_owned());
+                    continue;
+                }
+                _ => {
+                    told.push(self.told(kid.as_objref().expect("an element")));
+                    continue;
+                }
+            };
+            let page = page.expect("it is on a page");
+            let filed = self.at(page, b"StructParents").as_array();
+            let filed = filed.and_then(|filed| filed.get(usize::try_from(mcid).ok()?));
+            assert_eq!(filed, Some(&Object::Ref(element)));
+            told.push(format!("{}.{mcid}", page.num - 2));
+        }
+        let kind = itself.get_name(key(b"S")).expect("a kind");
+        let kind = doc.name_bytes(kind).expect("a name");
+        format!("{}[{}]", String::from_utf8_lossy(&kind), told.join(" "))
+    }
+}
+
+/// The structure of `doc` as [`Elements`] tells it, held to be all that its tree
+/// of parents and its tree of identifiers find.
+fn structure(doc: &CosDocument) -> String {
+    let root = doc.trailer().get_ref(Name::ROOT).expect("a root");
+    let catalog = doc.get(root).expect("it reads");
+    let catalog = catalog.as_dict().expect("a catalog");
+    let root = catalog.get_ref(doc.intern(b"StructTreeRoot"));
+    let root = doc.get(root.expect("a structure")).expect("it reads");
+    let root = root.as_dict().expect("a dictionary");
+    let parents = root.get(doc.intern(b"ParentTree")).expect("a tree");
+    let mut elements = Elements {
+        doc,
+        filed: trees::number_tree_of(doc, parents).into_iter().collect(),
+        met: BTreeSet::new(),
+    };
+    let top = root.get_ref(doc.intern(b"K")).expect("an element");
+    let told = elements.told(top);
+    let filed: BTreeSet<i64> = elements.filed.keys().copied().collect();
+    assert_eq!(filed, elements.met, "{told}");
+    told
+}
+
+/// An element goes with the last of what is on the pages that are left, and the
+/// tree of parents finds what the elements have and nothing else.
+#[test]
+fn a_structure_has_what_is_on_the_pages_that_are_left() {
+    let input = tagged();
+    let document = opened(&input);
+    for (kept, expected) in [
+        (
+            &[0, 1, 2, 3][..],
+            "Document[Sect[H1[1.0] P[1.1 2.0]] Sect[P[2.1] Link[3.0 3.1 a link]] Sect[P[4.0 4.1]]]",
+        ),
+        (
+            &[1, 2, 3],
+            "Document[Sect[P[2.0]] Sect[P[2.1] Link[3.0 3.1 a link]] Sect[P[4.0 4.1]]]",
+        ),
+        (
+            &[3, 2, 0],
+            "Document[Sect[H1[1.0] P[1.1]] Sect[Link[3.0 3.1 a link]] Sect[P[4.0 4.1]]]",
+        ),
+        (
+            &[0, 1, 3],
+            "Document[Sect[H1[1.0] P[1.1 2.0]] Sect[P[2.1]] Sect[P[4.0 4.1]]]",
+        ),
+        // The link is on the third page, and goes to the last.
+        (
+            &[0, 1, 2],
+            "Document[Sect[H1[1.0] P[1.1 2.0]] Sect[P[2.1] Link[3.0 3.1]]]",
+        ),
+        (&[3], "Document[Sect[P[4.0 4.1]]]"),
+    ] {
+        let mut editor = DocumentEditor::new(Arc::clone(&document));
+        assert!(editor.keep_pages(kept));
+        let label = format!("the pages {kept:?}");
+        for saved in hold(&label, &input, &editor) {
+            assert_eq!(structure(&saved), expected, "{label}");
+        }
+    }
+}
+
+/// Where a document opens goes with its page, and of what it does then what is
+/// after that takes its place.
+#[test]
+fn what_a_document_opens_with_goes_with_its_page() {
+    let there = "[4 0 R /Fit]";
+    let first = "<< /S /GoTo /D [4 0 R /Fit] >>";
+    let last = "<< /S /GoTo /D [6 0 R /FitH 40] >>";
+    for (does, deleted, expected) in [
+        (there, &[0, 0][..], None),
+        (there, &[0, 1, 1], Some(there)),
+        (there, &[1], None),
+        (there, &[0], Some(there)),
+        (there, &[3], Some(there)),
+        (CHAIN, &[2], Some(CHAIN)),
+        (CHAIN, &[1], Some(last)),
+        (CHAIN, &[3], Some(first)),
+        (CHAIN, &[3, 1], None),
+    ] {
+        let input = opening(does);
+        let mut editor = DocumentEditor::new(opened(&input));
+        for page in deleted {
+            assert!(editor.delete_page(*page));
+        }
+        let label = format!("{does} without {deleted:?}");
+        for saved in hold(&label, &input, &editor) {
+            let root = saved.trailer().get_ref(Name::ROOT).expect("a root");
+            let catalog = saved.get(root).expect("it reads");
+            let catalog = catalog.as_dict().expect("a catalog");
+            let does = catalog.get(saved.intern(b"OpenAction"));
+            let does = does.map(|does| spelled(&saved, does));
+            assert_eq!(does.as_deref(), expected, "{label}");
+        }
+    }
+}
+
+/// `value` of `doc` as a file has it, one of what these tests write.
+fn spelled(doc: &CosDocument, value: &Object) -> String {
+    let name = |name: Name| {
+        let name = doc.name_bytes(name).expect("a name");
+        format!("/{}", String::from_utf8_lossy(&name))
+    };
+    match value {
+        Object::Name(value) => name(*value),
+        Object::Array(items) => {
+            let items: Vec<String> = items.iter().map(|item| spelled(doc, item)).collect();
+            format!("[{}]", items.join(" "))
+        }
+        Object::Dict(dict) => {
+            let entries = dict.iter();
+            let entries =
+                entries.map(|(key, item)| format!("{} {}", name(*key), spelled(doc, item)));
+            format!("<< {} >>", entries.collect::<Vec<_>>().join(" "))
+        }
+        Object::Int(value) => value.to_string(),
+        Object::Ref(at) => format!("{} 0 R", at.num),
+        other => panic!("nobody wrote {other:?}"),
+    }
+}
+
 /// The document's bytes with nothing after them but what changes nothing: how
 /// an editor nothing was taken out of saves.
 fn untouched(document: &Arc<CosDocument>, options: &WriteOptions) -> Vec<u8> {
@@ -480,7 +746,8 @@ fn a_page_made_a_template_stays() {
             .as_dict()
             .and_then(|page| page.get_ref(saved.intern(b"Contents")));
         let says = saved.stream_decoded(contents.expect("its content"));
-        assert!(says.expect("it decodes").ends_with(b"(page 4) Tj ET"));
+        let says = String::from_utf8(says.expect("it decodes")).expect("it is ASCII");
+        assert!(says.contains("(page 4) Tj"), "{says}");
     }
 }
 

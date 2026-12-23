@@ -25,7 +25,8 @@
 //! - An article (12.4.3) goes on from the bead before to the one after, and
 //!   goes with its last.
 //! - A structure element (14.7.2) loses the content it has there, and goes with
-//!   the last of it, out of the trees that find elements too (14.7.4.4).
+//!   the last of it, out of the trees that find elements too (14.7.4.4) and from
+//!   among the headers of a table's cell (14.8.5.7).
 //! - A part of the document (ISO 32000-2, 14.12) begins and ends on pages there
 //!   are, and goes with the last of them.
 //! - Whatever else names the page, or something that went with it, names it no
@@ -70,6 +71,10 @@ struct Keys {
     page: Name,
     object: Name,
     link: Name,
+    id: Name,
+    owner: Name,
+    table: Name,
+    headers: Name,
 }
 
 impl Keys {
@@ -92,6 +97,10 @@ impl Keys {
             page: name(b"Pg"),
             object: name(b"Obj"),
             link: name(b"Link"),
+            id: name(b"ID"),
+            owner: name(b"O"),
+            table: name(b"Table"),
+            headers: name(b"Headers"),
         }
     }
 }
@@ -112,6 +121,8 @@ struct Gone {
     /// The structure elements that stay, and the page what an element has in it
     /// is on where that names none itself.
     elements: BTreeMap<u32, Option<u32>>,
+    /// The identifiers of elements that do not, and of none that does.
+    ids: BTreeSet<Vec<u8>>,
     /// How many more actions are followed: a chain may lead back into itself.
     steps: Cell<usize>,
 }
@@ -148,6 +159,8 @@ struct Element {
     page: Option<u32>,
     /// The element it is in, by its place in the list of them.
     above: Option<usize>,
+    /// What it is identified by (`/ID`).
+    id: Option<Vec<u8>>,
     /// Whether something in it stays, and whether something is gone.
     stays: bool,
     lost: bool,
@@ -231,6 +244,7 @@ impl DocumentEditor {
             names: BTreeSet::new(),
             articles: Vec::new(),
             elements: BTreeMap::new(),
+            ids: BTreeSet::new(),
             steps: Cell::new(limits::MAX_TREE_ENTRIES),
         };
         self.removed_pages.clear();
@@ -623,6 +637,7 @@ impl DocumentEditor {
             kids,
             page,
             object,
+            id,
             ..
         } = gone.keys;
         let mut elements: Vec<Element> = Vec::new();
@@ -644,10 +659,12 @@ impl DocumentEditor {
                     Some(at) if first => {
                         waiting.extend(under(dict, Some(elements.len())));
                         let own = dict.get_ref(page).map(|page| page.num);
+                        let id = self.resolve_key(dict, id);
                         elements.push(Element {
                             at: at.num,
                             page: own.or(on),
                             above,
+                            id: id.as_string().map(|id| id.bytes.clone()),
                             stays: false,
                             lost: own.is_some_and(|page| gone.objects.contains(&page)),
                         });
@@ -675,15 +692,18 @@ impl DocumentEditor {
                 of.lost |= is_gone;
             }
         }
+        let mut ids = BTreeSet::new();
         // Each is in the list after the one it is in.
         while let Some(element) = elements.pop() {
             let is_gone = element.lost && !element.stays;
             match is_gone {
                 true => {
                     gone.objects.insert(element.at);
+                    gone.ids.extend(element.id);
                 }
                 false => {
                     gone.elements.insert(element.at, element.page);
+                    ids.extend(element.id);
                 }
             }
             let above = element.above.and_then(|above| elements.get_mut(above));
@@ -692,6 +712,7 @@ impl DocumentEditor {
                 above.lost |= is_gone;
             }
         }
+        gone.ids.retain(|id| !ids.contains(id));
     }
 
     /// Has the parts of the document begin and end on pages it has: one that
@@ -1214,6 +1235,11 @@ impl DocumentEditor {
                 (key, Some(page)) if key == keys.kids => {
                     self.told_content(value, page, gone, depth)
                 }
+                (key, _)
+                    if key == keys.headers && dict.get_name(keys.owner) == Some(keys.table) =>
+                {
+                    self.told_headers(value, gone)
+                }
                 _ => self.told(value, gone, depth + 1),
             };
             match told {
@@ -1230,6 +1256,26 @@ impl DocumentEditor {
         match same {
             true => Told::Same,
             false => Told::Anew(Object::Dict(left)),
+        }
+    }
+
+    /// The headers of a table's cell, which it has by their identifiers
+    /// (14.8.5.7), without those that are gone.
+    fn told_headers(&self, headers: &Object, gone: &Gone) -> Told {
+        let listed = self.resolve(headers);
+        let Some(items) = listed.as_array() else {
+            return Told::Same;
+        };
+        let stays = |item: &&Object| {
+            let id = self.resolve(item);
+            !id.as_string()
+                .is_some_and(|id| gone.ids.contains(&id.bytes))
+        };
+        let left: Vec<Object> = items.iter().filter(stays).cloned().collect();
+        match (left.len() == items.len(), left.is_empty()) {
+            (true, _) => Told::Same,
+            (false, true) => Told::Gone,
+            (false, false) => Told::Anew(Object::Array(left)),
         }
     }
 
@@ -1668,6 +1714,75 @@ mod tests {
             3,
             "<< /Type /Page /Parent 2 0 R /B [23 0 R] /Annots [30 0 R] >>",
         );
+    }
+
+    /// A cell has the headers that are left, however it states them, and one with
+    /// none left states none. An identifier that an element has that stays is its
+    /// own, and only a table's headers are.
+    #[test]
+    fn a_cell_names_no_header_that_is_gone() {
+        let editor = left(
+            "/StructTreeRoot 20 0 R",
+            &[
+                (
+                    20,
+                    "<< /Type /StructTreeRoot /K 21 0 R /ClassMap \
+                      << /c << /O /Table /Headers [(top) (left)] >> \
+                         /d << /O /List /Headers [(top)] >> >> >>",
+                ),
+                (
+                    21,
+                    "<< /S /Table /P 20 0 R \
+                      /K [22 0 R 23 0 R 24 0 R 25 0 R 26 0 R 27 0 R 28 0 R] >>",
+                ),
+                (22, "<< /S /TH /P 21 0 R /Pg 4 0 R /ID (top) /K 0 >>"),
+                (23, "<< /S /TH /P 21 0 R /Pg 3 0 R /ID (left) /K 0 >>"),
+                // Two of one identifier, one on each page.
+                (24, "<< /S /TH /P 21 0 R /Pg 4 0 R /ID (both) /K 1 >>"),
+                (25, "<< /S /TH /P 21 0 R /Pg 3 0 R /ID (both) /K 1 >>"),
+                (
+                    26,
+                    "<< /S /TD /P 21 0 R /Pg 3 0 R /K 2 /C /c \
+                      /A << /O /Table /Headers [(top) (left) (both) (none)] >> >>",
+                ),
+                (
+                    27,
+                    "<< /S /TD /P 21 0 R /Pg 3 0 R /K 3 \
+                      /A [<< /O /Table /Headers 30 0 R /ColSpan 2 >> 1 31 0 R 2] >>",
+                ),
+                (28, "<< /S /TD /P 21 0 R /Pg 3 0 R /K 4 /A 32 0 R >>"),
+                (30, "[(top)]"),
+                (31, "<< /O /Layout /Headers [(top)] >>"),
+                (32, "<< /O /Table /Headers [33 0 R (left)] >>"),
+                (33, "(top)"),
+            ],
+        );
+        for (at, says) in [
+            (
+                20,
+                "<< /Type /StructTreeRoot /K 21 0 R /ClassMap \
+                  << /c << /O /Table /Headers [(left)] >> \
+                     /d << /O /List /Headers [(top)] >> >> >>",
+            ),
+            (
+                21,
+                "<< /S /Table /P 20 0 R /K [23 0 R 25 0 R 26 0 R 27 0 R 28 0 R] >>",
+            ),
+            (
+                26,
+                "<< /S /TD /P 21 0 R /Pg 3 0 R /K 2 /C /c \
+                  /A << /O /Table /Headers [(left) (both) (none)] >> >>",
+            ),
+            (
+                27,
+                "<< /S /TD /P 21 0 R /Pg 3 0 R /K 3 \
+                  /A [<< /O /Table /ColSpan 2 >> 1 31 0 R 2] >>",
+            ),
+            (31, "<< /O /Layout /Headers [(top)] >>"),
+            (32, "<< /O /Table /Headers [(left)] >>"),
+        ] {
+            holds(&editor, at, says);
+        }
     }
 
     #[test]

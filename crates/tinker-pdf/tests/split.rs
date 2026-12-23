@@ -9,11 +9,13 @@ mod written_support;
 use render_support::{raw_pdf, raw_stream};
 use tinker_pdf::split::{by_blank_pages, by_count, by_outline, by_size, Piece, Split};
 use tinker_pdf::split::{SplitError, SplitWarning};
-use tinker_pdf::write::{FontPolicy, SaveOptions};
+use tinker_pdf::write::{self, FontPolicy, SaveOptions};
 use tinker_pdf::{
-    DestKind, Document, DocumentBuilder, OutlineEntry, OutlineItem, Target, WriteOptions,
+    DefectKind, DestKind, Document, DocumentBuilder, FindingKind, OutlineEntry, OutlineItem,
+    PdfUaPart, Target, WriteOptions,
 };
 use tinker_pdf_cos::{CosDocument, ObjRef};
+use written_support::Expected;
 
 /// How many pages [`document`] has: the third object is the first of them.
 const PAGES: u32 = 8;
@@ -546,6 +548,141 @@ fn size_splits_stay_under_the_limit() {
                 }
             }
             assert_eq!(split.warnings, over, "{limit}");
+        }
+    }
+}
+
+/// A document of four pages that is as PDF/UA-1 asks of one, and says so. The
+/// first page has a heading and the beginning of a paragraph that ends on the
+/// second; the second a heading of its own; the third one of the second level
+/// and a link to the fourth, which has a heading and a table.
+fn accessible() -> Vec<u8> {
+    let packet = "<x:xmpmeta xmlns:x=\"adobe:ns:meta/\"><rdf:RDF \
+                  xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description \
+                  rdf:about=\"\" xmlns:pdfuaid=\"http://www.aiim.org/pdfua/ns/id/\" \
+                  xmlns:dc=\"http://purl.org/dc/elements/1.1/\" pdfuaid:part=\"1\"><dc:title>\
+                  <rdf:Alt><rdf:li xml:lang=\"x-default\">Four pages</rdf:li></rdf:Alt>\
+                  </dc:title></rdf:Description></rdf:RDF></x:xmpmeta>";
+    // A table directory with one entry: all of a program that is looked at.
+    let program = b"00010000000100100003000468656164000000000000001C00000036>";
+    let widths = "500 ".repeat(26);
+    let mut objects: Vec<Vec<u8>> = [
+        "<< /Type /Catalog /Pages 2 0 R /Metadata 3 0 R /StructTreeRoot 4 0 R \
+         /MarkInfo << /Marked true >> /Lang (en) /ViewerPreferences << /DisplayDocTitle true >> >>",
+        "<< /Type /Pages /Count 4 /Kids [9 0 R 10 0 R 11 0 R 12 0 R] /MediaBox [0 0 200 100] \
+         /Resources << /Font << /F 6 0 R >> >> >>",
+        "",
+        "<< /Type /StructTreeRoot /K 18 0 R /ParentTree 5 0 R /ParentTreeNextKey 5 >>",
+        "<< /Nums [0 [19 0 R 20 0 R] 1 [20 0 R 21 0 R] 2 [22 0 R 24 0 R] \
+         3 [25 0 R 28 0 R 29 0 R] 4 24 0 R] >>",
+        &format!(
+            "<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+Acme /FirstChar 65 \
+             /LastChar 90 /Widths [{widths}] /Encoding /WinAnsiEncoding /FontDescriptor 7 0 R >>"
+        ),
+        "<< /Type /FontDescriptor /FontName /ABCDEF+Acme /Flags 32 /FontBBox [0 0 1000 1000] \
+         /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 /FontFile2 8 0 R >>",
+        "",
+    ]
+    .map(|object| object.as_bytes().to_vec())
+    .into();
+    objects[2] = raw_stream("/Type /Metadata /Subtype /XML", packet.as_bytes());
+    objects[7] = raw_stream("/Length1 28 /Filter /ASCIIHexDecode", program);
+    for page in 0..4 {
+        let links = if page == 2 { "/Annots [17 0 R]" } else { "" };
+        let page = format!(
+            "<< /Type /Page /Parent 2 0 R /Contents {} 0 R /StructParents {page} /Tabs /S {links} >>",
+            13 + page
+        );
+        objects.push(page.into_bytes());
+    }
+    for says in [
+        &["ONE", "ON"][..],
+        &["AND ON", "TWO"],
+        &["UNDER", "TO FOUR"],
+        &["FOUR", "A", "B"],
+    ] {
+        let lines = says.iter().enumerate().map(|(mcid, says)| {
+            let up = 80 - 20 * mcid;
+            format!("/P << /MCID {mcid} >> BDC BT /F 9 Tf 9 {up} Td ({says}) Tj ET EMC ")
+        });
+        objects.push(raw_stream("", lines.collect::<String>().as_bytes()));
+    }
+    for object in [
+        "<< /Type /Annot /Subtype /Link /Rect [9 55 60 70] /Border [0 0 0] /StructParent 4 \
+         /Contents (the fourth page) /F 4 /Dest [12 0 R /Fit] >>",
+        "<< /Type /StructElem /S /Document /P 4 0 R \
+         /K [19 0 R 20 0 R 21 0 R 22 0 R 23 0 R 25 0 R 26 0 R] >>",
+        "<< /Type /StructElem /S /H1 /P 18 0 R /Pg 9 0 R /K 0 >>",
+        "<< /Type /StructElem /S /P /P 18 0 R /Pg 9 0 R \
+         /K [1 << /Type /MCR /Pg 10 0 R /MCID 0 >>] >>",
+        "<< /Type /StructElem /S /H1 /P 18 0 R /Pg 10 0 R /K 1 >>",
+        "<< /Type /StructElem /S /H2 /P 18 0 R /Pg 11 0 R /K 0 >>",
+        "<< /Type /StructElem /S /P /P 18 0 R /K 24 0 R >>",
+        "<< /Type /StructElem /S /Link /P 23 0 R /Pg 11 0 R \
+         /K [1 << /Type /OBJR /Obj 17 0 R >>] >>",
+        "<< /Type /StructElem /S /H1 /P 18 0 R /Pg 12 0 R /K 0 >>",
+        "<< /Type /StructElem /S /Table /P 18 0 R /K 27 0 R >>",
+        "<< /Type /StructElem /S /TR /P 26 0 R /K [28 0 R 29 0 R] >>",
+        "<< /Type /StructElem /S /TH /P 27 0 R /Pg 12 0 R /K 1 \
+         /A << /O /Table /Scope /Row >> >>",
+        "<< /Type /StructElem /S /TD /P 27 0 R /Pg 12 0 R /K 2 >>",
+    ] {
+        objects.push(object.as_bytes().to_vec());
+    }
+    raw_pdf(&objects)
+}
+
+/// A tagged document keeps the rules of PDF/UA-1 it kept, whichever of its pages
+/// are left of it and whether it is a piece or its pages were taken out: what
+/// each page says is in the structure, and nothing else is. A heading goes with
+/// its page as well, and no other takes its level.
+#[test]
+fn a_tagged_split_passes_what_it_passed() {
+    let source = accessible();
+    let header = Expected::Defect(DefectKind::BinaryCommentMissing);
+    let input = written_support::expecting("a document for everyone", &source, &[header]);
+    assert_eq!(input.validate_pdfua().part, Some(PdfUaPart::One));
+
+    // The third page begins under a heading of the second.
+    let begins_under = [Expected::PdfUa(FindingKind::HeadingLevelSkipped {
+        previous: 0,
+        level: 2,
+    })];
+    for (pages, expected) in [
+        (&[0, 1, 2][..], &[][..]),
+        (&[1, 2, 3], &[]),
+        (&[0, 2, 3], &[]),
+        (&[0, 1, 3], &[]),
+        (&[3, 0], &[]),
+        (&[0], &[]),
+        (&[1], &[]),
+        (&[3], &[]),
+        (&[2], &begins_under),
+        (&[2, 3], &begins_under),
+    ] {
+        let mut editor = input.editor();
+        assert!(editor.keep_pages(pages));
+        let kept = write::save(&mut editor, &plain()).bytes;
+        let piece = Piece {
+            name: "a tagged piece".to_string(),
+            pages: pages.to_vec(),
+        };
+        let piece = piece.save(&input, &plain()).expect("it is a piece").bytes;
+        for (label, bytes) in [("a tagged subset", kept), ("a tagged piece", piece)] {
+            let document = written_support::expecting(label, &bytes, expected);
+            removed_support::none_is_left(label, document.cos());
+            assert_eq!(document.validate_pdfua().part, Some(PdfUaPart::One));
+            let tree = document.structure().expect("it is tagged");
+            assert_eq!(tree.warnings, [], "{label} {pages:?}");
+            for page in 0..document.page_count() {
+                let text = document.page(page).expect("a page").text();
+                let read = tree.text_for_page(page, &text);
+                assert_eq!(
+                    (read.orphans, read.warnings.len()),
+                    (0, 0),
+                    "{label} {pages:?}"
+                );
+            }
         }
     }
 }
