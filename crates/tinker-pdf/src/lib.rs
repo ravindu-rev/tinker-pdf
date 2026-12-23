@@ -4886,7 +4886,8 @@ impl Page {
     /// bound the list is shortened; [`Page::annotation_list`] is the same
     /// read with the count of what the bound left out, which a read cannot
     /// put on [`Document::warnings`] without changing what the document
-    /// reports about itself. The corpus's largest page carries 122.
+    /// reports about itself, and [`Page::annotations_from`] reads the rest.
+    /// The corpus's largest page carries 122.
     ///
     /// A subtype ISO 32000 does not define comes back as
     /// [`AnnotationKind::Other`] carrying the name the file used, a
@@ -4928,7 +4929,24 @@ impl Page {
     /// [`Document::warnings`] is left as it was.
     #[must_use]
     pub fn annotation_list(&self) -> AnnotationList {
-        annotations::of_page(&*self.doc, self.inner.reference)
+        self.annotations_from(0)
+    }
+
+    /// [`Page::annotation_list`] from the entry at `first` of the page's
+    /// `/Annots` on, counted from zero: as many again, with
+    /// [`AnnotationList::dropped`] the entries after those.
+    ///
+    /// The two bounds are a listing's, so a page of any number of annotations
+    /// is read whole a listing at a time, each from where the one before it
+    /// ended. Past the end of `/Annots` the list is empty.
+    #[must_use]
+    pub fn annotations_from(&self, first: usize) -> AnnotationList {
+        annotations::of_page(
+            &*self.doc,
+            self.inner.reference,
+            first,
+            annotations::MAX_ANNOTS,
+        )
     }
 
     /// The page's text, every line in **logical** order (ruling 14,

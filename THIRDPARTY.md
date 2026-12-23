@@ -2400,9 +2400,9 @@ ITC Zapf Dingbats is a registered trademark of International Typeface Corporatio
 
 ## Test fixtures
 
-`testdata/` holds PDFs written by mutool, copied from Tinker; see
-[`testdata/README.md`](testdata/README.md). They are inputs to tests and are
-not redistributed in any built artefact.
+`testdata/` holds four PDFs written by mutool, copied from Tinker, beside this
+repository's own; see [`testdata/README.md`](testdata/README.md). They are
+inputs to tests and are not redistributed in any built artefact.
 
 `crates/tinker-pdf-crypto/tests/data/cavp/` holds NIST CAVP known-answer
 vectors for RSA and ECDSA signature verification, for RSA signature

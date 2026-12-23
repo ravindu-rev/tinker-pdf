@@ -94,9 +94,17 @@ struct Keys {
     markup: [Name; 18],
 }
 
-/// Which of `members` go when `first` does: it, what answers it, what answers that, and
+/// What a removal took from a page: the objects, and the places of the page's list that
+/// it emptied.
+#[derive(Default)]
+struct Removed {
+    objects: Vec<ObjRef>,
+    places: Vec<usize>,
+}
+
+/// Which of `members` go when `asked` do: they, what answers them, what answers that, and
 /// the windows that are then nobody's.
-fn thread(members: &[(Id, Ties)], first: Id) -> HashSet<Id> {
+fn threads(members: &[(Id, Ties)], asked: &[Id]) -> HashSet<Id> {
     // An annotation the page lists twice is one.
     let known: HashMap<Id, &Ties> = members.iter().map(|(id, ties)| (*id, ties)).collect();
     let mut answers: HashMap<u32, Vec<Id>> = HashMap::new();
@@ -123,7 +131,7 @@ fn thread(members: &[(Id, Ties)], first: Id) -> HashSet<Id> {
     }
 
     let mut gone = HashSet::new();
-    let mut going = vec![first];
+    let mut going = asked.to_vec();
     while let Some(id) = going.pop() {
         if !gone.insert(id) {
             continue;
@@ -170,19 +178,57 @@ impl DocumentEditor {
             Some(page) => page,
             None => self.page_of_annotation(own.parent?)?,
         };
+        let removed = self.take_from(page, |_, members| {
+            let first = Id::from(r);
+            let listed = members.iter().any(|(id, _)| *id == first);
+            (listed && own.kind != Kind::Widget).then(|| vec![first])
+        });
+        removed.map(|removed| removed.objects)
+    }
+
+    /// Removes the annotations at the places `which` of page `page`'s list as
+    /// [`DocumentEditor::remove_annotation`] does each, one the page holds in place too.
+    /// The page is read once, however many they are. Returns the places, in order, of all
+    /// that left the list: those asked for, and what went with them.
+    ///
+    /// An entry of the list that is no annotation is taken off it, and what it refers to
+    /// stays. `None`, with nothing changed, for a page or a place there is not, and where
+    /// one of them is a widget.
+    pub fn remove_annotations(&mut self, page: u32, which: &[usize]) -> Option<Vec<usize>> {
+        let page = self.page_ref(page)?;
+        let removed = self.take_from(page, |listed, members| {
+            let members = members.get(..listed)?;
+            let asked = which.iter().map(|at| {
+                let (id, ties) = members.get(*at)?;
+                (ties.kind != Kind::Widget).then_some(*id)
+            });
+            asked.collect()
+        });
+        removed.map(|removed| removed.places)
+    }
+
+    /// Removes from the page `page` those that `asked` has of how many it lists and of its
+    /// annotations, and what goes with them.
+    fn take_from(
+        &mut self,
+        page: ObjRef,
+        asked: impl FnOnce(usize, &[(Id, Ties)]) -> Option<Vec<Id>>,
+    ) -> Option<Removed> {
         let (page, mut dict) = self.dictionary_at(page)?;
         let list = self.annotations_of(&dict);
         let members = self.members(&list);
-        let first = Id::from(r);
-        if own.kind == Kind::Widget || !members.iter().any(|(id, _)| *id == first) {
-            return None;
+        let asked = asked(list.len(), &members)?;
+        let mut removed = Removed::default();
+        if asked.is_empty() {
+            return Some(removed);
         }
 
-        let gone = thread(&members, first);
+        let gone = threads(&members, &asked);
         let popup = self.intern(b"Popup");
         let mut left = Vec::with_capacity(list.len());
-        for (mut entry, (id, ties)) in list.into_iter().zip(&members) {
+        for (at, (mut entry, (id, ties))) in list.into_iter().zip(&members).enumerate() {
             if gone.contains(id) {
+                removed.places.push(at);
                 continue;
             }
             // A window that is taken away by itself.
@@ -206,22 +252,24 @@ impl DocumentEditor {
         }
         self.put_stated(page, Object::Dict(dict));
 
-        let mut removed = Vec::new();
-        let mut seen = HashSet::new();
-        let own = std::iter::once((first, own));
-        for (id, ties) in own.chain(members) {
-            let Some(r) = ties.own.filter(|_| gone.contains(&id)) else {
+        let mut going: HashMap<Id, &Ties> = members
+            .iter()
+            .filter(|(id, _)| gone.contains(id))
+            .map(|(id, ties)| (*id, ties))
+            .collect();
+        for id in asked.iter().chain(members.iter().map(|(id, _)| id)) {
+            let Some(ties) = going.remove(id) else {
                 continue;
             };
-            if !seen.insert(id) {
+            let Some(r) = ties.own else {
                 continue;
-            }
+            };
             self.remove_look(r);
             self.delete(r);
             if let Some(key) = ties.key {
                 self.leave_structure(r, key);
             }
-            removed.push(r);
+            removed.objects.push(r);
         }
         Some(removed)
     }
@@ -425,12 +473,10 @@ impl DocumentEditor {
     /// windows of theirs that it does not have.
     fn members(&self, list: &[Object]) -> Vec<(Id, Ties)> {
         let keys = self.keys();
+        // What is no dictionary is no annotation, whatever object it is.
         let read = |own: Option<ObjRef>, object: &Object| {
             let ties = object.as_dict().map(|dict| self.ties(own, dict, &keys));
-            ties.unwrap_or(Ties {
-                own,
-                ..Ties::default()
-            })
+            ties.unwrap_or_default()
         };
         let mut members: Vec<(Id, Ties)> = list
             .iter()
@@ -650,6 +696,73 @@ mod tests {
             assert_eq!(editor.remove_annotation(r(num)), None, "{num}");
         }
         assert!(!editor.is_dirty());
+    }
+
+    /// Those that go together leave the page and the document as they do one after another.
+    #[test]
+    fn several_annotations_go_as_each_does() {
+        let held = "<< /Subtype /Text /IRT 9 0 R >>";
+        let list = format!("5 0 R 6 0 R 7 0 R 8 0 R 9 0 R {held} 10 0 R 11 0 R 12 0 R 13 0 R");
+        // The number of the object at each place, and zero for the one held in place.
+        let numbers = [5, 6, 7, 8, 9, 0, 10, 11, 12, 13];
+        let state = |editor: &DocumentEditor| {
+            let each = (3..14).map(|num| editor.dictionary_at(r(num)));
+            (listed(editor, FIRST), each.collect::<Vec<_>>())
+        };
+        for (a, b) in (0..100).map(|pair| (pair / 10, pair % 10)) {
+            let mut each = editor([&list, ""], &THREAD);
+            for num in [numbers[a], numbers[b]] {
+                // What went with the first is not there to be asked for.
+                let there = listed(&each, FIRST).iter().position(|n| *n == num);
+                if let Some(at) = there {
+                    each.remove_annotations(0, &[at]).expect("it is there");
+                }
+            }
+
+            let mut together = editor([&list, ""], &THREAD);
+            let gone = together.remove_annotations(0, &[b, a]);
+            assert_eq!(state(&together), state(&each), "without {a} and {b}");
+            let left = listed(&each, FIRST);
+            let went = (0..10).filter(|at| !left.contains(&numbers[*at]));
+            assert_eq!(gone, Some(went.collect()), "with {a} and {b}");
+        }
+    }
+
+    /// A window of two goes when both do, and what is no annotation is only taken off the
+    /// list.
+    #[test]
+    fn a_page_is_rid_of_what_is_asked_for() {
+        let objects = [
+            "<< /Subtype /Text /Popup 7 0 R >>",
+            "<< /Subtype /Square /Popup 7 0 R >>",
+            "<< /Subtype /Popup >>",
+            "(no annotation)",
+            "<< /Subtype /Widget /FT /Tx /T (a) >>",
+        ];
+        let list = ["5 0 R 6 0 R 7 0 R 8 0 R 30 0 R 12 9 0 R", ""];
+        let mut one = editor(list, &objects);
+        for (page, asked) in [
+            (0, vec![6]),
+            (0, vec![0, 6]),
+            (0, vec![7]),
+            (1, vec![0]),
+            (2, vec![]),
+        ] {
+            assert_eq!(
+                one.remove_annotations(page, &asked),
+                None,
+                "{asked:?} of {page}"
+            );
+        }
+        assert_eq!(one.remove_annotations(0, &[]), Some(Vec::new()));
+        assert!(!one.is_dirty());
+
+        assert_eq!(one.remove_annotations(0, &[1, 0]), Some(vec![0, 1, 2]));
+        assert_eq!(listed(&one, FIRST), [8, 30, 0, 9]);
+        assert_eq!(one.remove_annotations(0, &[2, 0, 1]), Some(vec![0, 1, 2]));
+        assert_eq!(listed(&one, FIRST), [9]);
+        let left = one.get(r(8)).expect("the string stays");
+        assert!(left.as_string().is_some(), "{left:?}");
     }
 
     /// Where a page is not the one `/P` names, and where it was is not where it is.

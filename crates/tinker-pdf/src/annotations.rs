@@ -82,13 +82,13 @@ use payload::Read;
 /// producer writes is truncated by it.
 ///
 /// **Past the cap the list is shortened, and the returned value says by how
-/// much**: [`AnnotationList::dropped`], from [`crate::Page::annotation_list`].
-/// Not a warning: a warning would have to go on
-/// [`crate::Document::warnings`], and appending to it here would make a read
-/// change what the document reports about itself, which is the module
-/// comment's second argument against building this on `cos::font::read`; the
-/// count in the returned value changes nothing. `a_hostile_annots_array_is_capped`
-/// pins the bound and the count.
+/// much**: [`AnnotationList::dropped`], from [`crate::Page::annotation_list`],
+/// and [`crate::Page::annotations_from`] reads on from there. Not a warning: a
+/// warning would have to go on [`crate::Document::warnings`], and appending to it
+/// here would make a read change what the document reports about itself, which is
+/// the module comment's second argument against building this on
+/// `cos::font::read`; the count in the returned value changes nothing.
+/// `a_hostile_annots_array_is_capped` pins the bound and the count.
 pub(crate) const MAX_ANNOTS: usize = 4096;
 
 /// How far a pop-up's `/Parent` chain is followed before it is abandoned.
@@ -264,13 +264,14 @@ impl AnnotationKind {
         )
     }
 
-    /// ISO 32000-1 Table 169's subtypes, plus ISO 32000-2's two.
+    /// The subtype a file spells `name`, which [`Self::as_name`] gives back:
+    /// ISO 32000-1 Table 169's, ISO 32000-2's two, or [`Self::Other`].
     ///
     /// Transcribed from the table with the clause that defines each. The
     /// spellings are case-sensitive: 7.3.5 makes a name's bytes its identity,
-    /// so `/widget` is not `/Widget` and is reported as
-    /// [`AnnotationKind::Other`].
-    fn from_name(name: &[u8]) -> AnnotationKind {
+    /// so `/widget` is not `/Widget` and is [`AnnotationKind::Other`].
+    #[must_use]
+    pub fn from_name(name: &[u8]) -> AnnotationKind {
         match name {
             b"Text" => AnnotationKind::Text,                     // 12.5.6.4
             b"Link" => AnnotationKind::Link,                     // 12.5.6.5
@@ -530,7 +531,8 @@ pub enum RichText {
 pub struct AnnotationList {
     /// One entry per `/Annots` entry read, in the array's order.
     pub annotations: Vec<Annotation>,
-    /// How many `/Annots` entries past the listing's 4 096 were not read at all.
+    /// How many `/Annots` entries past the listing's 4 096 were not read at all, which
+    /// [`crate::Page::annotations_from`] reads.
     /// Zero for every page the corpus held when it was last measured, whose
     /// busiest carried 122.
     pub dropped: usize,
@@ -694,12 +696,18 @@ pub struct Annotation {
     pub incomplete: bool,
 }
 
-/// Reads one page's `/Annots`, in the array's own order.
+/// Reads one page's `/Annots` from the entry at `first` on, in the array's own
+/// order.
 ///
-/// The returned list is the same length as the array, capped at
-/// [`MAX_ANNOTS`]; the list says how many entries the cap left unread, and
-/// how many it read with an entry left out.
-pub(crate) fn of_page(doc: &dyn Resolve, page: ObjRef) -> AnnotationList {
+/// The returned list is the same length as what is left of the array there,
+/// capped at `most` — [`MAX_ANNOTS`] for a listing; the list says how many
+/// entries the cap left unread, and how many it read with an entry left out.
+pub(crate) fn of_page(
+    doc: &dyn Resolve,
+    page: ObjRef,
+    first: usize,
+    most: usize,
+) -> AnnotationList {
     let mut list = AnnotationList {
         annotations: Vec::new(),
         dropped: 0,
@@ -712,17 +720,17 @@ pub(crate) fn of_page(doc: &dyn Resolve, page: ObjRef) -> AnnotationList {
         return list;
     };
     let annots = doc.resolve_key(dict, doc.intern(b"Annots"));
-    let Some(entries) = annots.as_array() else {
+    let Some(entries) = annots.as_array().and_then(|all| all.get(first..)) else {
         return list;
     };
 
     let mut read = Read::new(doc, MAX_ANNOTATION_BYTES);
     list.annotations = entries
         .iter()
-        .take(MAX_ANNOTS)
+        .take(most)
         .map(|entry| read_one(&mut read, entry))
         .collect();
-    list.dropped = entries.len().saturating_sub(MAX_ANNOTS);
+    list.dropped = entries.len().saturating_sub(most);
     list.incomplete = list.annotations.iter().filter(|a| a.incomplete).count();
     list
 }
@@ -1314,6 +1322,34 @@ mod tests {
             doc.warnings().len(),
             warnings,
             "and reading it, twice, told the document nothing"
+        );
+    }
+
+    /// A page of more than a listing holds is read a listing at a time, each from where the
+    /// one before it ended.
+    #[test]
+    fn a_long_list_is_read_on() {
+        let entries = "<< /Subtype /Square >> ".repeat(4096) + "<< /Subtype /Circle >> 7";
+        let doc = page_with(&format!("/Annots [{entries}]"), "");
+        let page = doc.page(0).expect("a page");
+        assert_eq!(page.annotations_from(0), page.annotation_list());
+        for (first, listed, dropped) in [
+            (0, 4096, 2),
+            (1, 4096, 1),
+            (2, 4096, 0),
+            (4096, 2, 0),
+            (4098, 0, 0),
+            (usize::MAX, 0, 0),
+        ] {
+            let list = page.annotations_from(first);
+            let found = (list.annotations.len(), list.dropped);
+            assert_eq!(found, (listed, dropped), "from {first}");
+        }
+        let last = page.annotations_from(4096).annotations;
+        let kinds: Vec<&AnnotationKind> = last.iter().map(|one| &one.kind).collect();
+        assert_eq!(
+            kinds,
+            [&AnnotationKind::Circle, &AnnotationKind::Unreadable]
         );
     }
 
@@ -2068,7 +2104,7 @@ mod tests {
             dict.insert(editor.intern(b"RC"), Object::Ref(stream));
             dict.insert(editor.intern(b"AP"), Object::Dict(appearance));
             editor.put(square, Object::Dict(dict));
-            let read = of_page(&editor, page).annotations.remove(0);
+            let read = of_page(&editor, page, 0, 1).annotations.remove(0);
             assert_eq!(Some(&read), of_reference(&editor, square).as_ref());
             assert_eq!(read.rich_text, Some(RichText::Stream(stream)));
             read.has_appearance

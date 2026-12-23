@@ -208,6 +208,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "annotation_text_is_stable_across_targets",
     },
+    // A page of annotations added and then edited every way they can be: the
+    // file, and the page it draws (AN-06.5).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "edited_annotations_are_stable_across_targets",
+    },
     // The inferred reading order and its regions over the two-column,
     // footnoted, furnished and table fixtures (FT-30.5).
     Fingerprint {

@@ -2942,6 +2942,71 @@ fn what_cannot_be_tied_is_refused() {
     assert!(!editor.is_dirty(), "nothing is written");
 }
 
+/// Several annotations of a page go at once, by where its list has them: one the page holds
+/// in place goes as one that is an object does, and with each goes what is only there for
+/// it.
+#[test]
+fn several_annotations_of_a_page_are_removed() {
+    use AnnotationKind::{Circle, Popup, Square, Text, Widget};
+    let field = "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /Rect [10 70 90 90] >>";
+    let (document, ()) = saved("a list of several", page(field), |editor| {
+        let named =
+            |editor: &DocumentEditor, name: &str| Object::Name(editor.intern(name.as_bytes()));
+        let mut answer = dictionary_of(editor, NOTE);
+        answer.insert(editor.intern(b"Subtype"), named(editor, "Square"));
+        let mut circle = answer.clone();
+        circle.insert(editor.intern(b"Subtype"), named(editor, "Circle"));
+        answer.insert(editor.intern(b"IRT"), Object::Ref(NOTE));
+        let list = vec![
+            Object::Ref(NOTE),
+            Object::Dict(answer),
+            Object::Dict(circle),
+            Object::Ref(STATED),
+            Object::Ref(POPUP),
+        ];
+        let mut on_the_page = dictionary_of(editor, object(3));
+        on_the_page.insert(editor.intern(b"Annots"), Object::Array(list));
+        editor.put(object(3), Object::Dict(on_the_page));
+    });
+    let kinds = |document: &Document| -> Vec<AnnotationKind> {
+        let listed = document.page(0).expect("the page").annotations();
+        listed.into_iter().map(|one| one.kind).collect()
+    };
+    assert_eq!(kinds(&document), [Text, Square, Circle, Widget, Popup]);
+
+    let mut editor = document.editor();
+    let a_widget = AnnotateError::Invalid {
+        key: "Subtype",
+        fault: Fault::Elsewhere,
+    };
+    for (page, which, refused) in [
+        (0, &[0, 3][..], a_widget),
+        (0, &[5], AnnotateError::NoAnnotation),
+        (0, &[2, 5], AnnotateError::NoAnnotation),
+        (1, &[], AnnotateError::NoPage),
+    ] {
+        let answer = annotate::remove_from(&mut editor, page, which);
+        assert_eq!(answer, Err(refused), "{which:?} of {page}");
+    }
+    assert_eq!(annotate::remove_from(&mut editor, 0, &[]), Ok(Vec::new()));
+    assert!(!editor.is_dirty(), "nothing is written");
+
+    // The square answers the note, and is not asked for.
+    let file = document.cos().bytes().to_vec();
+    let (left, gone) = saved("two of a page's", file, |editor| {
+        let listed = |from| {
+            let list = annotate::on_page_from(editor, 0, from).expect("the page");
+            let kinds = list.annotations.into_iter().map(|one| one.kind);
+            kinds.collect::<Vec<_>>()
+        };
+        assert_eq!(listed(2), [Circle, Widget, Popup]);
+        assert!(listed(5).is_empty());
+        annotate::remove_from(editor, 0, &[2, 0]).expect("they are there")
+    });
+    assert_eq!(gone, [0, 1, 2]);
+    assert_eq!(kinds(&left), [Widget, Popup]);
+}
+
 /// Has the page list `annotations`, and no other.
 fn list_on_the_page(editor: &mut DocumentEditor, annotations: &[ObjRef]) {
     let mut on_the_page = dictionary_of(editor, object(3));

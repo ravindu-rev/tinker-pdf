@@ -1896,6 +1896,10 @@ it and its key in the parent tree go, and so does that element where it is an `A
 place (`a_tagged_link_leaves_its_text`). What only the annotation referred to and this
 editor did not draw — the appearance it came with, an attached file — is left out by a
 save that collects garbage. A form's widget is its field's, and is refused.
+`annotate::remove_from(&mut editor, page, places)` does the same for several annotations
+of a page at once, each by its place in the page's list, so that one the page holds in
+place goes too and a page of thousands is read once; it answers with the places of the
+list that are gone (`several_annotations_of_a_page_are_removed`).
 
 A link is `Annotation::link(rect)`, which draws no border and is live over its
 quadrilaterals where it is given some (`quads_mut`). `annotate::add_link` adds one that
@@ -2357,8 +2361,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `add_annotation()`, `add_annotation_stated()`, `update_annotation()`,
 `refresh_annotations()`, `redraw_annotation()`, `set_annotation_appearance()`,
 `set_annotation_drawing()`, `remove_annotation_appearance()`,
-`annotation_object()`, `remove_annotation()`, `unfit_tie()`, `unfit_change()`, `tie()`,
-`set_link_target()`, `has_named_destination()`, `add_image_stamp()`,
+`annotation_object()`, `remove_annotation()`, `remove_annotations()`, `unfit_tie()`,
+`unfit_change()`, `tie()`, `set_link_target()`, `has_named_destination()`, `add_image_stamp()`,
 `add_popup_window()`, `add_drawn()`,
 `set_stand_ins()`, `add_uri_link()`,
 `link_regions()`,
@@ -2492,15 +2496,15 @@ rectangles at all)
 because glyph coverage needs both the content tokenizer and font metrics
 (ruling 8, [rulings.md](../rulings.md)).
 
-`annotate::{add, update, remove, refresh, redraw, set_appearance, remove_appearance,
-add_link, set_link_target, read, on_page, reference_of, AnnotateError, Fault}` are on the
-facade, with `Annotation`'s constructors and what changes one, `Turned`,
+`annotate::{add, update, remove, remove_from, refresh, redraw, set_appearance,
+remove_appearance, add_link, set_link_target, read, on_page, on_page_from, reference_of,
+AnnotateError, Fault}` are on the facade, with `Annotation`'s constructors and what changes one, `Turned`,
 `AppearanceKind`, `Border`'s constructors and `AnnotationFlags`' setters. For a caller
 that works with dictionaries, `update_annotation()`, `refresh_annotations()`,
 `redraw_annotation()`, `set_annotation_appearance()`, `set_annotation_drawing()` — over a
 `tinker_pdf_cos::edit::PageDrawing`, a page, its annotations that are shown and what of
 its optional content is — `remove_annotation_appearance()`, `annotation_object()`,
-`remove_annotation()` and `set_link_target()` are the editor's, over
+`remove_annotation()`, `remove_annotations()` and `set_link_target()` are the editor's, over
 `tinker_pdf_cos::appearance::turned`; and
 `unfit_tie()` and `unfit_change()` say which of `/IRT`, `/Popup` and `/Parent` cannot be,
 and `tie()` has the other ends say what one now does.
@@ -2621,14 +2625,24 @@ since a set half of which is numbered is none, and prints each one's
 `BatesRange` and the number that is next. `watermark --update` keeps what the
 watermark shows unless `--text` or `--stamp` is given, and asks for the face
 where a text is set anew; the date it records is always that of the change.
+`annots remove` (`tools/tpdf/src/annots.rs`) is `annotate::remove_from` for each
+page it is asked for, of the annotations that `--number` has the numbers of, as
+`annots list` prints them, and that are of a subtype `--subtype` has, or of
+`--all`; it names each that went, what went with another as that. It is refused
+with no flag that says which, for a number the page does not have or one without
+its page where there are several, for a subtype that neither ISO 32000 nor the
+file has, and for a form's widget that is asked for by its number or its subtype,
+which it otherwise leaves and counts (`remove_refuses_what_it_cannot_tell`,
+`the_widgets_of_a_form_are_left`).
 `create` alone edits nothing: it makes a document of the text of its pages
 ([creation](creation.md)). Every other one saves through `write::save` as a
 rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
 subset and printing the report above, a program left whole named with its
 reason; the image policy is there too, off unless asked
-([writing](writing.md)). `split` sets `garbage_collect`, the option
-`keep_pages`' own documentation pairs with it, and `merge` and
-`convert --insert` `deduplicate_streams`, which writes once what two files both hold
+([writing](writing.md)). `split` and `annots remove` set `garbage_collect`, the
+option `keep_pages`' and `remove_annotation`'s own documentation pair with them, and
+`merge` and `convert --insert` `deduplicate_streams`, which writes once what two files
+both hold
 (`a_merge_writes_a_resource_its_pages_share_once`). Each of these asks the
 editor before it writes whether the save would undo an encryption, and maps the
 answer into its own words: every one but `encrypt` and `decrypt` refuses an

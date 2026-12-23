@@ -442,7 +442,9 @@ anyone had called `annotations()` first — the same argument that keeps
 `fonts()` off `cos::font::read`. A count in the answer mutates nothing, and the same
 page read twice says the same thing twice. The bound is pinned by
 `a_hostile_annots_array_is_capped`, which also holds the count and the
-warnings.
+warnings. It is a listing's and not a page's: `Page::annotations_from(first)`
+is the listing from the entry at `first` on, so a page of any number is read
+whole a listing at a time (`a_long_list_is_read_on`).
 
 **The listing's copies are bounded too**, by `MAX_ANNOTATION_BYTES` (64 MiB a
 page). Everything an `Annotation` carries is a copy of an object the parser
@@ -452,6 +454,14 @@ every one of the 4 096 entries — so one 9 MB `/Contents` string, or one
 of gigabytes. Each copy is charged before it is made; one the budget
 cannot pay for reads as absent, the annotation says `incomplete`, and the
 list counts them in `incomplete`. It has a `bounds_ledger.rs` row.
+
+`tpdf annots list` prints the listing, whole however long it is, a line an
+annotation: its number on its page, its subtype, its object or that its page
+holds it in place, its rectangle, the flags it has, what it answers, its
+pop-up window, its author, its subject, the file it attaches and its contents,
+and for a link where `Page::links()` says it goes (`tools/tpdf/src/annots.rs`,
+`list_prints_the_facades_annotations`). `--page`, `--number` and
+`--subtype` narrow it.
 
 `AnnotationKind` covers ISO 32000-1 Table 169's twenty-six subtypes and ISO
 32000-2's two, and the table is transcribed a second time in the test beside

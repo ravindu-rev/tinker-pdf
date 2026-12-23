@@ -1902,7 +1902,7 @@ fn the_committed_fixtures_answer_the_query_table() {
     // committed fixtures are counted: a fixture added moves this.
     assert_eq!(
         (count(".pdf"), count(".epub")),
-        (5, 9),
+        (6, 9),
         "the committed fixtures: {names:?}"
     );
     let documents: Vec<Document> = fixtures

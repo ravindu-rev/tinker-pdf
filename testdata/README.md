@@ -36,6 +36,25 @@ field shapes and the skipped-widget report. Regenerate with
 `python testdata/form-fields.py testdata/form-fields.pdf`; the bytes are fixed,
 so a regeneration that changes them is a change to the aid.
 
+`annotations.pdf` is this repository's own as well: none of the others carries
+an attached file, or an annotation that is not a form's widget, and the command
+line's tests (`tools/tpdf/src/annots.rs`) need both. Its two pages hold an
+annotation for each case that a listing, a removal or a flattening tells apart:
+a link to a page and one to a URI; a note with its pop-up window and a hidden
+reply; a square that is shown and not printed and a circle that is printed and
+not shown; a highlight, whose look multiplies the text under it; a stamp, drawn
+to half its size; an attached file; and an underline and a line that have no
+appearance, the underline a dictionary in the page's `/Annots` rather than an
+object of its own. Two more files are embedded in the document's name tree, and
+the `/CheckSum` of all three is the MD5 of their bytes. The file has no defect:
+it opens on trust and passes the strict structural validator.
+
+`annotations.py` writes it, on the terms `form-fields.py` has above, and what
+adjudicates it is `the_committed_fixture_is_the_document_these_tests_assume` in
+`tools/tpdf/src/annots.rs`. Regenerate with
+`python testdata/annotations.py testdata/annotations.pdf`; its bytes are fixed
+too.
+
 `content-text/` holds this repository's own texts that make documents, in the
 syntax of `docs/features/creation.md`, *Pages from text*: `shapes.txt` (lines,
 shapes, clips, an inline image, and pages with a rotation, with another corner

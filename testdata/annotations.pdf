@@ -1,0 +1,216 @@
+%PDF-1.7
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /Names << /EmbeddedFiles 5 0 R >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200]
+   /Resources << /Font << /Helv 6 0 R >> >>
+   /Contents 7 0 R
+   /Annots [9 0 R 10 0 R 12 0 R 14 0 R 15 0 R 16 0 R 18 0 R 20 0 R 22 0 R
+            << /Type /Annot /Subtype /Underline /Rect [20 106 120 122] /F 4
+               /QuadPoints [20 122 120 122 20 106 120 106] /C [0 0.5 0.2]
+               /T (Ben) >>] >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 200]
+   /Resources << /Font << /Helv 6 0 R >> >>
+   /Contents 8 0 R /Annots [24 0 R 25 0 R] >>
+endobj
+5 0 obj
+<< /Names [(readings) 26 0 R (remarks) 28 0 R] >>
+endobj
+6 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+7 0 obj
+<<  /Length 163 >>
+stream
+BT /Helv 12 Tf 20 163 Td (The figures are overleaf) Tj
+0 -27 Td (The river was high at noon) Tj
+0 -26 Td (and fell by night) Tj ET
+0.7 0.85 1 rg 170 90 110 30 re f
+endstream
+endobj
+8 0 obj
+<<  /Length 114 >>
+stream
+BT /Helv 12 Tf 20 163 Td (Levels by the hour) Tj ET
+0.7 0.85 1 rg 40 40 40 42 re 100 40 40 47 re 160 40 40 51 re f
+endstream
+endobj
+9 0 obj
+<< /Type /Annot /Subtype /Link /Rect [20 158 170 176] /F 4
+   /Border [0 0 0] /Dest [4 0 R /Fit] >>
+endobj
+10 0 obj
+<< /Type /Annot /Subtype /Highlight /Rect [20 132 180 148] /F 4
+   /QuadPoints [20 148 180 148 20 132 180 132] /C [1 0.9 0.2]
+   /T (Ada) /Contents (Which day was this?) /M (D:20260301090000Z)
+   /AP << /N 11 0 R >> >>
+endobj
+11 0 obj
+<< /Type /XObject /Subtype /Form /BBox [20 132 180 148]
+   /Resources << /ExtGState << /Over << /BM /Multiply >> >> >> /Length 40 >>
+stream
+/Over gs 1 0.9 0.2 rg 20 132 160 16 re f
+endstream
+endobj
+12 0 obj
+<< /Type /Annot /Subtype /Text /Rect [250 160 270 180] /F 28 /Name /Comment
+   /C [1 0.8 0.3] /T (Ada) /Subj (Readings) /Popup 14 0 R
+   /Contents (Check these against the table.)
+   /CreationDate (D:20260301090500Z) /M (D:20260301091000Z)
+   /AP << /N 13 0 R >> >>
+endobj
+13 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Resources << >> /Length 63 >>
+stream
+1 0.8 0.3 rg 0.3 G 1 1 18 18 re B 4 13 m 16 13 l 4 8 m 12 8 l S
+endstream
+endobj
+14 0 obj
+<< /Type /Annot /Subtype /Popup /Rect [180 95 290 155] /F 28
+   /Parent 12 0 R /Open false >>
+endobj
+15 0 obj
+<< /Type /Annot /Subtype /Text /Rect [250 160 270 180] /F 30
+   /IRT 12 0 R /RT /R /T (Ben) /Contents (They agree.)
+   /M (D:20260302080000Z) /AP << /N 13 0 R >> >>
+endobj
+16 0 obj
+<< /Type /Annot /Subtype /Stamp /Rect [20 20 100 50] /F 4 /Name /Approved
+   /T (Ada) /AP << /N 17 0 R >> >>
+endobj
+17 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 40 15] /Resources << >> /Length 62 >>
+stream
+0.1 0.6 0.3 RG 2 w 1 1 38 13 re S 0.1 0.6 0.3 rg 5 5 30 5 re f
+endstream
+endobj
+18 0 obj
+<< /Type /Annot /Subtype /Square /Rect [120 20 160 50] /F 0
+   /C [0.8 0.1 0.1] /IC [1 0.8 0.8] /BS << /W 2 >>
+   /AP << /N 19 0 R >> >>
+endobj
+19 0 obj
+<< /Type /XObject /Subtype /Form /BBox [120 20 160 50] /Resources << >> /Length 49 >>
+stream
+0.8 0.1 0.1 RG 1 0.8 0.8 rg 2 w 121 21 38 28 re B
+endstream
+endobj
+20 0 obj
+<< /Type /Annot /Subtype /Circle /Rect [180 20 220 50] /F 36
+   /C [0.1 0.1 0.8] /IC [0.8 0.8 1] /BS << /W 2 >>
+   /AP << /N 21 0 R >> >>
+endobj
+21 0 obj
+<< /Type /XObject /Subtype /Form /BBox [180 20 220 50] /Resources << >> /Length 150 >>
+stream
+0.1 0.1 0.8 RG 0.8 0.8 1 rg 2 w
+219 35 m 219 42.7 210.5 49 200 49 c 189.5 49 181 42.7 181 35 c
+181 27.3 189.5 21 200 21 c 210.5 21 219 27.3 219 35 c b
+endstream
+endobj
+22 0 obj
+<< /Type /Annot /Subtype /FileAttachment /Rect [250 25 264 45] /F 28
+   /Name /Paperclip /C [0.2 0.2 0.2] /T (Ben) /Contents (Where it was read.)
+   /FS 30 0 R /AP << /N 23 0 R >> >>
+endobj
+23 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 14 20] /Resources << >> /Length 78 >>
+stream
+0.2 G 1.5 w 1 J 3 14 m 3 5 l 3 1 11 1 11 5 c 11 16 l 11 19 6 19 6 16 c 6 7 l S
+endstream
+endobj
+24 0 obj
+<< /Type /Annot /Subtype /Line /Rect [35 84 205 100] /F 4
+   /L [40 88 200 96] /C [0.8 0.1 0.1] /BS << /W 2 >> /T (Ada)
+   /Contents (It rose all day.) >>
+endobj
+25 0 obj
+<< /Type /Annot /Subtype /Link /Rect [20 158 130 176] /F 4 /Border [0 0 1]
+   /A << /S /URI /URI (https://example.org/levels) >> >>
+endobj
+26 0 obj
+<< /Type /Filespec /F (readings.csv) /UF (readings.csv)
+   /Desc (The level at each hour) /EF << /F 27 0 R /UF 27 0 R >> >>
+endobj
+27 0 obj
+<< /Type /EmbeddedFile /Subtype /text#2Fcsv /Params << /Size 32
+   /CheckSum <5f9cdb29b661cb33591c517f5d6e0675>
+   /CreationDate (D:20260301080000Z) /ModDate (D:20260301083000Z) >> /Length 32 >>
+stream
+hour,level
+1,0.42
+2,0.47
+3,0.51
+
+endstream
+endobj
+28 0 obj
+<< /Type /Filespec /F (remarks.txt) /UF (remarks.txt)
+   /EF << /F 29 0 R >> >>
+endobj
+29 0 obj
+<< /Type /EmbeddedFile /Subtype /text#2Fplain /Params << /Size 27
+   /CheckSum <3bb55b0554936bfdf2b43f78dba9914c> >> /Length 27 >>
+stream
+Read at low tide, by hand.
+
+endstream
+endobj
+30 0 obj
+<< /Type /Filespec /F (bank.txt) /UF (bank.txt)
+   /EF << /F 31 0 R >> >>
+endobj
+31 0 obj
+<< /Type /EmbeddedFile /Subtype /text#2Fplain /Params << /Size 28
+   /CheckSum <3831db31f155311515eb1a959cb4cde0> >> /Length 28 >>
+stream
+The bank rises to the east.
+
+endstream
+endobj
+xref
+0 32
+0000000000 65535 f 
+0000000015 00000 n 
+0000000098 00000 n 
+0000000161 00000 n 
+0000000547 00000 n 
+0000000705 00000 n 
+0000000770 00000 n 
+0000000867 00000 n 
+0000001082 00000 n 
+0000001248 00000 n 
+0000001363 00000 n 
+0000001598 00000 n 
+0000001805 00000 n 
+0000002087 00000 n 
+0000002266 00000 n 
+0000002376 00000 n 
+0000002557 00000 n 
+0000002682 00000 n 
+0000002860 00000 n 
+0000003013 00000 n 
+0000003182 00000 n 
+0000003336 00000 n 
+0000003607 00000 n 
+0000003806 00000 n 
+0000004000 00000 n 
+0000004171 00000 n 
+0000004319 00000 n 
+0000004459 00000 n 
+0000004720 00000 n 
+0000004816 00000 n 
+0000005008 00000 n 
+0000005098 00000 n 
+trailer
+<< /Size 32 /Root 1 0 R /ID [<fedcba9876543210fedcba9876543210> <fedcba9876543210fedcba9876543210>] >>
+startxref
+5291
+%%EOF

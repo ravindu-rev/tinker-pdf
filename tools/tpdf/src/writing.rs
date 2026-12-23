@@ -871,7 +871,7 @@ pub(crate) fn clean(options: &Options) -> Result<Vec<String>, String> {
 
 /// The options every command here writes with: a rewrite, as this module's
 /// documentation says, and otherwise the facade's defaults.
-fn rewrite() -> WriteOptions {
+pub(crate) fn rewrite() -> WriteOptions {
     WriteOptions {
         mode: WriteMode::Rewrite,
         ..WriteOptions::default()
@@ -880,7 +880,7 @@ fn rewrite() -> WriteOptions {
 
 /// Saves through the facade's door with the font and image policies asked
 /// for, writes the file, and says what was written and what each pass did.
-fn save_to(
+pub(crate) fn save_to(
     options: &Options,
     editor: &mut DocumentEditor,
     out: &str,
@@ -1120,7 +1120,7 @@ pub(crate) fn only_input<'a>(options: &'a Options, command: &str) -> Result<&'a 
 /// Asks the facade whether saving `editor` with `write` would undo an
 /// encryption ([`DocumentEditor::check_save`], this module's documentation),
 /// and says so in this command's words, naming the first encrypted input.
-fn check(
+pub(crate) fn check(
     editor: &DocumentEditor,
     write: &WriteOptions,
     inputs: &[(&str, bool)],
@@ -1181,7 +1181,7 @@ const SAVE_FLAGS: [&str; 14] = [
 /// and `--font-policy` is the one that keeps them — and `merge --pages 1-2`
 /// merged every page. A command that writes a file does not get to guess
 /// that a flag did not matter.
-fn takes(options: &Options, command: &str, own: &[&str]) -> Result<(), String> {
+pub(crate) fn takes(options: &Options, command: &str, own: &[&str]) -> Result<(), String> {
     takes_only(options, command, &[&SAVE_FLAGS, own].concat())
 }
 
@@ -1259,7 +1259,7 @@ fn within(ranges: &[(u32, u32)], count: u32, path: &str) -> Result<(), String> {
 /// names twice — `1-2,2` — is refused: `rotate` would turn it twice and
 /// `stamp` stamp it twice, and the report would count the list rather than
 /// the pages. Which of the two a person meant is theirs to say.
-fn write_pages(options: &Options, count: u32, path: &str) -> Result<Vec<u32>, String> {
+pub(crate) fn write_pages(options: &Options, count: u32, path: &str) -> Result<Vec<u32>, String> {
     let Some(ranges) = options.ranges() else {
         return Ok((0..count).collect());
     };
@@ -1312,7 +1312,7 @@ pub(crate) fn plural(count: usize, one: &str, many: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::written_support::{authored, rewritten, Handed, Key, Locked};
     use tinker_pdf::bates::BatesNumbering;
@@ -1326,30 +1326,30 @@ mod tests {
     };
 
     /// An empty directory of this test's own, named after it.
-    fn scratch(name: &str) -> String {
+    pub(crate) fn scratch(name: &str) -> String {
         let dir = std::env::temp_dir().join(format!("tpdf-writing-{name}"));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("a scratch directory");
         dir.to_string_lossy().replace('\\', "/")
     }
 
-    fn parse(args: &[&str]) -> Options {
+    pub(crate) fn parse(args: &[&str]) -> Options {
         let args: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
         Options::parse(&args).expect("the arguments parse")
     }
 
-    fn fixture(name: &str) -> String {
+    pub(crate) fn fixture(name: &str) -> String {
         format!("{}/../../testdata/{name}", env!("CARGO_MANIFEST_DIR"))
     }
 
-    fn write(dir: &str, name: &str, bytes: &[u8]) -> String {
+    pub(crate) fn write(dir: &str, name: &str, bytes: &[u8]) -> String {
         let path = format!("{dir}/{name}");
         std::fs::write(&path, bytes).expect("a scratch file");
         path
     }
 
     /// The file as the facade reads it, with `password` when it needs one.
-    fn reopen(path: &str, password: Option<&str>) -> Document {
+    pub(crate) fn reopen(path: &str, password: Option<&str>) -> Document {
         let doc = Document::open(std::fs::read(path).expect(path)).expect("the output opens");
         if let Some(password) = password {
             doc.authenticate(password).expect("the password opens it");
@@ -1390,14 +1390,19 @@ mod tests {
     /// A written file is then a valid PDF, not merely one this engine's
     /// tolerant reader opens.
     #[track_caller]
-    fn held(what: &str, input: (&str, Option<&str>), path: &str, password: Option<&str>) {
+    pub(crate) fn held(
+        what: &str,
+        input: (&str, Option<&str>),
+        path: &str,
+        password: Option<&str>,
+    ) {
         let before = std::fs::read(input.0).expect(input.0);
         let after = std::fs::read(path).expect(path);
         rewritten(what, handed(before, input.1), handed(after, password));
     }
 
     /// Every object the file's table lists, as the facade parsed it.
-    fn objects(doc: &Document) -> Vec<(ObjRef, std::sync::Arc<Object>)> {
+    pub(crate) fn objects(doc: &Document) -> Vec<(ObjRef, std::sync::Arc<Object>)> {
         let cos = doc.cos();
         cos.xref()
             .iter()

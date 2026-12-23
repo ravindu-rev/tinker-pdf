@@ -9,11 +9,14 @@
 //! numbers and watermarks on a document, and makes one out of the text of its
 //! pages, without writing Rust either — each a wrapper over the facade (ruling
 //! 11), with the two refusals of its own that `writing`'s documentation names
-//! and the facade does not make yet — and `barcode` is how one makes a symbol.
+//! and the facade does not make yet — `annots` is how they see what a document
+//! is marked up with and take it out, and `barcode` is how one makes a symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
-//! sub-command plus flags, which needs no library.
+//! sub-command, of two words for one of [`FAMILIES`], plus flags, which needs
+//! no library.
 
+mod annots;
 mod barcode;
 #[cfg(test)]
 mod doubled_peak;
@@ -71,6 +74,8 @@ usage:
   tpdf images  <file.pdf> [--out DIR [--files]] [--page N | --pages LIST]
                           [--password P]
   tpdf outline <file.pdf> [--password P]
+  tpdf annots list <file.pdf>... [--page N | --pages LIST]
+                          [--number LIST] [--subtype LIST] [--password P]
   tpdf objects <file.pdf> [--object N [--stream [--raw]]] [--password P]
   tpdf revisions <file.pdf>... [--diff M,N] [--password P]
   tpdf revisions <file.pdf> --extract N | --roll-back N --out FILE
@@ -124,6 +129,8 @@ takes the image flags too):
                            [--update | --remove]
   tpdf clean    <file.pdf> --out FILE [--normalise] [--balance] [--colours]
                            [--isolate]
+  tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
+                           [--number LIST] [--subtype LIST] [--all]
 
 making (a page the size of one symbol, from the symbology's data):
   tpdf barcode <symbology> <data>... --out FILE [--scale S] [--text SIZE]
@@ -345,7 +352,11 @@ writing options:
                than over it
   --javascript, --actions, --embedded-files, --metadata
                with sanitise, what to take out, at least one of them
-  --all        with sanitise, all four
+  --all        with sanitise, all four; with annots remove, every annotation
+  --number LIST, --subtype LIST
+               with annots, only the annotations of those numbers on their
+               page, as `annots list` counts them, `1-3,5`; and only those of
+               those subtypes, spelled as it prints them, `Highlight,Text`
   --header-left, --header-center, --header-right TEXT,
   --footer-left, --footer-center, --footer-right TEXT
                with header-footer and bates, what stands at the top and at the
@@ -456,6 +467,17 @@ a hit is inside. A file that does not open, or that its password does not
 open, is named on standard error, and so is each attachment it did not read.
 It exits 0 when it found a hit and read everything, 1 when it found none and
 read everything, and 2 when anything could not be read.
+
+`annots list` prints a line for each annotation of the pages asked for: its
+number on its page, its subtype, its object, its rectangle, its flags, the
+annotation it answers and the pop-up window it has, who made it, what it is
+about, the file it attaches and what it says. `annots remove` writes the file
+without the ones its flags name -- given none, it is refused rather than read
+as every one -- and without what is there only for them: the replies to a
+comment, the subordinates of a group's first and each one's pop-up window.
+What only they referred to is not written either. A form's widget is its
+field's and stays: asked for by its number or its subtype it is refused, and
+otherwise left and counted.
 
 `--strict` adds the validator of ruling 13: the file is read again with the
 leniency ladder off and held to the structures a tolerant read never consults
@@ -654,15 +676,19 @@ fn main() -> ExitCode {
         };
     }
 
-    let options = match Options::parse(&args[1..]) {
-        Ok(options) => options,
+    let parsed = command(&args).and_then(|(command, rest)| {
+        let options = Options::parse(rest)?;
+        Ok((command, options))
+    });
+    let (command, options) = match parsed {
+        Ok(parsed) => parsed,
         Err(message) => {
             eprintln!("tpdf: {message}");
             return ExitCode::from(2);
         }
     };
 
-    if args[0] == "grep" {
+    if command == "grep" {
         let status = grep::run(
             &options,
             &mut std::io::stdout().lock(),
@@ -671,7 +697,7 @@ fn main() -> ExitCode {
         return ExitCode::from(status);
     }
 
-    let result = match args[0].as_str() {
+    let result = match command.as_str() {
         "info" => run(&options, info),
         "text" => run(&options, text),
         "render" => run(&options, render),
@@ -679,6 +705,7 @@ fn main() -> ExitCode {
         "fonts" => run(&options, fonts),
         "images" => run(&options, images::images),
         "outline" => run(&options, outline),
+        "annots list" => run(&options, annots::list),
         "objects" => run_whole(&options, objects),
         "revisions" => revisions::revisions(&options),
         "check" => check(&options),
@@ -697,6 +724,7 @@ fn main() -> ExitCode {
         "bates" => writing::print(&options, writing::bates(&options)),
         "watermark" => writing::print(&options, writing::watermark(&options)),
         "clean" => writing::print(&options, writing::clean(&options)),
+        "annots remove" => writing::print(&options, annots::remove(&options)),
         other => Err(format!("unknown command `{other}`; try --help")),
     };
 
@@ -706,6 +734,29 @@ fn main() -> ExitCode {
             eprintln!("tpdf: {message}");
             ExitCode::FAILURE
         }
+    }
+}
+
+/// The commands whose second word says what is done, each with those words.
+const FAMILIES: [(&str, &[&str]); 1] = [("annots", &["list", "remove"])];
+
+/// The command `args` begin with — its first word, or, for one of [`FAMILIES`],
+/// its first two — and what follows it.
+fn command(args: &[String]) -> Result<(String, &[String]), String> {
+    let Some((first, rest)) = args.split_first() else {
+        return Err("no command".to_string());
+    };
+    let Some((_, words)) = FAMILIES.iter().find(|(family, _)| family == first) else {
+        return Ok((first.clone(), rest));
+    };
+    match rest.split_first() {
+        Some((word, rest)) if words.contains(&word.as_str()) => {
+            Ok((format!("{first} {word}"), rest))
+        }
+        _ => Err(format!(
+            "{first} is followed by what it does: {}",
+            words.join(" or ")
+        )),
     }
 }
 
@@ -835,6 +886,11 @@ struct Options {
     permissions: Option<i32>,
     /// `--entropy FILE`, for `encrypt`: where the 48 random bytes come from.
     entropy: Option<String>,
+    /// `--number LIST`, for `annots`: the places in a page's list, as
+    /// inclusive 0-based ranges.
+    annotations_asked: Option<Vec<(u32, u32)>>,
+    /// `--subtype LIST`, for `annots`: the subtypes, as a file spells them.
+    subtypes: Option<Vec<String>>,
     /// `--attach FILE`, for `attach`.
     attach: Option<String>,
     /// `--name NAME`, for `attach`: the key the file is filed under.
@@ -920,12 +976,13 @@ struct Options {
     font_size: Option<f64>,
 }
 
-/// `--pages 1-3,5` as inclusive 0-based ranges, in the order given.
+/// `1-3,5`, the value of `flag`, as inclusive 0-based ranges in the order
+/// given: of what is numbered from 1, `one` of them and `many`.
 ///
 /// A range that runs backwards is refused rather than reversed: `5-3` is more
 /// often a typo than a request for three pages in reverse, and the pages are
 /// acted on in the order given, so guessing would produce a different answer.
-fn page_ranges(raw: &str) -> Result<Vec<(u32, u32)>, String> {
+fn range_list(flag: &str, one: &str, many: &str, raw: &str) -> Result<Vec<(u32, u32)>, String> {
     let mut ranges = Vec::new();
     for item in raw.split(',') {
         let (first, last) = item.split_once('-').unwrap_or((item, item));
@@ -933,13 +990,13 @@ fn page_ranges(raw: &str) -> Result<Vec<(u32, u32)>, String> {
             let n: u32 = text
                 .trim()
                 .parse()
-                .map_err(|_| format!("`--pages {raw}`: `{item}` is not a page or a range"))?;
+                .map_err(|_| format!("`{flag} {raw}`: `{item}` is not {one} or a range"))?;
             n.checked_sub(1)
-                .ok_or_else(|| "pages are numbered from 1".to_string())
+                .ok_or_else(|| format!("{many} are numbered from 1"))
         };
         let (first, last) = (number(first)?, number(last)?);
         if first > last {
-            return Err(format!("`--pages {raw}`: `{item}` runs backwards"));
+            return Err(format!("`{flag} {raw}`: `{item}` runs backwards"));
         }
         ranges.push((first, last));
     }
@@ -1039,6 +1096,8 @@ impl Options {
             owner_password: None,
             permissions: None,
             entropy: None,
+            annotations_asked: None,
+            subtypes: None,
             attach: None,
             name: None,
             mime: None,
@@ -1157,7 +1216,25 @@ impl Options {
                     }
                     options.format = Some(format);
                 }
-                "--pages" => options.page_ranges = Some(page_ranges(&value()?)?),
+                "--pages" => {
+                    options.page_ranges = Some(range_list(arg, "a page", "pages", &value()?)?);
+                }
+                "--number" => {
+                    let raw = value()?;
+                    options.annotations_asked =
+                        Some(range_list(arg, "an annotation", "annotations", &raw)?);
+                }
+                // Any name: a file may have one that no edition defines
+                // (7.3.5), and `annots` says what it has none of.
+                "--subtype" => {
+                    let raw = value()?;
+                    let names: Vec<String> =
+                        raw.split(',').map(|name| name.trim().to_string()).collect();
+                    if names.iter().any(String::is_empty) {
+                        return Err(format!("`--subtype {raw}` names no subtype"));
+                    }
+                    options.subtypes = Some(names);
+                }
                 // The members `Raster` and `TableFormat` name, and refused
                 // otherwise: a typo that fell back to PNG would write files
                 // under the wrong name. The last one given is the one asked
@@ -5200,7 +5277,7 @@ mod tests {
 
     /// A file of `objects`, numbered from 1, the first its catalog, with a
     /// cross-reference table stating each one's offset.
-    fn file_of(objects: &[Vec<u8>]) -> Vec<u8> {
+    pub(crate) fn file_of(objects: &[Vec<u8>]) -> Vec<u8> {
         let mut out = b"%PDF-1.7\n".to_vec();
         let mut offsets = Vec::new();
         for (at, body) in objects.iter().enumerate() {
@@ -6970,6 +7047,34 @@ mod tests {
                 .as_deref(),
             Some("choose one of --page and --pages")
         );
+    }
+
+    /// A command of two words is both of them, and neither alone; what follows it is
+    /// its own, `list` or `remove` a file as well as any other.
+    #[test]
+    fn a_family_of_commands_takes_a_second_word() {
+        let args = |list: &[&str]| -> Vec<String> { list.iter().map(|s| s.to_string()).collect() };
+        for (given, name, rest) in [
+            (&["info", "list"][..], "info", &["list"][..]),
+            (&["annots", "list", "a.pdf"], "annots list", &["a.pdf"]),
+            (&["annots", "remove", "list"], "annots remove", &["list"]),
+            (&["list", "annots"], "list", &["annots"]),
+        ] {
+            let given = args(given);
+            assert_eq!(command(&given), Ok((name.to_string(), &args(rest)[..])));
+        }
+        let how = "annots is followed by what it does: list or remove";
+        for given in [&["annots"][..], &["annots", "a.pdf"], &["annots", "--all"]] {
+            assert_eq!(command(&args(given)), Err(how.to_string()), "{given:?}");
+        }
+        for (family, words) in FAMILIES {
+            for word in words {
+                assert!(
+                    USAGE.contains(&format!("\n  tpdf {family} {word} ")),
+                    "{word}"
+                );
+            }
+        }
     }
 
     /// A reading command cuts a range at the last page rather than counting

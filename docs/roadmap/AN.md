@@ -20,18 +20,6 @@ rows. Form JavaScript has its own tier, next.
 | --- | --- | --- | --- | --- | --- |
 | AN-01.2 | measure | Hold the per-family counts as floors in the census, and record them in the roadmap row's place in the feature doc. | `crates/tinker-pdf/tests/annotation_census.rs`, `docs/features/editing.md` | The census fails when a family's count falls below its committed floor and passes at AN-01.1's figures; the feature doc quotes them with the run. | MS-13.5b |
 
-## AN-06 — Annotation editing, complete
-
-**Annotation editing, complete**: create every markup subtype with every property; vertices, ink strokes and quad points added and cleared; line endings; intents; popups and open state; reply (`/IRT`, `/RT`) set and replies deleted; rotation, optional content and blend; an update cycle that regenerates stale appearances; appearances set from a display list; rollover and down states; synthesised appearances kept out of the file until saved; links updated and deleted
-
-**Exit criterion.** each property written, re-read and drawn; the update cycle regenerates exactly the annotations whose dictionaries changed; `tpdf annots list` and `remove` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-06.5 | build | `tpdf annots list` and `remove`, and a fingerprint of one page of edited annotations. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs`, `crates/tinker-pdf/tests/determinism.rs` | Both subcommands run over `testdata/` fixtures to the facade's output; the fingerprint holds on every K-07 target. | AN-06.4, K-07 |
-
 ## AN-07 — The review model
 
 **The review model**: reply threads, per-user review states (accepted, rejected, cancelled, completed; marked, unmarked), filtering and sorting, a comment-summary document, migrating comments between versions

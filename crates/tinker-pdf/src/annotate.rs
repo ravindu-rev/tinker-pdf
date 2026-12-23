@@ -49,7 +49,7 @@ use tinker_pdf_cos::dest::uri_of;
 use tinker_pdf_cos::edit::{annot, PageDrawing};
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve, Target};
 
-use crate::annotations::{self, sides, Annotation, AnnotationKind, AnnotationList};
+use crate::annotations::{self, sides, Annotation, AnnotationKind, AnnotationList, MAX_ANNOTS};
 use crate::{annots, DisplayList};
 
 /// Why an annotation was not written. Nothing of it was.
@@ -629,6 +629,37 @@ pub fn remove(
         .ok_or(AnnotateError::NoAnnotation)
 }
 
+/// Removes from page `page` the annotations at the places `which` of its list, counted as
+/// [`on_page`] counts them, each as [`remove`] does: one that the page holds in place too,
+/// and an entry of the list that is no annotation, which is only taken off it. The page is
+/// read once, however many they are. Returns the places, in order, of all that left the
+/// list: those asked for, and what went with them.
+///
+/// # Errors
+///
+/// [`AnnotateError::NoPage`]; [`AnnotateError::NoAnnotation`] for a place the list does not
+/// have; and, where one of them is a form's widget, `/Subtype` and [`Fault::Elsewhere`]. Then
+/// nothing was removed.
+pub fn remove_from(
+    editor: &mut DocumentEditor,
+    page: u32,
+    which: &[usize],
+) -> Result<Vec<usize>, AnnotateError> {
+    if let Some(gone) = editor.remove_annotations(page, which) {
+        return Ok(gone);
+    }
+    let page = editor.page_ref(page).ok_or(AnnotateError::NoPage)?;
+    let is_widget = |at: &usize| {
+        let asked = annotations::of_page(editor, page, *at, 1).annotations;
+        asked.iter().any(|one| one.kind == AnnotationKind::Widget)
+    };
+    Err(if which.iter().any(is_widget) {
+        invalid(("Subtype", Fault::Elsewhere))
+    } else {
+        AnnotateError::NoAnnotation
+    })
+}
+
 /// Adds `link` ([`Annotation::link`]) to page `page` as [`add`] does, going to `target`
 /// as [`set_link_target`] has it, and returns it.
 ///
@@ -758,6 +789,13 @@ pub fn read(editor: &DocumentEditor, reference: ObjRef) -> Option<Annotation> {
 /// `None` where there is no such page.
 #[must_use]
 pub fn on_page(editor: &DocumentEditor, page: u32) -> Option<AnnotationList> {
+    on_page_from(editor, page, 0)
+}
+
+/// [`on_page`] from the annotation at `first` of the page's list on, counted from zero:
+/// [`crate::Page::annotations_from`] of a document that is being edited.
+#[must_use]
+pub fn on_page_from(editor: &DocumentEditor, page: u32, first: usize) -> Option<AnnotationList> {
     let page = editor.page_ref(page)?;
-    Some(annotations::of_page(editor, page))
+    Some(annotations::of_page(editor, page, first, MAX_ANNOTS))
 }

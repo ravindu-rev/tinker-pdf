@@ -9107,6 +9107,207 @@ fn annotation_text_is_stable_across_targets() {
     );
 }
 
+// ---- edited annotations (AN-06.5) ----------------------------------------------
+
+mod look_support;
+
+/// What `edited_annotations_are_stable_across_targets` hashes: the file its edits write,
+/// and the page that file draws. Each is recorded from the first target it runs on, which
+/// prints the lines to paste, and held on every other.
+const EDITED_ANNOTATIONS: [&str; 2] = [
+    "e9091fc9b98046dd540d599e97f77c9a27ef5fd57ea3a42d8d8c6d668206c6c2",
+    "c7bdbd9123b69ed8cb875359942ff821bf00c6ba219b699237baeadebd39e14c",
+];
+
+/// A page of annotations of every way there is to draw one, added to it: shapes, a line
+/// with its caption and a text box in the tests' own face, marks, a stamp, and a note with
+/// its window and what answers it.
+fn page_of_added_annotations() -> Vec<u8> {
+    use look_support::{edited, page_file};
+    use tinker_pdf::{annotate, Annotation, AnnotationPayload, Border, BorderEffect};
+
+    let blank = page_file((300.0, 200.0), "/DA (/Cv 12 Tf 0 g)", &[]);
+    let document = edited("added annotations", blank, |editor| {
+        assert!(editor.append_content(0, b"0.85 0.9 1 rg 0 0 300 70 re f"));
+
+        let mut square = Annotation::square((20.0, 120.0, 90.0, 180.0));
+        square.border = Some(Border::solid(2.0));
+        if let AnnotationPayload::Shape {
+            interior_colour, ..
+        } = &mut square.payload
+        {
+            *interior_colour = Some(vec![1.0, 0.9, 0.6]);
+        }
+        let mut circle = Annotation::circle((230.0, 130.0, 285.0, 185.0));
+        circle.border = Some(Border::styled(5.0, "B"));
+        let mut line = Annotation::line((105.0, 125.0), (205.0, 175.0));
+        line.contents = Some("AAA".into());
+        if let AnnotationPayload::Line {
+            endings, caption, ..
+        } = &mut line.payload
+        {
+            *endings = ("OpenArrow".into(), "ClosedArrow".into());
+            *caption = true;
+        }
+        let mut cloud = Annotation::polygon(&[(20.0, 80.0), (70.0, 78.0), (55.0, 110.0)]);
+        if let AnnotationPayload::Polygon { border_effect, .. } = &mut cloud.payload {
+            *border_effect = Some(BorderEffect {
+                style: "C".into(),
+                intensity: 1.0,
+            });
+        }
+        let quad = [100.0, 96.0, 180.0, 96.0, 100.0, 80.0, 180.0, 80.0];
+        let note = Annotation::text((270.0, 90.0, 290.0, 110.0), "A note");
+        for (one, colour) in [
+            (square, [0.8, 0.1, 0.1]),
+            (circle, [0.1, 0.5, 0.2]),
+            (line, [0.1, 0.1, 0.7]),
+            (cloud, [0.5, 0.2, 0.6]),
+            (Annotation::highlight(&[quad]), [1.0, 0.9, 0.2]),
+            (Annotation::squiggly(&[quad]), [0.9, 0.3, 0.1]),
+            (
+                Annotation::ink(&[vec![(200.0, 80.0), (215.0, 105.0), (230.0, 80.0)]]),
+                [0.0, 0.4, 0.4],
+            ),
+            (
+                Annotation::free_text((20.0, 20.0, 100.0, 60.0), "AA AAA", "/Cv 12 Tf 0 0 1 rg"),
+                [1.0, 1.0, 0.8],
+            ),
+            (
+                Annotation::stamp((115.0, 20.0, 205.0, 60.0), "Approved"),
+                [0.1, 0.6, 0.3],
+            ),
+            (note, [1.0, 0.8, 0.3]),
+        ] {
+            let mut one = one;
+            one.colour = Some(colour.to_vec());
+            let added = annotate::add(editor, 0, &one).expect("it is added");
+            if one.contents.as_deref() == Some("A note") {
+                let window = Annotation::popup_window(added, (215.0, 20.0, 290.0, 60.0));
+                for with in [window, Annotation::reply(added, "An answer")] {
+                    annotate::add(editor, 0, &with).expect("it is the note's");
+                }
+            }
+        }
+    });
+    document.cos().bytes().to_vec()
+}
+
+/// **A page of edited annotations is the same bytes on every target** (AN-06):
+/// [`page_of_added_annotations`] with its annotations edited every way they can be — turned,
+/// moved, dressed again, their points and what they say changed, an entry written by
+/// somebody else and the look drawn again for it, a look taken from a display list, and a
+/// note removed with its thread — and the file that writes, and the page it draws at two
+/// pixels a point, each hashed to a committed value. What is in them is arithmetic on
+/// coordinates, `tinker-pdf-math`'s sines, letters the engine draws itself and a face the
+/// page embeds, so a default build and a `bundled-fonts` one agree. Before it hashes, it
+/// holds the page to have the annotations it should and each of them to draw something of its
+/// own, so that a page that stops drawing them fails rather than becoming the pin.
+#[test]
+fn edited_annotations_are_stable_across_targets() {
+    use tinker_pdf::AnnotationKind::{
+        Circle, FreeText, Highlight, Ink, Line, Polygon, Square, Squiggly, Stamp, Text,
+    };
+    use tinker_pdf::{annotate, AnnotationKind, AppearanceKind, Border, Object};
+
+    let input = page_of_added_annotations();
+    let document = Document::open(input.clone()).expect("it opens");
+    let drawn = Document::open(annotated_page()).expect("it opens");
+    let picture = drawn.page(0).expect("a page").display_list();
+    let mut editor = document.editor();
+    let listed = document.page(0).expect("the page").annotations();
+    let of = |kind: &AnnotationKind| {
+        let found = listed.iter().find(|one| one.kind == *kind);
+        let one = found.unwrap_or_else(|| panic!("the page has a {kind:?}"));
+        (one.reference.expect("it is an object"), one.clone())
+    };
+    let mut change = |kind: AnnotationKind, how: &dyn Fn(&mut tinker_pdf::Annotation)| {
+        let (r, mut one) = of(&kind);
+        how(&mut one);
+        annotate::update(&mut editor, r, &one).unwrap_or_else(|error| panic!("{kind:?}: {error}"));
+    };
+    change(Square, &|one| {
+        assert!(one.turn(30.0));
+        one.border = Some(Border::dashed(3.0, &[6.0, 2.0]));
+    });
+    change(Circle, &|one| {
+        one.move_by(-8.0, 6.0);
+        one.fill_opacity = Some(0.5);
+    });
+    change(Line, &|one| {
+        assert!(one.turn(-12.5));
+        *one.endings_mut().expect("a line's") = ("Diamond".into(), "Butt".into());
+    });
+    change(Polygon, &|one| {
+        one.vertices_mut().expect("its own").push((30.0, 118.0));
+        one.opacity = Some(0.6);
+    });
+    change(Highlight, &|one| {
+        let quads = one.quads_mut().expect("its own");
+        quads.push([190.0, 92.0, 250.0, 98.0, 192.0, 72.0, 252.0, 78.0]);
+        one.blend_mode = Some("Darken".into());
+    });
+    change(Ink, &|one| {
+        let strokes = one.strokes_mut().expect("its own");
+        strokes.push(vec![(205.0, 90.0), (225.0, 90.0)]);
+        one.border = Some(Border::solid(2.5));
+    });
+    change(FreeText, &|one| {
+        assert!(one.turn(8.0));
+        one.contents = Some("A AA\nAAA A".into());
+    });
+
+    let (stamp, _) = of(&Stamp);
+    let mut dict = match editor.get(stamp) {
+        Some(Object::Dict(dict)) => dict,
+        other => panic!("{other:?}"),
+    };
+    let name = Object::Name(editor.intern(b"Draft"));
+    dict.insert(editor.intern(b"Name"), name);
+    editor.put(stamp, Object::Dict(dict));
+    assert_eq!(annotate::refresh(&mut editor, 0), Ok(vec![stamp]));
+    let (squiggle, _) = of(&Squiggly);
+    annotate::set_appearance(
+        &mut editor,
+        squiggle,
+        AppearanceKind::Normal,
+        None,
+        &picture,
+    )
+    .expect("it is shown by the picture");
+    let gone = annotate::remove(&mut editor, of(&Text).0).expect("the note is there");
+    assert_eq!(gone.len(), 3, "with its window and what answers it");
+
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    let document = written_support::rewritten("edited annotations", &input, &saved);
+    let page = document.page(0).expect("the page");
+    let options = RenderOptions::at_dpi(144.0);
+    let kinds: Vec<AnnotationKind> = page.annotations().into_iter().map(|a| a.kind).collect();
+    assert_eq!(
+        kinds,
+        [Square, Circle, Line, Polygon, Highlight, Squiggly, Ink, FreeText, Stamp]
+    );
+    for (at, kind) in kinds.iter().enumerate() {
+        let alone = page.render_annotation(at, &options);
+        let alone = alone.unwrap_or_else(|error| panic!("{kind:?}: {error}"));
+        assert!(alone.warnings.is_empty(), "{kind:?}: {:?}", alone.warnings);
+        let ink = alone.data.iter().filter(|level| **level < 200).count();
+        assert!(ink > 100, "{kind:?} draws {ink} dark samples");
+    }
+    let whole = page.render(&options);
+    assert!(whole.warnings.is_empty(), "{:?}", whole.warnings);
+    assert_eq!((whole.width, whole.height), (600, 400));
+    let found = [sha(&saved), sha(&whole.data)];
+    assert_eq!(
+        found, EDITED_ANNOTATIONS,
+        "the edited annotations are not the file they were, or do not draw the page they \
+         did. If two targets disagree, this is a determinism bug; if an appearance or the \
+         writer changed on purpose, look at the page first, then paste:\n\n\
+         const EDITED_ANNOTATIONS: [&str; 2] = [\n    \"{}\",\n    \"{}\",\n];\n",
+        found[0], found[1]
+    );
+}
+
 /// **A page rendered in bands to PNG is the same bytes on every target**
 /// (RC-16.3, `docs/design/banded-output.md`): the `text` page at 300 dpi,
 /// drawn in 37-row bands through `Page::render_into` into a
@@ -11816,7 +12017,7 @@ fn image_resampling_is_stable_across_targets() {
 const TEXT_INDEX_ANSWERS: &str = "03780e64ca9ecb6afbead34051ef821ce416df3400b5b94a3d9cbba85a3c8043";
 
 /// The documents the index fingerprint reads, included by their bytes so the
-/// `wasm32-wasip1` leg reads no file: the five PDFs of `testdata/`, the two
+/// `wasm32-wasip1` leg reads no file: five of the PDFs of `testdata/`, the two
 /// encrypted ones opened with the user passwords `testdata/README.md` gives,
 /// and the document search's built three pages ([`searched_document`]). All
 /// draw Helvetica, whose metrics are the engine's own, so the default and
