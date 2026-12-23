@@ -541,6 +541,17 @@ A box filter keeps every block the same size, and so can leave an image at
 little more than half the resolution asked for; the other two leave it at the
 whole sample below.
 
+**A masked image is brought down by what shows of it.** What a mask hides is
+often black, or whatever an encoder left there, and averaged like the rest it
+would darken the edge of what is seen. So each old sample weighs by its opacity
+too: the mean of an `/SMask` (11.6.5.3), of a stencil `/Mask` (8.9.6.3) or of a
+JPEG 2000 image's own opacity over the place of the sample. Over any backdrop
+the new sample then comes, under the mean of those opacities, to the mean of
+what the old ones come to
+(`what_a_mask_hides_does_not_show_when_its_image_is_brought_down`); where the
+mask hides all of them it is their plain mean. The mask itself is brought down
+by its own samples.
+
 **Where an image is placed** is found by interpreting every page and every
 state of every annotation's `/AP /N`, that one laid on the page by 12.5.5's
 algorithm, and whatever they draw through: a form XObject at any depth, one

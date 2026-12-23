@@ -1487,7 +1487,7 @@ const PROFILE_NAME: &[u8] = b"ICC profile";
 /// Sample `index` of a row of samples `bits` wide each, 1 to 16, packed most
 /// significant first and big-endian across bytes (8.9.3, 7.2); a sample past
 /// the row reads 0.
-fn sample_at(row: &[u8], index: usize, bits: u8) -> u16 {
+pub(crate) fn sample_at(row: &[u8], index: usize, bits: u8) -> u16 {
     match bits {
         8 => u16::from(row.get(index).copied().unwrap_or(0)),
         16 => u16::from_be_bytes([

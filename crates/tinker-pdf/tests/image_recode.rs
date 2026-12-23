@@ -1287,19 +1287,35 @@ fn means(
     width: usize,
     height: usize,
     n: usize,
+    factor: (usize, usize),
+) -> (Vec<u8>, usize, usize) {
+    means_by(samples, &vec![1; width * height], width, height, n, factor)
+}
+
+/// The same, each sample counted as often as `shows` says, and once where none
+/// of its block shows.
+fn means_by(
+    samples: &[u8],
+    shows: &[u8],
+    width: usize,
+    height: usize,
+    n: usize,
     (fx, fy): (usize, usize),
 ) -> (Vec<u8>, usize, usize) {
     let (ow, oh) = (width.div_ceil(fx), height.div_ceil(fy));
     let mut out = Vec::new();
     for oy in 0..oh {
         for ox in 0..ow {
+            let block: Vec<usize> = (oy * fy..((oy + 1) * fy).min(height))
+                .flat_map(|y| (ox * fx..((ox + 1) * fx).min(width)).map(move |x| y * width + x))
+                .collect();
+            let is_hidden = block.iter().all(|at| shows[*at] == 0);
             for c in 0..n {
                 let (mut sum, mut count) = (0u64, 0u64);
-                for y in oy * fy..((oy + 1) * fy).min(height) {
-                    for x in ox * fx..((ox + 1) * fx).min(width) {
-                        sum += u64::from(samples[(y * width + x) * n + c]);
-                        count += 1;
-                    }
+                for &at in &block {
+                    let shows = if is_hidden { 1 } else { u64::from(shows[at]) };
+                    sum += shows * u64::from(samples[at * n + c]);
+                    count += shows;
                 }
                 out.push(((2 * sum + count) / (2 * count)) as u8);
             }
@@ -1684,6 +1700,19 @@ fn weighed(
     to: (usize, usize),
     filter: Resampling,
 ) -> Vec<u8> {
+    weighed_by(samples, &vec![1; from.0 * from.1], from, n, to, filter)
+}
+
+/// The same, every old sample weighed by how much of it `shows` too; and by
+/// itself again where none of those a new one is made of shows.
+fn weighed_by(
+    samples: &[u8],
+    shows: &[u8],
+    from: (usize, usize),
+    n: usize,
+    to: (usize, usize),
+    filter: Resampling,
+) -> Vec<u8> {
     // For each new sample of an axis what each old one weighs, kept and as it
     // is.
     let axis = |from: usize, to: usize| -> Vec<Vec<(i64, f64)>> {
@@ -1708,20 +1737,30 @@ fn weighed(
     let mut out = Vec::new();
     for down in &down {
         for across in &across {
-            for c in 0..n {
+            let summed = |c: usize, shows: &dyn Fn(usize) -> u8| {
                 let (mut sum, mut all) = (0i64, 0i64);
                 let (mut exact, mut whole) = (0f64, 0f64);
                 for (y, down) in down.iter().enumerate() {
                     for (x, across) in across.iter().enumerate() {
-                        let sample = samples[(y * from.0 + x) * n + c];
-                        sum += down.0 * across.0 * i64::from(sample);
-                        all += down.0 * across.0;
-                        exact += down.1 * across.1 * f64::from(sample);
-                        whole += down.1 * across.1;
+                        let at = y * from.0 + x;
+                        let (sample, shows) = (samples[at * n + c], shows(at));
+                        let weight = down.0 * across.0 * i64::from(shows);
+                        sum += weight * i64::from(sample);
+                        all += weight;
+                        let weight = down.1 * across.1 * f64::from(shows);
+                        exact += weight * f64::from(sample);
+                        whole += weight;
                     }
                 }
+                (sum, all, exact / whole)
+            };
+            for c in 0..n {
+                let (mut sum, mut all, mut exact) = summed(c, &|at| shows[at]);
+                if all <= 0 {
+                    (sum, all, exact) = summed(c, &|_| 1);
+                }
                 let mean = (2 * sum + all).div_euclid(2 * all).clamp(0, 255);
-                let apart = mean as f64 - (exact / whole).clamp(0.0, 255.0);
+                let apart = mean as f64 - exact.clamp(0.0, 255.0);
                 assert!(apart.abs() < 0.501, "{mean} is {apart} from the mean");
                 out.push(mean as u8);
             }
@@ -1735,7 +1774,9 @@ fn weighed(
 /// factor that is fine enough, and the average and the bicubic at the size the
 /// resolution asked for gives, which no whole factor does. An image's soft
 /// mask and a JPEG 2000 image's own opacity are brought down by the filter
-/// their image is. An image no finer than the threshold is left alone.
+/// their image is, and the image by what they show of it: each of its samples
+/// by the mean of the mask over its place. An image no finer than the
+/// threshold is left alone.
 #[test]
 fn every_filter_equals_its_computation() {
     // 23 samples over 36 points are 46 an inch, and 17 rows over 30 are 40.8:
@@ -1828,13 +1869,14 @@ fn every_filter_equals_its_computation() {
     for filter in [Resampling::Average, Resampling::Bicubic] {
         let recoding = recoding().with_max_ppi(19.0).with_resampling(filter);
         for (source, size, opacity) in [(&masked, (mw, mh), &coverage), (&own, (w, h), &alpha)] {
+            let shows = weighed(opacity, size, 1, (w, h), Resampling::Average);
             let (document, report) = saved(source.clone(), &options(recoding.clone()));
             let mask = report.recoded[0].soft_mask;
             let mask = mask.unwrap_or(ObjRef::new(6, 0));
             for (image, want) in [
                 (
                     report.recoded[0].image,
-                    weighed(&tones, (w, h), 1, fitted, filter),
+                    weighed_by(&tones, &shows, (w, h), 1, fitted, filter),
                 ),
                 (mask, weighed(opacity, size, 1, fitted, filter)),
             ] {
@@ -1887,6 +1929,102 @@ fn every_filter_equals_its_computation() {
         assert_eq!(got.samples, tones, "{what}, deflated");
         assert_eq!(report.recoded[0].resized, (23, 17), "{what}, deflated");
         assert_eq!(report.recoded[0].resolution_kept, None, "{what}, deflated");
+    }
+}
+
+/// **What a mask hides stays hidden when an image is brought down.** A red disc, black
+/// where its mask hides the rest: brought down, whatever masks it and by each filter that is
+/// a mean, a sample that any of the disc is in has the disc's colour, and the others none.
+#[test]
+fn what_a_mask_hides_does_not_show_when_its_image_is_brought_down() {
+    let side = 96usize;
+    let within = |x: usize, y: usize| {
+        let of = |at: usize| (2 * at + 1) as i64 - side as i64;
+        of(x) * of(x) + of(y) * of(y) < (side * side * 3 / 5) as i64
+    };
+    let inside: Vec<bool> = (0..side * side)
+        .map(|at| within(at % side, at / side))
+        .collect();
+    let red: Vec<u8> = inside
+        .iter()
+        .flat_map(|inside| if *inside { [255, 40, 0] } else { [0; 3] })
+        .collect();
+    let covers: Vec<u8> = inside
+        .iter()
+        .map(|inside| 255 * u8::from(*inside))
+        .collect();
+    // A stencil paints where it is 0 (8.9.6.2), and where it is 1 when `/Decode` says so.
+    let bits: Vec<u8> = inside
+        .chunks(8)
+        .map(|eight| {
+            let each = eight.iter().enumerate();
+            each.fold(0, |byte, (at, inside)| byte | u8::from(*inside) << (7 - at))
+        })
+        .collect();
+    let turned: Vec<u8> = covers.iter().map(|covers| 255 - covers).collect();
+    let size = format!("/Width {side} /Height {side}");
+    let image = |mask: &str| {
+        let keys = format!("{size} /ColorSpace /DeviceRGB /BitsPerComponent 8 {mask}");
+        hex_image(&keys, &red)
+    };
+    let grey = "/ColorSpace /DeviceGray /BitsPerComponent 8";
+    let own = with_opacity(&red, &covers, (side, side), Last::Opacity);
+    let cases = [
+        (
+            "a soft mask",
+            vec![
+                image("/SMask 6 0 R"),
+                hex_image(&format!("{size} {grey}"), &covers),
+            ],
+        ),
+        (
+            "a soft mask turned about, and a stencil it stands before",
+            vec![
+                image("/Mask 7 0 R /SMask 6 0 R"),
+                hex_image(&format!("{size} {grey} /Decode [1 0]"), &turned),
+                hex_image(&format!("{size} /ImageMask true"), &bits),
+            ],
+        ),
+        (
+            "a stencil",
+            vec![
+                image("/Mask 6 0 R"),
+                hex_image(&format!("{size} /ImageMask true /Decode [1 0]"), &bits),
+            ],
+        ),
+        (
+            "an opacity of its own",
+            vec![padded(&format!("{size} /SMaskInData 1"), "JPXDecode", &own)],
+        ),
+    ];
+    for (what, objects) in cases {
+        let resources = "<< /XObject << /Im 5 0 R >> >>";
+        let source = pdf("80 0 0 80 10 10 cm /Im Do", 100, 100, resources, &objects);
+        for filter in [Resampling::Box, Resampling::Average] {
+            let recoding = ImageRecoding::new(ContinuousCodec::Keep, BilevelCodec::Keep)
+                .with_max_ppi(37.0)
+                .with_resampling(filter);
+            let options = SaveOptions {
+                images: ImagePolicy::Recode(recoding),
+                ..SaveOptions::default()
+            };
+            let (document, report) = saved(source.clone(), &options);
+            assert!(report.recoded[0].resized.0 < 50, "{what}: {report:?}");
+            let image = document.image_samples(report.recoded[0].image);
+            let image = image.expect("samples");
+            let (mut disc, mut rest) = (0, 0);
+            for sample in image.samples.chunks_exact(3) {
+                match sample {
+                    [255, 40, 0] => disc += 1,
+                    [0, 0, 0] => rest += 1,
+                    other => panic!("{what}, {filter:?}: {other:?} is of both"),
+                }
+            }
+            // The disc is 47 parts in a hundred of the image, and is in more of its samples.
+            let all = disc + rest;
+            assert!(disc * 100 > all * 48, "{what}, {filter:?}: {disc} of {all}");
+            assert!(rest * 100 > all * 40, "{what}, {filter:?}: {disc} of {all}");
+        }
     }
 }
 
@@ -2717,7 +2855,8 @@ fn a_codecs_image_is_coded_as_a_jpeg_and_averaged_as_any_other() {
     for (done, want) in report.recoded.iter().zip([
         averaged(&photo_read.data, 3),
         averaged(&tones, 1),
-        averaged(&colours, 3),
+        // By how much of each shows.
+        means_by(&colours, &alpha, w, h, 3, (3, 3)).0,
     ]) {
         assert_eq!((done.size, done.resized), ((32, 24), (11, 8)), "{done:?}");
         assert_eq!(done.coding, ImageCoding::Flate, "{done:?}");

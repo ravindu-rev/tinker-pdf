@@ -72,7 +72,9 @@
 //! its block; or by the average or the bicubic, to the most samples that size
 //! holds at that resolution. One no finer than [`ImageRecoding::threshold_ppi`]
 //! on either axis is left as it is. Only an eight-bit, non-indexed image is
-//! resampled.
+//! resampled. One that is masked by coverage is averaged by what shows of it:
+//! each sample weighs by the opacity its mask gives it, so that what the mask
+//! hides stays hidden.
 //!
 //! **The result is kept only if it is smaller** than the stream the file
 //! stored, as the font pass keeps a face whose subset came out no smaller. An
@@ -155,7 +157,7 @@ use tinker_pdf_cos::{
 };
 pub use tinker_pdf_filters::{JpegHuffman, JpegPreset, JpegProcess};
 
-use crate::images::{ImageOpacity, ImageSpace, SampleCodec};
+use crate::images::{sample_at, ImageOpacity, ImageSpace, SampleCodec};
 use crate::resample::{self, Filter, Raster};
 use crate::resources::{matrix_at, CellWalk, Operation, PageResources};
 use crate::samples::{ImageSamples, SampleRefusal};
@@ -1723,11 +1725,59 @@ fn own_opacity<'a>(
     Ok(Some(opacity))
 }
 
-/// The samples as they are coded: brought down as `resize` says, or as they
-/// are.
+/// How much of each sample of an image shows through the mask it names, an `/SMask`
+/// (11.6.5.3) or else a stencil `/Mask` (8.9.6.3): the mean of the mask over the place of the
+/// sample. `None` where it names none that reads, which masks nothing.
+fn shown_through(
+    editor: &DocumentEditor,
+    pass: &Pass<'_>,
+    job: &Job<'_>,
+    layout: &Layout,
+) -> Option<Vec<u8>> {
+    let named = |key: &[u8]| job.image.dict.get_ref(editor.intern(key));
+    let soft = named(b"SMask");
+    let mask = soft.or_else(|| named(b"Mask"))?;
+    let read = pass.reader.image_samples_if(mask, |frame| {
+        let indexed = matches!(frame.color_space, Some(ImageSpace::Indexed { .. }));
+        let is_mask = frame.components == 1 && !indexed && frame.stencil == soft.is_none();
+        is_mask.then_some(()).ok_or(SampleRefusal::NotAnImage)
+    });
+    let mask = read.ok()?;
+    let (low, high) = mask.decode.first().copied().unwrap_or((0.0, 1.0));
+    let most = f64::from((1u32 << mask.precision.min(16)) - 1).max(1.0);
+    let shows = |value: u16| {
+        let decoded = low + f64::from(value) / most * (high - low);
+        // A stencil paints where it decodes to 0 (8.9.6.2).
+        let shows = match soft {
+            Some(_) => decoded,
+            None => 1.0 - decoded,
+        };
+        (shows.clamp(0.0, 1.0) * 255.0).round() as u8
+    };
+    let (width, bits) = (mask.width as usize, mask.bits_per_component);
+    let rows = mask
+        .samples
+        .chunks_exact(Layout::of(&mask, false).stride().max(1));
+    let samples: Vec<u8> = rows
+        .flat_map(|row| (0..width).map(|x| shows(sample_at(row, x, bits))))
+        .collect();
+    let raster = Raster {
+        samples: &samples,
+        opacity: None,
+        width: mask.width,
+        height: mask.height,
+        components: 1,
+    };
+    let size = (layout.width, layout.height);
+    Some(resample::fitted(&raster, size, Filter::Area))
+}
+
+/// The samples as they are coded: brought down as `resize` says, each weighing by how much of
+/// it `shows` where that is not all, or as they are.
 fn reduced<'a>(
     layout: &Layout,
     samples: &'a [u8],
+    shows: Option<&[u8]>,
     resize: Option<Resize>,
 ) -> (Layout, Cow<'a, [u8]>) {
     let Some(resize) = resize else {
@@ -1735,6 +1785,7 @@ fn reduced<'a>(
     };
     let raster = Raster {
         samples,
+        opacity: shows,
         width: layout.width,
         height: layout.height,
         components: layout.components,
@@ -1791,12 +1842,17 @@ fn recode_one(
     }
     let opacity = own_opacity(editor, job, &image)?;
 
-    let (resized, samples) = reduced(&layout, &image.samples, resize);
+    let shows = match (resize, opacity) {
+        (None, _) => None,
+        (Some(_), Some(own)) => Some(Cow::Borrowed(own.samples.as_slice())),
+        (Some(_), None) => shown_through(editor, pass, job, &layout).map(Cow::Owned),
+    };
+    let (resized, samples) = reduced(&layout, &image.samples, shows.as_deref(), resize);
     let coded = encode(editor, &resized, &samples, target)?;
     // Coverage, coded losslessly beside whatever the picture is coded as.
     let mask = match opacity {
         Some(opacity) => {
-            let (layout, samples) = reduced(&layout.of_opacity(), &opacity.samples, resize);
+            let (layout, samples) = reduced(&layout.of_opacity(), &opacity.samples, None, resize);
             Some(encode(editor, &layout, &samples, Target::Flate)?)
         }
         None => None,

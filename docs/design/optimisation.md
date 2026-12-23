@@ -127,8 +127,9 @@ there or whatever an encoder left. Averaged like the others they would show:
 a sample at the edge of what is visible would be darkened by those beside it
 that nobody was to see. So **a sample weighs by the opacity its mask gives
 it**: the new sample is the mean of opacity times colour over the mean of
-opacity, which is what a render at that resolution draws of the original, and
-the plain mean where all of a cell is hidden. The opacity of a sample is the
+opacity, which under that mean opacity comes, over any backdrop, to the mean of
+what the old samples come to; and it is their plain mean where all of a cell is
+hidden. The opacity of a sample is the
 mean of the mask's own samples over the place it covers, after the mask's
 `/Decode`: of an `/SMask` (11.6.5.3), of a stencil `/Mask` (8.9.6.3) and of
 the opacity a JPEG 2000 image carries (`/SMaskInData 1`). An image whose soft

@@ -11,6 +11,13 @@
 //!   mean.
 //! - [`fitted`] brings an image to any smaller size, the weights a
 //!   [`Filter`]'s.
+//!
+//! **A sample weighs by how much of it shows** ([`Raster::opacity`]). What a
+//! mask hides is often black, or whatever an encoder left there, and averaged
+//! like the rest it would show at the edge of what the mask lets through. A new
+//! sample is the mean of what shows of the old ones, which under the mean of
+//! their opacities comes to the mean of what they come to over any backdrop,
+//! and it is the mean of them all where nothing of them shows.
 
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -19,6 +26,8 @@ use std::ops::Range;
 #[derive(Clone, Copy)]
 pub(crate) struct Raster<'a> {
     pub samples: &'a [u8],
+    /// How much of each pixel shows, one value a pixel, where a mask hides any.
+    pub opacity: Option<&'a [u8]>,
     pub width: u32,
     pub height: u32,
     pub components: u8,
@@ -50,13 +59,24 @@ pub(crate) fn blocks(raster: &Raster<'_>, (fx, fy): (u32, u32)) -> (u32, u32, Ve
             let cols = ox * fx..((ox + 1) * fx).min(w);
             let count = (rows.len() * cols.len()) as u64;
             for c in 0..n {
-                let mut sum = 0u64;
+                let (mut sum, mut seen, mut shown) = (0u64, 0u64, 0u64);
                 for y in rows.clone() {
                     for x in cols.clone() {
-                        let at = (y * w + x) * n + c;
-                        sum += u64::from(raster.samples.get(at).copied().unwrap_or(0));
+                        let at = y * w + x;
+                        let sample = raster.samples.get(at * n + c).copied().unwrap_or(0);
+                        let shows = raster.opacity.map_or(1, |opacity| {
+                            u64::from(opacity.get(at).copied().unwrap_or(0))
+                        });
+                        sum += u64::from(sample);
+                        seen += u64::from(sample) * shows;
+                        shown += shows;
                     }
                 }
+                let (sum, count) = if shown > 0 {
+                    (seen, shown)
+                } else {
+                    (sum, count)
+                };
                 // `count` is at least one: every block holds its first sample.
                 out.push(((sum + count / 2) / count.max(1)) as u8);
             }
@@ -79,25 +99,42 @@ const KEPT_WEIGHTS: usize = 4096;
 /// each axis by `filter` and the two weights multiplied. The mean is exact, in
 /// the weights as they are kept, rounded half up and held to 0 to 255, which a
 /// kernel that is negative in places can pass.
+///
+/// [`Filter::Area`] brings one to a larger size too, each new sample the mean of
+/// the area it covers.
 pub(crate) fn fitted(raster: &Raster<'_>, size: (u32, u32), filter: Filter) -> Vec<u8> {
     let n = usize::from(raster.components).max(1);
+    let width = (raster.width as usize).max(1);
+    // Of each new sample a sum for each component; and where some of what is old shows less
+    // than the rest, one more for each of what shows of it, and one of how much that is.
+    let lanes = match raster.opacity {
+        Some(_) => 2 * n + 1,
+        None => n,
+    };
     let (columns, rows) = (size.0 as usize, size.1 as usize);
     let across = Axis::new(filter, raster.width, size.0);
     let down = Axis::new(filter, raster.height, size.1);
-    let stride = (raster.width as usize * n).max(1);
+    let stride = width * n;
     let mut out = vec![0u8; columns * rows * n];
     for start in (0..columns).step_by(BAND) {
         let band: Vec<Column> = (start..columns.min(start + BAND))
             .map(|at| Column::of(&across, at))
             .collect();
         // What one old row comes to in each new column.
-        let mut row = vec![0i64; band.len() * n];
+        let mut row = vec![0i64; band.len() * lanes];
         // The new rows begun and not ended, first to last.
         let mut begun: VecDeque<Row> = VecDeque::new();
         let mut next = 0;
         for (y, old) in raster.samples.chunks_exact(stride).enumerate() {
-            for (column, sums) in band.iter().zip(row.chunks_exact_mut(n)) {
-                column.sum(&across, old, sums);
+            let shows = raster.opacity.map(|opacity| {
+                let shows = opacity.get(y * width..(y + 1) * width);
+                shows.unwrap_or_default()
+            });
+            for (column, sums) in band.iter().zip(row.chunks_exact_mut(lanes)) {
+                match shows {
+                    Some(shows) => column.sum_of_what_shows(&across, (old, shows), sums),
+                    None => column.sum(&across, old, sums),
+                }
             }
             while next < rows && down.window(next).start <= y {
                 begun.push_back(Row {
@@ -120,8 +157,13 @@ pub(crate) fn fitted(raster: &Raster<'_>, size: (u32, u32), filter: Filter) -> V
                     break;
                 };
                 let cells = out[(ended.at * columns + start) * n..].chunks_exact_mut(n);
-                for ((cell, sums), column) in cells.zip(ended.sums.chunks_exact(n)).zip(&band) {
-                    let weight = column.weight * ended.weight;
+                let sums = ended.sums.chunks_exact(lanes);
+                for ((cell, sums), column) in cells.zip(sums).zip(&band) {
+                    let (all, seen) = sums.split_at(n);
+                    let (sums, weight) = match seen.split_last() {
+                        Some((shown, seen)) if *shown > 0 => (seen, *shown),
+                        _ => (all, column.weight * ended.weight),
+                    };
                     for (value, sum) in cell.iter_mut().zip(sums) {
                         let mean = (2 * sum + weight).div_euclid(2 * weight);
                         *value = mean.clamp(0, 255) as u8;
@@ -175,6 +217,30 @@ impl Column {
                 .for_each(|(cell, x)| add(cell, across.weight(self.at, x))),
         }
     }
+
+    /// The same, one a component, and after them one a component of the samples by how much
+    /// each shows, and what that comes to. `shows` has a value a pixel of the row.
+    fn sum_of_what_shows(&self, across: &Axis, (old, shows): (&[u8], &[u8]), sums: &mut [i64]) {
+        sums.fill(0);
+        let n = sums.len() / 2;
+        let (all, seen) = sums.split_at_mut(n);
+        let Some((shown, seen)) = seen.split_last_mut() else {
+            return;
+        };
+        for (at, x) in self.window.clone().enumerate() {
+            let weight = match &self.weights {
+                Some(weights) => weights.get(at).copied().unwrap_or(0),
+                None => across.weight(self.at, x),
+            };
+            let by = weight * i64::from(shows.get(x).copied().unwrap_or(0));
+            *shown += by;
+            let cell = old.iter().skip(x * n);
+            for ((all, seen), sample) in all.iter_mut().zip(seen.iter_mut()).zip(cell) {
+                *all += weight * i64::from(*sample);
+                *seen += by * i64::from(*sample);
+            }
+        }
+    }
 }
 
 /// A new row, as far as the old ones read go.
@@ -182,12 +248,12 @@ struct Row {
     at: usize,
     /// What their weights add up to.
     weight: i128,
-    /// A sum a component of each column of the band.
+    /// The sums of each column of the band.
     sums: Vec<i128>,
 }
 
 /// One axis: `from` old samples and `to` new ones over the same length, no
-/// more new than old.
+/// more new than old but for [`Filter::Area`].
 ///
 /// Lengths along it are told in a `2 * from * to`th of it, in which both grids
 /// and every centre fall on whole numbers: an old sample is `2 * to` long, and
@@ -305,9 +371,10 @@ mod tests {
         }
     }
 
-    /// Every new sample out of every old one.
+    /// Every new sample out of every old one, each weighed by what shows of it too where
+    /// `opacity` says how much that is and any of them shows.
     fn directly(
-        old: &[u8],
+        (old, opacity): (&[u8], Option<&[u8]>),
         (w, h): (usize, usize),
         n: usize,
         (nw, nh): (usize, usize),
@@ -317,14 +384,22 @@ mod tests {
         for (ny, nx) in (0..nh).flat_map(|ny| (0..nw).map(move |nx| (ny, nx))) {
             let across: Vec<i128> = (0..w).map(|x| weight(filter, (w, nw), nx, x)).collect();
             let down: Vec<i128> = (0..h).map(|y| weight(filter, (h, nh), ny, y)).collect();
-            let all = across.iter().sum::<i128>() * down.iter().sum::<i128>();
+            let weights = |shows: &dyn Fn(usize) -> i128| -> Vec<i128> {
+                let down = down.iter().enumerate();
+                let each = down.flat_map(|(y, down)| {
+                    let across = across.iter().enumerate();
+                    across.map(move |(x, across)| across * down * shows(y * w + x))
+                });
+                each.collect()
+            };
+            let mut weights_of = weights(&|at| opacity.map_or(1, |shows| shows[at].into()));
+            if weights_of.iter().sum::<i128>() <= 0 {
+                weights_of = weights(&|_| 1);
+            }
+            let all = weights_of.iter().sum::<i128>();
             for c in 0..n {
-                let mut sum = 0;
-                for (y, down) in down.iter().enumerate() {
-                    for (x, across) in across.iter().enumerate() {
-                        sum += across * down * i128::from(old[(y * w + x) * n + c]);
-                    }
-                }
+                let each = weights_of.iter().enumerate();
+                let sum: i128 = each.map(|(at, by)| by * i128::from(old[at * n + c])).sum();
                 out.push((2 * sum + all).div_euclid(2 * all).clamp(0, 255) as u8);
             }
         }
@@ -347,24 +422,55 @@ mod tests {
             ((2 * KEPT_WEIGHTS + 100, 2), 1, (2, 1)),
         ] {
             let old = samples(w, h, n);
-            let raster = Raster {
-                samples: &old,
-                width: w as u32,
-                height: h as u32,
-                components: n as u8,
-            };
-            for filter in [Filter::Area, Filter::Cubic] {
+            // Hidden wholly to the left, and by degrees to the right.
+            let shows: Vec<u8> = (0..w * h)
+                .map(|at| match at % w * 2 < w {
+                    true => 0,
+                    false => samples(w * h, 1, 1)[at],
+                })
+                .collect();
+            for (opacity, filter) in [None, Some(&shows[..])]
+                .into_iter()
+                .flat_map(|opacity| [Filter::Area, Filter::Cubic].map(|filter| (opacity, filter)))
+            {
+                let raster = Raster {
+                    samples: &old,
+                    opacity,
+                    width: w as u32,
+                    height: h as u32,
+                    components: n as u8,
+                };
                 let got = fitted(&raster, (nw as u32, nh as u32), filter);
-                let want = directly(&old, (w, h), n, (nw, nh), filter);
+                let want = directly((&old, opacity), (w, h), n, (nw, nh), filter);
                 assert!(
                     got == want,
-                    "{filter:?}, {w} x {h} x {n} to {nw} x {nh}: {} apart",
+                    "{filter:?}, {w} x {h} x {n} to {nw} x {nh}, hidden {}: {} apart",
+                    opacity.is_some(),
                     got.iter()
                         .zip(&want)
                         .filter(|(got, want)| got != want)
                         .count()
                 );
             }
+        }
+    }
+
+    /// The mean of an area brings an image to more samples too, on one axis or on both, each
+    /// new one the mean of what it lies on.
+    #[test]
+    fn the_mean_of_an_area_is_one_at_any_size() {
+        for ((w, h), (nw, nh)) in [((3, 4), (7, 4)), ((5, 7), (12, 3)), ((2, 2), (2, 9))] {
+            let old = samples(w, h, 1);
+            let raster = Raster {
+                samples: &old,
+                opacity: None,
+                width: w as u32,
+                height: h as u32,
+                components: 1,
+            };
+            let got = fitted(&raster, (nw as u32, nh as u32), Filter::Area);
+            let want = directly((&old, None), (w, h), 1, (nw, nh), Filter::Area);
+            assert_eq!(got, want, "{w} x {h} to {nw} x {nh}");
         }
     }
 
@@ -377,6 +483,7 @@ mod tests {
                 let even = [value; 17 * 9];
                 let raster = Raster {
                     samples: &even,
+                    opacity: None,
                     width: 17,
                     height: 9,
                     components: 1,
@@ -387,6 +494,7 @@ mod tests {
             let old = samples(9, 6, 3);
             let raster = Raster {
                 samples: &old,
+                opacity: None,
                 width: 9,
                 height: 6,
                 components: 3,
@@ -429,8 +537,9 @@ mod tests {
             4, 5, 6, 8, 251,
             9, 10, 11, 12, 13,
         ];
-        let raster = Raster {
+        let mut raster = Raster {
             samples: &samples,
+            opacity: None,
             width: 5,
             height: 3,
             components: 1,
@@ -441,5 +550,18 @@ mod tests {
         // (250+251)/2 = 250.5 -> 251; (9+10)/2 = 9.5 -> 10;
         // (11+12)/2 = 11.5 -> 12; 13.
         assert_eq!(out, vec![3, 5, 251, 10, 12, 13]);
+
+        #[rustfmt::skip]
+        let shows = [
+            0, 0, 1, 1, 0,
+            0, 9, 0, 6, 0,
+            3, 9, 0, 0, 7,
+        ];
+        raster.opacity = Some(&shows);
+        let (w, h, out) = blocks(&raster, (2, 2));
+        assert_eq!((w, h), (3, 2));
+        // 5 alone; (2+3+6*8)/8 = 6.6 -> 7; nothing, so 250.5 -> 251 as before;
+        // (3*9+9*10)/12 = 9.75 -> 10; nothing, so 11.5 -> 12; 13.
+        assert_eq!(out, vec![5, 7, 251, 10, 12, 13]);
     }
 }
