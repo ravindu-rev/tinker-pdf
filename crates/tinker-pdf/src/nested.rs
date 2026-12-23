@@ -10,6 +10,7 @@ use std::collections::HashSet;
 
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve};
 
+use crate::drawers::Way;
 use crate::redact::appearance_streams;
 use crate::DocumentEditor;
 
@@ -33,8 +34,8 @@ enum Role {
     Pattern,
     Font,
     State,
-    /// A content stream itself.
-    Content,
+    /// A content stream itself, drawn so.
+    Content(Way),
 }
 
 /// Which streams the pages of a document reach, one page after another.
@@ -42,11 +43,22 @@ enum Role {
 pub(crate) struct Nested {
     /// What was read, and as what.
     read: HashSet<(Role, u32)>,
+    /// The streams [`Nested::reached_by`] gave.
+    given: HashSet<u32>,
 }
 
 impl Nested {
     /// The streams `page` reaches that no page asked about before it did.
     pub(crate) fn reached_by(&mut self, editor: &DocumentEditor, page: ObjRef) -> Vec<ObjRef> {
+        let reached = self.reached(editor, page).into_iter();
+        let each = reached.map(|(_, stream)| stream);
+        each.filter(|stream| self.given.insert(stream.num))
+            .collect()
+    }
+
+    /// The streams `page` reaches, each with a way it is named to be drawn, that
+    /// no page asked about before it reached so.
+    pub(crate) fn reached(&mut self, editor: &DocumentEditor, page: ObjRef) -> Vec<(Way, ObjRef)> {
         let mut found = Vec::new();
         let mut todo = Vec::new();
         if let Some((holder, resources)) = self.resources_of(editor, page) {
@@ -70,11 +82,11 @@ impl Nested {
             let Some(dict) = object.as_dict() else {
                 continue;
             };
-            if role == Role::Content {
+            if let Role::Content(way) = role {
                 // An image is no content, whatever names it as if it were.
                 let subtype = dict.get_name(editor.intern(b"Subtype"));
                 if let Some(at) = reference.filter(|_| subtype != Some(editor.intern(b"Image"))) {
-                    found.push(at);
+                    found.push((way, at));
                 }
             }
             named(editor, role, reference, dict, &mut todo);
@@ -84,7 +96,11 @@ impl Nested {
 
     /// The `/Resources` of `page` as they are stated, and the node of the page
     /// tree that states them.
-    fn resources_of(&self, editor: &DocumentEditor, page: ObjRef) -> Option<(ObjRef, Object)> {
+    pub(crate) fn resources_of(
+        &self,
+        editor: &DocumentEditor,
+        page: ObjRef,
+    ) -> Option<(ObjRef, Object)> {
         let parent = editor.intern(b"Parent");
         let mut at = page;
         for _ in 0..MAX_ANCESTORS {
@@ -128,19 +144,19 @@ fn named(
         Role::Patterns => Role::Pattern,
         Role::Fonts => Role::Font,
         Role::States => Role::State,
-        Role::Procedures => Role::Content,
+        Role::Procedures => Role::Content(Way::Glyph),
         Role::XObject | Role::Pattern => {
-            let is_content = match role {
-                Role::XObject => is(b"Subtype", b"Form"),
+            let (is_content, way) = match role {
+                Role::XObject => (is(b"Subtype", b"Form"), Way::Invoked),
                 _ => {
                     // A shading pattern may set a graphics state of its own.
                     names(b"ExtGState", Role::State);
                     let kind = editor.resolve_key(dict, editor.intern(b"PatternType"));
-                    kind.as_int() == Some(1)
+                    (kind.as_int() == Some(1), Way::Cell)
                 }
             };
             if let (true, Some(at)) = (is_content, reference) {
-                todo.push((Role::Content, Object::Ref(at)));
+                todo.push((Role::Content(way), Object::Ref(at)));
             }
             return;
         }
@@ -154,7 +170,7 @@ fn named(
         Role::State => {
             let mask = editor.resolve_key(dict, editor.intern(b"SMask"));
             if let Some(group) = mask.as_dict().and_then(|m| m.get(editor.intern(b"G"))) {
-                todo.push((Role::Content, group.clone()));
+                todo.push((Role::Content(Way::Masks), group.clone()));
             }
             let font = editor.resolve_key(dict, editor.intern(b"Font"));
             if let Some(font) = font.as_array().and_then(<[Object]>::first) {
@@ -162,7 +178,7 @@ fn named(
             }
             return;
         }
-        Role::Content => {
+        Role::Content(_) => {
             names(b"Resources", Role::Resources);
             return;
         }
@@ -184,7 +200,8 @@ fn appearances(editor: &DocumentEditor, annotation: &Object, todo: &mut Vec<(Rol
     for key in [b"N", b"R", b"D"] {
         if let Some(appearance) = shown.get(editor.intern(key)) {
             let streams = appearance_streams(editor, appearance).into_iter();
-            todo.extend(streams.map(|(_, at)| (Role::Content, Object::Ref(at))));
+            let role = Role::Content(Way::Appearance);
+            todo.extend(streams.map(|(_, at)| (role, Object::Ref(at))));
         }
     }
 }

@@ -8,6 +8,15 @@
 //! sample fewer than a picture takes; the `fixtures` is the picture of the
 //! crate's tests that takes the most.
 //!
+//! *Amended, a filter over what a document draws (ED-05.1).* **One more row,
+//! `MAX_DRAWN_BYTES`, what a run over a document writes in all.** What
+//! `MAX_REPLACED_BYTES` lets one stream grow by, a file may ask for once a page,
+//! and a page costs it a few bytes where it draws the content of another. Past the
+//! cap a page is left as it was, with what it draws, and said to be; the rest are
+//! written. The firing test lowers it; the `fixtures` is the text of three fonts in
+//! three rendering modes drawn as its outlines, and the yardsticks are pages of
+//! nothing but glyphs, each drawn so.
+//!
 //! *Amended, 3D artwork (AN-11a.2, AN-11a.3).* **Three more rows.** `MAX_INSTANCES` is
 //! the places a scene's nodes are listed at: a node stands once for each way to
 //! it from the world, so forty nodes that each hang from the one before twice
@@ -753,6 +762,7 @@
 use tinker_pdf::cbz::{
     zip_limits, MAX_CBZ_PAGES, MAX_COMIC_INFO_BYTES, MAX_SYNTHESISED_PDF, PAGE_OVERHEAD,
 };
+use tinker_pdf::content_filter::MAX_DRAWN_BYTES;
 use tinker_pdf::epub::{
     MAX_EPUB_FALLBACK_DEPTH, MAX_EPUB_MANIFEST_ITEMS, MAX_EPUB_SPINE_ITEMS, MAX_OCF_PATH_LEN,
 };
@@ -882,6 +892,7 @@ const RENDER_DISPLAY: &str = include_str!("../../tinker-pdf-render/src/display.r
 /// that spends it.
 const CONTENT_OBJECTS: &str = include_str!("../../tinker-pdf-content/src/objects.rs");
 const CONTENT_SPLICE: &str = include_str!("../../tinker-pdf-content/src/splice.rs");
+const CONTENT_DRAWN: &str = include_str!("../src/content_filter/drawn.rs");
 const DISPLAY_LIST_TESTS: &str = include_str!("display_list.rs");
 const MARKDOWN: &str = include_str!("../src/markdown.rs");
 const MARKDOWN_TESTS: &str = include_str!("markdown.rs");
@@ -3745,6 +3756,29 @@ fn ledger() -> Vec<Bound> {
             fires_in: ("overlapping_replacements_are_refused", CONTENT_SPLICE),
         },
         Bound {
+            name: "MAX_DRAWN_BYTES",
+            cap: MAX_DRAWN_BYTES as u128,
+            published: "1 GiB",
+            fixtures: 12_432,
+            // A page of it shows an image and no text.
+            comic: 0,
+            // Two hundred pages whose two thousand elements are all glyphs.
+            document: 200 * 2_000 * OUTLINED_GLYPH,
+            // Three hundred pages of 2 500 glyphs.
+            book: 300 * 2_500 * OUTLINED_GLYPH,
+            // A page that names the content of the one before it takes seventy
+            // bytes of an archive as long as a classic table can address.
+            reachable: ARCHIVE_CEILING / 70 * splice::MAX_REPLACED_BYTES as u128,
+            reachable_because: "a 4 GiB file whose pages draw one content stream, each under \
+                                resources of its own, which grows by `MAX_REPLACED_BYTES` on \
+                                each",
+            declared_in: CONTENT_DRAWN,
+            fires_in: (
+                "a_page_that_would_write_more_than_may_be_stays",
+                CONTENT_DRAWN,
+            ),
+        },
+        Bound {
             name: "MAX_INSTANCES",
             cap: MAX_INSTANCES as u128,
             published: "262 144",
@@ -3865,6 +3899,10 @@ fn ledger() -> Vec<Bound> {
 /// operators, what sets it apart, and what is put back after it.
 const REPLACED_OBJECT: u128 = 256;
 
+/// What a glyph drawn as its outline writes against `MAX_DRAWN_BYTES`: twenty
+/// segments, most of them curves of three points, and what sets it in place.
+const OUTLINED_GLYPH: u128 = 640;
+
 /// What an object costs against `MAX_OBJECT_BYTES` in a state of its own, its
 /// gap in another, `setters` operators having made the one and `segments`
 /// segments drawing the other: by the constants `objects.rs` counts with on
@@ -3965,10 +4003,11 @@ fn segment_size() -> u128 {
 /// a page's viewports add `MAX_MEASURE_BYTES` and its 3D annotations
 /// `MAX_ARTWORK_BYTES`; and the tables written out add `MAX_TABLE_SLOTS`, and
 /// those inside one another `MAX_TABLE_DEPTH`; and page objects add
-/// `MAX_OBJECT_BYTES` and `MAX_REPLACED_BYTES`; and 3D artwork adds
-/// `MAX_INSTANCES`, `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`, and pictures
-/// of it `MAX_DRAWN_SAMPLES`; and the mathematics read off a page adds
-/// `MAX_MATH_GLYPHS` and `MAX_MATH_DEPTH`. All **one hundred and four** are
+/// `MAX_OBJECT_BYTES` and `MAX_REPLACED_BYTES`, and a filter over all they are
+/// drawn from `MAX_DRAWN_BYTES`; and 3D artwork adds `MAX_INSTANCES`,
+/// `MAX_DECODED_BYTES` and `MAX_DECODE_STEPS`, and pictures of it
+/// `MAX_DRAWN_SAMPLES`; and the mathematics read off a page adds
+/// `MAX_MATH_GLYPHS` and `MAX_MATH_DEPTH`. All **one hundred and five** are
 /// here, and a bound added without a row fails this.
 #[test]
 fn the_sweep_covers_every_bound_these_three_gaps_added() {
@@ -4074,6 +4113,7 @@ fn the_sweep_covers_every_bound_these_three_gaps_added() {
             "MAX_TABLE_DEPTH",
             "MAX_OBJECT_BYTES",
             "MAX_REPLACED_BYTES",
+            "MAX_DRAWN_BYTES",
             "MAX_INSTANCES",
             "MAX_DECODED_BYTES",
             "MAX_DECODE_STEPS",
@@ -4185,7 +4225,7 @@ fn no_bound_refuses_a_dense_fixed_document() {
         "gap 30's yardstick covers {measured} rows and the ledger has {}",
         ledger().len(),
     );
-    assert_eq!(measured, 104, "the ledger is one hundred and four rows");
+    assert_eq!(measured, 105, "the ledger is one hundred and five rows");
 }
 
 /// Gap 31's yardstick: **a 300-page reflowable book**, on every row.
@@ -4219,8 +4259,8 @@ fn no_bound_refuses_a_real_book() {
     // A sweep that found nothing to sweep is a sweep that does not run.
     assert_eq!(
         ledger().len(),
-        104,
-        "the ledger is one hundred and four rows"
+        105,
+        "the ledger is one hundred and five rows"
     );
 }
 
@@ -4549,6 +4589,7 @@ fn every_bound_names_a_test_that_exists() {
         THREE_D_MESH_TESTS,
         THREE_D_PICTURE_TESTS,
         MATH_EXTRACTION_TESTS,
+        CONTENT_DRAWN,
     ] {
         assert!(
             !source.contains("Instant::now"),

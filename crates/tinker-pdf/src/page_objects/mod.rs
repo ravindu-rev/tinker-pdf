@@ -26,7 +26,7 @@ mod plan;
 mod read;
 mod remove;
 mod rewrite;
-mod scope;
+pub(crate) mod scope;
 mod state;
 mod text;
 pub(crate) mod write;

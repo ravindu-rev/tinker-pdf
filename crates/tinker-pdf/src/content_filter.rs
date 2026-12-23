@@ -75,6 +75,11 @@ use crate::resources::{Operation as Reading, PageResources};
 use crate::vector::{self, LineState, Paint};
 use crate::{BlendMode, DocumentEditor};
 
+mod drawn;
+
+pub use drawn::MAX_DRAWN_BYTES;
+pub(crate) use drawn::{without, CameTo, Drawn, DrawnFilter, How, Running};
+
 /// What rewrites content, an operator at a time ([`page`]).
 ///
 /// Every operator of a stream is handed over once, in order, an inline image
@@ -443,6 +448,15 @@ impl Shared {
     }
 }
 
+/// What is made of a page's content, to be written.
+#[derive(Default)]
+struct PageWritten {
+    content: Contents,
+    parts: PartsWritten,
+    /// The page's resources, where something is added to them.
+    resources: Option<Dict>,
+}
+
 /// The facade's filter as the pipeline runs it.
 struct Handed<'f>(&'f mut dyn ContentFilter);
 
@@ -504,13 +518,29 @@ impl<'e> Pass<'e> {
     ) -> Result<Applied, FilterError> {
         let (page, content, parts) = self.filtered(index, reads_state, filter)?;
         let mut applied = Applied::default();
-        if !parts.is_empty() {
+        let written = PageWritten {
+            content,
+            parts,
+            resources: None,
+        };
+        self.write_page(page, written, &mut applied);
+        Ok(applied)
+    }
+
+    /// Writes what was made of the content of `page`, each stream of it that
+    /// another page draws too in a copy.
+    fn write_page(&mut self, page: ObjRef, written: PageWritten, applied: &mut Applied) {
+        let PageWritten {
+            content,
+            parts,
+            resources,
+        } = written;
+        if !parts.is_empty() || resources.is_some() {
             let editor = &mut *self.editor;
             let named = self.named.get_or_insert_with(|| named_streams(editor));
             let to = (page, &content);
-            parts.write(editor, to, None, named, &mut self.copies, &mut applied);
+            parts.write(editor, to, resources, named, &mut self.copies, applied);
         }
-        Ok(applied)
     }
 
     /// Runs over the content of every page the filter `make` gives for it, which
@@ -527,6 +557,30 @@ impl<'e> Pass<'e> {
         mut make: impl FnMut() -> F,
         mut done: impl FnMut(ObjRef, &F, Result<(), FilterError>),
     ) -> Applied {
+        self.every_page(|pass, index, page| {
+            let mut filter = make();
+            let made = pass.filtered(index, reads_state, &mut filter);
+            let refused = made.as_ref().err().cloned();
+            // What a page refused shares is for it what it was.
+            let (content, parts) = match made {
+                Ok((_, content, parts)) => (content, parts),
+                Err(_) => (contents_of(pass.editor, page), PartsWritten::default()),
+            };
+            done(page, &filter, refused.map_or(Ok(()), Err));
+            PageWritten {
+                content,
+                parts,
+                resources: None,
+            }
+        })
+    }
+
+    /// Writes what `make` makes of the content of each page, once a page, as
+    /// [`Pass::filter_every_page`] says.
+    fn every_page(
+        &mut self,
+        mut make: impl FnMut(&mut Pass<'e>, u32, ObjRef) -> PageWritten,
+    ) -> Applied {
         let mut applied = Applied::default();
         let mut named = named_streams(self.editor);
         let mut shared: BTreeMap<u32, Shared> = BTreeMap::new();
@@ -534,20 +588,14 @@ impl<'e> Pass<'e> {
         for index in 0..self.editor.page_count() {
             // A page may stand in the document twice.
             let page = self.editor.page_ref(index);
-            if !page.is_some_and(|page| read.insert(page.num)) {
-                continue;
-            }
-            let mut filter = make();
-            let made = self.filtered(index, reads_state, &mut filter);
-            let (Some(page), refused) = (page, made.as_ref().err().cloned()) else {
+            let Some(page) = page.filter(|page| read.insert(page.num)) else {
                 continue;
             };
-            // What a page refused shares is for it what it was.
-            let (content, mut parts) = match made {
-                Ok((_, content, parts)) => (content, parts),
-                Err(_) => (contents_of(self.editor, page), PartsWritten::default()),
-            };
-            done(page, &filter, refused.map_or(Ok(()), Err));
+            let PageWritten {
+                content,
+                mut parts,
+                resources,
+            } = make(self, index, page);
             for (place, (stream, _)) in content.parts.iter().enumerate() {
                 if named.get(&stream.num).is_some_and(|names| *names > 1) {
                     let of = shared.entry(stream.num).or_insert_with(|| Shared {
@@ -558,12 +606,12 @@ impl<'e> Pass<'e> {
                     of.comes_to(parts.take(place), (page, place));
                 }
             }
-            if !parts.is_empty() {
+            if !parts.is_empty() || resources.is_some() {
                 let (editor, copies) = (&mut *self.editor, &mut self.copies);
                 parts.write(
                     editor,
                     (page, &content),
-                    None,
+                    resources,
                     &mut named,
                     copies,
                     &mut applied,

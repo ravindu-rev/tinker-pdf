@@ -839,7 +839,7 @@ impl Appearance {
             composition,
             stream,
         };
-        interpret_appearance(&self.content, transform, &form, device, resources);
+        interpret_appearance(&self.content, transform, &form, device, resources, None);
     }
 
     /// The transform the appearance is drawn through under `placement`:

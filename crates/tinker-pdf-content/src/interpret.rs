@@ -18,7 +18,7 @@ use crate::state::{
 use crate::tokenizer::{Token, Tokenizer};
 use core::mem;
 use core::ops::Range;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use tinker_pdf_color::{ColorSpace, Function};
 use tinker_pdf_cos::decode_text_string;
@@ -1324,6 +1324,87 @@ fn nested_after(spent: u64, len: u64) -> u64 {
     spent.saturating_add(len).saturating_add(NESTED_RUN_COST)
 }
 
+/// What the nested streams of an interpretation would spend of its budget
+/// ([`NESTED_WORK_FLOOR`]) at other lengths than they have: a rewriting that has
+/// them come out longer asks whether each that was run still would be.
+///
+/// It is told of each as it begins and as it ends, which is where the length it
+/// comes out at is known, and so with those of the streams around it still to
+/// come.
+///
+/// ```
+/// use tinker_pdf_content::NestedSpending;
+///
+/// // A page of eight bytes, two of whose forms draw what is nine bytes long.
+/// let mut spending = NestedSpending::default();
+/// for (form, len) in [(5, 40), (6, 2000)] {
+///     spending.begin();
+///     spending.begin();
+///     spending.end(7, 9);
+///     spending.end(form, len);
+/// }
+/// assert!(spending.fits(8));
+/// ```
+#[derive(Clone, Debug)]
+pub struct NestedSpending {
+    /// The streams that have ended, by their identities.
+    reached: HashSet<u64>,
+    /// What those spent, less what reaching each for the first time gave.
+    spent: i64,
+    /// For each stream that runs: what `spent` was where it began, and the most
+    /// that was spent, by the same account, once a stream inside it had begun.
+    open: Vec<(i64, i64)>,
+    most: i64,
+}
+
+impl Default for NestedSpending {
+    fn default() -> NestedSpending {
+        NestedSpending {
+            reached: HashSet::new(),
+            spent: 0,
+            open: Vec::new(),
+            most: i64::MIN,
+        }
+    }
+}
+
+impl NestedSpending {
+    /// A nested stream is about to run.
+    pub fn begin(&mut self) {
+        self.open.push((self.spent, i64::MIN));
+    }
+
+    /// The last stream that began has run: it is `stream`, `0` where it has no
+    /// identity, and `len` bytes long.
+    pub fn end(&mut self, stream: u64, len: usize) {
+        let Some((begun, inside)) = self.open.pop() else {
+            return;
+        };
+        let signed = |bytes: u64| i64::try_from(bytes).unwrap_or(i64::MAX);
+        let len = signed(len as u64);
+        let given = match stream != 0 && self.reached.insert(stream) {
+            true => len.saturating_mul(signed(NESTED_WORK_RATE)),
+            false => 0,
+        };
+        let own = len.saturating_add(signed(NESTED_RUN_COST));
+        let own = own.saturating_sub(given);
+        let most = begun.max(inside).saturating_add(own);
+        let around = self.open.last_mut().map(|(_, inside)| inside);
+        let around = around.unwrap_or(&mut self.most);
+        *around = (*around).max(most);
+        self.spent = self.spent.saturating_add(own);
+    }
+
+    /// Whether an interpretation of `content` bytes that begins these streams
+    /// passes none of them over.
+    #[must_use]
+    pub fn fits(&self, content: usize) -> bool {
+        let given = (content as u64).saturating_mul(NESTED_WORK_RATE);
+        let budget = NESTED_WORK_FLOOR.saturating_add(given);
+        self.most <= i64::try_from(budget).unwrap_or(i64::MAX)
+    }
+}
+
 /// A `BDC`'s property list, in the two forms 14.6.2 gives it.
 ///
 /// Three variants and not two: "the file wrote no readable list" is a
@@ -1534,15 +1615,20 @@ pub struct AppearanceForm {
 ///
 /// Where it is painted as one object, the device is handed one group inside its clip,
 /// whose elements start from a blend mode of `Normal`; one that declines the group is
-/// handed the elements alone, in the group's own mode, as it is a named form's.
+/// handed the elements alone, in the group's own mode, as it is a named form's. What the
+/// run reads counts into `work`, where there is one, as [`interpret_counted`] counts it.
 pub fn interpret_appearance<D: Device, F: FontSource>(
     content: &[u8],
     initial: Matrix,
     form: &AppearanceForm,
     device: &mut D,
     fonts: &F,
+    work: Option<&Work>,
 ) {
-    interpret_steps(content, initial, form, device, fonts);
+    let steps = interpret_steps(content, initial, form, device, fonts);
+    if let Some(work) = work {
+        steps.count_into(work);
+    }
 }
 
 /// [`interpret`], counting what the run read into `work`: every token the
@@ -1863,6 +1949,10 @@ impl Device for Out<'_> {
     // wrote it, and a device that reads operations is handed no replay.
     fn operation(&mut self, operation: &Operation<'_>, state: &GraphicsState) {
         self.device.operation(operation, state);
+    }
+
+    fn place_glyph(&mut self, to_user: &Matrix) {
+        self.device.place_glyph(to_user);
     }
 
     fn begin_text(&mut self) {
@@ -4387,7 +4477,8 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 scale
             };
             self.read_text();
-            let transform = placed.then(&self.text_matrix).then(&self.gs.ctm);
+            let to_user = placed.then(&self.text_matrix);
+            let transform = to_user.then(&self.gs.ctm);
 
             // The same point with 9.4.3's rise taken out, for a consumer that
             // has to decide which line this glyph belongs to. Computed only
@@ -4413,6 +4504,9 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             // outside it.
             if let Some(glyph) = self.fonts.type3_glyph(&font_name, code) {
                 let font_matrix = glyph.matrix;
+                if self.operations {
+                    self.device.place_glyph(&font_matrix.then(&to_user));
+                }
                 // What the procedure hands the device of text of its own, the
                 // glyphs it shows and the Type 3 glyphs they report, is counted
                 // from here, so the glyph is reported only where there was none.
@@ -4580,6 +4674,9 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             };
             if !glyph.text.is_empty() {
                 self.texts_handed = self.texts_handed.saturating_add(1);
+            }
+            if self.operations {
+                self.device.place_glyph(&to_user);
             }
             self.device.show_glyph(&glyph, &self.gs);
 
@@ -5613,6 +5710,64 @@ mod tests {
         assert!(device.count(EventKind::FillPath) > 0, "the leaf drew");
     }
 
+    /// What nested streams would spend at other lengths than they have is what
+    /// they spend at those: at the last length that fits none is passed over,
+    /// and at one byte more one is.
+    #[test]
+    fn other_lengths_spend_what_they_would_be_found_to() {
+        /// Tells a spending each stream that runs, the innermost as if it were
+        /// `long` bytes long.
+        struct Told {
+            spending: NestedSpending,
+            depth: u32,
+            long: usize,
+            is_spent: bool,
+        }
+        impl Device for Told {
+            fn reads_operations(&self) -> bool {
+                true
+            }
+            fn operation(&mut self, operation: &Operation<'_>, _state: &GraphicsState) {
+                if operation.depth > self.depth {
+                    self.spending.begin();
+                    self.depth = operation.depth;
+                }
+                if operation.operator.is_empty() && self.depth > 0 {
+                    let long = match operation.stream {
+                        6 => self.long,
+                        _ => operation.span.end,
+                    };
+                    self.spending.end(operation.stream, long);
+                    self.depth -= 1;
+                }
+            }
+            fn nested_budget_spent(&mut self) {
+                self.is_spent = true;
+            }
+        }
+        // A hundred times a hundred runs of one form.
+        let page = "/A Do ".repeat(100);
+        let run = |has: usize, long: usize| {
+            let (outer, inner) = ("/B Do ".repeat(100), " ".repeat(has));
+            let fonts = Named::forms(&[("A", 5, &outer), ("B", 6, &inner)]);
+            let mut told = Told {
+                spending: NestedSpending::default(),
+                depth: 0,
+                long,
+                is_spent: false,
+            };
+            interpret(page.as_bytes(), Matrix::IDENTITY, &mut told, &fonts);
+            (told.spending.fits(page.len()), told.is_spent)
+        };
+        let mut last = 0;
+        for step in (0..12).rev().map(|bit| 1 << bit) {
+            last += if run(1, last + step).0 { step } else { 0 };
+        }
+        assert!((1000..2000).contains(&last), "{last}");
+        assert_eq!(run(last, last), (true, false));
+        assert!(run(last + 1, last + 1).1, "one is passed over");
+    }
+
     /// The forms `F1` to `F{depth}`, each drawing the next — the one before
     /// the last drawing it twice — and the last running `leaf`.
     fn chain(depth: u64, leaf: &str) -> Named {
@@ -5836,6 +5991,7 @@ mod tests {
                 &form,
                 &mut device,
                 &Groups { group: None },
+                None,
             );
             let kinds: Vec<EventKind> = device.events().iter().map(Event::kind).collect();
             let mut expected = vec![EventKind::SaveState, EventKind::ClipPath];
@@ -9233,7 +9389,7 @@ mod tests {
             stream: 44,
             ..AppearanceForm::default()
         };
-        interpret_appearance(content, Matrix::IDENTITY, &form, &mut read, &Reported);
+        interpret_appearance(content, Matrix::IDENTITY, &form, &mut read, &Reported, None);
         assert_eq!(read.operators(), ["44:q", "44:BI", "44:$"]);
         assert_eq!(read.reports[1].span, 1..content.len());
         assert_eq!(read.reports[2].span, content.len()..content.len());
@@ -9269,6 +9425,64 @@ mod tests {
         assert_eq!(samples(b"BI /W 1"), [(b" /W 1".to_vec(), Vec::new())]);
     }
 
+    /// A device that reads operations is told where the stream puts each glyph in
+    /// a space of its own, before the transformation matrix; and of a Type 3
+    /// glyph, from the space of its procedure, before the procedure runs.
+    #[test]
+    fn a_glyph_is_placed_in_the_streams_own_space() {
+        #[derive(Default)]
+        struct Placing {
+            placed: Vec<Matrix>,
+            shown: Vec<Matrix>,
+            procedures: Vec<Matrix>,
+        }
+        impl Device for Placing {
+            fn reads_operations(&self) -> bool {
+                true
+            }
+            fn operation(&mut self, operation: &Operation<'_>, state: &GraphicsState) {
+                if operation.depth == 1 && operation.span.start == 0 {
+                    self.procedures.push(state.ctm);
+                }
+            }
+            fn place_glyph(&mut self, to_user: &Matrix) {
+                self.placed.push(*to_user);
+            }
+            fn show_glyph(&mut self, glyph: &Glyph, _: &GraphicsState) {
+                self.shown.push(glyph.transform);
+            }
+        }
+        let ctm = Matrix {
+            a: 2.0,
+            b: 1.0,
+            c: -1.0,
+            d: 3.0,
+            e: 5.0,
+            f: 7.0,
+        };
+        let mut heard = Placing::default();
+        let content = b"2 1 -1 3 5 7 cm BT /F1 10 Tf 200 Tz 4 Ts 1 0 0 1 30 40 Tm (ab) Tj \
+            /T3 20 Tf 100 Tz (c) Tj ET";
+        interpret(content, Matrix::IDENTITY, &mut heard, &Reported);
+        let at = |a: f64, d: f64, e: f64| Matrix {
+            a,
+            b: 0.0,
+            c: 0.0,
+            d,
+            e,
+            f: 44.0,
+        };
+        // Half an em of ten points at twice the width is ten across.
+        let placed = [
+            at(20.0, 10.0, 30.0),
+            at(20.0, 10.0, 40.0),
+            at(0.02, 0.02, 50.0),
+        ];
+        assert_eq!(heard.placed, placed);
+        assert_eq!(heard.shown, [placed[0].then(&ctm), placed[1].then(&ctm)]);
+        assert_eq!(heard.procedures, [placed[2].then(&ctm)]);
+    }
+
     /// **A device that reads no operations hears what it heard**: the page's
     /// transcript is the calls below, whether or not the operators are
     /// reported beside them, and a device that does not ask is never told.
@@ -9279,6 +9493,9 @@ mod tests {
         impl Device for Silent {
             fn operation(&mut self, operation: &Operation<'_>, _state: &GraphicsState) {
                 panic!("nobody asked for {operation:?}");
+            }
+            fn place_glyph(&mut self, to_user: &Matrix) {
+                panic!("nobody asked for {to_user:?}");
             }
             fn fill_path(&mut self, _: &[PathSegment], _: &GraphicsState, _: bool) {
                 self.0 += 1;

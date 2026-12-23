@@ -1305,6 +1305,66 @@ out, each page's content counted as the page draws it; and `left`, the pages and
 streams that stay as they were because they would be more than 64 MiB longer
 (`a_stream_too_long_to_write_plainly_is_left`).
 
+**Text to outlines.** `outline_text::apply(&mut editor, &OutlineOptions::default())`
+draws the text of a document as the outlines of its glyphs, and `outline_text::page`
+that of one page. Each glyph is painted as the path of its outline where the text has
+it (9.4.4), filled, stroked or both as its rendering mode says (9.3.6) in the state in
+force there, and invisible text goes. What is left holds no text and names no font
+(`converted_pages_render_alike_and_hold_no_text`): the resource dictionaries of what
+was converted name none any more, nor does a graphics state in one, so a save under
+`garbage_collect` writes none. The form fields' own `/DR` keeps its fonts, for a viewer
+that makes an appearance anew writes text (`a_form_keeps_the_fonts_of_its_fields`).
+
+- **What is reached** is everything a page draws, in the state it is drawn in. A form
+  and the group of a soft mask take the font, the size and the rendering mode of what
+  draws them (8.10.1): one that is drawn in several states is converted in each, its
+  object holding the first thing it comes to and a copy each other
+  (`a_form_is_converted_in_each_state_it_is_drawn_in`,
+  `a_form_that_draws_itself_is_drawn_once`). A tiling pattern's cell and every state and
+  look of an annotation's appearance are drawn the same everywhere and converted once,
+  and so is a form that is named and drawn nowhere; a hidden layer is converted as a
+  shown one (`everything_a_page_draws_is_converted`). `page` copies what other pages
+  draw too, of its content and of the forms and masks in it, so that they stay as they
+  were (`a_page_is_converted_by_itself`); a cell or an appearance it rewrites where it
+  is.
+- **The outline** is that of the font's program, and where the document embeds none
+  that of the face that stands in for it: one the options' `fonts` give, as they would
+  a document opened with them (`text_is_drawn_in_the_face_that_stands_in_for_its_font`),
+  or a bundled one in a build that has them. Quadratic curves are written as the
+  cubics they are. What is filled is written in the units of its em, whole numbers
+  under a `cm` of its own; what is stroked in the space the text is shown in, which
+  its pen is as wide as.
+- **What claims the text stays**: marked-content sequences with their `/MCID`s,
+  `/ActualText` and `/Alt`, and the structure tree. They stand for the paths now.
+  `Page::text` reads nothing, and the structured reading the text they state
+  (`invisible_text_is_dropped`).
+- **Text that cannot be drawn so stays text**, and `OutlineReport::left` says where and
+  why. A run with a glyph that has no outline (`NoOutline`), because no face is found
+  for its font, the face draws the glyph as a bitmap or the font is a Type 3 font, whose
+  glyphs are procedures, stays by itself where it was, the rest of its text object
+  converted (`text_without_an_outline_stays_where_it_was`). Text in a clipping mode
+  stays with its object (`Clips`). So does an object that is painted as one and cannot
+  be as paths (`Overlaps`): translucent, blended or masked glyphs do not show one
+  another through (9.3.8), so those that overlap are written as one path, which covers
+  what they cover where they go round alike, and where they do not, or a stroke or
+  something else than text is painted among them, the object stays
+  (`a_text_object_is_painted_as_one`). Text shown inside a path under construction
+  stays (`InPath`), and a page of which something that stays goes on from where text
+  ended, a path begun at the current point or text shown outside every text object,
+  stays whole (`Follows`, `text_that_something_goes_on_from_stays`). A page or a stream
+  that would come out longer than it may be stays as it was with what it draws
+  (`TooLarge`), 64 MiB longer for one stream and `content_filter::MAX_DRAWN_BYTES` for
+  all of them; and what does not decode is said not to have been read (`Unread`).
+
+**A conversion renders the same** as far as text and a path do. What is stroked, or
+filled with a pattern, is drawn as a path either way. A glyph filled in one colour is
+drawn from a mask that stands on sixteenths of a pixel, of an em square on steps of a
+256th ([rendering](rendering.md)), where a path stands where it is: the two are the
+same bytes where the text falls on those steps, and less than a twentieth of a pixel
+apart elsewhere. The thinnest stroke drawn is 0.6 pixels wide on text and 0.8 on a
+path; and hinting, stem darkening, stripes and the render options that treat text apart
+reach text alone.
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted
@@ -2521,7 +2581,8 @@ page, and `Pass::new(&mut editor)` with `page(index, &mut filter)` and
 `is_complete()` and `state()`, a `ContentState` — and says what stands in its place
 with `ContentEdits`: `keep`, `remove`, `write`, `write_bytes`, `write_first`,
 `place` and `take_back`. `clean::{CleanOptions, CleanReport, apply, page}` is a filter
-of the facade's own.
+of the facade's own, and `outline_text::{OutlineOptions, OutlineReport, TextLeft,
+WhyLeft, apply, page}` another.
 
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `Merge` over the later files, in the
@@ -2741,6 +2802,16 @@ password that opens it.
   cleaning. `determinism.rs` holds every fixture to its render and its text, and the
   file of one cleaned page to a fingerprint (`a_cleaned_page_is_the_same_bytes_on_every_target`).
   The write benches time a hundred pages cleaned and saved.
+- `crates/tinker-pdf/tests/text_to_outlines.rs` — a page of a TrueType, a CFF and a
+  Type 1 font, filled, stroked and both, upright, scaled, raised and turned, is the
+  same picture to the byte after its conversion and holds no text and no font; a
+  document converted, saved and opened again over each kind of stream a page draws, a
+  form drawn in several states, a form that draws itself, pages that share their
+  content and one page apart from the others; each reason text stays for, with what
+  it says and the picture unchanged; and over arbitrary pages of text state, text
+  objects opened and closed anywhere, translucent paints, masks, paths, forms that
+  draw one another and tiling cells, that a page draws what it drew and holds no text
+  but what is said to stay.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

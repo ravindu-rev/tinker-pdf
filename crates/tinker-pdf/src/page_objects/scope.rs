@@ -130,7 +130,7 @@ impl Table {
 
 /// The resources a stream brings, as the editor has them, each category as it is
 /// first asked: one for every placement of the stream.
-pub(super) struct Resources {
+pub(crate) struct Resources {
     dict: Dict,
     tables: RefCell<HashMap<Name, Rc<Table>>>,
     /// The graphics states by what each sets, spelled by [`spell`].
@@ -138,7 +138,7 @@ pub(super) struct Resources {
 }
 
 impl Resources {
-    pub(super) fn new(dict: Dict) -> Resources {
+    pub(crate) fn new(dict: Dict) -> Resources {
         Resources {
             dict,
             tables: RefCell::default(),
@@ -189,7 +189,7 @@ impl Resources {
 
 /// The resources a stream's names resolve in, as the editor has them, with what
 /// the edits planned so far add.
-pub(super) struct Scope {
+pub(crate) struct Scope {
     resources: Rc<Resources>,
     /// What is added, by category, in the order it was.
     added: Vec<(Name, Table)>,
@@ -200,7 +200,7 @@ pub(super) struct Scope {
 }
 
 impl Scope {
-    pub(super) fn new(resources: Rc<Resources>) -> Scope {
+    pub(crate) fn new(resources: Rc<Resources>) -> Scope {
         Scope {
             resources,
             added: Vec::new(),
@@ -210,7 +210,7 @@ impl Scope {
     }
 
     /// The resources as the edits have them, where they add to them.
-    pub(super) fn changed(&self, editor: &DocumentEditor) -> Option<Dict> {
+    pub(crate) fn changed(&self, editor: &DocumentEditor) -> Option<Dict> {
         if self.added.is_empty() {
             return None;
         }
@@ -228,7 +228,7 @@ impl Scope {
 
     /// What the edits add, spelled: two placements of one stream whose edits add
     /// the same leave it the same resources.
-    pub(super) fn what_is_added(&self) -> Vec<u8> {
+    pub(crate) fn what_is_added(&self) -> Vec<u8> {
         let mut out = Vec::new();
         for (category, added) in &self.added {
             spell_name(&mut out, *category);
@@ -274,7 +274,7 @@ impl Scope {
     }
 
     /// What `name` is in `category`; `None` where nothing is.
-    pub(super) fn named(
+    pub(crate) fn named(
         &self,
         editor: &DocumentEditor,
         category: &[u8],
@@ -294,7 +294,7 @@ impl Scope {
 
     /// A name for `object` in `category`: `name`, where it is the object's
     /// already or nothing's; another the object has; or a new one.
-    pub(super) fn bind(
+    pub(crate) fn bind(
         &mut self,
         editor: &DocumentEditor,
         category: &[u8],

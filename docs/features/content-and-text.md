@@ -1183,7 +1183,10 @@ delimiters that lead an operator are its own, to the end of the operator, or of
 no operator, so the spans of a stream joined are the stream
 (`operator_spans_partition_the_stream`), and a device hears where each stream
 it is reported operations of ends. Whatever it is told between two reports of
-one depth is what the first of them did. An operator with more operands than the
+one depth is what the first of them did. Each glyph is announced by the matrix that
+takes it to the space its stream is written in, before the transformation matrix
+(`Device::place_glyph`, `a_glyph_is_placed_in_the_streams_own_space`), which is what
+the stream could draw it by itself with. An operator with more operands than the
 interpreter keeps (`MAX_OPERANDS`) says so (`Operation::complete`), as does an inline
 image the stream ends inside, and an interpretation cancelled reports nothing more. The
 question is asked once, as an interpretation starts, and `false` is the default,
@@ -1281,13 +1284,18 @@ its place; an operation it says nothing of is copied as its own bytes, and
 each (`a_run_hands_over_the_streams_own_operations_and_their_state`); `read` has
 them from `Operations`, the interpreter's reading with nothing run
 (`the_reading_is_the_interpreters`). What stands for an operation may be taken
-back once what follows it shows it is not wanted (`an_operation_is_taken_back`),
+back once what follows it shows it is not wanted (`an_operation_is_taken_back`), the
+operation kept among it may be let go of alone
+(`an_operation_is_withdrawn_from_where_it_was_to_stand`),
 and an operation written across two streams of a page goes into the one it begins
 in (`an_operation_is_written_in_the_part_it_begins_in`). `clean.rs` is a filter that
 writes a stream plainly, balances its `q`s, and takes out the colours nothing is painted
 in and the state it leaves set ([editing](editing.md), "Cleaning"). Over arbitrary
 streams `any_stream_reads_as_it_did` holds the operators written plainly, and
 `any_stream_draws_as_it_did` what a device is told of a stream however it is cleaned.
+A rewriting that has nested streams come out longer than they are asks
+`NestedSpending` whether the interpreter would still run them all, by the budget it
+runs them under (`other_lengths_spend_what_they_would_be_found_to`).
 
 **Operators from elsewhere.** What an editor draws between two objects of a
 stream was not written there, so two questions are asked of it first. `whole.rs`

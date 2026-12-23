@@ -75,7 +75,9 @@ operators, which no other call brackets, from the text that shows them. A
 cancelled interpretation reports no end. The state handed over is the one in
 force **before** the operator; the one after it is the next report's at the same
 depth. Everything a device hears between two reports of one depth is what the
-first operator did, a form's whole content included.
+first operator did, a form's whole content included. `Device::place_glyph` comes
+before each glyph it shows, with the matrix from the glyph's space to the stream's own
+(9.4.4), which `Glyph::transform` has the transformation matrix in.
 
 The report is not taped: a recording of a form's drawing keeps none of it, and
 the interpreter replays no recording to a device that reads operations, as it
@@ -448,6 +450,32 @@ to one of the things it comes to if no page has it as it was. `stream` filters a
 tiling cell, a glyph procedure or an appearance where it is, begun in the state
 the stream makes for itself.
 
+**A filter over what is drawn.** What becomes of an operator may turn on what draws
+its stream: a form takes the font, the colour and the matrix in force at its `Do`
+(8.10.1), and a soft mask's group those at its `gs` (11.6.5.2). `Pass::filter_drawn`
+runs a `DrawnFilter` over a page's content with the forms and masks run where they are
+drawn, each stream with `Edits` of its own, and hands the filter what every operator
+draws with the matrix that places it (`Device::place_glyph`). Tiling cells and
+appearances begin in a state of their own and run by themselves, once each, and so does
+a form or a group that is named and that nothing drew.
+
+- *Versions.* A stream is what its bytes are and what its names stand for. Each thing
+  it comes to is an object: the first is the stream's own, unless something draws it
+  that the pass leaves alone, and each other is a copy, which the operator that draws
+  it there is made to name. The name is bound in the resources in force: those the
+  drawing stream brings, or, where it brings none, those of what draws that.
+- *All or nothing.* A page, or a stream that runs by itself, is rewritten with all it
+  draws or stays with all of it. A form left as it was inside a page that was not would
+  otherwise be drawn as another page has it. It stays where the filter declines it,
+  where one stream would grow past `MAX_REPLACED_BYTES` or all of them past
+  `MAX_DRAWN_BYTES`, and where what is written is so much longer that the interpreter
+  would stop inside it (`NestedSpending`). It is run again then with nothing said, so
+  that it names what it did wherever a form it draws has come to something else.
+- *A stream that draws itself* is drawn once, for the interpreter passes over one that
+  is running. A copy is another object, so where a page has both it is run again with
+  the operators that ask for a running stream taken out.
+- *Type 3 procedures* are run and not rewritten, and what they draw is left to them.
+
 ### The caps
 
 - **`MAX_OBJECT_BYTES`** (64 MiB, the display list's budget): what one page's
@@ -463,10 +491,15 @@ the stream makes for itself.
   for the placements of a form that come to different things, past the first of
   them: a page draws a form as long as it likes in a dozen bytes. Past it the
   list is refused.
+- **`MAX_DRAWN_BYTES`** (1 GiB): what a filter over what is drawn may write in all.
+  One stream is held to the cap above, and a file may have as many pages draw one
+  content stream as it likes, each under resources that make another thing of it. A
+  page past it stays as it was, and is said to.
 - **The interpreter's own**: a `q` past 64 deep is ignored by it, and a form past
   16 deep passed over, so an edit that would need one is refused as `TooDeep`.
 
-`bounds_ledger.rs` holds both rows, each with the test that crosses it.
+`bounds_ledger.rs` holds a row for each of the first three, with the test that crosses
+it.
 
 ### Counted work and determinism
 
@@ -483,6 +516,7 @@ steps of one unit in the last place, with no transcendental among them (ruling
 | ED-02 | text runs with their scopes, `/MCID`s, matrices and glyphs; the run set apart; text written in a font's own codes |
 | ED-03 | runs in order with their text by glyph; the displacement that takes up a change of advance |
 | ED-04 | the filter |
+| ED-05, ED-06a, ED-07 | the filter over what is drawn |
 | ED-35 | the report's `stream` and `depth`, which tell a glyph procedure's operators from the page's and name the stream to rewrite |
 | ED-36a, ED-36b | each object's box, segments and clips, and its removal |
 

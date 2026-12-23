@@ -94,6 +94,7 @@ mod observe;
 pub mod ocr;
 mod optional;
 mod outline_matches;
+pub mod outline_text;
 mod output_intents;
 pub mod page_objects;
 pub mod pagination;

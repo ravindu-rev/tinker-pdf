@@ -3766,6 +3766,11 @@ impl PageResources {
         PageResources::over(doc, page.resources.clone().map(Arc::new), provider, op)
     }
 
+    /// The dictionary the names are looked up in.
+    pub(crate) fn dictionary(&self) -> Option<&Dict> {
+        self.resources.as_deref()
+    }
+
     /// Resources over `resources`, with nothing read and nothing kept yet.
     pub(crate) fn over(
         doc: &Arc<CosDocument>,

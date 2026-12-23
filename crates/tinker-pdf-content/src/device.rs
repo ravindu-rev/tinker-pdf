@@ -652,6 +652,21 @@ pub trait Device {
         let _ = (operation, state);
     }
 
+    /// The next glyph is about to be shown, where [`Device::reads_operations`]
+    /// asked: `to_user` takes it from its own space to that of the stream that
+    /// shows it, before the current transformation matrix (9.4.4). Its own space
+    /// is the em square, and a Type 3 glyph's that of its procedure, whose
+    /// `/FontMatrix` (9.6.5) comes first.
+    ///
+    /// It is what the stream could write in an operator of its own to draw the
+    /// glyph there, and [`Glyph::transform`] is not: that has the transformation
+    /// matrix in it. Said before [`Device::show_glyph`], and before the first
+    /// report of what a Type 3 glyph's procedure does; a procedure that is passed
+    /// over is placed too.
+    fn place_glyph(&mut self, to_user: &Matrix) {
+        let _ = to_user;
+    }
+
     /// What this device wants to be told about each glyph beyond its code,
     /// text, placement and advance ([`GlyphQueries`]). Asked once, when an
     /// interpretation starts.

@@ -315,6 +315,16 @@ pub struct Place {
     stands: bool,
 }
 
+impl Place {
+    /// What was written for the operation alone: taken back, the operation
+    /// itself stands where it stood.
+    #[must_use]
+    pub fn written(mut self) -> Place {
+        self.stands = false;
+        self
+    }
+}
+
 impl Edits {
     /// Of a stream read whole.
     #[must_use]
@@ -418,6 +428,17 @@ impl Edits {
     /// Has the operation at hand go. What is written in its place stands.
     pub fn remove(&mut self) {
         if self.here.said == Said::Nothing {
+            self.here.said = Said::Gone;
+        }
+    }
+
+    /// Has the operation at hand go where it was to stand itself too
+    /// ([`Edits::keep`]). What was written before it stands, and nothing may have
+    /// been written after it yet: what is written next stands in its place.
+    pub fn withdraw(&mut self) {
+        let end = self.here.span.end;
+        let is_before = |piece: &Piece| piece.span.start < end;
+        if self.pieces.last().is_none_or(is_before) {
             self.here.said = Said::Gone;
         }
     }
@@ -970,6 +991,53 @@ mod tests {
             }
         });
         assert_eq!(made, b"f/B gs f");
+        // What was written for it goes alone, and it stands.
+        for around in [false, true] {
+            let made = filtered(content, &|index, _, edits| {
+                if index == 1 {
+                    if around {
+                        edits.write(&number(1.0), b"w");
+                    }
+                    edits.keep();
+                    edits.write(&number(2.0), b"w");
+                    edits.take_back(edits.place().written());
+                }
+            });
+            assert_eq!(tokens(&made), tokens(content));
+        }
+    }
+
+    /// An operation that was to stand is written as another where it stood: after
+    /// what was written before it, and with what was written before it taken out
+    /// alone.
+    #[test]
+    fn an_operation_is_withdrawn_from_where_it_was_to_stand() {
+        let content = b"f/A gs/B gs f";
+        for (before, is_named, wanted) in [
+            (0, true, "f\n/C gs\n/B gs f"),
+            (1, true, "f\n1 w\n/C gs\n/B gs f"),
+            (2, true, "f\n/C gs\n/B gs f"),
+            (0, false, "f/B gs f"),
+            (1, false, "f\n1 w\n/B gs f"),
+        ] {
+            let made = filtered(content, &|index, _, edits| {
+                if index == 1 {
+                    if before > 0 {
+                        edits.write(&number(1.0), b"w");
+                    }
+                    let place = edits.place().written();
+                    edits.keep();
+                    edits.withdraw();
+                    if is_named {
+                        edits.write(&[Token::Name(b"C".to_vec())], b"gs");
+                    }
+                    if before == 2 {
+                        edits.take_back(place);
+                    }
+                }
+            });
+            assert_eq!(String::from_utf8(made).expect("ASCII"), wanted);
+        }
     }
 
     /// Where a stream is made of parts, an operation is written in the one its
@@ -1129,6 +1197,8 @@ mod tests {
         /// As it is, or written, and then taken back at the operation after.
         TakeBack,
         WriteAndTakeBack,
+        /// Written round, and only that taken back.
+        TakeBackWritten,
     }
 
     fn order() -> impl Strategy<Value = Order> {
@@ -1140,6 +1210,7 @@ mod tests {
             Just(Order::Around),
             Just(Order::TakeBack),
             Just(Order::WriteAndTakeBack),
+            Just(Order::TakeBackWritten),
         ]
     }
 
@@ -1196,7 +1267,9 @@ mod tests {
                 let own = tokens(&operation.written);
                 let written = [Token::Number(7.0), Token::Operator(b"w".to_vec())];
                 match order {
-                    Order::Nothing | Order::Keep => expected.extend(own),
+                    Order::Nothing | Order::Keep | Order::TakeBackWritten => {
+                        expected.extend(own);
+                    }
                     Order::Remove | Order::TakeBack | Order::WriteAndTakeBack => {}
                     Order::Write => expected.extend(written),
                     Order::Around => {
@@ -1213,7 +1286,7 @@ mod tests {
                     Order::Remove => edits.remove(),
                     Order::Write | Order::WriteAndTakeBack => edits.write(&number(7.0), b"w"),
                     Order::Keep => edits.keep(),
-                    Order::Around => {
+                    Order::Around | Order::TakeBackWritten => {
                         edits.write(&number(7.0), b"w");
                         edits.keep();
                         edits.write(&number(7.0), b"w");
@@ -1222,9 +1295,11 @@ mod tests {
                 if let Some(place) = waiting.borrow_mut().take() {
                     edits.take_back(place);
                 }
-                if let Order::TakeBack | Order::WriteAndTakeBack = orders[index] {
-                    *waiting.borrow_mut() = Some(edits.place());
-                }
+                *waiting.borrow_mut() = match orders[index] {
+                    Order::TakeBack | Order::WriteAndTakeBack => Some(edits.place()),
+                    Order::TakeBackWritten => Some(edits.place().written()),
+                    _ => None,
+                };
             };
             for edits in [Edits::new(), Edits::in_parts(joints.clone())] {
                 let mut edits = edits;
