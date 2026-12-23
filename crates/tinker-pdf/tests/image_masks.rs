@@ -21,14 +21,26 @@ use render_support::twelve_bit_jpeg;
 type Image<'a> = (&'a str, &'a [u8]);
 
 /// A `side` by `side` page that `content` draws `images` on, `/Im0` the
-/// first; the others are objects 6, 7 and on, for its keys to name.
+/// first and `/Im1` the next; they are objects 5, 6 and on, for one's keys to
+/// name. `/Half gs` sets a soft mask that shows the upper half of the page.
 fn page(side: u32, content: &str, images: &[Image]) -> Vec<u8> {
+    page_of(side, content, "", images)
+}
+
+/// [`page`], on which `/Knock Do` draws `group` in a knockout group.
+fn page_of(side: u32, content: &str, group: &str, images: &[Image]) -> Vec<u8> {
+    let names: String = (0..images.len())
+        .map(|at| format!("/Im{at} {} 0 R ", 5 + at))
+        .collect();
+    let state = 5 + images.len();
     let mut bytes = format!(
         "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
          2 0 obj\n<< /Type /Pages /Count 1 /Kids [3 0 R] >>\nendobj\n\
          3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {side} {side}]\n\
-         /Resources << /XObject << /Im0 5 0 R >> >> /Contents 4 0 R >>\nendobj\n\
+         /Resources << /XObject << {names}/Knock {} 0 R >> /ExtGState << /Half {state} 0 R >> >>\n\
+         /Contents 4 0 R >>\nendobj\n\
          4 0 obj\n<< /Length {} >>\nstream\n{content}\nendstream\nendobj\n",
+        state + 2,
         content.len()
     )
     .into_bytes();
@@ -43,8 +55,24 @@ fn page(side: u32, content: &str, images: &[Image]) -> Vec<u8> {
         bytes.extend_from_slice(samples);
         bytes.extend_from_slice(b"\nendstream\nendobj\n");
     }
-    let size = 5 + images.len();
-    bytes.extend_from_slice(format!("trailer\n<< /Size {size} /Root 1 0 R >>\n%%EOF\n").as_bytes());
+    let half = side / 2;
+    let shown = format!("1 g 0 {half} {side} {half} re f");
+    let form = format!("/Type /XObject /Subtype /Form /BBox [0 0 {side} {side}]");
+    let rest = format!(
+        "{state} 0 obj\n<< /Type /ExtGState /SMask << /S /Luminosity /G {} 0 R >> >>\nendobj\n\
+         {} 0 obj\n<< {form} /Group << /S /Transparency /CS /DeviceGray /I true >> /Length {} >>\n\
+         stream\n{shown}\nendstream\nendobj\n\
+         {} 0 obj\n<< {form} /Group << /S /Transparency /K true >> /Length {} >>\n\
+         stream\n{group}\nendstream\nendobj\n\
+         trailer\n<< /Size {} /Root 1 0 R >>\n%%EOF\n",
+        state + 1,
+        state + 1,
+        shown.len(),
+        state + 2,
+        group.len(),
+        state + 3,
+    );
+    bytes.extend_from_slice(rest.as_bytes());
     bytes
 }
 
@@ -239,6 +267,210 @@ fn a_codestream_s_own_opacity_overrides_the_mask() {
         for y in 0..8 {
             assert_eq!(pixel(&bitmap, 1, y), left, "used {used}, row {y}");
             assert_eq!(pixel(&bitmap, 6, y), WHITE, "used {used}, row {y}");
+        }
+    }
+}
+
+/// **A mask of its own overrides the soft mask in force** (11.6.4.3), whatever
+/// kind it is: the image is drawn as where no soft mask is set, among a run of
+/// images, as an element of a knockout group, and a part of the page at a time.
+/// What has no mask that applies is drawn under the one in force, and so is a
+/// stencil, whose samples are what it paints.
+#[test]
+fn a_mask_of_its_own_overrides_the_soft_mask_in_force() {
+    const SIDE: u32 = 32;
+    let each = || (0..SIDE).flat_map(|y| (0..SIDE).map(move |x| (x as u8 * 8, y as u8 * 8)));
+    let colours: Vec<u8> = each().flat_map(|(x, y)| [x, y, 128]).collect();
+    let opacity: Vec<u8> = each().map(|(x, y)| x ^ y).collect();
+    let bits = packed(SIDE, |x, y| (x + y) % 3 == 0);
+    let brings: Vec<u8> = each().flat_map(|(x, y)| [x, y, 128, x ^ y]).collect();
+    let brings = translucent(SIDE, &brings);
+    let (tones, _) = jpeg(&spread(256, 8), JpegSourceColour::Gray);
+    let whole = vec![255; (SIDE * SIDE) as usize];
+
+    let of = |more: &str| format!("/Width {SIDE} /Height {SIDE} {more}");
+    let rgb = |more: &str| {
+        of(&format!(
+            "/ColorSpace /DeviceRGB /BitsPerComponent 8 {more}"
+        ))
+    };
+    let grey = |bits: u32, more: &str| {
+        of(&format!(
+            "/ColorSpace /DeviceGray /BitsPerComponent {bits} {more}"
+        ))
+    };
+    let small = "/Width 16 /Height 16 /ColorSpace /DeviceGray /BitsPerComponent 8";
+    let none = (String::new(), &[][..]);
+    let hides = (stencil(SIDE, ""), &bits[..]);
+    type Case<'a> = (&'a str, String, &'a [u8], (String, &'a [u8]), bool);
+    let cases: [Case; 13] = [
+        (
+            "a soft mask",
+            rgb("/SMask 6 0 R"),
+            &colours,
+            (grey(8, ""), &opacity),
+            true,
+        ),
+        (
+            "a soft mask that hides nothing",
+            rgb("/SMask 6 0 R"),
+            &colours,
+            (grey(8, ""), &whole),
+            true,
+        ),
+        ("a stencil mask", rgb("/Mask 6 0 R"), &colours, hides, true),
+        (
+            "a colour key",
+            rgb("/Mask [0 100 0 255 0 255]"),
+            &colours,
+            none.clone(),
+            true,
+        ),
+        (
+            "a colour key of one bit",
+            grey(1, "/Mask [1 1]"),
+            &bits,
+            none.clone(),
+            true,
+        ),
+        (
+            "a JPEG's colour key",
+            format!("{small} /Filter /DCTDecode /Mask [40 170]"),
+            &tones,
+            none.clone(),
+            true,
+        ),
+        (
+            "the opacity a codestream brings",
+            of("/Filter /JPXDecode /SMaskInData 1"),
+            &brings,
+            none.clone(),
+            true,
+        ),
+        ("no mask", rgb(""), &colours, none.clone(), false),
+        (
+            "no mask of one bit",
+            grey(1, ""),
+            &bits,
+            none.clone(),
+            false,
+        ),
+        ("a stencil", stencil(SIDE, ""), &bits, none.clone(), false),
+        (
+            "a colour key of another space",
+            rgb("/Mask [0 255]"),
+            &colours,
+            none.clone(),
+            false,
+        ),
+        (
+            "a mask that is none",
+            rgb("/Mask 6 0 R"),
+            &colours,
+            (grey(8, ""), &opacity),
+            false,
+        ),
+        (
+            "an opacity that is not used",
+            of("/Filter /JPXDecode"),
+            &brings,
+            none,
+            false,
+        ),
+    ];
+    for (what, keys, data, (second, mask), overrides) in &cases {
+        let images: [Image; 2] = [(keys, data), (second, mask)];
+        let images = &images[..if second.is_empty() { 1 } else { 2 }];
+        let draws = format!("1 0 0 rg q {SIDE} 0 0 {SIDE} 0 0 cm /Im0 Do Q");
+        let under = format!("/Half gs {draws}");
+        for (place, bare, under) in [
+            (
+                "on the page",
+                page(SIDE, &draws, images),
+                page(SIDE, &under, images),
+            ),
+            (
+                "in a knockout group",
+                page_of(SIDE, "/Knock Do", &draws, images),
+                page_of(SIDE, "/Knock Do", &under, images),
+            ),
+        ] {
+            let (bare, drawn) = (render(&bare), render(&under));
+            assert!(
+                (0..SIDE).any(|x| pixel(&bare, x, 20) != WHITE),
+                "{what}, {place}: there is something to see"
+            );
+            for y in 0..SIDE {
+                for x in 0..SIDE {
+                    let want = if *overrides || y < SIDE / 2 {
+                        pixel(&bare, x, y)
+                    } else {
+                        WHITE
+                    };
+                    assert_eq!(
+                        pixel(&drawn, x, y),
+                        want,
+                        "{what}, {place}: pixel ({x}, {y})"
+                    );
+                }
+            }
+            let part = RenderOptions {
+                region: Some(PixelRegion::new(5, 9, 20, 17)),
+                ..RenderOptions::default()
+            };
+            let part = render_with(&under, &part);
+            for y in 0..17 {
+                for x in 0..20 {
+                    assert_eq!(
+                        pixel(&part, x, y),
+                        pixel(&drawn, x + 5, y + 9),
+                        "{what}, {place}: pixel ({x}, {y}) of a part"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// **Images that go by masks of their own and by the one in force stand side
+/// by side**: each of three that meet inside a pixel is under its own, and what
+/// is painted after them is under the one in force again. Two with masks of
+/// their own meet without a seam, as they do where no soft mask is set.
+#[test]
+fn an_image_under_its_own_mask_beside_one_under_the_mask_in_force() {
+    const BLUE: [u8; 3] = [0, 0, 255];
+    let masked = format!("{ONE_RED} /SMask 7 0 R");
+    let shows = "/Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8";
+    let images: [Image; 3] = [(ONE_RED, &RED), (&masked, &BLUE), (shows, &[255])];
+    let at = |x: f64, to: f64, name: &str| format!("q {} 0 0 16 {x} 0 cm /{name} Do Q ", to - x);
+    let [first, second, third] = [
+        at(0.0, 5.5, "Im0"),
+        at(5.5, 10.5, "Im1"),
+        at(10.5, 16.0, "Im0"),
+    ];
+    let after = "0 1 0 rg 0 0 16 2 re f";
+    let bitmap = render(&page(
+        16,
+        &format!("/Half gs {first}{second}{third}{after}"),
+        &images,
+    ));
+    assert_eq!(bitmap.warnings, []);
+    for y in 0..16 {
+        for x in (0..16).filter(|x| ![5, 10].contains(x)) {
+            let want = match x {
+                6..=9 => BLUE,
+                _ if y < 8 => RED,
+                _ => WHITE,
+            };
+            assert_eq!(pixel(&bitmap, x, y), want, "({x}, {y})");
+        }
+    }
+
+    let two = format!("/Half gs {}{}", at(0.0, 5.5, "Im1"), at(5.5, 16.0, "Im1"));
+    let bitmap = render(&page(16, &two, &images));
+    for y in 0..16 {
+        for x in 0..16 {
+            assert_eq!(pixel(&bitmap, x, y), BLUE, "without a seam: ({x}, {y})");
         }
     }
 }
@@ -650,9 +882,9 @@ fn an_image_drawn_without_its_mask_says_so() {
             true,
             "with a colour key beside it",
         ),
-        ("/Mask 9 0 R", grey, RED, false, "a reference to no object"),
+        ("/Mask 99 0 R", grey, RED, false, "a reference to no object"),
         (
-            "/SMask 9 0 R",
+            "/SMask 99 0 R",
             grey,
             RED,
             false,

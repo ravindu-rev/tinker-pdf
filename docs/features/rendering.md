@@ -672,7 +672,13 @@ stencil (8.9.6.3) or a colour key (8.9.6.4), which an `/SMask` overrides,
 (`an_explicit_mask_paints_where_its_stencil_does`,
 `a_soft_mask_overrides_a_mask`); so does the opacity a JPEG 2000 codestream
 carries under `/SMaskInData` (11.6.4.3,
-`a_codestream_s_own_opacity_overrides_the_mask`). A colour key is of an image's
+`a_codestream_s_own_opacity_overrides_the_mask`). One mask at most is given to
+a compositing operation, so a mask of an image's own, of whatever kind,
+overrides the soft mask in the graphics state as well (11.6.4.3,
+`DecodedImage::is_masked`,
+`a_mask_of_its_own_overrides_the_soft_mask_in_force`); the clip, the blend mode
+and the alpha constant stay in effect, and a stencil, whose samples are what it
+paints, is drawn under the one in force. A colour key is of an image's
 samples before `/Decode`, those of a codec too
 (`a_colour_key_masks_what_a_codec_holds`): the eight bits a JPEG's filter
 delivers whatever its frame's precision is, and a JPEG 2000 codestream's own
@@ -872,7 +878,9 @@ holds what it accumulates wherever the clip hides it and decides by that
 coverage whether a later draw joins it, is decoded over the part it shows
 only when every sample is opaque, and otherwise over what it reaches; a draw
 that composites alone, in a knockout group or on a page too large for runs,
-shows and reaches the same part. A window holding all of the image is no
+reaches what the clip leaves it. The soft mask in force never cuts what is
+reached, since an image with opacity of its own is drawn without it. A window
+holding all of the image is no
 window, one that shows nothing holds a sample, and the cache keeps each
 window's decode apart: a render's own at most sixty-four decodes an image,
 the document's under its budget. A tile therefore
@@ -1606,7 +1614,9 @@ removes it (11.6.5.1); `q`/`Q` save and restore the mask beside the clip
 (8.5.4). A clip is the path times the clip in force and nothing else — a
 mask in force is not multiplied into it, so a group painted under a mask is
 masked once and a clip set under a mask stops masking at `/SMask /None`
-(`tests/soft_mask_clips.rs`). All 16 standard blend modes apply (11.3.5), the
+(`tests/soft_mask_clips.rs`); and an image with a mask of its own is drawn
+without the one in force (*Images*, above). All 16 standard blend modes apply
+(11.3.5), the
 twelve separable and the four non-separable. Group buffers are a budget, not
 just a depth: nesting caps at 16 and the page as a whole at 2 000 buffers,
 because a soft mask that opens further groups branches rather than descends

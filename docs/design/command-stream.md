@@ -240,6 +240,8 @@ the value the page's resources gave, in the scope the renderer is in:
   draw, and a replay asks the frame what a request asks, as the page's
   resources do (`Frame::asked`). A decode is held whole: the window a JPEG
   2000 draw holds only bounds memory, and draws what the whole decode draws.
+  One with opacity beside its samples, and no stencil, has a mask of its own,
+  so it is drawn without the soft mask in force (11.6.4.3).
 - **`shading` and `pattern`**: the definition, with its colour spaces and
   functions; an ICC space by the bytes of its profile, compiled again on read
   (`icc::Transforms::compile_bytes`), so its transforms are the page's.

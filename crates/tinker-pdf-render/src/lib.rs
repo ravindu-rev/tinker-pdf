@@ -786,6 +786,24 @@ pub struct DecodedImage {
     pub wide: Option<DecodedWide>,
 }
 
+impl DecodedImage {
+    /// Whether the image has a mask of its own: an `/SMask`, a `/Mask`, be it a
+    /// stencil or a colour key, or a JPEG 2000 codestream's own opacity. One mask
+    /// at most is given to a compositing operation, and the image's overrides the
+    /// soft mask in the graphics state (11.6.4.3), so such an image is drawn
+    /// without that one. A stencil's samples say where it paints and are no mask
+    /// of it.
+    #[must_use]
+    pub fn is_masked(&self) -> bool {
+        let shows_through =
+            |two: &TwoColourSamples| two.colours.iter().any(|&[.., alpha]| alpha < 255);
+        !self.stencil
+            && (self.soft_masked
+                || !self.alpha.is_empty()
+                || self.two_colour.as_ref().is_some_and(shows_through))
+    }
+}
+
 /// A decoded image's light at sixteen bits, as [`DecodedImage::wide`] holds it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct DecodedWide {
@@ -938,13 +956,15 @@ pub struct ImageRequest {
     /// The part of the unit square the draw can put a pixel on: the canvas's
     /// device pixels mapped back into it ([`UnitArea::of_device`]) — the
     /// page's, a tile's or a band's, a group's buffer inside one or a
-    /// pattern cell's — and the clip's and the soft mask's rectangles too
-    /// where the draw composites through them on its own, an element of a
-    /// knockout group or an image on a page too large to hold its images in
-    /// runs. Elsewhere a draw joins a run of images that holds what it
-    /// accumulates wherever the clip hides it, and a later draw joins the run
-    /// only where it does not overlap what the run holds, so what the run
-    /// holds under the clip still decides pixels. `None` reaches all of it.
+    /// pattern cell's — and the clip's rectangle too where the draw composites
+    /// through it on its own, an element of a knockout group or an image on a
+    /// page too large to hold its images in runs. Elsewhere a draw joins a run
+    /// of images that holds what it accumulates wherever the clip hides it, and
+    /// a later draw joins the run only where it does not overlap what the run
+    /// holds, so what the run holds under the clip still decides pixels. The
+    /// soft mask in force is no part of it: an image with opacity of its own,
+    /// which is what is decoded by this, is drawn without that mask
+    /// ([`DecodedImage::is_masked`]). `None` reaches all of it.
     pub reach: Option<UnitArea>,
     /// The part of [`Self::reach`] the clip and the soft mask leave visible.
     /// A decoder may hold only the samples under it, widened by the sampler's
@@ -1861,6 +1881,18 @@ fn mask_id(mask: &Mask) -> MaskId {
     )
 }
 
+/// A clip and a soft mask as one mask, for a consumer that can take only one.
+///
+/// Returns an owned product where there are both and nothing at all where there
+/// is neither; with one of the two the caller uses it directly, so the common
+/// paths allocate nothing.
+fn combined_mask(clip: &Option<Arc<Coverage>>, soft: &Option<Arc<Coverage>>) -> Option<Mask> {
+    match (clip, soft) {
+        (Some(clip), Some(soft)) => Some(clip.intersect(soft)),
+        _ => None,
+    }
+}
+
 /// A run of consecutive image draws, accumulated before any of it is
 /// composited.
 struct ImageRun {
@@ -1870,7 +1902,8 @@ struct ImageRun {
     alpha: f64,
     /// The blend mode every draw in the run was made with.
     blend: RasterBlend,
-    /// The clip and soft mask in force when the run was opened.
+    /// The clip in force when the run was opened, and the soft mask its draws
+    /// are made through ([`Self::soft`]).
     ///
     /// A run survives `q`, and a `Q` or a form's end that puts back the clip
     /// and the soft mask in force, because none of those draws anything. A
@@ -1879,15 +1912,19 @@ struct ImageRun {
     /// run under a clip or a soft mask survives the pair as one under neither
     /// does: a copy put back would read as another clip and end the run at
     /// every image a page brackets in `q`/`Q`. A run is composited under the
-    /// masks in force when it reaches the canvas, so whatever puts
+    /// clip in force when it reaches the canvas, so whatever puts
     /// *different* masks in force composites it first: a clip, a soft mask or
     /// a group as it changes them, a `Q` or a form's end as it restores
     /// others (`Renderer::restore_held`) — a run composited under the wrong
-    /// ones would paint through the clip its draws were made under.
+    /// one would paint through the clip its draws were made under.
     /// Each mask is identified by its rectangle, the address of its coverage
     /// and the value it reads outside itself, which is cheap and cannot
     /// collide while the mask is alive.
     masks: (Option<MaskId>, Option<MaskId>),
+    /// The soft mask every draw in the run is made through: the one in force,
+    /// or none for images with masks of their own, which override it
+    /// ([`DecodedImage::is_masked`]).
+    soft: Option<Arc<Coverage>>,
     /// The ink every draw in the run painted, when the canvas composites
     /// ink: a stencil's fill colour's own components (8.9.6.2), handed to
     /// the canvas as a fill's are. A draw of another ink, or none, ends the
@@ -4321,11 +4358,8 @@ impl<'g> Renderer<'g> {
             run.fragments.clear(culled.rect());
         }
         let stop = self.stop_predicate();
-        let combined = self.combined_mask();
-        let clip = combined
-            .as_ref()
-            .or(self.clip.bytes())
-            .or(self.soft.bytes());
+        let combined = combined_mask(&self.clip, &run.soft);
+        let clip = combined.as_ref().or(self.clip.bytes()).or(run.soft.bytes());
         let marked = put_marks(&mut self.canvas, run.marks);
         run.fragments.composite_region_inked(
             &mut self.canvas,
@@ -4787,11 +4821,8 @@ impl<'g> Renderer<'g> {
     pub fn snapshot(&self) -> Canvas {
         let mut canvas = self.canvas.clone();
         if let Some(run) = &self.run {
-            let combined = self.combined_mask();
-            let clip = combined
-                .as_ref()
-                .or(self.clip.bytes())
-                .or(self.soft.bytes());
+            let combined = combined_mask(&self.clip, &run.soft);
+            let clip = combined.as_ref().or(self.clip.bytes()).or(run.soft.bytes());
             run.fragments.composite_region_inked(
                 &mut canvas,
                 run.covered,
@@ -5548,30 +5579,18 @@ impl<'g> Renderer<'g> {
         Some(sampled)
     }
 
-    /// The clip and the soft mask as one mask, for a consumer that can take
-    /// only one.
-    ///
-    /// Returns an owned product when both are in force and nothing at all
-    /// when neither is; with one of the two the caller uses it directly, so
-    /// the common paths still allocate nothing.
-    fn combined_mask(&self) -> Option<Mask> {
-        match (&self.clip, &self.soft) {
-            (Some(clip), Some(soft)) => Some(clip.intersect(soft)),
-            _ => None,
-        }
-    }
-
     /// What an image draw whose unit square `to_device` maps into the page
     /// frame asks of its decode ([`ImageRequest`]): the size it is drawn at,
-    /// the part of it this canvas can reach — under the clip and the soft mask
-    /// too where the draw composites through them on its own, as
-    /// [`Renderer::blit`] decides — and the part they leave visible.
+    /// the part of it this canvas can reach — under the clip too where the
+    /// draw composites through it on its own, as [`Renderer::blit`] decides —
+    /// and the part the clip and the soft mask leave visible.
     fn image_request(&self, to_device: &Matrix) -> ImageRequest {
         let canvas = Bounds::of_rect(self.device());
-        let shown = [self.clip.as_ref(), self.soft.as_ref()]
-            .into_iter()
-            .flatten()
-            .fold(canvas, |shown, mask| shown.meet(Bounds::of_mask(mask)));
+        let cut = |area: Bounds, mask: &Option<Arc<Coverage>>| {
+            mask.bytes()
+                .map_or(area, |mask| area.meet(Bounds::of_mask(mask)))
+        };
+        let clipped = cut(canvas, &self.clip);
         // `blit`'s own test for a draw that is no member of a run.
         let alone = self.in_knockout() || self.frame_area() > MAX_IMAGE_RUN_PIXELS;
         let area = |bounds: Bounds| {
@@ -5586,8 +5605,8 @@ impl<'g> Renderer<'g> {
             )
         };
         ImageRequest {
-            reach: area(if alone { shown } else { canvas }),
-            visible: area(shown),
+            reach: area(if alone { clipped } else { canvas }),
+            visible: area(cut(clipped, &self.soft)),
             sixteen: self.canvas.format.is_wide(),
             ..ImageRequest::drawn_under(to_device)
         }
@@ -7309,12 +7328,12 @@ impl<'g> Renderer<'g> {
     ///
     /// 8.9.5.2: an image occupies the unit square in user space whatever its
     /// pixel dimensions, so the transform carries the placement. Everything
-    /// after that placement is the rasterizer's: this maps PDF's vocabulary
-    /// onto [`ImageDraw`] and gets out of the way.
+    /// after that placement is the rasterizer's, the sampling and its filter
+    /// among it: this maps PDF's vocabulary onto [`ImageDraw`] and gets out of
+    /// the way.
     ///
-    /// The sampling itself used to be twenty lines of loop here, which is why
-    /// it had no filtering — there is nowhere in a bridge crate to put a
-    /// pyramid, and nothing here can be tested without building a page.
+    /// The draw goes through the clip and one mask at most: the image's own
+    /// where it has one, and the soft mask in force otherwise (11.6.4.3).
     fn blit(&mut self, image: &DecodedImage, state: &GraphicsState) {
         // 8.9.6.2: a stencil paints the fill colour, which on plates is the
         // colorants it names; in `/None` it has no effect on the page.
@@ -7375,6 +7394,13 @@ impl<'g> Renderer<'g> {
             image.family
         };
         let set = self.device_set(state, state.fill_alpha, family, !image.soft_masked);
+        // 11.6.4.3: a mask of the image's own, of whatever kind, overrides the
+        // soft mask in force.
+        let soft = if image.is_masked() {
+            None
+        } else {
+            self.soft.clone()
+        };
         // The image's shape (11.6.4.2), for the plane and for its being an
         // element, drawn once more through the sampler over nothing: its
         // square, a `/Mask` or a stencil's samples, and the clip — not a soft
@@ -7399,12 +7425,13 @@ impl<'g> Renderer<'g> {
                         two.colours
                     },
                 });
-                let combined = if ais { self.combined_mask() } else { None };
+                let combined = if ais {
+                    combined_mask(&self.clip, &soft)
+                } else {
+                    None
+                };
                 let clip = if ais {
-                    combined
-                        .as_ref()
-                        .or(self.clip.bytes())
-                        .or(self.soft.bytes())
+                    combined.as_ref().or(self.clip.bytes()).or(soft.bytes())
                 } else {
                     self.clip.bytes()
                 };
@@ -7514,7 +7541,7 @@ impl<'g> Renderer<'g> {
             || removing
             || plates.is_some()
             || unbound;
-        let masks = self.mask_ids();
+        let masks = (self.clip.bytes().map(mask_id), soft.bytes().map(mask_id));
         let state_changed = self.run.as_ref().is_some_and(|run| {
             run.alpha.to_bits() != state.fill_alpha.to_bits()
                 || run.blend != blend_mode(state.blend)
@@ -7581,11 +7608,8 @@ impl<'g> Renderer<'g> {
         // product is built here rather than passed as a second argument
         // because a soft mask *is* a clip with more than two levels, and the
         // rasterizer has no reason to learn the difference (ruling 8).
-        let combined = self.combined_mask();
-        let clip = combined
-            .as_ref()
-            .or(self.clip.bytes())
-            .or(self.soft.bytes());
+        let combined = combined_mask(&self.clip, &soft);
+        let clip = combined.as_ref().or(self.clip.bytes()).or(soft.bytes());
         let draw = ImageDraw {
             // A stencil's colour at sixteen bits, as a fill's is.
             tint_wide: tint.map(|_| light16(state.fill_wide).map(|c| c as u16)),
@@ -7688,6 +7712,7 @@ impl<'g> Renderer<'g> {
             alpha: state.fill_alpha,
             blend: blend_mode(state.blend),
             masks,
+            soft: soft.clone(),
             ink,
             plates: source.is_some(),
             marks,
@@ -11941,6 +11966,24 @@ mod tests {
             "a draw alone reaches what it shows",
         );
         between(large[1].1.visible, clip, slack, "and shows its part");
+        // A soft mask over the clip's part narrows what is shown and never what
+        // is reached, which an image with opacity of its own is decoded by.
+        let source = Requests::default();
+        let canvas = Canvas::new(120, 100, PixelFormat::Rgb8, Color::WHITE);
+        let mut renderer =
+            Renderer::new(canvas, page_transform(50.0, 2.0), &source).with_page_size(5_000, 4_000);
+        renderer.soft = Some(Arc::new(Coverage::narrow(Mask::empty(20, 60, 40, 20))));
+        let square = Matrix {
+            a: 80.0,
+            b: 0.0,
+            c: 0.0,
+            d: -40.0,
+            e: 10.0,
+            f: 90.0,
+        };
+        let masked = renderer.image_request(&square);
+        near(masked.reach, whole, "a soft mask cuts nothing reached");
+        near(masked.visible, clip, "and shows its part");
 
         // Im1's square turned a quarter: a tile over device (40, 20) to (70,
         // 30), user (20, 35) to (35, 40), is u from a half to one along the
@@ -15214,7 +15257,8 @@ mod snapshot_tests {
 
     const SIZE: u32 = 32;
 
-    /// Two images, `A` and `B`, four samples each of a colour of their own.
+    /// Three images, `A`, `B` and `M`, four samples each of a colour of their
+    /// own, the last under a soft mask of its own.
     struct Images;
 
     impl GlyphSource for Images {
@@ -15230,18 +15274,24 @@ mod snapshot_tests {
             let (r, g, b) = match name {
                 b"A" => (200, 40, 40),
                 b"B" => (40, 200, 40),
+                b"M" => (40, 40, 200),
                 _ => return Ok(None),
             };
+            let soft_masked = name == b"M";
             Ok(Some(DecodedImage {
                 wide: None,
                 stencil: false,
                 family: ColorFamily::Rgb,
-                soft_masked: false,
+                soft_masked,
                 interpolate: false,
                 width: 2,
                 height: 2,
                 rgb: [r, g, b].repeat(4),
-                alpha: Vec::new(),
+                alpha: if soft_masked {
+                    vec![255, 128, 0, 200]
+                } else {
+                    Vec::new()
+                },
                 two_colour: None,
                 reduced: None,
                 window: None,
@@ -15311,7 +15361,8 @@ mod snapshot_tests {
     /// An abutting run of two images on the page and one inside a group, a
     /// knockout group under a blend of its own with a group nested in it, a
     /// luminosity soft mask whose group draws a fill and a group of its own,
-    /// fills and an image under the mask, and the mask cleared.
+    /// fills and an image under the mask with one beside it that overrides the
+    /// mask, and the mask cleared.
     fn calls() -> Vec<Event> {
         let at = |x: f64, y: f64| Matrix {
             a: 10.3,
@@ -15365,6 +15416,7 @@ mod snapshot_tests {
             Event::EndSoftMask,
             fill(1.5, 18.5, 28.0, 9.0, (20, 120, 20), 1.0),
             image(b"B", at(18.0, 20.0)),
+            image(b"M", at(7.7, 20.0)),
             Event::ClearSoftMask,
             fill(24.5, 1.5, 6.0, 28.0, (90, 20, 90), 0.6),
         ]

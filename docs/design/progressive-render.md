@@ -107,8 +107,8 @@ copies so that nothing the render goes on to draw changes:
   canvas.** A run of abutting images is held back so that it composites as one
   element (`tinker_pdf_raster::fragments`); composited early, the page would
   conflate the seams the run exists to hide. The copy takes the run's
-  composite under the clip and soft mask in force, as `flush_run` would; the
-  run itself goes on accumulating.
+  composite under the clip in force and the soft mask its draws go through, as
+  `flush_run` would; the run itself goes on accumulating.
 - **An open transparency group shows as if it closed now.** Its buffer is
   copied, its backdrop removed (11.4.7.2), and the copy composited onto a copy
   of what is under it at the group's alpha, blend mode and soft mask at the
