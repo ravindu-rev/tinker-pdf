@@ -1349,6 +1349,36 @@ nothing of it is written (`what_cannot_be_filtered_is_refused`). The design is
 [page-objects](../design/page-objects.md), "The filter"; redaction runs on the same
 pipeline.
 
+**An outline as text.** `tinker_pdf::bookmarks::of(&document)` reads a document's
+outline (12.3.3) as the entries that `set_outline` takes, `export(&entries, format)`
+writes entries as text, and `import(&text, format)` reads them from it. What is
+imported is what was exported, with every title, destination, colour and style
+(`outlines_export_and_import`). `OutlineFormat::Json` is an object whose `format` is
+`tinker-pdf/outline` and whose `version` is `OUTLINE_FORMAT_VERSION`, with an entry a
+line in its `items`; `OutlineFormat::Text` is for a person to write, an entry a line,
+further in than the one it is under, and a tab before each thing it says beside its
+title:
+
+```text
+Preface	page 3
+Part one	bold	open
+  Beginnings	page 7 XYZ 72 640 null
+  Elsewhere	uri https://example.org/	color 0 0 1
+Index	name index
+```
+
+A page is counted from one in the lines and from zero in the JSON, and its view has
+the name and the numbers that 12.3.2.2 has for it. `OutlineFormat` documents every key
+and word, and `OutlineFormat::of` tells which of the two a text is. A text that is no
+outline is refused whole, as an `ImportError` with the line and what is wrong there
+(`what_is_no_outline_is_told_with_its_line`).
+
+An item may say more than an entry does: that it does something else than go to a
+place in the document or to a URI, what is done after it goes there, a page there is
+none of, or the structure element it is for (Table 153's `/SE`). `Bookmarks::left_out`
+tells each beside the entries, with the item's place in the outline and its title
+(`what_an_outline_says_beside_its_entries_is_told`).
+
 **A table of contents.** `tinker_pdf::toc::TableOfContents` sets the
 document's outline (12.3.3) on pages of its own, and `insert(&mut editor,
 index)` puts them before page `index`, or after the last page. An entry is a
@@ -3397,6 +3427,19 @@ let within = BoxExtent::Inside {
 set_boxes(&mut editor, &pages, PageBoundary::TrimBox, within)?;
 ```
 
+`bookmarks::{of, export, import}`, with `Bookmarks`, `LeftOut`, `Unwritten`,
+`OutlineFormat`, `OUTLINE_FORMAT_VERSION` and the errors `ImportError` and
+`ImportDefect`, take an outline out as text and put it back:
+
+```rust
+use tinker_pdf::bookmarks::{self, OutlineFormat};
+
+let outline = bookmarks::of(&document);
+let text = bookmarks::export(&outline.entries, OutlineFormat::Text);
+// ... and once it has been edited:
+editor.set_outline(&bookmarks::import(&text, OutlineFormat::Text)?);
+```
+
 `toc::TableOfContents` (`new`, `insert`) with its public fields,
 `toc::InsertedContents` and `toc::TocError` make a table of contents:
 
@@ -3795,6 +3838,7 @@ password that opens it.
 | Running the subsetter automatically from `DocumentEditor::save` | it cannot: `save` takes `&self` and the pass rewrites the editor, and `WriteOptions` is a crate below the interpreter that drives the walk. That door writes every program through as it arrived and does not offer to do otherwise | a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts`, which **defaults to subsetting** | [writing](writing.md) |
 | Merging what only one document can say of the whole: a second portfolio (`/Collection`), a hierarchy of document parts, an XFA form, a place to open at, preferences of how it is viewed | the document's stands, or it has none, and a source's that is not the same is a typed `MergeWarningKind`, `NotCarried` with its key (`what_one_document_says_for_all_is_told_of`, `what_a_form_leaves_behind_is_told_of`) | each is of its own document's pages, and of two a reader would take one | [design](../design/merge.md) |
 | Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
+| An outline's item whose action is of another kind than going to a place in the document or to a URI, or has more actions after it, as an entry that `bookmarks::of` reads | `Bookmarks::left_out` names it, with the item's place and title and the kind of each action (`what_an_outline_says_beside_its_entries_is_told`); the entry goes where the item does, or nowhere | an `OutlineEntry` has a `Target`, which no other action is; the item in the document stands as it did until another outline is set | 12.6 |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
 | Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |
 | A second attachment under a name already filed | `AttachError::NameTaken`, nothing written | two entries under one key is a tree a reader resolves by whichever it reaches first | 7.9.6 |
@@ -4022,6 +4066,13 @@ password that opens it.
   page in the order they were drawn; in a marked document they are artifacts,
   and one that conforms to PDF/A-1 or PDF/A-2 still does; and a drawing goes
   with its page, and is at one place of a page at several.
+- `crates/tinker-pdf/tests/outline_settings.rs` — an outline of every kind of
+  place, in colours and styles and with titles that are hard to write, and that of a
+  file another producer wrote, are the same outline after they are written as text in
+  each form, read from it and set in the document, in an update and in a rewrite; and
+  an outline whose items do what no entry says is read with each such thing told. In
+  `bookmarks/forms.rs`, both forms are held to texts written out by hand, each defect
+  of one to its line, and arbitrary entries to what comes back of them.
 - `crates/tinker-pdf/tests/toc.rs` — the contents of an outline of three
   levels extract as its titles and the places of its pages, each entry as far
   in as its level and its dots in columns
