@@ -310,9 +310,10 @@ impl Plan {
 
         // Which objects each page reaches, so an object two pages use can be
         // told from one only the first page uses.
+        let thumb = names.intern(b"Thumb");
         let per_page: Vec<BTreeSet<u32>> = pages
             .iter()
-            .map(|page| reachable_from(objects, *page))
+            .map(|page| reachable_from(objects, *page, thumb))
             .collect();
 
         // The document-level set is everything the trailer reaches without
@@ -436,7 +437,12 @@ impl Plan {
                 shared_run.push(num);
             }
         }
-        for num in objects.numbers() {
+        // The thumbnails first, page by page (F.3.10).
+        let thumbnails = pages.iter().filter_map(|page| {
+            let image = dict_of(objects, *page)?.get_ref(thumb)?.num;
+            (section.get(&image) == Some(&Section::Other)).then_some(image)
+        });
+        for num in thumbnails.chain(objects.numbers()) {
             push(num, Section::Other, &mut order);
         }
 
@@ -1358,7 +1364,10 @@ fn page_tree_nodes(objects: &ObjectSet, tree: u32) -> BTreeSet<u32> {
 /// comes out empty. The file still opens; it is simply not linearized, which
 /// is the one thing it claims to be. Removing the parent afterwards is not
 /// enough, because by then the walk has already gone through it.
-fn reachable_from(objects: &ObjectSet, page: u32) -> BTreeSet<u32> {
+///
+/// Its thumbnail, the page's `thumb`, is no part of it either: F.3.7 leaves that
+/// out of what goes with a page, and part 9 has it.
+fn reachable_from(objects: &ObjectSet, page: u32, thumb: Name) -> BTreeSet<u32> {
     let mut live = BTreeSet::new();
     let mut queue = vec![page];
     while let Some(num) = queue.pop() {
@@ -1368,7 +1377,7 @@ fn reachable_from(objects: &ObjectSet, page: u32) -> BTreeSet<u32> {
         let Some(entry) = objects.get(num) else {
             continue;
         };
-        for r in entry_refs_downward(entry) {
+        for r in entry_refs_downward(entry, (num == page).then_some(thumb)) {
             if !live.contains(&r.num) {
                 queue.push(r.num);
             }
@@ -1377,8 +1386,9 @@ fn reachable_from(objects: &ObjectSet, page: u32) -> BTreeSet<u32> {
     live
 }
 
-/// An object's references, skipping the ones that point back up the tree.
-fn entry_refs_downward(entry: &Written) -> Vec<ObjRef> {
+/// An object's references, skipping the ones that point back up the tree and what is
+/// under the key `but`.
+fn entry_refs_downward(entry: &Written, but: Option<Name>) -> Vec<ObjRef> {
     let dict = match entry {
         Written::Object(Object::Dict(dict)) => dict.clone(),
         Written::Stream(stream) => stream.dict.clone(),
@@ -1387,7 +1397,7 @@ fn entry_refs_downward(entry: &Written) -> Vec<ObjRef> {
 
     let mut out = Vec::new();
     for (key, value) in dict.iter() {
-        if *key == Name::PARENT {
+        if *key == Name::PARENT || Some(*key) == but {
             continue;
         }
         collect_refs(value, &mut out, 0);

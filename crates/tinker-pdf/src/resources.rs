@@ -43,13 +43,14 @@ use tinker_pdf_render::{
 use crate::cache::{
     self, DocumentCache, Fill, FormKey, FrameKey, IccKey, ImageKey, KeptForm, ProfileKey, Written,
 };
+use crate::content_filter::without;
 use crate::fonts::{self, Faces, FontProvider, FontRequest};
 use crate::glyph_match::{Answers, FaceOutlines, Lookups, OutlineMatching, Steps};
 use crate::matching::{self, GlyphMatch};
 use crate::optional::OptionalContent;
 use crate::stats::{self, Counter, Work};
 use crate::three_d::on_page;
-use crate::{LayerOptions, SoftProof, Usage};
+use crate::{LayerOptions, PixelFormat, RenderWarning, SoftProof, Usage};
 use held::{Drawn, Fax, Held};
 use jpx_colour::FileColour;
 use tinker_pdf_shape::unicode::LetterCase;
@@ -12680,6 +12681,18 @@ impl PageResources {
                     == Some(b"Image".as_slice())
             })
             .ok_or(SampleRefusal::NotAnImage)?;
+        self.samples_under(dict, reference, wanted)
+    }
+
+    /// The samples stored in `reference` as `dict` describes them
+    /// ([`PageResources::image_samples_if`]).
+    fn samples_under<E: From<crate::SampleRefusal>>(
+        &self,
+        dict: &Dict,
+        reference: ObjRef,
+        wanted: impl FnOnce(&crate::ImageSamples) -> Result<(), E>,
+    ) -> Result<crate::ImageSamples, E> {
+        use crate::SampleRefusal;
         let mut image = self.stated_samples(dict)?;
         // No warning here is any page's: the captures keep what is said.
         let name = b"";
@@ -12739,6 +12752,86 @@ impl PageResources {
             _ => {}
         }
         Ok(image)
+    }
+
+    /// What the image `reference` shows of the page it is the thumbnail of
+    /// (12.3.4): its samples in its colour space under its `/Decode`. The rest
+    /// of what an image may say means nothing there, that it is a stencil or
+    /// has a mask, and it need not say that it is an image.
+    pub(crate) fn thumbnail(
+        &self,
+        reference: ObjRef,
+    ) -> Result<crate::Bitmap, crate::SampleRefusal> {
+        use crate::SampleRefusal;
+        let object = self.doc.get(reference);
+        let object = object.map_err(|_| SampleRefusal::NotAnImage)?;
+        let dict = match &*object {
+            Object::Stream(_) => object.as_dict(),
+            _ => None,
+        };
+        let stencil = self.name(b"ImageMask");
+        let dict = without(dict.ok_or(SampleRefusal::NotAnImage)?, stencil);
+        let image = self.samples_under(&dict, reference, |image| {
+            let pixels = u64::from(image.width) * u64::from(image.height);
+            let is_let = pixels <= tinker_pdf_render::MAX_PAGE_PIXELS;
+            is_let.then_some(()).ok_or(SampleRefusal::Geometry)
+        })?;
+        let n = usize::from(image.components);
+        let named = self.image_space(&dict, b"");
+        let space = named.filter(|space| space.components() == n);
+        let space = space.or_else(|| device_space(image.components));
+        let space = space.ok_or(SampleRefusal::ColorSpace)?;
+        let most = |bits: u8| f64::from((1u32 << bits.min(16)) - 1);
+        let kept_in = most(image.bits_per_component) / most(image.precision);
+        let mut decode = image.decode;
+        // Samples of fewer bits than they are kept in: the largest is where theirs
+        // would be if they had as many. An index is what it is.
+        if kept_in > 1.0 && !matches!(space, ColorSpace::Indexed { .. }) {
+            let stated = |c| decode.get(c).copied();
+            let ends = |c| stated(c).or_else(|| default_decode(&space, c));
+            let ends = (0..n).map(|c| ends(c).unwrap_or((0.0, 1.0)));
+            decode = ends
+                .map(|(least, most)| (least, least + (most - least) * kept_in))
+                .collect();
+        }
+        let (conversion, _) = self.drawn_in(&dict, RenderingIntent::default());
+        let (rgb, _) = image_pixels(
+            &image.samples,
+            &SampleLayout {
+                width: image.width,
+                height: image.height,
+                bpc: u32::from(image.bits_per_component),
+                n,
+                space: &space,
+                decode: &decode,
+                mask: false,
+                color_key: None,
+                conversion,
+                work: self.op.work.as_deref(),
+                proof: None,
+            },
+        );
+        let (format, data) = match space {
+            ColorSpace::DeviceGray => (PixelFormat::Gray8, rgb.into_iter().step_by(3).collect()),
+            _ => (PixelFormat::Rgb8, rgb),
+        };
+        let tolerated = image.warnings.into_iter();
+        Ok(crate::Bitmap {
+            width: image.width,
+            height: image.height,
+            format,
+            stride: image.width as usize * format.components(),
+            data,
+            warnings: tolerated
+                .map(|reason| RenderWarning::DamagedImage {
+                    name: "Thumb".to_string(),
+                    reason,
+                })
+                .collect(),
+            premultiplied: false,
+            stats: None,
+            space: crate::BitmapSpace::Srgb,
+        })
     }
 
     /// What an image's dictionary states of its samples, none of them read.

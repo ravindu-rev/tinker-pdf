@@ -664,6 +664,33 @@ it is, because it could only draw another as cut: what replaces a drawing, a
 watermark or a header then takes it off and stamps the page anew. A thumbnail of
 the page (12.3.4) goes where the page is turned or put on other paper.
 
+**Thumbnails.** A page may have a picture of itself in small, its `/Thumb`
+(12.3.4), for a viewer to list pages by.
+
+- `Page::thumbnail()` reads it: a `Bitmap` of its own size, `Gray8` where its samples
+  are in `/DeviceGray` and `Rgb8` where they are in any other space, each converted as
+  a render converts it. What an image says beside its samples, their space and its
+  `/Decode`, that it is a stencil or has a mask, means nothing in one, and one need not
+  say that it is an image (`a_thumbnail_is_read_by_what_counts_in_one`). One that has
+  not all its samples, or more pixels than a page is rendered in, is a `SampleRefusal`.
+- `thumbnails::embed(&document, &mut editor, &pages, &options)` gives each of the pages
+  the one that is its render, in the place of any it has: as the editor has the page by
+  then, with the longer side as many pixels as `ThumbnailOptions::longest` says, 128
+  where it says nothing, in colour or in grey. The render is one like any other,
+  `ThumbnailOptions::render_options` being what it is asked for with, and its samples
+  are the thumbnail's (`a_generated_thumbnail_is_the_page_at_its_scale`). `Embedded`
+  names the image and has the warnings of the render. A page that is changed after it
+  keeps the one it has until `embed` is asked again
+  (`a_thumbnail_is_of_the_page_as_it_is_edited`), but for one that is turned or put on
+  other paper, whose thumbnail goes.
+- `set_page_thumbnail(index, &image)` puts in a picture of the caller's, in grey, in RGB
+  or in indices into colours of either, and `remove_page_thumbnails(&pages)` takes them
+  out, each image with the last page that has it.
+
+A linearized file has the thumbnails behind its pages, in their order, and none with the
+first page, as F.3.7 and F.3.10 place them
+(`a_linearized_file_has_its_thumbnails_behind_its_pages`).
+
 **Document operations.** Typed setters over the catalog and the trailer, each
 read back by the reader this crate already had, so a write followed by a read
 is an equality rather than a translation. Every one of them checks
@@ -3522,7 +3549,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `add_popup_window()`, `add_drawn()`,
 `set_stand_ins()`, `add_uri_link()`,
 `link_regions()`,
-`add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
+`add_to_unicode()`, `set_page_thumbnail()`, `remove_page_thumbnails()`,
+`set_page_boundary()`, `set_trim_box()`,
 `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
 `attach_file()`, `attached_file()`, `replace_attached_file()`, `detach_file()`,
@@ -3620,6 +3648,16 @@ editor.set_outline(&bookmarks::import(&text, OutlineFormat::Text)?);
 
 let headings = bookmarks::generate(&document, &bookmarks::GenerateOptions::default());
 editor.set_outline(&headings.entries);
+```
+
+`thumbnails::embed`, with `ThumbnailOptions`, `Embedded` and `ThumbnailError`, and
+`Page::thumbnail` draw and read the pictures of pages in small:
+
+```rust
+use tinker_pdf::thumbnails::{self, ThumbnailOptions};
+
+let every: Vec<u32> = (0..document.page_count()).collect();
+thumbnails::embed(&document, &mut editor, &every, &ThumbnailOptions::default())?;
 ```
 
 `toc::TableOfContents` (`new`, `insert`) with its public fields,
@@ -4347,6 +4385,13 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
   editor and by itself, and read back from it, from an update and from a rewrite. In
   `bookmarks/forms.rs`, both forms are held to texts written out by hand, each defect
   of one to its line, and arbitrary entries to what comes back of them.
+- `crates/tinker-pdf/tests/thumbnails.rs` — the pages of a built document of three
+  shapes, one of them turned, and of two fixtures are given thumbnails in colour and in
+  grey, and each read back, from an update and from a rewrite, is the render of its page
+  at that scale, sample for sample. They follow their pages when those are moved, are
+  drawn again as a page is by then, and are taken out with nothing left of them. One of
+  another producer's is read by its space and its `/Decode`, in samples of two, four and
+  twelve bits, and refused where it is not whole.
 - `crates/tinker-pdf/tests/toc.rs` — the contents of an outline of three
   levels extract as its titles and the places of its pages, each entry as far
   in as its level and its dots in columns

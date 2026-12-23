@@ -1018,6 +1018,14 @@ fn hinted_page(doc: &CosDocument, index: u32, work: Option<&Work>) -> Option<Pag
     page
 }
 
+/// The image that the page `page` names as its thumbnail (12.3.4), which is an object of
+/// its own as every stream is.
+#[must_use]
+pub fn thumbnail<R: Resolve + ?Sized>(view: &R, page: ObjRef) -> Option<ObjRef> {
+    let page = view.get(page).ok()?;
+    view.object_named(page.as_dict()?.get(view.document().intern(b"Thumb"))?)
+}
+
 /// Convenience: the page at `index`, if it exists.
 #[must_use]
 pub fn at(doc: &CosDocument, index: u32) -> Option<Page> {

@@ -140,6 +140,7 @@ mod text_index;
 mod text_model;
 mod text_order;
 pub mod three_d;
+pub mod thumbnails;
 pub mod toc;
 pub mod trim;
 pub mod typeset;
@@ -3117,6 +3118,12 @@ impl Document {
     /// `inner`, this document with an update appended or taken off, under
     /// everything this one was opened or set up with.
     pub(crate) fn with_inner(&self, inner: CosDocument) -> Document {
+        self.as_edited(Arc::new(inner))
+    }
+
+    /// `inner`, this document as an editor has it by now, under everything this
+    /// one was opened or set up with.
+    pub(crate) fn as_edited(&self, inner: Arc<CosDocument>) -> Document {
         // A cache of its own under this one's budget: an entry this one kept
         // may be of an object the update replaces. Where that budget was
         // stated at open, so that it charges the parsed objects, it charges
@@ -3129,7 +3136,7 @@ impl Document {
             inner.charge_objects_to(cache.accountant());
         }
         Document {
-            inner: Arc::new(inner),
+            inner,
             // This document's own, already made effective: a `bundled-fonts`
             // build's faces are chained behind a provider once, at open.
             fonts: self.fonts.clone(),

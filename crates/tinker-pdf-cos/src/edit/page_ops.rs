@@ -5,7 +5,9 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use super::graft::Grafts;
-use super::DocumentEditor;
+use super::{without, DocumentEditor};
+use crate::build::image::image_xobject;
+use crate::build::ImageData;
 use crate::copy::CopyInto;
 use crate::doc::CosDocument;
 use crate::limits;
@@ -245,6 +247,73 @@ impl DocumentEditor {
         );
         self.put(reference, Object::Dict(dict));
         true
+    }
+
+    /// Has `image` be the thumbnail of page `index`, its picture in small
+    /// (12.3.4), and returns the image it is written as. One the page has goes,
+    /// and out of the document where nothing else has it.
+    ///
+    /// A thumbnail is in `/DeviceGray` or `/DeviceRGB`, or indices into colours of
+    /// either, and has no opacity.
+    ///
+    /// Returns `None`, changing nothing, for an image that is anything else or
+    /// that is not of the size it claims, and for a page that is not there.
+    pub fn set_page_thumbnail(&mut self, index: u32, image: &ImageData<'_>) -> Option<ObjRef> {
+        let page = self.page_ref(index)?;
+        let Object::Dict(mut dict) = self.get(page)? else {
+            return None;
+        };
+        let written = image_xobject(self.doc.names_table(), image, &|_| None)?;
+        if written.mask.is_some() || !self.is_for_a_thumbnail(&written.image.dict) {
+            return None;
+        }
+        let key = self.intern(b"Thumb");
+        let old = dict.get_ref(key);
+        let picture = self.allocate();
+        self.put_stream(picture, written.image);
+        dict.insert(key, Object::Ref(picture));
+        self.put_dict_stated(page, dict);
+        self.delete_unreached(old.as_slice());
+        Some(picture)
+    }
+
+    /// Whether the image `dict` is in a space that 12.3.4 has a thumbnail be in.
+    fn is_for_a_thumbnail(&self, dict: &Dict) -> bool {
+        let is_let = |space: &Object| {
+            let name = space.as_name().and_then(|name| self.doc.name_bytes(name));
+            matches!(name.as_deref(), Some(b"DeviceGray" | b"DeviceRGB"))
+        };
+        match dict.get(Name::COLOR_SPACE) {
+            // 8.6.6.3: `[/Indexed base hival lookup]`.
+            Some(Object::Array(indexed)) => indexed.get(1).is_some_and(is_let),
+            space => space.is_some_and(is_let),
+        }
+    }
+
+    /// Takes the thumbnails off the pages `pages` (12.3.4), and out of the document
+    /// each that nothing else has. Returns how many pages had one.
+    ///
+    /// The whole document is looked through for what else has them, once for all
+    /// the pages.
+    pub fn remove_page_thumbnails(&mut self, pages: &[u32]) -> usize {
+        let key = self.intern(b"Thumb");
+        let (mut removed, mut loose) = (0, Vec::new());
+        for index in pages {
+            let Some(page) = self.page_ref(*index) else {
+                continue;
+            };
+            let Some(Object::Dict(dict)) = self.get(page) else {
+                continue;
+            };
+            if !dict.contains_key(key) {
+                continue;
+            }
+            loose.extend(dict.get_ref(key));
+            self.put_dict_stated(page, without(&dict, key));
+            removed += 1;
+        }
+        self.delete_unreached(&loose);
+        removed
     }
 
     /// Inserts a blank page of the given size at `index`.

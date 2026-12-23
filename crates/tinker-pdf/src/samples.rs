@@ -95,7 +95,8 @@ pub enum SampleRefusal {
     NotAnImage,
     /// The dictionary states no positive 32-bit `/Width` and `/Height`, none
     /// of the five depths 8.9.5.1 allows for an image no codec coded, or a
-    /// side past the 65 536 a fax and a JBIG2 image are read to.
+    /// side past the 65 536 a fax and a JBIG2 image are read to; or, for a
+    /// page's thumbnail, more pixels than a page is rendered in.
     Geometry,
     /// The stream's bytes are in another file (7.3.8.2), which a save takes in
     /// where it is asked to ([`crate::write::SaveOptions::external`]).

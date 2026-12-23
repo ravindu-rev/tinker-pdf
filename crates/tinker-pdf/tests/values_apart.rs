@@ -17,8 +17,9 @@ use std::path::{Path, PathBuf};
 use render_support::{raw_pdf, raw_stream, SpotSpaces};
 use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
 use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
+use tinker_pdf::thumbnails::{self, ThumbnailOptions};
 use tinker_pdf::{
-    clean, impose, outline_text, redact, trim, write, BilevelCodec, ContinuousCodec, Dict,
+    clean, impose, outline_text, redact, trim, write, BilevelCodec, Bitmap, ContinuousCodec, Dict,
     Document, DocumentEditor, ExportOptions, FieldKind, FlattenPolicy, ImagePolicy, ImageRecoding,
     InferenceOptions, MathOptions, Merge, MergeOptions, Name, NewField, NewFieldKind, ObjRef,
     Object, OpenOptions, Rect, RenderOptions, Sanitise, SaveOptions, SvgOptions, TableOptions,
@@ -246,6 +247,11 @@ fn readings(document: &Document) -> Readings {
         say("formulas", told(&page.math(&MathOptions::default())));
         say("images", told(&page.images()));
         say("spots", told(&page.spot_colorants()));
+        let thumbnail = page.thumbnail().map(|read| {
+            let shape = |read: Bitmap| (read.width, read.height, read.format, digest(&read.data));
+            read.map(shape)
+        });
+        say("thumbnail", told(&thumbnail));
         let options = RenderOptions::default();
         say("analysis", told(&page.analysis(&options)));
         let drawn = page.render(&options);
@@ -413,7 +419,7 @@ fn of_everything() -> Vec<u8> {
             3,
             "<< /Type /Page /Parent 2 0 R /Contents 70 0 R /StructParents 0 /Tabs /S \
              /Annots [31 0 R 32 0 R 34 0 R 35 0 R 36 0 R 37 0 R 38 0 R 49 0 R] \
-             /UserUnit 1.5 /B [45 0 R] \
+             /UserUnit 1.5 /B [45 0 R] /Thumb 97 0 R \
              /VP [<< /Type /Viewport /BBox [0 0 150 150] /Name (Plan) \
              /Measure << /Type /Measure /Subtype /RL /R (1 in = 1 ft) \
              /X [<< /Type /NumberFormat /U (ft) /C 0.013889 /D 100 /F /D /O /P /PS ( ) \
@@ -746,6 +752,12 @@ fn of_everything() -> Vec<u8> {
         ),
         (90, form, "0 g 2 2 12 12 re f"),
         (91, form, "0 g 2 2 12 12 re S"),
+        (
+            97,
+            "/Width 3 /Height 2 /BitsPerComponent 2 /Decode [3 0] /Filter /ASCIIHexDecode \
+             /ColorSpace [/Indexed /DeviceRGB 3 <004080FF8000102030FFFFFF>]",
+            "1BC7>",
+        ),
     ];
     let boxes = [
         (
@@ -759,7 +771,7 @@ fn of_everything() -> Vec<u8> {
         (90, "/BBox [0 0 16 16]"),
         (91, "/BBox [0 0 16 16]"),
     ];
-    let mut bodies = vec![b"null".to_vec(); 96];
+    let mut bodies = vec![b"null".to_vec(); 97];
     for (number, body) in objects {
         bodies[number - 1] = body.as_bytes().to_vec();
     }
@@ -972,6 +984,19 @@ const EDITS: &[Edit] = &[
                 .first()
                 .map(|layer| editor.remove_layer(layer.reference)),
         )
+    }),
+    ("draw the pages in small", |document, editor| {
+        let pages: Vec<u32> = (0..document.page_count()).collect();
+        let options = ThumbnailOptions {
+            longest: 24,
+            ..ThumbnailOptions::default()
+        };
+        let drawn = thumbnails::embed(document, editor, &pages, &options);
+        told(&drawn.map(|drawn| drawn.len()))
+    }),
+    ("take the thumbnails out", |document, editor| {
+        let pages: Vec<u32> = (0..document.page_count()).collect();
+        told(&editor.remove_page_thumbnails(&pages))
     }),
     ("take the files out", |document, editor| {
         let files = document.attachments();
