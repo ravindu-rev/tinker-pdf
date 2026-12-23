@@ -79,14 +79,19 @@ mod borrowers;
 mod bounds;
 mod drawn;
 mod glyphs;
+mod marks;
 mod objects;
+mod paths;
 
 pub use drawn::MAX_DRAWN_BYTES;
 
-pub(crate) use bounds::{bounds_of, corners, inverse, is_bounded, Bounds, EVERYWHERE};
-pub(crate) use drawn::{without, CameTo, Drawn, DrawnFilter, How, Running, MAX_OPEN_SAVES};
+pub(crate) use bounds::{bounds_of, corners, inverse, is_bounded, union, Bounds, EVERYWHERE};
+pub(crate) use drawn::{
+    without, CameTo, Drawn, DrawnFilter, How, Mark, Marked, Running, MAX_OPEN_SAVES,
+};
 pub(crate) use glyphs::Flat;
 pub(crate) use objects::{Another, Objects, Part};
+pub(crate) use paths::{constructs, paints_path, takes_numbers, Moved};
 
 /// What rewrites content, an operator at a time ([`page`]).
 ///
@@ -347,6 +352,8 @@ pub enum FilterError {
         /// How many bytes it writes beyond that.
         bytes: usize,
     },
+    /// What is to be kept of the pages, or taken out of them, has no area.
+    NoArea,
 }
 
 impl fmt::Display for FilterError {
@@ -364,6 +371,7 @@ impl fmt::Display for FilterError {
             FilterError::TooLarge { bytes } => {
                 write!(f, "the filter adds {bytes} bytes, more than it may")
             }
+            FilterError::NoArea => f.write_str("the part of the pages that is meant has no area"),
         }
     }
 }
@@ -786,7 +794,7 @@ impl<'e> Pass<'e> {
 
 /// The content of `page` as `editor` has it: its streams joined, and where each
 /// stands ([`cos_pages::joined_contents`]).
-fn contents_of(editor: &DocumentEditor, page: ObjRef) -> Contents {
+pub(crate) fn contents_of(editor: &DocumentEditor, page: ObjRef) -> Contents {
     let mut joined = Contents::default();
     for part in editor.page_contents(page) {
         let span = editor.stream_bytes(part).map(|bytes| {

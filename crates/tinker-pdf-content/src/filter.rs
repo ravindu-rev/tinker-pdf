@@ -333,6 +333,17 @@ impl Place {
             ..self.written()
         }
     }
+
+    /// Takes in `next`, the place of the operation right after, where nothing was
+    /// written for either: both are taken back as one. Whether it does.
+    pub fn goes_on(&mut self, next: &Place) -> bool {
+        let is_bare = |place: &Place| place.stands && place.written.is_empty();
+        let goes_on = self.span.end == next.span.start && is_bare(self) && is_bare(next);
+        if goes_on {
+            self.span.end = next.span.end;
+        }
+        goes_on
+    }
 }
 
 impl Edits {
@@ -440,6 +451,24 @@ impl Edits {
         if self.here.said == Said::Nothing {
             self.here.said = Said::Gone;
         }
+    }
+
+    /// Has the operation at hand go, and with it `before`, which stands for operations
+    /// that came before it. Where they are the ones right before it nothing more is held
+    /// of them than of the one.
+    pub fn remove_with(&mut self, before: Place) {
+        let begun = before.span.start;
+        let is_bare = before.stands && before.written.is_empty();
+        let is_right_before = before.span.end == self.here.own && self.here.said == Said::Nothing;
+        let is_free = |piece: &Piece| piece.span.end <= begun;
+        if is_bare && is_right_before && self.pieces.last().is_none_or(is_free) {
+            self.here.own = begun;
+            self.here.span.start = begun;
+            self.here.is_apart = false;
+        } else {
+            self.take_back(before);
+        }
+        self.remove();
     }
 
     /// Has the operation at hand go where it was to stand itself too
@@ -1051,6 +1080,63 @@ mod tests {
             });
             assert_eq!(tokens(&made), tokens(content));
         }
+    }
+
+    /// Operations that adjoin go with the one they lead up to as one piece, however many
+    /// they are; and each where it stands where something was written for one, where
+    /// something stands between two, and where another part of the stream begins there.
+    #[test]
+    fn operations_go_with_the_one_they_lead_up_to() {
+        let content = b"q 1 2 m\n3 4 l 5 6 l f Q";
+        let gone = |joints: &[usize], says: &dyn Fn(usize, &mut Edits)| {
+            let mut edits = Edits::in_parts(joints.to_vec());
+            let mut operations = Operations::new(content);
+            let mut held: Vec<Place> = Vec::new();
+            let mut index = 0;
+            while let Some(operation) = operations.next_operation() {
+                edits.at(&operation);
+                says(index, &mut edits);
+                match operation.operator {
+                    b"m" | b"l" => {
+                        let place = edits.place();
+                        if !held.last_mut().is_some_and(|last| last.goes_on(&place)) {
+                            held.push(place);
+                        }
+                    }
+                    b"f" => {
+                        let last = held.pop().expect("a path");
+                        edits.remove_with(last);
+                        held.drain(..).for_each(|place| edits.take_back(place));
+                    }
+                    _ => {}
+                }
+                index += 1;
+            }
+            let made = edits.finish().expect("it fits");
+            let whole = splice(content, &made).expect("it fits").into_owned();
+            (made.len(), String::from_utf8(whole).expect("ASCII"))
+        };
+        assert_eq!(gone(&[], &|_, _| {}), (1, "q Q".to_owned()));
+        // What was written for the save before them, or after it, stands.
+        let written = |index: usize, edits: &mut Edits| {
+            if index == 0 {
+                edits.keep();
+                edits.write(&number(1.0), b"w");
+            }
+        };
+        assert_eq!(gone(&[], &written).1, "q\n1 w\n Q");
+        // One that something is written for is not gone on with.
+        let written = |index: usize, edits: &mut Edits| {
+            if index == 2 {
+                edits.write(&number(2.0), b"w");
+                edits.keep();
+            }
+        };
+        let (pieces, whole) = gone(&[], &written);
+        assert!(pieces > 1);
+        assert_eq!(tokens(whole.as_bytes()), tokens(b"q Q"));
+        // A part ends in the line feed that joins it to the next, which stands.
+        assert_eq!(gone(&[8], &|_, _| {}), (2, "q\n Q".to_owned()));
     }
 
     /// An operation that was to stand is written as another where it stood: after

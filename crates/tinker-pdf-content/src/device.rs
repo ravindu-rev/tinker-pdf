@@ -9,6 +9,7 @@ use core::ops::Range;
 
 use crate::interpret::{inline_image_end, split_inline_image, Group, MaskGroup};
 use crate::state::{GraphicsState, Matrix};
+use crate::text::{self, Quad};
 use crate::tokenizer::{Token, Tokenizer};
 
 /// The plain values a `BDC`'s property list carries (14.6.2, 14.9).
@@ -201,6 +202,17 @@ pub struct Glyph {
     /// source says nothing, and for a glyph no interpretation showed — one a
     /// command stream reads back, or one a caller builds.
     pub bold: bool,
+}
+
+impl Glyph {
+    /// Its em box, as extraction measures it: the advance wide, from 0.2 of an em
+    /// below the baseline to 0.8 above, and in a font that writes vertically an em
+    /// wide and the advance high.
+    #[must_use]
+    pub fn em_box(&self) -> Quad {
+        let extent = text::em_extent(self.advance, self.size, self.vertical);
+        text::em_box(&self.transform, extent)
+    }
 }
 
 /// What [`crate::FontSource`] says of a glyph's extent, in the glyph's own

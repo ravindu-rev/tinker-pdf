@@ -1392,20 +1392,32 @@ fn nested_after(spent: u64, len: u64) -> u64 {
 /// ```
 #[derive(Clone, Debug)]
 pub struct NestedSpending {
-    /// The streams that have ended, by their identities.
+    /// The streams that have ended, by their identities, and in the order they did
+    /// for the first time.
     reached: HashSet<u64>,
+    order: Vec<u64>,
     /// What those spent, less what reaching each for the first time gave.
     spent: i64,
-    /// For each stream that runs: what `spent` was where it began, and the most
-    /// that was spent, by the same account, once a stream inside it had begun.
-    open: Vec<(i64, i64)>,
+    open: Vec<Spending>,
     most: i64,
+}
+
+/// What an interpretation had spent where a stream that runs began.
+#[derive(Clone, Copy, Debug)]
+struct Spending {
+    begun: i64,
+    /// The most that was spent, by the same account, once a stream inside it had
+    /// begun.
+    inside: i64,
+    /// How many streams were reached.
+    reached: usize,
 }
 
 impl Default for NestedSpending {
     fn default() -> NestedSpending {
         NestedSpending {
             reached: HashSet::new(),
+            order: Vec::new(),
             spent: 0,
             open: Vec::new(),
             most: i64::MIN,
@@ -1416,34 +1428,47 @@ impl Default for NestedSpending {
 impl NestedSpending {
     /// A nested stream is about to run.
     pub fn begin(&mut self) {
-        self.open.push((self.spent, i64::MIN));
+        self.open.push(Spending {
+            begun: self.spent,
+            inside: i64::MIN,
+            reached: self.order.len(),
+        });
     }
 
     /// The last stream that began has run: it is `stream`, `0` where it has no
     /// identity, and `len` bytes long.
     pub fn end(&mut self, stream: u64, len: usize) {
-        let Some((begun, inside)) = self.open.pop() else {
+        let Some(Spending { begun, inside, .. }) = self.open.pop() else {
             return;
         };
         let signed = |bytes: u64| i64::try_from(bytes).unwrap_or(i64::MAX);
         let len = signed(len as u64);
         let given = match stream != 0 && self.reached.insert(stream) {
-            true => len.saturating_mul(signed(NESTED_WORK_RATE)),
+            true => {
+                self.order.push(stream);
+                len.saturating_mul(signed(NESTED_WORK_RATE))
+            }
             false => 0,
         };
         let own = len.saturating_add(signed(NESTED_RUN_COST));
         let own = own.saturating_sub(given);
         let most = begun.max(inside).saturating_add(own);
-        let around = self.open.last_mut().map(|(_, inside)| inside);
+        let around = self.open.last_mut().map(|around| &mut around.inside);
         let around = around.unwrap_or(&mut self.most);
         *around = (*around).max(most);
         self.spent = self.spent.saturating_add(own);
     }
 
-    /// The last stream that began is run no more: the stream around it draws what it
-    /// drew, and it ran none itself.
+    /// The last stream that began is run no more, nor is what it ran itself: the stream
+    /// around it draws what it drew, or nothing does.
     pub fn withdraw(&mut self) {
-        self.open.pop();
+        if let Some(Spending { begun, reached, .. }) = self.open.pop() {
+            self.spent = begun;
+            let since = reached.min(self.order.len());
+            for stream in self.order.drain(since..) {
+                self.reached.remove(&stream);
+            }
+        }
     }
 
     /// Whether an interpretation of `content` bytes that begins these streams
@@ -5993,6 +6018,45 @@ mod tests {
         assert!((1000..2000).contains(&last), "{last}");
         assert_eq!(run(last, last), (true, false));
         assert!(run(last + 1, last + 1).1, "one is passed over");
+    }
+
+    /// A stream that is withdrawn was not run, nor was what it ran: what each gives that
+    /// is reached for the first time it gives where it is run next.
+    #[test]
+    fn what_is_withdrawn_was_never_run() {
+        let runs = |spending: &mut NestedSpending, form: u64| {
+            spending.begin();
+            for (stream, len) in [(7, 9), (form + 10, 300)] {
+                spending.begin();
+                spending.end(stream, len);
+            }
+            match form {
+                0 => spending.withdraw(),
+                form => spending.end(form, 40),
+            }
+        };
+        let of = |forms: &[u64]| {
+            let mut spending = NestedSpending::default();
+            forms.iter().for_each(|form| runs(&mut spending, *form));
+            let NestedSpending { reached, order, .. } = &spending;
+            assert_eq!(reached, &order.iter().copied().collect::<HashSet<u64>>());
+            assert!(spending.open.is_empty());
+            (spending.order, spending.spent, spending.most)
+        };
+        assert_eq!(of(&[0]), of(&[]));
+        assert_eq!(of(&[0, 5, 0, 6, 5, 0]), of(&[5, 6, 5]));
+        // Inside of one that goes on, whose own account it leaves alone.
+        let around = |withdraws: bool| {
+            let mut spending = NestedSpending::default();
+            spending.begin();
+            runs(&mut spending, 5);
+            if withdraws {
+                runs(&mut spending, 0);
+            }
+            spending.end(6, 100);
+            (spending.order, spending.spent, spending.most)
+        };
+        assert_eq!(around(true), around(false));
     }
 
     /// The forms `F1` to `F{depth}`, each drawing the next — the one before

@@ -70,6 +70,12 @@ impl<T: Default> TextObjects<T> {
         &mut self.gathered
     }
 
+    /// Whether a text object is open, of the stream at hand or of one around it.
+    #[must_use]
+    pub fn is_open(&self) -> bool {
+        self.open > 0
+    }
+
     /// `BT`.
     pub fn begin(&mut self) {
         let saves = self.saves.len();
@@ -204,6 +210,42 @@ mod tests {
             ("(a[Qb]c)", &["abc"]),
         ] {
             assert_eq!(taken(events), wanted, "{events}");
+        }
+    }
+
+    /// One is open from its `BT` to its `ET`, or to what closes it, in every stream that
+    /// runs meanwhile.
+    #[test]
+    fn whether_one_is_open_is_told() {
+        let opens = |events: &str| {
+            let mut objects: TextObjects<()> = TextObjects::default();
+            let told = events.chars().map(|event| {
+                match event {
+                    '(' => objects.begin(),
+                    ')' => {
+                        objects.end();
+                    }
+                    'q' => objects.save(),
+                    'Q' => objects.restore(),
+                    '[' => objects.enter(),
+                    _ => objects.leave(),
+                }
+                if objects.is_open() {
+                    'x'
+                } else {
+                    '.'
+                }
+            });
+            told.collect::<String>()
+        };
+        for (events, wanted) in [
+            ("()q()", "x..x."),
+            ("([()])", "xxxxx."),
+            ("([(])", "xxxx."),
+            ("[(](", ".x.x"),
+            ("q(Q", ".x."),
+        ] {
+            assert_eq!(opens(events), wanted, "{events}");
         }
     }
 

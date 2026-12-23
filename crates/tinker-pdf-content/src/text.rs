@@ -3322,6 +3322,33 @@ mod tests {
         d.finish()
     }
 
+    /// A glyph's em box is the box of the character it is read as, whichever way its text
+    /// runs.
+    #[test]
+    fn a_glyphs_em_box_is_its_characters() {
+        let turned = Matrix {
+            a: 0.0,
+            b: 12.0,
+            c: -12.0,
+            d: 0.0,
+            e: 50.0,
+            f: 60.0,
+        };
+        for (vertical, transform) in [
+            (false, Matrix::IDENTITY.then(&turned)),
+            (false, glyph("a", 5.0, 7.0, 10.0).transform),
+            (true, glyph("a", 5.0, 7.0, 10.0).transform),
+        ] {
+            let glyph = Glyph {
+                vertical,
+                transform,
+                ..glyph("a", 0.0, 0.0, 10.0)
+            };
+            let read = page(std::slice::from_ref(&glyph));
+            assert_eq!(read.blocks[0].lines[0].chars[0].quad, glyph.em_box());
+        }
+    }
+
     /// 14.8.2.2's artifact: drawn, and **not** part of the logical content.
     ///
     /// Three claims, because three different mistakes give three different

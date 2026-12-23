@@ -563,7 +563,9 @@ or nothing, which leaves its bytes as they are.
 only later that the content needs. A decision that waits on what follows —
 whether a colour was used before the next replaced it, whether a path is painted
 at all — is made by saying what stands now, asking for its `Place`, and taking
-that back if it comes to that.
+that back if it comes to that. Places that adjoin are one (`Place::goes_on`), and go with
+the operation they lead up to (`Edits::remove_with`), so that a path that goes is one
+piece, however many operators make it.
 
 **What comes out** is a list of `Replacement`s, one for each run of adjoining
 operations something was said of. White space and comments go with the operation
@@ -612,6 +614,21 @@ a form or a group that is named and that nothing drew.
   the operators that ask for a running stream taken out. What the filter leaves as it was
   has no such second run and may name the stream too, so a filter is told of it
   (`DrawnFilter::declines`).
+- *What is painted, and where.* A filter that asks for it (`DrawnFilter::reads_marks`) is
+  told of each thing that an operator paints: whether a path is filled or stroked, a glyph,
+  an image or a shading, in which state, and the box of it on the page, as far as the clips
+  in force there let it show (8.5.4, 9.3.6). The boxes are those the analysis of a page
+  reads, with a pen of a point at least. They hold every pixel that a render at 72 dots to
+  the inch or more paints: a glyph reaches a point past its outline. What the clips let
+  through is followed as a box too, from save to save, into forms and out, and through the
+  glyphs that a text object clips by.
+- *What a glyph's procedure runs* while the filter is told of the operator that shows it is
+  told too (`DrawnFilter::passes`), and nothing can be said of it there: a path goes on from
+  where one ended before it, and a clip that waits in it is in force after what is painted
+  next (8.5.4).
+- *A form may go* with the operator that draws it, where the filter finds nothing left in it
+  as it ends (`DrawnFilter::goes`). Nothing is made of it then, and what it ran counts for
+  nothing in what the page runs.
 - *Names.* A filter may have a name of the stream at hand stand for something else in its
   resources, or for nothing (`Objects`). What is changed is the scope of the names: that
   of the stream, or of what draws it where it brings none. A cell or a font may bring

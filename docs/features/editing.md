@@ -2202,6 +2202,75 @@ value.
   the form's stream. That says another once each of them on the page does, and claims
   nothing a copy of the form draws (`what_a_form_shows_is_said_where_it_is_claimed`).
 
+**Trimming.** `trim::apply(&mut editor, &TrimOptions::to(rect))` takes out of every page
+what stands outside a rectangle of it, and `trim::page` out of one. An object that has no
+area in common with the rectangle goes from the stream it is written in, and one that
+crosses its edge stays whole, under a clip to the rectangle
+(`outside_objects_go_and_the_render_stays`). The rectangle is of the space a page's content
+begins in (8.3.2.3), as its boxes are, and those stay what they were. A second trimming
+changes nothing.
+
+- **Where an object stands** is read from the box of what shows of it: of a path as it is
+  filled and stroked, of the em box and the outline of each glyph, of an image's square
+  (8.9.5.2) and a mesh's geometry, each as far as the clips in force let it through
+  (`shadings_go_by_the_clip_they_paint`). What they let nothing of through is outside where
+  all of its box is. A line is taken to be a point wide at least, and a glyph to reach a
+  point past its outline, as neither does more in a render at 72 dots to the inch; and a
+  glyph that no face is found for to reach a fifth of an em past its em box.
+- **A path goes with every operator that makes it**
+  (`a_path_goes_with_all_that_makes_it`), and where it clips an `n` stands for its paint
+  (8.5.4, `a_path_that_clips_ends_unpainted`).
+- **Text goes by the operator that shows it**: one of whose glyphs any is inside stays with
+  all of them, hidden by the clip and in the file still, for a trimming is no redaction.
+  What is left stands where it stood, which a `Tm` says where something went on from a
+  place that nothing moves to any more (`text_goes_by_the_operators_that_show_it`); text
+  drawn by procedures goes likewise (9.6.5, `text_drawn_by_procedures_goes`). Where every
+  glyph is gone that a text object was to clip by, nothing shows after it, as nothing did
+  (9.3.6, `text_that_clips_still_does`). Marked-content sequences stay, with nothing in
+  them where that is what it comes to.
+- **A name goes with the last that uses it**: what an image or a shading was named by in the
+  resources of the stream that drew it goes from them where nothing left in that names it,
+  so that a save under `garbage_collect` no longer writes the object
+  (`images_go_and_so_do_their_names`). A name that nothing used before stays.
+- **A form is trimmed where it is drawn**, and so is the group of a soft mask: where two
+  drawings of it come to something else each has its own, and `page` copies what other pages
+  draw too (`forms_are_trimmed_where_they_are_drawn`,
+  `what_others_draw_stays_as_it_was`). A form goes with the last of what it draws, and a
+  mask's group stays with nothing in it, for that masks still
+  (`masks_are_trimmed_where_they_are_set`). A form without the `/BBox` that 8.10.2 asks for
+  goes or stays as one object (`a_form_without_a_box_goes_as_one`).
+- **What is drawn the same everywhere stays as it is**: the cell of a tiling pattern, the
+  procedure of a glyph, and the annotations of a page with their appearances.
+- **The clip** is written only where something that stays would show outside, before
+  everything else and in a `q` of its own, whose `Q` is after everything else. What the
+  content leaves open ends before that, and a `Q` that restored nothing goes, for it would
+  restore the clip (`the_clip_is_closed_after_all_of_the_page`).
+- **What is painted together stays so.** A render puts images together that are drawn with
+  nothing else painted between them, and adds up what each covers of the pixels on the edge
+  between two ([rendering](rendering.md)). Where something went that was painted between two
+  that meet, an empty text object stands for it; and an image stays, under the clip, that
+  such an edge may turn on (`images_beside_each_other_meet_as_they_did`). Text that is
+  painted as one (9.3.8) is so still where the first glyph of it is gone, or the page stays
+  as it was (`text_painted_as_one_stays_so`).
+
+**A trimmed page draws what it drew**, byte for byte, in every pixel wholly inside the
+rectangle at 72 to 300 dots to the inch, and its content nothing in any wholly outside
+(`any_page_draws_inside_what_it_drew`). A pixel whose side is on the edge is one or the
+other as far as a coordinate says, which at some resolutions is to within its rounding. One
+thing may be a level of 255 off: a gradient that so few pixels are left of under the clip,
+some thousand, that a render evaluates its function for each and not a table of it.
+
+**What a trimming leaves is said**, in `TrimReport::left`. Text in no font that is found, or
+shown with more operands than are read of one operator, a form deeper than any is run and an
+image outside without its `EI` stay under the clip, and a page is trimmed beside a part of
+its content that does not decode (`Unread`, `what_is_not_read_stays`). A page stays as it was
+where a path goes on from a point that is no longer where it was (8.5.2.1), or would be ended
+by what is written for text that clips or that procedures draw (`Follows`,
+`a_page_stays_that_goes_on_from_what_is_gone`), where what stays would be painted
+another way without what is outside (`Together`, which an image is said by too that stays for
+that), where a stream that draws itself would be drawn once more (`DrawsItself`), and where it
+would come out larger than it may (`TooLarge`).
+
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
 page order, the trailer entries, whether anything came from an encrypted
@@ -3678,8 +3747,9 @@ page, and `Pass::new(&mut editor)` with `page(index, &mut filter)` and
 with `ContentEdits`: `keep`, `remove`, `write`, `write_bytes`, `write_first`,
 `place` and `take_back`. `clean::{CleanOptions, CleanReport, apply, page}` is a filter
 of the facade's own, and so are `outline_text::{OutlineOptions, OutlineReport, TextLeft,
-WhyLeft, apply, page}` and `recolour::{DeviceSpace, RecolourOptions, RecolourReport,
-ColourLeft, WhyLeft, apply}`.
+WhyLeft, apply, page}`, `recolour::{DeviceSpace, RecolourOptions, RecolourReport,
+ColourLeft, WhyLeft, apply}` and `trim::{TrimOptions, TrimReport, TrimLeft, WhyLeft, apply,
+page}`.
 
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `Merge` over the later files, in the
@@ -3994,6 +4064,16 @@ password that opens it.
   stay; and over arbitrary pages of such streams, that each is drawn converted and converts
   to nothing more. The units of `recolour/functions.rs` hold each way of converting a
   function to what it is of between its samples too.
+- `crates/tinker-pdf/tests/trim.rs` — a page with an object of each kind inside a rectangle,
+  across its edge and outside, in the content and in a form, against the objects read from
+  it and its own render; then each kind by itself, with what becomes of its operators word
+  for word: paths that clip, text by every operator that shows and moves it, text that clips,
+  images and shadings with their names, forms drawn in two places, by two pages, by an
+  annotation and without a box, masks' groups, glyphs by procedures, content that leaves
+  saves, text, paths and images open, images edge to edge and text painted as one; what is
+  not read; and over arbitrary pages of such streams, that each draws inside the rectangle
+  what it drew and nothing outside, or is said to stay. The units of `trim/runs.rs` hold which
+  images stay of those that are put together.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one

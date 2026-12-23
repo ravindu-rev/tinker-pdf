@@ -39,8 +39,9 @@ use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Resolve, StreamDat
 use tinker_pdf_crypto::sha2::sha256;
 
 use super::borrowers::{Borrowers, What};
-use super::bounds::corners;
+use super::bounds::{corners, Bounds, EVERYWHERE};
 use super::glyphs::{points_of, Flat, Procedure};
+use super::marks::Marks;
 use super::objects::{Another, Objects};
 use super::{contents_of, FilterError, PageWritten, Pass};
 use crate::drawers::{Drawers, Way};
@@ -166,6 +167,33 @@ pub(crate) trait DrawnFilter {
     fn flattened(&mut self, held: Self::Held, flat: Flat, around: &mut Running<Self::Held>) {
         let _ = (held, flat, around);
     }
+
+    /// `operation` is about to run, which is of no stream that runs through this: it is of
+    /// the procedure of a glyph that the operator at hand shows, or of what that draws. A
+    /// clip that waits for a path to end (8.5.4) and the current point go on into those, and
+    /// come out of them.
+    fn passes(&mut self, at: &mut Running<Self::Held>, operation: &Operation<'_>) {
+        let _ = (at, operation);
+    }
+
+    /// Whether [`DrawnFilter::marks`] is told anything.
+    fn reads_marks(&self) -> bool {
+        false
+    }
+
+    /// The operator at hand paints something, or shows a glyph that paints nothing. What the
+    /// procedure of a glyph paints is told of the text that shows it, where it is not run
+    /// through this too.
+    fn marks(&mut self, at: &mut Running<Self::Held>, mark: &Mark<'_>) {
+        let _ = (at, mark);
+    }
+
+    /// Whether a form that has ended is to go with the operator that draws it: nothing is
+    /// left in it.
+    fn goes(&self, held: &Self::Held) -> bool {
+        let _ = held;
+        false
+    }
 }
 
 /// How a stream comes to run.
@@ -201,6 +229,32 @@ pub(crate) enum Drawn<'a> {
     Nothing,
 }
 
+/// Something that is painted, or a glyph that is shown and paints nothing.
+pub(crate) struct Mark<'a> {
+    pub(crate) what: Marked,
+    /// Its box in the space of the root, the default user space of a page, as far as the
+    /// clips in force let it show. No pixel is painted outside that by a render at 72 dots
+    /// to the inch, or finer, which draws a line of less than a pixel as wide as one.
+    pub(crate) bounds: Bounds,
+    /// Whether they do: where they let nothing of it through that is all of its box.
+    pub(crate) shows: bool,
+    pub(crate) state: &'a GraphicsState,
+}
+
+/// How something is painted.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Marked {
+    /// A path is filled, or stroked.
+    Filled,
+    Stroked,
+    /// A glyph is drawn as its rendering mode has it.
+    Glyph,
+    /// One has been drawn by its procedure (9.6.5), whose paints are told each by itself.
+    Procedure,
+    Image,
+    Shading,
+}
+
 /// What came of a stream.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum CameTo {
@@ -231,6 +285,10 @@ pub(crate) struct Running<H> {
     pub(super) scope: SharedScope,
     brings: bool,
     begun: bool,
+    /// Whether it is clipped to a box of its own (8.10.1), and the box of what is let
+    /// through where the operator at hand stands.
+    is_boxed: bool,
+    clip: Option<Bounds>,
     /// The name the operator at hand draws a form or sets a state by.
     drawn: Vec<u8>,
     /// How that operator may run a stream, where it has run none.
@@ -876,6 +934,7 @@ impl Pass<'_> {
             ..Running::new(root.how, held, names, Rc::new(RefCell::new(scope)))
         };
         let work = self.editor.work().cloned();
+        let marks = filter.reads_marks().then(Marks::new);
         let mut drawing = Drawing {
             filter,
             view,
@@ -887,6 +946,7 @@ impl Pass<'_> {
             placed: None,
             brought: None,
             spending: NestedSpending::default(),
+            marks,
             cuts,
             is_cyclic: false,
             is_copied: false,
@@ -1082,6 +1142,8 @@ impl<H> Running<H> {
             scope,
             brings: true,
             begun: false,
+            is_boxed: false,
+            clip: Some(EVERYWHERE),
             drawn: Vec::new(),
             waits: None,
             is_told: false,
@@ -1102,6 +1164,18 @@ impl<H> Running<H> {
 
     pub(crate) fn how(&self) -> How {
         self.how
+    }
+
+    /// Whether what it paints is clipped to a box of its own.
+    pub(crate) fn is_boxed(&self) -> bool {
+        self.is_boxed
+    }
+
+    /// The box, in the space of the root, of what the clips let through that are in force
+    /// where the operator at hand stands: `None` where that is nothing. Nothing is known of
+    /// them where the filter does not ask ([`DrawnFilter::reads_marks`]).
+    pub(crate) fn clip(&self) -> Option<Bounds> {
+        self.clip
     }
 
     /// Whether its names stand in resources of its own, and not in those of what draws
@@ -1230,6 +1304,8 @@ struct Drawing<'r, F: DrawnFilter> {
     placed: Option<Matrix>,
     brought: Option<u64>,
     spending: NestedSpending,
+    /// Where what is painted shows, where the filter asks for it.
+    marks: Option<Marks>,
     /// Whether what draws a stream in itself is taken out ([`Pass::run_whole`]);
     /// whether there was any, and whether something is drawn as another stream.
     cuts: bool,
@@ -1370,6 +1446,9 @@ impl<F: DrawnFilter> Drawing<'_, F> {
         if let Some(procedure) = running.procedure.take() {
             return self.leave_glyph(running, procedure);
         }
+        if running.how == How::Form && self.filter.goes(&running.held) {
+            return self.let_go(running);
+        }
         let scope = running.scope.borrow();
         let with = running.edits.finish().ok();
         let made = with.and_then(|with| {
@@ -1402,6 +1481,20 @@ impl<F: DrawnFilter> Drawing<'_, F> {
         }
         let came_to = CameTo::This(to);
         self.filter.ended(running.held, came_to, Some(around));
+    }
+
+    /// The form that has ended goes with the `Do` at hand.
+    fn let_go(&mut self, running: Running<F::Held>) {
+        let Some(form) = running.stream else {
+            self.is_over = true;
+            return;
+        };
+        // Neither it is run any more nor what it draws.
+        self.spending.withdraw();
+        let around = self.nested.last_mut().unwrap_or(&mut self.root);
+        around.edits.remove();
+        self.filter
+            .ended(running.held, CameTo::This(form), Some(around));
     }
 
     /// The object that is `made`, what `of` comes to in this drawing and draws `draws`:
@@ -1569,6 +1662,39 @@ impl<F: DrawnFilter> Drawing<'_, F> {
             procedure.paints(points.as_deref(), pen, state);
         }
     }
+
+    /// Has the filter hear, where it asks, that the operator at hand paints `what` in
+    /// `state`: in `own`, which is handed what the names of the stream stand for that paints
+    /// it, where that is known.
+    fn marks(
+        &mut self,
+        what: Marked,
+        state: &GraphicsState,
+        own: impl FnOnce(&mut Marks, Option<&PageResources>) -> Option<Bounds>,
+    ) {
+        let Some(marks) = self.marks.as_mut().filter(|_| !self.is_over) else {
+            return;
+        };
+        let at = self.nested.last_mut().unwrap_or(&mut self.root);
+        let names = (self.ignored == 0).then_some(&*at.names);
+        let shown = own(marks, names).and_then(|own| marks.shows(own));
+        if let Some((bounds, shows)) = shown {
+            let mark = Mark {
+                what,
+                bounds,
+                shows,
+                state,
+            };
+            self.filter.marks(at, &mark);
+        }
+    }
+
+    /// What clips has changed, or what it is saved for.
+    fn clipped(&mut self, change: impl FnOnce(&mut Marks)) {
+        if let Some(marks) = &mut self.marks {
+            change(marks);
+        }
+    }
 }
 
 /// What a graphics state says of how colours are made (8.6.8).
@@ -1672,6 +1798,8 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
             }
         }
         if self.ignored > 0 {
+            let at = self.nested.last_mut().unwrap_or(&mut self.root);
+            self.filter.passes(at, operation);
             if has_ended {
                 self.ignored -= 1;
                 self.spending.end(operation.stream, operation.span.end);
@@ -1698,6 +1826,9 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
             if at.waits.is_some() {
                 at.drawn.clone_from(name);
             }
+        }
+        if let Some(marks) = &self.marks {
+            at.clip = marks.clip();
         }
         at.is_told = at.tells(operation);
         match at.is_told {
@@ -1729,6 +1860,9 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
 
     fn show_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
         self.paints(|| None, 0.0, state);
+        self.marks(Marked::Glyph, state, |marks, names| {
+            marks.glyph(glyph, state, names)
+        });
         if let Some(to_user) = self.placed.take() {
             let at = self.nested.last_mut().unwrap_or(&mut self.root);
             let drawn = Drawn::Glyph(glyph, to_user, state);
@@ -1737,6 +1871,7 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
     }
 
     fn show_type3_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
+        self.marks(Marked::Procedure, state, |_, _| Marks::procedure(glyph));
         // Whose procedure was not run, where nothing was said of it.
         if self.placed.take().is_none() {
             return;
@@ -1755,6 +1890,7 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
 
     fn fill_path(&mut self, path: &[PathSegment], state: &GraphicsState, _even_odd: bool) {
         self.paints(|| Some(points_of(path)), 0.0, state);
+        self.marks(Marked::Filled, state, |_, _| Marks::filled(path));
     }
 
     fn stroke_path(&mut self, path: &[PathSegment], state: &GraphicsState) {
@@ -1762,14 +1898,51 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
         // the diagonal of half of it (8.4.3).
         let pen = state.line_width.abs() * state.miter_limit.max(1.5) / 2.0;
         self.paints(|| Some(points_of(path)), pen, state);
+        self.marks(Marked::Stroked, state, |marks, _| {
+            marks.stroked(path, state)
+        });
     }
 
-    fn draw_shading(&mut self, _name: &[u8], state: &GraphicsState) {
+    fn clip_path(&mut self, path: &[PathSegment], _state: &GraphicsState, _even_odd: bool) {
+        let at = self.nested.last_mut().unwrap_or(&mut self.root);
+        // Before any operator of its own.
+        at.is_boxed |= self.ignored == 0 && !at.begun;
+        self.clipped(|marks| marks.clips(path));
+    }
+
+    fn save_state(&mut self) {
+        self.clipped(Marks::save);
+    }
+
+    fn restore_state(&mut self) {
+        self.clipped(Marks::restore);
+    }
+
+    fn begin_text(&mut self) {
+        self.clipped(Marks::begin_text);
+    }
+
+    fn end_text(&mut self) {
+        self.clipped(Marks::end_text);
+    }
+
+    fn draw_shading(&mut self, name: &[u8], state: &GraphicsState) {
         self.paints(|| None, 0.0, state);
+        self.marks(Marked::Shading, state, |_, names| {
+            Marks::shading(name, state, names)
+        });
     }
 
     fn begin_form(&mut self, form: u64, name: &[u8]) -> bool {
-        self.enter(How::Form, form, |around| around.form_resources(name))
+        let is_run = self.enter(How::Form, form, |around| around.form_resources(name));
+        if is_run {
+            self.clipped(Marks::begin_form);
+        }
+        is_run
+    }
+
+    fn end_form(&mut self, _form: u64) {
+        self.clipped(Marks::end_stream);
     }
 
     fn begin_soft_mask(
@@ -1779,7 +1952,16 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
         _state: &GraphicsState,
     ) -> bool {
         let group = mask.form.stream;
-        self.enter(How::Mask, group, |around| around.object_resources(group))
+        let is_untold = self.ignored > 0;
+        let is_run = self.enter(How::Mask, group, |around| around.object_resources(group));
+        if is_run {
+            self.clipped(|marks| marks.begin_mask(is_untold));
+        }
+        is_run
+    }
+
+    fn end_soft_mask(&mut self) {
+        self.clipped(Marks::end_stream);
     }
 
     /// Taken, so that the state in it is the one its content is painted in
@@ -1789,6 +1971,7 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
     }
 
     fn draw_image(&mut self, image: &ImageRef, state: &GraphicsState) {
+        self.marks(Marked::Image, state, |_, _| Marks::image(state));
         if self.ignored > 0 {
             return;
         }

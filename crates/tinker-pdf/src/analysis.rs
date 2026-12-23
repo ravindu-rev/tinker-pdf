@@ -48,7 +48,7 @@ use tinker_pdf_raster::fill::FillScratch;
 use tinker_pdf_raster::geom::Path;
 use tinker_pdf_raster::image::Transform;
 use tinker_pdf_raster::stroke::{stroke_mapped_with, stroke_with, LineCap, LineJoin, StrokeStyle};
-use tinker_pdf_render::{user_space_pen, Admission, CancelToken, GlyphSource, PixelFrame};
+use tinker_pdf_render::{user_space_pen, Admission, CancelToken, GlyphSource, Mesh, PixelFrame};
 
 use crate::annots::{self, AppearanceDevice};
 use crate::pdfa::colour::{is_transparency_group, ALPHA_TOLERANCE};
@@ -59,7 +59,7 @@ use crate::{Bitmap, DisplayList, Page, PixelRegion, RenderOptions};
 /// How finely a stroke's outline is flattened before its box is read, in
 /// units of default user space: the box falls short of a curved outline by at
 /// most this.
-const STROKE_TOLERANCE: f64 = 0.01;
+pub(crate) const STROKE_TOLERANCE: f64 = 0.01;
 
 /// What a page draws, read from its drawing: [`Page::analysis`].
 ///
@@ -238,11 +238,17 @@ pub(crate) fn analyse(list: &DisplayList, options: &RenderOptions) -> PageAnalys
 /// A closed rectangle of the page frame, `x0 <= x1` and `y0 <= y1`. One of no
 /// area is a line or a point, which a stroke of zero width marks.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Rect {
+pub(crate) struct Rect {
     x0: f64,
     y0: f64,
     x1: f64,
     y1: f64,
+}
+
+impl From<Rect> for [f64; 4] {
+    fn from(rect: Rect) -> [f64; 4] {
+        [rect.x0, rect.y0, rect.x1, rect.y1]
+    }
 }
 
 impl Rect {
@@ -427,7 +433,7 @@ fn add_quad(extent: &mut Extent, p0: (f64, f64), p1: (f64, f64), p2: (f64, f64))
 
 /// A device path's exact bounds: every point it passes through, a curve's
 /// turning points among them, and none of its control points.
-fn path_box(path: &[PathSegment]) -> Option<Rect> {
+pub(crate) fn path_box(path: &[PathSegment]) -> Option<Rect> {
     let mut extent = Extent::default();
     let mut current: Option<(f64, f64)> = None;
     let mut start: Option<(f64, f64)> = None;
@@ -469,7 +475,7 @@ fn path_box(path: &[PathSegment]) -> Option<Rect> {
 }
 
 /// A glyph's outline, through its transform, as exact bounds.
-fn outline_box(outline: &Outline, map: &Matrix) -> Option<Rect> {
+pub(crate) fn outline_box(outline: &Outline, map: &Matrix) -> Option<Rect> {
     let mut extent = Extent::default();
     let mut current: Option<(f64, f64)> = None;
     let mut start: Option<(f64, f64)> = None;
@@ -525,8 +531,21 @@ fn outline_box(outline: &Outline, map: &Matrix) -> Option<Rect> {
     extent.rect()
 }
 
+/// The box of what a mesh is made of (8.7.4.5.5 to 8.7.4.5.8), through `map`: of its
+/// vertices, and of every control point of its patches.
+pub(crate) fn mesh_box(mesh: &Mesh, map: &Matrix) -> Option<Rect> {
+    let points = mesh.positions.iter();
+    let patches = mesh.patches.iter();
+    let points = points.chain(patches.flat_map(|patch| patch.points.iter().flatten()));
+    let mut extent = Extent::default();
+    for (x, y) in points.map(|&(x, y)| map.apply(x, y)) {
+        extent.add(x, y);
+    }
+    extent.rect()
+}
+
 /// A device path as the rasterizer's, in the page frame, for the stroker.
-fn raster_path(path: &[PathSegment]) -> Path {
+pub(crate) fn raster_path(path: &[PathSegment]) -> Path {
     let mut out = Path::new();
     for segment in path {
         match *segment {
@@ -547,7 +566,7 @@ fn raster_path(path: &[PathSegment]) -> Path {
 }
 
 /// A glyph's outline as the rasterizer's path, through its transform.
-fn outline_path(outline: &Outline, map: &Matrix) -> Path {
+pub(crate) fn outline_path(outline: &Outline, map: &Matrix) -> Path {
     let mut out = Path::new();
     for segment in &outline.segments {
         match *segment {
@@ -628,8 +647,20 @@ fn stroke_box(
     style: StrokeStyle,
     state: &GraphicsState,
 ) -> Option<Rect> {
+    pen_box(scratch, path, segments_box, style, state, 0.0)
+}
+
+/// [`stroke_box`] of a render whose thinnest line is `thinnest` points wide.
+pub(crate) fn pen_box(
+    scratch: &mut FillScratch,
+    path: &Path,
+    segments_box: Option<Rect>,
+    style: StrokeStyle,
+    state: &GraphicsState,
+    thinnest: f64,
+) -> Option<Rect> {
     let m = state.ctm;
-    let width = style.width * m.expansion();
+    let width = (style.width * m.expansion()).max(thinnest);
     if width.is_nan() || width <= 0.0 {
         return segments_box;
     }
@@ -638,14 +669,22 @@ fn stroke_box(
         let map = transform(&m);
         if let Some(back) = inverse(&map) {
             let user = path.mapped(&back);
-            stroke_mapped_with(scratch, &user, &style, &map, 0.0, STROKE_TOLERANCE, None);
+            stroke_mapped_with(
+                scratch,
+                &user,
+                &style,
+                &map,
+                thinnest,
+                STROKE_TOLERANCE,
+                None,
+            );
             routed = true;
         }
     }
     if !routed {
         let scale = m.expansion();
         let style = StrokeStyle {
-            width: style.width * scale,
+            width,
             dashes: style.dashes.iter().map(|d| d * scale).collect(),
             dash_phase: style.dash_phase * scale,
             ..style
@@ -660,7 +699,7 @@ fn stroke_box(
 }
 
 /// A stroke's pen as the rasterizer takes it, from the state (8.4.3).
-fn stroke_style(state: &GraphicsState) -> StrokeStyle {
+pub(crate) fn stroke_style(state: &GraphicsState) -> StrokeStyle {
     StrokeStyle {
         width: state.line_width,
         cap: match state.line_cap {
@@ -1090,23 +1129,10 @@ impl Device for Analyser<'_> {
         // 8.7.4.2: `sh` paints the current clip, and the page where there is
         // none. A mesh paints its own geometry inside that.
         let rect = match shading.mesh() {
-            Some(mesh) => {
-                let mut extent = Extent::default();
-                for &(x, y) in &mesh.positions {
-                    let (x, y) = state.ctm.apply(x, y);
-                    extent.add(x, y);
-                }
-                for patch in &mesh.patches {
-                    for &(x, y) in patch.points.iter().flatten() {
-                        let (x, y) = state.ctm.apply(x, y);
-                        extent.add(x, y);
-                    }
-                }
-                match extent.rect() {
-                    Some(rect) => rect,
-                    None => return,
-                }
-            }
+            Some(mesh) => match mesh_box(mesh, &state.ctm) {
+                Some(rect) => rect,
+                None => return,
+            },
             None => self.page,
         };
         self.mark(rect, true);

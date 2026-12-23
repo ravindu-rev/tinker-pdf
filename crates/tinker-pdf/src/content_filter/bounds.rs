@@ -26,6 +26,27 @@ pub(crate) fn corners([x0, y0, x1, y1]: Bounds) -> [(f64, f64); 4] {
     [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
 }
 
+/// What two boxes have in common; `None` where that is nothing, not even a point.
+pub(crate) fn meet(a: Bounds, b: Bounds) -> Option<Bounds> {
+    let met = [
+        a[0].max(b[0]),
+        a[1].max(b[1]),
+        a[2].min(b[2]),
+        a[3].min(b[3]),
+    ];
+    (met[0] <= met[2] && met[1] <= met[3]).then_some(met)
+}
+
+/// The box of two.
+pub(crate) fn union(a: Bounds, b: Bounds) -> Bounds {
+    [
+        a[0].min(b[0]),
+        a[1].min(b[1]),
+        a[2].max(b[2]),
+        a[3].max(b[3]),
+    ]
+}
+
 /// Whether a box ends on every side.
 pub(crate) fn is_bounded(bounds: &Bounds) -> bool {
     bounds.iter().all(|side| side.is_finite())

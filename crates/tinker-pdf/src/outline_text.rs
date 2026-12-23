@@ -43,8 +43,9 @@ use tinker_pdf_font::{Outline, Segment};
 use tinker_pdf_render::GlyphSource;
 
 use crate::content_filter::{
-    bounds_of, corners, inverse, is_bounded, without, Bounds, CameTo, Drawn, DrawnFilter,
-    FilterError, Flat, How, Objects, Pass, Running, EVERYWHERE, MAX_OPEN_SAVES,
+    bounds_of, constructs, corners, inverse, is_bounded, takes_numbers, without, Bounds, CameTo,
+    Drawn, DrawnFilter, FilterError, Flat, How, Moved, Objects, Pass, Running, EVERYWHERE,
+    MAX_OPEN_SAVES,
 };
 use crate::drawers::Way;
 use crate::fonts::{Faces, FontProvider};
@@ -418,14 +419,22 @@ fn turns(contours: &[Vec<(f64, f64)>]) -> Option<bool> {
 
 /// How a glyph is painted: its rendering mode, and what the mode paints with.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-struct Paint {
-    fills: bool,
-    strokes: bool,
+pub(crate) struct Paint {
+    pub(crate) fills: bool,
+    pub(crate) strokes: bool,
 }
 
 impl Paint {
+    /// How text is painted in `state` (9.3.6).
+    pub(crate) fn of_text(state: &GraphicsState) -> Paint {
+        Paint {
+            fills: state.text.render_mode.fills(),
+            strokes: state.text.render_mode.strokes(),
+        }
+    }
+
     /// Whether it paints anything: the mode that only clips does not.
-    fn paints(self) -> bool {
+    pub(crate) fn paints(self) -> bool {
         self.fills || self.strokes
     }
 
@@ -703,10 +712,8 @@ struct Held {
     /// be painted (8.5.4).
     is_path: bool,
     is_clip: bool,
-    /// Whether the current point is one that an outline left, and whether where the
-    /// last subpath begins is.
-    has_moved: bool,
-    begins_moved: bool,
+    /// Whether the current point is one that an outline left.
+    moved: Moved,
     /// What each text object open clips by.
     clips: TextObjects<Clipping>,
     /// The text object at hand, and what came of each before it.
@@ -756,7 +763,7 @@ impl Outlines {
 
 /// Whether the glyphs of a text object are painted as one in `state` in a way that
 /// shows (9.3.8): where `/TK` has them and the paint lets through what is under it.
-fn knocks_out(state: &GraphicsState, paint: Paint) -> bool {
+pub(crate) fn knocks_out(state: &GraphicsState, paint: Paint) -> bool {
     if !paint.paints() {
         return false;
     }
@@ -808,7 +815,7 @@ impl Held {
         if waiting.is_empty() || object.whole.is_some() {
             return false;
         }
-        (self.has_moved, self.begins_moved) = (true, true);
+        self.moved = Moved::BOTH;
         // The last boxes taken are theirs.
         let from = object.boxes.len().saturating_sub(waiting.len());
         let own = object.boxes.get_mut(from..).unwrap_or_default();
@@ -884,7 +891,7 @@ impl Held {
             object.whole = Some(WhyLeft::TooLarge);
             return false;
         }
-        (self.has_moved, self.begins_moved) = (true, true);
+        self.moved = Moved::BOTH;
         edits.write_with(|out| {
             for (glyph, _) in &glyphs {
                 glyph.write(out);
@@ -982,7 +989,7 @@ impl Held {
             self.waiting.extend(shown.glyphs);
             return;
         }
-        (self.has_moved, self.begins_moved) = (true, true);
+        self.moved = Moved::BOTH;
         let saves = self.saves;
         edits.write_with(|out| {
             for glyph in &shown.glyphs {
@@ -1007,35 +1014,12 @@ impl Held {
         }
     }
 
-    /// `operation` adds to the path under construction (8.5.2), where its operands
-    /// are there.
+    /// `operation` adds to the path under construction, where its operands are there.
     fn goes_on(&mut self, operation: &Operation<'_>) {
-        let takes = match operation.operator {
-            b"h" => 0,
-            b"m" | b"l" => 2,
-            b"c" => 6,
-            _ => 4,
-        };
-        let operands = operation.operands;
-        let taken = operands.len().checked_sub(takes);
-        let taken = taken
-            .and_then(|from| operands.get(from..))
-            .unwrap_or_default();
-        let is_number = |token: &Token| matches!(token, Token::Number(v) if v.is_finite());
-        if taken.len() < takes || !taken.iter().all(is_number) {
-            return;
+        if constructs(operation) {
+            self.follows |= self.moved.goes_on(operation.operator);
+            self.is_path = true;
         }
-        let from_moved = match operation.operator {
-            b"v" => self.has_moved,
-            b"h" => self.begins_moved,
-            _ => false,
-        };
-        self.follows |= from_moved;
-        self.has_moved = false;
-        if matches!(operation.operator, b"m" | b"re") {
-            self.begins_moved = false;
-        }
-        self.is_path = true;
     }
 
     /// Something is painted that is no glyph of a text object here, and lets through
@@ -1119,11 +1103,11 @@ impl Held {
 
 /// What `operation`, one of a text object, sets of the text state beside what it
 /// does there, by operators that do nothing else (9.4.2, 9.4.3).
-fn sets(operation: &Operation<'_>) -> Vec<u8> {
+pub(crate) fn sets(operation: &Operation<'_>) -> Vec<u8> {
     let is_number = |token: &Token| matches!(token, Token::Number(v) if v.is_finite());
     let mut out = Vec::new();
     match (operation.operator, operation.operands) {
-        (b"TD", [.., across, Token::Number(up)]) if is_number(across) && up.is_finite() => {
+        (b"TD", [.., Token::Number(up)]) if takes_numbers(operation, 2) => {
             write_operation(&mut out, &[Token::Number(-up)], b"TL");
         }
         (b"\"", [.., word, char, _]) if is_number(word) && is_number(char) => {
@@ -1135,22 +1119,33 @@ fn sets(operation: &Operation<'_>) -> Vec<u8> {
     out
 }
 
-/// What `operation` is about to show (9.4.3); `None` where it is no operator that
-/// shows anything.
-fn shows(operation: &Operation<'_>, state: &GraphicsState) -> Option<Shown> {
-    let (operands, text) = (operation.operands, &state.text);
-    let last = operands.len().saturating_sub(1);
-    let (from, line) = match operation.operator {
-        b"Tj" => (last, None),
-        b"'" | b"\"" => (last, Some(text.next_line(&operation.line_matrix))),
+/// Which of its operands `operation` shows (9.4.3): a string, or an array; `None` where it
+/// is no operator that shows anything.
+pub(crate) fn shown<'a>(operation: &Operation<'a>) -> Option<&'a [Token]> {
+    let operands = operation.operands;
+    let from = match operation.operator {
+        b"Tj" | b"'" | b"\"" => operands.len().saturating_sub(1),
         b"TJ" => {
             let is_open = |token: &Token| matches!(token, Token::ArrayOpen);
-            (operands.iter().rposition(is_open).unwrap_or(0), None)
+            operands.iter().rposition(is_open).unwrap_or(0)
         }
         _ => return None,
     };
-    let shown = operands.get(from..).unwrap_or_default();
+    operands.get(from..)
+}
+
+/// Whether anything is to be drawn of what an operator shows.
+pub(crate) fn asks(shown: &[Token]) -> bool {
     let asks = |token: &Token| matches!(token, Token::String(bytes) if !bytes.is_empty());
+    shown.iter().any(asks)
+}
+
+/// What `operation` is about to show; `None` where it is no operator that shows anything.
+fn shows(operation: &Operation<'_>, state: &GraphicsState) -> Option<Shown> {
+    let shown = shown(operation)?;
+    let text = &state.text;
+    let moves = matches!(operation.operator, b"'" | b"\"");
+    let line = moves.then(|| text.next_line(&operation.line_matrix));
     let mut stays = Vec::new();
     match line {
         // What moves to the next line is written where that is.
@@ -1158,10 +1153,7 @@ fn shows(operation: &Operation<'_>, state: &GraphicsState) -> Option<Shown> {
         None => stays.extend_from_slice(operation.written),
     }
     Some(Shown {
-        paint: Paint {
-            fills: text.render_mode.fills(),
-            strokes: text.render_mode.strokes(),
-        },
+        paint: Paint::of_text(state),
         clips: text.render_mode.clips(),
         ctm: state.ctm,
         flatness: state.stored_parameters().flatness,
@@ -1170,7 +1162,7 @@ fn shows(operation: &Operation<'_>, state: &GraphicsState) -> Option<Shown> {
             true => state.line_width.abs() * state.miter_limit.max(1.0) / 2.0,
             false => 0.0,
         },
-        asks: shown.iter().any(asks),
+        asks: asks(shown),
         stays,
         matrix: line.unwrap_or(operation.text_matrix),
         ..Shown::default()
@@ -1188,8 +1180,7 @@ impl DrawnFilter for Outlines {
             is_mask,
             is_within: around.is_some_and(is_within),
             is_clip: around.is_some_and(|around| around.is_clip),
-            has_moved: around.is_some_and(|around| around.has_moved),
-            begins_moved: around.is_some_and(|around| around.begins_moved),
+            moved: around.map(|around| around.moved).unwrap_or_default(),
             ..Held::default()
         }
     }
@@ -1355,7 +1346,7 @@ impl DrawnFilter for Outlines {
         around.is_left_below |= held.is_left();
         around.follows |= held.follows;
         around.is_clip = held.is_clip;
-        (around.has_moved, around.begins_moved) = (held.has_moved, held.begins_moved);
+        around.moved = held.moved;
         let Some(shown) = &mut around.shown else {
             return;
         };
@@ -1425,7 +1416,7 @@ impl DrawnFilter for Outlines {
             // A clip that waits goes into a form and comes out of it, and so does the
             // current point.
             around.is_clip = held.is_clip;
-            (around.has_moved, around.begins_moved) = (held.has_moved, held.begins_moved);
+            around.moved = held.moved;
             around.follows |= held.follows;
             if let CameTo::This(within) = came_to {
                 around.below.add(held.tally(within));

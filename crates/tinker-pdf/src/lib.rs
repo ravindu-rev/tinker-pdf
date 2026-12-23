@@ -141,6 +141,7 @@ mod text_model;
 mod text_order;
 pub mod three_d;
 pub mod toc;
+pub mod trim;
 pub mod typeset;
 mod vector;
 pub mod verdict;
