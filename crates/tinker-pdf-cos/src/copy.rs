@@ -255,7 +255,8 @@ impl Copies {
 /// Which optional content groups a document shows until it is asked to do
 /// otherwise: its default configuration's `/BaseState`, `/ON` and `/OFF`
 /// (8.11.4.3, Table 101).
-struct Shown {
+#[derive(Clone)]
+pub(crate) struct Shown {
     /// Whether a group neither list names is shown.
     base: bool,
     /// The groups the base state is not that of.
@@ -263,7 +264,7 @@ struct Shown {
 }
 
 impl Shown {
-    fn of(source: &CosDocument) -> Shown {
+    pub(crate) fn of(source: &CosDocument) -> Shown {
         let dict = |dict: Option<&Dict>, key: &[u8]| {
             let value = source.resolve_key(dict?, source.intern(key));
             value.as_dict().cloned()
@@ -288,7 +289,7 @@ impl Shown {
     }
 
     /// Whether the document shows `group`.
-    fn has(&self, group: ObjRef) -> bool {
+    pub(crate) fn has(&self, group: ObjRef) -> bool {
         self.base != self.others.contains(&group.num)
     }
 }

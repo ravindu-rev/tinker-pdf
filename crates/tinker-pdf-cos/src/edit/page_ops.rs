@@ -291,9 +291,13 @@ impl DocumentEditor {
     /// here, its destination null, where `graft_page` has the pages of one
     /// document know each other.
     ///
+    /// The layers the page is drawn in (8.11) come along and are listed in this
+    /// document's `/OCProperties`, shown or hidden as the source's default
+    /// configuration has them.
+    ///
     /// `source` may be the document this editor edits: the page is then
-    /// duplicated, and a link on it to another page of the document leads
-    /// there still.
+    /// duplicated, a link on it to another page of the document leads there
+    /// still, and it is drawn in the layers the page is.
     ///
     /// Returns the new page's reference, or `None` when the source has no such
     /// page.

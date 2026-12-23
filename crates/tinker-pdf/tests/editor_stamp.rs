@@ -888,16 +888,18 @@ fn a_page_made_a_form_leaves_its_structure_behind() {
     assert_eq!(at(&stamped, 0, 40.0, 40.0), BLUE);
 }
 
-/// A page of two layers, the second hidden: green on the left, red on the
-/// right.
-fn layered() -> Vec<u8> {
+/// `pages` pages of two layers, the second hidden: green on the left, red on
+/// the right.
+fn layered(pages: usize) -> Vec<u8> {
     let mut builder = DocumentBuilder::new();
     let shown = builder.add_layer("Left", true).expect("a layer");
     let hidden = builder.add_layer("Right", false).expect("a layer");
-    builder.add_page(PAGE, PAGE, |page| {
-        page.optional(shown, |page| page.raw(b"0 1 0 rg 0 0 20 60 re f"));
-        page.optional(hidden, |page| page.raw(b"1 0 0 rg 40 0 20 60 re f"));
-    });
+    for _ in 0..pages {
+        builder.add_page(PAGE, PAGE, |page| {
+            page.optional(shown, |page| page.raw(b"0 1 0 rg 0 0 20 60 re f"));
+            page.optional(hidden, |page| page.raw(b"1 0 0 rg 40 0 20 60 re f"));
+        });
+    }
     builder.finish()
 }
 
@@ -915,7 +917,7 @@ fn listed(document: &Document) -> Vec<(String, bool)> {
 /// beside those already there.
 #[test]
 fn a_layer_comes_with_a_page_made_a_form() {
-    let source = authored("two layers", layered());
+    let source = authored("two layers", layered(1));
     for own in [None, Some("Own")] {
         let mut builder = DocumentBuilder::new();
         let layer = own.map(|name| builder.add_layer(name, false).expect("a layer"));
@@ -952,6 +954,92 @@ fn a_layer_comes_with_a_page_made_a_form() {
     assert!(editor.stamp(0, form, StampPlacement::Over).is_some());
     let stamped = authored("a page over itself", incremental(&editor));
     assert_eq!(listed(&stamped), listed(&source));
+}
+
+/// So are the layers of a page brought as a page, once for all those brought
+/// together, and those of whatever else is copied.
+#[test]
+fn a_layer_comes_with_the_pages_drawn_in_it() {
+    type Bring = fn(&mut DocumentEditor, &Document);
+    let apart: Bring = |editor, source| {
+        for page in 0..2 {
+            assert!(editor.import_page(source.cos(), page, page).is_some());
+        }
+    };
+    let together: Bring = |editor, source| {
+        assert!(editor.import_pages(source.cos(), &[0, 1], 0).is_some());
+    };
+    let through_a_map: Bring = |editor, source| {
+        let mut map = source.graft_map();
+        for page in 0..2 {
+            assert!(editor.graft_page(&mut map, page, page).is_some());
+        }
+    };
+    let source = authored("two pages of two layers", layered(2));
+    for (what, bring, times) in [
+        ("pages brought apart", apart, 2),
+        ("pages brought together", together, 1),
+        ("pages brought through a map", through_a_map, 1),
+    ] {
+        let document = authored("a blue square", blue_square());
+        let mut editor = document.editor();
+        bring(&mut editor, &source);
+        let brought = authored(what, incremental(&editor));
+        for page in 0..2 {
+            assert_eq!(at(&brought, page, 10.0, 30.0), GREEN, "{what}");
+            let hidden = at(&brought, page, 50.0, 30.0);
+            assert_eq!(hidden, WHITE, "{what}: the hidden layer");
+        }
+        assert_eq!(at(&brought, 2, 30.0, 30.0), BLUE, "{what}");
+        let layers = vec![listed(&source); times].concat();
+        assert_eq!(listed(&brought), layers, "{what}");
+    }
+
+    let document = authored("a blue square", blue_square());
+    let mut editor = document.editor();
+    let hidden = Object::Ref(source.layers()[1].reference);
+    let copy = editor.graft(&mut source.graft_map(), &hidden);
+    let copy = copy.as_objref().expect("a layer");
+    let told = authored("a layer alone", incremental(&editor));
+    assert_eq!(listed(&told), [("Right".to_owned(), false)]);
+    assert_eq!(told.layers()[0].reference, copy);
+}
+
+/// A copy of one of the document's own pages is drawn in the layers there are, and so
+/// is an annotation on it.
+#[test]
+fn a_page_copied_is_drawn_in_the_layers_there_are() {
+    let source = authored("two layers", layered(1));
+    let hidden = source.layers()[1].reference;
+    let mut editor = source.editor();
+    let rect = tinker_pdf::Rect {
+        x0: 24.0,
+        y0: 24.0,
+        x1: 36.0,
+        y1: 36.0,
+    };
+    let red = tinker_pdf_cos::annot::Color {
+        r: 1.0,
+        g: 0.0,
+        b: 0.0,
+    };
+    let mut note = tinker_pdf_cos::annot::square(source.cos(), rect, red, 8.0);
+    note.insert(editor.intern(b"OC"), Object::Ref(hidden));
+    assert!(editor.add_annotation(0, note).is_some());
+    let source = authored("a note in a hidden layer", incremental(&editor));
+
+    let mut editor = source.editor();
+    assert!(editor.import_page(source.cos(), 0, 1).is_some());
+    for (visible, colour) in [(false, WHITE), (true, RED)] {
+        assert!(editor.set_layer_visible(hidden, visible));
+        let copied = authored("a page and its copy", incremental(&editor));
+        assert_eq!(copied.layers().len(), 2);
+        for page in 0..2 {
+            assert_eq!(at(&copied, page, 10.0, 30.0), GREEN);
+            assert_eq!(at(&copied, page, 26.0, 30.0), colour, "the note");
+            assert_eq!(at(&copied, page, 50.0, 30.0), colour, "the bar");
+        }
+    }
 }
 
 /// Pages brought in together bring what they share once, and two that come

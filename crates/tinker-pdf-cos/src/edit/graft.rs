@@ -24,6 +24,12 @@
 //! without it, and without the document part a page says it is of (`/DPart`,
 //! ISO 32000-2 14.12), whose tree stays behind.
 //!
+//! **A layer is the document's, and not of what is drawn in it.** One that comes
+//! out of another document is listed among this document's (8.11.4.2), shown or
+//! hidden as its own has it, since a reader shows a group that no document
+//! lists whatever it was meant to be. A copy within the document is drawn in
+//! the layers that its original is drawn in.
+//!
 //! **A merge has the last word on each object** ([`GraftMap::of_whole`]): it
 //! brings the trees too, and says of an object about to be copied what it is to
 //! say here.
@@ -34,6 +40,7 @@ use std::sync::Arc;
 
 use super::page_ops::rect_array;
 use super::{without, DocumentEditor};
+use crate::copy::Shown;
 use crate::doc::CosDocument;
 use crate::limits;
 use crate::name::Name;
@@ -166,6 +173,8 @@ pub(super) struct Grafts {
     /// What says how each object is copied, where the source is copied whole
     /// ([`GraftMap::of_whole`]).
     whole: Option<Arc<Rewrite>>,
+    /// Which layers the source shows, read when the first is copied.
+    shown: Option<Shown>,
 }
 
 /// Where a walk reads.
@@ -184,8 +193,8 @@ pub(super) struct Graft<'g> {
     /// The page being imported, by its number in the source, and the number of
     /// the import once anything has named it.
     page: Option<(u32, Option<ObjRef>)>,
-    /// Pages of this editor's own document that something copied names, which
-    /// are here already.
+    /// Pages and layers of this editor's own document that something copied
+    /// names, which are here already.
     here: HashSet<u32>,
     /// The editor's own pages, once a walk of its state has had to ask.
     pages: Option<HashSet<u32>>,
@@ -195,6 +204,9 @@ pub(super) struct Graft<'g> {
     /// An object of the source, by its number there, and the number here that its
     /// copy takes in the place of a new one ([`DocumentEditor::graft_as`]).
     awaited: Option<(u32, ObjRef)>,
+    /// The layers among the copies, and whether the source shows each, until they
+    /// are listed here.
+    layers: Vec<(ObjRef, bool)>,
 }
 
 impl<'g> Graft<'g> {
@@ -207,6 +219,7 @@ impl<'g> Graft<'g> {
             pages: None,
             left_out,
             awaited: None,
+            layers: Vec::new(),
         }
     }
 
@@ -243,15 +256,19 @@ impl DocumentEditor {
     ///
     /// Pages are not copied. A reference to one is a reference to its import by
     /// [`DocumentEditor::graft_page`] through the same map, before or after
-    /// this; a page never imported is null. In the editor's own document a page
-    /// is there already, and stays what a copy names.
+    /// this; a page never imported is null. A layer copied is listed in this
+    /// document's `/OCProperties` (8.11.4.2), shown or hidden as the source's
+    /// default configuration has it. In the editor's own document a page or a
+    /// layer is there already, and stays what a copy names.
     ///
     /// Numbers are written as the source states them.
     pub fn graft(&mut self, map: &mut GraftMap, value: &Object) -> Object {
         let source = Arc::clone(&map.source);
         let mut graft = self.graft_from(&source, &mut map.grafts);
         let rewritten = graft.rewritten(None, value);
-        self.copy_reached(&mut graft, rewritten.as_ref().unwrap_or(value))
+        let copied = self.copy_reached(&mut graft, rewritten.as_ref().unwrap_or(value));
+        self.list_layers(&graft.layers);
+        copied
     }
 
     /// Copies `from`, an object of `map`'s source, with everything it reaches, as
@@ -273,6 +290,7 @@ impl DocumentEditor {
         }
         graft.awaited = Some((from.num, to));
         self.copy_reached(&mut graft, &Object::Ref(from));
+        self.list_layers(&graft.layers);
         graft.awaited.is_none()
     }
 
@@ -297,8 +315,8 @@ impl DocumentEditor {
     /// Copies `object`, a value as this editor has it, with everything it
     /// reaches, so that either can be changed and the other stays as it was.
     ///
-    /// A reference comes back as one to the copy. Pages are not copied: what
-    /// `object` says of one, its copy says too.
+    /// A reference comes back as one to the copy. Pages and layers are not
+    /// copied: what `object` says of one, its copy says too.
     /// ([`DocumentEditor::import_page`] duplicates a page.)
     pub fn copy_object(&mut self, object: &Object) -> Object {
         let mut grafts = Grafts::default();
@@ -370,6 +388,7 @@ impl DocumentEditor {
         for (from, dict) in read {
             brought.push(self.import(&mut graft, source, from, &dict));
         }
+        self.list_layers(&graft.layers);
         let at = index as usize;
         self.ensure_order().splice(at..at, brought.iter().copied());
         Some(brought)
@@ -474,6 +493,12 @@ impl DocumentEditor {
                 self.name_a_page(graft, r);
                 continue;
             }
+            // A document copied whole brings its layers as its merge has them.
+            let is_layer = graft.grafts.whole.is_none() && self.is_layer(graft.from, &object);
+            if is_layer && self.is_here(graft.from) {
+                graft.here.insert(r.num);
+                continue;
+            }
             if let Some(rewritten) = graft.rewritten(Some(r), &object) {
                 object = Arc::new(rewritten);
             }
@@ -481,6 +506,13 @@ impl DocumentEditor {
             let target = awaited.map_or_else(|| self.allocate(), |(_, target)| target);
             graft.grafts.copies.insert(r.num, target);
             self.mark(graft.grafts, r.num, target);
+            if let From::Document(source) = graft.from {
+                if is_layer {
+                    let shown = &mut graft.grafts.shown;
+                    let shown = shown.get_or_insert_with(|| Shown::of(source)).has(r);
+                    graft.layers.push((target, shown));
+                }
+            }
             if self.is_here(graft.from) {
                 self.record_copy(target, r);
             }
@@ -579,6 +611,16 @@ impl DocumentEditor {
                 .get_or_insert_with(|| self.page_refs().iter().map(|page| page.num).collect())
                 .contains(&r.num),
         }
+    }
+
+    /// Whether `object`, read where `from` reads, is an optional content group
+    /// (8.11.2.1).
+    fn is_layer(&self, from: From<'_>, object: &Object) -> bool {
+        let typed = match object {
+            Object::Dict(dict) => dict.get_name(Name::TYPE),
+            _ => None,
+        };
+        typed.is_some_and(|typed| typed == self.named_in(from, b"OCG"))
     }
 
     /// The symbol for `bytes` where `from` reads.

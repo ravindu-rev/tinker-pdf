@@ -71,21 +71,25 @@ chain of any length is copied to its end and the cost is that of what is copied
 a copy deleted and a second editor are all noticed, and the object is copied
 afresh (`a_map_is_held_to_what_the_editor_still_has`).
 
-A page is copied by importing it and never by naming it. A reference to one —
-a link's destination, an annotation's `/P`, a structure element's `/Pg` — is a
+A page is copied by importing it and never by naming it. A reference to one — a
+link's destination, an annotation's `/P`, a structure element's `/Pg` — is a
 reference to its import, which is null until the page arrives and stays null if
-it never does; `import_page` is `graft_page` through a map of its own, so a link
-from the page it copies to another leads nowhere, and no other page comes along
-(`a_page_imported_alone_brings_no_other_page`), while the pages of one
+it never does; `import_page` is `graft_page` through a map of its own, so a
+link from the page it copies to another leads nowhere, and no other page comes
+along (`a_page_imported_alone_brings_no_other_page`), while the pages of one
 `import_pages` know each other (`pages_imported_together_link_to_each_other`).
 Nor does a copy claim a place in this document's structure tree: the number a
 page, an annotation or a form files itself under in its own document's parent
-tree (14.7.4.4) would name another element's entry here, and is left out, as is the document part a page says it is
-of (ISO 32000-2, 14.12), whose tree stays behind
-(`a_copy_from_another_document_claims_no_place_in_the_structure`). In the
-editor's own document the other pages are there, and a duplicate's links lead to
-them (`a_page_duplicated_links_to_the_pages_that_are_there`). A page imported
-twice through one map is two pages with one content, one set of resources, and
+tree (14.7.4.4) would name another element's entry here, and is left out, as is
+the document part a page says it is of (ISO 32000-2, 14.12), whose tree stays
+behind (`a_copy_from_another_document_claims_no_place_in_the_structure`). The
+layers it is drawn in (8.11) come along and are listed in this document's
+`/OCProperties`, shown or hidden as the source's default configuration has them
+(`a_layer_comes_with_the_pages_drawn_in_it`). In the editor's own document the
+other pages and the layers are there: a duplicate's links lead to those
+(`a_page_duplicated_links_to_the_pages_that_are_there`), and it is drawn in
+these (`a_page_copied_is_drawn_in_the_layers_there_are`). A page imported twice
+through one map is two pages with one content, one set of resources, and
 annotations of their own, since an annotation belongs to one page
 (`a_page_grafted_twice_shares_all_but_its_annotations`).
 
