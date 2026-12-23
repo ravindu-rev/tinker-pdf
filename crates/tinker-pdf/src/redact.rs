@@ -1656,8 +1656,9 @@ fn glyph_spaces<R: Resolve + ?Sized>(
 /// codes, one read each.
 fn carrying_procedures<R: Resolve + ?Sized>(doc: &R, font: &Dict) -> GlyphProcedures {
     let mut out = HashMap::new();
-    let subtype = font
-        .get_name(doc.intern(b"Subtype"))
+    let subtype = doc
+        .resolve_key(font, Name::SUBTYPE)
+        .as_name()
         .and_then(|n| doc.name_bytes(n));
     if subtype.as_deref() != Some(b"Type3".as_slice()) {
         return out;
@@ -3979,10 +3980,8 @@ fn covers_unit_square(used: &XObjectUse, areas: &[Redaction]) -> bool {
 /// re-encoding through a codec this build may have no encoder for, and leaving
 /// the rest is not a redaction.
 fn scrub_image(editor: &mut DocumentEditor, reference: ObjRef, dict: &Dict) {
-    let is_mask = dict
-        .get(editor.intern(b"ImageMask"))
-        .and_then(Object::as_bool)
-        .unwrap_or(false);
+    let is_mask = editor.resolve_key(dict, editor.intern(b"ImageMask"));
+    let is_mask = is_mask.as_bool() == Some(true);
 
     let mut replacement = Dict::new();
     replacement.insert(Name::TYPE, Object::Name(editor.intern(b"XObject")));

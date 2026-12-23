@@ -41,7 +41,7 @@ use super::{without, DocumentEditor};
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
-use crate::resolve::Resolve;
+use crate::resolve::{behind, integer, integer_at, Resolve};
 use crate::trees;
 
 /// The kinds of view a destination may ask for (12.3.2.2).
@@ -220,7 +220,8 @@ impl DocumentEditor {
         let is_gone = |page: &u32| {
             let itself = || self.dict_of(ObjRef::new(*page, 0));
             !kept.contains(page)
-                && itself().and_then(|page| page.get_name(Name::TYPE)) != Some(template)
+                && itself().and_then(|page| self.resolve_key(&page, Name::TYPE).as_name())
+                    != Some(template)
         };
         let removed = self.removed_pages.iter().copied();
         crate::sort::set(removed.filter(is_gone))
@@ -399,7 +400,7 @@ impl DocumentEditor {
     /// Whether `annotation` is a link that has nowhere to go without what is
     /// gone.
     fn is_led_away(&self, annotation: &Dict, gone: &Gone) -> bool {
-        annotation.get_name(Name::SUBTYPE) == Some(gone.keys.link)
+        self.resolve_key(annotation, Name::SUBTYPE).as_name() == Some(gone.keys.link)
             && self.leads(annotation, gone) == Some(false)
     }
 
@@ -644,6 +645,7 @@ impl DocumentEditor {
         let mut elements: Vec<Element> = Vec::new();
         let mut met = BTreeSet::new();
         let under = |dict: &Dict, above: Option<usize>| dict.get(kids).cloned().map(|k| (k, above));
+        let is_element = |dict: &Dict| self.resolve_key(dict, kind).as_name().is_some();
         let mut waiting: Vec<(Object, Option<usize>)> = under(&root, None).into_iter().collect();
         while let Some((item, above)) = waiting.pop() {
             let of = above.and_then(|above| elements.get(above));
@@ -656,7 +658,7 @@ impl DocumentEditor {
                     waiting.extend(items.iter().map(|item| (item.clone(), above)));
                     continue;
                 }
-                Object::Dict(dict) if dict.get_name(kind).is_some() => match itself {
+                Object::Dict(dict) if is_element(dict) => match itself {
                     Some(at) if first => {
                         waiting.extend(under(dict, Some(elements.len())));
                         let own = dict.get_ref(page).map(|page| page.num);
@@ -865,9 +867,11 @@ impl DocumentEditor {
             // Nor is a document opened with an outline it does not have.
             let [mode, with_outline] =
                 [&b"PageMode"[..], b"UseOutlines"].map(|key| self.intern(key));
+            let opens = self.catalog();
+            let opens = opens.and_then(|catalog| self.resolve_key(&catalog, mode).as_name());
             self.update_catalog(|catalog| {
                 *catalog = without(catalog, outlines);
-                if catalog.get_name(mode) == Some(with_outline) {
+                if opens == Some(with_outline) {
                     *catalog = without(catalog, mode);
                 }
             });
@@ -938,7 +942,7 @@ impl DocumentEditor {
         let mut seen = 0;
         for (index, item) in items.into_iter().enumerate() {
             let had = item.dict;
-            let is_open = had.get_int(Name::COUNT).is_some_and(|count| count > 0);
+            let is_open = integer_at(self, &had, Name::COUNT).is_some_and(|count| count > 0);
             let under = self.link_items(item.under, item.at, gone);
             let mut dict = had.clone();
             dict.insert(Name::PARENT, Object::Ref(above));
@@ -1027,13 +1031,9 @@ impl DocumentEditor {
     /// Whether `target`, what a destination names first, is gone: a page, a
     /// structure element (ISO 32000-2, 12.3.2.3), or, as some writers have it
     /// where the standard does not, a page by its place.
-    fn is_there(target: &Object, gone: &Gone) -> bool {
-        match target {
-            Object::Int(place) => {
-                Self::page_at(*place, gone).is_some_and(|page| gone.objects.contains(&page))
-            }
-            _ => gone.has(target),
-        }
+    fn is_there(&self, target: &Object, gone: &Gone) -> bool {
+        let place = || integer(self, target).and_then(|place| Self::page_at(place, gone));
+        gone.has(target) || place().is_some_and(|page| gone.objects.contains(&page))
     }
 
     /// The page that stood at `place`.
@@ -1051,7 +1051,7 @@ impl DocumentEditor {
         match &*value {
             Object::Array(items) => items
                 .first()
-                .is_some_and(|target| Self::is_there(target, gone)),
+                .is_some_and(|target| self.is_there(target, gone)),
             Object::String(name) => gone.names.contains(&name.bytes),
             Object::Name(name) => {
                 let name = self.doc.name_bytes(*name);
@@ -1065,7 +1065,7 @@ impl DocumentEditor {
     /// alone.
     fn goes_there(&self, dict: &Dict, gone: &Gone) -> bool {
         let keys = &gone.keys;
-        let Some(kind) = dict.get_name(keys.kind) else {
+        let Some(kind) = self.resolve_key(dict, keys.kind).as_name() else {
             return false;
         };
         if kind == keys.go_to {
@@ -1077,13 +1077,15 @@ impl DocumentEditor {
             return leads.next().is_some_and(there) && leads.all(there);
         }
         if kind == keys.thread && !dict.contains_key(keys.file) {
-            return match dict.get(keys.to) {
-                Some(Object::Int(place)) => usize::try_from(*place)
+            let Some(to) = dict.get(keys.to) else {
+                return false;
+            };
+            return match integer(self, to) {
+                Some(place) => usize::try_from(place)
                     .ok()
                     .and_then(|place| gone.articles.get(place))
                     .is_some_and(Option::is_none),
-                Some(to) => gone.has(to),
-                None => false,
+                None => gone.has(to),
             };
         }
         let about = keys.about.iter().filter_map(|key| dict.get(*key));
@@ -1163,7 +1165,7 @@ impl DocumentEditor {
         let [Object::Ref(_) | Object::Int(_), kind, ..] = items else {
             return false;
         };
-        let kind = kind.as_name();
+        let kind = behind(self, kind, Object::as_name);
         kind.is_some_and(|kind| gone.keys.views.contains(&kind))
     }
 
@@ -1172,12 +1174,11 @@ impl DocumentEditor {
             let Some(target) = items.first() else {
                 return Told::Same;
             };
-            if Self::is_there(target, gone) {
+            if self.is_there(target, gone) {
                 return Told::Gone;
             }
             // A place is another page's by now, so the page is named itself.
-            let page = target.as_int().filter(|_| !target.is_null());
-            let page = page.and_then(|place| Self::page_at(place, gone));
+            let page = integer(self, target).and_then(|place| Self::page_at(place, gone));
             let Some(page) = page else {
                 return Told::Same;
             };
@@ -1214,7 +1215,7 @@ impl DocumentEditor {
         depth: u32,
     ) -> Told {
         let keys = &gone.keys;
-        let kind = dict.get_name(keys.kind);
+        let kind = self.resolve_key(dict, keys.kind).as_name();
         // Where an action goes in another document is no place in this one
         // (12.6.4.3, 12.6.4.4).
         let elsewhere = kind.is_some_and(|kind| keys.elsewhere.contains(&kind));
@@ -1224,20 +1225,19 @@ impl DocumentEditor {
         for (key, value) in dict.iter() {
             let told = match (*key, element) {
                 (key, _) if elsewhere && key == keys.to => Told::Same,
-                (key, _) if thread && key == keys.to => match value {
-                    Object::Int(place) => usize::try_from(*place)
-                        .ok()
-                        .and_then(|place| gone.articles.get(place).copied().flatten())
-                        .filter(|now| now != place)
-                        .map_or(Told::Same, |now| Told::Anew(Object::Int(now))),
-                    _ => Told::Same,
-                },
+                (key, _) if thread && key == keys.to => integer(self, value)
+                    .and_then(|place| {
+                        let now = gone.articles.get(usize::try_from(place).ok()?);
+                        now.copied().flatten().filter(|now| *now != place)
+                    })
+                    .map_or(Told::Same, |now| Told::Anew(Object::Int(now))),
                 (key, _) if key == keys.destination && self.leads_there(value, gone) => Told::Gone,
                 (key, Some(page)) if key == keys.kids => {
                     self.told_content(value, page, gone, depth)
                 }
                 (key, _)
-                    if key == keys.headers && dict.get_name(keys.owner) == Some(keys.table) =>
+                    if key == keys.headers
+                        && self.resolve_key(dict, keys.owner).as_name() == Some(keys.table) =>
                 {
                     self.told_headers(value, gone)
                 }
@@ -1287,7 +1287,7 @@ impl DocumentEditor {
         let away = page.is_some_and(|page| gone.objects.contains(&page));
         let told = |item: &Object| match &*self.resolve(item) {
             Object::Int(_) if away => Told::Gone,
-            Object::Dict(dict) if dict.get_name(keys.kind).is_none() => {
+            Object::Dict(dict) if self.resolve_key(dict, keys.kind).as_name().is_none() => {
                 let there = match dict.get(keys.page) {
                     Some(page) => gone.has(page),
                     None => away,

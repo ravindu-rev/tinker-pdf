@@ -196,7 +196,7 @@ fn siblings(
             destination: resolver.entry_target(dict),
             style: OutlineStyle::read(doc, dict),
             // 12.3.3: a positive /Count means the entry was open when saved.
-            open: dict.get_int(count).is_some_and(|c| c > 0),
+            open: doc.resolve_key(dict, count).as_int().is_some_and(|c| c > 0),
             children,
         });
 
@@ -430,10 +430,8 @@ pub fn text_version<R: Resolve + ?Sized>(view: &R) -> (u8, u8) {
 /// The catalog's `/Version` (7.7.2), as the name was written.
 fn catalog_version<R: Resolve + ?Sized>(doc: &R) -> Option<String> {
     let catalog = doc.catalog()?;
-    let Some(Object::Name(name)) = catalog.get(doc.intern(b"Version")) else {
-        return None;
-    };
-    String::from_utf8(doc.name_bytes(*name)?.to_vec()).ok()
+    let version = doc.resolve_key(&catalog, doc.intern(b"Version"));
+    String::from_utf8(doc.name_bytes(version.as_name()?)?.to_vec()).ok()
 }
 
 /// A version as the `M.N` pair 7.5.2 defines it, for comparison.

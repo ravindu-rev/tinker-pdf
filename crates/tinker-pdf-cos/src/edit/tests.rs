@@ -1545,18 +1545,128 @@ fn selecting_a_radio_turns_its_siblings_off() {
     let saved = reopen(&editor, WriteMode::Incremental);
     let field = field_named(&saved, "colour");
     assert_eq!(field.value, form::FieldValue::State("blue".to_string()));
+    assert_eq!(states_shown(&saved, &field), ["Off", "blue"]);
+}
 
-    let state_of = |widget: ObjRef| -> String {
-        saved
-            .get(widget)
-            .ok()
-            .and_then(|o| o.as_dict().and_then(|d| d.get_name(saved.intern(b"AS"))))
-            .and_then(|n| saved.name_bytes(n))
-            .map(|b| String::from_utf8_lossy(&b).into_owned())
-            .unwrap_or_default()
+/// Which of its looks each widget of `field` shows.
+fn states_shown(doc: &CosDocument, field: &form::Field) -> Vec<String> {
+    let shown = |widget: &ObjRef| -> Option<String> {
+        let object = doc.get(*widget).ok()?;
+        let state = object.as_dict()?.get_name(doc.intern(b"AS"))?;
+        String::from_utf8(doc.name_bytes(state)?.to_vec()).ok()
     };
-    assert_eq!(state_of(field.widgets[0]), "Off", "the red one is off");
-    assert_eq!(state_of(field.widgets[1]), "blue", "the blue one is on");
+    field
+        .widgets
+        .iter()
+        .map(|widget| shown(widget).unwrap_or_default())
+        .collect()
+}
+
+/// Any value may be an object of its own (7.3.10): a button is chosen by the states of its
+/// looks, a field goes back to its default, and what else a look holds stays.
+#[test]
+fn a_form_whose_values_stand_apart_is_filled_and_reset() {
+    let bytes: &[u8] = b"%PDF-1.7
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [10 0 R 30 0 R 33 0 R] /NeedAppearances 40 0 R
+   /DA (/Helv 0 Tf 0 g) /DR << /Font << /Helv 5 0 R >> >> >> >>
+endobj
+2 0 obj
+<< /Type /Pages /Count 1 /Kids [3 0 R] >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] /Annots [10 0 R 31 0 R 32 0 R 33 0 R] >>
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+10 0 obj
+<< /FT /Tx /T (name) /DV 41 0 R /Rect [10 150 190 170] /Subtype /Widget /Type /Annot
+   /AP 42 0 R >>
+endobj
+21 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Length 0 >>
+stream
+
+endstream
+endobj
+22 0 obj
+<< /Type /XObject /Subtype /Form /BBox [0 0 20 20] /Length 0 >>
+stream
+
+endstream
+endobj
+30 0 obj
+<< /FT /Btn /Ff 32768 /T (colour) /DV 43 0 R /Kids [31 0 R 32 0 R] >>
+endobj
+31 0 obj
+<< /Parent 30 0 R /Subtype /Widget /Type /Annot /Rect [10 90 30 110] /AS /Off /AP 44 0 R >>
+endobj
+32 0 obj
+<< /Parent 30 0 R /Subtype /Widget /Type /Annot /Rect [40 90 60 110] /AS /Off
+   /AP << /N 45 0 R >> >>
+endobj
+33 0 obj
+<< /FT /Btn /T (plain) /DV /Yes /AS /Off /Subtype /Widget /Type /Annot /Rect [70 90 90 110] >>
+endobj
+40 0 obj
+true
+endobj
+41 0 obj
+(Ada)
+endobj
+42 0 obj
+<< /N 21 0 R /D 22 0 R >>
+endobj
+43 0 obj
+/red
+endobj
+44 0 obj
+<< /N << /red 21 0 R /Off 22 0 R >> >>
+endobj
+45 0 obj
+<< /blue 21 0 R /Off 22 0 R >>
+endobj
+trailer
+<< /Size 46 /Root 1 0 R >>
+%%EOF
+";
+    let doc = Arc::new(CosDocument::open(bytes).expect("the form opens"));
+    assert!(form::needs_appearances(&doc));
+    let mut editor = DocumentEditor::new(Arc::clone(&doc));
+    assert!(editor.select_radio("colour", "blue"));
+    assert!(editor.set_field_value("name", "Bob"));
+    let saved = reopen(&editor, WriteMode::Incremental);
+    assert!(!form::needs_appearances(&saved));
+    let colour = field_named(&saved, "colour");
+    assert_eq!(colour.value, form::FieldValue::State("blue".to_string()));
+    assert_eq!(states_shown(&saved, &colour), ["Off", "blue"]);
+    let name = field_named(&saved, "name");
+    let widget = saved.get(name.widgets[0]).expect("the widget");
+    let looks = saved.resolve_key(widget.as_dict().expect("one"), saved.intern(b"AP"));
+    let down = looks
+        .as_dict()
+        .and_then(|looks| looks.get_ref(saved.intern(b"D")));
+    assert_eq!(down, Some(ObjRef::new(22, 0)), "what it shows when pressed");
+
+    assert_eq!(editor.reset_form(), []);
+    let saved = reopen(&editor, WriteMode::Incremental);
+    let colour = field_named(&saved, "colour");
+    assert_eq!(colour.value, form::FieldValue::State("red".to_string()));
+    assert_eq!(states_shown(&saved, &colour), ["red", "Off"]);
+    // One that has no looks is in the state its value has.
+    assert_eq!(states_shown(&saved, &field_named(&saved, "plain")), ["Yes"]);
+    let name = field_named(&saved, "name");
+    assert_eq!(name.value, form::FieldValue::Text("Ada".to_string()));
+    let widget = saved.get(name.widgets[0]).expect("the widget");
+    let looks = saved.resolve_key(widget.as_dict().expect("one"), saved.intern(b"AP"));
+    let normal = looks
+        .as_dict()
+        .and_then(|looks| looks.get_ref(saved.intern(b"N")));
+    let content = saved
+        .stream_decoded(normal.expect("a look"))
+        .expect("it decodes");
+    assert!(String::from_utf8_lossy(&content).contains("(Ada) Tj"));
 }
 
 #[test]

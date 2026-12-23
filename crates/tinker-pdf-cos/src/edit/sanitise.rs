@@ -540,7 +540,7 @@ impl Sweep<'_> {
         if let Some(verdict) = self.verdict(dict, slot.action) {
             return Some(verdict);
         }
-        let kind = dict.get_name(Name::TYPE);
+        let kind = self.editor.resolve_key(dict, Name::TYPE).as_name();
         if self.what.embedded_files && kind == Some(self.keys.embedded_file) {
             return Some(Removal::EmbeddedFile);
         }

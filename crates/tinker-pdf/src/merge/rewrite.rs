@@ -420,8 +420,8 @@ impl Rewriting {
         let Some(items) = read.as_array() else {
             return self.destination_named(view, &read);
         };
-        let number = usize::try_from(items.first()?.as_int()?).ok()?;
-        let page = self.pages.get(number);
+        let number = view.resolve(items.first()?).as_int()?;
+        let page = self.pages.get(usize::try_from(number).ok()?);
         if page.is_some() && self.keeps_numbers() {
             return None;
         }
@@ -523,7 +523,7 @@ impl Rewriting {
         }
         let way = self.way(view, dict)?;
         let numbered = |value: &Object| {
-            let number = usize::try_from(value.as_int()?).ok()?;
+            let number = usize::try_from(view.resolve(value).as_int()?).ok()?;
             if now.is_none() && self.keeps_numbers() && number < self.pages.len() {
                 return None;
             }

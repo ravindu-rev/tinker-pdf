@@ -657,7 +657,7 @@ impl Inventory {
         };
         let Some(family) = items
             .first()
-            .and_then(Object::as_name)
+            .and_then(|family| doc.resolve(family).as_name())
             .and_then(|name| doc.name_bytes(name))
         else {
             return;

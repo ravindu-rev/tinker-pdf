@@ -106,10 +106,10 @@ impl Own {
             ProgramKey::FontFile2 => Some(()),
             ProgramKey::FontFile3 => {
                 let subtype = doc.get(embedded.stream).ok()?;
-                let subtype = subtype.as_dict()?.get_name(doc.intern(b"Subtype"));
+                let subtype = doc.resolve_key(subtype.as_dict()?, Name::SUBTYPE);
                 let shared = [b"OpenType".as_slice(), b"CIDFontType0C"]
                     .iter()
-                    .any(|name| subtype == Some(doc.intern(name)));
+                    .any(|name| subtype.as_name() == Some(doc.intern(name)));
                 shared.then_some(())
             }
         };

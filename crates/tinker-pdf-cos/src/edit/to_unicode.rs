@@ -7,6 +7,7 @@ use crate::build::to_unicode_cmap_over;
 use crate::font::{self, FontKind};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
+use crate::resolve::Resolve;
 use crate::write::StreamData;
 
 /// The most codes a `/ToUnicode` written here maps: every code of two bytes,
@@ -120,8 +121,8 @@ impl DocumentEditor {
         let Some(Object::Dict(dict)) = self.get(font) else {
             return Err(ToUnicodeError::NotAFont);
         };
-        let selected = dict
-            .get_name(Name::SUBTYPE)
+        let selected = Resolve::resolve_key(self, &dict, Name::SUBTYPE)
+            .as_name()
             .and_then(|subtype| self.doc.name_bytes(subtype))
             .is_some_and(|subtype| {
                 [&b"Type0"[..], b"Type1", b"MMType1", b"TrueType", b"Type3"]

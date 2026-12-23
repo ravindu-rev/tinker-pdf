@@ -539,7 +539,9 @@ impl Catalog {
         let ranges = said.as_dict().map(|said| editor.resolve_key(said, key));
         let ranges = ranges.as_deref().and_then(Object::as_array);
         if let Some(ranges) = ranges {
-            let new = printed(ranges, own_pages, &editor.page_refs());
+            let ranges = ranges.iter().map(|page| (*editor.resolve(page)).clone());
+            let ranges: Vec<Object> = ranges.collect();
+            let new = printed(&ranges, own_pages, &editor.page_refs());
             if new != ranges {
                 change_in(editor, catalog, preferences, |preferences| {
                     put(preferences, key, Object::Array(new));

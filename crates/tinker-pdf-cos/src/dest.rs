@@ -11,7 +11,7 @@ use crate::doc::CosDocument;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::pages::{Page, PageIndex, Rect};
-use crate::resolve::Resolve;
+use crate::resolve::{integer, Resolve};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
@@ -231,10 +231,17 @@ impl<'d> Resolver<'d> {
         match resolved.as_ref() {
             Object::Array(values) => {
                 let target = values.first()?;
-                let (page_ref, page_index) = match target {
-                    Object::Ref(r) => (Some(*r), self.pages.position(*r)),
-                    Object::Int(n) if *n >= 0 => (None, u32::try_from(*n).ok()),
-                    _ => (None, None),
+                let page_ref = target.as_objref();
+                let position = page_ref.and_then(|r| self.pages.position(r));
+                // A page of another document is told by its number (12.3.2.2), which
+                // may be an object of its own as any value may.
+                let number = match position {
+                    Some(_) => None,
+                    None => integer(self.doc, target),
+                };
+                let (page_ref, page_index) = match number {
+                    Some(number) => (None, u32::try_from(number).ok()),
+                    None => (page_ref, position),
                 };
                 let kind_name = values
                     .get(1)
@@ -335,10 +342,7 @@ impl<'d> Resolver<'d> {
     /// Reads an action dictionary (12.6.2).
     #[must_use]
     pub fn action(&self, dict: &Dict) -> Option<Action> {
-        let subtype = match dict.get(self.s) {
-            Some(Object::Name(n)) => *n,
-            _ => return None,
-        };
+        let subtype = self.doc.resolve_key(dict, self.s).as_name()?;
 
         if subtype == self.go_to {
             let value = dict.get(self.d)?.clone();
@@ -356,14 +360,9 @@ impl<'d> Resolver<'d> {
                 .map(|s| Action::Uri(s.bytes.clone()))
                 .or(Some(Action::Uri(Vec::new())))
         } else if subtype == self.named_action {
-            match dict.get(self.n) {
-                Some(Object::Name(n)) => self
-                    .doc
-                    .name_bytes(*n)
-                    .map(|b| Action::Named(b.to_vec()))
-                    .or(Some(Action::Named(Vec::new()))),
-                _ => Some(Action::Named(Vec::new())),
-            }
+            let named = self.doc.resolve_key(dict, self.n).as_name();
+            let named = named.and_then(|named| self.doc.name_bytes(named));
+            Some(Action::Named(named.map_or(Vec::new(), |b| b.to_vec())))
         } else if subtype == self.launch {
             Some(Action::Launch {
                 file: self.file_spec(dict),

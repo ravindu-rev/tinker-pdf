@@ -409,7 +409,8 @@ impl DocumentEditor {
             if let Object::Dict(label) = Resolve::resolve(self, label).as_ref() {
                 let mut label = label.clone();
                 let start = self.intern(b"St");
-                let numbered = label.get_int(start).unwrap_or(1).max(1);
+                let numbered = Resolve::resolve_key(self, &label, start).as_int();
+                let numbered = numbered.unwrap_or(1).max(1);
                 let number = numbered.saturating_add(at.saturating_sub(*first));
                 label.insert(start, Object::Int(number));
                 moved.push((at + count, Object::Dict(label)));

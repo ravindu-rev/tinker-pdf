@@ -161,8 +161,9 @@ impl FontRequest {
             }
         }
 
-        let base_font = font
-            .get_name(Name::BASE_FONT)
+        let base_font = doc
+            .resolve_key(&font, Name::BASE_FONT)
+            .as_name()
             .and_then(|n| doc.name_bytes(n))
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default();
@@ -177,9 +178,10 @@ impl FontRequest {
         };
 
         let descriptor = doc.resolve_key(&font, Name::FONT_DESCRIPTOR);
-        let flags = descriptor
-            .as_dict()
-            .and_then(|d| d.get_int(Name::FLAGS))
+        let stated = |key: Name| Some(doc.resolve_key(descriptor.as_dict()?, key));
+        let number = |key: &[u8]| stated(doc.intern(key)).and_then(|number| number.as_number());
+        let flags = stated(Name::FLAGS)
+            .and_then(|flags| flags.as_int())
             .unwrap_or(0);
 
         // The name is consulted as well as the flags, because plenty of
@@ -190,9 +192,7 @@ impl FontRequest {
             lowered.contains("bold") || lowered.contains("black") || lowered.contains("heavy");
         let named_italic = lowered.contains("italic") || lowered.contains("oblique");
 
-        let weight = descriptor
-            .as_dict()
-            .and_then(|d| d.get_number(doc.intern(b"StemV")));
+        let weight = number(b"StemV");
 
         let (family_class, panose) = descriptor
             .as_dict()
@@ -200,9 +200,7 @@ impl FontRequest {
             .map_or((None, None), |(class, panose)| (Some(class), Some(panose)));
 
         // 9.8.1: one of 100 to 900, 400 normal and 700 bold.
-        let font_weight = descriptor
-            .as_dict()
-            .and_then(|d| d.get_number(doc.intern(b"FontWeight")))
+        let font_weight = number(b"FontWeight")
             .filter(|w| (100.0..=900.0).contains(w))
             .map(|w| w.round() as u16);
 
@@ -254,7 +252,10 @@ pub(crate) fn states_italic(doc: &CosDocument, font: &Dict) -> bool {
     FontRequest::described(doc, font).italic
         || descriptor
             .as_dict()
-            .and_then(|descriptor| descriptor.get_number(doc.intern(b"ItalicAngle")))
+            .and_then(|descriptor| {
+                doc.resolve_key(descriptor, doc.intern(b"ItalicAngle"))
+                    .as_number()
+            })
             .is_some_and(|angle| angle.is_finite() && angle != 0.0)
 }
 

@@ -24,7 +24,7 @@ use tinker_pdf_font::{
 use crate::doc::CosDocument;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
-use crate::resolve::Resolve;
+use crate::resolve::{behind, Resolve};
 use crate::warn::{WarningKind, WarningSink};
 
 /// Which of 9.6/9.7's font families a dictionary belongs to.
@@ -1180,7 +1180,7 @@ fn read_encoding<R: Resolve + ?Sized>(
     if let Some(items) = diffs.as_array() {
         let mut code = 0u32;
         for item in items {
-            match item {
+            behind(doc, item, |item| match item {
                 Object::Int(n) => code = u32::try_from(*n).unwrap_or(code),
                 Object::Real(r) => code = (*r).max(0.0) as u32,
                 Object::Name(n) => {
@@ -1191,7 +1191,7 @@ fn read_encoding<R: Resolve + ?Sized>(
                     code = code.saturating_add(1);
                 }
                 _ => {}
-            }
+            });
         }
     }
 }

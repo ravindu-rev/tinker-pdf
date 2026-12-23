@@ -475,9 +475,8 @@ impl Classifier {
         if dict.get(document.intern(b"ByteRange")).is_some() {
             return Touched::SignatureValue;
         }
-        let kind = dict
-            .get_name(Name::TYPE)
-            .and_then(|name| document.name_bytes(name));
+        let kind = document.resolve_key(dict, Name::TYPE).as_name();
+        let kind = kind.and_then(|name| document.name_bytes(name));
         match kind.as_deref() {
             Some(b"Annot") => Touched::Annotation,
             Some(b"Page") => Touched::Page,

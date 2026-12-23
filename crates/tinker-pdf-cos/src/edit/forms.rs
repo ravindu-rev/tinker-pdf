@@ -532,12 +532,7 @@ impl DocumentEditor {
             let wanted = tx.intern(option.as_bytes());
             let off = tx.intern(b"Off");
             let offers = |editor: &DocumentEditor, widget: ObjRef| -> bool {
-                editor
-                    .get(widget)
-                    .and_then(|o| o.as_dict().cloned())
-                    .and_then(|d| d.get_dict(editor.intern(b"AP")).cloned())
-                    .and_then(|ap| ap.get_dict(editor.intern(b"N")).cloned())
-                    .is_some_and(|states| states.get(wanted).is_some())
+                form::states_in(editor, widget).contains(&wanted)
             };
 
             if !field.widgets.iter().any(|w| offers(tx, *w)) {
@@ -598,10 +593,15 @@ impl DocumentEditor {
                     let off = self.intern(b"Off");
                     let state = self
                         .get(field.reference)
-                        .and_then(|o| o.as_dict().and_then(|d| d.get_name(self.intern(b"V"))))
-                        .unwrap_or(off);
+                        .and_then(|o| Some(self.resolve_key(o.as_dict()?, v)))
+                        .and_then(|value| value.as_name());
                     for widget in &field.widgets {
-                        self.set_appearance_state(*widget, state);
+                        // The buttons the default is not of are off.
+                        let offered = form::states_in(self, *widget);
+                        let is_offered =
+                            |state: &Name| offered.is_empty() || offered.contains(state);
+                        let state = state.filter(is_offered);
+                        self.set_appearance_state(*widget, state.unwrap_or(off));
                     }
                 }
                 _ => {
@@ -609,7 +609,7 @@ impl DocumentEditor {
                         .get(field.reference)
                         .map(|o| {
                             o.as_dict()
-                                .and_then(|d| d.get(self.intern(b"V")).cloned())
+                                .map(|d| self.resolve_key(d, v))
                                 .map_or(String::new(), |v| {
                                     v.as_string()
                                         .map(|s| crate::text_string::decode_text_string(&s.bytes))
@@ -679,9 +679,9 @@ impl DocumentEditor {
         };
         let ap = self.intern(b"AP");
         let n = self.intern(b"N");
-        let mut states = dict.get_dict(ap).cloned().unwrap_or_else(Dict::new);
-        states.insert(n, normal);
-        dict.insert(ap, Object::Dict(states));
+        let mut appearances = self.appearances_of(&dict);
+        appearances.insert(n, normal);
+        dict.insert(ap, Object::Dict(appearances));
         // A widget showing a single appearance has no state to select, and a
         // leftover /AS naming one would suppress it entirely.
         let dict = without(&dict, self.intern(b"AS"));
@@ -1376,10 +1376,8 @@ impl DocumentEditor {
         for (depth, partial) in ancestors.iter().enumerate() {
             let found = self.field_kids(parent).into_iter().find_map(|kid| {
                 let dict = self.get(kid)?.as_dict()?.clone();
-                let name = dict
-                    .get(t)
-                    .and_then(Object::as_string)
-                    .map(|s| decode_text_string(&s.bytes))?;
+                let name = Resolve::resolve_key(self, &dict, t);
+                let name = name.as_string().map(|s| decode_text_string(&s.bytes))?;
                 (name == *partial).then_some((kid, dict))
             });
             let node = match found {

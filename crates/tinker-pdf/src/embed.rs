@@ -506,9 +506,8 @@ pub(crate) fn apply(
 /// dictionary — a composite font's descendant's — names no program, and that
 /// is not a Type 3 font.
 fn candidate<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> Option<Kind> {
-    let subtype = dict
-        .get_name(Name::SUBTYPE)
-        .and_then(|name| doc.name_bytes(name));
+    let subtype = doc.resolve_key(dict, Name::SUBTYPE).as_name();
+    let subtype = subtype.and_then(|name| doc.name_bytes(name));
     match subtype.as_deref() {
         Some(b"Type3") => None,
         Some(b"Type0") => {
@@ -546,7 +545,8 @@ fn names_a_program<R: Resolve + ?Sized>(doc: &R, holder: &Dict) -> bool {
 
 /// `/BaseFont`, as written; empty where there is none.
 fn base_font_of<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> String {
-    dict.get_name(Name::BASE_FONT)
+    doc.resolve_key(dict, Name::BASE_FONT)
+        .as_name()
         .and_then(|name| doc.name_bytes(name))
         .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
         .unwrap_or_default()
@@ -970,12 +970,12 @@ fn keyed_program(face: &[u8]) -> Result<&[u8], LeftReason> {
 /// with.
 fn cmap_name<R: Resolve + ?Sized>(doc: &R, type0: &Dict) -> Option<Vec<u8>> {
     let encoding = doc.resolve_key(type0, Name::ENCODING);
-    let name = match encoding.as_ref() {
-        Object::Name(name) => *name,
-        Object::Stream(stream) => stream.dict.get_name(doc.intern(b"CMapName"))?,
+    let name = match encoding.as_name() {
+        Some(name) => name,
         // The editor hands a stream it wrote back as its dictionary.
-        Object::Dict(dict) => dict.get_name(doc.intern(b"CMapName"))?,
-        _ => return None,
+        None => doc
+            .resolve_key(encoding.as_dict()?, doc.intern(b"CMapName"))
+            .as_name()?,
     };
     let bytes = doc.name_bytes(name)?.to_vec();
     let printable = !bytes.is_empty()
@@ -1026,7 +1026,7 @@ fn cff_encoding(
     let (base, mut differences) = match encoding.as_ref() {
         Object::Name(name) => (Some(*name), BTreeMap::new()),
         Object::Dict(encoding) => (
-            encoding.get_name(Name::BASE_ENCODING),
+            editor.resolve_key(encoding, Name::BASE_ENCODING).as_name(),
             differences_of(editor, encoding),
         ),
         _ => (None, BTreeMap::new()),
@@ -1067,7 +1067,7 @@ fn differences_of<R: Resolve + ?Sized>(doc: &R, encoding: &Dict) -> BTreeMap<u32
     };
     let mut code = 0u32;
     for item in items {
-        match item {
+        match doc.resolve(item).as_ref() {
             Object::Int(n) => code = u32::try_from(*n).unwrap_or(code),
             Object::Real(r) => code = r.max(0.0) as u32,
             Object::Name(name) => {

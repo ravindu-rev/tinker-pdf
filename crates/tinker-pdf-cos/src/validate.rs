@@ -48,7 +48,7 @@ use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::parse::{parse_indirect_at, parse_object_at};
-use crate::resolve::{array_at, integer_at};
+use crate::resolve::{array_at, integer_at, Resolve};
 use crate::warn::{WarningKind, WarningSink};
 
 /// Which half of the verdict a rule belongs to.
@@ -1420,10 +1420,10 @@ impl Validator<'_> {
     /// (7.7.2), as this document resolves it.
     fn names_a_catalog(&self, trailer: &Dict) -> bool {
         let root = self.doc.resolve_key(trailer, Name::ROOT);
-        let catalog = self.doc.intern(b"Catalog");
-        root.as_dict()
-            .and_then(|d| d.get_name(Name::TYPE))
-            .is_some_and(|kind| kind == catalog)
+        let kind = root
+            .as_dict()
+            .and_then(|root| self.doc.resolve_key(root, Name::TYPE).as_name());
+        kind == Some(self.doc.intern(b"Catalog"))
     }
 
     // ---- the entries, one object at a time ---------------------------------
@@ -2001,7 +2001,7 @@ impl Validator<'_> {
             resources: own_resources.or(inherited.resources),
         };
 
-        let kind = dict.get_name(Name::TYPE);
+        let kind = self.doc.resolve_key(&dict, Name::TYPE).as_name();
         if kind == Some(names.page) {
             if !inherited.media_box {
                 self.report(Some(node), None, DefectKind::MediaBoxAbsent);
@@ -2164,7 +2164,7 @@ impl Validator<'_> {
 
         // The root states every item the tree exposes, and is the one node
         // that cannot be closed.
-        if let Some(declared) = dict.get_int(Name::COUNT) {
+        if let Some(declared) = integer_at(self.doc, &dict, Name::COUNT) {
             if declared != visible {
                 self.report(
                     Some(root),
@@ -2240,7 +2240,7 @@ impl Validator<'_> {
                 // Table 152: an open item states how many items it exposes, a
                 // closed one states the negative of that, and either way the
                 // magnitude is the same number.
-                match dict.get_int(Name::COUNT) {
+                match integer_at(self.doc, &dict, Name::COUNT) {
                     Some(declared) if declared.abs() == below => {
                         if declared > 0 {
                             exposed += below;
@@ -2266,6 +2266,14 @@ impl Validator<'_> {
 
         (exposed, (first, last))
     }
+}
+
+/// How many items the array `value` has, where each is a number; each may be an object of
+/// its own (7.3.10).
+fn numbers_in(doc: &CosDocument, value: &Object) -> Option<usize> {
+    let is_number = |item: &Object| doc.resolve(item).as_number().is_some();
+    let items = value.as_array()?;
+    items.iter().all(is_number).then_some(items.len())
 }
 
 /// What 7.7.3.4 lets a page take from the node above it.
@@ -2351,7 +2359,7 @@ impl Validator<'_> {
     fn ext_gstate(&mut self, names: &SemNames, at: Option<ObjRef>, dict: &Dict, depth: u32) {
         for (key, entry) in [(names.ca_lower, "/ca"), (names.ca_upper, "/CA")] {
             if let Some(value) = dict.get(key) {
-                let alpha = value.as_number();
+                let alpha = self.doc.resolve(value).as_number();
                 if !alpha.is_some_and(|a| (0.0..=1.0).contains(&a)) {
                     self.report(at, None, DefectKind::ExtGStateMalformed { entry });
                 }
@@ -2364,12 +2372,12 @@ impl Validator<'_> {
                     .name_bytes(name)
                     .is_some_and(|bytes| BLEND_MODES.contains(&&bytes[..]))
             };
-            let ok = match value {
+            let ok = match self.doc.resolve(value).as_ref() {
                 Object::Name(name) => known(*name),
                 // 11.6.4.4: an array of names, first supported one wins.
-                Object::Array(names) => {
-                    names.iter().all(|value| value.as_name().is_some_and(known))
-                }
+                Object::Array(names) => names
+                    .iter()
+                    .all(|value| self.doc.resolve(value).as_name().is_some_and(known)),
                 _ => false,
             };
             if !ok {
@@ -2383,7 +2391,7 @@ impl Validator<'_> {
             match resolved.as_ref() {
                 Object::Name(name) if *name == names.none => {}
                 Object::Dict(mask) => {
-                    let kind = mask.get_name(names.s);
+                    let kind = self.doc.resolve_key(mask, names.s).as_name();
                     if kind != Some(names.alpha) && kind != Some(names.luminosity) {
                         self.report(
                             at,
@@ -2417,7 +2425,7 @@ impl Validator<'_> {
         let Some(group) = value.as_dict() else {
             return;
         };
-        if group.get_name(names.s) != Some(names.transparency) {
+        if self.doc.resolve_key(group, names.s).as_name() != Some(names.transparency) {
             self.report(at, None, DefectKind::GroupMalformed { entry: "/S" });
         }
         // 11.6.6: the group's colour space is a name or an array, and a group
@@ -2434,7 +2442,7 @@ impl Validator<'_> {
 
     /// 8.7.4.5: a shading dictionary, by its own type.
     fn shading(&mut self, names: &SemNames, at: Option<ObjRef>, dict: &Dict, depth: u32) {
-        let Some(kind) = dict.get_int(names.shading_type) else {
+        let Some(kind) = integer_at(self.doc, dict, names.shading_type) else {
             self.report(
                 at,
                 None,
@@ -2464,10 +2472,7 @@ impl Validator<'_> {
         };
         if let Some(wanted) = wanted {
             let coords = self.doc.resolve_key(dict, names.coords);
-            let ok = coords
-                .as_array()
-                .is_some_and(|c| c.len() == wanted && c.iter().all(|v| v.as_number().is_some()));
-            if !ok {
+            if numbers_in(self.doc, &coords) != Some(wanted) {
                 self.report(at, None, DefectKind::ShadingMalformed { entry: "/Coords" });
             }
         }
@@ -2509,12 +2514,8 @@ impl Validator<'_> {
         if depth > MAX_WALK_DEPTH {
             return;
         }
-        let numbers = |value: &Object| -> Option<usize> {
-            value
-                .as_array()
-                .filter(|a| a.iter().all(|v| v.as_number().is_some()))
-                .map(<[Object]>::len)
-        };
+        let doc = self.doc;
+        let numbers = |value: &Object| numbers_in(doc, value);
 
         // 7.10.2: every function states its domain. The reader defaults a
         // missing one to [0 1], which is why nothing else notices.
@@ -2524,7 +2525,7 @@ impl Validator<'_> {
             _ => self.report(at, None, DefectKind::FunctionMalformed { entry: "/Domain" }),
         }
 
-        let Some(kind) = dict.get_int(names.function_type) else {
+        let Some(kind) = integer_at(self.doc, dict, names.function_type) else {
             self.report(
                 at,
                 None,
@@ -2542,7 +2543,7 @@ impl Validator<'_> {
                 if size.as_array().is_none_or(<[Object]>::is_empty) {
                     self.report(at, None, DefectKind::FunctionMalformed { entry: "/Size" });
                 }
-                if dict.get_int(names.bits_per_sample).is_none() {
+                if integer_at(self.doc, dict, names.bits_per_sample).is_none() {
                     self.report(
                         at,
                         None,
@@ -2568,7 +2569,12 @@ impl Validator<'_> {
                         },
                     );
                 }
-                if dict.get_number(names.n_key).is_none() {
+                if self
+                    .doc
+                    .resolve_key(dict, names.n_key)
+                    .as_number()
+                    .is_none()
+                {
                     self.report(at, None, DefectKind::FunctionMalformed { entry: "/N" });
                 }
             }
@@ -2625,7 +2631,7 @@ impl Validator<'_> {
         dict: &Dict,
         depth: u32,
     ) {
-        match dict.get_int(names.pattern_type) {
+        match integer_at(self.doc, dict, names.pattern_type) {
             Some(1) => {
                 if object.as_stream().is_none() {
                     self.report(
@@ -2648,7 +2654,7 @@ impl Validator<'_> {
                         self.report(at, None, DefectKind::PatternMalformed { entry });
                     }
                 }
-                if !matches!(dict.get_int(names.paint_type), Some(1 | 2)) {
+                if !matches!(integer_at(self.doc, dict, names.paint_type), Some(1 | 2)) {
                     self.report(
                         at,
                         None,
@@ -2657,7 +2663,7 @@ impl Validator<'_> {
                         },
                     );
                 }
-                if !matches!(dict.get_int(names.tiling_type), Some(1..=3)) {
+                if !matches!(integer_at(self.doc, dict, names.tiling_type), Some(1..=3)) {
                     self.report(
                         at,
                         None,
@@ -2702,7 +2708,7 @@ impl Validator<'_> {
         dict: &Dict,
         depth: u32,
     ) {
-        let subtype = dict.get_name(names.subtype);
+        let subtype = self.doc.resolve_key(dict, names.subtype).as_name();
         if object.as_stream().is_none() {
             self.report(
                 at,
@@ -2739,7 +2745,7 @@ impl Validator<'_> {
 
         // 8.9.5: a stencil mask states neither, and a JPEG 2000 image may
         // carry its own colour space inside the codestream (8.9.5.4).
-        let stencil = dict.get_bool(names.image_mask) == Some(true);
+        let stencil = self.doc.resolve_key(dict, names.image_mask).as_bool() == Some(true);
         let jpx = self
             .doc
             .filter_chain(dict, &mut WarningSink::new())
@@ -2755,7 +2761,7 @@ impl Validator<'_> {
                     },
                 );
             }
-            if dict.get_int(names.bits_per_component).is_none() {
+            if integer_at(self.doc, dict, names.bits_per_component).is_none() {
                 self.report(
                     at,
                     None,
@@ -2769,7 +2775,7 @@ impl Validator<'_> {
 
     /// 9.5–9.7: a font, by whether it is composite.
     fn font(&mut self, names: &SemNames, at: Option<ObjRef>, dict: &Dict, depth: u32) {
-        let Some(subtype) = dict.get_name(names.subtype) else {
+        let Some(subtype) = self.doc.resolve_key(dict, names.subtype).as_name() else {
             self.report(at, None, DefectKind::FontMalformed { entry: "/Subtype" });
             return;
         };
@@ -2777,7 +2783,8 @@ impl Validator<'_> {
             // 9.6.2: a simple font names the face it wants — all but Type 3,
             // whose glyphs are its own content streams and whose dictionary
             // has no /BaseFont to state (Table 110).
-            if subtype != names.type3 && dict.get_name(names.base_font).is_none() {
+            let base_font = self.doc.resolve_key(dict, names.base_font);
+            if subtype != names.type3 && base_font.as_name().is_none() {
                 self.report(at, None, DefectKind::FontMalformed { entry: "/BaseFont" });
             }
             return;
@@ -2811,9 +2818,10 @@ impl Validator<'_> {
         // 9.7.3: the registry, ordering and supplement a CID is meaningful in.
         let info = self.doc.resolve_key(&descendant, names.cid_system_info);
         let complete = info.as_dict().is_some_and(|info| {
-            info.get_string(names.registry).is_some()
-                && info.get_string(names.ordering).is_some()
-                && info.get_int(names.supplement).is_some()
+            [names.registry, names.ordering]
+                .iter()
+                .all(|key| self.doc.resolve_key(info, *key).as_string().is_some())
+                && integer_at(self.doc, info, names.supplement).is_some()
         });
         if !complete {
             self.report(
@@ -2848,16 +2856,17 @@ impl Validator<'_> {
             let mut index = 0usize;
             let mut ok = true;
             while index < widths.len() {
-                let start = widths.get(index).and_then(Object::as_int);
-                let second = widths.get(index + 1).map(|value| self.doc.resolve(value));
-                match (start, second.as_ref().map(|value| value.as_ref())) {
-                    (Some(_), Some(Object::Array(run))) => {
-                        ok &= run.iter().all(|w| w.as_number().is_some());
+                let item = |index: usize| widths.get(index).map(|value| self.doc.resolve(value));
+                let start = item(index).and_then(|value| value.as_int());
+                let second = item(index + 1);
+                match (start, second.as_deref()) {
+                    (Some(_), Some(run @ Object::Array(_))) => {
+                        ok &= numbers_in(self.doc, run).is_some();
                         index += 2;
                     }
                     (Some(first), Some(Object::Int(last))) => {
                         ok &= *last >= first
-                            && widths.get(index + 2).and_then(Object::as_number).is_some();
+                            && item(index + 2).is_some_and(|value| value.as_number().is_some());
                         index += 3;
                     }
                     _ => {
@@ -2875,7 +2884,7 @@ impl Validator<'_> {
         let descriptor = self.doc.resolve_key(&descendant, names.font_descriptor);
         let flagged = descriptor
             .as_dict()
-            .is_some_and(|d| d.get_int(names.flags).is_some());
+            .is_some_and(|d| integer_at(self.doc, d, names.flags).is_some());
         if !flagged {
             self.report(
                 at,
@@ -2888,11 +2897,12 @@ impl Validator<'_> {
 
         // 9.10.3: a `/ToUnicode` that is not a CMap maps nothing, and text
         // extraction silently returns the codes instead of the characters.
-        if let Some(map) = dict.get_ref(names.to_unicode) {
-            let readable = self
-                .doc
-                .stream_decoded(map)
-                .ok()
+        if let Some(map) = dict
+            .get(names.to_unicode)
+            .filter(|map| map.as_objref().is_some())
+        {
+            let readable = Resolve::stream_named(self.doc, map)
+                .and_then(|map| self.doc.stream_decoded(map).ok())
                 .is_some_and(|data| find(&data, b"begincmap").is_some());
             if !readable {
                 self.report(

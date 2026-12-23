@@ -17,7 +17,7 @@ use crate::kids::Walked;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, PdfString};
-use crate::resolve::{array_at, Resolve};
+use crate::resolve::{array_at, behind, Resolve};
 use crate::text_string::decode_text_string;
 use crate::warn::WarningKind;
 
@@ -300,7 +300,10 @@ pub fn acro_form_in<R: Resolve + ?Sized>(doc: &R) -> Option<Dict> {
 #[must_use]
 pub fn needs_appearances(doc: &CosDocument) -> bool {
     acro_form(doc)
-        .and_then(|form| form.get_bool(doc.intern(b"NeedAppearances")))
+        .and_then(|form| {
+            doc.resolve_key(&form, doc.intern(b"NeedAppearances"))
+                .as_bool()
+        })
         .unwrap_or(false)
 }
 
@@ -439,15 +442,6 @@ impl Room {
         let name = doc.name_bytes(name)?;
         let name = String::from_utf8_lossy(&name).into_owned();
         self.takes(name.len()).then_some(name)
-    }
-}
-
-/// What `read` makes of `value`, which may stand behind a reference (7.3.10): it is not
-/// copied to be read.
-fn behind<R: Resolve + ?Sized, T>(doc: &R, value: &Object, read: impl FnOnce(&Object) -> T) -> T {
-    match value {
-        Object::Ref(_) => read(&doc.resolve(value)),
-        own => read(own),
     }
 }
 
@@ -1057,23 +1051,34 @@ pub fn on_state(doc: &CosDocument, widget: ObjRef) -> Option<Name> {
 
 /// [`on_state`] through a view.
 pub(crate) fn on_state_in<R: Resolve + ?Sized>(doc: &R, widget: ObjRef) -> Option<Name> {
-    let object = doc.get(widget).ok()?;
-    let dict = object.as_dict()?;
-    let ap = doc.resolve_key(dict, doc.intern(b"AP"));
-    let normal = doc.resolve_key(ap.as_dict()?, doc.intern(b"N"));
-    let states = normal.as_dict()?;
-
     let off = doc.intern(b"Off");
-    states
-        .entries()
-        .iter()
-        .map(|(name, _)| *name)
-        .find(|name| *name != off)
+    states_in(doc, widget).into_iter().find(|name| *name != off)
+}
+
+/// The states a button's widget has a normal appearance for (12.5.5): the keys of the
+/// dictionary its `/AP` has under `/N`, and none where that is one appearance.
+pub(crate) fn states_in<R: Resolve + ?Sized>(doc: &R, widget: ObjRef) -> Vec<Name> {
+    let read = || {
+        let object = doc.get(widget).ok()?;
+        let appearances = doc.resolve_key(object.as_dict()?, doc.intern(b"AP"));
+        let normal = appearances.as_dict()?.get(doc.intern(b"N"))?;
+        if doc.stream_named(normal).is_some() {
+            return None;
+        }
+        let normal = doc.resolve(normal);
+        let states = normal.as_dict()?.entries();
+        Some(states.iter().map(|(name, _)| *name).collect())
+    };
+    read().unwrap_or_default()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn open(bytes: &[u8]) -> CosDocument {
+        CosDocument::open(bytes).expect("it opens")
+    }
 
     /// A form with one text field, one checkbox whose on state is not /Yes,
     /// and a radio group of two — written by hand because the builder cannot
@@ -1157,6 +1162,36 @@ trailer\n<< /Size 33 /Root 1 0 R >>\n%%EOF\n";
 
         let blue = on_state(&doc, ObjRef::new(32, 0)).expect("an on state");
         assert_eq!(doc.name_bytes(blue).as_deref(), Some(b"blue".as_slice()));
+    }
+
+    /// 12.5.5: `/N` is the look itself or a dictionary of one for each state, and either may
+    /// be an object of its own, as may the `/AP` it is in (7.3.10).
+    #[test]
+    fn a_buttons_states_are_those_of_a_dictionary_of_looks() {
+        let doc = open(
+            b"%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+3 0 obj\n<< /Subtype /Widget /AP 6 0 R >>\nendobj\n\
+4 0 obj\n<< /Subtype /Widget /AP << /N 8 0 R >> >>\nendobj\n\
+5 0 obj\n<< /Subtype /Widget >>\nendobj\n\
+6 0 obj\n<< /N 7 0 R >>\nendobj\n\
+7 0 obj\n<< /Off 8 0 R /On 8 0 R >>\nendobj\n\
+8 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 9 9] /Length 0 >>\n\
+stream\n\nendstream\nendobj\n\
+trailer\n<< /Size 9 /Root 1 0 R >>\n%%EOF\n",
+        );
+        let named = |name: &Name| String::from_utf8(doc.name_bytes(*name)?.to_vec()).ok();
+        let states = |num: u32| -> Vec<String> {
+            let states = states_in(&doc, ObjRef::new(num, 0));
+            states.iter().filter_map(named).collect()
+        };
+        assert_eq!(states(3), ["Off", "On"]);
+        assert_eq!(on_state(&doc, ObjRef::new(3, 0)), Some(doc.intern(b"On")));
+        for num in [4, 5] {
+            assert!(states(num).is_empty(), "{num}: one look, or none");
+            assert_eq!(on_state(&doc, ObjRef::new(num, 0)), None, "{num}");
+        }
     }
 
     #[test]

@@ -807,11 +807,15 @@ fn both(editor: &DocumentEditor, ours: &Object, theirs: &Object) -> Option<Objec
     let ours = editor.resolve(ours);
     let theirs = editor.resolve(theirs);
     let mut all = ours.as_array().unwrap_or_default().to_vec();
+    let name_of = |name: &Object| editor.resolve(name).as_name();
+    let mut said: Vec<Name> = all.iter().filter_map(name_of).collect();
     let had = all.len();
-    for name in theirs.as_array().unwrap_or_default() {
+    let theirs = theirs.as_array().unwrap_or_default().iter();
+    for name in theirs.filter_map(name_of) {
         // There are five (14.2), and a list of more says nothing of them.
-        if name.as_name().is_some() && all.len() < 16 && !all.contains(name) {
-            all.push(name.clone());
+        if all.len() < 16 && !said.contains(&name) {
+            said.push(name);
+            all.push(Object::Name(name));
         }
     }
     (all.len() > had).then_some(Object::Array(all))

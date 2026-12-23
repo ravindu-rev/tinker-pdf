@@ -23,7 +23,7 @@ use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::on_page::is_upright;
 use crate::operators::{Next, Operators};
 use crate::pages::{PageBoundary, Rect};
-use crate::resolve::Resolve;
+use crate::resolve::{integer, integer_at, Resolve};
 use crate::write::{
     long_reals, write_object, write_own_real, write_real, written_real, StreamData, Written,
 };
@@ -907,7 +907,9 @@ impl DocumentEditor {
             let own = self.resolve_key(&dict, Name::RESOURCES);
             (own.as_dict().is_none() && is(&dict)).then_some(at)
         };
-        let of = |subtype: Name| move |dict: &Dict| dict.get_name(Name::SUBTYPE) == Some(subtype);
+        let of = |subtype: Name| {
+            move |dict: &Dict| self.resolve_key(dict, Name::SUBTYPE).as_name() == Some(subtype)
+        };
         let mut bare = Vec::new();
         for category in [Name::XOBJECT, Name::FONT, Name::PATTERN, Name::EXT_G_STATE] {
             for (name, named) in self.resource_table(resources, category).iter() {
@@ -937,7 +939,7 @@ impl DocumentEditor {
                 let drawn = named.as_objref().and_then(|at| match category {
                     Name::XOBJECT => draws(at, &of(form)),
                     Name::FONT => draws(at, &of(glyphs)),
-                    _ => draws(at, &|dict| dict.get_int(kind) == Some(1)),
+                    _ => draws(at, &|dict| integer_at(self, dict, kind) == Some(1)),
                 });
                 found(None, drawn);
             }
@@ -1015,7 +1017,7 @@ impl DocumentEditor {
     /// through `change`.
     fn change_annotation(&mut self, annotation: &mut Dict, change: &Change, moving: &mut Moving) {
         let rect = self.intern(b"Rect");
-        let kind = annotation.get_name(Name::SUBTYPE);
+        let kind = self.resolve_key(annotation, Name::SUBTYPE).as_name();
         let kind = kind.and_then(|kind| self.doc.name_bytes(kind));
         let kind = kind.as_deref().unwrap_or_default();
         let had = self.rect_of(annotation, rect);
@@ -1088,7 +1090,7 @@ impl DocumentEditor {
             let dashed = self.resolve_key(had, dashes);
             if !dashed.is_null() {
                 wider.insert(dashes, self.times(&dashed, times, 0));
-            } else if had.get_name(drawn) == Some(dashes) {
+            } else if self.resolve_key(had, drawn).as_name() == Some(dashes) {
                 wider.insert(dashes, reals(&[3.0 * times]));
             }
             moving.replace(annotation, style, &styled, Object::Dict(wider));
@@ -1299,7 +1301,9 @@ impl DocumentEditor {
             let had = self.resolve_key(&dict, measure);
             let geographic = self.intern(b"GEO");
             let map = had.as_dict();
-            let map = map.filter(|map| map.get_name(Name::SUBTYPE) == Some(geographic));
+            let is_map =
+                |map: &&Dict| self.resolve_key(map, Name::SUBTYPE).as_name() == Some(geographic);
+            let map = map.filter(is_map);
             // The first is the lower left one of the axes that are measured
             // along, and the second their upper right, which is how those are
             // turned. A map has its own turn in its positions.
@@ -1515,7 +1519,7 @@ impl<'a> Telling<'a> {
     fn retold_dict(&self, dict: &Dict, left: &mut Left, depth: u32) -> Option<Object> {
         // Where an action goes in another document is no place in this one
         // (12.6.4.3, 12.6.4.4).
-        let kind = dict.get_name(self.named);
+        let kind = self.on.resolve_key(dict, self.named).as_name();
         let elsewhere = kind.is_some_and(|kind| self.elsewhere.contains(&kind));
         let mut told: Option<Dict> = None;
         for (key, value) in dict.iter() {
@@ -1535,18 +1539,17 @@ impl<'a> Telling<'a> {
     /// by a structure element on it (ISO 32000-2 12.3.2.3), or, as some
     /// writers have it where the standard does not, by its place.
     fn target(&self, target: &Object) -> Option<&(Change, Rect)> {
-        match target {
-            Object::Ref(at) => self.pages.get(&at.num).or_else(|| {
-                let element = self.on.dict_of(*at)?;
-                element.get_name(self.named)?;
+        let page = target.as_objref().and_then(|at| {
+            self.pages.get(&at.num).or_else(|| {
+                let element = self.on.dict_of(at)?;
+                self.on.resolve_key(&element, self.named).as_name()?;
                 self.pages.get(&self.page_of(&element)?.num)
-            }),
-            Object::Int(place) => {
-                let place = u32::try_from(*place).ok()?;
-                self.pages.get(self.places.get(&place)?)
-            }
-            _ => None,
-        }
+            })
+        });
+        page.or_else(|| {
+            let place = u32::try_from(integer(self.on, target)?).ok()?;
+            self.pages.get(self.places.get(&place)?)
+        })
     }
 
     /// `items`, where they are a destination (12.3.2.2) on a page that is
@@ -1605,7 +1608,8 @@ impl<'a> Telling<'a> {
     /// attributes (14.8.5.4) say where on the page it is or how large something
     /// of it is.
     fn element(&self, dict: &Dict, left: &mut Left) -> Option<Dict> {
-        dict.get_name(self.named).and(dict.get_ref(self.on_page))?;
+        dict.get_ref(self.on_page)?;
+        self.on.resolve_key(dict, self.named).as_name()?;
         let listed = self.on.resolve_key(dict, self.attributes);
         let mut own = match &*listed {
             Object::Array(items) => items.clone(),
@@ -1655,7 +1659,7 @@ impl<'a> Telling<'a> {
                 own.push(Object::Dict(moved));
                 // As new as the element is (14.7.5.3).
                 let [.., revision] = self.bead;
-                own.extend(dict.get_int(revision).map(Object::Int));
+                own.extend(integer_at(self.on, dict, revision).map(Object::Int));
                 changed = true;
             }
         }
@@ -1694,7 +1698,7 @@ impl<'a> Telling<'a> {
         let Object::Dict(attributes) = &*item else {
             return None;
         };
-        let owner = attributes.get_name(self.owner)?;
+        let owner = self.on.resolve_key(attributes, self.owner).as_name()?;
         self.owners.contains(&owner).then(|| attributes.clone())
     }
 
@@ -1702,7 +1706,8 @@ impl<'a> Telling<'a> {
     fn classes_of(&self, element: &Dict) -> Vec<Dict> {
         let named = self.on.resolve_key(element, self.class);
         let mut of = Vec::new();
-        for class in listed(&named).iter().filter_map(Object::as_name) {
+        let name = |class: &Object| self.on.resolve(class).as_name();
+        for class in listed(&named).iter().filter_map(name) {
             let class = self.on.resolve_key(&self.classes, class);
             of.extend(listed(&class).iter().filter_map(|item| self.placing(item)));
         }

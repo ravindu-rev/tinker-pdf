@@ -81,7 +81,7 @@ fn document_element(editor: &DocumentEditor, tree: &Dict) -> Option<(ObjRef, Dic
     let Some(Object::Dict(dict)) = editor.get(reference) else {
         return None;
     };
-    let role = dict.get_name(editor.intern(b"S"));
+    let role = editor.resolve_key(&dict, editor.intern(b"S")).as_name();
     (role == Some(editor.intern(b"Document"))).then_some((reference, dict))
 }
 
@@ -187,7 +187,7 @@ impl Claims {
         };
         let had = parents.map(|tree| trees::number_tree_in(editor, tree));
         let last = had.unwrap_or_default().iter().map(|(key, _)| *key).max();
-        let stated = dict.get_int(next_key).unwrap_or(0);
+        let stated = editor.resolve_key(&dict, next_key).as_int().unwrap_or(0);
         let mut key = last
             .map_or(0, |last| last.saturating_add(1))
             .max(stated)

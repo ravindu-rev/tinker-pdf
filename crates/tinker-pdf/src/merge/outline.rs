@@ -152,7 +152,10 @@ fn read<R: Resolve + ?Sized>(view: &R, first: Option<ObjRef>) -> Vec<Met> {
         met.push(Met {
             at,
             depth: lists.len() - 1,
-            is_open: item.get_int(Name::COUNT).is_some_and(|count| count > 0),
+            is_open: view
+                .resolve_key(item, Name::COUNT)
+                .as_int()
+                .is_some_and(|count| count > 0),
         });
         if let Some(first) = item.get_ref(keys.first) {
             lists.push(Some(first));

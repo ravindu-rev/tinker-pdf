@@ -226,7 +226,7 @@ impl Reader<'_> {
             let Some(action) = action.as_dict() else {
                 continue;
             };
-            let kind = action.get_name(self.kind);
+            let kind = cos.resolve_key(action, self.kind).as_name();
             let kind = kind.and_then(|kind| cos.name_bytes(kind));
             let kind = kind.map(|kind| kind.to_vec()).unwrap_or_default();
             match is_first && matches!(&*kind, b"GoTo" | b"URI") {

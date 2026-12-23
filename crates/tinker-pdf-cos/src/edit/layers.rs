@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 use super::{without, DocumentEditor};
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object, PdfString};
-use crate::resolve::Resolve;
+use crate::resolve::{behind, Resolve};
 use crate::text_string::encode_text_string;
 
 /// What a layer is for: the entries of its group's usage dictionary (8.11.4.4,
@@ -282,7 +282,7 @@ impl DocumentEditor {
             let entry = Resolve::resolve(self, entry);
             entry.as_dict().is_some_and(|entry| {
                 let categories = Resolve::resolve_key(self, entry, category);
-                entry.get_name(event) == Some(occasion)
+                Resolve::resolve_key(self, entry, event).as_name() == Some(occasion)
                     && categories.as_array() == Some(&[Object::Name(occasion)][..])
             })
         });
@@ -420,7 +420,8 @@ impl DocumentEditor {
         }
         // A list in `/Order` may start with a text, the name of the rest of
         // it, which is no layer by itself.
-        let names = left.iter().any(|member| member.as_string().is_none());
+        let is_text = |member: &Object| behind(self, member, |member| member.as_string().is_some());
+        let names = !left.iter().all(is_text);
         match (names, reference) {
             (true, None) => Some(Object::Array(left)),
             (true, Some(reference)) => {
@@ -478,10 +479,8 @@ impl DocumentEditor {
     /// Makes `configuration` show `group` or hide it, by `/BaseState` and the
     /// exceptions to it.
     fn show(&self, configuration: &mut Dict, group: ObjRef, visible: bool) {
-        let base_off = configuration
-            .get_name(self.intern(b"BaseState"))
-            .and_then(|n| self.doc.name_bytes(n))
-            .is_some_and(|n| n.as_ref() == b"OFF");
+        let base = Resolve::resolve_key(self, configuration, self.intern(b"BaseState"));
+        let base_off = base.as_name() == Some(self.intern(b"OFF"));
 
         let on_key = self.intern(b"ON");
         let off_key = self.intern(b"OFF");
@@ -689,7 +688,10 @@ impl DocumentEditor {
         }
         let intents = Resolve::resolve_key(self, &configuration, self.intern(b"Intent"));
         let intents = match &*intents {
-            Object::Array(intents) => intents.iter().filter_map(Object::as_name).collect(),
+            Object::Array(intents) => {
+                let named = |intent: &Object| behind(self, intent, Object::as_name);
+                intents.iter().filter_map(named).collect()
+            }
             intent => Vec::from_iter(intent.as_name()),
         };
         let intents = intents

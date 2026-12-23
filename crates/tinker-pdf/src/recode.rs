@@ -153,7 +153,7 @@ use tinker_pdf_content::{
 };
 use tinker_pdf_cos::appearance::streams_of;
 use tinker_pdf_cos::{
-    CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, Rect, StreamData, XrefEntry,
+    CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, Rect, Resolve, StreamData, XrefEntry,
 };
 pub use tinker_pdf_filters::{JpegHuffman, JpegPreset, JpegProcess};
 
@@ -743,8 +743,8 @@ pub(crate) fn sweep(editor: &DocumentEditor, view: &CosDocument) -> Vec<Found> {
         let Some(dict) = object.as_dict().cloned() else {
             continue;
         };
-        let is_image = dict
-            .get_name(subtype)
+        let is_image = Resolve::resolve_key(editor, &dict, subtype)
+            .as_name()
             .and_then(|n| doc.name_bytes(n))
             .is_some_and(|n| n.as_ref() == b"Image");
         if is_image {
@@ -1734,7 +1734,7 @@ fn shown_through(
     job: &Job<'_>,
     layout: &Layout,
 ) -> Option<Vec<u8>> {
-    let named = |key: &[u8]| job.image.dict.get_ref(editor.intern(key));
+    let named = |key: &[u8]| editor.stream_named(job.image.dict.get(editor.intern(key))?);
     let soft = named(b"SMask");
     let mask = soft.or_else(|| named(b"Mask"))?;
     let read = pass.reader.image_samples_if(mask, |frame| {

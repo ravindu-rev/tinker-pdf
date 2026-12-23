@@ -784,13 +784,11 @@ fn filters(doc: &CosDocument, part: Option<Part>, dict: &Dict, at: ObjRef, out: 
 
     if names.iter().any(|n| n.as_slice() == b"Crypt") {
         let params = doc.resolve_key(dict, doc.intern(b"DecodeParms"));
-        let mut dicts: Vec<&Dict> = Vec::new();
-        if let Some(d) = params.as_dict() {
-            dicts.push(d);
-        }
-        if let Some(values) = params.as_array() {
-            dicts.extend(values.iter().filter_map(Object::as_dict));
-        }
+        let listed = params.as_array().unwrap_or_default().iter();
+        let listed: Vec<_> = listed.map(|params| doc.resolve(params)).collect();
+        let dicts = params.as_dict().into_iter();
+        let dicts = dicts.chain(listed.iter().filter_map(|params| params.as_dict()));
+        let dicts: Vec<&Dict> = dicts.collect();
         // No `/DecodeParms` at all means the default, which ISO 32000-1 7.4.10
         // gives as `/Identity`. So only a *named* non-identity filter is a
         // finding, and a bare `/Crypt` is not.

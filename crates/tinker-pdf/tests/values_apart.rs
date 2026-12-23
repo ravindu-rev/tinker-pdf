@@ -1,0 +1,1087 @@
+//! Any value may be an object of its own, named by a reference (7.3.10): a document reads,
+//! draws and is edited the same whichever way its values are written.
+//!
+//! Each test makes the twin of a document, which has every value of every dictionary and
+//! array in an object of its own ([`apart`]), and holds what the engine makes of the twin to
+//! what it makes of the document ([`readings`]). A reader that sees a value only where the
+//! value stands in its dictionary fails here, under the name of the reading that misses it.
+
+mod annotation_support;
+mod region_support;
+mod render_support;
+mod written_support;
+
+use std::fmt::Debug;
+use std::path::{Path, PathBuf};
+
+use render_support::{raw_pdf, raw_stream, SpotSpaces};
+use tinker_pdf::geometry::{self, Insets, PaperSize, Resize};
+use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
+use tinker_pdf::{
+    clean, impose, outline_text, redact, trim, write, BilevelCodec, ContinuousCodec, Dict,
+    Document, DocumentEditor, ExportOptions, FieldKind, FlattenPolicy, ImagePolicy, ImageRecoding,
+    InferenceOptions, MathOptions, Merge, MergeOptions, Name, NewField, NewFieldKind, ObjRef,
+    Object, OpenOptions, Rect, RenderOptions, Sanitise, SaveOptions, SvgOptions, TableOptions,
+    TableSource, WriteMode, WriteOptions,
+};
+use tinker_pdf_cos::form::needs_appearances;
+use written_support::Handed;
+
+/// The twin of the document `bytes` is: each value of its dictionaries and arrays is an
+/// object of its own, down to the numbers of a rectangle.
+///
+/// What the standard has written where it is used stays there: a reference; the objects a
+/// file is stored in (7.5.7, 7.5.8.2); the extensions a catalog declares (7.12.1); and
+/// what a signature over a span of the file says (12.8.1). The length of a stream is the
+/// writer's.
+fn apart(label: &str, bytes: &[u8]) -> Vec<u8> {
+    let document = opened(bytes);
+    let mut editor = document.editor();
+    let last = editor.allocate().num;
+    let mut twin = Twin {
+        stored: [&b"XRef"[..], b"ObjStm"].map(|kind| editor.intern(kind)),
+        span: editor.intern(b"ByteRange"),
+        extensions: editor.intern(b"Extensions"),
+        at: ObjRef::new(0, 0),
+        copies: Vec::new(),
+    };
+    for number in 1..last {
+        twin.at = ObjRef::new(number, 0);
+        let Some(object) = editor.get(twin.at) else {
+            continue;
+        };
+        if let Some(dict) = object.as_dict() {
+            let kind = dict.get_name(Name::TYPE);
+            if kind.is_some_and(|kind| twin.stored.contains(&kind)) {
+                continue;
+            }
+            let dict = twin.spread(&mut editor, dict);
+            assert!(editor.put_dict_stated(twin.at, dict), "{label}: {number}");
+        } else if object.as_array().is_some() {
+            let array = twin.within(&mut editor, &object);
+            editor.put_stated(twin.at, array);
+        }
+    }
+    let out = rewrite(&editor);
+    written_support::rewritten(label, bytes, Handed::from(&out).with_copies(twin.copies));
+    out
+}
+
+/// The twin of a document while its values are taken apart.
+struct Twin {
+    /// The types of the objects a file is stored in.
+    stored: [Name; 2],
+    /// `/ByteRange`, which the dictionary of a signature has, and `/Extensions`.
+    span: Name,
+    extensions: Name,
+    /// The object whose values are taken apart.
+    at: ObjRef,
+    /// Each object that was made, with the one its value is of: what is wrong with a value
+    /// is counted once.
+    copies: Vec<(ObjRef, ObjRef)>,
+}
+
+impl Twin {
+    /// `dict` with a reference for each value.
+    fn spread(&mut self, editor: &mut DocumentEditor, dict: &Dict) -> Dict {
+        let is_signature = dict.contains_key(self.span);
+        let mut out = Dict::new();
+        for (key, value) in dict.iter() {
+            let stays = is_signature || *key == Name::LENGTH || *key == self.extensions;
+            let value = match stays {
+                true => value.clone(),
+                false => self.own(editor, value),
+            };
+            out.insert(*key, value);
+        }
+        out
+    }
+
+    /// `value` with a reference for each value it holds.
+    fn within(&mut self, editor: &mut DocumentEditor, value: &Object) -> Object {
+        match value {
+            Object::Array(items) => {
+                Object::Array(items.iter().map(|item| self.own(editor, item)).collect())
+            }
+            Object::Dict(dict) => Object::Dict(self.spread(editor, dict)),
+            value => value.clone(),
+        }
+    }
+
+    /// A reference to `value`, in an object of its own.
+    fn own(&mut self, editor: &mut DocumentEditor, value: &Object) -> Object {
+        if matches!(value, Object::Ref(_) | Object::Null) {
+            return value.clone();
+        }
+        let value = self.within(editor, value);
+        let own = editor.allocate();
+        editor.put_stated(own, value);
+        self.copies.push((own, self.at));
+        Object::Ref(own)
+    }
+}
+
+fn opened(bytes: &[u8]) -> Document {
+    Document::open(bytes.to_vec()).expect("the document opens")
+}
+
+/// What `editor` holds, written whole. What it writes is held by whoever asks for it.
+fn rewrite(editor: &DocumentEditor) -> Vec<u8> {
+    editor.save(&WriteOptions {
+        mode: WriteMode::Rewrite,
+        ..WriteOptions::default()
+    })
+}
+
+/// What the engine makes of a document: each reading by its name.
+type Readings = Vec<(String, String)>;
+
+/// `value` as text, without the numbers of the objects it names, which the twin of a
+/// document has others of, and without whether what may be an object of its own is one,
+/// which everything in the twin is.
+fn told(value: &impl Debug) -> String {
+    let text = format!("{value:#?}");
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text.as_str();
+    while let Some(at) = rest.find("ObjRef {") {
+        let (before, from) = rest.split_at(at);
+        rest = from.split_once('}').map_or("", |(_, after)| after);
+        let wrapped = [("Some(", "None"), ("Object(", "Direct")];
+        let wrapped = wrapped.into_iter().find_map(|(wrap, bare)| {
+            let before = before.trim_end().strip_suffix(wrap)?;
+            Some((before, bare))
+        });
+        match wrapped {
+            Some((before, bare)) => {
+                out.push_str(before);
+                out.push_str(bare);
+                rest = rest.split_once(')').map_or("", |(_, after)| after);
+            }
+            None => {
+                out.push_str(before);
+                out.push_str("ObjRef");
+            }
+        }
+    }
+    out + rest
+}
+
+/// Everything a document says and draws.
+fn readings(document: &Document) -> Readings {
+    let mut out = Readings::new();
+    let mut say = |name: &str, text: String| out.push((name.to_owned(), text));
+    let kinds: Vec<_> = document
+        .validate()
+        .iter()
+        .map(|defect| defect.kind)
+        .collect();
+    say("defects", told(&kinds));
+    say("version", document.pdf_version());
+    say("metadata", told(&document.metadata()));
+    say("xmp", told(&document.xmp_metadata()));
+    say("language", told(&document.language()));
+    say("page mode", told(&document.page_mode()));
+    say("page layout", told(&document.page_layout()));
+    say("marks", told(&document.mark_info()));
+    say("viewer", told(&document.viewer_preferences()));
+    say("extensions", told(&document.extensions()));
+    say("outline", told(&document.outline()));
+    say("labels", told(&document.page_labels()));
+    say("label ranges", told(&document.page_label_ranges()));
+    say("attachments", told(&document.attachments()));
+    say("associated files", told(&document.associated_files()));
+    say("intents", told(&document.output_intents()));
+    say("layers", told(&document.layers()));
+    say("configurations", told(&document.layer_configurations()));
+    say("layer tree", told(&document.layer_tree(None)));
+    say("fields", told(&document.form_fields()));
+    say("needs looks", told(&needs_appearances(document.cos())));
+    say("calculation order", told(&document.calculation_order()));
+    say("scripts", told(&document.document_scripts()));
+    say("catalog scripts", told(&document.catalog_scripts()));
+    say("script summary", told(&document.script_summary()));
+    say("certification", told(&document.certification()));
+    for mut signature in document.signatures() {
+        signature.spans.clear();
+        signature.contents_at = None;
+        say("signature", told(&signature));
+    }
+    say("archive", told(&document.validate_pdfa().findings));
+    say("accessibility", told(&document.validate_pdfua().findings));
+    say("printing", told(&document.validate_pdfx().findings));
+    say("structure", told(&document.structure()));
+    let export = document.export(&ExportOptions::default());
+    say("export", told(&export));
+    say("markdown", export.markdown());
+    for font in document.fonts() {
+        say("font", told(&(&font.name, font.kind, font.is_embedded())));
+    }
+    for page in document.pages() {
+        let index = page.index();
+        let mut say = |name: &str, text: String| out.push((format!("page {index}: {name}"), text));
+        let boxes = [
+            page.media_box(),
+            page.crop_box(),
+            page.bleed_box(),
+            page.trim_box(),
+            page.art_box(),
+        ];
+        say("boxes", told(&(boxes, page.rotation(), page.user_unit())));
+        say("links", told(&page.links()));
+        say("annotations", told(&page.annotations()));
+        say("viewports", told(&page.viewports()));
+        say("files", told(&page.associated_files()));
+        say("text", told(&page.text()));
+        say("structured text", told(&page.structured_text()));
+        say(
+            "inferred",
+            told(&page.inferred_order(&InferenceOptions::default())),
+        );
+        say("stated tables", told(&page.stated_tables()));
+        say("tables", told(&page.tables(TableSource::default())));
+        say(
+            "inferred tables",
+            told(&page.inferred_tables(&TableOptions::default())),
+        );
+        say("formulas", told(&page.math(&MathOptions::default())));
+        say("images", told(&page.images()));
+        say("spots", told(&page.spot_colorants()));
+        let options = RenderOptions::default();
+        say("analysis", told(&page.analysis(&options)));
+        let drawn = page.render(&options);
+        say("warnings of a render", told(&drawn.warnings));
+        let size = (drawn.width, drawn.height);
+        say("render", format!("{size:?} {:016x}", digest(&drawn.data)));
+        say("vectors", told(&page.to_svg(&SvgOptions::default())));
+    }
+    out
+}
+
+/// A digest of `data`, to tell two renders apart by (FNV-1a).
+fn digest(data: &[u8]) -> u64 {
+    data.iter().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0100_0000_01b3)
+    })
+}
+
+/// Every reading of the twin that is not the document's own, with the first line they
+/// differ in.
+fn differences(document: &Readings, twin: &Readings) -> Vec<String> {
+    let mut out = Vec::new();
+    if document.len() != twin.len() {
+        out.push(format!("{} readings and {}", document.len(), twin.len()));
+    }
+    for ((name, one), (_, other)) in document.iter().zip(twin) {
+        if one == other {
+            continue;
+        }
+        let mut lines = one.lines().zip(other.lines()).enumerate();
+        let first = match lines.find(|(_, (one, other))| one != other) {
+            Some((at, (one, other))) => {
+                let same = one.chars().zip(other.chars());
+                let same = same.take_while(|(one, other)| one == other).count();
+                let cut = |line: &str| {
+                    let from = line.chars().skip(same.saturating_sub(60));
+                    from.take(160).collect::<String>()
+                };
+                format!("line {}: {:?} and {:?}", at + 1, cut(one), cut(other))
+            }
+            None => format!(
+                "{} lines and {}",
+                one.lines().count(),
+                other.lines().count()
+            ),
+        };
+        out.push(format!("{name}: {first}"));
+    }
+    out
+}
+
+/// The committed documents, without those that are locked: a value in an object of its own
+/// is encrypted by that object's number.
+fn committed() -> Vec<(String, Vec<u8>)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let mut paths: Vec<PathBuf> = Vec::new();
+    for directory in ["testdata", "testdata/versions", "fuzz/corpus/render_page"] {
+        let entries = std::fs::read_dir(root.join(directory)).expect("the committed documents");
+        let files = entries.filter_map(|entry| Some(entry.ok()?.path()));
+        paths.extend(files.filter(|path| path.extension().is_some_and(|kind| kind == "pdf")));
+    }
+    paths.sort();
+    let mut out = Vec::new();
+    for path in paths {
+        let bytes = std::fs::read(&path).expect("a committed document");
+        if !opened(&bytes).is_encrypted() {
+            let name = path.file_name().expect("a file").to_string_lossy();
+            out.push((name.into_owned(), bytes));
+        }
+    }
+    out
+}
+
+/// The committed books and drawings, as the documents they are converted to.
+fn converted() -> Vec<(String, Vec<u8>)> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/formats");
+    ["book.epub", "drawing.svg", "notes.md", "page.html"]
+        .into_iter()
+        .map(|name| {
+            let bytes = std::fs::read(root.join(name)).expect("a committed book");
+            let document = match name.ends_with(".md") {
+                true => Document::open_markdown(bytes, &OpenOptions::default()).expect("it opens"),
+                false => opened(&bytes),
+            };
+            let document = written_support::synthesised(name, document);
+            (name.to_owned(), document.cos().bytes().to_vec())
+        })
+        .collect()
+}
+
+/// Pages whose fonts, colours, shadings and pictures the engine's own tests draw.
+fn drawn() -> Vec<(String, Vec<u8>)> {
+    let mut out = vec![
+        ("axial", render_support::axial_page()),
+        ("radial", render_support::radial_page()),
+        ("intents", render_support::intents_page()),
+        ("substituted", render_support::substituted_cjk_page()),
+        ("symbols", render_support::symbols_page()),
+        (
+            "spots",
+            render_support::spot_page(2, SpotSpaces::DeviceN).bytes,
+        ),
+        ("halftone", render_support::halftone_page()),
+        ("every kind", annotation_support::page_of_every_kind()),
+        (
+            "placed",
+            render_support::placed_page(90, 0x18, render_support::PLACED_RECT, None),
+        ),
+    ];
+    let fixtures = region_support::fixtures().into_iter();
+    let fixtures = fixtures.filter(|page| !page.name.contains("minified"));
+    out.extend(fixtures.map(|page| (page.name, page.bytes)));
+    out.into_iter()
+        .map(|(name, bytes)| (name.to_owned(), bytes))
+        .collect()
+}
+
+/// Holds the readings of each of `documents` to those of its twin.
+fn read_the_same(documents: Vec<(String, Vec<u8>)>) {
+    let mut out = Vec::new();
+    for (name, bytes) in documents {
+        let twin = opened(&apart(&name, &bytes));
+        // Both are written by one writer, so that neither says more of its file.
+        let plain = rewrite(&opened(&bytes).editor());
+        written_support::rewritten(&name, &bytes, &plain);
+        let differ = differences(&readings(&opened(&plain)), &readings(&twin));
+        out.extend(differ.into_iter().map(|line| format!("{name}: {line}")));
+    }
+    assert!(out.is_empty(), "{} differ:\n{}", out.len(), out.join("\n"));
+}
+
+/// A document that states something of everything a reader asks a catalog, a page, a form
+/// field, an annotation, an outline item, a layer and a structure element for.
+fn of_everything() -> Vec<u8> {
+    let objects: &[(usize, &str)] = &[
+        (
+            1,
+            "<< /Type /Catalog /Pages 2 0 R /Lang (en-GB) /PageMode /UseOutlines \
+             /PageLayout /TwoColumnLeft \
+             /MarkInfo << /Marked true /Suspects false /UserProperties true >> \
+             /ViewerPreferences << /DisplayDocTitle true /Direction /R2L /PrintScaling /None \
+             /NumCopies 2 /PrintPageRange [1 1] /Duplex /Simplex /HideToolbar true \
+             /Enforce [/PrintScaling] /NonFullScreenPageMode /UseThumbs >> \
+             /Version /1.7 /Threads [44 0 R 46 0 R] \
+             /Extensions << /ADBE << /BaseVersion /1.7 /ExtensionLevel 3 >> >> \
+             /PageLabels << /Nums [0 << /S /r /St 3 /P (intro ) >> 1 << /S /D /St 10 >>] >> \
+             /Names << /Dests << /Names [(here) [4 0 R /XYZ 10 200 1.5]] >> \
+             /EmbeddedFiles << /Names [(notes.txt) 40 0 R] >> \
+             /JavaScript << /Names [(open) << /S /JavaScript /JS (app.beep\\(0\\)) >>] >> >> \
+             /OpenAction [3 0 R /FitH 250] /Outlines 10 0 R /StructTreeRoot 20 0 R \
+             /AcroForm 30 0 R /Perms << /DocMDP 39 0 R >> /Metadata 43 0 R \
+             /OCProperties << /OCGs [50 0 R 51 0 R] \
+             /D << /Name (Default) /BaseState /OFF /ON [50 0 R] \
+             /Order [(Layers) [50 0 R 51 0 R] [(Alone) 50 0 R]] /RBGroups [[50 0 R 51 0 R]] \
+             /Locked [51 0 R] /Intent [/View /Design] /ListMode /VisiblePages \
+             /AS [<< /Event /Print /Category [/Print] /OCGs [51 0 R] >>] >> \
+             /Configs [<< /Name (Other) /BaseState /ON /OFF [50 0 R] >>] >> >>",
+        ),
+        (
+            2,
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 /MediaBox [0 0 300 300] \
+             /Resources << /Font << /F1 60 0 R /F2 62 0 R >> >> >>",
+        ),
+        (
+            3,
+            "<< /Type /Page /Parent 2 0 R /Contents 70 0 R /StructParents 0 /Tabs /S \
+             /Annots [31 0 R 32 0 R 34 0 R 35 0 R 36 0 R 37 0 R 38 0 R 49 0 R] \
+             /UserUnit 1.5 /B [45 0 R] \
+             /VP [<< /Type /Viewport /BBox [0 0 150 150] /Name (Plan) \
+             /Measure << /Type /Measure /Subtype /RL /R (1 in = 1 ft) \
+             /X [<< /Type /NumberFormat /U (ft) /C 0.013889 /D 100 /F /D /O /P /PS ( ) \
+             /SS ( ) >>] /D [<< /U (ft) /C 1 /D 1000 >>] /A [<< /U (sq ft) /C 1 >>] \
+             /O [0 0] >> >>] >>",
+        ),
+        (
+            4,
+            "<< /Type /Page /Parent 2 0 R /Contents [71 0 R] /Rotate 90 \
+             /CropBox [10 10 290 290] /BleedBox [12 12 288 288] /TrimBox [15 15 285 285] \
+             /ArtBox [20 20 280 280] \
+             /Group << /Type /Group /S /Transparency /CS /DeviceRGB /I true /K false >> \
+             /Annots [80 0 R 81 0 R 82 0 R 83 0 R 84 0 R 85 0 R 86 0 R 87 0 R 88 0 R 92 0 R \
+             93 0 R 94 0 R 95 0 R 96 0 R] /B [47 0 R] \
+             /Resources << /Font << /F1 60 0 R /F2 62 0 R /T3 64 0 R >> \
+             /ExtGState << /G1 72 0 R >> /Properties << /L0 50 0 R /L1 51 0 R >> \
+             /ColorSpace << /Lab [/Lab << /WhitePoint [0.9505 1 1.089] /Range [-100 100 -100 \
+             100] >>] /Cal [/CalRGB << /WhitePoint [0.9505 1 1.089] /Gamma [2.2 2.2 2.2] >>] \
+             /Two [/Indexed /DeviceRGB 1 <FF00000000FF>] \
+             /Spot [/Separation /Gold /DeviceCMYK << /FunctionType 2 /Domain [0 1] \
+             /C0 [0 0 0 0] /C1 [0 0.2 0.8 0.1] /N 1 >>] >> \
+             /Pattern << /P1 73 0 R /P2 << /PatternType 2 /Matrix [1 0 0 1 200 0] /Shading \
+             << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 60 0] /Extend [true true] \
+             /Function << /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 0 1] \
+             /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 1 0] /N 1 >> \
+             << /FunctionType 2 /Domain [0 1] /C0 [0 1 0] /C1 [0 0 1] /N 2 >>] >> >> >> >> \
+             /XObject << /X1 74 0 R /I1 75 0 R /I2 77 0 R >> >> >>",
+        ),
+        (10, "<< /Type /Outlines /First 11 0 R /Last 12 0 R /Count 3 >>"),
+        (
+            11,
+            "<< /Title (One) /Parent 10 0 R /Next 12 0 R /First 13 0 R /Last 13 0 R /Count 1 \
+             /Dest [3 0 R /XYZ 0 200 0] /C [1 0 0] /F 3 /SE 22 0 R >>",
+        ),
+        (
+            12,
+            "<< /Title (Two) /Parent 10 0 R /Prev 11 0 R /First 14 0 R /Last 14 0 R /Count -1 \
+             /A << /S /URI /URI (https://example.org/) >> >>",
+        ),
+        (13, "<< /Title (Three) /Parent 11 0 R /A << /S /GoTo /D (here) >> >>"),
+        (14, "<< /Title (Four) /Parent 12 0 R /Dest (here) >>"),
+        (
+            20,
+            "<< /Type /StructTreeRoot /K 21 0 R /ParentTreeNextKey 2 \
+             /ParentTree << /Nums [0 [22 0 R 23 0 R] 1 24 0 R] >> \
+             /RoleMap << /Heading /H1 >> /IDTree << /Names [(x1) 27 0 R] >> \
+             /ClassMap << /Blue << /O /Layout /Color [0 0 1] /BBox [10 265 60 285] >> >> >>",
+        ),
+        (
+            21,
+            "<< /S /Document /P 20 0 R /K [22 0 R 23 0 R 24 0 R 25 0 R] /Lang (en) >>",
+        ),
+        (
+            22,
+            "<< /S /Heading /P 21 0 R /Pg 3 0 R /K 0 /T (head) /C [/Blue 0] /R 0 >>",
+        ),
+        (
+            23,
+            "<< /S /P /P 21 0 R /K [<< /Type /MCR /Pg 3 0 R /MCID 1 >>] /ActualText (second) \
+             /A << /O /Layout /TextAlign /Center /SpaceBefore 4 >> >>",
+        ),
+        (
+            24,
+            "<< /S /Form /P 21 0 R /K << /Type /OBJR /Obj 31 0 R /Pg 3 0 R >> /Alt (a name) >>",
+        ),
+        (25, "<< /S /Table /P 21 0 R /K [26 0 R] /A << /O /Table /Summary (sum) >> >>"),
+        (26, "<< /S /TR /P 25 0 R /K [27 0 R 28 0 R] >>"),
+        (
+            27,
+            "<< /S /TH /P 26 0 R /ID (x1) /A << /O /Table /Scope /Column /ColSpan 1 >> >>",
+        ),
+        (
+            28,
+            "<< /S /TD /P 26 0 R /A [<< /O /Table /ColSpan 2 /RowSpan 1 /Headers [(x1)] >> 0] >>",
+        ),
+        (
+            30,
+            "<< /Fields [31 0 R 32 0 R 33 0 R 34 0 R 35 0 R 38 0 R 48 0 R] \
+             /NeedAppearances true /DA (/F1 10 Tf 0 g) /Q 1 /SigFlags 3 /CO [35 0 R] \
+             /DR << /Font << /F1 60 0 R /ZaDb 61 0 R >> /ProcSet [/PDF /Text] >> >>",
+        ),
+        (
+            31,
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (name) /TU (Your name) /V (Ada) \
+             /DV (Nobody) /MaxLen 12 /Ff 2 /F 4 /Rect [10 200 110 220] /P 3 0 R \
+             /MK << /BC [0 0 1] /BG [0.9 0.9 1] >> /BS << /W 2 /S /D /D [3 2] >> \
+             /StructParent 1 >>",
+        ),
+        (
+            32,
+            "<< /Type /Annot /Subtype /Widget /FT /Btn /T (agree) /V /Off /DV /Yes /AS /Off \
+             /F 4 /Rect [10 170 26 186] /P 3 0 R /MK << /CA (4) >> \
+             /AP << /N << /Yes 90 0 R /Off 91 0 R >> /D << /Yes 91 0 R /Off 90 0 R >> >> >>",
+        ),
+        (
+            33,
+            "<< /FT /Btn /Ff 49152 /T (size) /V /small /DV /large /Kids [36 0 R 37 0 R] \
+             /Opt [(Small) (Large)] >>",
+        ),
+        (
+            34,
+            "<< /Type /Annot /Subtype /Widget /FT /Ch /Ff 131072 /T (city) \
+             /Opt [[(osl) (Oslo)] [(par) (Paris)]] /V (osl) /DV (par) /I [0] /TI 0 /F 4 \
+             /Rect [10 140 110 156] /P 3 0 R /DA (/F1 9 Tf 1 0 0 rg) /Q 2 >>",
+        ),
+        (
+            35,
+            "<< /Type /Annot /Subtype /Widget /FT /Tx /T (total) /V (4) /F 4 \
+             /Rect [10 110 110 126] /P 3 0 R /AA << /C << /S /JavaScript \
+             /JS (AFSimple_Calculate\\(\"SUM\", new Array\\(\"name\"\\)\\);) >> \
+             /F << /S /JavaScript /JS (AFNumber_Format\\(2, 0, 0, 0, \"\", true\\);) >> >> >>",
+        ),
+        (
+            36,
+            "<< /Type /Annot /Subtype /Widget /Parent 33 0 R /AS /small /F 4 /P 3 0 R \
+             /Rect [40 170 56 186] /AP << /N << /small 90 0 R /Off 91 0 R >> >> >>",
+        ),
+        (
+            37,
+            "<< /Type /Annot /Subtype /Widget /Parent 33 0 R /AS /Off /F 4 /P 3 0 R \
+             /Rect [70 170 86 186] /AP << /N << /large 90 0 R /Off 91 0 R >> >> >>",
+        ),
+        (
+            38,
+            "<< /Type /Annot /Subtype /Widget /FT /Sig /T (sign) /V 39 0 R /F 132 \
+             /Rect [150 110 250 140] /P 3 0 R /AP << /N 90 0 R >> \
+             /Lock << /Type /SigFieldLock /Action /Include /Fields [(name)] >> >>",
+        ),
+        (
+            39,
+            "<< /Type /Sig /Filter /Adobe.PPKLite /SubFilter /adbe.pkcs7.detached /Name (Ada) \
+             /M (D:20240102030405Z) /Reason (I agree) /Location (London) \
+             /ByteRange [0 10 20 10] /Contents <00> \
+             /Reference [<< /Type /SigRef /TransformMethod /DocMDP \
+             /TransformParams << /Type /TransformParams /P 2 /V /1.2 >> >> \
+             << /Type /SigRef /TransformMethod /FieldMDP /TransformParams \
+             << /Type /TransformParams /Action /Include /Fields [(name)] /V /1.2 >> >>] >>",
+        ),
+        (
+            40,
+            "<< /Type /Filespec /F (notes.txt) /UF (notes.txt) /Desc (Notes) \
+             /AFRelationship /Data /EF << /F 41 0 R >> >>",
+        ),
+        // Two articles, one on each page.
+        (44, "<< /Type /Thread /F 45 0 R /I << /Title (First) >> >>"),
+        (
+            45,
+            "<< /Type /Bead /T 44 0 R /N 45 0 R /V 45 0 R /P 3 0 R /R [10 240 100 290] >>",
+        ),
+        (46, "<< /Type /Thread /F 47 0 R /I << /Title (Second) >> >>"),
+        (
+            47,
+            "<< /Type /Bead /T 46 0 R /N 47 0 R /V 47 0 R /P 4 0 R /R [20 20 100 90] >>",
+        ),
+        (48, "<< /T (group) /Kids [49 0 R] >>"),
+        (
+            49,
+            "<< /Type /Annot /Subtype /Widget /Parent 48 0 R /FT /Tx /T (inner) /V (in) /F 4 \
+             /Rect [150 200 250 220] /P 3 0 R >>",
+        ),
+        (50, "<< /Type /OCG /Name (Shown) /Intent /View /Usage << /Print << /PrintState /ON >> >> >>"),
+        (51, "<< /Type /OCG /Name (Hidden) /Intent [/View /Design] >>"),
+        (
+            60,
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /FirstChar 65 /LastChar 67 \
+             /Widths [667 700 722] /Encoding << /Type /Encoding /BaseEncoding /WinAnsiEncoding \
+             /Differences [66 /germandbls] >> /FontDescriptor << /Type /FontDescriptor \
+             /FontName /Helvetica /Flags 32 /FontBBox [-166 -225 1000 931] /ItalicAngle 0 \
+             /Ascent 718 /Descent -207 /CapHeight 718 /StemV 88 /FontWeight 400 \
+             /MissingWidth 250 >> >>",
+        ),
+        (61, "<< /Type /Font /Subtype /Type1 /BaseFont /ZapfDingbats >>"),
+        (
+            62,
+            "<< /Type /Font /Subtype /Type0 /BaseFont /KozMin /Encoding /Identity-H \
+             /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /KozMin \
+             /CIDSystemInfo << /Registry (Adobe) /Ordering (Japan1) /Supplement 2 >> /DW 800 \
+             /W [1 [500 600] 5 7 400] /DW2 [880 -1000] /W2 [1 [-900 250 800]] \
+             /FontDescriptor << /Type /FontDescriptor /FontName /KozMin /Flags 4 \
+             /FontBBox [0 -200 1000 900] /ItalicAngle -12 /Ascent 880 /Descent -120 \
+             /CapHeight 700 /StemV 80 >> >>] >>",
+        ),
+        (
+            64,
+            "<< /Type /Font /Subtype /Type3 /Name /Boxes /FontBBox [0 0 10 10] \
+             /FontMatrix [0.1 0 0 0.1 0 0] /FirstChar 97 /LastChar 98 /Widths [12 8] \
+             /Encoding << /Type /Encoding /Differences [97 /box /bar] >> \
+             /CharProcs << /box 65 0 R /bar 66 0 R >> /Resources << >> >>",
+        ),
+        (
+            72,
+            "<< /Type /ExtGState /LW 3 /LC 1 /LJ 1 /ML 4 /D [[6 3] 0] /RI /Perceptual /FL 1 \
+             /CA 0.5 /ca 0.75 /BM [/Multiply /Screen] /AIS false /TK true /OP true /op false \
+             /OPM 1 /SA true /SMask << /Type /Mask /S /Luminosity /G 76 0 R /BC [0] >> >>",
+        ),
+        (
+            80,
+            "<< /Type /Annot /Subtype /Link /Rect [20 250 120 270] /Border [0 0 2 [3 1]] \
+             /C [1 0 0] /H /I /QuadPoints [20 270 120 270 20 250 120 250] /F 4 \
+             /A << /S /URI /URI (https://example.org/a) >> >>",
+        ),
+        (
+            81,
+            "<< /Type /Annot /Subtype /Link /Rect [130 250 180 270] /Dest [3 0 R /Fit] >>",
+        ),
+        (
+            82,
+            "<< /Type /Annot /Subtype /Highlight /Rect [20 220 120 240] /C [1 1 0] /CA 0.5 \
+             /QuadPoints [20 240 120 240 20 220 120 220] /F 4 /T (Ada) /Contents (mark) \
+             /M (D:20240102) /NM (h1) >>",
+        ),
+        (
+            83,
+            "<< /Type /Annot /Subtype /Line /Rect [20 190 130 215] /L [25 200 125 200] \
+             /LE [/OpenArrow /Diamond] /IC [0 1 0] /C [0 0 1] /LL 6 /LLE 2 /Cap true /CP /Top \
+             /CO [1 2] /IT /LineDimension /Contents (5 ft) /BS << /W 1.5 /S /S >> /F 4 >>",
+        ),
+        (
+            84,
+            "<< /Type /Annot /Subtype /Polygon /Rect [150 180 220 240] /F 4 /C [0 0 0] \
+             /Vertices [155 185 215 185 185 235] /BE << /S /C /I 1 >> /IC [0.8 0.9 1] >>",
+        ),
+        (
+            85,
+            "<< /Type /Annot /Subtype /Ink /Rect [20 150 120 180] /F 4 /C [0.5 0 0.5] \
+             /InkList [[25 155 60 175 115 155] [30 160 40 170]] /BS << /W 2 >> >>",
+        ),
+        (
+            86,
+            "<< /Type /Annot /Subtype /FreeText /Rect [150 140 270 170] /F 4 /Q 1 \
+             /DA (/F1 9 Tf 0 0 1 rg) /Contents (AC CA) /RD [1 1 1 1] /BS << /W 1 >> >>",
+        ),
+        (
+            87,
+            "<< /Type /Annot /Subtype /Text /Rect [240 240 260 260] /F 28 /Name /Comment \
+             /Open true /C [1 0.8 0] /Contents (why) /T (Ada) /Popup 88 0 R /State (Accepted) \
+             /StateModel (Review) /IRT 82 0 R /RT /R >>",
+        ),
+        (
+            88,
+            "<< /Type /Annot /Subtype /Popup /Rect [200 20 280 80] /Parent 87 0 R /Open true >>",
+        ),
+        // Each kind of action that goes somewhere, and a page told by its number.
+        (
+            92,
+            "<< /Type /Annot /Subtype /Link /Rect [20 275 40 285] /A << /S /Named /N /NextPage >> >>",
+        ),
+        (
+            93,
+            "<< /Type /Annot /Subtype /Link /Rect [50 275 70 285] \
+             /A << /S /GoToR /F (other.pdf) /D [2 /FitH 100] /NewWindow true >> >>",
+        ),
+        (
+            94,
+            "<< /Type /Annot /Subtype /Link /Rect [80 275 100 285] \
+             /A << /S /GoToE /D [1 /Fit] /T << /R /C /N (notes.txt) /T << /R /P >> >> >> >>",
+        ),
+        (
+            95,
+            "<< /Type /Annot /Subtype /Link /Rect [110 275 130 285] /A << /S /Thread /D 1 >> >>",
+        ),
+        (
+            96,
+            "<< /Type /Annot /Subtype /Link /Rect [140 275 160 285] /Dest [1 /FitH 100] >>",
+        ),
+    ];
+    let form = "/Type /XObject /Subtype /Form";
+    let streams: &[(usize, &str, &str)] = &[
+        (
+            41,
+            "/Type /EmbeddedFile /Subtype /text#2Fplain /Params << /Size 5 >> \
+             /Filter [/Crypt] /DecodeParms [<< /Name /Identity >>]",
+            "notes",
+        ),
+        (
+            43,
+            "/Type /Metadata /Subtype /XML",
+            "<?xpacket begin='' id='W5M0MpCehiHzreSzNTczkc9d'?><x:xmpmeta \
+             xmlns:x='adobe:ns:meta/'><rdf:RDF \
+             xmlns:rdf='http://www.w3.org/1999/02/22-rdf-syntax-ns#'/></x:xmpmeta>\
+             <?xpacket end='w'?>",
+        ),
+        (65, "", "12 0 0 0 10 10 d1 0 0 10 10 re f"),
+        (66, "", "8 0 d0 1 0 0 rg 0 0 4 10 re f"),
+        (
+            70,
+            "",
+            "/H1 << /MCID 0 >> BDC BT /F1 18 Tf 10 270 Td (ABC) Tj ET EMC\n\
+             /P << /MCID 1 >> BDC BT /F1 10 Tf 10 250 Td (CAB) Tj ET EMC\n\
+             BT /F2 12 Tf 10 230 Td <000100020005> Tj ET",
+        ),
+        (
+            71,
+            "",
+            "q /G1 gs 20 20 60 40 re S Q /OC /L0 BDC 1 0 0 rg 20 20 20 20 re f EMC\n\
+             /OC /L1 BDC 0 1 0 rg 30 30 20 20 re f EMC\n\
+             /Lab cs 60 40 20 sc 90 20 20 20 re f /Cal cs 0.2 0.5 0.8 sc 115 20 20 20 re f\n\
+             /Two cs 1 sc 140 20 20 20 re f /Spot cs 0.7 sc 165 20 20 20 re f\n\
+             /Pattern cs /P1 scn 20 70 60 40 re f /P2 scn 200 20 60 40 re f\n\
+             q 1 0 0 1 100 60 cm /X1 Do Q q 40 0 0 40 160 60 cm /I1 Do Q\n\
+             q 40 0 0 40 210 70 cm /I2 Do Q\n\
+             BT /T3 10 Tf 20 120 Td (abab) Tj /F1 12 Tf 60 0 Td (CACA) Tj ET",
+        ),
+        (
+            73,
+            "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 10 10] \
+             /XStep 12 /YStep 12 /Matrix [1 0 0 1 2 3] /Resources << >>",
+            "0 0.5 0 rg 0 0 6 6 re f",
+        ),
+        (74, form, "0 0 0.5 rg 0 0 30 20 re f"),
+        (
+            75,
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 \
+             /ColorSpace /DeviceRGB /Decode [1 0 0 1 0 1] /Interpolate false \
+             /Mask [0 10 0 10 0 10] /Filter /ASCIIHexDecode",
+            "FF0000 00FF00 0000FF FFFFFF>",
+        ),
+        (76, form, "1 g 0 0 300 300 re f"),
+        (
+            77,
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 \
+             /ColorSpace /DeviceGray /SMask 78 0 R /Filter [/ASCIIHexDecode] /DecodeParms [null]",
+            "00408000>",
+        ),
+        (
+            78,
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /BitsPerComponent 8 \
+             /ColorSpace /DeviceGray /Matte [0] /Filter /ASCIIHexDecode",
+            "FF8040FF>",
+        ),
+        (90, form, "0 g 2 2 12 12 re f"),
+        (91, form, "0 g 2 2 12 12 re S"),
+    ];
+    let boxes = [
+        (
+            74,
+            "/BBox [0 0 30 20] /Matrix [1 0 0.2 1 0 0] /Group << /S /Transparency >>",
+        ),
+        (
+            76,
+            "/BBox [0 0 300 300] /Group << /S /Transparency /CS /DeviceGray >>",
+        ),
+        (90, "/BBox [0 0 16 16]"),
+        (91, "/BBox [0 0 16 16]"),
+    ];
+    let mut bodies = vec![b"null".to_vec(); 96];
+    for (number, body) in objects {
+        bodies[number - 1] = body.as_bytes().to_vec();
+    }
+    for (number, entries, data) in streams {
+        let more = boxes.iter().find(|(form, _)| form == number);
+        let entries = format!("{entries} {}", more.map_or("", |(_, entries)| entries));
+        bodies[number - 1] = raw_stream(&entries, data.as_bytes());
+    }
+    raw_pdf(&bodies)
+}
+
+/// A document whose values are wrong in the ways the strict validator tells apart.
+fn of_many_faults() -> Vec<u8> {
+    let objects = [
+        "<< /Type /Catalog /Pages 2 0 R /Outlines 5 0 R >>",
+        "<< /Type /Pages /Count 3 /Kids [3 0 R] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 0 90] /Contents 4 0 R \
+         /Annots [9 0 R 10 0 R 11 0 R] /Group << /S /Opaque >> \
+         /Resources << /Font << /F1 7 0 R /F2 8 0 R >> \
+         /ExtGState << /G1 << /CA 3 /BM /Unheard /SMask << /S /Colour /G 12 0 R >> >> >> \
+         /Shading << /S1 << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 1] \
+         /Function << /FunctionType 2 /Domain [0 1 2] >> >> \
+         /S2 << /ShadingType 9 /ColorSpace /DeviceRGB >> >> \
+         /Pattern << /P1 << /PatternType 3 >> /P2 13 0 R >> /XObject << /X1 14 0 R >> >> >>",
+        "",
+        "<< /Type /Outlines /First 6 0 R /Last 6 0 R /Count 9 >>",
+        "<< /Title (One) /Parent 5 0 R >>",
+        "<< /Type /Font /Subtype /Type1 >>",
+        "<< /Type /Font /Subtype /Type0 /BaseFont /A /Encoding /Identity-H \
+         /DescendantFonts [<< /Type /Font /Subtype /CIDFontType0 /BaseFont /A \
+         /CIDSystemInfo << /Registry (Adobe) /Supplement (0) >> /W [1 (two)] \
+         /FontDescriptor << /Type /FontDescriptor /Flags (none) >> >>] >>",
+        "<< /Type /Annot /Subtype /Link /Rect [9 9 1 1] >>",
+        "<< /Type /Annot /Rect [0 0 9 9] >>",
+        "<< /Type /Annot /Subtype /Text /Rect [0 0 (a) 9] >>",
+    ];
+    let mut bodies: Vec<Vec<u8>> = objects.map(|body| body.as_bytes().to_vec()).to_vec();
+    bodies[3] = raw_stream("", b"0 g");
+    bodies.push(raw_stream("/Type /XObject /Subtype /Form", b"0 g"));
+    bodies.push(raw_stream(
+        "/Type /Pattern /PatternType 1 /PaintType 5 /TilingType 0 /BBox [0 0 9 9] /XStep 9",
+        b"0 g",
+    ));
+    bodies.push(raw_stream(
+        "/Type /XObject /Subtype /Image /Width (1) /Height 1 /ColorSpace /DeviceGray",
+        b"0",
+    ));
+    raw_pdf(&bodies)
+}
+
+/// Every committed document reads, draws and is judged as its twin is.
+#[test]
+fn a_committed_document_reads_the_same_with_its_values_apart() {
+    let documents = committed();
+    assert!(documents.len() >= 20, "{} documents", documents.len());
+    read_the_same(documents);
+}
+
+/// So does one that a book, a drawing or a page of another format was converted to.
+#[test]
+fn a_converted_document_reads_the_same_with_its_values_apart() {
+    read_the_same(converted());
+}
+
+/// And one page for each way a page paints.
+#[test]
+fn a_page_draws_the_same_with_its_values_apart() {
+    read_the_same(drawn());
+}
+
+/// And one document that states something of everything.
+#[test]
+fn a_document_of_everything_reads_the_same_with_its_values_apart() {
+    read_the_same(vec![("everything".to_owned(), of_everything())]);
+}
+
+/// A wrong value is found wherever it stands, and told as the same fault.
+#[test]
+fn a_fault_is_found_with_the_values_apart() {
+    let document = of_many_faults();
+    let plain = opened(&rewrite(&opened(&document).editor())).validate();
+    let twin = opened(&apart("faults", &document)).validate();
+    let [plain, twin] = [plain, twin].map(|defects| {
+        let mut kinds: Vec<String> = defects.iter().map(|defect| told(&defect.kind)).collect();
+        kinds.sort();
+        kinds
+    });
+    assert!(plain.len() >= 20, "{} faults: {plain:#?}", plain.len());
+    assert_eq!(plain, twin);
+}
+
+fn rect(x0: f64, y0: f64, x1: f64, y1: f64) -> Rect {
+    Rect { x0, y0, x1, y1 }
+}
+
+/// An edit by its name, and what it says it did.
+type Edit = (&'static str, fn(&Document, &mut DocumentEditor) -> String);
+
+/// What an editor is asked for: each is done on a document and on its twin.
+const EDITS: &[Edit] = &[
+    ("fill every field", |document, editor| {
+        let mut done = Vec::new();
+        for field in document.form_fields() {
+            let name = field.name.as_str();
+            done.push(match field.kind {
+                FieldKind::Text => told(&editor.fill_field(name, "Ada 12")),
+                FieldKind::Checkbox => told(&editor.set_checkbox(name, true)),
+                FieldKind::Radio => told(&editor.select_radio(name, "large")),
+                FieldKind::ComboBox | FieldKind::ListBox => told(&editor.fill_field(name, "par")),
+                kind => told(&kind),
+            });
+        }
+        done.push(told(&editor.recalculate().map(|done| done.changed)));
+        done.join("\n")
+    }),
+    ("reset the form", |_, editor| told(&editor.reset_form())),
+    ("add a field to a group", |_, editor| {
+        let kind = NewFieldKind::Text {
+            page: 0,
+            rect: rect(150.0, 230.0, 250.0, 250.0),
+            value: Some("more".to_owned()),
+            max_len: None,
+        };
+        told(&editor.add_field(&NewField::new("group.more", kind)).is_ok())
+    }),
+    ("flatten", |document, editor| {
+        let pages: Vec<u32> = (0..document.page_count()).collect();
+        told(&editor.flatten(&pages, FlattenPolicy::default()))
+    }),
+    ("refresh annotations", |document, editor| {
+        let pages = 0..document.page_count();
+        let redrawn = pages.map(|page| editor.refresh_annotations(page).map(|drawn| drawn.len()));
+        told(&redrawn.collect::<Vec<_>>())
+    }),
+    ("take the first page out", |_, editor| {
+        told(&editor.delete_page(0))
+    }),
+    ("turn and move a page", |document, editor| {
+        let last = document.page_count().saturating_sub(1);
+        told(&(editor.rotate_page(0, 90), editor.move_page(0, last)))
+    }),
+    ("import its pages", |document, editor| {
+        let last = document.page_count().saturating_sub(1);
+        told(&editor.import_page(document.cos(), last, 0).is_some())
+    }),
+    ("merge it with itself", |document, editor| {
+        let mut merge = Merge::new(editor, MergeOptions::default());
+        let pages = merge
+            .append(document, "again")
+            .map_err(|error| error.to_string());
+        told(&(pages, merge.finish().warnings.len()))
+    }),
+    ("resize the pages", |document, editor| {
+        let pages: Vec<u32> = (0..document.page_count()).collect();
+        let paper = PaperSize {
+            width: 400.0,
+            height: 500.0,
+        };
+        let resized = geometry::resize(editor, &pages, &Resize::to(paper));
+        let widened = geometry::add_margins(editor, &pages, Insets::all(7.0));
+        told(&(resized.is_ok(), widened.is_ok()))
+    }),
+    ("flatten what is inherited", |document, editor| {
+        let pages: Vec<u32> = (0..document.page_count()).collect();
+        let turned = geometry::flatten_rotation(editor, &pages).is_ok();
+        let moved = geometry::normalise_origins(editor, &pages).is_ok();
+        told(&(
+            turned,
+            moved,
+            geometry::flatten_inherited(editor, &pages).is_ok(),
+        ))
+    }),
+    ("sanitise", |_, editor| {
+        told(&editor.sanitise(&Sanitise::ALL).removed.len())
+    }),
+    ("redact", |document, editor| {
+        let area = rect(15.0, 15.0, 100.0, 130.0);
+        let areas = [redact::Redaction { area, mark: true }];
+        let pages = 0..document.page_count();
+        told(
+            &pages
+                .map(|page| redact::apply(editor, page, &areas))
+                .collect::<Vec<_>>(),
+        )
+    }),
+    ("recolour", |_, editor| {
+        told(&recolour::apply(editor, &RecolourOptions::to(DeviceSpace::Gray)).is_ok())
+    }),
+    ("draw text as outlines", |_, editor| {
+        told(&outline_text::apply(editor, &outline_text::OutlineOptions::default()).is_ok())
+    }),
+    ("clean", |_, editor| {
+        told(&clean::apply(editor, &clean::CleanOptions::default()))
+    }),
+    ("trim", |_, editor| {
+        let kept = rect(20.0, 20.0, 200.0, 200.0);
+        told(&trim::apply(editor, &trim::TrimOptions::to(kept)).is_ok())
+    }),
+    ("show the other layer", |document, editor| {
+        let layers = document.layers();
+        let shown = layers
+            .iter()
+            .map(|layer| editor.set_layer_visible(layer.reference, !layer.visible));
+        told(&shown.collect::<Vec<_>>())
+    }),
+    ("take a layer out", |document, editor| {
+        let layers = document.layers();
+        told(
+            &layers
+                .first()
+                .map(|layer| editor.remove_layer(layer.reference)),
+        )
+    }),
+    ("take the files out", |document, editor| {
+        let files = document.attachments();
+        let files = files
+            .iter()
+            .map(|file| editor.detach_file(&file.name).is_ok());
+        told(&files.collect::<Vec<_>>())
+    }),
+];
+
+/// What the edits are done on: documents that hold something each of them changes.
+fn edited() -> Vec<(String, Vec<u8>)> {
+    let names = [
+        "form-fields.pdf",
+        "annotations.pdf",
+        "outline-3level.pdf",
+        "optional-content.pdf",
+        "transparency.pdf",
+        "embedded-font.pdf",
+        "composite-font.pdf",
+        "mesh-shadings.pdf",
+    ];
+    let mut out = committed();
+    out.retain(|(name, _)| names.contains(&name.as_str()));
+    assert_eq!(out.len(), names.len());
+    out.push(("everything".to_owned(), of_everything()));
+    out
+}
+
+/// An edit says and leaves the same, done on a document and on its twin.
+#[test]
+fn an_edit_does_the_same_with_the_values_apart() {
+    let mut out = Vec::new();
+    for (name, bytes) in edited() {
+        let twin = apart(&name, &bytes);
+        let plain = rewrite(&opened(&bytes).editor());
+        written_support::rewritten(&name, &bytes, &plain);
+        for (edit, change) in EDITS {
+            let label = format!("{name}: {edit}");
+            let [one, other] = [&plain, &twin].map(|bytes| {
+                let document = opened(bytes);
+                let mut editor = document.editor();
+                let said = change(&document, &mut editor);
+                let saved = rewrite(&editor);
+                let held = Handed::from(&saved).with_copies(editor.copies());
+                let document = written_support::rewritten(&label, bytes, held);
+                let mut out = vec![("what it says".to_owned(), said)];
+                out.extend(readings(&document));
+                out
+            });
+            let differ = differences(&one, &other).into_iter();
+            out.extend(differ.map(|line| format!("{label}: {line}")));
+        }
+    }
+    assert!(out.is_empty(), "{} differ:\n{}", out.len(), out.join("\n"));
+}
+
+/// A save that cuts the fonts and codes the pictures again does the same to both.
+#[test]
+fn a_save_recodes_the_same_with_the_values_apart() {
+    let mut out = Vec::new();
+    for (name, bytes) in edited().into_iter().chain(drawn()) {
+        let twin = apart(&name, &bytes);
+        let options = SaveOptions {
+            write: WriteOptions {
+                mode: WriteMode::Rewrite,
+                ..WriteOptions::default()
+            },
+            images: ImagePolicy::Recode(ImageRecoding::new(
+                ContinuousCodec::Flate,
+                BilevelCodec::CcittG4,
+            )),
+            ..SaveOptions::default()
+        };
+        let [one, other] = [&bytes, &twin].map(|bytes| {
+            let mut editor = opened(bytes).editor();
+            let saved = write::save(&mut editor, &options);
+            let held = Handed::from(&saved.bytes).with_copies(editor.copies());
+            let document = written_support::rewritten(&name, bytes, held);
+            let mut out = vec![
+                ("fonts cut".to_owned(), told(&saved.fonts)),
+                ("pictures".to_owned(), told(&saved.images)),
+            ];
+            out.extend(readings(&document));
+            out
+        });
+        let differ = differences(&one, &other).into_iter();
+        out.extend(differ.map(|line| format!("{name}: {line}")));
+    }
+    assert!(out.is_empty(), "{} differ:\n{}", out.len(), out.join("\n"));
+}
+
+/// Pages put on sheets, whose content is copied, are the same from both.
+#[test]
+fn pages_are_imposed_the_same_with_the_values_apart() {
+    let mut out = Vec::new();
+    for (name, bytes) in edited() {
+        let twin = apart(&name, &bytes);
+        let [one, other] = [&bytes, &twin].map(|bytes| {
+            let document = opened(bytes);
+            let pages: Vec<u32> = (0..document.page_count()).collect();
+            let grid = impose::Grid::n_up(2, PaperSize::A4);
+            let sheets = grid.sheets(&document, &pages).expect("the sheets");
+            let editor = impose::impose(&document, &sheets).expect("the pages are imposed");
+            let saved = rewrite(&editor);
+            let held = Handed::from(&saved).with_copies(editor.copies());
+            readings(&written_support::rewritten(&name, bytes, held))
+        });
+        let differ = differences(&one, &other).into_iter();
+        out.extend(differ.map(|line| format!("{name}: {line}")));
+    }
+    assert!(out.is_empty(), "{} differ:\n{}", out.len(), out.join("\n"));
+}

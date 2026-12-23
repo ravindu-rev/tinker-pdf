@@ -110,7 +110,8 @@ impl Copies {
                 }
                 let loaded = source.get(*r).ok()?;
                 let is_layer = matches!(loaded.as_ref(), Object::Dict(dict)
-                    if dict.get_name(Name::TYPE) == Some(source.intern(b"OCG")));
+                    if source.resolve_key(dict, Name::TYPE).as_name()
+                        == Some(source.intern(b"OCG")));
                 if is_layer && into.has(source, *r) {
                     self.numbers.insert(r.num, *r);
                     return Some(Object::Ref(*r));
@@ -272,8 +273,8 @@ impl Shown {
         let catalog = source.catalog();
         let properties = dict(catalog.as_deref(), b"OCProperties");
         let configuration = dict(properties.as_ref(), b"D").unwrap_or_default();
-        let base = configuration.get_name(source.intern(b"BaseState"));
-        let base = base != Some(source.intern(b"OFF"));
+        let base = source.resolve_key(&configuration, source.intern(b"BaseState"));
+        let base = base.as_name() != Some(source.intern(b"OFF"));
         let listed = |key: &[u8]| -> HashSet<u32> {
             let list = source.resolve_key(&configuration, source.intern(key));
             let list = list.as_array().unwrap_or_default().iter();

@@ -196,7 +196,7 @@ impl DocumentEditor {
     }
 
     fn is_widget(&self, annotation: &Dict) -> bool {
-        annotation.get_name(Name::SUBTYPE) == Some(self.intern(b"Widget"))
+        self.resolve_key(annotation, Name::SUBTYPE).as_name() == Some(self.intern(b"Widget"))
     }
 
     /// Gives `copy`, the dictionary of the page at `own`, copies of the
@@ -313,8 +313,9 @@ impl DocumentEditor {
         let mut seen = HashSet::new();
         let mut open = vec![copy.clone()];
         while let Some(drawing) = open.pop() {
-            keys.extend(drawing.get_int(parents));
-            keys.extend(drawing.get_int(parent));
+            for key in [parents, parent] {
+                keys.extend(self.resolve_key(&drawing, key).as_int());
+            }
             let resources = self.resolve_key(&drawing, Name::RESOURCES);
             let Some(resources) = resources.as_dict() else {
                 continue;
@@ -333,7 +334,7 @@ impl DocumentEditor {
         }
         for annotation in annotations.keys() {
             if let Some(Object::Dict(annotation)) = self.get(*annotation) {
-                keys.extend(annotation.get_int(parent));
+                keys.extend(self.resolve_key(&annotation, parent).as_int());
             }
         }
         if keys.is_empty() {
@@ -388,7 +389,7 @@ impl DocumentEditor {
                     second
                 }
                 Object::Dict(held) => {
-                    let kind = held.get_name(Name::TYPE);
+                    let kind = self.resolve_key(held, Name::TYPE).as_name();
                     let mut second = held.clone();
                     if kind == Some(object) {
                         if let Some(widget) = held.get_ref(named).and_then(|r| parted.get(&r)) {

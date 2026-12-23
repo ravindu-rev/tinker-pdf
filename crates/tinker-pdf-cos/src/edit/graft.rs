@@ -595,7 +595,7 @@ impl DocumentEditor {
         let Object::Dict(dict) = object else {
             return false;
         };
-        let typed = dict.get_name(Name::TYPE);
+        let typed = self.type_in(graft.from, dict);
         let page = self.named_in(graft.from, b"Page");
         let shaped = [Name::PARENT, Name::MEDIA_BOX, Name::CONTENTS];
         if typed != Some(page) && !shaped.iter().any(|key| dict.contains_key(*key)) {
@@ -617,10 +617,19 @@ impl DocumentEditor {
     /// (8.11.2.1).
     fn is_layer(&self, from: From<'_>, object: &Object) -> bool {
         let typed = match object {
-            Object::Dict(dict) => dict.get_name(Name::TYPE),
+            Object::Dict(dict) => self.type_in(from, dict),
             _ => None,
         };
         typed.is_some_and(|typed| typed == self.named_in(from, b"OCG"))
+    }
+
+    /// The `/Type` of `dict`, read where `from` reads.
+    fn type_in(&self, from: From<'_>, dict: &Dict) -> Option<Name> {
+        let typed = match from {
+            From::Document(source) => source.resolve_key(dict, Name::TYPE),
+            From::Editor => Resolve::resolve_key(self, dict, Name::TYPE),
+        };
+        typed.as_name()
     }
 
     /// The symbol for `bytes` where `from` reads.

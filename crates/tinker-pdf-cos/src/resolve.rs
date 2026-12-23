@@ -244,6 +244,19 @@ pub fn first_numbers<const N: usize, R: Resolve + ?Sized>(
     }
 }
 
+/// What `read` makes of `value`, which may stand behind a reference (7.3.10): it is not
+/// copied to be read.
+pub(crate) fn behind<R: Resolve + ?Sized, T>(
+    doc: &R,
+    value: &Object,
+    read: impl FnOnce(&Object) -> T,
+) -> T {
+    match value {
+        Object::Ref(_) => read(&doc.resolve(value)),
+        own => read(own),
+    }
+}
+
 /// The integer `dict` has under `key`, direct or behind a reference.
 pub(crate) fn integer_at<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: Name) -> Option<i64> {
     integer(doc, dict.get(key)?)

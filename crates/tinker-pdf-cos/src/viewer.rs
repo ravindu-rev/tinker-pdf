@@ -18,7 +18,7 @@
 use crate::name::Name;
 use crate::object::{Dict, Object};
 use crate::pages::PageBoundary;
-use crate::resolve::Resolve;
+use crate::resolve::{behind, integer, Resolve};
 
 /// 12.2 Table 147's `/NonFullScreenPageMode`: the page mode to use on leaving
 /// full-screen mode, when the catalog's `/PageMode` is `/FullScreen`.
@@ -341,7 +341,7 @@ fn read<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> ViewerPreferences {
         items
             .chunks_exact(2)
             .filter_map(|pair| {
-                let number = |o: &Object| o.as_int().and_then(|n| u32::try_from(n).ok());
+                let number = |o: &Object| integer(doc, o).and_then(|n| u32::try_from(n).ok());
                 Some((number(pair.first()?)?, number(pair.get(1)?)?))
             })
             .collect()
@@ -352,7 +352,8 @@ fn read<R: Resolve + ?Sized>(doc: &R, dict: &Dict) -> ViewerPreferences {
         .map(|items| {
             items
                 .iter()
-                .filter_map(|item| bytes_of(item).and_then(|b| EnforcedPreference::from_name(&b)))
+                .filter_map(|item| behind(doc, item, bytes_of))
+                .filter_map(|b| EnforcedPreference::from_name(&b))
                 .collect()
         })
         .unwrap_or_default();

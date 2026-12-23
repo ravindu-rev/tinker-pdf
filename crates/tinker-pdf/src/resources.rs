@@ -17,7 +17,7 @@ use tinker_pdf_content::{
 use tinker_pdf_cos::{
     decode_text_string, first_numbers_at, font as cos_font, limits, pages as cos_pages, Cached,
     CosDocument, CosError, Counting, DecodedStreams, Dict, Filled, Flights, MultipleMasterInstance,
-    Name, ObjRef, Object, ProgramKey, Rect, WarningKind,
+    Name, ObjRef, Object, ProgramKey, Rect, Resolve, WarningKind,
 };
 use tinker_pdf_filters::{
     ccitt_decode, jbig2_decode, jpeg_decode_as, jpeg_decode_strips_sized, jpeg_decode_wide,
@@ -4960,7 +4960,7 @@ impl PageResources {
         }
 
         let items = resolved.as_array()?;
-        let family = items.first().and_then(Object::as_name)?;
+        let family = self.doc.resolve(items.first()?).as_name()?;
         let family = self.doc.name_bytes(family)?;
 
         match family.as_ref() {
@@ -4969,7 +4969,7 @@ impl PageResources {
                 let stream = items.get(1).map(|o| self.doc.resolve(o))?;
                 let n = stream
                     .as_dict()
-                    .and_then(|d| d.get_int(Name::N))
+                    .and_then(|d| self.doc.resolve_key(d, Name::N).as_int())
                     .unwrap_or(3);
                 let components = n.clamp(1, 4) as usize;
 
@@ -5220,8 +5220,7 @@ impl PageResources {
         let resolved = self.doc.resolve(object);
         resolved
             .as_array()
-            .and_then(|items| items.first())
-            .and_then(Object::as_name)
+            .and_then(|items| self.doc.resolve(items.first()?).as_name())
             .and_then(|family| self.doc.name_bytes(family))
             .is_some_and(|family| family.as_ref() == b"Separation")
     }
@@ -5278,15 +5277,11 @@ impl PageResources {
         let function = function.unwrap_or(Function::Identity);
 
         let extend = self.doc.resolve_key(dict, self.name(b"Extend"));
-        let extend = extend
-            .as_array()
-            .map(|a| {
-                (
-                    a.first().and_then(Object::as_bool).unwrap_or(false),
-                    a.get(1).and_then(Object::as_bool).unwrap_or(false),
-                )
-            })
-            .unwrap_or((false, false));
+        let extends = |side: usize| {
+            let side = extend.as_array().and_then(|sides| sides.get(side));
+            side.is_some_and(|side| self.doc.resolve(side).as_bool() == Some(true))
+        };
+        let extend = (extends(0), extends(1));
 
         match kind {
             1 => {
@@ -5644,8 +5639,8 @@ fn stated_in(doc: &CosDocument, dict: &Dict) -> Stated {
         return Stated::default();
     };
     let number = |key: &[u8]| {
-        descriptor
-            .get_number(doc.intern(key))
+        doc.resolve_key(descriptor, doc.intern(key))
+            .as_number()
             .filter(|value| value.is_finite())
     };
     let height = |key: &[u8]| {
@@ -5862,7 +5857,7 @@ fn type42_route(doc: &CosDocument, dict: &Dict, read: &cos_font::Font) -> Type42
             let cid_type2 = descendant
                 .as_deref()
                 .and_then(Object::as_dict)
-                .and_then(|descendant| descendant.get_name(Name::SUBTYPE))
+                .and_then(|descendant| doc.resolve_key(descendant, Name::SUBTYPE).as_name())
                 .and_then(|subtype| doc.name_bytes(subtype))
                 .is_some_and(|subtype| subtype.as_ref() == b"CIDFontType2");
             if cid_type2 {
@@ -8809,7 +8804,9 @@ impl PageResources {
 
     /// Whether a font's own `/Subtype` is the name `/Type3`, as written.
     fn says_type3(&self, font: &Dict) -> bool {
-        font.get_name(Name::SUBTYPE)
+        self.doc
+            .resolve_key(font, Name::SUBTYPE)
+            .as_name()
             .and_then(|n| self.doc.name_bytes(n))
             .is_some_and(|subtype| subtype.as_ref() == b"Type3")
     }
@@ -9773,7 +9770,7 @@ impl PageResources {
         let mm_type1 = found
             .dict
             .as_dict()
-            .and_then(|dict| dict.get_name(Name::SUBTYPE))
+            .and_then(|dict| self.doc.resolve_key(dict, Name::SUBTYPE).as_name())
             .and_then(|subtype| self.doc.name_bytes(subtype))
             .is_some_and(|subtype| subtype.as_ref() == b"MMType1");
         let drawn = if mm_type1 {
@@ -10259,8 +10256,9 @@ impl PageResources {
     /// ([`crate::Page::image_file`]) both take.
     pub(crate) fn ccitt_params(&self, dict: &Dict, height: u32) -> CcittParams {
         let parms = self.decode_parms(dict);
-        let int = |key: &[u8]| parms.as_ref().and_then(|p| p.get_int(self.name(key)));
-        let flag = |key: &[u8]| parms.as_ref().and_then(|p| p.get_bool(self.name(key)));
+        let value = |key: &[u8]| Some(self.doc.resolve_key(parms.as_ref()?, self.name(key)));
+        let int = |key: &[u8]| value(key).and_then(|value| value.as_int());
+        let flag = |key: &[u8]| value(key).and_then(|value| value.as_bool());
 
         // Table 11: `/Rows` is the height of the coded image. It is optional,
         // and the image's own `/Height` is what it means when it is absent —
@@ -10293,12 +10291,12 @@ impl PageResources {
     /// decode and a JBIG2 image's file ([`crate::Page::image_file`]) both
     /// join to the image's own segments.
     pub(crate) fn jbig2_globals(&self, dict: &Dict) -> Arc<Vec<u8>> {
-        self.decode_parms(dict)
-            .and_then(|parms| match parms.get(self.name(b"JBIG2Globals")) {
-                Some(Object::Ref(r)) => self.decoded(*r).ok(),
-                _ => None,
-            })
-            .unwrap_or_default()
+        let parms = self.decode_parms(dict);
+        let globals = parms.and_then(|parms| {
+            let globals = parms.get(self.name(b"JBIG2Globals"))?;
+            self.decoded(self.doc.stream_named(globals)?).ok()
+        });
+        globals.unwrap_or_default()
     }
 
     /// Decodes a JBIG2 stream into the packed one-bit samples the sample loop
@@ -11083,15 +11081,11 @@ impl PageResources {
     /// its bytes are read.
     fn last_filter(&self, dict: &Dict) -> Option<Vec<u8>> {
         let filters = self.doc.resolve_key(dict, Name::FILTER);
-        match filters.as_name() {
-            Some(n) => self.doc.name_bytes(n).map(|b| b.to_vec()),
-            None => filters
-                .as_array()
-                .and_then(|a| a.last())
-                .and_then(Object::as_name)
-                .and_then(|n| self.doc.name_bytes(n))
-                .map(|b| b.to_vec()),
-        }
+        let last = match filters.as_array() {
+            Some(filters) => self.doc.resolve(filters.last()?).as_name(),
+            None => filters.as_name(),
+        };
+        self.doc.name_bytes(last?).map(|b| b.to_vec())
     }
 
     /// An image XObject's samples as the sample loop reads them — **before**
@@ -13150,7 +13144,7 @@ impl PageResources {
         };
         let Some(family) = items
             .first()
-            .and_then(Object::as_name)
+            .and_then(|family| self.doc.resolve(family).as_name())
             .and_then(|n| self.doc.name_bytes(n))
         else {
             return unreadable(b"");
@@ -13171,7 +13165,7 @@ impl PageResources {
                 let header = items.get(1).map(|o| self.doc.resolve(o));
                 let dict = header.as_deref().and_then(Object::as_dict);
                 let components = dict
-                    .and_then(|d| d.get_int(Name::N))
+                    .and_then(|d| self.doc.resolve_key(d, Name::N).as_int())
                     .unwrap_or(0)
                     .clamp(0, 255) as u8;
                 let alternate = dict

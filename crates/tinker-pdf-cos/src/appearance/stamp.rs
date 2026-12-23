@@ -69,7 +69,7 @@ const IMAGE: &[u8] = b"Im0";
 pub(super) fn size_of(doc: &dyn Resolve, image: ObjRef) -> Option<(f64, f64)> {
     let object = doc.resolve(&Object::Ref(image));
     let dict = object.as_dict()?;
-    if dict.get_name(doc.intern(b"Subtype")) != Some(doc.intern(b"Image")) {
+    if doc.resolve_key(dict, Name::SUBTYPE).as_name() != Some(doc.intern(b"Image")) {
         return None;
     }
     let side = |key: &[u8]| {

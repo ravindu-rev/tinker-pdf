@@ -829,9 +829,8 @@ fn read(cos: &CosDocument, keys: &Keys, candidate: Candidate) -> Signature {
 
     let (certification, field_lock) = transforms(cos, sig, keys);
 
-    let sub_filter_bytes = sig
-        .get_name(keys.sub_filter)
-        .and_then(|name| cos.name_bytes(name));
+    let named = |key: Name| cos.name_bytes(cos.resolve_key(sig, key).as_name()?);
+    let sub_filter_bytes = named(keys.sub_filter);
     let recognised = sub_filter_bytes.as_deref().and_then(SubFilter::from_bytes);
     let sub_filter_name = sub_filter_bytes
         .as_deref()
@@ -847,10 +846,7 @@ fn read(cos: &CosDocument, keys: &Keys, candidate: Candidate) -> Signature {
         field: candidate.field,
         field_ref: candidate.field_ref,
         value_ref: candidate.value_ref,
-        filter: sig
-            .get_name(Name::FILTER)
-            .and_then(|name| cos.name_bytes(name))
-            .map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
+        filter: named(Name::FILTER).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()),
         sub_filter: recognised,
         sub_filter_name,
         spans,
@@ -891,10 +887,8 @@ fn transforms(
         let Some(reference) = resolved.as_dict() else {
             continue;
         };
-        let Some(method) = reference
-            .get_name(keys.transform_method)
-            .and_then(|name| cos.name_bytes(name))
-        else {
+        let method = cos.resolve_key(reference, keys.transform_method);
+        let Some(method) = method.as_name().and_then(|name| cos.name_bytes(name)) else {
             continue;
         };
         let params = cos.resolve_key(reference, keys.transform_params);
@@ -903,8 +897,9 @@ fn transforms(
         };
         match method.as_ref() {
             b"DocMDP" => {
-                certification = params
-                    .get_int(keys.permissions)
+                certification = cos
+                    .resolve_key(params, keys.permissions)
+                    .as_int()
                     .and_then(Certification::from_level);
             }
             b"FieldMDP" => lock = field_lock(cos, params, keys),
@@ -916,9 +911,8 @@ fn transforms(
 
 /// 12.8.2.4 Table 257's `/Action` and `/Fields`.
 fn field_lock(cos: &CosDocument, params: &Dict, keys: &Keys) -> Option<FieldLock> {
-    let action = params
-        .get_name(keys.action)
-        .and_then(|name| cos.name_bytes(name))?;
+    let action = cos.resolve_key(params, keys.action).as_name();
+    let action = action.and_then(|name| cos.name_bytes(name))?;
     let named = || -> Vec<String> {
         let fields = cos.resolve_key(params, keys.fields);
         fields

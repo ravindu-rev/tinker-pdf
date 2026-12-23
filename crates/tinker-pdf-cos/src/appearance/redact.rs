@@ -215,8 +215,8 @@ fn drawn_over(doc: &dyn Resolve, over: &Object, rect: Rect, mut look: Look) -> O
     // reference.
     over.as_objref()?;
     let form = doc.resolve(over);
-    let subtype = form.as_dict()?.get_name(doc.intern(b"Subtype"));
-    if subtype != Some(doc.intern(b"Form")) {
+    let subtype = doc.resolve_key(form.as_dict()?, doc.intern(b"Subtype"));
+    if subtype.as_name() != Some(doc.intern(b"Form")) {
         return None;
     }
     look.out.extend_from_slice(b"q\n");

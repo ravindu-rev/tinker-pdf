@@ -283,7 +283,7 @@ impl DocumentEditor {
     }
 
     /// The appearance dictionary of `annotation`, empty where it has none.
-    fn appearances_of(&self, annotation: &Dict) -> Dict {
+    pub(super) fn appearances_of(&self, annotation: &Dict) -> Dict {
         let key = self.intern(b"AP");
         let value = annotation.get(key);
         let value = value.filter(|value| self.stream_named(value).is_none());
@@ -294,7 +294,7 @@ impl DocumentEditor {
 
     /// What `appearances` has for each state under `key`; `None` for one appearance
     /// whatever the state, and for none.
-    fn states_of(&self, appearances: &Dict, key: Name) -> Option<Dict> {
+    pub(super) fn states_of(&self, appearances: &Dict, key: Name) -> Option<Dict> {
         let value = appearances
             .get(key)
             .filter(|value| self.stream_named(value).is_none())?;

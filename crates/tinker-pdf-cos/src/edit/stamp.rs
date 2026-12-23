@@ -739,7 +739,7 @@ impl DocumentEditor {
                 Err(_) => return false,
             },
         };
-        dict.get_name(self.intern(b"Subtype")) == Some(self.intern(b"Form"))
+        self.resolve_key(&dict, Name::SUBTYPE).as_name() == Some(self.intern(b"Form"))
     }
 
     /// The streams `page`'s `/Contents` names, in order, as this editor has the

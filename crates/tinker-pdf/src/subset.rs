@@ -792,8 +792,7 @@ impl Usage {
                 .and_then(|object| {
                     object
                         .as_dict()
-                        .and_then(|d| d.get_name(doc.intern(b"Subtype")))
-                        .and_then(|n| doc.name_bytes(n))
+                        .and_then(|d| named_at(doc, d, b"Subtype"))
                         .map(|b| b.as_ref() == b"Type3")
                 })
                 .unwrap_or(false)
@@ -1165,9 +1164,7 @@ fn note_scope(usage: &mut Usage, doc: &CosDocument, scope: &PageResources) {
         let Some(program) = embedded_program(doc, &dict) else {
             continue;
         };
-        let base_font = dict
-            .get_name(doc.intern(b"BaseFont"))
-            .and_then(|n| doc.name_bytes(n))
+        let base_font = named_at(doc, &dict, b"BaseFont")
             .map(|b| b.to_vec())
             .unwrap_or_default();
         usage.direct.entry(program).or_insert(base_font);
@@ -1187,9 +1184,7 @@ fn note_scope(usage: &mut Usage, doc: &CosDocument, scope: &PageResources) {
 /// rewrite — so that both read one dictionary the same way.
 fn type3_procedures(doc: &impl Resolve, font: &Dict) -> Vec<(ObjRef, Name)> {
     let names = doc.document();
-    let subtype = font
-        .get_name(names.intern(b"Subtype"))
-        .and_then(|n| names.name_bytes(n));
+    let subtype = named_at(doc, font, b"Subtype");
     if subtype.as_deref() != Some(b"Type3".as_slice()) {
         return Vec::new();
     }
@@ -1209,17 +1204,19 @@ fn type3_procedures(doc: &impl Resolve, font: &Dict) -> Vec<(ObjRef, Name)> {
         .unwrap_or_default()
 }
 
+/// The bytes of the name `dict` has under `key`, which may be an object of its own (7.3.10).
+fn named_at(doc: &(impl Resolve + ?Sized), dict: &Dict, key: &[u8]) -> Option<Arc<[u8]>> {
+    let name = doc.resolve_key(dict, doc.intern(key)).as_name()?;
+    doc.name_bytes(name)
+}
+
 /// The name a Type 3 font is reported by: `/BaseFont`, else `/Name` (9.6.5
 /// makes both optional), as written.
 fn type3_name(doc: &impl Resolve, font: &Dict) -> Vec<u8> {
-    let names = doc.document();
     [b"BaseFont".as_slice(), b"Name"]
         .iter()
-        .find_map(|key| {
-            font.get_name(names.intern(key))
-                .and_then(|n| names.name_bytes(n))
-                .map(|b| b.to_vec())
-        })
+        .find_map(|key| named_at(doc, font, key))
+        .map(|name| name.to_vec())
         .unwrap_or_default()
 }
 
@@ -1433,9 +1430,7 @@ impl FontSource for Recorded {
 /// rather than over an object, because a font written directly into a resource
 /// dictionary is not an object and `sweep` never sees it.
 fn embedded_program(doc: &CosDocument, dict: &Dict) -> Option<ObjRef> {
-    let subtype = dict
-        .get_name(doc.intern(b"Subtype"))
-        .and_then(|n| doc.name_bytes(n));
+    let subtype = named_at(doc, dict, b"Subtype");
     let holder = if subtype.as_deref() == Some(b"Type0".as_slice()) {
         let array = doc.resolve_key(dict, doc.intern(b"DescendantFonts"));
         let first = array.as_array().and_then(|items| items.first().cloned())?;
@@ -1469,9 +1464,7 @@ fn show(usage: &mut Usage, doc: &CosDocument, scope: &PageResources, font_id: u6
         // from being cut to the other font's glyphs. The embedding pass
         // cannot address one either, and names each it leaves from here.
         if let Some(dict) = scope.font_dict(font_id).filter(|_| usage.wants_codes) {
-            let base_font = dict
-                .get_name(doc.intern(b"BaseFont"))
-                .and_then(|n| doc.name_bytes(n))
+            let base_font = named_at(doc, &dict, b"BaseFont")
                 .map(|b| b.to_vec())
                 .unwrap_or_default();
             if scope.shows_unstated(font_id, code) {
@@ -1601,9 +1594,7 @@ fn type3_resource_fonts(doc: &CosDocument, font: ObjRef) -> Vec<ObjRef> {
 /// The fonts the `/Resources` of the Type 3 font `dict` names, a font this
 /// scope refers to or one written into it alike (9.6.5, Table 121).
 fn type3_dict_resource_fonts(doc: &CosDocument, dict: &Dict) -> Vec<ObjRef> {
-    let subtype = dict
-        .get_name(doc.intern(b"Subtype"))
-        .and_then(|n| doc.name_bytes(n));
+    let subtype = named_at(doc, dict, b"Subtype");
     if subtype.as_deref() != Some(b"Type3".as_slice()) {
         return Vec::new();
     }
@@ -1861,9 +1852,7 @@ fn type3(
         let Some(dict) = editor.get(font).and_then(|o| o.as_dict().cloned()) else {
             continue;
         };
-        let kind = dict
-            .get_name(doc.intern(b"Type"))
-            .and_then(|n| doc.name_bytes(n));
+        let kind = named_at(&*editor, &dict, b"Type");
         if kind.as_deref() != Some(b"Font".as_slice()) {
             continue;
         }
@@ -2024,20 +2013,13 @@ fn sweep(
         let Some(dict) = object.as_dict() else {
             continue;
         };
-        let kind = dict
-            .get_name(doc.intern(b"Type"))
-            .and_then(|n| doc.name_bytes(n));
+        let kind = named_at(editor, dict, b"Type");
         if kind.as_deref() != Some(b"Font".as_slice()) {
             continue;
         }
-        let subtype = dict
-            .get_name(doc.intern(b"Subtype"))
-            .and_then(|n| doc.name_bytes(n))
-            .map(|b| b.to_vec());
+        let subtype = named_at(editor, dict, b"Subtype").map(|b| b.to_vec());
 
-        let base_font = dict
-            .get_name(doc.intern(b"BaseFont"))
-            .and_then(|n| doc.name_bytes(n))
+        let base_font = named_at(editor, dict, b"BaseFont")
             .map(|b| b.to_vec())
             .unwrap_or_default();
 
@@ -2135,9 +2117,7 @@ fn orphans(
         let Object::Dict(dict) = &object else {
             continue;
         };
-        let kind = dict
-            .get_name(doc.intern(b"Type"))
-            .and_then(|n| doc.name_bytes(n));
+        let kind = named_at(editor, dict, b"Type");
         if kind.as_deref() == Some(b"Font".as_slice()) {
             continue;
         }
@@ -2160,9 +2140,7 @@ fn orphans(
         };
         // 9.8.1: the descriptor's own `/FontName`, since there is no font
         // dictionary to take a `/BaseFont` from.
-        let base_font = dict
-            .get_name(doc.intern(b"FontName"))
-            .and_then(|n| doc.name_bytes(n))
+        let base_font = named_at(editor, dict, b"FontName")
             .map(|b| String::from_utf8_lossy(&b).into_owned())
             .unwrap_or_default();
 
@@ -2349,7 +2327,7 @@ fn write_program(
     if reduced.converted {
         let type1c = editor.intern(b"Type1C");
         dict.insert(editor.intern(b"Subtype"), Object::Name(type1c));
-    } else if let Some(subtype) = existing.get_name(doc.intern(b"Subtype")) {
+    } else if let Some(subtype) = doc.resolve_key(&existing, Name::SUBTYPE).as_name() {
         dict.insert(editor.intern(b"Subtype"), Object::Name(subtype));
     }
     // Table 126: `/Length1` is the decoded length of a `/FontFile2` program,

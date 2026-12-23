@@ -123,7 +123,7 @@ impl Nested {
             };
             if let Role::Content(way) = role {
                 // An image is no content, whatever names it as if it were.
-                let subtype = dict.get_name(editor.intern(b"Subtype"));
+                let subtype = editor.resolve_key(dict, Name::SUBTYPE).as_name();
                 if let Some(stream) = reference.filter(|_| subtype != Some(editor.intern(b"Image")))
                 {
                     found.push(Reached {

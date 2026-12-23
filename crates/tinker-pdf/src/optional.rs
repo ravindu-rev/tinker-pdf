@@ -693,9 +693,8 @@ pub(crate) struct Stated {
 impl Stated {
     /// What `configuration` states.
     pub(crate) fn of<V: Resolve + ?Sized>(view: &V, configuration: &Dict) -> Stated {
-        let base = configuration
-            .get_name(view.intern(b"BaseState"))
-            .and_then(|name| view.name_bytes(name));
+        let base = view.resolve_key(configuration, view.intern(b"BaseState"));
+        let base = base.as_name().and_then(|name| view.name_bytes(name));
         Stated {
             base: match base.as_deref() {
                 Some(b"Unchanged") => None,

@@ -674,7 +674,7 @@ impl DocumentEditor {
             let (key, form) = (self.intern(kind.key()), Object::Ref(form));
             let value = match state {
                 Some(state) => {
-                    let mut states = appearances.get_dict(key).cloned().unwrap_or_default();
+                    let mut states = self.states_of(&appearances, key).unwrap_or_default();
                     states.insert(state, form);
                     Object::Dict(states)
                 }
