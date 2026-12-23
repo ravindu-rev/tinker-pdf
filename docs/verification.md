@@ -1219,9 +1219,9 @@ so the caps are properties of inputs, not of machines.
 - **`tpdf`** (`tools/tpdf`): the CLI over the facade. Its read commands are
   `info`, `text`, `grep`, `render`, `fields`, `fonts`, `images`, `outline`,
   `objects`, `check` and `probe`, and its write commands `create`, `merge`,
-  `split`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise`,
-  `header-footer`, `bates` and `watermark`. `check --strict` runs the
-  validator and exits by its verdict; `probe` is what the corpus runner
+  `convert`, `split`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`,
+  `sanitise`, `header-footer`, `bates` and `watermark`. `check --strict` runs
+  the validator and exits by its verdict; `probe` is what the corpus runner
   spawns, and its record carries the strict pass.
   `render` writes `<stem>-NNNN.png` through `Bitmap::to_png` — PNG always,
   with no flag for anything else, because a debug tool with two output paths
@@ -1231,7 +1231,9 @@ so the caps are properties of inputs, not of machines.
   `create` is one over the builder, whose file it writes to the byte. Their
   tests call each command's function rather than spawning the binary, reopen
   what it wrote through the facade and hold it to the strict validator: pages
-  and text in order after a merge, a resource three pages share written once,
+  and text in order after a merge, a file of every format written as the facade
+  converts it and put among a PDF's pages as the facade puts it, a resource
+  three pages share written once,
   a split piece carrying none of the pages it left out, rotations on top of
   the existing turn, a whole face cut by default and kept byte for byte under
   `keep`, each password opening an encrypted file with its own authority and

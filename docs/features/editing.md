@@ -2086,7 +2086,9 @@ read back. `apply(&mut editor, &page, &[Edit])` edits one — `Edit::Remove`,
 
 **From the command line.** `tpdf`'s write half is these calls (ruling 11,
 `tools/tpdf/src/writing.rs`): `merge` is `Merge` over the later files, in the
-order given, `split` is `keep_pages` per piece, `rotate` is `rotate_page`,
+order given, `convert` is a save of what `Document::open_with` opened, with
+`Merge::insert` of what `--insert` names, `split` is `keep_pages` per piece,
+`rotate` is `rotate_page`,
 `attach` is `attach_file`, `stamp` is `import_page_as_form` and then `stamp`
 per page, `sanitise` is `sanitise` with each flag one `Sanitise` field and
 `--all` `Sanitise::ALL` (no flag at all is refused, since the facade's
@@ -2114,8 +2116,8 @@ rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
 subset and printing the report above, a program left whole named with its
 reason; the image policy is there too, off unless asked
 ([writing](writing.md)). `split` sets `garbage_collect`, the option
-`keep_pages`' own documentation pairs with it, and `merge`
-`deduplicate_streams`, which writes once what two files both hold
+`keep_pages`' own documentation pairs with it, and `merge` and
+`convert --insert` `deduplicate_streams`, which writes once what two files both hold
 (`a_merge_writes_a_resource_its_pages_share_once`). Each of these asks the
 editor before it writes whether the save would undo an encryption, and maps the
 answer into its own words: every one but `encrypt` and `decrypt` refuses an
@@ -2137,6 +2139,25 @@ how many more there are, since two files one program wrote share a name for ever
 page and heading (`a_merge_lists_twenty_names_of_a_kind_and_counts_the_rest`), and
 every one of `Merged::warnings`
 (`a_merge_says_what_was_left_out_and_of_which_file`).
+
+`convert` writes a file of any format the engine opens as the PDF it was laid out
+into as it was opened, held over `testdata/formats/`, a file of each
+(`convert_writes_a_file_of_every_format_as_the_facade_does`). Markdown is told by
+its file's name, `.md` or `.markdown` in any case, since nothing in it tells it from
+other text (`convert_reads_markdown_by_its_name`). `--page-size W,H` and
+`--font-size S` are `OpenOptions`' page and font size, what the facade's default is
+where they are not given; one that no page can be laid out on, which the facade
+replaces with its own, is refused, and so is either where every file given states the
+size of its pages (`convert_lays_a_file_out_on_the_page_asked_for`,
+`convert_refuses_what_it_would_ignore`). `--insert FILE` puts the pages of a second
+file among the first's, `--before N` or after the last page, each of any format,
+and joins the two as `merge` does, under `--renaming` and `--outline`
+(`convert_puts_in_the_pages_of_every_format_as_the_facade_does`,
+`convert_puts_pages_into_a_file_of_any_format`). Under each file's line it lists
+what its conversion left out or read otherwise than it is written,
+`ArchiveReport::warnings`, up to twenty and then how many more there are
+(`convert_says_what_was_not_converted_and_of_which_file`), then what the merge
+renamed and warned of.
 
 `tpdf revisions` (`tools/tpdf/src/revisions.rs`) lists a file's revisions with
 the length each left the file at, `--diff M,N` lists what changed from one to

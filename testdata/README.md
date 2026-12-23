@@ -46,3 +46,22 @@ name the fonts and the pictures committed with the crates that read them, by
 paths relative to the text. `crates/tinker-pdf/tests/build_text.rs` draws each
 of them beside the same pages built through `DocumentBuilder`'s own calls, and
 the two change together.
+
+`formats/` holds this repository's own document of every format the engine opens
+but a PDF, each a page or two: `book.epub`, two chapters that refer to each other,
+with a stylesheet, a figure and a table of contents of two levels; `pages.xps`, two
+fixed pages of paths, a gradient and a picture; `comic.cbz`, two pictures and a
+`ComicInfo.xml`; `picture.png`; and `page.html`, `notes.md`, `story.fb2` and
+`drawing.svg`, which are text and are edited as they stand. What each says and how
+many pages it is are in the tests that open them:
+`tools/tpdf/src/writing.rs` runs `tpdf convert` over them, and
+`crates/tinker-pdf/tests/determinism.rs` holds the bytes of a PDF their pages are
+put into, so a change to one moves that fingerprint. They are in a folder of their
+own because tests that read every document beside this file hold it to more than
+these are for.
+
+`formats.py` writes the four that are not text. Like `form-fields.py` it is a layout
+aid that adjudicates nothing: the parts of each package are spelled out in it, and it
+works out offsets and checksums. Regenerate with
+`python testdata/formats.py testdata/formats`; nothing in them is compressed and
+every date is fixed, so the bytes are the same wherever it is run.

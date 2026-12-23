@@ -605,6 +605,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "merged_documents_are_the_same_bytes_on_every_target",
     },
+    // ED-42.2: a document of every other format the engine opens put among a
+    // PDF's pages, by the file saved.
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target",
+    },
     // The shaper's own fingerprints.
     Fingerprint {
         file: "crates/tinker-pdf-shape/tests/fingerprints.rs",

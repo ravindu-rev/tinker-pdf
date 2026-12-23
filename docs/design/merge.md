@@ -10,8 +10,8 @@ page is still tagged.
 
 The merge is the facade's (`crates/tinker-pdf/src/merge/`), over the editor's
 grafts ([editing](../features/editing.md)). Inserting any opened document into a
-PDF (ED-42) is this merge at an index, and mail merge (AN-21) is this merge of
-one form's filled copies.
+PDF is this merge at an index, since every format opens as a PDF, and mail merge
+(AN-21) is this merge of one form's filled copies.
 
 ## Scope
 
@@ -25,6 +25,8 @@ one form's filled copies.
 - **Outlines and page labels** (ED-13.6), **layers, output intents and viewer
   preferences** (ED-13.7), with every other entry a catalog can have.
 - `tpdf merge` over all of it, and the fingerprint (ED-13.8).
+- **Documents of other formats**: each is a PDF once it is open, and `insert` takes
+  it as any; `tpdf convert --insert`, and a fingerprint of its own.
 
 ## Non-goals
 
@@ -421,8 +423,6 @@ so is an outline deeper or longer than `Document::outline` reads.
 
 ### What the rows that wait on this one take from it
 
-- **ED-42** takes `insert` for `tpdf convert --insert`, with the document any
-  format opened as.
 - **AN-21** takes `append` of one form's copies and the field policy.
 - **ED-34** takes the inverse of each table: what names a page.
 - **ED-21** and **SD-14** take the two entries reported here and not carried.
@@ -457,6 +457,13 @@ so is an outline deeper or longer than `Document::outline` reads.
    `tpdf merge` writes what the facade writes, under each renaming and each outline
    mode; and `determinism.rs`'s `merged_documents_are_the_same_bytes_on_every_target`
    holds three merged documents' bytes and pictures on every target.
+8. **Documents of other formats**. Exit: `insert_converted.rs`'s
+   `inserted_pages_render_as_the_opened_document`: what is put in draws, says and
+   links as the opened document does; `tools/tpdf`'s
+   `convert_puts_in_the_pages_of_every_format_as_the_facade_does`:
+   `tpdf convert --insert` writes what the facade writes; and `determinism.rs`'s
+   `pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target` holds
+   the bytes on every target.
 
 ## Risks
 

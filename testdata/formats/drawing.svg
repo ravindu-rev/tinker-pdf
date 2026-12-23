@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="160" height="120" viewBox="0 0 160 120">
+  <title>Shapes</title>
+  <defs>
+    <linearGradient id="across">
+      <stop offset="0" stop-color="#c03000"/>
+      <stop offset="1" stop-color="#3000c0"/>
+    </linearGradient>
+  </defs>
+  <rect x="10" y="10" width="90" height="50" rx="8" fill="url(#across)"/>
+  <circle cx="105" cy="55" r="30" fill="#00a040" fill-opacity="0.6"/>
+  <path d="M 10 105 C 50 65 90 115 150 85" fill="none" stroke="#202020" stroke-width="4"/>
+  <text x="14" y="82" font-size="12">Shapes</text>
+</svg>

@@ -4,12 +4,12 @@
 //! thinks of a file without writing Rust, which is most of debugging a corpus
 //! failure; it is the thing a corpus runner invokes, so every capability the
 //! runner needs has to be reachable from here; and its write half (`writing`)
-//! is how a person merges, splits, rotates, encrypts, decrypts, attaches to,
-//! stamps, sanitises and puts headers, footers, Bates numbers and watermarks on
-//! a document, and makes one out of the text of its pages, without writing Rust
-//! either — each a wrapper over the facade (ruling 11), with the two refusals
-//! of its own that `writing`'s documentation names and the facade does not make
-//! yet — and `barcode` is how one makes a symbol.
+//! is how a person merges, converts, splits, rotates, encrypts, decrypts,
+//! attaches to, stamps, sanitises and puts headers, footers, Bates numbers and
+//! watermarks on a document, and makes one out of the text of its pages,
+//! without writing Rust either — each a wrapper over the facade (ruling 11),
+//! with the two refusals of its own that `writing`'s documentation names and
+//! the facade does not make yet — and `barcode` is how one makes a symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
 //! sub-command plus flags, which needs no library.
@@ -86,6 +86,9 @@ takes the image flags too):
   tpdf create   <page.txt>... --out FILE
   tpdf merge    <a.pdf> <b.pdf>... --out FILE [--renaming numbered|named]
                            [--outline joined|per-document]
+  tpdf convert  <file> --out FILE [--page-size W,H] [--font-size S]
+                           [--insert FILE [--before N] [--renaming numbered|named]
+                            [--outline joined|per-document]]
   tpdf split    <file.pdf> --out DIR [--pages LIST]
   tpdf rotate   <file.pdf> --by DEGREES --out FILE [--page N | --pages LIST]
   tpdf encrypt  <file.pdf> --out FILE [--user-password U] [--owner-password O]
@@ -296,13 +299,24 @@ writing options:
   --threshold-ppi N
                with --max-ppi, only images finer than N pixels an inch
   --renaming numbered|named
-               with merge, what a name is called that an earlier file has for
-               something else: itself with a number after it (the default), or
-               with the name of its file before it
+               with merge and --insert, what a name is called that an earlier
+               file has for something else: itself with a number after it (the
+               default), or with the name of its file before it
   --outline joined|per-document
-               with merge, the files' outlines as one, in the order of the
-               pages (the default), or each under an item of its own, called
-               what its file is
+               with merge and --insert, the files' outlines as one, in the
+               order of the pages (the default), or each under an item of its
+               own, called what its file is
+  --page-size W,H
+               with convert, how large in points the pages are that a file
+               which states no size, a book, an HTML page or Markdown, is laid
+               out on (default 432,648)
+  --font-size S
+               with convert, the size in points of such a file's text where it
+               says none (default 12)
+  --insert FILE
+               with convert, a file of any format whose pages are put in too
+  --before N   with --insert, the page they go before, 1-based; the default is
+               after the last
   --by DEGREES with rotate, a multiple of 90, clockwise, on top of the turn
                each page already has
   --owner-password O
@@ -582,6 +596,12 @@ two files both hold, a face or a picture, is written once. A name that two
 files have for two things is another in the later one, as `--renaming` says,
 and is listed; what only one file can say of the whole is the first one's, and
 what a later one had of it is named.
+`convert` writes a file of any format the engine opens as a PDF: an EPUB, an
+XPS document, a comic archive, an SVG, an HTML page, an FB2 book, a picture, a
+PDF, and Markdown where the file is named .md or .markdown. Each thing of it
+that was not converted is named under its line. `--insert` puts the pages of a
+second file, of any of these too, among its own, each drawn as it was and its
+links leading where they led, and joins the two as `merge` does.
 `split` writes one file per item of `--pages`, or one per page, and each piece
 carries only what its pages reach, with one exception it does not fix: a page
 the outline, a named destination or a link still names stays in the file,
@@ -589,12 +609,12 @@ outside the page tree. `split` is not a redaction.
 
 An encrypted input is refused by every writing command but `encrypt` and
 `decrypt`, because a rewrite that asks for no encryption writes the
-plaintext; so is an encrypted later input to `merge` or `--stamp` file,
-whose pages would be written so too. `decrypt`, and `encrypt` over a file
-that already is, need the owner password unless the owner withheld nothing
-from the user: they would lift the restrictions, which the library reports
-rather than enforcing. Both are the library's answers, which this tool asks
-before it writes; the library's own save, and its bindings, do not ask yet.
+plaintext; so is an encrypted later input to `merge`, or `--insert` or
+`--stamp` file, whose pages would be written so too. `decrypt`, and `encrypt`
+over a file that already is, need the owner password unless the owner withheld
+nothing from the user: they would lift the restrictions, which the library
+reports rather than enforcing. Both are the library's answers, which this tool
+asks before it writes; the library's own save, and its bindings, do not ask yet.
 ";
 
 fn main() -> ExitCode {
@@ -652,6 +672,7 @@ fn main() -> ExitCode {
         "probe" => probe(&options),
         "create" => writing::print(&options, writing::create(&options)),
         "merge" => writing::print(&options, writing::merge(&options)),
+        "convert" => writing::print(&options, writing::convert(&options)),
         "split" => writing::print(&options, writing::split(&options)),
         "rotate" => writing::print(&options, writing::rotate(&options)),
         "encrypt" => writing::print(&options, writing::encrypt(&options)),
@@ -863,12 +884,23 @@ struct Options {
     /// `--roll-back N`, for `revisions`: the one every later one is undone to,
     /// from 1.
     roll_back: Option<u32>,
-    /// `--renaming`, for `merge`: what a name is called that an earlier file
-    /// has for something else. The facade's default, numbered.
+    /// `--renaming`, for `merge` and `--insert`: what a name is called that an
+    /// earlier file has for something else. The facade's default, numbered.
     renaming: Renaming,
-    /// `--outline per-document`, for `merge`: each file's outline under an item
-    /// of its own (`OutlineMode::PerDocument`) rather than joined, the default.
+    /// `--outline per-document`, for `merge` and `--insert`: each file's outline
+    /// under an item of its own (`OutlineMode::PerDocument`) rather than joined,
+    /// the default.
     per_document: bool,
+    /// `--insert FILE`, for `convert`: the file whose pages are put in.
+    insert: Option<String>,
+    /// `--before N`, with `--insert`: the page they go before, 0-based here.
+    before: Option<u32>,
+    /// `--page-size W,H`, for `convert`: the page a file that states no size is
+    /// laid out on, in points. The facade's unless given.
+    page_size: Option<(f64, f64)>,
+    /// `--font-size S`, for `convert`: the size its text has where it says none,
+    /// in points. The facade's unless given.
+    font_size: Option<f64>,
 }
 
 /// `--pages 1-3,5` as inclusive 0-based ranges, in the order given.
@@ -1016,6 +1048,10 @@ impl Options {
             roll_back: None,
             renaming: Renaming::default(),
             per_document: false,
+            insert: None,
+            before: None,
+            page_size: None,
+            font_size: None,
         };
 
         let mut index = 0;
@@ -1393,6 +1429,36 @@ impl Options {
                             ))
                         }
                     };
+                }
+                "--insert" => options.insert = Some(value()?),
+                "--before" => {
+                    let raw = value()?;
+                    let n: u32 = raw
+                        .parse()
+                        .map_err(|_| format!("`--before {raw}` is not a number"))?;
+                    options.before = Some(
+                        n.checked_sub(1)
+                            .ok_or_else(|| "pages are numbered from 1".to_string())?,
+                    );
+                }
+                // Numbers here, and whether a page can be laid out on them is
+                // the facade's to say (`writing::laid_out_on`).
+                "--page-size" => {
+                    let raw = value()?;
+                    let side = |side: &str| side.trim().parse::<f64>().ok();
+                    let size = raw
+                        .split_once(',')
+                        .and_then(|(width, height)| side(width).zip(side(height)));
+                    options.page_size = Some(size.ok_or_else(|| {
+                        format!("`--page-size {raw}` is not a size `width,height` in points")
+                    })?);
+                }
+                "--font-size" => {
+                    let raw = value()?;
+                    let size = raw.parse();
+                    options.font_size = Some(
+                        size.map_err(|_| format!("`--font-size {raw}` is not a size in points"))?,
+                    );
                 }
                 _ if arg.starts_with("--") => {
                     if !options.furniture.take(arg, value)? {

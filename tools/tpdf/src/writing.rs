@@ -1,8 +1,8 @@
-//! The write half: `merge`, `split`, `rotate`, `encrypt`, `decrypt`,
-//! `attach`, `stamp`, `sanitise`, `header-footer`, `bates` and `watermark` —
-//! the commands that write a document out again — and `create`, which writes one
-//! that was not there. `header-footer`, `bates` and `watermark` are in a module
-//! of their own, [`furniture`].
+//! The write half: `merge`, `convert`, `split`, `rotate`, `encrypt`,
+//! `decrypt`, `attach`, `stamp`, `sanitise`, `header-footer`, `bates` and
+//! `watermark` — the commands that write a document out again — and `create`,
+//! which writes one that was not there. `header-footer`, `bates` and
+//! `watermark` are in a module of their own, [`furniture`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
 //! the facade decides, the two refusals about an encrypted input included
@@ -50,9 +50,9 @@
 //! page's content, unreferenced and readable by anyone who scans the file,
 //! which is why [`DocumentEditor::keep_pages`]' documentation names that
 //! option as what makes its result a split. `merge` sets
-//! [`WriteOptions::deduplicate_streams`]: a [`Merge`] copies what the pages of
-//! one document share once, and a face or a picture that two documents hold
-//! arrives with each of them.
+//! [`WriteOptions::deduplicate_streams`], and so does `convert --insert`: a
+//! [`Merge`] copies what the pages of one document share once, and a face or a
+//! picture that two documents hold arrives with each of them.
 //!
 //! # An encrypted input
 //!
@@ -83,16 +83,17 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 
+use tinker_pdf::epub::{BookLayout, BookOptionDefect};
 use tinker_pdf::write::{save, SaveOptions};
 use tinker_pdf::{
     BilevelCodec, ContinuousCodec, Document, DocumentBuilder, DocumentEditor, EmbeddedFile,
     Encryption, EntryHolder, FontPolicy, ImageOutcome, ImagePolicy, ImageRecoding, JpegHuffman,
-    JpegProcess, JpegTables, Merge, MergeError, MergeOptions, Merged, NameKind, OutlineMode,
-    PathStep, Removal, Renamed, Sanitise, SaveRefusal, StampPlacement, SubsetOutcome, WriteMode,
-    WriteOptions,
+    JpegProcess, JpegTables, Merge, MergeError, MergeOptions, Merged, NameKind, OpenOptions,
+    OutlineMode, PathStep, Removal, Renamed, Sanitise, SaveRefusal, StampPlacement, SubsetOutcome,
+    WriteMode, WriteOptions,
 };
 
-use crate::{open, Options, Reads};
+use crate::{open, prepared, read_file, Options, Reads};
 
 mod furniture;
 pub(crate) use furniture::{bates, header_footer, watermark, Furniture};
@@ -191,46 +192,212 @@ pub(crate) fn merge(options: &Options) -> Result<Vec<String>, String> {
     // Asked after each input joins, so an encrypted one is refused before
     // the next is opened, in the order they were given.
     check(&editor, &write, &inputs, "merging it")?;
-    let how = MergeOptions {
-        renaming: options.renaming,
-        outline: match options.per_document {
-            true => OutlineMode::PerDocument { first: stem(first) },
-            false => OutlineMode::Joined,
-        },
-    };
-    let mut merge = Merge::new(&mut editor, how);
+    let mut merge = Merge::new(&mut editor, joining(options, first));
     for path in rest {
         let doc = open_input(path, options)?;
-        let put = merge.append(&doc, &stem(path)).map_err(|refusal| {
-            let whose = match refusal {
-                MergeError::NoPageTree | MergeError::DocumentLocked => first,
-                _ => path,
-            };
-            format!("{whose}: {refusal}")
-        })?;
+        let put = merge
+            .append(&doc, &stem(path))
+            .map_err(|refusal| not_put_in(&refusal, first, path))?;
         counts.push(put.len());
         inputs.push((path.as_str(), doc.is_encrypted()));
         check(merge.editor(), &write, &inputs, "merging it")?;
     }
     let merged = merge.finish();
-    let mut lines = merged_lines(&options.files, &counts, &merged);
+    let files = options.files.iter().zip(counts);
+    let said = files.map(|(path, count)| vec![format!("  {path}: {}", pages(count))]);
+    let mut lines = merged_lines(said.collect(), &merged);
     lines.extend(save_to(options, &mut editor, out, write)?);
     Ok(lines)
+}
+
+/// How `--renaming` and `--outline` have files joined to `first`.
+fn joining(options: &Options, first: &str) -> MergeOptions {
+    MergeOptions {
+        renaming: options.renaming,
+        outline: match options.per_document {
+            true => OutlineMode::PerDocument { first: stem(first) },
+            false => OutlineMode::Joined,
+        },
+    }
+}
+
+/// Why `path` was not put into `first`, by the name of the one it is about.
+fn not_put_in(refusal: &MergeError, first: &str, path: &str) -> String {
+    let whose = match refusal {
+        MergeError::NoPageTree | MergeError::DocumentLocked => first,
+        _ => path,
+    };
+    format!("{whose}: {refusal}")
+}
+
+/// `tpdf convert <file> [--page-size W,H] [--font-size S] [--insert FILE
+/// [--before N]] --out FILE`: a file of any format the engine opens as the PDF it is
+/// laid out into, and with `--insert` the pages of another among its own.
+///
+/// Every document is a PDF once it is open, so a conversion is a save of what
+/// [`Document::open_with`] gives, and an insertion is [`Merge::insert`] of the one
+/// into the other, before page `--before`, joined as `merge` joins files. What a file
+/// held that the conversion did not carry is its [`tinker_pdf::ArchiveReport`]'s to
+/// say, and is printed under the file's line.
+pub(crate) fn convert(options: &Options) -> Result<Vec<String>, String> {
+    takes(
+        options,
+        "convert",
+        &[
+            "--page-size",
+            "--font-size",
+            "--insert",
+            "--before",
+            "--renaming",
+            "--outline",
+        ],
+    )?;
+    let out = needs_out(options, "convert", "FILE")?;
+    let path = only_input(options, "convert")?;
+    let inserts = options.given.iter().filter(|flag| *flag == "--insert");
+    if inserts.count() > 1 {
+        return Err("convert puts in the pages of one file: give --insert once".to_string());
+    }
+    let how = laid_out_on(options)?;
+    let doc = open_converted(path, &how, options)?;
+    let mut editor = doc.editor();
+    let mut write = rewrite();
+    let mut inputs = vec![(path, doc.is_encrypted())];
+    check(&editor, &write, &inputs, "converting it")?;
+    let mut lines = converted(format!("  {path}: {}", pages(doc.page_count())), &doc);
+
+    let Some(source) = options.insert.as_deref() else {
+        // What says how pages are put in says nothing where none are.
+        if let Some(flag) = given(options, &["--before", "--renaming", "--outline"]) {
+            return Err(format!(
+                "convert takes {flag} with --insert, whose pages it is about"
+            ));
+        }
+        sized(options, path, &[&doc])?;
+        lines.extend(save_to(options, &mut editor, out, write)?);
+        return Ok(lines);
+    };
+
+    let put = open_converted(source, &how, options)?;
+    sized(options, path, &[&doc, &put])?;
+    let count = doc.page_count();
+    let index = options.before.unwrap_or(count);
+    let place = match index < count {
+        true => format!("before page {}", index + 1),
+        false => "after the last page".to_string(),
+    };
+    write.deduplicate_streams = true;
+    let mut merge = Merge::new(&mut editor, joining(options, path));
+    merge
+        .insert(&put, &stem(source), index)
+        .map_err(|refusal| match refusal {
+            MergeError::PastLastPage { index, .. } => format!(
+                "{path} has {}, so there is no page {} to insert before",
+                pages(count),
+                index + 1
+            ),
+            refusal => not_put_in(&refusal, path, source),
+        })?;
+    inputs.push((source, put.is_encrypted()));
+    check(merge.editor(), &write, &inputs, "converting it")?;
+    let merged = merge.finish();
+    let put = converted(
+        format!("  {source}: {}, {place}", pages(put.page_count())),
+        &put,
+    );
+    let mut lines = merged_lines(vec![lines, put], &merged);
+    lines.extend(save_to(options, &mut editor, out, write)?);
+    Ok(lines)
+}
+
+/// The page and the text size `convert` lays a document out on that states
+/// neither, each the facade's unless given. What the facade would replace with its
+/// own, because no page can be laid out on it, is refused here: a person who gave
+/// it asked for something.
+fn laid_out_on(options: &Options) -> Result<OpenOptions, String> {
+    let mut how = OpenOptions::default();
+    how.page = options.page_size.unwrap_or(how.page);
+    how.font_size = options.font_size.unwrap_or(how.font_size);
+    let ((width, height), size) = (how.page, how.font_size);
+    match BookLayout::sanitised(how.page, size).1.first() {
+        None => Ok(how),
+        Some(BookOptionDefect::FontSize) => Err(format!(
+            "`--font-size {size}`: no text can be set at that size on a page {width} by {height}"
+        )),
+        Some(_) => Err(format!(
+            "`--page-size {width},{height}`: no page can be laid out at that size"
+        )),
+    }
+}
+
+/// Refuses `--page-size` and `--font-size` where every document of `docs` states
+/// the size of its pages, and they would be ignored.
+fn sized(options: &Options, path: &str, docs: &[&Document]) -> Result<(), String> {
+    let laid_out = |doc: &&Document| {
+        doc.archive()
+            .is_some_and(|report| report.layout().is_some())
+    };
+    let Some(flag) = given(options, &["--page-size", "--font-size"]) else {
+        return Ok(());
+    };
+    if docs.iter().any(laid_out) {
+        return Ok(());
+    }
+    let stated = match options.insert.as_deref() {
+        Some(source) => format!("{path} and {source} state the size of their pages"),
+        None => format!("{path} states the size of its pages"),
+    };
+    Err(format!("{stated}, so {flag} changes nothing"))
+}
+
+/// The first of `flags` that was given.
+fn given<'a>(options: &'a Options, flags: &[&str]) -> Option<&'a str> {
+    let mut given = options.given.iter().map(String::as_str);
+    given.find(|flag| flags.contains(flag))
+}
+
+/// Opens a file of any format, laid out as `how` says where it states no size of
+/// its own. Markdown is told by its file's name, since nothing in it tells it from
+/// any other text ([`Document::open_markdown`]).
+fn open_converted(path: &str, how: &OpenOptions, options: &Options) -> Result<Document, String> {
+    let named = Path::new(path).extension().unwrap_or_default();
+    let markdown = ["md", "markdown"].map(|name| named.eq_ignore_ascii_case(name));
+    let bytes = read_file(path)?;
+    let doc = match markdown.contains(&true) {
+        true => Document::open_markdown(bytes, how),
+        false => Document::open_with(bytes, how),
+    }
+    .map_err(|e| format!("{path}: {e:?}"))?;
+    let password = options.password.as_deref();
+    let doc = prepared(path, doc, password, None, options.metric_matching)?;
+    password_used(path, &doc, options)?;
+    Ok(doc)
+}
+
+/// How many of the things a file held that were not converted are listed, before
+/// the rest are counted: a comic of a thousand pages can have one of each.
+const LOST_LISTED: usize = 20;
+
+/// `line`, and under it what `doc` was opened from had and its PDF has not.
+fn converted(line: String, doc: &Document) -> Vec<String> {
+    let lost = doc.archive().map_or(&[][..], |report| report.warnings());
+    let mut lines = vec![line];
+    let listed = lost.iter().take(LOST_LISTED);
+    lines.extend(listed.map(|warning| format!("    {warning:?}")));
+    if lost.len() > LOST_LISTED {
+        lines.push(format!("    ... and {} more", lost.len() - LOST_LISTED));
+    }
+    lines
 }
 
 /// How many names of one kind a merge lists as renamed, a document. Two files
 /// one program wrote have thousands alike, one for each page and each heading.
 const RENAMED_LISTED: usize = 20;
 
-/// What came of each file merged: its pages, each name of it that is another
-/// now, up to [`RENAMED_LISTED`] of a kind, and all it had that the merged
-/// document has not.
-fn merged_lines(files: &[String], counts: &[usize], merged: &Merged) -> Vec<String> {
-    let mut said: Vec<Vec<String>> = files
-        .iter()
-        .zip(counts)
-        .map(|(path, count)| vec![format!("  {path}: {}", pages(*count))])
-        .collect();
+/// What came of each file joined: under what is `said` of each already, each name
+/// of it that is another now, up to [`RENAMED_LISTED`] of a kind, and all it had
+/// that the joined document has not.
+fn merged_lines(mut said: Vec<Vec<String>>, merged: &Merged) -> Vec<String> {
     // In the order each kind of name first comes, a document.
     let mut kinds: Vec<Vec<&Renamed>> = Vec::new();
     let mut known: HashMap<(usize, &NameKind), usize> = HashMap::new();
@@ -993,13 +1160,19 @@ pub(crate) fn open_input(path: &str, options: &Options) -> Result<Document, Stri
         None,
         options.metric_matching,
     )?;
-    if options.password.is_some() && !doc.is_encrypted() {
-        return Err(format!(
+    password_used(path, &doc, options)?;
+    Ok(doc)
+}
+
+/// Refuses a `--password` that opened nothing of `doc`, which is not encrypted.
+fn password_used(path: &str, doc: &Document, options: &Options) -> Result<(), String> {
+    match options.password.is_some() && !doc.is_encrypted() {
+        true => Err(format!(
             "{path} is not encrypted, so --password opens nothing; the passwords a new \
              file is locked with are encrypt's --user-password and --owner-password"
-        ));
+        )),
+        false => Ok(()),
     }
-    Ok(doc)
 }
 
 /// Refuses a page a writing command was asked for that the document does
@@ -1088,9 +1261,9 @@ mod tests {
     use tinker_pdf::typeset::{TextFont, TextStyle};
     use tinker_pdf::watermark::{Carrier, Occasion, Scale, Watermark, WatermarkSource};
     use tinker_pdf::{
-        Artwork, AuthLevel, Date, DestKind, Dict, DocumentBuilder, ImageData, NewField,
-        NewFieldKind, ObjRef, Object, OutlineEntry, PdfString, Rect, Renaming, RenderOptions, Tag,
-        Target, XrefEntry,
+        Artwork, AuthLevel, Date, DestKind, Destination, Dict, DocumentBuilder, ImageData,
+        NewField, NewFieldKind, ObjRef, Object, OutlineEntry, PdfString, Rect, Renaming,
+        RenderOptions, Tag, Target, XrefEntry,
     };
 
     /// An empty directory of this test's own, named after it.
@@ -1491,23 +1664,23 @@ mod tests {
             .append(&reopen(second, None), &stem(second))
             .expect("it is put in");
         let merged = merge.finish();
+        let bytes = facades(&mut editor, true);
+        let before = std::fs::read(first).expect(first);
+        rewritten("the facade's merge", before, bytes.clone());
+        (bytes, merged)
+    }
+
+    /// The bytes the facade saves `editor` as, asked as a writing command asks.
+    fn facades(editor: &mut DocumentEditor, deduplicate_streams: bool) -> Vec<u8> {
         let write = WriteOptions {
-            deduplicate_streams: true,
+            deduplicate_streams,
             ..rewrite()
         };
-        let saved = save(
-            &mut editor,
-            &SaveOptions {
-                write,
-                ..SaveOptions::default()
-            },
-        );
-        rewritten(
-            "the facade's merge",
-            std::fs::read(first).expect(first),
-            saved.bytes.clone(),
-        );
-        (saved.bytes, merged)
+        let how = SaveOptions {
+            write,
+            ..SaveOptions::default()
+        };
+        save(editor, &how).bytes
     }
 
     /// `merge` is the facade's merge: over two forms and over two tagged
@@ -1686,6 +1859,338 @@ mod tests {
             ),
         ] {
             let args = strings(&[&first, &second, flag, value, "--out", &refused]);
+            assert_eq!(Options::parse(&args).err().as_deref(), Some(why));
+        }
+    }
+
+    /// The files of `testdata/formats/`, one of every format the engine opens but
+    /// a PDF, with how many pages each is and what its first says.
+    const FORMATS: [(&str, usize, &str); 8] = [
+        ("book.epub", 2, "The First Chapter"),
+        ("comic.cbz", 2, ""),
+        ("drawing.svg", 1, "Shapes"),
+        ("notes.md", 1, "Notes"),
+        ("page.html", 2, "A page"),
+        ("pages.xps", 2, ""),
+        ("picture.png", 1, ""),
+        ("story.fb2", 1, "A Short Story"),
+    ];
+
+    /// The path of `name` in `testdata/formats/`, and the document the facade
+    /// opens it as.
+    fn of_a_format(name: &str, how: &OpenOptions) -> (String, Document) {
+        let path = fixture(&format!("formats/{name}"));
+        let bytes = std::fs::read(&path).expect(name);
+        let doc = match name.ends_with(".md") {
+            true => Document::open_markdown(bytes, how),
+            false => Document::open_with(bytes, how),
+        };
+        (path, doc.expect(name))
+    }
+
+    /// What the facade makes of `source` put into `doc` before page `index`,
+    /// called `name` there.
+    fn put_in(
+        doc: &Document,
+        (source, name): (&Document, &str),
+        index: usize,
+        how: MergeOptions,
+    ) -> Vec<u8> {
+        let mut editor = doc.editor();
+        let mut merge = Merge::new(&mut editor, how);
+        let index = u32::try_from(index).expect("a page's index");
+        merge.insert(source, name, index).expect("it is put in");
+        merge.finish();
+        facades(&mut editor, true)
+    }
+
+    /// A file of each format is written as the PDF the facade opens it as, page
+    /// for page, and a PDF as itself.
+    #[test]
+    fn convert_writes_a_file_of_every_format_as_the_facade_does() {
+        let dir = scratch("convert");
+        for (name, count, says) in FORMATS {
+            let (path, doc) = of_a_format(name, &OpenOptions::default());
+            let out = format!("{dir}/{name}.pdf");
+            let lines = convert(&parse(&[&path, "--out", &out])).expect(name);
+            let bytes = std::fs::read(&out).expect(name);
+            assert!(bytes == facades(&mut doc.editor(), false), "{name}");
+
+            let written = authored(name, bytes);
+            assert!(written.archive().is_none(), "{name} is a PDF now");
+            let said = texts(&written);
+            assert_eq!(said, texts(&doc), "{name}");
+            assert_eq!(said.len(), count, "{name}");
+            assert!(said[0].starts_with(says), "{name}: {said:?}");
+            assert_eq!(lines[0], format!("  {path}: {}", pages(count)));
+        }
+        let source = fixture("simple-text.pdf");
+        let out = format!("{dir}/again.pdf");
+        convert(&parse(&[&source, "--out", &out])).expect("it is a PDF already");
+        held("a PDF converted", (&source, None), &out, None);
+        let bytes = std::fs::read(&out).expect("the output");
+        assert!(bytes == facades(&mut reopen(&source, None).editor(), false));
+    }
+
+    /// `--insert` is the facade's `Merge::insert`: over a file of each format put
+    /// among a PDF's pages it writes the bytes the facade's makes, and what each
+    /// page said it says where it is now.
+    #[test]
+    fn convert_puts_in_the_pages_of_every_format_as_the_facade_does() {
+        let dir = scratch("convert-insert");
+        let base = fixture("outline-3level.pdf");
+        let doc = reopen(&base, None);
+        let own = texts(&doc);
+        for (name, count, _) in FORMATS {
+            let (path, source) = of_a_format(name, &OpenOptions::default());
+            let out = format!("{dir}/{name}.pdf");
+            let args = [&base, "--insert", &path, "--before", "3", "--out", &out];
+            let lines = convert(&parse(&args)).expect(name);
+            held(name, (&base, None), &out, None);
+            let bytes = std::fs::read(&out).expect(name);
+            let made = put_in(&doc, (&source, &stem(name)), 2, MergeOptions::default());
+            assert!(bytes == made, "{name} is not the facade's");
+
+            let mut expected = own.clone();
+            expected.splice(2..2, texts(&source));
+            assert_eq!(texts(&reopen(&out, None)), expected, "{name}");
+            assert_eq!(lines[0], format!("  {base}: 6 pages"));
+            let line = format!("  {path}: {}, before page 3", pages(count));
+            assert_eq!(lines[1], line);
+        }
+    }
+
+    /// A file of any format takes pages in too, after its last where `--before` says
+    /// nothing, and `--renaming` and `--outline` say of `--insert` what they say
+    /// of `merge`.
+    #[test]
+    fn convert_puts_pages_into_a_file_of_any_format() {
+        let dir = scratch("convert-into");
+        let (path, book) = of_a_format("book.epub", &OpenOptions::default());
+        let titles = |doc: &Document| -> Vec<String> {
+            let outline = doc.outline();
+            outline.iter().map(|item| item.title.clone()).collect()
+        };
+
+        let (cover, picture) = of_a_format("picture.png", &OpenOptions::default());
+        let out = format!("{dir}/covered.pdf");
+        let lines = convert(&parse(&[
+            &path, "--insert", &cover, "--before", "1", "--out", &out,
+        ]))
+        .expect("the cover is put in");
+        let bytes = std::fs::read(&out).expect("the covered book");
+        let own = MergeOptions::default();
+        assert!(bytes == put_in(&book, (&picture, "picture"), 0, own));
+        let covered = authored("a covered book", bytes);
+        let mut expected = texts(&picture);
+        expected.extend(texts(&book));
+        assert_eq!(texts(&covered), expected);
+        assert_eq!(titles(&covered), titles(&book));
+        let first = covered.outline().swap_remove(0).destination;
+        let past = matches!(
+            first,
+            Some(Destination::Explicit {
+                page_index: Some(1),
+                ..
+            })
+        );
+        assert!(past, "the first chapter is past the cover: {first:?}");
+        assert!(lines.contains(&format!("  {cover}: 1 page, before page 1")));
+
+        let (sequel, story) = of_a_format("story.fb2", &OpenOptions::default());
+        let out = format!("{dir}/both.pdf");
+        let lines = convert(&parse(&[
+            &path,
+            "--insert",
+            &sequel,
+            "--renaming",
+            "named",
+            "--outline",
+            "per-document",
+            "--out",
+            &out,
+        ]))
+        .expect("the story is put in");
+        let bytes = std::fs::read(&out).expect("both");
+        let how = MergeOptions {
+            renaming: Renaming::Named,
+            outline: OutlineMode::PerDocument {
+                first: "book".to_string(),
+            },
+        };
+        assert!(bytes == put_in(&book, (&story, "story"), 2, how));
+        let both = authored("a book and a story", bytes);
+        assert_eq!(titles(&both), ["book", "story"]);
+        assert!(lines.contains(&format!("  {sequel}: 1 page, after the last page")));
+    }
+
+    /// The page and the text size a file that states neither is laid out on are
+    /// the ones asked for, of the file converted and of the one put in.
+    #[test]
+    fn convert_lays_a_file_out_on_the_page_asked_for() {
+        let dir = scratch("convert-page");
+        let out = format!("{dir}/small.pdf");
+        let mut how = OpenOptions::at_page(300.0, 200.0);
+        how.font_size = 20.0;
+        let (path, book) = of_a_format("book.epub", &how);
+        let sizes = ["--page-size", "300,200", "--font-size", "20"];
+        let mut args = vec![path.as_str(), "--out", &out];
+        args.extend(sizes);
+        convert(&parse(&args)).expect("a small book");
+        let bytes = std::fs::read(&out).expect("a small book");
+        assert!(bytes == facades(&mut book.editor(), false));
+        let small = authored("a small book", bytes);
+        assert!(small.page_count() > 2, "it takes more pages than two");
+        let page = small.page(0).expect("its first page");
+        assert_eq!(page.size(), (300.0, 200.0));
+
+        let base = fixture("simple-text.pdf");
+        let mut args = vec![base.as_str(), "--insert", &path, "--out", &out];
+        args.extend(sizes);
+        convert(&parse(&args)).expect("a small book in a PDF");
+        held("a small book in a PDF", (&base, None), &out, None);
+        let bytes = std::fs::read(&out).expect("a small book in a PDF");
+        let made = put_in(
+            &reopen(&base, None),
+            (&book, "book"),
+            3,
+            MergeOptions::default(),
+        );
+        assert!(bytes == made);
+    }
+
+    /// Markdown is told by its file's name, in any case, and a file of that name
+    /// is read as nothing else.
+    #[test]
+    fn convert_reads_markdown_by_its_name() {
+        let dir = scratch("convert-markdown");
+        let out = format!("{dir}/out.pdf");
+        for name in ["a.md", "a.markdown", "A.MD"] {
+            let path = write(&dir, name, b"# Title\n\n*Said* so.\n");
+            convert(&parse(&[&path, "--out", &out])).expect(name);
+            let doc = authored(name, std::fs::read(&out).expect(name));
+            assert_eq!(texts(&doc), ["Title\nSaid so."], "{name}");
+        }
+        let refused = format!("{dir}/refused.pdf");
+        let path = write(&dir, "a.txt", b"# Title\n");
+        assert_eq!(
+            convert(&parse(&[&path, "--out", &refused])).err(),
+            Some(format!("{path}: NotAPdf"))
+        );
+        assert!(!Path::new(&refused).exists(), "nothing was written");
+    }
+
+    /// What a file held that its PDF does not is said under the file's line, up to
+    /// twenty things of each and then how many more.
+    #[test]
+    fn convert_says_what_was_not_converted_and_of_which_file() {
+        let dir = scratch("convert-lost");
+        let out = format!("{dir}/out.pdf");
+        let shapes = |count: usize| {
+            let lost: String = (0..count).map(|n| format!("<unknown{n}/>")).collect();
+            format!(
+                "<svg xmlns='http://www.w3.org/2000/svg' width='9' height='9'>\
+                 <rect width='9' height='9'/>{lost}</svg>"
+            )
+        };
+        let few = write(&dir, "few.svg", shapes(1).as_bytes());
+        let many = write(&dir, "many.svg", shapes(LOST_LISTED + 3).as_bytes());
+        let lines =
+            convert(&parse(&[&few, "--insert", &many, "--out", &out])).expect("both convert");
+        authored("two drawings", std::fs::read(&out).expect("two drawings"));
+        let lost = |path: &str| {
+            let doc = Document::open(std::fs::read(path).expect(path)).expect(path);
+            let warnings = doc.archive().expect(path).warnings().to_vec();
+            let lines = warnings.iter().map(|w| format!("    {w:?}"));
+            lines.collect::<Vec<String>>()
+        };
+        let (a, b) = (lost(&few), lost(&many));
+        assert_eq!((a.len(), b.len()), (1, LOST_LISTED + 3));
+        let mut expected = vec![format!("  {few}: 1 page")];
+        expected.extend(a);
+        expected.push(format!("  {many}: 1 page, after the last page"));
+        expected.extend(b[..LOST_LISTED].iter().cloned());
+        expected.push("    ... and 3 more".to_string());
+        assert_eq!(lines[..expected.len()], expected);
+    }
+
+    /// `convert` refuses what it would ignore, a place its file does not have and
+    /// a page nothing can be laid out on, and writes nothing.
+    #[test]
+    fn convert_refuses_what_it_would_ignore() {
+        let dir = scratch("convert-refused");
+        let out = format!("{dir}/out.pdf");
+        let of = |name: &str| fixture(&format!("formats/{name}"));
+        let (html, png) = (of("page.html"), of("picture.png"));
+        for (args, why) in [
+            (
+                vec![&png, "--before", "1"],
+                "convert takes --before with --insert, whose pages it is about".to_string(),
+            ),
+            (
+                vec![&html, "--outline", "joined"],
+                "convert takes --outline with --insert, whose pages it is about".to_string(),
+            ),
+            (
+                vec![&png, "--insert", &html, "--renaming", "named", "--by", "90"],
+                "convert takes no --by".to_string(),
+            ),
+            (
+                vec![&png, "--insert", &html, "--insert", &html],
+                "convert puts in the pages of one file: give --insert once".to_string(),
+            ),
+            (
+                vec![&html, &png],
+                "convert rewrites one file and was given 2".to_string(),
+            ),
+            (
+                vec![&png, "--insert", &html, "--before", "3"],
+                format!("{png} has 1 page, so there is no page 3 to insert before"),
+            ),
+            (
+                vec![&png, "--font-size", "9"],
+                format!("{png} states the size of its pages, so --font-size changes nothing"),
+            ),
+            (
+                vec![&png, "--insert", &png, "--page-size", "300,200"],
+                format!(
+                    "{png} and {png} state the size of their pages, so --page-size changes nothing"
+                ),
+            ),
+            (
+                vec![&html, "--page-size", "0,200"],
+                "`--page-size 0,200`: no page can be laid out at that size".to_string(),
+            ),
+            (
+                vec![&html, "--page-size", "NaN,200"],
+                "`--page-size NaN,200`: no page can be laid out at that size".to_string(),
+            ),
+            (
+                vec![&html, "--font-size", "700"],
+                "`--font-size 700`: no text can be set at that size on a page 432 by 648"
+                    .to_string(),
+            ),
+        ] {
+            let mut args = args;
+            args.extend(["--out", &out]);
+            assert_eq!(convert(&parse(&args)).err(), Some(why), "{args:?}");
+        }
+        assert!(!Path::new(&out).exists(), "nothing was written");
+        for (flag, value, why) in [
+            ("--before", "0", "pages are numbered from 1"),
+            ("--before", "one", "`--before one` is not a number"),
+            (
+                "--page-size",
+                "300",
+                "`--page-size 300` is not a size `width,height` in points",
+            ),
+            (
+                "--font-size",
+                "large",
+                "`--font-size large` is not a size in points",
+            ),
+        ] {
+            let args = strings(&[&html, "--insert", &png, flag, value, "--out", &out]);
             assert_eq!(Options::parse(&args).err().as_deref(), Some(why));
         }
     }
@@ -2155,6 +2660,7 @@ mod tests {
         split_options.out = Some(pieces.clone());
         for (command, refused) in [
             ("merge", merge(&with(&[]))),
+            ("convert", convert(&with(&[]))),
             ("split", split(&split_options)),
             ("rotate", rotate(&with(&["--by", "90"]))),
             ("attach", attach(&with(&["--attach", &readme]))),
@@ -2172,11 +2678,12 @@ mod tests {
         assert!(!Path::new(&out).exists() && !Path::new(&pieces).exists());
     }
 
-    /// What `merge` copies from a later input, or `stamp` from its source,
-    /// arrives decrypted, so an encrypted one is refused as the first input
-    /// is, by name: the facade's `check_save` answers for what the editor
-    /// imported. The file opens with the empty user password every reader
-    /// tries, so no `--password` is given and the plain input opens too.
+    /// What `merge` copies from a later input, `convert` from its `--insert`, or
+    /// `stamp` from its source, arrives decrypted, so an encrypted one is
+    /// refused as the first input is, by name: the facade's `check_save` answers
+    /// for what the editor imported. The file opens with the empty user password
+    /// every reader tries, so no `--password` is given and the plain input opens
+    /// too.
     ///
     /// Not new behaviour: before October 2026 `tpdf` refused both itself,
     /// opening every merge input and the stamp source through a check of
@@ -2220,6 +2727,10 @@ mod tests {
         let decrypted = format!("{locked} is encrypted, and a rewrite would write it decrypted");
         for (command, refused) in [
             ("merge", merge(&parse(&[&plain, &locked, "--out", &out]))),
+            (
+                "convert",
+                convert(&parse(&[&plain, "--insert", &locked, "--out", &out])),
+            ),
             (
                 "stamp",
                 stamp(&parse(&[&plain, "--stamp", &locked, "--out", &out])),

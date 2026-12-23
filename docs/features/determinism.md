@@ -642,6 +642,19 @@ the other page of its own, and the labels, layers, fields, files, scripts and
 outline items of all three to be there, so a merge that loses one fails rather than
 becoming the pin.
 
+**A PDF with pages of every other format is pinned as a file.**
+`pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target` puts the
+documents of `testdata/formats/` — a book, a comic, a drawing, Markdown, an HTML
+page, an XPS document, a picture and an FB2 book, each laid out on the page the
+facade lays it out on where nobody asks for another — one after another between the
+two pages of a PDF, through one `Merge`, and saves it. It holds the file to the
+validate-on-save helper and its SHA-256 to a committed value (`INSERTED_FORMATS`).
+Before it hashes, it holds each page put in to draw and to say what it does in the
+document it was opened as, in a face given to both, and each link between two pages
+of one to lead between them, so a conversion that loses one fails rather than
+becoming the pin. The hash is of the file alone: its text is set in standard faces
+it does not embed, which a `bundled-fonts` build draws and a default one does not.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but

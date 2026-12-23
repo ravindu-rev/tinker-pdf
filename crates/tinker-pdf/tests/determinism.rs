@@ -12980,3 +12980,110 @@ fn merged_documents_are_the_same_bytes_on_every_target() {
          writes changed on purpose, read the document first, then paste:\n\n{moved}"
     );
 }
+
+// ---- pages of other formats put into a PDF (ED-42.2) -----------------------------
+
+/// What `pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target`
+/// hashes: the saved file. Recorded from the first target it runs on, which prints
+/// what to paste, and held on every other.
+const INSERTED_FORMATS: &str = "4501e511f70726b7e9e50a3eb9f13a8ade9f774e0e226607510342983b5bb4f3";
+
+/// **A PDF with pages of every other format among its own is the same bytes on
+/// every target** (ED-42.2, `docs/design/merge.md`): the documents of
+/// `testdata/formats/`, a book, a comic, a drawing, Markdown, an HTML page, an XPS
+/// document, a picture and an FB2 book, each on the page it is laid out on where
+/// nobody asks for another, put one after another between the two pages of a PDF
+/// that has one of each kind of thing a merge joins, and the file hashed.
+///
+/// Before it hashes, it holds each page put in to draw and to say what it does in
+/// the document it was opened as, and each link between two pages of one to lead
+/// between them here, so a conversion that loses one of them fails rather than
+/// becomes the pin. The text is compared in a face given to both, since a default
+/// build has none for a file that embeds none; the hash is of the file alone, which
+/// no build's faces are in.
+#[test]
+fn pages_of_every_format_put_into_a_pdf_are_the_same_bytes_on_every_target() {
+    use tinker_pdf::{Action, Destination, Merge, MergeOptions, OpenOptions, WriteOptions};
+
+    macro_rules! formats {
+        ($($name:literal),+) => {
+            [$(($name, &include_bytes!(concat!("../../../testdata/formats/", $name))[..])),+]
+        };
+    }
+    let formats = formats![
+        "book.epub",
+        "comic.cbz",
+        "drawing.svg",
+        "notes.md",
+        "page.html",
+        "pages.xps",
+        "picture.png",
+        "story.fb2"
+    ];
+    let faces = |document: Document| {
+        document.with_fonts(std::sync::Arc::new(SimpleFontProvider::new(curvy_font())))
+    };
+    let own = to_merge(180, b"P", true);
+    let mut editor = Document::open(own.clone()).expect("it opens").editor();
+    let mut merge = Merge::new(&mut editor, MergeOptions::default());
+    let mut put = Vec::new();
+    let mut at = 1;
+    for (name, bytes) in formats {
+        let options = OpenOptions::default();
+        let opened = match name.ends_with(".md") {
+            true => Document::open_markdown(bytes, &options),
+            false => Document::open_with(bytes, &options),
+        };
+        let document = converted(name, opened.expect(name));
+        let pages = merge.insert(&document, name, at).expect(name);
+        assert_eq!(pages.len(), document.page_count() as usize, "{name}");
+        at = pages.end;
+        put.push((name, faces(document), pages.start));
+    }
+    merge.finish();
+    let saved = editor.save(&WriteOptions {
+        deduplicate_streams: true,
+        ..WriteOptions::default()
+    });
+    written_support::rewritten("pages of every format in a PDF", &own, &saved);
+
+    let whole = faces(Document::open(saved.clone()).expect("it opens"));
+    let mut within = 0;
+    for (name, document, start) in &put {
+        for page in 0..document.page_count() {
+            let was = document.page(page).expect("its page");
+            let here = whole.page(start + page).expect("the page");
+            let [before, after] = [&was, &here].map(|p| p.render(&RenderOptions::default()));
+            assert!(ink(&after) > 200, "{name}: page {page} is as good as blank");
+            assert!(
+                before.data == after.data,
+                "{name}: page {page} is another picture"
+            );
+            let [before, after] = [&was, &here].map(|p| p.text().plain_text());
+            assert_eq!(before, after, "{name}: page {page}");
+            let leads = |page: &tinker_pdf::Page| -> Vec<Option<u32>> {
+                let links = page.links();
+                let to = links.iter().map(|link| match &link.target {
+                    Some(Action::GoTo(Destination::Explicit { page_index, .. })) => *page_index,
+                    _ => None,
+                });
+                to.collect()
+            };
+            let moved = leads(&was).into_iter().map(|to| to.map(|to| to + start));
+            let moved: Vec<Option<u32>> = moved.collect();
+            assert_eq!(leads(&here), moved, "{name}: page {page}");
+            within += moved.iter().flatten().count();
+        }
+    }
+    assert_eq!(within, 6, "the links between two places of one document");
+    assert_eq!(whole.page_count(), at + 1);
+
+    let hash = sha(&saved);
+    assert!(
+        hash == INSERTED_FORMATS,
+        "the PDF with pages of other formats is not the bytes it was. If two targets \
+         disagree, this is a determinism bug; if what a conversion or a merge writes \
+         changed on purpose, read the document first, then paste:\n\n\
+         const INSERTED_FORMATS: &str = \"{hash}\";\n"
+    );
+}
