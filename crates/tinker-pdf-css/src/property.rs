@@ -1065,6 +1065,20 @@ pub enum UnicodeBidi {
     Plaintext,
 }
 
+/// `image-orientation`, `css-images-3` §5.1, at its two keywords.
+///
+/// `<angle> || flip`, which turns a picture by what the sheet says of it, is
+/// inside the grammar and refused by value.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ImageOrientation {
+    /// `from-image`, the initial value: a picture is shown the way up its own
+    /// file says it is.
+    #[default]
+    FromImage,
+    /// `none`: a picture is shown as its samples are stored.
+    None,
+}
+
 /// `hyphens`, `css-text-3` §5.3, at its three values.
 ///
 /// `auto` is read, and laid out where a hyphenation table covers the
@@ -2007,6 +2021,8 @@ pub enum Property {
     Direction(Direction),
     /// `hyphens`, `css-text-3` §5.3.
     Hyphens(Hyphens),
+    /// `image-orientation`, `css-images-3` §5.1.
+    ImageOrientation(ImageOrientation),
     /// `unicode-bidi`, §2.2.
     UnicodeBidi(UnicodeBidi),
     /// `font-feature-settings`, §6.12, in the order written; empty for
@@ -2207,6 +2223,7 @@ impl Property {
             Property::Direction(_) => "direction",
             Property::UnicodeBidi(_) => "unicode-bidi",
             Property::Hyphens(_) => "hyphens",
+            Property::ImageOrientation(_) => "image-orientation",
             Property::FontFeatureSettings(_) => "font-feature-settings",
             Property::FontVariationSettings(_) => "font-variation-settings",
             Property::FontOpticalSizing(_) => "font-optical-sizing",
@@ -2368,6 +2385,9 @@ impl Property {
             | Property::Direction(_)
             // `css-text-3` §5.4: *inherited: yes*.
             | Property::Hyphens(_)
+            // `css-images-3` §5.1: *inherited: yes*, which is how one
+            // declaration on `body` reaches every picture in it.
+            | Property::ImageOrientation(_)
             | Property::WhiteSpace(_)
             | Property::ListStyleType(_)
             | Property::ListStylePosition(_)
@@ -3616,6 +3636,7 @@ pub const IMPLEMENTED_NAMES: &[&str] = &[
     "gap",
     "height",
     "hyphens",
+    "image-orientation",
     "justify-content",
     "left",
     "letter-spacing",
@@ -4149,6 +4170,18 @@ fn implemented(
                 _ => return None,
             }))
         }),
+        // An angle, with `flip` before or after it, is inside the grammar and
+        // refused by value; see [`ImageOrientation`].
+        "image-orientation" => match significant {
+            [a, b] if turned_and_flipped(a, b) || turned_and_flipped(b, a) => Implemented::BadValue,
+            _ => keyword(one, single, |word| {
+                Some(Property::ImageOrientation(match word {
+                    "from-image" => ImageOrientation::FromImage,
+                    "none" => ImageOrientation::None,
+                    _ => return None,
+                }))
+            }),
+        },
         // `bidi-override` and `isolate-override` are inside the grammar and
         // refused by value; see [`UnicodeBidi`].
         "unicode-bidi" => keyword(one, single, |word| {
@@ -5163,6 +5196,13 @@ fn angle_degrees(value: &ComponentValue) -> Option<f64> {
         }
         _ => None,
     }
+}
+
+/// Whether two values are an angle and `flip`.
+fn turned_and_flipped(angle: &ComponentValue, flip: &ComponentValue) -> bool {
+    let named =
+        matches!(flip.token(), Some(Token::Ident(word)) if word.eq_ignore_ascii_case("flip"));
+    named && angle_degrees(angle).is_some()
 }
 
 /// `transform-origin`, `css-transforms-1` §6: one or two values in

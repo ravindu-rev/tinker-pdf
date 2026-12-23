@@ -86,9 +86,10 @@
 //! looking.
 
 use tinker_pdf_filters::{
-    jpx_header, tiff_scan, tiff_scan_directory, zlib_compress, CcittParams, Limits, TiffColour,
-    TiffCompression, TiffError, TiffImage, TiffLayout, TiffPhotometric, TiffPlanar, TiffResolution,
-    TiffSampleFormat, TiffScan, Warning as FilterWarning,
+    jpx_header, tiff_scan, tiff_scan_directory, zlib_compress, CcittParams, ImageOrientation,
+    Limits, PictureShown, TiffColour, TiffCompression, TiffError, TiffImage, TiffLayout,
+    TiffPhotometric, TiffPlanar, TiffResolution, TiffSampleFormat, TiffScan,
+    Warning as FilterWarning,
 };
 
 use crate::build::{
@@ -156,6 +157,7 @@ pub struct TiffImageData {
     route: TiffRoute,
     complete: bool,
     warnings: Vec<FilterWarning>,
+    orientation: Option<ImageOrientation>,
     resolution: Option<TiffResolution>,
 }
 
@@ -223,6 +225,18 @@ impl TiffImageData {
     #[must_use]
     pub const fn complete(&self) -> bool {
         self.complete
+    }
+
+    /// What the directory says of how its picture is shown: its `Orientation`,
+    /// for [`crate::DocumentBuilder::orient_image`], the samples of
+    /// [`TiffImageData::image`] being in the order the file stores them in on
+    /// every route, and its resolution.
+    #[must_use]
+    pub fn shown(&self) -> PictureShown {
+        PictureShown {
+            orientation: self.orientation,
+            resolution: self.resolution.and_then(TiffResolution::stated),
+        }
     }
 
     /// Dots per inch, from `XResolution`, `YResolution` and `ResolutionUnit`.
@@ -298,9 +312,10 @@ fn prepare(scan: TiffScan<'_>, limits: &Limits) -> Result<TiffImageData, TiffErr
         Some(placed) => place(&scan, placed),
         None => decode(&scan, limits)?,
     };
-    // Set here rather than in either constructor, because it is the one field
-    // that is the same on both routes: a resolution is read off the directory
+    // Set here rather than in either constructor, because they are the two
+    // fields that are the same on both routes: each is read off the directory
     // and never touched by whether the strip was placed or decoded.
+    image.orientation = scan.orientation;
     image.resolution = scan.resolution;
     Ok(image)
 }
@@ -525,6 +540,7 @@ fn place(scan: &TiffScan<'_>, placed: Placed) -> TiffImageData {
         data,
         soft_mask: None,
         route,
+        orientation: None,
         resolution: None,
         // Everything a directory walk can know. See the module note: there is
         // no checksum in a TIFF to compare, so this is a claim about the file's
@@ -563,6 +579,7 @@ fn decode(scan: &TiffScan<'_>, limits: &Limits) -> Result<TiffImageData, TiffErr
             data: zlib_compress(&a),
         }),
         route: TiffRoute::Decoded,
+        orientation: None,
         resolution: None,
         complete: image.complete,
         warnings: image.warnings,

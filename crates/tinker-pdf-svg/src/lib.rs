@@ -855,6 +855,10 @@ pub enum Node {
         /// lives — so the string travels and the reading of it does not
         /// happen twice.
         preserve: Option<String>,
+        /// Whether the picture is shown the way up its own file says it is,
+        /// `image-orientation: from-image`, or as its samples are stored,
+        /// `none` (CSS Images 3 §5.1): the caller's to do, which has the file.
+        from_file: bool,
     },
 }
 

@@ -112,6 +112,7 @@
 //!   each row's samples split into byte planes most significant first, then
 //!   differenced byte by byte with a stride of one pixel.
 
+use crate::exif::{ImageOrientation, ImageResolution, LengthUnit, PictureShown};
 use crate::jpx;
 use crate::{
     ccitt, inflate, jpeg, lzw, packbits, predictors, CcittParams, Limits, PredictorParams, Tail,
@@ -211,6 +212,7 @@ const TAG_COMPRESSION: u16 = 259;
 const TAG_PHOTOMETRIC: u16 = 262;
 const TAG_FILL_ORDER: u16 = 266;
 const TAG_STRIP_OFFSETS: u16 = 273;
+const TAG_ORIENTATION: u16 = 274;
 const TAG_SAMPLES_PER_PIXEL: u16 = 277;
 const TAG_ROWS_PER_STRIP: u16 = 278;
 const TAG_STRIP_BYTE_COUNTS: u16 = 279;
@@ -563,6 +565,24 @@ pub struct TiffResolution {
     pub unit: u16,
 }
 
+impl TiffResolution {
+    /// The resolution this states: `None` where its unit is no length, which
+    /// states the shape of a sample, or where it is none of the unit.
+    #[must_use]
+    pub fn stated(self) -> Option<ImageResolution> {
+        let resolution = ImageResolution {
+            x: self.x,
+            y: self.y,
+            per: match self.unit {
+                2 => LengthUnit::Inch,
+                3 => LengthUnit::Centimetre,
+                _ => return None,
+            },
+        };
+        resolution.dpi().is_some().then_some(resolution)
+    }
+}
+
 /// The CCITT parameters the directory implies, for compressions 2, 3 and 4.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct TiffCcitt {
@@ -609,6 +629,10 @@ pub struct TiffScan<'a> {
     pub color_map: Vec<u8>,
     /// `ExtraSamples` (338), one value per sample past the colour channels.
     pub extra_samples: Vec<u16>,
+    /// `Orientation` (274), which says where the samples' first row and column
+    /// go; `None` where it is not one of p.36's eight. The samples are handed
+    /// back as they are stored.
+    pub orientation: Option<ImageOrientation>,
     pub resolution: Option<TiffResolution>,
     /// Present exactly when `compression` is one of the three CCITT ones.
     pub ccitt: Option<TiffCcitt>,
@@ -1939,6 +1963,35 @@ fn rational(fields: &[Field], file: &Cursor<'_>, tag: u16) -> Option<(u32, u32)>
     Some((file.u32_at(field.at)?, file.u32_at(field.at + 4)?))
 }
 
+fn orientation(fields: &[Field], file: &Cursor<'_>) -> Option<ImageOrientation> {
+    first_integer(fields, file, TAG_ORIENTATION).and_then(ImageOrientation::from_tag)
+}
+
+fn resolution(fields: &[Field], file: &Cursor<'_>) -> Option<TiffResolution> {
+    let x = rational(fields, file, TAG_X_RESOLUTION)?;
+    let unit = first_integer(fields, file, TAG_RESOLUTION_UNIT).unwrap_or(2);
+    Some(TiffResolution {
+        x,
+        y: rational(fields, file, TAG_Y_RESOLUTION).unwrap_or(x),
+        unit: u16::try_from(unit).unwrap_or(2),
+    })
+}
+
+/// What the first directory of a TIFF file says of how a picture is shown,
+/// whether or not it has a picture of its own: an Exif profile's has none.
+pub(crate) fn directory_shown(bytes: &[u8]) -> PictureShown {
+    let Ok((file, first)) = open(bytes) else {
+        return PictureShown::default();
+    };
+    let Some(fields) = read_directory(&file, first) else {
+        return PictureShown::default();
+    };
+    PictureShown {
+        orientation: orientation(&fields, &file),
+        resolution: resolution(&fields, &file).and_then(TiffResolution::stated),
+    }
+}
+
 /// Turns a directory into a [`TiffScan`], refusing everything it cannot mean.
 fn build_scan<'a>(
     file: &Cursor<'a>,
@@ -2127,12 +2180,8 @@ fn build_scan<'a>(
         })
         .unwrap_or_default();
 
-    let resolution = rational(fields, file, TAG_X_RESOLUTION).map(|x| TiffResolution {
-        x,
-        y: rational(fields, file, TAG_Y_RESOLUTION).unwrap_or(x),
-        unit: u16::try_from(first_integer(fields, file, TAG_RESOLUTION_UNIT).unwrap_or(2))
-            .unwrap_or(2),
-    });
+    let orientation = orientation(fields, file);
+    let resolution = resolution(fields, file);
 
     let ccitt = ccitt_options(fields, file, compression);
     let jpeg_tables = fields
@@ -2190,6 +2239,7 @@ fn build_scan<'a>(
         layout,
         color_map,
         extra_samples,
+        orientation,
         resolution,
         ccitt,
         jpeg_tables,

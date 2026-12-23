@@ -2125,6 +2125,7 @@ impl Walk<'_> {
             rect: [x, y, width, height],
             matrix,
             preserve: node.attr("preserveAspectRatio").map(str::to_owned),
+            from_file: frame.style.image_from_file,
         };
         self.group(&frame.style, matrix, frame, |walk| walk.push(picture))
     }

@@ -286,7 +286,13 @@ non-interlaced PNG's IDAT *is* a `/FlateDecode` stream with `/Predictor 15`,
 byte for byte (PDF's predictor is PNG 9.2's row filter adopted wholesale),
 and the writer never re-encodes a stream that already declares a `/Filter`.
 `tinker_pdf_cos::build::jpeg_shape(bytes)` reads a JPEG's dimensions and
-component count from its SOF marker so the caller need not. Indexed images take a `DeviceSpace` base
+component count from its SOF marker so the caller need not.
+An image XObject has no entry that says which way up its samples are, so a
+photograph held on its side is stored as it is and drawn upright:
+`orient_image(resource, orientation)` says which `ImageOrientation` a registered
+image is of, `PageBuilder::image` then fills its rectangle with the picture as it
+is shown, and `image_matrix` hands the same `cm` operands to content written by
+hand. Indexed images take a `DeviceSpace` base
 only — 8.6.6.3 forbids an `/Indexed` over `/Indexed`, and this writer offers
 no other space as a base. It **does** write an `/ICCBased`
 space: `add_icc_color_space` registers one as an indirect object with `/N`

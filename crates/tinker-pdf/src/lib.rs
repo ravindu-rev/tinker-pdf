@@ -850,6 +850,9 @@ pub use tinker_pdf_crypto::Permissions;
 /// writer is how a `/Rows` that is a strip's rather than an image's gets to
 /// disagree with itself.
 pub use tinker_pdf_filters::CcittParams;
+/// Which way up a picture is shown: what [`PageOrigin::orientation`] answers
+/// with and [`DocumentBuilder::orient_image`] takes.
+pub use tinker_pdf_filters::ImageOrientation;
 pub use tinker_pdf_filters::PngError;
 /// One instance of a variable face, by its index among the face's named
 /// instances or by user coordinates, behind

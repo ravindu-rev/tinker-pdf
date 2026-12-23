@@ -91,7 +91,10 @@ use tinker_pdf_cos::{
     DocumentBuilder, ImageColorSpace, ImageData, ImageFilter, PngImageData, RasterImageData,
     TiffImageData,
 };
-use tinker_pdf_filters::{tiff_scan_directory, JpxHeader, Limits as FilterLimits, TiffError};
+use tinker_pdf_filters::{
+    picture_shown, tiff_scan_directory, ImageOrientation, JpxHeader, Limits as FilterLimits,
+    PictureShown, TiffError,
+};
 use tinker_pdf_zip::{Archive, ArchiveError};
 
 pub use tinker_pdf_archive::tar::{
@@ -1107,6 +1110,22 @@ pub struct PageOrigin {
     pub name: String,
     /// `None` when the page is the entry's own picture.
     pub defect: Option<PageDefect>,
+    /// Where that picture's file says the first row and column of its samples
+    /// go: `None` where it does not say, and for a page of a book or of an XPS
+    /// document, which is no one file's picture. The page is of the picture as
+    /// it is shown, whichever it is.
+    pub orientation: Option<ImageOrientation>,
+}
+
+impl PageOrigin {
+    /// A page of `name` that is no one file's picture.
+    pub(crate) fn laid_out(name: String) -> PageOrigin {
+        PageOrigin {
+            name,
+            defect: None,
+            orientation: None,
+        }
+    }
 }
 
 /// What a document synthesised from a container cost, and where its pages came
@@ -1738,13 +1757,27 @@ enum Content<'a> {
 /// A page's plan: where it came from, how big it is, and what goes on it.
 struct Plan<'a> {
     name: String,
-    /// `None` when the size is not known and has to be borrowed from the book.
+    /// The picture's size as it is shown. `None` when the size is not known and
+    /// has to be borrowed from the book.
     size: Option<(f64, f64)>,
     content: Content<'a>,
+    /// What the entry says of how its picture is shown.
+    shown: PictureShown,
     defect: Option<PageDefect>,
     degraded: bool,
     /// Bytes this page has undertaken to contribute to the finished document.
     charge: usize,
+}
+
+impl Plan<'_> {
+    /// This plan, of a picture whose file says `shown` of it: a page is as wide
+    /// and as high as the picture is shown, not as its samples are stored.
+    fn shown_as(mut self, shown: PictureShown) -> Self {
+        let orientation = shown.orientation.unwrap_or_default();
+        self.size = self.size.map(|stored| orientation.shown(stored));
+        self.shown = shown;
+        self
+    }
 }
 
 /// Turns an archive into the bytes of a PDF, and a report of what that cost.
@@ -2192,6 +2225,8 @@ fn pages_from_reader(
             Content::Raster(raster) => builder.add_image(IMAGE_RESOURCE, &raster.image()),
             Content::Placeholder => false,
         };
+        let orientation = plan.shown.orientation.unwrap_or_default();
+        let drawn = drawn && builder.orient_image(IMAGE_RESOURCE, orientation);
 
         let (width, height) = plan.size.unwrap_or(fallback);
         builder.add_page(width, height, |page| {
@@ -2222,6 +2257,7 @@ fn pages_from_reader(
         pages.push(PageOrigin {
             name: plan.name.clone(),
             defect,
+            orientation: plan.shown.orientation,
         });
     }
 
@@ -2316,10 +2352,13 @@ fn plan_entry<'a>(
             |directory| tiff_page(name, &data, directory, limits),
             admit,
         ),
-        Some(format) => match plan_image(format, data, name, limits) {
-            Some(plan) => admit(plan),
-            None => Ok(()),
-        },
+        Some(format) => {
+            let shown = picture_shown(&data);
+            match plan_image(format, data, name, limits) {
+                Some(plan) => admit(plan.shown_as(shown)),
+                None => Ok(()),
+            }
+        }
     }
 }
 
@@ -2329,6 +2368,7 @@ fn placeholder_plan<'a>(name: &str, defect: PageDefect) -> Plan<'a> {
         name: name.to_owned(),
         size: None,
         content: Content::Placeholder,
+        shown: PictureShown::default(),
         defect: Some(defect),
         degraded: false,
         charge: PAGE_OVERHEAD,
@@ -2359,6 +2399,7 @@ fn plan_image<'a>(
                 size: Some((f64::from(width), f64::from(height))),
                 charge: PAGE_OVERHEAD.saturating_add(data.len()),
                 content: Content::Jpeg(data),
+                shown: PictureShown::default(),
                 defect: None,
                 degraded: false,
             })
@@ -2383,6 +2424,7 @@ fn plan_image<'a>(
                 name: name.to_owned(),
                 size: Some(size),
                 content: Content::Png(Box::new(png)),
+                shown: PictureShown::default(),
                 defect: None,
                 degraded,
                 charge,
@@ -2425,6 +2467,7 @@ fn plan_image<'a>(
                 // says it is not the whole of what the file held.
                 degraded: header.opacity,
                 content: Content::Jpx(data, header),
+                shown: PictureShown::default(),
                 defect: None,
             })
         }
@@ -2511,14 +2554,18 @@ fn tiff_page<'a>(name: &str, data: &[u8], directory: usize, limits: &Limits) -> 
     let size = (f64::from(tiff.width()), f64::from(tiff.height()));
     let degraded = !tiff.complete();
     let charge = PAGE_OVERHEAD.saturating_add(embedded_len(&tiff.image()));
-    Plan {
+    // Each directory has tags of its own.
+    let shown = tiff.shown();
+    let plan = Plan {
         name: name.to_owned(),
         size: Some(size),
         content: Content::Tiff(Box::new(tiff)),
+        shown: PictureShown::default(),
         defect: None,
         degraded,
         charge,
-    }
+    };
+    plan.shown_as(shown)
 }
 
 /// A page from a decoder with no pass-through route, or its placeholder.
@@ -2531,14 +2578,7 @@ fn tiff_page<'a>(name: &str, data: &[u8], directory: usize, limits: &Limits) -> 
 /// indexed file is kept indexed on the way through.
 fn raster_plan<'a>(name: &str, raster: Option<RasterImageData>) -> Plan<'a> {
     let Some(raster) = raster.filter(|r| r.width() > 0 && r.height() > 0) else {
-        return Plan {
-            name: name.to_owned(),
-            size: None,
-            content: Content::Placeholder,
-            defect: Some(PageDefect::Undecodable),
-            degraded: false,
-            charge: PAGE_OVERHEAD,
-        };
+        return placeholder_plan(name, PageDefect::Undecodable);
     };
     let size = (f64::from(raster.width()), f64::from(raster.height()));
     let degraded = !raster.complete();
@@ -2547,6 +2587,7 @@ fn raster_plan<'a>(name: &str, raster: Option<RasterImageData>) -> Plan<'a> {
         name: name.to_owned(),
         size: Some(size),
         content: Content::Raster(Box::new(raster)),
+        shown: PictureShown::default(),
         defect: None,
         degraded,
         charge,

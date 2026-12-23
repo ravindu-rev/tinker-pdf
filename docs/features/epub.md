@@ -1050,7 +1050,13 @@ dimensions, drawn inside its content box as an `/XObject` registered before the
 first page begins — JPEG and PNG through the same pass-through path `cbz.rs`
 takes, so such a plate is neither decoded nor re-encoded, and GIF and WebP
 decoded, each classified by magic bytes and never by name or by the manifest's
-`media-type`. An `<img>` that does not reach the page is named
+`media-type`. **A picture is shown the way up its file says it is**
+([filters](filters.md)), which is `image-orientation: from-image`, the initial
+value (`css-images-3` §5.1): an `<img>`'s natural size, a background's and an
+SVG `<image>`'s are of the picture as it is shown, and the matrix that places it
+turns it. `none` shows it as its samples are stored, and an angle or `flip`,
+which would turn it by the sheet's word, is refused by value. An `<img>` that
+does not reach the page is named
 (`ImageNotDrawn`, four defects) rather than leaving a hole the surrounding
 text closes over.
 

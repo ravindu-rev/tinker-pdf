@@ -56,7 +56,8 @@ margin, its `<title>` the document's `/Title` — read as XML first, so that a
 well-formed XHTML file is exactly an EPUB's chapter, and **when it is not XML,
 read again by HTML's own parser** (below); a bare image is the comic of
 its one picture, paged by the comic path's own body with no archive around it,
-one pixel to one point — a GIF and a WebP drawn, a multi-page TIFF one page per
+one pixel to one point and the way up its Exif or its tags say
+([cbz](cbz.md)) — a GIF and a WebP drawn, a multi-page TIFF one page per
 directory. `tests/standalone.rs` holds that as equalities — the same XHTML
 bytes render to the same pixels alone and as an EPUB's one chapter, and a bare
 PNG, JPEG, TIFF, GIF, WebP and three-page TIFF to the same pages, pixels and

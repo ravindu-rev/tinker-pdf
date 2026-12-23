@@ -60,6 +60,7 @@ pub(crate) mod overlap;
 pub(crate) mod tables;
 pub(crate) mod transform;
 
+use crate::exif::ImageOrientation;
 use crate::Limits;
 
 pub use container::{JxrChannels, JxrPixelFormat};
@@ -267,9 +268,6 @@ pub enum JxrWarning {
     /// A tile packet was damaged or ran short; 8.7.10.1's own note says to
     /// infer zero coefficients for it, which is what this decoder does.
     TileDroppedAsZero,
-    /// The image was decoded but the container asked for an orientation
-    /// (Table 21) that this crate reports rather than applies.
-    SpatialTransformNotApplied,
     /// A.3.2's separate alpha image plane was present and could not be
     /// decoded, so the image is opaque where the file said transparent.
     ///
@@ -296,7 +294,6 @@ impl JxrWarning {
             Self::ReservedFlagSet(_) => "jxr-reserved-flag-set",
             Self::ContainerDimensionsDisagree => "jxr-container-dimensions-disagree",
             Self::TileDroppedAsZero => "jxr-tile-dropped-as-zero",
-            Self::SpatialTransformNotApplied => "jxr-spatial-transform-not-applied",
             Self::AlphaPlaneDropped => "jxr-alpha-plane-dropped",
             Self::AlphaPlaneUncounted => "jxr-alpha-plane-uncounted",
         }
@@ -320,7 +317,14 @@ pub struct JxrImage {
     /// [`crate::PngImage`], whose 16-bit samples are big-endian because PNG's
     /// are.
     pub data: Vec<u8>,
-    /// Pixels per inch, horizontally and vertically, from Annex A's
+    /// Where the raster's first row and column go when it is shown (Table 21),
+    /// which is not done to [`JxrImage::data`]: 8.3.8 calls the transformation
+    /// *preferred* and the application's to make. Annex A's
+    /// `SPATIAL_XFRM_PRIMARY` in a file, which A.7.19 has a reader follow in
+    /// place of the codestream's own `SPATIAL_XFRM_SUBORDINATE`, and that one
+    /// for a bare codestream.
+    pub orientation: ImageOrientation,
+    /// Pixels per inch along the raster's rows and columns, from Annex A's
     /// `WIDTH_RESOLUTION` and `HEIGHT_RESOLUTION`.
     ///
     /// `None` when the file states none, which is not the same as 96: what an
@@ -396,9 +400,6 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<JxrImag
     if let Some(c) = &container {
         if c.format_known_unsupported {
             return Err(JxrError::Unsupported(JxrRefusal::UnknownPixelFormat));
-        }
-        if c.spatial_transform != 0 {
-            push_once(&mut warnings, JxrWarning::SpatialTransformNotApplied);
         }
     }
 
@@ -489,6 +490,13 @@ fn decode_with(bytes: &[u8], limits: &Limits, steps: &mut u64) -> Result<JxrImag
         height: headers.image.height,
         format,
         data,
+        orientation: ImageOrientation::from_spatial_transform(
+            container
+                .as_ref()
+                .map_or(headers.image.spatial_xfrm_subordinate, |c| {
+                    c.spatial_transform
+                }),
+        ),
         resolution: container.as_ref().and_then(|c| c.resolution),
         complete,
         warnings,

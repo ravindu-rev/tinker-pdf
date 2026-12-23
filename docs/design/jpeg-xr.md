@@ -64,11 +64,12 @@ would be a lie.
 - **A windowed origin.** A non-zero `TOP_MARGIN` or `LEFT_MARGIN` shifts the
   whole sample grid; the bottom and right margins are the ordinary padding to
   a multiple of 16 and are always handled.
-- **`SPATIAL_XFRM_SUBORDINATE` and `SPATIAL_XFRM_PRIMARY`** are reported and
-  never applied by this crate. 8.3.8 calls the transformation *preferred* and
+- **Turning the raster.** `SPATIAL_XFRM_PRIMARY`, or a bare codestream's
+  `SPATIAL_XFRM_SUBORDINATE`, is reported as `JxrImage::orientation` and never
+  applied by this crate: 8.3.8 calls the transformation *preferred* and
   subordinate to the application, and this crate has no application (ruling
-  8). Applying it in the facade when converting is [ROADMAP](../ROADMAP.md)
-  row FI-14.
+  8). `tinker_pdf_cos::jxr_image` applies it, as it writes the samples for a
+  PDF ([filters](../features/filters.md)).
 - **No new crate and no `Filter` variant.** See below.
 
 ## Design

@@ -39,12 +39,12 @@ use tinker_pdf_css::property::{
     AlignContent, AlignItems, AlignSelf, BackgroundPosition, BackgroundRepeat, BackgroundSize,
     BorderCollapse, BorderSpacing, BorderStyle, BoxSizing, Clear, Color, ColumnCount, ColumnFill,
     ColumnSpan, ColumnWidth, Direction, Display, FeatureSetting, FlexDirection, FlexWrap, Float,
-    FontFamily, FontKerning, FontOpticalSizing, FontStyle, FontVariant, Gap, Hyphens, Image, Inset,
-    JustifyContent, LengthPercentage, LineHeight, ListStylePosition, ListStyleType, MarginValue,
-    MaxSize, MinSize, OutlineStyle, Overflow, OverflowWrap, PageBreak, PageBreakInside, Position,
-    Radius, Shadow, Side, Sides, Size, Spacing, TableLayout, TextAlign, TextDecoration,
-    TextJustify, TextTransform, UnicodeBidi, VariationSetting, VerticalAlign, Visibility,
-    WhiteSpace, ZIndex,
+    FontFamily, FontKerning, FontOpticalSizing, FontStyle, FontVariant, Gap, Hyphens, Image,
+    ImageOrientation, Inset, JustifyContent, LengthPercentage, LineHeight, ListStylePosition,
+    ListStyleType, MarginValue, MaxSize, MinSize, OutlineStyle, Overflow, OverflowWrap, PageBreak,
+    PageBreakInside, Position, Radius, Shadow, Side, Sides, Size, Spacing, TableLayout, TextAlign,
+    TextDecoration, TextJustify, TextTransform, UnicodeBidi, VariationSetting, VerticalAlign,
+    Visibility, WhiteSpace, ZIndex,
 };
 
 use crate::metrics::FontRequest;
@@ -352,6 +352,10 @@ pub fn consume(style: &ComputedStyle) -> Consumed {
         direction,
         unicode_bidi,
         hyphens,
+        // `css-images-3` §5.1 turns a picture before anything is laid out, so a
+        // replaced box arrives with its size worked out; a background's picture
+        // is the painter's to fetch, and its layer says how it is shown.
+        image_orientation,
         // The content language: not a property, and read all the same, so
         // that every piece of an inline formatting context carries it.
         language,
@@ -511,6 +515,7 @@ pub fn consume(style: &ComputedStyle) -> Consumed {
                 repeat: *background_repeat,
                 position: *background_position,
                 size: *background_size,
+                orientation: *image_orientation,
             }),
             box_shadow,
             !transform.is_empty(),
@@ -750,6 +755,8 @@ pub struct BackgroundLayer {
     pub position: BackgroundPosition,
     /// `background-size`, likewise.
     pub size: BackgroundSize,
+    /// `image-orientation`, of a picture a `url()` names.
+    pub orientation: ImageOrientation,
 }
 
 /// A box's paint beyond its background colour and border:

@@ -1415,10 +1415,7 @@ fn synthesise(
                 defect,
             });
         }
-        pages.push(PageOrigin {
-            name: plan.name.clone(),
-            defect: None,
-        });
+        pages.push(PageOrigin::laid_out(plan.name.clone()));
     }
 
     // Taken after every read, because reading is what most of them come from —

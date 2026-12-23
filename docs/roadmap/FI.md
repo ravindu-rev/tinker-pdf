@@ -348,7 +348,6 @@ it.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| FI-14.1 | build | Orientation applied in the facade: EXIF and TIFF orientation for bare images and archive pages, and JPEG XR's container orientation when converting. | `crates/tinker-pdf/src/cbz.rs`, `crates/tinker-pdf/src/standalone.rs`, `crates/tinker-pdf/tests/image_orientation.rs` (new), `docs/features/filters.md` | `image_orientation.rs` (new): fixtures in all eight orientations draw upright. | — |
 | FI-14.2 | build | Resolution reported from EXIF, TIFF, PNG and JFIF. | `crates/tinker-pdf/src/images.rs`, `crates/tinker-pdf/tests/image_orientation.rs` (new) | Reported resolution equals the tags for each source. | — |
 
 ## FI-16 — JBIG2 remainder

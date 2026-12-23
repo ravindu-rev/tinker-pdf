@@ -109,7 +109,9 @@ use tinker_pdf_css::cascade::ComputedStyle;
 use tinker_pdf_css::font_face::FontFace;
 use tinker_pdf_css::media::MediaContext;
 use tinker_pdf_css::parser::{parse as css_parse, Stylesheet};
+use tinker_pdf_css::property::ImageOrientation as Orienting;
 use tinker_pdf_css::{Budget as CssBudget, Limits as CssLimits, NoImports};
+use tinker_pdf_filters::ImageOrientation;
 use tinker_pdf_layout::{
     layout_with, Budget as LayoutBudget, Limits as LayoutLimits, Options as LayoutOptions,
     Page as LayoutPage, Warning as LayoutWarning,
@@ -2052,10 +2054,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
             builder.add_page(width, height, |page| {
                 page.fill_rect(0.0, 0.0, width, height, PLACEHOLDER_GREY);
             });
-            pages.push(PageOrigin {
-                name: chapter.name.clone(),
-                defect: None,
-            });
+            pages.push(PageOrigin::laid_out(chapter.name.clone()));
             continue;
         }
         // §6.2's other content-document language, drawn rather than paginated:
@@ -2096,10 +2095,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
                 });
             }
             builder.push_page(page);
-            pages.push(PageOrigin {
-                name: chapter.name.clone(),
-                defect: None,
-            });
+            pages.push(PageOrigin::laid_out(chapter.name.clone()));
             continue;
         }
         // A content document whose text fitted nowhere — a cover whose only
@@ -2108,10 +2104,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
         if chapter.pages.is_empty() {
             let (page_width, page_height) = chapter.frame.page;
             builder.add_page(page_width, page_height, |_| {});
-            pages.push(PageOrigin {
-                name: chapter.name.clone(),
-                defect: None,
-            });
+            pages.push(PageOrigin::laid_out(chapter.name.clone()));
             continue;
         }
         // What the painter applies per element, and the resources it names,
@@ -2130,7 +2123,10 @@ fn write_chapters<R: read::Resources + ?Sized>(
             builder,
             &chapter.pages,
             &chapter.frame,
-            |image| backgrounds.find(image.base.as_deref().unwrap_or(document), &image.href),
+            |image, orientation| {
+                let base = image.base.as_deref().unwrap_or(document);
+                backgrounds.find(base, &image.href, orientation)
+            },
             &mut patterns,
         );
         let refused = effects.register(builder);
@@ -2255,10 +2251,7 @@ fn write_chapters<R: read::Resources + ?Sized>(
                 };
             }
             builder.push_page(page);
-            pages.push(PageOrigin {
-                name: chapter.name.clone(),
-                defect: None,
-            });
+            pages.push(PageOrigin::laid_out(chapter.name.clone()));
         }
     }
 
@@ -2414,12 +2407,7 @@ fn register_pictures(
             // pictures each and two of them on one page would collide.
             let name = format!("Im{next}").into_bytes();
             next += 1;
-            let registered = match &picture.data {
-                read::PictureData::Jpeg(bytes) => builder.add_image(&name, &ImageData::Jpeg(bytes)),
-                read::PictureData::Png(png) => builder.add_image(&name, &png.image()),
-                read::PictureData::Raster(raster) => builder.add_image(&name, &raster.image()),
-            };
-            if registered {
+            if add_picture(builder, &name, &picture.data, picture.orientation) {
                 out[at].push((anchor, name));
             } else {
                 // The one case where this build does leave **a box of the right
@@ -2441,6 +2429,22 @@ fn register_pictures(
         }
     }
     out
+}
+
+/// Registers a picture as `name`, its samples as its file stores them and drawn
+/// as the file says that they are shown.
+fn add_picture(
+    builder: &mut DocumentBuilder,
+    name: &[u8],
+    data: &read::PictureData,
+    orientation: ImageOrientation,
+) -> bool {
+    let added = match data {
+        read::PictureData::Jpeg(bytes) => builder.add_image(name, &ImageData::Jpeg(bytes)),
+        read::PictureData::Png(png) => builder.add_image(name, &png.image()),
+        read::PictureData::Raster(raster) => builder.add_image(name, &raster.image()),
+    };
+    added && builder.orient_image(name, orientation)
 }
 
 /// What one `background-image` reference came to: the registered image and
@@ -2465,19 +2469,29 @@ type BackgroundImage = Result<(Vec<u8>, (f64, f64)), ImageDefect>;
 #[derive(Debug, Default)]
 struct Backgrounds {
     /// What each reference came to, by the `base` the stylesheet wrote it
-    /// against and then by its `href`.
-    images: BTreeMap<String, BTreeMap<String, BackgroundImage>>,
+    /// against and then by its `href`: those shown the way up their files say,
+    /// and those shown as they are stored ([`as_stored`]).
+    images: [BTreeMap<String, BTreeMap<String, BackgroundImage>>; 2],
+}
+
+/// Which of two lists a picture shown by `orientation` is in.
+fn as_stored(orientation: Orienting) -> usize {
+    match orientation {
+        Orienting::FromImage => 0,
+        Orienting::None => 1,
+    }
 }
 
 impl Backgrounds {
     /// What a reference written against `base` came to, if it was read.
-    fn get(&self, base: &str, href: &str) -> Option<&BackgroundImage> {
-        self.images.get(base).and_then(|named| named.get(href))
+    fn get(&self, base: &str, href: &str, orientation: Orienting) -> Option<&BackgroundImage> {
+        let images = &self.images[as_stored(orientation)];
+        images.get(base).and_then(|named| named.get(href))
     }
 
     /// The registered image a reference written against `base` names.
-    fn find(&self, base: &str, href: &str) -> Option<(&[u8], (f64, f64))> {
-        self.get(base, href)
+    fn find(&self, base: &str, href: &str, orientation: Orienting) -> Option<(&[u8], (f64, f64))> {
+        self.get(base, href, orientation)
             .and_then(|found| found.as_ref().ok())
             .map(|(name, size)| (name.as_slice(), *size))
     }
@@ -2495,7 +2509,7 @@ fn register_backgrounds<R: read::Resources + ?Sized>(
     let mut out = Backgrounds::default();
     // One resource per resolved entry, so two spellings of one file — or one
     // texture named by two sheets — are one image in the document.
-    let mut by_path: BTreeMap<String, BackgroundImage> = BTreeMap::new();
+    let mut by_path = BTreeMap::new();
     for chapter in chapters {
         let document = chapter.path.as_deref().unwrap_or("");
         // A defect is one of a handful, so its list is searched; the elements
@@ -2505,20 +2519,23 @@ fn register_backgrounds<R: read::Resources + ?Sized>(
             for fragment in &page.boxes {
                 // A gradient is drawn from its own geometry and needs no
                 // resource read.
-                let Some(tinker_pdf_css::property::Image::Url(image)) =
-                    fragment.image.as_ref().map(|layer| &layer.image)
-                else {
+                let Some(layer) = &fragment.image else {
+                    continue;
+                };
+                let tinker_pdf_css::property::Image::Url(image) = &layer.image else {
                     continue;
                 };
                 let base = image.base.as_deref().unwrap_or(document);
                 let href = &image.href;
-                let defect = match out.get(base, href) {
+                let orientation = layer.orientation;
+                let defect = match out.get(base, href, orientation) {
                     Some(found) => found.as_ref().err().copied(),
                     None => {
+                        let named = (base, href.as_str(), orientation);
                         let found =
-                            read_background(resources, builder, (base, href), limits, &mut by_path);
+                            read_background(resources, builder, named, limits, &mut by_path);
                         let defect = found.as_ref().err().copied();
-                        out.images
+                        out.images[as_stored(orientation)]
                             .entry(base.to_owned())
                             .or_default()
                             .insert(href.clone(), found);
@@ -2553,36 +2570,33 @@ fn register_backgrounds<R: read::Resources + ?Sized>(
 }
 
 /// One background reference, fetched against the sheet that wrote it, read by
-/// the same reader an `<img>` takes, and registered — once per entry.
+/// the same reader an `<img>` takes, and registered — once per entry, and once
+/// again where it is shown both ways up.
 fn read_background<R: read::Resources + ?Sized>(
     resources: &mut R,
     builder: &mut DocumentBuilder,
-    (base, href): (&str, &str),
+    (base, href, orientation): (&str, &str, Orienting),
     limits: &Limits,
-    by_path: &mut BTreeMap<String, BackgroundImage>,
+    by_path: &mut BTreeMap<(String, usize), BackgroundImage>,
 ) -> BackgroundImage {
     let (path, bytes) = resources
         .fetch(base, href, limits)
         .map_err(|_| ImageDefect::Unresolved)?;
-    if let Some(found) = by_path.get(&path) {
+    let entry = (path, as_stored(orientation));
+    if let Some(found) = by_path.get(&entry) {
         return found.clone();
     }
-    let found = read::picture_data(bytes).and_then(|(size, data)| {
+    let found = read::picture_data(bytes, orientation).and_then(|picture| {
         let name = format!("Bg{}", by_path.len()).into_bytes();
-        let registered = match &data {
-            read::PictureData::Jpeg(bytes) => builder.add_image(&name, &ImageData::Jpeg(bytes)),
-            read::PictureData::Png(png) => builder.add_image(&name, &png.image()),
-            read::PictureData::Raster(raster) => builder.add_image(&name, &raster.image()),
-        };
         // The writer refusing the bytes after they read is
         // `register_pictures`' one case of the same, and named the same way.
-        if registered {
-            Ok((name, size))
+        if add_picture(builder, &name, &picture.data, picture.orientation) {
+            Ok((name, picture.intrinsic))
         } else {
             Err(ImageDefect::Undecodable)
         }
     });
-    by_path.insert(path, found.clone());
+    by_path.insert(entry, found.clone());
     found
 }
 

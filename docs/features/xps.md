@@ -136,7 +136,10 @@ TIFF mostly passes through as well: four of TIFF 6.0's codings already have a
 `/Filter` name, so a single-strip file of any of them is placed rather than
 decoded ([filters](filters.md)). A resolution stated in the directory's
 `XResolution`, `YResolution` and `ResolutionUnit` becomes the part's dpi,
-where 13.4.1's 96 stands in when the file states none.
+where 13.4.1's 96 stands in when the file states none. A JPEG XR's samples are
+written in the order its container shows them in (T.832 A.7.19); a TIFF's
+`Orientation` is one of the tags 9.1.5.3 has a consumer pass over, and a JPEG's,
+which 9.1.5.1 does not mention, is passed over with it.
 
 **Everything owed is owed at the element.** A page that cannot be read is a
 placeholder page that keeps its number, carrying an `XpsPageDefect`; an

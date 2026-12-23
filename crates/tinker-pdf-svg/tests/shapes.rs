@@ -444,10 +444,12 @@ fn an_image_is_carried_with_everything_a_caller_needs_to_place_it() {
         rect,
         matrix,
         preserve,
+        from_file,
     } = node
     else {
         panic!("an image: {node:?}");
     };
+    assert!(*from_file, "the way up its own file says");
     assert_eq!(href, "flyer.jpg", "the reference, verbatim and unfetched");
     assert_eq!(*rect, [0.0, 0.0, 1100.0, 1700.0], "its own space");
     assert_eq!(
@@ -462,6 +464,46 @@ fn an_image_is_carried_with_everything_a_caller_needs_to_place_it() {
     point(placed, [50.0, 25.0], "the composed matrix");
     let far = tinker_pdf_svg::transform::apply(*matrix, [1100.0, 1700.0]);
     point(far, [600.0, 875.0], "and its far corner");
+}
+
+/// **`image-orientation` says whether a picture is shown the way up its file
+/// says** (CSS Images 3 §5.1): from a `style`, a sheet or the element above,
+/// `from-image` where nothing sets it. An attribute of the name is not a
+/// presentation attribute, and an angle is a value this crate does not read.
+#[test]
+fn an_image_is_shown_as_its_style_says() {
+    let read = |body: &str| {
+        let markup = format!("<svg xmlns=\"http://www.w3.org/2000/svg\">{body}</svg>");
+        let scene = scene(markup.as_bytes(), Some((100.0, 100.0)));
+        let shown: Vec<bool> = scene
+            .nodes
+            .iter()
+            .filter_map(|node| match node {
+                Node::Image { from_file, .. } => Some(*from_file),
+                _ => None,
+            })
+            .collect();
+        (shown, scene.warnings.len())
+    };
+    let image = |rest: &str| format!("<image href=\"a.png\" width=\"9\" height=\"9\" {rest}/>");
+    for (body, shown, warnings) in [
+        (image(""), vec![true], 0),
+        (image("style=\"image-orientation: none\""), vec![false], 0),
+        (image("image-orientation=\"none\""), vec![true], 0),
+        (image("style=\"image-orientation: 90deg\""), vec![true], 1),
+        (
+            format!(
+                "<style>g {{ image-orientation: none }} .up {{ image-orientation: from-image }}\
+                 </style><g>{}{}</g>",
+                image(""),
+                image("class=\"up\""),
+            ),
+            vec![false, true],
+            0,
+        ),
+    ] {
+        assert_eq!(read(&body), (shown, warnings), "{body}");
+    }
 }
 
 /// An `<image>` with no reference, or with no area, draws nothing.

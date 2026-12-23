@@ -20,7 +20,7 @@
 //! three bytes a pixel — but the peak is, and a caller synthesising a
 //! two-hundred-page document from JPEG XR pages should know that.
 //!
-//! # Three arrangements the format needs and PDF does not have
+//! # Four arrangements the format needs and PDF does not have
 //!
 //! - **Channel order.** Table A.6 has `24bppBGR` and `32bppBGRA` as well as
 //!   the RGB rows; `/DeviceRGB` has one order, so BGR is permuted here.
@@ -30,13 +30,17 @@
 //! - **Alpha.** A.3.2's alpha is a separate image plane, which arrives
 //!   interleaved in the decoded raster; 11.6.5.3 wants it as its own
 //!   `/DeviceGray` image under `/SMask`. So the samples are split.
+//! - **Orientation.** 8.3.8's spatial transformation says where the raster's
+//!   first row and column go when it is shown, and an image XObject has no
+//!   entry that does. The samples are written anyway, so they are written in
+//!   the order they are shown in, colour and opacity alike.
 //!
-//! None of the three is optional and none is a leniency: each is a different
+//! None of the four is optional and none is a leniency: each is a different
 //! spelling of the same picture, and getting one wrong gives a page that is
 //! recognisable and wrong — blue where it should be red, or noise where a
 //! 16-bit gradient should be.
 
-use tinker_pdf_filters::{jxr_decode, JxrChannels, JxrError, JxrWarning, Limits};
+use tinker_pdf_filters::{jxr_decode, ImageOrientation, JxrChannels, JxrError, JxrWarning, Limits};
 
 use crate::build::{CompressedImage, ImageColorSpace, ImageData, SoftMask};
 
@@ -87,13 +91,13 @@ impl JxrImageData {
         })
     }
 
-    /// Width in pixels.
+    /// Width in pixels, of the picture as it is shown.
     #[must_use]
     pub const fn width(&self) -> u32 {
         self.width
     }
 
-    /// Height in pixels.
+    /// Height in pixels, of the picture as it is shown.
     #[must_use]
     pub const fn height(&self) -> u32 {
         self.height
@@ -107,8 +111,9 @@ impl JxrImageData {
         self.complete
     }
 
-    /// Dots per inch, from Annex A's `WIDTH_RESOLUTION` and
-    /// `HEIGHT_RESOLUTION`.
+    /// Dots per inch across and down the picture as it is shown, from Annex A's
+    /// `WIDTH_RESOLUTION` and `HEIGHT_RESOLUTION`, which are of the raster
+    /// before it is turned (A.7.25).
     ///
     /// `None` when the file states none. Nothing here defaults to 96 or to
     /// 72: what an absent resolution means is the caller's question, and XPS
@@ -150,29 +155,44 @@ pub fn jxr_image(bytes: &[u8], limits: &Limits) -> Result<JxrImageData, JxrError
     // A.3.2's alpha is the last channel of the interleaved raster.
     let alpha = channels.has_alpha().then(|| source_channels - 1);
 
-    let pixels = decoded.data.len() / (source_channels * per).max(1);
+    let stride = (source_channels * per).max(1);
+    let pixels = decoded.data.len() / stride;
     let mut data = Vec::with_capacity(pixels * order.len() * per);
     let mut mask = alpha.map(|_| Vec::with_capacity(pixels * per));
-
-    for pixel in decoded.data.chunks_exact(source_channels * per) {
+    let mut arrange = |pixel: &[u8]| {
         for &channel in order {
             push_sample(&mut data, pixel, channel, per);
         }
         if let (Some(at), Some(mask)) = (alpha, mask.as_mut()) {
             push_sample(mask, pixel, at, per);
         }
+    };
+
+    let orientation = decoded.orientation;
+    let (width, height) = orientation.shown((decoded.width, decoded.height));
+    if orientation == ImageOrientation::TopLeft {
+        decoded.data.chunks_exact(stride).for_each(&mut arrange);
+    } else {
+        for y in 0..height {
+            for x in 0..width {
+                let (across, down) = orientation.sample_at((x, y), (width, height));
+                let at = (down as usize * decoded.width as usize + across as usize) * stride;
+                // `decoded.data` is the whole raster, and the sample is in it.
+                arrange(decoded.data.get(at..at + stride).unwrap_or(&[]));
+            }
+        }
     }
 
     Ok(JxrImageData {
-        width: decoded.width,
-        height: decoded.height,
+        width,
+        height,
         bits_per_component: bits,
         rgb: order.len() == 3,
         data,
         soft_mask: mask,
         complete: decoded.complete,
         warnings: decoded.warnings,
-        resolution: decoded.resolution,
+        resolution: decoded.resolution.map(|r| orientation.shown(r)),
     })
 }
 

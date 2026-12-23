@@ -6,12 +6,12 @@
 //! A.5.3 puts `0xBC` where TIFF puts 42, so a reader that accepted `MM` here
 //! would be accepting a file the standard does not define.
 //!
-//! **What this module does not do is interpret pixels.** It answers three
-//! questions: where the codestream is, how many bytes of it there are, and
-//! which of Table A.6's pixel formats the file claims. Everything else in the
-//! directory — EXIF, XMP, ICC, resolution, orientation — is walked and
-//! ignored, which is what A.7.1 requires of a decoder for combinations it
-//! does not recognise.
+//! **What this module does not do is interpret pixels.** It answers four
+//! questions: where the codestream is, how many bytes of it there are, which of
+//! Table A.6's pixel formats the file claims, and how the picture is to be
+//! shown, which is its resolution and its orientation. Everything else in the
+//! directory — EXIF, XMP, ICC — is walked and ignored, which is what A.7.1
+//! requires of a decoder for combinations it does not recognise.
 
 #![deny(clippy::float_arithmetic)]
 
@@ -217,9 +217,8 @@ pub(crate) struct Container {
     /// second statement of the same fact and the two can disagree.
     pub(crate) width: u32,
     pub(crate) height: u32,
-    /// 0xBC02, Table 21's requested orientation. Reported, never applied:
-    /// 8.3.8 calls it a *preferred* transformation subordinate to the
-    /// application, and this crate has no application.
+    /// 0xBC02, Table 21's requested orientation, 0 where the file states
+    /// none.
     pub(crate) spatial_transform: u8,
     /// Present when a *separate* alpha image plane is carried (A.3.2): a
     /// second, complete `CODED_IMAGE( )` that decodes to the alpha channel.

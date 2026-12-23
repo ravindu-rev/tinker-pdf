@@ -2607,6 +2607,34 @@ fn hyphens_reads_its_three_keywords() {
     );
 }
 
+/// **`image-orientation` at its two keywords** (`css-images-3` §5.1): an angle
+/// and `flip`, one, the other or both, are refused by value, and two words that
+/// are not those are not CSS.
+#[test]
+fn image_orientation_reads_its_two_keywords() {
+    use crate::property::ImageOrientation;
+    for (value, expected) in [
+        ("from-image", ImageOrientation::FromImage),
+        ("None", ImageOrientation::None),
+    ] {
+        assert_eq!(
+            known(&format!("img {{ image-orientation: {value} }}")),
+            vec![Property::ImageOrientation(expected)],
+            "image-orientation: {value}"
+        );
+    }
+    for value in ["90deg", "flip", "90deg flip", "flip 0.25turn"] {
+        assert_eq!(
+            declarations(&format!("img {{ image-orientation: {value} }}"))[0].declaration,
+            Declaration::Unsupported {
+                property: "image-orientation",
+                value: value.to_owned(),
+            }
+        );
+    }
+    assert!(declarations("img { image-orientation: none none }").is_empty());
+}
+
 /// **`text-justify` at the values `docs/design/shaping.md`'s
 /// *Justification* reads** (`css-text-3` §6.4): `auto`, `none`, `inter-word`
 /// and `inter-character` are read, in any case, and the legacy `distribute`

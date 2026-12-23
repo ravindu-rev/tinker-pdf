@@ -60,6 +60,7 @@ mod brotli_encode;
 mod ccitt;
 mod crc32;
 pub mod deflate;
+mod exif;
 mod gif;
 mod gzip;
 mod inflate;
@@ -94,6 +95,7 @@ pub use crc32::{crc32, Crc32};
 pub use deflate::{
     deflate, deflate_at, zlib_compress, zlib_compress_at, DeflateLevel, Deflater, ZlibDeflater,
 };
+pub use exif::{picture_shown, ImageOrientation, ImageResolution, LengthUnit, PictureShown};
 pub use gif::{gif_decode, gif_decode_counted, GifError, GifImage, MAX_GIF_SAMPLES};
 pub use gzip::{gzip_decode, gzip_member, GzipError, GzipHeader, GzipMember};
 pub use inflate::{inflate_raw, RawInflated};

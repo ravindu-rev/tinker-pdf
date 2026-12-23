@@ -170,18 +170,17 @@ fn unset_is_inherit_for_an_inherited_property_and_initial_for_the_rest() {
 /// build implements.
 ///
 /// §7.1's definition and [`ComputedStyle::inherit_from`]'s behaviour are the
-/// same rule written twice, so this asserts they agree — over all one hundred
-/// and seventeen longhands rather than a sample, because the two are only the
-/// same rule if they are the same rule everywhere. The parent moves `color`
-/// and the three inherited longhands added last, `font-variation-settings`,
-/// `font-optical-sizing` and `text-justify`, off their initial values, so a
-/// child's `unset` on each of them reads a different answer as `inherit` than
-/// as `initial`.
+/// same rule written twice, so this asserts they agree — over every longhand
+/// rather than a sample, because the two are only the same rule if they are the
+/// same rule everywhere. The parent moves `color` and four other inherited
+/// longhands, `font-variation-settings`, `font-optical-sizing`, `text-justify`
+/// and `image-orientation`, off their initial values, so a child's `unset` on
+/// each of them reads a different answer as `inherit` than as `initial`.
 #[test]
 fn unset_is_the_same_as_never_declaring_it_for_every_longhand() {
     const PARENT: &str = "div { color: #ff0000; border-top-width: 7px; font-size: 30px; \
                           font-variation-settings: \"wght\" 700; font-optical-sizing: none; \
-                          text-justify: none }";
+                          text-justify: none; image-orientation: none }";
     let control = child(PARENT);
     let initial = ComputedStyle::initial();
     assert_ne!(
@@ -190,6 +189,7 @@ fn unset_is_the_same_as_never_declaring_it_for_every_longhand() {
     );
     assert_ne!(control.font_optical_sizing, initial.font_optical_sizing);
     assert_ne!(control.text_justify, initial.text_justify);
+    assert_ne!(control.image_orientation, initial.image_orientation);
     let mut checked = 0usize;
     for longhand in Longhand::ALL {
         let source = format!("{PARENT} p {{ {}: unset }}", longhand.name());
@@ -202,7 +202,7 @@ fn unset_is_the_same_as_never_declaring_it_for_every_longhand() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 120, "every longhand, not a sample");
+    assert_eq!(checked, 121, "every longhand, not a sample");
 }
 
 /// **`text-shadow` inherits without being asked to** (`css-text-decor-3` §4:
@@ -456,7 +456,7 @@ fn every_implemented_name_is_defaultable() {
             panic!("`{name}: inherit` names a property nothing here can default");
         }
     }
-    assert_eq!(longhands, 120, "a hundred and twenty longhands");
+    assert_eq!(longhands, 121, "a hundred and twenty-one longhands");
     assert_eq!(
         shorthands, 23,
         "twenty shorthands and `css-break-3` §3.4's three aliases"

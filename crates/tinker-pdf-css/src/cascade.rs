@@ -258,6 +258,8 @@ pub struct ComputedStyle {
     pub unicode_bidi: UnicodeBidi,
     /// `hyphens`, `css-text-3` §5.3.
     pub hyphens: Hyphens,
+    /// `image-orientation`, `css-images-3` §5.1.
+    pub image_orientation: ImageOrientation,
     /// The element's **content language** (`selectors-4` §6.5.1): the tag
     /// the nearest element that declares one declares, or `None` where none
     /// up to the root does or the nearest declares the empty string.
@@ -442,6 +444,7 @@ impl ComputedStyle {
             direction: Direction::Ltr,
             unicode_bidi: UnicodeBidi::Normal,
             hyphens: Hyphens::Manual,
+            image_orientation: ImageOrientation::FromImage,
             language: None,
             display: Display::Inline,
             float: Float::None,
@@ -553,6 +556,7 @@ impl ComputedStyle {
         style.font_optical_sizing = parent.font_optical_sizing;
         style.direction = parent.direction;
         style.hyphens = parent.hyphens;
+        style.image_orientation = parent.image_orientation;
         // Not a property, and copied all the same: a box with no element of
         // its own — a text node's inline box, a table's wrapper — speaks the
         // language of the element it was made for (`selectors-4` §6.5.1).
@@ -661,6 +665,7 @@ pub fn apply(property: &Property, style: &mut ComputedStyle, root_font_size: f64
         Property::Direction(value) => style.direction = *value,
         Property::UnicodeBidi(value) => style.unicode_bidi = *value,
         Property::Hyphens(value) => style.hyphens = *value,
+        Property::ImageOrientation(value) => style.image_orientation = *value,
         Property::WhiteSpace(value) => style.white_space = *value,
         Property::ListStyleType(value) => style.list_style_type = *value,
         Property::ListStylePosition(value) => style.list_style_position = *value,
@@ -2707,6 +2712,7 @@ fn copy_computed(longhand: Longhand, from: &ComputedStyle, into: &mut ComputedSt
         Longhand::Direction => into.direction = from.direction,
         Longhand::UnicodeBidi => into.unicode_bidi = from.unicode_bidi,
         Longhand::Hyphens => into.hyphens = from.hyphens,
+        Longhand::ImageOrientation => into.image_orientation = from.image_orientation,
         Longhand::WhiteSpace => into.white_space = from.white_space,
         Longhand::ListStyleType => into.list_style_type = from.list_style_type,
         Longhand::ListStylePosition => into.list_style_position = from.list_style_position,

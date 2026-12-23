@@ -672,6 +672,10 @@ pub struct Style {
     pub font_italic: bool,
     /// §10.9's `text-anchor`.
     pub text_anchor: TextAnchor,
+    /// Whether an `<image>` is shown the way up its own file says it is:
+    /// `image-orientation` (CSS Images 3 §5.1), `from-image` where nothing sets
+    /// it, inherited, and a property a style states and no attribute does.
+    pub image_from_file: bool,
     /// The alpha a `var()` colour brought with `fill`, which multiplies the
     /// element's `fill-opacity` where it is used and is inherited with the
     /// paint: one for every other `fill`.
@@ -730,6 +734,7 @@ impl Default for Style {
             font_weight: 400,
             font_italic: false,
             text_anchor: TextAnchor::Start,
+            image_from_file: true,
             fill_alpha: 1.0,
             stroke_alpha: 1.0,
             stop_alpha: 1.0,
@@ -754,8 +759,8 @@ impl Style {
     }
 }
 
-/// The properties this build reads, so a presentation attribute that is not one
-/// is left alone rather than read as a property nobody consumes.
+/// The properties this build reads from a presentation attribute, so an attribute
+/// that is not one is left alone rather than read as a property nobody consumes.
 pub const PROPERTIES: [&str; 28] = [
     "fill",
     "fill-rule",
@@ -791,7 +796,8 @@ pub const PROPERTIES: [&str; 28] = [
 pub enum Applied {
     /// The property was set.
     Set,
-    /// The name is one of [`PROPERTIES`] and the value is not its grammar.
+    /// The name is a property this build reads and the value is not one it reads
+    /// of it.
     Unreadable,
     /// Not a property this build reads.
     Ignored,
@@ -1129,6 +1135,11 @@ impl Style {
                 // §11.5's `collapse` is `hidden` for everything that is not a
                 // table row or column, and SVG has neither.
                 Some("hidden" | "collapse") => set(&mut self.visible, false),
+                _ => false,
+            },
+            "image-orientation" => match word().as_deref() {
+                Some("from-image") => set(&mut self.image_from_file, true),
+                Some("none") => set(&mut self.image_from_file, false),
                 _ => false,
             },
             _ => return Applied::Ignored,

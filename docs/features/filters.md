@@ -1268,6 +1268,36 @@ written from its own bytes alone and the family has no trailer, so
 `netpbm_encode` is this writer handed every row at once and a raster handed
 over in bands of any height writes the same bytes.
 
+**Which way up a picture is, and how large.** `picture_shown(bytes)`
+(`exif.rs`) reads what a picture file says of itself beside its samples: where
+the first row and the first column go when it is shown, as an
+`ImageOrientation`, one of the eight of TIFF 6.0's `Orientation` (p.36), and
+its resolution, as an `ImageResolution` of a numerator and a denominator each
+way over an inch, a centimetre or a metre. Exif (CIPA DC-008) says both in the
+first directory of a TIFF file, so the one directory reader is asked for a
+JPEG's `APP1` segment, a PNG's `eXIf` chunk, a WebP's `EXIF` chunk and a TIFF
+itself. A value that is none of the eight, a resolution of nothing and one
+whose unit is no length — the shape of a sample — read as not stated.
+
+Where a file states a thing twice, this is which is believed:
+
+| File | Orientation | Resolution |
+| --- | --- | --- |
+| JPEG | Exif, which alone states one | Exif, then the JFIF segment: the order ECMA-388 9.1.5.1 gives |
+| PNG | `eXIf`, which alone states one | `pHYs`, then `eXIf`: the PNG specification has a decoder take an Exif profile's words for history unless it knows better |
+| WebP | Exif | Exif |
+| TIFF | the directory's own tag; a JPEG strip's Exif is not read | the directory's own tags |
+| JPEG XR | the container's `SPATIAL_XFRM_PRIMARY`, upright where it has none; the codestream's `SPATIAL_XFRM_SUBORDINATE` is believed only of a codestream in no container (T.832 A.7.19) | the container's |
+
+**No decoder turns a raster.** A decoded image is in the order its file stores
+it in, and `JxrImage::orientation` and `TiffScan::orientation` say what the file
+says; `ImageOrientation::matrix` is where the unit square of a PDF image
+(8.9.5.2) goes for it. A picture whose coded bytes are placed is turned by that
+matrix as the page draws it ([opening an archive](cbz.md),
+`DocumentBuilder::orient_image`), so that its bytes stay the file's. A JPEG XR
+has no filter that carries it, so `tinker_pdf_cos::jxr_image` writes its samples
+in the order they are shown in, opacity and resolution with them.
+
 ## API
 
 The filters never appear on the facade — ruling 11 makes `tinker_pdf` the
@@ -1374,7 +1404,8 @@ or a `JpxEncodeError`), `netpbm_encode` (takes a
 (takes a `NetpbmLayout`, then `NetpbmRows` a band at a time); the container
 half is `png_decode`, `png_scan`, `tiff_decode`, `tiff_scan`, `packbits_decode`,
 `inflate_raw`, `crc32`, `gzip_member` and `gzip_decode` (return a
-`GzipMember` or the file's data, or a `GzipError`), `xxh64`, `jxr_decode`
+`GzipMember` or the file's data, or a `GzipError`), `xxh64`, `picture_shown`
+(returns a `PictureShown`), `jxr_decode`
 (returns `JxrImage`), `bmp_decode`
 (returns `BmpImage`, whose pixels are an `ImagePixels`), `gif_decode`
 (returns `GifImage`, the same pixels), `webp_decode` (returns `WebpImage`,
@@ -1778,6 +1809,14 @@ wants the reason to survive it.
   `ccitt::decode` makes of the data under its parameters, its strip the data
   byte for byte and its directory, walked by p.15, the map;
   `a_fax_a_tiff_cannot_state_is_refused` reaches each refusal.
+- `src/exif/tests.rs` holds each orientation's matrix and its order of samples to
+  the sides p.36 names for the first row and column, Table 21's values to the
+  orientations T.832 gives them, and each carrier of an Exif profile, whole,
+  cut short and out of place, to what it states.
+  `crates/tinker-pdf/tests/image_orientation.rs` holds the page: a JPEG, a PNG, a
+  WebP and a TIFF of each orientation, alone and in an archive, a picture in an
+  HTML file and in an SVG, and a JPEG XR in an XPS document, each drawn as the
+  tag's own words put its samples.
 - `crates/tinker-pdf-filters/tests/image_fixtures.rs` — the BMP decoder held
   to **pictures a third-party encoder was handed**: `tests/images/make-images.py`
   authors each as a formula, Pillow 12.3.0 and imagecodecs 2026.3.6 write it,

@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU64, Ordering as AtomicOrdering};
 use std::sync::Arc;
 
-use tinker_pdf_filters::CcittParams;
+use tinker_pdf_filters::{CcittParams, ImageOrientation};
 use tinker_pdf_font::cmap::CodespaceRange;
 use tinker_pdf_font::variation::Instance;
 use tinker_pdf_font::Standard14;
@@ -1512,6 +1512,10 @@ struct ResourceSet {
     /// How large each form that is a placed page is, by resource name, for
     /// [`PageBuilder::image`].
     placed: BTreeMap<Vec<u8>, (f64, f64)>,
+    /// Where the first row and column go of each image whose samples are not
+    /// stored as they are shown, by resource name
+    /// ([`DocumentBuilder::orient_image`]).
+    turned: BTreeMap<Vec<u8>, ImageOrientation>,
 }
 
 impl ResourceSet {
@@ -1584,6 +1588,13 @@ impl ResourceSet {
                 }
             }
         }
+        if self.images.len() != from.images.len() || self.images.last() != from.images.last() {
+            for (name, orientation) in &from.turned {
+                if !holds(&self.images, name) {
+                    self.turned.insert(name.clone(), *orientation);
+                }
+            }
+        }
         for (into, from) in [
             (&mut self.fonts, &from.fonts),
             (&mut self.images, &from.images),
@@ -1614,6 +1625,31 @@ impl ResourceSet {
         let mut named = self.fonts.iter().rev();
         let (_, font) = named.find(|(name, _)| name == resource)?;
         Some(font.num)
+    }
+
+    /// The transform that draws the image or the placed page `resource` names in
+    /// the rectangle `w` wide and `h` high whose lower-left corner is `(x, y)`,
+    /// an image as it is shown and a placed page from the size its own document
+    /// shows it at.
+    fn placing(&self, resource: &[u8], [x, y, w, h]: [f64; 4]) -> [f64; 6] {
+        if let Some((wide, high)) = self.placed.get(resource) {
+            return [w / wide, 0.0, 0.0, h / high, x, y];
+        }
+        let Some(orientation) = self.turned.get(resource) else {
+            return [w, 0.0, 0.0, h, x, y];
+        };
+        // Its entries are ones, less than nothing or more, and nothings, of which
+        // one that is less than nothing is written as any other.
+        let [a, b, c, d, e, f] = orientation.matrix();
+        let scaled = [a * w, b * h, c * w, d * h].map(|side| side + 0.0);
+        [
+            scaled[0],
+            scaled[1],
+            scaled[2],
+            scaled[3],
+            e * w + x,
+            f * h + y,
+        ]
     }
 }
 
@@ -4775,14 +4811,13 @@ impl PageBuilder {
     ///
     /// 8.9.5.2: an image occupies the unit square, so placing it is entirely
     /// a matter of the transform — which is what this writes. A placed page is
-    /// as large as its own document shows it, and is scaled from that.
+    /// as large as its own document shows it, and is scaled from that. An image
+    /// the document was told the orientation of
+    /// ([`DocumentBuilder::orient_image`]) fills the rectangle as it is shown.
     pub fn image(&mut self, resource: &[u8], x: f64, y: f64, w: f64, h: f64) {
-        let (w, h) = match self.resources.placed.get(resource) {
-            Some((wide, high)) => (w / wide, h / high),
-            None => (w, h),
-        };
+        let [a, b, c, d, e, f] = self.resources.placing(resource, [x, y, w, h]);
         self.content
-            .extend_from_slice(format!("q {w} 0 0 {h} {x} {y} cm ").as_bytes());
+            .extend_from_slice(format!("q {a} {b} {c} {d} {e} {f} cm ").as_bytes());
         self.resource_name(resource);
         self.content.extend_from_slice(b" Do Q\n");
     }
@@ -8064,6 +8099,7 @@ impl DocumentBuilder {
         );
         self.note_shown_whole(form.content);
         self.resources.placed.remove(resource);
+        self.resources.turned.remove(resource);
         self.resources.forms.push((resource.to_vec(), reference));
         if form.group.is_some() {
             self.groups.insert(resource.to_vec());
@@ -9488,8 +9524,45 @@ impl DocumentBuilder {
         let Some(image) = self.embed_image(image) else {
             return false;
         };
+        self.resources.turned.remove(resource);
         self.resources.images.push((resource.to_vec(), image));
         true
+    }
+
+    /// Says where the first row and column go of the image last registered as
+    /// `resource`, whose samples are stored otherwise than they are shown: what a
+    /// photograph's Exif or a TIFF's tags say of it
+    /// ([`tinker_pdf_filters::picture_shown`]).
+    ///
+    /// The image in the file is not changed, an image XObject having no entry that
+    /// says it. [`PageBuilder::image`] draws it upright, in a rectangle that is of
+    /// the picture as it is shown, and [`DocumentBuilder::image_matrix`] is how
+    /// content written by hand does.
+    ///
+    /// Returns false, and does nothing, for a name that stands for no image.
+    pub fn orient_image(&mut self, resource: &[u8], orientation: ImageOrientation) -> bool {
+        let named =
+            |list: &[(Vec<u8>, ObjRef)]| list.iter().rev().any(|(name, _)| name == resource);
+        // A form of the name is what the name draws ([`ResourceSet::dict`]).
+        if !named(&self.resources.images) || named(&self.resources.forms) {
+            return false;
+        }
+        let turned = &mut self.resources.turned;
+        if orientation == ImageOrientation::TopLeft {
+            turned.remove(resource);
+        } else {
+            turned.insert(resource.to_vec(), orientation);
+        }
+        true
+    }
+
+    /// The transform with which `resource` is drawn in the rectangle `w` wide and
+    /// `h` high whose lower-left corner is `(x, y)`, as the operands of `cm`: what
+    /// [`PageBuilder::image`] writes, for content a caller writes itself, such as a
+    /// form's or a tiling pattern's cell.
+    #[must_use]
+    pub fn image_matrix(&self, resource: &[u8], x: f64, y: f64, w: f64, h: f64) -> [f64; 6] {
+        self.resources.placing(resource, [x, y, w, h])
     }
 
     /// What of the document's profile has it refuse `image`.
@@ -9577,6 +9650,7 @@ impl DocumentBuilder {
     /// mistake to avoid rather than this method's to prevent.
     pub fn clear_image_resources(&mut self) {
         self.resources.images.clear();
+        self.resources.turned.clear();
     }
 
     /// Adds a page, drawing it with the given closure.

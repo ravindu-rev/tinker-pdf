@@ -42,12 +42,14 @@ use tinker_pdf_css::cascade::{cascade_from, ComputedStyle, Origin, PseudoBox, St
 use tinker_pdf_css::font_face::FontFace;
 use tinker_pdf_css::media::MediaContext;
 use tinker_pdf_css::parser::Stylesheet;
-use tinker_pdf_css::property::{Display, Float, Overflow, Position, WhiteSpace};
+use tinker_pdf_css::property::{
+    Display, Float, ImageOrientation as Orienting, Overflow, Position, WhiteSpace,
+};
 use tinker_pdf_css::selector::PseudoElement;
 use tinker_pdf_css::{
     Budget as CssBudget, ImportResolver, Limits as CssLimits, Refusal as CssRefusal,
 };
-use tinker_pdf_filters::Limits as FilterLimits;
+use tinker_pdf_filters::{picture_shown, ImageOrientation, Limits as FilterLimits};
 use tinker_pdf_layout::{BoxNode, CellSpan, Content, Intrinsic};
 use tinker_pdf_zip::limits as zip_limits;
 
@@ -533,7 +535,7 @@ pub fn read_dom<R: Resources + ?Sized>(
     // After the cascade and before the tree, which is the only place it can be:
     // the box tree needs each picture's dimensions and the cascade needs the
     // container's reader, which `author_sheets` is still holding until here.
-    let pictures = pictures(book, path, &dom, limits);
+    let pictures = pictures(book, path, &dom, &styles, limits);
     let tree = box_tree(&dom, &styles, &pictures);
     Ok(Reading {
         dom,
@@ -684,10 +686,12 @@ pub fn inline_box(parent: &ComputedStyle) -> ComputedStyle {
 pub struct Picture {
     /// The element this picture is the content of, indexing `Dom::nodes`.
     pub element: usize,
-    /// The picture's own pixel dimensions, which are CSS pixels: `css-images-3`
-    /// §4.1 makes a raster's intrinsic size *"its density-corrected intrinsic
-    /// size"*, and nothing in an EPUB sets a density.
+    /// The picture's own pixel dimensions as it is shown, which are CSS pixels:
+    /// `css-images-3` §4.1 makes a raster's intrinsic size *"its
+    /// density-corrected intrinsic size"*, and nothing in an EPUB sets a density.
     pub intrinsic: (f64, f64),
+    /// Where its file says the first row and column of its samples go.
+    pub orientation: ImageOrientation,
     /// The bytes, in whichever shape the writer takes them.
     pub data: PictureData,
 }
@@ -779,6 +783,7 @@ fn pictures<R: Resources + ?Sized>(
     book: &mut R,
     path: &str,
     dom: &Dom,
+    styles: &StyleTree,
     limits: &Limits,
 ) -> Pictures {
     let mut out = Pictures::default();
@@ -787,11 +792,14 @@ fn pictures<R: Resources + ?Sized>(
         if !node.is_html() || node.name != "img" {
             continue;
         }
-        match picture(book, path, element, dom, limits) {
-            Ok((intrinsic, data)) => out.drawn.push(Picture {
+        let style = styles.styles.get(element);
+        let orientation = style.map_or(Orienting::FromImage, |style| style.image_orientation);
+        match picture(book, path, element, dom, orientation, limits) {
+            Ok(read) => out.drawn.push(Picture {
                 element,
-                intrinsic,
-                data,
+                intrinsic: read.intrinsic,
+                orientation: read.orientation,
+                data: read.data,
             }),
             Err(defect) => out.refused.push((element, defect)),
         }
@@ -805,8 +813,9 @@ fn picture<R: Resources + ?Sized>(
     path: &str,
     element: usize,
     dom: &Dom,
+    orientation: Orienting,
     limits: &Limits,
-) -> Result<((f64, f64), PictureData), ImageDefect> {
+) -> Result<PictureRead, ImageDefect> {
     // §5.7's reference, resolved against the document it was written in —
     // `epub::svg`'s own sentence, and the same function.
     let href = dom.nodes[element]
@@ -816,16 +825,43 @@ fn picture<R: Resources + ?Sized>(
     let (_, bytes) = book
         .fetch(path, &href, limits)
         .map_err(|_| ImageDefect::Unresolved)?;
-    picture_data(bytes)
+    picture_data(bytes, orientation)
 }
 
-/// A picture's bytes, read into its intrinsic size and the shape the writer
-/// takes — for an `<img>`, and for a `background-image`, which is the same
-/// raster reached through a stylesheet.
+/// A picture's file, read.
+pub(crate) struct PictureRead {
+    /// Its natural size, as it is shown.
+    pub(crate) intrinsic: (f64, f64),
+    /// Where the first row and column of its samples go.
+    pub(crate) orientation: ImageOrientation,
+    /// Its samples as the file stores them, in the shape the writer takes.
+    pub(crate) data: PictureData,
+}
+
+/// A picture's bytes, read — for an `<img>`, and for a `background-image`, which
+/// is the same raster reached through a stylesheet.
+///
+/// `asked` is the element's `image-orientation` (`css-images-3` §5.1): under
+/// `from-image`, where nothing sets another, a picture is shown the way up its
+/// file says, and its natural size is of it as it is shown.
 ///
 /// # Errors
 /// The [`ImageDefect`] that says why the bytes are no picture this build draws.
-pub(crate) fn picture_data(bytes: Vec<u8>) -> Result<((f64, f64), PictureData), ImageDefect> {
+pub(crate) fn picture_data(bytes: Vec<u8>, asked: Orienting) -> Result<PictureRead, ImageDefect> {
+    let orientation = match asked {
+        Orienting::FromImage => picture_shown(&bytes).orientation.unwrap_or_default(),
+        Orienting::None => ImageOrientation::TopLeft,
+    };
+    let (stored, data) = picture_samples(bytes)?;
+    Ok(PictureRead {
+        intrinsic: orientation.shown(stored),
+        orientation,
+        data,
+    })
+}
+
+/// A picture's size as its samples are stored, and the samples.
+fn picture_samples(bytes: Vec<u8>) -> Result<((f64, f64), PictureData), ImageDefect> {
     // Classification by magic and never by extension, `cbz::image_format`'s
     // own rule: a `.jpg` that is a PNG is routine, and an extension is a claim
     // where the first bytes of a file are a fact.

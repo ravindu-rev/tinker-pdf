@@ -914,6 +914,17 @@ fn hyphens_is_inherited_and_starts_manual() {
     assert_eq!(auto[2].hyphens, Hyphens::Manual);
 }
 
+/// **`image-orientation` is inherited** (`css-images-3` §5.1), and starts at
+/// `from-image`.
+#[test]
+fn image_orientation_is_inherited_and_starts_from_the_image() {
+    use crate::property::ImageOrientation;
+    let nodes = tree(&[("div", None), ("img", Some(0)), ("img", None)]);
+    let styled = styles("div { image-orientation: none }", &nodes);
+    assert_eq!(styled[1].image_orientation, ImageOrientation::None);
+    assert_eq!(styled[2].image_orientation, ImageOrientation::FromImage);
+}
+
 /// **`font-variation-settings` parses, cascades and inherits** (`css-fonts-4`
 /// §8.2): each axis once, at the value of its last appearance and where that
 /// appearance stands; an element under one inherits its list; `normal`

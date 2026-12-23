@@ -117,9 +117,9 @@ use tinker_pdf_css::cascade::{Language, StyleTree};
 
 use tinker_pdf_css::property::{
     BackgroundSize, BorderStyle, Color, ColorStop, ComputedOffset, FeatureSetting, FontFamily,
-    FontKerning, FontStyle, Gradient, GradientOffset, GradientShape, Image, ImageRef,
-    LengthPercentage, LinearDirection, Position, RadialSize, RepeatStyle, Side, TextDecoration,
-    Transform, TransformOrigin,
+    FontKerning, FontStyle, Gradient, GradientOffset, GradientShape, Image, ImageOrientation,
+    ImageRef, LengthPercentage, LinearDirection, Position, RadialSize, RepeatStyle, Side,
+    TextDecoration, Transform, TransformOrigin,
 };
 use tinker_pdf_font::base14::Standard14;
 use tinker_pdf_font::encoding::{
@@ -3880,6 +3880,7 @@ fn gradient_tiling(
             Some(LengthPercentage::Px(size.0)),
             Some(LengthPercentage::Px(size.1)),
         ),
+        orientation: layer.orientation,
     };
     tiling(fragment, &sized, size, frame)
 }
@@ -4604,7 +4605,7 @@ impl Effects {
         builder: &mut DocumentBuilder,
         pages: &[LayoutPage],
         frame: &Frame,
-        image: impl Fn(&ImageRef) -> Option<(&'i [u8], (f64, f64))>,
+        image: impl Fn(&ImageRef, ImageOrientation) -> Option<(&'i [u8], (f64, f64))>,
         counter: &mut usize,
     ) {
         let mut refused = std::collections::BTreeSet::new();
@@ -4635,7 +4636,7 @@ impl Effects {
                             continue;
                         }
                     };
-                    let Some((name, intrinsic)) = image(reference) else {
+                    let Some((name, intrinsic)) = image(reference, layer.orientation) else {
                         continue;
                     };
                     let Some(geometry) = tiling(fragment, layer, intrinsic, frame) else {
@@ -4667,7 +4668,8 @@ impl Effects {
                     };
                     let pattern = format!("BgP{counter}").into_bytes();
                     *counter += 1;
-                    let mut content = format!("{width} 0 0 {height} 0 0 cm /").into_bytes();
+                    let [a, b, c, d, e, f] = builder.image_matrix(name, 0.0, 0.0, width, height);
+                    let mut content = format!("{a} {b} {c} {d} {e} {f} cm /").into_bytes();
                     content.extend_from_slice(name);
                     content.extend_from_slice(b" Do");
                     // 8.7.2: the pattern's matrix maps its cell, whose origin

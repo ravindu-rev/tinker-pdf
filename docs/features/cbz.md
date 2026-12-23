@@ -252,6 +252,16 @@ built, before the next directory is decoded**, which is what makes that
 sentence true of the work and the memory and not only of the answer.
 `tiff.rs`'s 64-directory bound and cycle guard stand in front of the walk.
 
+**A page is of its picture as it is shown.** Where a photograph's Exif, or a
+TIFF directory's `Orientation`, says that the first row of the samples is not
+the top of the picture ([filters](filters.md) says what is read, and which of
+two is believed), the page is as wide and as high as the picture is once it is
+turned, and the matrix the page draws it by does the turning: the picture's
+bytes are the archive's all the same. Every directory of a TIFF is turned by its
+own tag. A picture that says it is upright, or says nothing, or says what is no
+orientation is placed by a matrix that only scales. `PageOrigin::orientation` is
+what the file said.
+
 One thing the TIFF pass-through gives up is written down rather than absorbed.
 A PNG carries a CRC-32 on every chunk, so the pass-through can check the bytes
 it copies; **a TIFF carries no checksum at all**, so `complete()` on the placed
@@ -355,7 +365,8 @@ let doc = Document::open(std::fs::read("issue-01.cbz")?)?;
 let report = doc.archive().expect("a synthesised document carries a report");
 for origin in report.pages() {
     // origin.name is the archive entry's stored path;
-    // origin.defect is None when the page is the entry's own picture.
+    // origin.defect is None when the page is the entry's own picture;
+    // origin.orientation is which way up that picture's file says it is.
 }
 let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
 ```

@@ -64,7 +64,7 @@ use tinker_pdf_cos::build::{
 use tinker_pdf_css::property::{
     Color, FontFamily, FontKerning, FontOpticalSizing, FontStyle, FontVariant, TextDecoration,
 };
-use tinker_pdf_filters::Limits as FilterLimits;
+use tinker_pdf_filters::{picture_shown, ImageOrientation, Limits as FilterLimits};
 use tinker_pdf_font::Sfnt;
 use tinker_pdf_layout::metrics::{FontRequest, Metrics};
 use tinker_pdf_layout::TextRun;
@@ -328,8 +328,16 @@ impl Cursor {
     }
 }
 
-/// An embedded picture: its `/XObject` name and its natural size in pixels.
-type Embedded = (Vec<u8>, (f64, f64));
+/// An embedded picture.
+#[derive(Clone)]
+struct Embedded {
+    /// Its `/XObject` name.
+    resource: Vec<u8>,
+    /// Its size in pixels, as its samples are stored.
+    stored: (f64, f64),
+    /// Where the first row and column of its samples go.
+    orientation: ImageOrientation,
+}
 
 /// The state of one [`register`] call.
 ///
@@ -350,9 +358,8 @@ struct Writer<'b, 'f, 'm> {
     /// `(fill alpha, stroke alpha)` to the `/ExtGState` already registered
     /// for it, so a page of a thousand translucent shapes writes one.
     alphas: HashMap<(u64, u64), Vec<u8>>,
-    /// Each href to the `/XObject` it resolved to and the picture's natural
-    /// size, or `None` for one that did not resolve — so a `<use>` of a
-    /// photograph sixteen times embeds it once.
+    /// Each href to the picture it resolved to, or `None` for one that did not
+    /// resolve — so a `<use>` of a photograph sixteen times embeds it once.
     images: HashMap<String, Option<Embedded>>,
     drawn: Drawn,
 }
@@ -476,9 +483,13 @@ impl Writer<'_, '_, '_> {
                 rect,
                 matrix,
                 preserve,
+                from_file,
             } => match self.image(href) {
-                Some((name, natural)) => {
-                    place_image(out, &name, *rect, *matrix, preserve.as_deref(), natural);
+                Some(mut picture) => {
+                    if !from_file {
+                        picture.orientation = ImageOrientation::TopLeft;
+                    }
+                    place_image(out, &picture, *rect, *matrix, preserve.as_deref());
                     self.drawn.images_drawn += 1;
                 }
                 None => self.drawn.images_unresolved += 1,
@@ -797,14 +808,13 @@ impl Writer<'_, '_, '_> {
             .then_some(name)
     }
 
-    /// An `<image>`'s `/XObject` and natural size, embedded on first use.
+    /// An `<image>`'s picture, embedded on first use.
     fn image(&mut self, href: &str) -> Option<Embedded> {
         if let Some(known) = self.images.get(href) {
             return known.clone();
         }
         let name = self.name("I");
-        let embedded = embed(self.builder, &name, href, self.entry_limit, self.resolve)
-            .map(|natural| (name, natural));
+        let embedded = embed(self.builder, name, href, self.entry_limit, self.resolve);
         self.images.insert(href.to_owned(), embedded.clone());
         embedded
     }
@@ -1431,33 +1441,51 @@ fn set_stroke_state(out: &mut Vec<u8>, stroke: &tinker_pdf_svg::Stroke) {
 
 // ---- §5.7's images ------------------------------------------------------------
 
-/// Registers an image resource for an href, returning its **natural size**.
+/// Registers an image resource for an href, returning it with its **size**.
 ///
 /// The size comes back because §7.8's fit needs it and nothing else has it:
 /// `preserveAspectRatio` says how a picture sits in a box, and the answer
-/// depends on the picture's own proportions, which are inside the bytes.
+/// depends on the picture's own proportions, which are inside the bytes — and
+/// so does which way up it is, which its file says.
 fn embed(
     builder: &mut DocumentBuilder,
-    name: &[u8],
+    resource: Vec<u8>,
     href: &str,
     limit: usize,
     resolve: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
-) -> Option<(f64, f64)> {
+) -> Option<Embedded> {
     let bytes = resolve(href)?;
+    let orientation = picture_shown(&bytes).orientation.unwrap_or_default();
+    let stored = embed_samples(builder, &resource, &bytes, limit)?;
+    Some(Embedded {
+        resource,
+        stored,
+        orientation,
+    })
+}
+
+/// Registers the image `bytes` are as `name`, and answers its size as it is
+/// stored.
+fn embed_samples(
+    builder: &mut DocumentBuilder,
+    name: &[u8],
+    bytes: &[u8],
+    limit: usize,
+) -> Option<(f64, f64)> {
     // The same two routes `cbz.rs` takes, and for its reasons: a JPEG is
     // placed verbatim because re-encoding is generational loss the caller
     // cannot undo, and a PNG goes through the reader that decides between
     // passing its `IDAT` through and decoding it.
-    if let Some((wide, high, _)) = tinker_pdf_cos::jpeg_shape(&bytes) {
+    if let Some((wide, high, _)) = tinker_pdf_cos::jpeg_shape(bytes) {
         return builder
-            .add_image(name, &ImageData::Jpeg(&bytes))
+            .add_image(name, &ImageData::Jpeg(bytes))
             .then(|| (f64::from(wide), f64::from(high)));
     }
     // The caller's own entry ceiling, which is `cbz.rs`'s posture exactly: a
     // raster bigger than the biggest file the container may hold is not a
     // picture, and the number is the *host's* rather than the decoder's so a
     // host that lowered it can tell its decision from `MAX_PNG_SAMPLES`.
-    let png = tinker_pdf_cos::png_image(&bytes, &FilterLimits::new(limit)).ok()?;
+    let png = tinker_pdf_cos::png_image(bytes, &FilterLimits::new(limit)).ok()?;
     let image = png.image();
     let shape = image_shape(&image)?;
     builder.add_image(name, &image).then_some(shape)
@@ -1484,7 +1512,8 @@ fn image_shape(image: &ImageData<'_>) -> Option<(f64, f64)> {
 /// 8.9.5.2 puts an image in the unit square with its **first row at the top**,
 /// which is the same orientation an SVG `<image>` has — so the mapping is the
 /// element's rectangle with a `y` flip inside it, and nothing here has to know
-/// which way round the page is.
+/// which way round the page is. A picture whose first row is not its top is
+/// turned in that square first.
 ///
 /// `preserveAspectRatio` is applied through the leaf crate's own
 /// `transform::view_box`, given the rectangle as the viewport and the image's
@@ -1492,13 +1521,13 @@ fn image_shape(image: &ImageData<'_>) -> Option<(f64, f64)> {
 /// means, read by the code that already reads it for `<svg>`.
 fn place_image(
     out: &mut Vec<u8>,
-    resource: &[u8],
+    picture: &Embedded,
     rect: [f64; 4],
     element: [f64; 6],
     preserve: Option<&str>,
-    natural: (f64, f64),
 ) {
     let [x, y, width, height] = rect;
+    let natural = picture.orientation.shown(picture.stored);
     let fit = transform::view_box([0.0, 0.0, natural.0, natural.1], width, height, preserve);
     // A degenerate natural box cannot be fitted to anything, and the honest
     // answer is the one `preserveAspectRatio="none"` gives: fill the
@@ -1516,11 +1545,14 @@ fn place_image(
     // image is flipped inside its own box before anything else applies.
     let flip = [1.0, 0.0, 0.0, -1.0, 0.0, 1.0];
     let placed = transform::concat(flip, placed);
-    let placed = transform::concat(placed, element);
+    let mut placed = transform::concat(placed, element);
+    if picture.orientation != ImageOrientation::TopLeft {
+        placed = transform::concat(picture.orientation.matrix(), placed);
+    }
     out.extend_from_slice(b"q ");
     matrix(out, placed);
     out.extend_from_slice(b" cm ");
-    name(out, resource);
+    name(out, &picture.resource);
     out.extend_from_slice(b" Do Q\n");
 }
 
