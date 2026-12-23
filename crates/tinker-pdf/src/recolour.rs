@@ -4,9 +4,9 @@
 //! Feature documentation: `docs/features/editing.md`, "Recolouring".
 //!
 //! [`apply`] converts the colours of every page of a [`DocumentEditor`] and of all
-//! that the pages draw to DeviceGray, DeviceRGB or DeviceCMYK by the relations of the
-//! device spaces (8.6.4): a colour becomes the one that is drawn as it is, and in
-//! grey the one that is as light.
+//! that the pages draw, images among it, to DeviceGray, DeviceRGB or DeviceCMYK by the
+//! relations of the device spaces (8.6.4): a colour becomes the one that is drawn as it
+//! is, and in grey the one that is as light.
 //!
 //! ```
 //! use tinker_pdf::recolour::{self, DeviceSpace, RecolourOptions};
@@ -29,22 +29,26 @@
 
 mod annotations;
 mod colour;
+mod images;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt;
+use std::sync::Arc;
 
 use tinker_pdf_color::ColorSpace;
 use tinker_pdf_content::filter::{Edits, Place};
 use tinker_pdf_content::{
     ColorSource, FontSource, GraphicsState, Operation, Rgb16, Token, MAX_SAVED_STATES,
 };
-use tinker_pdf_cos::{ObjRef, Object};
+use tinker_pdf_cos::{Dict, Name, ObjRef, Object};
+use tinker_pdf_crypto::sha2::sha256;
 
 use crate::content_filter::{CameTo, Drawn, DrawnFilter, FilterError, How, Objects, Pass, Running};
 use crate::DocumentEditor;
 
 pub use colour::DeviceSpace;
 use colour::Light;
+use images::{Images, Kept};
 
 /// How a document is recoloured ([`apply`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,13 +68,17 @@ impl RecolourOptions {
 /// What a recolouring did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct RecolourReport {
-    /// The objects written: each content stream that changed, or the copy made of one
-    /// that is drawn in more ways than one; and each page, annotation and resource
-    /// that states another colour than it did or names something else.
+    /// The objects written: each content stream and image that changed, or the copy made
+    /// of one that is drawn in more ways than one, and what masks an image now; and each
+    /// page, annotation and resource that states another colour than it did or names
+    /// something else.
     pub written: Vec<ObjRef>,
     /// How many times a colour is set to one that was converted; what is set in a
     /// stream that is drawn more than once counts once.
     pub colours: usize,
+    /// How many images state their samples, or the colours that those choose among, in
+    /// another space than they did.
+    pub images: usize,
     /// What stays in the colours it had.
     pub left: Vec<ColourLeft>,
 }
@@ -97,6 +105,11 @@ pub enum WhyLeft {
     /// may: [`tinker_pdf_content::splice::MAX_REPLACED_BYTES`] more in one stream, or
     /// [`crate::content_filter::MAX_DRAWN_BYTES`] in all.
     TooLarge,
+    /// It is an image with a mask that no other could have: a colour key (8.9.6.4) over what a
+    /// JPEG or a JPEG 2000 codestream holds, which is drawn without it, or beside an
+    /// `/SMask` what the samples of a codestream say of its opacity, of which an image has one
+    /// or the other (Table 89).
+    Masked,
 }
 
 impl fmt::Display for ColourLeft {
@@ -116,6 +129,7 @@ impl fmt::Display for WhyLeft {
             WhyLeft::Unread => "it is not read whole",
             WhyLeft::Borrowed => "it brings no resources to name others in",
             WhyLeft::TooLarge => "it would come out larger than it may",
+            WhyLeft::Masked => "it is masked in a way that another image cannot be",
         })
     }
 }
@@ -136,12 +150,19 @@ pub fn apply(
     options: &RecolourOptions,
 ) -> Result<RecolourReport, FilterError> {
     let to = options.to;
+    let mut pass = Pass::new(editor);
+    let view = pass.view()?;
     let mut recolours = Recolours {
         to,
         tally: Tally::default(),
+        images: Images::of(pass.editor(), view, to),
     };
-    let applied = Pass::new(editor).filter_drawn(None, &mut recolours)?;
-    let mut report = recolours.tally.report(applied.written);
+    let mut applied = pass.filter_drawn(None, &mut recolours)?;
+    let Recolours {
+        mut tally, images, ..
+    } = recolours;
+    images.sweep(editor, &mut tally, &mut applied.written);
+    let mut report = tally.report(applied.written);
     annotations::recolour(editor, to, &mut report);
     let mut seen = BTreeSet::new();
     report.written.retain(|object| seen.insert(*object));
@@ -154,6 +175,9 @@ struct Tally {
     /// By each page and each stream, how many times a colour is set in it that was
     /// converted.
     colours: BTreeMap<ObjRef, usize>,
+    /// The images that were, and by each page and each stream how many it has in it.
+    images: BTreeSet<ObjRef>,
+    inline: BTreeMap<ObjRef, usize>,
     left: BTreeSet<ColourLeft>,
 }
 
@@ -168,6 +192,8 @@ impl Tally {
 
     fn add(&mut self, other: Tally) {
         self.colours.extend(other.colours);
+        self.images.extend(other.images);
+        self.inline.extend(other.inline);
         self.left.extend(other.left);
     }
 
@@ -175,6 +201,7 @@ impl Tally {
         RecolourReport {
             written,
             colours: self.colours.values().sum(),
+            images: self.images.len() + self.inline.values().sum::<usize>(),
             left: self.left.into_iter().collect(),
         }
     }
@@ -452,6 +479,8 @@ struct Held {
     /// Whether it gives a shape alone, whose colour is that of the text (9.6.5).
     is_shape: bool,
     colours: usize,
+    /// How many images in it were converted.
+    images: usize,
     left: BTreeSet<WhyLeft>,
     below: Tally,
 }
@@ -469,6 +498,7 @@ impl Held {
 struct Recolours {
     to: DeviceSpace,
     tally: Tally,
+    images: Images,
 }
 
 impl DrawnFilter for Recolours {
@@ -493,6 +523,7 @@ impl DrawnFilter for Recolours {
             // The colours a mask is made of are its own.
             is_shape: around.is_some_and(|around| around.is_shape) && how != How::Mask,
             colours: 0,
+            images: 0,
             left: BTreeSet::new(),
             below: Tally::default(),
         }
@@ -545,7 +576,12 @@ impl DrawnFilter for Recolours {
                 has_written |= self.settle(side, at, state, objects);
             }
         }
-        if has_written {
+        let is_another = match (operation.operator, operation.operands) {
+            (b"Do", [.., Token::Name(name)]) => self.image(name, at, state, objects),
+            (b"BI", _) => self.inline_image(operation, at, state, objects),
+            _ => false,
+        };
+        if has_written && !is_another {
             at.edits.keep();
         }
         let how = at.how();
@@ -579,12 +615,21 @@ impl DrawnFilter for Recolours {
         true
     }
 
+    fn stays(&mut self, objects: &[ObjRef]) {
+        for image in objects {
+            self.images.is_drawn(*image);
+        }
+    }
+
     fn ended(&mut self, held: Held, came_to: CameTo, around: Option<&mut Running<Held>>) {
         let mut tally = held.below;
         match came_to {
             CameTo::This(within) => {
                 if held.colours > 0 {
                     tally.colours.insert(within, held.colours);
+                }
+                if held.images > 0 {
+                    tally.inline.insert(within, held.images);
                 }
                 let left = held.left.into_iter();
                 tally
@@ -718,6 +763,112 @@ impl Recolours {
             None => Light::drawn(seen.light),
         };
         (paint(name, self.to.colour(&light)), false)
+    }
+
+    /// Has the image `name`, where that is one, be drawn in the space asked for. Whether the
+    /// operator at hand is written with another name for that.
+    fn image(
+        &mut self,
+        name: &[u8],
+        at: &mut Running<Held>,
+        state: &GraphicsState,
+        objects: &mut Objects<'_>,
+    ) -> bool {
+        let names = Arc::clone(at.names());
+        let Some((dict, reference)) = names.coloured_image(name) else {
+            return false;
+        };
+        let is_own = self.images.is_drawn(reference);
+        let kept = self.kept(&dict, at, objects);
+        let intent = state.stored_parameters().rendering_intent;
+        let (conversion, turns_on) = names.drawn_in(&dict, intent);
+        let mut left = None;
+        let make = |editor: &DocumentEditor| {
+            let image = (&dict, reference);
+            let made = self.images.another(editor, &names, image, conversion, kept);
+            made.unwrap_or_else(|why| {
+                left = Some(why);
+                None
+            })
+        };
+        let entry = (&b"XObject"[..], name);
+        let given = objects.another(at, entry, Some(sha256(&turns_on)), is_own, make);
+        let below = &mut at.held.below;
+        below.left.extend(left.map(|why| ColourLeft {
+            within: reference,
+            why,
+        }));
+        let Some(given) = given else {
+            at.held.left.insert(WhyLeft::Borrowed);
+            return false;
+        };
+        if given.is_made {
+            below.images.insert(given.object);
+        }
+        let is_another = given.name != name;
+        if is_another {
+            at.edits.write(&[Token::Name(given.name)], b"Do");
+        }
+        is_another
+    }
+
+    /// Has the inline image that is the operator at hand be in the space asked for. Whether it
+    /// is written anew for that.
+    fn inline_image(
+        &mut self,
+        operation: &Operation<'_>,
+        at: &mut Running<Held>,
+        state: &GraphicsState,
+        objects: &mut Objects<'_>,
+    ) -> bool {
+        let names = Arc::clone(at.names());
+        let Some((entries, data)) = operation.inline_image_parts() else {
+            return false;
+        };
+        let dict = names.inline_dict(entries);
+        let Some(dict) = dict.filter(|dict| !names.is_stencil(dict)) else {
+            return false;
+        };
+        let kept = match (self.kept(&dict, at, objects), dict.get(Name::COLOR_SPACE)) {
+            // It may name a space of the resources, and state none that names one.
+            (Kept::As(_), Some(Object::Name(_))) => match self.space(self.to.name(), at, objects) {
+                Space::Stays(name) => Kept::As(Object::Name(objects.intern(&name))),
+                _ => Kept::Not,
+            },
+            (Kept::As(_), _) => Kept::Not,
+            (kept, _) => kept,
+        };
+        let intent = state.stored_parameters().rendering_intent;
+        let (conversion, _) = names.drawn_in(&dict, intent);
+        // A page's content runs once.
+        let known = (operation.depth > 0).then_some((operation.stream, operation.span.start));
+        let image = (&dict, data);
+        let editor = objects.editor();
+        match self
+            .images
+            .inline(editor, &names, image, known, conversion, kept)
+        {
+            Ok(Some(image)) => {
+                at.edits.write_bytes(&image);
+                at.held.images += 1;
+                return true;
+            }
+            Ok(None) => {}
+            Err(why) => {
+                at.held.left.insert(why);
+            }
+        }
+        false
+    }
+
+    /// What the space of image `dict` is to be where its colours stay: what it is, or that
+    /// with what the resources had the space asked for be in its place.
+    fn kept(&self, dict: &Dict, at: &Running<Held>, objects: &Objects<'_>) -> Kept {
+        let full = dict.get(Name::COLOR_SPACE).and_then(|space| {
+            let default = at.held.default.as_ref()?;
+            self.in_full(space, default, objects, 0)
+        });
+        full.map_or(Kept::Itself, Kept::As)
     }
 
     /// What the space is that the stream at hand names `name`.

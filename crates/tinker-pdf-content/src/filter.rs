@@ -693,6 +693,7 @@ fn is_space(byte: u8) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::device::ImageRef;
     use proptest::prelude::*;
 
     /// The committed seeds of the fuzz targets that read content.
@@ -807,6 +808,39 @@ mod tests {
         ] {
             assert_eq!(lexically(Operations::new(content)), running(content));
         }
+    }
+
+    /// **What an inline image is made of is what a device draws it from**, where the stream
+    /// ends inside it too; no other operator is made of that.
+    #[test]
+    fn the_parts_of_an_inline_image_are_what_is_drawn() {
+        type Parts = (Vec<u8>, Vec<u8>);
+        struct Images(Vec<Parts>, Vec<Parts>);
+        impl Device for Images {
+            fn reads_operations(&self) -> bool {
+                true
+            }
+            fn operation(&mut self, operation: &Operation<'_>, _: &GraphicsState) {
+                let parts = operation.inline_image_parts();
+                assert_eq!(parts.is_some(), operation.operator == b"BI");
+                let parts = parts.map(|(entries, data)| (entries.to_vec(), data.to_vec()));
+                self.0.extend(parts);
+            }
+            fn draw_image(&mut self, image: &ImageRef, _: &GraphicsState) {
+                let parts = (image.inline_dict.clone(), image.inline_data.clone());
+                self.1.push(parts);
+            }
+        }
+        let content = b"q BI /W 2 /H 1 /CS /G /BPC 8 ID \x00\x7F\nEI Q /Im Do 1 2 BI /W 3 /ID x";
+        let mut images = Images(Vec::new(), Vec::new());
+        interpret(content, Matrix::IDENTITY, &mut images, &NoFonts);
+        let Images(read, drawn) = images;
+        assert_eq!(
+            read[0],
+            (b" /W 2 /H 1 /CS /G /BPC 8 ".to_vec(), b"\x00\x7F".to_vec())
+        );
+        let inline = drawn.into_iter().filter(|(entries, _)| !entries.is_empty());
+        assert_eq!(read, inline.collect::<Vec<_>>());
     }
 
     /// Read whole, an operation has every operand it is written with.

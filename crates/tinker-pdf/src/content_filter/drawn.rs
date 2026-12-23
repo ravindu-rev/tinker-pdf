@@ -17,7 +17,8 @@
 //! text goes on showing the glyph.
 //!
 //! What the names of a stream stand for in its resources a filter has at hand
-//! ([`Objects`]), and may have them name something else.
+//! ([`Objects`]), and may have them name something else, or an object that is no content
+//! be something else where it is drawn.
 
 use std::borrow::Cow;
 use std::cell::RefCell;
@@ -39,7 +40,7 @@ use tinker_pdf_crypto::sha2::sha256;
 
 use super::bounds::corners;
 use super::glyphs::{points_of, Flat, Procedure};
-use super::objects::Objects;
+use super::objects::{Another, Objects};
 use super::{contents_of, FilterError, PageWritten, Pass};
 use crate::drawers::{Drawers, Way};
 use crate::fonts::Faces;
@@ -71,7 +72,8 @@ use crate::DocumentEditor;
 /// A glyph's outline is twenty segments, most of them curves of three points, and
 /// an operator that places it: 640 bytes. The fixtures' figure is a page of two Type 3
 /// fonts, whose glyphs are what their procedures draw; the test that fires the cap
-/// lowers it.
+/// lowers it. What is no content, the samples of an image say, is not among it: the filter
+/// that has it be something else bounds that.
 pub const MAX_DRAWN_BYTES: usize = 16 * MAX_REPLACED_BYTES;
 
 /// How many saves may be open where one more is written: Annex C, and PDF/A with it,
@@ -137,6 +139,12 @@ pub(crate) trait DrawnFilter {
         came_to: CameTo,
         around: Option<&mut Running<Self::Held>>,
     );
+
+    /// A root stays as it was, and with it `objects`, which it draws and which are no
+    /// content.
+    fn stays(&mut self, objects: &[ObjRef]) {
+        let _ = objects;
+    }
 
     /// Whether glyphs stay, of all that were told, whose procedures draw what they drew:
     /// the forms and masks they draw by are not for anything else to be then.
@@ -235,7 +243,7 @@ pub(crate) struct Running<H> {
     saves: usize,
     most_saves: usize,
     /// The objects it draws as it comes out.
-    draws: Vec<ObjRef>,
+    pub(super) draws: Vec<ObjRef>,
     /// Of a glyph's procedure, what it is to the stream that shows it.
     procedure: Option<Procedure>,
     /// Whether it gives a shape alone, whose colour is that of the text (9.6.5): a
@@ -244,7 +252,7 @@ pub(crate) struct Running<H> {
 }
 
 /// What a stream comes to in one drawing.
-struct Made {
+pub(super) struct Made {
     /// Its bytes, and its resources where something is added to them.
     data: Vec<u8>,
     resources: Option<Dict>,
@@ -254,8 +262,8 @@ struct Made {
     added: Vec<u8>,
 }
 
-/// What tells what a stream comes to from the rest; `None` is what it was.
-type Key = Option<[u8; 32]>;
+/// What tells what an object comes to from the rest; `None` is what it was.
+pub(super) type Key = Option<[u8; 32]>;
 
 impl Made {
     /// `content` with what `with` puts in it, its names in `scope` where it brings
@@ -292,9 +300,10 @@ impl Made {
 }
 
 /// What each stream came to, wherever it was drawn so far.
-struct Versions {
-    /// By the stream and by what it came to, the object that is that.
-    made: HashMap<u32, HashMap<Key, ObjRef>>,
+pub(super) struct Versions {
+    /// By the stream and by what it came to, the object that is that. One that is no
+    /// content is there by what that turned on too ([`Objects::another`]).
+    pub(super) made: HashMap<u32, HashMap<Key, ObjRef>>,
     /// What each Type 3 font came to that is written into the resources that name it, by
     /// what it was, spelled.
     fonts: HashMap<Vec<u8>, Dict>,
@@ -303,7 +312,7 @@ struct Versions {
     flat: HashMap<[u8; 32], ObjRef>,
     /// The streams that run by themselves, which is what their objects hold.
     alone: HashSet<u32>,
-    others: Option<Others>,
+    pub(super) others: Option<Others>,
     /// What was settled and is not written, by the number of its object, and how much
     /// was settled in all.
     waiting: HashMap<u32, Settled>,
@@ -314,7 +323,7 @@ struct Versions {
 }
 
 /// What draws the streams that a pass runs beside what it writes.
-struct Others {
+pub(super) struct Others {
     drawers: Drawers,
     /// The page a pass over one is over.
     page: Option<ObjRef>,
@@ -347,20 +356,22 @@ struct Settled {
 }
 
 /// What an object is known by.
-enum Known {
-    /// The stream it is what was made of, and what that is.
-    Made(ObjRef, Key),
+pub(super) enum Known {
+    /// The object it is what was made of.
+    Made(ObjRef),
     /// Itself.
     Flat([u8; 32]),
 }
 
 /// What is put in an object.
-enum Put {
+pub(super) enum Put {
     /// What a stream comes to, beside what its dictionary states.
     Made(Made),
     /// A form, and the procedure it is made of where that is an object.
     Form(StreamData, Option<ObjRef>),
     Resources(Dict),
+    /// What one that is no content comes to.
+    Another(Another),
 }
 
 /// A stream that is run for itself.
@@ -741,14 +752,20 @@ impl Pass<'_> {
             None => {
                 versions.forget(before);
                 // It stays as it was, whatever others have what it draws be.
-                let ran = self.run_whole(view, root, &mut Nothing, versions);
+                let mut nothing = Nothing::default();
+                let ran = self.run_whole(view, root, &mut nothing, versions);
+                filter.stays(&nothing.draws);
                 (ran.draws, ran.made.unwrap_or_default(), ran.scope)
             }
         };
         for Settled { known, to, put, .. } in versions.stand(draws) {
             match (known, put) {
-                (Known::Made(of, _), Some(Put::Made(made))) => {
+                (Known::Made(of), Some(Put::Made(made))) => {
                     self::put(self.editor, view, of, to, made);
+                }
+                (Known::Made(of), Some(Put::Another(another))) => {
+                    let part = another.put(self.editor, view, of, to);
+                    applied.written.extend(part);
                 }
                 (_, Some(Put::Form(form, of))) => {
                     if let Some(of) = of {
@@ -899,9 +916,9 @@ impl Versions {
             .filter_map(|object| self.waiting.remove(object))
         {
             match one.known {
-                Known::Made(of, key) => {
+                Known::Made(of) => {
                     if let Entry::Occupied(mut known) = self.made.entry(of.num) {
-                        known.get_mut().remove(&key);
+                        known.get_mut().retain(|_, to| *to != one.to);
                         if known.get().is_empty() {
                             known.remove();
                         }
@@ -915,8 +932,15 @@ impl Versions {
     }
 
     /// Has `to` be `put`, which draws `draws`, once something that stands draws it.
-    /// Whether as much may be written.
-    fn settle(&mut self, known: Known, to: ObjRef, put: Option<Put>, draws: Vec<ObjRef>) -> bool {
+    /// Whether as much may be written: what is no content does not count, whose filter
+    /// bounds it.
+    pub(super) fn settle(
+        &mut self,
+        known: Known,
+        to: ObjRef,
+        put: Option<Put>,
+        draws: Vec<ObjRef>,
+    ) -> bool {
         let written = match &put {
             Some(Put::Made(made)) => made.data.len(),
             Some(Put::Form(form, _)) => form.data.len(),
@@ -1063,7 +1087,11 @@ fn put(editor: &mut DocumentEditor, view: &CosDocument, of: ObjRef, to: ObjRef, 
 
 /// The filter that has a root stay as it was where what it draws has come to
 /// something else than it draws.
-struct Nothing;
+#[derive(Default)]
+struct Nothing {
+    /// What it draws that is no content.
+    draws: Vec<ObjRef>,
+}
 
 impl DrawnFilter for Nothing {
     type Held = ();
@@ -1072,11 +1100,12 @@ impl DrawnFilter for Nothing {
 
     fn operation(
         &mut self,
-        _at: &mut Running<()>,
-        _operation: &Operation<'_>,
+        at: &mut Running<()>,
+        operation: &Operation<'_>,
         _state: &GraphicsState,
-        _objects: &mut Objects<'_>,
+        objects: &mut Objects<'_>,
     ) {
+        self.draws.extend(objects.as_it_was(at, operation));
     }
 
     fn draws(&mut self, _at: &mut Running<()>, _drawn: Drawn<'_>) {}
@@ -1301,7 +1330,7 @@ impl<F: DrawnFilter> Drawing<'_, F> {
         };
         known.insert(key, to);
         let made = Some(made).filter(|made| made.is_changed || to != of);
-        let is_let = versions.settle(Known::Made(of, key), to, made.map(Put::Made), draws);
+        let is_let = versions.settle(Known::Made(of), to, made.map(Put::Made), draws);
         is_let.then_some(to)
     }
 
@@ -1573,7 +1602,8 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
             true => {
                 let mut objects = Objects {
                     view: self.view,
-                    editor: self.editor,
+                    editor: &mut *self.editor,
+                    versions: &mut *self.versions,
                 };
                 self.filter.operation(at, operation, state, &mut objects);
             }
@@ -1680,13 +1710,15 @@ impl<F: DrawnFilter> Device for Drawing<'_, F> {
 
 #[cfg(test)]
 mod tests {
+    use tinker_pdf_content::filter::Operations;
+
     use super::*;
     use crate::subset::tests_support::written_support::authored;
-    use crate::DocumentBuilder;
+    use crate::{DocumentBuilder, ImageData};
 
-    /// Has as many bytes stand for each `n` as it says, and keeps what came of each
-    /// root.
-    struct Grows(usize, Vec<CameTo>);
+    /// Has as many bytes stand for each `n` as it says and each image have an entry that says
+    /// it was seen, and keeps what came of each root and which images stayed.
+    struct Grows(usize, Vec<CameTo>, Vec<ObjRef>);
 
     impl DrawnFilter for Grows {
         type Held = ();
@@ -1698,12 +1730,31 @@ mod tests {
             at: &mut Running<()>,
             its: &Operation<'_>,
             _: &GraphicsState,
-            _: &mut Objects<'_>,
+            objects: &mut Objects<'_>,
         ) {
-            if its.operator == b"n" {
-                at.edits
-                    .write_with(|out| out.resize(out.len() + self.0, b' '));
+            match (its.operator, its.operands) {
+                (b"n", _) => {
+                    let grown = |out: &mut Vec<u8>| out.resize(out.len() + self.0, b' ');
+                    at.edits.write_with(grown);
+                }
+                (b"Do", [Token::Name(name)]) => {
+                    let (mut dict, _) = at.names().coloured_image(name).expect("an image");
+                    let seen = |editor: &DocumentEditor| {
+                        dict.insert(editor.intern(b"Seen"), Object::Bool(true));
+                        Some(Another::Dict(dict))
+                    };
+                    let entry = (&b"XObject"[..], &name[..]);
+                    let given = objects.another(at, entry, Some([0; 32]), true, seen);
+                    let given = given.expect("a name for it");
+                    assert!(given.is_made);
+                    at.edits.write(&[Token::Name(given.name)], b"Do");
+                }
+                _ => {}
             }
+        }
+
+        fn stays(&mut self, objects: &[ObjRef]) {
+            self.2.extend_from_slice(objects);
         }
 
         fn draws(&mut self, _at: &mut Running<()>, _drawn: Drawn<'_>) {}
@@ -1726,7 +1777,7 @@ mod tests {
         }
         let document = authored("pages to grow", builder.finish());
         let mut editor = document.editor();
-        let mut filter = Grows(each, Vec::new());
+        let mut filter = Grows(each, Vec::new(), Vec::new());
         let ran = Pass::new(&mut editor).filter_drawn_within(most, None, &mut filter);
         let written = ran.expect("it runs").written;
         let pages = editor.page_refs();
@@ -1751,6 +1802,65 @@ mod tests {
         let (stands, lengths) = grown(&["n", "0 g", "n n", "n g"], 1000, 2_500);
         assert_eq!(stands, [true, true, false, true]);
         assert_eq!(lengths[1..], [3, 3, 1002]);
+    }
+
+    /// **And it draws what it drew** where that is something else for another page: an image
+    /// is there as it was in a copy, one for all that have it so, and the filter hears of it.
+    #[test]
+    fn a_page_that_stays_draws_its_images_as_they_were() {
+        let mut builder = DocumentBuilder::new();
+        let grey = ImageData::Gray8 {
+            width: 2,
+            height: 1,
+            data: &[0, 200],
+        };
+        assert!(builder.add_image(b"Im", &grey));
+        for content in ["/Im Do", "n n n /Im Do", "/Im Do n n n /Im Do", "/Im Do n"] {
+            builder.add_page(100.0, 100.0, |page| {
+                page.image(b"Im", 0.0, 0.0, 9.0, 9.0);
+                page.raw(content.as_bytes());
+            });
+        }
+        let document = authored("pages of an image", builder.finish());
+        let mut editor = document.editor();
+        let mut filter = Grows(1_000, Vec::new(), Vec::new());
+        let ran = Pass::new(&mut editor).filter_drawn_within(2_500, None, &mut filter);
+        ran.expect("it runs");
+        let Grows(_, came_to, stayed) = filter;
+        let stands = came_to
+            .iter()
+            .map(|came_to| matches!(came_to, CameTo::This(_)));
+        let stands: Vec<bool> = stands.collect();
+        assert_eq!(stands, [true, false, false, true]);
+        let image = stayed.first().copied().expect("two pages stayed");
+        assert_eq!(stayed, [image; 5]);
+
+        let saved = editor.save(&crate::WriteOptions::default());
+        let saved = authored("pages of two images", saved);
+        let editor = saved.editor();
+        let seen = editor.intern(b"Seen");
+        let mut images = HashSet::new();
+        for (page, stands) in editor.page_refs().into_iter().zip(stands) {
+            let resources = editor.page_resources(page).expect("its resources");
+            let names = resources.get(Name::XOBJECT).and_then(Object::as_dict);
+            let content = contents_of(&editor, page).bytes;
+            let mut operations = Operations::new(&content);
+            let mut count = 0;
+            while let Some(operation) = operations.next_operation() {
+                let (b"Do", [Token::Name(name)]) = (operation.operator, operation.operands) else {
+                    continue;
+                };
+                let image = names.and_then(|names| names.get_ref(editor.intern(name)));
+                let image = image.expect("it names an image");
+                let object = editor.get(image).expect("which is there");
+                let dict = object.as_dict().expect("and has a dictionary");
+                assert_eq!(dict.contains_key(seen), stands);
+                images.insert(image);
+                count += 1;
+            }
+            assert!(count > 1);
+        }
+        assert_eq!(images.len(), 2);
     }
 
     /// And so does one stream that would grow by more than one may.

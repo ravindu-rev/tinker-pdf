@@ -9,14 +9,21 @@ use proptest::prelude::*;
 use tinker_pdf::recolour::{
     self, ColourLeft, DeviceSpace, RecolourOptions, RecolourReport, WhyLeft,
 };
-use tinker_pdf::{Bitmap, Document, DocumentEditor, ObjRef, RenderOptions, WriteOptions};
+use tinker_pdf::{
+    Bitmap, Document, DocumentEditor, ImageSamples, ImageSpace, ObjRef, RenderOptions, WriteOptions,
+};
 use tinker_pdf_content::filter::Operations;
 use tinker_pdf_content::Token;
+use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{Object, Resolve};
+use tinker_pdf_filters::{
+    ccitt_g4_encode, jpeg_encode, jpx_encode, zlib_compress, CcittSource, JpegOptions, JpegSource,
+    JpegSourceColour, JpxColour, JpxOptions, JpxSource,
+};
 
 mod render_support;
 mod written_support;
-use render_support::{ink, raw_pdf, raw_stream};
+use render_support::{ink, raw_pdf, raw_stream, twelve_bit_jpeg};
 use written_support::rewritten;
 
 const TARGETS: [DeviceSpace; 3] = [DeviceSpace::Gray, DeviceSpace::Rgb, DeviceSpace::Cmyk];
@@ -33,12 +40,16 @@ fn document(resources: &str, content: &str, more: &[Vec<u8>]) -> Vec<u8> {
 
 /// The same of a page that states `entries`.
 fn with_entries(entries: &str, content: &str, more: &[Vec<u8>]) -> Vec<u8> {
+    with_bytes(entries, content.as_bytes(), more)
+}
+
+fn with_bytes(entries: &str, content: &[u8], more: &[Vec<u8>]) -> Vec<u8> {
     let page = format!("<< /Type /Page /Parent 2 0 R /Contents 4 0 R {entries} >>");
     let mut objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] /MediaBox [0 0 200 200] >>".to_vec(),
         page.into_bytes(),
-        raw_stream("", content.as_bytes()),
+        raw_stream("", content),
     ];
     objects.extend_from_slice(more);
     raw_pdf(&objects)
@@ -619,6 +630,16 @@ fn operator() -> impl Strategy<Value = String> {
         "/Nope",
         "1",
     ]);
+    let samples = one_of(&[
+        "/G",
+        "/RGB",
+        "/DeviceCMYK",
+        "/Light",
+        "/Lab",
+        "/Own",
+        "[/I /RGB 1 <204060A0C0E0>]",
+        "/Nope",
+    ]);
     prop_oneof![
         8 => (components(1, 4), device).prop_map(|(components, operator)| {
             format!("{} {operator}", components.join(" "))
@@ -642,6 +663,16 @@ fn operator() -> impl Strategy<Value = String> {
         4 => one_of(&["q", "q", "Q", "Q", "/Plain gs", "/Perceptual ri"])
             .prop_map(String::from),
         3 => one_of(&["/X Do", "/Y Do", "/Z Do"]).prop_map(String::from),
+        3 => (0..5u32, 0..5u32, one_of(&["/Red", "/Inks", "/Few"])).prop_map(|(x, y, name)| {
+            format!("q 20 0 0 20 {} {} cm {name} Do Q", 20 * x, 20 * y)
+        }),
+        2 => (0..5u32, 0..5u32, samples).prop_map(|(x, y, space)| {
+            let (left, up) = (20 * x, 20 * y);
+            format!(
+                "q 20 0 0 20 {left} {up} cm BI /W 2 /H 2 /BPC 8 /CS {space} /F /AHx ID \
+                 204060 40C0E0 0100FF E03311 104080 01> EI Q"
+            )
+        }),
         2 => (0..5u32, 0..5u32).prop_map(|(x, y)| {
             format!("BT /T3 1 Tf {} {} Td (ab) Tj ET", 20 * x, 20 * y)
         }),
@@ -650,7 +681,7 @@ fn operator() -> impl Strategy<Value = String> {
 
 /// A document whose page is the first of `streams` and draws the rest: two forms, of which
 /// the second brings resources with a default of its own, the cells of two patterns, and
-/// the glyphs `a` and `b` of a Type 3 font.
+/// the glyphs `a` and `b` of a Type 3 font. All but the glyphs name three images too.
 fn everything(streams: &[String]) -> Vec<u8> {
     let [page, first, second, cells @ .., one, other] = streams else {
         panic!("a stream for each");
@@ -666,11 +697,16 @@ fn everything(streams: &[String]) -> Vec<u8> {
     };
     let cells = "/Pattern << /Cell 7 0 R /Shape 8 0 R >> /Font << /T3 9 0 R >>";
     let named = |default: &str, own: &str| {
-        let forms = "/XObject << /X 5 0 R /Y 6 0 R >>";
-        format!("{} {forms} {cells}", spaces(default, own))
+        let images = "/Red 12 0 R /Inks 13 0 R /Few 14 0 R";
+        let drawn = format!("/XObject << /X 5 0 R /Y 6 0 R {images} >>");
+        format!("{} {drawn} {cells}", spaces(default, own))
     };
     let of_its_own = |default: &str, own: &str| format!("/Resources << {} >>", named(default, own));
     let grey = "/DefaultGray [/CalGray << /WhitePoint [.9505 1 1.089] /Gamma 1.4 >>]";
+    let image = |stated: &str, data: &[u8]| {
+        let entries = "/Subtype /Image /Width 2 /Height 2";
+        raw_stream(&format!("{entries} {stated}"), data)
+    };
     let more = [
         form("", first),
         form(&of_its_own(grey, "/DeviceCMYK"), second),
@@ -683,6 +719,18 @@ fn everything(streams: &[String]) -> Vec<u8> {
         ),
         raw_stream("", one.as_bytes()),
         raw_stream("", other.as_bytes()),
+        image(
+            "/ColorSpace /DeviceRGB /BitsPerComponent 4",
+            b"\xF0\x4A\x8C\x13\x57\x9E",
+        ),
+        image(
+            "/ColorSpace /DeviceCMYK /BitsPerComponent 2",
+            b"\x1B\x72\xC6\x04",
+        ),
+        image(
+            "/ColorSpace [/Indexed /DeviceGray 2 <20D088>] /BitsPerComponent 2",
+            b"\x10\x90",
+        ),
     ];
     let light = CALIBRATED.replace("/Light", "/DefaultRGB");
     document(&named(&light, "/DeviceRGB"), page, &more)
@@ -728,7 +776,8 @@ proptest! {
             let again = recolour::apply(&mut editor, &options).expect("it recolours");
             // A form that draws itself is written without that, and what was stated for it
             // is then of no use.
-            prop_assert!(again.colours == 0, "{to:?}: {}", content(&after, 4));
+            let found = again.colours + again.images;
+            prop_assert!(found == 0, "{to:?}: {}", content(&after, 4));
         }
     }
 }
@@ -852,4 +901,803 @@ fn what_is_not_read_is_said_to_stay() {
     };
     assert_eq!((report.colours, report.left), (2, vec![unread]));
     assert!(content(&after, 4).starts_with("0.3 g"));
+}
+
+/// How many samples each image of [`showing`] has across and down.
+const SIDES: (u32, u32) = (16, 8);
+
+/// An image of [`SIDES`], what its dictionary states beside and its data.
+fn image(entries: &str, data: &[u8]) -> Vec<u8> {
+    let (across, down) = SIDES;
+    let keys = "/Type /XObject /Subtype /Image";
+    let entries = format!("{keys} /Width {across} /Height {down} {entries}");
+    raw_stream(&entries, data)
+}
+
+/// The operators that draw the image `name` as the picture `at` of a page of [`showing`], each
+/// sample a pixel of its own.
+fn picture(name: &str, at: usize) -> String {
+    let (left, up) = (4 + at % 9 * 20, 4 + at / 9 * 12);
+    let (across, down) = SIDES;
+    format!("q {across} 0 0 {down} {left} {up} cm /{name} Do Q ")
+}
+
+/// A page that draws the first `drawn` of `objects`, which are images from object 5 on, as
+/// `/Im0` and on.
+fn showing(resources: &str, drawn: usize, objects: &[Vec<u8>]) -> Vec<u8> {
+    let named = |at: usize| format!("/Im{at} {} 0 R ", at + 5);
+    let named: String = (0..drawn).map(named).collect();
+    let page: String = (0..drawn)
+        .map(|at| picture(&format!("Im{at}"), at))
+        .collect();
+    let resources = format!("/XObject << {named} >> {resources}");
+    document(&resources, &page, objects)
+}
+
+/// `count` bytes with no pattern to them.
+fn scattered(count: usize) -> Vec<u8> {
+    let byte = |at: u32| (at.wrapping_mul(2_654_435_761) >> 23) as u8;
+    (0..count as u32).map(byte).collect()
+}
+
+/// `samples` of [`SIDES`], `components` a pixel of `precision` bits each, as a lossless
+/// codestream.
+fn codestream(components: u16, precision: u8, samples: &[u8]) -> Vec<u8> {
+    let (width, height) = SIDES;
+    let bytes = usize::from(precision.div_ceil(8));
+    let source = JpxSource {
+        width,
+        height,
+        components,
+        precision,
+        signed: false,
+        colour: JpxColour::Unstated,
+        stride: width as usize * usize::from(components) * bytes,
+        data: samples,
+    };
+    jpx_encode(&source, &JpxOptions::default()).expect("a codestream")
+}
+
+fn jpeg(colour: JpegSourceColour, samples: &[u8]) -> Vec<u8> {
+    let (width, height) = SIDES;
+    let source = JpegSource {
+        width,
+        height,
+        colour,
+        stride: width as usize * usize::from(colour.components()),
+        data: samples,
+    };
+    jpeg_encode(&source, &JpegOptions::default()).expect("a JPEG")
+}
+
+/// The values of each pixel of `image`, as they are stored (8.9.3).
+fn values(image: &ImageSamples) -> Vec<Vec<u32>> {
+    let bits = usize::from(image.bits_per_component);
+    let across = image.width as usize * usize::from(image.components);
+    let row = (across * bits).div_ceil(8);
+    let value = |down: usize, at: usize| {
+        let bits = (0..bits).map(|bit| down * row * 8 + at * bits + bit);
+        bits.fold(0, |value, bit| {
+            let byte = image.samples[bit / 8];
+            value << 1 | u32::from(byte >> (7 - bit % 8) & 1)
+        })
+    };
+    let rows = 0..image.height as usize;
+    rows.flat_map(|down| {
+        let values: Vec<u32> = (0..across).map(|at| value(down, at)).collect();
+        let pixels = values.chunks_exact(usize::from(image.components));
+        pixels.map(<[u32]>::to_vec).collect::<Vec<_>>()
+    })
+    .collect()
+}
+
+/// The light that `components` of `space` are (8.6.4), each channel of one.
+fn light_of(space: &ImageSpace, components: &[f64]) -> [f64; 3] {
+    match (space, components) {
+        (ImageSpace::DeviceGray, [grey]) => [*grey; 3],
+        (ImageSpace::DeviceRgb, [red, green, blue]) => [*red, *green, *blue],
+        (ImageSpace::DeviceCmyk, [cyan, magenta, yellow, black]) => {
+            [cyan, magenta, yellow].map(|ink| (1.0 - ink) * (1.0 - black))
+        }
+        (ImageSpace::Indexed { base, high, lookup }, [index]) => {
+            let each = match **base {
+                ImageSpace::DeviceGray => 1,
+                ImageSpace::DeviceRgb => 3,
+                _ => 4,
+            };
+            let index = index.clamp(0.0, f64::from(*high)) as usize;
+            let entry = &lookup[index * each..][..each];
+            let entry: Vec<f64> = entry.iter().map(|byte| f64::from(*byte) / 255.0).collect();
+            light_of(base, &entry)
+        }
+        other => panic!("{other:?}"),
+    }
+}
+
+/// What each pixel of `image` is drawn in, in whole levels of `most` a channel.
+fn lit(image: &ImageSamples, most: f64) -> Vec<[f64; 3]> {
+    let space = image.color_space.clone().unwrap_or(match image.components {
+        1 => ImageSpace::DeviceGray,
+        3 => ImageSpace::DeviceRgb,
+        _ => ImageSpace::DeviceCmyk,
+    });
+    let last = f64::from((1u32 << image.precision) - 1);
+    let whole = match space {
+        ImageSpace::Indexed { .. } => (0.0, last),
+        _ => (0.0, 1.0),
+    };
+    let pixel = |values: Vec<u32>| {
+        let component = |(at, value): (usize, u32)| {
+            let (low, high) = image.decode.get(at).copied().unwrap_or(whole);
+            low + f64::from(value) * (high - low) / last
+        };
+        let components: Vec<f64> = values.into_iter().enumerate().map(component).collect();
+        light_of(&space, &components).map(|channel| (channel * most).round())
+    };
+    values(image).into_iter().map(pixel).collect()
+}
+
+/// What light of `most` a channel is in the space `to`, in whole levels of as many.
+fn stated_as(to: DeviceSpace, [red, green, blue]: [f64; 3], most: f64) -> Vec<u32> {
+    let lightest = red.max(green).max(blue);
+    let ink = |light: f64| match lightest > 0.0 {
+        true => (most * (lightest - light) / lightest).round(),
+        false => 0.0,
+    };
+    let stated = match to {
+        DeviceSpace::Gray => vec![((30.0 * red + 59.0 * green + 11.0 * blue) / 100.0).round()],
+        DeviceSpace::Rgb => vec![red, green, blue],
+        DeviceSpace::Cmyk => vec![ink(red), ink(green), ink(blue), most - lightest],
+    };
+    stated.into_iter().map(|level| level as u32).collect()
+}
+
+/// The device space whose components those of `space` are.
+fn family(space: Option<&ImageSpace>, components: u8) -> DeviceSpace {
+    match (space, components) {
+        (Some(ImageSpace::Indexed { base, .. }), _) => family(Some(base), 0),
+        (Some(ImageSpace::DeviceGray), _) | (None, 1) => DeviceSpace::Gray,
+        (Some(ImageSpace::DeviceRgb), _) | (None, 3) => DeviceSpace::Rgb,
+        (Some(ImageSpace::DeviceCmyk), _) | (None, 4) => DeviceSpace::Cmyk,
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Holds the image `num` of `after` to having for each sample of that of `before` what that is
+/// drawn in converted to `to`, or to being the same image where it was of that space.
+#[track_caller]
+fn is_converted(before: &Document, after: &Document, num: u32, to: DeviceSpace) {
+    let samples = |document: &Document| document.image_samples(at(num));
+    let [was, is] = [before, after].map(|document| samples(document).expect("its samples"));
+    if family(was.color_space.as_ref(), was.components) == to {
+        assert!(was == is, "{num} 0 R to {to:?}: another image");
+        return;
+    }
+    let most: f64 = if was.precision > 8 { 65_535.0 } else { 255.0 };
+    let light = lit(&was, most).into_iter();
+    let wanted = light.map(|light| stated_as(to, light, most));
+    let found = values(&is).into_iter().map(|values| match &is.color_space {
+        Some(ImageSpace::Indexed { high, lookup, .. }) => {
+            let each = lookup.len() / (usize::from(*high) + 1);
+            let index = values[0].min(u32::from(*high)) as usize;
+            let entry = &lookup[index * each..][..each];
+            entry.iter().map(|byte| u32::from(*byte)).collect()
+        }
+        _ => values,
+    });
+    assert_eq!(family(is.color_space.as_ref(), is.components), to);
+    assert_eq!((is.width, is.height), (was.width, was.height));
+    assert_eq!(is.decode, [], "{num} 0 R to {to:?}");
+    for (pixel, (wanted, found)) in wanted.zip(found).enumerate() {
+        assert_eq!(found, wanted, "{num} 0 R to {to:?}: sample {pixel}");
+    }
+}
+
+/// How far the pages of two documents are apart, by the most that a byte of the first once it
+/// is converted to `to` is from that of the second.
+fn apart(before: &Document, after: &Document, to: DeviceSpace) -> u8 {
+    let pictures = renders(before).into_iter().zip(renders(after));
+    let far = pictures.flat_map(|(before, after)| {
+        let wanted = converted(&before, to);
+        let bytes = wanted.into_iter().zip(after.data.clone());
+        bytes.map(|(wanted, found)| wanted.abs_diff(found))
+    });
+    far.max().unwrap_or(0)
+}
+
+/// ED-06a.2's exit test: the samples of an image in a device space, and the colours that one
+/// chooses among, are those of the original converted: of one bit a sample to eight, under a
+/// `/Decode` and without, by each codec there is; and the page draws them so.
+#[test]
+fn images_convert_by_the_device_formulas() {
+    let few = "<204060 A0C0E0 FF8001 0A0B0C 7F7F80 C01133>";
+    let many: String = scattered(1_024)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let many = format!("[/Indexed /DeviceCMYK 255 <{many}>]");
+    let fax = ccitt_g4_encode(&CcittSource {
+        columns: 16,
+        rows: 8,
+        black_is_1: false,
+        stride: 2,
+        end_of_block: true,
+        data: &scattered(16),
+    });
+    let of = |space: &str, bits: u32| format!("/ColorSpace {space} /BitsPerComponent {bits}");
+    let coded = |space: &str, filter: &str| format!("{} /Filter /{filter}", of(space, 8));
+    let images = [
+        image(&of("/DeviceGray", 1), &scattered(16)),
+        image(
+            &format!("{} /Decode [1 0]", of("/DeviceGray", 2)),
+            &scattered(32),
+        ),
+        image(&of("/DeviceGray", 4), &scattered(64)),
+        image(
+            &format!("{} /Decode [.2 .7]", of("/DeviceGray", 8)),
+            &scattered(128),
+        ),
+        image(&of("/DeviceRGB", 1), &scattered(48)),
+        image(&of("/DeviceRGB", 4), &scattered(192)),
+        image(&of("/DeviceRGB", 8), &scattered(384)),
+        image(
+            &format!("{} /Decode [0 .5 1 0 .2 .8]", of("/DeviceRGB", 8)),
+            &scattered(384),
+        ),
+        image(&of("/DeviceCMYK", 2), &scattered(128)),
+        image(&of("/DeviceCMYK", 8), &scattered(512)),
+        image(
+            &format!("{} /Decode [1 0 1 0 1 0 1 0]", of("/DeviceCMYK", 8)),
+            &scattered(512),
+        ),
+        image(
+            &of(&format!("[/Indexed /DeviceRGB 5 {few}]"), 4),
+            &scattered(64),
+        ),
+        image(
+            &of(&format!("[/Indexed /DeviceRGB 1 {few}]"), 1),
+            &scattered(16),
+        ),
+        image(
+            &format!(
+                "{} /Decode [3 0]",
+                of("[/Indexed /DeviceGray 3 <10C04080>]", 2)
+            ),
+            &scattered(32),
+        ),
+        image(&of(&many, 8), &scattered(128)),
+        image(
+            &format!(
+                "{} /Filter /CCITTFaxDecode /DecodeParms << /K -1 /Columns 16 /Rows 8 >>",
+                of("/DeviceGray", 1)
+            ),
+            &fax.expect("a fax"),
+        ),
+        image(
+            &coded("/DeviceRGB", "FlateDecode"),
+            &zlib_compress(&scattered(384)),
+        ),
+        image(
+            &coded("/DeviceGray", "DCTDecode"),
+            &jpeg(JpegSourceColour::Gray, &scattered(128)),
+        ),
+        image(
+            &coded("/DeviceRGB", "DCTDecode"),
+            &jpeg(JpegSourceColour::Rgb, &scattered(384)),
+        ),
+        image(
+            &coded("/DeviceGray", "JPXDecode"),
+            &codestream(1, 8, &scattered(128)),
+        ),
+        // Of what its codec says by itself.
+        image("/Filter /JPXDecode", &codestream(3, 8, &scattered(384))),
+        image(
+            &coded("/DeviceCMYK", "JPXDecode"),
+            &codestream(4, 8, &scattered(512)),
+        ),
+    ];
+    let input = showing("", images.len(), &images);
+    let before = Document::open(input.clone()).expect("it opens");
+    for to in TARGETS {
+        let (after, report) = converts("images", &input, to);
+        assert_eq!((report.left.len(), report.colours), (0, 0), "{to:?}");
+        let mut stay = 0;
+        for num in (5..).take(images.len()) {
+            is_converted(&before, &after, num, to);
+            let was = before.image_samples(at(num)).expect("its samples");
+            stay += usize::from(family(was.color_space.as_ref(), was.components) == to);
+        }
+        assert_eq!(report.images, images.len() - stay, "{to:?}");
+        assert_eq!(report.written.len(), report.images, "{to:?}");
+    }
+}
+
+/// **An image of more than eight bits a sample is converted at sixteen**, one that a codec
+/// codes in twelve and one that is written into the content too, and is drawn at eight
+/// within a level of what it was.
+#[test]
+fn deep_images_are_converted_at_sixteen_bits() {
+    let of = |space: &str| format!("/ColorSpace {space} /BitsPerComponent 16");
+    let images = [
+        image(&of("/DeviceGray"), &scattered(256)),
+        image(
+            &format!("{} /Decode [1 0]", of("/DeviceGray")),
+            &scattered(256),
+        ),
+        image(&of("/DeviceRGB"), &scattered(768)),
+        image(&of("/DeviceCMYK"), &scattered(1_024)),
+        image(
+            &format!("{} /Filter /JPXDecode", of("/DeviceRGB")),
+            &codestream(3, 16, &scattered(768)),
+        ),
+        image(
+            "/ColorSpace /DeviceGray /Filter /DCTDecode",
+            &twelve_bit_jpeg(),
+        ),
+    ];
+    let digits: String = scattered(768)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let inline = format!("BI /W 16 /H 8 /CS /RGB /BPC 16 /F /AHx ID {digits}> EI");
+    let mut page: String = (0..images.len())
+        .map(|at| picture(&format!("Im{at}"), at))
+        .collect();
+    page.push_str(&picture("Im", 9).replace("/Im Do", &inline));
+    let named = (0..images.len()).map(|at| format!("/Im{at} {} 0 R ", at + 5));
+    let named = format!("/XObject << {} >>", named.collect::<String>());
+    let input = document(&named, &page, &images);
+    let before = Document::open(input.clone()).expect("it opens");
+    for to in TARGETS {
+        let (after, report) = recoloured("deep images", &input, to);
+        assert_eq!(report.left, [], "{to:?}");
+        for num in (5..).take(images.len()) {
+            is_converted(&before, &after, num, to);
+        }
+        assert!(apart(&before, &after, to) <= 1, "{to:?}");
+        let (_, again) = recoloured("deep images again", after.cos().bytes(), to);
+        assert_eq!(again.images, 0, "{to:?}");
+    }
+}
+
+/// What the object `num` of `document` has under `key`, resolved, and its dictionary.
+fn entry(document: &Document, num: u32, key: &str) -> Object {
+    let editor = document.editor();
+    let object = editor.get(at(num)).expect("it is there");
+    let dict = object.as_dict().expect("a dictionary");
+    let value = dict.get(editor.intern(key.as_bytes()));
+    value.cloned().unwrap_or(Object::Null)
+}
+
+/// A JPEG 2000 file of a codestream of red, green, blue and how opaque each pixel is, which
+/// the others are multiplied by where `is_multiplied` (T.800 I.5.3.6).
+fn translucent(is_multiplied: bool, codestream: &[u8]) -> Vec<u8> {
+    let boxed = |kind: &[u8; 4], body: &[u8]| {
+        let length = u32::try_from(body.len() + 8).expect("a small box");
+        [&length.to_be_bytes()[..], kind, body].concat()
+    };
+    let (width, height) = SIDES;
+    let sides = [height.to_be_bytes(), width.to_be_bytes()].concat();
+    let kind = 1 + u16::from(is_multiplied);
+    let channels = [4, 0, 0, 1, 1, 0, 2, 2, 0, 3, 3, kind, 0].map(u16::to_be_bytes);
+    let header = [
+        boxed(b"ihdr", &[&sides[..], &[0, 4, 7, 7, 0, 0]].concat()),
+        boxed(b"colr", &[1, 0, 0, 0, 0, 0, 16]),
+        boxed(b"cdef", &channels.concat()),
+    ];
+    [
+        boxed(b"jP  ", &[0x0D, 0x0A, 0x87, 0x0A]),
+        boxed(b"ftyp", b"jp2 \0\0\0\0jp2 "),
+        boxed(b"jp2h", &header.concat()),
+        boxed(b"jp2c", codestream),
+    ]
+    .concat()
+}
+
+/// **What masks an image masks what it comes to**: a colour key stays over samples that do and
+/// is a stencil over those that are written anew (8.9.6.4), a mask of its own stays, and one
+/// that the image was blended by has it no more (11.6.5.3); and a codestream that is as
+/// opaque as it says is so by a soft mask (Table 89).
+#[test]
+fn what_masks_an_image_masks_what_it_comes_to() {
+    let of =
+        |space: &str, entries: &str| format!("/ColorSpace {space} /BitsPerComponent 8 {entries}");
+    let opaque: Vec<u8> = scattered(128);
+    let soft = |entries: &str| image(&of("/DeviceGray", entries), &opaque);
+    let stencil = image("/ImageMask true /BitsPerComponent 1", &scattered(16));
+    let light = scattered(384);
+    // Blended with the matte .2 .6 1 by what is seen of each.
+    let blended: Vec<u8> = light
+        .iter()
+        .enumerate()
+        .map(|(at, own)| {
+            let matte = [51u32, 153, 255][at % 3];
+            let part = u32::from(opaque[at / 3]);
+            ((u32::from(*own) * part + matte * (255 - part) + 127) / 255) as u8
+        })
+        .collect();
+    let four: Vec<u8> = (0..128usize)
+        .flat_map(|at| {
+            [
+                light[at * 3],
+                light[at * 3 + 1],
+                light[at * 3 + 2],
+                opaque[at],
+            ]
+        })
+        .collect();
+    let multiplied: Vec<u8> = four
+        .chunks_exact(4)
+        .flat_map(|pixel| {
+            let by = |value: u8| (u32::from(value) * u32::from(pixel[3]) / 255) as u8;
+            [by(pixel[0]), by(pixel[1]), by(pixel[2]), pixel[3]]
+        })
+        .collect();
+    let coded = |code: u32| format!("/Filter /JPXDecode /SMaskInData {code}");
+    let own = [false, true].map(|is_multiplied| {
+        let samples = if is_multiplied { &multiplied } else { &four };
+        translucent(is_multiplied, &codestream(4, 8, samples))
+    });
+    let indexed = "[/Indexed /DeviceRGB 3 <204060 A0C0E0 FF8001 0A0B0C>]";
+    let keyed = "/Mask [0 99 20 255 0 255]";
+    // By the image and what masks it, what each entry is once it is another.
+    let cases: [(&str, Vec<Vec<u8>>, &str, &str); 9] = [
+        (
+            "a colour key",
+            vec![image(&of("/DeviceRGB", keyed), &light)],
+            "a stencil",
+            "none",
+        ),
+        (
+            "a colour key of what chooses",
+            vec![image(&of(indexed, "/Mask [1 2]"), &[0, 1, 2, 3].repeat(32))],
+            "a key",
+            "none",
+        ),
+        (
+            "a stencil",
+            vec![
+                image(&of("/DeviceRGB", "/Mask 6 0 R"), &light),
+                stencil.clone(),
+            ],
+            "a stencil",
+            "none",
+        ),
+        (
+            "a soft mask over a key",
+            vec![
+                image(&of("/DeviceRGB", &format!("/SMask 6 0 R {keyed}")), &light),
+                soft(""),
+            ],
+            "none",
+            "a mask",
+        ),
+        (
+            "a matte",
+            vec![
+                image(&of("/DeviceRGB", "/SMask 6 0 R"), &blended),
+                soft("/Matte [.2 .6 1]"),
+            ],
+            "none",
+            "a mask",
+        ),
+        (
+            "a matte of no colour of it",
+            vec![
+                image(&of("/DeviceRGB", "/SMask 6 0 R"), &light),
+                soft("/Matte [.2]"),
+            ],
+            "none",
+            "a mask",
+        ),
+        (
+            "its own opacity",
+            vec![image(&coded(1), &own[0])],
+            "none",
+            "a mask",
+        ),
+        (
+            "its own opacity, multiplied",
+            vec![image(&coded(2), &own[1])],
+            "none",
+            "a mask",
+        ),
+        (
+            "its own opacity, unused",
+            vec![image(&coded(0), &own[0])],
+            "none",
+            "none",
+        ),
+    ];
+    for (what, objects, explicit, is_soft) in &cases {
+        let input = showing("", 1, objects);
+        let before = Document::open(input.clone()).expect("it opens");
+        assert!(ink(&renders(&before)[0]) > 40, "{what} draws something");
+        // Its own space is light, so that inks are drawn in the bytes it was.
+        for to in [DeviceSpace::Gray, DeviceSpace::Cmyk] {
+            let (after, report) = recoloured(what, &input, to);
+            assert_eq!(
+                (report.images, report.left),
+                (1, vec![]),
+                "{what} to {to:?}"
+            );
+            let far = apart(&before, &after, to);
+            let most = u8::from(to == DeviceSpace::Gray);
+            assert!(far <= most, "{what} to {to:?}: {far} levels");
+            let kind = |key: &str| match entry(&after, 5, key) {
+                Object::Null => "none",
+                Object::Array(_) => "a key",
+                Object::Ref(mask) if entry(&after, mask.num, "ImageMask") != Object::Null => {
+                    "a stencil"
+                }
+                Object::Ref(mask) => {
+                    let matte = entry(&after, mask.num, "Matte");
+                    assert_eq!(matte, Object::Null, "{what} to {to:?}");
+                    "a mask"
+                }
+                other => panic!("{other:?}"),
+            };
+            assert_eq!(
+                [kind("Mask"), kind("SMask")],
+                [*explicit, *is_soft],
+                "{what} to {to:?}"
+            );
+            let saved = after.cos().bytes().to_vec();
+            let (_, again) = recoloured(what, &saved, to);
+            assert_eq!(again, RecolourReport::default(), "{what} to {to:?}");
+        }
+    }
+}
+
+/// How many images `document` holds.
+fn images_of(document: &Document) -> usize {
+    let editor = document.editor();
+    let subtype = editor.intern(b"Subtype");
+    let is_image = |num: &u32| {
+        let object = editor.get(at(*num));
+        let subtype = object.and_then(|object| object.as_dict()?.get_name(subtype));
+        subtype == Some(editor.intern(b"Image"))
+    };
+    let every = 1..=document.cos().max_object_number();
+    every.filter(is_image).count()
+}
+
+/// **An image is converted for each way it is drawn**, once where it comes to the same: in a
+/// default space of the page and in none of a form, and so also where in one of them it
+/// stays; and one that is the mask of another stays that beside.
+#[test]
+fn an_image_is_converted_for_each_way_it_is_drawn() {
+    let of = |space: &str, entries: &str| {
+        let entries = format!("/ColorSpace {space} /BitsPerComponent 8 {entries}");
+        image(&entries, &scattered(512))
+    };
+    let own = "/Resources << /XObject << /Im0 5 0 R >> >>";
+    let twice = format!("{} {}", picture("Im0", 20), picture("Im0", 21));
+    let objects = [
+        of("/DeviceRGB", ""),
+        of("/DeviceCMYK", "/SMask 7 0 R"),
+        of("/DeviceGray", ""),
+        form(own, &twice),
+        form("", &picture("Im0", 30)),
+    ];
+    let names = "/Im0 5 0 R /Im1 6 0 R /Im2 7 0 R /Fa 8 0 R /Fb 9 0 R";
+    let light = CALIBRATED.replace("/Light", "/DefaultRGB");
+    let resources = format!("/XObject << {names} >> /ColorSpace << {light} >>");
+    let page: String = (0..3).map(|at| picture(&format!("Im{at}"), at)).collect();
+    let page = format!("{page} {} /Fa Do /Fb Do", picture("Im0", 10));
+    let input = document(&resources, &page, &objects);
+    let before = Document::open(input.clone()).expect("it opens");
+    for (to, converted, there) in [
+        // What the page and the form that brings no resources have the first in, what the
+        // other form has it in, and the second. The mask is of the space.
+        (DeviceSpace::Gray, 3, 4),
+        // The mask, and what the page draws of it.
+        (DeviceSpace::Cmyk, 3, 5),
+        // The first stays in the form, and is what it was by the default in the page.
+        (DeviceSpace::Rgb, 3, 5),
+    ] {
+        let (after, report) = recoloured("images", &input, to);
+        assert_eq!((report.images, report.left), (converted, vec![]), "{to:?}");
+        assert_eq!(images_of(&after), there, "{to:?}");
+        // Of the second what is seen is mixed with the page after the conversion.
+        assert!(apart(&before, &after, to) <= 1, "{to:?}");
+        let mask = after.image_samples(at(7)).expect("the mask");
+        assert_eq!(mask.color_space, Some(ImageSpace::DeviceGray), "{to:?}");
+        let (_, again) = recoloured("images again", after.cos().bytes(), to);
+        assert_eq!(again, RecolourReport::default(), "{to:?}");
+    }
+}
+
+/// **An image that is drawn nowhere is converted too**, and a page's thumbnail where the space
+/// is one that it may be in (12.3.4); a stencil has no colours.
+#[test]
+fn what_is_drawn_nowhere_is_converted() {
+    let light = "/ColorSpace /DeviceRGB /BitsPerComponent 8";
+    let thumbnail = format!("/Width 16 /Height 8 {light}");
+    let images = [
+        image(
+            "/ColorSpace /DeviceGray /BitsPerComponent 8",
+            &scattered(128),
+        ),
+        image(light, &scattered(384)),
+        // It need not say what it is.
+        raw_stream(&thumbnail, &scattered(384)),
+        image("/ImageMask true /BitsPerComponent 1", &scattered(16)),
+    ];
+    let named = "/XObject << /Im0 5 0 R /Im1 6 0 R /Im3 8 0 R >>";
+    let entries = format!("/Resources << {named} >> /Thumb 7 0 R");
+    let input = with_entries(&entries, &picture("Im0", 0), &images);
+    let before = Document::open(input.clone()).expect("it opens");
+    for (to, wanted) in [
+        (DeviceSpace::Gray, 2),
+        // The first and the second.
+        (DeviceSpace::Cmyk, 2),
+        // The first.
+        (DeviceSpace::Rgb, 1),
+    ] {
+        let (after, report) = recoloured("a thumbnail", &input, to);
+        assert_eq!((report.images, report.left), (wanted, vec![]), "{to:?}");
+        is_converted(&before, &after, 5, to);
+        is_converted(&before, &after, 6, to);
+        // The thumbnail has the samples of the second.
+        let samples = |document: &Document, num| document.cos().stream_decoded(at(num));
+        let wanted = match to {
+            DeviceSpace::Cmyk => samples(&before, 7),
+            _ => samples(&after, 6),
+        };
+        assert_eq!(samples(&after, 7).ok(), wanted.ok(), "{to:?}");
+        let space = |num| entry(&after, num, "ColorSpace");
+        assert_eq!(space(7) == space(6), to != DeviceSpace::Cmyk, "{to:?}");
+        assert_eq!(entry(&after, 8, "ColorSpace"), Object::Null, "{to:?}");
+    }
+}
+
+/// Each inline image that the page of `document` draws: what its dictionary states, and its
+/// data.
+fn inline_images(document: &Document) -> Vec<(String, Vec<u8>)> {
+    let content = document.cos().stream_decoded(at(4)).expect("it decodes");
+    let mut operations = Operations::new(&content);
+    let mut images = Vec::new();
+    while let Some(operation) = operations.next_operation() {
+        if let Some((entries, data)) = operation.inline_image_parts() {
+            images.push((words(entries), data.to_vec()));
+        }
+    }
+    images
+}
+
+/// **An image that is written into the content is converted where it is** (8.9.7), what chooses
+/// colours by those and any other by its samples, by the short names and the long; it ends
+/// where it did whatever its data holds, and one whose colours stay is what it was, by a
+/// name of the resources where the default that it was read through goes.
+#[test]
+fn inline_images_are_converted_where_they_are() {
+    let inline = |at: usize, entries: &str, data: &[u8]| {
+        let (left, up) = (4 + at % 9 * 20, 4 + at / 9 * 12);
+        let begins = format!("q 16 0 0 8 {left} {up} cm BI /W 16 /H 8 {entries}\nID ");
+        [begins.as_bytes(), data, b"\nEI Q "].concat()
+    };
+    // Greys that no codec makes less of, among them what ends such an image.
+    let mut greys = scattered(128);
+    greys[40..45].copy_from_slice(b"\nEI /");
+    let greys: Vec<u8> = greys.into_iter().flat_map(|grey| [grey; 3]).collect();
+    let packed = zlib_compress(&scattered(512));
+    let few = "[/I /RGB 3 <204060 A0C0E0 FF8001 0A0B0C>]";
+    let images = [
+        inline(0, "/BPC 8 /CS /RGB", &greys),
+        inline(1, "/BPC 4 /CS /G /D [1 0]", &scattered(64)),
+        inline(
+            2,
+            &format!("/CS /CMYK /BPC 8 /F /Fl /L {}", packed.len()),
+            &packed,
+        ),
+        inline(3, &format!("/CS {few} /BPC 2"), &scattered(32)),
+        inline(4, "/ColorSpace /Light /BitsPerComponent 8", &greys),
+        b".2 .9 .4 rg ".to_vec(),
+        inline(5, "/IM true /D [1 0]", &scattered(16)),
+    ];
+    let resources = format!("/Resources << /ColorSpace << {CALIBRATED} >> >>");
+    let input = with_bytes(&resources, &images.concat(), &[]);
+    let before = Document::open(input.clone()).expect("it opens");
+    let was = inline_images(&before);
+    assert_eq!(was.len(), 6);
+    for (to, converted) in [
+        (DeviceSpace::Gray, 4),
+        (DeviceSpace::Rgb, 2),
+        (DeviceSpace::Cmyk, 4),
+    ] {
+        let (after, report) = converts("inline images", &input, to);
+        assert_eq!((report.images, report.left), (converted, vec![]), "{to:?}");
+        assert_eq!(report.written, [at(4)], "{to:?}");
+        let is = inline_images(&after);
+        assert_eq!(is.len(), 6, "{to:?}");
+        let changed = was.iter().zip(&is).filter(|(was, is)| was != is).count();
+        assert_eq!(changed, converted, "{to:?}");
+        assert_eq!(is[5], was[5], "{to:?}: the stencil");
+        // One of what was to end it, and is written in digits.
+        let in_digits = is
+            .iter()
+            .filter(|(entries, _)| entries.contains("/ASCIIHex"));
+        let is_grey = to == DeviceSpace::Gray;
+        assert_eq!(in_digits.count(), usize::from(is_grey), "{to:?}");
+        for (entries, data) in &is {
+            let mut keys = entries.split_ascii_whitespace();
+            if keys.any(|key| key == "/L" || key == "/Length") {
+                assert_eq!(keys.next(), Some(data.len().to_string().as_str()), "{to:?}");
+            }
+        }
+    }
+
+    let light = CALIBRATED.replace("/Light", "/DefaultRGB");
+    let resources = format!("/Resources << /ColorSpace << {light} >> >>");
+    let images = [
+        inline(0, "/BPC 8 /CS /RGB", &greys),
+        inline(1, &format!("/CS {few} /BPC 2"), &scattered(32)),
+    ];
+    let input = with_bytes(&resources, &images.concat(), &[]);
+    for to in TARGETS {
+        let (after, report) = converts("inline images of a default", &input, to);
+        assert_eq!((report.images, report.left), (2, vec![]), "{to:?}");
+        let is = inline_images(&after);
+        let is_named = is[0].0.contains("/ColorSpace /CS0");
+        assert_eq!(is_named, to == DeviceSpace::Rgb, "{to:?}");
+        // One can name no space that another chooses colours in.
+        assert!(is[1].0.contains("/Indexed /Device"), "{to:?}: {}", is[1].0);
+    }
+}
+
+/// **What is not converted is said to stay, and is what it was**: what does not read as an
+/// image, what would be read as more than one may, and what is masked in a way that no
+/// other image can be.
+#[test]
+fn an_image_that_stays_is_said_to() {
+    let of = |entries: &str| format!("/ColorSpace /DeviceRGB /BitsPerComponent 8 {entries}");
+    let photo = jpeg(JpegSourceColour::Rgb, &scattered(384));
+    let coded = "/Filter /DCTDecode";
+    let huge = format!("/Subtype /Image /Width 60000 /Height 60000 {}", of(""));
+    let own = translucent(false, &codestream(4, 8, &scattered(512)));
+    let images = [
+        // What the page draws first, and is converted.
+        image(&of(""), &scattered(384)),
+        image(&of(&format!("{coded} /Mask [0 9 0 9 0 9]")), &photo),
+        image("/Filter /JPXDecode /SMaskInData 1 /SMask 11 0 R", &own),
+        image(&of(coded), b"no JPEG"),
+        image(
+            "/ColorSpace /DeviceRGB /BitsPerComponent 5",
+            &scattered(384),
+        ),
+        raw_stream(&huge, &scattered(384)),
+        image(
+            "/ColorSpace /DeviceGray /BitsPerComponent 8",
+            &scattered(128),
+        ),
+    ];
+    let input = showing("", 6, &images);
+    let before = Document::open(input.clone()).expect("it opens");
+    for to in [DeviceSpace::Gray, DeviceSpace::Cmyk] {
+        let (after, report) = recoloured("images that stay", &input, to);
+        let left = [
+            (6, WhyLeft::Masked),
+            (7, WhyLeft::Masked),
+            (8, WhyLeft::Unread),
+            (9, WhyLeft::Unread),
+            (10, WhyLeft::TooLarge),
+        ];
+        let left = left.map(|(num, why)| ColourLeft {
+            within: at(num),
+            why,
+        });
+        assert_eq!((report.images, report.left), (1, left.to_vec()), "{to:?}");
+        for num in 6..=11 {
+            let of = |document: &Document| {
+                let object = document.editor().get(at(num)).expect("it is there");
+                let dict = object.as_dict().expect("a dictionary").clone();
+                let mut spelled = Vec::new();
+                let names = document.cos().names_table();
+                write_object(&mut spelled, &Object::Dict(dict), names);
+                (words(&spelled), document.cos().stream_raw(at(num)).ok())
+            };
+            assert!(of(&before) == of(&after), "{to:?}: {num} 0 R");
+        }
+    }
 }

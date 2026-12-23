@@ -110,15 +110,16 @@ pub use appearance::synthesize as synthesize_appearance;
 pub use bmp_embed::bmp_image;
 pub use build::{
     is_language_tag, is_standard_namespace, is_standard_structure_type, jpeg_complemented,
-    jpeg_shape, subset_tag, ArchivalLevel, ArchivalPart, ArchivalProfile, ArchivalRefusal,
-    BlendMode, CalculatorOp, CieSpace, CjkFont, CjkFontError, ColourGlyph, CompressedImage,
-    DeviceNAttributes, DeviceSpace, DocumentBuilder, EmbeddedWhole, ExtGState, FileRelationship,
-    Fill, FormXObject, Function, Glyph, GlyphReading, ImageColorSpace, ImageData, ImageFilter,
-    LayerId, LayoutWritingMode, LineCap, LineJoin, MaskKind, NamespaceId, NewAssociatedFile,
-    NewOutputIntent, OutlineEntry, PageBuilder, Path, PathStyle, PieceText, PlacedGlyph, Shading,
-    ShadingPattern, SoftMask, StateMask, StatedGlyphs, Stroke, SubsetRefusal, TableAttributes,
-    TableScope, Tag, Target, TextPiece, TilingPattern, TilingType, TransparencyGroup,
-    MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE, QUARTER_ARC, STANDARD_STRUCTURE_TYPES,
+    jpeg_precision, jpeg_shape, subset_tag, ArchivalLevel, ArchivalPart, ArchivalProfile,
+    ArchivalRefusal, BlendMode, CalculatorOp, CieSpace, CjkFont, CjkFontError, ColourGlyph,
+    CompressedImage, DeviceNAttributes, DeviceSpace, DocumentBuilder, EmbeddedWhole, ExtGState,
+    FileRelationship, Fill, FormXObject, Function, Glyph, GlyphReading, ImageColorSpace, ImageData,
+    ImageFilter, LayerId, LayoutWritingMode, LineCap, LineJoin, MaskKind, NamespaceId,
+    NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder, Path, PathStyle, PieceText,
+    PlacedGlyph, Shading, ShadingPattern, SoftMask, StateMask, StatedGlyphs, Stroke, SubsetRefusal,
+    TableAttributes, TableScope, Tag, Target, TextPiece, TilingPattern, TilingType,
+    TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE, QUARTER_ARC,
+    STANDARD_STRUCTURE_TYPES,
 };
 pub use build_text::{ContentTextError, ContentTextProblem};
 // `calc::keystroke` and `calc::validate` are deliberately *not* re-exported

@@ -1836,13 +1836,33 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   the colorants of a `/Separation` or a `/DeviceN` space, whose plates are their own, and
   an index among such (`a_colorant_stays_on_its_plate`). The colour that an uncoloured
   pattern paints in is converted with the space it is of (8.7.3.3).
+- **Of an image** it is the light its samples are drawn in, by the same rules, so a page
+  that draws each sample on a pixel comes to its own render converted
+  (`images_convert_by_the_device_formulas`). One of a single component and no more than
+  eight bits, a grey or an index (8.6.6.3), keeps its samples as they are coded, and they
+  choose among colours of the space asked for. Any other has its samples written anew,
+  compressed by Flate, of eight bits each or, where they have more, of sixteen
+  (`deep_images_are_converted_at_sixteen_bits`), which takes more room than a photograph's
+  JPEG did. Drawn smaller than it is, it mixes samples that are converted, and not the
+  light it mixed before.
+- **What masks an image** masks what it comes to
+  (`what_masks_an_image_masks_what_it_comes_to`): a colour key over samples that are written
+  anew becomes a stencil, what a JPEG 2000 codestream says of its opacity a soft mask, and a
+  soft mask with a `/Matte` a copy without it, since no sample is blended with that any more
+  (11.6.5.3).
 - **What is reached** is everything a page draws. A form and the group of a soft mask take
   the colours of what draws them, and a form is copied where it comes to two things; a
   cell, an appearance, and a form that is drawn nowhere are converted once. The procedures
   of a Type 3 font (9.6.5) are converted once too, in place, and copied for a font whose
   resources have the same names stand for other spaces; what states a colour after a `d1`
   goes, for it does nothing there (8.6.8,
-  `the_procedures_of_fonts_are_converted_for_each`). A cell or a font that brings no
+  `the_procedures_of_fonts_are_converted_for_each`). An image is converted in place, and
+  copied where it is drawn in two default spaces or two rendering intents, or is the mask
+  of another beside, which stays (`an_image_is_converted_for_each_way_it_is_drawn`); one
+  written into the content is converted there (8.9.7,
+  `inline_images_are_converted_where_they_are`); and so are those that nothing draws, and
+  the thumbnail of a page unless the document goes to ink, which that cannot be of (12.3.4,
+  `what_is_drawn_nowhere_is_converted`). A cell or a font that brings no
   resources has those of what names it, where nothing new can be named for it
   (`what_brings_no_resources_is_converted_in_those_around_it`).
 - **Default spaces** (8.6.5.6): what is converted is of the device space itself, so what
@@ -1855,15 +1875,19 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   (`annotations_state_their_colours_in_the_space`). The `/IC` of a redaction is of
   DeviceRGB always (Table 192): it goes to a grey of three equal components, and is light
   still in a document that goes to ink.
-- **What stays**: images and shadings, each in the space it is of; the space that a
+- **What stays**: shadings, each in the space it is of; the space that a
   transparency group blends in (11.6.6) and the backdrop of a mask, so that what is
   translucent comes out as it did; transfer functions, halftones and overprint; and what
   is no paint, the style of rich text, the colour of an outline's item and those of a
   structure element's layout.
 - **What is left is said**, by its object and why, in `RecolourReport::left`: a part of a
-  page or a stream that does not decode (`Unread`, `what_is_not_read_is_said_to_stay`),
-  one that would come out longer than it may be (`TooLarge`), and one that brings no
-  resources and would have to name something new (`Borrowed`).
+  page, a stream or an image that does not decode (`Unread`,
+  `what_is_not_read_is_said_to_stay`), one that would come out longer than it may be or
+  holds more than 2²⁸ samples (`TooLarge`), one that brings no resources and would have to
+  name something new (`Borrowed`), and an image with a mask that no other could have
+  (`Masked`, `an_image_that_stays_is_said_to`): a colour key over the samples of a JPEG or
+  a JPEG 2000 codestream, or beside an `/SMask` an opacity that such a codestream says is
+  its own.
 
 **Paragraphs** ([design](../design/text-editing.md)). `PageObjects::paragraphs()` has
 the text of a page as paragraphs, each of what one stream draws. First come those of the
@@ -3730,7 +3754,9 @@ password that opens it.
   its own render converted in the test, and no stream of it states a colour in another;
   calibrated colours, default spaces and those that name them, colours in force across
   saves and forms, fonts that share their procedures and none of their resources, and what
-  brings none; what annotations and fields state; what is not read; and over arbitrary
+  brings none; images of each depth and codec, by their samples and by the page, with each
+  kind of mask, in the content, drawn in several ways and nowhere; what annotations and
+  fields state; what is not read and which images stay; and over arbitrary
   pages of such streams, that each is drawn converted and converts to nothing more.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,

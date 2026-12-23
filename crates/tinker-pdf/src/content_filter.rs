@@ -85,7 +85,7 @@ pub use drawn::MAX_DRAWN_BYTES;
 pub(crate) use bounds::{bounds_of, corners, inverse, is_bounded, Bounds, EVERYWHERE};
 pub(crate) use drawn::{without, CameTo, Drawn, DrawnFilter, How, Running, MAX_OPEN_SAVES};
 pub(crate) use glyphs::Flat;
-pub(crate) use objects::Objects;
+pub(crate) use objects::{Another, Objects, Part};
 
 /// What rewrites content, an operator at a time ([`page`]).
 ///
@@ -767,7 +767,8 @@ impl<'e> Pass<'e> {
             .put_stream_stated(stream, StreamData { dict, data });
     }
 
-    fn view(&mut self) -> Result<Arc<CosDocument>, FilterError> {
+    /// The document as the pass has it before it writes anything.
+    pub(crate) fn view(&mut self) -> Result<Arc<CosDocument>, FilterError> {
         if let Some(view) = &self.view {
             return Ok(Arc::clone(view));
         }

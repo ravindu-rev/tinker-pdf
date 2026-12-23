@@ -435,6 +435,26 @@ impl ColorSpace {
         }
     }
 
+    /// The light a colour is, each channel in `0..=1`: in a device space what
+    /// its relation has it be (8.6.4), held to no depth, and in any other what
+    /// [`ColorSpace::to_rgb16_in`] draws it in.
+    #[must_use]
+    pub fn to_light_in(&self, components: &[f64], conversion: icc::Conversion) -> [f64; 3] {
+        let at = |i: usize| components.get(i).copied().unwrap_or(0.0).clamp(0.0, 1.0);
+
+        match self {
+            ColorSpace::DeviceGray | ColorSpace::Approximated { components: 1 } => [at(0); 3],
+            ColorSpace::DeviceCmyk | ColorSpace::Approximated { components: 4 } => {
+                cmyk_light(at(0), at(1), at(2), at(3))
+            }
+            ColorSpace::DeviceRgb | ColorSpace::Approximated { .. } => [at(0), at(1), at(2)],
+            _ => {
+                let drawn = self.to_rgb16_in(components, conversion);
+                drawn.map(|channel| f64::from(channel) / 65_535.0)
+            }
+        }
+    }
+
     /// [`ColorSpace::to_rgb`] at sixteen bits a channel, an ICC colour in
     /// relative colorimetric as `to_rgb` converts it.
     #[must_use]
@@ -1457,6 +1477,33 @@ mod tests {
         let mut axis: Vec<f64> = (0..=64u32).map(|i| f64::from(i) / 64.0).collect();
         axis.extend([1.0 / 3.0, 0.1981, 0.8019]);
         axis
+    }
+
+    /// **The light of a colour is what its device space's relation has it be**
+    /// (8.6.4), the bytes it is drawn in or none, and in another space what it is drawn
+    /// in at sixteen bits.
+    #[test]
+    fn the_light_of_a_device_colour_is_held_to_no_depth() {
+        let conversion = icc::Conversion::default();
+        let light = |space: &ColorSpace, colour: &[f64]| space.to_light_in(colour, conversion);
+        assert_eq!(light(&ColorSpace::DeviceGray, &[0.1981]), [0.1981; 3]);
+        let rgb = [0.1981, 1.5, f64::NEG_INFINITY];
+        assert_eq!(light(&ColorSpace::DeviceRgb, &rgb), [0.1981, 1.0, 0.0]);
+        let inks = [0.25, 0.0, 1.0, 0.5];
+        assert_eq!(light(&ColorSpace::DeviceCmyk, &inks), [0.375, 0.5, 0.0]);
+        for (components, device) in [
+            (1, ColorSpace::DeviceGray),
+            (3, ColorSpace::DeviceRgb),
+            (4, ColorSpace::DeviceCmyk),
+        ] {
+            let read = ColorSpace::Approximated { components };
+            assert_eq!(light(&read, &inks), light(&device, &inks));
+        }
+        let gamma = 2.2;
+        let white = [0.9505, 1.0, 1.089];
+        let grey = ColorSpace::CalGray { white, gamma };
+        let drawn = grey.to_rgb16(&[0.3]).map(|v| f64::from(v) / 65_535.0);
+        assert_eq!(light(&grey, &[0.3]), drawn);
     }
 
     /// **The device spaces at sixteen bits are their relations** (8.6.4,

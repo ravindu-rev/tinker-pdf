@@ -1213,6 +1213,35 @@ pub fn naming_again(document: &Document, places: &[u32]) -> Document {
     expecting("a document that names a page again", output, &wrong)
 }
 
+/// An 8×8 grey JPEG of twelve bits a sample (T.81 B.2.2, an SOF1 frame), made
+/// here byte by byte: quantisation by ones, one DC code standing for category
+/// 6 and one AC code for the end of block, and a block whose DC is 56 and
+/// whose AC terms are all zero. Its sample is the middle level 2 048 plus the
+/// transform's two floored products of that DC, 6, so 2 054 at every pixel:
+/// a value whose low four bits narrowing to eight drops, `2 054 >> 4` being
+/// the byte 128 an 8-bit render draws.
+pub fn twelve_bit_jpeg() -> Vec<u8> {
+    let mut out = vec![0xFF, 0xD8];
+    out.extend_from_slice(&[0xFF, 0xDB, 0x00, 0x43, 0x00]);
+    out.extend_from_slice(&[1; 64]);
+    out.extend_from_slice(&[
+        0xFF, 0xC1, 0x00, 0x0B, 0x0C, 0x00, 0x08, 0x00, 0x08, 0x01, 0x01, 0x11, 0x00,
+    ]);
+    for (class, symbol) in [(0x00, 6), (0x10, 0)] {
+        out.extend_from_slice(&[0xFF, 0xC4, 0x00, 0x14, class]);
+        let mut counts = [0u8; 16];
+        counts[1] = 1;
+        out.extend_from_slice(&counts);
+        out.push(symbol);
+    }
+    out.extend_from_slice(&[0xFF, 0xDA, 0x00, 0x08, 0x01, 0x01, 0x00, 0x00, 0x3F, 0x00]);
+    // The DC code `00`, its six bits `111000`, the end of block `00`, and
+    // ones to the byte.
+    out.extend_from_slice(&[0b0011_1000, 0b0011_1111]);
+    out.extend_from_slice(&[0xFF, 0xD9]);
+    out
+}
+
 /// A stream object: `entries` and its `/Length`, then `data`.
 pub fn raw_stream(entries: &str, data: &[u8]) -> Vec<u8> {
     let mut out = format!("<< {entries} /Length {} >>\nstream\n", data.len()).into_bytes();

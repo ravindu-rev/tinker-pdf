@@ -672,9 +672,9 @@ pub(crate) fn apply(
 // ---------------------------------------------------------------------------
 
 /// One image XObject the sweep found.
-struct Found {
-    reference: ObjRef,
-    dict: Dict,
+pub(crate) struct Found {
+    pub(crate) reference: ObjRef,
+    pub(crate) dict: Dict,
 }
 
 /// Every object in the view's cross-reference table, as far as a sweep goes.
@@ -718,7 +718,7 @@ fn default_spaces(view: &CosDocument) -> [bool; 3] {
 
 /// Every image XObject in the view's cross-reference table, read through the
 /// editor so its names are the editor's.
-fn sweep(editor: &DocumentEditor, view: &CosDocument) -> Vec<Found> {
+pub(crate) fn sweep(editor: &DocumentEditor, view: &CosDocument) -> Vec<Found> {
     let doc = editor.document();
     let subtype = doc.intern(b"Subtype");
     let mut found = Vec::new();
@@ -747,14 +747,21 @@ fn sweep(editor: &DocumentEditor, view: &CosDocument) -> Vec<Found> {
 /// Which images are another image's `/SMask` or `/Mask`, and which soft masks
 /// carry `/Matte` (with their parents).
 #[derive(Default)]
-struct Masks {
+pub(crate) struct Masks {
     /// Mask object number to the numbers of the images that name it.
     parents: HashMap<u32, Vec<u32>>,
     /// Images on either side of a `/Matte` relation.
     matte: BTreeSet<u32>,
 }
 
-fn mask_targets(editor: &DocumentEditor, images: &[Found]) -> Masks {
+impl Masks {
+    /// The object numbers of the masks.
+    pub(crate) fn targets(&self) -> impl Iterator<Item = u32> + '_ {
+        self.parents.keys().copied()
+    }
+}
+
+pub(crate) fn mask_targets(editor: &DocumentEditor, images: &[Found]) -> Masks {
     let doc = editor.document();
     let (smask, mask, matte) = (
         doc.intern(b"SMask"),

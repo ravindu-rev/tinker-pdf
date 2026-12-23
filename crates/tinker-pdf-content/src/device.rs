@@ -7,7 +7,7 @@
 
 use core::ops::Range;
 
-use crate::interpret::{Group, MaskGroup};
+use crate::interpret::{inline_image_end, split_inline_image, Group, MaskGroup};
 use crate::state::{GraphicsState, Matrix};
 use crate::tokenizer::{Token, Tokenizer};
 
@@ -314,6 +314,15 @@ impl<'a> Operation<'a> {
         let mut tokens = Tokenizer::new(self.written);
         while !matches!(tokens.next_token(), None | Some(Token::Operator(_))) {}
         Some(tokens.rest())
+    }
+
+    /// The entries of an inline image's dictionary, as they are written between `BI` and
+    /// `ID`, and its samples, still encoded: what a device is handed of it
+    /// ([`ImageRef`]). `None` for every other operator.
+    #[must_use]
+    pub fn inline_image_parts(&self) -> Option<(&'a [u8], &'a [u8])> {
+        let image = self.inline_image()?;
+        Some(split_inline_image(image, inline_image_end(image).is_some()))
     }
 }
 

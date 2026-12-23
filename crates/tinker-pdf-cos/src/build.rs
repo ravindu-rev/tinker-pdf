@@ -5092,6 +5092,25 @@ impl PageBuilder {
 /// nothing, which is also why it is safe to call on every entry of an archive.
 #[must_use]
 pub fn jpeg_shape(data: &[u8]) -> Option<(u32, u32, u8)> {
+    let frame = jpeg_frame(data)?;
+    let h = frame.get(1..3)?;
+    let w = frame.get(3..5)?;
+    Some((
+        u32::from(u16::from_be_bytes([w[0], w[1]])),
+        u32::from(u16::from_be_bytes([h[0], h[1]])),
+        *frame.get(5)?,
+    ))
+}
+
+/// How many bits each sample of a JPEG was coded in, by its frame header (T.81
+/// B.2.2).
+#[must_use]
+pub fn jpeg_precision(data: &[u8]) -> Option<u8> {
+    jpeg_frame(data)?.first().copied()
+}
+
+/// What a JPEG has of its frame header on, past its length.
+fn jpeg_frame(data: &[u8]) -> Option<&[u8]> {
     if data.get(..2) != Some(&[0xFF, 0xD8]) {
         return None;
     }
@@ -5099,14 +5118,7 @@ pub fn jpeg_shape(data: &[u8]) -> Option<(u32, u32, u8)> {
     while let Some((marker, segment, next)) = jpeg_segment(data, at) {
         // Any SOF marker; 0xC4, 0xC8 and 0xCC are tables, not frames.
         if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
-            let h = data.get(segment + 1..segment + 3)?;
-            let w = data.get(segment + 3..segment + 5)?;
-            let components = *data.get(segment + 5)?;
-            return Some((
-                u32::from(u16::from_be_bytes([w[0], w[1]])),
-                u32::from(u16::from_be_bytes([h[0], h[1]])),
-                components,
-            ));
+            return data.get(segment..);
         }
         at = next;
     }
@@ -12220,6 +12232,7 @@ mod image_tests {
         ] {
             let jpeg = header(components, app14);
             assert_eq!(jpeg_shape(&jpeg), Some((4, 3, components)));
+            assert_eq!(jpeg_precision(&jpeg), Some(8));
             assert_eq!(jpeg_complemented(&jpeg), complemented, "{components}");
             let named = CompressedImage {
                 width: 4,

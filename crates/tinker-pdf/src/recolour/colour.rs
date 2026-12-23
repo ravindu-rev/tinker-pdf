@@ -142,6 +142,28 @@ impl DeviceSpace {
     }
 }
 
+impl DeviceSpace {
+    /// The samples that light of `most` a channel is, each of `most` too and the nearest to
+    /// what the relations have it be: the first of them, as many as there are components.
+    pub(super) fn samples(self, light: [u32; 3], most: u32) -> [u32; 4] {
+        let [r, g, b] = light.map(u64::from);
+        let samples = match self {
+            DeviceSpace::Gray => [(30 * r + 59 * g + 11 * b + 50) / 100, 0, 0, 0],
+            DeviceSpace::Rgb => [r, g, b, 0],
+            DeviceSpace::Cmyk => {
+                let (most, lightest) = (u64::from(most), r.max(g).max(b));
+                // There is no ink but black in what is black.
+                let ink = |light: u64| {
+                    let ink = 2 * most * (lightest - light) + lightest;
+                    ink.checked_div(2 * lightest).unwrap_or(0)
+                };
+                [ink(r), ink(g), ink(b), most.saturating_sub(lightest)]
+            }
+        };
+        samples.map(|sample| u32::try_from(sample).unwrap_or(most))
+    }
+}
+
 /// Whether the colours of `space` are how much there is of colorants of its own (8.6.6.4,
 /// 8.6.6.5), or are chosen among such.
 pub(super) fn is_spot(space: &ColorSpace) -> bool {
@@ -164,9 +186,9 @@ pub(super) fn inks([r, g, b]: [f64; 3]) -> [f64; 4] {
 }
 
 /// The grey of a colour drawn in these bytes, to the nearest level.
-pub(super) fn grey([r, g, b]: [u8; 3]) -> u8 {
-    let weighed = 30 * u32::from(r) + 59 * u32::from(g) + 11 * u32::from(b);
-    u8::try_from((weighed + 50) / 100).unwrap_or(u8::MAX)
+pub(super) fn grey(light: [u8; 3]) -> u8 {
+    let [grey, ..] = DeviceSpace::Gray.samples(light.map(u32::from), 255);
+    u8::try_from(grey).unwrap_or(u8::MAX)
 }
 
 /// `value`, or the nearest to it that is drawn as the byte `level`.
@@ -198,14 +220,11 @@ pub(super) struct Light {
 impl Light {
     /// That of a colour of `space`.
     pub(super) fn of(space: DeviceSpace, components: &[f64]) -> Light {
-        let at = |at: usize| components.get(at).map_or(0.0, |v| v.clamp(0.0, 1.0));
-        let exact = match space {
-            DeviceSpace::Gray => [at(0); 3],
-            DeviceSpace::Rgb => [at(0), at(1), at(2)],
-            DeviceSpace::Cmyk => [at(0), at(1), at(2)].map(|ink| (1.0 - ink) * (1.0 - at(3))),
-        };
-        let drawn = space.space().to_rgb16(components);
-        Light { exact, drawn }
+        let space = space.space();
+        Light {
+            exact: space.to_light_in(components, icc::Conversion::default()),
+            drawn: space.to_rgb16(components),
+        }
     }
 
     /// That of a colour of which nothing is known but how it is drawn.

@@ -47,7 +47,7 @@ use crate::glyph_match::{Answers, FaceOutlines, Lookups, OutlineMatching, Steps}
 use crate::matching::{self, GlyphMatch};
 use crate::optional::OptionalContent;
 use crate::stats::{self, Counter, Work};
-use crate::three_d::on_page::Picture;
+use crate::three_d::on_page;
 use crate::{LayerOptions, SoftProof, Usage};
 use tinker_pdf_shape::unicode::LetterCase;
 
@@ -499,13 +499,14 @@ struct DecodeAsk<'a> {
     matte: Option<&'a Matte>,
 }
 
-/// An image's samples, all of them, as a stream has them (8.9.3), and the space
-/// they are in.
+/// An image's samples, all of them, as a stream has them (8.9.3), the space they are
+/// in, and what a JPEG 2000 codestream has beside of how opaque each is.
 struct Whole {
     data: Vec<u8>,
     bits: u32,
     size: (u32, u32),
     space: ColorSpace,
+    opacity: Option<tinker_pdf_filters::JpxOpacity>,
 }
 
 /// The colour that an image's samples were blended with by its soft mask before
@@ -1998,7 +1999,7 @@ pub struct PageResources {
     op: Operation,
     /// What every image name stands for in a scope of a picture's own
     /// ([`PageResources::showing`]).
-    picture: Option<Arc<Picture>>,
+    picture: Option<Arc<on_page::Picture>>,
 }
 
 /// What a `/Decode` array does to the `n` components of a sample whose
@@ -2096,6 +2097,17 @@ fn jpeg_components(color: JpegColor) -> u8 {
         JpegColor::Gray => 1,
         JpegColor::Rgb => 3,
         JpegColor::Cmyk | JpegColor::CmykInverted => 4,
+    }
+}
+
+/// The device space of a codec's samples of `components` a pixel, which they are in
+/// where nothing says another.
+fn device_space(components: u8) -> Option<ColorSpace> {
+    match components {
+        1 => Some(ColorSpace::DeviceGray),
+        3 => Some(ColorSpace::DeviceRgb),
+        4 => Some(ColorSpace::DeviceCmyk),
+        _ => None,
     }
 }
 
@@ -3382,6 +3394,7 @@ fn expand_inline_abbreviations(dict: &[u8]) -> Vec<u8> {
         (b"F", b"Filter"),
         (b"H", b"Height"),
         (b"IM", b"ImageMask"),
+        (b"L", b"Length"),
         (b"W", b"Width"),
         (b"G", b"DeviceGray"),
         (b"RGB", b"DeviceRGB"),
@@ -7677,7 +7690,7 @@ impl PageResources {
     /// This scope with every image name in it standing for `picture`, which no
     /// object of the document is: the artwork of a 3D annotation.
     #[must_use]
-    pub(crate) fn showing(mut self, picture: Arc<Picture>) -> PageResources {
+    pub(crate) fn showing(mut self, picture: Arc<on_page::Picture>) -> PageResources {
         self.picture = Some(picture);
         self
     }
@@ -7688,7 +7701,7 @@ impl PageResources {
     /// is kept, and it is no image the document has decoded.
     fn pictured(
         &self,
-        picture: &Picture,
+        picture: &on_page::Picture,
         request: &ImageRequest,
         intent: RenderingIntent,
         plan: Option<&PlatePlan>,
@@ -10474,8 +10487,9 @@ impl PageResources {
     }
 
     /// A JPEG's samples as a stream has them, in `named` where that has as many
-    /// components and in the device space of its own otherwise: drawn so, they
-    /// are the bytes that [`Self::jpeg_image`] draws.
+    /// components and in the device space of its own otherwise: drawn so, those of
+    /// eight bits are the bytes that [`Self::jpeg_image`] draws, and those of more
+    /// are at sixteen.
     fn jpeg_whole(
         &self,
         (raw, transform): (&[u8], JpegTransform),
@@ -10486,16 +10500,33 @@ impl PageResources {
         self.report_damaged_jpeg(name, &frame.warnings);
         let own = jpeg_space(frame.color);
         let space = self.codec_space(named, own.components(), name);
+        let is_narrowed = frame
+            .warnings
+            .contains(&FilterWarning::JpegPrecisionNarrowed);
+        let (data, bits) = match is_narrowed {
+            true => {
+                let wide = jpeg_decode_wide(raw, JPEG_CEILING, transform);
+                let wide = wide.map_err(|why| format!("{why:?}"))?;
+                let most = (1u32 << wide.precision.min(16)) - 1;
+                let sixteen = |value: &u16| {
+                    let value = (u32::from(*value) * 65_535 + most / 2) / most;
+                    u16::try_from(value).unwrap_or(u16::MAX).to_be_bytes()
+                };
+                (wide.samples.iter().flat_map(sixteen).collect(), 16)
+            }
+            false => (frame.data, 8),
+        };
         Ok(Whole {
-            data: frame.data,
-            bits: 8,
+            data,
+            bits,
             size: (frame.width, frame.height),
             space: space.unwrap_or(own),
+            opacity: None,
         })
     }
 
-    /// And a JPEG 2000 codestream's, without the opacity it may bring: an
-    /// `/SMask` stands where that is not used (Table 89).
+    /// And a JPEG 2000 codestream's, the opacity it may bring apart: that is not used
+    /// where an `/SMask` stands (Table 89).
     fn jpx_whole(
         &self,
         raw: &[u8],
@@ -10509,14 +10540,9 @@ impl PageResources {
             self.report_damaged_image(name, *warning);
         }
         let (image, _) = decoded?;
-        let own = match image.components {
-            1 => Some(ColorSpace::DeviceGray),
-            3 => Some(ColorSpace::DeviceRgb),
-            4 => Some(ColorSpace::DeviceCmyk),
-            _ => None,
-        };
         let count = image.components;
-        let space = self.codec_space(named, usize::from(count), name).or(own);
+        let space = self.codec_space(named, usize::from(count), name);
+        let space = space.or_else(|| device_space(count));
         let space = space.ok_or_else(|| format!("JPXDecode with {count} components"))?;
         let data = match &space {
             ColorSpace::Indexed { .. } => jpx_indices(&image).into_owned(),
@@ -10527,6 +10553,7 @@ impl PageResources {
             bits: if image.precision > 8 { 16 } else { 8 },
             size: (image.width, image.height),
             space,
+            opacity: image.opacity,
         })
     }
 
@@ -10755,16 +10782,7 @@ impl PageResources {
         let alpha = match (smask_in_data, image.opacity.as_ref()) {
             (0, _) | (_, None) => Vec::new(),
             (_, Some(opacity)) => {
-                let mut alpha: Vec<u8> = if image.precision > 8 {
-                    // Rounded to the byte nearest `v / 257`, as an `/SMask`
-                    // image's sixteen bits are.
-                    let pairs = opacity.samples.chunks_exact(2).take(count);
-                    let wide = pairs.map(|pair| u32::from(u16::from_be_bytes([pair[0], pair[1]])));
-                    wide.map(|value| byte_of((value + 128) / 257)).collect()
-                } else {
-                    opacity.samples.iter().copied().take(count).collect()
-                };
-                alpha.resize(count, 255);
+                let alpha = jpx_alpha(opacity, image.precision > 8, count);
                 // 2 says the colour is already multiplied by the opacity, so it
                 // has to be divided back out before the renderer multiplies it
                 // again. Skipping this darkens every transparent edge, which
@@ -10777,11 +10795,7 @@ impl PageResources {
                         for channel in 0..3 {
                             let at = i * 3 + channel;
                             if let Some(v) = rgb.get_mut(at) {
-                                let restored = (u32::from(*v) * 255) / u32::from(a);
-                                #[allow(clippy::cast_possible_truncation, reason = "min 255")]
-                                {
-                                    *v = restored.min(255) as u8;
-                                }
+                                *v = byte_of(unmultiplied(u32::from(*v), a, 255));
                             }
                         }
                     }
@@ -11118,6 +11132,7 @@ impl PageResources {
                     bits,
                     size: (width, height),
                     space: space.unwrap_or(ColorSpace::DeviceGray),
+                    opacity: None,
                 }
             }
         };
@@ -11126,6 +11141,7 @@ impl PageResources {
             bits: bpc,
             size: (width, height),
             space,
+            opacity: _,
         } = whole;
         let n = space.components();
 
@@ -11584,6 +11600,13 @@ impl PageResources {
 
     /// The matte that the `/SMask` of an image states, where it states numbers.
     fn matte(&self, dict: &Dict) -> Option<Matte> {
+        let (colour, mask, reference) = self.stated_matte(dict)?;
+        let mask = self.mask_image(&mask, reference, "SMask")?;
+        Some(Matte { colour, mask })
+    }
+
+    /// The colour of that, and the soft mask, whose samples are not read.
+    fn stated_matte(&self, dict: &Dict) -> Option<(Vec<f64>, Dict, ObjRef)> {
         let reference = dict.get_ref(self.name(b"SMask"))?;
         let object = self.doc.get(reference).ok()?;
         let mask = object.as_dict()?;
@@ -11591,8 +11614,7 @@ impl PageResources {
         let numbers = stated.as_array()?.iter();
         let colour = numbers.map(|number| self.doc.resolve(number).as_number());
         let colour = colour.collect::<Option<Vec<f64>>>()?;
-        let mask = self.mask_image(mask, reference, "SMask")?;
-        Some(Matte { colour, mask })
+        Some((colour, mask.clone(), reference))
     }
 
     /// Whether the no-interpolation hint reaches the decode of image `name`:
@@ -11645,6 +11667,350 @@ impl PageResources {
         )
         .ok()
         .map(|(image, _)| image)
+    }
+}
+
+// ---- an image as it is drawn, for a rewriting of its colours ---------------
+//
+// [`crate::recolour`] reads here what an image is drawn in, by the functions that a draw
+// reads it by, each sample at the depth it has and all of them.
+
+/// An image to be read whole: its dictionary, and where its data is.
+#[derive(Clone, Copy)]
+pub(crate) enum Picture<'a> {
+    /// The XObject that is this object.
+    Object(&'a Dict, ObjRef),
+    /// An inline image, the names of its dictionary in full
+    /// ([`PageResources::inline_dict`]), and its data.
+    Inline(&'a Dict, &'a [u8]),
+}
+
+impl<'a> Picture<'a> {
+    pub(crate) fn dict(self) -> &'a Dict {
+        match self {
+            Picture::Object(dict, _) | Picture::Inline(dict, _) => dict,
+        }
+    }
+}
+
+/// How the samples of an image are stored, as its dictionary says or, of a codec that says
+/// so itself, the header of its data.
+pub(crate) struct Stored {
+    pub(crate) codec: crate::SampleCodec,
+    pub(crate) size: (u32, u32),
+    /// How many bits a value has, one to sixteen.
+    pub(crate) bits: u32,
+    /// The space they are in where the image is drawn (8.6.5.6), and `/Decode` where one
+    /// applies to them.
+    pub(crate) space: ColorSpace,
+    decode: Vec<(f64, f64)>,
+    /// How many samples the soft mask has whose matte they are blended with (11.6.5.3).
+    pub(crate) blended: Option<u64>,
+    /// Whether it is used how opaque a JPEG 2000 image is by itself (`/SMaskInData`).
+    pub(crate) is_translucent: bool,
+    /// The data of a codec that has a header.
+    input: Vec<u8>,
+}
+
+/// What an image is drawn in, from its top row down.
+pub(crate) struct Light {
+    pub(crate) size: (u32, u32),
+    /// Red, green and blue of each sample.
+    pub(crate) rgb: Channels,
+    /// How opaque each is, where the samples themselves say it.
+    pub(crate) alpha: Vec<u8>,
+    /// Whether that is a shape, which a colour key cuts out (8.9.6.4).
+    pub(crate) is_shape: bool,
+}
+
+/// The channels of an image's light, at the depth its samples have.
+pub(crate) enum Channels {
+    /// Samples of eight bits or fewer.
+    Eight(Vec<u8>),
+    /// Samples of more.
+    Sixteen(Vec<u16>),
+}
+
+impl PageResources {
+    /// The image XObject that `name` selects, where it has colours: a stencil has none.
+    pub(crate) fn coloured_image(&self, name: &[u8]) -> Option<(Dict, ObjRef)> {
+        let (dict, reference) = self.xobject(name)?;
+        let subtype = self.doc.resolve_key(&dict, Name::SUBTYPE);
+        let subtype = subtype.as_name().and_then(|name| self.doc.name_bytes(name));
+        let is_image = subtype.as_deref() == Some(b"Image".as_slice());
+        (is_image && !self.is_stencil(&dict)).then_some((dict, reference))
+    }
+
+    /// The conversion that the colours of image `dict` take where it is drawn in `intent`
+    /// (8.6.5.8), and what else beside the image they turn on, written: it is drawn alike
+    /// wherever that is the same.
+    pub(crate) fn drawn_in(
+        &self,
+        dict: &Dict,
+        intent: RenderingIntent,
+    ) -> (icc::Conversion, Vec<u8>) {
+        let colour = self.image_colour(dict, b"");
+        let mut turns_on = Vec::new();
+        if let Some(conversion) = colour.key(intent) {
+            turns_on.extend_from_slice(format!("{:?} ", conversion.intent).as_bytes());
+        }
+        if !self.defaults().puts_nothing_in() {
+            let space = self.doc.resolve_key(dict, Name::COLOR_SPACE);
+            let read = |how| self.read_space(&space, 0, b"", how);
+            if read(Reading::SELECTED) != read(self.painted()) {
+                turns_on.extend_from_slice(self.defaults().written.bytes());
+            }
+        }
+        (colour.conversion(intent), turns_on)
+    }
+
+    /// How the samples of `picture` are stored; `None` where that is not to be read, or is of
+    /// no image (8.9.5.1).
+    pub(crate) fn stored(&self, picture: Picture<'_>) -> Option<Stored> {
+        use crate::SampleCodec;
+        let dict = picture.dict();
+        let codec = self.sample_codec(dict).ok()?;
+        let has_header = matches!(codec, SampleCodec::Dct | SampleCodec::Jpx);
+        let input = match picture {
+            _ if !has_header => Vec::new(),
+            Picture::Object(_, reference) => self.image_input(reference, b"").ok()?,
+            Picture::Inline(_, data) => self.inline_input(dict, data).ok()?.1,
+        };
+        let named = match picture {
+            Picture::Object(..) => self.image_space(dict, b""),
+            Picture::Inline(..) => self.inline_space(dict),
+        };
+        let (width, height, _, depth) = self.geometry(dict);
+        let mut is_translucent = false;
+        let (size, count, bits) = match codec {
+            SampleCodec::Dct => {
+                let (across, down, count) = tinker_pdf_cos::jpeg_shape(&input)?;
+                let bits = tinker_pdf_cos::jpeg_precision(&input)?;
+                // T.81 B.2.5: a frame of no lines says how many in a DNL segment.
+                let down = if down == 0 { height } else { down };
+                ((across, down), Some(count), u32::from(bits))
+            }
+            SampleCodec::Jpx => {
+                let header = tinker_pdf_filters::jpx_header(&input, &jpx_limits()).ok()?;
+                let is_used = self.smask_in_data(dict).is_some_and(|code| code != 0);
+                is_translucent = header.opacity && is_used;
+                let size = (header.width, header.height);
+                (size, Some(header.components), u32::from(header.precision))
+            }
+            SampleCodec::Stream => ((width, height), None, depth),
+            SampleCodec::CcittFax | SampleCodec::Jbig2 => ((width, height), None, 1),
+        };
+        let space = match count {
+            Some(count) => {
+                let named = self.codec_space(named, usize::from(count), b"");
+                named.or_else(|| device_space(count))?
+            }
+            None => named.unwrap_or(ColorSpace::DeviceGray),
+        };
+        let is_depth = matches!(
+            (codec, bits),
+            (_, 1 | 2 | 4 | 8 | 16) | (SampleCodec::Dct, 12)
+        );
+        if !is_depth || size.0 == 0 || size.1 == 0 {
+            return None;
+        }
+        let matte = match (picture, &space) {
+            // Indices are blended with nothing.
+            (Picture::Object(..), space) if !matches!(space, ColorSpace::Indexed { .. }) => {
+                self.stated_matte(dict)
+            }
+            _ => None,
+        };
+        let blended = matte.filter(|(colour, ..)| colour.len() == space.components());
+        let blended = blended.map(|(_, mask, _)| {
+            let (width, height, ..) = self.geometry(&mask);
+            u64::from(width) * u64::from(height)
+        });
+        Some(Stored {
+            codec,
+            size,
+            bits,
+            space,
+            decode: match codec {
+                SampleCodec::Jpx => Vec::new(),
+                _ => self.decode_array(dict),
+            },
+            blended,
+            is_translucent,
+            input,
+        })
+    }
+
+    /// What each value of an image of one component and no more than eight bits is drawn in,
+    /// from none on: of an image of indices (8.6.6.3) as far as they choose others.
+    pub(crate) fn palette(&self, stored: &Stored, conversion: icc::Conversion) -> Vec<[u8; 3]> {
+        let Stored { space, decode, .. } = stored;
+        let most = (1u32 << stored.bits.min(8)) - 1;
+        let colour = |value| {
+            let component = component(space, decode, 0, value, f64::from(most));
+            let (r, g, b) = converted(space, &[component], conversion, None);
+            [r, g, b]
+        };
+        let mut colours: Vec<[u8; 3]> = (0..=most).map(colour).collect();
+        while let ([.., before, last], ColorSpace::Indexed { .. }) = (&colours[..], space) {
+            if before != last {
+                break;
+            }
+            colours.pop();
+        }
+        colours
+    }
+
+    /// Whether `picture` is masked by more than its light says ([`PageResources::light`]) and
+    /// an `/SMask` or a stencil beside it: by a colour key over what a lossy codec coded,
+    /// which is passed over, or by its own opacity where it has an `/SMask` too, which Table
+    /// 89 has it not.
+    pub(crate) fn is_masked_otherwise(&self, picture: Picture<'_>, stored: &Stored) -> bool {
+        use crate::SampleCodec;
+        let Picture::Object(dict, _) = picture else {
+            return stored.is_translucent;
+        };
+        let is_lossy = matches!(stored.codec, SampleCodec::Dct | SampleCodec::Jpx);
+        let mask = self.doc.resolve_key(dict, self.name(b"Mask"));
+        match dict.get_ref(self.name(b"SMask")) {
+            Some(_) => stored.is_translucent,
+            None => is_lossy && mask.as_array().is_some(),
+        }
+    }
+
+    /// What `picture` is drawn in, its colours converted by `conversion`: each sample of it,
+    /// without the matte it was blended with. Samples of eight bits or fewer come out in the
+    /// bytes they are drawn in, and those of more as what they are at sixteen bits. `None`
+    /// where they do not decode.
+    pub(crate) fn light(
+        &self,
+        picture: Picture<'_>,
+        stored: &Stored,
+        conversion: icc::Conversion,
+    ) -> Option<Light> {
+        use crate::SampleCodec;
+        self.count(Counter::ImagesDecoded);
+        let dict = picture.dict();
+        let named = Some(stored.space.clone());
+        let (width, height) = stored.size;
+        let of = |data| Whole {
+            data,
+            bits: stored.bits,
+            size: stored.size,
+            space: stored.space.clone(),
+            opacity: None,
+        };
+        let whole = match (stored.codec, picture) {
+            (SampleCodec::Dct, _) => {
+                let coded = (stored.input.as_slice(), self.jpeg_transform(dict));
+                self.jpeg_whole(coded, named, b"").ok()?
+            }
+            (SampleCodec::Jpx, _) => self.jpx_whole(&stored.input, named, b"").ok()?,
+            (_, Picture::Object(_, reference)) => {
+                let geometry = (width, height, stored.bits);
+                let filter = self.last_filter(dict);
+                let read = self.stream_samples(dict, reference, filter.as_deref(), geometry, b"");
+                of(read.ok()?.0)
+            }
+            (_, Picture::Inline(_, data)) => {
+                match self.inline_samples(dict, data, width, height).ok()? {
+                    InlineSamples::Samples { bytes, .. } => of(bytes),
+                    InlineSamples::Jpeg(_) | InlineSamples::Jpx(_) => return None,
+                }
+            }
+        };
+        let Whole {
+            data,
+            bits,
+            size: (width, height),
+            space,
+            opacity,
+        } = whole;
+        let n = space.components();
+        let is_keyed = match picture {
+            Picture::Object(..) => dict.get_ref(self.name(b"SMask")).is_none(),
+            Picture::Inline(..) => false,
+        };
+        let key = self.color_key(dict, n, bits).filter(|_| is_keyed);
+        let layout = SampleLayout {
+            width,
+            height,
+            bpc: bits,
+            n,
+            space: &space,
+            decode: &stored.decode,
+            mask: false,
+            color_key: key.as_deref(),
+            conversion,
+            work: self.op.work.as_deref(),
+            proof: None,
+        };
+        let matte = stored.blended.and_then(|_| self.matte(dict));
+        let own = matte.and_then(|matte| matte.out_of(&data, &layout));
+        let (data, bits) = own.unwrap_or((data, bits));
+        let layout = SampleLayout {
+            bpc: bits,
+            ..layout
+        };
+        let is_wide = bits > 8;
+        let (bytes, mut alpha) = match is_wide && key.is_none() {
+            true => (Vec::new(), Vec::new()),
+            false => image_pixels(&data, &layout),
+        };
+        let pixels = (width as usize).saturating_mul(height as usize);
+        let mut rgb = match is_wide {
+            true => Channels::Sixteen({
+                let mut components = Vec::with_capacity(n);
+                let samples = 0..pixels;
+                let light = samples.flat_map(|at| {
+                    components.clear();
+                    components.extend((0..n).map(|c| {
+                        let raw = read_bits(&data, (at * n + c) * 16, 16);
+                        component(&space, &stored.decode, c, raw, 65_535.0)
+                    }));
+                    let light = space.to_light_in(&components, conversion);
+                    light.map(|channel| (channel * 65_535.0).round() as u16)
+                });
+                light.collect()
+            }),
+            false => Channels::Eight(bytes),
+        };
+        if let Some(opacity) = opacity.filter(|_| stored.is_translucent) {
+            alpha = jpx_alpha(&opacity, is_wide, pixels);
+            if opacity.premultiplied || self.smask_in_data(dict) == Some(2) {
+                rgb.unmultiply(&alpha);
+            }
+        }
+        Some(Light {
+            size: (width, height),
+            rgb,
+            is_shape: key.is_some(),
+            alpha,
+        })
+    }
+}
+
+impl Channels {
+    /// Has each sample be what it was before it was multiplied by how opaque it is, of
+    /// `alpha`.
+    fn unmultiply(&mut self, alpha: &[u8]) {
+        match self {
+            Channels::Eight(rgb) => {
+                for (sample, alpha) in rgb.chunks_exact_mut(3).zip(alpha) {
+                    for value in sample {
+                        *value = byte_of(unmultiplied(u32::from(*value), *alpha, 255));
+                    }
+                }
+            }
+            Channels::Sixteen(rgb) => {
+                for (sample, alpha) in rgb.chunks_exact_mut(3).zip(alpha) {
+                    for value in sample {
+                        let own = unmultiplied(u32::from(*value), *alpha, 65_535);
+                        *value = u16::try_from(own).unwrap_or(u16::MAX);
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -12935,6 +13301,30 @@ fn take_jpeg(image: &mut crate::PageImage, jpeg: tinker_pdf_filters::JpegImage) 
     image.height = jpeg.height;
     image.components = jpeg_components(jpeg.color);
     take_samples(image, jpeg.data, 8);
+}
+
+/// How opaque each of `count` samples of a JPEG 2000 image is by its own channel, a byte
+/// each: one of sixteen bits, where it `is_wide`, is the byte nearest to it, as an `/SMask`
+/// image's is.
+fn jpx_alpha(opacity: &tinker_pdf_filters::JpxOpacity, is_wide: bool, count: usize) -> Vec<u8> {
+    let mut alpha: Vec<u8> = if is_wide {
+        let pairs = opacity.samples.chunks_exact(2).take(count);
+        let wide = pairs.map(|pair| u32::from(u16::from_be_bytes([pair[0], pair[1]])));
+        wide.map(|value| byte_of((value + 128) / 257)).collect()
+    } else {
+        opacity.samples.iter().copied().take(count).collect()
+    };
+    alpha.resize(count, 255);
+    alpha
+}
+
+/// `value`, of `most`, before it was multiplied by the opacity `alpha`: what nothing is
+/// seen of stays what it is.
+fn unmultiplied(value: u32, alpha: u8, most: u32) -> u32 {
+    match alpha {
+        0 => value,
+        _ => (value * 255 / u32::from(alpha)).min(most),
+    }
 }
 
 /// A codestream's samples as an `/Indexed` space reads them, each the index it
@@ -15630,8 +16020,8 @@ mod tests {
             "<< /Width 4/Height 4/ColorSpace/DeviceRGB/BitsPerComponent 8/Filter/FlateDecode >>"
         );
         assert_eq!(
-            expand("/F[/AHx/Fl]/DP[null<</Predictor 15>>]"),
-            "<< /Filter[/ASCIIHexDecode/FlateDecode]/DecodeParms[null<</Predictor 15>>] >>"
+            expand("/F[/AHx/Fl]/DP[null<</Predictor 15>>]/L 96"),
+            "<< /Filter[/ASCIIHexDecode/FlateDecode]/DecodeParms[null<</Predictor 15>>]/Length 96 >>"
         );
     }
 

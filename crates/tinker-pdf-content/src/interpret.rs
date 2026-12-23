@@ -4871,7 +4871,7 @@ fn components_to_rgb(components: &[f64]) -> Rgb {
 /// costs nothing on unfiltered samples, whose length the dictionary already
 /// gives — but on a filtered image it is one byte past the end of a complete
 /// zlib or LZW stream, which every decoder here reports as trailing garbage.
-fn split_inline_image(span: &[u8], ended: bool) -> (&[u8], &[u8]) {
+pub(crate) fn split_inline_image(span: &[u8], ended: bool) -> (&[u8], &[u8]) {
     let mut i = 0usize;
     while i + 1 < span.len() {
         if span[i] == b'I' && span[i + 1] == b'D' {
