@@ -448,8 +448,8 @@ pub use command_stream::{
 };
 /// What two documents differ in: [`Document::compare_text`].
 pub use compare::{
-    ChangeClass, ChangeRegion, ChangeSide, CompareError, CompareWarning, ComparedDocument,
-    Comparison, ComparisonChange, MAX_COMPARED_WORDS, MAX_EDITS_SEARCHED,
+    ChangeClass, ChangeFormat, ChangeRegion, ChangeSide, CompareError, CompareWarning,
+    ComparedDocument, Comparison, ComparisonChange, MAX_COMPARED_WORDS, MAX_EDITS_SEARCHED,
 };
 /// A page rendered in bands into a sink ([`Page::render_into`]), and the
 /// sink that writes a PNG as the bands arrive.

@@ -16,9 +16,9 @@ use std::collections::VecDeque;
 
 use epub_support::typeface::Face;
 use tinker_pdf::{
-    ChangeClass, ChangeRegion, ChangeSide, CompareError, CompareWarning, ComparedDocument,
-    Comparison, ComparisonChange, Document, DocumentError, InferenceOptions, InferredOrder,
-    OpenOptions, TextBlock, TextPage, MAX_EDITS_SEARCHED,
+    ChangeClass, ChangeFormat, ChangeRegion, ChangeSide, CompareError, CompareWarning,
+    ComparedDocument, Comparison, ComparisonChange, Document, DocumentError, InferenceOptions,
+    InferredOrder, OpenOptions, TextBlock, TextPage, MAX_EDITS_SEARCHED,
 };
 use tinker_pdf_cos::build::{DocumentBuilder, Glyph, PageBuilder, PlacedGlyph, Tag};
 use written_support::authored;
@@ -97,48 +97,64 @@ fn replaced(old: &str, new: &str) -> Made {
     (ChangeClass::Replace, old.to_owned(), new.to_owned())
 }
 
-/// Edits `text` all through — words put in, taken out and put in others'
-/// place, and whole paragraphs put in and taken out — and says what was done,
-/// in order. Nine words or more stand between two edits.
+fn moved(old: &str, new: &str) -> Made {
+    (ChangeClass::Move, old.to_owned(), new.to_owned())
+}
+
+fn reset(words: &str) -> Made {
+    (ChangeClass::Format, words.to_owned(), words.to_owned())
+}
+
+/// Edits `paragraph` — words put in, taken out and put in others' place, nine
+/// words or more between two edits — and says what was done, in order.
+fn edit_words(numbers: &mut Numbers, paragraph: &[String]) -> (Vec<String>, Vec<Made>) {
+    let plain = |words: &[String]| words.iter().all(|w| w.chars().all(char::is_alphabetic));
+    let mut all: Vec<Made> = Vec::new();
+    let mut words: Vec<String> = Vec::new();
+    let mut next = 2 + numbers.below(9);
+    let mut from = 0usize;
+    while from < paragraph.len() {
+        let end = from + 1 + numbers.below(3);
+        let taken = paragraph.get(from..end).filter(|words| plain(words));
+        let (Some(taken), true) = (taken, from >= next && end + 2 < paragraph.len()) else {
+            words.push(paragraph[from].clone());
+            from += 1;
+            continue;
+        };
+        let put: Vec<String> = (0..=numbers.below(3)).map(|_| new_word(numbers)).collect();
+        match numbers.below(3) {
+            0 => {
+                all.push(inserted(&put.join(" ")));
+                words.extend(put);
+            }
+            1 => {
+                all.push(deleted(&taken.join(" ")));
+                from = end;
+            }
+            _ => {
+                all.push(replaced(&taken.join(" "), &put.join(" ")));
+                words.extend(put);
+                from = end;
+            }
+        }
+        next = from + 9 + numbers.below(20);
+    }
+    (words, all)
+}
+
+/// Edits `text` all through — the words of its paragraphs, and whole
+/// paragraphs put in and taken out — and says what was done, in order.
 fn edit(numbers: &mut Numbers, text: &[Vec<String>]) -> (Vec<Vec<String>>, Vec<Made>) {
     let mut out: Vec<Vec<String>> = Vec::new();
     let mut all: Vec<Made> = Vec::new();
-    let plain = |words: &[String]| words.iter().all(|w| w.chars().all(char::is_alphabetic));
     for (at, paragraph) in text.iter().enumerate() {
         if at % 5 == 3 {
             all.push(deleted(&paragraph.join(" ")));
             continue;
         }
-        let mut words: Vec<String> = Vec::new();
-        let mut next = 2 + numbers.below(9);
-        let mut from = 0usize;
-        while from < paragraph.len() {
-            let end = from + 1 + numbers.below(3);
-            let taken = paragraph.get(from..end).filter(|words| plain(words));
-            let (Some(taken), true) = (taken, from >= next && end + 2 < paragraph.len()) else {
-                words.push(paragraph[from].clone());
-                from += 1;
-                continue;
-            };
-            let put: Vec<String> = (0..=numbers.below(3)).map(|_| new_word(numbers)).collect();
-            match numbers.below(3) {
-                0 => {
-                    all.push(inserted(&put.join(" ")));
-                    words.extend(put);
-                }
-                1 => {
-                    all.push(deleted(&taken.join(" ")));
-                    from = end;
-                }
-                _ => {
-                    all.push(replaced(&taken.join(" "), &put.join(" ")));
-                    words.extend(put);
-                    from = end;
-                }
-            }
-            next = from + 9 + numbers.below(20);
-        }
+        let (words, edits) = edit_words(numbers, paragraph);
         out.push(words);
+        all.extend(edits);
         if at % 5 == 1 {
             let mut put: Vec<String> = (0..24).map(|_| new_word(numbers)).collect();
             put[23].push('.');
@@ -158,8 +174,9 @@ struct Setting {
     width: usize,
     /// The lines a page holds.
     lines: usize,
-    /// The running head, where there is one.
+    /// The running head, where there is one, and its font's resource name.
     head: &'static str,
+    head_font: &'static str,
     /// The running foot, where there is one: `#` in it is the page's number
     /// and `##` how many pages there are.
     foot: &'static str,
@@ -174,6 +191,7 @@ const PLAIN: Setting = Setting {
     width: 62,
     lines: 40,
     head: "",
+    head_font: "F1",
     foot: "",
     tagged: false,
     unspaced: false,
@@ -200,6 +218,38 @@ fn broken(words: &[String], width: usize) -> Vec<Vec<String>> {
     lines
 }
 
+/// How a word is set: the resource name of its font, its size, and the
+/// operator that says its colour.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Look {
+    font: &'static str,
+    size: f64,
+    color: &'static str,
+}
+
+const BOOK: Look = Look {
+    font: "F1",
+    size: SIZE,
+    color: "0 g",
+};
+const BOLD: Look = Look { font: "F2", ..BOOK };
+const SMALL: Look = Look { size: 9.5, ..BOOK };
+const RED: Look = Look {
+    color: "0.8 0 0.2 rg",
+    ..BOOK
+};
+
+/// Draws `line`, each word as it looks.
+fn draw_words(page: &mut PageBuilder, line: &[(String, Look)], x: f64, y: f64) {
+    let mut content = format!("q BT {x} {y} Td\n");
+    for (at, (word, look)) in line.iter().enumerate() {
+        let space = if at + 1 < line.len() { " " } else { "" };
+        let Look { font, size, color } = look;
+        content += &format!("/{font} {size} Tf {color} ({word}{space}) Tj\n");
+    }
+    page.raw((content + "ET Q\n").as_bytes());
+}
+
 fn draw_line(page: &mut PageBuilder, line: &[String], y: f64, unspaced: bool) {
     if unspaced {
         let shown: Vec<String> = line.iter().map(|word| format!("({word})")).collect();
@@ -213,13 +263,17 @@ fn draw_line(page: &mut PageBuilder, line: &[String], y: f64, unspaced: bool) {
 /// Draws a line that is no part of the page's text, marked as one where
 /// `marked`.
 fn draw_aside(page: &mut PageBuilder, x: f64, y: f64, text: &str, marked: bool) {
+    draw_aside_in(page, "F1", (x, y), text, marked);
+}
+
+fn draw_aside_in(page: &mut PageBuilder, font: &str, (x, y): (f64, f64), text: &str, marked: bool) {
     if text.is_empty() {
         return;
     }
     if marked {
         page.raw(b"/Artifact <</Type /Pagination>> BDC\n");
     }
-    page.text(b"F1", 9.0, x, y, text);
+    page.text(font.as_bytes(), 9.0, x, y, text);
     if marked {
         page.raw(b"EMC\n");
     }
@@ -227,12 +281,21 @@ fn draw_aside(page: &mut PageBuilder, x: f64, y: f64, text: &str, marked: bool) 
 
 /// `text` set as `setting` says, held to be a valid file.
 fn set(text: &[Vec<String>], setting: Setting) -> Document {
+    set_in(text, |_, _| BOOK, setting)
+}
+
+/// [`set`], each word as `look` says of its paragraph's number and its own.
+fn set_in(text: &[Vec<String>], look: impl Fn(usize, usize) -> Look, setting: Setting) -> Document {
     // Each line with its paragraph's number and where it stands on its page.
-    let mut pages: Vec<Vec<(usize, Vec<String>, f64)>> = vec![Vec::new()];
+    type Row = (usize, Vec<(String, Look)>, f64);
+    let mut pages: Vec<Vec<Row>> = vec![Vec::new()];
     let (top, bottom) = (700.0, 700.0 - LEADING * setting.lines as f64);
     let mut y = top;
     for (number, paragraph) in text.iter().enumerate() {
+        let mut words = 0..;
         for line in broken(paragraph, setting.width) {
+            let line = line.into_iter().zip(&mut words);
+            let line = line.map(|(word, at)| (word, look(number, at))).collect();
             if y < bottom {
                 pages.push(Vec::new());
                 y = top;
@@ -244,13 +307,20 @@ fn set(text: &[Vec<String>], setting: Setting) -> Document {
     }
     let mut builder = DocumentBuilder::new();
     builder.add_base_font(b"F1", b"Helvetica");
+    builder.add_base_font(b"F2", b"Helvetica-Bold");
     for (at, lines) in pages.iter().enumerate() {
         builder.add_page(612.0, 792.0, |page| {
-            draw_aside(page, 72.0, 760.0, setting.head, setting.tagged);
+            let head = setting.head_font;
+            draw_aside_in(page, head, (72.0, 760.0), setting.head, setting.tagged);
             for paragraph in lines.chunk_by(|a, b| a.0 == b.0) {
                 let draw = |page: &mut PageBuilder| {
                     for (_, line, y) in paragraph {
-                        draw_line(page, line, *y, setting.unspaced);
+                        if line.iter().any(|(_, look)| *look != BOOK) {
+                            draw_words(page, line, 72.0, *y);
+                        } else {
+                            let words: Vec<String> = line.iter().map(|w| w.0.clone()).collect();
+                            draw_line(page, &words, *y, setting.unspaced);
+                        }
                     }
                 };
                 let key = u64::try_from(paragraph[0].0).unwrap();
@@ -439,6 +509,26 @@ fn compared(old: &Document, new: &Document, expected: &[Made]) -> Vec<Comparison
     comparison.changes
 }
 
+/// [`compared`], but for the changes of the class `class`, which are answered
+/// with.
+#[track_caller]
+fn compared_but(
+    old: &Document,
+    new: &Document,
+    class: ChangeClass,
+    expected: &[Made],
+) -> Vec<ComparisonChange> {
+    let mut comparison = old.compare_text(new).unwrap();
+    let (rest, others) = comparison
+        .changes
+        .into_iter()
+        .partition(|change| change.class != class);
+    comparison.changes = rest;
+    assert_eq!(found(&comparison), expected);
+    assert_eq!(comparison.warnings, vec![]);
+    others
+}
+
 /// The same edits, made the other way round.
 fn undone(edits: &[Made]) -> Vec<Made> {
     edits
@@ -525,6 +615,188 @@ fn known_edits_are_found() {
         compared(&old, &old, &[]);
     }
     assert!(other_lengths > 3, "the edits moved text to other pages");
+}
+
+/// Holds `new` and `old` to differ in `expected` the other way round, in
+/// whatever order: what moved stands elsewhere among the rest then.
+#[track_caller]
+fn the_other_way(old: &Document, new: &Document, expected: &[Made]) {
+    let sorted = |mut made: Vec<Made>| {
+        made.sort_by(|a, b| (&a.1, &a.2).cmp(&(&b.1, &b.2)));
+        made
+    };
+    let comparison = new.compare_text(old).unwrap();
+    let mut expected = undone(expected);
+    // A change of format reads the same both ways, and is found in the order
+    // of the words, whichever is first.
+    expected = sorted(expected);
+    assert_eq!(sorted(found(&comparison)), expected);
+    assert_eq!(comparison.warnings, vec![]);
+}
+
+/// The same of documents of one page or two, where the lines of a paragraph
+/// that a page's end leaves alone at its foot, or at the head of the next,
+/// stand in a margin as a head and a page's number do, and no other page says
+/// whether they run: they are the text's, whether the two documents are set
+/// alike or not, and a head and a number are compared with the other's.
+#[test]
+fn known_edits_to_a_short_document_are_found() {
+    let headed = Setting {
+        head: "Second Quarter",
+        foot: "Page # of ##",
+        ..PLAIN
+    };
+    let mut lengths = [0usize; 3];
+    for seed in 0..60u64 {
+        let mut numbers = Numbers(seed * 389 + 17);
+        let words = 12 + numbers.below(40);
+        let text = prose(&mut numbers, 6, words);
+        let (edited, edits) = edit(&mut numbers, &text);
+        let all: usize = broken(&text.concat(), PLAIN.width).len();
+        let mut setting = |setting: Setting| Setting {
+            // One page or two: from the top of the one to near the foot of the
+            // other.
+            lines: (all / 2 + 6 + numbers.below(all / 2 + 4)).min(43),
+            width: 52 + numbers.below(12),
+            ..setting
+        };
+        let (from, other) = if seed % 2 == 0 {
+            (setting(PLAIN), setting(PLAIN))
+        } else {
+            (setting(headed), setting(headed))
+        };
+        let to = if seed % 3 == 0 { from } else { other };
+        let (old, new) = (set(&text, from), set(&edited, to));
+        for document in [&old, &new] {
+            lengths[usize::try_from(document.page_count()).unwrap().min(3) - 1] += 1;
+        }
+        both_ways(&old, &new, &edits);
+    }
+    assert!(lengths[0] > 10 && lengths[1] > 10, "{lengths:?}");
+}
+
+/// **Generated pairs with known moves and format changes yield exactly
+/// those**: a paragraph moved down, two moved up as one, words of some
+/// paragraphs in another font, size or colour and whole ones too, among edits
+/// to the words of others and of one that moved, through texts of several
+/// pages, tagged and not, set to another width.
+#[test]
+fn moves_and_format_changes_are_classed() {
+    let book = Setting {
+        head: "A Treatise On Columns",
+        foot: "#",
+        ..PLAIN
+    };
+    let report = Setting {
+        head: "Second Quarter",
+        foot: "Page # of ##",
+        tagged: true,
+        ..PLAIN
+    };
+    let narrow = |setting| Setting {
+        width: 51,
+        ..setting
+    };
+    let settings = [
+        (PLAIN, PLAIN),
+        (book, narrow(book)),
+        (report, report),
+        (
+            report,
+            Setting {
+                tagged: false,
+                ..narrow(report)
+            },
+        ),
+    ];
+    // The paragraphs of the new text by their numbers in the old, those that
+    // moved together in one group.
+    let order: [(&[usize], bool); 6] = [
+        (&[0], false),
+        (&[10, 11], true),
+        (&[1, 3, 4, 5, 6, 7, 8], false),
+        (&[2], true),
+        (&[9], false),
+        (&[12, 13], false),
+    ];
+    // Which words of which paragraph look another way.
+    let look = |paragraph: usize, word: usize| match (paragraph, word) {
+        (2, _) => SMALL,
+        (5, _) => RED,
+        (6, 20..=31) => BOLD,
+        (8, 0..=4 | 40..=69) => RED,
+        (11, 3..=9) => SMALL,
+        (12, 60..=69) => BOLD,
+        _ => BOOK,
+    };
+    for (seed, (from, to)) in settings.into_iter().cycle().take(8).enumerate() {
+        let mut numbers = Numbers(u64::try_from(seed).unwrap() * 977 + 11);
+        let text = prose(&mut numbers, 14, 70);
+        let mut edited: Vec<Vec<String>> = Vec::new();
+        let mut expected: Vec<Made> = Vec::new();
+        let mut looks: Vec<Vec<Look>> = Vec::new();
+        let mut set_apart: Vec<Look> = Vec::new();
+        for (group, is_moved) in order {
+            let before = expected.len();
+            let first = edited.len();
+            for at in group {
+                let paragraph = &text[*at];
+                let (words, edits) = if at % 3 == 1 {
+                    edit_words(&mut numbers, paragraph)
+                } else {
+                    (paragraph.clone(), Vec::new())
+                };
+                let own: Vec<Look> = (0..words.len()).map(|word| look(*at, word)).collect();
+                expected.extend(edits);
+                let mut start = 0usize;
+                for same in own.chunk_by(|a, b| a == b) {
+                    let end = start + same.len();
+                    if same[0] != BOOK {
+                        expected.push(reset(&words[start..end].join(" ")));
+                        set_apart.push(same[0]);
+                    }
+                    start = end;
+                }
+                edited.push(words);
+                looks.push(own);
+            }
+            if is_moved {
+                let olds: Vec<String> = group.iter().map(|at| text[*at].join(" ")).collect();
+                let news: Vec<String> = edited[first..].iter().map(|p| p.join(" ")).collect();
+                expected.insert(before, moved(&olds.join(" "), &news.join(" ")));
+            }
+        }
+        let old = set(&text, from);
+        let new = set_in(&edited, |paragraph, word| looks[paragraph][word], to);
+        let changes = compared(&old, &new, &expected);
+        let formats = changes.iter().filter(|c| c.class == ChangeClass::Format);
+        let formats: Vec<(ChangeFormat, ChangeFormat)> = formats
+            .map(|c| (c.old.format.clone().unwrap(), c.new.format.clone().unwrap()))
+            .collect();
+        let of = |look: Look| ChangeFormat {
+            font: Some(
+                if look.font == "F1" {
+                    "Helvetica"
+                } else {
+                    "Helvetica-Bold"
+                }
+                .to_owned(),
+            ),
+            size: look.size,
+            color: Some(if look.color == RED.color {
+                [204, 0, 51]
+            } else {
+                [0, 0, 0]
+            }),
+        };
+        let expected_formats: Vec<_> = set_apart.iter().map(|look| (of(BOOK), of(*look))).collect();
+        assert_eq!(formats, expected_formats);
+        let others = changes.iter().filter(|c| c.class != ChangeClass::Format);
+        assert!(others
+            .flat_map(|c| [&c.old, &c.new])
+            .all(|side| side.format.is_none()));
+        the_other_way(&old, &new, &expected);
+    }
 }
 
 /// Edits to a text a converter sets, with headings and a list: found as they
@@ -761,6 +1033,364 @@ fn a_block_read_two_ways_is_one_block() {
     assert!(changes[1].new.regions.iter().all(|region| region.page == 2));
 }
 
+// ---- what moved -----------------------------------------------------------------
+
+/// Paragraphs put in another order, whatever that is, are moved and nothing
+/// else: as many as are no part of the longest chain both orders have.
+#[test]
+fn paragraphs_in_another_order_are_moved() {
+    for seed in 0..12u64 {
+        let mut numbers = Numbers(seed * 101 + 3);
+        let text = prose(&mut numbers, 12, 40);
+        let mut order: Vec<usize> = (0..text.len()).collect();
+        for _ in 0..1 + seed / 2 {
+            let taken = order.remove(numbers.below(order.len()));
+            order.insert(numbers.below(order.len() + 1), taken);
+        }
+        let mut longest = vec![0usize; order.len()];
+        for at in 0..order.len() {
+            let before = (0..at).filter(|before| order[*before] < order[at]);
+            longest[at] = 1 + before.map(|before| longest[before]).max().unwrap_or(0);
+        }
+        let kept = longest.into_iter().max().unwrap();
+        let put: Vec<Vec<String>> = order.iter().map(|at| text[*at].clone()).collect();
+        let (old, new) = (set(&text, PLAIN), set(&put, PLAIN));
+        for (old, new) in [(&old, &new), (&new, &old)] {
+            let comparison = old.compare_text(new).unwrap();
+            let mut words = 0;
+            for (class, old, new) in found(&comparison) {
+                assert_eq!((class, &old), (ChangeClass::Move, &new), "{order:?}");
+                words += old.split(' ').count();
+            }
+            assert_eq!(words, 40 * (text.len() - kept), "{order:?}");
+        }
+    }
+}
+
+/// A sentence is moved by itself, past the others of its paragraph and into
+/// another one, with what was changed in it a change of its own; one of three
+/// words is said twice by chance, and is no more than deleted and inserted.
+#[test]
+fn a_sentence_moves_and_a_few_words_do_not() {
+    let old = lines(&[
+        &[
+            "Nobody saw the ship leave the harbour. The night was",
+            "cold, and the lamps on the quay had long gone out.",
+            "It was late. We went home by the shore road.",
+        ],
+        &["In the morning the harbour was full of talk."],
+    ]);
+    let new = lines(&[
+        &[
+            "It was late. The night was cold, and the lamps on the",
+            "quay had long gone out. We went home by the shore",
+            "road.",
+        ],
+        &[
+            "In the morning the harbour was full of talk. Nobody",
+            "saw the last ship leave the harbour.",
+        ],
+    ]);
+    let made = [
+        inserted("It was late."),
+        deleted("It was late."),
+        moved(
+            "Nobody saw the ship leave the harbour.",
+            "Nobody saw the last ship leave the harbour.",
+        ),
+        inserted("last"),
+    ];
+    compared(&old, &new, &made);
+    the_other_way(&old, &new, &made);
+}
+
+/// A whole block is moved however short it is, where it took the place of
+/// nothing and left its own to nothing; one that stands where another was is
+/// that one replaced.
+#[test]
+fn a_heading_moves_alone() {
+    let (hall, road): (&[&str], &[&str]) = (
+        &["The hall was cold and dark that night,", "and nobody came."],
+        &["We went home by the shore road, late,", "and told no one."],
+    );
+    let old = lines(&[&["Summary"], hall, road]);
+    let new = lines(&[hall, &["Summary"], road]);
+    both_ways(&old, &new, &[moved("Summary", "Summary")]);
+    let new = lines(&[&["Overview"], hall, &["Summary"], road]);
+    both_ways(
+        &old,
+        &new,
+        &[replaced("Summary", "Overview"), inserted("Summary")],
+    );
+}
+
+/// What a document says again and again moves with the text it stands by,
+/// edited or not, and by itself where it moves alone, the first of several to
+/// where the first is.
+#[test]
+fn a_text_said_twice_is_moved_as_often() {
+    let notice = "See the table below for details.";
+    let hall: &[&str] = &["The hall was cold and dark that night,", "and nobody came."];
+    let road: &[&str] = &["We went home by the shore road, late,", "and told no one."];
+    let talk: &[&str] = &["In the morning the harbour was full", "of talk of it."];
+    let old = lines(&[&[notice], hall, road, &[notice], talk]);
+    let new = lines(&[hall, &[notice], road, talk, &[notice]]);
+    both_ways(&old, &new, &[moved(notice, notice), moved(notice, notice)]);
+
+    fn with<'t>(text: &[&'t str], last: &'t str) -> Vec<&'t str> {
+        [text, &[last]].concat()
+    }
+    let old = lines(&[&with(hall, notice), &with(road, notice), talk]);
+    for (said, edits) in [
+        (notice, vec![]),
+        (
+            "See the table above for details.",
+            vec![replaced("below", "above")],
+        ),
+    ] {
+        let new = lines(&[&with(road, notice), talk, &with(hall, said)]);
+        let whole = |last: &str| with(hall, last).join(" ");
+        let made = [vec![moved(&whole(notice), &whole(said))], edits].concat();
+        compared(&old, &new, &made);
+        the_other_way(&old, &new, &made);
+    }
+}
+
+/// Pages moved with all that stands on them are their text moved: neither
+/// their own heads nor the numbers of the pages after are a change.
+#[test]
+fn a_page_moves_with_its_head_and_number() {
+    let text = prose(&mut Numbers(31), 5, 60);
+    let bound = |order: [usize; 5]| {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F1", b"Helvetica");
+        for (at, chapter) in order.into_iter().enumerate() {
+            builder.add_page(612.0, 792.0, |page| {
+                let head = format!("Of the {} chapter", word(chapter));
+                draw_aside(page, 72.0, 760.0, &head, true);
+                for (row, line) in broken(&text[chapter], 60).iter().enumerate() {
+                    draw_line(page, line, 700.0 - LEADING * row as f64, false);
+                }
+                draw_aside(page, 300.0, 40.0, &(at + 1).to_string(), true);
+            });
+        }
+        authored("chapters bound in some order", builder.finish())
+    };
+    let words = text[1].join(" ");
+    let changes = compared(
+        &bound([0, 1, 2, 3, 4]),
+        &bound([0, 2, 3, 1, 4]),
+        &[moved(&words, &words)],
+    );
+    assert!(changes[0].old.regions.iter().all(|region| region.page == 1));
+    assert!(changes[0].new.regions.iter().all(|region| region.page == 3));
+}
+
+/// A page of paragraphs, with a mark after the first of them and the note it
+/// is of at the foot, where there is one.
+fn noted(paragraphs: &[&str], note: Option<&str>) -> Document {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    builder.add_page(612.0, 792.0, |page| {
+        for (row, text) in paragraphs.iter().enumerate() {
+            let y = 600.0 - 40.0 * row as f64;
+            let mark = note.filter(|_| row == 0);
+            let mark = mark.map_or("", |_| "/F1 6 Tf 4 Ts (1) Tj 0 Ts");
+            let shown = format!("BT /F1 {SIZE} Tf 72 {y} Td ({text}) Tj {mark} ET\n");
+            page.raw(shown.as_bytes());
+        }
+        if let Some(note) = note {
+            page.raw(
+                format!(
+                    "0.5 w 72 120 m 222 120 l S\n\
+                     BT /F1 5 Tf 72 105 Td 3 Ts (1) Tj 0 Ts /F1 8 Tf ( {note}) Tj ET\n"
+                )
+                .as_bytes(),
+            );
+        }
+    });
+    authored("a page with a note", builder.finish())
+}
+
+/// A paragraph made a note is moved to it, and set smaller; the last of its
+/// page, which is where a note stands, is only read another way.
+#[test]
+fn a_paragraph_made_a_note_is_moved_from_where_it_stood() {
+    let (first, last) = (
+        "We went home by the shore road that evening.",
+        "In the morning the harbour was full of talk.",
+    );
+    let hall = "The hall was cold and dark.";
+    let new = noted(&[first, last], Some(hall));
+    both_ways(
+        &noted(&[first, hall, last], None),
+        &new,
+        &[
+            inserted("1"),
+            moved(hall, &format!("1 {hall}")),
+            inserted("1"),
+            reset(hall),
+        ],
+    );
+    both_ways(
+        &noted(&[first, last, hall], None),
+        &new,
+        &[inserted("1"), inserted("1"), reset(hall)],
+    );
+}
+
+/// What stands on one page and runs through no text is moved to another page,
+/// or into the text there, and is no change where its page's text is.
+#[test]
+fn a_line_that_stands_on_another_page_is_moved() {
+    let stamp = "Received by the registry on Monday";
+    let text = prose(&mut Numbers(37), 4, 60);
+    let build = |stamped: usize, in_text: bool, label: &str| {
+        let mut builder = DocumentBuilder::new();
+        builder.add_base_font(b"F1", b"Helvetica");
+        for (at, paragraph) in text.iter().enumerate() {
+            builder.add_page(612.0, 792.0, |page| {
+                for (row, line) in broken(paragraph, 60).iter().enumerate() {
+                    draw_line(page, line, 700.0 - LEADING * row as f64, false);
+                }
+                if at == stamped && in_text {
+                    page.text(b"F1", 9.0, 72.0, 500.0, stamp);
+                } else if at == stamped {
+                    draw_aside(page, 72.0, 500.0, stamp, true);
+                }
+            });
+        }
+        authored(label, builder.finish())
+    };
+    let old = build(0, false, "a stamp on the first page");
+    both_ways(
+        &old,
+        &build(2, false, "and on the third"),
+        &[moved(stamp, stamp)],
+    );
+    both_ways(
+        &old,
+        &build(2, true, "and in the third page's text"),
+        &[moved(stamp, stamp)],
+    );
+    both_ways(&old, &build(0, true, "and in the first page's text"), &[]);
+}
+
+// ---- what is set another way -------------------------------------------------------
+
+/// One page drawn by `content`, in Helvetica (`/F1`) and its bold (`/F2`).
+fn shown(content: &str) -> Document {
+    let mut builder = DocumentBuilder::new();
+    builder.add_base_font(b"F1", b"Helvetica");
+    builder.add_base_font(b"F2", b"Helvetica-Bold");
+    builder.add_page(612.0, 792.0, |page| page.raw(content.as_bytes()));
+    authored("text shown by hand", builder.finish())
+}
+
+/// What writers state in other ways and nobody sees is no other format: a
+/// size rounded to a printer's dots, a size the text matrix gives, one colour
+/// in two colour spaces, and a colour text is only stroked in where it is
+/// filled.
+#[test]
+fn one_look_stated_two_ways_is_no_change() {
+    let old = shown("BT /F1 11 Tf 72 600 Td 0.2 0.4 0.6 rg (One word and another.) Tj ET");
+    for same in [
+        "q 0.24 0 0 0.24 0 0 cm BT /F1 46 Tf 300 2500 Td 0.2 0.4 0.6 rg \
+         (One word and another.) Tj ET Q",
+        "BT /F1 1 Tf 11 0 0 11 72 600 Tm /DeviceRGB cs 0.2 0.4 0.6 sc \
+         (One word and another.) Tj ET",
+        "BT /F1 11 Tf 72 600 Td 1 0 0 RG 0.2 0.4 0.6 rg (One word and another.) Tj ET",
+    ] {
+        both_ways(&old, &shown(same), &[]);
+    }
+    let stroked = shown("BT /F1 11 Tf 72 600 Td 1 0 0 RG 1 Tr (One word and another.) Tj ET");
+    let changes = compared(&old, &stroked, &[reset("One word and another.")]);
+    let color = |side: &ChangeSide| side.format.as_ref().unwrap().color;
+    assert_eq!(color(&changes[0].old), Some([51, 102, 153]));
+    assert_eq!(color(&changes[0].new), Some([255, 0, 0]));
+    // Text no one sees is of no colour.
+    let hidden = shown("BT /F1 11 Tf 72 600 Td 3 Tr (One word and another.) Tj ET");
+    let changes = compared(&old, &hidden, &[reset("One word and another.")]);
+    assert_eq!(color(&changes[0].new), None);
+}
+
+/// A word a part of which is set another way is one change, with how the first
+/// letter of that part is set, and its punctuation is another word.
+#[test]
+fn a_part_of_a_word_set_another_way_is_the_word() {
+    let old = shown("BT /F1 11 Tf 72 600 Td (An unbelievable, true tale.) Tj ET");
+    let new = shown(
+        "BT /F1 11 Tf 72 600 Td (An un) Tj /F2 11 Tf (believ) Tj /F1 11 Tf (able, true tale.) \
+         Tj ET",
+    );
+    both_ways(&old, &new, &[reset("unbelievable")]);
+    let change = &old.compare_text(&new).unwrap().changes[0];
+    let font = |side: &ChangeSide| side.format.as_ref().and_then(|format| format.font.clone());
+    assert_eq!(font(&change.old).as_deref(), Some("Helvetica"));
+    assert_eq!(font(&change.new).as_deref(), Some("Helvetica-Bold"));
+}
+
+/// A text set anew in another face is one change of format, whatever was
+/// edited in it, and the edits stand beside it.
+#[test]
+fn a_text_set_in_another_face_is_one_change() {
+    let mut numbers = Numbers(43);
+    let text = prose(&mut numbers, 6, 70);
+    let (edited, edits) = edit(&mut numbers, &text);
+    let old = set(&text, PLAIN);
+    let new = set_in(&edited, |_, _| BOLD, PLAIN);
+    let changes = compared_but(&old, &new, ChangeClass::Format, &edits);
+    let [change] = changes.as_slice() else {
+        panic!("{changes:?}");
+    };
+    // The words both have, which is all of the text but for the edits.
+    assert_eq!(change.old.text, change.new.text);
+    let count = |text: &str| text.split(' ').filter(|word| !word.is_empty()).count();
+    let gone: usize = edits.iter().map(|(_, old, _)| count(old)).sum();
+    let all: usize = text.iter().map(Vec::len).sum();
+    assert_eq!(count(&change.old.text), all - gone);
+}
+
+/// A running head set another way is one change on every page, whether its
+/// words are the same or not.
+#[test]
+fn a_running_head_set_another_way_is_one_change() {
+    let text = prose(&mut Numbers(47), 12, 70);
+    let setting = |head, head_font, tagged| Setting {
+        head,
+        head_font,
+        foot: "#",
+        tagged,
+        ..PLAIN
+    };
+    for tagged in [false, true] {
+        let old = set(&text, setting("The first draft", "F1", tagged));
+        let bold = set(&text, setting("The first draft", "F2", tagged));
+        assert!(old.page_count() > 2);
+        let all: Vec<u32> = (0..old.page_count()).collect();
+        let on =
+            |regions: &[ChangeRegion]| -> Vec<u32> { regions.iter().map(|r| r.page).collect() };
+        let comparison = old.compare_text(&bold).unwrap();
+        assert_eq!(found(&comparison), [reset("The first draft")]);
+        let change = &comparison.changes[0];
+        assert_eq!(
+            (on(&change.old.regions), on(&change.new.regions)),
+            (all.clone(), all.clone())
+        );
+
+        let new = set(&text, setting("The second draft", "F2", tagged));
+        let comparison = old.compare_text(&new).unwrap();
+        assert_eq!(
+            found(&comparison),
+            [replaced("first", "second"), reset("The draft")]
+        );
+        // Two words of it, on each page.
+        let change = &comparison.changes[1];
+        assert_eq!(change.old.regions.len(), 2 * all.len());
+        assert!(change.old.format.is_some() && change.new.format.is_some());
+    }
+}
+
 // ---- what a word is ------------------------------------------------------------
 
 /// Words are the same where they are spelled the same: a ligature is its
@@ -817,7 +1447,7 @@ fn a_word_cut_at_a_lines_end_is_whole() {
     let on: Vec<String> = under(&texts(&old), &changes[0].old.regions);
     assert_eq!(on, ["inter-", "national"]);
     let soft = scripted(&["an inter\u{AD}", "national rule"]);
-    both_ways(&soft, &lines(&[&["an international rule"]]), &[]);
+    both_ways(&soft, &scripted(&["an international rule"]), &[]);
 }
 
 /// But a hyphen that is the words' own is a mark between them, at a line's

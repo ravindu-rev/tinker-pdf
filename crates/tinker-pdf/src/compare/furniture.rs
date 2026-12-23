@@ -20,14 +20,16 @@
 //! # One change for all the pages
 //!
 //! A running head is one line on many pages. The lines changed are compared
-//! once each, word by word, and a change is on every page that has it.
+//! once each, word by word, and a change is on every page that has it. So is
+//! the change of format of a line that both documents have, set another way.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
-use super::diff::{shared, Edge, Run, Side};
-use super::read::{Reading, Spellings};
-use super::{gaps, ChangeClass, ChangeRegion, ChangeSide, ComparisonChange};
+use super::diff::{gaps, shared, Edge, Run, Side};
+use super::formats::Reset;
+use super::read::{Lexicon, Reading};
+use super::{ChangeClass, ChangeRegion, ChangeSide, ComparisonChange};
 use crate::reading_order::numeral;
 
 /// What a page's number is compared by, written in digits; the two after are
@@ -37,15 +39,56 @@ const PAGE_NUMBER: u32 = u32::MAX - 2;
 /// What the number of pages is compared by, and the two after it, likewise.
 const PAGE_COUNT: u32 = u32::MAX - 5;
 
+/// How many of the pages that have a line's page's text are looked at for the
+/// line set as it is.
+const PAGES_LOOKED_AT: usize = 8;
+
 /// For each page of one document that shares words with the other, the first
 /// and the last of the other's pages they are on.
 #[derive(Default)]
-struct Spans(BTreeMap<u32, (u32, u32)>);
+pub(super) struct Spans(BTreeMap<u32, (u32, u32)>);
 
 impl Spans {
+    /// The new document's pages by the old one's, and the old one's by the
+    /// new's, as the words `kept` say, which the two have in one order, and
+    /// for a page that has none of those the words `apart`.
+    pub(super) fn both<'r>(
+        [old, new]: [&Reading; 2],
+        kept: impl Iterator<Item = &'r Run>,
+        apart: impl Iterator<Item = &'r Run>,
+    ) -> [Spans; 2] {
+        let pages = |run: &Run| {
+            let run = *run;
+            let pair = move |by| old.page(run.old + by).zip(new.page(run.new + by));
+            (0..run.len).filter_map(pair)
+        };
+        let of = |pairs: &mut dyn Iterator<Item = (u32, u32)>| {
+            let mut out = [Spans::default(), Spans::default()];
+            for (a, b) in pairs {
+                out[0].add(a, b);
+                out[1].add(b, a);
+            }
+            out
+        };
+        let mut out = of(&mut kept.flat_map(pages));
+        for (spans, apart) in out.iter_mut().zip(of(&mut apart.flat_map(pages))) {
+            for (page, span) in apart.0 {
+                spans.0.entry(page).or_insert(span);
+            }
+        }
+        out
+    }
+
     fn add(&mut self, page: u32, other: u32) {
         let span = self.0.entry(page).or_insert((other, other));
         *span = (span.0.min(other), span.1.max(other));
+    }
+
+    /// Whether `other`, a page of the other document, is one of those that
+    /// have the text of `page`.
+    pub(super) fn holds(&self, page: u32, other: u32) -> bool {
+        let (from, to) = self.of(page);
+        (from..=to).contains(&other)
     }
 
     /// The first and the last of the pages that have the text of `page` in
@@ -69,6 +112,16 @@ struct Line {
     words: Range<usize>,
     /// What its words are compared by.
     keys: Vec<u32>,
+    /// The numbers of how they are set.
+    formats: Vec<u32>,
+}
+
+impl Line {
+    /// Whether it is set as `other` is, which has the same words.
+    fn is_set_as(&self, other: &Line, lexicon: &Lexicon) -> bool {
+        let mut words = self.formats.iter().zip(&other.formats);
+        words.all(|(a, b)| lexicon.formats.apart(*a, *b).is_none())
+    }
 }
 
 /// A numeral in a line.
@@ -94,7 +147,8 @@ impl Number {
     }
 }
 
-/// A line one document has where the other does not.
+/// A line one document has where the other does not, or that the two have set
+/// in two ways.
 struct Changed {
     keys: Vec<u32>,
     /// Its words on each page it is changed on, with the page.
@@ -102,6 +156,20 @@ struct Changed {
 }
 
 impl Changed {
+    /// The lines `numbers` of `lines`, which have the same words.
+    fn of(lines: &[Line], numbers: &BTreeSet<usize>) -> Changed {
+        let lines: Vec<&Line> = numbers.iter().filter_map(|at| lines.get(*at)).collect();
+        Changed {
+            keys: lines
+                .first()
+                .map_or_else(Vec::new, |line| line.keys.clone()),
+            places: lines
+                .iter()
+                .map(|line| (line.page, line.words.clone()))
+                .collect(),
+        }
+    }
+
     /// The word `at` words into the line, on the first page that has it.
     fn word(&self, at: usize) -> Option<usize> {
         let (_, words) = self.places.first()?;
@@ -113,30 +181,24 @@ impl Changed {
 pub(super) struct Furniture {
     /// The lines changed, the old document's and the new one's.
     changed: [Vec<Changed>; 2],
+    /// The lines the two have set in two ways, the old document's and the new
+    /// one's.
+    reset: Vec<[Changed; 2]>,
     /// Which pages of the other document have the text of each page.
     spans: [Spans; 2],
 }
 
 impl Furniture {
-    /// Compares the lines of `old` and `new`, whose texts share the words
-    /// `runs`.
+    /// Compares the lines of `old` and `new`, whose pages have each other's
+    /// text as `spans` say.
     pub(super) fn of(
-        spellings: &Spellings,
+        lexicon: &Lexicon,
         old: &Reading,
         new: &Reading,
-        runs: impl Iterator<Item = Run>,
+        spans: [Spans; 2],
     ) -> Furniture {
-        let mut spans = [Spans::default(), Spans::default()];
-        for run in runs {
-            for by in 0..run.len {
-                if let Some((a, b)) = old.page(run.old + by).zip(new.page(run.new + by)) {
-                    spans[0].add(a, b);
-                    spans[1].add(b, a);
-                }
-            }
-        }
         let mut lines = [lines(old), lines(new)];
-        state_numbers(&mut lines, [old, new], spellings);
+        state_numbers(&mut lines, [old, new], lexicon);
 
         // Each line as the number its words have, which of the like lines of
         // its page it is, and its page.
@@ -153,14 +215,26 @@ impl Furniture {
             }
             stands
         });
+        let mut reset = Resets::default();
         let changed = [(0usize, 1usize), (1, 0)].map(|(here, there)| {
-            let there = crate::sort::set(stands[there].iter().copied());
+            let others = stands[there].iter().enumerate();
+            let others = crate::sort::map(others.map(|(at, stands)| (*stands, at)));
             let mut slots: BTreeMap<(usize, usize), usize> = BTreeMap::new();
             let mut changed: Vec<Changed> = Vec::new();
-            for (line, (number, like, page)) in lines[here].iter().zip(&stands[here]) {
+            for ((at, line), (number, like, page)) in
+                lines[here].iter().enumerate().zip(&stands[here])
+            {
                 let (from, to) = spans[here].of(*page);
                 let kept = (*number, *like, from)..=(*number, *like, to);
-                if there.range(kept).next().is_some() {
+                let mut kept = others.range(kept).map(|(_, at)| *at).peekable();
+                if let Some(first) = kept.peek().copied() {
+                    let other = |at: usize| lines[there].get(at);
+                    let alike = |at| other(at).is_some_and(|o| o.is_set_as(line, lexicon));
+                    if !kept.take(PAGES_LOOKED_AT).any(alike) {
+                        let mut pair = [(at, Some(line)), (first, other(first))];
+                        pair.rotate_left(here);
+                        reset.add((*number, *like), pair);
+                    }
                     continue;
                 }
                 let next = changed.len();
@@ -177,7 +251,17 @@ impl Furniture {
             }
             changed
         });
-        Furniture { changed, spans }
+        Furniture {
+            changed,
+            reset: reset.lines(&lines),
+            spans,
+        }
+    }
+
+    /// Whether `other`, a page of the new document, is one of those that have
+    /// the text of `page`, one of the old.
+    pub(super) fn is_page(&self, page: u32, other: u32) -> bool {
+        self.spans[0].holds(page, other)
     }
 
     /// The blocks of the lines changed on one page alone, the old document's
@@ -187,7 +271,7 @@ impl Furniture {
         &self,
         side: usize,
         reading: &Reading,
-        spellings: &Spellings,
+        lexicon: &Lexicon,
     ) -> Vec<Range<usize>> {
         let block = |at: usize| reading.words.get(at).map(|word| word.block);
         let mut out: Vec<Range<usize>> = Vec::new();
@@ -204,14 +288,14 @@ impl Furniture {
                 _ => out.push(words.clone()),
             }
         }
-        out.retain(|words| reading.letters(words.clone(), spellings));
+        out.retain(|words| reading.letters(words.clone(), lexicon));
         out
     }
 
-    /// Leaves out the lines whose words are `taken`, compared elsewhere: the
-    /// old document's (`side` 0) or the new one's.
-    pub(super) fn leave(&mut self, side: usize, taken: &[bool]) {
-        if let Some(lines) = self.changed.get_mut(side) {
+    /// Leaves out the changed lines whose words are `taken`, compared
+    /// elsewhere: the old document's and the new one's.
+    pub(super) fn leave(&mut self, taken: &[Vec<bool>; 2]) {
+        for (lines, taken) in self.changed.iter_mut().zip(taken) {
             lines.retain(|line| {
                 let word = line.word(0).and_then(|word| taken.get(word));
                 word != Some(&true)
@@ -219,10 +303,11 @@ impl Furniture {
         }
     }
 
-    /// The changes between the lines that are left.
+    /// The changes between the lines that are left: of their words, and then
+    /// of their format.
     pub(super) fn changes(
         &self,
-        spellings: &Spellings,
+        lexicon: &Lexicon,
         old: &Reading,
         new: &Reading,
         cuts: &mut usize,
@@ -240,8 +325,8 @@ impl Furniture {
                     (_, true) => ChangeClass::Delete,
                     _ => ChangeClass::Replace,
                 },
-                old: side(olds, old, spellings, gone_words),
-                new: side(news, new, spellings, come_words),
+                old: side(olds, old, lexicon, gone_words),
+                new: side(news, new, lexicon, come_words),
             };
             // A number that is its page's in the one document alone.
             if change.old.text == change.new.text {
@@ -255,6 +340,17 @@ impl Furniture {
                 change.new.place = place;
             }
             out.push(change);
+        }
+        let kept = runs.iter().flat_map(|run| {
+            let (a, b) = (run.old, run.new);
+            (0..run.len).map(move |by| (a + by, b + by))
+        });
+        out.extend(formats(lexicon, (olds, old, &a), (news, new, &b), kept));
+        for [olds, news] in &self.reset {
+            let (olds, news) = (std::slice::from_ref(olds), std::slice::from_ref(news));
+            let (a, b) = (Words::of(olds, old), Words::of(news, new));
+            let kept = (0..a.at.len().min(b.at.len())).map(|at| (at, at));
+            out.extend(formats(lexicon, (olds, old, &a), (news, new, &b), kept));
         }
         out
     }
@@ -286,6 +382,68 @@ impl Furniture {
         let page = start.page.clamp(from, to).min(there.pages.checked_sub(1)?);
         Some(ChangeRegion { page, ..start })
     }
+}
+
+/// The lines two documents have set in two ways, those of the same words and
+/// the same two ways together.
+#[derive(Default)]
+struct Resets(BTreeMap<SetTwoWays, [BTreeSet<usize>; 2]>);
+
+/// The number of a line's words, which of the like lines of its page it is,
+/// and the formats of its words in the old document and in the new one.
+type SetTwoWays = ((usize, usize), Vec<u32>, Vec<u32>);
+
+impl Resets {
+    /// Adds the line of the old document and the one of the new one in `pair`,
+    /// each with its number among its document's.
+    fn add(&mut self, line: (usize, usize), pair: [(usize, Option<&Line>); 2]) {
+        let formats = |line: Option<&Line>| line.map_or_else(Vec::new, |l| l.formats.clone());
+        let [old, new] = pair;
+        let set = (line, formats(old.1), formats(new.1));
+        for (lines, (at, _)) in self.0.entry(set).or_default().iter_mut().zip(pair) {
+            lines.insert(at);
+        }
+    }
+
+    fn lines(self, lines: &[Vec<Line>; 2]) -> Vec<[Changed; 2]> {
+        let [olds, news] = lines;
+        let sides = self.0.into_values();
+        let sides = sides.map(|[old, new]| [Changed::of(olds, &old), Changed::of(news, &new)]);
+        sides.collect()
+    }
+}
+
+/// The changes of format of the words `kept`, which the lines of the two
+/// documents share, each by its number in the old lines' words and in the new
+/// ones'.
+fn formats(
+    lexicon: &Lexicon,
+    (olds, old, a): (&[Changed], &Reading, &Words),
+    (news, new, b): (&[Changed], &Reading, &Words),
+    kept: impl Iterator<Item = (usize, usize)>,
+) -> Vec<ComparisonChange> {
+    let format = |lines: &[Changed], reading: &Reading, words: &Words, at: usize| {
+        let (line, at) = words.at.get(at)?;
+        let word = lines.get(*line)?.word(*at)?;
+        reading.words.get(word).map(|word| word.format)
+    };
+    let pairs = kept.filter_map(|at| {
+        let formats = (format(olds, old, a, at.0)?, format(news, new, b, at.1)?);
+        Some((at, formats))
+    });
+    let resets = lexicon.formats.reset(pairs);
+    let words = |words: &Words, numbers: &[usize]| -> Vec<(usize, usize)> {
+        numbers
+            .iter()
+            .filter_map(|at| words.at.get(*at).copied())
+            .collect()
+    };
+    let change = |reset: &Reset| {
+        let old = side(olds, old, lexicon, &words(a, &reset.old));
+        let new = side(news, new, lexicon, &words(b, &reset.new));
+        lexicon.formats.change(reset, old, new)
+    };
+    resets.iter().map(change).collect()
 }
 
 /// The lines' words one after the other.
@@ -330,7 +488,7 @@ impl Words {
 fn side(
     lines: &[Changed],
     reading: &Reading,
-    spellings: &Spellings,
+    lexicon: &Lexicon,
     words: &[(usize, usize)],
 ) -> ChangeSide {
     let first = |(line, at): &(usize, usize)| lines.get(*line)?.word(*at);
@@ -345,17 +503,25 @@ fn side(
     }
     crate::sort::by_key(&mut regions, |region| region.page);
     ChangeSide {
-        text: reading.text(&first, spellings),
+        text: reading.text(&first, lexicon),
         regions,
-        place: None,
+        ..ChangeSide::default()
     }
 }
 
 fn lines(reading: &Reading) -> Vec<Line> {
-    let line = |standing: &super::read::Standing| Line {
-        page: standing.page,
-        words: standing.words.clone(),
-        keys: reading.compared(standing.words.clone()).0,
+    let line = |standing: &super::read::Standing| {
+        let words = reading.words.get(standing.words.clone());
+        Line {
+            page: standing.page,
+            words: standing.words.clone(),
+            keys: reading.keys(&standing.words),
+            formats: words
+                .into_iter()
+                .flatten()
+                .map(|word| word.format)
+                .collect(),
+        }
     };
     reading.standing.iter().map(line).collect()
 }
@@ -371,7 +537,7 @@ fn lines(reading: &Reading) -> Vec<Line> {
 /// such line, one that is as far past its page as those of the other are. The
 /// number of pages is a numeral after it, of the document's pages or of the
 /// last page numbered so.
-fn state_numbers(lines: &mut [Vec<Line>; 2], readings: [&Reading; 2], spellings: &Spellings) {
+fn state_numbers(lines: &mut [Vec<Line>; 2], readings: [&Reading; 2], lexicon: &Lexicon) {
     let mut forms: BTreeMap<Vec<u32>, usize> = BTreeMap::new();
     let mut numbers: Vec<Number> = Vec::new();
     for (side, (lines, reading)) in lines.iter().zip(readings).enumerate() {
@@ -380,7 +546,7 @@ fn state_numbers(lines: &mut [Vec<Line>; 2], readings: [&Reading; 2], spellings:
             let from = numbers.len();
             let mut form = line.keys.clone();
             for ((at, word), slot) in words.iter().enumerate().zip(&mut form) {
-                let text = spellings.text(word.text);
+                let text = lexicon.text(word.text);
                 let Some(value) = numeral(text) else {
                     continue;
                 };
@@ -496,9 +662,9 @@ mod tests {
     /// Each foot as it is compared: `#` for a number that is its page's and
     /// `@` for one that is how many there are.
     fn compared_as(old: &Document, new: &Document) -> [Vec<String>; 2] {
-        let (spellings, old, new) = super::super::read::both(old, new);
+        let (lexicon, old, new) = super::super::read::both(old, new);
         let mut all = [lines(&old), lines(&new)];
-        state_numbers(&mut all, [&old, &new], &spellings);
+        state_numbers(&mut all, [&old, &new], &lexicon);
         let readings = [&old, &new];
         let mut out = [Vec::new(), Vec::new()];
         for (side, lines) in all.iter().enumerate() {
@@ -508,7 +674,7 @@ mod tests {
                     .map(|(at, key)| match *key {
                         key if key >= PAGE_NUMBER => "#".repeat((key - PAGE_NUMBER + 1) as usize),
                         key if key >= PAGE_COUNT => "@".repeat((key - PAGE_COUNT + 1) as usize),
-                        _ => spellings.text(readings[side].words[at].text).to_owned(),
+                        _ => lexicon.text(readings[side].words[at].text).to_owned(),
                     })
                     .collect();
                 out[side].push(words.join(" "));

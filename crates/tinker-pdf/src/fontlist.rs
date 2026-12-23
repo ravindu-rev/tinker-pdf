@@ -229,6 +229,11 @@ fn split_subset_tag(base_font: &str) -> (Option<String>, String) {
     }
 }
 
+/// `base_font` without 9.6.4's subset tag, where it has one.
+pub(crate) fn untagged(base_font: &str) -> String {
+    split_subset_tag(base_font).1
+}
+
 /// How a font is identified for deduplication.
 ///
 /// An indirect font is its reference; a direct one has no address, so it is

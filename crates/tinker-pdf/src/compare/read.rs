@@ -20,6 +20,10 @@
 //! flows ([`Flow`]): the text, its notes, and the lines that stand on a page
 //! and run through neither, which [`super::furniture`] compares.
 //!
+//! A block no order was found for, in the margin of a document of a page or
+//! two, is the text's where a sentence of the text says that it is
+//! ([`super::margins`]).
+//!
 //! # A word
 //!
 //! A line's text is cut at UAX #29's word boundaries, and each piece that is
@@ -38,6 +42,11 @@
 //! canonically equivalent sequences as one. Characters that draw nothing and
 //! change nothing drawn ([`silent`]) are no part of a word. Case, accents and
 //! the kind of a hyphen or a quotation mark are.
+//!
+//! # Its format
+//!
+//! Beside its spelling a word has the font, the size and the colour of each of
+//! its letters ([`Formats`]), as the glyphs that draw them were shown.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -47,13 +56,15 @@ use std::sync::Arc;
 use tinker_pdf_content::text::{ligature_letters, INSERTED_SPACE_GAP};
 use tinker_pdf_content::words::oriented_union;
 use tinker_pdf_content::{
-    hyphen_join, word_boundaries, HyphenJoin, Quad, TextChar, TextLine, WritingMode,
+    hyphen_join, word_boundaries, HyphenJoin, Quad, Rgb, TextChar, TextLine, WritingMode,
 };
 use tinker_pdf_shape::unicode::{decomposed, script, Script};
 
-use super::diff::{align, Edge, Run};
-use super::{gaps, ChangeRegion, MAX_COMPARED_WORDS};
-use crate::reading_order::{InferenceOptions, InferredOrder, Role};
+use super::diff::{align, gaps, Edge, Run};
+use super::formats::{self, Formats};
+use super::margins::{self, Begins};
+use super::{ChangeRegion, MAX_COMPARED_WORDS};
+use crate::reading_order::{InferenceOptions, InferredOrder, InferredPages, Role};
 use crate::structure::{Place, Places, StructureTree};
 use crate::Document;
 
@@ -90,15 +101,16 @@ impl Flow {
 }
 
 /// Every distinct text the two documents' words read, by number, with the
-/// number of the text that spells it.
+/// number of the text that spells it, and every way their words are set.
 #[derive(Default)]
-pub(super) struct Spellings {
+pub(super) struct Lexicon {
     numbers: BTreeMap<Arc<str>, u32>,
     texts: Vec<Arc<str>>,
     keys: Vec<u32>,
+    pub(super) formats: Formats,
 }
 
-impl Spellings {
+impl Lexicon {
     /// The number of `text`.
     fn number(&mut self, text: &str) -> u32 {
         if let Some(number) = self.numbers.get(text) {
@@ -198,6 +210,47 @@ fn unspaced(c: char) -> bool {
     ) || matches!(c, '\u{3001}'..='\u{30FF}' | '\u{FF01}'..='\u{FF9F}')
 }
 
+/// Whether `text` is a mark a sentence ends in, and then whether a space
+/// follows it.
+fn ends_sentence(text: &str) -> Option<bool> {
+    match text {
+        "." | "!" | "?" | "\u{2026}" | "\u{61F}" | "\u{6D4}" | "\u{964}" => Some(true),
+        "\u{3002}" | "\u{FF01}" | "\u{FF1F}" | "\u{FF61}" => Some(false),
+        _ => None,
+    }
+}
+
+/// Whether `text`, which stands against the end of a sentence, closes what the
+/// sentence is in, and is of it.
+fn closes(text: &str) -> bool {
+    matches!(
+        text,
+        ")" | "]"
+            | "\""
+            | "'"
+            | "\u{2019}"
+            | "\u{201D}"
+            | "\u{BB}"
+            | "\u{300D}"
+            | "\u{300F}"
+            | "\u{FF09}"
+    )
+}
+
+/// Whether a text ends a sentence: its words from the last, each with whether
+/// it stands apart from the one before it.
+fn is_ended<'t>(words: impl Iterator<Item = (&'t str, bool)>) -> bool {
+    for (text, apart) in words {
+        if ends_sentence(text).is_some() {
+            return true;
+        }
+        if apart || !closes(text) {
+            return false;
+        }
+    }
+    false
+}
+
 /// Whether the end of `before` and the start of `after` are both
 /// [`unspaced`].
 fn no_space_between(before: &str, after: &str) -> bool {
@@ -211,6 +264,8 @@ pub(super) struct Word {
     pub(super) key: u32,
     /// Its own text's number.
     pub(super) text: u32,
+    /// The number of how it is set, in [`Lexicon::formats`].
+    pub(super) format: u32,
     /// Whether the page sets it apart from the word before it.
     apart: bool,
     /// How good a place to cut the text is just before it.
@@ -321,21 +376,21 @@ pub(super) struct Reading {
 }
 
 /// The words of `old` and of `new`, spelled by one table.
-pub(super) fn both(old: &Document, new: &Document) -> (Spellings, Reading, Reading) {
+pub(super) fn both(old: &Document, new: &Document) -> (Lexicon, Reading, Reading) {
     both_within(old, new, MAX_COMPARED_WORDS)
 }
 
 /// [`both`], reading no page once a document has `most` words.
-fn both_within(old: &Document, new: &Document, most: usize) -> (Spellings, Reading, Reading) {
-    let mut spellings = Spellings::default();
-    let old = Draft::of(old, most, &mut spellings);
-    let new = Draft::of(new, most, &mut spellings);
+fn both_within(old: &Document, new: &Document, most: usize) -> (Lexicon, Reading, Reading) {
+    let mut lexicon = Lexicon::default();
+    let old = Draft::of(old, most, &mut lexicon);
+    let new = Draft::of(new, most, &mut lexicon);
     let mut hyphened = Hyphened::new();
-    old.hyphened(&spellings, &mut hyphened);
-    new.hyphened(&spellings, &mut hyphened);
-    let old = old.reading(&hyphened, &mut spellings);
-    let new = new.reading(&hyphened, &mut spellings);
-    (spellings, old, new)
+    old.hyphened(&lexicon, &mut hyphened);
+    new.hyphened(&lexicon, &mut hyphened);
+    let old = old.reading(&hyphened, &mut lexicon);
+    let new = new.reading(&hyphened, &mut lexicon);
+    (lexicon, old, new)
 }
 
 impl Reading {
@@ -348,30 +403,66 @@ impl Reading {
         }
     }
 
+    /// The numbers the words at `words` are compared by.
+    pub(super) fn keys(&self, words: &Range<usize>) -> Vec<u32> {
+        let words = self.words.get(words.clone()).unwrap_or_default();
+        words.iter().map(|word| word.key).collect()
+    }
+
     /// The numbers the words at `words` are compared by, and how good a place
     /// to cut the text is before each.
-    pub(super) fn compared(&self, words: Range<usize>) -> (Vec<u32>, Vec<Edge>) {
-        let words = self.words.get(words).unwrap_or_default();
-        words.iter().map(|word| (word.key, word.edge)).unzip()
+    pub(super) fn compared(&self, words: &[usize]) -> (Vec<u32>, Vec<Edge>) {
+        let words = words.iter().filter_map(|at| self.words.get(*at));
+        words.map(|word| (word.key, word.edge)).unzip()
+    }
+
+    /// How many of the words at `words` hold a letter or a digit.
+    pub(super) fn said(&self, words: &Range<usize>, lexicon: &Lexicon) -> usize {
+        let words = self.words.get(words.clone()).unwrap_or_default();
+        let texts = words.iter().map(|word| lexicon.text(word.text));
+        texts
+            .filter(|text| text.contains(char::is_alphanumeric))
+            .count()
+    }
+
+    /// Where in the text a block that stands on a page was read, `words` some
+    /// of its words: at the first word of the text that was read after it.
+    pub(super) fn stands_at(&self, words: &Range<usize>) -> usize {
+        let text = self.flow(Flow::Body);
+        let block = self.words.get(words.start).map(|word| word.block);
+        let all = self.words.get(text.clone()).unwrap_or_default();
+        text.start + all.partition_point(|word| Some(word.block) < block)
+    }
+
+    /// Whether the words at `words`, all of one flow, are a block whole, or
+    /// several.
+    pub(super) fn is_whole(&self, words: &Range<usize>) -> bool {
+        let starts = |at: usize| {
+            self.words
+                .get(at)
+                .is_some_and(|word| word.edge == Edge::Block)
+        };
+        let ends = self.flows.iter().any(|flow| flow.end == words.end) || starts(words.end);
+        !words.is_empty() && starts(words.start) && ends
     }
 
     /// The words at `words` as the document reads them, a space between two
     /// it sets apart.
-    pub(super) fn text(&self, words: &[usize], spellings: &Spellings) -> String {
+    pub(super) fn text(&self, words: &[usize], lexicon: &Lexicon) -> String {
         let mut out = String::new();
         for word in words.iter().filter_map(|at| self.words.get(*at)) {
             if word.apart && !out.is_empty() {
                 out.push(' ');
             }
-            out.push_str(spellings.text(word.text));
+            out.push_str(lexicon.text(word.text));
         }
         out
     }
 
     /// Whether some word at `words` holds a letter.
-    pub(super) fn letters(&self, words: Range<usize>, spellings: &Spellings) -> bool {
+    pub(super) fn letters(&self, words: Range<usize>, lexicon: &Lexicon) -> bool {
         let words = self.words.get(words).unwrap_or_default();
-        let mut texts = words.iter().map(|word| spellings.text(word.text));
+        let mut texts = words.iter().map(|word| lexicon.text(word.text));
         texts.any(|text| text.chars().any(char::is_alphabetic))
     }
 
@@ -456,6 +547,7 @@ type Hyphened = BTreeMap<(u32, u32), bool>;
 /// back together.
 struct Token {
     text: u32,
+    format: u32,
     apart: bool,
     /// Its pieces' numbers.
     drawn: Range<usize>,
@@ -469,6 +561,8 @@ struct Stretch {
     rank: u32,
     page: u32,
     block: u32,
+    /// Whether no order was found for it.
+    unplaced: bool,
     /// Where in [`Draft::tokens`] its words are.
     tokens: Range<usize>,
     /// Whether it ends in a soft hyphen.
@@ -484,6 +578,8 @@ struct Part<'a> {
     flow: Flow,
     rank: u32,
     block: u32,
+    /// Whether no order was found for it.
+    unplaced: bool,
     /// The element whose `/ActualText` replaces it.
     stated: Option<u32>,
 }
@@ -492,8 +588,16 @@ struct Part<'a> {
 struct Replaced {
     /// Its stretch, in [`Draft::stretches`].
     stretch: usize,
-    /// The characters, each with its line's number.
-    chars: Vec<(TextChar, usize)>,
+    chars: Vec<Drawn<'static>>,
+}
+
+/// A character of a page, as a word is drawn by it.
+struct Drawn<'c> {
+    c: Cow<'c, TextChar>,
+    /// The number of the line it is on, in [`Draft::lines`].
+    line: usize,
+    /// The number of its format.
+    format: u32,
 }
 
 /// A document's lines read into words.
@@ -512,7 +616,7 @@ struct Draft {
 }
 
 impl Draft {
-    fn of(document: &Document, most: usize, spellings: &mut Spellings) -> Draft {
+    fn of(document: &Document, most: usize, lexicon: &mut Lexicon) -> Draft {
         let tree = document.structure();
         let places = tree.as_ref().map(StructureTree::places);
         let places = places.unwrap_or_default();
@@ -525,25 +629,30 @@ impl Draft {
             pages: document.page_count(),
             ..Draft::default()
         };
-        for (page, order) in document.inferred_pages(0..out.pages, &options) {
+        let mut pages = InferredPages::painted(document, &options);
+        while let Some((page, order, colors)) = pages.next_painted() {
             if out.tokens.len() >= most {
                 out.unread = Some(page);
                 break;
             }
-            out.page(page, &order, &places, spellings);
+            out.page(page, (&order, &colors), &places, lexicon);
         }
-        out.state(&places, spellings);
+        out.state(&places, lexicon);
+        if places.is_empty() && out.stretches.iter().any(|stretch| stretch.unplaced) {
+            out.place_margins(lexicon);
+        }
         out
     }
 
-    /// Reads a page: its lines cut where the tree's order leaves them, and
-    /// the parts that go on from each other there read as one.
+    /// Reads a page, its order and its glyphs' colours: its lines cut where
+    /// the tree's order leaves them, and the parts that go on from each other
+    /// there read as one.
     fn page(
         &mut self,
         page: u32,
-        order: &InferredOrder,
+        (order, colors): (&InferredOrder, &[Option<Rgb>]),
         places: &Places,
-        spellings: &mut Spellings,
+        lexicon: &mut Lexicon,
     ) {
         let declined = order.declined().is_some();
         let alone = if places.is_empty() {
@@ -568,6 +677,7 @@ impl Draft {
                     },
                     rank: 0,
                     block: number,
+                    unplaced: block.role == Role::Unplaced && !artifact,
                     stated: None,
                 };
                 self.lines.push(Line::of(page, line));
@@ -586,12 +696,14 @@ impl Draft {
             }) {
                 part.chars.end = next.chars.end;
             }
-            self.part(page, &part, spellings);
+            self.part(page, &part, colors, lexicon);
         }
     }
 
     /// Cuts `whole`, a line, where its characters' places in the tree's order
-    /// change. A part no element claims takes the place of the one before it.
+    /// change. A part no element claims takes the place of the one before it;
+    /// one that is claimed is of the text where no order was found for the
+    /// line, since the tree has one for it.
     fn cut<'a>(
         &mut self,
         whole: Part<'a>,
@@ -602,7 +714,11 @@ impl Draft {
         let mut start = 0usize;
         for same in places.chunk_by(|a, b| a == b) {
             let place = same.first().copied().flatten();
-            let rank = match (whole.flow, place) {
+            let flow = match place {
+                Some(_) if whole.unplaced => Flow::Body,
+                _ => whole.flow,
+            };
+            let rank = match (flow, place) {
                 // What stands on a page is in the pages' order.
                 (Flow::Aside, _) => 0,
                 (_, Some(place)) => {
@@ -613,6 +729,7 @@ impl Draft {
             };
             parts.push(Part {
                 chars: start..start + same.len(),
+                flow,
                 rank,
                 stated: place.and_then(|place| place.stated),
                 ..whole
@@ -623,17 +740,26 @@ impl Draft {
 
     /// Reads a part into words, or keeps its characters for the text that
     /// replaces them.
-    fn part(&mut self, page: u32, part: &Part<'_>, spellings: &mut Spellings) {
+    fn part(&mut self, page: u32, part: &Part<'_>, colors: &[Option<Rgb>], lexicon: &mut Lexicon) {
         let Some(line) = self.lines.get(part.number).copied() else {
             return;
         };
         let chars = part.line.chars.get(part.chars.clone()).unwrap_or_default();
-        let on = self.on_lines(chars, part.number, &line);
+        let format = |c: &TextChar| match c.glyph {
+            Some(at) => {
+                let at = usize::try_from(at).ok();
+                let color = at.and_then(|at| colors.get(at).copied()).flatten();
+                lexicon.formats.number(c, color)
+            }
+            None => formats::UNKNOWN,
+        };
+        let on = self.on_lines(chars, part.number, &line, format);
         let stretch = Stretch {
             flow: part.flow,
             rank: part.rank,
             page,
             block: part.block,
+            unplaced: part.unplaced,
             tokens: 0..0,
             soft: false,
         };
@@ -643,15 +769,18 @@ impl Draft {
                 stretch: next,
                 chars: Vec::new(),
             });
-            held.chars
-                .extend(on.into_iter().map(|(c, number)| (c.clone(), number)));
+            held.chars.extend(on.into_iter().map(|drawn| Drawn {
+                c: Cow::Owned(drawn.c.into_owned()),
+                line: drawn.line,
+                format: drawn.format,
+            }));
             if held.stretch == next {
                 self.stretches.push(stretch);
             }
             return;
         }
         let read = Spaced::of(chars, &line);
-        let tokens = self.tokens(&read, &on, spellings);
+        let tokens = self.tokens(&read, &on, lexicon);
         self.stretches.push(Stretch {
             tokens,
             soft: read.text.trim_end().ends_with('\u{AD}'),
@@ -662,13 +791,15 @@ impl Draft {
     /// `chars`, of the line `line`, each with the number of the line it is
     /// drawn on: `number`, the line's own, but for the glyphs of a text a span
     /// states, which are read on the line the span begins on wherever they
-    /// are drawn, and are each given the line they are.
+    /// are drawn, and are each given the line they are. `format` gives each
+    /// the number of its format.
     fn on_lines<'c>(
         &mut self,
         chars: &'c [TextChar],
         number: usize,
         line: &Line,
-    ) -> Vec<(&'c TextChar, usize)> {
+        mut format: impl FnMut(&TextChar) -> u32,
+    ) -> Vec<Drawn<'c>> {
         let mut out = Vec::with_capacity(chars.len());
         // The heights and the numbers of the line itself and of the one the
         // last glyph is on.
@@ -690,7 +821,11 @@ impl Draft {
                 }
             };
             last = Some((height, on));
-            out.push((c, on));
+            out.push(Drawn {
+                c: Cow::Borrowed(c),
+                line: on,
+                format: format(c),
+            });
         }
         out
     }
@@ -698,7 +833,7 @@ impl Draft {
     /// Reads each element's stated text into words, stood on the glyphs it
     /// replaces; one whose content draws no text is read all the same, drawn
     /// nowhere this can say.
-    fn state(&mut self, places: &Places, spellings: &mut Spellings) {
+    fn state(&mut self, places: &Places, lexicon: &mut Lexicon) {
         let mut replaced = std::mem::take(&mut self.replaced);
         for (number, element) in (0u32..).zip(&places.stated) {
             let held = replaced.remove(&number);
@@ -710,9 +845,8 @@ impl Draft {
                 Some(held) => (Some(held.stretch), held.chars),
                 None => (None, Vec::new()),
             };
-            let read = Spaced::over(&element.text, &glyphs);
-            let chars: Vec<(&TextChar, usize)> = glyphs.iter().map(|(c, on)| (c, *on)).collect();
-            let tokens = self.tokens(&read, &chars, spellings);
+            let read = Spaced::over(&element.text, glyphs.iter().map(|glyph| &*glyph.c));
+            let tokens = self.tokens(&read, &glyphs, lexicon);
             match stretch.and_then(|at| self.stretches.get_mut(at)) {
                 Some(stretch) => stretch.tokens = tokens,
                 None => {
@@ -721,6 +855,7 @@ impl Draft {
                         rank: element.at,
                         page,
                         block: self.blocks,
+                        unplaced: false,
                         tokens,
                         soft: false,
                     });
@@ -730,13 +865,88 @@ impl Draft {
         }
     }
 
-    /// The words of `read`, whose characters are `chars`, each with its
-    /// line's number.
+    /// Has the blocks no order was found for that a sentence says are the
+    /// text's be that ([`margins`]).
+    fn place_margins(&mut self, lexicon: &Lexicon) {
+        let mut read: Vec<&Stretch> = self
+            .stretches
+            .iter()
+            .filter(|stretch| stretch.flow == Flow::Body || stretch.unplaced)
+            .collect();
+        crate::sort::by_key(&mut read, |stretch| stretch.block);
+        // The longest line of the text on each page.
+        let mut longest: BTreeMap<u32, f64> = BTreeMap::new();
+        for stretch in read.iter().filter(|stretch| stretch.flow == Flow::Body) {
+            let longest = longest.entry(stretch.page).or_insert(0.0);
+            *longest = longest.max(self.length(stretch));
+        }
+        let mut blocks: Vec<margins::Block> = Vec::new();
+        let mut before: Option<usize> = None;
+        for block in read.chunk_by(|a, b| a.block == b.block) {
+            let tokens = block
+                .iter()
+                .filter_map(|stretch| self.tokens.get(stretch.tokens.clone()));
+            let tokens: Vec<&Token> = tokens.flatten().collect();
+            let text = |token: &Token| lexicon.text(token.text);
+            let (Some(line), Some((first, last))) =
+                (block.last(), tokens.first().zip(tokens.last()))
+            else {
+                continue;
+            };
+            // A page's number says nothing.
+            let letters = |token: &&Token| text(token).contains(char::is_alphabetic);
+            if !tokens.iter().any(letters) {
+                continue;
+            }
+            let after = first.drawn.start;
+            let starts = is_over(
+                &self.lines,
+                before.and_then(|at| self.pieces.get(at)),
+                self.pieces.get(after),
+            );
+            before = last.drawn.end.checked_sub(1);
+            let longest = longest.get(&line.page);
+            blocks.push(margins::Block {
+                number: line.block,
+                is_text: line.flow == Flow::Body,
+                starts,
+                begins: margins::Begins::of(text(first)),
+                ended: is_ended(tokens.iter().rev().map(|token| (text(token), token.apart))),
+                full: longest.is_some_and(|all| self.length(line) >= margins::FULL_LINE * all),
+            });
+        }
+        margins::place(&mut blocks);
+        let text = blocks.iter().filter(|block| block.is_text);
+        let text: Vec<u32> = text.map(|block| block.number).collect();
+        for stretch in self.stretches.iter_mut().filter(|s| s.unplaced) {
+            if text.binary_search(&stretch.block).is_ok() {
+                stretch.flow = Flow::Body;
+            }
+        }
+    }
+
+    /// How long the part of its line is that the words of `stretch` are on.
+    fn length(&self, stretch: &Stretch) -> f64 {
+        let tokens = self.tokens.get(stretch.tokens.clone()).unwrap_or_default();
+        let drawn = tokens
+            .iter()
+            .filter_map(|token| self.pieces.get(token.drawn.clone()));
+        let extent = |piece: &Piece| Some(self.lines.get(piece.line)?.extent(&piece.quad));
+        let (low, high) = drawn
+            .flatten()
+            .filter_map(extent)
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), (a, b)| {
+                (low.min(a), high.max(b))
+            });
+        (high - low).max(0.0)
+    }
+
+    /// The words of `read`, whose characters are `chars`.
     fn tokens(
         &mut self,
         read: &Spaced,
-        chars: &[(&TextChar, usize)],
-        spellings: &mut Spellings,
+        chars: &[Drawn<'_>],
+        lexicon: &mut Lexicon,
     ) -> Range<usize> {
         let from = self.tokens.len();
         let mut apart = true;
@@ -763,9 +973,12 @@ impl Draft {
             while read.spans.get(past).is_some_and(|span| span.start < end) {
                 past += 1;
             }
-            let drawn = self.draw(chars.get(first..past).unwrap_or_default());
+            let chars = chars.get(first..past).unwrap_or_default();
+            let letters = read.letters(start..end, first, chars);
+            let drawn = self.draw(chars);
             self.tokens.push(Token {
-                text: spellings.number(&word),
+                text: lexicon.number(&word),
+                format: lexicon.formats.word(letters),
                 apart,
                 drawn,
             });
@@ -778,19 +991,19 @@ impl Draft {
     /// glyphs of several lines, which has one on each. A character a span
     /// states that no glyph draws has the box of the whole span, and is none
     /// of the word's where another of it has a glyph.
-    fn draw(&mut self, chars: &[(&TextChar, usize)]) -> Range<usize> {
+    fn draw(&mut self, chars: &[Drawn<'_>]) -> Range<usize> {
         let from = self.pieces.len();
-        for piece in chars.chunk_by(|a, b| a.1 == b.1) {
-            let glyphs = || piece.iter().filter(|(c, _)| c.glyph.is_some());
-            let quad = oriented_union(glyphs().map(|(c, _)| c.quad))
-                .or_else(|| oriented_union(piece.iter().map(|(c, _)| c.quad)));
-            let Some((quad, number)) = quad.zip(piece.first().map(|(_, number)| *number)) else {
+        for piece in chars.chunk_by(|a, b| a.line == b.line) {
+            let glyphs = piece.iter().filter(|drawn| drawn.c.glyph.is_some());
+            let quad = oriented_union(glyphs.map(|drawn| drawn.c.quad))
+                .or_else(|| oriented_union(piece.iter().map(|drawn| drawn.c.quad)));
+            let Some((quad, number)) = quad.zip(piece.first().map(|drawn| drawn.line)) else {
                 continue;
             };
             let Some(line) = self.lines.get(number) else {
                 continue;
             };
-            let middle = |c: Option<&(&TextChar, usize)>| c.map(|(c, _)| line.middle(&c.quad));
+            let middle = |c: Option<&Drawn<'_>>| c.map(|drawn| line.middle(&drawn.c.quad));
             let back = match middle(piece.first()).zip(middle(piece.last())) {
                 Some((first, last)) if first != last => last < first,
                 _ => line.rtl,
@@ -806,15 +1019,15 @@ impl Draft {
     }
 
     /// Adds every two words with a hyphen between them inside a line.
-    fn hyphened(&self, spellings: &Spellings, out: &mut Hyphened) {
+    fn hyphened(&self, lexicon: &Lexicon, out: &mut Hyphened) {
         for stretch in &self.stretches {
             let tokens = self.tokens.get(stretch.tokens.clone()).unwrap_or_default();
             for words in tokens.windows(3) {
                 let [a, hyphen, b] = words else {
                     continue;
                 };
-                if !hyphen.apart && is_hyphen(spellings.text(hyphen.text)) {
-                    let halves = (spellings.key(a.text), spellings.key(b.text));
+                if !hyphen.apart && is_hyphen(lexicon.text(hyphen.text)) {
+                    let halves = (lexicon.key(a.text), lexicon.key(b.text));
                     *out.entry(halves).or_insert(true) &= b.apart;
                 }
             }
@@ -822,8 +1035,10 @@ impl Draft {
     }
 
     /// The words in order, those a line's end cuts put back together.
-    fn reading(mut self, hyphened: &Hyphened, spellings: &mut Spellings) -> Reading {
-        crate::sort::by_key(&mut self.stretches, |stretch| (stretch.flow, stretch.rank));
+    fn reading(mut self, hyphened: &Hyphened, lexicon: &mut Lexicon) -> Reading {
+        crate::sort::by_key(&mut self.stretches, |stretch| {
+            (stretch.flow, stretch.rank, stretch.block)
+        });
         let mut out = Reading {
             words: Vec::with_capacity(self.tokens.len()),
             flows: [0..0, 0..0, 0..0],
@@ -849,11 +1064,11 @@ impl Draft {
                     flow != Flow::Aside || block == Some(stretch.block)
                 });
                 let start = out.words.len();
-                out.line_start(last, first, stretch, soft, hyphened, spellings);
+                out.line_start(last, first, stretch, soft, hyphened, lexicon);
                 // A word put back together is the line's it begins on.
                 let start = start.min(out.words.len());
                 for token in rest {
-                    out.push(token, token.apart, stretch.block, spellings);
+                    out.push(token, token.apart, stretch.block, lexicon);
                 }
                 if flow == Flow::Aside {
                     if let Some(line) = out.standing.last_mut() {
@@ -868,7 +1083,7 @@ impl Draft {
                 }
                 soft = stretch.soft;
             }
-            state_edges(out.words.get_mut(from..).unwrap_or_default(), spellings);
+            out.state_edges(from, lexicon);
             if let Some(range) = out.flows.get_mut(slot) {
                 *range = from..out.words.len();
             }
@@ -878,12 +1093,13 @@ impl Draft {
 }
 
 impl Reading {
-    fn push(&mut self, token: &Token, apart: bool, block: u32, spellings: &Spellings) {
+    fn push(&mut self, token: &Token, apart: bool, block: u32, lexicon: &Lexicon) {
         let from = self.drawn.len();
         self.drawn.extend(token.drawn.clone());
         self.words.push(Word {
-            key: spellings.key(token.text),
+            key: lexicon.key(token.text),
             text: token.text,
+            format: token.format,
             apart,
             edge: Edge::Word,
             block,
@@ -902,33 +1118,33 @@ impl Reading {
         stretch: &Stretch,
         soft: bool,
         hyphened: &Hyphened,
-        spellings: &mut Spellings,
+        lexicon: &mut Lexicon,
     ) {
-        let next = spellings.text(token.text);
+        let next = lexicon.text(token.text);
         let begins = next.starts_with(char::is_alphanumeric);
         let word = |at: Option<usize>| at.and_then(|at| self.words.get(at));
         let (Some(at), Some(before)) = (last, word(last)) else {
-            self.push(token, true, stretch.block, spellings);
+            self.push(token, true, stretch.block, lexicon);
             return;
         };
         if soft && begins {
-            self.join(at, at + 1, token, spellings);
+            self.join(at, at + 1, token, lexicon);
             return;
         }
-        let hyphen = !before.apart && is_hyphen(spellings.text(before.text));
+        let hyphen = !before.apart && is_hyphen(lexicon.text(before.text));
         let half = at.checked_sub(1).filter(|_| hyphen);
         let apart = match word(half).zip(half) {
             None => {
                 let one = before.block == stretch.block;
-                !(one && no_space_between(spellings.text(before.text), next))
+                !(one && no_space_between(lexicon.text(before.text), next))
             }
             Some((word, half)) => {
-                match hyphened.get(&(word.key, spellings.key(token.text))) {
+                match hyphened.get(&(word.key, lexicon.key(token.text))) {
                     Some(apart) => *apart,
                     None => {
-                        let line = [word.text, before.text].map(|text| spellings.text(text));
+                        let line = [word.text, before.text].map(|text| lexicon.text(text));
                         if hyphen_join(&line.concat(), Some(next)) == Some(HyphenJoin::Hard) {
-                            self.join(half, at, token, spellings);
+                            self.join(half, at, token, lexicon);
                             return;
                         }
                         // A hyphen that stands against the word before it
@@ -938,12 +1154,12 @@ impl Reading {
                 }
             }
         };
-        self.push(token, apart, stretch.block, spellings);
+        self.push(token, apart, stretch.block, lexicon);
     }
 
     /// Puts `token` to the word at `half`, whose hyphen, where it is a word
     /// of its own, is every word from `rest` on.
-    fn join(&mut self, half: usize, rest: usize, token: &Token, spellings: &mut Spellings) {
+    fn join(&mut self, half: usize, rest: usize, token: &Token, lexicon: &mut Lexicon) {
         let from = self.drawn.len();
         let after = self.words.get(rest..).unwrap_or_default();
         let words = self.words.get(half).into_iter().chain(after);
@@ -954,10 +1170,11 @@ impl Reading {
         self.drawn.extend(token.drawn.clone());
         self.words.truncate(rest);
         if let Some(word) = self.words.get_mut(half) {
-            let whole = [word.text, token.text].map(|text| spellings.text(text));
+            let whole = [word.text, token.text].map(|text| lexicon.text(text));
             let whole = whole.concat();
-            word.text = spellings.number(&whole);
-            word.key = spellings.key(word.text);
+            word.text = lexicon.number(&whole);
+            word.key = lexicon.key(word.text);
+            word.format = lexicon.formats.joined(word.format, token.format);
             word.drawn = from..self.drawn.len();
         }
     }
@@ -986,7 +1203,7 @@ impl Spaced {
     /// as many, and otherwise where they read the same, with all that lies
     /// between two such places standing on every glyph that does. What no
     /// glyph is left for stands on the one before it.
-    fn over(text: &str, glyphs: &[(TextChar, usize)]) -> Spaced {
+    fn over<'c>(text: &str, glyphs: impl Iterator<Item = &'c TextChar>) -> Spaced {
         let text: String = text.chars().map(spaced).collect();
         let letter = |c: &char| !c.is_whitespace();
         let (letters, at): (Vec<u32>, Vec<Range<usize>>) = text
@@ -994,14 +1211,15 @@ impl Spaced {
             .filter(|(_, c)| letter(c))
             .map(|(at, c)| (u32::from(c), at..at + c.len_utf8()))
             .unzip();
-        let (drawn, by): (Vec<u32>, Vec<usize>) = glyphs
-            .iter()
-            .enumerate()
-            .flat_map(|(at, (glyph, _))| {
-                let letters = glyph.text.chars().filter(letter);
-                letters.map(move |c| (u32::from(c), at))
-            })
-            .unzip();
+        let (mut drawn, mut by) = (Vec::new(), Vec::new());
+        let mut count = 0usize;
+        for glyph in glyphs {
+            for c in glyph.text.chars().filter(letter) {
+                drawn.push(u32::from(c));
+                by.push(count);
+            }
+            count += 1;
+        }
         let runs = if letters.len() == drawn.len() {
             vec![Run {
                 old: 0,
@@ -1013,7 +1231,7 @@ impl Spaced {
         };
         // Each glyph with the first and the last of the letters it stands
         // for.
-        let mut stands: Vec<Option<(usize, usize)>> = vec![None; glyphs.len()];
+        let mut stands: Vec<Option<(usize, usize)>> = vec![None; count];
         let mut stand = |glyph: Option<&usize>, (first, last): (usize, usize)| {
             if let Some(slot) = glyph.and_then(|at| stands.get_mut(*at)) {
                 let (from, to) = slot.unwrap_or((first, last));
@@ -1054,6 +1272,39 @@ impl Spaced {
         let start = self.text.len();
         self.text.extend(text.chars().map(spaced));
         self.spans.push(start..self.text.len());
+    }
+
+    /// The letters of the word at `word`, as counts of them with the format
+    /// they have: `chars` are the characters it is drawn by, the first of them
+    /// the one `first` says. Each letter has the format of the first character
+    /// that stands for it.
+    fn letters(&self, word: Range<usize>, first: usize, chars: &[Drawn<'_>]) -> Vec<(usize, u32)> {
+        let count = |part: Range<usize>| {
+            let part = self.text.get(part).unwrap_or_default();
+            if part.is_ascii() {
+                return part.bytes().filter(|c| *c != b' ').count();
+            }
+            let part: String = part.chars().filter(|c| *c != ' ' && !silent(*c)).collect();
+            spelling(&part).chars().count()
+        };
+        let mut out = Vec::with_capacity(2 * chars.len() + 1);
+        let mut at = word.start;
+        for (span, drawn) in self
+            .spans
+            .get(first..)
+            .unwrap_or_default()
+            .iter()
+            .zip(chars)
+        {
+            let (from, to) = (span.start.max(at), span.end.min(word.end));
+            if from < to {
+                out.push((count(at..from), formats::UNKNOWN));
+                out.push((count(from..to), drawn.format));
+                at = to;
+            }
+        }
+        out.push((count(at..word.end), formats::UNKNOWN));
+        out
     }
 
     /// The text of `chars` on `line`, a space put in where the pen moved on
@@ -1099,6 +1350,27 @@ impl Spaced {
     }
 }
 
+/// Whether what `next` draws stands at the head of another page, or of another
+/// column, than what `last` does, which is read just before it on a line in
+/// the same direction.
+fn is_over(lines: &[Line], last: Option<&Piece>, next: Option<&Piece>) -> bool {
+    let here = |piece: Option<&Piece>| {
+        let piece = piece?;
+        let line = lines.get(piece.line)?;
+        let (x0, y0, x1, y1) = piece.quad.bounds();
+        Some((line, line.across(((x0 + x1) / 2.0, (y0 + y1) / 2.0))))
+    };
+    let Some(((line, foot), (next, head))) = here(last).zip(here(next)) else {
+        return false;
+    };
+    let along = line.along.0 * next.along.0 + line.along.1 * next.along.1;
+    if line.vertical != next.vertical || along < 0.99 {
+        return false;
+    }
+    // A column begins above where the one before it ends.
+    line.page != next.page || (!next.vertical && head > foot)
+}
+
 /// `pieces` with each one's place among them, by line and then along it.
 fn placed(mut pieces: Vec<Piece>, lines: &[Line]) -> Vec<Piece> {
     let along = |piece: &Piece| {
@@ -1139,33 +1411,47 @@ fn streams_alone(order: &InferredOrder) -> BTreeMap<u32, Option<u64>> {
     out
 }
 
-/// States how good a place to cut the text is before each word: at a block's
-/// start, after a sentence's last mark and what closes round it, and where a
-/// space is.
-fn state_edges(words: &mut [Word], spellings: &Spellings) {
-    let mut block = None;
-    // Whether a sentence has just ended, and whether its mark is one a space
-    // follows.
-    let mut ended: Option<bool> = None;
-    for word in words {
-        let text = spellings.text(word.text);
-        word.edge = if block != Some(word.block) {
-            Edge::Block
-        } else if ended.is_some_and(|spaced| word.apart || !spaced) {
-            Edge::Sentence
-        } else if word.apart {
-            Edge::Word
-        } else {
-            Edge::Inside
-        };
-        block = Some(word.block);
-        ended = match text {
-            "." | "!" | "?" | "\u{2026}" | "\u{61F}" | "\u{6D4}" | "\u{964}" => Some(true),
-            "\u{3002}" | "\u{FF01}" | "\u{FF1F}" | "\u{FF61}" => Some(false),
-            ")" | "]" | "\"" | "'" | "\u{2019}" | "\u{201D}" | "\u{BB}" | "\u{300D}"
-            | "\u{300F}" | "\u{FF09}" => ended.filter(|_| !word.apart),
-            _ => None,
-        };
+impl Reading {
+    /// States how good a place to cut the text is before each word from `from`
+    /// on, all of one flow: at a block's start, but where a sentence only goes
+    /// on in it; after a sentence's last mark and what closes round it; and
+    /// where a space is.
+    fn state_edges(&mut self, from: usize, lexicon: &Lexicon) {
+        let mut edges = Vec::with_capacity(self.words.len().saturating_sub(from));
+        let mut before: Option<usize> = None;
+        // Whether a sentence has just ended, and whether its mark is one a
+        // space follows.
+        let mut ended: Option<bool> = None;
+        for (at, word) in self.words.iter().enumerate().skip(from) {
+            let text = lexicon.text(word.text);
+            let last = before.and_then(|at| self.words.get(at));
+            let starts = last.is_none_or(|last| last.block != word.block);
+            let goes_on = || ended.is_none() && before.is_some_and(|b| self.goes_on(b, at, text));
+            edges.push(if starts && !goes_on() {
+                Edge::Block
+            } else if ended.is_some_and(|spaced| word.apart || !spaced) {
+                Edge::Sentence
+            } else if word.apart {
+                Edge::Word
+            } else {
+                Edge::Inside
+            });
+            before = Some(at);
+            ended = ends_sentence(text).or(ended.filter(|_| !word.apart && closes(text)));
+        }
+        let words = self.words.get_mut(from..).unwrap_or_default();
+        for (word, edge) in words.iter_mut().zip(edges) {
+            word.edge = edge;
+        }
+    }
+
+    /// Whether the sentence the word at `last` is in, the last of its block,
+    /// goes on in the next one with the word at `at`, which reads `text`: with
+    /// a letter that is no capital, at the head of another page or of another
+    /// column.
+    fn goes_on(&self, last: usize, at: usize, text: &str) -> bool {
+        let (last, next) = (self.pieces(last).next_back(), self.pieces(at).next());
+        Begins::of(text) != Begins::Other && is_over(&self.lines, last, next)
     }
 }
 
@@ -1190,11 +1476,11 @@ mod tests {
     /// The document's words in a flow, each with what is before it: `|` for a
     /// block's start, `.` for a sentence's, a space, or nothing.
     fn read(document: &Document, flow: Flow) -> String {
-        let (spellings, reading, _) = both(document, document);
-        shown(&spellings, &reading, flow)
+        let (lexicon, reading, _) = both(document, document);
+        shown(&lexicon, &reading, flow)
     }
 
-    fn shown(spellings: &Spellings, reading: &Reading, flow: Flow) -> String {
+    fn shown(lexicon: &Lexicon, reading: &Reading, flow: Flow) -> String {
         let words = reading.words.get(reading.flow(flow)).unwrap_or_default();
         let mut out = String::new();
         for word in words {
@@ -1205,7 +1491,7 @@ mod tests {
                 Edge::Word => " ",
                 Edge::Inside => "",
             });
-            out.push_str(spellings.text(word.text));
+            out.push_str(lexicon.text(word.text));
         }
         out
     }
@@ -1234,6 +1520,60 @@ mod tests {
         );
     }
 
+    /// A sentence that goes on at the head of the next page or of the next
+    /// column is not cut there; what begins with a capital, or after a
+    /// sentence's end, or below on the page is a block of its own.
+    #[test]
+    fn a_sentence_goes_on_over_a_page_and_a_column() {
+        let over = |foot: &str, head: &str| {
+            let pages = [line(300.0, foot), line(600.0, head)];
+            read(&document(&[&pages[0], &pages[1]]), Flow::Body)
+        };
+        assert_eq!(over("The text goes", "on here."), "|The text goes on here.");
+        assert_eq!(
+            over("The text ends.", "so here."),
+            "|The text ends.|so here."
+        );
+        assert_eq!(
+            over("The text ends", "And here."),
+            "|The text ends|And here."
+        );
+        assert_eq!(
+            over("The text ends", "3 are here."),
+            "|The text ends|3 are here."
+        );
+
+        let below = [line(600.0, "The text ends"), line(540.0, "so here.")];
+        let below = read(&document(&[&below.concat()]), Flow::Body);
+        assert_eq!(below, "|The text ends|so here.");
+
+        let column = |x: f64, lines: [&str; 4]| -> String {
+            let line = |(row, text): (usize, &str)| {
+                let y = 600.0 - 14.0 * row as f64;
+                format!("BT /F1 12 Tf {x} {y} Td ({text}) Tj ET\n")
+            };
+            lines.into_iter().enumerate().map(line).collect()
+        };
+        let left = [
+            "Nobody saw the ship leave the",
+            "harbour that night, and nobody",
+            "in the whole of the town would",
+            "say afterwards that they had",
+        ];
+        let right = [
+            "seen it. The lamps on the quay",
+            "had long gone out by then, and",
+            "the tide had turned an hour or",
+            "more before the bells rang out.",
+        ];
+        let columns = column(72.0, left) + &column(320.0, right);
+        let expected = format!("|{} {}", left.join(" "), right.join(" "));
+        assert_eq!(
+            read(&document(&[&columns]), Flow::Body),
+            expected.replace("it. The", "it.. The")
+        );
+    }
+
     /// Past the most words, no page is read, and which is the first is kept;
     /// the page the limit is met on is read whole.
     #[test]
@@ -1243,31 +1583,26 @@ mod tests {
         let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
         let document = document(&pages);
         let read = |most: usize| {
-            let (spellings, reading, _) = both_within(&document, &document, most);
-            let body = shown(&spellings, &reading, Flow::Body);
-            (reading.unread, body.matches(' ').count() + 1)
+            let (_, reading, _) = both_within(&document, &document, most);
+            (reading.unread, reading.words.len())
         };
-        assert_eq!(read(18), (None, 16));
-        assert_eq!(read(12), (Some(2), 11));
-        assert_eq!(read(7), (Some(2), 11));
+        assert_eq!(read(18), (None, 18));
+        assert_eq!(read(12), (Some(2), 12));
+        assert_eq!(read(7), (Some(2), 12));
         assert_eq!(read(6), (Some(1), 6));
-        assert_eq!(read(0), (Some(0), 1));
+        assert_eq!(read(0), (Some(0), 0));
     }
 
-    /// The texts of `glyphs`, `from` numbering their lines, with nothing else
-    /// a stated text is stood by.
-    fn drawn(glyphs: &[(&str, usize)]) -> Vec<(TextChar, usize)> {
+    /// The glyphs a stated text stands on, each with what it reads.
+    fn drawn(glyphs: &[&str]) -> Vec<TextChar> {
         let document = document(&[&line(600.0, "x")]);
         let page = document.page(0).expect("a page").text();
         let lines = page.lines();
         let one = lines.first().and_then(|line| line.chars.first());
         let one = one.expect("a character");
-        let of = |(text, line): &(&str, usize)| {
-            let c = TextChar {
-                text: (*text).to_owned(),
-                ..one.clone()
-            };
-            (c, *line)
+        let of = |text: &&str| TextChar {
+            text: (*text).to_owned(),
+            ..one.clone()
         };
         glyphs.iter().map(of).collect()
     }
@@ -1278,8 +1613,7 @@ mod tests {
     #[test]
     fn a_stated_text_stands_on_what_it_replaces() {
         let over = |text: &str, glyphs: &[&str]| -> Vec<String> {
-            let glyphs: Vec<(&str, usize)> = glyphs.iter().map(|text| (*text, 0)).collect();
-            let read = Spaced::over(text, &drawn(&glyphs));
+            let read = Spaced::over(text, drawn(glyphs).iter());
             assert_eq!(read.text, text);
             assert!(read.spans.windows(2).all(|pair| pair[0].end <= pair[1].end));
             let part = |span: &Range<usize>| text[span.clone()].to_owned();
@@ -1322,6 +1656,7 @@ mod tests {
         let word = |drawn: Range<usize>| Word {
             key: 0,
             text: 0,
+            format: 0,
             apart: true,
             edge: Edge::Block,
             block: 0,
@@ -1366,17 +1701,17 @@ mod tests {
     #[test]
     fn a_text_is_numbered_by_its_spelling() {
         for turned in [false, true] {
-            let mut spellings = Spellings::default();
+            let mut lexicon = Lexicon::default();
             let mut texts = ["\u{FB01}ne", "fine", "caf\u{E9}", "cafe\u{301}", "cafe"];
             if turned {
                 texts.reverse();
             }
-            let numbers = texts.map(|text| spellings.number(text));
-            let shown = numbers.map(|number| spellings.text(number).to_owned());
+            let numbers = texts.map(|text| lexicon.number(text));
+            let shown = numbers.map(|number| lexicon.text(number).to_owned());
             assert_eq!(shown, texts);
             let key = |text: &str| {
                 let at = texts.iter().position(|t| *t == text).unwrap_or_default();
-                spellings.key(numbers[at])
+                lexicon.key(numbers[at])
             };
             assert_eq!(key("\u{FB01}ne"), key("fine"));
             assert_eq!(key("caf\u{E9}"), key("cafe\u{301}"));

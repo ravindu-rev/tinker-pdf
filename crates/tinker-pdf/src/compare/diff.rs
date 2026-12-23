@@ -39,6 +39,8 @@
 //! several places stands where its two ends are the best places to cut a text
 //! ([`Edge`]), and among equals at the last.
 
+use std::ops::Range;
+
 use super::{ANCHOR_WORDS, MAX_EDITS_SEARCHED};
 
 /// A stretch both sequences hold: `len` words from `old` in the one and from
@@ -86,6 +88,29 @@ pub(super) fn shared(old: Side<'_>, new: Side<'_>, cuts: &mut usize) -> Vec<Run>
     settle(aligned.runs, old, new)
 }
 
+/// What lies between the stretches `runs` that the words `old` and `new`
+/// share, as the words of each.
+pub(super) fn gaps(
+    runs: &[Run],
+    old: &Range<usize>,
+    new: &Range<usize>,
+) -> Vec<(Range<usize>, Range<usize>)> {
+    let mut out = Vec::with_capacity(runs.len() + 1);
+    let (mut a, mut b) = (old.start, new.start);
+    let end = Run {
+        old: old.end,
+        new: new.end,
+        len: 0,
+    };
+    for run in runs.iter().chain([&end]) {
+        if a < run.old || b < run.new {
+            out.push((a..run.old, b..run.new));
+        }
+        (a, b) = (run.old + run.len, run.new + run.len);
+    }
+    out
+}
+
 /// The stretches `old` and `new` share.
 pub(super) fn align(old: &[u32], new: &[u32]) -> Aligned {
     align_within(old, new, MAX_EDITS_SEARCHED)
@@ -125,8 +150,8 @@ fn align_within(old: &[u32], new: &[u32], limit: usize) -> Aligned {
 /// is in it: searched, and cut and searched on from there as often as the
 /// limit is met.
 fn between(
-    (old, olds): (&[u32], core::ops::Range<usize>),
-    (new, news): (&[u32], core::ops::Range<usize>),
+    (old, olds): (&[u32], Range<usize>),
+    (new, news): (&[u32], Range<usize>),
     limit: usize,
     reaches: &mut Vec<u32>,
     out: &mut Aligned,
@@ -389,7 +414,7 @@ fn once(words: &[u32]) -> Vec<(u64, u32)> {
 
 /// The longest chain of `pairs`, which are in the order of their first
 /// numbers, no two alike, whose second numbers rise too.
-fn longest_chain(pairs: &[(u32, u32)]) -> Vec<(u32, u32)> {
+pub(super) fn longest_chain(pairs: &[(u32, u32)]) -> Vec<(u32, u32)> {
     // The pair each length of chain ends on lowest, and the pair before each.
     let mut ends: Vec<usize> = Vec::new();
     let mut before: Vec<Option<usize>> = Vec::with_capacity(pairs.len());

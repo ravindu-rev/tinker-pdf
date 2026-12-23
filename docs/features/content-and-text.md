@@ -2041,17 +2041,17 @@ prefix an error-tolerant term's walk entered (`Stats::fuzzy_prefixes`).
 
 `Document::compare_text(&new)` says what changed in the text from one document
 to another. It answers with a `Comparison`: its `changes`, each a
-`ComparisonChange` of a `ChangeClass` — `Insert`, `Delete` or `Replace` — with
-its two sides, `old` and `new`. A `ChangeSide` has the words as its document
-reads them, and the `regions` they are drawn in, each a `ChangeRegion`: a page
-and a quad in that page's default user space, one for each stretch of the
-change along a line. The side that has no words has the `place` they would
-stand instead, a quad of no width at the end of the word before, or at the
-start of the word after where none is before (`known_edits_are_found` holds
-the words of every change of its generated pairs to the edits made, each
-region to the characters under it, and each place to the word it is beside). A
-document `Document::readable` refuses is not compared, and
-`CompareError::Unreadable` names which of the two it is and why
+`ComparisonChange` of a `ChangeClass` — `Insert`, `Delete`, `Replace`, `Move` or
+`Format` — with its two sides, `old` and `new`. A `ChangeSide` has the words as
+its document reads them, and the `regions` they are drawn in, each a
+`ChangeRegion`: a page and a quad in that page's default user space, one for
+each stretch of the change along a line. The side that has no words has the
+`place` they would stand instead, a quad of no width at the end of the word
+before, or at the start of the word after where none is before
+(`known_edits_are_found` holds the words of every change of its generated pairs
+to the edits made, each region to the characters under it, and each place to
+the word it is beside). A document `Document::readable` refuses is not
+compared, and `CompareError::Unreadable` names which of the two it is and why
 (`a_locked_document_is_refused`).
 
 **What is compared.** The pages are read once each, by
@@ -2084,14 +2084,21 @@ the other document's:
   goes up as the pages do, in digits or in roman numerals, is the page's, and
   one after it that says how many pages there are is the document's: each is
   the same as the other document's there whatever it is
-  (`a_number_that_goes_up_with_the_pages_is_theirs`).
+  (`a_number_that_goes_up_with_the_pages_is_theirs`). A document of a page or
+  two does not say whether a line in a margin runs. What a page's end leaves
+  alone there of a paragraph is the text's where a sentence says so, open at
+  the foot of the one page and going on at the head of the next
+  (`known_edits_to_a_short_document_are_found`,
+  `a_sentence_goes_on_at_the_head_of_a_page`,
+  `a_sentence_is_open_at_the_foot_of_a_page`).
 
 A block the two documents read in different flows — a title that stands in the
 margin of a two-page document and is the text's in one of three — is compared
 with the one it is, where the two share more than half of the longer one's
 words (`a_block_read_two_ways_is_one_block`). The changes are in the new
 document's order, those of the text first, then the notes', then those of the
-lines that stand on the pages.
+lines that stand on the pages: a stretch that moved before what was edited in
+it, and a deletion before what the word it stood before is part of.
 
 **What a word is.** A flow is cut into words by this rule, and two words are
 the same where their spellings are:
@@ -2124,7 +2131,52 @@ Where several choices are as few — `very` put in before a `very`, or after it 
 two changes that can be one are one, and a change stands where its two ends
 are the best places to cut a text: at a block's start before a sentence's, and
 that before a word's (`changes_that_can_meet_are_one`,
-`a_change_stands_where_a_text_is_cut`).
+`a_change_stands_where_a_text_is_cut`). A block that only goes on with a
+sentence, at the head of a page or of a column, starts nothing
+(`a_sentence_goes_on_over_a_page_and_a_column`).
+
+**What moved.** A flow is compared in one order, so a paragraph that changed
+places is deleted in the one document and inserted in the other, but for the
+words of it that are found by chance in what stands there instead: those in no
+two sentences that share more than half of the longer one's words there, and
+fewer than what was changed on either side of them. The sentences, and the
+blocks no sentence ends in, that have none of the other document's in their
+place are looked for among its others that have none
+(`paragraphs_in_another_order_are_moved`). Two are one text where they share
+more than half of the longer one's words, and so are several that stand beside
+each other in both. What a document says again and again goes with the text
+beside it, and where it moves alone the first of several goes to where the
+first is (`a_text_said_twice_is_moved_as_often`). Such a stretch is one `Move`,
+whose two sides are the whole of it. It is compared with itself, so what was
+edited in it is a change of its own, and what it was moved past is compared as
+if it were not there (`moves_and_format_changes_are_classed`). A stretch moves
+where it has four words or more, two or three being said twice by chance
+(`a_sentence_moves_and_a_few_words_do_not`), or is a whole block, the same in
+both, that took the place of nothing and left its own to nothing
+(`a_heading_moves_alone`). Text that went into a note, or out of one, is moved
+too, but for the last of its page, which stands where the page's notes do
+(`a_paragraph_made_a_note_is_moved_from_where_it_stood`); and so is a line that
+stands on a page, or a block of the text that was one, where neither page has
+the other's text (`a_line_that_stands_on_another_page_is_moved`). A page moved
+with its head and its number is its text moved and nothing else
+(`a_page_moves_with_its_head_and_number`).
+
+**What is set another way.** The words both documents have are compared, letter
+by letter, by how they are set: the font, by its `/BaseFont` without the tag of
+a subset; the size it comes to on the page; and the colour the engine paints it
+in, the fill's, or the stroke's for text that is only stroked. Two sizes no
+more than 0.07 apart, which rounding to a printer's dots leaves, are one, and
+so are two colours no channel of which is more than 2 of 255 apart
+(`one_look_stated_two_ways_is_no_change`,
+`what_no_reader_tells_apart_is_one_format`). Words one after the other that went
+from one format to one other are one `Format` change, whatever was edited
+between them (`a_text_set_in_another_face_is_one_change`), and a word only a
+part of which did is changed whole
+(`a_part_of_a_word_set_another_way_is_the_word`). Each side's `format` is a
+`ChangeFormat`: the font's name, the size, and the colour, which is `None` for
+text painted with a pattern and for text that is not painted. A running head set
+another way is one change with a region on each page
+(`a_running_head_set_another_way_is_one_change`).
 
 **What it costs.** The search for the fewest goes through at most
 `MAX_EDITS_SEARCHED` words deleted and inserted at once. Two texts further
@@ -2135,10 +2187,13 @@ searched on from there. So the steps are bounded for each word however little
 the two share (`unrelated_texts_cost_no_more_than_the_bound`), the changes are
 changes between the two documents all the same, and
 `CompareWarning::NotTheFewest` says how often a part was cut
-(`unrelated_documents_are_compared_and_the_cuts_said`). A document's pages are
-read until it has `MAX_COMPARED_WORDS` words, and
-`CompareWarning::TooManyWords` names the first page not read
-(`a_page_past_the_limit_is_not_read`).
+(`unrelated_documents_are_compared_and_the_cuts_said`). A sentence that may
+have moved is compared with one other, the one that shares most of the words
+and pairs of words that stand once among each document's changed sentences, and
+with the ones beside a stretch found, so finding what moved costs a few
+comparisons of each word at most. A document's pages are read until it has
+`MAX_COMPARED_WORDS` words, and `CompareWarning::TooManyWords` names the first
+page not read (`a_page_past_the_limit_is_not_read`).
 
 ```rust
 let old = Document::open(std::fs::read("contract-1.pdf")?)?;

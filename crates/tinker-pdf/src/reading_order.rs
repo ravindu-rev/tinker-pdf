@@ -56,7 +56,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use tinker_pdf_content::{Quad, TextChar, TextLine, TextPage, WritingMode};
+use tinker_pdf_content::{Quad, Rgb, TextChar, TextLine, TextPage, WritingMode};
 use tinker_pdf_cos::CosDocument;
 
 use crate::observe::Observed;
@@ -1203,20 +1203,37 @@ impl InferredPages {
             end: pages.end,
         }
     }
+
+    /// Every page of `document`, with the colours of its glyphs
+    /// ([`InferredPages::next_painted`]).
+    pub(crate) fn painted(document: &Document, options: &InferenceOptions) -> InferredPages {
+        let mut pages = InferredPages::new(document, 0..document.page_count(), options, None);
+        pages.batch.colors = true;
+        pages
+    }
+
+    /// The next page, its index and its order, and beside them the colour of
+    /// each glyph it shows, by the glyph's place ([`TextChar::glyph`]) — none
+    /// but for pages made to keep them ([`InferredPages::painted`]).
+    pub(crate) fn next_painted(&mut self) -> Option<(u32, InferredOrder, Vec<Option<Rgb>>)> {
+        while self.next < self.end {
+            let index = self.next;
+            self.next += 1;
+            if let Some(page) = self.batch.page(index) {
+                let Inferred { order, colors, .. } = self.batch.infer_placed(&page);
+                return Some((index, order, colors));
+            }
+        }
+        None
+    }
 }
 
 impl Iterator for InferredPages {
     type Item = (u32, InferredOrder);
 
     fn next(&mut self) -> Option<(u32, InferredOrder)> {
-        while self.next < self.end {
-            let index = self.next;
-            self.next += 1;
-            if let Some(page) = self.batch.page(index) {
-                return Some((index, self.batch.infer(&page)));
-            }
-        }
-        None
+        let (index, order, _) = self.next_painted()?;
+        Some((index, order))
     }
 }
 
@@ -1242,6 +1259,8 @@ struct Batch {
     margins: BTreeMap<u32, Margins>,
     /// The tally of the operation, when it is counting.
     work: Option<Arc<Work>>,
+    /// Whether the glyphs' colours are kept beside the orders.
+    colors: bool,
 }
 
 impl Batch {
@@ -1262,6 +1281,7 @@ impl Batch {
             ahead: BTreeMap::new(),
             margins: BTreeMap::new(),
             work,
+            colors: false,
         }
     }
 
@@ -1284,7 +1304,7 @@ impl Batch {
     /// `page` interpreted, counted as a page interpreted.
     fn observe(&self, page: &Page, keep_artifacts: bool) -> Observed {
         stats::count(self.work.as_deref(), Counter::PagesInterpreted);
-        Observed::read_counted(page, keep_artifacts, self.work.as_ref())
+        Observed::read_counted(page, keep_artifacts, self.colors, self.work.as_ref())
     }
 
     /// `page`'s inference: its own interpretation, kept from when a page
@@ -1301,7 +1321,7 @@ impl Batch {
         if self.tagged && !self.options.hide_structure {
             let observed = self.observe(page, false);
             let inferred = declined(&observed.text, DeclineReason::TreePresent, Vec::new());
-            return inferred.with_images(observed);
+            return inferred.with_ink(observed);
         }
         let keep_artifacts = self.options.hide_structure;
         let observed = match self.ahead.remove(&index) {
@@ -1361,7 +1381,7 @@ impl Batch {
         // No page after this one reads the bands of a page before its window.
         let needed = index.saturating_add(1).saturating_sub(half);
         self.margins = self.margins.split_off(&needed);
-        inferred.with_images(observed)
+        inferred.with_ink(observed)
     }
 }
 
@@ -1478,19 +1498,22 @@ struct Inferred {
     places: Vec<Place>,
     /// Each image's box, as the interpretation kept it.
     images: Vec<(f64, f64, f64, f64)>,
+    /// Each glyph's colour, where the interpretation kept them.
+    colors: Vec<Option<Rgb>>,
     slots: Slots,
 }
 
 impl Inferred {
-    /// The inference with the images `observed` kept, and a page that drew
-    /// more than the cap said to have kept none.
-    fn with_images(mut self, observed: Observed) -> Inferred {
+    /// The inference with the images and the colours `observed` kept, and a
+    /// page that drew more images than the cap said to have kept none.
+    fn with_ink(mut self, observed: Observed) -> Inferred {
         if observed.images_drawn > MAX_TABLE_RULES {
             self.order.warnings.push(InferenceWarning::TooManyImages {
                 images: observed.images_drawn,
             });
         }
         self.images = observed.images;
+        self.colors = observed.colors;
         self
     }
 }
@@ -1664,6 +1687,7 @@ fn infer(
             },
             places: Vec::new(),
             images: Vec::new(),
+            colors: Vec::new(),
             slots: Slots::default(),
         };
     }
@@ -2503,6 +2527,7 @@ fn write_out(
         },
         places,
         images: Vec::new(),
+        colors: Vec::new(),
         slots: Slots::default(),
     }
 }

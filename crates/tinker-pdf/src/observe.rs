@@ -99,7 +99,7 @@ use std::sync::Arc;
 use tinker_pdf_content::text::rectangles;
 use tinker_pdf_content::{
     interpret, CharBoxes, Clip, Device, Glyph, GlyphQueries, GraphicsState, HeldBoxes, ImageRef,
-    MarkedProps, Matrix, PathSegment, TextDevice, TextPage, TextWarning,
+    MarkedProps, Matrix, PathSegment, Rgb, TextDevice, TextPage, TextRenderMode, TextWarning,
 };
 
 use crate::stats::{self, Work};
@@ -168,6 +168,11 @@ pub(crate) struct Observed {
     pub images: Vec<(f64, f64, f64, f64)>,
     /// How many images the page drew, counted past the cap.
     pub images_drawn: usize,
+    /// The colour each glyph was painted, by its place
+    /// ([`tinker_pdf_content::TextChar::glyph`]), where a reading asked for
+    /// them ([`Observed::read_counted`]): `None` for one painted with a
+    /// pattern, which is of no one colour, or not at all.
+    pub colors: Vec<Option<Rgb>>,
 }
 
 impl Observed {
@@ -176,14 +181,16 @@ impl Observed {
     /// `keep_artifacts` reads `/Artifact` scopes as content; see the module
     /// documentation.
     pub(crate) fn read(page: &Page, keep_artifacts: bool) -> Observed {
-        Observed::read_counted(page, keep_artifacts, None)
+        Observed::read_counted(page, keep_artifacts, false, None)
     }
 
-    /// [`Observed::read`], the content's decode and what the page's scope
-    /// reads counted into `work` when the operation is counting.
+    /// [`Observed::read`], with the glyphs' colours where `colors` asks for
+    /// them, the content's decode and what the page's scope reads counted
+    /// into `work` when the operation is counting.
     pub(crate) fn read_counted(
         page: &Page,
         keep_artifacts: bool,
+        colors: bool,
         work: Option<&Arc<Work>>,
     ) -> Observed {
         let content = stats::content(&page.doc, &page.inner, work);
@@ -197,6 +204,7 @@ impl Observed {
             resources::Operation::new(work.cloned()),
         );
         let mut observer = Observer::new(keep_artifacts);
+        observer.colors = colors.then(Vec::new);
         interpret(&content, Matrix::IDENTITY, &mut observer, &resources);
         for name in resources.missing_fonts() {
             observer.text.warn(TextWarning::UnknownFont { name });
@@ -210,6 +218,7 @@ impl Observed {
             fills_drawn,
             images,
             images_drawn,
+            colors,
             ..
         } = observer;
         let mut text = text.finish();
@@ -244,6 +253,7 @@ impl Observed {
             fills_drawn,
             images,
             images_drawn,
+            colors: colors.unwrap_or_default(),
         }
     }
 }
@@ -378,6 +388,8 @@ struct Observer {
     glyphs: Vec<usize>,
     images: Vec<(f64, f64, f64, f64)>,
     images_drawn: usize,
+    /// The colour of each glyph shown so far, where a reading asked for them.
+    colors: Option<Vec<Option<Rgb>>>,
 }
 
 impl Observer {
@@ -415,6 +427,16 @@ impl Observer {
             glyphs: Vec::new(),
             images: Vec::new(),
             images_drawn: 0,
+            colors: None,
+        }
+    }
+
+    /// A glyph is handed to the text device, shown under `state`.
+    fn glyph(&mut self, state: &GraphicsState) {
+        self.interrupt();
+        self.shown = self.shown.saturating_add(1);
+        if let Some(colors) = &mut self.colors {
+            colors.push(glyph_color(state));
         }
     }
 
@@ -516,10 +538,26 @@ pub(crate) fn white(state: &GraphicsState) -> bool {
     c.r == 255 && c.g == 255 && c.b == 255
 }
 
+/// The colour `state` paints a glyph: the fill's in a render mode that fills,
+/// the stroke's in one that only strokes (9.3.6), and none in one that paints
+/// nothing, or where a pattern is the colour (8.7.3).
+fn glyph_color(state: &GraphicsState) -> Option<Rgb> {
+    let (pattern, color) = match state.text.render_mode {
+        TextRenderMode::Fill
+        | TextRenderMode::FillStroke
+        | TextRenderMode::FillClip
+        | TextRenderMode::FillStrokeClip => (&state.fill_pattern, state.fill_color),
+        TextRenderMode::Stroke | TextRenderMode::StrokeClip => {
+            (&state.stroke_pattern, state.stroke_color)
+        }
+        TextRenderMode::Invisible | TextRenderMode::Clip => return None,
+    };
+    pattern.is_none().then_some(color)
+}
+
 impl Device for Observer {
     fn show_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
-        self.interrupt();
-        self.shown = self.shown.saturating_add(1);
+        self.glyph(state);
         self.text.show_glyph(glyph, state);
     }
 
@@ -530,8 +568,7 @@ impl Device for Observer {
     }
 
     fn show_type3_glyph(&mut self, glyph: &Glyph, state: &GraphicsState) {
-        self.interrupt();
-        self.shown = self.shown.saturating_add(1);
+        self.glyph(state);
         self.text.show_type3_glyph(glyph, state);
     }
 
