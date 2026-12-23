@@ -3668,7 +3668,8 @@ gives a document's text for a reader that uses it again, `Export::blocks`:
 headings with their level, paragraphs, lists whose items hold blocks of their
 own, tables whose cells do, images and formulas, in reading order, with an
 `ExportBlock::PageStart` before the first block that starts on each page.
-`ExportOptions::pages` reads a run of them.
+`ExportOptions::pages` reads a run of them, and `ExportOptions::inference` a
+tagged document by what it draws (`InferenceOptions::hide_structure`).
 
 ```rust
 use tinker_pdf::export::{ExportBlock, ExportOptions};
@@ -3690,9 +3691,22 @@ drawings among `Page::images()`, with its alternate text, and what it says after
 it, an image a layer hides and the ink of a Type 3 glyph being none; a note
 comes after the text it stands in. What the page marks as an artifact is left
 out, and what no element claims on a page the tree describes is left out and
-counted (`ExportWarning::Unclaimed`). A page the tree claims nothing of, and
-every page of a document with none, has its text in the order its content draws
-it, each block of lines a paragraph (`ExportWarning::Untagged`).
+counted (`ExportWarning::Unclaimed`).
+
+**A document with no tree is read from what its pages draw**, and so is a page a
+tree claims nothing of (`ExportWarning::Untagged`): in the inferred reading order
+([design](../design/reading-order.md)), without the running heads, the running
+feet, the page numbers and what an artifact scope draws, a column's footnotes
+after its text. A ruled table stands where it is drawn, joined across the pages
+as `Document::tables` joins it, with its header once, its cells holding text,
+images and the tables ruled inside them; an image stands in the line or the cell
+it is drawn in, between the paragraphs it is drawn between, or beside them. A
+paragraph is the rows that go on from one another with no gap of more than one
+and a half lines and no step in size between them; an exponent, a note's mark and
+the parts of a fraction are of the row they are level with, though `Page::text`
+has them on lines of their own. A page whose lines are mostly vertical or turned
+has them as its content draws them, and says so
+(`ExportWarning::OrderDeclined`).
 
 **A block's text** has one space wherever white space or a gap sets two words
 apart. A line goes on in the next with a space between, but with none before an
@@ -3744,7 +3758,8 @@ inference made the block, and not the tree.
 | Reading order for an **untagged** document | — | `plain_text()` reports lines and blocks in content-stream order — geometry decides only whether two glyphs are one line and two lines one block, and within a line only where it holds a right-to-left character (ruling 14); a structure tree is read when the document carries one, and never invented when it does not. `Page::text_in(ReadingOrder::Inferred)` is the opt-in request, answered by a type of its own — columns found from the whitespace between lines, blocks ordered down each column, a block across the columns read before the ones under it, running heads, feet and page numbers found by their recurring on the pages around and read first and last with their roles, footnotes read after the body in the order of their reference marks, a ruled table read as one block in its own order — and never the default ([design/reading-order.md](../design/reading-order.md)) | 14.8 |
 | Characters and images that no structure element claims and no artifact scope marks, on a page the tree claims others of, in an export | `ExportWarning::Unclaimed { page, characters, images }` | the tree says what the page's text is, as it does to the structured view, which counts them as `orphans` and `unmarked`; read in among the rest they would stand nowhere the tree puts them, so they are left out and counted (ruling 10) | [design](../design/markdown-export.md) |
 | A page the structure tree claims nothing of, in an export | `ExportWarning::Untagged { page }` | its text is read as an untagged page's is and stands where its number puts it: never an empty page, and never what the tree states | [design](../design/markdown-export.md) |
-| A formula that `Page::math` gives no elements of, or that the tree gives to two blocks, in an export | `ExportWarning::FormulaUnread { page }` | it is exported as its characters, where they stand: a formula whose elements would be a guess, or whose halves the document says are apart, is none | [design](../design/markdown-export.md) |
+| Reading order on a page whose lines are mostly vertical or turned, in an export | `ExportWarning::OrderDeclined { page, reason }` | the inferred order is of lines that run across the page ([design](../design/reading-order.md)); the page's lines are exported as its content draws them, in paragraphs, rather than as an empty page or in an order nothing supports | [design](../design/markdown-export.md) |
+| A formula that `Page::math` gives no elements of, that the tree gives to two blocks, or a part of which is in a running head, in an export | `ExportWarning::FormulaUnread { page }` | it is exported as its characters, where they stand: a formula whose elements would be a guess, or whose halves the document says are apart, is none | [design](../design/markdown-export.md) |
 | A figure that claims no image drawn on its page, in an export | `ExportWarning::FigureUnplaced { page }` | a chart drawn as paths is no image `Page::images()` lists; the figure stands with its alternate text and names none | [design](../design/markdown-export.md) |
 | An `/MCR` whose `/Stm` does not name a content stream | `StructureWarning::ContentStreamNotAStream { element, stream }` | a stream is always indirect (7.3.8), so the value names nothing that could hold a sequence; read as though `/Stm` were absent rather than keyed on an object with no content, which would make the sequence findable nowhere | 14.7.4.2 |
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
@@ -4310,7 +4325,18 @@ reference, a glyph's ink and a hidden image that are none, content in a form and
 in an appearance, a note after its text, a table that does not add up as it is
 stated, a run of pages with what they draw, a formula whole or as its
 characters, and what no element claims named
-(`what_no_element_claims_is_named`). Beside the code, `export/classify.rs` holds
+(`what_no_element_claims_is_named`). Pages built with no tree, and the same
+documents with theirs hidden, export their body in its inferred order, their
+images where they stand and their tables as the tagged reading has them, with no
+running head, running foot or page number
+(`an_untagged_page_exports_its_body_tables_and_images_without_its_furniture`); a
+table two pages hold is one, its cells holding images and a table inside them, a
+paragraph ends at a gap and at no exponent, turned line or image that stands in
+it, a formula is where it is drawn, a page of vertical or turned lines has them
+as they are drawn and is named, and a page the tree says nothing of is read
+beside the others of its kind
+(`a_page_the_tree_says_nothing_of_is_read_as_one_with_no_tree`). Beside the
+code, `export/classify.rs` holds
 the reading of labels, `export/text.rs` the cutting of a text wherever a
 sentence may end, and `math.rs`'s
 `a_page_is_read_again_where_a_formula_may_start` the formulas an export reads to

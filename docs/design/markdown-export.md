@@ -49,10 +49,9 @@ export and for SD-07's auto-tagging, which classifies the same blocks.
 
 `crates/tinker-pdf/src/export/`. `Document::export(&ExportOptions) ->
 Export`, over a range of pages (`ExportOptions::pages`, every page by
-default), with `ExportOptions::inference: InferenceOptions` and
-`ExportOptions::tables: TableOptions` handed to FT-30 and FT-31 unchanged.
-`Export { blocks: Vec<ExportBlock>, warnings: Vec<ExportWarning> }`, every
-type public, each block one of:
+default), with `ExportOptions::inference: InferenceOptions` to read a tagged
+document by what it draws. `Export { blocks: Vec<ExportBlock>, warnings:
+Vec<ExportWarning> }`, every type public, each block one of:
 
 | Block | Holds |
 | --- | --- |
@@ -83,8 +82,8 @@ and inside an item or a cell of one the page break is in the middle of. A
 paragraph that crosses the break is one block, and starts on its first page.
 
 Each block but `PageStart` says whether an inference made it: `inferred` is
-true for a heading or a list read from typography and a table read from rules or
-alignment, and false where the tree stated it. A block of text, an image and a
+true for every block of the untagged reading and false where the tree stated it.
+A block of text, an image and a
 formula carry their **provenance** with that, `Provenance::boxes()`: a page and
 a quad for each line that has characters of theirs, the smallest along the line
 round them (`oriented_union`), and two where characters of another block stand
@@ -179,19 +178,53 @@ its blocks stand where its number puts it.
 
 ### The untagged reading
 
-A page with no tree is read from `Page::inferred_order` and FT-30's regions:
-its `RunningHead`, `RunningFoot` and `PageNumber` blocks are dropped; its
-`Footnote` blocks are kept where FT-30 puts them, after the body; each `Table`
-block is replaced by FT-31's `InferredTable` it was made from, as a table
-block; each image region (FT-30.3) is an image reference where the region
-stands in the reading order; `Unplaced` blocks are paragraphs where the
-inference read them; every other block is a paragraph until the
-classification below. A page FT-30 declines — mostly table, vertical or
-rotated — exports its `Page::text()` lines in stream order as paragraphs and
-says so, `ExportWarning::OrderDeclined { page, reason }`, never an empty page
-(ruling 10). `InferenceOptions::hide_structure` reads a tagged document this
-way, which is how FT-25.4 and FT-25.5 compare the two readings of one
-document.
+A page with no tree is read from what it draws, in the order of FT-30 with its
+regions, and its ruled tables with FT-31's; a run of pages is interpreted once
+for both.
+
+- **Furniture is left out**: the running heads, the running feet and the page
+  numbers the order names, and what an artifact scope draws, which is furniture
+  by its own word. An image or a formula that stands in a line left out goes
+  with it.
+- **The body** is in the order's flow, `Unplaced` text in the page's margin
+  where it stands in it, and a column's footnotes after its text.
+- **A ruled table** is a table block where the order has it, each cell holding
+  blocks as the page does, the tables ruled inside it among them. The parts a
+  page break cuts one in are one table, as `Document::tables` joins them. Its
+  header is the rows a later page repeats, or else the rows shaded over one that
+  is not, no more of them than half, or else the first where a heavier rule is
+  under it (`HeaderEvidence::RuleBeneath`). One whose cells hold nothing is left
+  out. Text set in columns with no rules round it is text: the order reads it
+  whole, and nothing but its alignment says that it is a table. A page that is
+  mostly a table is read with the rest, though the order alone declines it.
+- **An image** stands in the line that has the middle of it between its foot and
+  its top, within an em of its characters, where it is no more than one and a
+  half times as tall; in the cell of a table that most of it lies in; and else
+  where the order puts its region.
+
+**Its lines are not yet its rows.** The page's text starts a line at a character
+off the baseline, so an exponent cuts the line it stands on in three, and a
+fraction is a line over its bar and one under it. Lines that share half the
+height of the lower one are one row, read along it, and a formula whose own
+lines hold nothing else stands on the row it is level with, as an image does; by
+itself where it is displayed or on none.
+
+**Its rows are not yet its paragraphs.** One goes on in the next where the order
+has the two in one block, or the page's text has and the order parted them — for
+the size of an exponent, or a turned line drawn in between — and no gap of more
+than one and a half lines nor a size of less than nine tenths is between them,
+which is what parts two blocks of the order (`BLOCK_GAP_LINES`,
+`BLOCK_SIZE_RATIO`). An image between two rows parts them; one beside them comes
+after their paragraph.
+
+**A page the order declines**, one that is mostly vertical or turned, is its
+lines as its content draws them, in paragraphs by the same rule along the way
+they run, its images among them and its tables' text with the rest:
+`ExportWarning::OrderDeclined { page, reason }`, never an empty page (ruling
+10).
+
+`InferenceOptions::hide_structure` reads a tagged document this way, which is
+how the two readings of one document are compared.
 
 ### Headings and lists inferred
 

@@ -106,6 +106,7 @@ use crate::Page;
 mod across;
 mod export;
 
+pub(crate) use across::{headed, shaded_rows, Joiner};
 pub use across::{DocumentTable, DocumentTables, TableGrid, TablePage, TablePart, CAPTION_EMS};
 pub use export::{TableFormat, TableWriter, TABLE_FORMAT_VERSION};
 
@@ -1238,12 +1239,21 @@ pub(crate) fn enclosing<'a>(chars: impl Iterator<Item = &'a TextChar>) -> Option
 
 /// A page's inferred tables, with what joining one to the next page's reads
 /// beside them.
-struct Inference {
-    tables: InferredTables,
+#[derive(Default)]
+pub(crate) struct Inference {
+    pub(crate) tables: InferredTables,
     /// The lines each table stands on, table for table.
     shapes: Vec<Shape>,
     /// The page's median text size.
     em: f64,
+}
+
+impl Inference {
+    /// Forgets the tables, and keeps what the page says beside them.
+    pub(crate) fn clear(&mut self) {
+        self.tables.tables.clear();
+        self.shapes.clear();
+    }
 }
 
 /// The lines a table's grid stands on.
@@ -1297,8 +1307,8 @@ fn infer_tables(observed: &Observed, frame: (f64, f64, f64, f64), stated: bool) 
 
 /// The ruled tables of an observed page alone — what the reading-order
 /// inference hands off (`crate::reading_order`).
-pub(crate) fn ruled_tables(observed: &Observed) -> Vec<InferredTable> {
-    tables_of(observed, false).tables.tables
+pub(crate) fn ruled(observed: &Observed) -> Inference {
+    tables_of(observed, false)
 }
 
 /// Every table an observed page draws, ruled or of aligned text — what tells the text
@@ -1557,7 +1567,7 @@ fn contains(outer: (f64, f64, f64, f64), inner: (f64, f64, f64, f64)) -> bool {
 /// its rows' — the shorter. The frames read overlap only one inside another, to
 /// [`MAX_TABLE_DEPTH`], so a page of a thousand small tables is not a thousand
 /// walks over every character.
-struct Centres {
+pub(crate) struct Centres {
     by_x: Vec<(f64, usize)>,
     by_y: Vec<(f64, usize)>,
     /// Each character's centre by its stream position, not a number where
@@ -1582,7 +1592,7 @@ impl Centres {
 
     /// From each character's centre, by stream position, `None` where its
     /// quad is not finite.
-    fn at(centres: Vec<Option<(f64, f64)>>) -> Centres {
+    pub(crate) fn at(centres: Vec<Option<(f64, f64)>>) -> Centres {
         let mut by_x = Vec::with_capacity(centres.len());
         let mut by_y = Vec::with_capacity(centres.len());
         let mut centre_x = vec![f64::NAN; centres.len()];
@@ -1631,7 +1641,7 @@ impl Centres {
 
     /// The characters whose centres `(x0, y0, x1, y1)` holds, its edges
     /// included: the shorter axis's run, each checked along the other.
-    fn held(&self, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Vec<usize> {
+    pub(crate) fn held(&self, (x0, y0, x1, y1): (f64, f64, f64, f64)) -> Vec<usize> {
         // An edge that is not a number holds nothing, as comparing with it
         // says; the runs alone would read it as no bound at all.
         if [x0, y0, x1, y1].iter().any(|v| v.is_nan()) {

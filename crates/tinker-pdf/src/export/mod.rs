@@ -5,9 +5,10 @@
 //!
 //! [`Document::export`] reads a tagged document from its structure tree
 //! ([`tagged`]), in one walk of the whole tree, so what a page break cuts is
-//! one block. A page none of whose content the tree claims, and every page of
-//! a document with no tree, has its text in the order its content draws it,
-//! each block a paragraph, and is named ([`ExportWarning::Untagged`]).
+//! one block. A document with no tree, and a page of a tagged one that the tree
+//! claims nothing of, is read from what its pages draw ([`inferred`]): their
+//! text in the order FT-30 infers, their ruled tables and their images where
+//! they stand, and no running head, running foot or page number.
 //!
 //! Every block's text is put together one way ([`text`]): a line's characters
 //! as the page's text has them, a space wherever they are set apart, one for a
@@ -22,10 +23,13 @@ use tinker_pdf_cos::ObjRef;
 
 use crate::images::{ImagePath, PageImage};
 use crate::math::MathZone;
-use crate::tables::TableWarning;
+use crate::reading_order::{DeclineReason, InferenceOptions};
+use crate::structure;
+use crate::tables::{StatedIndex, TableWarning};
 use crate::Document;
 
 pub(crate) mod classify;
+mod inferred;
 mod tagged;
 mod text;
 
@@ -35,6 +39,10 @@ pub struct ExportOptions {
     /// The pages read, from 0: every page where it is `None`, and only those
     /// the document has.
     pub pages: Option<Range<u32>>,
+    /// How a page is read where nothing states its structure, and whether that
+    /// is every page ([`InferenceOptions::hide_structure`]): what a tagged
+    /// document draws, read as one with no tags is.
+    pub inference: InferenceOptions,
 }
 
 /// A document's text with its structure ([`Document::export`]).
@@ -229,11 +237,19 @@ impl Provenance {
 #[non_exhaustive]
 pub enum ExportWarning {
     /// The structure tree claims nothing drawn on this page, which draws text
-    /// or an image: its text is exported in the order its content draws it,
-    /// each block of it a paragraph.
+    /// or an image: it is read as a page of a document with no tree is.
     Untagged {
         /// The page, from 0.
         page: u32,
+    },
+    /// No reading order was inferred for this page, which nothing states one
+    /// of: its text is exported in the order its content draws it, each block of
+    /// it a paragraph, and no table of it is found.
+    OrderDeclined {
+        /// The page, from 0.
+        page: u32,
+        /// Why none was.
+        reason: DeclineReason,
     },
     /// The page draws characters or images that are no artifact and that no
     /// structure element claims, on a page the tree claims others of. They are
@@ -246,12 +262,13 @@ pub enum ExportWarning {
         /// How many drawings of images.
         images: usize,
     },
-    /// A table's cells do not make a grid, and are exported as they are
-    /// stated.
+    /// What reading the tables had to tolerate: one whose stated cells do not
+    /// make a grid, exported as they are stated, or whatever
+    /// [`crate::Page::inferred_tables`] names of the ruled tables of a page.
     Table {
-        /// The page the table starts on, from 0.
+        /// The page the table starts on, from 0, or the page read.
         page: u32,
-        /// What does not add up.
+        /// What it was.
         warning: TableWarning,
     },
     /// A figure claims no image drawn on its page, a chart drawn as paths: it
@@ -275,6 +292,7 @@ impl ExportWarning {
     pub fn page(&self) -> u32 {
         match self {
             ExportWarning::Untagged { page }
+            | ExportWarning::OrderDeclined { page, .. }
             | ExportWarning::Unclaimed { page, .. }
             | ExportWarning::Table { page, .. }
             | ExportWarning::FigureUnplaced { page }
@@ -292,6 +310,12 @@ impl Document {
     /// ([`ExportWarning::Unclaimed`]), and what the page marks as an artifact,
     /// a running head or a page number, is left out.
     ///
+    /// One with no structure tree is read from what its pages draw: the text in
+    /// the order [`Page::inferred_order`](crate::Page::inferred_order) gives
+    /// it, without what recurs from page to page in the margins, the ruled
+    /// tables of [`Document::tables`], and the images where they stand. Each
+    /// block says that it was inferred.
+    ///
     /// ```no_run
     /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
     /// use tinker_pdf::export::{ExportBlock, ExportOptions};
@@ -307,8 +331,18 @@ impl Document {
     #[must_use]
     pub fn export(&self, options: &ExportOptions) -> Export {
         let pages = self.pages_exported(options);
-        let mut out = tagged::read(self, &pages);
+        let hidden = options.inference.hide_structure;
+        let tree = if hidden {
+            None
+        } else {
+            structure::bind(&self.inner)
+        };
+        let mut out = match tree {
+            Some(tree) => tagged::read(self, &StatedIndex::of(tree), &pages),
+            None => inferred::read(self, std::slice::from_ref(&pages)).whole(),
+        };
         out.blocks = with_page_starts(std::mem::take(&mut out.blocks), pages);
+        crate::sort::by_key(&mut out.warnings, |warning| warning.page());
         out
     }
 

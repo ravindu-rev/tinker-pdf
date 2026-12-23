@@ -225,16 +225,13 @@ impl Document {
     /// [`crate::Page::inferred_tables`] has them.
     #[must_use]
     pub fn tables(&self, pages: Range<u32>, options: &TableOptions) -> DocumentTables {
+        let end = pages.end.min(self.page_count());
         DocumentTables {
             document: self.clone(),
             options: *options,
             next: pages.start,
-            end: pages.end.min(self.page_count()),
             stated: structure::bind(&self.inner).map(StatedIndex::of),
-            read: VecDeque::new(),
-            open: Vec::new(),
-            before: None,
-            here: None,
+            joined: Joiner::new(end),
         }
     }
 }
@@ -245,11 +242,18 @@ impl Document {
 pub struct DocumentTables {
     document: Document,
     options: TableOptions,
-    /// The next page to read, and the end of the run.
+    /// The next page to read.
     next: u32,
-    end: u32,
     /// The tables the structure tree states, where there is one.
     stated: Option<StatedIndex>,
+    joined: Joiner,
+}
+
+/// The tables of a run of pages, joined as its pages are given to it, in order:
+/// what [`DocumentTables`] hands out, for whoever reads the pages itself.
+pub(crate) struct Joiner {
+    /// The end of the run.
+    end: u32,
     /// The pages read and not yet handed out, in page order.
     read: VecDeque<TablePage>,
     /// The tables of the last page read that may go on, in its order.
@@ -281,8 +285,8 @@ impl std::fmt::Debug for DocumentTables {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("DocumentTables")
             .field("next", &self.next)
-            .field("end", &self.end)
-            .field("held", &self.read.len())
+            .field("end", &self.joined.end)
+            .field("held", &self.joined.read.len())
             .finish_non_exhaustive()
     }
 }
@@ -292,33 +296,25 @@ impl Iterator for DocumentTables {
 
     fn next(&mut self) -> Option<TablePage> {
         loop {
-            let ended = |first: &TablePage| self.open.iter().all(|open| open.page != first.index);
-            if self.read.front().is_some_and(ended) {
-                return self.read.pop_front();
+            if let Some(page) = self.joined.ended() {
+                return Some(page);
             }
-            if self.next >= self.end {
-                // The run ends here, and with it every table on it.
-                self.open.clear();
-                return self.read.pop_front();
+            if self.next >= self.joined.end {
+                return self.joined.last();
             }
             let index = self.next;
             self.next += 1;
-            self.turn_to(index);
+            match self.document.page(index) {
+                Some(page) => self.read_page(&page),
+                None => self.joined.skip(),
+            }
         }
     }
 }
 
 impl DocumentTables {
-    /// Reads page `index`: puts the parts of the open tables it holds into
-    /// them, and keeps the tables that begin on it.
-    fn turn_to(&mut self, index: u32) {
-        let open = std::mem::take(&mut self.open);
-        let page = self.document.page(index);
-        let sheet = page.and_then(|page| self.read_page(&page, open));
-        self.before = std::mem::replace(&mut self.here, sheet);
-    }
-
-    fn read_page(&mut self, page: &Page, open: Vec<Open>) -> Option<Sheet> {
+    /// Reads `page`, and gives it to the joiner.
+    fn read_page(&mut self, page: &Page) {
         let index = page.index();
         let hidden = self.options.hide_structure;
         let named = self.stated.as_ref().filter(|stated| stated.names(index));
@@ -328,17 +324,71 @@ impl DocumentTables {
         let states = |stated: &StatedIndex| hidden && !stated.read(index, &page.text()).is_empty();
         let states = named.is_some_and(states);
         let observed = Observed::read(page, hidden);
-        let found = named.filter(|_| !hidden);
-        let found = found.map(|stated| stated.read(index, &observed.text));
-        if let Some(found) = found.filter(|found| !found.is_empty()) {
-            self.stated_page(index, found, &Lines::of(&observed.text), open);
-            return None;
+        let stated = named.filter(|_| !hidden);
+        let found = stated.map(|stated| (stated, stated.read(index, &observed.text)));
+        if let Some((stated, found)) = found.filter(|(_, found)| !found.is_empty()) {
+            let lines = Lines::of(&observed.text);
+            self.joined.turn(|joined, open| {
+                joined.stated_page(stated, index, (found, &lines), open);
+                None
+            });
+            return;
         }
-        let frame = page.crop_box();
-        let Inference { tables, shapes, em } = infer_tables(&observed, frame, states);
-        let sheet = Sheet::of(observed, frame, &tables.tables, shapes, em);
-        self.inferred_page(index, tables, &sheet, open);
-        Some(sheet)
+        let found = infer_tables(&observed, page.crop_box(), states);
+        self.joined.inferred(page, observed, found);
+    }
+}
+
+impl Joiner {
+    /// A run whose pages end at `end`.
+    pub(crate) fn new(end: u32) -> Joiner {
+        Joiner {
+            end,
+            read: VecDeque::new(),
+            open: Vec::new(),
+            before: None,
+            here: None,
+        }
+    }
+
+    /// The first page not handed out yet, once every table that begins on it
+    /// has ended.
+    pub(crate) fn ended(&mut self) -> Option<TablePage> {
+        let first = self.read.front()?.index;
+        let ended = self.open.iter().all(|open| open.page != first);
+        ended.then(|| self.read.pop_front()).flatten()
+    }
+
+    /// The first page not handed out yet, of a run that ends here, and with it
+    /// every table on it.
+    pub(crate) fn last(&mut self) -> Option<TablePage> {
+        self.open.clear();
+        self.read.pop_front()
+    }
+
+    /// Turns past the next page of the run, which the document does not have.
+    pub(crate) fn skip(&mut self) {
+        self.turn(|_, _| None);
+    }
+
+    /// Turns to the next page of the run, which `read` puts the parts of the
+    /// tables open at the foot of the last one from, and keeps the tables of;
+    /// it answers what the next turn reads of the page, if it reads it.
+    fn turn(&mut self, read: impl FnOnce(&mut Joiner, Vec<Open>) -> Option<Sheet>) {
+        let open = std::mem::take(&mut self.open);
+        let sheet = read(self, open);
+        self.before = std::mem::replace(&mut self.here, sheet);
+    }
+
+    /// Reads the next page of the run, `page`, which one interpretation gave as
+    /// `observed`, and whose tables were inferred from that as `found`.
+    pub(crate) fn inferred(&mut self, page: &Page, observed: Observed, found: Inference) {
+        let Inference { tables, shapes, em } = found;
+        let sheet = Sheet::of(observed, page.crop_box(), &tables.tables, shapes, em);
+        self.turn(|joined, open| {
+            joined.inferred_page(page.index(), tables, &sheet, open);
+            Some(sheet)
+        });
     }
 
     /// Whether the page after `index` is one of the run.
@@ -346,17 +396,16 @@ impl DocumentTables {
         index.saturating_add(1) < self.end
     }
 
+    /// Reads page `index`, whose tables `stated` states and are `found` on it,
+    /// among its `lines`.
     fn stated_page(
         &mut self,
+        stated: &StatedIndex,
         index: u32,
-        found: Vec<(usize, Vec<CellRuns>)>,
-        lines: &Lines,
+        (found, lines): (Vec<(usize, Vec<CellRuns>)>, &Lines),
         open: Vec<Open>,
     ) {
         let more = self.goes_past(index);
-        let Some(stated) = &self.stated else {
-            return;
-        };
         let mut open: BTreeMap<usize, Open> =
             crate::sort::map(open.into_iter().filter_map(|open| match open.last {
                 Last::Stated(table) => Some((table, open)),
@@ -603,7 +652,8 @@ impl Sheet {
     /// fills once, however many tables it is tried against.
     fn striped(&self, table: usize) -> bool {
         let asked = self.stripes.get(table).zip(self.shapes.get(table));
-        asked.is_some_and(|(told, shape)| *told.get_or_init(|| striped(shape, &self.fills)))
+        let striped = |shape: &Shape| striped(&shaded(shape, &self.fills));
+        asked.is_some_and(|(told, shape)| *told.get_or_init(|| striped(shape)))
     }
 
     /// Which of the page's marks stand on one of `others` too, at the same
@@ -1158,11 +1208,68 @@ fn ends_a_word(mut rest: Chars<'_>) -> bool {
     }
 }
 
-/// Whether the shading of a ruled table is a stripe down its rows rather than
-/// its header's: under the first row, one row is shaded and the next is not, or
-/// the other way about, twice or more. A row is shaded when a fill lies under
-/// the middle of each of its slots.
-fn striped(shape: &Shape, fills: &[Fill]) -> bool {
+/// How many of the first rows of a ruled table the ink sets apart as its header,
+/// `shaded` its rows, those of all its parts, and `ruled` whether a heavier rule
+/// is under the first ([`HeaderEvidence::RuleBeneath`]): the rows shaded over one
+/// that is not, where they are no more than half of all, rounded up, and the
+/// shading is no stripe down them ([`striped`]), or else the first where it is
+/// `ruled`.
+pub(crate) fn headed(shaded: &[bool], ruled: bool) -> usize {
+    let first = shaded.iter().take_while(|shaded| **shaded).count();
+    let head = 1..=shaded.len().div_ceil(2);
+    if head.contains(&first) && first < shaded.len() && !striped(shaded) {
+        return first;
+    }
+    usize::from(ruled)
+}
+
+/// Which rows of `table`, a ruled one, `fills` shade.
+pub(crate) fn shaded_rows(table: &InferredTable, fills: &[Fill]) -> Vec<bool> {
+    let shape = Shape::of(table);
+    let shaded = shaded(&shape, fills);
+    let mut out = vec![None; table.rows];
+    for cell in &table.cells {
+        let top = cell.quad.bounds().3;
+        let band = shape.rows.partition_point(|line| *line > top);
+        if let Some(slot) = out.get_mut(cell.row) {
+            *slot = shaded.get(band).copied();
+        }
+    }
+    // A row no cell starts in is of the one above it.
+    let mut above = false;
+    let rows = out.into_iter().map(|row| {
+        above = row.unwrap_or(above);
+        above
+    });
+    rows.collect()
+}
+
+impl Shape {
+    /// The lines the cells of `table`, a ruled one, stand between.
+    fn of(table: &InferredTable) -> Shape {
+        let frames = || table.cells.iter().map(|cell| cell.quad.bounds());
+        let mut edges: Vec<f64> = frames().flat_map(|(x0, _, x1, _)| [x0, x1]).collect();
+        crate::sort::by(&mut edges, f64::total_cmp);
+        edges.dedup();
+        let mut rows: Vec<f64> = frames().flat_map(|(_, y0, _, y1)| [y0, y1]).collect();
+        crate::sort::by(&mut rows, |a, b| b.total_cmp(a));
+        rows.dedup();
+        Shape { edges, rows }
+    }
+}
+
+/// Whether the shading of a ruled table, whose rows are `shaded` or not, is a
+/// stripe down its rows rather than its header's: under the first row, one row is
+/// shaded and the next is not, or the other way about, twice or more.
+fn striped(shaded: &[bool]) -> bool {
+    let under_first = shaded.get(1..).unwrap_or_default();
+    let changes = under_first.windows(2);
+    changes.filter(|pair| pair.first() != pair.last()).count() >= 2
+}
+
+/// Which rows of the ruled table that stands on `shape` are shaded: those a fill
+/// lies under the middle of each slot of.
+fn shaded(shape: &Shape, fills: &[Fill]) -> Vec<bool> {
     let middles = |lines: &[f64]| -> Vec<f64> {
         lines
             .windows(2)
@@ -1170,11 +1277,9 @@ fn striped(shape: &Shape, fills: &[Fill]) -> bool {
             .collect()
     };
     let (columns, rows) = (middles(&shape.edges), middles(&shape.rows));
-    let [left, .., right] = shape.edges.as_slice() else {
-        return false;
-    };
-    let ([top, .., bottom], 3..) = (shape.rows.as_slice(), rows.len()) else {
-        return false;
+    let ([left, .., right], [top, .., bottom]) = (shape.edges.as_slice(), shape.rows.as_slice())
+    else {
+        return Vec::new();
     };
     // Each fill as a block of slots, by a difference at its corners: a fill
     // costs two searches however much of the grid it lies under.
@@ -1216,14 +1321,12 @@ fn striped(shape: &Shape, fills: &[Fill]) -> bool {
         }
         shaded.push(above.iter().take(columns.len()).all(|fills| *fills > 0));
     }
-    let under_first = shaded.get(1..).unwrap_or_default();
-    let changes = under_first.windows(2);
-    changes.filter(|pair| pair.first() != pair.last()).count() >= 2
+    shaded
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{folded, label, striped, Numbers, Said, Shape};
+    use super::{folded, label, shaded, striped, Numbers, Said, Shape};
     use crate::observe::Fill;
     use crate::tables::{rect, HeaderEvidence, InferredCell, InferredTable, TableEvidence};
 
@@ -1398,6 +1501,7 @@ mod tests {
         let rows = |shaded: &[usize]| -> Vec<Fill> {
             shaded.iter().map(|row| fill(*row, 0.0, 20.0)).collect()
         };
+        let striped = |shape: &Shape, fills: &[Fill]| striped(&shaded(shape, fills));
         assert!(striped(&shape(6), &rows(&[0, 2, 4])));
         assert!(striped(&shape(6), &rows(&[1, 3, 5])));
         assert!(!striped(&shape(6), &rows(&[0])));

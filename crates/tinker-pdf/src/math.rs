@@ -191,7 +191,7 @@ impl Page {
         } else {
             structure::bind(&self.doc)
         };
-        Formulas::of(tree.as_ref()).read(self)
+        Formulas::of(tree.as_ref()).read(self).0
     }
 }
 
@@ -237,18 +237,26 @@ impl<'t> Formulas<'t> {
     }
 
     /// The formulas of `page`, whose text is `text`, as [`Page::math`] reads
-    /// them; a page that states none and draws nothing a formula could start
-    /// at is not read again.
-    pub(crate) fn on(&mut self, page: &Page, text: &TextPage) -> Vec<MathZone> {
+    /// them, each with the glyphs that draw it, by their places among the
+    /// page's ([`TextChar::glyph`]); a page that states none and draws nothing
+    /// a formula could start at is not read again.
+    pub(crate) fn on(&mut self, page: &Page, text: &TextPage) -> Vec<(MathZone, Vec<u32>)> {
         let stated = self.stated.contains_key(&page.index());
-        if stated || units::may_seed(text) || self.has_math_face(page) {
-            self.read(page)
-        } else {
-            Vec::new()
+        if !(stated || units::may_seed(text) || self.has_math_face(page)) {
+            return Vec::new();
         }
+        let (zones, text) = self.read(page);
+        let glyph = |at: &TextPosition| char_at(&text, *at)?.glyph;
+        let zones = zones.into_iter().map(|zone| {
+            let glyphs = zone.chars.iter().filter_map(glyph).collect();
+            (zone, glyphs)
+        });
+        zones.collect()
     }
 
-    fn read(&mut self, page: &Page) -> Vec<MathZone> {
+    /// The formulas of `page`, and its text, which they give their characters'
+    /// places in.
+    fn read(&mut self, page: &Page) -> (Vec<MathZone>, TextPage) {
         let inked = read_inked(page);
         let mut zones = self.stated_on(page, &inked);
         let stated: BTreeSet<TextPosition> = zones
@@ -264,7 +272,7 @@ impl<'t> Formulas<'t> {
             }
         }
         crate::sort::by(&mut zones, |a, b| a.chars.first().cmp(&b.chars.first()));
-        zones
+        (zones, inked.text)
     }
 
     /// Whether `page` names a face whose program carries a `MATH` table.
@@ -502,6 +510,7 @@ mod tests {
         let read = |content: &str| {
             let page = page(content);
             let zones = Formulas::of(None).on(&page, &page.text());
+            let zones: Vec<MathZone> = zones.into_iter().map(|(zone, _)| zone).collect();
             assert_eq!(zones, page.math(&MathOptions::default()), "{content}");
             zones.len()
         };

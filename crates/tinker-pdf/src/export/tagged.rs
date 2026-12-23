@@ -16,28 +16,25 @@ use tinker_pdf_cos::{ListAttributes, ObjRef};
 use super::classify::{numbered, Numbering};
 use super::text::{Atom, Composed, Composer, Drawn};
 use super::{
-    first_page, pictures, Export, ExportBlock, ExportCell, ExportImage, ExportItem, ExportWarning,
-    Inline,
+    first_page, inferred, pictures, Export, ExportBlock, ExportCell, ExportImage, ExportItem,
+    ExportWarning, Inline,
 };
-use crate::math::{Formulas, MathZone};
-use crate::structure::{self, heading_level, Place, Places, StructElement, StructKid};
+use crate::math::Formulas;
+use crate::structure::{self, heading_level, Places, StructElement, StructKid};
 use crate::tables::StatedIndex;
 use crate::{Document, Page};
 
-/// Reads the pages `pages` of `document`.
-pub(super) fn read(document: &Document, pages: &Range<u32>) -> Export {
-    let mut out = Export::default();
-    let index = structure::bind(&document.inner).map(StatedIndex::of);
-    let places = index.as_ref().map(|index| index.tree().places());
-    let places = places.unwrap_or_default();
+/// Reads the pages `pages` of `document`, whose structure tree is `index`'s.
+pub(super) fn read(document: &Document, index: &StatedIndex, pages: &Range<u32>) -> Export {
+    let places = index.tree().places();
     let mut sheets = Sheets {
         places: &places,
-        formulas: Formulas::of(index.as_ref().map(StatedIndex::tree)),
+        formulas: Formulas::of(Some(index.tree())),
         drawn: Drawn::default(),
         objects: BTreeMap::new(),
         alts: BTreeMap::new(),
         warnings: Vec::new(),
-        untagged: BTreeMap::new(),
+        untagged: Vec::new(),
     };
     for number in pages.clone() {
         if let Some(page) = document.page(number) {
@@ -45,47 +42,49 @@ pub(super) fn read(document: &Document, pages: &Range<u32>) -> Export {
         }
     }
     sheets.drawn.state(&places.stated, pages);
-    out.warnings = sheets.warnings;
-    if let Some(index) = &index {
-        let mut walk = Walk {
-            index,
-            places: &places,
-            left: std::mem::take(&mut sheets.drawn.at),
-            drawn: &sheets.drawn,
-            objects: sheets.objects,
-            shown: BTreeSet::new(),
-            alts: &sheets.alts,
-            pages,
-            elements: 0,
-            stated: 0,
-            tables: 0,
-            formulas: BTreeSet::new(),
-            warnings: Vec::new(),
-        };
-        let mut flow = Flow::default();
-        walk.kids(&index.tree().kids, Context::default(), &mut flow);
-        walk.close(&mut flow);
-        out.blocks = flow.blocks;
-        out.warnings.extend(walk.warnings);
-        // One a part of which another block has, and so none does.
-        let formulas = sheets.drawn.formulas.iter().enumerate();
-        let left = formulas.filter(|(at, drawn)| drawn.pieces > 0 && !walk.formulas.contains(at));
-        out.warnings
-            .extend(left.map(|(_, drawn)| ExportWarning::FormulaUnread {
-                page: drawn.formula.page,
-            }));
+    let mut walk = Walk {
+        index,
+        places: &places,
+        left: std::mem::take(&mut sheets.drawn.at),
+        drawn: &sheets.drawn,
+        objects: sheets.objects,
+        shown: BTreeSet::new(),
+        alts: &sheets.alts,
+        pages,
+        elements: 0,
+        stated: 0,
+        tables: 0,
+        formulas: BTreeSet::new(),
+        warnings: Vec::new(),
+    };
+    let mut flow = Flow::default();
+    walk.kids(&index.tree().kids, Context::default(), &mut flow);
+    walk.close(&mut flow);
+    let mut out = Export {
+        blocks: flow.blocks,
+        warnings: sheets.warnings,
+    };
+    out.warnings.append(&mut walk.warnings);
+    out.warnings.extend(sheets.drawn.unwritten(&walk.formulas));
+
+    let mut runs: Vec<Range<u32>> = Vec::new();
+    for page in sheets.untagged {
+        match runs.last_mut().filter(|run| run.end == page) {
+            Some(run) => run.end += 1,
+            None => runs.push(page..page.saturating_add(1)),
+        }
     }
-    out.blocks = among(out.blocks, sheets.untagged);
-    crate::sort::by_key(&mut out.warnings, |warning| warning.page());
+    if !runs.is_empty() {
+        let mut untagged = inferred::read(document, &runs);
+        out.warnings.append(&mut untagged.warnings);
+        out.blocks = among(out.blocks, untagged.pages);
+    }
     out
 }
 
 /// `blocks` with those of the pages in `pages`, which it has nothing of, each
 /// page's before the first block that starts on a later one.
 fn among(blocks: Vec<ExportBlock>, mut pages: BTreeMap<u32, Vec<ExportBlock>>) -> Vec<ExportBlock> {
-    if pages.is_empty() {
-        return blocks;
-    }
     let mut out = Vec::with_capacity(blocks.len());
     for block in blocks {
         if let Some(page) = first_page(&block) {
@@ -110,8 +109,8 @@ struct Sheets<'a> {
     /// the sequence's place.
     alts: BTreeMap<u32, String>,
     warnings: Vec<ExportWarning>,
-    /// The blocks of the pages nothing of which the tree claims.
-    untagged: BTreeMap<u32, Vec<ExportBlock>>,
+    /// The pages nothing of which the tree claims, in order.
+    untagged: Vec<u32>,
 }
 
 impl Sheets<'_> {
@@ -154,13 +153,13 @@ impl Sheets<'_> {
         }
 
         let mut zones = Vec::new();
-        for zone in self.formulas.on(page, &text) {
+        for (zone, glyphs) in self.formulas.on(page, &text) {
             if zone.tree.is_none() {
                 self.warnings
                     .push(ExportWarning::FormulaUnread { page: number });
                 continue;
             }
-            zones.push(with_glyphs(zone, &text));
+            zones.push((zone, glyphs));
         }
         let mut reader = self.drawn.page(number, zones);
         let of = |stream: u64, mcid: u32| self.places.of(number, stream, mcid, &alone);
@@ -219,52 +218,9 @@ impl Sheets<'_> {
             }
         } else if read.nowhere + images_unclaimed > 0 {
             self.warnings.push(ExportWarning::Untagged { page: number });
-            self.untagged.insert(number, untagged(number, &text));
+            self.untagged.push(number);
         }
     }
-}
-
-/// The text of page `number` in the order its content draws it, each block a
-/// paragraph.
-fn untagged(number: u32, text: &tinker_pdf_content::TextPage) -> Vec<ExportBlock> {
-    let mut drawn = Drawn::default();
-    let mut reader = drawn.page(number, Vec::new());
-    for lines in text.blocks() {
-        let block = reader.block();
-        for line in &lines.lines {
-            reader.line(block, line, &mut |_| {
-                Some(Place {
-                    at: block,
-                    stated: None,
-                })
-            });
-        }
-    }
-    reader.finish();
-    let blocks = drawn.at.values().filter_map(|atoms| {
-        let mut text = Composer::default();
-        for atom in atoms {
-            if let Atom::Piece(at) = atom {
-                text.piece(&drawn, *at);
-            }
-        }
-        let text = text.finish(&drawn, true)?;
-        Some(ExportBlock::Paragraph {
-            content: text.content,
-            provenance: text.provenance,
-        })
-    });
-    blocks.collect()
-}
-
-/// `zone` with the glyphs that draw it, by their places among the page's.
-fn with_glyphs(zone: MathZone, text: &tinker_pdf_content::TextPage) -> (MathZone, Vec<u32>) {
-    let glyph = |at: &tinker_pdf_content::TextPosition| {
-        let line = text.blocks().get(at.block)?.lines.get(at.line)?;
-        line.chars.get(at.char)?.glyph
-    };
-    let glyphs = zone.chars.iter().filter_map(glyph).collect();
-    (zone, glyphs)
 }
 
 /// What an element is to the export.
@@ -540,7 +496,7 @@ impl Walk<'_> {
         };
         if context.text == Kind::Loose {
             self.close(flow);
-            let mut provenance = self.drawn.images_drawn(drawings);
+            let mut provenance = self.drawn.images_drawn(drawings, false);
             provenance.page = provenance.page.or(page);
             flow.blocks.push(ExportBlock::Image { image, provenance });
         } else {
@@ -559,36 +515,16 @@ impl Walk<'_> {
         flow.blocks.append(&mut flow.after);
     }
 
-    /// A text that has ended as the block it is: an image or a formula by
-    /// itself is one, and no paragraph.
+    /// A text that has ended as the block it is.
     fn block(&mut self, kind: Kind, text: Composed) -> ExportBlock {
-        let Composed {
-            content,
-            provenance,
-            formulas,
-        } = text;
-        self.formulas.extend(formulas);
-        if let Kind::Heading(level) = kind {
-            return ExportBlock::Heading {
+        self.formulas.extend(&text.formulas);
+        match kind {
+            Kind::Heading(level) => ExportBlock::Heading {
                 level,
-                content,
-                provenance,
-            };
-        }
-        match <[Inline; 1]>::try_from(content) {
-            Ok([Inline::Image(image)]) => ExportBlock::Image { image, provenance },
-            Ok([Inline::Formula(formula)]) => ExportBlock::Formula {
-                formula,
-                provenance,
+                content: text.content,
+                provenance: text.provenance,
             },
-            Ok(content) => ExportBlock::Paragraph {
-                content: content.into(),
-                provenance,
-            },
-            Err(content) => ExportBlock::Paragraph {
-                content,
-                provenance,
-            },
+            Kind::Loose | Kind::Paragraph => text.block(),
         }
     }
 

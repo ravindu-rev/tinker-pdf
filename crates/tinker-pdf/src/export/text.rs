@@ -29,14 +29,16 @@
 //! line of text it stands in has it; the characters it is drawn with are read
 //! in no other place.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use tinker_pdf_content::text::INSERTED_SPACE_GAP;
 use tinker_pdf_content::words::{ends_sentence, oriented_union};
 use tinker_pdf_content::{hyphen_join, sentence_boundaries, Quad, TextChar, TextLine};
 
-use super::{ExportBox, ExportFormula, ExportImage, Inline, Provenance};
+use super::{
+    ExportBlock, ExportBox, ExportFormula, ExportImage, ExportWarning, Inline, Provenance,
+};
 use crate::compare::read::{no_space_between, Line, Spaced};
 use crate::math::{MathSource, MathZone};
 use crate::structure::{Place, StatedElement};
@@ -82,7 +84,7 @@ pub(super) struct Piece {
     pub(super) block: u32,
     /// The formula it is part of, in [`Drawn::formulas`], and whether it is
     /// the part the formula is written at.
-    zone: Option<(usize, bool)>,
+    pub(super) zone: Option<(usize, bool)>,
 }
 
 /// A part of what a sequence of marked content draws, or a block of a page.
@@ -108,7 +110,9 @@ pub(super) struct DrawnFormula {
     pub(super) formula: ExportFormula,
     line: u32,
     /// How many pieces draw it, one that no place was found for among them.
-    pub(super) pieces: usize,
+    pieces: usize,
+    /// Whether a place was found for any.
+    placed: bool,
 }
 
 /// What an element's stated text stands on (14.9.4).
@@ -177,6 +181,7 @@ impl Drawn {
                 formula: ExportFormula { page, zone },
                 line,
                 pieces: 0,
+                placed: false,
             });
         }
         Reader {
@@ -338,12 +343,46 @@ impl Drawn {
         self.images.len() - 1
     }
 
+    /// How many characters the piece `at` has.
+    pub(super) fn letters(&self, at: usize) -> usize {
+        let text = self.pieces.get(at).map(|piece| piece.text.clone());
+        let text = text.and_then(|text| self.text.get(text));
+        text.map_or(0, |text| text.chars().count())
+    }
+
+    /// What names each formula that the text has characters of and that is none
+    /// of `written`: a part of it another block has, or none does, and so it is
+    /// its characters.
+    pub(super) fn unwritten<'a>(
+        &'a self,
+        written: &'a BTreeSet<usize>,
+    ) -> impl Iterator<Item = ExportWarning> + 'a {
+        let formulas = self.formulas.iter().enumerate();
+        let left = formulas.filter(|(at, drawn)| drawn.placed && !written.contains(at));
+        left.map(|(_, drawn)| ExportWarning::FormulaUnread {
+            page: drawn.formula.page,
+        })
+    }
+
+    /// The rectangle round where `atom` is drawn, where it is drawn anywhere.
+    pub(super) fn bounds(&self, atom: Atom) -> Option<(f64, f64, f64, f64)> {
+        let quad = match atom {
+            Atom::Image(at) => self.images.get(at).map(|image| image.quad),
+            Atom::Piece(at) => {
+                let marks = self.pieces.get(at).map(|piece| piece.marks.clone());
+                let marks = marks.and_then(|marks| self.marks.get(marks));
+                oriented_union(marks.unwrap_or_default().iter().map(|mark| mark.quad))
+            }
+        };
+        quad.filter(Quad::is_finite).map(|quad| quad.bounds())
+    }
+
     /// Where the drawings of images `drawn` are, as the provenance of a block
-    /// that shows them and says nothing.
-    pub(super) fn images_drawn(&self, drawn: &[usize]) -> Provenance {
+    /// that shows them and says nothing, `inferred` or stated.
+    pub(super) fn images_drawn(&self, drawn: &[usize], inferred: bool) -> Provenance {
         let images = || drawn.iter().filter_map(|at| self.images.get(*at));
         Provenance {
-            inferred: false,
+            inferred,
             page: images().next().map(|image| image.at.page),
             drawn: images()
                 .filter_map(|image| self.stretch(0, &Mark::alone(image.line, image.quad)))
@@ -584,6 +623,7 @@ impl Reader<'_> {
         };
         if let Some(formula) = open.zone.and_then(|at| self.drawn.formulas.get_mut(at)) {
             formula.pieces += 1;
+            formula.placed = true;
         }
         let atom = self.drawn.push(&open.text, &[mark], |text, marks| Piece {
             text,
@@ -711,6 +751,33 @@ pub(super) struct Composed {
     pub(super) provenance: Provenance,
     /// The formulas written in it, in [`Drawn::formulas`].
     pub(super) formulas: Vec<usize>,
+}
+
+impl Composed {
+    /// The block it is where nothing says it is a heading: an image or a
+    /// formula by itself is one, and no paragraph.
+    pub(super) fn block(self) -> ExportBlock {
+        let Composed {
+            content,
+            provenance,
+            ..
+        } = self;
+        match <[Inline; 1]>::try_from(content) {
+            Ok([Inline::Image(image)]) => ExportBlock::Image { image, provenance },
+            Ok([Inline::Formula(formula)]) => ExportBlock::Formula {
+                formula,
+                provenance,
+            },
+            Ok(content) => ExportBlock::Paragraph {
+                content: content.into(),
+                provenance,
+            },
+            Err(content) => ExportBlock::Paragraph {
+                content,
+                provenance,
+            },
+        }
+    }
 }
 
 impl Composer {

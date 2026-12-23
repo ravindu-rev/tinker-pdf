@@ -571,13 +571,13 @@ impl PageRegions {
     /// The regions of `order`, whose blocks the inference took from where
     /// `places` says, and an image region for each of `images` where `slots`
     /// and the bands place it (`docs/design/reading-order.md`, "Region
-    /// segmentation").
+    /// segmentation"); and which region is each image's.
     fn of(
         order: InferredOrder,
         places: &[Place],
         images: &[(f64, f64, f64, f64)],
         slots: &Slots,
-    ) -> PageRegions {
+    ) -> (PageRegions, Vec<usize>) {
         let declined = order.declined().is_some();
         let mut paths: Vec<Option<Vec<Key>>> = order
             .blocks
@@ -710,9 +710,13 @@ impl PageRegions {
             root,
             order,
         };
-        out.place_images(&mut parents, images, slots);
-        out.in_walk_order();
-        out
+        let mut placed = out.place_images(&mut parents, images, slots);
+        if let Some(new_index) = out.in_walk_order() {
+            for region in &mut placed {
+                *region = new_index.get(*region).copied().unwrap_or(*region);
+            }
+        }
+        (out, placed)
     }
 
     /// Each of `images` as an [`RegionRole::Image`] region, holding nothing,
@@ -729,14 +733,16 @@ impl PageRegions {
     /// images of one top keep the order the page drew them in. Each holder's
     /// images are sorted by their tops once and merged into what it holds in
     /// one pass, the columns' first, then the bands', then the top level's.
+    ///
+    /// Answers which region is each image's.
     fn place_images(
         &mut self,
         parents: &mut Vec<Option<usize>>,
         images: &[(f64, f64, f64, f64)],
         slots: &Slots,
-    ) {
+    ) -> Vec<usize> {
         if images.is_empty() {
-            return;
+            return Vec::new();
         }
         // The inference's bands and their heights, before any image joins
         // them, so that no image's place depends on another's.
@@ -755,6 +761,7 @@ impl PageRegions {
         let mut columns: BTreeMap<usize, Vec<RegionItem>> = BTreeMap::new();
         let mut crossing: Vec<RegionItem> = Vec::new();
         let mut outside: Vec<RegionItem> = Vec::new();
+        let mut placed: Vec<usize> = Vec::with_capacity(images.len());
         for &image in images {
             let middle = (image.1 + image.3) / 2.0;
             let band = bands
@@ -794,6 +801,7 @@ impl PageRegions {
                 content: Vec::new(),
             });
             parents.push(holder);
+            placed.push(at);
             let item = RegionItem::Region(at);
             match holder {
                 Some(band) if own_band => {
@@ -835,6 +843,7 @@ impl PageRegions {
         });
         let root = self.merged(banded, outside, |_| true);
         self.root = root;
+        placed
     }
 
     /// `items` with each of `placed` set among them by its top — before the
@@ -949,23 +958,35 @@ impl PageRegions {
         at
     }
 
-    /// The regions renumbered in the order a walk of the root first meets
-    /// them, each region's content in turn.
-    fn in_walk_order(&mut self) {
-        let mut order: Vec<usize> = Vec::with_capacity(self.regions.len());
+    /// What a walk of the root meets, each region's content in turn after the
+    /// region.
+    fn walk(&self) -> Vec<RegionItem> {
+        let mut out = Vec::with_capacity(self.regions.len() + self.order.blocks.len());
         // An explicit stack of the items still to visit, last first.
         let mut stack: Vec<RegionItem> = self.root.iter().rev().copied().collect();
         while let Some(item) = stack.pop() {
+            out.push(item);
             let RegionItem::Region(at) = item else {
                 continue;
             };
-            order.push(at);
             if let Some(region) = self.regions.get(at) {
                 stack.extend(region.content.iter().rev().copied());
             }
         }
+        out
+    }
+
+    /// The regions renumbered in the order a walk of the root first meets
+    /// them, each region's content in turn: the new number of each, where any
+    /// changes.
+    fn in_walk_order(&mut self) -> Option<Vec<usize>> {
+        let regions = self.walk().into_iter().filter_map(|item| match item {
+            RegionItem::Region(at) => Some(at),
+            RegionItem::Block(_) => None,
+        });
+        let order: Vec<usize> = regions.collect();
         if order.iter().copied().eq(0..self.regions.len()) {
-            return;
+            return None;
         }
         let mut new_index = vec![usize::MAX; self.regions.len()];
         for (index, at) in order.iter().enumerate() {
@@ -991,6 +1012,7 @@ impl PageRegions {
             .into_iter()
             .map(renumber)
             .collect();
+        Some(new_index)
     }
 
     /// What block `at` hangs under and is, outermost first: `None` for a
@@ -1100,12 +1122,8 @@ impl Page {
         let end = self.index().saturating_add(1);
         let inferred =
             Batch::new(&self.doc, self.fonts.as_ref(), *options, end, None).infer_placed(self);
-        PageRegions::of(
-            inferred.order,
-            &inferred.places,
-            &inferred.images,
-            &inferred.slots,
-        )
+        let images = &inferred.images;
+        PageRegions::of(inferred.order, &inferred.places, images, &inferred.slots).0
     }
 }
 
@@ -1240,7 +1258,7 @@ impl Iterator for InferredPages {
 /// One inference's reading of a document's pages: each page interpreted once,
 /// what it gave kept for its own order and its margin bands for its
 /// neighbours' (`docs/design/performance.md`, P-02, "Batch inference").
-struct Batch {
+pub(crate) struct Batch {
     doc: Arc<CosDocument>,
     fonts: Option<Arc<crate::fonts::Faces>>,
     options: InferenceOptions,
@@ -1257,10 +1275,23 @@ struct Batch {
     ahead: BTreeMap<u32, Observed>,
     /// The margin bands of the pages read that a page still to come reads.
     margins: BTreeMap<u32, Margins>,
+    /// Whether whoever asks reads the tables too, and so has an order for a
+    /// page however much of it they are.
+    beside_tables: bool,
     /// The tally of the operation, when it is counting.
     work: Option<Arc<Work>>,
     /// Whether the glyphs' colours are kept beside the orders.
     colors: bool,
+}
+
+/// A page as [`Batch::read`] reads it.
+pub(crate) struct ReadPage {
+    pub(crate) inferred: Inferred,
+    /// What its one interpretation gave.
+    pub(crate) observed: Observed,
+    /// Its ruled tables, each a block of the order: none where no order was
+    /// inferred.
+    pub(crate) tables: crate::tables::Inference,
 }
 
 impl Batch {
@@ -1280,13 +1311,23 @@ impl Batch {
             end,
             ahead: BTreeMap::new(),
             margins: BTreeMap::new(),
+            beside_tables: false,
             work,
             colors: false,
         }
     }
 
+    /// The reading of the pages of `document` up to `end` for whoever reads
+    /// their tables beside their order.
+    pub(crate) fn beside_tables(document: &Document, options: InferenceOptions, end: u32) -> Batch {
+        Batch {
+            beside_tables: true,
+            ..Batch::new(&document.inner, document.fonts.as_ref(), options, end, None)
+        }
+    }
+
     /// Page `index`, looked up as [`Document::page`] looks it up.
-    fn page(&self, index: u32) -> Option<Page> {
+    pub(crate) fn page(&self, index: u32) -> Option<Page> {
         let inner = tinker_pdf_cos::pages::at_counted(&self.doc, index, self.work.as_deref())?;
         Some(Page {
             doc: Arc::clone(&self.doc),
@@ -1317,11 +1358,22 @@ impl Batch {
     /// [`Batch::infer`], with where the inference took each block from
     /// beside the order, for [`PageRegions`].
     fn infer_placed(&mut self, page: &Page) -> Inferred {
+        let ReadPage {
+            inferred, observed, ..
+        } = self.read(page);
+        inferred.with_ink(observed)
+    }
+
+    /// `page`'s inference, with what it was made from.
+    pub(crate) fn read(&mut self, page: &Page) -> ReadPage {
         let index = page.index();
         if self.tagged && !self.options.hide_structure {
             let observed = self.observe(page, false);
-            let inferred = declined(&observed.text, DeclineReason::TreePresent, Vec::new());
-            return inferred.with_ink(observed);
+            return ReadPage {
+                inferred: declined(&observed.text, DeclineReason::TreePresent, Vec::new()),
+                observed,
+                tables: crate::tables::Inference::default(),
+            };
         }
         let keep_artifacts = self.options.hide_structure;
         let observed = match self.ahead.remove(&index) {
@@ -1331,10 +1383,8 @@ impl Batch {
         let frame = page.crop_box();
         // Tables first, then order: the ruled tables' characters, by the same
         // one interpretation, in each table's order.
-        let tables: Vec<Held> = crate::tables::ruled_tables(&observed)
-            .iter()
-            .map(Held::of)
-            .collect();
+        let mut tables = crate::tables::ruled(&observed);
+        let held: Vec<Held> = tables.tables.tables.iter().map(Held::of).collect();
         // This page's own bands, for the pages after it.
         self.margins
             .entry(index)
@@ -1371,7 +1421,11 @@ impl Batch {
         } else {
             Vec::new()
         };
-        let mut inferred = infer(&observed.text, frame, &neighbours, &observed.rules, &tables);
+        let whole = self.beside_tables;
+        let mut inferred = infer(&observed, frame, &neighbours, &held, whole);
+        if inferred.order.declined().is_some() {
+            tables.clear();
+        }
         if self.tagged {
             inferred
                 .order
@@ -1381,7 +1435,11 @@ impl Batch {
         // No page after this one reads the bands of a page before its window.
         let needed = index.saturating_add(1).saturating_sub(half);
         self.margins = self.margins.split_off(&needed);
-        inferred.with_ink(observed)
+        ReadPage {
+            inferred,
+            observed,
+            tables,
+        }
     }
 }
 
@@ -1421,14 +1479,7 @@ pub(crate) fn glyph_blocks(
             ruled.push(held);
         }
     }
-    let order = infer(
-        &observed.text,
-        page.crop_box(),
-        &[],
-        &observed.rules,
-        &ruled,
-    )
-    .order;
+    let order = infer(&observed, page.crop_box(), &[], &ruled, false).order;
     let mut places = order.permutation.iter();
     let mut out = Vec::with_capacity(order.blocks.len());
     for block in &order.blocks {
@@ -1537,9 +1588,9 @@ struct Draft {
 /// What [`PageRegions`] reads of a block beside its [`InferredBlock`]: where
 /// the inference took it from, which the order's own fields do not keep.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct Place {
+pub(crate) struct Place {
     /// For a held table's block, the frame its rules bound.
-    frame: Option<(f64, f64, f64, f64)>,
+    pub(crate) frame: Option<(f64, f64, f64, f64)>,
     /// For a footnote, the column whose foot it was taken from, in reading
     /// order; `None` for one set below the columns, across the page.
     foot: Option<usize>,
@@ -1547,14 +1598,18 @@ struct Place {
     head: bool,
     /// Whether it keeps its stream place among the rest
     /// ([`in_stream_place`]).
-    among: bool,
+    pub(crate) among: bool,
+    /// The blocks of the page's text its first and its last line are of: two
+    /// of the order's blocks that are both of one were cut apart by a gap, by
+    /// a size, or by what keeps its stream place between them.
+    pub(crate) from: (usize, usize),
 }
 
 /// An inferred order, and each block's [`Place`], one a block; the images
 /// the page drew, and where the inference cut its body into columns.
-struct Inferred {
-    order: InferredOrder,
-    places: Vec<Place>,
+pub(crate) struct Inferred {
+    pub(crate) order: InferredOrder,
+    pub(crate) places: Vec<Place>,
     /// Each image's box, as the interpretation kept it.
     images: Vec<(f64, f64, f64, f64)>,
     /// Each glyph's colour, where the interpretation kept them.
@@ -1575,6 +1630,28 @@ impl Inferred {
         self.colors = observed.colors;
         self
     }
+
+    /// The page's blocks and `images` as a walk of its regions meets them,
+    /// with a region for each of those images where [`crate::Page::regions`]
+    /// would have it.
+    pub(crate) fn walk(self, images: &[(f64, f64, f64, f64)]) -> Vec<Met> {
+        let (regions, placed) = PageRegions::of(self.order, &self.places, images, &self.slots);
+        let of: BTreeMap<usize, usize> = crate::sort::map(placed.into_iter().zip(0..));
+        let met = regions.walk().into_iter().filter_map(|item| match item {
+            RegionItem::Block(at) => Some(Met::Block(at)),
+            RegionItem::Region(at) => of.get(&at).copied().map(Met::Image),
+        });
+        met.collect()
+    }
+}
+
+/// What a walk of a page's regions meets ([`Inferred::walk`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Met {
+    /// A block, by its place in the order.
+    Block(usize),
+    /// An image, by its place among those the walk was asked of.
+    Image(usize),
 }
 
 /// Where the inference cut a page's body into columns: the cuts along `x`,
@@ -1696,6 +1773,12 @@ enum Run {
     Down,
 }
 
+/// Whether `line` runs along the page's `x` axis, as the lines the inference
+/// orders do.
+pub(crate) fn runs_across(line: &TextLine) -> bool {
+    run_of(line) == Run::Across
+}
+
 fn run_of(line: &TextLine) -> Run {
     if line.wmode == WritingMode::Vertical {
         return Run::Down;
@@ -1725,15 +1808,18 @@ fn median(mut values: Vec<f64>) -> Option<f64> {
     values.get(values.len() / 2).copied()
 }
 
-/// Infers an order for `page`, whose crop box is `frame`, beside the margin
-/// lines of the pages around it, the ruled `tables` on it read as units.
+/// Infers an order for the page `observed`, whose crop box is `frame`, beside
+/// the margin lines of the pages around it, the ruled `tables` on it read as
+/// units: a page that is mostly tables too, where `beside_tables` says their
+/// reader has them.
 fn infer(
-    page: &TextPage,
+    observed: &Observed,
     frame: (f64, f64, f64, f64),
     neighbours: &[(i64, &Margins)],
-    rules: &[TableRule],
     tables: &[Held],
+    beside_tables: bool,
 ) -> Inferred {
+    let page = &observed.text;
     let flat = flatten(page);
     let mut warnings = Vec::new();
     if flat.is_empty() {
@@ -1780,7 +1866,7 @@ fn infer(
     if found > 0 {
         warnings.push(InferenceWarning::TableSuspected { tables: found });
     }
-    if held * 2 > flat.len() {
+    if held * 2 > flat.len() && !beside_tables {
         return declined(page, DeclineReason::Table, warnings);
     }
 
@@ -1792,6 +1878,8 @@ fn infer(
     let mut sources: Vec<(usize, &TextLine)> = Vec::new();
     let mut line_at: Vec<usize> = Vec::with_capacity(flat.len());
     let mut in_place: Vec<(Role, Piece)> = Vec::new();
+    // Of a page that is mostly tables, how many lines they hold whole.
+    let mut in_tables = 0usize;
     let mut next = 0usize;
     for (block, b) in page.blocks().iter().enumerate() {
         for source in &b.lines {
@@ -1807,6 +1895,8 @@ fn infer(
                 in_place.push((Role::Artifact, piece_of(block, run, source, &flat)));
             }
             if chars.is_empty() && !all.is_empty() {
+                let is_held = |at: usize| claimed.get(at).is_some_and(Option::is_some);
+                in_tables += usize::from(beside_tables && all.clone().any(is_held));
                 continue;
             }
             let bounds = bounds_of(&chars, &flat, &source.quad);
@@ -1827,7 +1917,7 @@ fn infer(
             Run::Down => down.push(at),
         }
     }
-    let total = lines.len();
+    let total = lines.len() + in_tables;
     if down.len() * 2 > total {
         return declined(page, DeclineReason::VerticalWriting, warnings);
     }
@@ -1966,8 +2056,8 @@ fn infer(
     // Footnotes leave the body before anything else is decided about it, so
     // a note in the foot band is a note and not an unplaced margin block. A
     // held table's own rules are no footnote separator.
+    let rules = observed.rules.iter();
     let rules: Vec<TableRule> = rules
-        .iter()
         .filter(|r| !tables.iter().any(|t| rules_table(r, t.frame, em)))
         .copied()
         .collect();
@@ -2524,6 +2614,7 @@ fn write_out(
         if draft.pieces.is_empty() {
             continue;
         }
+        let block = |piece: Option<&Piece>| piece.map_or(0, |piece| piece.block);
         places.push(Place {
             frame: draft
                 .pieces
@@ -2531,6 +2622,7 @@ fn write_out(
                 .and_then(|piece| piece.table)
                 .and_then(|table| frames.get(table).copied()),
             among: draft.placed,
+            from: (block(draft.pieces.first()), block(draft.pieces.last())),
             ..draft.place
         });
         let start = permutation.len();
