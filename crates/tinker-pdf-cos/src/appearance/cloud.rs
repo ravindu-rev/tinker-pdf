@@ -125,6 +125,20 @@ impl Cloud {
     }
 }
 
+/// How far outside the box `around` a cloud round it can go, its border `width` thick:
+/// a radius and half of that, or nothing where the border has no effect.
+pub(super) fn reach(
+    doc: &dyn Resolve,
+    annotation: &Dict,
+    around: Rect,
+    width: f64,
+) -> Result<f64, Malformed> {
+    let length = 2.0 * (around.width() + around.height());
+    Ok(intensity_of(doc, annotation)?.map_or(0.0, |intensity| {
+        (PER_INTENSITY * intensity).max(length / LONGEST) + width / 2.0
+    }))
+}
+
 /// The rectangle a cloud round the outline `track` closes needs, its border `width`
 /// thick: the outline's own, and on each side of it a radius and half the border's
 /// width. `Ok(None)` where the border has no effect.

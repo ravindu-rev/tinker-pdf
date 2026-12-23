@@ -1,6 +1,7 @@
 //! A rubber stamp (12.5.6.12): its words in a frame, or an image, by the design
 //! `docs/design/annotation-looks.md` states.
 
+use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
 use crate::resolve::Resolve;
@@ -78,6 +79,27 @@ pub(super) fn size_of(doc: &dyn Resolve, image: ObjRef) -> Option<(f64, f64)> {
             .map(|v| v as f64)
     };
     Some((side(b"Width")?, side(b"Height")?))
+}
+
+/// The image that [`image`] drew as `form`, the appearance of a stamp that is one
+/// (`/IT /StampImage`): the only XObject the form names, by the name it is given there.
+/// The annotation has no entry that says which it is.
+pub(super) fn image_in(doc: &dyn Resolve, annotation: &Dict, form: ObjRef) -> Option<ObjRef> {
+    let is = |key: &[u8], value: &[u8]| {
+        let name = doc.resolve_key(annotation, doc.intern(key));
+        name.as_name() == Some(doc.intern(value))
+    };
+    if !is(b"Subtype", b"Stamp") || !is(b"IT", b"StampImage") {
+        return None;
+    }
+    let form = doc.get(form).ok()?;
+    let resources = doc.resolve_key(form.as_dict()?, Name::RESOURCES);
+    let pictures = doc.resolve_key(resources.as_dict()?, doc.intern(b"XObject"));
+    let [(name, picture)] = pictures.as_dict()?.entries() else {
+        return None;
+    };
+    let picture = picture.as_objref().filter(|_| *name == doc.intern(IMAGE))?;
+    size_of(doc, picture).map(|_| picture)
 }
 
 /// A stamp that is an image (ISO 32000-2 12.5.6.12, `/IT /StampImage`): as

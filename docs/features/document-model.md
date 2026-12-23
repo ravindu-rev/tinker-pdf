@@ -505,7 +505,12 @@ each come back as nothing.
 `carries_required()` says whether the entries the family's table marks
 required are present, and is what the census counts.
 
-An annotation is made, and read over an editor, as this same type
+`Annotation::turned` is no entry's: an annotation that its `/Rect` places stands turned
+by the `/Matrix` of its appearance (12.5.5), and the angle and the box that is turned are
+read from that, `None` for one that stands upright, is mirrored or is drawn out of
+square.
+
+An annotation is made, changed, and read over an editor, as this same type
 ([editing](editing.md)).
 
 `Page::links()` is the narrower navigation view over the

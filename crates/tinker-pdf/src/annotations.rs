@@ -59,13 +59,16 @@
 //! would report a note's text as whatever its pop-up window happened to
 //! carry, usually nothing. Both directions have a test.
 
-use tinker_pdf_cos::{parse_date, Date, Dict, ObjRef, Object, Resolve};
+use tinker_pdf_cos::{appearance, parse_date, Date, Dict, ObjRef, Object, Resolve};
 
+mod change;
 mod create;
 mod entries;
 mod payload;
 
-pub(crate) use entries::{entries, restated};
+pub(crate) use change::sides;
+pub use change::Turned;
+pub(crate) use entries::{entries, remove, restated};
 pub use payload::{AnnotationPayload, BorderEffect, FileSpec, Linked, MAX_ANNOTATION_BYTES};
 
 use payload::Read;
@@ -556,8 +559,14 @@ pub struct Annotation {
     /// malformed annotation — reported as a degenerate rectangle rather than
     /// by dropping the entry, so the list stays total. An annotation that its own
     /// points place and that is given none is written with the one it needs
-    /// ([`crate::annotate::add`]).
+    /// ([`crate::annotate::add`]). Of one that stands [`Annotation::turned`] it is the
+    /// rectangle round it.
     pub rect: (f64, f64, f64, f64),
+    /// How an annotation that its `/Rect` places stands turned in it, which the matrix
+    /// of its normal appearance says (12.5.5). `None` for one that is upright, that is
+    /// mirrored or drawn out of square, or that has no appearance, and for one that its
+    /// own points place; [`Annotation::turn`] turns any.
+    pub turned: Option<Turned>,
     /// `/Contents`: the text of a markup annotation, or the alternate
     /// description of one that has no text of its own (Table 164).
     ///
@@ -752,6 +761,7 @@ fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
     let mut annotation = Annotation {
         reference,
         rect: rect_of(doc, dict),
+        turned: appearance::turned(doc, dict).as_ref().map(Turned::read),
         contents: read.text(&text_source, b"Contents"),
         title: read.text(&text_source, b"T"),
         modified_date: modified.as_deref().and_then(parse_date),

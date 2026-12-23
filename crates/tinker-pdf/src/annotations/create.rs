@@ -10,7 +10,7 @@ use super::{Annotation, AnnotationFlags, AnnotationKind, AnnotationPayload, Bord
 
 /// The `rect` of an annotation that its own points place, which
 /// [`crate::annotate::add`] works out.
-const PLACED: (f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0);
+pub(super) const PLACED: (f64, f64, f64, f64) = (0.0, 0.0, 0.0, 0.0);
 
 /// Table 164's `none`: no ending at either end of a line.
 fn no_endings() -> (String, String) {
@@ -50,6 +50,7 @@ impl Annotation {
             reference: None,
             kind,
             rect,
+            turned: None,
             contents: None,
             title: None,
             modified: None,

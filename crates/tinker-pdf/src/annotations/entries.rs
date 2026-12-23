@@ -799,6 +799,8 @@ pub(crate) fn entries(doc: &dyn Resolve, version: (u8, u8), annotation: &Annotat
         reference: _,
         kind,
         rect: _,
+        // No entry's to say: its appearance's matrix is.
+        turned: _,
         contents,
         title,
         modified,
@@ -991,24 +993,61 @@ fn refused(was: &[Entry], now: &[Entry]) -> Option<(&'static str, Fault)> {
         })
 }
 
-/// `dict`, which reads as `was`, with what `now` says otherwise.
+/// The objects of their own that a dictionary [`restated`] refers to, each under the
+/// number it has been given and none in the document yet.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Apart(Vec<(ObjRef, Dict)>);
+
+impl Apart {
+    pub(crate) fn write(self, editor: &mut DocumentEditor) {
+        for (r, dict) in self.0 {
+            editor.put_stated(r, Object::Dict(dict));
+        }
+    }
+}
+
+/// `dict`, which reads as `was`, with what `now` says otherwise, and what is to be
+/// written with it. Nothing is written here.
 ///
 /// # Errors
 ///
-/// The key of an entry that cannot be written, and why; nothing is then written.
+/// The key of an entry that cannot be written, and why.
 pub(crate) fn restated(
     editor: &mut DocumentEditor,
     dict: Dict,
     was: &[Entry],
     now: &[Entry],
-) -> Result<Dict, (&'static str, Fault)> {
-    match refused(was, now) {
-        Some(refused) => Err(refused),
-        None => Ok(written(editor, dict, was, now)),
+) -> Result<(Dict, Apart), (&'static str, Fault)> {
+    if let Some(refused) = refused(was, now) {
+        return Err(refused);
     }
+    let mut apart = Apart::default();
+    let mut dict = written(editor, dict, was, now, &mut apart);
+    // 12.5.4: a `/BS` is read before a `/Border`, so one of them that said nothing says
+    // the border once the other is changed, unless it goes.
+    let borders = |entries: &[Entry]| {
+        let mut borders = entries.to_vec();
+        borders.retain(|(key, _)| ["BS", "Border"].contains(key));
+        borders
+    };
+    let border = borders(now);
+    if borders(was) != border {
+        for (key, _) in border.iter().filter(|(_, s)| s.value == Value::Absent) {
+            remove(&mut dict, editor.intern(key.as_bytes()));
+        }
+    }
+    Ok((dict, apart))
 }
 
-fn written(editor: &mut DocumentEditor, mut dict: Dict, was: &[Entry], now: &[Entry]) -> Dict {
+/// [`restated`] of entries that can be written, with what is an object of its own put
+/// `apart`.
+fn written(
+    editor: &mut DocumentEditor,
+    mut dict: Dict,
+    was: &[Entry],
+    now: &[Entry],
+    apart: &mut Apart,
+) -> Dict {
     for (key, _) in was {
         if !now.iter().any(|(other, _)| other == key) {
             remove(&mut dict, editor.intern(key.as_bytes()));
@@ -1027,13 +1066,14 @@ fn written(editor: &mut DocumentEditor, mut dict: Dict, was: &[Entry], now: &[En
                 let standing = editor.resolve_key(&dict, name).as_dict().cloned();
                 // Of what is no dictionary there is nothing to keep.
                 let before = standing.as_ref().map_or(&[][..], |_| within(was, key));
-                let inside = written(editor, standing.unwrap_or_default(), before, entries);
+                let standing = standing.unwrap_or_default();
+                let inside = written(editor, standing, before, entries, apart);
                 if matches!(stated.value, Value::Within(_)) {
                     Object::Dict(inside)
                 } else {
-                    let apart = editor.allocate();
-                    editor.put_stated(apart, Object::Dict(inside));
-                    Object::Ref(apart)
+                    let own = editor.allocate();
+                    apart.0.push((own, inside));
+                    Object::Ref(own)
                 }
             }
         };
@@ -1165,7 +1205,9 @@ mod tests {
             .and_then(|object| object.as_dict().cloned())
             .expect("a dictionary");
         let [was, now] = [&before, &after].map(|read| entries(&editor, (1, 7), read));
-        let written = restated(&mut editor, dict.clone(), &was, &now).expect("it is allowed");
+        let written = restated(&mut editor, dict.clone(), &was, &now);
+        let (written, apart) = written.expect("it is allowed");
+        assert_eq!(apart, Apart::default());
         let entry = |dict: &Dict, key: &str| dict.get(editor.intern(key.as_bytes())).cloned();
         for key in ["Subtype", "Rect", "Custom", "CA", "C"] {
             assert_eq!(entry(&written, key), entry(&dict, key), "/{key}");
@@ -1176,7 +1218,8 @@ mod tests {
         assert_eq!(entry(style, "Own"), Some(Object::Int(1)));
         let dashed = Object::Name(editor.intern(b"D"));
         assert_eq!(entry(style, "S"), Some(dashed));
-        assert_eq!(restated(&mut editor, dict.clone(), &was, &was), Ok(dict));
+        let same = (dict.clone(), Apart::default());
+        assert_eq!(restated(&mut editor, dict, &was, &was), Ok(same));
 
         after.opacity = Some(8.0);
         let now = entries(&editor, (1, 7), &after);

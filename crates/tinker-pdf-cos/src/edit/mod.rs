@@ -33,6 +33,7 @@ mod docops;
 mod forms;
 mod graft;
 mod layers;
+mod looks;
 mod metadata;
 mod overlay;
 mod page_ops;
@@ -138,6 +139,9 @@ pub struct DocumentEditor {
     /// once a copy is deleted, or a rollback hands its number to something
     /// else.
     grafted: HashMap<u32, (u64, u32)>,
+    /// The objects this editor drew annotations' looks in, for a later look of the same
+    /// annotation to be written over.
+    drawings: looks::Drawings,
     /// The tally [`DocumentEditor::count_work`] started, which the editor's
     /// page walks and decodes and every pass over it count into until it is
     /// dropped.
@@ -168,16 +172,16 @@ static REVISIONS: AtomicU64 = AtomicU64::new(1);
 
 /// Everything a rollback restores: an editor's state, taken as a value.
 ///
-/// Exhaustive by construction: [`DocumentEditor`] holds these eight fields and
+/// Exhaustive by construction: [`DocumentEditor`] holds these nine fields and
 /// five more -- the `Arc<CosDocument>` it overlays, which is immutable and
 /// therefore has nothing to restore; how much of the file that document leaves
 /// out, which is as fixed as it is; the tally
 /// [`DocumentEditor::count_work`] starts, which a rollback keeps because the
 /// work it counted was done; the revision, which a rollback advances as any
 /// change does; and the faces [`DocumentEditor::set_stand_ins`] gave it, which
-/// are no edit. A field added to the editor without being added
-/// here is a silent hole in every transaction, which is why the two
-/// declarations sit next to each other.
+/// are no edit. A field added to the editor without being added here is a silent
+/// hole in every transaction, which is why the two declarations sit next to each
+/// other.
 ///
 /// **A value, not an open transaction.** This is what
 /// [`DocumentEditor::transaction`] uses internally, made public so the same
@@ -207,6 +211,7 @@ pub struct EditCheckpoint {
     encrypted_source: bool,
     copies: BTreeMap<u32, ObjRef>,
     grafted: HashMap<u32, (u64, u32)>,
+    drawings: looks::Drawings,
 }
 
 impl core::fmt::Debug for EditCheckpoint {
@@ -221,6 +226,7 @@ impl core::fmt::Debug for EditCheckpoint {
             .field("trailer_entries", &self.trailer.len())
             .field("copies", &self.copies.len())
             .field("grafted", &self.grafted.len())
+            .field("drawings", &self.drawings.len())
             .finish()
     }
 }
@@ -241,6 +247,7 @@ impl DocumentEditor {
             encrypted_source: false,
             copies: BTreeMap::new(),
             grafted: HashMap::new(),
+            drawings: looks::Drawings::default(),
             work: None,
             revision: 0,
             left_out: None,
@@ -562,6 +569,7 @@ impl DocumentEditor {
             encrypted_source: self.encrypted_source,
             copies: self.copies.clone(),
             grafted: self.grafted.clone(),
+            drawings: self.drawings.clone(),
         }
     }
 
@@ -571,7 +579,8 @@ impl DocumentEditor {
     /// restores, because it is the same function: objects written, objects
     /// deleted, the page order, the trailer entries, and the object-number
     /// counter (see [`DocumentEditor`]'s `next` for why that last one, and
-    /// what it costs), and the copies recorded.
+    /// what it costs), the copies recorded, and which objects are the looks this
+    /// editor drew.
     ///
     /// **Idempotent.** Restoring the same checkpoint twice leaves the editor
     /// where restoring it once did, so a caller that cannot tell whether it
@@ -591,6 +600,7 @@ impl DocumentEditor {
         self.encrypted_source = saved.encrypted_source;
         self.copies = saved.copies.clone();
         self.grafted = saved.grafted.clone();
+        self.drawings = saved.drawings.clone();
     }
 
     /// Reads an object, seeing this editor's changes.
@@ -655,6 +665,7 @@ impl DocumentEditor {
         self.changes();
         self.deleted.remove(&r.num);
         self.overlay.insert(r.num, Written::Object(object));
+        self.drawings.wrote(r.num, &self.overlay);
     }
 
     /// [`DocumentEditor::put_stream`], as [`DocumentEditor::put_stated`] is
@@ -664,6 +675,7 @@ impl DocumentEditor {
         self.changes();
         self.deleted.remove(&r.num);
         self.overlay.insert(r.num, Written::Stream(stream));
+        self.drawings.wrote(r.num, &self.overlay);
     }
 
     /// [`DocumentEditor::put_stated`] for the dictionary of `r` alone: where
@@ -744,6 +756,7 @@ impl DocumentEditor {
         self.deleted.insert(r.num);
         // A map that copied something here is to copy it again.
         self.grafted.remove(&r.num);
+        self.drawings.wrote(r.num, &self.overlay);
     }
 
     /// Interns a name in the document's table.

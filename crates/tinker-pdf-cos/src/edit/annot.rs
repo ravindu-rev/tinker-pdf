@@ -2,6 +2,7 @@
 //! they say, and for one of any type the `/Rect` its own points need and its
 //! `/Contents` as the standard has them.
 
+use crate::appearance::{box_room, corners, extent, Turned};
 use crate::doc::CosDocument;
 use crate::name::Name;
 use crate::object::{Dict, Object, PdfString};
@@ -55,88 +56,168 @@ const ROOM: f64 = 1.0;
 
 /// Writes the `/Rect` of an annotation that its own points place
 /// ([`crate::appearance::extent`]): the smallest that holds what is drawn of it and
-/// a unit of room on each side, its corners at whole hundredths of a unit.
+/// a unit of room on each side, its corners at whole hundredths of a unit. A link's is
+/// the smallest that holds its quadrilaterals, nothing being drawn of one.
 ///
 /// A free text annotation is placed by its `/Rect`, which holds its callout too:
 /// where the callout goes outside it, `/Rect` is widened to hold it and `/RD` with
-/// it, so that the box of the text stays where it was.
+/// it, so that the box of the text stays where it was. Where it stands `turned`, that
+/// is made what it is with the wider `/Rect`.
 ///
 /// False, with `annotation` as it was, for one that its `/Rect` alone places, and
 /// where the entry that places it is absent or malformed.
-pub fn place(doc: &dyn Resolve, annotation: &mut Dict) -> bool {
-    let Some(extent) = crate::appearance::extent(doc, annotation) else {
-        return false;
+pub fn place(doc: &dyn Resolve, annotation: &mut Dict, turned: Option<&mut Turned>) -> bool {
+    if annotation.get_name(doc.intern(b"Subtype")) != Some(doc.intern(b"FreeText")) {
+        let Some(held) = held(doc, annotation) else {
+            return false;
+        };
+        annotation.insert(doc.intern(b"Rect"), corners(held));
+        return true;
+    }
+    standing(doc, annotation, turned, |note| {
+        let (Some(held), Some((rect, inner))) = (held(doc, note), text_box(doc, note)) else {
+            return false;
+        };
+        restate(doc, note, inner, hull(rect, held));
+        true
+    })
+}
+
+/// [`place`] for an annotation that was `was`, and stood as `stood` says, where how far
+/// what is drawn of it goes has changed since: `/Rect` is worked out again. The box of a
+/// free text's text stays where it is, and of its `/Rect` the sides that were out for
+/// its callout come in, as far as the box and the cloud round it let them.
+///
+/// False, with `annotation` as it was, for one that goes as far as it did, and as
+/// [`place`] says.
+pub fn place_again(
+    doc: &dyn Resolve,
+    was: &Dict,
+    stood: Option<&Turned>,
+    annotation: &mut Dict,
+    turned: Option<&mut Turned>,
+) -> bool {
+    if annotation.get_name(doc.intern(b"Subtype")) != Some(doc.intern(b"FreeText")) {
+        return extent(doc, was) != extent(doc, annotation) && place(doc, annotation, turned);
+    }
+    let was = stood.map_or_else(|| was.clone(), |stood| stood.upright(doc, was));
+    standing(doc, annotation, turned, |note| {
+        let (before, now) = (extent(doc, &was), extent(doc, note));
+        let Some((rect, inner)) = text_box(doc, note).filter(|_| before != now) else {
+            return false;
+        };
+        let cloud = box_room(doc, note, inner);
+        let mut rect = rect;
+        if let Some(out) = before {
+            if out.x0 < inner.x0 {
+                rect.x0 = rect.x0.max(inner.x0 - cloud);
+            }
+            if out.y0 < inner.y0 {
+                rect.y0 = rect.y0.max(inner.y0 - cloud);
+            }
+            if out.x1 > inner.x1 {
+                rect.x1 = rect.x1.min(inner.x1 + cloud);
+            }
+            if out.y1 > inner.y1 {
+                rect.y1 = rect.y1.min(inner.y1 + cloud);
+            }
+        }
+        let rect = held(doc, note).map_or(rect, |held| hull(rect, held));
+        restate(doc, note, inner, rect);
+        true
+    })
+}
+
+/// Places `annotation` by `place`, which is given it as it is before it is turned.
+fn standing(
+    doc: &dyn Resolve,
+    annotation: &mut Dict,
+    turned: Option<&mut Turned>,
+    place: impl FnOnce(&mut Dict) -> bool,
+) -> bool {
+    let Some(turned) = turned else {
+        return place(annotation);
     };
+    let mut upright = turned.upright(doc, annotation);
+    let placed = place(&mut upright);
+    if placed {
+        turned.follow(doc, &upright, annotation);
+    }
+    placed
+}
+
+/// The `/Rect` that holds what is drawn of `annotation` where its points place it.
+fn held(doc: &dyn Resolve, annotation: &Dict) -> Option<Rect> {
+    let extent = extent(doc, annotation)?;
+    if annotation.get_name(doc.intern(b"Subtype")) == Some(doc.intern(b"Link")) {
+        return Some(extent);
+    }
     // Out to the next hundredth, but for what the drawing's four decimals round to.
     let down = |v: f64| ((v - ROOM) * 100.0 + 0.01).floor() / 100.0;
     let up = |v: f64| ((v + ROOM) * 100.0 - 0.01).ceil() / 100.0;
-    let held = Rect {
+    Some(Rect {
         x0: down(extent.x0),
         y0: down(extent.y0),
         x1: up(extent.x1),
         y1: up(extent.y1),
-    };
-    let (key, differences) = (doc.intern(b"Rect"), doc.intern(b"RD"));
-    if annotation.get_name(doc.intern(b"Subtype")) != Some(doc.intern(b"FreeText")) {
-        annotation.insert(key, corners(held));
-        return true;
-    }
-
-    let numbers = |dict: &Dict, key: Name| -> Option<Vec<f64>> {
-        let value = doc.resolve_key(dict, key);
-        let items = value.as_array()?.iter();
-        items.map(|item| doc.resolve(item).as_number()).collect()
-    };
-    let Some(rect) = doc
-        .resolve_key(annotation, key)
-        .as_array()
-        .and_then(Rect::from_array)
-    else {
-        return false;
-    };
-    let inside = if doc.resolve_key(annotation, differences).is_null() {
-        vec![0.0; 4]
-    } else {
-        numbers(annotation, differences).unwrap_or_default()
-    };
-    let &[left, top, right, bottom] = inside.as_slice() else {
-        return false;
-    };
-    let wide = Rect {
-        x0: rect.x0.min(held.x0),
-        y0: rect.y0.min(held.y0),
-        x1: rect.x1.max(held.x1),
-        y1: rect.y1.max(held.y1),
-    };
-    if [wide.x0, wide.y0, wide.x1, wide.y1] != [rect.x0, rect.y0, rect.x1, rect.y1] {
-        let moved = [
-            left + (rect.x0 - wide.x0),
-            top + (wide.y1 - rect.y1),
-            right + (wide.x1 - rect.x1),
-            bottom + (rect.y0 - wide.y0),
-        ];
-        annotation.insert(key, corners(wide));
-        annotation.insert(
-            differences,
-            Object::Array(
-                moved
-                    .into_iter()
-                    .map(|v| Object::Real(written_real(v)))
-                    .collect(),
-            ),
-        );
-    }
-    true
+    })
 }
 
-/// `rect` as an array of its corners (7.9.5).
-fn corners(rect: Rect) -> Object {
-    Object::Array(
-        [rect.x0, rect.y0, rect.x1, rect.y1]
-            .into_iter()
-            .map(Object::Real)
-            .collect(),
-    )
+/// The smallest rectangle that holds two.
+fn hull(one: Rect, other: Rect) -> Rect {
+    Rect {
+        x0: one.x0.min(other.x0),
+        y0: one.y0.min(other.y0),
+        x1: one.x1.max(other.x1),
+        y1: one.y1.max(other.y1),
+    }
+}
+
+/// The `/Rect` of a free text annotation, and the box its text is in: that less `/RD`.
+fn text_box(doc: &dyn Resolve, annotation: &Dict) -> Option<(Rect, Rect)> {
+    let rect = doc.resolve_key(annotation, doc.intern(b"Rect"));
+    let rect = Rect::from_array(rect.as_array()?)?;
+    let inside = doc.resolve_key(annotation, doc.intern(b"RD"));
+    if inside.is_null() {
+        return Some((rect, rect));
+    }
+    let inside: Option<Vec<f64>> = inside
+        .as_array()?
+        .iter()
+        .map(|item| doc.resolve(item).as_number())
+        .collect();
+    let &[left, top, right, bottom] = inside?.as_slice() else {
+        return None;
+    };
+    let inner = Rect {
+        x0: rect.x0 + left,
+        y0: rect.y0 + bottom,
+        x1: rect.x1 - right,
+        y1: rect.y1 - top,
+    };
+    Some((rect, inner))
+}
+
+/// Gives a free text annotation whose text is in the box `inner` the `/Rect` `rect`, and
+/// the `/RD` that leaves the box where it is.
+fn restate(doc: &dyn Resolve, annotation: &mut Dict, inner: Rect, rect: Rect) {
+    let (key, differences) = (doc.intern(b"Rect"), doc.intern(b"RD"));
+    let stated = doc.resolve_key(annotation, key);
+    if stated.as_array().and_then(Rect::from_array) == Some(rect) {
+        return;
+    }
+    let inside = [
+        inner.x0 - rect.x0,
+        rect.y1 - inner.y1,
+        rect.x1 - inner.x1,
+        inner.y0 - rect.y0,
+    ]
+    .map(written_real);
+    annotation.insert(key, corners(rect));
+    if inside != [0.0; 4] || annotation.contains_key(differences) {
+        let inside = inside.into_iter().map(Object::Real);
+        annotation.insert(differences, Object::Array(inside.collect()));
+    }
 }
 
 /// A text-highlight annotation over the given quads.
@@ -237,19 +318,37 @@ mod tests {
     use super::*;
     use crate::appearance::tests::{form_doc, parsed};
 
-    /// `/Rect` as [`place`] writes it for `annotation`, and its `/RD`.
-    fn placed(annotation: &str) -> Option<(Vec<f64>, Option<Vec<f64>>)> {
-        let doc = form_doc("", &[]);
-        let mut dict = parsed(&doc, annotation);
-        if !place(&doc, &mut dict) {
-            assert_eq!(dict, parsed(&doc, annotation), "nothing is changed");
-            return None;
-        }
+    /// An annotation's `/Rect`, and its `/RD` where it has one.
+    type Placed = (Vec<f64>, Option<Vec<f64>>);
+
+    fn sides(doc: &CosDocument, dict: &Dict) -> Placed {
         let numbers = |key: &[u8]| -> Option<Vec<f64>> {
             let items = dict.get_array(doc.intern(key))?;
             items.iter().map(Object::as_number).collect()
         };
-        Some((numbers(b"Rect").expect("a rectangle"), numbers(b"RD")))
+        (numbers(b"Rect").expect("a rectangle"), numbers(b"RD"))
+    }
+
+    /// `/Rect` as [`place`] writes it for `annotation`, and its `/RD`.
+    fn placed(annotation: &str) -> Option<Placed> {
+        let doc = form_doc("", &[]);
+        let mut dict = parsed(&doc, annotation);
+        if !place(&doc, &mut dict, None) {
+            assert_eq!(dict, parsed(&doc, annotation), "nothing is changed");
+            return None;
+        }
+        Some(sides(&doc, &dict))
+    }
+
+    /// The same as [`place_again`] writes them, for one that was `was`.
+    fn placed_again(was: &str, now: &str) -> Option<Placed> {
+        let doc = form_doc("", &[]);
+        let mut dict = parsed(&doc, now);
+        if !place_again(&doc, &parsed(&doc, was), None, &mut dict, None) {
+            assert_eq!(dict, parsed(&doc, now), "nothing is changed");
+            return None;
+        }
+        Some(sides(&doc, &dict))
     }
 
     fn rect(annotation: &str) -> Vec<f64> {
@@ -380,6 +479,135 @@ mod tests {
             placed("<< /Subtype /FreeText /Rect [0 0 9 9] /CL [50 60 80 120] >>"),
             None
         );
+    }
+
+    /// The rectangle of an annotation is worked out again where what is drawn of it goes
+    /// somewhere else than it did, and only there: a file's own may have more room, and
+    /// is as good for what is as large.
+    #[test]
+    fn a_rectangle_is_worked_out_again_where_what_it_holds_is_another() {
+        let line = |entries: &str| format!("<< /Subtype /Line /Rect [0 0 90 90] {entries} >>");
+        let was = line("/L [10 10 50 10] /BS << /W 2 >>");
+        for same in [
+            "/L [10 10 50 10] /BS << /W 2 >> /C [1 0 0] /T (A)",
+            // Malformed, so that nothing says where it is.
+            "/L [10 10 50] /BS << /W 2 >>",
+        ] {
+            assert_eq!(placed_again(&was, &line(same)), None, "{same}");
+        }
+        assert_eq!(
+            placed_again(&was, &line("/L [10 10 50 10] /BS << /W 4 >>")),
+            Some((vec![9.0, 7.0, 51.0, 13.0], None))
+        );
+        // A link is as large as its quadrilaterals, with nothing to spare.
+        let link =
+            |quads: &str| format!("<< /Subtype /Link /Rect [0 0 9 9] /QuadPoints [{quads}] >>");
+        assert_eq!(
+            placed_again(&link("0 9 9 9 0 0 9 0"), &link("10 30 60 30 10 20 60 20")),
+            Some((vec![10.0, 20.0, 60.0, 30.0], None))
+        );
+        assert_eq!(
+            placed_again(
+                "<< /Subtype /Square /Rect [0 0 9 9] >>",
+                "<< /Subtype /Square /Rect [0 0 9 9] /BS << /W 4 >> >>"
+            ),
+            None
+        );
+    }
+
+    /// The sides that were out for a callout come in when it goes elsewhere, as far as the
+    /// box and its cloud let them, and those that were not stay; the box stays.
+    #[test]
+    fn a_callouts_rectangle_goes_with_it() {
+        let note =
+            |entries: &str| format!("<< /Subtype /FreeText /IT /FreeTextCallout {entries} >>");
+        let held = "/Rect [48.55 58.77 210 140] /RD [51.45 0 10 41.23]";
+        let was = note(&format!("{held} /CL [50 60 80 120 100 120]"));
+        let then = |entries: &str| placed_again(&was, &note(&format!("{held} {entries}")));
+        assert_eq!(then("/CL [50 60 80 120 100 120] /C [1 0 0]"), None);
+        assert_eq!(
+            then("/CL [250 120 200 120]"),
+            Some((
+                vec![100.0, 100.0, 251.0, 140.0],
+                Some(vec![0.0, 0.0, 51.0, 0.0])
+            ))
+        );
+        // Without one, the room it had goes and the other sides' stays.
+        assert_eq!(
+            then(""),
+            Some((
+                vec![100.0, 100.0, 210.0, 140.0],
+                Some(vec![0.0, 0.0, 10.0, 0.0])
+            ))
+        );
+        // A cloud's discs are five units round, and its border half a unit on.
+        assert_eq!(
+            then("/BE << /S /C /I 1 >>"),
+            Some((
+                vec![94.5, 94.5, 210.0, 140.0],
+                Some(vec![5.5, 0.0, 10.0, 5.5])
+            ))
+        );
+    }
+
+    /// What stands turned is placed as it is before it is, and stays where it stood: a
+    /// callout that comes in from the left of a page comes in from over a text that
+    /// reads up it.
+    #[test]
+    fn a_turned_callout_is_placed_as_it_stands() {
+        let doc = form_doc("", &[]);
+        let note = |callout: &str| {
+            let entries = "/Subtype /FreeText /IT /FreeTextCallout /Rect [100 70 170 170]";
+            parsed(&doc, &format!("<< {entries} /RD [30 0 0 0] {callout} >>"))
+        };
+        // Its text is in a hundred by forty, thirty under the top of a hundred by seventy.
+        let stood = Turned {
+            rect: Rect {
+                x0: 85.0,
+                y0: 85.0,
+                x1: 185.0,
+                y1: 155.0,
+            },
+            cos: 0.0,
+            sin: 1.0,
+        };
+        assert_eq!(
+            stood.around(),
+            Rect {
+                x0: 100.0,
+                y0: 70.0,
+                x1: 170.0,
+                y1: 170.0
+            }
+        );
+        let was = note("/CL [101 120 130 120]");
+        let mut dict = note("/CL [181 120 170 120]");
+        let mut turned = stood;
+        assert!(place_again(
+            &doc,
+            &was,
+            Some(&stood),
+            &mut dict,
+            Some(&mut turned)
+        ));
+        let (rect, inside) = sides(&doc, &dict);
+        let near = |a: &[f64], b: [f64; 4]| a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6);
+        assert!(near(&rect, [130.0, 70.0, 182.0, 170.0]), "{rect:?}");
+        let inside = inside.expect("the room of the callout");
+        assert!(near(&inside, [0.0, 0.0, 12.0, 0.0]), "{inside:?}");
+        assert_eq!((turned.cos, turned.sin), (0.0, 1.0));
+        assert_eq!(turned.around().x1, 182.0);
+        assert!((turned.rect.height() - 52.0).abs() < 1e-9);
+
+        let (mut same, mut turned) = (was.clone(), stood);
+        assert!(!place_again(
+            &doc,
+            &was,
+            Some(&stood),
+            &mut same,
+            Some(&mut turned)
+        ));
+        assert_eq!(same, was);
     }
 
     /// What its `/Rect` places, and what says nothing of where it is.

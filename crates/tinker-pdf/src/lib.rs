@@ -430,7 +430,7 @@ pub use analysis::{GreyThresholds, Greyness, Marks, Overprint, PageAnalysis};
 /// every one of them a field type or a return type of the read surface, so a
 /// caller can name what it is handed (ruling 11).
 pub use annotations::{
-    AnnotationList, AnnotationPayload, Border, BorderEffect, FileSpec, Linked, RichText,
+    AnnotationList, AnnotationPayload, Border, BorderEffect, FileSpec, Linked, RichText, Turned,
     MAX_ANNOTATION_BYTES,
 };
 /// A page rendered to one bit a pixel ([`Page::render_bilevel`]), and how

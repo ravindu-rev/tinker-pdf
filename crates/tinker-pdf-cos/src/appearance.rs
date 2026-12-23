@@ -95,6 +95,7 @@ use crate::pages::Rect;
 use crate::resolve::Resolve;
 use crate::write::{StreamData, Written};
 
+mod art;
 mod border;
 mod caption;
 mod caret;
@@ -114,10 +115,12 @@ mod popup;
 mod poster;
 mod printer;
 mod redact;
+mod redrawn;
 mod shapes;
 mod stamp;
 mod text;
 mod track;
+mod turned;
 mod typeface;
 mod watermark;
 mod widget;
@@ -126,12 +129,17 @@ mod widget;
 pub(crate) mod tests;
 
 pub use own::{StandIn, StandInAsked, StandIns};
+pub use turned::{turned, Turned};
 pub(crate) use widget::{button, signature, ButtonStyle};
 
-pub(crate) use entries::blend_of;
-pub(crate) use placed::{box_and_matrix, fit, normal_form, painted_by, unsaid, Matrix, PaintedBy};
+pub(crate) use art::{Art, Frame};
+pub(crate) use entries::{blend_of, rect_of};
+pub(crate) use placed::{
+    box_and_matrix, corners, fit, normal_form, painted_by, unsaid, Matrix, PaintedBy,
+};
+pub(crate) use redrawn::{asked, is_described, is_own, look_of};
 
-use entries::{drawable, opacity_of, quads_of, rect_of};
+use entries::{drawable, opacity_of, quads_of};
 use extent::Extent;
 use own::Objects;
 use paint::Point;
@@ -390,8 +398,8 @@ pub fn redaction_overlay(doc: &dyn Resolve, redaction: &Dict, rect: Rect) -> Opt
 /// How far what an annotation's own points place goes: the least upright
 /// rectangle that holds a line with its leader lines, its endings and its caption;
 /// a polygon with its border and its cloud; a polyline with its endings; an ink
-/// annotation's strokes; the quadrilaterals of a text markup and of a redaction;
-/// and a free text's callout, without the box it leads to.
+/// annotation's strokes; the quadrilaterals of a text markup, of a redaction and of a
+/// link; and a free text's callout, without the box it leads to.
 ///
 /// `/Rect` is not read: this is what an annotation's `/Rect` has to hold, for
 /// whoever writes one ([`crate::edit::annot::place`]).
@@ -406,7 +414,7 @@ pub fn extent(doc: &dyn Resolve, annotation: &Dict) -> Option<Rect> {
         b"Polygon" => line::polygon_extent(doc, annotation, true)?,
         b"PolyLine" => line::polygon_extent(doc, annotation, false)?,
         b"Ink" => line::ink_extent(doc, annotation)?,
-        b"Highlight" | b"Underline" | b"StrikeOut" | b"Squiggly" | b"Redact" => {
+        b"Highlight" | b"Underline" | b"StrikeOut" | b"Squiggly" | b"Redact" | b"Link" => {
             let quads = quads_of(doc, annotation).ok()?;
             Extent::of(quads.iter().flat_map(|[ax, ay, bx, by, cx, cy, dx, dy]| {
                 [(*ax, *ay), (*bx, *by), (*cx, *cy), (*dx, *dy)]
@@ -416,6 +424,15 @@ pub fn extent(doc: &dyn Resolve, annotation: &Dict) -> Option<Rect> {
         _ => return None,
     }
     .rect()
+}
+
+/// How much more room than the box of its text, `around`, a free text annotation's
+/// border needs on each side of it: a cloud's, and else none.
+pub(crate) fn box_room(doc: &dyn Resolve, annotation: &Dict, around: Rect) -> f64 {
+    let width = entries::border_width(doc, annotation);
+    width
+        .and_then(|width| cloud::reach(doc, annotation, around, width))
+        .unwrap_or(0.0)
 }
 
 /// The appearance of a rubber stamp that is the image XObject `image` (ISO

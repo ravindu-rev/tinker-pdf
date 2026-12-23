@@ -10,7 +10,7 @@ use super::paint::Point;
 
 /// An annotation's `/Rect` (12.5.2), or `None` where nothing can be drawn in
 /// it ([`drawable`]).
-pub(super) fn rect_of(doc: &dyn Resolve, dict: &Dict) -> Option<Rect> {
+pub(crate) fn rect_of(doc: &dyn Resolve, dict: &Dict) -> Option<Rect> {
     let value = doc.resolve_key(dict, doc.intern(b"Rect"));
     value
         .as_array()

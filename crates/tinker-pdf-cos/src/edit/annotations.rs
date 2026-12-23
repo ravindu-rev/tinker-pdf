@@ -3,8 +3,9 @@
 
 use std::collections::BTreeMap;
 
+use super::looks::Look;
 use super::{without, DocumentEditor, StampPlacement};
-use crate::appearance::{painted_by, unsaid, Appearance, Drawn, Matrix};
+use crate::appearance::{painted_by, unsaid, Appearance, Matrix, Turned};
 use crate::build::BlendMode;
 use crate::dest::{no_border, uri_action};
 use crate::name::Name;
@@ -12,22 +13,7 @@ use crate::object::{Dict, ObjRef, Object};
 use crate::on_page;
 use crate::pages::{self, Rect};
 use crate::resolve::Resolve;
-use crate::write::{StreamData, Written};
-
-/// Points the references of `object` to a key of `own` at what it is now.
-fn redirect(object: &mut Object, own: &BTreeMap<ObjRef, ObjRef>) {
-    match object {
-        Object::Ref(r) => *r = own.get(r).copied().unwrap_or(*r),
-        Object::Array(items) => items.iter_mut().for_each(|item| redirect(item, own)),
-        Object::Dict(dict) => redirect_all(dict, own),
-        _ => {}
-    }
-}
-
-/// [`redirect`] for every value of `dict`.
-fn redirect_all(dict: &mut Dict, own: &BTreeMap<ObjRef, ObjRef>) {
-    dict.values_mut().for_each(|value| redirect(value, own));
-}
+use crate::write::StreamData;
 
 impl DocumentEditor {
     /// Draws a page's annotations into its content and removes them (12.5.5).
@@ -131,7 +117,7 @@ impl DocumentEditor {
     /// form itself stays as it is, for whatever else draws it.
     ///
     /// `None` for one that nothing is seen of, or that cannot be read.
-    fn painted(
+    pub(super) fn painted(
         &mut self,
         form: ObjRef,
         placed: Matrix,
@@ -171,14 +157,23 @@ impl DocumentEditor {
     /// ([`DocumentEditor::put`]); [`DocumentEditor::add_annotation_stated`] writes
     /// them as they are given.
     pub fn add_annotation(&mut self, page: u32, annotation: Dict) -> Option<ObjRef> {
-        self.added(page, annotation, Self::put)
+        self.added(page, annotation, None, Self::put)
     }
 
     /// [`DocumentEditor::add_annotation`] for a dictionary whose numbers are its
-    /// caller's own: each is written as it is given
-    /// ([`DocumentEditor::put_stated`]).
-    pub fn add_annotation_stated(&mut self, page: u32, annotation: Dict) -> Option<ObjRef> {
-        self.added(page, annotation, Self::put_stated)
+    /// caller's own, each of which is written as it is given
+    /// ([`DocumentEditor::put_stated`]), and for one that stands `turned`, as
+    /// [`DocumentEditor::update_annotation`] has it.
+    ///
+    /// `None`, with nothing added, for a page there is not, and for a `turned` that one
+    /// refuses.
+    pub fn add_annotation_stated(
+        &mut self,
+        page: u32,
+        annotation: Dict,
+        turned: Option<Turned>,
+    ) -> Option<ObjRef> {
+        self.added(page, annotation, turned, Self::put_stated)
     }
 
     /// Adds `annotation` to a page with the appearance it is given, written by
@@ -186,15 +181,12 @@ impl DocumentEditor {
     fn added(
         &mut self,
         page: u32,
-        annotation: Dict,
+        mut annotation: Dict,
+        turned: Option<Turned>,
         put: fn(&mut Self, ObjRef, Object),
     ) -> Option<ObjRef> {
         self.page_dict(page)?;
-        let look = if annotation.contains_key(self.intern(b"AP")) {
-            None
-        } else {
-            crate::appearance::appearance_of(self, &annotation)
-        };
+        let look = self.look_given(&mut annotation, turned)?;
         self.append_annotation(page, annotation, look, put)
     }
 
@@ -221,31 +213,6 @@ impl DocumentEditor {
         }
         let window = crate::appearance::synthesize_in(self, dict)?;
         Some(self.add_drawn(window))
-    }
-
-    /// Writes a form XObject [`crate::appearance`] drew, with the objects it brings
-    /// with it, and returns it.
-    pub fn add_drawn(&mut self, drawn: Drawn) -> ObjRef {
-        let Drawn { mut form, objects } = drawn;
-        let own: BTreeMap<ObjRef, ObjRef> = objects
-            .iter()
-            .map(|(before, _)| (*before, self.allocate()))
-            .collect();
-        for (before, mut object) in objects {
-            match &mut object {
-                Written::Object(object) => redirect(object, &own),
-                Written::Stream(stream) => redirect_all(&mut stream.dict, &own),
-            }
-            let after = own.get(&before).copied().unwrap_or(before);
-            match object {
-                Written::Object(object) => self.put(after, object),
-                Written::Stream(stream) => self.put_stream(after, stream),
-            }
-        }
-        redirect_all(&mut form.dict, &own);
-        let written = self.allocate();
-        self.put_stream(written, form);
-        written
     }
 
     /// Adds a rubber stamp that is an image (12.5.6.12): `image` is an image
@@ -282,11 +249,12 @@ impl DocumentEditor {
             normal,
             rollover: None,
         };
-        self.append_annotation(page, annotation, Some(look), Self::put)
+        let look = Look::Drawn(Some(look), None);
+        self.append_annotation(page, annotation, look, Self::put)
     }
 
     /// Page `page`'s reference and dictionary, as this editor has them.
-    fn page_dict(&self, page: u32) -> Option<(ObjRef, Dict)> {
+    pub(super) fn page_dict(&self, page: u32) -> Option<(ObjRef, Dict)> {
         let reference = self.page_ref(page)?;
         match self.get(reference) {
             Some(Object::Dict(dict)) => Some((reference, dict)),
@@ -295,42 +263,28 @@ impl DocumentEditor {
     }
 
     /// The entries of a page's `/Annots`, which is an array or refers to one.
-    fn annotations_of(&self, page: &Dict) -> Vec<Object> {
+    pub(super) fn annotations_of(&self, page: &Dict) -> Vec<Object> {
         let list = Resolve::resolve_key(self, page, self.intern(b"Annots"));
         list.as_array().map(<[Object]>::to_vec).unwrap_or_default()
     }
 
     /// Writes `annotation` as an object of its own at the end of the page's
-    /// `/Annots`, by `put`, with `look`, where there is one, as its `/AP`.
+    /// `/Annots`, by `put`, with `look` as its `/AP`.
     fn append_annotation(
         &mut self,
         page: u32,
-        mut annotation: Dict,
-        look: Option<Appearance>,
+        annotation: Dict,
+        look: Look,
         put: fn(&mut Self, ObjRef, Object),
     ) -> Option<ObjRef> {
         let (reference, mut dict) = self.page_dict(page)?;
-        if let Some(Appearance { normal, rollover }) = look {
-            let mut states = Dict::new();
-            for (key, drawn) in [(b"N", Some(normal)), (b"R", rollover)] {
-                if let Some(drawn) = drawn {
-                    let form = self.add_drawn(drawn);
-                    states.insert(self.intern(key), Object::Ref(form));
-                }
-            }
-            annotation.insert(self.intern(b"AP"), Object::Dict(states));
-        }
-
-        let annot_ref = self.allocate();
-        put(self, annot_ref, Object::Dict(annotation));
-
+        let added = self.add_with_look(annotation, look, put);
         // Written back directly, which is always legal.
         let mut list = self.annotations_of(&dict);
-        list.push(Object::Ref(annot_ref));
+        list.push(Object::Ref(added));
         dict.insert(self.intern(b"Annots"), Object::Array(list));
         self.put(reference, Object::Dict(dict));
-
-        Some(annot_ref)
+        Some(added)
     }
 
     /// Adds a link annotation to a page that opens `uri` (12.6.4.7), live

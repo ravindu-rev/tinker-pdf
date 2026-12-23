@@ -16,7 +16,7 @@ use look_support::{bytes, curvy_objects, near, pdf_file, stream_object, Look, Po
 use tinker_pdf::annotate::{self, AnnotateError, Fault};
 use tinker_pdf::{
     Annotation, AnnotationPayload, Border, BorderEffect, Date, Document, FileSpec, LayerOptions,
-    Linked, PathSegment, RenderOptions, RichText,
+    Linked, PathSegment, RenderOptions, RichText, Turned,
 };
 use tinker_pdf_cos::{CosDocument, Dict, DocumentEditor, ObjRef, Object, WriteMode, WriteOptions};
 
@@ -1004,6 +1004,721 @@ fn every_subtype_writes_reads_and_draws() {
     }
 }
 
+// ---- what an edit says ----------------------------------------------------------------------
+
+/// One annotation of a file and a change to it.
+struct Edit {
+    what: &'static str,
+    /// The annotation the file has.
+    from: Annotation,
+    change: fn(&mut Annotation),
+    /// Its dictionary then, but for [`DRESS`] and for what is worked out.
+    states: &'static str,
+    /// Points of the page then, and what is over each: of an annotation that stands
+    /// turned, as they are before it is.
+    shows: &'static [(Point, &'static [Ink])],
+    /// The angle it is turned by, and the point about which.
+    turned: Option<(f64, Point)>,
+}
+
+/// An [`Edit`] of a line, a polygon, ink, and marks on text.
+fn edits_of_points() -> Vec<Edit> {
+    let solid = |mut annotation: Annotation, width| {
+        annotation.border = Some(Border::solid(width));
+        annotation
+    };
+    let filled = |mut polygon: Annotation| {
+        if let AnnotationPayload::Polygon {
+            interior_colour, ..
+        } = &mut polygon.payload
+        {
+            *interior_colour = Some(BLUE.to_vec());
+        }
+        solid(polygon, 4.0)
+    };
+    let triangle = [(40.0, 40.0), (160.0, 40.0), (100.0, 140.0)];
+    let oblong = [(40.0, 40.0), (160.0, 40.0), (160.0, 140.0), (40.0, 140.0)];
+    let hill = || vec![(10.0, 20.0), (50.0, 60.0), (90.0, 20.0)];
+    let rule = || vec![(10.0, 80.0), (90.0, 80.0)];
+    let line = || solid(Annotation::line((40.0, 60.0), (160.0, 60.0)), 4.0);
+    let mut curved = solid(Annotation::ink(&[vec![(20.0, 20.0), (100.0, 20.0)]]), 6.0);
+    curved.path_mut().expect("ink has one").extend([
+        PathSegment::MoveTo { x: 20.0, y: 20.0 },
+        PathSegment::LineTo { x: 60.0, y: 80.0 },
+    ]);
+    let region = Annotation::redact_rect((40.0, 40.0, 100.0, 80.0));
+    let still = None;
+
+    vec![
+        // The triangle's place, and the corners it did not go to.
+        Edit {
+            what: "a polygon with a corner more",
+            from: filled(Annotation::polygon(&triangle)),
+            change: |a| {
+                let vertices = a.vertices_mut().expect("a polygon has them");
+                vertices.pop();
+                vertices.extend([(160.0, 140.0), (40.0, 140.0)]);
+            },
+            states: "/Subtype /Polygon /Vertices [40 40 160 40 160 140 40 140] \
+                     /IC [0.2 0.4 1] /BS << /W 4 /S /S >>",
+            shows: &[
+                ((100.1, 70.1), &[Fill(BLUE)]),
+                ((50.1, 130.1), &[Fill(BLUE)]),
+                ((100.1, 140.9), &[Stroke(RED)]),
+                ((38.9, 90.1), &[Stroke(RED)]),
+            ],
+            turned: still,
+        },
+        Edit {
+            what: "a polygon with a corner less",
+            from: filled(Annotation::polygon(&oblong)),
+            change: |a| {
+                let vertices = a.vertices_mut().expect("a polygon has them");
+                vertices.pop();
+                vertices[2].0 = 100.0;
+            },
+            states: "/Subtype /Polygon /Vertices [40 40 160 40 100 140] \
+                     /IC [0.2 0.4 1] /BS << /W 4 /S /S >>",
+            shows: &[
+                ((100.1, 70.1), &[Fill(BLUE)]),
+                ((100.1, 39.1), &[Stroke(RED)]),
+                ((50.1, 130.1), &[]),
+                ((38.9, 90.1), &[]),
+            ],
+            turned: still,
+        },
+        Edit {
+            what: "a scrawl with a stroke more",
+            from: solid(Annotation::ink(&[hill()]), 6.0),
+            change: |a| {
+                let strokes = a.strokes_mut().expect("ink has them");
+                strokes.push(vec![(10.0, 80.0), (90.0, 80.0)]);
+            },
+            states: "/Subtype /Ink /InkList [[10 20 50 60 90 20] [10 80 90 80]] \
+                     /BS << /W 6 /S /S >>",
+            shows: &[
+                ((30.6, 40.6), &[Stroke(RED)]),
+                ((50.1, 80.1), &[Stroke(RED)]),
+                ((50.1, 50.1), &[]),
+            ],
+            turned: still,
+        },
+        Edit {
+            what: "a scrawl drawn over",
+            from: solid(Annotation::ink(&[hill(), rule()]), 6.0),
+            change: |a| {
+                let strokes = a.strokes_mut().expect("ink has them");
+                strokes.clear();
+                strokes.push(vec![(50.0, 150.0), (150.0, 150.0)]);
+            },
+            states: "/Subtype /Ink /InkList [[50 150 150 150]] /BS << /W 6 /S /S >>",
+            shows: &[
+                ((100.1, 150.1), &[Stroke(RED)]),
+                ((30.6, 40.6), &[]),
+                ((50.1, 80.1), &[]),
+            ],
+            turned: still,
+        },
+        Edit {
+            what: "a scrawl whose curves are cleared",
+            from: curved.clone(),
+            change: |a| a.path_mut().expect("ink has one").clear(),
+            states: "/Subtype /Ink /InkList [[20 20 100 20]] /BS << /W 6 /S /S >>",
+            shows: &[((60.1, 20.1), &[Stroke(RED)]), ((40.1, 50.1), &[])],
+            turned: still,
+        },
+        // The middle of the curve is (60, 80).
+        Edit {
+            what: "a scrawl given another curve",
+            from: curved,
+            change: |a| {
+                let path = a.path_mut().expect("ink has one");
+                path[1] = PathSegment::CurveTo {
+                    x1: 20.0,
+                    y1: 100.0,
+                    x2: 100.0,
+                    y2: 100.0,
+                    x3: 100.0,
+                    y3: 20.0,
+                };
+            },
+            states: "/Subtype /Ink /InkList [[20 20 100 20]] /BS << /W 6 /S /S >> \
+                     /Path [[20 20] [20 100 100 100 100 20]]",
+            shows: &[((60.1, 80.1), &[Stroke(RED)]), ((40.1, 50.1), &[])],
+            turned: still,
+        },
+        Edit {
+            what: "a highlight of a run more",
+            from: Annotation::highlight(&RUNS[..1]),
+            change: |a| a.quads_mut().expect("a markup has them").push(RUNS[1]),
+            states: "/Subtype /Highlight \
+                     /QuadPoints [40 120 100 120 40 100 100 100 40 80 160 80 40 60 160 60]",
+            shows: &[
+                ((70.1, 110.1), &[Fill(RED)]),
+                ((150.1, 70.1), &[Fill(RED)]),
+                ((130.1, 110.1), &[]),
+            ],
+            turned: still,
+        },
+        Edit {
+            what: "a highlight of a run less",
+            from: Annotation::highlight(&RUNS),
+            change: |a| {
+                a.quads_mut().expect("a markup has them").remove(0);
+            },
+            states: "/Subtype /Highlight /QuadPoints [40 80 160 80 40 60 160 60]",
+            shows: &[((70.1, 110.1), &[]), ((150.1, 70.1), &[Fill(RED)])],
+            turned: still,
+        },
+        Edit {
+            what: "a redaction of a rectangle instead",
+            from: Annotation::redact(&RUNS),
+            change: |a| {
+                a.quads_mut().expect("a redaction has them").clear();
+                a.rect = (40.0, 40.0, 100.0, 80.0);
+            },
+            states: "/Subtype /Redact /Rect [40 40 100 80]",
+            shows: &[
+                ((40.6, 60.1), &[Stroke(RED)]),
+                ((70.1, 44.1), &[]),
+                ((40.6, 110.1), &[]),
+            ],
+            turned: still,
+        },
+        // A square of 24 about its start, and an arrowhead back from its end to 136.
+        Edit {
+            what: "a line given endings",
+            from: line(),
+            change: |a| {
+                let endings = a.endings_mut().expect("a line has them");
+                *endings = ("Square".into(), "ClosedArrow".into());
+                a.intent = Some("LineArrow".into());
+            },
+            states: "/Subtype /Line /L [40 60 160 60] /IT /LineArrow \
+                     /BS << /W 4 /S /S >> /LE [/Square /ClosedArrow]",
+            shows: &[
+                ((100.1, 60.1), &[Stroke(RED)]),
+                ((27.1, 60.1), &[Stroke(RED)]),
+                ((33.1, 53.1), &[]),
+                ((141.1, 65.1), &[]),
+            ],
+            turned: still,
+        },
+        Edit {
+            what: "a line without its endings",
+            from: {
+                let mut line = line();
+                *line.endings_mut().expect("a line has them") = ("Square".into(), "Butt".into());
+                line
+            },
+            change: |a| {
+                let endings = a.endings_mut().expect("a line has them");
+                *endings = ("None".into(), "None".into());
+            },
+            states: "/Subtype /Line /L [40 60 160 60] /BS << /W 4 /S /S >>",
+            shows: &[
+                ((100.1, 60.1), &[Stroke(RED)]),
+                ((27.1, 60.1), &[]),
+                ((160.1, 68.1), &[]),
+            ],
+            turned: still,
+        },
+        Edit {
+            what: "a line turned",
+            from: line(),
+            change: |a| assert!(a.turn(90.0)),
+            states: "/Subtype /Line /L [100 0 100 120] /BS << /W 4 /S /S >>",
+            shows: &[
+                ((70.1, 60.1), &[Stroke(RED)]),
+                ((150.1, 60.1), &[Stroke(RED)]),
+                ((70.1, 63.1), &[]),
+            ],
+            turned: Some((90.0, (100.0, 60.0))),
+        },
+        Edit {
+            what: "a polygon moved",
+            from: filled(Annotation::polygon(&triangle)),
+            change: |a| a.move_by(-20.0, 50.0),
+            states: "/Subtype /Polygon /Vertices [20 90 140 90 80 190] \
+                     /IC [0.2 0.4 1] /BS << /W 4 /S /S >>",
+            shows: &[
+                ((80.1, 120.1), &[Fill(BLUE)]),
+                ((80.1, 89.1), &[Stroke(RED)]),
+                ((100.1, 39.1), &[]),
+            ],
+            turned: still,
+        },
+        Edit {
+            what: "a redacted rectangle turned",
+            from: region,
+            change: |a| assert!(a.turn(90.0)),
+            states: "/Subtype /Redact /QuadPoints [50 30 50 90 90 30 90 90]",
+            shows: &[
+                ((40.6, 60.1), &[Stroke(RED)]),
+                ((70.1, 44.1), &[]),
+                ((70.1, 38.1), &[]),
+            ],
+            turned: Some((90.0, (70.0, 60.0))),
+        },
+    ]
+}
+
+/// The edit that gives a turned annotation a rectangle and leaves its box to be worked
+/// out, and that box.
+const IN_ANOTHER_RECTANGLE: &str = "a turned stamp in another rectangle";
+const IN_IT: (f64, f64, f64, f64) = (-40.0, 70.0, 140.0, 130.0);
+
+/// An [`Edit`] of what its `/Rect` places.
+fn edits_of_boxes() -> Vec<Edit> {
+    let bordered = |mut annotation: Annotation, border: Border| {
+        annotation.border = Some(border);
+        annotation
+    };
+    let stamp = || Annotation::stamp((40.0, 40.0, 160.0, 80.0), "Approved");
+    let square = || shaped(Annotation::square((40.0, 40.0, 160.0, 120.0)), None, None);
+    let text_box = |rect| bordered(Annotation::free_text(rect, "A", DA), Border::solid(4.0));
+    let callout = |rect, line: &[Point], ending: &str| {
+        let mut callout = bordered(Annotation::callout(rect, "A", DA, line), Border::solid(4.0));
+        if let AnnotationPayload::FreeText { line_ending, .. } = &mut callout.payload {
+            *line_ending = ending.into();
+        }
+        callout
+    };
+    let quarter = {
+        let mut stamp = stamp();
+        assert!(stamp.turn(90.0));
+        stamp
+    };
+    let still = None;
+
+    vec![
+        // The same box with a border, a unit wide where none is stated.
+        Edit {
+            what: "a typewriter's text put in a box",
+            from: Annotation::typewriter((20.0, 60.0, 180.0, 140.0), "A", DA),
+            change: |a| a.intent = Some("FreeText".into()),
+            states: "/Subtype /FreeText /Rect [20 60 180 140] /Contents (A) /IT /FreeText \
+                     /DA (/Cv 20 Tf 0 0.4 0.8 rg)",
+            shows: &[
+                ((20.6, 100.1), &[Fill(RED), Stroke(TEXT)]),
+                ((24.9, 122.1), &[Fill(RED), Fill(TEXT)]),
+                ((100.1, 80.1), &[Fill(RED)]),
+            ],
+            turned: still,
+        },
+        // As the callout that is made is.
+        Edit {
+            what: "a text box given a callout",
+            from: text_box((100.0, 100.0, 180.0, 140.0)),
+            change: |a| {
+                let callout = a.callout_mut().expect("a text box can have one");
+                callout.extend([(30.0, 40.0), (60.0, 90.0), (100.0, 120.0)]);
+                a.intent = Some("FreeTextCallout".into());
+            },
+            states: "/Subtype /FreeText /Contents (A) /IT /FreeTextCallout \
+                     /BS << /W 4 /S /S >> /DA (/Cv 20 Tf 0 0.4 0.8 rg) \
+                     /CL [30 40 60 90 100 120]",
+            shows: &[
+                ((45.1, 65.1), &[Stroke(TEXT)]),
+                ((80.1, 105.1), &[Stroke(TEXT)]),
+                ((101.1, 135.1), &[Fill(RED), Stroke(TEXT)]),
+                ((107.9, 119.1), &[Fill(RED), Fill(TEXT)]),
+                ((90.1, 135.1), &[]),
+            ],
+            turned: still,
+        },
+        Edit {
+            what: "a callout without its line",
+            from: callout(
+                (100.0, 100.0, 180.0, 140.0),
+                &[(30.0, 40.0), (60.0, 90.0), (100.0, 120.0)],
+                "None",
+            ),
+            change: |a| {
+                a.callout_mut().expect("a callout has one").clear();
+                a.intent = None;
+            },
+            states: "/Subtype /FreeText /Rect [100 100 180 140] /Contents (A) \
+                     /RD [0 0 0 0] /BS << /W 4 /S /S >> /DA (/Cv 20 Tf 0 0.4 0.8 rg)",
+            shows: &[
+                ((45.1, 65.1), &[]),
+                ((80.1, 105.1), &[]),
+                ((101.1, 135.1), &[Fill(RED), Stroke(TEXT)]),
+                ((107.9, 119.1), &[Fill(RED), Fill(TEXT)]),
+            ],
+            turned: still,
+        },
+        // A border inside its edges, four wide, and the text two in from that.
+        Edit {
+            what: "a text box turned",
+            from: text_box((60.0, 80.0, 140.0, 120.0)),
+            change: |a| assert!(a.turn(30.0)),
+            states: "/Subtype /FreeText /Contents (A) \
+                     /BS << /W 4 /S /S >> /DA (/Cv 20 Tf 0 0.4 0.8 rg)",
+            shows: &[
+                ((62.1, 100.1), &[Fill(RED), Stroke(TEXT)]),
+                ((137.9, 100.1), &[Fill(RED), Stroke(TEXT)]),
+                ((120.1, 90.1), &[Fill(RED)]),
+                ((68.1, 99.4), &[Fill(RED), Fill(TEXT)]),
+                ((58.1, 100.1), &[]),
+                ((100.1, 122.1), &[]),
+            ],
+            turned: Some((30.0, (100.0, 100.0))),
+        },
+        // The line goes up from a square of 24 about (80, 70) and across to the box.
+        Edit {
+            what: "a callout turned",
+            from: callout(
+                (100.0, 100.0, 160.0, 140.0),
+                &[(80.0, 70.0), (80.0, 120.0), (100.0, 120.0)],
+                "Square",
+            ),
+            change: |a| {
+                // About the middle of the box its text is in.
+                assert!(a.turn_about(90.0, (130.0, 120.0)));
+            },
+            states: "/Subtype /FreeText /Contents (A) /IT /FreeTextCallout \
+                     /BS << /W 4 /S /S >> /DA (/Cv 20 Tf 0 0.4 0.8 rg) \
+                     /CL [180 70 130 70 130 90] /LE /Square",
+            shows: &[
+                ((80.6, 95.1), &[Stroke(TEXT)]),
+                ((90.1, 120.6), &[Stroke(TEXT)]),
+                ((67.1, 70.1), &[Stroke(TEXT)]),
+                ((74.1, 62.1), &[]),
+                ((101.1, 135.1), &[Fill(RED), Stroke(TEXT)]),
+                ((140.1, 110.1), &[Fill(RED)]),
+                ((107.9, 119.1), &[Fill(RED), Fill(TEXT)]),
+                ((90.1, 135.1), &[]),
+            ],
+            turned: Some((90.0, (130.0, 120.0))),
+        },
+        Edit {
+            what: "a stamp turned",
+            from: stamp(),
+            change: |a| assert!(a.turn(90.0)),
+            states: "/Subtype /Stamp /Rect [80 0 120 120] /Name /Approved",
+            shows: &[
+                ((41.1, 60.1), &[Stroke(RED)]),
+                ((44.1, 60.1), &[Stroke(RED)]),
+                ((42.9, 60.1), &[]),
+                ((60.1, 81.9), &[]),
+            ],
+            turned: Some((90.0, (100.0, 60.0))),
+        },
+        Edit {
+            what: "a stamp turned further",
+            from: quarter.clone(),
+            change: |a| assert!(a.turn(50.0)),
+            states: "/Subtype /Stamp /Name /Approved",
+            shows: &[
+                ((41.1, 60.1), &[Stroke(RED)]),
+                ((158.9, 60.1), &[Stroke(RED)]),
+                ((60.1, 81.9), &[]),
+            ],
+            turned: Some((140.0, (100.0, 60.0))),
+        },
+        Edit {
+            what: "a stamp turned back",
+            from: quarter.clone(),
+            change: |a| assert!(a.turn(-90.0)),
+            states: "/Subtype /Stamp /Rect [40 40 160 80] /Name /Approved",
+            shows: &[
+                ((41.1, 60.1), &[Stroke(RED)]),
+                ((42.9, 60.1), &[]),
+                ((100.1, 1.1), &[]),
+            ],
+            turned: still,
+        },
+        // Half as large again, with everything of it.
+        Edit {
+            what: IN_ANOTHER_RECTANGLE,
+            from: quarter.clone(),
+            change: |a| a.rect = (20.0, 10.0, 80.0, 190.0),
+            states: "/Subtype /Stamp /Rect [20 10 80 190] /Name /Approved",
+            shows: &[
+                ((-38.4, 100.1), &[Stroke(RED)]),
+                ((-33.9, 100.1), &[Stroke(RED)]),
+                ((-35.6, 100.1), &[]),
+                ((60.1, 131.9), &[]),
+            ],
+            turned: Some((90.0, (50.0, 100.0))),
+        },
+        Edit {
+            what: "a turned stamp moved",
+            from: quarter,
+            change: |a| a.move_by(-30.0, 40.0),
+            states: "/Subtype /Stamp /Rect [50 40 90 160] /Name /Approved",
+            shows: &[
+                ((11.1, 100.1), &[Stroke(RED)]),
+                ((14.1, 100.1), &[Stroke(RED)]),
+                ((12.9, 100.1), &[]),
+            ],
+            turned: Some((90.0, (70.0, 100.0))),
+        },
+        // In (50, 45) to (140, 110), its border half inside the fill's edge.
+        Edit {
+            what: "a square turned with what is round it",
+            from: bordered(
+                shaped(
+                    Annotation::square((40.0, 40.0, 160.0, 120.0)),
+                    None,
+                    Some([10.0, 10.0, 20.0, 5.0]),
+                ),
+                Border::solid(8.0),
+            ),
+            change: |a| assert!(a.turn(90.0)),
+            states: "/Subtype /Square /Rect [60 20 140 140] /RD [10 20 5 10] \
+                     /IC [0.2 0.4 1] /BS << /W 8 /S /S >>",
+            shows: &[
+                ((51.1, 80.1), &[Stroke(RED)]),
+                ((100.1, 80.1), &[Fill(BLUE)]),
+                ((45.1, 80.1), &[]),
+                ((150.1, 80.1), &[]),
+            ],
+            turned: Some((90.0, (100.0, 80.0))),
+        },
+        Edit {
+            what: "a square whose corners are rounded",
+            from: bordered(square(), Border::solid(4.0)),
+            change: |a| {
+                let border = a.border.take().expect("it has one");
+                a.border = Some(border.with_corner_radii(20.0, 10.0));
+            },
+            states: "/Subtype /Square /Rect [40 40 160 120] /IC [0.2 0.4 1] \
+                     /Border [20 10 4]",
+            shows: &[
+                ((40.6, 80.1), &[Stroke(RED)]),
+                ((100.1, 80.1), &[Fill(BLUE)]),
+                ((41.1, 41.1), &[]),
+            ],
+            turned: still,
+        },
+        Edit {
+            what: "a square whose corners are square again",
+            from: bordered(square(), Border::solid(4.0).with_corner_radii(20.0, 10.0)),
+            change: |a| a.border = Some(Border::styled(8.0, "U")),
+            states: "/Subtype /Square /Rect [40 40 160 120] /IC [0.2 0.4 1] \
+                     /BS << /W 8 /S /U >>",
+            shows: &[
+                ((100.1, 44.1), &[Fill(BLUE), Stroke(RED)]),
+                ((40.1, 100.1), &[Fill(BLUE)]),
+            ],
+            turned: still,
+        },
+    ]
+}
+
+/// What an edit of a saved annotation came to.
+struct Edited {
+    /// The file it was saved to.
+    document: Document,
+    reference: ObjRef,
+    /// The annotation as it was asked for, and as it then read over the editor.
+    asked: Annotation,
+    read: Annotation,
+}
+
+/// Saves `from` on the page, and in the next save `change` made to it.
+fn edited(what: &str, file: Vec<u8>, from: &Annotation, change: fn(&mut Annotation)) -> Edited {
+    let (first, reference) = saved(what, file, |editor| add(editor, what, from));
+    let file = first.cos().bytes().to_vec();
+    let (document, (asked, read)) = saved(what, file, |editor| {
+        let mut asked = annotate::read(editor, reference).expect("it is there");
+        change(&mut asked);
+        annotate::update(editor, reference, &asked)
+            .unwrap_or_else(|error| panic!("{what}: {error}"));
+        let read = annotate::read(editor, reference).expect("it is there");
+        (asked, read)
+    });
+    Edited {
+        document,
+        reference,
+        asked,
+        read,
+    }
+}
+
+/// `one` with the angle, the box and the rectangle of `other`, where they are the same
+/// but for the last of the decimals a turned appearance is written to.
+fn standing_as(one: &Annotation, other: &Annotation) -> Annotation {
+    let mut same = one.clone();
+    let near = |a: f64, b: f64| (a - b).abs() < 2e-5;
+    let alike = |(a, b, c, d): (f64, f64, f64, f64), (e, f, g, h): (f64, f64, f64, f64)| {
+        near(a, e) && near(b, f) && near(c, g) && near(d, h)
+    };
+    if let (Some(one), Some(other)) = (one.turned, other.turned) {
+        if near(one.degrees, other.degrees) && alike(one.rect, other.rect) {
+            same.turned = Some(other);
+        }
+    }
+    if alike(one.rect, other.rect) {
+        same.rect = other.rect;
+    }
+    same
+}
+
+/// `at` turned about a point.
+fn turned_about(at: Point, (degrees, about): (f64, Point)) -> Point {
+    let (sin, cos) = degrees.to_radians().sin_cos();
+    let (across, up) = (at.0 - about.0, at.1 - about.1);
+    (
+        about.0 + across * cos - up * sin,
+        about.1 + across * sin + up * cos,
+    )
+}
+
+/// **Each edit re-reads as it was written and draws as the edited dictionary says**: of
+/// an annotation that a file has, its points added, changed and cleared, its endings, its
+/// intent, how it is turned, where it is, its border, the blend mode it is painted in and
+/// the group it is in. The dictionary is the one the case states, entry by entry, and
+/// what is drawn is what an annotation made so is drawn as.
+#[test]
+fn geometry_and_looks_edit() {
+    for case in edits_of_points().into_iter().chain(edits_of_boxes()) {
+        let Edit {
+            what,
+            from,
+            change,
+            states,
+            shows,
+            turned,
+        } = case;
+        let rich = "/RC (<body><p>Checked</p></body>)";
+        let file = page(&format!(
+            "<< /Type /Annot /P 3 0 R {states} {rich} {DRESS} >>"
+        ));
+        let Edited {
+            document,
+            reference,
+            mut asked,
+            read,
+        } = edited(what, file, &dressed(from), change);
+        if let Some(turned) = asked
+            .turned
+            .as_mut()
+            .filter(|_| what == IN_ANOTHER_RECTANGLE)
+        {
+            turned.rect = IN_IT;
+        }
+
+        // As it was asked for, with the rectangle that was worked out for it.
+        let is_stated = states.contains("/Rect");
+        let mut want = standing_as(&asked, &read);
+        let is_callout = states.contains("/CL") || asked.rect != read.rect;
+        if !is_stated {
+            want.rect = read.rect;
+        }
+        if let AnnotationPayload::FreeText {
+            rect_differences, ..
+        } = &mut want.payload
+        {
+            if let AnnotationPayload::FreeText {
+                rect_differences: worked_out,
+                ..
+            } = &read.payload
+            {
+                if is_callout {
+                    *rect_differences = *worked_out;
+                    want.rect = read.rect;
+                }
+            }
+        }
+        assert_eq!(read, want, "{what}: over the editor");
+        let listed = document.page(0).expect("the page").annotations();
+        let last = listed.last().expect("it is listed");
+        assert_eq!(standing_as(last, &read), read, "{what}: from the file");
+
+        // As it is stated.
+        let cos = document.cos();
+        let dictionary = |of: ObjRef| {
+            let object = cos.get(of).expect("an object");
+            object.as_dict().cloned().expect("a dictionary")
+        };
+        let mut worked_out = vec!["AP"];
+        if !is_stated {
+            worked_out.push("Rect");
+        }
+        if states.contains("/CL") {
+            worked_out.push("RD");
+        }
+        let stated = dictionary(STATED);
+        assert_states(what, cos, &stated, &dictionary(reference), &worked_out);
+
+        // As it is drawn, which is as one that is made so.
+        let look = Look::of(&document);
+        for (at, inks) in shows {
+            let (x, y) = turned.map_or(*at, |turned| turned_about(*at, turned));
+            let (got, want) = (look.at(x, y), bytes(seen(inks)));
+            assert!(
+                near(got, want, 2),
+                "{what}: {at:?} is {got:?}, and {inks:?} is {want:?}"
+            );
+        }
+        let made = look_of(what, &read);
+        assert!(look.bitmap.data == made.bitmap.data, "{what}: made anew");
+    }
+
+    // The ground under a quarter of blue and under half of red, in each mode: half of
+    // what a mode that is not Normal makes of the two is in their place.
+    let mut square = shaped(Annotation::square((40.0, 40.0, 160.0, 120.0)), None, None);
+    square.border = Some(Border::solid(8.0));
+    let square = dressed(square);
+    let through = |blend: fn(f64, f64) -> f64, colour: [f64; 3], opacity: f64| {
+        let of = |part: usize| {
+            let ground = GROUND[part];
+            ground + (blend(ground, colour[part]) - ground) * opacity
+        };
+        bytes([0, 1, 2].map(of))
+    };
+    type Blended = (&'static str, fn(&mut Annotation), fn(f64, f64) -> f64);
+    let modes: [Blended; 3] = [
+        ("Normal", |a| a.blend_mode = None, |_, source| source),
+        (
+            "Screen",
+            |a| a.blend_mode = Some("Screen".into()),
+            |ground, source| ground + source - ground * source,
+        ),
+        ("Darken", |a| a.blend_mode = Some("Darken".into()), f64::min),
+    ];
+    let off = RenderOptions {
+        layers: LayerOptions {
+            overrides: vec![(GROUP, false)],
+            ..LayerOptions::default()
+        },
+        ..RenderOptions::default()
+    };
+    let is_bare = |document: &Document| {
+        let bare = document.page(0).expect("the page").render(&off);
+        let is_ground = |pixel: &[u8]| pixel[..3] == bytes(GROUND);
+        bare.data.chunks_exact(bare.components()).all(is_ground)
+    };
+    for (mode, change, blend) in modes {
+        let changed = edited(mode, page("null"), &square, change);
+        assert_eq!(changed.read, changed.asked, "{mode}");
+        let look = Look::of(&changed.document);
+        let (inside, border) = (look.at(100.1, 80.1), look.at(42.1, 80.1));
+        let blue = through(blend, BLUE, 0.25);
+        assert!(near(inside, blue, 2), "{mode}: {inside:?} is not {blue:?}");
+        let red = through(blend, RED, 0.5);
+        assert!(near(border, red, 2), "{mode}: {border:?} is not {red:?}");
+        assert!(is_bare(&changed.document), "{mode}: its group is off");
+    }
+
+    // Out of its group it is drawn whether that is on or not, and in one it is not.
+    let what = "a square out of its group";
+    let changed = edited(what, page("null"), &square, |a| a.optional_content = None);
+    assert_eq!(changed.read, changed.asked, "{what}");
+    assert!(!is_bare(&changed.document), "{what}");
+    let mut outside = square.clone();
+    outside.optional_content = None;
+    let what = "a square put in a group";
+    let changed = edited(what, page("null"), &outside, |a| {
+        a.optional_content = Some(Linked::Object(GROUP));
+    });
+    assert_eq!(changed.read, changed.asked, "{what}");
+    assert!(is_bare(&changed.document), "{what}");
+}
+
 /// **What a table does not allow is refused by its entry's key**, with what is wrong
 /// with it, and the document is then as it was: a number out of its range or a count of
 /// them, a name no table lists, an entry another needs, a reference to nothing or to
@@ -1384,6 +2099,380 @@ fn what_a_table_does_not_allow_is_refused() {
         annotate::add(&mut editor, 0, &other),
         Err(AnnotateError::Payload)
     );
+    assert!(!editor.is_dirty(), "nothing is written");
+}
+
+/// **An edit says what it changes and nothing else**: an entry no table has, one that is
+/// wrong, a number as the file spells it, what a border's own dictionary has besides, and
+/// the picture somebody drew stay as they stand, and so does an annotation that is only
+/// read and written.
+#[test]
+fn what_an_edit_says_nothing_of_stays_as_it_stands() {
+    let stated = "<< /Type /Annot /Subtype /Square /Rect [40.50 40 160 120] /P 3 0 R \
+         /CA 1.5 /C [0.80 0.2 0.4 0.1 0.1] /M (yesterday) /BM [/Multiply] /RC 13 0 R \
+         /BS << /W 2 /S /S /VendorDash [1 2] >> /RD [1 1 1] /Border [0 0 9] \
+         /VendorNote [1 (two) /Three] /T (First) /AP << /N 16 0 R >> >>";
+    let document = Document::open(page(stated)).expect("the fixture opens");
+    let mut editor = document.editor();
+    let was = dictionary_of(&editor, STATED);
+    let mut square = annotate::read(&editor, STATED).expect("a square");
+    annotate::update(&mut editor, STATED, &square).expect("nothing is said");
+    assert_eq!(dictionary_of(&editor, STATED), was, "as it was read");
+
+    square.title = Some("Second".into());
+    annotate::update(&mut editor, STATED, &square).expect("a title is said");
+    let mut renamed = was.clone();
+    let title = Object::String(tinker_pdf_cos::encode_text_string("Second", (1, 7)));
+    renamed.insert(editor.intern(b"T"), title);
+    assert_eq!(dictionary_of(&editor, STATED), renamed, "but for its title");
+
+    // Its border, and then the rest of what was wrong.
+    let border = square.border.as_mut().expect("it has a border");
+    border.width = 3.0;
+    square.rect.2 = 170.0;
+    annotate::update(&mut editor, STATED, &square).expect("a border is said");
+    let now = dictionary_of(&editor, STATED);
+    let entry = |dict: &Dict, key: &[u8]| dict.get(editor.intern(key)).cloned();
+    let style = now.get_dict(editor.intern(b"BS")).expect("a border");
+    let dash = was.get_dict(editor.intern(b"BS")).expect("a border");
+    assert_eq!(style.get_number(editor.intern(b"W")), Some(3.0));
+    assert_eq!(entry(style, b"VendorDash"), entry(dash, b"VendorDash"));
+    assert_eq!(entry(&now, b"Border"), None, "one entry says a border");
+    for key in ["CA", "C", "M", "BM", "RC", "RD", "VendorNote"] {
+        let key = key.as_bytes();
+        assert_eq!(entry(&now, key), entry(&was, key), "{key:?}");
+    }
+    square.opacity = Some(0.5);
+    square.blend_mode = Some("Multiply".into());
+    annotate::update(&mut editor, STATED, &square).expect("what was wrong is said again");
+    let read = annotate::read(&editor, STATED).expect("a square");
+    assert_eq!(read.opacity, Some(0.5));
+    assert_eq!(read.blend_mode.as_deref(), Some("Multiply"));
+    assert_eq!(read.rect, (40.5, 40.0, 170.0, 120.0));
+}
+
+/// **An annotation its page holds in place is changed as any other**: it is made an
+/// object of its own, in the place in the list it had.
+#[test]
+fn an_annotation_held_in_place_is_edited() {
+    let what = "an annotation held in place";
+    let (first, ()) = saved(what, page("null"), |editor| {
+        let mut on_the_page = dictionary_of(editor, object(3));
+        let mut held = dictionary_of(editor, NOTE);
+        held.insert(editor.intern(b"Rect"), rectangle([40.0, 40.0, 60.0, 60.0]));
+        let list = vec![Object::Dict(held), Object::Ref(NOTE), Object::Ref(POPUP)];
+        on_the_page.insert(editor.intern(b"Annots"), Object::Array(list));
+        editor.put(object(3), Object::Dict(on_the_page));
+    });
+    let file = first.cos().bytes().to_vec();
+    let (document, reference) = saved(what, file, |editor| {
+        let listed = annotate::on_page(editor, 0).expect("the page").annotations;
+        let mut held = listed.first().expect("it is listed").clone();
+        assert_eq!(held.reference, None);
+        held.contents = Some("It is.".into());
+        let reference = annotate::reference_of(editor, 0, 0).expect("it is given one");
+        annotate::update(editor, reference, &held).expect("it is changed");
+        // The others have theirs, and what is not there has none.
+        assert_eq!(annotate::reference_of(editor, 0, 1), Some(NOTE));
+        assert_eq!(annotate::reference_of(editor, 0, 3), None);
+        assert_eq!(annotate::reference_of(editor, 1, 0), None);
+        reference
+    });
+    let listed = document.page(0).expect("the page").annotations();
+    let said: Vec<_> = listed
+        .iter()
+        .map(|one| (one.reference, one.contents.as_deref()))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            (Some(reference), Some("It is.")),
+            (Some(NOTE), Some("Is it?")),
+            (Some(POPUP), None),
+        ]
+    );
+}
+
+/// A rectangle as a dictionary has one.
+fn rectangle(corners: [f64; 4]) -> Object {
+    Object::Array(corners.map(Object::Real).to_vec())
+}
+
+/// **A markup annotation is made one of another subtype**: it is drawn as that, has what
+/// every markup has as it had it, and loses the entries that were the old one's.
+#[test]
+fn an_annotation_is_made_one_of_another_kind() {
+    let mut line = Annotation::line((40.0, 60.0), (160.0, 60.0));
+    line.border = Some(Border::solid(4.0));
+    if let AnnotationPayload::Line {
+        endings, caption, ..
+    } = &mut line.payload
+    {
+        *endings = ("Square".into(), "Butt".into());
+        *caption = true;
+    }
+    line.intent = Some("LineDimension".into());
+    line.contents = Some("A".into());
+    let line = dressed(line);
+    let measured = |what: &str, change: fn(&mut Annotation)| {
+        let (first, reference) = saved(what, page("null"), |editor| {
+            let added = add(editor, what, &line);
+            let mut dict = dictionary_of(editor, added);
+            let measure = Dict::from_iter([(
+                editor.intern(b"R"),
+                Object::Name(tinker_pdf_cos::Name::TYPE),
+            )]);
+            dict.insert(editor.intern(b"Measure"), Object::Dict(measure));
+            dict.insert(editor.intern(b"VendorNote"), Object::Int(7));
+            editor.put_stated(added, Object::Dict(dict));
+            added
+        });
+        let file = first.cos().bytes().to_vec();
+        let (document, read) = saved(what, file, |editor| {
+            let mut asked = annotate::read(editor, reference).expect("it is there");
+            change(&mut asked);
+            annotate::update(editor, reference, &asked)
+                .unwrap_or_else(|error| panic!("{what}: {error}"));
+            let read = annotate::read(editor, reference).expect("it is there");
+            let mut want = asked;
+            want.rect = read.rect;
+            assert_eq!(read, want, "{what}");
+            read
+        });
+        let cos = document.cos();
+        let object = cos.get(reference).expect("it is there");
+        let dict = object.as_dict().expect("a dictionary");
+        let mut keys: Vec<_> = dict
+            .iter()
+            .filter_map(|(key, _)| cos.name_bytes(*key))
+            .map(|key| String::from_utf8_lossy(&key).into_owned())
+            .collect();
+        keys.sort();
+        let look = Look::of(&document);
+        let made = look_of(what, &read);
+        assert!(look.bitmap.data == made.bitmap.data, "{what}: made anew");
+        keys
+    };
+    // What each has whatever it is: DRESS's entries, /BS, /Contents, /IT and /RC.
+    let common = "AF AP BM BS C CA Contents CreationDate ExData F IRT IT Lang M NM OC P Popup \
+                  RC RT Rect StructParent Subj Subtype T Type VendorNote ca";
+    let with = |own: &str| {
+        let mut keys: Vec<_> = common.split(' ').chain(own.split(' ')).collect();
+        keys.sort_unstable();
+        keys.into_iter().map(str::to_owned).collect::<Vec<_>>()
+    };
+    let as_a_polyline = measured("a line made a polyline", |a| {
+        let bent = Annotation::polyline(&[(40.0, 60.0), (100.0, 90.0), (160.0, 60.0)]);
+        let endings = a.endings_mut().expect("a line has them").clone();
+        (a.kind, a.payload) = (bent.kind, bent.payload);
+        *a.endings_mut().expect("a polyline has them") = endings;
+        a.intent = Some("PolyLineDimension".into());
+    });
+    assert_eq!(as_a_polyline, with("LE Measure Vertices"));
+    let as_a_square = measured("a line made a square", |a| {
+        let square = Annotation::square((40.0, 40.0, 160.0, 120.0));
+        (a.kind, a.payload, a.rect) = (square.kind, square.payload, square.rect);
+        a.intent = Some("Frame".into());
+    });
+    assert_eq!(as_a_square, common.split_whitespace().collect::<Vec<_>>());
+}
+
+/// **What an edit cannot say is refused**, and the document is then as it was: a change
+/// to what is no annotation, what a table requires and is cleared, a value it does not
+/// allow, the entries of another kind, a kind it cannot be made, and a turn that nothing
+/// can hold.
+#[test]
+fn what_an_edit_does_not_allow_is_refused() {
+    use Fault::{Missing, NotAllowed, NotFinite, OutOfRange};
+    let what = "the annotations to edit";
+    let corners = [(10.0, 10.0), (90.0, 10.0), (50.0, 60.0)];
+    // No face has this character, so nothing is drawn.
+    let unset = Annotation::free_text(ICON, "\u{10FFFD}", DA);
+    let made = [
+        Annotation::polygon(&corners),
+        Annotation::ink(&[corners.to_vec()]),
+        Annotation::highlight(&RUNS),
+        Annotation::line(corners[0], corners[1]),
+        Annotation::typewriter(ICON, "A", DA),
+        Annotation::stamp(ICON, "Draft"),
+        Annotation::redact(&RUNS),
+        unset,
+    ];
+    let (document, added) = saved(what, page("null"), |editor| {
+        made.each_ref().map(|one| add(editor, what, one))
+    });
+    let [polygon, ink, highlight, line, typewriter, stamp, redaction, unset] = added;
+    let quarter = |rect| {
+        Some(Turned {
+            degrees: 90.0,
+            rect,
+        })
+    };
+
+    type Refused = (ObjRef, &'static str, Fault, Box<dyn Fn(&mut Annotation)>);
+    let refused: Vec<Refused> = vec![
+        (
+            polygon,
+            "Vertices",
+            Missing,
+            Box::new(|a| a.vertices_mut().expect("a polygon's").clear()),
+        ),
+        (
+            polygon,
+            "Vertices",
+            OutOfRange,
+            Box::new(|a| a.vertices_mut().expect("a polygon's").truncate(1)),
+        ),
+        (
+            ink,
+            "InkList",
+            Missing,
+            Box::new(|a| a.strokes_mut().expect("ink's").clear()),
+        ),
+        (
+            ink,
+            "InkList",
+            OutOfRange,
+            Box::new(|a| a.strokes_mut().expect("ink's").push(Vec::new())),
+        ),
+        (
+            highlight,
+            "QuadPoints",
+            Missing,
+            Box::new(|a| a.quads_mut().expect("a markup's").clear()),
+        ),
+        (
+            highlight,
+            "QuadPoints",
+            NotFinite,
+            Box::new(|a| a.quads_mut().expect("a markup's")[0][3] = f64::NAN),
+        ),
+        (
+            line,
+            "LE",
+            NotAllowed,
+            Box::new(|a| a.endings_mut().expect("a line's").0 = "Feather".into()),
+        ),
+        (
+            line,
+            "AP",
+            NotAllowed,
+            Box::new(move |a| a.turned = quarter(a.rect)),
+        ),
+        (
+            redaction,
+            "AP",
+            NotAllowed,
+            Box::new(move |a| a.turned = quarter(a.rect)),
+        ),
+        (
+            unset,
+            "AP",
+            Missing,
+            Box::new(|a| assert!(a.turn(90.0), "a text box turns")),
+        ),
+        (
+            typewriter,
+            "DA",
+            Missing,
+            Box::new(|a| {
+                if let AnnotationPayload::FreeText {
+                    default_appearance, ..
+                } = &mut a.payload
+                {
+                    *default_appearance = None;
+                }
+            }),
+        ),
+        (
+            typewriter,
+            "CL",
+            OutOfRange,
+            Box::new(|a| a.callout_mut().expect("a text box's").push((9.0, 9.0))),
+        ),
+        (
+            stamp,
+            "Rect",
+            Missing,
+            Box::new(|a| a.rect = (0.0, 0.0, 0.0, 0.0)),
+        ),
+        (stamp, "Rect", OutOfRange, Box::new(|a| a.rect.2 = a.rect.0)),
+        (
+            stamp,
+            "Rect",
+            NotFinite,
+            Box::new(|a| a.rect.1 = f64::NEG_INFINITY),
+        ),
+        (
+            stamp,
+            "Rect",
+            OutOfRange,
+            Box::new(move |a| a.turned = quarter((10.0, 10.0, 10.0, 90.0))),
+        ),
+        (
+            stamp,
+            "AP",
+            NotFinite,
+            Box::new(|a| {
+                a.turned = Some(Turned {
+                    degrees: f64::NAN,
+                    rect: a.rect,
+                });
+            }),
+        ),
+        (
+            stamp,
+            "BM",
+            NotAllowed,
+            Box::new(|a| a.blend_mode = Some("Sideways".into())),
+        ),
+        (
+            stamp,
+            "OC",
+            NotAllowed,
+            Box::new(|a| a.optional_content = Some(Linked::Object(NOTE))),
+        ),
+    ];
+    let mut editor = document.editor();
+    for (index, (of, key, fault, change)) in refused.into_iter().enumerate() {
+        let mut asked = annotate::read(&editor, of).expect("it is there");
+        change(&mut asked);
+        let answer = annotate::update(&mut editor, of, &asked);
+        let refused = AnnotateError::Invalid { key, fault };
+        assert_eq!(answer, Err(refused), "{index}: {asked:?}");
+        assert!(!editor.is_dirty(), "{index}: nothing is written");
+    }
+
+    // A pop-up window is no markup, and a highlight's entries are no stamp's.
+    let window = annotate::read(&editor, POPUP).expect("the pop-up");
+    let draft = annotate::read(&editor, stamp).expect("the stamp");
+    let mut as_a_window = draft.clone();
+    (as_a_window.kind, as_a_window.payload) = (window.kind.clone(), window.payload);
+    let mut mixed = draft.clone();
+    mixed.payload = Annotation::highlight(&RUNS).payload;
+    let mut cut = draft.clone();
+    cut.incomplete = true;
+    let key = "Subtype";
+    for (of, asked, why) in [
+        (
+            stamp,
+            &as_a_window,
+            AnnotateError::Invalid {
+                key,
+                fault: NotAllowed,
+            },
+        ),
+        (stamp, &mixed, AnnotateError::Payload),
+        (stamp, &cut, AnnotateError::Incomplete),
+        // Nothing, a stream, a page, and a dictionary with no subtype.
+        (object(99), &draft, AnnotateError::NoAnnotation),
+        (SOUND, &draft, AnnotateError::NoAnnotation),
+        (object(3), &draft, AnnotateError::NoAnnotation),
+        (GROUP, &draft, AnnotateError::NoAnnotation),
+    ] {
+        let answer = annotate::update(&mut editor, of, asked);
+        assert_eq!(answer, Err(why), "{of:?}");
+    }
     assert!(!editor.is_dirty(), "nothing is written");
 }
 

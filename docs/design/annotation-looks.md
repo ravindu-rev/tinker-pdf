@@ -40,17 +40,27 @@ document (H-66).
 
 ## What every look shares
 
-**The box.** An appearance is a form whose `/BBox` is the annotation's `/Rect`
-and whose matrix is the identity, so a look is written in the page's own
-coordinates and nothing outside `/Rect` shows. A look's size is `/Rect`'s: a
-picture is drawn in the largest square that fits, centred, and called *the
-square* below; its side is divided into 24 units, `u`, from the lower left.
+**The box.** The appearance of an annotation that stands upright is a form whose
+`/BBox` is the annotation's `/Rect` and whose matrix is the identity, so a look is
+written in the page's own coordinates and nothing outside `/Rect` shows. A look's
+size is `/Rect`'s: a picture is drawn in the largest square that fits, centred, and
+called *the square* below; its side is divided into 24 units, `u`, from the lower
+left.
 
 An annotation that its own points place — a line, a polygon, a polyline, ink, a text
 markup, a redaction's regions — is made without a `/Rect`, and is given the one that
 holds what its look paints: every path as far as its stroke reaches, joins and
 endings and all, out to the hundredth of a unit, and a unit more on every side. A
 callout's `/Rect` is widened by the same rule to hold its line, and its `/RD` as much.
+
+**The turn.** An annotation its `/Rect` places can stand turned, by any angle, and its
+look is then drawn as though it did not: in the box it would have upright, with the
+callout and the `/RD` it would have there. The form's `/BBox` is that box, its `/Matrix`
+the turn about the box's middle, and the annotation's `/Rect` the smallest upright
+rectangle round the box as it stands, which 12.5.5 then fits it to at its own size. The
+`/RD` in the file is of that rectangle: of each side, as large a part as it is of the
+side of the box that the nearest number of quarter turns brings there, so that a quarter
+turn is exact.
 
 **The colour.** `/C` is what 12.5.2 says it is, the background of the
 annotation's icon: the body of an icon is filled with it. An absent `/C` takes

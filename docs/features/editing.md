@@ -1612,6 +1612,54 @@ text is its parent's (`Elsewhere`); and what the model names without reading, wh
 a copy could not say again (`Unread`). An annotation that was itself read
 incompletely is refused whole, and so is one with another subtype's payload.
 
+**Changing an annotation.** `annotate::update(&mut editor, reference, &annotation)`
+writes an annotation that was read and changed over the one it was, whether the file
+had it or the editor made it. Its points are lists to add to, change and clear —
+`Annotation::vertices_mut`, `strokes_mut`, `path_mut`, `quads_mut` and `callout_mut` —
+as are its line endings (`endings_mut`), and the rest of it is fields: the border, the
+colours, the opacities, the intent, the blend mode it is painted in, the optional
+content it belongs to. `move_by` moves everything that says where it is, `turn` and
+`turn_about` turn it, and a markup annotation is made one of another subtype by its
+`kind` and `payload`. One its page holds in place is given an object of its own by
+`annotate::reference_of(&mut editor, page, index)`, since that is what a change needs.
+Each edit re-reads as it was written and is drawn as an annotation made so is
+(`geometry_and_looks_edit`).
+
+A change says what it changes and nothing else: an entry the model does not hold, one
+that could not be read, one that is wrong and was left so, and a number as the file
+spells it are what they were (`what_an_edit_says_nothing_of_stays_as_it_stands`). What
+is changed is held to the tables as in an annotation that is made, so that what a
+table requires cannot be cleared, and nothing is written on an error
+(`what_an_edit_does_not_allow_is_refused`). A `/Rect` that was left alone is worked out
+again where the points, the endings, the border, the caption or the callout now go
+further or less far, and one that is given is written as it is. Some things are the
+caller's to say with a change: a rich text (`/RC`) that says something else than the new
+`/Contents`, and `/M`. A flag that locks an annotation or makes it read only is for
+whoever takes a user's input, and refuses nothing here.
+
+The appearance goes with it. The one this engine drew is drawn again where something
+it shows changed, and what an editor draws takes the place of what it drew before, so
+that a hundred changes are one look in the file; where nothing did, as where it is moved
+whole, it is what it was. Somebody else's drawing of an annotation whose dictionary says how it looks stands
+for as long as what it shows does — the author, the date, the place can change under
+it — and gives way to this engine's once its points, its colour or its text are others.
+A picture that no entry describes, a stamp's, a poster's, a watermark's, stands
+whatever changes, but for a stamp that is given another name; and a widget's is its
+field's value, and is fitted to its `/Rect`.
+
+No entry says that an annotation is turned: the `/Matrix` of its appearance does
+(12.5.5), under a `/Rect` that is the upright rectangle round it. `Annotation::turned`
+is read from that, whoever drew it — the angle, and the box it is drawn in as it is
+before it is turned — and written as that, with `/RD`, which goes round with the box, as
+much inside the rectangle as it was inside the box. An appearance somebody else drew is
+turned by a form round it, and one that is turned back is itself again. A turned
+annotation that is given another `/Rect` fills it as far as its box goes in it at that
+angle and in its proportions. What its own points place — a line, a polygon, ink, a mark
+on text — is turned by turning those, and a redaction or a link that is all of its
+rectangle becomes one over the quadrilateral the rectangle is turned into. A pop-up
+window stands upright, and a widget is turned by its field (`/MK /R`, Table 189):
+neither turns here, and a turn nothing is drawn to hold is refused.
+
 **Annotation looks.** What each reads from its dictionary; the looks themselves are
 stated in [annotation-looks](../design/annotation-looks.md):
 
@@ -2060,8 +2108,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `stamp_marked()`, `page_forms()`, `restamp()`, `unstamp()`,
 `delete_unreached()`, `page_contents()`, `page_resources()`,
 `name_resource()`, `page_box()`, `flatten_annotations()`,
-`add_annotation()`, `add_annotation_stated()`, `add_image_stamp()`,
-`add_popup_window()`, `add_drawn()`,
+`add_annotation()`, `add_annotation_stated()`, `update_annotation()`,
+`annotation_object()`, `add_image_stamp()`, `add_popup_window()`, `add_drawn()`,
 `set_stand_ins()`, `add_uri_link()`,
 `link_regions()`,
 `add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
@@ -2194,8 +2242,11 @@ rectangles at all)
 because glyph coverage needs both the content tokenizer and font metrics
 (ruling 8, [rulings.md](../rulings.md)).
 
-`annotate::{add, read, on_page, AnnotateError, Fault}` are on the facade, with
-`Annotation`'s constructors, `Border`'s and `AnnotationFlags`' setters.
+`annotate::{add, update, read, on_page, reference_of, AnnotateError, Fault}` are on the
+facade, with `Annotation`'s constructors and what changes one, `Turned`, `Border`'s
+constructors and `AnnotationFlags`' setters. For a caller that works with dictionaries,
+`update_annotation()` and `annotation_object()` are the editor's, over
+`tinker_pdf_cos::appearance::turned`.
 
 `measure::{Viewport, Measure, RectilinearMeasure, NumberFormat, FractionStyle,
 UnitPlace, Measured, MeasureError, Fault, add_viewport, set_viewport,
@@ -2613,6 +2664,18 @@ password that opens it.
   under a mark or a line's two points. And
   `what_a_table_does_not_allow_is_refused` gives a wrong value for each entry that
   can have one and finds its key and its fault in the error and the editor as it was.
+  `geometry_and_looks_edit` changes annotations that a file has: a corner, a stroke, a
+  run of text and a curve more and less, endings and a callout given and taken away, an
+  intent, each kind turned by quarters and at an angle, on and back, moved and made
+  larger, round corners and square ones, each blend mode's own arithmetic, and a group
+  that is on and off; what it finds is the stated dictionary, the annotation that was
+  asked for, the colours at points of the upright one turned with it, and the pixels of
+  one made so. `what_an_edit_says_nothing_of_stays_as_it_stands` edits a dictionary of
+  wrong values and entries no table has, `an_annotation_held_in_place_is_edited` one
+  that is no object, `an_annotation_is_made_one_of_another_kind` turns a line into a
+  polyline and into a square and lists the entries each then has, and
+  `what_an_edit_does_not_allow_is_refused` clears what a table requires and turns what
+  cannot.
 - `crates/tinker-pdf/tests/annotation_borders.rs` — a border's effect and its
   style, held to
   the geometry [annotation-looks](../design/annotation-looks.md) gives it, in the
