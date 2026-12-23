@@ -572,13 +572,18 @@ impl<'a> Cff<'a> {
         self.sid_name(*self.charset.get(usize::from(glyph))?)
     }
 
-    /// The glyph a name selects.
+    /// The glyph a name selects: the one the charset gives the standard string,
+    /// and otherwise the one it gives the font's own string of that name. A font
+    /// is to number a standard string by its place among those (TN #5176,
+    /// section 10), and one that holds it over again among its own has a glyph
+    /// of the name all the same.
     #[must_use]
     pub fn gid_for_name(&self, name: &str) -> Option<u16> {
         if self.is_cid {
             return None;
         }
-        self.gid_for_sid(self.sid_for_name(name)?)
+        let mut sids = self.sids_for_name(name);
+        sids.find_map(|sid| self.gid_for_sid(sid))
     }
 
     /// How many names [`Cff::gid_for_name`] may read through to find one: the
@@ -643,7 +648,8 @@ impl<'a> Cff<'a> {
         let sid = STANDARD_ENCODING
             .iter()
             .find_map(|(c, sid)| (*c == code).then_some(*sid))?;
-        self.gid_for_sid(sid)
+        let named = || self.gid_for_name(self.sid_name(sid)?);
+        self.gid_for_sid(sid).or_else(named)
     }
 
     /// The matrix that maps one glyph's space into text space.
@@ -887,14 +893,15 @@ impl<'a> Cff<'a> {
         self.by_sid.get(at).map(|(_, gid)| *gid)
     }
 
-    /// The SID a name has, from the standard strings or the string INDEX.
-    fn sid_for_name(&self, name: &str) -> Option<u16> {
-        if let Some(sid) = STANDARD_STRINGS.iter().position(|s| *s == name) {
-            return u16::try_from(sid).ok();
-        }
-        // Anything else is a custom string, numbered from 391 upward.
-        let at = (0..self.strings.len()).find(|i| self.strings.get(*i) == Some(name.as_bytes()))?;
-        u16::try_from(at + STANDARD_STRINGS.len()).ok()
+    /// The SIDs a name has: its place among the standard strings, and then its
+    /// places in the string INDEX, whose strings are numbered from 391 upward.
+    fn sids_for_name<'n>(&'n self, name: &'n str) -> impl Iterator<Item = u16> + 'n {
+        let standard = STANDARD_STRINGS.iter().position(|s| *s == name);
+        let own = (0..self.strings.len())
+            .filter(move |at| self.strings.get(*at) == Some(name.as_bytes()))
+            .map(|at| at + STANDARD_STRINGS.len());
+        let every = standard.into_iter().chain(own);
+        every.filter_map(|sid| u16::try_from(sid).ok())
     }
 
     /// The string a SID names.
@@ -4191,6 +4198,37 @@ mod tests {
             "a standard string beside it"
         );
         assert_eq!(cff.gid_for_name("threedotleader"), Some(3));
+    }
+
+    /// **A standard string's name among the font's own strings names its glyph
+    /// too**, by name and as a component of an accented letter, which is named by
+    /// a StandardEncoding code; the glyph of the standard string comes first
+    /// where the font has both.
+    #[test]
+    fn a_standard_name_over_again_in_the_string_index_is_found() {
+        let glyphs = |charset: [u16; 3]| {
+            Fixture {
+                strings: vec![b"B".to_vec(), b"threedotleader".to_vec()],
+                charset: Table::Bytes(charset_0(&charset)),
+                ..abc(Table::default())
+            }
+            .build()
+        };
+        let font = glyphs([34, 391, 392]);
+        let cff = Cff::parse(&font).expect("a CFF font");
+        assert_eq!(cff.glyph_name(2), Some("B"));
+        assert_eq!(cff.gid_for_name("B"), Some(2));
+        assert_eq!(cff.gid_for_standard_code(b'B'), Some(2));
+        assert_eq!(cff.gid_for_standard_code(b'A'), Some(1));
+        assert_eq!(cff.gid_for_standard_code(b'C'), None);
+
+        let font = glyphs([391, 392, 35]);
+        let cff = Cff::parse(&font).expect("a CFF font");
+        assert_eq!(
+            (cff.glyph_name(1), cff.glyph_name(3)),
+            (Some("B"), Some("B"))
+        );
+        assert_eq!(cff.gid_for_name("B"), Some(3));
     }
 
     #[test]
