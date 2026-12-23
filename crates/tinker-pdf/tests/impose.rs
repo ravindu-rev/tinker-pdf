@@ -518,6 +518,64 @@ fn a_page_stands_on_a_sheet_as_it_is_shown() {
     same_page("a page on a sheet of its own", &sheet, &page);
 }
 
+/// A booklet's sheets, laid one on the other, folded and read, have the pages
+/// in their order and blank ones after them, whichever way it is read; each
+/// side has its two pages where they belong.
+#[test]
+fn booklets_order_and_place() {
+    for count in 1..=17u32 {
+        let sheets = count.div_ceil(4);
+        let read = (0..4 * sheets).map(|page| (page < count).then_some(page));
+        let read: Vec<Option<u32>> = read.collect();
+        for right_to_left in [false, true] {
+            let booklet = Booklet {
+                right_to_left,
+                ..Booklet::on(PaperSize::A4)
+            };
+            let sides = booklet.sides(count);
+            assert_eq!(sides.len(), 2 * sheets as usize, "{count} pages");
+            // Turning a leaf shows its other side: from the front of the
+            // outermost sheet in to its middle, and out again at the back.
+            let (near, far) = if right_to_left { (0, 1) } else { (1, 0) };
+            let sheets = sides.chunks(2);
+            let to_the_middle = sheets
+                .clone()
+                .flat_map(|side| [side[0][near], side[1][far]]);
+            let and_out = sheets.rev().flat_map(|side| [side[1][near], side[0][far]]);
+            let turned: Vec<Option<u32>> = to_the_middle.chain(and_out).collect();
+            assert_eq!(turned, read, "{count} pages, {right_to_left}");
+        }
+    }
+
+    // Two of 200 by 160 side by side on 400 by 240: as large as they are, 40
+    // above the bottom.
+    for right_to_left in [false, true] {
+        for count in [1, 6, 8] {
+            let source = open(&document(&vec![LYING; count as usize]));
+            let booklet = Booklet {
+                right_to_left,
+                ..Booklet::on(paper(240.0, 400.0))
+            };
+            let sheets = booklet
+                .sheets(&source, &every_page(&source))
+                .expect("sheets");
+            let made = made("a booklet", &impose(&source, &sheets).expect("a document"));
+            let sides = booklet.sides(count);
+            assert_eq!(made.page_count() as usize, sides.len());
+            for (index, side) in (0u32..).zip(sides) {
+                let placed = side
+                    .into_iter()
+                    .zip([0.0, 200.0])
+                    .filter_map(|(page, x)| Some((page?, LYING, [1.0, 0.0, 0.0, 1.0, x, 40.0])));
+                let wanted = drawn(paper(400.0, 240.0), &placed.collect::<Vec<_>>(), "");
+                let label = format!("side {index} of a booklet of {count}, {right_to_left}");
+                let [side, wanted] = [made.page(index), wanted.page(0)];
+                same_page(&label, &side.expect("a side"), &wanted.expect("a page"));
+            }
+        }
+    }
+}
+
 /// The new document says what it is about as the old one does and nothing of
 /// where something was, each of its sheets names its own pages alone, and what
 /// it has of an encrypted document it is not saved in the clear with as if that

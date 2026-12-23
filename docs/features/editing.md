@@ -3729,7 +3729,9 @@ password that opens it.
   (`placement_matrices_are_recomputed`). A sheet is drawn as the pictures of its
   pages are, put where the matrices say (`n_up_sheets_render_as_placed`), whatever
   the turn, the crop box, the unit and the annotations of a page; and what is
-  imposed is a sound document of its own, its pages in it once.
+  imposed is a sound document of its own, its pages in it once. The order of a
+  booklet of 1 to 17 pages is worked out by folding, and its sheets are drawn so
+  (`booklets_order_and_place`).
 - `crates/tinker-pdf/tests/page_maps.rs` — maps of every kind over documents of
   several lengths put the page expected on each page and on no other, over what
   it draws and under it, by the forms it has and by the picture
