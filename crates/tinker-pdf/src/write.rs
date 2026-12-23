@@ -161,6 +161,14 @@
 //! [`SubsetReport::unconverted`]. [`FontPolicy::Keep`] runs no font pass, so
 //! it converts nothing.
 //!
+//! # Presets
+//!
+//! A [`Preset`] is a bundle of these options under the name of what a document
+//! is made ready for (`docs/design/optimisation.md`). It has no path of its own
+//! through a save: [`Preset::options`] answers with the [`SaveOptions`] it
+//! stands for, any of which a caller changes before saving. None of the four
+//! loses anything but resolution, and each says how much of that.
+//!
 //! # Appending, and reading what was appended
 //!
 //! [`append`] is the edit-and-reopen door (`docs/design/performance.md`,
@@ -202,8 +210,8 @@ pub use crate::external::{
 };
 pub use crate::recode::{
     BilevelCodec, ContinuousCodec, ImageCoding, ImagePolicy, ImageRecoding, ImageReport,
-    JpegHuffman, JpegPreset, JpegProcess, JpegTables, Recoded, Resampling, UntouchedImage,
-    UntouchedImageReason,
+    JpegHuffman, JpegPreset, JpegProcess, JpegTables, MeasuredAt, Recoded, Resampling,
+    UntouchedImage, UntouchedImageReason,
 };
 use crate::stats::{self, Stats};
 use crate::subset::{self, SubsetReport};
@@ -323,6 +331,114 @@ pub struct SaveOptions {
     /// the streams it writes on the same threads; with `Serial` here the
     /// writer's own setting stands.
     pub parallelism: Parallelism,
+}
+
+/// What a document is made ready for: a bundle of [`SaveOptions`] with a name
+/// (`docs/design/optimisation.md`).
+///
+/// Each is a rewrite that compresses what is not, drops what nothing reaches
+/// and writes streams that are the same once. **None loses anything but
+/// resolution**: no image is coded with a loss, one that keeps its samples has
+/// the ones it had, and one that is brought down shows, at every place it is
+/// drawn, something between the least and the greatest that the document
+/// showed no further off than three samples at the resolution it is left at.
+///
+/// ```no_run
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// use tinker_pdf::write::{save, Preset};
+///
+/// let doc = tinker_pdf::Document::open(std::fs::read("in.pdf")?)?;
+/// // The preset's options, and one more: every object where a reader of a
+/// // slow connection wants it.
+/// let mut options = Preset::Ebook.options();
+/// options.write.linearize = true;
+/// let saved = save(&mut doc.editor(), &options);
+/// std::fs::write("out.pdf", &saved.bytes)?;
+/// # Ok(())
+/// # }
+/// ```
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum Preset {
+    /// For a display. An image of more than 144 samples an inch is left at 96,
+    /// so what it shows moves by a thirty-second of an inch at the most.
+    Screen,
+    /// For a page held in the hand. One of more than 225 is left at 150, for
+    /// a fiftieth of an inch.
+    Ebook,
+    /// For a printer. One of more than 450 is left at 300, for a hundredth of
+    /// an inch; and nothing is written that a reader older than PDF 1.5 cannot
+    /// take: no object streams, and a fax coding of images of one bit.
+    Print,
+    /// For a press: every image and every font program is left in the bytes it
+    /// is in, since both may be what was proofed.
+    Prepress,
+}
+
+impl Preset {
+    /// Every preset, the lowest resolution first.
+    pub const ALL: [Preset; 4] = [
+        Preset::Screen,
+        Preset::Ebook,
+        Preset::Print,
+        Preset::Prepress,
+    ];
+
+    /// The name a command line or a settings file spells it by.
+    #[must_use]
+    pub fn name(self) -> &'static str {
+        match self {
+            Preset::Screen => "screen",
+            Preset::Ebook => "ebook",
+            Preset::Print => "print",
+            Preset::Prepress => "prepress",
+        }
+    }
+
+    /// The preset of that name.
+    #[must_use]
+    pub fn named(name: &str) -> Option<Preset> {
+        Preset::ALL.into_iter().find(|preset| preset.name() == name)
+    }
+
+    /// The options it stands for.
+    #[must_use]
+    pub fn options(self) -> SaveOptions {
+        // An image drawn at several sizes is measured where it is largest, so
+        // that no place it is drawn at is left with less than the preset says.
+        let left_at = |ppi: f64, threshold: f64, bilevel| {
+            ImagePolicy::Recode(
+                ImageRecoding::new(ContinuousCodec::Flate, bilevel)
+                    .with_max_ppi(ppi)
+                    .with_threshold_ppi(threshold)
+                    .with_measured_at(MeasuredAt::Largest)
+                    .with_resampling(Resampling::Average),
+            )
+        };
+        let (images, object_streams) = match self {
+            Preset::Screen => (left_at(96.0, 144.0, BilevelCodec::Jbig2Symbols), true),
+            Preset::Ebook => (left_at(150.0, 225.0, BilevelCodec::Jbig2Symbols), true),
+            Preset::Print => (left_at(300.0, 450.0, BilevelCodec::CcittG4), false),
+            Preset::Prepress => (ImagePolicy::Keep, false),
+        };
+        let (fonts, type1) = match self {
+            Preset::Prepress => (FontPolicy::Keep, Type1Programs::Keep),
+            _ => (FontPolicy::Subset, Type1Programs::Convert),
+        };
+        SaveOptions {
+            write: WriteOptions {
+                compress: true,
+                garbage_collect: true,
+                deduplicate_streams: true,
+                object_streams,
+                ..WriteOptions::default()
+            },
+            fonts,
+            type1,
+            images,
+            ..SaveOptions::default()
+        }
+    }
 }
 
 /// What the image pass did, reported by [`save`]: [`SubsetOutcome`]'s three

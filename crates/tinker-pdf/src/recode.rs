@@ -71,10 +71,13 @@
 //! whole factor per axis, `ceil(finest ppi / max_ppi)`, each sample the mean of
 //! its block; or by the average or the bicubic, to the most samples that size
 //! holds at that resolution. One no finer than [`ImageRecoding::threshold_ppi`]
-//! on either axis is left as it is. Only an eight-bit, non-indexed image is
-//! resampled. One that is masked by coverage is averaged by what shows of it:
-//! each sample weighs by the opacity its mask gives it, so that what the mask
-//! hides stays hidden.
+//! on either axis is left as it is. An image drawn at several sizes is measured
+//! where it is drawn finest, for that to be true of every one of them, and the
+//! larger ones have less than the number; measured where it is drawn largest
+//! ([`MeasuredAt::Largest`]) it leaves that one with the number, and none with
+//! less. Only an eight-bit, non-indexed image is resampled. One that is masked
+//! by coverage is averaged by what shows of it: each sample weighs by the
+//! opacity its mask gives it, so that what the mask hides stays hidden.
 //!
 //! **The result is kept only if it is smaller** than the stream the file
 //! stored, as the font pass keeps a face whose subset came out no smaller. An
@@ -202,6 +205,34 @@ pub struct ImageRecoding {
     /// does. One above that leaves alone the images a resample would soften
     /// and hardly shrink.
     pub threshold_ppi: Option<f64>,
+    /// Which of its placements both resolutions are read at, for an image that
+    /// is drawn at several sizes: the finest of them, unless named.
+    pub measured_at: MeasuredAt,
+}
+
+/// Which of the sizes an image is drawn at says how fine it is. An axis is
+/// measured by itself, so that two placements may each say it of one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+#[non_exhaustive]
+pub enum MeasuredAt {
+    /// The smallest, where its samples lie finest: no placement is left finer
+    /// than [`ImageRecoding::max_ppi`], and a larger one is left coarser by as
+    /// much as it is larger.
+    #[default]
+    Smallest,
+    /// The largest: none is left with less than [`ImageRecoding::max_ppi`]
+    /// that had it, and a smaller one is left finer.
+    Largest,
+}
+
+impl MeasuredAt {
+    /// The one of two lengths an axis is measured by.
+    fn of(self, one: f64, other: f64) -> f64 {
+        match self {
+            MeasuredAt::Smallest => one.min(other),
+            MeasuredAt::Largest => one.max(other),
+        }
+    }
 }
 
 /// How an image is brought to the resolution [`ImageRecoding::max_ppi`] asks
@@ -238,6 +269,7 @@ impl ImageRecoding {
             max_ppi: None,
             resampling: Resampling::default(),
             threshold_ppi: None,
+            measured_at: MeasuredAt::default(),
         }
     }
 
@@ -274,6 +306,14 @@ impl ImageRecoding {
     #[must_use]
     pub fn with_threshold_ppi(mut self, ppi: f64) -> ImageRecoding {
         self.threshold_ppi = Some(ppi);
+        self
+    }
+
+    /// Reads the resolution of an image drawn at several sizes at the one
+    /// named.
+    #[must_use]
+    pub fn with_measured_at(mut self, at: MeasuredAt) -> ImageRecoding {
+        self.measured_at = at;
         self
     }
 }
@@ -626,7 +666,7 @@ pub(crate) fn apply(
     let view = view.unwrap_or_else(|_| editor.shared_document());
     let max_ppi = recoding.max_ppi.filter(|ppi| ppi.is_finite() && *ppi > 0.0);
     let placements = if max_ppi.is_some() {
-        walk(&view, work)
+        walk(&view, recoding.measured_at, work)
     } else {
         BTreeMap::new()
     };
@@ -651,7 +691,8 @@ pub(crate) fn apply(
             .flatten()
         {
             if let Some(theirs) = placements.get(parent) {
-                placed = Some(placed.map_or(*theirs, |ours| ours.finer(theirs)));
+                let at = recoding.measured_at;
+                placed = Some(placed.map_or(*theirs, |ours| ours.with(theirs, at)));
             }
         }
         let job = Job {
@@ -813,51 +854,57 @@ fn stored_len(view: &CosDocument, reference: ObjRef) -> usize {
 // The walk: where every image is drawn.
 // ---------------------------------------------------------------------------
 
-/// The shortest each axis of an image's unit square is drawn, in points,
-/// over every placement the walk found: the finest placement on each axis is
-/// all a resolution needs, so that is all that is kept.
+/// How long each axis of an image's unit square is drawn, in points: the
+/// shortest or the longest over every placement the walk found
+/// ([`MeasuredAt`]), which is all a resolution needs, so that is all that is
+/// kept.
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Shortest {
+struct Axes {
     x: f64,
     y: f64,
 }
 
-impl Shortest {
+impl Axes {
     /// A placement's two axes, where both are finite and not degenerate:
     /// their lengths in default user space, as `images::placement_axes`
     /// measures every placement — the listing's resolutions take theirs
     /// there too.
-    fn of(m: &Matrix) -> Option<Shortest> {
+    fn of(m: &Matrix) -> Option<Axes> {
         let (x, y) = crate::images::placement_axes(&[m.a, m.b, m.c, m.d, m.e, m.f]);
-        (x > 0.0 && y > 0.0 && x.is_finite() && y.is_finite()).then_some(Shortest { x, y })
+        (x > 0.0 && y > 0.0 && x.is_finite() && y.is_finite()).then_some(Axes { x, y })
     }
 
     /// The same axes on a page whose unit of default user space is `unit`
     /// seventy-seconds of an inch (7.7.3.3, `/UserUnit`): their lengths in
     /// points of the page as printed, where both still are finite and not
     /// degenerate. A unit of 1 leaves them as they are.
-    fn on_page(self, unit: f64) -> Option<Shortest> {
+    fn on_page(self, unit: f64) -> Option<Axes> {
         let (x, y) = (self.x * unit, self.y * unit);
-        (x > 0.0 && y > 0.0 && x.is_finite() && y.is_finite()).then_some(Shortest { x, y })
+        (x > 0.0 && y > 0.0 && x.is_finite() && y.is_finite()).then_some(Axes { x, y })
     }
 
-    fn finer(self, other: &Shortest) -> Shortest {
-        Shortest {
-            x: self.x.min(other.x),
-            y: self.y.min(other.y),
+    /// What an image drawn at both is measured by.
+    fn with(self, other: &Axes, at: MeasuredAt) -> Axes {
+        Axes {
+            x: at.of(self.x, other.x),
+            y: at.of(self.y, other.y),
         }
     }
 }
 
-/// Image object number to its finest placement.
-type Placements = BTreeMap<u32, Shortest>;
+/// Image object number to what it is measured by.
+type Placements = BTreeMap<u32, Axes>;
 
-/// Interprets every page and every annotation appearance, recording each
-/// image's placements.
-fn walk(view: &Arc<CosDocument>, work: Option<&Arc<crate::stats::Work>>) -> Placements {
+/// Interprets every page and every annotation appearance, recording what each
+/// image's placements measure it by.
+fn walk(
+    view: &Arc<CosDocument>,
+    at: MeasuredAt,
+    work: Option<&Arc<crate::stats::Work>>,
+) -> Placements {
     // One operation, so that a stream two pages draw is decoded once.
     let op = Operation::new(work.cloned());
-    let mut device = Placer::over(PageResources::unscoped(view, op.clone()));
+    let mut device = Placer::over(PageResources::unscoped(view, op.clone()), at);
     for page in crate::stats::pages(view, work) {
         // Its content and its annotations' appearances are measured on it.
         device.unit = page.user_unit;
@@ -876,7 +923,7 @@ fn walk(view: &Arc<CosDocument>, work: Option<&Arc<crate::stats::Work>>) -> Plac
 
 /// The most ways of laying it on the page a tiling pattern's cell is walked
 /// in as they are ([`Placer::walk_cell`]); past them it is walked at a scale
-/// finer than each of the others, a power of two, of which there are few.
+/// past each of the others, a power of two, of which there are few.
 const MAX_CELL_ORIGINS: usize = 16;
 
 /// The device: an image's placement is the CTM at its `Do`.
@@ -893,6 +940,8 @@ struct Placer {
     /// and procedure being run, `None` for one that brought none of its own.
     outer: Vec<Option<Arc<PageResources>>>,
     placements: Placements,
+    /// Which of an image's placements measures it.
+    at: MeasuredAt,
     /// The `/UserUnit` of the page being walked.
     unit: f64,
     /// How many tiling cells the content being run lies within.
@@ -913,11 +962,12 @@ struct Placer {
 }
 
 impl Placer {
-    fn over(scope: PageResources) -> Placer {
+    fn over(scope: PageResources, at: MeasuredAt) -> Placer {
         Placer {
             scope: Arc::new(scope),
             outer: Vec::new(),
             placements: BTreeMap::new(),
+            at,
             unit: 1.0,
             cells: 0,
             patterns: HashMap::new(),
@@ -980,14 +1030,16 @@ impl Placer {
     /// the lattice are that one moved, which no resolution tells apart.
     ///
     /// A cell lies on the page once for each way something is painted with
-    /// it, and only the finest placement counts, so it is walked again only
-    /// where an earlier walk was not as fine in every direction. Forms of a
-    /// thousand scales could still ask for a thousand walks, so past
+    /// it, and only the finest placement counts, or the largest
+    /// ([`MeasuredAt`]), so it is walked again only where an earlier walk was
+    /// not as fine, or as large, in every direction. Forms of a thousand
+    /// scales could still ask for a thousand walks, so past
     /// [`MAX_CELL_ORIGINS`] one at an even scale, no coarser in any direction
-    /// than the one asked for, stands for it and for all after it that are
-    /// coarser: an image is then taken to be drawn finer than it is, by less
-    /// than twice where the pattern keeps its proportions, and keeps samples
-    /// it could have lost.
+    /// than the one asked for, or no finer, stands for it and for all after it
+    /// that are no further out. Where the pattern keeps its proportions an
+    /// image is then taken to be drawn finer than it is, by less than twice, and
+    /// is left with fewer samples than it might have; or larger, by as much, and
+    /// is left with more.
     fn walk_cell(&mut self, name: &[u8], state: &GraphicsState) {
         // The renderer nests patterns no deeper.
         if self.cells >= tinker_pdf_render::MAX_PATTERN_DEPTH {
@@ -1004,19 +1056,26 @@ impl Placer {
             Some(_) => usize::MAX,
             None => self.scope.scope_id(),
         };
-        let depth = self.cells;
+        let (depth, at) = (self.cells, self.at);
         let walks = self.walked.entry((cell.reference, scope)).or_default();
         let known = |walks: &[(u32, Stretch)], stretch: &Stretch| {
-            walks
-                .iter()
-                .any(|(within, seen)| *within <= depth && seen.is_within(stretch))
+            walks.iter().any(|(within, seen)| {
+                *within <= depth
+                    && match at {
+                        MeasuredAt::Smallest => seen.is_within(stretch),
+                        MeasuredAt::Largest => stretch.is_within(seen),
+                    }
+            })
         };
         let mut stretch = Stretch::of(&origin, self.unit);
         if known(walks, &stretch) {
             return;
         }
         if walks.len() >= MAX_CELL_ORIGINS {
-            let even = Stretch::least(&origin);
+            let even = match at {
+                MeasuredAt::Smallest => Stretch::least(&origin),
+                MeasuredAt::Largest => Stretch::most(&origin),
+            };
             if even == 0.0 {
                 return;
             }
@@ -1077,17 +1136,36 @@ impl Stretch {
         xx >= 0.0 && yy >= 0.0 && xx * yy >= xy * xy
     }
 
+    /// The length of the longest vector `m` makes of a unit one.
+    fn longest(m: &Matrix) -> f64 {
+        let Stretch { xx, xy, yy } = Stretch::of(m, 1.0);
+        ((xx + yy + ((xx - yy) * (xx - yy) + 4.0 * xy * xy).sqrt()) / 2.0).sqrt()
+    }
+
     /// The length of the shortest vector `m` makes of a unit one, rounded
     /// down to a power of two: 0 for a transform that flattens the plane.
     fn least(m: &Matrix) -> f64 {
-        let Stretch { xx, xy, yy } = Stretch::of(m, 1.0);
-        let longest = ((xx + yy + ((xx - yy) * (xx - yy) + 4.0 * xy * xy).sqrt()) / 2.0).sqrt();
-        let least = (m.a * m.d - m.b * m.c).abs() / longest;
+        let least = (m.a * m.d - m.b * m.c).abs() / Stretch::longest(m);
         if !least.is_normal() {
             return 0.0;
         }
         // The significand of a double is its low 52 bits.
         f64::from_bits(least.to_bits() >> 52 << 52)
+    }
+
+    /// The length of the longest, rounded up to one: 0 for a transform that
+    /// makes a point of the plane.
+    fn most(m: &Matrix) -> f64 {
+        let longest = Stretch::longest(m);
+        if !longest.is_normal() {
+            return 0.0;
+        }
+        let below = f64::from_bits(longest.to_bits() >> 52 << 52);
+        if below < longest {
+            below * 2.0
+        } else {
+            below
+        }
     }
 }
 
@@ -1099,8 +1177,9 @@ impl Device for Placer {
             self.scope.xobject(&image.name)
         };
         // 8.9.6.2: a stencil mask is painted in the current colour, which a
-        // pattern can be. An inline image is taken for one, since one that is
-        // not measures its pattern no coarser than it is painted elsewhere.
+        // pattern can be. An inline image is taken for one: of one that is
+        // not, the images its pattern draws are measured where they are not
+        // drawn, and no coarser or no smaller than they are elsewhere.
         if let Some(name) = &state.fill_pattern {
             let stencil = |(dict, _): &(Dict, ObjRef)| self.scope.is_stencil(dict);
             if image.inline || drawn.as_ref().is_some_and(stencil) {
@@ -1111,12 +1190,13 @@ impl Device for Placer {
             return;
         };
         // A placement that draws nothing measures nothing.
-        let Some(axes) = Shortest::of(&state.ctm).and_then(|axes| axes.on_page(self.unit)) else {
+        let Some(axes) = Axes::of(&state.ctm).and_then(|axes| axes.on_page(self.unit)) else {
             return;
         };
+        let at = self.at;
         self.placements
             .entry(reference.num)
-            .and_modify(|seen| *seen = seen.finer(&axes))
+            .and_modify(|seen| *seen = seen.with(&axes, at))
             .or_insert(axes);
     }
 
@@ -1464,7 +1544,7 @@ impl Pass<'_> {
 
 struct Job<'a> {
     image: &'a Found,
-    placed: Option<Shortest>,
+    placed: Option<Axes>,
     is_mask: bool,
     matte: bool,
 }
@@ -1539,20 +1619,14 @@ enum Resize {
 }
 
 impl Resize {
-    /// What leaves no placement of an image drawn at `placed` finer than
-    /// `max_ppi`: nothing, where none is, or where none is finer than the
-    /// threshold.
-    fn of(
-        recoding: &ImageRecoding,
-        layout: &Layout,
-        placed: Shortest,
-        max_ppi: f64,
-    ) -> Option<Resize> {
+    /// What leaves an image that is measured by `placed` no finer there than
+    /// `max_ppi`: nothing, where it is none, or none than the threshold.
+    fn of(recoding: &ImageRecoding, layout: &Layout, placed: Axes, max_ppi: f64) -> Option<Resize> {
         if let Some(threshold) = recoding.threshold_ppi {
             // To a part in 10^9, as [`reduction`] reads a ratio: 300 ppi is no
             // finer than 300 for a last ulp.
             let finer = |ppi: f64| ppi - ppi * 1e-9 > threshold;
-            let (x, y) = finest(layout, placed);
+            let (x, y) = resolution(layout, placed);
             if !finer(x) && !finer(y) {
                 return None;
             }
@@ -1922,8 +1996,8 @@ fn resolve(editor: &DocumentEditor, object: &Object) -> Object {
     Object::Null
 }
 
-/// The resolution an image is drawn at where it is drawn finest, on each axis.
-fn finest(layout: &Layout, placed: Shortest) -> (f64, f64) {
+/// The resolution an image is drawn at where it is measured, on each axis.
+fn resolution(layout: &Layout, placed: Axes) -> (f64, f64) {
     // A point is 1/72 inch (8.3.2.3) — a unit of default user space, scaled
     // by the page's `/UserUnit` (7.7.3.3) before it reaches here — so an
     // axis drawn `length` points long shows its samples over `length / 72`
@@ -1934,9 +2008,9 @@ fn finest(layout: &Layout, placed: Shortest) -> (f64, f64) {
     )
 }
 
-/// The most samples each axis holds with no placement finer than `max_ppi`, at
-/// least one and no more than it has.
-fn fitted_size(layout: &Layout, placed: Shortest, max_ppi: f64) -> (u32, u32) {
+/// The most samples each axis holds and is no finer than `max_ppi` where it is
+/// measured, at least one and no more than it has.
+fn fitted_size(layout: &Layout, placed: Axes, max_ppi: f64) -> (u32, u32) {
     let size = |length: f64, samples: u32| {
         // Within a part in 10^9 of a whole number is that number: four inches
         // at 72 ppi are 288 samples, not 287 because of a last ulp.
@@ -1946,9 +2020,10 @@ fn fitted_size(layout: &Layout, placed: Shortest, max_ppi: f64) -> (u32, u32) {
     (size(placed.x, layout.width), size(placed.y, layout.height))
 }
 
-/// The whole factor per axis that leaves no placement finer than `max_ppi`.
-fn reduction(layout: &Layout, placed: Shortest, max_ppi: f64) -> (u32, u32) {
-    let (finest_x, finest_y) = finest(layout, placed);
+/// The whole factor per axis that leaves it no finer than `max_ppi` where it
+/// is measured.
+fn reduction(layout: &Layout, placed: Axes, max_ppi: f64) -> (u32, u32) {
+    let (x, y) = resolution(layout, placed);
     let factor = |ppi: f64, samples: u32| -> u32 {
         // A ratio within a part in 10^9 of a whole number is that number:
         // 12 ppi asked down to 4 is three, not four because of a last ulp.
@@ -1963,10 +2038,7 @@ fn reduction(layout: &Layout, placed: Shortest, max_ppi: f64) -> (u32, u32) {
             whole.max(1.0) as u32
         }
     };
-    (
-        factor(finest_x, layout.width),
-        factor(finest_y, layout.height),
-    )
+    (factor(x, layout.width), factor(y, layout.height))
 }
 
 /// An image's new stream: what it is coded as, the bytes, and what its
@@ -2267,7 +2339,7 @@ mod tests {
     fn the_reduction_is_the_ceiling_at_the_finest_placement() {
         let layout = gray(100, 60);
         let at = |w: f64, h: f64| {
-            Shortest::of(&Matrix {
+            Axes::of(&Matrix {
                 a: w,
                 b: 0.0,
                 c: 0.0,
@@ -2280,15 +2352,24 @@ mod tests {
         // 100 samples over one inch is 100 ppi; 60 over half an inch, 120.
         assert_eq!(reduction(&layout, once, 50.0), (2, 3));
         assert_eq!(reduction(&layout, once, 40.0), (3, 3));
-        // Twice as large elsewhere does not matter: the finest placement does.
-        let twice = at(144.0, 72.0).expect("a placement").finer(&once);
+        // Twice as large elsewhere does not matter: the finest placement does,
+        // unless it is the largest that is asked for.
+        let large = at(144.0, 72.0).expect("a placement");
+        let twice = large.with(&once, MeasuredAt::Smallest);
         assert_eq!(reduction(&layout, twice, 40.0), (3, 3));
+        let twice = once.with(&large, MeasuredAt::Largest);
+        assert_eq!(reduction(&layout, twice, 40.0), (2, 2));
+        // Each axis by itself, where neither placement is the finest of both.
+        let wide = at(144.0, 18.0).expect("a placement");
+        let each = |measured| once.with(&wide, measured);
+        assert_eq!(reduction(&layout, each(MeasuredAt::Smallest), 40.0), (3, 6));
+        assert_eq!(reduction(&layout, each(MeasuredAt::Largest), 40.0), (2, 3));
         assert_eq!(reduction(&layout, once, 1000.0), (1, 1));
         assert_eq!(reduction(&layout, once, 0.001), (100, 60));
         // A degenerate placement measures nothing; a turned one measures its
         // own axes.
         assert_eq!(at(0.0, 0.0), None);
-        let turned = Shortest::of(&Matrix {
+        let turned = Axes::of(&Matrix {
             a: 0.0,
             b: 72.0,
             c: -36.0,
@@ -2307,7 +2388,7 @@ mod tests {
     #[test]
     fn the_reduction_is_measured_on_the_paper_of_the_pages_unit() {
         let layout = gray(100, 60);
-        let placed = Shortest::of(&Matrix {
+        let placed = Axes::of(&Matrix {
             a: 72.0,
             b: 0.0,
             c: 0.0,
@@ -2335,7 +2416,7 @@ mod tests {
     fn a_fitted_size_is_the_whole_samples_the_resolution_leaves() {
         let layout = gray(100, 60);
         // An inch by half of one: 100 and 120 to the inch.
-        let placed = Shortest { x: 72.0, y: 36.0 };
+        let placed = Axes { x: 72.0, y: 36.0 };
         for (ppi, size) in [
             (50.0, (50, 25)),
             (33.0, (33, 16)),
@@ -2349,7 +2430,7 @@ mod tests {
         }
         // Lengths whose product with the resolution is short of a whole number
         // by its last bit.
-        let third = Shortest {
+        let third = Axes {
             x: 24.0,
             y: 72.0 / 7.0,
         };
@@ -2415,10 +2496,10 @@ mod tests {
         format!("<< {keys} /Length {length} >>\nstream\n{content}\nendstream")
     }
 
-    /// Where a page draws the 24 by 16 cell of its one pattern, which it paints
-    /// with through a form it draws under each of `transforms`, and how many
-    /// times the cell was walked to say so.
-    fn painted_under(transforms: &[Matrix]) -> (Shortest, usize) {
+    /// What the 24 by 16 cell of a page's one pattern, which it paints with
+    /// through a form it draws under each of `transforms`, measures at `at`,
+    /// and how many times the cell was walked to say so.
+    fn painted_under(transforms: &[Matrix], at: MeasuredAt) -> (Axes, usize) {
         let page = "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 99 99] /Contents 4 0 R \
                     /Resources << /XObject << /F 5 0 R >> >> >>";
         let content: String = transforms
@@ -2438,16 +2519,18 @@ mod tests {
         let document = document(&[3], &[page, &stream("", &content), &form, &cell, &image]);
         let view = document.editor().view().expect("it opens as edited");
         CELL_WALKS.with(std::cell::Cell::take);
-        let placements = walk(&view, None);
+        let placements = walk(&view, at, None);
         (placements[&7], CELL_WALKS.with(std::cell::Cell::take))
     }
 
     /// A cell is walked again only where something is painted with it finer
     /// than before, and at a thousand sizes no more than a few times: the
-    /// finest is then told to within a power of two, and never coarser.
+    /// finest is then told to within a power of two, and never coarser. Where
+    /// the largest is asked for it is the other way round.
     #[test]
     fn a_cell_is_walked_once_for_each_way_it_is_painted_finer() {
         let near = |a: f64, b: f64| (a - b).abs() < 1e-6 * b;
+        let (smallest, largest) = (MeasuredAt::Smallest, MeasuredAt::Largest);
         let turns: Vec<Matrix> = (0..200)
             .map(|k| {
                 let (sin, cos) = (f64::from(k) / 10.0).sin_cos();
@@ -2461,21 +2544,31 @@ mod tests {
                 }
             })
             .collect();
-        let (finest, walks) = painted_under(&turns);
-        assert!(near(finest.x, 24.0) && near(finest.y, 16.0), "{finest:?}");
-        assert_eq!(walks, 1, "a turn makes nothing finer");
+        for at in [smallest, largest] {
+            let (finest, walks) = painted_under(&turns, at);
+            assert!(near(finest.x, 24.0) && near(finest.y, 16.0), "{finest:?}");
+            assert_eq!(walks, 1, "a turn makes nothing finer or larger");
+        }
 
         let grows: Vec<Matrix> = (1..200)
             .map(|k| Matrix::scale(f64::from(k), f64::from(k)))
             .collect();
-        let (finest, walks) = painted_under(&grows);
+        let (finest, walks) = painted_under(&grows, smallest);
         assert!(near(finest.x, 24.0) && near(finest.y, 16.0), "{finest:?}");
-        assert_eq!(walks, 1, "nor does a larger one");
+        assert_eq!(walks, 1, "a larger one is no finer");
+        let (large, walks) = painted_under(&grows, largest);
+        for (told, is) in [(large.x, 24.0 * 199.0), (large.y, 16.0 * 199.0)] {
+            assert!(told >= is * (1.0 - 1e-6) && told < is * 2.0, "{told}, {is}");
+        }
+        assert!(walks <= MAX_CELL_ORIGINS + 8, "{walks} walks");
 
         let across = [Matrix::scale(0.5, 2.0), Matrix::scale(2.0, 0.5)];
-        let (finest, walks) = painted_under(&across);
+        let (finest, walks) = painted_under(&across, smallest);
         assert!(near(finest.x, 12.0) && near(finest.y, 8.0), "{finest:?}");
         assert_eq!(walks, 2, "each is finer one way");
+        let (large, walks) = painted_under(&across, largest);
+        assert!(near(large.x, 48.0) && near(large.y, 32.0), "{large:?}");
+        assert_eq!(walks, 2, "and larger the other");
 
         let least = 1.0 / 101.0;
         let shrinks: Vec<Matrix> = (0..=1000)
@@ -2484,7 +2577,10 @@ mod tests {
                 Matrix::scale(scale, scale)
             })
             .collect();
-        let (finest, walks) = painted_under(&shrinks);
+        let (large, walks) = painted_under(&shrinks, largest);
+        assert!(near(large.x, 24.0) && near(large.y, 16.0), "{large:?}");
+        assert_eq!(walks, 1, "a smaller one is no larger");
+        let (finest, walks) = painted_under(&shrinks, smallest);
         for (told, is) in [(finest.x, 24.0 * least), (finest.y, 16.0 * least)] {
             assert!(told <= is * (1.0 + 1e-6) && told > is / 2.0, "{told}, {is}");
         }
@@ -2493,7 +2589,7 @@ mod tests {
 
     /// One transform is within another where no vector comes out of it longer,
     /// and the least length it gives a unit vector is told as the power of two
-    /// below it.
+    /// below it, the greatest as the one above.
     #[test]
     fn a_stretch_is_told_in_every_direction() {
         let m = |a, b, c, d| Matrix {
@@ -2525,6 +2621,13 @@ mod tests {
         assert_eq!(Stretch::least(&skewed), 0.0625);
         assert_eq!(Stretch::least(&m(1.0, 2.0, 2.0, 4.0)), 0.0, "a line");
         assert_eq!(Stretch::least(&m(0.0, 0.0, 0.0, 0.0)), 0.0);
+
+        assert_eq!(Stretch::most(&Matrix::IDENTITY), 1.0);
+        assert_eq!(Stretch::most(&m(0.0, 3.0, 5.9, 0.0)), 8.0);
+        assert_eq!(Stretch::most(&Matrix::scale(100.0, 0.3)), 128.0);
+        assert_eq!(Stretch::most(&skewed), 2.0);
+        assert_eq!(Stretch::most(&m(1.0, 2.0, 2.0, 4.0)), 8.0, "five to a line");
+        assert_eq!(Stretch::most(&m(0.0, 0.0, 0.0, 0.0)), 0.0);
     }
 
     /// A stream is run for its images only where one of its operators can

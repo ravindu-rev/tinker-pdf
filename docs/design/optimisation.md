@@ -74,6 +74,9 @@ they differ in:
   where that is not smaller; so a photograph stored as a JPEG mostly stays
   what it was. That is what no loss costs, and what a caller who names a
   quantiser buys back.
+- **An image drawn at several sizes** is measured where it is largest
+  (`MeasuredAt::Largest`), on each axis: measured where it is finest, one drawn
+  as a thumbnail and as a page would be left with what the thumbnail needs.
 - **`Average`** is the one filter of the three whose result lies between its
   samples and has the size that is asked for, and the tolerance below is a
   consequence of it.
@@ -139,8 +142,11 @@ would be masked as they were.
 
 The mask is brought down by itself, by its own samples. What is behind the two
 then shows through as the mean of their opacities lets it, so the third rule
-is one about the colours of the image and about the opacity of its mask, and
-about a pixel where what is behind is even over the tolerance.
+is one about the colours of the image and about the opacity of its mask. It is
+one about a pixel where what is behind is even over the tolerance, and where
+the mask either hides or shows or has a sample to each of the image's: an
+opacity that varies within one sample of the colour it is laid over is not the
+one that colour was weighed by.
 
 ### One face, several programs
 

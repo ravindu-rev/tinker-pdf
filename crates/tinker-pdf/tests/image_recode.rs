@@ -17,7 +17,7 @@
 use tinker_pdf::{
     write::save, BilevelCodec, ContinuousCodec, Document, ImageCoding, ImageOutcome, ImagePolicy,
     ImageRecoding, ImageReport, ImageSamples, ImageSpace, JpegHuffman, JpegPreset, JpegProcess,
-    JpegTables, RenderOptions, Resampling, SampleCodec, SampleRefusal, SaveOptions,
+    JpegTables, MeasuredAt, RenderOptions, Resampling, SampleCodec, SampleRefusal, SaveOptions,
     UntouchedImageReason,
 };
 use tinker_pdf_cos::{CosDocument, Encryption, Name, ObjRef, WriteMode, WriteOptions};
@@ -1409,6 +1409,68 @@ fn downsampling_is_an_exact_box_filter_at_the_finest_placement() {
         cos.stream_decoded(ObjRef::new(6, 0)).expect("decodes"),
         want
     );
+}
+
+/// **An image drawn at several sizes is measured at the one asked for**: the
+/// smallest, which leaves no placement finer than asked, or the largest, which
+/// leaves none with less; each axis by itself, a mask by every image that it
+/// masks, and the threshold as the resolution is.
+#[test]
+fn an_image_drawn_at_two_sizes_is_measured_at_the_one_asked_for() {
+    let image = |keys: &str, side: usize| {
+        let size = format!("/Width {side} /Height {side}");
+        hex_image(
+            &format!("{size} /ColorSpace /DeviceGray /BitsPerComponent 8 {keys}"),
+            &grey(side, side),
+        )
+    };
+    let bytes = pdf(
+        "q 72 0 0 36 0 0 cm /A Do Q q 36 0 0 108 100 0 cm /A Do Q \
+         q 144 0 0 18 0 150 cm /B Do Q",
+        300,
+        200,
+        "<< /XObject << /A 5 0 R /B 6 0 R >> >>",
+        &[
+            image("/SMask 7 0 R", 48),
+            image("/SMask 7 0 R", 48),
+            image("", 96),
+        ],
+    );
+    let (smallest, largest) = (MeasuredAt::Smallest, MeasuredAt::Largest);
+    // At 24 to the inch: the first image is half an inch by half of one where
+    // each axis is shortest, and an inch by one and a half where it is longest,
+    // the second two by a quarter, and the mask what both are.
+    for (at, threshold, sizes) in [
+        (smallest, 0.0, [(12, 12), (48, 6), (12, 6)]),
+        (largest, 0.0, [(24, 36), (48, 6), (48, 36)]),
+        // Of 48 samples an inch and 32 the first is left alone, and its mask
+        // has 48 and 64.
+        (smallest, 50.0, [(12, 12), (48, 6), (12, 6)]),
+        (largest, 50.0, [(48, 48), (48, 6), (48, 36)]),
+    ] {
+        let options = SaveOptions {
+            images: ImagePolicy::Recode(
+                ImageRecoding::new(ContinuousCodec::Flate, BilevelCodec::Keep)
+                    .with_max_ppi(24.0)
+                    .with_threshold_ppi(threshold)
+                    .with_resampling(Resampling::Average)
+                    .with_measured_at(at),
+            ),
+            ..SaveOptions::default()
+        };
+        let (_, report) = saved(bytes.clone(), &options);
+        let resized: Vec<(u32, (u32, u32))> = report
+            .recoded
+            .iter()
+            .map(|image| (image.image.num, image.resized))
+            .collect();
+        let [first, second, mask] = sizes;
+        assert_eq!(
+            resized,
+            [(5, first), (6, second), (7, mask)],
+            "{at:?} past {threshold}"
+        );
+    }
 }
 
 /// **An image drawn only by a tiling pattern's cell, a Type 3 glyph's

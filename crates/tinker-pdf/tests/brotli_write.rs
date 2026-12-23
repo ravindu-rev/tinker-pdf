@@ -12,108 +12,21 @@
 //! `brotli_savings.tsv`, which `brotli_savings` writes.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use tinker_pdf::{
     BrotliLevel, Dict, Document, DocumentBuilder, Encryption, ImageData, ObjRef, Object,
-    Parallelism, RenderOptions, StreamCoding, WriteMode, WriteOptions,
+    Parallelism, StreamCoding, WriteMode, WriteOptions,
 };
 use tinker_pdf_cos::StreamData;
 
 mod written_support;
-use written_support::{authored, rewritten, Key, Locked};
+use written_support::{authored, Key, Locked};
 
-/// Where the committed documents are, and the extensions they have there.
-const COMMITTED: [(&str, &[&str]); 3] = [
-    ("testdata", &["pdf"]),
-    ("crates/tinker-pdf/tests/epub", &["epub"]),
-    ("crates/tinker-pdf/tests/xps", &["xps", "oxps"]),
-];
-
-/// The user passwords `testdata/README.md` gives its two encrypted files.
-fn password(name: &str) -> Option<&'static str> {
-    match name {
-        "testdata/encrypted-aes256.pdf" => Some("open-sesame"),
-        "testdata/permissions-noprint.pdf" => Some("user"),
-        _ => None,
-    }
-}
-
-/// The repository's root.
-fn root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("../..")
-}
-
-/// Every committed document's name, in order: its path from the root.
-fn committed() -> Vec<String> {
-    let mut names = Vec::new();
-    for (directory, extensions) in COMMITTED {
-        let entries = std::fs::read_dir(root().join(directory)).expect("a committed directory");
-        let before = names.len();
-        for entry in entries {
-            let path = entry.expect("an entry").path();
-            let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-            if extensions.contains(&extension) {
-                let file = path.file_name().and_then(|n| n.to_str()).expect("a name");
-                names.push(format!("{directory}/{file}"));
-            }
-        }
-        names[before..].sort();
-        assert!(names.len() > before, "{directory} holds its documents");
-    }
-    names
-}
-
-/// A committed document as a PDF: the file itself, or the PDF this engine
-/// converts it to.
-struct Source {
-    name: String,
-    /// The PDF's bytes.
-    bytes: Vec<u8>,
-    /// Whether this engine wrote it.
-    converted: bool,
-    /// It, open and authenticated.
-    doc: Document,
-    /// What each of its pages shows.
-    pages: Vec<(Vec<u8>, String)>,
-}
+mod committed_support;
+use committed_support::{committed, shown, Source};
 
 impl Source {
-    fn open(name: &str) -> Source {
-        let bytes = std::fs::read(root().join(name)).expect("a committed document");
-        let read = Document::open(bytes.clone()).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-        let converted = read.archive().is_some();
-        let (bytes, doc) = if converted {
-            let written = read.cos().bytes().to_vec();
-            let doc = Document::open(written.clone()).expect("the PDF it was converted to");
-            (written, doc)
-        } else {
-            (bytes, read)
-        };
-        if let Some(password) = password(name) {
-            doc.authenticate(password).expect("the password it lists");
-        }
-        Source {
-            name: name.to_string(),
-            bytes,
-            converted,
-            pages: shown(&doc),
-            doc,
-        }
-    }
-
-    /// The file, with what opens it where it is locked.
-    fn locked(&self) -> written_support::Handed<'static> {
-        match password(&self.name) {
-            Some(password) => Locked {
-                bytes: self.bytes.clone(),
-                key: Key::Password(password),
-            }
-            .into(),
-            None => self.bytes.clone().into(),
-        }
-    }
-
     /// Saves it with `options` and holds what was written: strictly valid,
     /// every page drawn and read as the source draws and reads it.
     #[track_caller]
@@ -132,25 +45,10 @@ impl Source {
             .into(),
             None => bytes.clone().into(),
         };
-        let written = if self.converted {
-            authored(&label, output)
-        } else {
-            rewritten(&label, self.locked(), output)
-        };
+        let written = self.written(&label, output);
         assert!(shown(&written) == self.pages, "{label}: its pages");
         (bytes, written)
     }
-}
-
-/// What each page shows: its pixels, and its text.
-fn shown(doc: &Document) -> Vec<(Vec<u8>, String)> {
-    (0..doc.page_count())
-        .map(|page| {
-            let page = doc.page(page).expect("a page");
-            let bitmap = page.render(&RenderOptions::at_dpi(36.0));
-            (bitmap.data, page.text().plain_text())
-        })
-        .collect()
 }
 
 /// A stream of a document: its filters, its `/Type`, and its bytes as they

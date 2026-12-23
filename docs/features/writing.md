@@ -525,7 +525,14 @@ names a coding per image kind and, optionally, a resolution
 - `threshold_ppi` (`with_threshold_ppi(ppi)`): a continuous image no finer
   than this on either axis, where it is placed finest, keeps its resolution
   whatever `max_ppi` is; one finer on either is brought down on both. A mask
-  and its image are each held to it by their own.
+  and its image are each held to it by their own;
+- `measured_at` (`with_measured_at(MeasuredAt)`): the size both numbers are
+  read at, for an image drawn at several. `Smallest`, the default, is where
+  its samples lie finest: no placement is left finer than `max_ppi`, and one
+  three times as large is left with a third of it. `Largest` leaves that one
+  with `max_ppi` and the smaller ones with more, so that none is left with less
+  of it than it had. Each axis is measured by itself
+  (`an_image_drawn_at_two_sizes_is_measured_at_the_one_asked_for`).
 
 **How an image is brought down.** Each new sample is a weighted mean of the old
 ones about it, a component at a time, summed in integers and rounded half up
@@ -569,7 +576,8 @@ is walked again only where it comes out finer in some direction than any walk
 of it before. Past sixteen such ways a walk at a power of two finer than what
 is asked for in every direction stands for the rest, so a page of a thousand
 fills at a thousand sizes costs a few walks of the cell and its images are
-measured finer than they are drawn, never coarser. Of the text, only what can
+measured finer than they are drawn, never coarser; measured at the largest it
+is the same with larger for finer. Of the text, only what can
 draw an image is read: no font but a Type 3 one, and of a Type 3 font each code
 of a string once.
 
@@ -756,6 +764,28 @@ first sets its page order, and a rolled-back transaction keeps what was
 counted. A counted save writes the same bytes and reports the same passes as
 an uncounted one.
 
+**Four presets, which are save options.** `write::Preset` names what a
+document is made ready for, and `Preset::options()` is the `SaveOptions` it
+stands for, any of which a caller changes before saving
+([the design](../design/optimisation.md) has the reasons). Every one is a
+rewrite with `compress`, `garbage_collect` and `deduplicate_streams` on; they
+differ in this:
+
+| | `Screen` | `Ebook` | `Print` | `Prepress` |
+| --- | --- | --- | --- | --- |
+| `images`: `max_ppi`, past `threshold_ppi` | 96, past 144 | 150, past 225 | 300, past 450 | `Keep` |
+| … continuous, bilevel | `Flate`, `Jbig2Symbols` | the same | `Flate`, `CcittG4` | |
+| `fonts`, `type1` | `Subset`, `Convert` | the same | the same | `Keep`, `Keep` |
+| `object_streams` | on | on | off | off |
+| what an image shows moves by | 1/32 inch at the most | 1/50 | 1/100 | nothing |
+
+An image is brought down by `Resampling::Average` and measured at its
+`Largest`. **No preset loses anything but resolution**: none codes an image
+with a loss, one that keeps its samples has the ones it had, and one that is
+brought down has at every place a value between the least and the greatest that
+the document had within the distance in the table, three samples at the
+resolution kept. Outside the images coded again a page draws the same bytes.
+
 **Appended and read back, on a third door.**
 `tinker_pdf::write::append(&document, &editor, &AppendOptions) ->
 Result<Appended, AppendError>` writes an editor's edits as the update section
@@ -832,6 +862,14 @@ the two are one file whose update reopens at `Trust`),
 twenty bytes), `a_stream_that_already_declares_a_filter_is_handed_through_untouched`
 (both directions, so it cannot pass on a writer that stopped compressing),
 and object-stream round-trips through the engine's own reader.
+
+`crates/tinker-pdf/tests/optimise.rs` holds the presets over the documents the
+tree commits and over pages of pictures finer than each of them leaves alone,
+masked ones among them (`each_preset_validates_and_renders_within_its_tolerance`):
+each is strictly valid under each preset, draws the same pixels wherever no
+image was brought down, has in every sample of one that was a value between
+those it is made of, and on the pages of pictures in every pixel one between
+those the document has within the distance above.
 
 `crates/tinker-pdf/tests/brotli_write.rs` holds the Brotli coding over the
 documents the tree commits, the PDFs and what the books and fixed documents
