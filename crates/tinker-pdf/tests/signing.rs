@@ -14,7 +14,7 @@
 use std::cell::RefCell;
 
 use tinker_pdf::{
-    Coverage, DigestAlgorithm, Document, SignError, SignRefused, Signer, SigningRequest,
+    Coverage, Date, DigestAlgorithm, Document, SignError, SignRefused, Signer, SigningRequest,
     SigningTarget, WriteMode, WriteOptions,
 };
 
@@ -310,6 +310,51 @@ fn a_signer_that_declines_produces_no_file_and_says_why() {
         ))),
         "the host's own words, not a variant invented for it"
     );
+}
+
+/// 7.9.4: a time a date has no digits for is refused, not written as something else, and
+/// nothing about the document is changed.
+#[test]
+fn a_signing_time_that_is_no_date_is_refused() {
+    let signer = Recorder::new(DigestAlgorithm::Sha256, 300);
+    let noon = Date {
+        year: 2026,
+        month: 1,
+        day: 31,
+        hour: 12,
+        minute: 0,
+        second: 0,
+        utc_offset_minutes: Some(-330),
+    };
+    let sign = |signed_at: Date| {
+        let mut editor = Document::open(fixture()).expect("opens").editor();
+        let mut request = request(&signer, 2048);
+        request.signed_at = Some(signed_at);
+        let outcome = editor.save_signed(&incremental(), &request);
+        (outcome, editor.save(&incremental()))
+    };
+    let unsigned = Document::open(fixture()).expect("opens").editor();
+    let unsigned = unsigned.save(&incremental());
+    for no_date in [
+        Date { month: 13, ..noon },
+        Date { day: 0, ..noon },
+        Date {
+            year: 10_000,
+            ..noon
+        },
+        Date {
+            utc_offset_minutes: Some(i32::MIN),
+            ..noon
+        },
+    ] {
+        let (outcome, saved) = sign(no_date);
+        assert_eq!(outcome, Err(SignError::DateUnusable), "{no_date:?}");
+        assert_eq!(saved, unsigned, "{no_date:?}");
+    }
+
+    let (outcome, _) = sign(noon);
+    let signed = Document::open(outcome.expect("signs")).expect("opens");
+    assert_eq!(signed.signatures()[0].signed_at, Some(noon));
 }
 
 #[test]

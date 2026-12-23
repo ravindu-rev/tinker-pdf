@@ -44,6 +44,10 @@ impl DocumentEditor {
         if options.mode != WriteMode::Incremental {
             return Err(SignError::NotIncremental);
         }
+        let states = |date| crate::sign::stated_date(date).is_some();
+        if !request.signed_at.is_none_or(states) {
+            return Err(SignError::DateUnusable);
+        }
 
         let signature_ref = self.allocate();
         match &request.target {
@@ -171,8 +175,13 @@ impl DocumentEditor {
     /// extension (`/BaseVersion /1.7 /ExtensionLevel 5`) the PAdES profile
     /// asks a 1.7 file to declare the store with, unless it has one.
     ///
-    /// Returns false, changing nothing, when the document has no catalog.
+    /// Returns false, changing nothing, when the document has no catalog or
+    /// [`ValidationData::gathered_at`] is no date.
     pub fn add_validation_data(&mut self, data: &ValidationData) -> bool {
+        let gathered_at = data.gathered_at.map(crate::sign::stated_date);
+        if gathered_at == Some(None) {
+            return false;
+        }
         let Some(catalog) = self.catalog() else {
             return false;
         };
@@ -217,12 +226,10 @@ impl DocumentEditor {
                     }
                     entry.insert(field, Object::Array(listed));
                 }
-                if let Some(date) = data.gathered_at {
+                if let Some(date) = gathered_at.as_ref().and_then(Option::as_ref) {
                     entry.insert(
                         self.intern(b"TU"),
-                        Object::String(PdfString::literal(
-                            crate::sign::pdf_date(date).into_bytes(),
-                        )),
+                        Object::String(PdfString::literal(date.clone().into_bytes())),
                     );
                 }
                 vri.insert(key, Object::Dict(entry));

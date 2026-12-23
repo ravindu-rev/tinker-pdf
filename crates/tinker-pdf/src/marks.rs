@@ -27,7 +27,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use tinker_pdf_cos::sign::pdf_date;
+use tinker_pdf_cos::edit::pdf_date;
 use tinker_pdf_cos::write::write_object;
 use tinker_pdf_cos::{
     decode_text_string, encode_text_string, parse_date, Date, Dict, DocumentEditor, ObjRef, Object,
@@ -298,8 +298,23 @@ impl<'a> Entries<'a> {
         self.put(key, Object::Array(numbers.collect()));
     }
 
+    /// `date` with each field in the range a date has digits for (7.9.4), which is what
+    /// [`parse_date`] makes of one that is not.
     pub(crate) fn date(&mut self, key: &[u8], date: Date) {
-        self.text(key, &pdf_date(date));
+        const LAST_OFFSET: i32 = 24 * 60 - 1;
+        let zone = date.utc_offset_minutes;
+        let date = Date {
+            year: date.year.clamp(0, 9999),
+            month: date.month.clamp(1, 12),
+            day: date.day.clamp(1, 31),
+            hour: date.hour.min(23),
+            minute: date.minute.min(59),
+            second: date.second.min(59),
+            utc_offset_minutes: zone.map(|zone| zone.clamp(-LAST_OFFSET, LAST_OFFSET)),
+        };
+        if let Some(date) = pdf_date(&date, (2, 0)) {
+            self.text(key, &date);
+        }
     }
 
     /// The entries of what text is set in ([`RecordedStyle`]).
@@ -560,6 +575,35 @@ mod tests {
         let editor = editor(&page, &on("7 0 R"), &[&whole, "<< /Kind /K >>", "<< >>"]);
         let [set] = <[Set; 1]>::try_from(sets(&editor, b"K")).expect("one");
         assert_eq!(set.marks.len(), 1);
+    }
+
+    /// A date that no string has digits for is written as the nearest that one has.
+    #[test]
+    fn a_date_is_written_as_one_that_reads() {
+        let editor = editor("", "", &[]);
+        let mut made = Entries::new(&editor);
+        made.date(
+            b"Date",
+            Date {
+                year: 12_026,
+                month: 0,
+                day: 40,
+                hour: 24,
+                minute: 60,
+                second: 61,
+                utc_offset_minutes: Some(i32::MIN),
+            },
+        );
+        let nearest = Date {
+            year: 9999,
+            month: 1,
+            day: 31,
+            hour: 23,
+            minute: 59,
+            second: 59,
+            utc_offset_minutes: Some(-(23 * 60 + 59)),
+        };
+        assert_eq!(Said::of(&editor, &made.dict).date(b"Date"), Some(nearest));
     }
 
     /// Each entry reads as what it should be or not at all.

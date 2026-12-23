@@ -33,6 +33,7 @@ use std::ops::Range;
 
 use tinker_pdf_crypto::{sha1, sha2};
 
+use crate::edit::pdf_date;
 use crate::object::ObjRef;
 use crate::text_string::Date;
 
@@ -256,7 +257,8 @@ pub struct ValidationData {
     /// [`validation_key`], naming exactly this material.
     pub signatures: Vec<Vec<u8>>,
     /// `/TU` on those entries: when the host gathered the material.
-    /// Supplied, never read from a clock.
+    /// Supplied, never read from a clock. One with a field out of the range a
+    /// date has digits for (7.9.4) is refused.
     pub gathered_at: Option<Date>,
 }
 
@@ -548,6 +550,11 @@ pub enum SignError {
     /// dimensions promise. Refused rather than drawn as a placeholder, because
     /// what a seal shows is part of what is signed.
     ImageUnusable,
+    /// [`SigningRequest::signed_at`] has a field out of the range a date has
+    /// digits for (7.9.4), such as a thirteenth month. Refused rather than
+    /// signed without it, because what a signature says of its time is part of
+    /// what is signed.
+    DateUnusable,
     /// The CMS blob the signer returned does not fit the reservation. The
     /// alternative is a truncated signature, which is a file that looks signed
     /// and is not.
@@ -581,6 +588,7 @@ impl std::fmt::Display for SignError {
             SignError::NoSuchPage(page) => write!(f, "no page {page} to place the field on"),
             SignError::RectUnusable => f.write_str("the signature's rectangle has no area"),
             SignError::ImageUnusable => f.write_str("the signature image is not an image"),
+            SignError::DateUnusable => f.write_str("the signing time is no date"),
             SignError::ReserveTooSmall { needed, reserved } => write!(
                 f,
                 "the signature needs {needed} bytes and {reserved} were reserved"
@@ -600,36 +608,16 @@ impl std::fmt::Display for SignError {
 
 impl std::error::Error for SignError {}
 
-/// 7.9.4: `D:YYYYMMDDHHmmSSOHH'mm`.
-///
-/// Written here rather than reused because the only other date formatter in
-/// the tree is the form-script interpreter's, which implements JavaScript's
-/// `util.printd` and has nothing to do with this.
-#[must_use]
-pub fn pdf_date(date: Date) -> String {
-    let mut out = format!(
-        "D:{:04}{:02}{:02}{:02}{:02}{:02}",
-        date.year, date.month, date.day, date.hour, date.minute, date.second
-    );
-    match date.utc_offset_minutes {
-        // 7.9.4: `Z` alone, with no `HH'mm` after it.
-        Some(0) => out.push('Z'),
-        Some(offset) => {
-            let sign = if offset < 0 { '-' } else { '+' };
-            let magnitude = offset.abs();
-            out.push(sign);
-            out.push_str(&format!("{:02}'{:02}", magnitude / 60, magnitude % 60));
-        }
-        // An unspecified zone is legal and means local time, which is what a
-        // signer who did not say meant.
-        None => {}
-    }
-    out
+/// `date` as a signature states it (7.9.4), `D:YYYYMMDDHHmmSSOHH'mm`: 2.0's
+/// spelling, without a closing apostrophe, whatever the document's version.
+/// `None` where a field is out of the range the string has digits for.
+pub(crate) fn stated_date(date: Date) -> Option<String> {
+    pdf_date(&date, (2, 0))
 }
 
 /// The same instant as a person reads it on a seal: `2026-09-26 14:05:09
 /// +01:00`, `Z` for UTC, and no zone at all where the date gives none —
-/// the same three cases [`pdf_date`] writes, so the seal and `/M` cannot
+/// the same three cases [`stated_date`] writes, so the seal and `/M` cannot
 /// disagree about which zone was meant.
 #[must_use]
 pub(crate) fn display_date(date: Date) -> String {
@@ -641,7 +629,7 @@ pub(crate) fn display_date(date: Date) -> String {
         Some(0) => out.push('Z'),
         Some(offset) => {
             let sign = if offset < 0 { '-' } else { '+' };
-            let magnitude = offset.abs();
+            let magnitude = offset.unsigned_abs();
             out.push_str(&format!(
                 " {sign}{:02}:{:02}",
                 magnitude / 60,
@@ -797,9 +785,9 @@ impl Reserved {
                 literal(&mut bytes, value);
             }
         }
-        if let Some(date) = request.signed_at {
+        if let Some(date) = request.signed_at.and_then(stated_date) {
             bytes.extend_from_slice(b" /M ");
-            literal(&mut bytes, &pdf_date(date));
+            literal(&mut bytes, &date);
         }
         references(&mut bytes, request, catalog);
         Reserved::finish(bytes, request.reserve)
@@ -948,19 +936,21 @@ mod tests {
             second: 9,
             utc_offset_minutes: Some(-330),
         };
-        assert_eq!(pdf_date(date), "D:20260828140509-05'30");
+        let stated = |date| stated_date(date).expect("a date");
+        assert_eq!(stated(date), "D:20260828140509-05'30");
 
         let zulu = Date {
             utc_offset_minutes: Some(0),
             ..date
         };
-        assert_eq!(pdf_date(zulu), "D:20260828140509Z");
+        assert_eq!(stated(zulu), "D:20260828140509Z");
 
         let unzoned = Date {
             utc_offset_minutes: None,
             ..date
         };
-        assert_eq!(pdf_date(unzoned), "D:20260828140509");
+        assert_eq!(stated(unzoned), "D:20260828140509");
+        assert_eq!(stated_date(Date { month: 13, ..date }), None);
     }
 
     /// The reservation's two fields must be findable by offset, because the

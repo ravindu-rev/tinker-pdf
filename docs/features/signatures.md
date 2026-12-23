@@ -200,7 +200,9 @@ seal is an object of the same incremental update as the signature, so the
 `/ByteRange` covers it: changing what it draws afterwards is a modification
 the signature detects. The page, the rectangle and the image are checked
 before anything is written (`SignError::NoSuchPage`, `RectUnusable`,
-`ImageUnusable`). An invisible field has a zero `/Rect` and `/F 132`, which is
+`ImageUnusable`), and so is `signed_at`, seal or none: a time with a field a
+date has no digits for (7.9.4), such as a thirteenth month, is
+`DateUnusable`. An invisible field has a zero `/Rect` and `/F 132`, which is
 Print and Locked.
 
 ## API

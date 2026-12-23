@@ -91,6 +91,23 @@ fn decoded(document: &Document, references: &[tinker_pdf::ObjRef]) -> Vec<Vec<u8
         .collect()
 }
 
+/// 7.9.4: a time of gathering that a date has no digits for is refused, and nothing is
+/// changed.
+#[test]
+fn a_time_of_gathering_that_is_no_date_is_refused() {
+    let document = Document::open(BASE.to_vec()).expect("opens");
+    let mut data = ValidationData::new();
+    data.crls = vec![CRL.to_vec()];
+    data.gathered_at = Some(Date {
+        hour: 24,
+        ..GATHERED
+    });
+    let mut editor = document.editor();
+    assert!(!editor.add_validation_data(&data));
+    let untouched = document.editor().save(&incremental());
+    assert_eq!(editor.save(&incremental()), untouched);
+}
+
 #[test]
 fn the_material_goes_in_and_comes_back_out_unchanged() {
     let out = with_store();
