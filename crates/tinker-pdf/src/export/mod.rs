@@ -1,0 +1,462 @@
+//! A document's text with its structure, for a reader that uses it again
+//! (`docs/design/markdown-export.md`): headings, paragraphs, nested lists,
+//! tables with their spans, images and formulas in reading order, each saying
+//! where on which page it is drawn, and where each page starts among them.
+//!
+//! [`Document::export`] reads a tagged document from its structure tree
+//! ([`tagged`]), in one walk of the whole tree, so what a page break cuts is
+//! one block. A page none of whose content the tree claims, and every page of
+//! a document with no tree, has its text in the order its content draws it,
+//! each block a paragraph, and is named ([`ExportWarning::Untagged`]).
+//!
+//! Every block's text is put together one way ([`text`]): a line's characters
+//! as the page's text has them, a space wherever they are set apart, one for a
+//! line's end — but none between two characters of a script that sets none —
+//! and a word a line's end cuts at a hyphen in one piece.
+
+use std::collections::BTreeSet;
+use std::ops::Range;
+
+use tinker_pdf_content::Quad;
+use tinker_pdf_cos::ObjRef;
+
+use crate::images::{ImagePath, PageImage};
+use crate::math::MathZone;
+use crate::tables::TableWarning;
+use crate::Document;
+
+pub(crate) mod classify;
+mod tagged;
+mod text;
+
+/// How [`Document::export`] reads a document.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExportOptions {
+    /// The pages read, from 0: every page where it is `None`, and only those
+    /// the document has.
+    pub pages: Option<Range<u32>>,
+}
+
+/// A document's text with its structure ([`Document::export`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Export {
+    /// The blocks, in reading order.
+    pub blocks: Vec<ExportBlock>,
+    /// What reading the document had to tolerate, or left out.
+    pub warnings: Vec<ExportWarning>,
+}
+
+/// One block of an [`Export`].
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum ExportBlock {
+    /// A page starts here: the block after this is the first drawn on it. One
+    /// for each page read, in no other place; a page no block starts on has
+    /// its own just before the next one's.
+    PageStart {
+        /// The page, from 0.
+        page: u32,
+    },
+    /// A heading.
+    Heading {
+        /// Its level, 1 to 6, 1 the outermost.
+        level: u8,
+        /// What it says.
+        content: Vec<Inline>,
+        /// Where it is drawn.
+        provenance: Provenance,
+    },
+    /// A paragraph, or any other text that is one of its own.
+    Paragraph {
+        /// What it says.
+        content: Vec<Inline>,
+        /// Where it is drawn.
+        provenance: Provenance,
+    },
+    /// A list.
+    List {
+        /// Whether its items are numbered.
+        ordered: bool,
+        /// The number of a numbered list's first item; 1 for any other's.
+        start: i32,
+        /// Its items; never empty.
+        items: Vec<ExportItem>,
+        /// Whether an inference made it, and no structure tree states it.
+        inferred: bool,
+    },
+    /// A table.
+    Table {
+        /// Its cells, row by row.
+        cells: Vec<ExportCell>,
+        /// How many rows it has.
+        rows: usize,
+        /// How many columns.
+        columns: usize,
+        /// Whether an inference made it, and no structure tree states it.
+        inferred: bool,
+    },
+    /// An image standing alone.
+    Image {
+        /// The image.
+        image: ExportImage,
+        /// Where it is drawn.
+        provenance: Provenance,
+    },
+    /// A formula standing alone.
+    Formula {
+        /// The formula.
+        formula: Box<ExportFormula>,
+        /// Where it is drawn.
+        provenance: Provenance,
+    },
+}
+
+/// A part of what a block says.
+#[derive(Clone, Debug, PartialEq)]
+#[non_exhaustive]
+pub enum Inline {
+    /// Text, with one space wherever white space sets two words apart and none
+    /// at the block's ends.
+    Text(String),
+    /// An image among the text.
+    Image(ExportImage),
+    /// A formula among the text.
+    Formula(Box<ExportFormula>),
+}
+
+/// One item of a [`ExportBlock::List`].
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ExportItem {
+    /// Its label as the page draws it, a bullet or a number, where the page's
+    /// text holds one.
+    pub label: Option<String>,
+    /// The number it is stated to have, where that is not the one after the
+    /// item before it.
+    pub value: Option<i32>,
+    /// What it holds, a list nested in it among them.
+    pub blocks: Vec<ExportBlock>,
+}
+
+/// One cell of a [`ExportBlock::Table`].
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportCell {
+    /// The row it starts in, from 0.
+    pub row: usize,
+    /// The column it starts in, from 0.
+    pub column: usize,
+    /// How many rows it spans.
+    pub row_span: usize,
+    /// How many columns.
+    pub col_span: usize,
+    /// Whether it heads a row or a column.
+    pub header: bool,
+    /// What it holds.
+    pub blocks: Vec<ExportBlock>,
+}
+
+/// An image a document shows, by where [`crate::Page::images`] lists it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ExportImage {
+    /// What it shows, in words: the text its `Figure` states for it.
+    pub alt: Option<String>,
+    /// Where it is among the images its pages draw, one entry for each drawing
+    /// of it that its element claims. Empty for a figure that claims no image,
+    /// a chart drawn as paths.
+    pub placements: Vec<ImagePlacement>,
+}
+
+/// One drawing of an image ([`ExportImage::placements`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ImagePlacement {
+    /// The page, from 0.
+    pub page: u32,
+    /// Its place among what [`crate::Page::images`] lists of that page.
+    pub image: usize,
+    /// Which of that image's [`crate::PageImage::placements`].
+    pub placement: usize,
+}
+
+/// A formula of a page, as [`crate::Page::math`] reads it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ExportFormula {
+    /// The page, from 0.
+    pub page: u32,
+    /// The formula: its elements, its MathML and its LaTeX, and whether it is
+    /// displayed. Only one with a [`MathZone::tree`] is a formula of an
+    /// export; the characters of any other are its text.
+    pub zone: MathZone,
+}
+
+/// A box on a page.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ExportBox {
+    /// The page, from 0.
+    pub page: u32,
+    /// The box, in the page's default user space.
+    pub quad: Quad,
+}
+
+/// Where what a block says is drawn, and who says it is one.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Provenance {
+    inferred: bool,
+    /// The page its first character is on, where one is drawn at all.
+    page: Option<u32>,
+    drawn: Vec<text::Stretch>,
+}
+
+impl Provenance {
+    /// Whether an inference made the block, from where and how its characters
+    /// are drawn; `false` for one the structure tree states.
+    #[must_use]
+    pub fn inferred(&self) -> bool {
+        self.inferred
+    }
+
+    /// The boxes of what it says: one for each line its characters are on, the
+    /// smallest along the line that encloses them, and one for each image and
+    /// each formula; two on a line where characters of something else stand
+    /// between, as they do where text of two directions is cut. In reading
+    /// order, and empty for a text stated of nothing drawn.
+    #[must_use]
+    pub fn boxes(&self) -> Vec<ExportBox> {
+        text::boxes(self.drawn.iter())
+    }
+}
+
+/// What reading a document had to tolerate, or left out (ruling 10).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum ExportWarning {
+    /// The structure tree claims nothing drawn on this page, which draws text
+    /// or an image: its text is exported in the order its content draws it,
+    /// each block of it a paragraph.
+    Untagged {
+        /// The page, from 0.
+        page: u32,
+    },
+    /// The page draws characters or images that are no artifact and that no
+    /// structure element claims, on a page the tree claims others of. They are
+    /// left out, as [`crate::StructuredText::orphans`] counts them.
+    Unclaimed {
+        /// The page, from 0.
+        page: u32,
+        /// How many characters, white space aside.
+        characters: usize,
+        /// How many drawings of images.
+        images: usize,
+    },
+    /// A table's cells do not make a grid, and are exported as they are
+    /// stated.
+    Table {
+        /// The page the table starts on, from 0.
+        page: u32,
+        /// What does not add up.
+        warning: TableWarning,
+    },
+    /// A figure claims no image drawn on its page, a chart drawn as paths: it
+    /// is exported as an image with no placement.
+    FigureUnplaced {
+        /// The page, from 0.
+        page: u32,
+    },
+    /// What looks like a formula could not be read as one, or is drawn by what
+    /// the document says is of several blocks, and is exported as its
+    /// characters.
+    FormulaUnread {
+        /// The page, from 0.
+        page: u32,
+    },
+}
+
+impl ExportWarning {
+    /// The page it is about, from 0.
+    #[must_use]
+    pub fn page(&self) -> u32 {
+        match self {
+            ExportWarning::Untagged { page }
+            | ExportWarning::Unclaimed { page, .. }
+            | ExportWarning::Table { page, .. }
+            | ExportWarning::FigureUnplaced { page }
+            | ExportWarning::FormulaUnread { page } => *page,
+        }
+    }
+}
+
+impl Document {
+    /// The document's text with its structure, as `options` ask: headings,
+    /// paragraphs, lists, tables, images and formulas, in reading order.
+    ///
+    /// A tagged document is read from its structure tree. What no structure
+    /// element claims on a page the tree describes is left out and counted
+    /// ([`ExportWarning::Unclaimed`]), and what the page marks as an artifact,
+    /// a running head or a page number, is left out.
+    ///
+    /// ```no_run
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// use tinker_pdf::export::{ExportBlock, ExportOptions};
+    /// let doc = tinker_pdf::Document::open(std::fs::read("report.pdf")?)?;
+    /// for block in doc.export(&ExportOptions::default()).blocks {
+    ///     if let ExportBlock::Heading { level, content, .. } = block {
+    ///         println!("{level} {content:?}");
+    ///     }
+    /// }
+    /// # Ok(())
+    /// # }
+    /// ```
+    #[must_use]
+    pub fn export(&self, options: &ExportOptions) -> Export {
+        let pages = self.pages_exported(options);
+        let mut out = tagged::read(self, &pages);
+        out.blocks = with_page_starts(std::mem::take(&mut out.blocks), pages);
+        out
+    }
+
+    /// The pages of the document that `options` asks for.
+    fn pages_exported(&self, options: &ExportOptions) -> Range<u32> {
+        let all = 0..self.page_count();
+        match &options.pages {
+            None => all,
+            Some(asked) => asked.start.min(all.end)..asked.end.min(all.end),
+        }
+    }
+}
+
+/// One drawing of an image that a page's content makes.
+struct Picture {
+    at: ImagePlacement,
+    /// What carries the unit square to where it is drawn (8.9.5.2).
+    matrix: [f64; 6],
+    /// The marked content it is drawn in ([`PageImage::sequences`]).
+    sequence: Option<(u64, u32)>,
+    /// The image XObject.
+    reference: Option<ObjRef>,
+    /// Whether the cell of a pattern draws it, over and over where the pattern
+    /// paints (8.7.3), and not the content itself.
+    cell: bool,
+}
+
+/// The drawings of the images `listed`, which are the page `page`'s, that its
+/// content makes and shows: none of an artifact's, none a layer hides or a
+/// glyph is drawn with, and neither a soft mask's nor an annotation's.
+fn pictures(page: u32, listed: &[PageImage]) -> Vec<Picture> {
+    let mut out = Vec::new();
+    for (image, entry) in listed.iter().enumerate() {
+        let of = |placement: usize| {
+            let path = entry.paths.get(placement)?;
+            let artifact = entry.artifacts.get(placement).copied();
+            let shown = entry.shown.get(placement).copied() == Some(true);
+            let cell = matches!(path, ImagePath::TilingCell { .. });
+            let drawn = cell || matches!(path, ImagePath::Content);
+            (drawn && shown && artifact == Some(false)).then_some(Picture {
+                at: ImagePlacement {
+                    page,
+                    image,
+                    placement,
+                },
+                matrix: *entry.placements.get(placement)?,
+                sequence: entry.sequences.get(placement).copied().flatten(),
+                reference: entry.reference,
+                cell,
+            })
+        };
+        out.extend((0..entry.placements.len()).filter_map(of));
+    }
+    out
+}
+
+/// The page a block's first character, image or formula is on.
+fn first_page(block: &ExportBlock) -> Option<u32> {
+    match block {
+        ExportBlock::PageStart { page } => Some(*page),
+        ExportBlock::Heading { provenance, .. }
+        | ExportBlock::Paragraph { provenance, .. }
+        | ExportBlock::Image { provenance, .. }
+        | ExportBlock::Formula { provenance, .. } => provenance.page,
+        ExportBlock::List { items, .. } => items
+            .iter()
+            .flat_map(|item| &item.blocks)
+            .find_map(first_page),
+        ExportBlock::Table { cells, .. } => cells
+            .iter()
+            .flat_map(|cell| &cell.blocks)
+            .find_map(first_page),
+    }
+}
+
+/// `blocks` with a [`ExportBlock::PageStart`] for each of `pages`: before the
+/// first block that starts on it, as far out as that is its first, and for a
+/// page none starts on, before the next page's.
+fn with_page_starts(blocks: Vec<ExportBlock>, pages: Range<u32>) -> Vec<ExportBlock> {
+    let mut starts = BTreeSet::new();
+    fn walk(blocks: &[ExportBlock], starts: &mut BTreeSet<u32>) {
+        for block in blocks {
+            match block {
+                ExportBlock::List { items, .. } => {
+                    items.iter().for_each(|item| walk(&item.blocks, starts));
+                }
+                ExportBlock::Table { cells, .. } => {
+                    cells.iter().for_each(|cell| walk(&cell.blocks, starts));
+                }
+                other => starts.extend(first_page(other)),
+            }
+        }
+    }
+    walk(&blocks, &mut starts);
+    let mut starting = PageStarts {
+        left: pages.clone().collect(),
+        starts,
+    };
+    let mut out = starting.put_in(blocks);
+    out.extend(
+        starting
+            .left
+            .into_iter()
+            .map(|page| ExportBlock::PageStart { page }),
+    );
+    out
+}
+
+/// The page starts [`with_page_starts`] has yet to put in.
+struct PageStarts {
+    left: BTreeSet<u32>,
+    /// The pages some block starts on.
+    starts: BTreeSet<u32>,
+}
+
+impl PageStarts {
+    fn put_in(&mut self, blocks: Vec<ExportBlock>) -> Vec<ExportBlock> {
+        let mut out = Vec::with_capacity(blocks.len());
+        for mut block in blocks {
+            if let Some(page) = first_page(&block).filter(|page| self.left.remove(page)) {
+                // The pages just before it that no block starts on.
+                let bare = self.left.range(..page).rev();
+                let mut bare: Vec<u32> = bare
+                    .take_while(|before| !self.starts.contains(before))
+                    .copied()
+                    .collect();
+                bare.reverse();
+                for page in &bare {
+                    self.left.remove(page);
+                }
+                bare.push(page);
+                out.extend(bare.into_iter().map(|page| ExportBlock::PageStart { page }));
+            }
+            match &mut block {
+                ExportBlock::List { items, .. } => {
+                    for item in items {
+                        item.blocks = self.put_in(std::mem::take(&mut item.blocks));
+                    }
+                }
+                ExportBlock::Table { cells, .. } => {
+                    for cell in cells {
+                        cell.blocks = self.put_in(std::mem::take(&mut cell.blocks));
+                    }
+                }
+                _ => {}
+            }
+            out.push(block);
+        }
+        out
+    }
+}

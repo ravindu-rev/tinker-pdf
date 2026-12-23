@@ -386,6 +386,26 @@ fn sentence_ignorable(sb: SentenceBreak) -> bool {
     matches!(sb, SentenceBreak::Extend | SentenceBreak::Format)
 }
 
+/// Whether a sentence may end just after `c`, whatever stands about it: `c` is
+/// a mark a sentence ends with, a space or a closing mark that may stand
+/// between that mark and the sentence's end, or it separates paragraphs. `None`
+/// for a character SB5 folds into the one before it, which says so for both.
+///
+/// Every boundary [`sentence_boundaries`] finds inside a text is after a
+/// character this is true of, so a text cut after each of them has every
+/// sentence in whole pieces.
+#[doc(hidden)]
+#[must_use]
+pub fn ends_sentence(c: char) -> Option<bool> {
+    let sb = sentence_break(c);
+    let ends = paragraph_separator(sb)
+        || matches!(
+            sb,
+            SentenceBreak::ATerm | SentenceBreak::STerm | SentenceBreak::Close | SentenceBreak::Sp
+        );
+    (!sentence_ignorable(sb)).then_some(ends)
+}
+
 /// Where the text so far ends in `SATerm Close* Sp*`, the left side of SB8 to
 /// SB11: whether its terminator is an `ATerm` (SB8's), and whether a space
 /// has followed it (SB9 holds before any has).

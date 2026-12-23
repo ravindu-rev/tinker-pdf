@@ -679,7 +679,7 @@ pub(crate) fn rules_of(observed: &Observed) -> TableRules {
 /// A table's rows are `TR` elements found through any grouping element, and a
 /// row's cells `TH` and `TD` elements found through anything but another row. A
 /// `Table` inside a cell is a table of its own.
-struct StatedIndex {
+pub(crate) struct StatedIndex {
     tree: StructureTree,
     /// Each element of the tree, in the order the walk met it: its parent, by
     /// its place here, and its own place among its parent's kids.
@@ -793,8 +793,48 @@ impl StatedWalk {
     }
 }
 
+/// One table of a [`StatedIndex`] for a reader that walks the tree itself: its
+/// grid, its cells placed and none of their text read.
+pub(crate) struct StatedGrid {
+    pub(crate) grid: StatedTable,
+    /// Each cell's place among the grid's, by its element's place in the order
+    /// a walk of the tree meets the elements in, from 0.
+    pub(crate) cells: BTreeMap<u32, usize>,
+    /// The cells whose subtree names each page.
+    on: BTreeMap<u32, BTreeSet<usize>>,
+}
+
+impl StatedGrid {
+    /// The rows of the table that `pages` hold a part of: every row, where no
+    /// other page has any, and those from the first to the last with a cell on
+    /// them where one has. None where no cell names one of them.
+    pub(crate) fn rows_on(&self, pages: &std::ops::Range<u32>) -> std::ops::Range<usize> {
+        let mut rows = 0..0usize;
+        let here = self.on.iter().filter(|(page, _)| pages.contains(page));
+        for cell in here.flat_map(|(_, cells)| cells) {
+            let Some(row) = self.grid.cells.get(*cell).map(|cell| cell.row) else {
+                continue;
+            };
+            rows = if rows.is_empty() {
+                row..row + 1
+            } else {
+                rows.start.min(row)..rows.end.max(row + 1)
+            };
+        }
+        if !rows.is_empty() && self.on.keys().all(|page| pages.contains(page)) {
+            rows = 0..self.grid.rows;
+        }
+        rows
+    }
+
+    /// The first of `pages` a cell names.
+    pub(crate) fn first_page_in(&self, pages: &std::ops::Range<u32>) -> Option<u32> {
+        self.on.keys().copied().find(|page| pages.contains(page))
+    }
+}
+
 impl StatedIndex {
-    fn of(tree: StructureTree) -> StatedIndex {
+    pub(crate) fn of(tree: StructureTree) -> StatedIndex {
         let mut walk = StatedWalk {
             unpaged: tree.unpaged(),
             elements: Vec::new(),
@@ -810,6 +850,23 @@ impl StatedIndex {
             tables: walk.tables,
             on: walk.on,
         }
+    }
+
+    /// The tree whose tables these are.
+    pub(crate) fn tree(&self) -> &StructureTree {
+        &self.tree
+    }
+
+    /// The grid of the tree's `table`th table, in the order a walk of the tree
+    /// meets them.
+    pub(crate) fn stated_grid(&self, table: usize) -> Option<StatedGrid> {
+        let at = self.tables.get(table)?;
+        let cells = at.cells.iter().map(|(_, element)| *element).zip(0..);
+        Some(StatedGrid {
+            grid: self.grid(table),
+            cells: crate::sort::map(cells),
+            on: at.on.clone(),
+        })
     }
 
     /// Whether some table names page `index`, so that it may hold one.

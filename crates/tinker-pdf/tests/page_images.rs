@@ -576,6 +576,75 @@ fn grey_pixel(num: u32, sample: u8, extra: &str) -> Vec<u8> {
     )
 }
 
+/// **A drawing says the marked content it is in** (14.7.4.2): the innermost
+/// sequence open at its `Do` or `BI` that has an `/MCID`, in the stream that
+/// numbers it — a form's own where the form has one, and the one the form is
+/// drawn in where it has none — a pattern's cell where it is painted, and none
+/// for an annotation's appearance, whose numbers are its own; and whether an
+/// `/Artifact` scope is open, round it or inside it (14.8.2.2).
+#[test]
+fn a_drawing_says_the_marked_content_it_is_in() {
+    let form = |num, resources: &str, content: &[u8]| {
+        let entries = format!(
+            "/Type /XObject /Subtype /Form /BBox [0 0 100 100] /Resources << {resources} >>"
+        );
+        object(num, &entries, content)
+    };
+    let images = "/XObject << /Im0 9 0 R >>";
+    let mut objects = Vec::new();
+    objects.extend(form(5, images, b"/P << /MCID 7 >> BDC /Im0 Do EMC /Im0 Do"));
+    let cell = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 9 9] \
+                /XStep 9 /YStep 9 /Resources << /XObject << /Im1 10 0 R >> >>";
+    objects.extend(object(6, cell, b"/Im1 Do"));
+    let annotation = "7 0 obj\n<< /Type /Annot /Subtype /Stamp /Rect [0 0 9 9] \
+                      /AP << /N 8 0 R >> >>\nendobj\n";
+    objects.extend(annotation.bytes());
+    objects.extend(form(8, images, b"/P << /MCID 1 >> BDC /Im0 Do EMC"));
+    objects.extend(grey_pixel(9, 0x10, ""));
+    objects.extend(grey_pixel(10, 0x20, ""));
+    let content = b"/Im0 Do\n\
+        /P << /MCID 1 >> BDC /Span BMC /Im0 Do EMC /Fm0 Do EMC\n\
+        /P << /MCID 2 >> BDC /Span << /MCID 3 >> BDC /Im0 Do EMC /Im0 Do EMC\n\
+        /Artifact BMC /P << /MCID 4 >> BDC /Im0 Do EMC EMC\n\
+        /P << /MCID 5 >> BDC /Artifact << /Type /Layout >> BDC /Im0 Do EMC EMC\n\
+        /P << /MCID 6 >> BDC /Pattern cs /P0 scn 0 0 9 9 re f \
+        BI /W 1 /H 1 /CS /G /BPC 8 ID \x30 EI EMC";
+    let resources = "<< /XObject << /Im0 9 0 R /Fm0 5 0 R >> /Pattern << /P0 6 0 R >> >>";
+    let bytes = written_page(100, 100, resources, "/Annots [7 0 R]", content, &objects);
+    let document = Document::open(bytes).expect("it opens");
+    let listed = document.page(0).expect("a page").images();
+    let [drawn, cell, inline] = &listed[..] else {
+        panic!("three images: {listed:#?}");
+    };
+    let form = 5 << 16;
+    assert_eq!(
+        drawn.sequences,
+        [
+            None,
+            Some((0, 1)),
+            Some((form, 7)),
+            Some((0, 1)),
+            Some((0, 3)),
+            Some((0, 2)),
+            Some((0, 4)),
+            Some((0, 5)),
+            None,
+        ]
+    );
+    let artifacts: Vec<usize> = (0..drawn.artifacts.len())
+        .filter(|at| drawn.artifacts[*at])
+        .collect();
+    assert_eq!(artifacts, [6, 7]);
+    assert_eq!(
+        (cell.sequences.as_slice(), inline.sequences.as_slice()),
+        (&[Some((0, 6))][..], &[Some((0, 6))][..],)
+    );
+    for image in &listed {
+        assert_eq!(image.sequences.len(), image.placements.len());
+        assert_eq!(image.artifacts.len(), image.placements.len());
+    }
+}
+
 /// A soft mask's transparency group form, for [`written`].
 fn mask_group(num: u32, extra: &str, content: &[u8]) -> Vec<u8> {
     object(

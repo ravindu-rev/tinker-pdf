@@ -380,6 +380,17 @@ with no normal appearance or an `/AS` naming no state — lists nothing, and an
 image the content and an appearance both draw in one space is one entry with
 both placements, each with its path.
 
+**The marked content a placement is in.** `PageImage::sequences` says, one each
+in the order of `placements`, which sequence of marked content the image is
+drawn in (14.7.4.2): the innermost open at its `Do` or `BI` that has an `/MCID`,
+as the stream that numbers it and that number, in the terms of
+`TextChar::stream` and `TextChar::mcid`, so a structure element claims an image
+as it claims a character. An image in a tiling cell is in the sequence that is
+painted with it; one in a soft mask's group, or in an annotation's appearance,
+whose numbers are its own, is in none. `PageImage::artifacts` says of each
+placement whether an `/Artifact` scope is open round it (14.8.2.2)
+(`page_images.rs`'s `a_drawing_says_the_marked_content_it_is_in`).
+
 **Each placement's resolution.** `PageImage::resolutions` gives each
 placement its effective resolution, one each in the order of `placements`:
 samples an inch along the image's own `x` and `y` axes,
@@ -3644,6 +3655,53 @@ facade projects none of them, and ruling 11 is about what a *document* exposes,
 not about whether a crate has an API of its own; see
 [architecture](../architecture.md).
 
+### A document's text with its structure
+
+`Document::export(&ExportOptions)` ([design](../design/markdown-export.md))
+gives a document's text for a reader that uses it again, `Export::blocks`:
+headings with their level, paragraphs, lists whose items hold blocks of their
+own, tables whose cells do, images and formulas, in reading order, with an
+`ExportBlock::PageStart` before the first block that starts on each page.
+`ExportOptions::pages` reads a run of them.
+
+```rust
+use tinker_pdf::export::{ExportBlock, ExportOptions};
+for block in doc.export(&ExportOptions::default()).blocks {
+    if let ExportBlock::Heading { level, content, .. } = block {
+        println!("{level} {content:?}");
+    }
+}
+```
+
+**A tagged document is read from its structure tree**, in one walk of the whole
+of it, so a paragraph, a list or a table a page break cuts is one block. `H1` to
+`H6` have their level and `H` one more than the `Sect` elements round it; a list
+is numbered as its `/ListNumbering` says, or else as its first label reads, and
+an item whose number is not the one after the item before it states it
+(`ExportItem::value`); a table is the grid the tree states, a range of pages
+having the rows it holds a part of; a figure is an image that names each of its
+drawings among `Page::images()`, with its alternate text, and what it says after
+it, an image a layer hides and the ink of a Type 3 glyph being none; a note
+comes after the text it stands in. What the page marks as an artifact is left
+out, and what no element claims on a page the tree describes is left out and
+counted (`ExportWarning::Unclaimed`). A page the tree claims nothing of, and
+every page of a document with none, has its text in the order its content draws
+it, each block of lines a paragraph (`ExportWarning::Untagged`).
+
+**A block's text** has one space wherever white space or a gap sets two words
+apart. A line goes on in the next with a space between, but with none between two
+characters of a script that sets none, none after a hyphen or a dash that stays,
+and a word a hyphen cuts in one piece, as `rejoin_hyphens` reads it, so a word a
+column broke is one word. An image and a formula stand in it where they stand in
+its line. A formula is `Page::math`'s, with its MathML and its LaTeX, wherever all
+that draws it is one block's, and its characters where it is not or could not be
+read (`ExportWarning::FormulaUnread`).
+
+**Each block says where it is drawn.** `Provenance::boxes()` is a page and a quad
+for each line its characters are on, the smallest along the line that encloses
+them and none of another block's; `Provenance::inferred()` says whether an
+inference made the block, and not the tree.
+
 ## Refused by name
 
 | What | Typed name | Why (one line) | See |
@@ -3676,6 +3734,10 @@ not about whether a crate has an API of its own; see
 | A line holding one bracket of a pair a line break parted, or quotation marks, whose two ends disagree | — | ruling 14 reads a line's direction off the line, and BD16 pairs no quotation mark, so the bracket tie-break has no pair to count on such a line: where its ends disagree its majority decides, and where its Latin letters outnumber its right-to-left ones it reads as a left-to-right paragraph's. A right-to-left paragraph's line that holds the second half of a bracketed Latin run, `deacetylase). وقد أصبحنا`, reads `وقد أصبحنا .)deacetylase`; one whose `(see` the line before holds, `[HDAC] here). وقد …`, is read as a text in which `[HDAC]`, drawn facing inward because the paragraph's `see` stood before it, pairs nothing, `HDAC] here[).`; and `“histone deacetylase”` closing a paragraph reads `”histone deacetylase“`. A justified line that opens with `( ` is cut at its stretched space, since the pen is not carried after neutrals alone (the text device above), and its bracket reads apart from its pair; and where the EPUB writer draws a run that opens with a stretched word space, ` (`, with its space first (`paint::opens_with_its_word_space`), the space falls inside the pair, which then hugs nothing, and the bracket tie-break leaves the line left to right. A line read in another direction than the lines round it is in no paragraph with them, so their text does not turn it | ruling 14 |
 | A line of a list that lies as a wrapped paragraph's does | — | three lines or more, each item ending where a wrapped line would: an item that opens with a range or a currency sign after one that ends in Arabic reads it as the paragraph would have drawn it, `20-10` for `10-20`, since nothing on the page tells the two apart. A page that states the line's text reads it as stated, as the EPUB writer's book does (`epub_conservation.rs`'s `a_line_after_a_forced_break_reads_as_typed_in_the_paragraph_a_reader_finds`) | ruling 14 |
 | Reading order for an **untagged** document | — | `plain_text()` reports lines and blocks in content-stream order — geometry decides only whether two glyphs are one line and two lines one block, and within a line only where it holds a right-to-left character (ruling 14); a structure tree is read when the document carries one, and never invented when it does not. `Page::text_in(ReadingOrder::Inferred)` is the opt-in request, answered by a type of its own — columns found from the whitespace between lines, blocks ordered down each column, a block across the columns read before the ones under it, running heads, feet and page numbers found by their recurring on the pages around and read first and last with their roles, footnotes read after the body in the order of their reference marks, a ruled table read as one block in its own order — and never the default ([design/reading-order.md](../design/reading-order.md)) | 14.8 |
+| Characters and images that no structure element claims and no artifact scope marks, on a page the tree claims others of, in an export | `ExportWarning::Unclaimed { page, characters, images }` | the tree says what the page's text is, as it does to the structured view, which counts them as `orphans` and `unmarked`; read in among the rest they would stand nowhere the tree puts them, so they are left out and counted (ruling 10) | [design](../design/markdown-export.md) |
+| A page the structure tree claims nothing of, in an export | `ExportWarning::Untagged { page }` | its text is read as an untagged page's is and stands where its number puts it: never an empty page, and never what the tree states | [design](../design/markdown-export.md) |
+| A formula that `Page::math` gives no elements of, or that the tree gives to two blocks, in an export | `ExportWarning::FormulaUnread { page }` | it is exported as its characters, where they stand: a formula whose elements would be a guess, or whose halves the document says are apart, is none | [design](../design/markdown-export.md) |
+| A figure that claims no image drawn on its page, in an export | `ExportWarning::FigureUnplaced { page }` | a chart drawn as paths is no image `Page::images()` lists; the figure stands with its alternate text and names none | [design](../design/markdown-export.md) |
 | An `/MCR` whose `/Stm` does not name a content stream | `StructureWarning::ContentStreamNotAStream { element, stream }` | a stream is always indirect (7.3.8), so the value names nothing that could hold a sequence; read as though `/Stm` were absent rather than keyed on an object with no content, which would make the sequence findable nowhere | 14.7.4.2 |
 | An `/MCR` carrying `/StmOwn` without the `/Stm` it qualifies | `StructureWarning::StreamOwnerWithoutStream { element, owner }` | Table 324 permits the owner only beside a stream; an owner alone names the owner of a stream nobody named, so it is dropped | 14.7.4.2 |
 | An `/MCR` with no `/Stm` whose `/MCID` is in no page-stream sequence but in exactly one other stream on the page | `StructureWarning::ContentStreamAssumed { page, mcid }` | a producer that tags content inside a form and omits `/Stm` writes something 14.7.4.2 does not define; where one reading exists it is taken and named, and where two streams share the identifier it is refused, because that is the collision `/Stm` exists to resolve | 14.7.4.2 |
@@ -4223,6 +4285,27 @@ nothing fails. `determinism.rs`'s
 `text_index_answers_are_stable_across_targets` holds the dictionary and the
 answers of an index of the committed PDFs and a built document to one hash
 on every target ([determinism](determinism.md)).
+
+`crates/tinker-pdf/tests/markdown_export.rs` holds the export to documents whose
+source says their structure: Markdown and a chapter of XHTML the engine lays
+out, and tagged files written out in the test. Each exports exactly the blocks
+its source states — headings, nested lists and their numbers, a table with row
+and column spans, an image with its text and its placement
+(`a_tagged_document_exports_the_blocks_its_source_states`) — its lines joined
+(`a_block_s_lines_are_joined_into_its_text`), each block's boxes round its own
+characters as `Page::text` has them and no other's
+(`a_block_s_boxes_hold_its_characters_and_no_other_s`), a stated text on the
+glyphs it replaces, a heading's level from its type or its sections, a list's
+numbers from its attributes or its labels, a figure's images by their sequences
+and by reference, a glyph's ink and a hidden image that are none, content in a
+form and in an appearance, a note after its text, a table that does not add up
+as it is stated, a run of pages with what they draw, a formula whole or as its
+characters, and what no element claims named
+(`what_no_element_claims_is_named`). Beside the code, `export/classify.rs` holds
+the reading of labels, `export/text.rs` the cutting of a text wherever a
+sentence may end, and `math.rs`'s
+`a_page_is_read_again_where_a_formula_may_start` the formulas an export reads to
+`Page::math`'s.
 
 The `text` and `optional` determinism render fingerprints in
 `crates/tinker-pdf/tests/determinism.rs` exercise this path directly. The

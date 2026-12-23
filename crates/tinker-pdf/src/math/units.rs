@@ -803,6 +803,26 @@ fn is_evidence(c: char) -> bool {
             && !matches!(c, '\u{2016}' | '\u{2044}' | '\u{25A0}'..='\u{26FF}'))
 }
 
+/// Whether the page whose text is `text` may draw a seed in some face that is
+/// not made for mathematics ([`Unit::seed`]): evidence of it, a fence that may
+/// be drawn by several glyphs, one stated for them or placed by none, or two of
+/// a mark a tall one is built of.
+pub(super) fn may_seed(text: &TextPage) -> bool {
+    let mut parts = 0usize;
+    let lines = text.blocks().iter().flat_map(|block| &block.lines);
+    lines.flat_map(|line| &line.chars).any(|c| {
+        parts += usize::from(matches!(only(&c.text), Some('|' | '\u{2016}')));
+        let evident = || {
+            !c.text.is_ascii()
+                && (c.text.chars().any(is_evidence)
+                    || mathematical(&c.text).chars().any(is_evidence))
+        };
+        let several = c.stated.is_some() || c.glyph.is_none();
+        let fence = || several && operator(&c.text).is_some_and(Kind::is_fence);
+        parts > 1 || evident() || fence()
+    })
+}
+
 /// Whether `c` stands for a number, or for what is left out of a list.
 fn is_quantity(c: char) -> bool {
     c.is_numeric() || c == '\u{2026}'

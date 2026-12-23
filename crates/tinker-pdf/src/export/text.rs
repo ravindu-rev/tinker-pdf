@@ -1,0 +1,1035 @@
+//! The characters of a document's pages put together as the text of blocks.
+//!
+//! # Pieces
+//!
+//! A page is read once and let go. What the export keeps of it is its lines
+//! cut into **pieces** ([`Piece`]): a run of characters with no white space in
+//! it, on one line, that one part of the document holds. A piece ends too
+//! wherever a sentence may (UAX #29), so every sentence of a block, whatever
+//! its pieces make when they are put together, is a whole number of them, and
+//! where a sentence is drawn is known to the character
+//! ([`crate::export::Provenance::boxes`]).
+//!
+//! # Joining them
+//!
+//! Two pieces of one line are one word where that line has nothing between
+//! them, and two where its characters are set apart, by white space drawn or by
+//! a gap ([`Spaced`]). From one line to the next, a word a hyphen cuts is one
+//! word without it ([`hyphen_join`]), one a line's end cuts at its own hyphen or
+//! at a dash keeps it, two characters of a script that sets no spaces stand side
+//! by side, and anything else has a space between ([`Composer`]).
+//!
+//! # What stands on what
+//!
+//! A text an element states for what it draws (14.9.4) is cut into pieces of
+//! its own, each drawn where the glyphs it stands for are. A formula is one
+//! object of the text, U+FFFC to whoever reads the sentences, written where the
+//! line of text it stands in has it; the characters it is drawn with are read
+//! in no other place.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use tinker_pdf_content::text::INSERTED_SPACE_GAP;
+use tinker_pdf_content::words::{ends_sentence, oriented_union};
+use tinker_pdf_content::{hyphen_join, sentence_boundaries, Quad, TextChar, TextLine};
+
+use super::{ExportBox, ExportFormula, ExportImage, Inline, Provenance};
+use crate::compare::read::{no_space_between, Line, Spaced};
+use crate::math::{MathSource, MathZone};
+use crate::structure::{Place, StatedElement};
+
+/// What stands for an image or a formula in a block's plain text (U+FFFC
+/// OBJECT REPLACEMENT CHARACTER).
+pub(super) const OBJECT: char = '\u{FFFC}';
+
+/// Where a piece begins or ends on the line it is read on: the line's number,
+/// and how many times that line sets its characters apart before it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Stand {
+    line: u32,
+    gap: u32,
+}
+
+/// Where characters are drawn: on one line, beside each other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Mark {
+    /// The line's number, which no other line of any page has.
+    line: u32,
+    /// The first and the last of them among the line's characters as they
+    /// stand along it, white space aside.
+    first: u32,
+    last: u32,
+    quad: Quad,
+}
+
+/// A run of characters a sentence is cut before or after and never inside.
+#[derive(Clone, Debug)]
+pub(super) struct Piece {
+    /// Where its text is in [`Drawn::text`].
+    text: Range<usize>,
+    from: Stand,
+    to: Stand,
+    /// For a piece of a text that is stated: whether the text has white space
+    /// before it, but at its first where it has none, which where it stands
+    /// says.
+    inner: Option<bool>,
+    /// Where it is drawn, in [`Drawn::marks`].
+    marks: Range<usize>,
+    /// The page's block of lines it is in, by a number no other has.
+    pub(super) block: u32,
+    /// The formula it is part of, in [`Drawn::formulas`], and whether it is
+    /// the part the formula is written at.
+    zone: Option<(usize, bool)>,
+}
+
+/// A part of what a sequence of marked content draws, or a block of a page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Atom {
+    /// A piece, in [`Drawn::pieces`].
+    Piece(usize),
+    /// A drawing of an image, in [`Drawn::images`].
+    Image(usize),
+}
+
+/// The drawing of an image a page's content makes.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct DrawnImage {
+    pub(super) at: super::ImagePlacement,
+    line: u32,
+    quad: Quad,
+}
+
+/// A formula with a reading, on a page.
+#[derive(Clone, Debug)]
+pub(super) struct DrawnFormula {
+    pub(super) formula: ExportFormula,
+    line: u32,
+    /// How many pieces draw it, one that no place was found for among them.
+    pub(super) pieces: usize,
+}
+
+/// What an element's stated text stands on (14.9.4).
+#[derive(Default)]
+struct Replaced {
+    glyphs: Vec<(TextChar, usize)>,
+    /// Where each of `glyphs` stands and is drawn.
+    at: Vec<(Stand, Mark)>,
+    block: u32,
+}
+
+/// The pages of a document as far as they were read.
+#[derive(Default)]
+pub(super) struct Drawn {
+    text: String,
+    pub(super) pieces: Vec<Piece>,
+    marks: Vec<Mark>,
+    /// The page of each line, by its number.
+    lines: Vec<u32>,
+    pub(super) formulas: Vec<DrawnFormula>,
+    pub(super) images: Vec<DrawnImage>,
+    /// What the pages draw at each place, in the pages' order: a place of the
+    /// structure tree's walk ([`crate::structure::Places`]), or a block of a
+    /// page.
+    pub(super) at: BTreeMap<u32, Vec<Atom>>,
+    /// The characters each stated text replaces, by its number.
+    replaced: BTreeMap<u32, Replaced>,
+    /// How many blocks of lines were read.
+    blocks: u32,
+}
+
+/// A page's lines as they are read into a [`Drawn`].
+pub(super) struct Reader<'d> {
+    drawn: &'d mut Drawn,
+    page: u32,
+    /// Where the page's pieces begin.
+    from: usize,
+    /// The formula each glyph of the page is part of, by the glyph's place
+    /// among the page's, with whether the structure tree states the formula.
+    zones: BTreeMap<u32, (usize, bool)>,
+    /// How many characters of no formula each line of the page has.
+    prose: BTreeMap<u32, usize>,
+    read: Counted,
+}
+
+/// The characters of a page that were read, white space aside.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Counted {
+    /// How many a place was found for.
+    pub(super) placed: usize,
+    /// How many none was.
+    pub(super) nowhere: usize,
+}
+
+impl Drawn {
+    /// Reads a page, of which `zones` are the formulas with a reading and
+    /// their glyphs.
+    pub(super) fn page(&mut self, page: u32, zones: Vec<(MathZone, Vec<u32>)>) -> Reader<'_> {
+        let mut of = BTreeMap::new();
+        for (zone, glyphs) in zones {
+            let stated = zone.source == MathSource::Stated;
+            let line = self.line_alone(page);
+            let number = self.formulas.len();
+            of.extend(glyphs.into_iter().map(|glyph| (glyph, (number, stated))));
+            self.formulas.push(DrawnFormula {
+                formula: ExportFormula { page, zone },
+                line,
+                pieces: 0,
+            });
+        }
+        Reader {
+            page,
+            from: self.pieces.len(),
+            drawn: self,
+            zones: of,
+            prose: BTreeMap::new(),
+            read: Counted::default(),
+        }
+    }
+
+    /// The number of a line of its own on `page`, for what stands on no line
+    /// of text.
+    fn line_alone(&mut self, page: u32) -> u32 {
+        let number = u32::try_from(self.lines.len()).unwrap_or(u32::MAX);
+        self.lines.push(page);
+        number
+    }
+
+    fn page_of(&self, line: u32) -> Option<u32> {
+        self.lines.get(line as usize).copied()
+    }
+
+    /// `mark` as where a part of the sentence `sentence` is drawn, where it is
+    /// drawn anywhere.
+    fn stretch(&self, sentence: u32, mark: &Mark) -> Option<Stretch> {
+        Some(Stretch {
+            sentence,
+            page: self.page_of(mark.line)?,
+            line: mark.line,
+            first: mark.first,
+            last: mark.last,
+            quad: Some(mark.quad).filter(Quad::is_finite)?,
+        })
+    }
+
+    /// Adds a piece whose text is `text`, drawn as `marks` say.
+    fn push(
+        &mut self,
+        text: &str,
+        marks: &[Mark],
+        piece: impl FnOnce(Range<usize>, Range<usize>) -> Piece,
+    ) -> Atom {
+        let (start, first) = (self.text.len(), self.marks.len());
+        self.text.push_str(text);
+        self.marks.extend_from_slice(marks);
+        let piece = piece(start..self.text.len(), first..self.marks.len());
+        self.pieces.push(piece);
+        Atom::Piece(self.pieces.len() - 1)
+    }
+
+    /// Reads the texts elements state, once every page of `read` is: `stated`
+    /// are all the document's, in the order the structure tree's walk meets
+    /// them. One that stands for nothing these pages draw, on a page that is
+    /// none of them, says nothing here.
+    pub(super) fn state(&mut self, stated: &[StatedElement], read: &Range<u32>) {
+        let mut replaced = std::mem::take(&mut self.replaced);
+        for (number, element) in (0u32..).zip(stated) {
+            let mut held = replaced.remove(&number).unwrap_or_default();
+            if held.at.is_empty() {
+                // Nothing it stands for is drawn as a character.
+                let Some(page) = element.page.filter(|page| read.contains(page)) else {
+                    continue;
+                };
+                let line = self.line_alone(page);
+                held.block = self.next_block();
+                held.at.push((Stand { line, gap: 0 }, Mark::nowhere(line)));
+            }
+            let read = Spaced::over(&element.text, held.glyphs.iter().map(|(c, _)| c));
+            let atoms = self.stated_pieces(&read, &held);
+            self.at.entry(element.at).or_default().extend(atoms);
+        }
+    }
+
+    /// The pieces of the stated text `read`, each drawn where the glyphs that
+    /// stand for it are.
+    fn stated_pieces(&mut self, read: &Spaced, held: &Replaced) -> Vec<Atom> {
+        let mut out: Vec<Atom> = Vec::new();
+        let (Some(first), Some(last)) = (held.at.first(), held.at.last()) else {
+            return out;
+        };
+        // White space at either end of it is the text's own, as what is
+        // between two pieces of it is.
+        let (from, mut to) = (first.0, last.0);
+        let ends_apart = read.text.ends_with(' ');
+        // The first glyph that ends past the piece's start, and one past the
+        // last that starts before its end.
+        let (mut glyph, mut past) = (0usize, 0usize);
+        for (range, space) in pieces_of(&read.text) {
+            while read
+                .spans
+                .get(glyph)
+                .is_some_and(|span| span.end <= range.start)
+            {
+                glyph += 1;
+            }
+            past = past.max(glyph);
+            while read
+                .spans
+                .get(past)
+                .is_some_and(|span| span.start < range.end)
+            {
+                past += 1;
+            }
+            let drawn = held.at.get(glyph..past).unwrap_or_default();
+            let mut marks: Vec<Mark> = drawn
+                .chunk_by(|a, b| a.1.line == b.1.line)
+                .filter_map(|part| Mark::round(part.iter().map(|(_, mark)| *mark)))
+                .collect();
+            if marks.is_empty() {
+                marks.push(Mark::nowhere(first.1.line));
+            }
+            let inner = (space || !out.is_empty()).then_some(space);
+            if ends_apart
+                && read
+                    .text
+                    .get(range.end..)
+                    .is_some_and(|t| t.trim().is_empty())
+            {
+                to.gap = u32::MAX;
+            }
+            let text = read.text.get(range).unwrap_or_default().to_string();
+            out.push(self.push(&text, &marks, |text, marks| Piece {
+                text,
+                from,
+                to,
+                inner,
+                marks,
+                block: held.block,
+                zone: None,
+            }));
+        }
+        out
+    }
+
+    fn next_block(&mut self) -> u32 {
+        let number = self.blocks;
+        self.blocks = self.blocks.saturating_add(1);
+        number
+    }
+
+    /// The box of the drawing of an image `at`, whose placement carries the
+    /// unit square through `matrix` (8.9.5.2).
+    pub(super) fn image(&mut self, at: super::ImagePlacement, matrix: [f64; 6]) -> usize {
+        let [a, b, c, d, e, f] = matrix;
+        let corner = |x: f64, y: f64| (a * x + c * y + e, b * x + d * y + f);
+        let line = self.line_alone(at.page);
+        self.images.push(DrawnImage {
+            at,
+            line,
+            quad: Quad {
+                ul: corner(0.0, 1.0),
+                ur: corner(1.0, 1.0),
+                ll: corner(0.0, 0.0),
+                lr: corner(1.0, 0.0),
+            },
+        });
+        self.images.len() - 1
+    }
+
+    /// Where the drawings of images `drawn` are, as the provenance of a block
+    /// that shows them and says nothing.
+    pub(super) fn images_drawn(&self, drawn: &[usize]) -> Provenance {
+        let images = || drawn.iter().filter_map(|at| self.images.get(*at));
+        Provenance {
+            inferred: false,
+            page: images().next().map(|image| image.at.page),
+            drawn: images()
+                .filter_map(|image| self.stretch(0, &Mark::alone(image.line, image.quad)))
+                .collect(),
+        }
+    }
+}
+
+impl Mark {
+    /// The mark of what stands at `quad` alone on `line`.
+    fn alone(line: u32, quad: Quad) -> Mark {
+        Mark {
+            line,
+            first: 0,
+            last: 0,
+            quad,
+        }
+    }
+
+    /// The mark of what is on `line` and is drawn nowhere.
+    fn nowhere(line: u32) -> Mark {
+        let none = (f64::NAN, f64::NAN);
+        let quad = Quad {
+            ul: none,
+            ur: none,
+            ll: none,
+            lr: none,
+        };
+        Mark::alone(line, quad)
+    }
+
+    /// The one mark round `marks`, which are on one line.
+    fn round(marks: impl Iterator<Item = Mark> + Clone) -> Option<Mark> {
+        let quad = oriented_union(marks.clone().map(|mark| mark.quad))?;
+        marks
+            .reduce(|a, b| Mark {
+                first: a.first.min(b.first),
+                last: a.last.max(b.last),
+                ..a
+            })
+            .map(|mark| Mark { quad, ..mark })
+    }
+}
+
+/// `text`, whose white space is all U+0020, as pieces: each run of other
+/// characters, cut wherever a sentence may end, with whether white space is
+/// before it.
+fn pieces_of(text: &str) -> Vec<(Range<usize>, bool)> {
+    let mut out: Vec<(Range<usize>, bool)> = Vec::new();
+    let (mut space, mut ends) = (false, false);
+    for (at, c) in text.char_indices() {
+        if c == ' ' {
+            (space, ends) = (true, true);
+            continue;
+        }
+        let end = at + c.len_utf8();
+        let says = ends_sentence(c);
+        let cut = std::mem::take(&mut space);
+        match out.last_mut().filter(|_| !cut && !(ends && says.is_some())) {
+            Some((range, _)) => range.end = end,
+            None => out.push((at..end, cut)),
+        }
+        ends = says.unwrap_or(ends);
+    }
+    out
+}
+
+/// Whether `text` ends in a hyphen or a dash with no space before it, which a
+/// line is broken after with none there either.
+fn ends_in_a_dash(text: &str) -> bool {
+    let mut letters = text.chars().rev();
+    let dash = letters
+        .next()
+        .is_some_and(|c| matches!(c, '-' | '\u{58A}' | '\u{5BE}' | '\u{2010}'..='\u{2015}'));
+    dash && letters.next().is_some_and(|c| !c.is_whitespace())
+}
+
+/// Whether `c` is white space that any amount of is one space: a space, a tab
+/// or a line's end. A space of a width of its own, or one no line is broken
+/// at, is a character of the text.
+fn collapses(c: char) -> bool {
+    matches!(c, ' ' | '\t'..='\r' | '\u{85}' | '\u{2028}' | '\u{2029}')
+}
+
+impl Reader<'_> {
+    /// Begins a block of the page's lines, and gives its number.
+    pub(super) fn block(&mut self) -> u32 {
+        self.drawn.next_block()
+    }
+
+    /// Cuts `line`, of the block `block`, into pieces, and puts each at the
+    /// place `place` gives its characters.
+    pub(super) fn line(
+        &mut self,
+        block: u32,
+        line: &TextLine,
+        place: &mut dyn FnMut(&TextChar) -> Option<Place>,
+    ) {
+        let frame = Line::of(self.page, line);
+        let on = frame.on_lines(&line.chars);
+        let first = u32::try_from(self.drawn.lines.len()).unwrap_or(u32::MAX);
+        let count = on.iter().max().map_or(1, |last| last + 1);
+        self.drawn
+            .lines
+            .extend(std::iter::repeat_n(self.page, count));
+        let ranks = ranks(line, &on, &frame);
+        let read = Spaced::of(&line.chars, &frame);
+
+        // How many gaps the line has so far, whether it is at one, and whether
+        // a sentence may end where it is.
+        let mut gap = 0u32;
+        let (mut apart, mut ends) = (false, false);
+        let mut seen = 0usize;
+        let mut open: Option<Open> = None;
+        for (at, (c, span)) in line.chars.iter().zip(&read.spans).enumerate() {
+            let put_in = read
+                .text
+                .get(seen..span.start)
+                .is_some_and(|t| !t.is_empty());
+            seen = span.end;
+            if put_in && !apart {
+                (gap, apart, ends) = (gap + 1, true, true);
+            }
+            let claim = place(c);
+            let on = u32::try_from(on.get(at).copied().unwrap_or(0)).unwrap_or(u32::MAX);
+            let rank = ranks.get(at).copied().unwrap_or(0);
+            let mark = Mark {
+                line: first.saturating_add(on),
+                first: rank,
+                last: rank,
+                quad: c.quad,
+            };
+            if c.text.is_empty() {
+                if let Some(number) = claim.and_then(|claim| claim.stated) {
+                    self.replace(number, block, c, Stand { line: first, gap }, mark);
+                }
+                continue;
+            }
+            let zone = c.glyph.and_then(|glyph| self.zones.get(&glyph).copied());
+            // A text the tree states for its glyphs says more of them than an
+            // inference does.
+            let replaced = claim.and_then(|claim| claim.stated);
+            let zone = zone.filter(|(_, stated)| *stated || replaced.is_none());
+            let zone = zone.map(|(number, _)| number);
+            for letter in c.text.chars() {
+                if collapses(letter) {
+                    if !apart {
+                        (gap, apart, ends) = (gap + 1, true, true);
+                    }
+                    continue;
+                }
+                let stand = Stand { line: first, gap };
+                let says = ends_sentence(letter);
+                let cut = std::mem::take(&mut apart) || (ends && says.is_some());
+                ends = says.unwrap_or(ends);
+                let Some(claim) = claim else {
+                    self.read.nowhere += 1;
+                    self.shut(&mut open, block);
+                    if let Some(formula) = zone.and_then(|at| self.drawn.formulas.get_mut(at)) {
+                        formula.pieces += 1;
+                    }
+                    continue;
+                };
+                self.read.placed += 1;
+                if zone.is_none() {
+                    *self.prose.entry(first).or_default() += 1;
+                    if let Some(number) = replaced {
+                        // The glyph, whatever it reads as, is replaced once.
+                        self.replace(number, block, c, stand, mark);
+                        self.shut(&mut open, block);
+                        break;
+                    }
+                }
+                let goes_on = open.as_ref().is_some_and(|open| {
+                    !cut && (open.place, open.zone) == (claim.at, zone)
+                        && open.marks.last().is_some_and(|last| last.line == mark.line)
+                });
+                if !goes_on {
+                    self.shut(&mut open, block);
+                }
+                let open = open.get_or_insert_with(|| Open {
+                    place: claim.at,
+                    zone,
+                    text: String::new(),
+                    from: stand,
+                    marks: Vec::new(),
+                });
+                open.text.push(letter);
+                open.marks.push(mark);
+            }
+        }
+        self.shut(&mut open, block);
+    }
+
+    /// Keeps `c`, which `stand` and `mark` place, for the text the element
+    /// `number` states for it.
+    fn replace(&mut self, number: u32, block: u32, c: &TextChar, stand: Stand, mark: Mark) {
+        let held = self.drawn.replaced.entry(number);
+        let held = held.or_insert_with(|| Replaced {
+            block,
+            ..Replaced::default()
+        });
+        held.glyphs.push((c.clone(), 0));
+        held.at.push((stand, mark));
+    }
+
+    /// Puts the piece being read where it belongs.
+    fn shut(&mut self, open: &mut Option<Open>, block: u32) {
+        let Some(open) = open.take() else {
+            return;
+        };
+        let Some(mark) = Mark::round(open.marks.iter().copied()) else {
+            return;
+        };
+        if let Some(formula) = open.zone.and_then(|at| self.drawn.formulas.get_mut(at)) {
+            formula.pieces += 1;
+        }
+        let atom = self.drawn.push(&open.text, &[mark], |text, marks| Piece {
+            text,
+            from: open.from,
+            to: open.from,
+            inner: None,
+            marks,
+            block,
+            zone: open.zone.map(|number| (number, false)),
+        });
+        self.drawn.at.entry(open.place).or_default().push(atom);
+    }
+
+    /// Puts the text `text`, which a property list states for a sequence that
+    /// draws no character of it, at the place `claim`.
+    pub(super) fn stated(&mut self, claim: Place, text: &str) {
+        let line = self.drawn.line_alone(self.page);
+        let block = self.block();
+        let text: String = text
+            .chars()
+            .map(|c| if collapses(c) { ' ' } else { c })
+            .collect();
+        let stand = Stand { line, gap: 0 };
+        let mark = [Mark::nowhere(line)];
+        for (at, (range, space)) in pieces_of(&text).into_iter().enumerate() {
+            let text = text.get(range).unwrap_or_default();
+            let atom = self.drawn.push(text, &mark, |text, marks| Piece {
+                text,
+                from: stand,
+                to: stand,
+                inner: (space || at > 0).then_some(space),
+                marks,
+                block,
+                zone: None,
+            });
+            self.drawn.at.entry(claim.at).or_default().push(atom);
+        }
+    }
+
+    /// Ends the page: says which piece of each formula the formula is written
+    /// at, its first on the line that has the most text beside it, or else the
+    /// most of the formula.
+    pub(super) fn finish(self) -> Counted {
+        let mut lines: BTreeMap<usize, BTreeMap<u32, (usize, usize)>> = BTreeMap::new();
+        for (at, piece) in self.drawn.pieces.iter().enumerate().skip(self.from) {
+            if let Some((number, _)) = piece.zone {
+                let line = lines.entry(number).or_default();
+                let (first, letters) = line.entry(piece.from.line).or_insert((at, 0));
+                *first = at.min(*first);
+                *letters += piece.text.len();
+            }
+        }
+        for parts in lines.into_values() {
+            let best = parts.iter().max_by_key(|(line, (first, letters))| {
+                let prose = self.prose.get(line).copied().unwrap_or(0);
+                (prose, *letters, std::cmp::Reverse(*first))
+            });
+            let at = best.map(|(_, (first, _))| *first);
+            if let Some(piece) = at.and_then(|at| self.drawn.pieces.get_mut(at)) {
+                piece.zone = piece.zone.map(|(number, _)| (number, true));
+            }
+        }
+        self.read
+    }
+}
+
+/// A piece as it is read off its line.
+struct Open {
+    place: u32,
+    zone: Option<usize>,
+    text: String,
+    from: Stand,
+    marks: Vec<Mark>,
+}
+
+/// How many characters stand before each of `line`'s along it, of those drawn
+/// on the line it is on: white space, and a glyph with no text, stand between
+/// no two.
+fn ranks(line: &TextLine, on: &[usize], frame: &Line) -> Vec<u32> {
+    let mut order: Vec<(usize, f64, usize)> = line
+        .chars
+        .iter()
+        .zip(on)
+        .enumerate()
+        .map(|(at, (c, on))| (*on, frame.middle(&c.quad), at))
+        .collect();
+    crate::sort::by(&mut order, |a, b| {
+        a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2))
+    });
+    let mut out = vec![0u32; line.chars.len()];
+    let mut before = 0u32;
+    for (_, _, at) in order {
+        if let Some(slot) = out.get_mut(at) {
+            *slot = before;
+        }
+        let text = line.chars.get(at).map_or("", |c| c.text.as_str());
+        before += u32::from(text.chars().any(|c| !collapses(c)));
+    }
+    out
+}
+
+/// What a block is put together from.
+#[derive(Clone, Debug)]
+enum Part {
+    /// A piece, in [`Drawn::pieces`].
+    Piece(usize),
+    /// An image, with its drawings in [`Drawn::images`].
+    Image(ExportImage, Vec<usize>),
+    /// What comes after stands apart from what came before.
+    Apart,
+}
+
+/// A block's parts, in the order they are read.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Composer {
+    parts: Vec<Part>,
+    /// The page's block of lines the last piece is in.
+    pub(super) block: Option<u32>,
+}
+
+/// A block's text put together.
+#[derive(Debug)]
+pub(super) struct Composed {
+    pub(super) content: Vec<Inline>,
+    pub(super) provenance: Provenance,
+    /// The formulas written in it, in [`Drawn::formulas`].
+    pub(super) formulas: Vec<usize>,
+}
+
+impl Composer {
+    /// Adds the piece `at` of `drawn` after what the block has.
+    pub(super) fn piece(&mut self, drawn: &Drawn, at: usize) {
+        if let Some(piece) = drawn.pieces.get(at) {
+            self.block = Some(piece.block);
+            self.parts.push(Part::Piece(at));
+        }
+    }
+
+    /// Adds an image, of which `drawings` are the drawings.
+    pub(super) fn image(&mut self, image: ExportImage, drawings: &[usize]) {
+        self.parts.push(Part::Image(image, drawings.to_vec()));
+    }
+
+    /// Sets what comes next apart from what the block has.
+    pub(super) fn apart(&mut self) {
+        self.parts.push(Part::Apart);
+    }
+
+    /// The block's text, and where it is drawn; `None` where it says nothing.
+    ///
+    /// A formula is written where all that draws it is this block's. One a
+    /// part of which is another's is no formula to a document that says the
+    /// two are apart, and is its characters in each.
+    pub(super) fn finish(self, drawn: &Drawn, inferred: bool) -> Option<Composed> {
+        let mut held: BTreeMap<usize, usize> = BTreeMap::new();
+        for part in &self.parts {
+            let piece = match part {
+                Part::Piece(at) => drawn.pieces.get(*at),
+                _ => None,
+            };
+            if let Some((number, _)) = piece.and_then(|piece| piece.zone) {
+                *held.entry(number).or_default() += 1;
+            }
+        }
+        held.retain(|number, held| {
+            drawn
+                .formulas
+                .get(*number)
+                .is_some_and(|f| f.pieces == *held)
+        });
+
+        let mut out = Joined::default();
+        for part in self.parts {
+            match part {
+                Part::Apart => out.apart = true,
+                Part::Image(image, drawings) => out.image(drawn, image, &drawings),
+                Part::Piece(at) => {
+                    let Some(piece) = drawn.pieces.get(at) else {
+                        continue;
+                    };
+                    match piece.zone.filter(|(number, _)| held.contains_key(number)) {
+                        Some((number, here)) => out.formula(drawn, number, here, piece),
+                        None => out.piece(drawn, piece),
+                    }
+                }
+            }
+        }
+        let (content, provenance) = out.finish(drawn, inferred)?;
+        Some(Composed {
+            content,
+            provenance,
+            formulas: held.into_keys().collect(),
+        })
+    }
+}
+
+/// A block's text as its parts are joined.
+#[derive(Default)]
+struct Joined {
+    text: String,
+    /// What each [`OBJECT`] of the text stands for, by where it is.
+    objects: Vec<(usize, Inline)>,
+    /// Where each part of the text is drawn.
+    spans: Vec<(Range<usize>, Mark)>,
+    /// Where the last piece ends; `None` after an image.
+    last: Option<Stand>,
+    /// The formula written last.
+    formula: Option<usize>,
+    /// Whether what comes next stands apart.
+    apart: bool,
+}
+
+impl Joined {
+    fn piece(&mut self, drawn: &Drawn, piece: &Piece) {
+        let text = drawn.text.get(piece.text.clone()).unwrap_or_default();
+        let text = if self.text.is_empty() {
+            text.trim_start()
+        } else {
+            text
+        };
+        if text.is_empty() {
+            return;
+        }
+        let marks = drawn.marks.get(piece.marks.clone()).unwrap_or_default();
+        self.join(piece, text, marks.first().map(|mark| mark.quad));
+        let start = self.text.len();
+        self.text.push_str(text);
+        for mark in marks {
+            self.spans.push((start..self.text.len(), *mark));
+        }
+        self.last = Some(piece.to);
+    }
+
+    /// Adds the formula `number`, of which `piece` is a part, where `here`
+    /// says it is written; the rest of what draws it is none of the text, but
+    /// that what follows on its line goes on from there.
+    fn formula(&mut self, drawn: &Drawn, number: usize, here: bool, piece: &Piece) {
+        if !here {
+            if self.formula == Some(number) && self.last.is_some_and(|l| l.line == piece.to.line) {
+                self.last = Some(piece.to);
+            }
+            return;
+        }
+        let Some(formula) = drawn.formulas.get(number) else {
+            return;
+        };
+        let mark = Mark::alone(formula.line, formula.formula.zone.quad);
+        self.join(piece, "\u{FFFC}", Some(mark.quad));
+        let formula = Box::new(formula.formula.clone());
+        self.object(Inline::Formula(formula), &[mark]);
+        self.formula = Some(number);
+        self.last = Some(piece.to);
+    }
+
+    fn image(&mut self, drawn: &Drawn, image: ExportImage, drawings: &[usize]) {
+        let marks: Vec<Mark> = drawings
+            .iter()
+            .filter_map(|at| drawn.images.get(*at))
+            .map(|image| Mark::alone(image.line, image.quad))
+            .collect();
+        let quad = marks.first().map(|mark| mark.quad);
+        let apart = std::mem::take(&mut self.apart) || !self.meets(quad);
+        if !self.text.is_empty() && apart {
+            self.text.push(' ');
+        }
+        self.object(Inline::Image(image), &marks);
+        self.last = None;
+    }
+
+    /// Whether the last thing the text has is drawn against `next`, side by
+    /// side with less than a word space between them.
+    fn meets(&self, next: Option<Quad>) -> bool {
+        let last = self.spans.last().map(|(_, mark)| mark.quad);
+        let Some((a, b)) = last
+            .zip(next)
+            .filter(|(a, b)| a.is_finite() && b.is_finite())
+        else {
+            return false;
+        };
+        let (a, b) = (a.bounds(), b.bounds());
+        let em = (a.3 - a.1).min(b.3 - b.1);
+        let gap = (b.0 - a.2).max(a.0 - b.2);
+        a.1 < b.3 && b.1 < a.3 && gap <= INSERTED_SPACE_GAP * em
+    }
+
+    fn object(&mut self, inline: Inline, marks: &[Mark]) {
+        let start = self.text.len();
+        self.objects.push((start, inline));
+        self.text.push(OBJECT);
+        for mark in marks {
+            self.spans.push((start..self.text.len(), *mark));
+        }
+    }
+
+    /// Puts what stands between the last piece and `piece`, whose text is
+    /// `text` and which is drawn at `quad`, or takes away the hyphen that cuts
+    /// their word.
+    fn join(&mut self, piece: &Piece, text: &str, quad: Option<Quad>) {
+        let apart = std::mem::take(&mut self.apart);
+        if self.text.is_empty() {
+            return;
+        }
+        let space = match (self.last, piece.inner) {
+            _ if apart => true,
+            (_, Some(space)) => space,
+            (Some(last), None) if last.line == piece.from.line => last.gap != piece.from.gap,
+            (Some(_), None) if hyphen_join(&self.text, Some(text)).is_some() => {
+                self.text.pop();
+                let end = self.text.len();
+                for (range, _) in self.spans.iter_mut().rev() {
+                    if range.end <= end {
+                        break;
+                    }
+                    *range = range.start.min(end)..end;
+                }
+                false
+            }
+            (Some(_), None) => !no_space_between(&self.text, text) && !ends_in_a_dash(&self.text),
+            // After an image.
+            (None, None) => !self.meets(quad),
+        };
+        if space {
+            self.text.push(' ');
+        }
+    }
+
+    fn finish(mut self, drawn: &Drawn, inferred: bool) -> Option<(Vec<Inline>, Provenance)> {
+        self.text.truncate(self.text.trim_end().len());
+        if self.text.is_empty() {
+            return None;
+        }
+        let first = self.spans.first();
+        let page = first.and_then(|(_, mark)| drawn.page_of(mark.line));
+        let ends = sentence_boundaries(&self.text);
+        let mut ends = ends.into_iter().skip(1).peekable();
+        let mut sentence = 0u32;
+        let mut stretches: Vec<Stretch> = Vec::new();
+        for (range, mark) in &self.spans {
+            while ends.next_if(|end| *end <= range.start).is_some() {
+                sentence = sentence.saturating_add(1);
+            }
+            let Some(next) = drawn.stretch(sentence, mark) else {
+                continue;
+            };
+            match stretches.last_mut().filter(|last| last.beside(&next)) {
+                Some(last) => last.take(&next),
+                None => stretches.push(next),
+            }
+        }
+        let mut content = Vec::new();
+        let mut from = 0usize;
+        let say = |content: &mut Vec<Inline>, range: Range<usize>| {
+            let text = self.text.get(range).unwrap_or_default();
+            if !text.is_empty() {
+                content.push(Inline::Text(text.to_string()));
+            }
+        };
+        for (at, object) in self.objects {
+            say(&mut content, from..at);
+            content.push(object);
+            from = at + OBJECT.len_utf8();
+        }
+        say(&mut content, from..self.text.len());
+        let provenance = Provenance {
+            inferred,
+            page,
+            drawn: stretches,
+        };
+        Some((content, provenance))
+    }
+}
+
+/// Where a part of one sentence of a block is drawn: on one line, its
+/// characters beside each other.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Stretch {
+    /// Which of the block's sentences.
+    pub(super) sentence: u32,
+    page: u32,
+    line: u32,
+    first: u32,
+    last: u32,
+    quad: Quad,
+}
+
+impl Stretch {
+    /// Whether `next` is of the same sentence and stands against this on its
+    /// line, with no character of anything else between.
+    fn beside(&self, next: &Stretch) -> bool {
+        self.sentence == next.sentence && self.touches(next)
+    }
+
+    fn touches(&self, other: &Stretch) -> bool {
+        self.line == other.line
+            && other.first <= self.last.saturating_add(1)
+            && self.first <= other.last.saturating_add(1)
+    }
+
+    fn take(&mut self, other: &Stretch) {
+        self.first = self.first.min(other.first);
+        self.last = self.last.max(other.last);
+        if let Some(quad) = oriented_union([self.quad, other.quad].into_iter()) {
+            self.quad = quad;
+        }
+    }
+}
+
+/// The boxes of `stretches`, those that stand against each other on a line as
+/// one, in the order their lines are first met.
+pub(super) fn boxes<'s>(stretches: impl Iterator<Item = &'s Stretch>) -> Vec<ExportBox> {
+    let mut lines: BTreeMap<u32, usize> = BTreeMap::new();
+    let mut held: Vec<Vec<Stretch>> = Vec::new();
+    for stretch in stretches {
+        let at = *lines.entry(stretch.line).or_insert_with(|| {
+            held.push(Vec::new());
+            held.len() - 1
+        });
+        if let Some(line) = held.get_mut(at) {
+            line.push(*stretch);
+        }
+    }
+    let mut out = Vec::new();
+    for mut line in held {
+        crate::sort::by_key(&mut line, |stretch| (stretch.first, stretch.last));
+        let mut whole: Option<Stretch> = None;
+        for stretch in line {
+            match whole.as_mut().filter(|whole| whole.touches(&stretch)) {
+                Some(whole) => whole.take(&stretch),
+                None => out.extend(whole.replace(stretch)),
+            }
+        }
+        out.extend(whole);
+    }
+    out.into_iter()
+        .map(|stretch| ExportBox {
+            page: stretch.page,
+            quad: stretch.quad,
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A text is cut at its spaces and wherever a sentence may end, a mark
+    /// folded into the character before it, so that each of its sentences is a
+    /// whole number of its pieces.
+    #[test]
+    fn a_text_is_cut_wherever_a_sentence_may_end() {
+        let text = " Dr. No?! (Yes.)Then\u{301} 3.5.\u{301}x ";
+        let read = pieces_of(text).into_iter();
+        let read: Vec<(&str, bool)> = read.map(|(range, space)| (&text[range], space)).collect();
+        assert_eq!(
+            read,
+            [
+                ("Dr.", true),
+                ("No?", true),
+                ("!", false),
+                ("(", true),
+                ("Yes.", false),
+                (")", false),
+                ("Then\u{301}", false),
+                ("3.", true),
+                ("5.\u{301}", false),
+                ("x", false),
+            ]
+        );
+        let ends: Vec<usize> = pieces_of(text).iter().map(|(range, _)| range.end).collect();
+        for end in sentence_boundaries(text) {
+            let end = text[..end].trim_end().len();
+            assert!(end == 0 || ends.contains(&end), "{end} of {ends:?}");
+        }
+    }
+}

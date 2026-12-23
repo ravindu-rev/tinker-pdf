@@ -2378,14 +2378,19 @@ fn count(kids: &[StructKid], predicate: &dyn Fn(&StructKid) -> bool) -> usize {
 /// among the other pages' where the tree puts it there.
 #[derive(Debug, Default)]
 pub(crate) struct Places {
-    /// Each sequence some element claims — its page, its stream as
+    /// Each sequence some element claims — its page, the annotation whose
+    /// appearance it is in, 0 for the page's own content, its stream as
     /// [`TextChar::stream`] says it, its `/MCID` — at the first reference to
     /// it. A reference that names no `/Stm` is to stream 0, the page's own.
-    claims: BTreeMap<(u32, u64, u32), Place>,
+    claims: BTreeMap<(u32, u64, u64, u32), Place>,
     /// Each element whose `/ActualText` replaces what it encloses (14.9.4),
     /// the outermost where one is inside another, by the number a [`Place`]
     /// has it under.
     pub(crate) stated: Vec<StatedElement>,
+    /// The objects some element holds whole (14.7.4.3).
+    pub(crate) objects: BTreeSet<ObjRef>,
+    /// The page a reference that names none is on ([`StructureTree::unpaged`]).
+    unpaged: Option<u32>,
 }
 
 /// One element's `/ActualText`, and where the walk reaches the element.
@@ -2395,8 +2400,8 @@ pub(crate) struct StatedElement {
     pub(crate) text: String,
     /// Its place, which every sequence it replaces has.
     pub(crate) at: u32,
-    /// The first page that holds what it replaces: the element's own `/Pg`,
-    /// or a content reference's inside it. `None` where no page does.
+    /// The first page whose own content holds what it replaces: the element's
+    /// `/Pg`, or a content reference's inside it. `None` where no page does.
     pub(crate) page: Option<u32>,
 }
 
@@ -2417,60 +2422,106 @@ impl Places {
         self.claims.is_empty()
     }
 
-    /// The place of the sequence `c` was shown in, on page `page`, or `None`
-    /// for a character no element claims. `alone` holds, for each `/MCID` the
-    /// page's characters carry, the one stream that numbers it, or `None`
-    /// where several do: a reference that names no stream is to that one
-    /// where the page's own stream has no such sequence, the leniency
-    /// [`Join::resolve`] takes.
+    /// The place of the sequence numbered `mcid` in `stream`, as
+    /// [`TextChar::stream`] and [`TextChar::mcid`] say what a character was
+    /// shown in, on page `page`, or `None` where no element claims it. `alone`
+    /// is what [`streams_alone`] gives for the page: a reference that names no
+    /// stream is to the one stream that numbers the sequence where the page's
+    /// own has no such, the leniency [`Join::resolve`] takes.
     pub(crate) fn of(
         &self,
         page: u32,
-        c: &TextChar,
+        stream: u64,
+        mcid: u32,
         alone: &BTreeMap<u32, Option<u64>>,
     ) -> Option<Place> {
-        let mcid = c.mcid?;
-        let stated = self.claims.get(&(page, c.stream, mcid));
+        let stated = self.claims.get(&(page, 0, stream, mcid));
         let assumed = || {
-            (alone.get(&mcid) == Some(&Some(c.stream)))
-                .then(|| self.claims.get(&(page, 0, mcid)))
+            (alone.get(&mcid) == Some(&Some(stream)))
+                .then(|| self.claims.get(&(page, 0, 0, mcid)))
                 .flatten()
         };
         stated.or_else(assumed).copied()
     }
+
+    /// The place of the sequence `mcid` of `stream` in the appearance of the
+    /// annotation `owner`, on page `page`.
+    pub(crate) fn of_owned(&self, page: u32, owner: u64, stream: u64, mcid: u32) -> Option<Place> {
+        let key = (page, owner, stream, mcid);
+        self.claims.get(&key).filter(|_| owner != 0).copied()
+    }
+
+    /// The annotations on page `page` some element claims a part of the
+    /// appearance of (`/StmOwn`), each packed as [`stream_id`] packs a
+    /// reference.
+    pub(crate) fn owners(&self, page: u32) -> BTreeSet<u64> {
+        let on = self
+            .claims
+            .range((page, 1, 0, 0)..=(page, u64::MAX, u64::MAX, u32::MAX));
+        crate::sort::set(on.map(|((_, owner, ..), _)| *owner))
+    }
+
+    /// The place of the sequence the content reference `kid` names.
+    pub(crate) fn at(&self, kid: &StructKid) -> Option<Place> {
+        self.claims.get(&sequence(kid, self.unpaged)?).copied()
+    }
+
+    /// The page a content reference that names none is on
+    /// ([`StructureTree::unpaged`]).
+    pub(crate) fn unpaged(&self) -> Option<u32> {
+        self.unpaged
+    }
+}
+
+/// The key of the sequence `kid` names among [`Places::claims`], for a content
+/// reference on some page.
+fn sequence(kid: &StructKid, unpaged: Option<u32>) -> Option<(u32, u64, u64, u32)> {
+    let StructKid::Content {
+        page,
+        mcid,
+        stream,
+        stream_owner,
+    } = kid
+    else {
+        return None;
+    };
+    let id = |reference: Option<ObjRef>| reference.map_or(0, stream_id);
+    Some((page.or(unpaged)?, id(*stream_owner), id(*stream), *mcid))
+}
+
+/// For each `/MCID` that what a page draws carries, each with the stream that
+/// numbers it, the one stream that does, or `None` where several do
+/// ([`Places::of`]).
+pub(crate) fn streams_alone(drawn: impl Iterator<Item = (u32, u64)>) -> BTreeMap<u32, Option<u64>> {
+    let mut out: BTreeMap<u32, Option<u64>> = BTreeMap::new();
+    for (mcid, stream) in drawn {
+        let only = out.entry(mcid).or_insert(Some(stream));
+        if *only != Some(stream) {
+            *only = None;
+        }
+    }
+    out
 }
 
 impl StructureTree {
     /// Every place of one walk of the tree, for a reader of the whole
-    /// document in the tree's order. An annotation's appearance
-    /// (`/StmOwn`) is no page's content and has none.
+    /// document in the tree's order.
     pub(crate) fn places(&self) -> Places {
-        fn walk(
-            kids: &[StructKid],
-            unpaged: Option<u32>,
-            stated: Option<Place>,
-            next: &mut u32,
-            out: &mut Places,
-        ) {
+        fn walk(kids: &[StructKid], stated: Option<Place>, next: &mut u32, out: &mut Places) {
             for kid in kids {
                 match kid {
-                    StructKid::Content {
-                        page,
-                        mcid,
-                        stream,
-                        stream_owner: None,
-                    } => {
-                        let Some(page) = page.or(unpaged) else {
+                    StructKid::Content { stream_owner, .. } => {
+                        let Some(key) = sequence(kid, out.unpaged) else {
                             continue;
                         };
                         let element = stated.and_then(|place| place.stated);
                         if let Some(element) = element
                             .and_then(|at| usize::try_from(at).ok())
                             .and_then(|at| out.stated.get_mut(at))
+                            .filter(|_| stream_owner.is_none())
                         {
-                            element.page.get_or_insert(page);
+                            element.page.get_or_insert(key.0);
                         }
-                        let key = (page, stream.map_or(0, stream_id), *mcid);
                         if out.claims.contains_key(&key) {
                             continue;
                         }
@@ -2500,14 +2551,19 @@ impl StructureTree {
                             }
                             _ => stated,
                         };
-                        walk(&element.kids, unpaged, inside, next, out);
+                        walk(&element.kids, inside, next, out);
                     }
-                    _ => {}
+                    StructKid::Object(reference) => {
+                        out.objects.insert(*reference);
+                    }
                 }
             }
         }
-        let mut out = Places::default();
-        walk(&self.kids, self.unpaged(), None, &mut 0, &mut out);
+        let mut out = Places {
+            unpaged: self.unpaged(),
+            ..Places::default()
+        };
+        walk(&self.kids, None, &mut 0, &mut out);
         out
     }
 }
@@ -3588,9 +3644,10 @@ trailer\n<< /Size 14 /Root 1 0 R >>\n%%EOF\n",
     /// One walk of the tree gives each sequence its place, in the order the
     /// walk reaches them: a sequence claimed twice the first claim's, those an
     /// `/ActualText` replaces one place, and that of the outermost, and one an
-    /// annotation's appearance numbers none. A character is found by its page,
-    /// its stream and its number, and by its page and number alone where the
-    /// one stream that numbers it is not the page's.
+    /// annotation's appearance numbers its own, which is none of the page's.
+    /// What the page draws is found by its page, its stream and its number, and
+    /// by its page and number alone where the one stream that numbers it is not
+    /// the page's; what an appearance draws, by the annotation too.
     #[test]
     fn a_walk_gives_each_sequence_its_place() {
         let tree = tree(
@@ -3599,64 +3656,55 @@ trailer\n<< /Size 14 /Root 1 0 R >>\n%%EOF\n",
               << /Type /MCR /MCID 0 /Stm 31 0 R >> \
               << /Type /MCR /MCID 9 /Stm 31 0 R /StmOwn 32 0 R >>] >>\nendobj\n\
              11 0 obj\n<< /S /P /ActualText (as said) /K [1 13 0 R 4] >>\nendobj\n\
-             12 0 obj\n<< /S /Figure /ActualText (a map) /K [] >>\nendobj\n\
+             12 0 obj\n<< /S /Figure /ActualText (a map) /K [<< /Type /OBJR /Obj 33 0 R >>] >>\n\
+             endobj\n\
              13 0 obj\n<< /S /Span /ActualText (unsaid) /Pg 3 0 R /K 2 >>\nendobj\n\
              31 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] /Length 0 >>\n\
              stream\n\nendstream\nendobj\n\
              32 0 obj\n<< /Type /Annot /Subtype /Stamp /Rect [0 0 1 1] >>\nendobj\n",
         );
         let places = tree.places();
-        let form = stream_id(ObjRef { num: 31, gen: 0 });
-        let c = |stream: u64, mcid: Option<u32>| TextChar {
-            inserted: false,
-            show: None,
-            text: "x".to_owned(),
-            quad: tinker_pdf_content::Quad {
-                ul: (0.0, 1.0),
-                ur: (1.0, 1.0),
-                ll: (0.0, 0.0),
-                lr: (1.0, 0.0),
-            },
-            size: 1.0,
-            origin: (0.0, 0.0),
-            mcid,
-            stream,
-            font: None,
-            stated: None,
-            artifact: false,
-            glyph: None,
-            flags: Default::default(),
-            lang: None,
-        };
+        let [form, note, image] = [31, 32, 33].map(|num| ObjRef { num, gen: 0 });
+        let (form, note) = (stream_id(form), stream_id(note));
         let none = BTreeMap::new();
         let at = |stream: u64, mcid: u32| {
-            let place = places.of(0, &c(stream, Some(mcid)), &none)?;
+            let place = places.of(0, stream, mcid, &none)?;
             Some((place.at, place.stated))
         };
         assert_eq!(at(0, 4), Some((0, None)));
         assert_eq!(at(form, 0), Some((1, None)));
         assert_eq!(
             (at(0, 1), at(0, 2)),
-            (Some((2, Some(0))), Some((2, Some(0))))
+            (Some((3, Some(0))), Some((3, Some(0))))
         );
         assert_eq!((at(form, 9), at(0, 0), at(0, 7)), (None, None, None));
-        assert_eq!(places.of(1, &c(0, Some(4)), &none), None);
-        assert_eq!(places.of(0, &c(0, None), &none), None);
+        assert_eq!(places.of(1, 0, 4, &none), None);
         // A stream that numbers `/MCID 4` alone on the page, and not alone.
-        let place = |alone: Option<u64>| {
-            let alone = BTreeMap::from([(4, alone)]);
-            places
-                .of(0, &c(form, Some(4)), &alone)
-                .map(|place| place.at)
+        let place = |drawn: &[(u32, u64)]| {
+            let alone = streams_alone(drawn.iter().copied());
+            places.of(0, form, 4, &alone).map(|place| place.at)
         };
-        assert_eq!((place(Some(form)), place(None)), (Some(0), None));
+        assert_eq!(place(&[(4, form), (4, form), (5, 0)]), Some(0));
+        assert_eq!(place(&[(4, form), (4, 0)]), None);
+
+        assert_eq!(places.owners(0), BTreeSet::from([note]));
+        assert_eq!(places.owners(1), BTreeSet::new());
+        let owned = |owner: u64| places.of_owned(0, owner, form, 9);
+        assert_eq!(owned(note).map(|place| place.at), Some(2));
+        assert_eq!((owned(0), owned(form)), (None, None));
+        assert_eq!(places.objects, BTreeSet::from([image]));
+        let references = tree.elements()[0].kids.iter();
+        let found: Vec<Option<u32>> = references
+            .map(|kid| places.at(kid).map(|place| place.at))
+            .collect();
+        assert_eq!(found, [Some(0), Some(1), Some(2)]);
 
         let stated: Vec<(&str, u32, Option<u32>)> = places
             .stated
             .iter()
             .map(|element| (element.text.as_str(), element.at, element.page))
             .collect();
-        assert_eq!(stated, [("as said", 2, Some(0)), ("a map", 3, None)]);
+        assert_eq!(stated, [("as said", 3, Some(0)), ("a map", 4, None)]);
         assert!(!places.is_empty() && Places::default().is_empty());
     }
 

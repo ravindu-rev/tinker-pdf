@@ -35,13 +35,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use tinker_pdf_content::{Quad, TextChar, TextPage, TextPosition};
+use tinker_pdf_cos::ObjRef;
 use tinker_pdf_font::base14::Standard14;
 use tinker_pdf_font::math_table::MathTable;
 use tinker_pdf_font::Sfnt;
 
 use crate::fontlist;
 use crate::observe::{read_inked, Inked};
-use crate::structure::{self, StructElement, StructKid};
+use crate::structure::{self, StructElement, StructKid, StructureTree};
 use crate::Page;
 
 mod element;
@@ -185,18 +186,77 @@ impl Page {
     /// read as mathematics.
     #[must_use]
     pub fn math(&self, options: &MathOptions) -> Vec<MathZone> {
-        let inked = read_inked(self);
-        let mut zones = if options.hide_structure {
-            Vec::new()
+        let tree = if options.hide_structure {
+            None
         } else {
-            self.stated_math(&inked)
+            structure::bind(&self.doc)
         };
+        Formulas::of(tree.as_ref()).read(self)
+    }
+}
+
+/// The formulas of a document's pages, with what every page of it would read
+/// again held once.
+pub(crate) struct Formulas<'t> {
+    tree: Option<&'t StructureTree>,
+    /// Each `Formula` element of the tree that holds a `math` element of the
+    /// MathML namespace and is in no other, with that element, by the pages
+    /// its content is on, in the tree's order.
+    stated: BTreeMap<u32, Vec<(&'t StructElement, &'t StructElement)>>,
+    /// Whether each font program read carries a `MATH` table.
+    programs: BTreeMap<ObjRef, bool>,
+}
+
+impl<'t> Formulas<'t> {
+    /// The formulas of the document whose structure tree is `tree`, or of one
+    /// whose formulas are all to be inferred.
+    pub(crate) fn of(tree: Option<&'t StructureTree>) -> Formulas<'t> {
+        let mut stated: BTreeMap<u32, Vec<(&StructElement, &StructElement)>> = BTreeMap::new();
+        let unpaged = tree.and_then(StructureTree::unpaged);
+        let mut left: Vec<&StructKid> = tree.iter().flat_map(|t| t.kids.iter().rev()).collect();
+        while let Some(kid) = left.pop() {
+            let StructKid::Element(element) = kid else {
+                continue;
+            };
+            match math_of(element) {
+                Some(math) if element.standard_type == "Formula" => {
+                    let mut pages = BTreeSet::new();
+                    pages_of(element, unpaged, &mut pages);
+                    for page in pages {
+                        stated.entry(page).or_default().push((&**element, math));
+                    }
+                }
+                _ => left.extend(element.kids.iter().rev()),
+            }
+        }
+        Formulas {
+            tree,
+            stated,
+            programs: BTreeMap::new(),
+        }
+    }
+
+    /// The formulas of `page`, whose text is `text`, as [`Page::math`] reads
+    /// them; a page that states none and draws nothing a formula could start
+    /// at is not read again.
+    pub(crate) fn on(&mut self, page: &Page, text: &TextPage) -> Vec<MathZone> {
+        let stated = self.stated.contains_key(&page.index());
+        if stated || units::may_seed(text) || self.has_math_face(page) {
+            self.read(page)
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn read(&mut self, page: &Page) -> Vec<MathZone> {
+        let inked = read_inked(page);
+        let mut zones = self.stated_on(page, &inked);
         let stated: BTreeSet<TextPosition> = zones
             .iter()
             .flat_map(|zone| zone.chars.iter().copied())
             .collect();
         let sheets = units::sheets(&inked.text, &inked.boxes, &inked.bars, &stated, |named| {
-            self.stated_faces(named)
+            self.faces(page, named)
         });
         for sheet in &sheets {
             for found in zones::find(sheet) {
@@ -207,56 +267,56 @@ impl Page {
         zones
     }
 
-    /// What the page's font dictionaries say of the faces `named`, each by
-    /// the name its characters carry.
-    fn stated_faces(&self, named: &BTreeSet<Arc<str>>) -> BTreeMap<Arc<str>, Stated> {
-        let mut programs: BTreeMap<tinker_pdf_cos::ObjRef, bool> = BTreeMap::new();
-        let mut found: BTreeMap<Arc<str>, Stated> = BTreeMap::new();
-        fontlist::each_of_page(&self.doc, &self.inner, &mut |font, dict| {
-            let Some(name) = named.get(font.base_font.as_str()) else {
-                return;
-            };
-            let stated = found.entry(Arc::clone(name)).or_default();
-            stated.style.leans |= crate::fonts::states_italic(&self.doc, dict);
-            stated.style.bold |= crate::fonts::states_bold(&self.doc, dict);
-            stated.symbol = Standard14::from_base_font(name) == Some(Standard14::Symbol);
+    /// Whether `page` names a face whose program carries a `MATH` table.
+    fn has_math_face(&mut self, page: &Page) -> bool {
+        let mut found = false;
+        fontlist::each_of_page(&page.doc, &page.inner, &mut |font, _| {
             if let Some(program) = font.program {
-                stated.table |= *programs.entry(program.stream).or_insert_with(|| {
-                    self.doc
-                        .stream_decoded_unrecorded(program.stream)
-                        .is_ok_and(|bytes| {
-                            Sfnt::parse(&bytes).is_some_and(|face| MathTable::of(&face).is_some())
-                        })
-                });
+                found |= self.has_table(page, program.stream);
             }
         });
         found
     }
 
-    /// The formulas the structure tree states on this page: each `Formula`
-    /// element that holds a `math` element of the MathML namespace, is in no
-    /// other, and draws something here.
-    fn stated_math(&self, inked: &Inked) -> Vec<MathZone> {
-        let Some(tree) = structure::bind(&self.doc) else {
+    fn has_table(&mut self, page: &Page, program: ObjRef) -> bool {
+        *self.programs.entry(program).or_insert_with(|| {
+            page.doc
+                .stream_decoded_unrecorded(program)
+                .is_ok_and(|bytes| {
+                    Sfnt::parse(&bytes).is_some_and(|face| MathTable::of(&face).is_some())
+                })
+        })
+    }
+
+    /// What `page`'s font dictionaries say of the faces `named`, each by the
+    /// name its characters carry.
+    fn faces(&mut self, page: &Page, named: &BTreeSet<Arc<str>>) -> BTreeMap<Arc<str>, Stated> {
+        let mut found: BTreeMap<Arc<str>, Stated> = BTreeMap::new();
+        fontlist::each_of_page(&page.doc, &page.inner, &mut |font, dict| {
+            let Some(name) = named.get(font.base_font.as_str()) else {
+                return;
+            };
+            let stated = found.entry(Arc::clone(name)).or_default();
+            stated.style.leans |= crate::fonts::states_italic(&page.doc, dict);
+            stated.style.bold |= crate::fonts::states_bold(&page.doc, dict);
+            stated.symbol = Standard14::from_base_font(name) == Some(Standard14::Symbol);
+            if let Some(program) = font.program {
+                stated.table |= self.has_table(page, program.stream);
+            }
+        });
+        found
+    }
+
+    /// The formulas the structure tree states on `page`: each that draws
+    /// something there.
+    fn stated_on(&self, page: &Page, inked: &Inked) -> Vec<MathZone> {
+        let formulas = self.stated.get(&page.index());
+        let Some((tree, formulas)) = self.tree.zip(formulas) else {
             return Vec::new();
         };
-        let mut formulas: Vec<(&StructElement, &StructElement)> = Vec::new();
-        let mut left: Vec<&StructKid> = tree.kids.iter().rev().collect();
-        while let Some(kid) = left.pop() {
-            let StructKid::Element(element) = kid else {
-                continue;
-            };
-            match math_of(element) {
-                Some(math) if element.standard_type == "Formula" => formulas.push((element, math)),
-                _ => left.extend(element.kids.iter().rev()),
-            }
-        }
-        if formulas.is_empty() {
-            return Vec::new();
-        }
-        let mut claims = tree.claims(self.index(), &inked.text);
+        let mut claims = tree.claims(page.index(), &inked.text);
         formulas
-            .into_iter()
+            .iter()
             .filter_map(|(formula, math)| {
                 let stated::Statement {
                     math,
@@ -278,6 +338,18 @@ impl Page {
                 })
             })
             .collect()
+    }
+}
+
+/// The pages the content references in `element` are on, one that names none on
+/// `unpaged`.
+fn pages_of(element: &StructElement, unpaged: Option<u32>, out: &mut BTreeSet<u32>) {
+    for kid in &element.kids {
+        match kid {
+            StructKid::Content { page, .. } => out.extend(page.or(unpaged)),
+            StructKid::Element(inner) => pages_of(inner, unpaged, out),
+            StructKid::Object(_) => {}
+        }
     }
 }
 
@@ -381,5 +453,62 @@ fn inferred(sheet: &units::Sheet, mut found: zones::Found, rules: usize) -> Math
             }
         }),
         warnings,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A page drawing `content` in a face whose letters `a` and `b` read as an
+    /// integral sign and as the integral a font builds of parts.
+    fn page(content: &str) -> Page {
+        let stream =
+            |data: &str| format!("<< /Length {} >>\nstream\n{data}\nendstream", data.len());
+        let reads = "2 beginbfchar\n<61> <222B>\n<62> <F8F5>\nendbfchar";
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_string(),
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] /Contents 6 0 R \
+             /Resources << /Font << /F0 4 0 R >> >> >>"
+                .to_string(),
+            "<< /Type /Font /Subtype /Type1 /BaseFont /Times-Roman /ToUnicode 5 0 R >>".to_string(),
+            stream(reads),
+            stream(content),
+        ];
+        let mut file = String::from("%PDF-1.7\n");
+        for (number, body) in (1..).zip(objects) {
+            file.push_str(&format!("{number} 0 obj\n{body}\nendobj\n"));
+        }
+        file.push_str("trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n");
+        let doc = crate::Document::open(file.into_bytes()).expect("it opens");
+        doc.page(0).expect("a page")
+    }
+
+    /// A page's formulas read by what its text says are the ones
+    /// [`Page::math`] reads: where a sign only mathematics has, the parts of a
+    /// tall one or a stated fence starts one, and where nothing does.
+    #[test]
+    fn a_page_is_read_again_where_a_formula_may_start() {
+        let text = |x: u32, y: u32, text: &str| format!("BT /F0 12 Tf {x} {y} Td ({text}) Tj ET\n");
+        let fence = "/Span << /ActualText (\\() >> BDC BT /F0 12 Tf 20 56 Td (|) Tj \
+                     0 -11 Td (|) Tj ET EMC\n";
+        let starts = [
+            text(20, 50, "a x = 1"),
+            text(20, 50, "b x = 1"),
+            [text(20, 56, "|"), text(20, 47, "|"), text(26, 50, "x + 1")].concat(),
+            [fence.to_string(), text(26, 50, "x + 1")].concat(),
+        ];
+        let read = |content: &str| {
+            let page = page(content);
+            let zones = Formulas::of(None).on(&page, &page.text());
+            assert_eq!(zones, page.math(&MathOptions::default()), "{content}");
+            zones.len()
+        };
+        for content in starts {
+            assert_eq!(read(&content), 1, "{content}");
+        }
+        assert_eq!(read(&text(20, 50, "x = 1 | one post, \\(two\\)")), 0);
+        assert_eq!(read(""), 0);
     }
 }

@@ -65,7 +65,7 @@ use super::formats::{self, Formats};
 use super::margins::{self, Begins};
 use super::{ChangeRegion, MAX_COMPARED_WORDS};
 use crate::reading_order::{InferenceOptions, InferredOrder, InferredPages, Role};
-use crate::structure::{Place, Places, StructureTree};
+use crate::structure::{streams_alone, Place, Places, StructureTree};
 use crate::Document;
 
 /// Which of the three texts of a document a block is in.
@@ -253,7 +253,7 @@ fn is_ended<'t>(words: impl Iterator<Item = (&'t str, bool)>) -> bool {
 
 /// Whether the end of `before` and the start of `after` are both
 /// [`unspaced`].
-fn no_space_between(before: &str, after: &str) -> bool {
+pub(crate) fn no_space_between(before: &str, after: &str) -> bool {
     before.chars().next_back().is_some_and(unspaced) && after.chars().next().is_some_and(unspaced)
 }
 
@@ -291,7 +291,7 @@ struct Piece {
 
 /// A line of a page.
 #[derive(Clone, Copy)]
-struct Line {
+pub(crate) struct Line {
     page: u32,
     /// The direction its baseline runs in, or, for a vertical line, down it.
     along: (f64, f64),
@@ -300,7 +300,7 @@ struct Line {
 }
 
 impl Line {
-    fn of(page: u32, line: &TextLine) -> Line {
+    pub(crate) fn of(page: u32, line: &TextLine) -> Line {
         let vertical = line.wmode == WritingMode::Vertical;
         let along = line
             .chars
@@ -335,7 +335,7 @@ impl Line {
     }
 
     /// Where along the line the middle of `quad` is.
-    fn middle(&self, quad: &Quad) -> f64 {
+    pub(crate) fn middle(&self, quad: &Quad) -> f64 {
         let (x0, y0, x1, y1) = quad.bounds();
         self.at(((x0 + x1) / 2.0, (y0 + y1) / 2.0))
     }
@@ -348,6 +348,38 @@ impl Line {
             .fold((f64::INFINITY, f64::NEG_INFINITY), |(low, high), at| {
                 (low.min(at), high.max(at))
             })
+    }
+
+    /// Which line each of `chars`, of this line, is drawn on: 0, this one, but
+    /// for the glyphs of a text a span states, which are read on the line the
+    /// span begins on wherever they are drawn, and are each given the line
+    /// they are, from 1.
+    pub(crate) fn on_lines(&self, chars: &[TextChar]) -> Vec<usize> {
+        let mut out = Vec::with_capacity(chars.len());
+        // The heights of the line itself and of the one the last glyph is on,
+        // with that one's number.
+        let mut own: Option<f64> = None;
+        let mut last: Option<(f64, usize)> = None;
+        let mut lines = 0usize;
+        for c in chars {
+            let height = self.across(c.origin);
+            let own = *own.get_or_insert(height);
+            let near = |other: f64| (height - other).abs() <= 0.5 * c.size;
+            let on = if c.stated.is_none() || near(own) {
+                0
+            } else {
+                match last.filter(|(at, _)| near(*at)) {
+                    Some((_, on)) => on,
+                    None => {
+                        lines += 1;
+                        lines
+                    }
+                }
+            };
+            last = Some((height, on));
+            out.push(on);
+        }
+        out
     }
 }
 
@@ -658,7 +690,9 @@ impl Draft {
         let alone = if places.is_empty() {
             BTreeMap::new()
         } else {
-            streams_alone(order)
+            let lines = order.blocks.iter().flat_map(|block| &block.lines);
+            let chars = lines.flat_map(|line| &line.chars);
+            streams_alone(chars.filter_map(|c| Some((c.mcid?, c.stream))))
         };
         let mut parts: Vec<Part<'_>> = Vec::new();
         for block in &order.blocks {
@@ -681,7 +715,8 @@ impl Draft {
                     stated: None,
                 };
                 self.lines.push(Line::of(page, line));
-                self.cut(whole, |c| places.of(page, c, &alone), &mut parts);
+                let place = |c: &TextChar| places.of(page, c.stream, c.mcid?, &alone);
+                self.cut(whole, place, &mut parts);
             }
         }
         crate::sort::by_key(&mut parts, |part| (part.flow, part.rank));
@@ -789,10 +824,8 @@ impl Draft {
     }
 
     /// `chars`, of the line `line`, each with the number of the line it is
-    /// drawn on: `number`, the line's own, but for the glyphs of a text a span
-    /// states, which are read on the line the span begins on wherever they
-    /// are drawn, and are each given the line they are. `format` gives each
-    /// the number of its format.
+    /// drawn on ([`Line::on_lines`]): `number`, the line's own, or one of its
+    /// own, added here. `format` gives each the number of its format.
     fn on_lines<'c>(
         &mut self,
         chars: &'c [TextChar],
@@ -800,34 +833,18 @@ impl Draft {
         line: &Line,
         mut format: impl FnMut(&TextChar) -> u32,
     ) -> Vec<Drawn<'c>> {
-        let mut out = Vec::with_capacity(chars.len());
-        // The heights and the numbers of the line itself and of the one the
-        // last glyph is on.
-        let mut own: Option<f64> = None;
-        let mut last: Option<(f64, usize)> = None;
-        for c in chars {
-            let height = line.across(c.origin);
-            let own = *own.get_or_insert(height);
-            let near = |other: f64| (height - other).abs() <= 0.5 * c.size;
-            let on = if c.stated.is_none() || near(own) {
-                number
-            } else {
-                match last.filter(|(at, _)| near(*at)) {
-                    Some((_, on)) => on,
-                    None => {
-                        self.lines.push(*line);
-                        self.lines.len() - 1
-                    }
-                }
-            };
-            last = Some((height, on));
-            out.push(Drawn {
-                c: Cow::Borrowed(c),
-                line: on,
-                format: format(c),
-            });
-        }
-        out
+        let on = line.on_lines(chars);
+        // The number before the first line this adds.
+        let before = self.lines.len().saturating_sub(1);
+        let added = on.iter().copied().max().unwrap_or(0);
+        self.lines.extend(std::iter::repeat_n(*line, added));
+        let number = |on: usize| if on == 0 { number } else { before + on };
+        let drawn = |(c, on): (&'c TextChar, usize)| Drawn {
+            c: Cow::Borrowed(c),
+            line: number(on),
+            format: format(c),
+        };
+        chars.iter().zip(on).map(drawn).collect()
     }
 
     /// Reads each element's stated text into words, stood on the glyphs it
@@ -1182,10 +1199,10 @@ impl Reading {
 
 /// A line's text as its words are cut from it: with one space wherever its
 /// characters are set apart, and no other white space.
-struct Spaced {
-    text: String,
+pub(crate) struct Spaced {
+    pub(crate) text: String,
     /// Where in it each character's text is, in order.
-    spans: Vec<Range<usize>>,
+    pub(crate) spans: Vec<Range<usize>>,
 }
 
 /// `c`, or the one white-space character a [`Spaced`] text has.
@@ -1203,7 +1220,7 @@ impl Spaced {
     /// as many, and otherwise where they read the same, with all that lies
     /// between two such places standing on every glyph that does. What no
     /// glyph is left for stands on the one before it.
-    fn over<'c>(text: &str, glyphs: impl Iterator<Item = &'c TextChar>) -> Spaced {
+    pub(crate) fn over<'c>(text: &str, glyphs: impl Iterator<Item = &'c TextChar>) -> Spaced {
         let text: String = text.chars().map(spaced).collect();
         let letter = |c: &char| !c.is_whitespace();
         let (letters, at): (Vec<u32>, Vec<Range<usize>>) = text
@@ -1313,7 +1330,7 @@ impl Spaced {
     /// between two characters of a script that sets none ([`unspaced`]) —
     /// along a horizontal line, and never inside a text a span states, which
     /// states its own spaces.
-    fn of(chars: &[TextChar], line: &Line) -> Spaced {
+    pub(crate) fn of(chars: &[TextChar], line: &Line) -> Spaced {
         let mut out = Spaced {
             text: String::new(),
             spans: Vec::with_capacity(chars.len()),
@@ -1392,23 +1409,6 @@ fn placed(mut pieces: Vec<Piece>, lines: &[Line]) -> Vec<Piece> {
         }
     }
     pieces
-}
-
-/// For each `/MCID` the page's characters carry, the one stream that numbers
-/// it, or `None` where several do ([`Places::of`]).
-fn streams_alone(order: &InferredOrder) -> BTreeMap<u32, Option<u64>> {
-    let mut out: BTreeMap<u32, Option<u64>> = BTreeMap::new();
-    let lines = order.blocks.iter().flat_map(|block| &block.lines);
-    for c in lines.flat_map(|line| &line.chars) {
-        let Some(mcid) = c.mcid else {
-            continue;
-        };
-        let only = out.entry(mcid).or_insert(Some(c.stream));
-        if *only != Some(c.stream) {
-            *only = None;
-        }
-    }
-    out
 }
 
 impl Reading {

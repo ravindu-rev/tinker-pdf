@@ -66,6 +66,7 @@ mod drawers;
 mod elements;
 mod embed;
 pub mod epub;
+pub mod export;
 mod fallback;
 pub mod fb2;
 mod font_metrics;
@@ -175,6 +176,9 @@ pub use cbz::{
     ArchiveRefusal, ArchiveReport, ArchiveWarning, ComicInfo, ComicInfoDefect, Container,
     PageDefect, PageOrigin,
 };
+/// A document's text with its structure, headings, lists, tables and images in
+/// reading order: [`Document::export`] (`docs/design/markdown-export.md`).
+pub use export::{Export, ExportBlock, ExportOptions, ExportWarning};
 /// Font measurement (`docs/design/font-metrics.md`): a program's advances,
 /// boxes, characters, names and flags, from its bytes or, through
 /// [`DocumentFont::metrics`], a document's embedded program.
@@ -5317,7 +5321,7 @@ impl Page {
     /// `structure::stream_id` packs one, is in `owners`, read as
     /// [`Page::annotation_text`] reads it, each once, beside its owner key;
     /// an annotation that draws nothing has no text to join.
-    fn owned_appearance_texts(
+    pub(crate) fn owned_appearance_texts(
         &self,
         owners: &std::collections::BTreeSet<u64>,
     ) -> Vec<(u64, TextPage)> {

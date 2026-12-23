@@ -65,7 +65,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use tinker_pdf_content::{
-    interpret, Device, FontSource, Glyph, GraphicsState, ImageRef, MaskGroup, Matrix, PathSegment,
+    interpret, Device, FontSource, Glyph, GraphicsState, ImageRef, MarkedProps, MaskGroup, Matrix,
+    PathSegment,
 };
 use tinker_pdf_cos::{Dict, ObjRef};
 
@@ -169,6 +170,25 @@ pub struct PageImage {
     /// with, whose placement is the origin cell's, the group of a soft mask a
     /// `gs` installs, or an annotation's normal appearance. Empty for a mask.
     pub paths: Vec<ImagePath>,
+    /// The marked-content sequence each of [`Self::placements`] is drawn in,
+    /// one each, in the same order (14.7.4.2): the innermost open at its `Do`
+    /// or `BI` with an `/MCID`, as the content stream it is numbered in — 0
+    /// for the page's own, and a form XObject's reference packed as
+    /// [`crate::TextChar::stream`] packs one — and the `/MCID`. It is what a
+    /// structure element names the drawing by. `None` for a drawing in no
+    /// such sequence and for one an annotation's appearance makes, which
+    /// numbers its sequences for itself; a pattern's cell is in the sequence
+    /// it is painted in. Empty for a mask.
+    pub sequences: Vec<Option<(u64, u32)>>,
+    /// Whether each of [`Self::placements`] is drawn in an `/Artifact` scope
+    /// (14.8.2.2), one each, in the same order: a drawing that is no part of
+    /// what the page says. Empty for a mask.
+    pub artifacts: Vec<bool>,
+    /// Whether each of [`Self::placements`] is one the page shows as an image,
+    /// one each, in the same order: not one a layer hides (8.11.3.2), nor one
+    /// a Type 3 glyph's procedure draws, the ink of a character the page's
+    /// text has. Empty for a mask.
+    pub(crate) shown: Vec<bool>,
     /// Each of [`Self::placements`]' effective resolution, one each, in the
     /// same order: samples an inch along the image's own `x` and `y` axes,
     /// [`Self::width`] over the length of the placement's `x` axis in inches
@@ -199,7 +219,34 @@ pub struct PageImage {
     pub warnings: Vec<String>,
 }
 
+/// One drawing of an image, as it is put on the image's entry.
+struct Drawing {
+    placement: [f64; 6],
+    path: ImagePath,
+    marked: Marked,
+}
+
+/// The marked content open where something is drawn (14.6).
+#[derive(Clone, Copy, Default)]
+struct Marked {
+    /// [`PageImage::sequences`]'s.
+    sequence: Option<(u64, u32)>,
+    /// Whether an `/Artifact` scope is open.
+    artifact: bool,
+    /// Whether a scope that hides what it holds is.
+    hidden: bool,
+}
+
 impl PageImage {
+    /// Adds a drawing of it.
+    fn draw(&mut self, drawing: Drawing) {
+        self.placements.push(drawing.placement);
+        self.paths.push(drawing.path);
+        self.sequences.push(drawing.marked.sequence);
+        self.artifacts.push(drawing.marked.artifact);
+        self.shown.push(!drawing.marked.hidden);
+    }
+
     /// The space the samples are drawn in: [`Self::substituted_space`] where
     /// the drawing's scope put a default in, [`Self::color_space`]
     /// otherwise.
@@ -439,6 +486,17 @@ struct Collector {
     /// What draws an image no cell or group being run draws: the content,
     /// and from the first annotation on, the annotation being drawn.
     base: ImagePath,
+    /// Each marked-content scope open, innermost last, with what encloses it.
+    marked: Vec<Marked>,
+    /// Every drawing made and yet to be told a glyph's ink, as its entry's
+    /// position in `images` and its own among the entry's placements.
+    drawn: Vec<(usize, usize)>,
+    /// How many of `drawn` there were at each `q` that is open.
+    saved: Vec<usize>,
+    /// How many there were at the `q` the last `Q` closed, where nothing has
+    /// been drawn since: a Type 3 glyph is reported as the last thing its
+    /// procedure's own bracket is followed by.
+    closed: Option<usize>,
     /// Each inline image's dictionary and data, the bytes between `BI` and
     /// `ID` and between `ID` and `EI`, by its position in `images`: kept for
     /// a walk that hands images out as files, and `None` for a listing.
@@ -519,28 +577,49 @@ impl Collector {
     fn path(&self) -> ImagePath {
         self.paths.last().copied().unwrap_or(self.base)
     }
+
+    /// A drawing made now, of an image `state` places.
+    fn drawing(&self, state: &GraphicsState) -> Drawing {
+        let m = state.ctm;
+        let mut marked = self.marked.last().copied().unwrap_or_default();
+        if matches!(self.base, ImagePath::Annotation { .. }) {
+            marked.sequence = None;
+        }
+        Drawing {
+            placement: [m.a, m.b, m.c, m.d, m.e, m.f],
+            path: self.path(),
+            marked,
+        }
+    }
+
+    /// Puts `drawing` on the entry `at`.
+    fn draw(&mut self, at: usize, drawing: Drawing) {
+        if let Some(image) = self.images.get_mut(at) {
+            self.drawn.push((at, image.placements.len()));
+            image.draw(drawing);
+        }
+        self.closed = None;
+    }
 }
 
 impl Device for Collector {
     fn draw_image(&mut self, image: &ImageRef, state: &GraphicsState) {
-        let m = state.ctm;
-        let placement = [m.a, m.b, m.c, m.d, m.e, m.f];
-        let path = self.path();
+        let drawing = self.drawing(state);
         if image.inline {
-            if let Some(mut found) = self
+            if let Some(found) = self
                 .scope
                 .extract_inline(&image.inline_dict, &image.inline_data)
             {
-                found.placements.push(placement);
-                found.paths.push(path);
+                let at = self.images.len();
                 if let Some(kept) = &mut self.inline {
                     kept.push(InlineSource {
-                        at: self.images.len(),
+                        at,
                         dict: image.inline_dict.clone(),
                         data: image.inline_data.clone(),
                     });
                 }
                 self.images.push(found);
+                self.draw(at, drawing);
             }
             return;
         }
@@ -554,20 +633,62 @@ impl Device for Collector {
                 .find(|at| self.images[*at].substituted_space == space)
         });
         if let Some(at) = seen {
-            self.images[at].placements.push(placement);
-            self.images[at].paths.push(path);
+            self.draw(at, drawing);
             return;
         }
-        let Some(mut found) = self.scope.extract_image(&dict, reference, &image.name) else {
+        let Some(found) = self.scope.extract_image(&dict, reference, &image.name) else {
             return;
         };
-        found.placements.push(placement);
-        found.paths.push(path);
-        self.listed
-            .entry(reference)
-            .or_default()
-            .push(self.images.len());
+        let at = self.images.len();
+        self.listed.entry(reference).or_default().push(at);
         self.images.push(found);
+        self.draw(at, drawing);
+    }
+
+    fn begin_marked_content(
+        &mut self,
+        tag: &[u8],
+        visible: bool,
+        _hidden_layer: Option<&str>,
+        props: Option<&MarkedProps>,
+    ) {
+        let outer = self.marked.last().copied().unwrap_or_default();
+        let own = props.and_then(|props| Some((props.stream, props.mcid?)));
+        self.marked.push(Marked {
+            sequence: own.or(outer.sequence),
+            artifact: outer.artifact || tag == b"Artifact",
+            hidden: outer.hidden || !visible,
+        });
+    }
+
+    fn end_marked_content(&mut self) {
+        self.marked.pop();
+    }
+
+    fn save_state(&mut self) {
+        self.saved.push(self.drawn.len());
+    }
+
+    fn restore_state(&mut self) {
+        self.closed = self.saved.pop();
+    }
+
+    fn begin_text(&mut self) {
+        self.closed = None;
+    }
+
+    // 9.6.5: the glyph's procedure has run, in a bracket of its own, and what
+    // it drew is the glyph.
+    fn show_type3_glyph(&mut self, _glyph: &Glyph, _state: &GraphicsState) {
+        let Some(from) = self.closed.take() else {
+            return;
+        };
+        for (at, placement) in self.drawn.drain(from.min(self.drawn.len())..) {
+            let shown = self.images.get_mut(at);
+            if let Some(shown) = shown.and_then(|image| image.shown.get_mut(placement)) {
+                *shown = false;
+            }
+        }
     }
 
     // 8.7.3: a tiling pattern's cell draws where a fill, a stroke or a glyph
@@ -733,8 +854,7 @@ impl Page {
     /// decoded.
     #[must_use]
     pub fn image_blocks(&self) -> Vec<tinker_pdf_content::ImageBlock> {
-        self.listing_with(None, false, false)
-            .images
+        self.images_undecoded()
             .iter()
             .flat_map(|image| {
                 image.placements.iter().map(|placement| {
@@ -742,6 +862,11 @@ impl Page {
                 })
             })
             .collect()
+    }
+
+    /// What [`Page::images`] lists, with no image's samples decoded.
+    pub(crate) fn images_undecoded(&self) -> Vec<PageImage> {
+        self.listing_with(None, false, false).images
     }
 
     /// The images this page draws, counting into `work` when the operation
@@ -788,6 +913,10 @@ impl Page {
             walked: Vec::new(),
             paths: Vec::new(),
             base: ImagePath::Content,
+            marked: Vec::new(),
+            drawn: Vec::new(),
+            saved: Vec::new(),
+            closed: None,
             inline: keep_inline.then(Vec::new),
         };
         interpret(&content, Matrix::IDENTITY, &mut collector, &*resources);
@@ -1780,7 +1909,7 @@ mod tests {
         let doc = crate::Document::open(bytes).expect("it opens");
         let page = doc.page(0).expect("a page");
         let decoded = page.images();
-        let described = page.listing_with(None, false, false).images;
+        let described = page.images_undecoded();
         assert_eq!(decoded.len(), 2);
         assert_eq!(described.len(), 2);
         assert_eq!(decoded[0].samples, b"wxyz");
@@ -2013,6 +2142,9 @@ mod tests {
                 opacity: None,
                 placements: Vec::new(),
                 paths: Vec::new(),
+                sequences: Vec::new(),
+                artifacts: Vec::new(),
+                shown: Vec::new(),
                 resolutions: Vec::new(),
                 refused: None,
                 warnings: Vec::new(),

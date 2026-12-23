@@ -12,6 +12,7 @@
 //! what is proved conformant is the shipped path and not a copy of it — and
 //! [`sentence_boundaries`].
 
+use tinker_pdf_content::words::ends_sentence;
 use tinker_pdf_content::{sentence_boundaries, word_boundaries};
 
 const CASES: &str = include_str!("../data/ucd/WordBreakTest.txt");
@@ -139,6 +140,27 @@ fn sentence_boundaries_match_the_conformance_file() {
         EXPECTED_SENTENCE_CASES,
         sentence_boundaries,
     );
+}
+
+/// A sentence ends nowhere in Unicode's cases but after a character
+/// [`ends_sentence`] says one may end after, the ones folded into it aside; and
+/// it says so of no letter, no digit and no comma.
+#[test]
+fn a_sentence_ends_only_where_one_may() {
+    let (cases, _) = parse(SENTENCE_CASES);
+    let mut inside = 0usize;
+    for case in &cases {
+        let ends = case.boundaries.iter().copied();
+        for end in ends.filter(|end| (1..case.text.len()).contains(end)) {
+            let says = case.text[..end].chars().rev().find_map(ends_sentence);
+            assert_eq!(says, Some(true), "line {}: {}", case.line, case.source);
+            inside += 1;
+        }
+    }
+    assert!(inside > 0, "some case has two sentences");
+    for c in ['a', '\u{5D0}', '\u{4E00}', '7', ',', '-'] {
+        assert_eq!(ends_sentence(c), Some(false), "{c:?}");
+    }
 }
 
 /// Each file is the 17.0.0 one the tables were compiled beside, and every

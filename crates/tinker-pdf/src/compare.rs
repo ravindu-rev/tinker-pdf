@@ -16,7 +16,7 @@ mod furniture;
 mod margins;
 mod marks;
 mod moves;
-mod read;
+pub(crate) mod read;
 mod report;
 mod text;
 

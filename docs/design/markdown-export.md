@@ -56,14 +56,16 @@ type public, each block one of:
 
 | Block | Holds |
 | --- | --- |
-| `PageStart { page }` | the page's index, before its first block |
+| `PageStart { page }` | the page's index, before the first block that starts on it |
 | `Heading { level, content }` | a level 1 to 6 and inline content |
 | `Paragraph { content }` | inline content |
-| `List { ordered, start, items }` | each item a label as drawn (`Option<String>`) and its blocks, nested lists among them |
-| `Table { cells, rows, columns }` | each cell's row, column, row span, column span, whether it is a header and its inline content |
-| `Image { alt, page, placement }` | the alternate text, and the `Page::images()` position and placement it names |
+| `List { ordered, start, items }` | each item its label as drawn (`Option<String>`), its number where that is not the one after the item before it, and its blocks, nested lists among them |
+| `Table { cells, rows, columns }` | each cell's row, column, row span, column span, whether it is a header, and its blocks |
+| `Image { image }` | an `ExportImage`: the alternate text, and each drawing it names, by a page, a position in its `Page::images()` and a placement there |
+| `Formula { formula }` | an `ExportFormula`: a page and the `MathZone` `Page::math` gives of it |
 
 Inline content is a sequence of `Inline::Text(String)`,
+`Inline::Image(ExportImage)`, `Inline::Formula(ExportFormula)`,
 `Inline::Emphasis { strong, emphasis, content }` and `Inline::Link { target,
 content }`, `target` a `LinkTarget`: `Uri(String)`, or `Page { page, named:
 Option<String> }` for a destination in the document, its name kept where the
@@ -71,45 +73,105 @@ page states one, so a named destination is never collapsed to its page in the
 model (ruling 6 keeps the three apart); a destination in another file is
 `Remote { file, page }`.
 
-Each block but `PageStart` carries its **provenance**: `(page, quad)` pairs,
-one for each line whose characters it covers, each the quad
-`TextLine::span_quad` gives those characters, and `inferred: bool`, true where
-an inference made the block — a heading or a list item read from typography, a
-table read from rules or alignment — and false where the tree stated it.
+An item and a cell hold blocks and no less, since a cell holds a list or two
+paragraphs as an item does, and an image or a formula stands in a line of text
+as often as alone: one that is all a paragraph would hold is a block of its own.
+
+A page's start stands as far out as the first block that starts on it is that
+block's first: before a list whose first item is the first thing on the page,
+and inside an item or a cell of one the page break is in the middle of. A
+paragraph that crosses the break is one block, and starts on its first page.
+
+Each block but `PageStart` says whether an inference made it: `inferred` is
+true for a heading or a list read from typography and a table read from rules or
+alignment, and false where the tree stated it. A block of text, an image and a
+formula carry their **provenance** with that, `Provenance::boxes()`: a page and
+a quad for each line that has characters of theirs, the smallest along the line
+round them (`oriented_union`), and two where characters of another block stand
+between, which on a line of two directions the characters of one run do. It is
+kept for each sentence, so a chunk that ends at a sentence has the boxes of its
+own characters and of no other's.
+
+### A block's text
+
+What a block says is its characters in logical order, with one space wherever
+white space is drawn between two or a gap sets them apart, as the comparison of
+two documents reads them, and none at its ends. One line goes on from another so:
+
+- a soft hyphen is removed, and a word broken at a hyphen before a lower-case
+  letter is one word (`hyphen_join`, the document search's rule);
+- a line that ends in any other hyphen or a dash goes on with nothing between,
+  as a line is broken after one;
+- two characters of scripts that set no spaces between words stand side by side;
+- any other line's end is one space.
+
+So a word a column broke is one word in the export and in its chunks, whatever
+blocks of lines the page has the two halves in. What an element's or a sequence's
+`/ActualText` states (14.9.4) is read in the place of what it replaces, drawn
+where the glyphs it stands for are.
+
+**A formula is one object of its block's text**, `Page::math`'s zone, stated or
+inferred, wherever that zone has a tree and every character that draws it is one
+block's, written where the line of text it stands in has it. Its characters are
+read in no other place: flattened among the letters round it, a fraction or a
+matrix reads as something else. One that cannot be read, or that the tree gives
+to two blocks, is its characters, and `ExportWarning::FormulaUnread` names its
+page. A formula the tree states says more than the text an element round it
+states, and that text more than a formula an inference finds. To the sentences,
+an image and a formula are each U+FFFC.
 
 ### The tagged reading
 
-A page whose document carries a structure tree is read from it
-(`Page::structured_text`), in structure order:
+A document that carries a structure tree is read from it, in one walk of the
+whole tree, so what a page break cuts is one block:
 
 - `H1` to `H6` are headings of their level; `H` is a heading of one more than
   the number of `Sect` elements enclosing it, capped at 6: in a strongly
   structured tree (14.8.4) an `H` heads the division that holds it, so its
   depth is its level.
-- `P` is a paragraph; any other block-level element holding text is one too.
+- `P`, `Title` and any other block-level element that holds text is a
+  paragraph. `Document`, `Part`, `Sect`, `Div`, `BlockQuote`, `TOC` and what
+  else groups blocks is none; text that stands directly in one is a paragraph for
+  each block of lines the page has it in. A type the tree maps to no standard one
+  is a block among blocks and a part of the text inside one.
 - `L` is a list, `LI` an item, its `Lbl` the item's label and its `LBody` its
-  blocks; a list inside an `LBody` nests. A list is ordered where the `L`'s
+  blocks; a list inside an `LBody` nests, and one that stands in the `L` beside
+  its items is the item's before it. A list is ordered where the `L`'s
   `/ListNumbering` attribute (14.8.5.5) names a numbering — `Decimal`, the
   roman and alphabetic ones, or 2.0's `Ordered` — and unordered where it names
   a bullet, `None`, or 2.0's `Unordered`; where it states none, the list is
   ordered when its first label reads as a number by the inference's rule
-  (below). FT-25.3 reads the attribute from the element's attribute objects as
-  `StructElement::table` reads a table's.
-- `Table` is `Page::stated_tables()`'s grid with its spans and its `TH` cells
-  as headers; a table whose spans do not add up exports what the tree says,
-  with the `TableWarning::SpanInconsistent` or `RaggedRows` the stated reading
-  gives, carried into `ExportWarning::Table`, never a repaired guess.
-- `Figure` is an image reference whose `alt` is its `/Alt`, else its
-  `/ActualText`, else none; it names the placements its element claims, found
-  as a glyph's sequence is: FT-25.3 records, beside each placement of
-  `Page::images()`, the innermost marked-content sequence `(stream, /MCID)` its
-  `Do` ran in (`PageImage::sequences`, one per placement), and the structure
-  join that gives an element its characters gives it its placements. A
-  `Figure` that claims no placement is written with no destination and named,
-  `ExportWarning::FigureUnplaced`.
+  (below). `StructElement::list` reads the attribute, and HTML's `start` and
+  `value` beside it (14.8.5.2), which say an item's number where its label does
+  not. An item that draws nothing on the pages read is counted and left out.
+- `Table` is the grid `Page::stated_tables()` reads, of the whole document, with
+  its spans and its `TH` cells as headers; a table whose spans do not add up
+  exports what the tree says, with the `TableWarning::SpanInconsistent` or
+  `RaggedRows` the stated reading gives, carried into `ExportWarning::Table`,
+  never a repaired guess. A range of pages has the rows it holds a part of.
+- `Figure` is an image whose `alt` is its `/Alt`, else its `/ActualText`, else
+  none, with the text it holds, its caption among it, after it. It names the
+  placements its element claims, found as a glyph's sequence is: beside each
+  placement of `Page::images()` stands the innermost marked-content sequence
+  `(stream, /MCID)` its `Do` ran in (`PageImage::sequences`), and an element
+  that holds the image XObject whole, by an `/OBJR`, has its drawings on that
+  page. A `Figure` that claims no placement is written with no destination and
+  named, `ExportWarning::FigureUnplaced`. An image a layer hides (8.11.3) is none
+  here, and nor is one a Type 3 glyph's procedure draws (9.6.5): it is the ink of
+  a character, which the text has.
+- `Formula` is a formula (above) where it holds text, and what a `Figure` is
+  where it is drawn some other way.
+- `Note` and `FENote` are paragraphs after the block they stand in.
 - `Em` and `Strong` (ISO 32000-2's inline types) mark their content; in a tree
   that uses neither, emphasis is read from font evidence (below).
-- Artifacts stay out, as the structure view leaves them out.
+- Artifacts stay out, as the structure view leaves them out, and so do the
+  elements `Artifact` and `Private`.
+
+What a page draws that no element claims and no artifact scope marks is left
+out as the structure view leaves it out, and counted:
+`ExportWarning::Unclaimed { page, characters, images }`. A page the tree claims
+nothing of is read as one with no tree, `ExportWarning::Untagged { page }`, and
+its blocks stand where its number puts it.
 
 ### The untagged reading
 
@@ -126,11 +188,6 @@ says so, `ExportWarning::OrderDeclined { page, reason }`, never an empty page
 (ruling 10). `InferenceOptions::hide_structure` reads a tagged document this
 way, which is how FT-25.4 and FT-25.5 compare the two readings of one
 document.
-
-A block's text is its lines joined as `plain_text_with` joins them with
-`rejoin_hyphens` (`plain::assemble`): a soft hyphen removed, a word broken at
-a hyphen before a lower-case letter rejoined, every other line break one
-space — so a word a column broke is one word in the export and in its chunks.
 
 ### Headings and lists inferred
 
@@ -360,7 +417,7 @@ fingerprints a built book's Markdown and chunks.
 | --- | --- |
 | A large first line of body text is read as a heading, or a heading set at body size in a regular face is missed | The rules are stated with their thresholds and their guards, each with fixtures on both sides; inferred blocks are labelled `inferred` in the model |
 | A numbered paragraph is read as a list | A numbered list needs two items in sequence, and the marker needs white space after it; FT-25.5 holds the neighbouring shapes |
-| A hard hyphen rejoined where the word was a compound | The rule is `plain::assemble`'s, shared with the document search's default, and named in `content-and-text.md`; a soft hyphen is certain |
+| A hard hyphen rejoined where the word was a compound | The rule is `hyphen_join`'s, shared with the document search's default and with `plain_text_with`, and named in `content-and-text.md`; a soft hyphen is certain |
 | Text in the output reads as Markdown syntax | Every character that opens syntax is escaped where it would; FT-25.8 holds a line of each shape |
 | A chunk's text is not valid CommonMark where a cut falls inside a mark | A mark open at a cut is closed and reopened, and a table piece repeats its header |
 | A figure names the wrong image | It names the placements its element claims by marked content, as characters are claimed; one that claims none is written without a destination and named |
