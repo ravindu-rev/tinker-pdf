@@ -31,6 +31,7 @@ mod basis;
 mod boxes;
 mod dests;
 mod docops;
+mod files;
 mod flatten;
 mod forms;
 mod graft;
@@ -62,9 +63,8 @@ pub use forms::{
     WidgetDefect,
 };
 
-pub use docops::{
-    byte_file_name, pdf_date, AttachError, EmbeddedFile, PageLabelError, PageLabelRange,
-};
+pub use docops::{byte_file_name, pdf_date, PageLabelError, PageLabelRange};
+pub use files::{AttachError, Detached, EmbeddedFile};
 pub use graft::GraftMap;
 pub use layers::{LayerUsage, PageElement, PrintElement};
 pub use metadata::MetadataSync;

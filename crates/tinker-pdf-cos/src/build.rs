@@ -14,6 +14,7 @@ use tinker_pdf_font::variation::Instance;
 use tinker_pdf_font::Standard14;
 
 use crate::dest::DestKind;
+use crate::edit::byte_file_name;
 use crate::extensions::DeveloperExtension;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
@@ -5579,18 +5580,6 @@ impl NewAssociatedFile {
             .is_some_and(|(kind, sub)| token(kind) && token(sub));
         !self.filename.is_empty() && mime && self.relationship != FileRelationship::EncryptedPayload
     }
-}
-
-/// `/F` beside `/UF` (7.11.3): the name in bytes, every character outside
-/// printable ASCII replaced by `_` — the rule `DocumentEditor::attach_file`
-/// follows, restated here because that one is private to the editor.
-fn byte_file_name(name: &str) -> Vec<u8> {
-    name.chars()
-        .map(|c| match u8::try_from(c) {
-            Ok(b) if (0x20..0x7f).contains(&b) => b,
-            _ => b'_',
-        })
-        .collect()
 }
 
 /// Which part of ISO 19005 a document is written under.

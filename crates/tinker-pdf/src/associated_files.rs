@@ -21,6 +21,7 @@
 use std::mem::size_of;
 
 use tinker_pdf_content::{Device, FontSource, MarkedProps};
+use tinker_pdf_cos::embedded::{embedded_stream, FILE_KEYS};
 use tinker_pdf_cos::{limits, CosDocument, Dict, ObjRef, Object};
 
 use crate::copies::{value, Copies};
@@ -82,8 +83,8 @@ pub struct AssociatedFile {
     /// as the Arlington model's `C2PA_Manifest` included.
     pub relationship_name: Option<String>,
     /// The embedded file stream (`/EF`, `/UF` preferred over `/F`), by
-    /// reference: read its bytes through [`Document::cos`]. `None` for a file
-    /// specification naming a file outside the document.
+    /// reference: read its bytes through [`Document::embedded_file_data`].
+    /// `None` for a file specification naming a file outside the document.
     pub stream: Option<ObjRef>,
     /// The stream's `/Subtype`: the MIME type, which Table 44 requires of an
     /// embedded file stream used as an associated file.
@@ -446,15 +447,8 @@ fn file_of(doc: &CosDocument, entry: &Object, copies: &mut Copies) -> Option<Ass
     let specification = entry.as_objref();
     let resolved = doc.resolve(entry);
     let spec = resolved.as_dict()?;
-    // 7.11.3: `/UF` is the Unicode name and wins over `/F` where both are.
-    let filename = copies
-        .text(doc, spec, b"UF")
-        .or_else(|| copies.text(doc, spec, b"F"));
-    let ef = doc.resolve_key(spec, doc.intern(b"EF"));
-    let stream = ef.as_dict().and_then(|ef| {
-        ef.get_ref(doc.intern(b"UF"))
-            .or_else(|| ef.get_ref(doc.intern(b"F")))
-    });
+    let filename = FILE_KEYS.iter().find_map(|key| copies.text(doc, spec, key));
+    let stream = embedded_stream(doc, spec);
     let (mime_type, size) = stream
         .and_then(|reference| {
             let object = doc.get(reference).ok()?;

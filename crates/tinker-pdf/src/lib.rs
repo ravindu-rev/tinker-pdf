@@ -650,12 +650,13 @@ pub use tinker_pdf_cos::{
 /// every type its entries are built from comes with it, because a report whose
 /// fields cannot be named cannot be read. [`SaveRefusal`] is what
 /// [`DocumentEditor::check_save`] and [`DocumentEditor::check_decrypt`]
-/// answer with: whether a save would undo an encryption.
+/// answer with: whether a save would undo an encryption. [`Detached`] is what
+/// [`DocumentEditor::detach_file`] answers with.
 pub use tinker_pdf_cos::{
-    AttachError, DeletedObject, Duplex, EmbeddedFile, EnforcedPreference, EntryHolder, LabelStyle,
-    MetadataSync, NonFullScreenPageMode, PageBoundary, PageLabelError, PageLabelRange, PathStep,
-    PrintScaling, ReadingDirection, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal,
-    TreeWriteError, ViewerPreferences,
+    AttachError, DeletedObject, Detached, Duplex, EmbeddedFile, EnforcedPreference, EntryHolder,
+    LabelStyle, MetadataSync, NonFullScreenPageMode, PageBoundary, PageLabelError, PageLabelRange,
+    PathStep, PrintScaling, ReadingDirection, Removal, RemovedEntry, Sanitise, SanitiseReport,
+    SaveRefusal, TreeWriteError, ViewerPreferences,
 };
 /// Form calculations: running the `/AA` calculate actions a form carries.
 ///
@@ -807,6 +808,9 @@ pub use tinker_pdf_cos::{
 /// [`DocumentEditor::graft_page`] copy through; and where two values part, as
 /// [`DocumentEditor::difference`] and [`CosDocument::difference`] find it.
 pub use tinker_pdf_cos::{Difference, DifferenceKind, GraftMap};
+/// An embedded file read (7.11.4): what [`Document::embedded_file_info`] and
+/// [`Document::embedded_file_data`] answer with.
+pub use tinker_pdf_cos::{EmbeddedFileData, EmbeddedFileInfo, FileChecksum};
 pub use tinker_pdf_cos::{EntropySource, PubSecError, PublicKeyEncryption, Recipient, SealError};
 /// Lines, shapes and curves for [`PageBuilder::draw`]: a [`Path`] and the
 /// [`Stroke`] and [`Fill`] of its [`PathStyle`]. A stroke's ends and corners
@@ -3700,10 +3704,60 @@ impl Document {
     /// from it, and how some invoicing standards carry their machine-readable
     /// half. The bytes are not read here — listing what a document carries
     /// should not cost what extracting it costs — so each entry hands back the
-    /// stream reference to read through [`Document::cos`].
+    /// stream reference to read through [`Document::embedded_file_data`].
     #[must_use]
     pub fn attachments(&self) -> Vec<Attachment> {
         tinker_pdf_cos::attachments(&self.inner)
+    }
+
+    /// What `stream`, an embedded file stream (7.11.4), says of its file: its media
+    /// type, its size, its dates and its checksum, none of the bytes read. `None` where
+    /// it is no stream.
+    ///
+    /// [`Attachment::stream`], [`AssociatedFile::stream`] and [`FileSpec::embedded`]
+    /// each name one.
+    #[must_use]
+    pub fn embedded_file_info(&self, stream: ObjRef) -> Option<EmbeddedFileInfo> {
+        tinker_pdf_cos::embedded_file_info(&*self.inner, stream)
+    }
+
+    /// The bytes of the file that `stream`, an embedded file stream (7.11.4), is, and how
+    /// they stand to the checksum it states.
+    ///
+    /// A file whose bytes are not those its checksum is of, or not as many as its stream
+    /// says, is handed over all the same, and [`Document::warnings`] has the stream with
+    /// [`WarningKind::EmbeddedFileChecksum`] or [`WarningKind::EmbeddedFileSize`].
+    ///
+    /// ```
+    /// # use tinker_pdf::{Document, DocumentBuilder, EmbeddedFile, FileChecksum, WriteOptions};
+    /// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+    /// # let mut builder = DocumentBuilder::new();
+    /// # builder.add_page(200.0, 200.0, |_| {});
+    /// # let mut editor = Document::open(builder.finish())?.editor();
+    /// # let (name, data) = ("table.csv".to_string(), b"a,b\n".to_vec());
+    /// # editor.attach_file(&EmbeddedFile { name, data, ..EmbeddedFile::default() })?;
+    /// # let bytes = editor.save(&WriteOptions::default());
+    /// let document = Document::open(bytes)?;
+    /// for attachment in document.attachments() {
+    ///     let Some(stream) = attachment.stream else {
+    ///         continue;
+    ///     };
+    ///     let file = document.embedded_file_data(stream)?;
+    ///     if file.checksum == FileChecksum::Differs {
+    ///         eprintln!("{} was damaged or changed", attachment.name);
+    ///     }
+    ///     println!("{}: {} bytes", attachment.filename, file.data.len());
+    /// }
+    /// # assert!(document.warnings().is_empty());
+    /// # Ok(())
+    /// # }
+    /// ```
+    ///
+    /// # Errors
+    ///
+    /// [`CosError`]: `stream` is no stream, or one that this build cannot decode.
+    pub fn embedded_file_data(&self, stream: ObjRef) -> Result<EmbeddedFileData, CosError> {
+        tinker_pdf_cos::embedded_file_data(&*self.inner, stream)
     }
 
     /// The document's XMP metadata, unparsed (14.3.2).

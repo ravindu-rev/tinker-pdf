@@ -1,12 +1,12 @@
-//! Document-level structures the catalog carries: page labels (12.4.2),
-//! embedded files (7.11.4), the outline (12.3.3) and viewer preferences
-//! (12.2).
+//! Document-level structures the catalog carries: page labels (12.4.2), the
+//! outline (12.3.3) and viewer preferences (12.2). The embedded files (7.11.4)
+//! are in [`super::files`].
 //!
 //! Each is written by a typed setter and read back by the reader this crate
-//! already had — `outline::page_labels`, `outline::attachments`,
-//! `outline::outline` and `viewer::viewer_preferences` — so a write followed by
-//! a read is an equality rather than a translation. A setter that refuses
-//! writes nothing: every check runs before the first object is put.
+//! already had — `outline::page_labels`, `outline::outline` and
+//! `viewer::viewer_preferences` — so a write followed by a read is an equality
+//! rather than a translation. A setter that refuses writes nothing: every
+//! check runs before the first object is put.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -14,13 +14,12 @@ use super::{without, DocumentEditor};
 use crate::build::{outline_is_writable, OutlineEntry};
 use crate::limits;
 use crate::name::Name;
-use crate::object::{Dict, ObjRef, Object, PdfString};
+use crate::object::{Dict, ObjRef, Object};
 use crate::outline::LabelStyle;
 use crate::resolve::Resolve;
-use crate::text_string::{decode_text_string, encode_text_string, Date};
+use crate::text_string::{encode_text_string, Date};
 use crate::trees::{self, TreeWriteError};
 use crate::viewer::{self, ViewerPreferences};
-use crate::write::StreamData;
 
 /// One run of page labels (12.4.2, Table 159): the pages from `first_page` up
 /// to the next range's first page are labelled `prefix` followed by a number
@@ -87,65 +86,6 @@ impl core::fmt::Display for PageLabelError {
 }
 
 impl std::error::Error for PageLabelError {}
-
-/// A file to embed in the document (7.11.4), filed under `name` in the
-/// catalog's `/Names /EmbeddedFiles` tree.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct EmbeddedFile {
-    /// The key it is filed under, which is what a viewer's attachment panel
-    /// lists it by.
-    pub name: String,
-    /// The file name to offer when it is saved out: `/UF` as a text string,
-    /// and `/F` beside it for the readers that predate `/UF` (7.11.3).
-    pub filename: String,
-    /// `/Desc`.
-    pub description: Option<String>,
-    /// The stream's `/Subtype`: a MIME type such as `text/csv` (7.11.4
-    /// Table 44). Printable ASCII with no spaces, since it is written as a
-    /// name.
-    pub mime_type: Option<String>,
-    /// `/Params /CreationDate`.
-    pub created: Option<Date>,
-    /// `/Params /ModDate`.
-    pub modified: Option<Date>,
-    /// The file's bytes, unencoded. `/Params /Size` and the MD5 `/CheckSum`
-    /// Table 45 asks for are computed from them.
-    pub data: Vec<u8>,
-}
-
-/// Why [`DocumentEditor::attach_file`] wrote nothing.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AttachError {
-    /// The trailer has no `/Root` naming a catalog.
-    NoCatalog,
-    /// A file is already filed under this name. Two entries under one key is
-    /// a tree a reader resolves by whichever it reaches first, so which file
-    /// the caller meant is theirs to decide.
-    NameTaken(String),
-    /// The MIME type is empty or carries a byte a name should not: a space,
-    /// a control character or anything outside ASCII.
-    MimeType(String),
-    /// A date with a field out of range (7.9.4): a year outside 0 to 9999, a
-    /// month outside 1 to 12, and so on.
-    Date(Date),
-    /// The tree writer refused the entries: more than a reader walks, or a tree
-    /// in the document that goes on past what is read of it.
-    Tree(TreeWriteError),
-}
-
-impl core::fmt::Display for AttachError {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            AttachError::NoCatalog => f.write_str("the document has no catalog"),
-            AttachError::NameTaken(name) => write!(f, "a file is already attached as {name:?}"),
-            AttachError::MimeType(mime) => write!(f, "{mime:?} cannot be written as a name"),
-            AttachError::Date(date) => write!(f, "{date:?} is not a date 7.9.4 can spell"),
-            AttachError::Tree(error) => error.fmt(f),
-        }
-    }
-}
-
-impl std::error::Error for AttachError {}
 
 /// A date as 7.9.4 spells it, or `None` when a field is out of the range the
 /// syntax has digits for.
@@ -269,7 +209,7 @@ impl DocumentEditor {
     /// linked. A `/Kids` or `/Next` into the page tree names pages. None of
     /// them is deleted, and none is walked through, since whatever a live
     /// object links to is live too.
-    fn retire(&mut self, old: &Object, links: &[Name]) {
+    pub(super) fn retire(&mut self, old: &Object, links: &[Name]) {
         self.retire_all(&[(old.clone(), links)]);
     }
 
@@ -484,135 +424,6 @@ impl DocumentEditor {
         if let Some(old) = old {
             self.retire(&old, &[Name::KIDS]);
         }
-    }
-
-    /// Embeds a file (7.11.4) and files it under `file.name` in the catalog's
-    /// `/Names /EmbeddedFiles` tree, beside whatever is filed there already —
-    /// in a tree of its own objects or one written directly into `/Names`,
-    /// whose entries are carried into the new tree all the same. The old
-    /// tree's nodes are deleted where nothing else reaches them; the file
-    /// specifications they held are not.
-    ///
-    /// The file specification carries `/F`, `/UF` and `/Desc`, and an `/EF`
-    /// naming one embedded file stream under both `/F` and `/UF`. The stream
-    /// is `/Type /EmbeddedFile` with the `/Subtype` given, and `/Params`
-    /// holding `/Size`, the MD5 `/CheckSum` of the bytes (Table 45) and the
-    /// dates given. It is written unencoded; a save with `compress` deflates
-    /// it like any other stream.
-    ///
-    /// Returns the embedded file stream — what
-    /// [`crate::outline::Attachment::stream`] names when the tree is read
-    /// back.
-    ///
-    /// # Errors
-    ///
-    /// [`AttachError`], and then **nothing was written**: the name is taken,
-    /// the MIME type cannot be a name, a date cannot be spelled, the tree
-    /// would be longer than a reader walks, or there is no catalog.
-    pub fn attach_file(&mut self, file: &EmbeddedFile) -> Result<ObjRef, AttachError> {
-        if self.catalog().is_none() {
-            return Err(AttachError::NoCatalog);
-        }
-        if let Some(mime) = &file.mime_type {
-            if mime.is_empty() || !mime.bytes().all(|b| b.is_ascii_graphic()) {
-                return Err(AttachError::MimeType(mime.clone()));
-            }
-        }
-        let version = self.text_version();
-        let dates = [
-            (b"CreationDate".as_slice(), file.created),
-            (b"ModDate".as_slice(), file.modified),
-        ];
-        let mut params = Dict::new();
-        params.insert(self.intern(b"Size"), Object::Int(file.data.len() as i64));
-        params.insert(
-            self.intern(b"CheckSum"),
-            Object::String(PdfString::hex(
-                tinker_pdf_crypto::md5::md5(&file.data).to_vec(),
-            )),
-        );
-        for (key, date) in dates {
-            if let Some(date) = date {
-                let text = pdf_date(&date, version).ok_or(AttachError::Date(date))?;
-                params.insert(
-                    self.intern(key),
-                    Object::String(PdfString::literal(text.into_bytes())),
-                );
-            }
-        }
-
-        let tree_key = self.intern(b"EmbeddedFiles");
-        let old = self.names_dictionary().0.get(tree_key).cloned();
-        let mut entries = old
-            .as_ref()
-            .map_or(Some(Vec::new()), |tree| {
-                trees::whole_name_tree_of(self, tree)
-            })
-            .ok_or(AttachError::Tree(TreeWriteError::ReadShort))?;
-        if entries
-            .iter()
-            .any(|(key, _)| decode_text_string(key) == file.name)
-        {
-            return Err(AttachError::NameTaken(file.name.clone()));
-        }
-
-        // Everything that can refuse has refused, bar the tree writer; a
-        // transaction puts back the two objects written before it if it does.
-        self.transaction(|editor| {
-            let mut stream_dict = Dict::new();
-            stream_dict.insert(Name::TYPE, editor.name_object(b"EmbeddedFile"));
-            if let Some(mime) = &file.mime_type {
-                stream_dict.insert(
-                    editor.intern(b"Subtype"),
-                    editor.name_object(mime.as_bytes()),
-                );
-            }
-            stream_dict.insert(editor.intern(b"Params"), Object::Dict(params));
-            let stream = editor.allocate();
-            editor.put_stream(
-                stream,
-                StreamData {
-                    dict: stream_dict,
-                    data: file.data.clone(),
-                },
-            );
-
-            let mut ef = Dict::new();
-            ef.insert(editor.intern(b"F"), Object::Ref(stream));
-            ef.insert(editor.intern(b"UF"), Object::Ref(stream));
-            let mut spec = Dict::new();
-            spec.insert(Name::TYPE, editor.name_object(b"Filespec"));
-            spec.insert(
-                editor.intern(b"F"),
-                Object::String(PdfString::literal(byte_file_name(&file.filename))),
-            );
-            spec.insert(
-                editor.intern(b"UF"),
-                Object::String(encode_text_string(&file.filename, version)),
-            );
-            if let Some(description) = &file.description {
-                spec.insert(
-                    editor.intern(b"Desc"),
-                    Object::String(encode_text_string(description, version)),
-                );
-            }
-            spec.insert(editor.intern(b"EF"), Object::Dict(ef));
-            let spec_ref = editor.allocate();
-            editor.put(spec_ref, Object::Dict(spec));
-
-            entries.push((
-                encode_text_string(&file.name, version).bytes,
-                Object::Ref(spec_ref),
-            ));
-            let root = editor
-                .rewrite_name_tree(entries)
-                .map_err(AttachError::Tree)?;
-            editor.set_names_entry(tree_key, Some(Object::Ref(root)));
-            if let Some(old) = &old {
-                editor.retire(old, &[Name::KIDS]);
-            }
-            Ok(stream)
-        })
     }
 
     /// Replaces the document's outline (12.3.3) with `entries`, or gives a

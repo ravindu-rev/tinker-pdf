@@ -52,6 +52,7 @@ pub(crate) mod dedup;
 pub mod dest;
 pub mod doc;
 pub mod edit;
+pub mod embedded;
 pub mod extensions;
 pub mod fill;
 pub mod flight;
@@ -142,15 +143,18 @@ pub use edit::{
     LayerUsage, PageElement, PageForm, PrintElement, StampPlacement, NEUTRAL_OPERATORS,
 };
 // Document operations on the editor: page labels, embedded files and
-// metadata, each read back by the readers in `outline`.
+// metadata, each read back by the readers in `outline` and `embedded`.
 pub use edit::{
-    AttachError, DeletedObject, EmbeddedFile, EntryHolder, MetadataSync, PageLabelError,
+    AttachError, DeletedObject, Detached, EmbeddedFile, EntryHolder, MetadataSync, PageLabelError,
     PageLabelRange, PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal,
 };
 // The object graph on the editor: by path, compared, and copied from one
 // document to another.
 pub use compare::{Difference, DifferenceKind};
 pub use edit::{GraftMap, ObjectPath, ObjectPathError};
+pub use embedded::{
+    embedded_file_data, embedded_file_info, EmbeddedFileData, EmbeddedFileInfo, FileChecksum,
+};
 pub use extensions::{extensions, DeveloperExtension};
 pub use fill::{text_appearance, TextLayout};
 pub use flight::{fill_open, Filled, Flights, OpenFill};

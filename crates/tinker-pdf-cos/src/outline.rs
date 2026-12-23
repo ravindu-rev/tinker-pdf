@@ -2,6 +2,7 @@
 
 use crate::dest::{Destination, Resolver};
 use crate::doc::CosDocument;
+use crate::embedded;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
@@ -588,11 +589,13 @@ fn letters(n: i64) -> String {
 pub struct Attachment {
     /// The name it was filed under in `/Names /EmbeddedFiles`.
     pub name: String,
-    /// `/F` or `/UF`: the filename to offer when saving it out.
+    /// `/UF`, or `/F` where there is none (7.11.3): the filename to offer
+    /// when saving it out.
     pub filename: String,
     /// `/Desc`, when the producer wrote one.
     pub description: Option<String>,
-    /// The embedded file stream, so a caller can read the bytes itself.
+    /// The embedded file stream, which [`embedded::embedded_file_data`] reads
+    /// the bytes of and [`embedded::embedded_file_info`] the type and the dates.
     ///
     /// The bytes are deliberately not read here: an attachment may be
     /// enormous, and listing what a document carries should not cost what it
@@ -628,36 +631,21 @@ pub fn attachments(doc: &CosDocument) -> Vec<Attachment> {
             continue;
         };
 
-        // 7.11.3: /UF is the Unicode filename and /F the byte one. The
-        // Unicode form wins where both are present, because the other is in
-        // whatever encoding the producer's filesystem used.
-        let filename = ["UF", "F"]
-            .iter()
-            .find_map(|key| {
-                doc.resolve_key(spec, doc.intern(key.as_bytes()))
-                    .as_string()
-                    .map(|s| crate::text_string::decode_text_string(&s.bytes))
-            })
-            .unwrap_or_default();
+        // The Unicode name wins where there are several, because the others
+        // are in whatever encoding the producer's filesystem used.
+        let filename = embedded::file_name(doc, spec).unwrap_or_default();
 
         let description = doc
             .resolve_key(spec, doc.intern(b"Desc"))
             .as_string()
             .map(|s| crate::text_string::decode_text_string(&s.bytes));
 
-        // /EF holds the streams, one per naming convention; the same rule
-        // applies to which is preferred.
-        let ef = doc.resolve_key(spec, doc.intern(b"EF"));
-        let stream = ef.as_dict().and_then(|ef| {
-            ef.get_ref(doc.intern(b"UF"))
-                .or_else(|| ef.get_ref(doc.intern(b"F")))
-        });
-
+        let stream = embedded::embedded_stream(doc, spec);
         let size = stream.and_then(|r| {
             let object = doc.get(r).ok()?;
-            let dict = object.as_dict()?;
-            let params = doc.resolve_key(dict, doc.intern(b"Params"));
-            params.as_dict()?.get_int(doc.intern(b"Size"))
+            let params = doc.resolve_key(object.as_dict()?, doc.intern(b"Params"));
+            doc.resolve_key(params.as_dict()?, doc.intern(b"Size"))
+                .as_int()
         });
 
         out.push(Attachment {

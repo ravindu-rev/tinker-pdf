@@ -22,6 +22,7 @@
 
 use tinker_pdf_content::PathSegment;
 use tinker_pdf_cos::appearance::AppearanceKind;
+use tinker_pdf_cos::embedded::{embedded_stream, FILE_KEYS};
 use tinker_pdf_cos::{decode_text_string, Dict, ObjRef, Object, Resolve};
 
 use super::{AnnotationAppearance, AnnotationKind};
@@ -735,18 +736,11 @@ impl<'d> Read<'d> {
                     embedded: None,
                 })
             }
-            Object::Dict(spec) => {
-                let name = self.text(spec, b"UF").or_else(|| self.text(spec, b"F"));
-                let embedded = self.key(spec, b"EF").as_dict().and_then(|ef| {
-                    ef.get_ref(self.doc.intern(b"UF"))
-                        .or_else(|| ef.get_ref(self.doc.intern(b"F")))
-                });
-                Some(FileSpec {
-                    name,
-                    description: self.text(spec, b"Desc"),
-                    embedded,
-                })
-            }
+            Object::Dict(spec) => Some(FileSpec {
+                name: FILE_KEYS.iter().find_map(|key| self.text(spec, key)),
+                description: self.text(spec, b"Desc"),
+                embedded: embedded_stream(self.doc, spec),
+            }),
             _ => None,
         }
     }

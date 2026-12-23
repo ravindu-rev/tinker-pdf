@@ -186,10 +186,25 @@ its ordered `/Rect` and resolved target — and a link carrying neither
 `/Dest` nor a usable `/A` is kept with `target: None`, because a reader
 drawing link borders still has to draw that one.
 
-**Attachments and XMP.** `/Names` → `/EmbeddedFiles` (7.11.4) lists every
+**Attachments.** `/Names` → `/EmbeddedFiles` (7.11.4) lists every
 attached file with its `/UF`-preferred filename (7.11.3), description,
 declared size and the stream reference — the bytes deliberately not read,
-so listing costs less than extracting. The catalog's `/Metadata` stream
+so listing costs less than extracting. A specification's name and its `/EF`
+stream are taken from the first of `/UF`, `/F`, `/DOS`, `/Mac` and `/Unix` that
+has one, here, for an associated file and for the file an annotation attaches.
+
+`Document::embedded_file_info(stream)` reads what the stream of any of them says
+of its file (Tables 44 and 45): the media type, the size, the dates and the
+checksum. `Document::embedded_file_data(stream)` reads the file, and holds it
+against that. `/CheckSum` is the MD5 of the bytes, there to find a file that was
+damaged and no proof of who wrote it, and the answer says how the two stand:
+`FileChecksum::Matches`, `Differs`, or `Absent` where none is stated. Bytes that are
+not those the checksum is of, or not as many as `/Size` says, are the file all the
+same, since they are what there is of it; `Document::warnings()` has the stream
+with `WarningKind::EmbeddedFileChecksum` or `EmbeddedFileSize`, once however often it
+is read.
+
+**XMP.** The catalog's `/Metadata` stream
 (14.3.2) comes back as decoded raw bytes: XMP is RDF/XML, and a caller that
 wants it parsed already has a reader.
 
@@ -310,6 +325,7 @@ each of its pages a copy of it (`a_page_is_labelled_by_the_range_it_is_in`,
 
 Everything is on the facade `Document` and `Page`: `metadata()`,
 `pdf_version()`, `outline()`, `page_labels()`, `attachments()`,
+`embedded_file_info()`, `embedded_file_data()`,
 `xmp_metadata()`, `viewer_preferences()`, `output_intents()`,
 `associated_files()`, `extensions()`, `page_count()`, `pages()`, `page(index)`, `layers()`,
 `fonts()`, and `Page::media_box()`, `crop_box()`, `bleed_box()`,
@@ -317,7 +333,8 @@ Everything is on the facade `Document` and `Page`: `metadata()`,
 `links()`, `annotations()`, `output_intents()`, `associated_files()`, and
 `viewports()` with the measures it hands back ([editing](editing.md)). The
 types they hand back — `Metadata`, `Trapped`, `OutlineItem`, `Destination`,
-`DestKind`, `Action`, `Link`, `Attachment`, `LabelStyle`,
+`DestKind`, `Action`, `Link`, `Attachment`, `EmbeddedFileInfo`,
+`EmbeddedFileData`, `FileChecksum`, `LabelStyle`,
 `ViewerPreferences`, `NonFullScreenPageMode`, `ReadingDirection`,
 `PrintScaling`, `Duplex`, `EnforcedPreference`, `PageBoundary`,
 `OptionalGroup`, `Annotation`, `AnnotationKind`, `AnnotationFlags`,
@@ -558,6 +575,7 @@ a question about targets rather than about annotations (ruling 6).
 | An outline `/First`/`/Next` loop, or one past the caps | `WarningKind::OutlineCycle`, `OutlineTruncated` | a looping sibling chain never ends on its own | [ruling 1](../rulings.md) |
 | The label of a page past `MAX_LABEL_BYTES` of the labels before it | an empty one, `WarningKind::PageLabelsTruncated` | one prefix of any length is copied for any number of pages | [ruling 1](../rulings.md) |
 | A name/number tree cycle, cap breach, or odd-length leaf | `WarningKind::TreeCycle`, `TreeTruncated`, `TreeOddEntries` | the last key of an odd `/Names` array has no value | [ruling 10](../rulings.md) |
+| An embedded file whose bytes are not those its `/CheckSum` is of, or not as many as its `/Size` | `FileChecksum::Differs` and `WarningKind::EmbeddedFileChecksum`; `WarningKind::EmbeddedFileSize` | the bytes there are are handed over; a file damaged or changed since it was embedded is on the record | [ruling 10](../rulings.md); 7.11.4 |
 | No readable version in header or catalog | `WarningKind::HeaderMissing` | the 1.7 baseline is reported and the guess stays on the record | [ruling 10](../rulings.md) |
 | `/Launch` and every other action | `Action::Launch`, `Action::Other` | reported, never executed — running a program because a document asked is not a service; every action typed and handed to the host as a request is a roadmap row, and the engine launches nothing | [architecture](../architecture.md); [ROADMAP](../ROADMAP.md) AN-20 |
 | Writing a view with a NaN coordinate, a negative zoom or an empty `/FitR` | `DestKind::is_writable` → `false` | `NaN` is not a PDF number, and an empty rectangle asks for infinite magnification | [ruling 6](../rulings.md) |
@@ -607,6 +625,9 @@ a question about targets rather than about annotations (ruling 6).
 - `crates/tinker-pdf/tests/page_geometry.rs` — rendered assertions that
   `/Rotate` moves ink to the right corner at every quarter turn and a
   shifted `/CropBox` origin lands content where it should.
+- `crates/tinker-pdf/tests/attachments.rs` — each way a specification names its
+  stream and its file, a checksum and a size that are and are not the file's, with
+  the warnings they raise, and the files of `testdata/annotations.pdf`.
 - `crates/tinker-pdf/tests/hostile_input.rs` — mutation rounds that call
   `metadata()`, `pdf_version()`, `outline()`, `page_labels()`,
   `viewer_preferences()` and every page boundary on every damaged document

@@ -1,0 +1,296 @@
+//! The files a document carries (7.11.4): which stream of a file specification is the
+//! file, what that stream says of it, and its bytes held against what is said.
+//!
+//! Feature documentation: `docs/features/document-model.md`.
+
+use crate::doc::CosError;
+use crate::object::{Dict, ObjRef, Object};
+use crate::resolve::Resolve;
+use crate::text_string::{decode_text_string, parse_date, Date};
+use crate::warn::WarningKind;
+
+/// The keys that a file specification has a file's name under, and its `/EF` the file's
+/// stream (7.11.3, Table 43), the one to go by first: the name in Unicode, the one in
+/// bytes, and those of one system each, which a file may have without the others.
+pub const FILE_KEYS: [&[u8]; 5] = [b"UF", b"F", b"DOS", b"Mac", b"Unix"];
+
+/// The stream of the file that `specification`, a file specification dictionary, embeds:
+/// what the first of [`FILE_KEYS`] names in its `/EF` that is a stream.
+///
+/// Where none is, the first reference there is: reading it answers that it is no stream
+/// ([`CosError::NotAStream`]), which `None`, for a file that is not in the document, is
+/// not.
+#[must_use]
+pub fn embedded_stream<R: Resolve + ?Sized>(doc: &R, specification: &Dict) -> Option<ObjRef> {
+    let ef = doc.resolve_key(specification, doc.intern(b"EF"));
+    let ef = ef.as_dict()?;
+    let named = || FILE_KEYS.iter().filter_map(|key| ef.get(doc.intern(key)));
+    named()
+        .find_map(|value| doc.stream_named(value))
+        .or_else(|| named().find_map(Object::as_objref))
+}
+
+/// The name of the file that `specification` is of: the first there is of
+/// [`FILE_KEYS`].
+#[must_use]
+pub fn file_name<R: Resolve + ?Sized>(doc: &R, specification: &Dict) -> Option<String> {
+    FILE_KEYS.iter().find_map(|key| {
+        let name = doc.resolve_key(specification, doc.intern(key));
+        Some(decode_text_string(&name.as_string()?.bytes))
+    })
+}
+
+/// Has the rest of `now`, a file specification dictionary, say what its `/F` and `/UF` do,
+/// and the `/F` and `/UF` of its `/EF`, where that is not what `was` said, which it was
+/// before: the names and the streams it has under the keys of one system each, and the
+/// file itself where that is among those related to it (`/RF`, 7.11.4.3).
+pub(crate) fn follow<R: Resolve + ?Sized>(doc: &R, was: &Dict, now: &mut Dict) {
+    let [f, ef, rf] = [&b"F"[..], b"EF", b"RF"].map(|key| doc.intern(key));
+    let old = embedded_stream(doc, was);
+    let stream = embedded_stream(doc, now).filter(|stream| Some(*stream) != old);
+    let stream = stream.map(Object::Ref);
+    let renamed = file_name(doc, was) != file_name(doc, now);
+    let name = now.get(f).filter(|_| renamed).cloned();
+
+    let say = |dict: &mut Dict, value: &Object| {
+        for key in FILE_KEYS[2..].iter().map(|key| doc.intern(key)) {
+            if dict.contains_key(key) {
+                dict.insert(key, value.clone());
+            }
+        }
+    };
+    if let Some(name) = &name {
+        say(now, name);
+    }
+    if let Some(stream) = &stream {
+        let files = doc.resolve_key(now, ef);
+        if let Some(mut files) = files.as_dict().cloned() {
+            say(&mut files, stream);
+            now.insert(ef, Object::Dict(files));
+        }
+    }
+
+    let related = doc.resolve_key(now, rf);
+    let Some(mut related) = related.as_dict().cloned() else {
+        return;
+    };
+    let mut changed = false;
+    for key in FILE_KEYS.map(|key| doc.intern(key)) {
+        let list = doc.resolve_key(&related, key);
+        let Some(list) = list.as_array() else {
+            continue;
+        };
+        // Each related file is its name and then its stream.
+        let own = |at: usize| old.is_some() && list.get(at).and_then(Object::as_objref) == old;
+        let mut said = list.to_vec();
+        for (at, place) in said.iter_mut().enumerate() {
+            let value = if at % 2 == 0 { &name } else { &stream };
+            if let Some(value) = value.as_ref().filter(|_| own(at | 1)) {
+                *place = value.clone();
+                changed = true;
+            }
+        }
+        related.insert(key, Object::Array(said));
+    }
+    if changed {
+        now.insert(rf, Object::Dict(related));
+    }
+}
+
+/// Takes out of `specification` what is of the bytes of its file, for one that has others:
+/// the file's identifier and its picture (`/ID`, `/Thumb`).
+pub(crate) fn forget_bytes<R: Resolve + ?Sized>(doc: &R, specification: &mut Dict) {
+    let of_bytes = [&b"ID"[..], b"Thumb"].map(|key| doc.intern(key));
+    let stay = specification
+        .iter()
+        .filter(|(key, _)| !of_bytes.contains(key));
+    *specification = stay.cloned().collect();
+}
+
+/// What an embedded file stream says of its file (7.11.4, Tables 44 and 45). An entry
+/// that the stream has not, or that is not what its table says, is `None`.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EmbeddedFileInfo {
+    /// `/Subtype`: the file's media type, such as `text/csv`.
+    pub mime_type: Option<String>,
+    /// `/Params /Size`: how many bytes the file has. What [`embedded_file_data`] hands
+    /// over says how many it does have.
+    pub size: Option<i64>,
+    /// `/Params /CreationDate`: when the file was made.
+    pub created: Option<Date>,
+    /// `/Params /ModDate`: when it was last changed.
+    pub modified: Option<Date>,
+    /// `/Params /CheckSum`: the MD5 of the file, as the stream states it, which is
+    /// sixteen bytes where it is one.
+    pub checksum: Option<Vec<u8>>,
+}
+
+impl EmbeddedFileInfo {
+    /// How `data` stands to the checksum that is stated of the file.
+    #[must_use]
+    pub fn check(&self, data: &[u8]) -> FileChecksum {
+        match &self.checksum {
+            None => FileChecksum::Absent,
+            Some(stated) if *stated == tinker_pdf_crypto::md5::md5(data) => FileChecksum::Matches,
+            Some(_) => FileChecksum::Differs,
+        }
+    }
+}
+
+/// How an embedded file's bytes stand to its `/CheckSum` (7.11.4, Table 45). It is there to
+/// find a file that was damaged, and proves nothing of who wrote it: whoever changes the
+/// file can state another.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FileChecksum {
+    /// The stream states none, which it need not.
+    Absent,
+    /// It is the MD5 of the bytes.
+    Matches,
+    /// It is not: the bytes are not those that were embedded, or it never was theirs.
+    Differs,
+}
+
+/// An embedded file's bytes, and what [`embedded_file_data`] found of them.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct EmbeddedFileData {
+    /// The file.
+    pub data: Vec<u8>,
+    /// How it stands to the checksum its stream states.
+    pub checksum: FileChecksum,
+}
+
+/// What `stream`, an embedded file stream, says of its file. `None` where it is no stream.
+#[must_use]
+pub fn embedded_file_info<R: Resolve + ?Sized>(
+    doc: &R,
+    stream: ObjRef,
+) -> Option<EmbeddedFileInfo> {
+    if !doc.is_stream(stream) {
+        return None;
+    }
+    let object = doc.get(stream).ok()?;
+    Some(info_of(doc, object.as_dict()?))
+}
+
+/// [`embedded_file_info`] for the dictionary of the stream.
+pub(crate) fn info_of<R: Resolve + ?Sized>(doc: &R, stream: &Dict) -> EmbeddedFileInfo {
+    let params = doc.resolve_key(stream, doc.intern(b"Params"));
+    let param = |key: &[u8]| Some(doc.resolve_key(params.as_dict()?, doc.intern(key)));
+    let date = |key: &[u8]| {
+        let date = param(key)?;
+        parse_date(&decode_text_string(&date.as_string()?.bytes))
+    };
+    let mime_type = doc.resolve_key(stream, doc.intern(b"Subtype"));
+    EmbeddedFileInfo {
+        mime_type: mime_type
+            .as_name()
+            .and_then(|name| doc.name_bytes(name))
+            .map(|name| String::from_utf8_lossy(&name).into_owned()),
+        size: param(b"Size").and_then(|size| size.as_int()),
+        created: date(b"CreationDate"),
+        modified: date(b"ModDate"),
+        checksum: param(b"CheckSum").and_then(|sum| Some(sum.as_string()?.bytes.clone())),
+    }
+}
+
+/// The bytes of the file that `stream`, an embedded file stream, is, with how they stand to
+/// the checksum it states.
+///
+/// Bytes that are not those the checksum is of, or not as many as `/Size` says, are the
+/// file all the same: they are what there is of it. The document says so in its warnings,
+/// once, by the stream ([`WarningKind::EmbeddedFileChecksum`],
+/// [`WarningKind::EmbeddedFileSize`]).
+///
+/// # Errors
+///
+/// [`CosError`], as [`crate::CosDocument::stream_decoded`] answers it: `stream` is no
+/// stream, or one that this build cannot decode.
+pub fn embedded_file_data<R: Resolve + ?Sized>(
+    doc: &R,
+    stream: ObjRef,
+) -> Result<EmbeddedFileData, CosError> {
+    let data = doc.stream_decoded(stream)?;
+    let info = embedded_file_info(doc, stream).unwrap_or_default();
+    let checksum = info.check(&data);
+    let warn = |kind| doc.document().warn_once(Some(stream), kind);
+    if checksum == FileChecksum::Differs {
+        warn(WarningKind::EmbeddedFileChecksum);
+    }
+    if info
+        .size
+        .is_some_and(|size| u64::try_from(size) != Ok(data.len() as u64))
+    {
+        warn(WarningKind::EmbeddedFileSize);
+    }
+    Ok(EmbeddedFileData { data, checksum })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::doc::CosDocument;
+
+    /// A document whose object 1 is a file specification that has its name and its stream,
+    /// object 2, under more than one key, and is related to a file of the stream 3.
+    fn specification() -> (CosDocument, Dict) {
+        let file = "%PDF-1.7\n\
+            1 0 obj\n<< /Type /Filespec /F (a) /UF (a) /Mac (A) /RF 5 0 R \
+            /EF << /F 2 0 R /Unix 2 0 R >> >>\nendobj\n\
+            2 0 obj\n<< /Length 1 >>\nstream\na\nendstream\nendobj\n\
+            3 0 obj\n<< /Length 1 >>\nstream\nb\nendstream\nendobj\n\
+            4 0 obj\n<< /Length 1 >>\nstream\nc\nendstream\nendobj\n\
+            5 0 obj\n<< /F 6 0 R /UF 7 >>\nendobj\n\
+            6 0 obj\n[(a) 2 0 R (b) 3 0 R (c)]\nendobj\n\
+            trailer\n<< /Root 1 0 R >>\n%%EOF\n";
+        let doc = CosDocument::open(file.as_bytes()).expect("it opens");
+        let specification = doc.get(ObjRef::new(1, 0)).expect("read");
+        let specification = specification.as_dict().expect("a dictionary").clone();
+        (doc, specification)
+    }
+
+    /// A file that is given another name, or other bytes, has them under every key of its
+    /// specification that has them, and among the files that are related to it.
+    #[test]
+    fn a_specification_says_one_thing_of_its_file() {
+        let (doc, was) = specification();
+        let key = |name: &[u8]| doc.intern(name);
+        let text = |name: &str| Object::String(crate::PdfString::literal(name.into()));
+        let stream = |num: u32| Object::Ref(ObjRef::new(num, 0));
+
+        let mut now = was.clone();
+        follow(&doc, &was, &mut now);
+        assert_eq!(now, was);
+
+        let related = |now: &Dict| {
+            let related = now.get_dict(key(b"RF")).expect("in place");
+            related.get_array(key(b"F")).expect("in place").to_vec()
+        };
+        for own in [b"F".as_slice(), b"UF"] {
+            now.insert(key(own), text("new"));
+        }
+        follow(&doc, &was, &mut now);
+        assert_eq!(now.get(key(b"Mac")), Some(&text("new")));
+        assert_eq!(now.get(key(b"DOS")), None);
+        assert_eq!(now.get(key(b"EF")), was.get(key(b"EF")));
+        let [b, c] = [text("b"), text("c")];
+        let others = [b, stream(3), c];
+        assert_eq!(
+            related(&now),
+            [&[text("new"), stream(2)], &others[..]].concat()
+        );
+
+        let named = now.clone();
+        let files = Dict::from_iter([(key(b"F"), stream(4)), (key(b"Unix"), stream(2))]);
+        now.insert(key(b"EF"), Object::Dict(files));
+        follow(&doc, &named, &mut now);
+        let files = now.get_dict(key(b"EF")).expect("in place");
+        let named: Vec<&Object> = files.iter().map(|(_, value)| value).collect();
+        assert_eq!(named, [&stream(4), &stream(4)]);
+        assert_eq!(
+            related(&now),
+            [&[text("new"), stream(4)], &others[..]].concat()
+        );
+    }
+}

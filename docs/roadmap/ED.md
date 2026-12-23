@@ -525,7 +525,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-39.1 | build | Embedded files verified, updated and deleted: `/CheckSum` checked against the bytes with a typed warning, a file replaced, a file removed from the name tree. | `crates/tinker-pdf-cos/src/edit/docops.rs`, `crates/tinker-pdf-cos/src/outline.rs`, `crates/tinker-pdf/tests/attachments.rs` (new), `docs/features/editing.md` | `attachments.rs` (new) `attachments_update_delete_and_verify`: each operation round-trips; a corrupted checksum is reported by the warning. | — |
 | ED-39.2 | build | File-attachment annotations embedded and extracted. | `crates/tinker-pdf-cos/src/edit/annotations.rs`, `crates/tinker-pdf/src/annotations.rs`, `crates/tinker-pdf/tests/attachments.rs` (new) | `file_attachment_annotations_round_trip`: an embedded annotation's file extracts byte for byte and the file validates strictly. | ED-39.1, AN-06.1 |
 | ED-39.3 | build | `tpdf attachments list`, `add`, `remove` and `extract`, beside the existing `attach`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | CLI tests run each subcommand over `testdata/` fixtures and read the result back through the facade. | ED-39.2 |
 

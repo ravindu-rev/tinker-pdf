@@ -1,0 +1,623 @@
+//! The files that a document has as a whole (7.11.4): attached, read back, replaced and
+//! detached, each by the name that the catalog's `/Names /EmbeddedFiles` tree has it under.
+//!
+//! What is written reads back through [`crate::outline::attachments`] and the calls of
+//! [`crate::embedded`]. A call that refuses writes nothing.
+
+use std::collections::{BTreeMap, HashSet};
+
+use super::docops::{byte_file_name, pdf_date};
+use super::save::refs_in;
+use super::{without, DocumentEditor};
+use crate::embedded::{self, EmbeddedFileInfo, FileChecksum};
+use crate::name::Name;
+use crate::object::{Dict, ObjRef, Object, PdfString};
+use crate::resolve::Resolve;
+use crate::text_string::{decode_text_string, encode_text_string, Date};
+use crate::trees::{self, TreeWriteError};
+use crate::write::StreamData;
+
+/// A file to embed in the document (7.11.4), filed under `name` in the
+/// catalog's `/Names /EmbeddedFiles` tree.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct EmbeddedFile {
+    /// The key it is filed under, which is what a viewer's attachment panel
+    /// lists it by.
+    pub name: String,
+    /// The file name to offer when it is saved out: `/UF` as a text string,
+    /// and `/F` beside it for the readers that predate `/UF` (7.11.3).
+    pub filename: String,
+    /// `/Desc`.
+    pub description: Option<String>,
+    /// The stream's `/Subtype`: a MIME type such as `text/csv` (7.11.4
+    /// Table 44). Printable ASCII with no spaces, since it is written as a
+    /// name.
+    pub mime_type: Option<String>,
+    /// `/Params /CreationDate`.
+    pub created: Option<Date>,
+    /// `/Params /ModDate`.
+    pub modified: Option<Date>,
+    /// The file's bytes, unencoded. `/Params /Size` and the MD5 `/CheckSum`
+    /// Table 45 asks for are computed from them.
+    pub data: Vec<u8>,
+}
+
+/// Why a call that attaches, reads back, replaces or detaches a file did not, and wrote
+/// nothing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AttachError {
+    /// The trailer has no `/Root` naming a catalog.
+    NoCatalog,
+    /// A file is already filed under this name. Two entries under one key is
+    /// a tree a reader resolves by whichever it reaches first, so which file
+    /// the caller meant is theirs to decide.
+    NameTaken(String),
+    /// No file is filed under this name.
+    NotAttached(String),
+    /// The document has more than one file filed under this name, and which of them is
+    /// meant is not to be told by it.
+    NameShared(String),
+    /// What is filed under this name has no bytes to read: the specification of a file that
+    /// is not in the document, or a stream that is missing or that this build cannot
+    /// decode.
+    Unreadable(String),
+    /// The MIME type is empty or carries a byte a name should not: a space,
+    /// a control character or anything outside ASCII.
+    MimeType(String),
+    /// A date with a field out of range (7.9.4): a year outside 0 to 9999, a
+    /// month outside 1 to 12, and so on.
+    Date(Date),
+    /// The tree writer refused the entries: more than a reader walks, or a tree
+    /// in the document that goes on past what is read of it.
+    Tree(TreeWriteError),
+}
+
+impl core::fmt::Display for AttachError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            AttachError::NoCatalog => f.write_str("the document has no catalog"),
+            AttachError::NameTaken(name) => write!(f, "a file is already attached as {name:?}"),
+            AttachError::NotAttached(name) => write!(f, "no file is attached as {name:?}"),
+            AttachError::NameShared(name) => {
+                write!(f, "more than one file is attached as {name:?}")
+            }
+            AttachError::Unreadable(name) => {
+                write!(f, "what is attached as {name:?} has no bytes to read")
+            }
+            AttachError::MimeType(mime) => write!(f, "{mime:?} cannot be written as a name"),
+            AttachError::Date(date) => write!(f, "{date:?} is not a date 7.9.4 can spell"),
+            AttachError::Tree(error) => error.fmt(f),
+        }
+    }
+}
+
+impl std::error::Error for AttachError {}
+
+/// What became of a file that [`DocumentEditor::detach_file`] took out of the document's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[must_use = "a file that something else has is still in the document"]
+pub enum Detached {
+    /// Nothing else had it, and it is deleted. A save that appends to the file leaves the
+    /// bytes that were in it before; a rewrite has none of them.
+    Deleted,
+    /// It is still in the document, in which something else has it: an annotation that
+    /// attaches it to a place on a page (12.5.6.15), or an object that names it in its
+    /// `/AF` (14.13).
+    HeldElsewhere,
+}
+
+/// The entries of a stream that say how its bytes are written (7.3.8.2, Table 5), and not
+/// what they are.
+const HOW_STORED: [&[u8]; 7] = [
+    b"Length",
+    b"Filter",
+    b"DecodeParms",
+    b"F",
+    b"FFilter",
+    b"FDecodeParms",
+    b"DL",
+];
+
+/// The stream of a file the document has, as it is before the file is replaced.
+struct Before {
+    stream: ObjRef,
+    dict: Dict,
+    info: EmbeddedFileInfo,
+    /// The file, where it can be read.
+    data: Option<Vec<u8>>,
+}
+
+impl Before {
+    /// Whether the stream is one of `file` as it stands, and says nothing wrong of it.
+    fn is_of(&self, file: &EmbeddedFile) -> bool {
+        self.has_bytes_of(file)
+            && self.info.mime_type == file.mime_type
+            && self.info.created == file.created
+            && self.info.modified == file.modified
+            && self.info.check(&file.data) != FileChecksum::Differs
+            && self
+                .info
+                .size
+                .is_none_or(|size| u64::try_from(size) == Ok(file.data.len() as u64))
+    }
+
+    fn has_bytes_of(&self, file: &EmbeddedFile) -> bool {
+        self.data.as_ref() == Some(&file.data)
+    }
+}
+
+impl DocumentEditor {
+    /// Embeds a file (7.11.4) and files it under `file.name` in the catalog's
+    /// `/Names /EmbeddedFiles` tree, beside whatever is filed there already —
+    /// in a tree of its own objects or one written directly into `/Names`,
+    /// whose entries are carried into the new tree all the same. The old
+    /// tree's nodes are deleted where nothing else reaches them; the file
+    /// specifications they held are not.
+    ///
+    /// The file specification carries `/F`, `/UF` and `/Desc`, and an `/EF`
+    /// naming one embedded file stream under both `/F` and `/UF`. The stream
+    /// is `/Type /EmbeddedFile` with the `/Subtype` given, and `/Params`
+    /// holding `/Size`, the MD5 `/CheckSum` of the bytes (Table 45) and the
+    /// dates given. It is written unencoded; a save with `compress` deflates
+    /// it like any other stream.
+    ///
+    /// Returns the embedded file stream — what
+    /// [`crate::outline::Attachment::stream`] names when the tree is read
+    /// back.
+    ///
+    /// # Errors
+    ///
+    /// [`AttachError`], and then **nothing was written**: the name is taken,
+    /// the MIME type cannot be a name, a date cannot be spelled, the tree is
+    /// or would be longer than a reader walks, or there is no catalog.
+    pub fn attach_file(&mut self, file: &EmbeddedFile) -> Result<ObjRef, AttachError> {
+        let mut entries = self.files_to_change()?;
+        let stated = self.file_stream(file, None)?;
+        if entries.iter().any(|(key, _)| is_name(key, &file.name)) {
+            return Err(AttachError::NameTaken(file.name.clone()));
+        }
+        // Everything that can refuse has refused, bar the tree writer; a
+        // transaction puts back the two objects written before it if it does.
+        self.transaction(|editor| {
+            let stream = editor.put_file(stated, &file.data);
+            let spec = editor.file_specification(&Dict::new(), file, Some(stream));
+            let r = editor.allocate();
+            editor.put(r, Object::Dict(spec));
+            let key = encode_text_string(&file.name, editor.text_version());
+            entries.push((key.bytes, Object::Ref(r)));
+            editor.file_entries(entries)?;
+            Ok(stream)
+        })
+    }
+
+    /// The file that is filed under `name`, as this editor has it: what
+    /// [`DocumentEditor::attach_file`] was handed or the document came with, to look at, or
+    /// to change and hand to [`DocumentEditor::replace_attached_file`].
+    ///
+    /// Bytes that are not those its checksum is of are the file all the same, and the
+    /// document says so in its warnings ([`crate::embedded::embedded_file_data`]).
+    ///
+    /// # Errors
+    ///
+    /// [`AttachError::NotAttached`], [`AttachError::NameShared`] and
+    /// [`AttachError::Unreadable`].
+    pub fn attached_file(&self, name: &str) -> Result<EmbeddedFile, AttachError> {
+        let entries = self
+            .files_tree()
+            .map_or_else(Vec::new, |tree| trees::name_tree_of(self, &tree));
+        let (_, value) = filed(&entries, name)?;
+        let read = || {
+            let spec = Resolve::resolve(self, value);
+            let spec = spec.as_dict()?;
+            let stream = embedded::embedded_stream(self, spec)?;
+            let data = embedded::embedded_file_data(self, stream).ok()?.data;
+            let info = embedded::embedded_file_info(self, stream)?;
+            Some(EmbeddedFile {
+                name: name.to_owned(),
+                filename: embedded::file_name(self, spec).unwrap_or_default(),
+                description: self.description(spec),
+                mime_type: info.mime_type,
+                created: info.created,
+                modified: info.modified,
+                data,
+            })
+        };
+        read().ok_or_else(|| AttachError::Unreadable(name.to_owned()))
+    }
+
+    /// Replaces the file that is filed under `file.name` by `file`.
+    ///
+    /// Its file specification is changed where it is, so whatever else has that — the
+    /// catalog's `/AF`, an annotation that attaches it — has the new file as well. What it
+    /// says beyond an [`EmbeddedFile`], such as an `/AFRelationship` or an item of a
+    /// collection, stays; `/ID` and `/Thumb` are of the bytes and go with them. The bytes
+    /// are a new stream, which says what [`DocumentEditor::attach_file`] has one say, and
+    /// something that has the old one by a specification of its own keeps that; it is
+    /// deleted where nothing has it. A type or a date that is the one the document stated
+    /// is kept as it was stated, and what is not changed is not written: a stream stays
+    /// that has these bytes, type and dates and a checksum that is theirs, or none.
+    ///
+    /// Returns the file's stream, a new one or the one that stays.
+    ///
+    /// # Errors
+    ///
+    /// [`AttachError`], and then **nothing was written**: no file is filed under the name,
+    /// or more than one is; the MIME type or a date cannot be written; the tree, which is
+    /// written anew where its entry had no object for the specification, goes on past what
+    /// is read of it; or there is no catalog.
+    pub fn replace_attached_file(&mut self, file: &EmbeddedFile) -> Result<ObjRef, AttachError> {
+        let entries = self.files_to_change()?;
+        let (at, value) = filed(&entries, &file.name)?;
+        let value = value.clone();
+        let (holder, was) = self.specification_at(&value).unwrap_or_default();
+        let before = embedded::embedded_stream(self, &was).and_then(|r| self.file_before(r));
+        let stays = before.as_ref().filter(|before| before.is_of(file));
+        if let Some(Before { stream, .. }) = stays {
+            // Its own stream, whatever of the rest there is to change.
+            let stream = *stream;
+            let spec = self.file_specification(&was, file, None);
+            if spec != was {
+                self.transaction(|editor| editor.put_specification(holder, spec, entries, at))?;
+            }
+            return Ok(stream);
+        }
+        let stated = self.file_stream(file, before.as_ref())?;
+        let same_bytes = before
+            .as_ref()
+            .is_some_and(|before| before.has_bytes_of(file));
+        let mut left = self.referred(&Object::Dict(was.clone()), holder);
+        if holder.is_none() {
+            left.extend(value.as_objref());
+        }
+        self.transaction(|editor| {
+            let stream = editor.put_file(stated, &file.data);
+            let mut spec = editor.file_specification(&was, file, Some(stream));
+            if !same_bytes {
+                embedded::forget_bytes(editor, &mut spec);
+            }
+            editor.put_specification(holder, spec, entries, at)?;
+            let live = editor.reached(&editor.merged_trailer(), &BTreeMap::new());
+            editor.delete_what_is_left(left, &live);
+            Ok(stream)
+        })
+    }
+
+    /// Takes the file that is filed under `name` out of the document's files: every entry
+    /// of that name in the `/Names /EmbeddedFiles` tree, and its file specification in the
+    /// catalog's `/AF`, by which it is the document's too (14.13). What only the
+    /// specification had is deleted with it, its stream above all.
+    ///
+    /// A place in the document that says to go to the file, by a `/GoToE` action or a
+    /// collection's `/D`, is left saying so.
+    ///
+    /// # Errors
+    ///
+    /// [`AttachError`], and then **nothing was written**: no file is filed under the name,
+    /// the tree goes on past what is read of it, or there is no catalog.
+    pub fn detach_file(&mut self, name: &str) -> Result<Detached, AttachError> {
+        let (gone, stay): (Vec<_>, Vec<_>) = self
+            .files_to_change()?
+            .into_iter()
+            .partition(|(key, _)| is_name(key, name));
+        if gone.is_empty() {
+            return Err(AttachError::NotAttached(name.to_owned()));
+        }
+        // The objects that are the file, and all that is left with it.
+        let (mut file, mut specs, mut left) = (HashSet::new(), HashSet::new(), Vec::new());
+        for (_, value) in &gone {
+            left.extend(value.as_objref());
+            let Some((holder, spec)) = self.specification_at(value) else {
+                continue;
+            };
+            specs.extend(holder.map(|r| r.num));
+            let ef = Resolve::resolve_key(self, &spec, self.intern(b"EF"));
+            for (_, stream) in ef.as_dict().into_iter().flat_map(|ef| ef.iter()) {
+                file.extend(self.stream_named(stream).map(|r| r.num));
+            }
+            left.extend(self.referred(&Object::Dict(spec), holder));
+        }
+        file.extend(&specs);
+        self.transaction(|editor| {
+            editor.file_entries(stay)?;
+            left.extend(editor.leave_associated(&specs));
+            let live = editor.reached(&editor.merged_trailer(), &BTreeMap::new());
+            editor.delete_what_is_left(left, &live);
+            Ok(if file.is_disjoint(&live) {
+                Detached::Deleted
+            } else {
+                Detached::HeldElsewhere
+            })
+        })
+    }
+
+    /// The document's tree of files, as the names dictionary has it.
+    fn files_tree(&self) -> Option<Object> {
+        let key = self.intern(b"EmbeddedFiles");
+        self.names_dictionary().0.get(key).cloned()
+    }
+
+    /// Every entry of the tree of files, for one that is to be written anew.
+    fn files_to_change(&self) -> Result<Vec<(Vec<u8>, Object)>, AttachError> {
+        if self.catalog().is_none() {
+            return Err(AttachError::NoCatalog);
+        }
+        self.files_tree()
+            .map_or(Some(Vec::new()), |tree| {
+                trees::whole_name_tree_of(self, &tree)
+            })
+            .ok_or(AttachError::Tree(TreeWriteError::ReadShort))
+    }
+
+    /// Writes the tree of files anew with `entries`, and with none of them takes it out of
+    /// the names dictionary.
+    fn file_entries(&mut self, entries: Vec<(Vec<u8>, Object)>) -> Result<(), AttachError> {
+        let old = self.files_tree();
+        let root = if entries.is_empty() {
+            None
+        } else {
+            let root = self.rewrite_name_tree(entries);
+            Some(Object::Ref(root.map_err(AttachError::Tree)?))
+        };
+        self.set_names_entry(self.intern(b"EmbeddedFiles"), root);
+        if let Some(old) = &old {
+            self.retire(old, &[Name::KIDS]);
+        }
+        Ok(())
+    }
+
+    /// The file specification dictionary that `value` of the tree is, with the object that
+    /// it is where it is one.
+    fn specification_at(&self, value: &Object) -> Option<(Option<ObjRef>, Dict)> {
+        match value {
+            Object::Dict(spec) => Some((None, spec.clone())),
+            other => {
+                let (r, spec) = self.dictionary_at(other.as_objref()?)?;
+                Some((Some(r), spec))
+            }
+        }
+    }
+
+    /// `/Desc` of a file specification.
+    fn description(&self, spec: &Dict) -> Option<String> {
+        let text = Resolve::resolve_key(self, spec, self.intern(b"Desc"));
+        Some(decode_text_string(&text.as_string()?.bytes))
+    }
+
+    fn file_before(&self, stream: ObjRef) -> Option<Before> {
+        if !self.is_stream(stream) {
+            return None;
+        }
+        let object = Resolve::get(self, stream).ok()?;
+        let dict = object.as_dict()?.clone();
+        Some(Before {
+            stream,
+            info: embedded::info_of(self, &dict),
+            data: self.stream_bytes(stream),
+            dict,
+        })
+    }
+
+    /// The dictionary of the stream that `file` is written as (Tables 44 and 45), in the
+    /// place of the one that `before` is: with whatever else that says of these bytes,
+    /// where it has them, and with a type and dates that it states as it states them.
+    ///
+    /// # Errors
+    ///
+    /// [`AttachError::MimeType`] and [`AttachError::Date`], for what `before` does not
+    /// state.
+    fn file_stream(
+        &self,
+        file: &EmbeddedFile,
+        before: Option<&Before>,
+    ) -> Result<Dict, AttachError> {
+        let [subtype, params_key] = [&b"Subtype"[..], b"Params"].map(|key| self.intern(key));
+        let was = before.map(|before| Resolve::resolve_key(self, &before.dict, params_key));
+        let was = was.as_deref().and_then(Object::as_dict);
+        let same = before.filter(|before| before.has_bytes_of(file));
+
+        let mut dict = same.map_or_else(Dict::new, |before| before.dict.clone());
+        for key in HOW_STORED {
+            dict = without(&dict, self.intern(key));
+        }
+        dict.insert(Name::TYPE, self.name_object(b"EmbeddedFile"));
+        match &file.mime_type {
+            Some(mime) => {
+                let kept = before
+                    .filter(|before| before.info.mime_type.as_ref() == Some(mime))
+                    .and_then(|before| before.dict.get(subtype).cloned());
+                let writable = !mime.is_empty() && mime.bytes().all(|b| b.is_ascii_graphic());
+                if kept.is_none() && !writable {
+                    return Err(AttachError::MimeType(mime.clone()));
+                }
+                let mime = kept.unwrap_or_else(|| self.name_object(mime.as_bytes()));
+                dict.insert(subtype, mime);
+            }
+            None => dict = without(&dict, subtype),
+        }
+
+        let mut params = same.and(was).cloned().unwrap_or_default();
+        params.insert(self.intern(b"Size"), Object::Int(file.data.len() as i64));
+        let checksum = tinker_pdf_crypto::md5::md5(&file.data).to_vec();
+        params.insert(
+            self.intern(b"CheckSum"),
+            Object::String(PdfString::hex(checksum)),
+        );
+        let version = self.text_version();
+        let info = before.map(|before| &before.info);
+        let dates = [
+            (
+                &b"CreationDate"[..],
+                file.created,
+                info.and_then(|info| info.created),
+            ),
+            (
+                b"ModDate",
+                file.modified,
+                info.and_then(|info| info.modified),
+            ),
+        ];
+        for (key, date, stated) in dates {
+            let key = self.intern(key);
+            let Some(date) = date else {
+                params = without(&params, key);
+                continue;
+            };
+            let kept = was.filter(|_| stated == Some(date));
+            let date = match kept.and_then(|was| was.get(key)) {
+                Some(kept) => kept.clone(),
+                None => {
+                    let text = pdf_date(&date, version).ok_or(AttachError::Date(date))?;
+                    Object::String(PdfString::literal(text.into_bytes()))
+                }
+            };
+            params.insert(key, date);
+        }
+        dict.insert(params_key, Object::Dict(params));
+        Ok(dict)
+    }
+
+    fn put_file(&mut self, dict: Dict, data: &[u8]) -> ObjRef {
+        let stream = self.allocate();
+        self.put_stream(
+            stream,
+            StreamData {
+                dict,
+                data: data.to_vec(),
+            },
+        );
+        stream
+    }
+
+    /// The file specification (7.11.3) `was`, saying what `file` does, and that `stream` is
+    /// its bytes where that is a new one.
+    fn file_specification(&self, was: &Dict, file: &EmbeddedFile, stream: Option<ObjRef>) -> Dict {
+        let version = self.text_version();
+        let mut spec = was.clone();
+        spec.insert(Name::TYPE, self.name_object(b"Filespec"));
+        if embedded::file_name(self, was).as_ref() != Some(&file.filename) {
+            let plain = PdfString::literal(byte_file_name(&file.filename));
+            let text = encode_text_string(&file.filename, version);
+            spec.insert(self.intern(b"F"), Object::String(plain));
+            spec.insert(self.intern(b"UF"), Object::String(text));
+        }
+        let key = self.intern(b"Desc");
+        if self.description(was) != file.description {
+            match &file.description {
+                Some(text) => {
+                    spec.insert(key, Object::String(encode_text_string(text, version)));
+                }
+                None => spec = without(&spec, key),
+            }
+        }
+        if let Some(stream) = stream {
+            let key = self.intern(b"EF");
+            let ef = Resolve::resolve_key(self, was, key);
+            let mut ef = ef.as_dict().cloned().unwrap_or_default();
+            for own in [&b"F"[..], b"UF"] {
+                ef.insert(self.intern(own), Object::Ref(stream));
+            }
+            spec.insert(key, Object::Dict(ef));
+        }
+        embedded::follow(self, was, &mut spec);
+        spec
+    }
+
+    /// Writes the specification of the file that is `entries[at]`: at `holder`, the object
+    /// it is, or as one of its own that the tree is then written to name.
+    fn put_specification(
+        &mut self,
+        holder: Option<ObjRef>,
+        spec: Dict,
+        mut entries: Vec<(Vec<u8>, Object)>,
+        at: usize,
+    ) -> Result<(), AttachError> {
+        if let Some(r) = holder {
+            self.put(r, Object::Dict(spec));
+            return Ok(());
+        }
+        let r = self.allocate();
+        self.put_stated(r, Object::Dict(spec));
+        if let Some((_, value)) = entries.get_mut(at) {
+            *value = Object::Ref(r);
+        }
+        self.file_entries(entries)
+    }
+
+    /// Takes the file specifications that are the objects `specs` out of the catalog's
+    /// `/AF`. Returns the object that its array was, where the catalog has another now.
+    fn leave_associated(&mut self, specs: &HashSet<u32>) -> Option<ObjRef> {
+        let key = self.intern(b"AF");
+        let catalog = self.catalog()?;
+        let listed = Resolve::resolve_key(self, &catalog, key);
+        let listed = listed.as_array()?;
+        let is_gone = |item: &&Object| {
+            let number = self.number_of(item);
+            number.is_some_and(|number| specs.contains(&number))
+        };
+        let stay: Vec<Object> = listed
+            .iter()
+            .filter(|item| !is_gone(item))
+            .cloned()
+            .collect();
+        if stay.len() == listed.len() {
+            return None;
+        }
+        self.update_catalog(|catalog| {
+            if stay.is_empty() {
+                *catalog = without(catalog, key);
+            } else {
+                catalog.insert(key, Object::Array(stay));
+            }
+        });
+        catalog.get_ref(key)
+    }
+
+    /// What `value`, which is of the object `holder` or of one that is not known, refers to.
+    fn referred(&self, value: &Object, holder: Option<ObjRef>) -> Vec<ObjRef> {
+        let mut out = Vec::new();
+        refs_in(value, &mut out, 0);
+        // An object of the file that names one the file does not have names nothing, though
+        // this editor may have put something under that number since.
+        if !holder.is_some_and(|holder| self.overlay.contains_key(&holder.num)) {
+            let most = self.doc.max_object_number();
+            out.retain(|r| r.num <= most);
+        }
+        out
+    }
+
+    /// Deletes `left`, and all that they alone refer to: what is not among `live`, the
+    /// objects that the document reaches without them.
+    fn delete_what_is_left(&mut self, mut left: Vec<ObjRef>, live: &HashSet<u32>) {
+        let mut seen = HashSet::new();
+        while let Some(r) = left.pop() {
+            if live.contains(&r.num) || !seen.insert(r.num) {
+                continue;
+            }
+            if let Some(object) = self.get(r) {
+                left.extend(self.referred(&object, Some(r)));
+                self.delete(r);
+            }
+        }
+    }
+}
+
+/// Whether the file that a tree has under `key` is the one that is called `name`.
+fn is_name(key: &[u8], name: &str) -> bool {
+    decode_text_string(key) == name
+}
+
+/// Which of `entries` is filed under `name`, and what it has there.
+fn filed<'e>(
+    entries: &'e [(Vec<u8>, Object)],
+    name: &str,
+) -> Result<(usize, &'e Object), AttachError> {
+    let mut found = entries
+        .iter()
+        .enumerate()
+        .filter(|(_, (key, _))| is_name(key, name));
+    match (found.next(), found.next()) {
+        (Some((at, (_, value))), None) => Ok((at, value)),
+        (None, _) => Err(AttachError::NotAttached(name.to_owned())),
+        (Some(_), Some(_)) => Err(AttachError::NameShared(name.to_owned())),
+    }
+}

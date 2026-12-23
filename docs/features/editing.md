@@ -632,6 +632,24 @@ it was.
   name already filed is `AttachError::NameTaken`
   rather than a second entry under one key, which a reader resolves by
   whichever it reaches first.
+- `attached_file(name)` reads a file the document has back as an
+  `EmbeddedFile`, and `replace_attached_file(&EmbeddedFile)` puts what it is
+  handed in the place of the one of that name. The file specification is
+  changed where it is, so the catalog's `/AF` and an annotation that name it
+  have the new file with it, and what it says beyond an `EmbeddedFile` stays: its
+  `/AFRelationship`, its item of a collection, a media type or a date in the
+  words the document has it in. `/ID` and `/Thumb` go with the bytes they are of
+  (`a_replaced_file_keeps_what_its_specification_says`). The bytes are a new
+  stream with a `/Size` and a `/CheckSum` that are theirs; what has the old one
+  by a specification of its own keeps it, and it is deleted where nothing
+  does. A replacement that changes nothing writes nothing.
+- `detach_file(name)` takes a file out of the document's: its entry in the
+  tree, its specification in the catalog's `/AF`, and every object only that
+  had. `Detached::Deleted` says that the file is gone; `Detached::HeldElsewhere`
+  that an annotation, or another object's `/AF`, still has it
+  (`a_detached_file_that_something_else_has_stays`). A `/GoToE` action or a
+  collection's `/D` that names the file is left naming it: a reader finds
+  nothing there, and for a collection shows the document it is in.
 - `set_outline(&[OutlineEntry])` adds an outline or replaces one, in the
   builder's own vocabulary: a `Target::Page` is an **explicit** destination
   naming the page by reference (ruling 6), so it is never collapsed into a name
@@ -2710,14 +2728,15 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `add_to_unicode()`, `set_page_boundary()`, `set_trim_box()`,
 `set_art_box()`,
 `set_bleed_box()`, `set_page_labels()`, `shift_page_labels()`,
-`attach_file()`, `set_outline()`,
+`attach_file()`, `attached_file()`, `replace_attached_file()`, `detach_file()`,
+`set_outline()`,
 `set_title()`, `set_author()`, `set_subject()`, `set_keywords()`,
 `set_creator()`, `set_producer()`, `set_creation_date()`,
 `set_modification_date()`, `set_trapped()`, `set_xmp_metadata()`,
 `set_viewer_preferences()`, `sanitise()`, the [forms](forms.md) methods, and
 `save(&WriteOptions) -> Vec<u8>`. The document operations' types are on the
 facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`,
-`EmbeddedFile`, `AttachError`, `MetadataSync`, `ViewerPreferences` and its
+`EmbeddedFile`, `AttachError`, `Detached`, `MetadataSync`, `ViewerPreferences` and its
 enums, `PageBoundary`, `LayerUsage` with `PageElement` and `PrintElement`,
 `TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`,
 for sanitising `Sanitise`, `SanitiseReport`, `RemovedEntry`,
@@ -3115,6 +3134,8 @@ password that opens it.
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
 | Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |
 | A second attachment under a name already filed | `AttachError::NameTaken`, nothing written | two entries under one key is a tree a reader resolves by whichever it reaches first | 7.9.6 |
+| An attached file read back, replaced or detached by a name nothing is filed under; read back or replaced by one that two are | `AttachError::NotAttached`, `AttachError::NameShared`, nothing written | which of two files is meant is not to be told by the name they share; `detach_file` takes both out, since both are what the name says | 7.9.6 |
+| Reading back an attached file that is not in the document, or whose stream is missing or cannot be decoded | `AttachError::Unreadable` | a specification may name a file outside the document, and no bytes are made up for one; it can be replaced and detached all the same | 7.11.3 |
 | A MIME type that cannot be a name, or a date 7.9.4 cannot spell | `AttachError::MimeType`, `AttachError::Date`; `set_creation_date` returns `None` | a `/Subtype` with a space in it is not a MIME type, and a year of five digits is not a PDF date | 7.9.4 |
 | A viewer preference page range from page 0 or backwards, or zero copies | `set_viewer_preferences` returns false (`ViewerPreferences::is_writable`) | Table 147 numbers pages from 1; which of two numbers the caller meant is theirs to say | 12.2 |
 | Sanitising the bytes an incremental save keeps | nothing is refused; the original objects stay in the prefix, as redaction's do | 7.5.6: an update appends. The report says what left the *document*; only a rewrite makes that what left the *file* | [writing](writing.md) |
@@ -3541,6 +3562,13 @@ password that opens it.
   strict validator, which must find nothing. Replacement deletes the old
   structure; every refusal leaves the editor as it was; every setter on one
   editor composes through the catalog.
+- `crates/tinker-pdf/tests/attachments.rs` — an attached file read back,
+  updated and deleted, each saved both ways, reopened and held to the strict
+  validator, with a rewrite's bytes searched for what was replaced or deleted;
+  a digit of a file changed in the saved bytes, handed over with its warning;
+  a specification that the tree, the catalog's `/AF` and an annotation share,
+  one with more to it than an `EmbeddedFile`, ones written in place, two under
+  one name, and the refusals.
 - `crates/tinker-pdf-cos/tests/editor_structures.rs` — replacing a structure
   on a file whose old one is damaged or written in place, each saved both
   ways and held to the strict validator: an old outline's dangling `/Next` at

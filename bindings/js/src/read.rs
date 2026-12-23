@@ -518,9 +518,8 @@ impl PdfAttachment {
             return Ok(None);
         };
         self.document
-            .cos()
-            .stream_decoded(stream)
-            .map(Some)
+            .embedded_file_data(stream)
+            .map(|file| Some(file.data))
             .map_err(|error| {
                 JsError::new(&format!(
                     "attachment {:?}: {} {} R: {error}",

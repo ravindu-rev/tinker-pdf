@@ -1118,9 +1118,9 @@ pub unsafe extern "C" fn tpdf_attachment_data(
         unsafe { *out = ptr::null_mut() };
         return TpdfStatus::Ok;
     };
-    match handle.document.cos().stream_decoded(stream) {
-        Ok(bytes) => {
-            unsafe { *out = Box::into_raw(Box::new(TpdfBuffer { inner: bytes })) };
+    match handle.document.embedded_file_data(stream) {
+        Ok(file) => {
+            unsafe { *out = Box::into_raw(Box::new(TpdfBuffer { inner: file.data })) };
             TpdfStatus::Ok
         }
         Err(error) => {

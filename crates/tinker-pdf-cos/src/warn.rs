@@ -357,6 +357,16 @@ pub enum WarningKind {
         /// The character the font could not draw.
         character: char,
     },
+
+    // ---- embedded files (7.11.4) -------------------------------------------
+    /// An embedded file's bytes are not the ones its stream states the checksum
+    /// of (`/Params /CheckSum`, the MD5 Table 45 asks for): the file was damaged
+    /// or changed since, or what is stated is no checksum of it. The bytes are
+    /// handed over all the same.
+    EmbeddedFileChecksum,
+    /// An embedded file is longer or shorter than its stream says
+    /// (`/Params /Size`, Table 45). The bytes there are are the file.
+    EmbeddedFileSize,
 }
 
 /// What kind of token made a type 4 function's program unreadable
@@ -532,6 +542,8 @@ impl WarningKind {
             WarningKind::LinearizedPageHintRejected => "linearized-page-hint-rejected",
             WarningKind::WholeFileFetched => "whole-file-fetched",
             WarningKind::FieldCharacterUnrepresentable { .. } => "field-character-unrepresentable",
+            WarningKind::EmbeddedFileChecksum => "embedded-file-checksum",
+            WarningKind::EmbeddedFileSize => "embedded-file-size",
         }
     }
 }

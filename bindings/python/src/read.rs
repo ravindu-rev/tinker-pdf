@@ -409,8 +409,8 @@ impl PyAttachment {
         let Some(stream) = self.inner.stream else {
             return Ok(None);
         };
-        match self.document.cos().stream_decoded(stream) {
-            Ok(bytes) => Ok(Some(PyBytes::new(py, &bytes))),
+        match self.document.embedded_file_data(stream) {
+            Ok(file) => Ok(Some(PyBytes::new(py, &file.data))),
             Err(error) => Err(PyValueError::new_err(format!(
                 "attachment {:?}: {} {} R: {error}",
                 self.inner.name, stream.num, stream.gen
