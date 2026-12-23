@@ -11,6 +11,18 @@
 //! in the file by a little, which is the kind of bug that survives review
 //! because each individual page still looks plausible.
 //!
+//! # The layers it is in
+//!
+//! An annotation draws where its flags let it and two `/OC` entries do. One is its own:
+//! "Before the annotation is drawn, its visibility shall be determined based on this
+//! entry as well as the annotation flags" (Table 166). The other is that of the form that
+//! is its appearance, which has one as any form may: "Before the form is processed, its
+//! visibility shall be determined based on this entry. If it is determined to be
+//! invisible, the entire form shall be skipped, as if there were no Do operator to invoke
+//! it" (Table 95). That one goes "along with the current visibility state in the context
+//! in which the XObject is invoked" (8.11.3.3), which for an appearance is whether its
+//! annotation is shown.
+//!
 //! # The group it is, and the mode it is painted in
 //!
 //! The appearance is one transparency group, composited with the page and the
@@ -174,12 +186,12 @@ impl Kinds {
 }
 
 /// Draws every annotation of a page of the `kinds` asked for that `op`, the
-/// render's operation, draws — by its flags and its `/OC` under the
+/// render's operation, draws — by its flags and the layers it is in, under the
 /// operation's usage and states ([`prepare`]) — each placed where `placement`
 /// puts it, each appearance's scopes read through its decoded streams, so an
 /// appearance two annotations share and a font two appearances draw are
 /// decoded once, and count into its tally when the render is counting. One
-/// whose `/OC` hides it is reported as content in that layer is
+/// that a layer hides is reported as content in that layer is
 /// ([`note_hidden`]). A 3D annotation's artwork is drawn in place of its
 /// appearance where the `kinds` ask for it and `device` has pixels.
 pub(crate) fn draw(
@@ -199,12 +211,8 @@ pub(crate) fn draw(
         asked: kinds.artwork,
         scenes: &mut Scenes::default(),
     };
-    each_appearance(doc, page, op, kinds, |index, widget, entry| {
+    each_appearance(doc, page, op, kinds, |index, widget, shown| {
         device.annotation(index, widget);
-        let shown = match entry {
-            Ok(shown) => shown,
-            Err(layer) => return note_hidden(device, layer),
-        };
         let markup = shown.markup;
         if markup.is_some_and(|markup| !markup.is_seen(index, &mut sitting, device)) {
             return;
@@ -215,11 +223,13 @@ pub(crate) fn draw(
         }
         if let Some(appearance) = shown.appearance {
             draw_prepared(doc, &appearance, provider, device, op, placement);
+        } else if let Some(layer) = shown.hidden {
+            note_hidden(device, &layer);
         }
     });
 }
 
-/// An annotation its `/OC` hides, told to `device` as the interpreter tells
+/// An annotation a layer hides, told to `device` as the interpreter tells
 /// it of content in a layer that is off: an `/OC` scope that hides, holding
 /// nothing — so the renderer and the SVG writer report the layer by its label
 /// as `RenderWarning::HiddenOptionalContent` (ruling 10), a recorder records
@@ -332,8 +342,8 @@ pub(crate) enum Kept {
 /// it gives carry on from where the content left them exactly as a renderer's
 /// do when it draws the annotations after the content. The recording is `op`,
 /// the operation the page's content was recorded in, so what its usage and
-/// states hide is not recorded; one its `/OC` hides is recorded as the two
-/// calls that report its layer ([`note_hidden`]) and nothing else.
+/// states hide is not recorded; one a layer hides is recorded as the two
+/// calls that report that layer ([`note_hidden`]) and nothing else.
 ///
 /// One that `/NoZoom` or `/NoRotate` places is kept prepared
 /// ([`Recorded::Placed`]): where it draws is each render's magnification's to
@@ -352,7 +362,7 @@ pub(crate) fn record(
     op: &Operation,
 ) -> Vec<Recorded> {
     let mut out = Vec::new();
-    // The calls of what draws nothing of its own, or nothing but what it has.
+    // The calls of what draws nothing: none, or those that report a layer.
     let bare = |events| Kept::Calls {
         scope: Arc::new(PageResources::from_dict_in(
             doc,
@@ -366,7 +376,7 @@ pub(crate) fn record(
         artwork: ArtworkRendering::Always,
         ..Kinds::ALL
     };
-    each_appearance(doc, page, op, kinds, |index, widget, entry| {
+    each_appearance(doc, page, op, kinds, |index, widget, shown| {
         let mut push = |kept, artwork, markup| {
             out.push(Recorded {
                 index,
@@ -378,21 +388,19 @@ pub(crate) fn record(
         };
         let Shown {
             appearance,
+            hidden,
             artwork,
             markup,
-        } = match entry {
-            Ok(shown) => shown,
-            Err(layer) => {
-                note_hidden(recorder, layer);
-                return push(bare(recorder.take()), None, None);
-            }
-        };
+        } = shown;
         if let Some(artwork) = &artwork {
             artwork.rehearse(doc, provider, op, recorder);
             drop(recorder.take());
         }
         let Some(appearance) = appearance else {
-            return push(bare(Vec::new()), artwork, markup);
+            if let Some(layer) = hidden {
+                note_hidden(recorder, &layer);
+            }
+            return push(bare(recorder.take()), artwork, markup);
         };
         if appearance.is_placed() {
             let resources = PageResources::from_dict_in(
@@ -424,10 +432,14 @@ pub(crate) fn record(
     out
 }
 
-/// What an annotation that draws shows, as [`each_appearance`] hands it on.
+/// What an annotation shows, as [`each_appearance`] hands it on.
 struct Shown {
-    /// Its normal appearance, prepared, which only a 3D annotation may lack.
+    /// Its normal appearance, prepared, which only a 3D annotation may lack where no
+    /// layer hides it.
     appearance: Option<Appearance>,
+    /// The label of the layer that hides that appearance under the operation's states
+    /// ([`hidden_by`]), reported as content in the layer is ([`note_hidden`]).
+    hidden: Option<String>,
     /// What it shows where it is a 3D annotation and the kinds ask for that.
     artwork: Option<Arc<OnPage>>,
     /// What has to be seen for it to be drawn, where it is made for a view.
@@ -437,17 +449,15 @@ struct Shown {
 /// Every annotation of a page of the `kinds` asked for that `op` draws,
 /// prepared, in `/Annots` order, beside its position there and whether it is
 /// a widget, each appearance decoded once `op`, the render's operation — and
-/// every one its `/OC` hides under the operation's states, as the label of its
-/// layer, to be reported as content in the layer is ([`note_hidden`]). An
-/// annotation of a kind not asked for is passed over before anything of it is
-/// read, and one made for a view of a 3D annotation where that shows no such view
-/// (13.6.6).
+/// every one a layer hides, by that layer's label. An annotation of a kind not
+/// asked for is passed over before anything of it is read, and one made for a view
+/// of a 3D annotation where that shows no such view (13.6.6).
 fn each_appearance(
     doc: &Arc<CosDocument>,
     page: &cos_pages::Page,
     op: &Operation,
     kinds: Kinds,
-    mut each: impl FnMut(usize, bool, Result<Shown, &str>),
+    mut each: impl FnMut(usize, bool, Shown),
 ) {
     let list = annots_of(doc, page);
     let Some(entries) = list.as_array() else {
@@ -481,29 +491,30 @@ fn each_appearance(
             Some(None) => continue,
             markup => markup.flatten(),
         };
-        let appearance = match prepared {
-            Ok(appearance) => Some(appearance),
-            Err(_) if artwork.is_some() => None,
+        let (appearance, hidden) = match prepared {
+            Ok(appearance) => (Some(appearance), None),
             // Content in a layer that is off is reported, and so is an
             // annotation its layer hides (ruling 10).
             Err(NotDrawn::OptionalContentOff) => {
-                if let Some(layer) = hidden_by(doc, &annotation, op) {
-                    each(index, widget, Err(&layer));
-                }
-                continue;
+                let layer = hidden_by(doc, &annotation, AppearanceKind::Normal, op);
+                (None, layer)
             }
             // Every other reason `prepare` gives for drawing nothing is a
             // reason a page draws nothing there and says nothing: ruling 2, a
             // page renders what it can. `Page::render_annotation` is the
             // caller that names them.
-            Err(_) => continue,
+            Err(_) => (None, None),
         };
+        if appearance.is_none() && hidden.is_none() && artwork.is_none() {
+            continue;
+        }
         let shown = Shown {
             appearance,
+            hidden,
             artwork,
             markup,
         };
-        each(index, widget, Ok(shown));
+        each(index, widget, shown);
     }
 }
 
@@ -543,7 +554,8 @@ pub(crate) fn shown(doc: &CosDocument, page: &cos_pages::Page, op: &Operation) -
     let list = annots_of(doc, page);
     dictionaries(doc, list.as_array().unwrap_or_default())
         .filter(|(_, annotation)| {
-            refusal(doc, annotation, op).is_none() && !marks_a_view(doc, annotation)
+            let refused = refusal(doc, annotation, AppearanceKind::Normal, op);
+            refused.is_none() && !marks_a_view(doc, annotation)
         })
         .map(|(index, _)| index)
         .collect()
@@ -552,7 +564,7 @@ pub(crate) fn shown(doc: &CosDocument, page: &cos_pages::Page, op: &Operation) -
 /// The artwork of a 3D annotation, where the annotation draws at all: whatever
 /// keeps its normal appearance off the page by the flags, its `/OC` or its
 /// `/Rect` keeps the artwork off it too, and whatever is wrong with the
-/// appearance alone does not.
+/// appearance alone, or hides that alone, does not.
 pub(crate) fn artwork_of(
     doc: &Arc<CosDocument>,
     index: usize,
@@ -569,7 +581,10 @@ pub(crate) fn artwork_of(
         Ok(_) => Normal::Anywhere,
         Err(_) => Normal::Missing,
     };
-    let place = place_of(doc, annotation, op).ok()?;
+    if kept_off(doc, annotation, op).is_some() {
+        return None;
+    }
+    let place = place_of(doc, annotation).ok()?;
     artworks.read(doc, index, annotation, place, normal)
 }
 
@@ -646,17 +661,33 @@ fn subtype(doc: &CosDocument, annotation: &Dict) -> Option<Arc<[u8]>> {
         .and_then(|name| doc.name_bytes(name))
 }
 
-/// The label of the layer `annotation`'s `/OC` hides it by under `op`'s
-/// optional-content states — "Before the annotation is drawn, its visibility
-/// shall be determined based on this entry as well as the annotation flags"
-/// (Table 166) — or `None` where it has no `/OC` or its `/OC` shows it. Read
-/// by the code that reads a content stream's `/OC`
+/// The label of the layer that hides `annotation`, shown by its appearance of `kind`,
+/// under `op`'s optional-content states, or `None` where none does: the one its own
+/// `/OC` names, which decides before anything of it is drawn (Table 166), and else the one
+/// the `/OC` of the form that is that appearance names (Table 95). Both have to let it be
+/// seen (8.11.3.3).
+fn hidden_by(
+    doc: &CosDocument,
+    annotation: &Dict,
+    kind: AppearanceKind,
+    op: &Operation,
+) -> Option<String> {
+    layer_hiding(doc, annotation, op).or_else(|| {
+        let form = doc.get(appearance_stream(doc, annotation, kind)?).ok()?;
+        layer_hiding(doc, &form.as_stream()?.dict, op)
+    })
+}
+
+/// The label of the layer `holder`'s `/OC` hides it by under `op`'s
+/// optional-content states, or `None` where it has no `/OC` or its `/OC` shows
+/// it. Read by the code that reads a content stream's `/OC`
 /// ([`crate::optional::OptionalContent::layer_of`]), its fallbacks visible: a
 /// group or a membership dictionary, labelled by its `/Name` or, for want of a
-/// resource name, by its reference. Bound only for an annotation that has an
-/// `/OC`, so a page whose annotations carry none binds nothing for them.
-fn hidden_by(doc: &CosDocument, annotation: &Dict, op: &Operation) -> Option<String> {
-    let object = annotation.get(doc.intern(b"OC"))?;
+/// resource name, by its reference. Bound only for a `holder` that has an
+/// `/OC`, so a page whose annotations and appearances carry none binds nothing
+/// for them.
+fn layer_hiding(doc: &CosDocument, holder: &Dict, op: &Operation) -> Option<String> {
+    let object = holder.get(doc.intern(b"OC"))?;
     let fallback = object
         .as_objref()
         .map_or_else(|| "OC".to_string(), |r| format!("{} {} R", r.num, r.gen));
@@ -852,10 +883,23 @@ impl Appearance {
     }
 }
 
-/// Why `annotation` is not shown in the render `op` is of, whatever its appearance is:
-/// its flags for that usage ([`flag_refusal`]), that it is a window, or its `/OC` under
-/// those states ([`hidden_by`]).
-fn refusal(doc: &CosDocument, annotation: &Dict, op: &Operation) -> Option<NotDrawn> {
+/// Why `annotation`, by its appearance of `kind`, is not shown in the render `op` is of,
+/// whatever that appearance draws: what keeps the annotation off it ([`kept_off`]), or the
+/// layer that appearance is in under those states ([`hidden_by`]).
+fn refusal(
+    doc: &CosDocument,
+    annotation: &Dict,
+    kind: AppearanceKind,
+    op: &Operation,
+) -> Option<NotDrawn> {
+    let hidden = || hidden_by(doc, annotation, kind, op).map(|_| NotDrawn::OptionalContentOff);
+    kept_off(doc, annotation, op).or_else(hidden)
+}
+
+/// Why `annotation` is not shown in the render `op` is of, whatever shows it: its flags for
+/// that usage ([`flag_refusal`]), that it is a window, or the layer its own `/OC` names
+/// under those states.
+fn kept_off(doc: &CosDocument, annotation: &Dict, op: &Operation) -> Option<NotDrawn> {
     if let Some(why) = flag_refusal(doc, annotation, op.usage()) {
         return Some(why);
     }
@@ -869,21 +913,12 @@ fn refusal(doc: &CosDocument, annotation: &Dict, op: &Operation) -> Option<NotDr
     // 8.11.3.3: "it shall be visible for screen or print only if the flags
     // have the appropriate settings and the group or membership dictionary
     // indicates it shall be visible".
-    hidden_by(doc, annotation, op).map(|_| NotDrawn::OptionalContentOff)
+    layer_hiding(doc, annotation, op).map(|_| NotDrawn::OptionalContentOff)
 }
 
-/// Where an annotation is on its page and what its flags say, or why it draws
-/// nothing whatever it has to draw: what `op`, the render's operation, does not show
-/// ([`refusal`]), and what has no `/Rect` with an area.
-pub(crate) fn place_of(
-    doc: &Arc<CosDocument>,
-    annotation: &Dict,
-    op: &Operation,
-) -> Result<(Rect, AnnotationFlags), NotDrawn> {
-    if let Some(why) = refusal(doc, annotation, op) {
-        return Err(why);
-    }
-
+/// Where an annotation is on its page and what its flags say, or that it is nowhere: it
+/// has no `/Rect` with an area.
+fn place_of(doc: &CosDocument, annotation: &Dict) -> Result<(Rect, AnnotationFlags), NotDrawn> {
     let rect = doc
         .resolve_key(annotation, doc.intern(b"Rect"))
         .as_array()
@@ -895,17 +930,20 @@ pub(crate) fn place_of(
 
 /// Everything `draw_one` decided before drawing the annotation's appearance of `kind`,
 /// with each reason it had for drawing nothing named: one decision for a direct render, a
-/// display list's recording and `Page::render_annotation`. Whether and where the
-/// annotation draws at all is read before anything is decoded ([`place_of`]); the
-/// appearance is decoded once `op`, the render's operation, and counted into
-/// its tally when the render is counting.
+/// display list's recording and `Page::render_annotation`. What `op`, the render's
+/// operation, does not show ([`refusal`]) is refused before anything is decoded; the
+/// appearance is decoded once `op`, and counted into its tally when the render
+/// is counting.
 pub(crate) fn prepare(
     doc: &Arc<CosDocument>,
     annotation: &Dict,
     kind: AppearanceKind,
     op: &Operation,
 ) -> Result<Appearance, NotDrawn> {
-    let (rect, flags) = place_of(doc, annotation, op)?;
+    if let Some(why) = refusal(doc, annotation, kind, op) {
+        return Err(why);
+    }
+    let (rect, flags) = place_of(doc, annotation)?;
     let form = appearance_stream(doc, annotation, kind).ok_or(NotDrawn::NoAppearance)?;
     let content = op
         .decoded(doc, form)
@@ -989,9 +1027,10 @@ pub(crate) enum Drawn {
 /// [`Drawn`] for `annotation` in a render of `options` and placed as
 /// `placement` says: the decisions [`prepare`] takes, but for the decode,
 /// which a bounded appearance does not need — one whose content does not
-/// decode draws nothing, inside its rectangle as well — and for an `/OC`,
-/// which is not read: under states that hide the annotation, its rectangle is
-/// drawn again with nothing new in it, which costs pixels and changes none.
+/// decode draws nothing, inside its rectangle as well — and for the `/OC` of
+/// the annotation and that of its form, which are not read: under states that
+/// hide the annotation, its rectangle is drawn again with nothing new in it,
+/// which costs pixels and changes none.
 /// The rectangle is `/Rect` where `/NoZoom` and `/NoRotate` move it
 /// ([`Appearance::placed_rect`]).
 pub(crate) fn drawn(
@@ -1362,14 +1401,11 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
         }
     }
 
-    /// **An annotation's `/OC`** is read under the operation's states: a
-    /// group off hides it and is named by its `/Name`, or by its reference
-    /// where it has none; a group on, a membership dictionary that shows,
-    /// something that is no group and a group the configuration never listed
-    /// all show it; and an annotation with no `/OC` binds no states at all.
-    #[test]
-    fn an_annotation_s_optional_content_is_read_under_the_render_s_states() {
-        let bytes = b"%PDF-1.7\n\
+    /// A document of `objects` whose groups are 10, `Notes`, and 12, which has no name,
+    /// both off, and 11, `Shown`; 13 is a membership dictionary that shows.
+    fn layered(objects: &str) -> CosDocument {
+        let bytes = format!(
+            "%PDF-1.7\n\
 1 0 obj\n<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [10 0 R 11 0 R 12 0 R] \
 /D << /OFF [10 0 R 12 0 R] >> >> >>\nendobj\n\
 2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
@@ -1377,8 +1413,20 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
 11 0 obj\n<< /Type /OCG /Name (Shown) >>\nendobj\n\
 12 0 obj\n<< /Type /OCG >>\nendobj\n\
 13 0 obj\n<< /Type /OCMD /OCGs [10 0 R 11 0 R] /P /AnyOn >>\nendobj\n\
-trailer\n<< /Root 1 0 R >>\n%%EOF\n";
-        let doc = CosDocument::open(bytes.to_vec()).expect("it opens");
+{objects}trailer\n<< /Root 1 0 R >>\n%%EOF\n"
+        );
+        CosDocument::open(bytes.into_bytes()).expect("it opens")
+    }
+
+    /// **An annotation's `/OC`** is read under the operation's states: a
+    /// group off hides it and is named by its `/Name`, or by its reference
+    /// where it has none; a group on, a membership dictionary that shows,
+    /// something that is no group and a group the configuration never listed
+    /// all show it; and an annotation with no `/OC` binds no states at all.
+    #[test]
+    fn an_annotation_s_optional_content_is_read_under_the_render_s_states() {
+        let doc = layered("");
+        let normal = AppearanceKind::Normal;
         let with_oc = |oc: Option<Object>| {
             let mut dict = Dict::new();
             if let Some(oc) = oc {
@@ -1396,11 +1444,80 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
             (Some(Object::Int(4)), None),
             (None, None),
         ] {
-            let op = Operation::none();
-            assert_eq!(hidden_by(&doc, &with_oc(oc.clone()), &op), want, "{oc:?}");
+            let (dict, op) = (with_oc(oc.clone()), Operation::none());
+            assert_eq!(hidden_by(&doc, &dict, normal, &op), want, "{oc:?}");
         }
         crate::optional::binds::take();
-        let _ = hidden_by(&doc, &with_oc(None), &Operation::none());
+        let _ = hidden_by(&doc, &with_oc(None), normal, &Operation::none());
+        assert_eq!(crate::optional::binds::take(), 0, "no /OC, no states bound");
+    }
+
+    /// **The form that is an appearance may be in a layer too** (Table 95): that hides the
+    /// annotation as the annotation's own `/OC` does, and is named so where the
+    /// annotation's own does not hide it already. It is the form that is drawn that
+    /// counts, for the state the annotation is in and of the kind that is asked for, and
+    /// one with no `/OC` binds no states either.
+    #[test]
+    fn the_layer_an_appearance_is_in_is_read_with_its_annotation_s() {
+        use AppearanceKind::{Down, Normal, Rollover};
+        let form = |num: u32, oc: &str| {
+            format!(
+                "{num} 0 obj\n<< /Type /XObject /Subtype /Form /BBox [0 0 1 1] {oc} /Length 0 >>\n\
+                 stream\n\nendstream\nendobj\n"
+            )
+        };
+        // The forms: in `Notes`, in the group without a name, in `Shown`, in no layer, in
+        // the membership dictionary that shows, and one whose `/OC` is no dictionary; and
+        // what is no form.
+        let mut objects: String = [
+            (20, "/OC 10 0 R"),
+            (21, "/OC 12 0 R"),
+            (22, "/OC 11 0 R"),
+            (23, ""),
+            (24, "/OC 13 0 R"),
+            (25, "/OC 4"),
+        ]
+        .map(|(num, oc)| form(num, oc))
+        .concat();
+        objects.push_str("26 0 obj\n<< /OC 10 0 R >>\nendobj\n");
+        let states = "/AP << /N << /On 20 0 R /Off 23 0 R >> >>";
+        let cases = [
+            ("/AP << /N 20 0 R >>", Normal, Some("Notes")),
+            ("/AP << /N 21 0 R >>", Normal, Some("12 0 R")),
+            ("/AP << /N 22 0 R >>", Normal, None),
+            ("/AP << /N 23 0 R >>", Normal, None),
+            ("/AP << /N 24 0 R >>", Normal, None),
+            ("/AP << /N 25 0 R >>", Normal, None),
+            ("/AP << /N 26 0 R >>", Normal, None),
+            ("/OC 11 0 R /AP << /N 20 0 R >>", Normal, Some("Notes")),
+            ("/OC 10 0 R /AP << /N 22 0 R >>", Normal, Some("Notes")),
+            ("/OC 12 0 R /AP << /N 20 0 R >>", Normal, Some("12 0 R")),
+            (&format!("/AS /On {states}"), Normal, Some("Notes")),
+            (&format!("/AS /Off {states}"), Normal, None),
+            (states, Normal, None),
+            ("/AP << /N 23 0 R /R 20 0 R >>", Normal, None),
+            ("/AP << /N 23 0 R /R 20 0 R >>", Rollover, Some("Notes")),
+            ("/AP << /N 23 0 R /R 20 0 R >>", Down, None),
+            ("/AP << /N 20 0 R /R 23 0 R >>", Rollover, None),
+            ("/AP << /N 20 0 R /R 23 0 R >>", Down, Some("Notes")),
+        ];
+        for (at, (entries, ..)) in cases.iter().enumerate() {
+            objects.push_str(&format!("{} 0 obj\n<< {entries} >>\nendobj\n", 30 + at));
+        }
+        let doc = layered(&objects);
+        for (at, (entries, kind, want)) in cases.into_iter().enumerate() {
+            let annotation = doc.get(ObjRef::new(30 + at as u32, 0)).expect("it reads");
+            let annotation = annotation.as_dict().expect("a dictionary");
+            let named = hidden_by(&doc, annotation, kind, &Operation::none());
+            assert_eq!(named.as_deref(), want, "{entries}, {kind:?}");
+            let refused = refusal(&doc, annotation, kind, &Operation::none());
+            let hidden = want.map(|_| NotDrawn::OptionalContentOff);
+            assert_eq!(refused, hidden, "{entries}, {kind:?}");
+        }
+        crate::optional::binds::take();
+        let plain = doc.get(ObjRef::new(33, 0)).expect("it reads");
+        let plain = plain.as_dict().expect("a dictionary");
+        let _ = hidden_by(&doc, plain, Normal, &Operation::none());
         assert_eq!(crate::optional::binds::take(), 0, "no /OC, no states bound");
     }
 

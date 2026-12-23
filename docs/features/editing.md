@@ -2150,7 +2150,9 @@ one state there is where no `/AS` chooses, a `/Matrix` that is not six numbers a
 none, and one that nothing is seen of not at all. What a page's content draws has to
 say that it is a form and have a `/BBox`, which an appearance is drawn without, so one
 that does not is painted by a copy that does
-(`an_appearance_is_flattened_as_it_is_drawn`).
+(`an_appearance_is_flattened_as_it_is_drawn`). One whose form names a layer (Table 95's
+`/OC`) is painted by a form that names it still, and is seen where it was
+(`an_appearance_in_a_layer_is_flattened_in_it`).
 
 **Making an annotation.** `annotate::add(&mut editor, page, &annotation)` writes an
 `Annotation`, the type `Page::annotations()` answers with
@@ -3511,8 +3513,9 @@ password that opens it.
   annotations are flattened and after, twice over, where it draws with resources
   it inherits and its content ends with the state changed, a save open and a
   hidden layer's sequence open; where its annotations have blend modes, over
-  forms of every kind of group and of none; and where an appearance is a stream that
-  does not say it is a form, has no box, or has a matrix that is none.
+  forms of every kind of group and of none; where an appearance is a stream that
+  does not say it is a form, has no box, or has a matrix that is none; and where the
+  appearances are in layers, in each choice of those and for each usage.
 - `crates/tinker-pdf-cos/tests/form_transactions.rs` — `transaction`
   restores the first four fields (the fifth, the trailer entries, is
   `trailer_overlay.rs`'s).

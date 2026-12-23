@@ -979,10 +979,10 @@ pub struct RenderOptions {
     /// `/Hidden` never; `/Invisible` on a subtype ISO 32000 does not define,
     /// or none, never; in a print render only those whose `/Print` is set,
     /// `/NoView` or not; in every other render — view, export or none —
-    /// every one but those whose `/NoView` is set. An annotation whose `/OC`
-    /// the render's optional-content states turn off is not drawn either,
-    /// and is reported as [`RenderWarning::HiddenOptionalContent`] as content
-    /// in that layer is.
+    /// every one but those whose `/NoView` is set. An annotation whose `/OC`,
+    /// or whose appearance's, the render's optional-content states turn off is
+    /// not drawn either, and is reported as
+    /// [`RenderWarning::HiddenOptionalContent`] as content in that layer is.
     ///
     /// Off, no annotation of any kind is drawn, whatever
     /// [`RenderOptions::widgets`] and [`RenderOptions::other_annotations`]

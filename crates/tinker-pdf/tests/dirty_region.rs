@@ -518,58 +518,68 @@ fn a_patched_render_is_the_full_render_after_every_annotation_edit() {
 /// **An entry an annotation is drawn by may be an object of its own**, and an update
 /// that writes that object and nothing else has changed the annotation: its
 /// rectangle moved, its appearance another form, its blend mode another, the layer it
-/// is in hidden.
+/// is in hidden, and the one its appearance is in.
 #[test]
 fn an_entry_that_is_an_object_of_its_own_changes_its_annotation() {
     /// The object the entry is.
     const ENTRY: ObjRef = ObjRef { num: 11, gen: 0 };
     type Made = fn(&DocumentEditor) -> Object;
-    // What `A` says, what it says of the object that is the entry, that object, and
-    // what the update writes for it.
-    let cases: [(&str, &str, &str, Made); 4] = [
+    const SHOWS: &str = "<< /Type /OCMD /OCGs 10 0 R /P /AnyOn >>";
+    let hides: Made = |editor| {
+        let mut hidden = Dict::new();
+        hidden.insert(Name::TYPE, Object::Name(editor.intern(b"OCMD")));
+        hidden.insert(editor.intern(b"OCGs"), Object::Ref(LAYER));
+        hidden.insert(editor.intern(b"P"), Object::Name(editor.intern(b"AllOff")));
+        Object::Dict(hidden)
+    };
+    // Which object is changed, `A` or its appearance, what it says, what it says of the
+    // object that is the entry, that object, and what the update writes for it.
+    let cases: [(ObjRef, &str, &str, &str, Made); 5] = [
         (
+            A,
             "/Rect [40 30 100 80]",
             "/Rect 11 0 R",
             "[40 30 100 80]",
             |_| rect_array([77.0, 17.0, 137.0, 67.0]),
         ),
-        ("/AP << /N 6 0 R >>", "/AP 11 0 R", "<< /N 6 0 R >>", |_| {
-            let mut look = Dict::new();
-            look.insert(Name::N, Object::Ref(B_LOOK));
-            Object::Dict(look)
-        }),
-        ("/F 4", "/F 4 /BM 11 0 R", "/Normal", |editor| {
-            Object::Name(editor.intern(b"Multiply"))
-        }),
         (
-            "/F 4",
-            "/F 4 /OC 11 0 R",
-            "<< /Type /OCMD /OCGs 10 0 R /P /AnyOn >>",
-            |editor| {
-                let mut hidden = Dict::new();
-                hidden.insert(Name::TYPE, Object::Name(editor.intern(b"OCMD")));
-                hidden.insert(editor.intern(b"OCGs"), Object::Ref(LAYER));
-                hidden.insert(editor.intern(b"P"), Object::Name(editor.intern(b"AllOff")));
-                Object::Dict(hidden)
+            A,
+            "/AP << /N 6 0 R >>",
+            "/AP 11 0 R",
+            "<< /N 6 0 R >>",
+            |_| {
+                let mut look = Dict::new();
+                look.insert(Name::N, Object::Ref(B_LOOK));
+                Object::Dict(look)
             },
         ),
+        (A, "/F 4", "/F 4 /BM 11 0 R", "/Normal", |editor| {
+            Object::Name(editor.intern(b"Multiply"))
+        }),
+        (A, "/F 4", "/F 4 /OC 11 0 R", SHOWS, hides),
+        (A_LOOK, "/BBox", "/OC 11 0 R /BBox", SHOWS, hides),
     ];
-    for (says, instead, entry, after) in cases {
+    for (of, says, instead, entry, after) in cases {
         let mut objects = annotated_objects(LAYOUTS[2], true);
-        let dict = String::from_utf8(objects[4].clone()).expect("text");
-        assert!(dict.contains(says), "{dict}");
-        objects[4] = object(&dict.replace(says, instead));
+        let changed = &mut objects[of.num as usize - 1];
+        let text = String::from_utf8(changed.clone()).expect("text");
+        assert!(text.contains(says), "{text}");
+        *changed = object(&text.replace(says, instead));
         objects.push(object(entry));
         let original = pdf(&objects);
         let appended = edited(&original, |editor, _| {
             let written = after(editor);
             editor.put(ENTRY, written);
         });
+        let before = Document::open(original.clone()).expect("the fixture opens");
+        let before = before.page(0).expect("page one");
         for scale in SCALES {
             let what = format!("{instead} at {scale}x");
-            let (patch, _) = patched(&original, &appended, &at(scale), &what);
+            let (patch, after) = patched(&original, &appended, &at(scale), &what);
             assert_eq!(patch.fallback, None, "{what}: patched");
-            assert!(patch.region.is_some(), "{what}: the edit changed pixels");
+            assert!(patch.region.is_some(), "{what}: a rectangle is drawn again");
+            let before = before.render(&at(scale));
+            assert!(before.data != after.data, "{what}: the edit changed pixels");
         }
     }
 }

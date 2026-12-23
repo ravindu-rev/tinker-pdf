@@ -167,9 +167,10 @@ pub struct SvgOptions {
     ///
     /// The annotations written are those a render naming no usage draws, for
     /// the screen (12.5.3): not `/Hidden`, not `/NoView`, not `/Invisible` on a
-    /// subtype ISO 32000 does not define, and not one whose `/OC` the
-    /// default configuration's initial states turn off, which is named as
-    /// `SvgWarning::Render` of `RenderWarning::HiddenOptionalContent`. A 3D
+    /// subtype ISO 32000 does not define, and not one whose `/OC`, or whose
+    /// appearance's, the default configuration's initial states turn off,
+    /// which is named as `SvgWarning::Render` of
+    /// `RenderWarning::HiddenOptionalContent`. A 3D
     /// annotation is written as its normal appearance
     /// ([`ArtworkRendering::Never`](crate::three_d::ArtworkRendering::Never)).
     pub annotations: bool,

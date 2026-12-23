@@ -20,17 +20,17 @@
 
 use tinker_pdf::{
     Band, BandSink, BandedPage, Bitmap, BlendMode, CommandStream, Document, ImageData, ItemKind,
-    Parallelism, RenderOptions, RenderWarning, SeparationOptions, StampPlacement, SvgOptions,
-    SvgWarning, Usage, VectorOptions, VectorScope,
+    LayerOptions, NotDrawn, Parallelism, RenderOptions, RenderPartError, RenderWarning,
+    SeparationOptions, StampPlacement, SvgOptions, SvgWarning, Usage, VectorOptions, VectorScope,
 };
-use tinker_pdf_cos::{Dict, Name, Object, Rect};
+use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Rect};
 
 mod look_support;
 mod render_support;
 mod written_support;
 use look_support::{
-    between, bytes, edited, near, page_file, pdf_file, stream_object, unlooked, Look, FIRST_OBJECT,
-    WHITE,
+    between, bytes, curvy_objects, edited, near, page_file, pdf_file, stream_object, unlooked,
+    Look, FIRST_OBJECT, WHITE,
 };
 use render_support::{placed_page, raw_pdf, raw_stream, same_picture, PLACED_FIT, PLACED_RECT};
 
@@ -643,9 +643,9 @@ impl BandSink for Rows {
     }
 }
 
-/// The page of `file`, which every way there is of drawing it draws alike: whole, on
-/// threads, a step at a time and in bands, from the page and from its display list,
-/// and from its command stream.
+/// The page of `file`, which every way there is of drawing it draws alike, and says the
+/// same of: whole, on threads, a step at a time and in bands, from the page and from its
+/// display list, and from its command stream.
 #[track_caller]
 fn drawn_every_way(file: &[u8], what: &str) -> Bitmap {
     let document = Document::open(file.to_vec()).expect("it opens");
@@ -670,15 +670,20 @@ fn drawn_every_way(file: &[u8], what: &str) -> Bitmap {
         ("from its command stream", stream.render(&options)),
     ]
     .into_iter()
-    .map(|(way, bitmap)| (way, bitmap.data))
+    .map(|(way, bitmap)| (way, bitmap.data, bitmap.warnings))
     .collect::<Vec<_>>();
     let [mut bands, mut listed] = [Rows::default(), Rows::default()];
-    page.render_into(&options, 7, &mut bands).expect("its rows");
-    list.render_into(&options, 7, &mut listed)
+    let banded = page.render_into(&options, 7, &mut bands).expect("its rows");
+    let replayed = list
+        .render_into(&options, 7, &mut listed)
         .expect("its rows");
-    ways.extend([("in bands", bands.0), ("listed, in bands", listed.0)]);
-    for (way, data) in ways {
+    ways.extend([
+        ("in bands", bands.0, banded.warnings),
+        ("listed, in bands", listed.0, replayed.warnings),
+    ]);
+    for (way, data, warnings) in ways {
         assert!(data == direct.data, "{what}: {way}");
+        assert_eq!(warnings, direct.warnings, "{what}: {way}");
     }
     direct
 }
@@ -1176,6 +1181,161 @@ fn the_group_an_appearance_is_reaches_every_reading_of_its_page() {
                 [r, g, b]
             );
         }
+    }
+}
+
+// ---- the layers an annotation is in (Table 166, Table 95, 8.11.3.3) -------------
+
+/// A 60 x 40 page with a grey bar of its own and one annotation on its right half, which
+/// has `entries`: its appearance, a form that has `form`, draws a red square, and an image
+/// and a letter on it. The groups 7, `Notes`, and 9, `Drafts`, are off, and 8, `Shown`, is
+/// on.
+fn layered_page(entries: &str, form: &str) -> Vec<u8> {
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [7 0 R 8 0 R 9 0 R] \
+          /D << /OFF [7 0 R 9 0 R] /Order [7 0 R 8 0 R 9 0 R] >> >> >>"
+            .to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 60 40] /Resources << >> \
+          /Contents 10 0 R /Annots [11 0 R] >>"
+            .to_vec(),
+    ];
+    objects.extend(curvy_objects());
+    let group = |name: &str| format!("<< /Type /OCG /Name ({name}) >>").into_bytes();
+    objects.extend(["Notes", "Shown", "Drafts"].map(group));
+    objects.extend([
+        stream_object("", b"0.5 g 2 2 20 10 re f"),
+        format!(
+            "<< /Type /Annot /Subtype /Square /Rect [30 10 50 30] /AP << /N 12 0 R >> \
+             {entries} >>"
+        )
+        .into_bytes(),
+        stream_object(
+            &format!(
+                "/Type /XObject /Subtype /Form /BBox [0 0 20 20] {form} \
+                 /Resources << /Font << /Cv 4 0 R >> /XObject << /Im 13 0 R >> >>"
+            ),
+            b"1 0 0 rg 0 0 20 20 re f q 6 0 0 6 12 2 cm /Im Do Q \
+              0 g BT /Cv 10 Tf 2 9 Td (A) Tj ET",
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Image /Width 1 /Height 1 /BitsPerComponent 8 \
+             /ColorSpace /DeviceRGB",
+            &[0, 0, 255],
+        ),
+    ]);
+    pdf_file(&objects)
+}
+
+/// **An annotation is drawn where the layer it is in and the layer its appearance is in
+/// both let it** (Table 166, Table 95, 8.11.3.3), in every way there is of drawing its page
+/// and of reading it. Where either is off the page is the one that has the annotation
+/// hidden by its flags, and the layer that hides it is reported as content's is, the
+/// annotation's own where both are off; where both are on it is the page of an annotation
+/// in no layer.
+#[test]
+fn an_annotation_is_drawn_where_both_of_its_layers_let_it() {
+    let open = |file: Vec<u8>| Document::open(file).expect("it opens");
+    let [plain, hidden] = ["/F 4", "/F 2"].map(|flags| open(layered_page(flags, "")));
+    let [plain, hidden] = [plain, hidden].map(|document| document.page(0).expect("a page"));
+    let default = RenderOptions::default();
+    let (svg, vectors) = (
+        SvgOptions::default(),
+        VectorOptions {
+            annotations: true,
+            ..VectorOptions::default()
+        },
+    );
+    assert_eq!((plain.images().len(), hidden.images().len()), (1, 0));
+
+    let (all, any) = (
+        "/OC << /Type /OCMD /OCGs [7 0 R 8 0 R] /P /AllOn >>",
+        "/OC << /Type /OCMD /OCGs [7 0 R 8 0 R] /P /AnyOn >>",
+    );
+    for (own, form, layer) in [
+        ("", "", None),
+        ("", "/OC 8 0 R", None),
+        ("", any, None),
+        ("/OC 8 0 R", "/OC 8 0 R", None),
+        ("", "/OC 7 0 R", Some("Notes")),
+        ("", all, Some("OC")),
+        ("/OC 8 0 R", "/OC 7 0 R", Some("Notes")),
+        ("/OC 7 0 R", "/OC 8 0 R", Some("Notes")),
+        ("/OC 9 0 R", "/OC 7 0 R", Some("Drafts")),
+    ] {
+        let what = format!("an annotation with {own:?}, its form with {form:?}");
+        let file = layered_page(&format!("/F 4 {own}"), form);
+        let page = open(file.clone()).page(0).expect("a page");
+        let twin = if layer.is_some() { &hidden } else { &plain };
+        let reported = Vec::from_iter(layer.map(|layer| RenderWarning::HiddenOptionalContent {
+            layer: layer.to_string(),
+        }));
+
+        let drawn = drawn_every_way(&file, &what);
+        assert!(drawn.data == twin.render(&default).data, "{what}");
+        assert_eq!(drawn.warnings, reported, "{what}");
+        for usage in USAGES {
+            let options = RenderOptions {
+                usage,
+                ..default.clone()
+            };
+            let want = twin.render(&options).data;
+            for (way, drawn) in [
+                ("direct", page.render(&options)),
+                ("listed", page.display_list_for(usage).render(&options)),
+            ] {
+                assert!(drawn.data == want, "{what}, {usage:?}: {way}");
+                assert_eq!(drawn.warnings, reported, "{what}, {usage:?}: {way}");
+            }
+        }
+        let on = RenderOptions {
+            layers: LayerOptions {
+                overrides: [7, 8, 9].map(|num| (ObjRef::new(num, 0), true)).to_vec(),
+                ..LayerOptions::default()
+            },
+            ..default.clone()
+        };
+        let shown = page.render(&on);
+        assert!(shown.data == plain.render(&default).data, "{what}: all on");
+        assert_eq!(shown.warnings, [], "{what}: all on");
+
+        // Alone, and its text.
+        let alone = page.render_annotation(0, &default);
+        let text = page.annotation_text(0);
+        if layer.is_none() {
+            let want = twin.render_annotation(0, &default).expect("it draws");
+            assert!(alone.expect("it draws").data == want.data, "{what}: alone");
+            let text = text.expect("it has text").plain_text();
+            assert_eq!(text.trim(), "A", "{what}");
+        } else {
+            let refused = Some(RenderPartError::AnnotationNotDrawn {
+                index: 0,
+                why: NotDrawn::OptionalContentOff,
+            });
+            assert_eq!(
+                (alone.err(), text.err()),
+                (refused.clone(), refused),
+                "{what}"
+            );
+        }
+
+        // And read, not drawn.
+        for (written, want) in [
+            (page.to_svg(&svg), twin.to_svg(&svg)),
+            (
+                page.display_list().to_svg(&svg),
+                twin.display_list().to_svg(&svg),
+            ),
+        ] {
+            assert_eq!(written.markup, want.markup, "{what}");
+            let named = reported.iter().cloned().map(SvgWarning::Render);
+            let warnings: Vec<_> = want.warnings.into_iter().chain(named).collect();
+            assert_eq!(written.warnings, warnings, "{what}");
+        }
+        let (read, want) = (page.vector_data(&vectors), twin.vector_data(&vectors));
+        assert_eq!(read.items, want.items, "{what}");
+        assert_eq!(page.images(), twin.images(), "{what}");
+        assert_eq!(page.analysis(&default), twin.analysis(&default), "{what}");
     }
 }
 

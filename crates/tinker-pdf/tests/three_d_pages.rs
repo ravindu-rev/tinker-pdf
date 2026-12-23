@@ -27,6 +27,11 @@ fn stream(entries: &str, data: &[u8]) -> Vec<u8> {
 /// A file of one page of 200 by 100 points, or as many as its entries say, with
 /// this content, and with these objects from the fifth on.
 fn file(page: &str, content: &str, objects: &[Vec<u8>]) -> Vec<u8> {
+    file_with("", page, content, objects)
+}
+
+/// [`file`], whose catalog has these entries besides.
+fn file_with(catalog: &str, page: &str, content: &str, objects: &[Vec<u8>]) -> Vec<u8> {
     let stated = page.contains("/MediaBox");
     let sides = if stated {
         ""
@@ -35,7 +40,7 @@ fn file(page: &str, content: &str, objects: &[Vec<u8>]) -> Vec<u8> {
     };
     let page = format!("<< /Type /Page /Parent 2 0 R {sides} /Contents 4 0 R {page} >>");
     let mut all = vec![
-        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!("<< /Type /Catalog /Pages 2 0 R {catalog} >>").into_bytes(),
         b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>".to_vec(),
         page.into_bytes(),
         stream("", content.as_bytes()),
@@ -663,6 +668,63 @@ fn an_annotation_has_its_artwork_or_its_appearance() {
         }
     }
     assert_eq!(seen, 6 * 4 * 3 * 2);
+}
+
+/// Table 95: the layer that the form of a normal appearance is in hides that alone, and
+/// the artwork, which is no form of it, is seen. A page that has the appearance to show
+/// says which layer it was in.
+#[test]
+fn a_layer_the_appearance_is_in_does_not_hide_the_artwork() {
+    let poster = stream(
+        "/Subtype /Form /BBox [0 0 80 40] /OC 8 0 R",
+        b"0 1 0 rg 0 0 80 40 re f",
+    );
+    let layer = b"<< /Type /OCG /Name (Posters) >>".to_vec();
+    let off = "/OCProperties << /OCGs [8 0 R] /D << /OFF [8 0 R] >> >>";
+    let read = artwork("/VA [<< /BG << /C [0 0 1] >> >>]", &nothing());
+    let unread = stream("/Subtype /PRC", b"");
+    let hidden = RenderWarning::HiddenOptionalContent {
+        layer: "Posters".to_owned(),
+    };
+    use ArtworkRendering::{Activated, Never};
+    for (artwork, asked, one, colour, warned) in [
+        (&read, Activated, None, BLUE, vec![]),
+        (
+            &read,
+            Never,
+            Some(NotDrawn::OptionalContentOff),
+            WHITE,
+            vec![hidden.clone()],
+        ),
+        (
+            &unread,
+            Activated,
+            Some(NotDrawn::UndrawnArtwork),
+            WHITE,
+            vec![undrawn("Prc"), hidden.clone()],
+        ),
+    ] {
+        let annotation = annotation(&format!("{AT_ONCE} /AP << /N 7 0 R >>"));
+        let objects = [annotation, artwork.clone(), poster.clone(), layer.clone()];
+        let file = file_with(off, "/Annots [5 0 R]", "", &objects);
+        let doc = Document::open(file).expect("opens");
+        let options = RenderOptions {
+            artwork: asked,
+            ..plain()
+        };
+        let what = format!("{asked:?} {warned:?}");
+        let drawn = page(&doc, &options);
+        assert_boxes(&drawn, [200, 100], &[([100, 40, 180, 80], colour)], &what);
+        assert_eq!(drawn.warnings, warned, "{what}");
+        assert_same_every_way(&doc, &options, &what);
+        let alone = doc.page(0).expect("a page").render_annotation(0, &options);
+        let why = match alone {
+            Ok(_) => None,
+            Err(RenderPartError::AnnotationNotDrawn { why, .. }) => Some(why),
+            Err(other) => panic!("{what}: {other:?}"),
+        };
+        assert_eq!(why, one, "{what}");
+    }
 }
 
 /// Table 298: the view is in the 3D view box, round its middle, and only what is

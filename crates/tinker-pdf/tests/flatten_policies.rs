@@ -7,7 +7,7 @@ mod written_support;
 use std::collections::BTreeSet;
 
 use look_support::{edited, pdf_file, stream_object};
-use tinker_pdf::{Document, RenderOptions};
+use tinker_pdf::{Document, LayerOptions, RenderOptions, Usage};
 use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object};
 
 /// The pixels of a page with its annotations drawn, at scales that put edges on the
@@ -238,4 +238,75 @@ fn an_appearance_is_flattened_as_it_is_drawn() {
         let form = drawn.next().and_then(|(_, form)| form.as_objref());
         assert_eq!(form.map(|form| form.num == 5), painted, "{what}");
     }
+}
+
+/// **An appearance that is in a layer stays in it** (Table 95, 8.11.3.3): what content
+/// paints it by is the form it was, so the page draws the same for whoever sees it,
+/// whether the file has the layer on or off and whatever a render is told of it.
+#[test]
+fn an_appearance_in_a_layer_is_flattened_in_it() {
+    let object = |text: &str| text.as_bytes().to_vec();
+    let form = |group: u32, colour: &str| {
+        stream_object(
+            &format!("/Type /XObject /Subtype /Form /BBox [0 0 20 10] /OC {group} 0 R"),
+            format!("{colour} rg 0 0 20 10 re f").as_bytes(),
+        )
+    };
+    let file = pdf_file(&[
+        object(
+            "<< /Type /Catalog /Pages 2 0 R \
+             /OCProperties << /OCGs [7 0 R 8 0 R] /D << /OFF [8 0 R] >> >> >>",
+        ),
+        object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
+        object(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >> \
+             /Contents 4 0 R /Annots [5 0 R 6 0 R] >>",
+        ),
+        stream_object("", b"0.9 g 0 0 100 50 re f"),
+        object("<< /Type /Annot /Subtype /Square /Rect [10 40 60 60] /F 4 /AP << /N 9 0 R >> >>"),
+        object("<< /Type /Annot /Subtype /Square /Rect [40 45 90 70] /F 4 /AP << /N 10 0 R >> >>"),
+        object("<< /Type /OCG /Name (On) >>"),
+        object("<< /Type /OCG /Name (Off) >>"),
+        form(7, "1 0 0"),
+        form(8, "0 0 1"),
+    ]);
+    let kept = Document::open(file.clone()).expect("it opens");
+    let flattened = edited("appearances in layers", file, |editor| {
+        assert_eq!(editor.flatten_annotations(0), Some(2));
+    });
+    let mut seen = BTreeSet::new();
+    for turned in [
+        [None, None],
+        [Some(false), None],
+        [None, Some(true)],
+        [Some(false), Some(true)],
+    ] {
+        let groups = [7, 8].map(|num| ObjRef { num, gen: 0 });
+        let turned = groups.into_iter().zip(turned);
+        let overrides: Vec<_> = turned.filter_map(|(r, on)| Some((r, on?))).collect();
+        for usage in [
+            None,
+            Some(Usage::View),
+            Some(Usage::Print),
+            Some(Usage::Export),
+        ] {
+            let options = RenderOptions {
+                usage,
+                layers: LayerOptions {
+                    overrides: overrides.clone(),
+                    ..LayerOptions::default()
+                },
+                ..RenderOptions::at_dpi(108.0)
+            };
+            let draw = |document: &Document| document.page(0).expect("the page").render(&options);
+            let (before, after) = (draw(&kept), draw(&flattened));
+            assert!(before.data == after.data, "{overrides:?}, {usage:?}");
+            seen.insert(before.data);
+        }
+    }
+    assert_eq!(
+        seen.len(),
+        4,
+        "each choice of layers is a picture of its own"
+    );
 }

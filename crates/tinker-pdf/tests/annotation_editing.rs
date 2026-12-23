@@ -3245,7 +3245,8 @@ fn the_update_cycle_regenerates_exactly_the_changed() {
 /// A page to take a picture of, sixty units wide and thirty high before `/Rotate` turns
 /// it. A third of it is red with text on it, a third is green in a layer that is on, 7,
 /// and a third is blue in one that is off, 8. Of its annotations one is half yellow and
-/// multiplies, one is in each layer, and one is hidden.
+/// multiplies, one is in each layer, one is hidden, and two have an appearance that is in
+/// one of the layers.
 fn pictured(rotate: u32) -> Vec<u8> {
     let mut objects = vec![
         b"<< /Type /Catalog /Pages 2 0 R /OCProperties << /OCGs [7 0 R 8 0 R] \
@@ -3254,18 +3255,26 @@ fn pictured(rotate: u32) -> Vec<u8> {
         b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
         format!(
             "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 90 90] /CropBox [5 5 65 35] \
-             /Rotate {rotate} /Contents 9 0 R /Annots [10 0 R 11 0 R 12 0 R 13 0 R] \
+             /Rotate {rotate} /Contents 9 0 R \
+             /Annots [10 0 R 11 0 R 12 0 R 13 0 R 15 0 R 16 0 R] \
              /Resources << /Font << /Cv 4 0 R >> /Properties << /On 7 0 R /Off 8 0 R >> >> >>"
         )
         .into_bytes(),
     ];
     objects.extend(curvy_objects());
-    let annotation = |rect: &str, entries: &str| {
+    let shown_by = |form: u32, rect: &str, entries: &str| {
         format!(
             "<< /Type /Annot /Subtype /Square /Rect [{rect}] {entries} \
-             /AP << /N 14 0 R >> >>"
+             /AP << /N {form} 0 R >> >>"
         )
         .into_bytes()
+    };
+    let annotation = |rect: &str, entries: &str| shown_by(14, rect, entries);
+    let form = |entries: &str| {
+        stream_object(
+            &format!("/Type /XObject /Subtype /Form /BBox [0 0 2 1] {entries}"),
+            b"1 1 0 rg 0 0 1 1 re f",
+        )
     };
     objects.extend([
         b"<< /Type /OCG /Name (On) >>".to_vec(),
@@ -3279,10 +3288,11 @@ fn pictured(rotate: u32) -> Vec<u8> {
         annotation("30 20 40 30", "/OC 7 0 R"),
         annotation("50 20 60 30", "/OC 8 0 R"),
         annotation("10 8 60 12", "/F 2"),
-        stream_object(
-            "/Type /XObject /Subtype /Form /BBox [0 0 2 1]",
-            b"1 1 0 rg 0 0 1 1 re f",
-        ),
+        form(""),
+        shown_by(17, "30 8 40 14", ""),
+        shown_by(18, "50 8 60 14", ""),
+        form("/OC 7 0 R"),
+        form("/OC 8 0 R"),
     ]);
     pdf_file(&objects)
 }

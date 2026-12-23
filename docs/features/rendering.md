@@ -2079,7 +2079,7 @@ list replays a render whose overrides come to its own states
 `an_override_reaches_every_scope_a_render_opens`, `render_options.rs`'s
 `overridden_layer_output_is_pinned`).
 
-**Which annotations draw** is their flags' and their `/OC`'s to say, for the
+**Which annotations draw** is their flags' and their layers' to say, for the
 render's usage (12.5.3 Table 167, [design](../design/render-usage.md)): one
 `annots::prepare` decides for a direct render, a display list's recording
 and `Page::render_annotation`. `/Hidden` never draws. `/Invisible` on an
@@ -2090,12 +2090,15 @@ handler. A print render draws only an annotation whose `/Print` is set,
 `/NoView` or not; every other render — `Usage::View`, `Usage::Export` and a
 render naming none, which is today's — draws every annotation whose
 `/NoView` is clear, `/Print` or not, so an export is the picture the screen
-shows. An annotation's `/OC` is read under the render's states by the code
-that reads a content stream's (8.11.3.3), its fallbacks visible; one it hides
-is not drawn and is reported as `RenderWarning::HiddenOptionalContent` by its
-layer's `/Name`, or its reference where it has none, as content in that layer
-is. `to_svg` writes the annotations a render naming no usage draws. A display
-list records what its own usage draws and replays only that usage.
+shows. An annotation's `/OC` (Table 166) and the `/OC` of the form that is the
+appearance to draw (Table 95) are read under the render's states by the code
+that reads a content stream's (8.11.3.3), their fallbacks visible, and the
+annotation is drawn where both let it. One that either hides is not drawn and
+is reported as `RenderWarning::HiddenOptionalContent` by that layer's `/Name`,
+or its reference where it has none, as content in that layer is; where both
+hide it, it is the annotation's own that is named. `to_svg` writes the
+annotations a render naming no usage draws. A display list records what its own
+usage draws and replays only that usage.
 
 **`/NoZoom` and `/NoRotate` are placed at render time** (12.5.3).
 `RenderOptions::magnification` is the viewer's zoom beside the resolution
@@ -3996,6 +3999,12 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   `to_svg_writes_the_annotations_the_screen_draws` holds the SVG writer's
   annotations to a twin; and `annots.rs`'s unit tests work the flag table and
   the placement by hand. `annotation_appearances.rs`'s
+  `an_annotation_is_drawn_where_both_of_its_layers_let_it` holds an annotation
+  whose own layer, whose appearance's and both are on and off, in every usage
+  and every way of drawing and of reading its page, to one in no layer or
+  hidden by its flags, and `dirty_region.rs`'s
+  `an_entry_that_is_an_object_of_its_own_changes_its_annotation` patches a page
+  whose update turns such a layer off. `annotation_appearances.rs`'s
   `an_annotation_is_painted_in_its_blend_mode` works six modes out by their
   formulas over an isolated group and one that is not, and where `/NoZoom` places
   it, and holds every way a page is drawn to the same pixels: on threads, in steps,

@@ -91,7 +91,7 @@ pub enum RenderPartError {
 /// Why an annotation that exists draws nothing — each a reason `Page::render`
 /// skips one silently, named here because a caller asked for this one.
 ///
-/// The flags and an annotation's `/OC` are read for the render's usage
+/// The flags and the layers an annotation is in are read for the render's usage
 /// ([`crate::RenderOptions::usage`], `docs/design/render-usage.md`): `Hidden`
 /// in every usage, `Invisible` on a subtype ISO 32000 does not define in every
 /// usage, `NotPrinted` in a print render, `NoView` in any other, and
@@ -112,8 +112,9 @@ pub enum NotDrawn {
     NoView,
     /// `/F` does not set Print, in a print render (12.5.3).
     NotPrinted,
-    /// The annotation's `/OC` is off under the render's optional-content
-    /// states (12.5.2 Table 166, 8.11.3.3).
+    /// The annotation's `/OC` (12.5.2 Table 166), or that of the form that is its
+    /// appearance (8.10.2 Table 95), is off under the render's optional-content
+    /// states (8.11.3.3).
     OptionalContentOff,
     /// A `/Popup`: the window its parent opens, not a mark on the page.
     Popup,
@@ -388,9 +389,9 @@ impl Page {
     /// [`Page::render_annotation`], and what is read is exactly what that
     /// draws with the default [`RenderOptions`], but that of a 3D annotation it
     /// is always the normal appearance, and that a markup made for a view of one is
-    /// read whether or not that view is shown: its flags and `/OC` read for
-    /// a render with no usage (12.5.3), the normal appearance in its `/AS`
-    /// state, 12.5.5's fit onto `/Rect`, its `/BBox` clip, its names resolved
+    /// read whether or not that view is shown: its flags and the layers it is
+    /// in read for a render with no usage (12.5.3), the normal appearance in its
+    /// `/AS` state, 12.5.5's fit onto `/Rect`, its `/BBox` clip, its names resolved
     /// in its own `/Resources`, and `/NoZoom` and `/NoRotate` placed for a
     /// magnification of 1 and the page's `/Rotate`. The characters are in
     /// page user space, y upward, as [`Page::text`]'s are, and each line is in

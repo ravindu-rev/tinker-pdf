@@ -181,6 +181,15 @@ is asked, as every render naming none does.
   shall be visible" (8.11.3.3). Read under the render's states, by the module
   that reads a content stream's `/OC` (`OptionalContent::layer_of`), its
   fallbacks visible.
+- **The `/OC` of the form that is its appearance**, as any form may have one:
+  "Before the form is processed, its visibility shall be determined based on
+  this entry. If it is determined to be invisible, the entire form shall be
+  skipped, as if there were no Do operator to invoke it" (Table 95), "along
+  with the current visibility state in the context in which the XObject is
+  invoked" (8.11.3.3). The two hold together: an annotation is drawn where its
+  flags, its `/OC` and its form's all let it. Read the same way, of the form
+  that would be drawn: the one for the annotation's state, and, where another
+  than the normal appearance is asked for, that one's.
 
 | The annotation | No usage | View | Print | Export |
 | --- | --- | --- | --- | --- |
@@ -188,7 +197,7 @@ is asked, as every render naming none does.
 | `NoView` set | hidden | hidden | as `Print` says | hidden |
 | `Print` clear | drawn | drawn | hidden | drawn |
 | `Invisible` set, a subtype Table 171 does not name | hidden | hidden | hidden | hidden |
-| `/OC` off under the render's states | hidden | hidden | hidden | hidden |
+| `/OC` off under the render's states, its own or its appearance's | hidden | hidden | hidden | hidden |
 
 **Export draws what a view draws.** The flags speak of the screen and of
 printing, and an export — "saved by a PDF processor to a format that does not

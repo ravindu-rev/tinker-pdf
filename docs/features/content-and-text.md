@@ -374,10 +374,11 @@ path `ImagePath::Annotation { index }`, the annotation's position in
 `/Annots` as `Page::render_annotation` counts it, told by
 `AppearanceDevice::annotation` before each annotation is drawn; where a
 tiling cell or a soft mask's group the appearance runs draws the image, the
-innermost of them names the placement, as on the page. An annotation a render does not draw — hidden, a pop-up, one its `/OC`
-hides, one with no normal appearance or an `/AS` naming no state — lists
-nothing, and an image the content and an appearance both draw in one space is
-one entry with both placements, each with its path.
+innermost of them names the placement, as on the page. An annotation a render
+does not draw — hidden, a pop-up, one its `/OC` or its appearance's hides, one
+with no normal appearance or an `/AS` naming no state — lists nothing, and an
+image the content and an appearance both draw in one space is one entry with
+both placements, each with its path.
 
 **Each placement's resolution.** `PageImage::resolutions` gives each
 placement its effective resolution, one each in the order of `placements`:
@@ -1524,8 +1525,8 @@ page was read). `Page::text_with` reads on the calling thread whatever
 `Page::render_annotation` draws with the default options, as `Page::text`
 reads the page: the annotation at `index` of `/Annots`, looked up as the
 render looks it up, prepared by the same `annots::prepare` — its flags and
-`/OC` read for a render with no usage, the normal appearance in its `/AS`
-state, 12.5.5's fit onto `/Rect`, the `/BBox` clip — and interpreted by
+the layers it is in read for a render with no usage, the normal appearance in
+its `/AS` state, 12.5.5's fit onto `/Rect`, the `/BBox` clip — and interpreted by
 `annots::read_prepared` through that fit, `/NoZoom` and `/NoRotate` placed
 for a magnification of 1 and the page's `/Rotate`, its names resolved in the
 appearance's own `/Resources`, into the text device. The `TextPage` is in
