@@ -625,6 +625,16 @@ committed value (`WATERMARKED_PAGE`): where each stands, by the turn's own sine
 and cosine and by what the letters cover. Before it hashes, it holds the two
 renders to be other pictures and the records to be read back.
 
+**A document with pages laid on it is pinned as a document and as pixels.**
+`an_overlaid_document_is_the_same_on_every_target` lays the two pages of a
+document written by hand, one of them cropped, turned, of a `/UserUnit` of its
+own and with an annotation, on the four of a built one, in a layer and by a map
+that repeats them ([editing](editing.md), *Pages on pages*). It saves the
+document, renders every page, and holds the SHA-256 of the file and the pixels to
+a committed value (`OVERLAID_DOCUMENT`): where each is laid and how large, and
+what of a page is brought along. Before it hashes, it holds the map to be the
+pairs of pages it stands for and every page to look otherwise than it did.
+
 **Merged documents are pinned as files and as pictures.**
 `merged_documents_are_the_same_bytes_on_every_target` puts two documents into a
 third through `Merge`, one after its pages and one between them, and saves it
@@ -1067,7 +1077,8 @@ text drawn as outlines, a filled text box's document, a table of contents'
 document and its pages' pixels,
 a paginated document and one page's pixels, two numbered documents and a
 page's pixels of each, a watermarked page's document and its pixels for paper
-and for a screen, a page whose 3D annotations show their artwork,
+and for a screen, a document with pages laid on its pages and their pixels,
+a page whose 3D annotations show their artwork,
 every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
 formats, a page's vector data with its drawings and a template's values, a

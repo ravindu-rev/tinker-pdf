@@ -117,18 +117,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-08.5 | build | Posters: tiles with overlap, crop marks and registration marks in the margins. | `crates/tinker-pdf/src/impose.rs` (new), `crates/tinker-pdf/tests/impose.rs` (new) | `posters_overlap_and_mark`: neighbouring tiles share the asked overlap and the marks lie where the test computes them. | ED-08.4 |
 | ED-08.6 | build | `tpdf impose`, a speed row for imposing 100 generated pages 4-up and a fingerprint of one sheet. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/benches/write.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf impose` runs each layout over `testdata/` fixtures to the facade's output; the speed row is in the benchmark set; the fingerprint holds on every K-07 target. | ED-08.3, ED-08.5, MS-04.8, K-07 |
 
-## ED-10 — Overlay and underlay with page maps
-
-**Overlay and underlay with page maps**: pages of one document on or under another's, by from/to/repeat maps, as forms, optionally in a layer
-
-**Exit criterion.** a map applied over generated documents places the expected page on each target, checked by structure and render; `tpdf overlay` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-10.3 | build | `tpdf overlay` with maps and layers, and a fingerprint of one mapped document. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf overlay` runs over `testdata/` fixtures to the facade's output; the fingerprint holds on every K-07 target. | ED-10.2, K-07 |
-
 ## ED-12 — Split strategies
 
 **Split strategies**: by page count, by top-level outline items (named after titles), by output size, by blank separator pages, by barcode separator pages

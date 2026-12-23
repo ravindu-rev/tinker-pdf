@@ -3244,7 +3244,9 @@ order given, `convert` is a save of what `Document::open_with` opened, with
 `DuplexScan::collated` over one file or over two put together with
 `import_pages`, and `keep_pages` in that order, `rotate` is `rotate_page`,
 `attach` is `attach_file`, `stamp` is `import_pages_as_forms` of one page, as
-large on paper as it is by itself, and then `stamp` per page, `sanitise` is
+large on paper as it is by itself, and then `stamp` per page, `overlay` is one
+`Overlay` of the pages of `--stamp`'s file by the map that `--stamp-pages`,
+`--repeat` and `--pages` name, `sanitise` is
 `sanitise` with each flag one `Sanitise` field and `--all` `Sanitise::ALL` (no
 flag at all is refused, since the facade's `Sanitise::default()` is nothing),
 `clean` is `clean::apply` with each flag one
@@ -3666,7 +3668,10 @@ password that opens it.
   is put is recomputed; it is written once for all the pages that have it; on a
   tagged page it is an artifact; and what cannot be laid changes nothing. With its
   layer hidden each page is the picture it was, and with it shown the picture it
-  is with no layer (`overlays_in_a_layer_toggle`).
+  is with no layer (`overlays_in_a_layer_toggle`). `tpdf overlay` writes the file
+  the facade does (`overlay_does_what_the_facade_does`), and the determinism suite
+  holds the bytes and the pixels of a document with pages laid on it
+  ([determinism](determinism.md)).
 - `crates/tinker-pdf-cos/tests/page_operations.rs` — every way of changing
   the page order over a page tree with a node that hands its pages resources,
   a size, a crop and a turn, each page read afterwards as it was; delete,

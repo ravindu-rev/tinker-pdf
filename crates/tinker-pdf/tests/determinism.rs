@@ -13811,3 +13811,106 @@ fn a_comparison_is_the_same_bytes_on_every_target() {
          const COMPARISON: &str = \"{hash}\";\n"
     );
 }
+
+// ---- a document with pages laid on its pages (ED-10) ------------------------------
+
+/// What `an_overlaid_document_is_the_same_on_every_target` hashes: the saved
+/// document and the pixels of its pages, recorded from the first target it runs
+/// on, which prints the line to paste, and held on every other.
+const OVERLAID_DOCUMENT: &str = "87f36ebe1ee1df560eefe926d795e22b332da331b951280a9fc3215bebf04a2a";
+
+/// **Pages laid on the pages of a document are the same bytes and the same
+/// pixels on every target** (ED-10.3): two pages, one of them cropped, turned,
+/// of another unit than a point and with an annotation, laid in a layer on four,
+/// of which one is cropped and turned, by a map that repeats them. The document
+/// is saved and each page rendered. What it holds is where each is laid and how
+/// large, by the sizes both are shown at, and what of a page is brought along.
+/// Before it hashes, it holds the map to be the pairs it stands for and every
+/// page to look otherwise than it did.
+#[test]
+fn an_overlaid_document_is_the_same_on_every_target() {
+    use tinker_pdf::overlay::{Overlay, PageMap, Scale};
+    use tinker_pdf::page_ranges::PageRanges;
+
+    let laid = Document::open(render_support::raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>".to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 90 60] /CropBox [5 5 85 55] /Rotate 90 \
+          /UserUnit 1.5 /Contents 5 0 R /Annots [7 0 R] >>"
+            .to_vec(),
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 80] /Contents 6 0 R >>".to_vec(),
+        render_support::raw_stream(
+            "",
+            b"0.1 0.5 0.3 rg 20 10 m 40 50 60 50 80 10 c f \
+              2 w 0.7 0 0 RG 10 50 m 30 20 50 20 84 52 c S",
+        ),
+        render_support::raw_stream(
+            "",
+            b"[7 3] 2 d 3 w 0.2 0.2 0.9 RG 12 12 76 56 re S 0.9 0.8 0.1 rg 30 30 m 50 70 l 70 30 l f",
+        ),
+        b"<< /Type /Annot /Subtype /Square /Rect [50 30 78 50] /F 4 /AP << /N 8 0 R >> >>".to_vec(),
+        render_support::raw_stream(
+            "/Type /XObject /Subtype /Form /BBox [0 0 20 10] /Matrix [0.8 0.6 -0.6 0.8 0 0]",
+            b"0.6 0 0.6 rg 0 0 20 10 re f 1 g 4 3 12 4 re f",
+        ),
+    ]));
+    let laid = laid.expect("it opens");
+    let mut builder = DocumentBuilder::new();
+    for (number, turn) in [(0, 0), (1, 90), (2, 0), (3, 180)] {
+        let mut page = builder.begin_page(240.0, 160.0);
+        page.fill_rect(20.0, 20.0, 40.0 + 30.0 * f64::from(number), 60.0, 0.85);
+        if turn == 90 {
+            page.set_crop_box(12.0, 8.0, 230.0, 150.0);
+        }
+        page.set_rotation(turn);
+        builder.push_page(page);
+    }
+    let input = built("the overlay fingerprint's document", builder);
+    let document = Document::open(input.clone()).expect("it opens");
+
+    let list = |raw: &str| PageRanges::parse(raw).expect("a list");
+    let overlay = Overlay {
+        scale: Scale::Within(0.6),
+        at: [0.25, 0.8],
+        offset: [4.5, -3.25],
+        layer: Some("Laid".to_string()),
+        ..Overlay::over(PageMap {
+            from: list("2"),
+            to: list("4,1-3"),
+            repeat: Some(list("1-2")),
+        })
+    };
+    let pairs = overlay.map.pairs(2, 4);
+    assert_eq!(pairs, [(1, 3), (0, 0), (1, 1), (0, 2)]);
+    let mut editor = document.editor();
+    let on = overlay.lay(&mut editor, &laid).expect("they are laid");
+    assert_eq!(on, [0, 1, 2, 3]);
+
+    let saved = editor.save(&tinker_pdf::WriteOptions::default());
+    let made = written_support::rewritten("the overlay fingerprint's file", &input, &saved);
+    let mut hashed = saved;
+    let options = RenderOptions {
+        scale: 1.5,
+        ..RenderOptions::default()
+    };
+    for index in 0..4 {
+        let [had, bitmap] = [&document, &made].map(|of| {
+            let page = of.page(index).expect("the page");
+            page.render(&options)
+        });
+        assert_eq!((bitmap.width, bitmap.height), (had.width, had.height));
+        assert_ne!(bitmap.data, had.data, "page {index} looks as it did");
+        hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+        hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+        hashed.extend_from_slice(&bitmap.data);
+    }
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, OVERLAID_DOCUMENT,
+        "the pages laid are not what they were. If two targets disagree, this \
+         is a determinism bug; if how they are placed, written or drawn changed \
+         on purpose, read the pages first, then paste:\n\n\
+         const OVERLAID_DOCUMENT: &str = \"{hash}\";\n"
+    );
+}

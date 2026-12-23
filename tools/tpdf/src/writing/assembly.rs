@@ -1,20 +1,26 @@
-//! `collate`: a document put together of pages that were apart.
+//! `collate` and `overlay`: a document put together of pages that were apart.
 //!
-//! The facade says how ([`tinker_pdf::page_ranges`]): the order the sides of a
-//! stack of sheets have once they are together is [`DuplexScan`]'s. What this
-//! adds is opening the files the pages are in and saving the one they come to.
+//! The facade says how: the order the sides of a stack of sheets have once they
+//! are together is [`DuplexScan`]'s, and which page is laid on which, where and
+//! how large, is [`Overlay`]'s. What this adds is opening the files the pages are
+//! in and saving the one they come to.
 
-use tinker_pdf::page_ranges::{BackOrder, DuplexScan};
+use tinker_pdf::overlay::{Overlay, PageMap};
+use tinker_pdf::page_ranges::{BackOrder, DuplexScan, PageRanges};
 use tinker_pdf::WriteOptions;
 
-use super::{check, needs_out, open_input, pages, plural, rewrite, save_to, takes};
-use crate::Options;
+use super::{check, needs_out, only_input, open_input, pages, plural, rewrite, save_to, takes};
+use crate::{page_list, Options};
 
 /// The flags of this module's commands, as they were given.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Assembly {
     /// `--backs reversed|forward`: the order the backs were scanned in.
     backs: BackOrder,
+    /// `--stamp-pages LIST`: the pages that are laid, one after another.
+    laid: Option<PageRanges>,
+    /// `--repeat LIST`: the ones that are laid again and again after those.
+    repeat: Option<PageRanges>,
 }
 
 impl Assembly {
@@ -40,6 +46,8 @@ impl Assembly {
                     }
                 };
             }
+            "--stamp-pages" => self.laid = Some(page_list(flag, &value()?)?),
+            "--repeat" => self.repeat = Some(page_list(flag, &value()?)?),
             _ => return Ok(false),
         }
         Ok(true)
@@ -109,12 +117,86 @@ pub(crate) fn collate(options: &Options) -> Result<Vec<String>, String> {
     Ok(lines)
 }
 
+/// `tpdf overlay <file.pdf> --stamp FILE [--stamp-pages LIST] [--repeat LIST]
+/// [--pages LIST] --out FILE`: pages of one document laid over all that the
+/// pages of another draw, or under it, where and as large as the other flags say
+/// ([`Overlay`]).
+///
+/// Unless a list says otherwise the first page is laid on the first, the second
+/// on the second and so on, until either document ends.
+pub(crate) fn overlay(options: &Options) -> Result<Vec<String>, String> {
+    const COMMAND: &str = "overlay";
+    let flags = [
+        "--stamp",
+        "--stamp-pages",
+        "--repeat",
+        "--page",
+        "--pages",
+        "--over",
+        "--under",
+        "--scale",
+        "--fit",
+        "--cover",
+        "--at",
+        "--offset",
+        "--layer",
+    ];
+    takes(options, COMMAND, &flags)?;
+    let given = |flag: &str| options.given.iter().any(|given| given == flag);
+    if given("--over") && given("--under") {
+        return Err("choose one of --over and --under".to_string());
+    }
+    let source = options.stamp.as_deref();
+    let source = source.ok_or("overlay needs --stamp FILE, whose pages are laid")?;
+    let out = needs_out(options, COMMAND, "FILE")?;
+    let path = only_input(options, COMMAND)?;
+    let doc = open_input(path, options)?;
+    let doing = "laying pages on it";
+    let mut inputs = vec![(path, doc.is_encrypted())];
+    let mut editor = doc.editor();
+    check(&editor, &rewrite(), &inputs, doing)?;
+    let laid = open_input(source, options)?;
+
+    let map = PageMap {
+        from: options.assembly.laid.clone().unwrap_or_default(),
+        to: options.listed.clone().unwrap_or_default(),
+        repeat: options.assembly.repeat.clone(),
+    };
+    let usual = match options.under {
+        true => Overlay::under(map),
+        false => Overlay::over(map),
+    };
+    let asked = &options.furniture;
+    let overlay = Overlay {
+        scale: asked.scale.unwrap_or(usual.scale),
+        at: asked.at.unwrap_or(usual.at),
+        offset: asked.offset.unwrap_or(usual.offset),
+        layer: asked.layer.clone().filter(|name| !name.is_empty()),
+        ..usual
+    };
+    let on = overlay.lay(&mut editor, &laid);
+    let on = on.map_err(|e| format!("{path}, with {source}: {e}"))?;
+    inputs.push((source, laid.is_encrypted()));
+    check(&editor, &rewrite(), &inputs, doing)?;
+    let mut lines = vec![format!(
+        "  {path}: pages of {source} laid {} {}",
+        if options.under { "under" } else { "over" },
+        pages(on.len()),
+    )];
+    lines.extend(save_to(options, &mut editor, out, rewrite())?);
+    Ok(lines)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::super::rotate;
-    use super::super::tests::{count_named, held, parse, reopen, scratch, texts, write};
+    use super::super::tests::{
+        count_named, facade, fixture, held, parse, pictures, reopen, scratch, texts, write,
+        FURNISHED,
+    };
+    use super::super::{encrypt, rotate};
     use super::*;
     use crate::written_support::authored;
+    use tinker_pdf::overlay::Scale;
     use tinker_pdf::{DocumentBuilder, ImageData};
 
     /// What a scanner reads of a side of a sheet.
@@ -276,5 +358,127 @@ mod tests {
         ]))
         .is_err());
         assert!(!std::path::Path::new(&out).exists());
+    }
+
+    /// What the command lays on the committed files is what the same map, place
+    /// and size give through the facade, to the byte, and says on how many pages
+    /// it is.
+    #[test]
+    fn overlay_does_what_the_facade_does() {
+        let dir = scratch("overlay");
+        let list = |raw: &str| PageRanges::parse(raw).expect("a list");
+        type Asked<'a> = (&'a [&'a str], Overlay, fn(u32, u32) -> u32);
+        let asked: [Asked<'_>; 3] = [
+            (&[], Overlay::over(PageMap::default()), u32::min),
+            (
+                &[
+                    "--under",
+                    "--stamp-pages",
+                    "last",
+                    "--repeat",
+                    "1",
+                    "--pages",
+                    "odd",
+                ],
+                Overlay::under(PageMap {
+                    from: list("last"),
+                    to: list("odd"),
+                    repeat: Some(list("1")),
+                }),
+                |pages, _| pages.div_ceil(2),
+            ),
+            (
+                &[
+                    "--over", "--repeat", "1", "--scale", "0.5", "--at", "1,0", "--offset",
+                    "-9,12.5", "--layer", "Approved",
+                ],
+                Overlay {
+                    scale: Scale::Times(0.5),
+                    at: [1.0, 0.0],
+                    offset: [-9.0, 12.5],
+                    layer: Some("Approved".to_string()),
+                    ..Overlay::over(PageMap {
+                        repeat: Some(list("1")),
+                        ..PageMap::default()
+                    })
+                },
+                |pages, _| pages,
+            ),
+        ];
+        for (name, laid) in FURNISHED.iter().zip(FURNISHED.iter().rev()) {
+            let (source, stamp) = (fixture(name), fixture(laid));
+            for (at, (args, overlay, on)) in asked.iter().enumerate() {
+                let out = format!("{dir}/{at}-{name}");
+                let asked = [&[&source, "--stamp", &stamp, "--out", &out], *args].concat();
+                let lines = super::overlay(&parse(&asked)).expect("it is laid");
+                let (original, from) = (reopen(&source, None), reopen(&stamp, None));
+                let on = on(original.page_count(), from.page_count());
+                let way = if at == 1 { "under" } else { "over" };
+                assert_eq!(
+                    lines[0],
+                    format!(
+                        "  {source}: pages of {stamp} laid {way} {}",
+                        pages(on as usize)
+                    )
+                );
+
+                let mut editor = original.editor();
+                let changed = overlay.lay(&mut editor, &from).expect("laid");
+                assert_eq!(changed.len(), on as usize);
+                let bytes = std::fs::read(&out).expect("it is written");
+                assert!(bytes == facade(&mut editor), "{name}, {args:?}");
+                held("the file pages are laid on", (&source, None), &out, None);
+                // Text in a font that is not there is not seen, and is read.
+                let made = reopen(&out, None);
+                let is_there =
+                    texts(&made) != texts(&original) || pictures(&made) != pictures(&original);
+                assert!(is_there, "{name}, {args:?}");
+            }
+        }
+    }
+
+    /// Nothing is written of what cannot be laid, and the list that is wrong is
+    /// named.
+    #[test]
+    fn overlay_refuses_what_it_cannot_lay() {
+        let dir = scratch("overlay-refused");
+        let out = format!("{dir}/out.pdf");
+        let source = fixture("simple-text.pdf");
+        // A document that opens without a password, and is encrypted all the same.
+        let locked = format!("{dir}/locked.pdf");
+        let entropy = write(&dir, "entropy", &[7u8; 48]);
+        let lock = [
+            "--owner-password",
+            "owner",
+            "--entropy",
+            &entropy,
+            "--out",
+            &locked,
+        ];
+        encrypt(&parse(&[&[source.as_str()][..], &lock].concat())).expect("it encrypts");
+        let refused = |args: &[&str]| {
+            let args = [&[source.as_str()], args, &["--out", &out]].concat();
+            super::overlay(&parse(&args)).expect_err("it is refused")
+        };
+        assert_eq!(
+            refused(&[]),
+            "overlay needs --stamp FILE, whose pages are laid"
+        );
+        let both = refused(&["--stamp", &source, "--over", "--under"]);
+        assert_eq!(both, "choose one of --over and --under");
+        let none = refused(&["--stamp", &source, "--stamp-pages", "7"]);
+        assert!(
+            none.starts_with(&format!("{source}, with {source}: ")),
+            "{none}"
+        );
+        let other = refused(&["--stamp", &source, "--annotation"]);
+        assert!(other.contains("--annotation"), "{other}");
+        let open = refused(&["--stamp", &locked]);
+        assert!(open.contains(&locked), "{open}");
+        assert!(!std::path::Path::new(&out).exists());
+
+        let args = ["a.pdf", "--repeat", "3-1x"].map(str::to_string);
+        let wrong = Options::parse(&args).err().expect("no list");
+        assert!(wrong.starts_with("`--repeat 3-1x`: "), "{wrong}");
     }
 }

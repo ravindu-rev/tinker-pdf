@@ -1,10 +1,9 @@
 //! The write half: `merge`, `convert`, `split`, `collate`, `rotate`,
-//! `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise`, `clean`,
+//! `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `sanitise`, `clean`,
 //! `outline-text`, `header-footer`, `bates` and `watermark` — the commands that
 //! write a document out again — and `create`, which writes one that was not
-//! there.
-//! `header-footer`, `bates` and `watermark` are in a module of their own,
-//! [`furniture`], and `collate` is in [`assembly`].
+//! there. `header-footer`, `bates` and `watermark` are in a module of their own,
+//! [`furniture`], and `collate` and `overlay` are in [`assembly`].
 //!
 //! Each is a wrapper over the facade (ruling 11): what a command decides,
 //! the facade decides, the two refusals about an encrypted input included
@@ -110,7 +109,7 @@ use crate::{open, prepared, read_file, Options, Reads};
 
 mod assembly;
 mod furniture;
-pub(crate) use assembly::{collate, Assembly};
+pub(crate) use assembly::{collate, overlay, Assembly};
 pub(crate) use furniture::{bates, header_footer, watermark, Furniture};
 
 /// Where `encrypt` reads its 48 bytes of randomness when `--entropy` names
@@ -4169,16 +4168,17 @@ pub(crate) mod tests {
 
     /// The committed files with a text of their own, and how the pages of a
     /// document look at half the usual resolution.
-    const FURNISHED: [&str; 3] = ["simple-text.pdf", "outline-3level.pdf", "form-fields.pdf"];
+    pub(super) const FURNISHED: [&str; 3] =
+        ["simple-text.pdf", "outline-3level.pdf", "form-fields.pdf"];
 
-    fn pictures(doc: &Document) -> Vec<Vec<u8>> {
+    pub(super) fn pictures(doc: &Document) -> Vec<Vec<u8>> {
         let options = RenderOptions::at_dpi(36.0);
         let pages = (0..doc.page_count()).map(|index| doc.page(index).expect("the page"));
         pages.map(|page| page.render(&options).data).collect()
     }
 
     /// The bytes the facade's save gives, as every command here saves.
-    fn facade(editor: &mut DocumentEditor) -> Vec<u8> {
+    pub(super) fn facade(editor: &mut DocumentEditor) -> Vec<u8> {
         let write = rewrite();
         let options = SaveOptions {
             write,

@@ -120,6 +120,10 @@ takes the image flags too):
                            [--mime TYPE] [--description TEXT]
   tpdf stamp    <file.pdf> --stamp FILE --out FILE [--stamp-page N] [--under]
                            [--page N | --pages LIST]
+  tpdf overlay  <file.pdf> --stamp FILE --out FILE [--stamp-pages LIST]
+                           [--repeat LIST] [--page N | --pages LIST]
+                           [--over | --under] [--scale X | --fit X | --cover]
+                           [--at X,Y] [--offset X,Y] [--layer NAME]
   tpdf sanitise <file.pdf> --out FILE [--javascript] [--actions]
                            [--embedded-files] [--metadata] [--all]
   tpdf header-footer <file.pdf> --out FILE --font FILE --size N
@@ -391,9 +395,16 @@ writing options:
                its name, whose type and description it has where no flag gives
                it others
   --stamp FILE, --stamp-page N, --under
-               with stamp and watermark, the document whose page is drawn,
-               which page (default 1), and beneath the page's content rather
-               than over it
+               with stamp, watermark and overlay, the document whose pages are
+               drawn, with the first two which page (default 1), and beneath
+               what a page draws rather than over it
+  --stamp-pages LIST
+               with overlay, which pages of that document are laid, one on each
+               of the pages of the file, as the two lists have them, until
+               either ends (default every page)
+  --repeat LIST
+               with overlay, the ones that are laid on what is left of the file
+               then, one after another and from the first of them again
   --javascript, --actions, --embedded-files, --metadata
                with sanitise, what to take out, at least one of them
   --all        with sanitise, all four; with annots remove, every annotation;
@@ -437,22 +448,26 @@ writing options:
                each of which is written to DIR under its own name
   --text TEXT  with watermark, what it says, set in --font and --size
   --scale X, --fit X, --cover
-               with watermark, how large it is: X times as large as by itself
-               (default 1), as large as fits in that part of the page, or as
-               large as covers the page
+               with watermark and overlay, how large what is laid is: X times as
+               large as by itself (a watermark's default, 1), as large as fits
+               in that part of the page (an overlay's, 1), or as large as covers
+               the page
   --rotate DEGREES
                with watermark, how far it is turned about its middle, against
                the clock
-  --at X,Y     with watermark, where on the page it stands, in parts of the
-               page's width and height: 0,0 is at its lower left corner, 1,1
-               at its upper right one, 0.5,0.5 in its middle (the default)
-  --offset X,Y with watermark, how far it is moved from there, in points
+  --at X,Y     with watermark and overlay, where on the page it stands, in
+               parts of the page's width and height: 0,0 is at its lower left
+               corner, 1,1 at its upper right one, 0.5,0.5 in its middle (the
+               default)
+  --offset X,Y with watermark and overlay, how far it is moved from there, in
+               points
   --opacity X  with watermark, how much of it is seen, from 0 to 1 (default 1)
   --over, --annotation
-               with watermark, over the page's content (the default), or as an
-               annotation of the page, which is over it too
-  --layer NAME with watermark, the layer it is in, which a reader can hide; an
-               empty name is no layer
+               with watermark and overlay, over the page's content (the default),
+               or, with watermark, as an annotation of the page, which is over it
+               too
+  --layer NAME with watermark and overlay, the layer it is in, which a reader can
+               hide; an empty name is no layer
   --when always|view|print
                with watermark, when it is seen: always (the default), on a
                screen alone, or on paper alone
@@ -717,6 +732,14 @@ fronts in one file and the backs in another. There may be one back fewer than
 there are fronts, the last sheet's; any other difference is refused, since a
 page was fed twice or not at all.
 
+`overlay` lays pages on pages: the first page of the `--stamp` file on the first
+of the file, the second on the second and so on until either ends, or as
+`--stamp-pages`, `--repeat` and `--pages` have it. `--repeat 1` puts a letter on
+the paper it is written on, and `--stamp-pages 1 --repeat 2` on a first sheet and
+on others. Each is laid as it is shown, turned and cropped as it is, with its
+annotations, and stands on the page as that is shown. What `stamp` puts on pages
+is the content of one page alone, where its own coordinates have it.
+
 An encrypted input is refused by every writing command but `encrypt` and
 `decrypt`, because a rewrite that asks for no encryption writes the
 plaintext; so is an encrypted later input to `merge`, or `--insert` or
@@ -797,6 +820,7 @@ fn main() -> ExitCode {
         "decrypt" => writing::print(&options, writing::decrypt(&options)),
         "attach" => writing::print(&options, writing::attach(&options)),
         "stamp" => writing::print(&options, writing::stamp(&options)),
+        "overlay" => writing::print(&options, writing::overlay(&options)),
         "sanitise" => writing::print(&options, writing::sanitise(&options)),
         "header-footer" => writing::print(&options, writing::header_footer(&options)),
         "bates" => writing::print(&options, writing::bates(&options)),
@@ -1075,11 +1099,11 @@ struct Options {
     mark: Option<ComparedDocument>,
 }
 
-/// `--pages LIST`, read as the facade reads a list of pages.
-fn page_list(raw: &str) -> Result<PageRanges, String> {
+/// The `LIST` of `flag`, read as the facade reads a list of pages.
+fn page_list(flag: &str, raw: &str) -> Result<PageRanges, String> {
     PageRanges::parse(raw).map_err(|error| match error.problem {
         PageRangeProblem::Zero => error.to_string(),
-        _ => format!("`--pages {raw}`: {error}"),
+        _ => format!("`{flag} {raw}`: {error}"),
     })
 }
 
@@ -1334,7 +1358,7 @@ impl Options {
                     }
                     options.format = Some(format);
                 }
-                "--pages" => options.listed = Some(page_list(&value()?)?),
+                "--pages" => options.listed = Some(page_list(arg, &value()?)?),
                 "--number" => {
                     options.annotations_asked = Some(annotation_numbers(&value()?)?);
                 }

@@ -423,7 +423,7 @@ entry point:
 | the facade's save door | `write::save` or `SaveOptions` |
 | the cos crate's lower entry points | `incremental_update(` or `linearize::linearize` |
 | the C ABI | `tpdf_builder_finish` or `tpdf_editor_save` |
-| the CLI | a writing command of `tools/tpdf/src/writing.rs` — `create`, `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise`, `clean`, `outline_text`, `header_footer`, `bates`, `watermark` — called through `writing::`, or as a free call, not a method of the same name, from the test module of a file that defines them |
+| the CLI | a writing command of `tools/tpdf/src/writing.rs` — `create`, `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `overlay`, `sanitise`, `clean`, `outline_text`, `header_footer`, `bates`, `watermark` — called through `writing::`, or as a free call, not a method of the same name, from the test module of a file that defines them |
 | a conversion | `open_markdown`, `.archive()`, or a conversion fixture module — `epub_support`, `xps_support`, `cbz_support` — in a unit that names `Document` |
 
 The entry points are the public functions that hand back a document's

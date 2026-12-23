@@ -61,16 +61,16 @@ pub(crate) struct Furniture {
     /// `--text TEXT`: what a watermark says.
     text: Option<String>,
     /// `--scale X`, `--fit X` or `--cover`.
-    scale: Option<Scale>,
+    pub(super) scale: Option<Scale>,
     /// `--rotate DEGREES`, against the clock.
     rotate: Option<f64>,
     /// `--at X,Y`, as parts of the page, and `--offset X,Y`, in points.
-    at: Option<[f64; 2]>,
-    offset: Option<[f64; 2]>,
+    pub(super) at: Option<[f64; 2]>,
+    pub(super) offset: Option<[f64; 2]>,
     /// `--opacity X`, from 0 to 1.
     opacity: Option<f64>,
     /// `--layer NAME`, an empty one for no layer.
-    layer: Option<String>,
+    pub(super) layer: Option<String>,
     /// `--when always|view|print`.
     when: Option<Occasion>,
     /// `--update` or `--remove`.

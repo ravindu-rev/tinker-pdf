@@ -1221,7 +1221,7 @@ so the caps are properties of inputs, not of machines.
   `annots list`, `attachments list` and `attachments extract`, `objects`,
   `revisions`, `compare`, `check` and `probe`, and its write commands `create`,
   `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`,
-  `stamp`, `sanitise`, `clean`, `outline-text`, `header-footer`, `bates`,
+  `stamp`, `overlay`, `sanitise`, `clean`, `outline-text`, `header-footer`, `bates`,
   `watermark`, `annots remove`, `attachments add` and `attachments remove`.
   `check --strict` runs the validator and exits by its verdict; `probe` is what the
   corpus runner spawns, and its record carries the strict pass.
