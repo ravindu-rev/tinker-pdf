@@ -2324,7 +2324,8 @@ reads and MS-08.3 holds a streamed open to. At each node it checks:
 - the counts of the kids it reads, up to and including the one it enters,
   stay within it;
 - a leaf is reached with nothing left of the index;
-- the node is not already on the path (a cycle);
+- neither the node nor its list of kids, where that is an object of its own,
+  is already on the path (a cycle);
 - the path is no deeper than `limits::MAX_NEST_DEPTH`;
 - an index at or past `limits::MAX_PAGES` answers `None`, as the walk does.
 

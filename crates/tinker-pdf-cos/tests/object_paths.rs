@@ -672,12 +672,25 @@ fn a_path_edit_of_the_page_tree_is_a_page_order() {
         ),
     ];
     let input = numbered(4);
-    for (what, edit, expected) in edits {
-        let mut editor = DocumentEditor::new(opened(&input));
+    // The same four pages in a list that is an object of its own (7.3.10).
+    let mut editor = DocumentEditor::new(opened(&input));
+    let list = editor.allocate();
+    editor.put(list, editor.object_at("/Root/Pages/Kids").expect("a list"));
+    editor
+        .set_entry("/Root/Pages/Kids", Object::Ref(list))
+        .expect("set");
+    assert_eq!(editor.page_count(), 4, "the pages it had");
+    let apart = editor.save(&WriteOptions::default());
+    written_support::authored("pages in a list of its own", &apart);
+    for ((what, edit, expected), input) in edits
+        .into_iter()
+        .flat_map(|edit| [(edit, &input), (edit, &apart)])
+    {
+        let mut editor = DocumentEditor::new(opened(input));
         edit(&mut editor);
         assert_eq!(editor.page_count() as usize, expected.len(), "{what}");
         assert_eq!(kid(&editor, 0), Object::Ref(editor.page_refs()[0]));
-        for (mode, saved) in saves(what, &input, &editor) {
+        for (mode, saved) in saves(what, input, &editor) {
             assert_eq!(widths(saved.document()), expected, "{what}, {mode:?}");
             assert_eq!(
                 saved.object_at("/Root/Pages/Count"),

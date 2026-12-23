@@ -4,17 +4,19 @@
 //! inherited attributes already resolved. Doing it once means the geometry of
 //! a thousand-page document costs one traversal, and a page's `/Resources`
 //! never has to be chased up the tree again at render time.
+//!
+//! What a node states, its list of kids too, is read in its dictionary or
+//! behind a reference, as any value may be written (7.3.10).
 
 use crate::doc::CosDocument;
+use crate::kids::Walked;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
-use crate::resolve::Resolve;
+use crate::resolve::{array_at, integer_at, Resolve};
 use crate::store::MutexExt;
-use crate::trail::Trail;
 use crate::warn::WarningKind;
 use crate::work::{Counter, Work};
-use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -269,7 +271,7 @@ impl Inherited {
         Inherited {
             media_box: rect(Name::MEDIA_BOX).or(self.media_box),
             crop_box: rect(doc.crop_box_name()).or(self.crop_box),
-            rotation: integer(doc, dict, doc.rotate_name()).or(self.rotation),
+            rotation: integer_at(doc, dict, doc.rotate_name()).or(self.rotation),
             resources,
             own_boxes: [
                 PageBoundary::BleedBox,
@@ -286,26 +288,6 @@ impl Inherited {
                 .and_then(|key| doc.resolve_key(dict, key).as_number())
                 .filter(|unit| unit.is_finite() && *unit > 0.0),
         }
-    }
-}
-
-/// The kids of `node`, a node of the page tree, whose array may be an object
-/// of its own (7.3.10), or `None` for a node that has none, which is a page.
-fn kids_of<'a>(doc: &CosDocument, node: &'a Dict) -> Option<Cow<'a, [Object]>> {
-    match node.get(Name::KIDS)? {
-        Object::Array(kids) => Some(Cow::Borrowed(kids)),
-        other => {
-            let kids = doc.resolve(other);
-            kids.as_array().map(|kids| Cow::Owned(kids.to_vec()))
-        }
-    }
-}
-
-/// The integer `dict` has under `key`, which may be an object of its own.
-fn integer(doc: &CosDocument, dict: &Dict, key: Name) -> Option<i64> {
-    match dict.get(key)? {
-        Object::Int(value) => Some(*value),
-        other => doc.resolve(other).as_int(),
     }
 }
 
@@ -431,8 +413,8 @@ pub(crate) fn references_of<R: Resolve + ?Sized>(view: &R, work: Option<&Work>) 
     out
 }
 
-/// Walks `view`'s page tree as [`collect`] walks a document's, in its order,
-/// with its cycle guard and its caps, counted as one walk
+/// Walks `view`'s page tree as [`collect`] walks a document's, in its order
+/// and as far as it goes ([`Walked`]), counted as one walk
 /// ([`Counter::PageWalks`]) of the nodes it reads: `below` says what a node, its
 /// object and its depth given, hands its kids of what it was handed, `carried`
 /// at the root, and `leaf` is given each page with what the node above it hands
@@ -452,26 +434,25 @@ fn walk_view<R: Resolve + ?Sized, T>(
         work: Option<&'w Work>,
         below: &'w dyn Fn(ObjRef, &Dict, u32, &T) -> T,
         leaf: &'w mut dyn FnMut(ObjRef, &Dict, &T),
-        trail: Trail,
+        walked: Walked,
         pages: usize,
     }
     impl<R: Resolve + ?Sized, T> Walk<'_, R, T> {
         fn node(&mut self, node: ObjRef, depth: u32, carried: &T) {
-            let before = self.pages;
             if depth > limits::MAX_NEST_DEPTH
-                || before >= limits::MAX_PAGES
-                || !self.trail.enter(node)
+                || self.pages >= limits::MAX_PAGES
+                || !self.walked.enter(node)
             {
                 return;
             }
             tally(self.work, Counter::PageNodesVisited);
             let object = self.view.get(node).ok();
             if let Some(dict) = object.as_deref().and_then(Object::as_dict) {
-                match self.view.resolve_key(dict, Name::KIDS).as_array() {
-                    Some(kids) => {
-                        if !self.trail.look_at(kids.len()) {
-                            return;
-                        }
+                let mut held = None;
+                match array_at(self.view, dict, Name::KIDS, &mut held) {
+                    Some((list, kids)) if !self.walked.follow(list.unwrap_or(node), kids.len()) => {
+                    }
+                    Some((_, kids)) => {
                         let carried = (self.below)(node, dict, depth, carried);
                         for kid in kids.iter().filter_map(Object::as_objref) {
                             self.node(kid, depth + 1, &carried);
@@ -483,7 +464,7 @@ fn walk_view<R: Resolve + ?Sized, T>(
                     }
                 }
             }
-            self.trail.leave(node, self.pages > before);
+            self.walked.leave(node);
         }
     }
 
@@ -496,7 +477,7 @@ fn walk_view<R: Resolve + ?Sized, T>(
         work,
         below,
         leaf,
-        trail: Trail::new(),
+        walked: Walked::default(),
         pages: 0,
     }
     .node(tree, 0, &carried);
@@ -560,7 +541,7 @@ fn build(doc: &CosDocument, work: Option<&Work>) -> Arc<PageIndex> {
         .catalog()
         .and_then(|root| root.get_ref(Name::PAGES))
         .and_then(|tree| doc.get(tree).ok())
-        .and_then(|node| node.as_dict().and_then(|d| integer(doc, d, Name::COUNT)));
+        .and_then(|node| integer_at(doc, node.as_dict()?, Name::COUNT));
     let index = Arc::new(PageIndex::new(pages));
     if doc.misses() != misses {
         return index;
@@ -625,8 +606,9 @@ fn copied(index: &PageIndex, at: u32, work: Option<&Work>) -> Option<Page> {
 /// Every page in document order.
 ///
 /// A cyclic or absurdly deep `/Kids` graph is truncated with a warning rather
-/// than followed: the visited set makes a cycle terminate, and the depth cap
-/// makes a very deep legitimate tree terminate too.
+/// than followed: a node under itself is not entered, the depth cap ends a very
+/// deep legitimate tree too, and nodes that several others list are followed
+/// again up to a bound ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
 #[must_use]
 pub fn collect(doc: &CosDocument) -> Vec<Page> {
     collect_upto(doc, limits::MAX_PAGES)
@@ -690,7 +672,7 @@ fn tally_entries(work: Option<&Work>, n: usize) {
 /// [`collect_upto_counted`]'s walk, which the index is built by.
 fn collect_walked(doc: &CosDocument, limit: usize, work: Option<&Work>) -> Vec<Page> {
     let mut pages = Vec::new();
-    let mut trail = Trail::new();
+    let mut walked = Walked::default();
     if limit == 0 {
         return pages;
     }
@@ -709,10 +691,13 @@ fn collect_walked(doc: &CosDocument, limit: usize, work: Option<&Work>) -> Vec<P
         Inherited::default(),
         0,
         limit,
-        &mut trail,
+        &mut walked,
         &mut pages,
         work,
     );
+    if walked.is_cut() {
+        doc.warn(WarningKind::PageTreeTruncated);
+    }
     pages
 }
 
@@ -723,62 +708,59 @@ fn walk(
     inherited: Inherited,
     depth: u32,
     limit: usize,
-    trail: &mut Trail,
+    walked: &mut Walked,
     out: &mut Vec<Page>,
     work: Option<&Work>,
 ) {
-    let before = out.len();
-    if before >= limit {
+    if out.len() >= limit {
         // The caller has what it asked for. Not truncation, so not a warning.
         return;
     }
-    if depth > limits::MAX_NEST_DEPTH || before >= limits::MAX_PAGES {
-        doc.warn(WarningKind::PageTreeTruncated);
+    if depth > limits::MAX_NEST_DEPTH || out.len() >= limits::MAX_PAGES {
+        walked.cut();
         return;
     }
-    if !trail.enter(node) {
-        // 7.7.3.2: the tree is a tree. A node that is under itself has its
-        // pages forever, and one without a page has none the second time.
-        doc.warn(WarningKind::PageTreeCycle);
+    if !walked.enter(node) {
+        // 7.7.3.2: the tree is a tree. A node under itself is a cycle, and
+        // following it duplicates pages forever.
+        if walked.is_first_round(node) {
+            doc.warn_object(node, WarningKind::PageTreeCycle);
+        }
         return;
     }
 
     // Read: one node, whatever it turns out to hold.
     tally(work, Counter::PageNodesVisited);
-    let Ok(object) = doc.get(node) else {
-        return;
-    };
-    let Some(dict) = object.as_dict() else {
-        return;
-    };
-
-    let inherited = inherited.extend(dict, doc);
-
-    match kids_of(doc, dict) {
-        Some(kids) => {
-            if !trail.look_at(kids.len()) {
-                doc.warn(WarningKind::PageTreeTruncated);
-                return;
+    let object = doc.get(node).ok();
+    if let Some(dict) = object.as_deref().and_then(Object::as_dict) {
+        let mut held = None;
+        match array_at(doc, dict, Name::KIDS, &mut held) {
+            // Followed for each node that lists it, within a bound.
+            Some((list, kids)) if !walked.follow(list.unwrap_or(node), kids.len()) => {}
+            Some((_, kids)) => {
+                let inherited = inherited.extend(dict, doc);
+                for kid in kids.iter().filter_map(Object::as_objref) {
+                    walk(
+                        doc,
+                        kid,
+                        inherited.clone(),
+                        depth + 1,
+                        limit,
+                        walked,
+                        out,
+                        work,
+                    );
+                }
             }
-            for kid in kids.iter().filter_map(Object::as_objref) {
-                walk(
-                    doc,
-                    kid,
-                    inherited.clone(),
-                    depth + 1,
-                    limit,
-                    trail,
-                    out,
-                    work,
-                );
+            // 7.7.3.3: a node without /Kids is a leaf, whatever its /Type
+            // says — and plenty of files say nothing at all.
+            None => {
+                let inherited = inherited.extend(dict, doc);
+                out.push(leaf(node, out.len() as u32, inherited, doc));
             }
         }
-        // 7.7.3.3: a node without /Kids is a leaf, whatever its /Type says —
-        // and plenty of files say nothing at all.
-        None => out.push(leaf(node, out.len() as u32, inherited, doc)),
     }
-
-    trail.leave(node, out.len() > before);
+    walked.leave(node);
 }
 
 fn leaf(reference: ObjRef, index: u32, inherited: Inherited, doc: &CosDocument) -> Page {
@@ -1023,25 +1005,33 @@ fn read_node(doc: &CosDocument, node: ObjRef, work: Option<&Work>) -> Option<Arc
     object.as_dict().is_some().then_some(object)
 }
 
+/// How many pages `dict`, a node of the tree, says are under it, where that is
+/// a number there can be of them.
+fn pages_under(doc: &CosDocument, dict: &Dict) -> Option<u64> {
+    let count = integer_at(doc, dict, Name::COUNT)?;
+    u64::try_from(count).ok()
+}
+
 /// Page `index` by 7.7.3.2's `/Count`, without the walk.
 ///
 /// From the root, a node's kids are read in order, each once: a kid without
 /// `/Kids` is a leaf and counts one, as the walk takes it whatever its `/Type`
-/// says; a kid with `/Kids` counts its own `/Count`; a kid that does not read
-/// counts none, as the walk finds no page in it. Kids are passed while their
-/// counts sum to no more than the index, and the descent enters the one that
-/// holds the page, carrying the inherited attributes down the path exactly as
-/// the walk does. So one lookup reads its root and at most fan-out kids at
-/// each level under it — and the kids after the one it enters are never read,
-/// which is what keeps a page near the front of a flat tree as cheap as the
-/// walk makes it.
+/// says; a kid with `/Kids` counts its own `/Count`, and a reference there is
+/// followed only where the kid states none, so the lists of the kids it passes
+/// are not read; a kid that does not read counts none, as the walk finds no
+/// page in it. Kids are passed while their counts sum to no more than the
+/// index, and the descent enters the one that holds the page, carrying the
+/// inherited attributes down the path exactly as the walk does. So one lookup
+/// reads its root and at most fan-out kids at each level under it — and the
+/// kids after the one it enters are never read, which is what keeps a page near
+/// the front of a flat tree as cheap as the walk makes it.
 ///
 /// What it checks, at each node on the path: a `/Count` that is a
 /// non-negative integer and more than what is left of the index; kids whose
 /// counts, up to and including the one it enters, stay within it; a leaf
-/// reached with nothing left of the index; no node twice on the path; and a
-/// path no deeper than `limits::MAX_NEST_DEPTH`. Any that fails is
-/// [`Descent::Lied`], and the walk answers. What it cannot see is a lie in a
+/// reached with nothing left of the index; no node and no list of kids twice on
+/// the path; and a path no deeper than `limits::MAX_NEST_DEPTH`. Any that fails
+/// is [`Descent::Lied`], and the walk answers. What it cannot see is a lie in a
 /// kid it passes: that kid's `/Count` is believed, as a reader that never
 /// enters it must.
 ///
@@ -1070,21 +1060,20 @@ fn descend(doc: &CosDocument, index: u32, work: Option<&Work>) -> Descent {
             return Descent::Lied(node);
         };
         inherited = inherited.extend(dict, doc);
-        let Some(kids) = kids_of(doc, dict) else {
+        let mut held = None;
+        let Some((list, kids)) = array_at(doc, dict, Name::KIDS, &mut held) else {
             // A leaf, which is the page when the index has run down to it.
             return match left {
                 0 => Descent::Found(leaf(node, index, inherited, doc)),
                 _ => Descent::Lied(node),
             };
         };
-        let count = |node: &Dict| {
-            let count = integer(doc, node, Name::COUNT);
-            count.and_then(|count| u64::try_from(count).ok())
-        };
-        let Some(holds) = count(dict) else {
+        // The kid entered from a list is under itself where the list is its own.
+        let is_new = list.is_none_or(|list| path.insert(list.num));
+        let Some(count) = pages_under(doc, dict).filter(|_| is_new) else {
             return Descent::Lied(node);
         };
-        if left >= holds {
+        if left >= count {
             // Past the root's count, the walk decides what is there; past an
             // inner node's, its parent counted it wrong.
             return match depth {
@@ -1096,18 +1085,19 @@ fn descend(doc: &CosDocument, index: u32, work: Option<&Work>) -> Descent {
         let mut entered = None;
         for kid in kids.iter().filter_map(Object::as_objref) {
             let read = read_node(doc, kid, work);
-            let pages = match read.as_deref().and_then(Object::as_dict) {
+            let mut held = None;
+            let holds = match read.as_deref().and_then(Object::as_dict) {
                 None => 0,
-                Some(kid_dict) => match kids_of(doc, kid_dict) {
-                    None => 1,
-                    Some(_) => match count(kid_dict) {
-                        Some(count) => count,
-                        None => return Descent::Lied(kid),
-                    },
+                Some(dict) => match (dict.get(Name::KIDS), pages_under(doc, dict)) {
+                    (Some(Object::Array(_) | Object::Ref(_)), Some(count)) => count,
+                    _ if array_at(doc, dict, Name::KIDS, &mut held).is_some() => {
+                        return Descent::Lied(kid);
+                    }
+                    _ => 1,
                 },
             };
-            let through = passed.saturating_add(pages);
-            if through > holds {
+            let through = passed.saturating_add(holds);
+            if through > count {
                 return Descent::Lied(node);
             }
             if through > left {
@@ -1659,6 +1649,152 @@ mod tests {
             .warnings()
             .iter()
             .any(|w| w.kind == WarningKind::PageCountMismatch));
+    }
+
+    /// What a node states is what it states in its dictionary, behind a
+    /// reference and behind two (7.3.10): the walk, a lookup by the counts and
+    /// a view's walk find the same pages, each as it reads.
+    #[test]
+    fn a_tree_is_read_wherever_what_its_nodes_state_stands() {
+        let tree = |hops: usize| {
+            let nodes = [
+                "<< /Type /Catalog /Pages 2 0 R >>",
+                "<< /Type /Pages /MediaBox [0 0 100 200] /Rotate {90} /Count {3} \
+                 /Kids {[3 0 R 6 0 R]} >>",
+                "<< /Type /Pages /Rotate {180} /Count {2} /Kids {[4 0 R 5 0 R]} >>",
+                "<< /Type /Page >>",
+                "<< /Type /Page /Rotate {270} >>",
+                // A `/Kids` that leads to no list is none.
+                "<< /Type /Page /Kids 99 0 R >>",
+            ];
+            let mut objects = nodes.map(String::from).to_vec();
+            for node in 0..nodes.len() {
+                while let Some((before, rest)) = objects[node].clone().split_once('{') {
+                    let (value, after) = rest.split_once('}').expect("it ends");
+                    let mut stated = value.to_string();
+                    for _ in 0..hops {
+                        objects.push(stated);
+                        stated = format!("{} 0 R", objects.len());
+                    }
+                    objects[node] = format!("{before}{stated}{after}");
+                }
+            }
+            CosDocument::open(pdf(&objects)).expect("it opens")
+        };
+        let direct = tree(0);
+        let pages = collect(&direct);
+        let read: Vec<(u32, u16)> = pages
+            .iter()
+            .map(|page| (page.reference.num, page.rotation))
+            .collect();
+        assert_eq!(read, [(4, 180), (5, 270), (6, 90)]);
+        for hops in 0..3 {
+            let doc = tree(hops);
+            for page in &pages {
+                let Descent::Found(found) = descend(&doc, page.index, None) else {
+                    panic!("{hops}: the descent gave up on page {}", page.index);
+                };
+                assert!(same(&found, page), "{hops}: {found:?}");
+            }
+            assert!(matches!(descend(&doc, 3, None), Descent::Past));
+            assert_eq!(count(&doc), 3, "{hops}");
+            assert!(collect(&doc).iter().zip(&pages).all(|(a, b)| same(a, b)));
+            assert_eq!(references_of(&doc, None), references(&direct), "{hops}");
+            let [_, _, _, turn] = &from_inner_nodes(&doc, None)[&4];
+            let turn = turn.as_ref().expect("its parent's");
+            assert_eq!(doc.resolve(turn).as_int(), Some(180), "{hops}");
+            assert!(doc.warnings().is_empty(), "{hops}: {:?}", doc.warnings());
+        }
+    }
+
+    /// Nodes over one list of kids that holds them all: a lookup by the counts
+    /// leaves them to the walk at the first it enters, and the walk follows the
+    /// list as often as it may and no more, and finds the page each time.
+    #[test]
+    fn nodes_over_one_list_that_holds_them_are_followed_up_to_a_bound() {
+        // The root, nine nodes and a page, which one list holds but for the
+        // root, and which each node but the page names.
+        let node = "<< /Type /Pages /Count 9 /Kids 13 0 R >>";
+        let mut objects = vec!["<< /Type /Catalog /Pages 2 0 R >>".to_string()];
+        objects.extend(vec![node.to_string(); 10]);
+        objects.push("<< /Type /Page /MediaBox [0 0 9 9] >>".to_string());
+        let kids: Vec<String> = (3..13).map(|kid| format!("{kid} 0 R")).collect();
+        objects.push(format!("[{}]", kids.join(" ")));
+        let doc = CosDocument::open(pdf(&objects)).expect("it opens");
+        let first = ObjRef::new(3, 0);
+        assert!(matches!(descend(&doc, 5, None), Descent::Lied(node) if node == first));
+        let found = collect(&doc);
+        assert!(found.iter().all(|page| page.reference.num == 12));
+        let most = 1 + limits::MAX_KIDS_FOLLOWED_AGAIN / 10;
+        assert!(!found.is_empty() && found.len() <= most, "{}", found.len());
+        let truncated =
+            |warning: &crate::warn::Warning| warning.kind == WarningKind::PageTreeTruncated;
+        assert!(doc.warnings().iter().any(truncated));
+    }
+
+    /// Ten nodes that each list all ten, and a page of their own where there
+    /// are `pages`: from one of them there are close to a million ways down.
+    fn knot(pages: bool) -> Vec<u8> {
+        let all: Vec<String> = (2..12).map(|node| format!("{node} 0 R")).collect();
+        let mut objects = vec!["<< /Type /Catalog /Pages 2 0 R >>".to_string()];
+        for node in 2..12 {
+            let mut kids = all.clone();
+            kids.extend(pages.then(|| format!("{} 0 R", node + 10)));
+            let kids = kids.join(" ");
+            objects.push(format!("<< /Type /Pages /Count 1 /Kids [{kids}] >>"));
+        }
+        objects.extend((0..10).map(|_| "<< /Type /Page /MediaBox [0 0 9 9] >>".to_string()));
+        pdf(&objects)
+    }
+
+    /// **Nodes that list each other cost what the file states and a bound**
+    /// ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]), with a page among them or none,
+    /// and a view's walk goes as far as the document's. The document says once
+    /// that it left some of the tree out, and of each node once that it stands
+    /// under itself.
+    #[test]
+    fn nodes_that_list_each_other_are_followed_up_to_a_bound() {
+        for pages in [true, false] {
+            let doc = CosDocument::open(knot(pages)).expect("it opens");
+            let work = Work::new();
+            let found = collect_counted(&doc, Some(&work));
+            // The root, what the ten list, and what is followed again.
+            let most = 1 + 10 * 11 + limits::MAX_KIDS_FOLLOWED_AGAIN;
+            let read = work.stats().page_nodes_visited;
+            assert!(read <= most as u64, "{read} nodes read, over {most}");
+            let references: Vec<ObjRef> = found.iter().map(|page| page.reference).collect();
+            let distinct: HashSet<ObjRef> = references.iter().copied().collect();
+            assert_eq!(distinct.len(), if pages { 10 } else { 0 });
+            assert_eq!(references_of(&doc, None), references);
+
+            let warnings = doc.warnings();
+            let told = |kind| warnings.iter().filter(move |warning| warning.kind == kind);
+            assert_eq!(told(WarningKind::PageTreeTruncated).count(), 1);
+            let round: HashSet<_> = told(WarningKind::PageTreeCycle)
+                .map(|warning| warning.object)
+                .collect();
+            assert_eq!(
+                round,
+                (2..12).map(|node| Some(ObjRef::new(node, 0))).collect()
+            );
+            assert_eq!(told(WarningKind::PageTreeCycle).count(), 10);
+        }
+    }
+
+    /// A kid that is no node, and one that is a page, listed twice: neither
+    /// stands under itself, and the page is in the document twice.
+    #[test]
+    fn a_kid_listed_twice_is_no_cycle() {
+        let doc = CosDocument::open(pdf(&[
+            "<< /Type /Catalog /Pages 2 0 R >>".to_string(),
+            "<< /Type /Pages /Count 2 /Kids [9 0 R 3 0 R 9 0 R 3 0 R] >>".to_string(),
+            "<< /Type /Page /MediaBox [0 0 9 9] >>".to_string(),
+        ]))
+        .expect("it opens");
+        let page = ObjRef::new(3, 0);
+        assert_eq!(references(&doc), [page, page]);
+        let kinds: Vec<WarningKind> = doc.warnings().iter().map(|w| w.kind).collect();
+        assert!(!kinds.contains(&WarningKind::PageTreeCycle), "{kinds:?}");
     }
 
     #[test]

@@ -244,9 +244,20 @@ pub const LADDER_RESCAN_MIN_FAILURES: usize = 4;
 /// The most pages one document may report.
 ///
 /// A hostile `/Kids` graph can describe far more pages than a file could hold;
-/// this bounds the walk without bounding any real document, the largest of
-/// which run to a few hundred thousand pages.
+/// this bounds what a walk finds without bounding any real document, the
+/// largest of which run to a few hundred thousand pages.
 pub const MAX_PAGES: usize = 1 << 21;
+
+/// The most kids that one walk of the page tree or of the field tree follows
+/// of lists it has already followed.
+///
+/// A node that two nodes list is under each of them, so its pages are in the
+/// document twice and its fields in the form. The ways down to a node are as
+/// many as the file likes to state, though, and need lead to no page and no
+/// field for [`MAX_PAGES`] to count: ten nodes that list each other have close
+/// to a million. A tree has one way to each node, and is not bounded by this
+/// at any size.
+pub const MAX_KIDS_FOLLOWED_AGAIN: usize = 1 << 18;
 
 /// The most objects one hint-named page run may contribute (Annex F).
 ///

@@ -1286,40 +1286,43 @@ fn walk_pages(
     let Some(dict) = dict_of(objects, node) else {
         return;
     };
-    match kids_of(objects, &dict) {
-        Some((kids, _)) => {
-            for kid in kids {
-                walk_pages(objects, kid.num, out, seen, depth + 1);
-            }
+    let Some((through, kids)) = kids_of(objects, &dict) else {
+        out.push(node);
+        return;
+    };
+    // The kids of a list that another node named have been seen.
+    if through.last().is_none_or(|list| seen.insert(*list)) {
+        for kid in kids.iter().filter_map(Object::as_objref) {
+            walk_pages(objects, kid.num, out, seen, depth + 1);
         }
-        None => out.push(node),
     }
 }
 
-/// The kids of a node of the page tree, and the objects their array is where it is not
-/// written in the node (7.3.10). `None` for a page.
-fn kids_of(objects: &ObjectSet, node: &Dict) -> Option<(Vec<ObjRef>, Vec<u32>)> {
-    let mut apart = Vec::new();
-    let mut kids = node.get(Name::KIDS)?;
-    loop {
-        match kids {
-            Object::Array(kids) => {
-                return Some((kids.iter().filter_map(Object::as_objref).collect(), apart));
-            }
-            Object::Ref(r) if apart.len() < crate::limits::MAX_RESOLVE_DEPTH as usize => {
-                let Written::Object(object) = objects.get(r.num)? else {
-                    return None;
+/// The list of kids that `dict`, a node of the page tree, has, and the objects
+/// its `/Kids` leads through to the list, the last of them the list, where that
+/// is not written in the node (7.3.10); `None` for a page.
+fn kids_of<'o>(objects: &'o ObjectSet, dict: &'o Dict) -> Option<(Vec<u32>, &'o [Object])> {
+    let mut through = Vec::new();
+    let mut value = dict.get(Name::KIDS)?;
+    for _ in 0..=crate::limits::MAX_RESOLVE_DEPTH {
+        match value {
+            Object::Array(kids) => return Some((through, kids)),
+            Object::Ref(r) => {
+                through.push(r.num);
+                value = match objects.get(r.num)? {
+                    Written::Object(object) => object,
+                    Written::Stream(_) => return None,
                 };
-                apart.push(r.num);
-                kids = object;
             }
             _ => return None,
         }
     }
+    None
 }
 
-/// Every object number in the page tree itself, its nodes and the arrays of
-/// their kids, which is document-level however deeply nested.
+/// Every object number in the page tree itself, its nodes and the lists of
+/// kids that are objects of their own, which is document-level however deeply
+/// nested.
 fn page_tree_nodes(objects: &ObjectSet, tree: u32) -> BTreeSet<u32> {
     let mut out = BTreeSet::new();
     let mut queue = vec![tree];
@@ -1332,12 +1335,17 @@ fn page_tree_nodes(objects: &ObjectSet, tree: u32) -> BTreeSet<u32> {
         let Some(dict) = dict_of(objects, node) else {
             continue;
         };
-        if let Some((kids, apart)) = kids_of(objects, &dict) {
-            out.extend(apart);
-            for kid in kids {
-                if dict_of(objects, kid.num).is_some_and(|d| kids_of(objects, &d).is_some()) {
-                    queue.push(kid.num);
-                }
+        let Some((through, kids)) = kids_of(objects, &dict) else {
+            continue;
+        };
+        let is_anothers = through.last().is_some_and(|list| out.contains(list));
+        out.extend(through);
+        if is_anothers {
+            continue;
+        }
+        for kid in kids.iter().filter_map(Object::as_objref) {
+            if dict_of(objects, kid.num).is_some_and(|dict| kids_of(objects, &dict).is_some()) {
+                queue.push(kid.num);
             }
         }
     }

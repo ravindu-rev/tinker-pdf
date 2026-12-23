@@ -49,9 +49,10 @@ that did, the editor as it was
 (`a_path_reads_what_stands_there_or_names_the_step_that_failed`,
 `a_refused_path_edit_changes_nothing`). A path reads the document a save would
 write, so while a page operation's order waits for one, the page tree over that
-order; and setting what decides which pages the tree reaches — a node's
-`/Kids`, the way to the tree, an object whole — is a page operation: the pages
-the tree then reaches are the page order (`a_path_sees_the_page_order_a_save_would_write`,
+order; and setting what decides which pages the tree reaches — a node's `/Kids`,
+there or in an array of its own, the way to the tree, an object whole — is a
+page operation: the pages the tree then reaches are the page order
+(`a_path_sees_the_page_order_a_save_would_write`,
 `a_path_edit_of_the_page_tree_is_a_page_order`).
 
 **Objects copied with what they reach.** `graft(&mut map, &value)` copies a

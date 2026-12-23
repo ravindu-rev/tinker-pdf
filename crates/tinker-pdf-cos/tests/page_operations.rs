@@ -1666,23 +1666,46 @@ fn file(objects: &[&str]) -> Vec<u8> {
 /// own; 7 its resources from node 6, its media box from node 3 above that and
 /// its turn from the root; 8 everything of its own; 9 all but its media box
 /// from the root.
+const TREE: [&str; 11] = [
+    "<< /Type /Catalog /Pages 2 0 R >>",
+    "<< /Type /Pages /Kids [3 0 R 8 0 R 9 0 R] /Count 5 /Rotate 180 \
+     /Resources << /Font << /Root 10 0 R >> >> >>",
+    "<< /Type /Pages /Parent 2 0 R /Kids [4 0 R 5 0 R 6 0 R] /Count 3 \
+     /MediaBox [0 0 200 300] /CropBox [10 20 110 220] /Rotate 90 /Resources 11 0 R >>",
+    "<< /Type /Page /Parent 3 0 R >>",
+    "<< /Type /Page /Parent 3 0 R /CropBox [50 50 80 80] >>",
+    "<< /Type /Pages /Parent 3 0 R /Kids [7 0 R] /Count 1 /CropBox null /Rotate 180 \
+     /Resources << /Font << /Inner 10 0 R >> >> >>",
+    "<< /Type /Page /Parent 6 0 R >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Rotate 0 /Resources << >> >>",
+    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 500] >>",
+    "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    "<< /Font << /Shared 10 0 R >> >>",
+];
+
+/// [`TREE`] as a file.
 fn tree_of_inherited_attributes() -> Vec<u8> {
-    file(&[
-        "<< /Type /Catalog /Pages 2 0 R >>",
-        "<< /Type /Pages /Kids [3 0 R 8 0 R 9 0 R] /Count 5 /Rotate 180 \
-         /Resources << /Font << /Root 10 0 R >> >> >>",
-        "<< /Type /Pages /Parent 2 0 R /Kids [4 0 R 5 0 R 6 0 R] /Count 3 \
-         /MediaBox [0 0 200 300] /CropBox [10 20 110 220] /Rotate 90 /Resources 11 0 R >>",
-        "<< /Type /Page /Parent 3 0 R >>",
-        "<< /Type /Page /Parent 3 0 R /CropBox [50 50 80 80] >>",
-        "<< /Type /Pages /Parent 3 0 R /Kids [7 0 R] /Count 1 /CropBox null /Rotate 180 \
-         /Resources << /Font << /Inner 10 0 R >> >> >>",
-        "<< /Type /Page /Parent 6 0 R >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 400 400] /Rotate 0 /Resources << >> >>",
-        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 500 500] >>",
-        "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-        "<< /Font << /Shared 10 0 R >> >>",
-    ])
+    file(&TREE)
+}
+
+/// [`TREE`] as a file whose nodes and pages have each list of kids, count, box
+/// and turn behind a reference, as any value may be (7.3.10).
+fn tree_stated_by_reference() -> Vec<u8> {
+    let mut objects = TREE.map(String::from).to_vec();
+    for node in 0..TREE.len() {
+        for key in ["/Kids ", "/Count ", "/MediaBox ", "/CropBox ", "/Rotate "] {
+            let Some((_, rest)) = TREE[node].split_once(key) else {
+                continue;
+            };
+            let ends = if rest.starts_with('[') { "]" } else { " " };
+            let (value, _) = rest.split_once(ends).expect("it ends");
+            let value = format!("{value}{}", ends.trim());
+            let apart = format!("{key}{} 0 R", objects.len() + 1);
+            objects[node] = objects[node].replace(&format!("{key}{value}"), &apart);
+            objects.push(value);
+        }
+    }
+    file(&objects.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 /// How page `index` of `doc` reads: its boxes, its turn and the fonts its
@@ -1702,7 +1725,8 @@ fn reads(doc: &CosDocument, index: usize) -> (Rect, Rect, u16, Vec<String>) {
 }
 
 /// 7.7.3.4: a page operation writes the page tree as one node, and a page
-/// reads there as it read under the nodes that went, whatever they gave it.
+/// reads there as it read under the nodes that went, whatever they gave it and
+/// wherever what they state stands.
 #[test]
 fn a_page_keeps_what_the_nodes_above_it_gave_it() {
     type Operation = fn(&mut DocumentEditor, &CosDocument) -> Vec<usize>;
@@ -1743,10 +1767,15 @@ fn a_page_keeps_what_the_nodes_above_it_gave_it() {
     assert_eq!(before[0].3, ["Shared"], "and its resources");
     assert_eq!(before[2].0.y1, 300.0, "node 3's box, through node 6");
     assert_eq!(before[2].3, ["Inner"], "the nearer node's resources");
+    let apart = Arc::new(CosDocument::open(tree_stated_by_reference()).expect("it opens"));
+    assert_eq!(pages::count(&apart), 5);
     for (what, operation) in operations {
-        for mode in [WriteMode::Incremental, WriteMode::Rewrite] {
-            let mut editor = DocumentEditor::new(Arc::clone(&doc));
-            let order = operation(&mut editor, &doc);
+        for (doc, mode) in [&doc, &apart]
+            .into_iter()
+            .flat_map(|doc| [WriteMode::Incremental, WriteMode::Rewrite].map(|mode| (doc, mode)))
+        {
+            let mut editor = DocumentEditor::new(Arc::clone(doc));
+            let order = operation(&mut editor, doc);
             let saved = CosDocument::open(held_save(
                 what,
                 &editor,
@@ -1809,10 +1838,11 @@ fn a_page_under_the_root_alone_is_written_as_it_was() {
 fn a_page_new_to_the_tree_takes_nothing_from_its_root() {
     let bytes = file(&[
         "<< /Type /Catalog /Pages 2 0 R >>",
-        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] /Rotate 270 \
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 /MediaBox [0 0 100 100] /Rotate 5 0 R \
          /CropBox [20 20 40 40] /Resources << /Font << /Root 4 0 R >> >> >>",
         "<< /Type /Page /Parent 2 0 R >>",
         "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+        "270",
     ]);
     let doc = Arc::new(CosDocument::open(bytes).expect("it opens"));
     let bare = CosDocument::open(file(&[
@@ -1849,31 +1879,33 @@ fn a_page_new_to_the_tree_takes_nothing_from_its_root() {
 /// it stands, inherited alike.
 #[test]
 fn a_turn_and_a_page_box_read_what_a_page_inherits() {
-    let doc = Arc::new(CosDocument::open(tree_of_inherited_attributes()).expect("it opens"));
-    let mut editor = DocumentEditor::new(Arc::clone(&doc));
-    assert!(editor.insert_page(0, 30.0, 50.0).is_some());
-    let boxes: Vec<(f64, f64)> = (0..editor.page_count())
-        .filter_map(|index| editor.page_box(index))
-        .map(|rect| (rect.width(), rect.height()))
-        .collect();
-    assert_eq!(
-        boxes,
-        [
-            (30.0, 50.0),
-            (200.0, 300.0),
-            (200.0, 300.0),
-            (200.0, 300.0),
-            (400.0, 400.0),
-            (500.0, 500.0),
-        ]
-    );
-    assert_eq!(editor.page_box(6), None, "past the last page");
-    for index in 0..6 {
-        assert!(editor.rotate_page(index, 90));
+    for bytes in [tree_of_inherited_attributes(), tree_stated_by_reference()] {
+        let doc = Arc::new(CosDocument::open(bytes).expect("it opens"));
+        let mut editor = DocumentEditor::new(Arc::clone(&doc));
+        assert!(editor.insert_page(0, 30.0, 50.0).is_some());
+        let boxes: Vec<(f64, f64)> = (0..editor.page_count())
+            .filter_map(|index| editor.page_box(index))
+            .map(|rect| (rect.width(), rect.height()))
+            .collect();
+        assert_eq!(
+            boxes,
+            [
+                (30.0, 50.0),
+                (200.0, 300.0),
+                (200.0, 300.0),
+                (200.0, 300.0),
+                (400.0, 400.0),
+                (500.0, 500.0),
+            ]
+        );
+        assert_eq!(editor.page_box(6), None, "past the last page");
+        for index in 0..6 {
+            assert!(editor.rotate_page(index, 90));
+        }
+        let out = saved(&editor);
+        let turned: Vec<u16> = (0..6).map(|index| reads(&out, index).2).collect();
+        assert_eq!(turned, [90, 180, 180, 270, 90, 270]);
     }
-    let out = saved(&editor);
-    let turned: Vec<u16> = (0..6).map(|index| reads(&out, index).2).collect();
-    assert_eq!(turned, [90, 180, 180, 270, 90, 270]);
 }
 
 /// What `builder` writes, held to the validate-on-save helper as a document

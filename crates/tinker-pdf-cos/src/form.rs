@@ -12,12 +12,13 @@
 use std::borrow::Cow;
 
 use crate::doc::CosDocument;
+use crate::kids::Walked;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
-use crate::resolve::Resolve;
+use crate::resolve::{array_at, Resolve};
 use crate::text_string::decode_text_string;
-use crate::trail::Trail;
+use crate::warn::WarningKind;
 
 /// What a field does (12.7.4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -331,6 +332,11 @@ pub fn fields_within(doc: &CosDocument, budget: &mut ScriptBudget) -> Vec<Field>
 /// put and listed in `/Fields` is found, and a value it has written is the
 /// value read — including one inherited from a parent it has changed, which
 /// is what a reader of the saved file would see.
+///
+/// Where the walk stops short of what the file states, the document says so
+/// ([`WarningKind::FieldTreeTruncated`]): past [`limits::MAX_NEST_DEPTH`]
+/// levels or [`limits::MAX_PAGES`] fields, or where fields list each other in
+/// more ways than it follows ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
 #[must_use]
 pub fn fields_in<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget) -> Vec<Field> {
     let Some(form) = acro_form_in(doc) else {
@@ -356,13 +362,24 @@ pub fn fields_in<R: Resolve + ?Sized>(doc: &R, budget: &mut ScriptBudget) -> Vec
     };
 
     let mut out = Vec::new();
-    let mut trail = Trail::new();
+    let mut walked = Walked::default();
     for entry in roots {
         if let Some(reference) = entry.as_objref() {
             walk(
-                doc, reference, "", &inherited, 0, &mut trail, budget, &mut out,
+                doc,
+                reference,
+                "",
+                &inherited,
+                0,
+                &mut walked,
+                budget,
+                &mut out,
             );
         }
+    }
+    if walked.is_cut() {
+        doc.document()
+            .warn_once(None, WarningKind::FieldTreeTruncated);
     }
     out
 }
@@ -401,6 +418,8 @@ pub(crate) fn inherited_in<R: Resolve + ?Sized>(
     None
 }
 
+/// Reads the field at `reference` and those under it, unless it is under
+/// itself, where following it again would never end.
 #[allow(clippy::too_many_arguments)]
 fn walk<R: Resolve + ?Sized>(
     doc: &R,
@@ -408,20 +427,34 @@ fn walk<R: Resolve + ?Sized>(
     prefix: &str,
     inherited: &Inherited,
     depth: u32,
-    trail: &mut Trail,
+    walked: &mut Walked,
     budget: &mut ScriptBudget,
     out: &mut Vec<Field>,
 ) {
-    let before = out.len();
-    if depth > limits::MAX_NEST_DEPTH || before >= limits::MAX_PAGES {
+    if depth > limits::MAX_NEST_DEPTH || out.len() >= limits::MAX_PAGES {
+        walked.cut();
         return;
     }
-    if !trail.enter(reference) {
-        // A field that is under itself, or a node that no field is under:
-        // either way there is nothing to follow it again for.
-        return;
+    if walked.enter(reference) {
+        read_field(
+            doc, reference, prefix, inherited, depth, walked, budget, out,
+        );
+        walked.leave(reference);
     }
+}
 
+/// [`walk`] of a field that is on the way.
+#[allow(clippy::too_many_arguments)]
+fn read_field<R: Resolve + ?Sized>(
+    doc: &R,
+    reference: ObjRef,
+    prefix: &str,
+    inherited: &Inherited,
+    depth: u32,
+    walked: &mut Walked,
+    budget: &mut ScriptBudget,
+    out: &mut Vec<Field>,
+) {
     let Ok(object) = doc.get(reference) else {
         return;
     };
@@ -467,9 +500,10 @@ fn walk<R: Resolve + ?Sized>(
     // Kids that are themselves fields, as opposed to the widgets that draw
     // this one. A widget has no /T and no /FT of its own; anything with
     // either is a field in its own right.
-    let kids = doc.resolve_key(dict, Name::KIDS);
-    let kids = kids.as_array().unwrap_or_default();
-    if !trail.look_at(kids.len()) {
+    let mut held = None;
+    let (list, kids) = array_at(doc, dict, Name::KIDS, &mut held).unwrap_or_default();
+    // Followed for each field that lists it, within a bound.
+    if !walked.follow(list.unwrap_or(reference), kids.len()) {
         return;
     }
 
@@ -490,9 +524,8 @@ fn walk<R: Resolve + ?Sized>(
 
     if !field_kids.is_empty() {
         for kid in field_kids {
-            walk(doc, kid, &name, &inherited, depth + 1, trail, budget, out);
+            walk(doc, kid, &name, &inherited, depth + 1, walked, budget, out);
         }
-        trail.leave(reference, out.len() > before);
         return;
     }
 
@@ -524,7 +557,6 @@ fn walk<R: Resolve + ?Sized>(
         default_appearance: inherited.appearance,
         scripts: field_scripts(doc, dict, budget),
     });
-    trail.leave(reference, true);
 }
 
 fn classify<R: Resolve + ?Sized>(doc: &R, kind: Name, flags: i64) -> FieldKind {
@@ -1095,6 +1127,96 @@ trailer\n<< /Size 12 /Root 1 0 R >>\n%%EOF\n";
         let doc = CosDocument::open(bytes).expect("it opens");
         let found = fields(&doc);
         assert!(found.len() <= 2, "the cycle is cut, not followed");
+    }
+
+    /// A document whose form has `fields` as its roots, and `objects`,
+    /// numbered from three.
+    fn a_form(fields: &str, objects: &[String]) -> CosDocument {
+        let mut bytes = format!(
+            "%PDF-1.7\n1 0 obj\n<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{fields}] >> >>\n\
+             endobj\n2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n"
+        );
+        for (number, object) in (3..).zip(objects) {
+            bytes.push_str(&format!("{number} 0 obj\n{object}\nendobj\n"));
+        }
+        let size = objects.len() + 3;
+        bytes.push_str(&format!("trailer\n<< /Size {size} /Root 1 0 R >>\n%%EOF\n"));
+        CosDocument::open(bytes.into_bytes()).expect("it opens")
+    }
+
+    /// How often the document says that some of its field tree is left out.
+    fn told(doc: &CosDocument) -> usize {
+        let warnings = doc.warnings();
+        let kinds = warnings.iter().map(|warning| warning.kind);
+        kinds
+            .filter(|kind| *kind == WarningKind::FieldTreeTruncated)
+            .count()
+    }
+
+    /// **Fields that list each other cost what the file states and a bound**
+    /// ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]): ten groups that each list all ten
+    /// and a field of their own have close to a million ways down from the
+    /// first. Every field is found, and the document says that not every way to
+    /// one was followed, once however often it is read.
+    #[test]
+    fn fields_that_list_each_other_are_followed_up_to_a_bound() {
+        let all: Vec<String> = (3..13).map(|group| format!("{group} 0 R")).collect();
+        let all = all.join(" ");
+        let groups = (3..13).map(|group| format!("<< /T (g) /Kids [{all} {} 0 R] >>", group + 10));
+        let own = (3..13).map(|group| format!("<< /T (f{group}) /FT /Tx >>"));
+        let doc = a_form("3 0 R", &groups.chain(own).collect::<Vec<_>>());
+        let found = fields(&doc);
+        // One each time a group's eleven kids are followed.
+        let most = 10 + limits::MAX_KIDS_FOLLOWED_AGAIN / 11;
+        assert!(found.len() <= most, "{} fields, over {most}", found.len());
+        for group in 3..13 {
+            let own = ObjRef::new(group + 10, 0);
+            assert!(found.iter().any(|field| field.reference == own), "{own:?}");
+        }
+        assert_eq!((fields(&doc).len(), told(&doc)), (found.len(), 1));
+    }
+
+    /// Fields whose `/Kids` are one array, each by a reference of its own to
+    /// it, list the same kids, and are bounded as fields that write them out
+    /// are.
+    #[test]
+    fn a_list_of_kids_that_many_fields_name_is_followed_up_to_a_bound() {
+        // The fields, a reference for each, and the list all of those name.
+        let count: usize = 600;
+        let (names, list) = (3 + count, 3 + 2 * count);
+        let mut objects: Vec<String> = (names..list)
+            .map(|name| format!("<< /T (f) /FT /Btn /Kids {name} 0 R >>"))
+            .collect();
+        objects.extend((names..list).map(|_| format!("{list} 0 R")));
+        objects.push(format!("[{}]", vec!["9999 0 R"; count].join(" ")));
+        let roots: Vec<String> = (3..names).map(|field| format!("{field} 0 R")).collect();
+        let doc = a_form(&roots.join(" "), &objects);
+        let found = fields(&doc);
+        let widgets: usize = found.iter().map(|field| field.widgets.len()).sum();
+        assert!(
+            widgets <= count + limits::MAX_KIDS_FOLLOWED_AGAIN,
+            "{widgets} widgets"
+        );
+        assert_eq!(found[0].widgets.len(), count, "each has all of them");
+        assert_eq!(told(&doc), 1);
+    }
+
+    /// A tree deeper than it is read says so, and one that is read whole does
+    /// not.
+    #[test]
+    fn a_field_tree_deeper_than_it_is_read_says_so() {
+        let chain = |levels: usize| {
+            let mut nodes: Vec<String> = (4..3 + levels)
+                .map(|kid| format!("<< /T (g) /Kids [{kid} 0 R] >>"))
+                .collect();
+            nodes.push("<< /T (last) /FT /Tx >>".to_string());
+            a_form("3 0 R", &nodes)
+        };
+        let deepest = limits::MAX_NEST_DEPTH as usize + 1;
+        for (levels, found, cuts) in [(deepest, 1, 0), (deepest + 1, 0, 1)] {
+            let doc = chain(levels);
+            assert_eq!((fields(&doc).len(), told(&doc)), (found, cuts), "{levels}");
+        }
     }
 
     /// A form whose total is calculated: two inputs, one total with an `/AA`

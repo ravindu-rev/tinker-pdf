@@ -48,6 +48,7 @@ use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::parse::{parse_indirect_at, parse_object_at};
+use crate::resolve::{array_at, integer_at};
 use crate::warn::{WarningKind, WarningSink};
 
 /// Which half of the verdict a rule belongs to.
@@ -827,6 +828,7 @@ fn repair_tier(kind: WarningKind) -> Tier {
         | WarningKind::OutlineCycle
         | WarningKind::OutlineTruncated
         | WarningKind::PageLabelsTruncated
+        | WarningKind::FieldTreeTruncated
         | WarningKind::FilterUnknown
         | WarningKind::FilterParamsBad
         | WarningKind::ImageCodecNotDecoded
@@ -2017,13 +2019,18 @@ impl Validator<'_> {
         }
 
         // 7.7.3.2: kids are indirect references, which is what lets a tree be
-        // shared and a page be found twice. The array of them may be an object
-        // of its own (7.3.10), and so may the count.
-        let kids = self.doc.resolve_key(&dict, Name::KIDS);
-        let Some(kids) = kids.as_array() else {
+        // shared and a page be found twice. The list of them is written here
+        // or is an object of its own (7.3.10), whose kids are under the first
+        // node that names it.
+        let mut held = None;
+        let Some((list, kids)) = array_at(self.doc, &dict, Name::KIDS, &mut held) else {
             self.report(Some(node), None, DefectKind::KidsMalformed);
             return 0;
         };
+        if list.is_some_and(|list| !seen.insert(list)) {
+            self.report(Some(node), None, DefectKind::PageTreeCycle);
+            return 0;
+        }
         let mut leaves = 0u64;
         for kid in kids {
             match kid.as_objref() {
@@ -2035,7 +2042,7 @@ impl Validator<'_> {
             }
         }
 
-        if let Some(declared) = self.doc.resolve_key(&dict, Name::COUNT).as_int() {
+        if let Some(declared) = integer_at(self.doc, &dict, Name::COUNT) {
             if declared != i64::try_from(leaves).unwrap_or(i64::MAX) {
                 self.report(
                     Some(node),

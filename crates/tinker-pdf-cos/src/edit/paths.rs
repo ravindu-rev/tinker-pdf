@@ -462,9 +462,10 @@ impl DocumentEditor {
         let Some((last, above)) = path.steps.split_last() else {
             return self.change_whole(path, value);
         };
+        // Whether a reference stands there, or why nothing can be changed.
         let (place, checked) = self.reach(&path.upto(above.len()), |object| {
             match (entry(self, object, last), object, last) {
-                (Entry::Of(_) | Entry::At(_), ..) => Ok(()),
+                (Entry::Of(was) | Entry::At(was), ..) => Ok(matches!(was, Object::Ref(_))),
                 (Entry::NothingInside, ..) => Err(ObjectPathError::NothingInside {
                     at: path.upto(above.len()),
                 }),
@@ -481,18 +482,18 @@ impl DocumentEditor {
                         .zip(written)
                         .is_some_and(|(dict, name)| dict.contains_key(name));
                     match there {
-                        true => Ok(()),
+                        true => Ok(false),
                         false => Err(ObjectPathError::Missing { at: path.clone() }),
                     }
                 }
-                (Entry::Absent, ..) => Ok(()),
+                (Entry::Absent, ..) => Ok(false),
             }
         })?;
-        checked?;
+        let is_reference = checked? || matches!(value, Some(Object::Ref(_)));
 
         // The key or position the change starts at in its holder.
         let first = place.inside.first().unwrap_or(last);
-        let shapes = self.shapes_pages(&place.holder, first);
+        let shapes = self.shapes_pages(&place, first, is_reference);
         match place.holder {
             EntryHolder::Trailer => {
                 let key = self.intern(&spelled(first));
@@ -676,17 +677,17 @@ impl DocumentEditor {
         }
     }
 
-    /// Whether changing the entry of `holder` at `first` can change which
-    /// pages the page tree reaches: the trailer's `/Root`, the catalog's
-    /// `/Pages`, or any node's `/Kids`, which alone makes a node of it
-    /// (7.7.3.3).
-    fn shapes_pages(&self, holder: &EntryHolder, first: &PathStep) -> bool {
-        let PathStep::Key(key) = first else {
-            return false;
-        };
-        match holder {
-            EntryHolder::Trailer => key == b"Root",
-            EntryHolder::Object(r) => {
+    /// Whether a change at `place`, which starts at `first` in its holder, can
+    /// change which pages the page tree reaches: the trailer's `/Root`, the
+    /// catalog's `/Pages`, any node's `/Kids`, which alone makes a node of it
+    /// (7.7.3.3), or a reference in an array that is an object of its own, as
+    /// a node's list of kids may be. `is_reference` is whether one stands
+    /// where the change is, or is to.
+    fn shapes_pages(&self, place: &Place, first: &PathStep, is_reference: bool) -> bool {
+        match (&place.holder, first) {
+            (EntryHolder::Trailer, first) => matches!(first, PathStep::Key(key) if key == b"Root"),
+            (EntryHolder::Object(_), PathStep::Index(_)) => is_reference && place.inside.is_empty(),
+            (EntryHolder::Object(r), PathStep::Key(key)) => {
                 key == b"Kids"
                     || (key == b"Pages" && Resolve::trailer(self).get_ref(Name::ROOT) == Some(*r))
             }

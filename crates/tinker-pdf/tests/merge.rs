@@ -570,6 +570,42 @@ fn a_document_merged_into_itself_links_among_its_copies() {
     }
 }
 
+/// 7.3.10: a page tree may have its lists of kids, its counts and its turns as
+/// objects of their own, in the document merged into and in the one put in.
+#[test]
+fn pages_merge_from_trees_whose_lists_stand_apart() {
+    let apart = |width: u32| {
+        let page = |parent: u32, width: u32| {
+            format!("<< /Type /Page /Parent {parent} 0 R /MediaBox [0 0 {width} 50] >>")
+        };
+        file(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids 6 0 R /Count 7 0 R /Rotate 8 0 R >>",
+            &page(2, width),
+            "<< /Type /Pages /Parent 2 0 R /Kids 9 0 R /Count 1 >>",
+            &page(4, width + 1),
+            "[3 0 R 4 0 R]",
+            "2",
+            "90",
+            "[5 0 R]",
+        ])
+    };
+    let [first, second] = [100, 200].map(apart);
+    let source = opened(&second);
+    let (merged, saves) = joined(
+        "trees whose lists stand apart",
+        &first,
+        &[(&source, "second")],
+        Renaming::Numbered,
+    );
+    assert_eq!(told(&merged), (vec![], vec![]));
+    for (mode, doc) in saves {
+        assert_eq!(widths(&doc), [100.0, 101.0, 200.0, 201.0], "{mode:?}");
+        let pages = tinker_pdf_cos::pages::collect(doc.cos());
+        assert!(pages.iter().all(|page| page.rotation == 90), "{mode:?}");
+    }
+}
+
 /// **A merge of documents whose pages share nothing writes what importing each
 /// page writes**, to the byte, whatever the document they are put into has that
 /// they have none of, but a number of a page that it has not; and one of documents

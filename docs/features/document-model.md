@@ -47,10 +47,18 @@ version is not enforcing one: no feature is gated on it.
 
 **Page tree.** One walk (7.7.3) builds the whole index: pages in document
 order, each with the four inheritable attributes of 7.7.3.4 — `/Resources`,
-`/MediaBox`, `/CropBox`, `/Rotate` — already resolved, whether written
-inline or by reference, as a node's `/Kids` and `/Count` and a page's array of
-`/Contents` are. A node without `/Kids` is a leaf whatever its
-`/Type` claims, because plenty of files claim nothing. Geometry is
+`/MediaBox`, `/CropBox`, `/Rotate` — already resolved. What a node states, its
+`/Kids` and `/Count` too, is read in its dictionary or behind a reference, as
+any value may be written (7.3.10;
+`a_tree_is_read_wherever_what_its_nodes_state_stands`). A node without `/Kids`
+is a leaf whatever its `/Type` claims, because plenty of files claim nothing.
+What several nodes list is under each of them, so a page listed twice is in the
+document twice, and a node listed under itself is not entered again
+(`a_kid_listed_twice_is_no_cycle`).
+The ways through nodes that list each other are more than can be followed, so a
+walk follows each list of kids once and as many kids again as
+`limits::MAX_KIDS_FOLLOWED_AGAIN`, and says that it stopped
+(`nodes_that_list_each_other_are_followed_up_to_a_bound`). Geometry is
 normalised: corners ordered, `/CropBox` clipped to `/MediaBox` and equal to
 it when absent (7.7.3.3), and `/Rotate` reduced to {0, 90, 180, 270} with
 off-quarter values rounding to the nearest turn.
@@ -75,11 +83,11 @@ inherited attributes down the path as the walk does — so it reads its root and
 at most fan-out kids at each level under it, and never a kid after the one it
 enters. It hands back the walk's page for every tree whose counts are honest.
 A count that is not a non-negative integer, kids whose counts pass their
-node's, a leaf reached before the index runs down, a node met twice on the
-path or a path past the depth cap sends the lookup to the walk, with a
-`PageCountMismatch` naming the node; an index past the root's own `/Count`
-goes to the walk without one, and an index at or past `MAX_PAGES` finds
-nothing, as the walk does. A linearized file's first-page entry and hint
+node's, a leaf reached before the index runs down, a node or a list of kids met
+twice on the path or a path past the depth cap sends the lookup to the walk,
+with a `PageCountMismatch` naming the node; an index past the root's own
+`/Count` goes to the walk without one, and an index at or past `MAX_PAGES`
+finds nothing, as the walk does. A linearized file's first-page entry and hint
 tables are asked first.
 
 **What a page draws.** `/Contents` is one stream or an array of them, written
@@ -133,10 +141,12 @@ object of its own or written in place, since Tables 28 and 31 ask for no referen
 and a node's arrays and keys direct or behind references
 (`a_tree_is_read_wherever_its_parts_stand`, `a_table_written_in_place_is_read`), so
 `name_tree_of`, `number_tree_of` and `number_tree_lookup_of` each take the value a
-dictionary has the tree by. Full enumeration walks every leaf, each once however
-many nodes name it (`a_node_that_several_name_is_read_once`), and sorts afterwards,
-because enough producers break the sorted-keys promise;
-targeted lookup (`name_tree_lookup`) descends by `/Limits`, skipping
+dictionary has the tree by. Full enumeration walks every leaf, and sorts
+afterwards, because enough producers break the sorted-keys promise. A node is
+read once however many name it (`a_node_that_several_name_is_read_once`), and so
+is an array of entries or of kids that is an object of its own
+(`an_array_that_several_nodes_name_is_read_once`). A targeted lookup
+(`name_tree_lookup`) descends by `/Limits`, skipping
 subtrees whose declared range excludes the key — and a node whose `/Limits`
 are missing or malformed is descended into anyway, since a damaged index is
 no evidence the entry is gone.
@@ -586,8 +596,8 @@ a question about targets rather than about annotations (ruling 6).
 
 | What | Typed variant | Why (one line) | See |
 | --- | --- | --- | --- |
-| A `/Kids` graph with a node under itself, or a second way to one with no page under it | `WarningKind::PageTreeCycle` | 7.7.3.2 makes the tree a tree: a node under itself has its pages forever, and nodes that share their kids, level after level, have more ways down to them than any walk ends; a page two nodes list is two pages | [ruling 10](../rulings.md) |
-| A page tree past the depth or page cap | `WarningKind::PageTreeTruncated` | bounded truncation beats an unbounded walk over hostile input | [ruling 1](../rulings.md) |
+| A page-tree node listed under itself | `WarningKind::PageTreeCycle`, naming the node | 7.7.3.2 makes the tree a tree; entering the node again duplicates pages forever | [ruling 10](../rulings.md) |
+| The rest of a page tree past the depth or page cap, or whose nodes list each other in more ways than `MAX_KIDS_FOLLOWED_AGAIN` lets a walk follow | `WarningKind::PageTreeTruncated` | bounded truncation beats an unbounded walk over hostile input | [ruling 1](../rulings.md) |
 | No usable `/MediaBox` on the whole path | `WarningKind::MediaBoxMissing` | 7.7.3.3 requires one; US Letter is guessed and the guess recorded | [ruling 10](../rulings.md) |
 | A `/BleedBox`, `/TrimBox` or `/ArtBox` on a `/Pages` node | none — the page reads its own or its crop box (`the_production_boxes_are_not_inherited`) | 7.7.3.3 Table 30 does not make them inheritable; taking a parent's would report a box the page never stated | 14.11.2 |
 | A viewer preference of the wrong type, or a name Table 147 does not define | none — the field reads `None` (`malformed_entries_read_as_absent`) | the table has a processor use the default, which is what absent means; a read that warned would make `Document::warnings` depend on who asked first | 12.2 |

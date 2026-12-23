@@ -19,10 +19,10 @@ use crate::doc::CosDocument;
 use crate::limits;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
-use crate::resolve::Resolve;
-use crate::trail::Trail;
+use crate::resolve::{array_at, Resolve};
 use crate::warn::WarningKind;
 use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 /// Collects every entry of a name tree rooted at `root` (7.9.6).
@@ -139,7 +139,9 @@ struct Search<'s, R: ?Sized> {
     wanted: Wanted<'s>,
     leaf: Name,
     limits: Name,
-    trail: Trail,
+    /// The nodes it has been in, and the arrays it has read that are objects of
+    /// their own: one that several name has nothing for it the second time.
+    met: HashSet<u32>,
 }
 
 impl<'s, R: Resolve + ?Sized> Search<'s, R> {
@@ -153,7 +155,7 @@ impl<'s, R: Resolve + ?Sized> Search<'s, R> {
             wanted,
             leaf: doc.intern(leaf),
             limits: doc.intern(b"Limits"),
-            trail: Trail::new(),
+            met: HashSet::new(),
         }
     }
 
@@ -161,7 +163,7 @@ impl<'s, R: Resolve + ?Sized> Search<'s, R> {
         match tree {
             Object::Dict(root) => self.node(root, 0),
             Object::Ref(root) => {
-                self.trail.enter(*root);
+                self.met.insert(root.num);
                 let root = self.doc.get(*root).ok()?;
                 self.node(root.as_dict()?, 0)
             }
@@ -174,22 +176,17 @@ impl<'s, R: Resolve + ?Sized> Search<'s, R> {
         // A leaf: a flat [key value key value] array. A root that is a
         // one-level tree may carry /Kids as well, so a miss here looks there.
         let mut held = None;
-        if let Some(pairs) = array_in(doc, node, self.leaf, &mut held) {
-            if !self.trail.look_at(pairs.len()) {
-                return None;
+        for pair in listed(doc, node, self.leaf, &mut self.met, &mut held).chunks_exact(2) {
+            if self.place_of(&pair[0]) == Some(Ordering::Equal) {
+                return Some(doc.resolve(&pair[1]).as_ref().clone());
             }
-            for pair in pairs.chunks_exact(2) {
-                if self.place_of(&pair[0]) == Some(Ordering::Equal) {
-                    return Some(doc.resolve(&pair[1]).as_ref().clone());
-                }
-            }
+        }
+        if depth >= limits::MAX_NEST_DEPTH {
+            return None;
         }
 
         let mut held = None;
-        let kids = array_in(doc, node, Name::KIDS, &mut held)?;
-        if depth >= limits::MAX_NEST_DEPTH || !self.trail.look_at(kids.len()) {
-            return None;
-        }
+        let kids = listed(doc, node, Name::KIDS, &mut self.met, &mut held);
         for kid in kids.iter().filter_map(Object::as_objref) {
             let Ok(object) = doc.get(kid) else {
                 continue;
@@ -197,7 +194,7 @@ impl<'s, R: Resolve + ?Sized> Search<'s, R> {
             let Some(dict) = object.as_dict() else {
                 continue;
             };
-            if self.is_outside(dict) || !self.trail.enter(kid) {
+            if self.is_outside(dict) || !self.met.insert(kid.num) {
                 continue;
             }
             if let Some(found) = self.node(dict, depth + 1) {
@@ -213,7 +210,8 @@ impl<'s, R: Resolve + ?Sized> Search<'s, R> {
     /// no reason to conclude the entry is not there.
     fn is_outside(&self, node: &Dict) -> bool {
         let mut held = None;
-        let Some([least, greatest, ..]) = array_in(self.doc, node, self.limits, &mut held) else {
+        let bounds = array_at(self.doc, node, self.limits, &mut held);
+        let Some((_, [least, greatest, ..])) = bounds else {
             return false;
         };
         match (self.place_of(least), self.place_of(greatest)) {
@@ -249,15 +247,20 @@ fn value_of<'a, R: Resolve + ?Sized>(
     }
 }
 
-/// `dict`'s `key` as an array, by [`value_of`]: a node's `/Kids`, `/Names`, `/Nums` and
-/// `/Limits`.
-fn array_in<'a, R: Resolve + ?Sized>(
+/// What `dict`, a node, lists under `key`: its `/Kids`, `/Names` or `/Nums`. An array
+/// that is an object of its own is read for the first node that names it, and `met` has
+/// it then: what it lists is the tree's once, and any number of nodes may name it.
+fn listed<'a, R: Resolve + ?Sized>(
     doc: &R,
     dict: &'a Dict,
     key: Name,
+    met: &mut HashSet<u32>,
     held: &'a mut Option<Arc<Object>>,
-) -> Option<&'a [Object]> {
-    value_of(doc, dict.get(key)?, held).as_array()
+) -> &'a [Object] {
+    match array_at(doc, dict, key, held) {
+        Some((list, items)) if list.is_none_or(|list| met.insert(list.num)) => items,
+        _ => &[],
+    }
 }
 
 /// Collects every entry of a number tree rooted at `root` (7.9.7).
@@ -301,18 +304,26 @@ enum KeyValue {
     Number(i64),
 }
 
-/// How many bytes of a key count for one entry more. A key that is an object of its own
-/// may be the key of any number of entries, which each have a copy of it.
-const KEY_BYTES: usize = 32;
+/// The most bytes of keys one walk copies: half a kilobyte for each of the entries it
+/// may read. A key that is an object of its own may be the key of any number of entries,
+/// which each have a copy of it.
+const MOST_KEY_BYTES: usize = limits::MAX_TREE_ENTRIES * 512;
 
-/// A walk over every entry of a tree, in the order of its leaves.
+/// A walk over every entry of a tree, in the order of its leaves: each node once, and
+/// each array that is an object of its own. One that several name has given its entries
+/// the first time, and reading it for each of them would cost the product of the ways to
+/// it.
 struct Walk<'w, R: ?Sized> {
     doc: &'w R,
     kind: Key,
+    /// What a leaf keeps its entries under.
     leaf: Name,
-    trail: Trail,
-    /// The nodes the walk is in, the root first.
-    above: Vec<u32>,
+    /// The nodes come to, each with whether the walk is still below it.
+    met: HashMap<u32, bool>,
+    /// The arrays read that are objects of their own.
+    lists: HashSet<u32>,
+    /// How many bytes of keys it has copied.
+    key_bytes: usize,
     out: Vec<(KeyValue, Object)>,
     /// Whether the walk came to the end of what there is.
     whole: bool,
@@ -328,8 +339,9 @@ impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
             doc,
             kind,
             leaf: doc.intern(leaf),
-            trail: Trail::new(),
-            above: Vec::new(),
+            met: HashMap::new(),
+            lists: HashSet::new(),
+            key_bytes: 0,
             out: Vec::new(),
             whole: true,
         };
@@ -341,34 +353,32 @@ impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
         walk
     }
 
-    /// Stops short of what is left to read.
+    /// Stops short of what is left to read, which it tells of once.
     fn cut(&mut self) {
-        self.whole = false;
-        self.doc.warn(WarningKind::TreeTruncated);
+        if std::mem::take(&mut self.whole) {
+            self.doc.warn(WarningKind::TreeTruncated);
+        }
     }
 
     fn object(&mut self, node: ObjRef, depth: u32) {
+        match self.met.get(&node.num) {
+            // What holds a node that is under itself is no tree (7.9.6).
+            Some(true) => return self.doc.warn(WarningKind::TreeCycle),
+            Some(false) => return,
+            None => {}
+        }
         if depth > limits::MAX_NEST_DEPTH || self.out.len() >= limits::MAX_TREE_ENTRIES {
             self.cut();
-            return;
-        }
-        if !self.trail.enter(node) {
-            // A node that two list has given its entries, and reading it for each
-            // would take as long as there are ways down to it. One that is under itself
-            // is told of: what holds it is no tree (7.9.6).
-            if self.above.contains(&node.num) {
-                self.doc.warn(WarningKind::TreeCycle);
-            }
             return;
         }
         let Ok(object) = self.doc.get(node) else {
             return;
         };
         if let Some(dict) = object.as_dict() {
-            self.above.push(node.num);
+            self.met.insert(node.num, true);
             self.node(dict, depth);
-            self.above.pop();
         }
+        self.met.insert(node.num, false);
     }
 
     /// One node's entries and its `/Kids`: [`Walk::object`]'s, or a root that is no
@@ -378,42 +388,32 @@ impl<'w, R: Resolve + ?Sized> Walk<'w, R> {
         // 7.9.6: an intermediate node has /Kids, a leaf has /Names or /Nums. A
         // node may legally have both when it is the root of a one-level tree.
         let mut held = None;
-        if let Some(pairs) = array_in(doc, dict, self.leaf, &mut held) {
-            if !self.trail.look_at(pairs.len()) {
-                self.cut();
-                return;
-            }
-            for pair in pairs.chunks(2) {
-                let [key, value] = pair else {
-                    // An odd-length array: the last key has no value.
-                    doc.warn(WarningKind::TreeOddEntries);
-                    break;
-                };
-                let mut held = None;
-                let key = match (self.kind, value_of(doc, key, &mut held)) {
-                    (Key::Names, Object::String(s)) => {
-                        if !self.trail.look_at(s.bytes.len() / KEY_BYTES) {
-                            self.cut();
-                            return;
-                        }
-                        KeyValue::Bytes(s.bytes.clone())
+        for pair in listed(doc, dict, self.leaf, &mut self.lists, &mut held).chunks(2) {
+            let [key, value] = pair else {
+                // An odd-length array: the last key has no value.
+                doc.warn(WarningKind::TreeOddEntries);
+                break;
+            };
+            let mut held = None;
+            let key = match (self.kind, value_of(doc, key, &mut held)) {
+                (Key::Names, Object::String(s)) => {
+                    self.key_bytes = self.key_bytes.saturating_add(s.bytes.len());
+                    if self.key_bytes > MOST_KEY_BYTES {
+                        self.cut();
+                        return;
                     }
-                    (Key::Nums, Object::Int(n)) => KeyValue::Number(*n),
-                    _ => continue,
-                };
-                self.out.push((key, value.clone()));
-            }
+                    KeyValue::Bytes(s.bytes.clone())
+                }
+                (Key::Nums, Object::Int(n)) => KeyValue::Number(*n),
+                _ => continue,
+            };
+            self.out.push((key, value.clone()));
         }
 
         let mut held = None;
-        if let Some(kids) = array_in(doc, dict, Name::KIDS, &mut held) {
-            if !self.trail.look_at(kids.len()) {
-                self.cut();
-                return;
-            }
-            for kid in kids.iter().filter_map(Object::as_objref) {
-                self.object(kid, depth + 1);
-            }
+        let kids = listed(doc, dict, Name::KIDS, &mut self.lists, &mut held);
+        for kid in kids.iter().filter_map(Object::as_objref) {
+            self.object(kid, depth + 1);
         }
     }
 }
@@ -685,6 +685,9 @@ fn write_tree(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::doc::CosError;
+    use std::borrow::Cow;
+    use std::cell::Cell;
 
     #[test]
     fn range_lookup_takes_the_greatest_key_not_over() {
@@ -873,5 +876,93 @@ trailer\n<< /Size 18 /Root 1 0 R >>\n%%EOF\n";
         let doc = opened(&nodes);
         assert_eq!(name_tree(&doc, ObjRef::new(64, 0)), entry);
         assert_eq!(told(&doc), [WarningKind::TreeCycle]);
+    }
+
+    /// A key that is an object of its own is copied for each entry it is the key of, up to
+    /// a bound: what is past it is not read, which is told of, and a tree that was read
+    /// short is not one to write anew.
+    #[test]
+    fn a_long_key_of_many_entries_is_copied_within_a_bound() {
+        let long = MOST_KEY_BYTES / 16;
+        let tree = |entries: usize| {
+            let pairs = "4 0 R 1 ".repeat(entries);
+            let doc = opened(&[
+                format!("<< /Names [{pairs}] >>"),
+                format!("({})", "k".repeat(long)),
+            ]);
+            let root = Object::Ref(ObjRef::new(3, 0));
+            let read = name_tree_of(&doc, &root).len();
+            let is_whole = whole_name_tree_of(&doc, &root).is_some();
+            (read, is_whole, told(&doc))
+        };
+        assert_eq!(tree(3), (3, true, vec![]));
+        let short = WarningKind::TreeTruncated;
+        assert_eq!(tree(40), (16, false, vec![short, short]));
+    }
+
+    /// A document that counts the objects read of it.
+    struct Counted<'d> {
+        doc: &'d CosDocument,
+        read: Cell<usize>,
+    }
+
+    impl Resolve for Counted<'_> {
+        fn document(&self) -> &CosDocument {
+            self.doc
+        }
+
+        fn get(&self, r: ObjRef) -> Result<Arc<Object>, CosError> {
+            self.read.set(self.read.get() + 1);
+            self.doc.get(r)
+        }
+
+        fn trailer(&self) -> Cow<'_, Dict> {
+            Resolve::trailer(self.doc)
+        }
+
+        fn stream_decoded(&self, r: ObjRef) -> Result<Vec<u8>, CosError> {
+            self.doc.stream_decoded(r)
+        }
+    }
+
+    /// An array that several nodes name, each by a reference of its own to it,
+    /// is read once too: its entries are the tree's once, and two hundred nodes
+    /// whose kids are one list of the two hundred cost a search that finds
+    /// nothing what they cost once, not two hundred times.
+    #[test]
+    fn an_array_that_several_nodes_name_is_read_once() {
+        let nodes: usize = 200;
+        let first = 4;
+        let of = |lists: &str, list: String| {
+            let kids: Vec<String> = (0..nodes).map(|n| format!("{} 0 R", first + n)).collect();
+            let kids = kids.join(" ");
+            let mut objects = vec![format!("<< /Kids [{kids}] >>")];
+            objects.extend((0..nodes).map(|n| format!("<< /{lists} {} 0 R >>", first + nodes + n)));
+            objects.extend((0..nodes).map(|_| format!("{} 0 R", first + 2 * nodes)));
+            objects.push(list.replace("KIDS", &kids));
+            opened(&objects)
+        };
+        let root = ObjRef::new(3, 0);
+        let doc = of("Names", "[(a) 1 (b) 2]".to_string());
+        let entries = [(b"a", 1), (b"b", 2)];
+        let entries = entries.map(|(key, value)| (key.to_vec(), Object::Int(value)));
+        assert_eq!(name_tree(&doc, root), entries);
+        let doc = of("Nums", "[4 1 7 2]".to_string());
+        assert_eq!(
+            number_tree(&doc, root),
+            [(4, Object::Int(1)), (7, Object::Int(2))]
+        );
+
+        let doc = of("Kids", "[KIDS]".to_string());
+        let counted = Counted {
+            doc: &doc,
+            read: Cell::new(0),
+        };
+        assert_eq!(name_tree_lookup_in(&counted, root, b"none"), None);
+        assert_eq!(number_tree_lookup_of(&counted, &Object::Ref(root), 9), None);
+        // Of each search: every node twice for the root and twice for the one
+        // time the list is gone through, and the two references to it.
+        let most = 2 * (1 + 6 * nodes);
+        assert!(counted.read.get() <= most, "{} read", counted.read.get());
     }
 }

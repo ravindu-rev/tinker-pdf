@@ -1086,22 +1086,29 @@ fn a_cross_reference_stream_with_no_widths_is_refused() {
 /// Hand-built because every rule below is one the writer will not break, and a
 /// rule with no fixture is a rule with no evidence.
 fn hand_built(table: impl Fn(&[(u32, u64)]) -> String, trailer: &str) -> Vec<u8> {
+    let bodies = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >>",
+    ];
+    hand_built_of(&bodies, table, trailer)
+}
+
+/// [`hand_built`] of other objects, numbered from one.
+fn hand_built_of(
+    bodies: &[&str],
+    table: impl Fn(&[(u32, u64)]) -> String,
+    trailer: &str,
+) -> Vec<u8> {
     let mut out = Vec::new();
     out.extend_from_slice(b"%PDF-1.7\n");
     out.extend_from_slice(&[b'%', 0xE2, 0xE3, 0xCF, 0xD3, b'\n']);
 
-    let bodies: [&[u8]; 3] = [
-        b"<< /Type /Catalog /Pages 2 0 R >>",
-        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >>",
-    ];
     let mut offsets = Vec::new();
     for (index, body) in bodies.iter().enumerate() {
         let num = index as u32 + 1;
         offsets.push((num, out.len() as u64));
-        out.extend_from_slice(format!("{num} 0 obj\n").as_bytes());
-        out.extend_from_slice(body);
-        out.extend_from_slice(b"\nendobj\n");
+        out.extend_from_slice(format!("{num} 0 obj\n{body}\nendobj\n").as_bytes());
     }
 
     let table_at = out.len();
@@ -1111,9 +1118,9 @@ fn hand_built(table: impl Fn(&[(u32, u64)]) -> String, trailer: &str) -> Vec<u8>
     out
 }
 
-/// The table a conforming writer would produce for those three objects.
+/// The table a conforming writer would produce for those objects.
 fn correct_table(offsets: &[(u32, u64)]) -> String {
-    let mut table = String::from("xref\n0 4\n0000000000 65535 f \n");
+    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", offsets.len() + 1);
     for (_, offset) in offsets {
         table.push_str(&format!("{offset:010} 00000 n \n"));
     }
@@ -1337,6 +1344,58 @@ fn a_page_tree_node_with_no_kids_is_refused() {
         "a page tree node with no kids is refused",
         patch(&navigation(), b"/Kids", b"/Kidz"),
         &[Expected::Defect(DefectKind::KidsMalformed)],
+    );
+}
+
+/// 7.3.10: a node's list of kids and its count may each be an object of its
+/// own, and a tree written so is held to what one that writes them out is. A
+/// list that two nodes name has its kids under both, which is no tree.
+#[test]
+fn a_page_tree_is_judged_wherever_its_lists_stand() {
+    let tree = |bodies: &[&str]| {
+        let trailer = format!("trailer\n<< /Size {} /Root 1 0 R >>\n", bodies.len() + 1);
+        hand_built_of(bodies, correct_table, &trailer)
+    };
+    let mut bodies = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Kids 4 0 R /Count 5 0 R >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 100] >>",
+        "[3 0 R]",
+        "1",
+    ];
+    written_support::authored("a page tree whose lists stand apart", tree(&bodies));
+    bodies[4] = "2";
+    written_support::expecting(
+        "a count that stands apart and is not the leaves below its node",
+        tree(&bodies),
+        &[Expected::Defect(DefectKind::PageCountWrong {
+            declared: 2,
+            actual: 1,
+        })],
+    );
+    bodies[3] = "/None";
+    written_support::expecting(
+        "a reference to no list of kids",
+        tree(&bodies),
+        &[Expected::Defect(DefectKind::KidsMalformed)],
+    );
+    written_support::expecting(
+        "one list of kids under two nodes",
+        tree(&[
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Kids [3 0 R 4 0 R] /Count 2 >>",
+            "<< /Type /Pages /Parent 2 0 R /Kids 6 0 R /Count 1 >>",
+            "<< /Type /Pages /Parent 2 0 R /Kids 6 0 R /Count 1 >>",
+            "<< /Type /Page /Parent 3 0 R /MediaBox [0 0 200 100] >>",
+            "[5 0 R]",
+        ]),
+        &[
+            Expected::Defect(DefectKind::PageTreeCycle),
+            Expected::Defect(DefectKind::PageCountWrong {
+                declared: 2,
+                actual: 1,
+            }),
+        ],
     );
 }
 

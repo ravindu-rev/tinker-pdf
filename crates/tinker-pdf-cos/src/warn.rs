@@ -43,7 +43,9 @@ pub enum WarningKind {
     SecurityHandler(tinker_pdf_crypto::HandlerNote),
     /// 7.7.3.2: a page-tree node was reached twice; the branch was cut.
     PageTreeCycle,
-    /// 7.7.3.2: the page tree exceeded its depth or page cap.
+    /// 7.7.3.2: the page tree exceeded its depth or page cap, or has nodes
+    /// that list each other in more ways than a walk follows
+    /// ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
     PageTreeTruncated,
     /// 7.7.3.3: `/MediaBox` was absent or degenerate; US Letter was assumed.
     MediaBoxMissing,
@@ -62,6 +64,10 @@ pub enum WarningKind {
     /// 12.4.2: the labels of the pages came to more than
     /// [`limits::MAX_LABEL_BYTES`]; the pages after have none.
     PageLabelsTruncated,
+    /// 12.7.3.1: the field tree exceeded its depth or field cap, or has fields
+    /// that list each other in more ways than a walk follows
+    /// ([`limits::MAX_KIDS_FOLLOWED_AGAIN`]).
+    FieldTreeTruncated,
     /// 7.3.4.2: a literal string ran to end of input; it was closed there.
     UnterminatedString,
     /// 7.3.4.3: a hex string ran to end of input; it was closed there.
@@ -465,6 +471,7 @@ impl WarningKind {
             WarningKind::OutlineCycle => "outline-cycle",
             WarningKind::OutlineTruncated => "outline-truncated",
             WarningKind::PageLabelsTruncated => "page-labels-truncated",
+            WarningKind::FieldTreeTruncated => "field-tree-truncated",
             WarningKind::UnterminatedString => "unterminated-string",
             WarningKind::UnterminatedHexString => "unterminated-hex-string",
             WarningKind::NonHexInHexString => "non-hex-in-hex-string",

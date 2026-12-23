@@ -94,6 +94,7 @@ mod build_text;
 mod compare;
 mod copy;
 mod image_file;
+mod kids;
 mod objstm;
 mod on_page;
 mod operators;
@@ -102,7 +103,6 @@ mod revisions;
 mod sort;
 mod store;
 mod streams;
-mod trail;
 
 pub use accountant::{Accountant, Admitted, Entries, Ledger, NoEntries};
 pub use appearance::synthesize as synthesize_appearance;

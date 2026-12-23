@@ -382,6 +382,51 @@ fn a_linearized_file_still_opens_and_reads() {
     assert_eq!(metadata.title.as_deref(), Some("linearized"));
 }
 
+/// A page tree whose list of kids is an object of its own (7.3.10) is laid out
+/// by its pages, as one that writes the list out is, and that object stands
+/// with the tree's nodes.
+#[test]
+fn a_page_tree_whose_list_stands_apart_is_laid_out_by_its_pages() {
+    let input = document(4);
+    let catalog = input.catalog().expect("a catalog");
+    let root = catalog.get_ref(Name::PAGES).expect("a page tree");
+    let mut editor = DocumentEditor::new(Arc::clone(&input));
+    let Some(Object::Dict(mut tree)) = editor.get(root) else {
+        panic!("a node");
+    };
+    let list = editor.allocate();
+    editor.put(list, tree.get(Name::KIDS).cloned().expect("a list"));
+    tree.insert(Name::KIDS, Object::Ref(list));
+    editor.put(root, Object::Dict(tree));
+    let bytes = held_save(
+        "a page tree whose list stands apart",
+        &editor,
+        &WriteOptions {
+            mode: WriteMode::Rewrite,
+            linearize: true,
+            object_streams: false,
+            ..WriteOptions::default()
+        },
+    );
+    assert_eq!(parameter(&bytes, "N"), 4);
+    let doc = CosDocument::open(bytes.clone()).expect("it opens");
+    let read = pages::collect(&doc);
+    assert_eq!(read.len(), 4);
+    assert_eq!(
+        parameter(&bytes, "O"),
+        u64::from(read[0].reference.num),
+        "the first page is page one"
+    );
+    let root = doc.catalog().and_then(|root| root.get_ref(Name::PAGES));
+    let root = doc.get(root.expect("a page tree")).expect("a node");
+    let list = root.as_dict().and_then(|root| root.get_ref(Name::KIDS));
+    let at = object_offsets(&bytes);
+    assert!(
+        at[&list.expect("apart").num] < at[&read[0].reference.num],
+        "before the first page, as the node is"
+    );
+}
+
 // ---- The offset assertions -------------------------------------------------
 //
 // Each of these is the body of one test, factored out so the encrypted

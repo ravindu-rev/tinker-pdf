@@ -159,6 +159,53 @@ impl Resolve for CosDocument {
     }
 }
 
+/// `dict`'s `key` as an array, and the object that array is, where it is one of
+/// its own: a direct one is read where it stands, and an indirect one into
+/// `held`, so it is not copied to be read.
+///
+/// Any number of nodes may name one array, and each by a reference of its own
+/// to it, so a walk that is to cost what the file states knows the array by the
+/// object the references end at.
+pub(crate) fn array_at<'a, R: Resolve + ?Sized>(
+    doc: &R,
+    dict: &'a Dict,
+    key: Name,
+    held: &'a mut Option<Arc<Object>>,
+) -> Option<(Option<ObjRef>, &'a [Object])> {
+    let value = dict.get(key)?;
+    if let Object::Array(items) = value {
+        return Some((None, items));
+    }
+    let mut at = value.as_objref()?;
+    for _ in 0..limits::MAX_RESOLVE_DEPTH {
+        let object = doc.get(at).ok()?;
+        match object.as_objref() {
+            Some(further) => at = further,
+            None => {
+                let held: &'a Arc<Object> = held.insert(object);
+                return held.as_array().map(|items| (Some(at), items));
+            }
+        }
+    }
+    // The document says what it says of any chain without an end.
+    doc.resolve(value);
+    None
+}
+
+/// The integer `dict` has under `key`, direct or behind a reference.
+pub(crate) fn integer_at<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: Name) -> Option<i64> {
+    integer(doc, dict.get(key)?)
+}
+
+/// An integer, direct or behind a reference.
+pub(crate) fn integer<R: Resolve + ?Sized>(doc: &R, object: &Object) -> Option<i64> {
+    match object {
+        Object::Int(n) => Some(*n),
+        Object::Ref(_) => doc.resolve(object).as_int(),
+        _ => None,
+    }
+}
+
 /// A view that counts: each stream it decodes counts into an operation's
 /// tally, and so does each key it is asked to look up by its bytes where a
 /// constant stands for it; everything it reads is the view underneath's, read

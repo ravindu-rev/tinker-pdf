@@ -12,7 +12,7 @@ use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::{self, Rect, Stated};
-use crate::resolve::Resolve;
+use crate::resolve::{array_at, integer, Resolve};
 use crate::write::StreamData;
 
 impl CopyInto for DocumentEditor {
@@ -514,10 +514,9 @@ impl DocumentEditor {
     /// What stands over the pages of `order` in the tree as this editor has
     /// it, whose root is `tree`.
     fn above_pages(&self, tree: &Dict, order: &[ObjRef]) -> AbovePages {
-        let direct: HashSet<u32> = self
-            .resolve_key(tree, Name::KIDS)
-            .as_array()
-            .unwrap_or_default()
+        let mut held = None;
+        let (_, kids) = array_at(self, tree, Name::KIDS, &mut held).unwrap_or_default();
+        let direct: HashSet<u32> = kids
             .iter()
             .filter_map(Object::as_objref)
             .map(|kid| kid.num)
@@ -584,8 +583,7 @@ impl DocumentEditor {
                 page.insert(crop_box, media);
             }
         }
-        let turned = root_rotate.as_ref().map(|turn| self.resolve(turn));
-        let turned = turned.and_then(|turn| turn.as_int());
+        let turned = root_rotate.as_ref().and_then(|turn| integer(self, turn));
         if own_rotate.is_none() && turned.is_some_and(|turn| pages::normalize_rotation(turn) != 0) {
             page.insert(rotate, Object::Int(0));
         }

@@ -13,9 +13,16 @@ rather than silent (rulings 2 and 10, [rulings](../rulings.md)).
 
 ## What it does
 
-**Reading.** The field tree (12.7.3.1) is walked with a visited set and a
-depth cap, because a `/Parent` cycle is as cheap to author as a `/Kids`
-one. `/FT`, `/Ff`, `/V`, `/DV` and `/MaxLen` inherit down the tree, and
+**Reading.** The field tree (12.7.3.1) is walked down its `/Kids`, and never
+into a field under itself. Fields that list each other, or that name one array
+of kids, are as cheap to author as a tree and have more ways through them than
+can be followed, so the kids followed again are bounded as the page tree's are
+([document model](document-model.md);
+`fields_that_list_each_other_are_followed_up_to_a_bound`,
+`a_list_of_kids_that_many_fields_name_is_followed_up_to_a_bound`), and a walk
+that stops short of what the file states says so
+(`a_field_tree_deeper_than_it_is_read_says_so`). `/FT`, `/Ff`, `/V`, `/DV` and
+`/MaxLen` inherit down the tree, and
 `/DA` and `/Q` with them, seeded from the form's own defaults; any of them may
 stand behind a reference; fully qualified names join each
 ancestor's `/T` with dots (12.7.3.2). A kid carrying `/T` or `/FT` is a
@@ -543,6 +550,7 @@ let bytes = editor.save(&WriteOptions::default());
 | Script source past 64 KiB, or past what one read of the document has left of its 4 MiB `ScriptBudget` | `Script::Oversize(len)`; running it is `ScriptError::TooLong` | truncated source means something different from what the file says (ruling 10) | — |
 | More than 4 096 calculating fields in one pass | `CalcError::TooManyFields` | refused rather than truncated, for the same reason a failing script refuses the pass | — |
 | A value the field will not take — over `/MaxLen`, not an option, ReadOnly against a user write, a button state no widget offers | `FillError::ValueRefused` (in a multi-field apply, `FillRejection` names the field) | refusing beats truncating, which hides a data error in a file that looks filled | — |
+| The rest of a field tree past `MAX_NEST_DEPTH` levels or `MAX_PAGES` fields, or whose fields list each other in more ways than `MAX_KIDS_FOLLOWED_AGAIN` lets a walk follow | `WarningKind::FieldTreeTruncated` | bounded truncation beats an unbounded walk over hostile input | [ruling 1](../rulings.md) |
 | Creating a field under a name that is taken, or beneath a terminal field | `AddFieldError::NameTaken` / `AncestorIsTerminal` | two fields answering to one name are one field a filler cannot address; a terminal field's kids are widgets | — |
 | Creating a field whose flags decide a different kind, or a list box marked editable | `AddFieldError::FlagsContradictKind` | Radio, Pushbutton, Combo and Edit are what `NewFieldKind` says, and a second answer to that question is a field that reads back as something else | — |
 | A button export value that is empty, `Off`, repeated, or not a name | `AddFieldError::ExportUnusable` | 12.7.4.2.3 reserves `Off`, and two buttons answering to one state are one button | — |
