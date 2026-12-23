@@ -1,6 +1,7 @@
-//! **Which way up a picture is shown**: what a photograph's Exif, a TIFF's tags
-//! and a JPEG XR's container say of where its first row and column go, on the
-//! page the picture is drawn on.
+//! **Which way up a picture is shown, and at what resolution**: what a
+//! photograph's Exif, a TIFF's tags and a JPEG XR's container say of where its
+//! first row and column go, on the page the picture is drawn on, and what each
+//! format says of its samples to an inch, as it is reported.
 //!
 //! The answer to every test here is the tag's own words (TIFF 6.0 p.36): the
 //! side of the picture that row 0 is, and the side that column 0 is. [`upright`]
@@ -11,7 +12,9 @@ mod render_support;
 mod written_support;
 mod xps_support;
 
-use tinker_pdf::{Bitmap, Document, OpenOptions, RenderOptions};
+use tinker_pdf::{
+    picture_shown, Bitmap, Document, ImageResolution, LengthUnit, OpenOptions, RenderOptions,
+};
 use tinker_pdf_filters::{
     crc32, jpeg_encode, jxr_decode, JpegOptions, JpegSource, JpegSourceColour, JxrChannels, Limits,
 };
@@ -195,15 +198,27 @@ fn webp(pixels: &Pixels, tag: Option<u16>) -> Vec<u8> {
 /// A TIFF of uncompressed RGB pictures, a directory each, with `Orientation`
 /// where a tag is given for it.
 fn tiff(pictures: &[(&Pixels, Option<u16>)]) -> Vec<u8> {
+    let pages: Vec<_> = pictures.iter().map(|&(p, tag)| (p, tag, None)).collect();
+    tiff_of(&pages)
+}
+
+/// The same, with each directory's resolution too.
+fn tiff_of(pictures: &[(&Pixels, Option<u16>, Option<Stated>)]) -> Vec<u8> {
     let mut out = b"II\x2A\0".to_vec();
     let mut next = out.len();
     out.extend_from_slice(&[0; 4]);
-    for (pixels, tag) in pictures {
+    for (pixels, tag, resolution) in pictures {
         let strip = out.len() as u32;
         out.extend_from_slice(&pixels.rgb);
         out.resize(out.len().next_multiple_of(2), 0);
         let depths = out.len() as u32;
         out.extend_from_slice(&[8, 0, 8, 0, 8, 0]);
+        let rationals = out.len() as u32;
+        if let Some((x, y, _)) = resolution {
+            for number in [x.0, x.1, y.0, y.1] {
+                out.extend_from_slice(&number.to_le_bytes());
+            }
+        }
         let directory = out.len() as u32;
         out[next..next + 4].copy_from_slice(&directory.to_le_bytes());
         let mut fields: Vec<(u16, u16, u32, u32)> = vec![
@@ -220,6 +235,13 @@ fn tiff(pictures: &[(&Pixels, Option<u16>)]) -> Vec<u8> {
             (278, 4, 1, pixels.size.1),
             (279, 4, 1, pixels.rgb.len() as u32),
         ]);
+        if let Some((_, _, unit)) = resolution {
+            fields.extend([
+                (282, 5, 1, rationals),
+                (283, 5, 1, rationals + 8),
+                (296, 3, 1, u32::from(*unit)),
+            ]);
+        }
         out.extend_from_slice(&(fields.len() as u16).to_le_bytes());
         for (tag, kind, count, value) in fields {
             out.extend_from_slice(&tag.to_le_bytes());
@@ -458,6 +480,181 @@ fn a_document_can_ask_for_a_picture_as_it_is_stored() {
     let asked = on_a_screen(label, svg("image-orientation: none", &turned));
     asked.is(&on_a_screen(label, svg("", &stored)), label);
     assert!(asked != on_a_screen(label, svg("", &turned)));
+}
+
+// ---- resolution --------------------------------------------------------------------
+
+/// A resolution as a directory states it: `XResolution`, `YResolution` and
+/// `ResolutionUnit`.
+type Stated = ((u32, u32), (u32, u32), u16);
+
+/// An Exif profile of a resolution and nothing else: three fields and, after
+/// them, the two rationals.
+fn exif_resolution((x, y, unit): Stated) -> Vec<u8> {
+    let mut out = b"MM\0\x2A\0\0\0\x08\0\x03".to_vec();
+    let after = 8 + 2 + 3 * 12 + 4u32;
+    for (tag, kind, value) in [
+        (282u16, 5u16, after),
+        (283, 5, after + 8),
+        (296, 3, u32::from(unit) << 16),
+    ] {
+        out.extend_from_slice(&tag.to_be_bytes());
+        out.extend_from_slice(&kind.to_be_bytes());
+        out.extend_from_slice(&1u32.to_be_bytes());
+        out.extend_from_slice(&value.to_be_bytes());
+    }
+    out.extend_from_slice(&[0; 4]);
+    for number in [x.0, x.1, y.0, y.1] {
+        out.extend_from_slice(&number.to_be_bytes());
+    }
+    out
+}
+
+/// A JPEG with its JFIF segment's density (T.871 10.1) as given, and an Exif
+/// profile after it where there is one.
+fn jpeg_of(jfif: Option<(u8, u16, u16)>, exif: Option<Stated>) -> Vec<u8> {
+    let mut file = jpeg(&Pixels::distinct(13, 7), None);
+    assert_eq!(&file[2..11], b"\xFF\xE0\0\x10JFIF\0", "the encoder's own");
+    match jfif {
+        Some((units, x, y)) => {
+            let [x, y] = [x.to_be_bytes(), y.to_be_bytes()];
+            file[13..18].copy_from_slice(&[units, x[0], x[1], y[0], y[1]]);
+        }
+        None => drop(file.drain(2..20)),
+    }
+    if let Some(stated) = exif {
+        let profile = [&b"Exif\0\0"[..], &exif_resolution(stated)].concat();
+        let length = (2 + profile.len()) as u16;
+        let segment = [&[0xFF, 0xE1][..], &length.to_be_bytes(), &profile].concat();
+        let at = if jfif.is_some() { 20 } else { 2 };
+        file.splice(at..at, segment);
+    }
+    file
+}
+
+/// A PNG with a `pHYs` chunk (11.3.4.3), its unit last, and an `eXIf` chunk.
+fn png_of(physical: Option<(u32, u32, u8)>, exif: Option<Stated>) -> Vec<u8> {
+    let mut file = Pixels::distinct(13, 7).png();
+    let mut chunk = |kind: &[u8; 4], data: Vec<u8>| {
+        let named = [&kind[..], &data].concat();
+        let length = (data.len() as u32).to_be_bytes();
+        let chunk = [&length[..], &named, &crc32(&named).to_be_bytes()].concat();
+        file.splice(33..33, chunk);
+    };
+    if let Some((x, y, unit)) = physical {
+        chunk(
+            b"pHYs",
+            [&x.to_be_bytes()[..], &y.to_be_bytes(), &[unit]].concat(),
+        );
+    }
+    if let Some(stated) = exif {
+        chunk(b"eXIf", exif_resolution(stated));
+    }
+    file
+}
+
+/// **The resolution reported is the one the file's tags state**, as they state
+/// it: a JPEG's Exif before its JFIF density, a PNG's `pHYs` before its `eXIf`,
+/// and a TIFF's own; and none for a file that states the shape of a sample, a
+/// resolution of nothing, or none at all.
+#[test]
+fn a_pictures_resolution_is_the_one_its_tags_state() {
+    let of = |x: (u32, u32), y: (u32, u32), per: LengthUnit| Some(ImageResolution { x, y, per });
+    let whole = |x: u32, y: u32, per| of((x, 1), (y, 1), per);
+    use LengthUnit::{Centimetre, Inch, Metre};
+    let odd: Stated = ((1500, 7), (2999, 10), 2);
+    for (what, file, stated) in [
+        (
+            "JFIF, to an inch",
+            jpeg_of(Some((1, 300, 150)), None),
+            whole(300, 150, Inch),
+        ),
+        (
+            "JFIF, to a centimetre",
+            jpeg_of(Some((2, 118, 59)), None),
+            whole(118, 59, Centimetre),
+        ),
+        ("JFIF of a shape", jpeg_of(Some((0, 2, 1)), None), None),
+        ("JFIF of nothing", jpeg_of(Some((1, 0, 300)), None), None),
+        ("a JPEG with neither", jpeg_of(None, None), None),
+        (
+            "Exif alone",
+            jpeg_of(None, Some(odd)),
+            of((1500, 7), (2999, 10), Inch),
+        ),
+        (
+            "Exif and JFIF",
+            jpeg_of(Some((1, 300, 150)), Some(((72, 1), (36, 1), 3))),
+            whole(72, 36, Centimetre),
+        ),
+        (
+            "Exif of no unit, and JFIF",
+            jpeg_of(Some((1, 300, 150)), Some(((72, 1), (36, 1), 1))),
+            whole(300, 150, Inch),
+        ),
+        (
+            "pHYs",
+            png_of(Some((11811, 5906, 1)), None),
+            whole(11811, 5906, Metre),
+        ),
+        ("pHYs of a shape", png_of(Some((4, 3, 0)), None), None),
+        (
+            "eXIf alone",
+            png_of(None, Some(odd)),
+            of((1500, 7), (2999, 10), Inch),
+        ),
+        (
+            "pHYs and eXIf",
+            png_of(Some((11811, 5906, 1)), Some(odd)),
+            whole(11811, 5906, Metre),
+        ),
+        ("a PNG with neither", png_of(None, None), None),
+    ] {
+        assert_eq!(picture_shown(&file).resolution, stated, "{what}");
+        let document = open(what, file.clone());
+        let origin = &document.archive().expect("a report").pages()[0];
+        assert_eq!(origin.resolution, stated, "{what}, opened");
+        // It is reported, and the page is a point to a pixel whatever it is.
+        assert_eq!(drawn(&document, 0).size, (13, 7), "{what}");
+        // The page's image keeps what a JPEG says, being the JPEG.
+        let page = document.page(0).expect("a page");
+        let kept = page.images()[0].stated.resolution;
+        let jpeg = file.starts_with(&[0xFF, 0xD8]);
+        assert_eq!(kept, stated.filter(|_| jpeg), "{what}, on its page");
+    }
+}
+
+/// **Each page of a TIFF reports its own directory's resolution**, in the unit
+/// the directory names.
+#[test]
+fn each_directory_of_a_tiff_reports_its_own_resolution() {
+    let picture = Pixels::distinct(9, 4);
+    let resolutions: [Option<Stated>; 5] = [
+        Some(((600, 1), (300, 1), 2)),
+        None,
+        Some(((1181, 10), (591, 10), 3)),
+        // No unit of length, and a resolution divided by nothing.
+        Some(((2, 1), (1, 1), 1)),
+        Some(((300, 0), (300, 1), 2)),
+    ];
+    let pages = resolutions.map(|resolution| (&picture, None, resolution));
+    let document = open("a TIFF of five pages", tiff_of(&pages));
+    let report = document.archive().expect("a report");
+    let reported: Vec<_> = report.pages().iter().map(|page| page.resolution).collect();
+    let of = |x, y, per| Some(ImageResolution { x, y, per });
+    assert_eq!(
+        reported,
+        [
+            of((600, 1), (300, 1), LengthUnit::Inch),
+            None,
+            of((1181, 10), (591, 10), LengthUnit::Centimetre),
+            None,
+            None,
+        ]
+    );
+    let dots = reported[2].and_then(|resolution| resolution.dpi());
+    let (x, y) = dots.expect("a resolution");
+    assert!((x - 299.974).abs() < 1e-9 && (y - 150.114).abs() < 1e-9);
 }
 
 // ---- JPEG XR ----------------------------------------------------------------------

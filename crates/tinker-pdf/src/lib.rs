@@ -851,10 +851,19 @@ pub use tinker_pdf_crypto::Permissions;
 /// writer is how a `/Rows` that is a strip's rather than an image's gets to
 /// disagree with itself.
 pub use tinker_pdf_filters::CcittParams;
-/// Which way up a picture is shown: what [`PageOrigin::orientation`] answers
-/// with and [`DocumentBuilder::orient_image`] takes.
-pub use tinker_pdf_filters::ImageOrientation;
 pub use tinker_pdf_filters::PngError;
+/// What a picture file says of how it is shown: [`picture_shown`] reads it from a
+/// JPEG's Exif and JFIF segments, a PNG's `pHYs` and `eXIf` chunks, a WebP's
+/// `EXIF` chunk and a TIFF's first directory.
+///
+/// An [`ImageOrientation`] is which way up, what [`PageOrigin::orientation`]
+/// answers with and [`DocumentBuilder::orient_image`] takes; an
+/// [`ImageResolution`] is how many samples there are to a [`LengthUnit`], what
+/// [`PageOrigin::resolution`] answers with; and a [`PictureShown`] is both, as
+/// [`PageImage::stated`] has them of a page's JPEG.
+pub use tinker_pdf_filters::{
+    picture_shown, ImageOrientation, ImageResolution, LengthUnit, PictureShown,
+};
 /// One instance of a variable face, by its index among the face's named
 /// instances or by user coordinates, behind
 /// [`DocumentBuilder::add_embedded_font_at`] and

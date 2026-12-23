@@ -555,6 +555,77 @@ fn an_images_own_resolution_decides_its_size_in_units() {
     );
 }
 
+/// **A JPEG's Exif and a TIFF's tags size a picture as a `pHYs` chunk does**
+/// (9.1.5.1, 9.1.5.3): the Exif before the JFIF segment, a `ResolutionUnit` of 1
+/// read as inches, and 13.4.1's 96 for a resolution of nothing.
+#[test]
+fn a_jpeg_and_a_tiff_are_as_large_as_their_tags_say() {
+    let relative = r#"ViewboxUnits="RelativeToBoundingBox" ViewportUnits="Absolute"
+                      Viewbox="0,0,1,1" Viewport="0,0,200,100""#;
+    // The picture is `across` pixels, so it is `across * 96 / dpi` units, and at
+    // 18.1's 0.75 points to a unit 200 of them make this scale.
+    let scaled = |across: f64, dpi: f64| 200.0 / (across * 96.0 / dpi) * 0.75;
+    let jpeg = |segments: &[u8]| {
+        let mut file = grey_jpeg(8, 8);
+        assert_eq!(&file[..2], &[0xFF, 0xD8]);
+        file.splice(2..2, segments.iter().copied());
+        file
+    };
+    let jfif = b"\xFF\xE0\0\x10JFIF\0\x01\x02\x01\0\xC0\0\xC0\0\0";
+    // One directory of `XResolution` 384 to an inch, which is `YResolution` too
+    // where nothing says another.
+    let exif = b"\xFF\xE1\0\x2AExif\0\0MM\0\x2A\0\0\0\x08\0\x01\
+                 \x01\x1A\0\x05\0\0\0\x01\0\0\0\x1A\0\0\0\0\0\0\x01\x80\0\0\0\x01";
+    let tiff = |numerator: u32, unit: u16| {
+        let mut file = baseline_tiff();
+        let at = file.len() as u32;
+        file.extend_from_slice(&numerator.to_le_bytes());
+        file.extend_from_slice(&1u32.to_le_bytes());
+        // The directory again after it, with the two fields more.
+        let directory = file.len() as u32;
+        let fields = file[10..10 + 9 * 12].to_vec();
+        file.extend_from_slice(&11u16.to_le_bytes());
+        file.extend_from_slice(&fields);
+        for (tag, kind, value) in [(282u16, 5u16, at), (296, 3, u32::from(unit))] {
+            file.extend_from_slice(&tag.to_le_bytes());
+            file.extend_from_slice(&kind.to_le_bytes());
+            file.extend_from_slice(&1u32.to_le_bytes());
+            file.extend_from_slice(&value.to_le_bytes());
+        }
+        file.extend_from_slice(&[0; 4]);
+        file[4..8].copy_from_slice(&directory.to_le_bytes());
+        file
+    };
+    for (what, picture, across, dpi) in [
+        ("a JPEG with neither", jpeg(&[]), 8.0, 96.0),
+        ("a JPEG with a JFIF segment", jpeg(jfif), 8.0, 192.0),
+        ("a JPEG with Exif", jpeg(exif), 8.0, 384.0),
+        (
+            "a JPEG with both",
+            jpeg(&[&jfif[..], &exif[..]].concat()),
+            8.0,
+            384.0,
+        ),
+        ("a TIFF in inches", tiff(192, 2), 2.0, 192.0),
+        ("a TIFF in centimetres", tiff(100, 3), 2.0, 254.0),
+        ("a TIFF in no unit", tiff(192, 1), 2.0, 192.0),
+        ("a TIFF of nothing", tiff(0, 2), 2.0, 96.0),
+    ] {
+        let bytes = package_with(binary_part("Resources/i.png", picture), relative, None);
+        assert_eq!(
+            defects(&bytes),
+            [XpsElementDefect::ImageMediaTypeMismatch],
+            "{what}"
+        );
+        let drawn = scale(&pattern(&bytes));
+        assert!(
+            (drawn - scaled(across, dpi)).abs() < 1e-3,
+            "{what}: {drawn} where {dpi} dpi makes {}",
+            scaled(across, dpi)
+        );
+    }
+}
+
 /// An `ImageSource` that **cannot be resolved at all** is named apart from one
 /// that resolves to a part the package does not hold.
 ///

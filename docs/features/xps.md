@@ -134,9 +134,12 @@ where stroke and fill overlap is composited once.
 the bytes it is ([creation](creation.md), `ImageData::Compressed`). 9.1.5's
 TIFF mostly passes through as well: four of TIFF 6.0's codings already have a
 `/Filter` name, so a single-strip file of any of them is placed rather than
-decoded ([filters](filters.md)). A resolution stated in the directory's
-`XResolution`, `YResolution` and `ResolutionUnit` becomes the part's dpi,
-where 13.4.1's 96 stands in when the file states none. A JPEG XR's samples are
+decoded ([filters](filters.md)). A picture is as large as the resolution its
+file states makes it, read by `picture_shown`: a JPEG's Exif and then its JFIF
+segment (9.1.5.1), a PNG's `pHYs` chunk, and a TIFF's `XResolution`,
+`YResolution` and `ResolutionUnit`, of which a unit of 1 is taken for inches
+(9.1.5.3). 13.4.1's 96 dots to the inch stand in where a file states none, or a
+resolution of nothing. A JPEG XR's samples are
 written in the order its container shows them in (T.832 A.7.19); a TIFF's
 `Orientation` is one of the tags 9.1.5.3 has a consumer pass over, and a JPEG's,
 which 9.1.5.1 does not mention, is passed over with it.

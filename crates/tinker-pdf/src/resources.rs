@@ -21,8 +21,9 @@ use tinker_pdf_cos::{
 };
 use tinker_pdf_filters::{
     ccitt_decode, jbig2_decode, jpeg_decode_as, jpeg_decode_strips_sized, jpeg_decode_wide,
-    CcittParams, Jbig2Params, JpegColor, JpegLayout, JpegScale, JpegSink, JpegTransform,
-    Warning as FilterWarning, MAX_JBIG2_SYMBOL_PIXELS, MAX_JBIG2_WORK_MULTIPLE,
+    picture_shown, CcittParams, Jbig2Params, JpegColor, JpegLayout, JpegScale, JpegSink,
+    JpegTransform, PictureShown, Warning as FilterWarning, MAX_JBIG2_SYMBOL_PIXELS,
+    MAX_JBIG2_WORK_MULTIPLE,
 };
 use tinker_pdf_font::autohint::{self, FaceAnalysis};
 use tinker_pdf_font::cmap::collection_character;
@@ -12418,6 +12419,7 @@ impl PageResources {
             artifacts: Vec::new(),
             shown: Vec::new(),
             resolutions: Vec::new(),
+            stated: PictureShown::default(),
             refused: None,
             warnings: Vec::new(),
         };
@@ -12440,7 +12442,10 @@ impl PageResources {
                 let decoded = self
                     .image_input(reference, name)
                     .map_err(|_| "DCTDecode".to_string())
-                    .and_then(|raw| jpeg_samples(&raw, self.jpeg_transform(dict)));
+                    .and_then(|raw| {
+                        image.stated = picture_shown(&raw);
+                        jpeg_samples(&raw, self.jpeg_transform(dict))
+                    });
                 match decoded {
                     Ok(jpeg) => {
                         self.report_damaged_jpeg(name, &jpeg.warnings);
@@ -12580,6 +12585,7 @@ impl PageResources {
             artifacts: Vec::new(),
             shown: Vec::new(),
             resolutions: Vec::new(),
+            stated: PictureShown::default(),
             refused: None,
             warnings: Vec::new(),
         };
@@ -12602,6 +12608,7 @@ impl PageResources {
                 }
                 Ok(InlineSamples::Jpeg(bytes)) => {
                     image.codec = crate::SampleCodec::Dct;
+                    image.stated = picture_shown(&bytes);
                     match jpeg_samples(&bytes, self.jpeg_transform(dict)) {
                         Ok(jpeg) => {
                             self.report_damaged_jpeg(INLINE_NAME.as_bytes(), &jpeg.warnings);

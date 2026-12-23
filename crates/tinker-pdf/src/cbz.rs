@@ -92,8 +92,8 @@ use tinker_pdf_cos::{
     TiffImageData,
 };
 use tinker_pdf_filters::{
-    picture_shown, tiff_scan_directory, ImageOrientation, JpxHeader, Limits as FilterLimits,
-    PictureShown, TiffError,
+    picture_shown, tiff_scan_directory, ImageOrientation, ImageResolution, JpxHeader,
+    Limits as FilterLimits, PictureShown, TiffError,
 };
 use tinker_pdf_zip::{Archive, ArchiveError};
 
@@ -1115,6 +1115,11 @@ pub struct PageOrigin {
     /// document, which is no one file's picture. The page is of the picture as
     /// it is shown, whichever it is.
     pub orientation: Option<ImageOrientation>,
+    /// The resolution that picture's file states, along the rows and columns of
+    /// its samples as they are stored: `None` where it states none, and for a
+    /// page of a book or of an XPS document. It is reported and not applied: the
+    /// page is one point to a pixel whatever it says.
+    pub resolution: Option<ImageResolution>,
 }
 
 impl PageOrigin {
@@ -1124,6 +1129,7 @@ impl PageOrigin {
             name,
             defect: None,
             orientation: None,
+            resolution: None,
         }
     }
 }
@@ -2258,6 +2264,7 @@ fn pages_from_reader(
             name: plan.name.clone(),
             defect,
             orientation: plan.shown.orientation,
+            resolution: plan.shown.resolution,
         });
     }
 

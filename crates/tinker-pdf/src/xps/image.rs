@@ -56,7 +56,7 @@ use tinker_pdf_cos::{
     jpeg_shape, jxr_image, png_image, tiff_image, CompressedImage, DocumentBuilder,
     ImageColorSpace, ImageData, ImageFilter, PngRoute,
 };
-use tinker_pdf_filters::Limits as FilterLimits;
+use tinker_pdf_filters::{picture_shown, Limits as FilterLimits, TiffResolution};
 use tinker_pdf_xml::{Doctype, Event, Source};
 
 use super::markup::Trouble;
@@ -372,7 +372,7 @@ impl Images {
                 Image {
                     resource,
                     px: (f64::from(w), f64::from(h)),
-                    dpi: jfif_dpi(bytes).unwrap_or((DEFAULT_DPI, DEFAULT_DPI)),
+                    dpi: stated_dpi(bytes),
                     lenience,
                 }
             }
@@ -393,7 +393,7 @@ impl Images {
                 Image {
                     resource,
                     px: (f64::from(w), f64::from(h)),
-                    dpi: phys_dpi(bytes).unwrap_or((DEFAULT_DPI, DEFAULT_DPI)),
+                    dpi: stated_dpi(bytes),
                     lenience,
                 }
             }
@@ -407,11 +407,17 @@ impl Images {
                 let data = tiff.image();
                 let (w, h) = (tiff.width(), tiff.height());
                 // A resolution the file states, in the units it states them
-                // in; 13.4.1's 96 where it states none. The other two formats
-                // read their own headers for this and TIFF's is read off the
-                // directory, which is why all three defaults sit here rather
-                // than in the decoders.
-                let dpi = tiff.dpi().unwrap_or((DEFAULT_DPI, DEFAULT_DPI));
+                // in; 13.4.1's 96 where it states none. A `ResolutionUnit` of
+                // 1, which TIFF 6.0 makes the shape of a sample, is read as
+                // inches: 9.1.5.3 says so.
+                let resolution = tiff.resolution().map(|resolution| TiffResolution {
+                    unit: resolution.unit.max(2),
+                    ..resolution
+                });
+                let dpi = resolution
+                    .and_then(TiffResolution::stated)
+                    .and_then(|resolution| resolution.dpi())
+                    .unwrap_or((DEFAULT_DPI, DEFAULT_DPI));
                 let data = match &icc {
                     Some((space, channels)) => in_icc_space(data, space, *channels, (w, h))
                         .ok_or(XpsElementDefect::ImageProfileUnsupported)?,
@@ -491,67 +497,15 @@ fn shape_of(data: &ImageData<'_>) -> Option<(u32, u32)> {
     }
 }
 
-/// PNG's `pHYs` (11.3.5.3), which states pixels per metre.
-///
-/// `None` when the chunk is absent or says the unit is unknown, which 13.4.1
-/// turns into the 96 dpi default rather than into a refusal: an image with no
-/// stated resolution is ordinary, and every PNG this repository writes is one.
-fn phys_dpi(bytes: &[u8]) -> Option<(f64, f64)> {
-    let mut at = 8usize;
-    while at + 8 <= bytes.len() {
-        let len = u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize;
-        let kind = bytes.get(at + 4..at + 8)?;
-        if kind == b"pHYs" {
-            let data = bytes.get(at + 8..at + 8 + len)?;
-            if data.len() < 9 || data[8] != 1 {
-                // Unit 0 is "unknown", which states an aspect ratio and not a
-                // resolution, so it says nothing about how large the image is.
-                return None;
-            }
-            let x = u32::from_be_bytes(data.get(0..4)?.try_into().ok()?);
-            let y = u32::from_be_bytes(data.get(4..8)?.try_into().ok()?);
-            if x == 0 || y == 0 {
-                return None;
-            }
-            // Per metre to per inch.
-            return Some((f64::from(x) * 0.0254, f64::from(y) * 0.0254));
-        }
-        if kind == b"IDAT" || kind == b"IEND" {
-            // `pHYs` must precede the image data, so there is none.
-            return None;
-        }
-        at = at.checked_add(12)?.checked_add(len)?;
-    }
-    None
-}
-
-/// JFIF's APP0 density (JFIF 1.02, clause 5), which states either dots per inch
-/// or dots per centimetre.
-///
-/// `None` for a JPEG with no JFIF segment or one whose units field says the
-/// numbers are an aspect ratio, for `phys_dpi`'s reason.
-fn jfif_dpi(bytes: &[u8]) -> Option<(f64, f64)> {
-    // The APP0 segment, when there is one, follows SOI immediately.
-    if bytes.get(2..4)? != [0xFF, 0xE0] {
-        return None;
-    }
-    let segment = bytes.get(4..)?;
-    if segment.get(2..7)? != b"JFIF\0" {
-        return None;
-    }
-    let units = *segment.get(9)?;
-    let x = u16::from_be_bytes(segment.get(10..12)?.try_into().ok()?);
-    let y = u16::from_be_bytes(segment.get(12..14)?.try_into().ok()?);
-    if x == 0 || y == 0 {
-        return None;
-    }
-    match units {
-        1 => Some((f64::from(x), f64::from(y))),
-        // Per centimetre.
-        2 => Some((f64::from(x) * 2.54, f64::from(y) * 2.54)),
-        // 0 is an aspect ratio and not a resolution.
-        _ => None,
-    }
+/// What a JPEG or a PNG states of its resolution, in dots to the inch across and
+/// down: a JPEG's Exif and then its JFIF segment (9.1.5.1), a PNG's `pHYs`
+/// chunk; and 13.4.1's 96 for one that states none, which is ordinary and no
+/// defect.
+fn stated_dpi(bytes: &[u8]) -> (f64, f64) {
+    let stated = picture_shown(bytes).resolution;
+    stated
+        .and_then(|resolution| resolution.dpi())
+        .unwrap_or((DEFAULT_DPI, DEFAULT_DPI))
 }
 
 /// An `ImageSource`'s part reference, with any fragment dropped.

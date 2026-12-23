@@ -61,8 +61,8 @@
 use libfuzzer_sys::fuzz_target;
 
 use tinker_pdf_filters::{
-    tiff_decode, tiff_scan, tiff_scan_directory, Limits, TiffError, TiffLayout, TiffPhotometric,
-    TiffPlanar, TiffSampleFormat,
+    picture_shown, tiff_decode, tiff_scan, tiff_scan_directory, Limits, TiffError, TiffLayout,
+    TiffPhotometric, TiffPlanar, TiffSampleFormat,
 };
 
 fuzz_target!(|data: &[u8]| {
@@ -75,6 +75,11 @@ fuzz_target!(|data: &[u8]| {
         2 => 1 << 16,
         _ => 1 << 22,
     });
+
+    // The same directory walk by itself, for what a file says of how its
+    // picture is shown: it answers with nothing rather than an error, and an
+    // Exif profile is a TIFF file with no picture in it.
+    let _ = picture_shown(body);
 
     // The scan is a public entry point of its own — the pass-through calls it
     // and never decodes — so it is fuzzed as one rather than only through the

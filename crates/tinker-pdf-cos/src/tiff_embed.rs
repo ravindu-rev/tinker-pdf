@@ -243,8 +243,7 @@ impl TiffImageData {
     ///
     /// `None` when the file states none, when it states `ResolutionUnit` 1 —
     /// p.38's "no absolute unit", which makes the numbers an aspect ratio and
-    /// not a density — or when a denominator is zero, which is the file's
-    /// business to have written and not this module's to divide by.
+    /// not a density — or when either is of nothing, or divided by nothing.
     ///
     /// A centimetre is 2.54 to the inch exactly, so the conversion is a
     /// multiplication and not an approximation. Nothing here defaults to 72 or
@@ -253,20 +252,15 @@ impl TiffImageData {
     /// the tag entirely.
     #[must_use]
     pub fn dpi(&self) -> Option<(f64, f64)> {
-        let resolution = self.resolution?;
-        let per_inch = match resolution.unit {
-            2 => 1.0,
-            3 => 2.54,
-            // 1 is "no absolute unit"; anything else is not p.38's.
-            _ => return None,
-        };
-        let value = |(numerator, denominator): (u32, u32)| -> Option<f64> {
-            if denominator == 0 {
-                return None;
-            }
-            Some(f64::from(numerator) / f64::from(denominator) * per_inch)
-        };
-        Some((value(resolution.x)?, value(resolution.y)?))
+        self.resolution?.stated()?.dpi()
+    }
+
+    /// `XResolution`, `YResolution` and `ResolutionUnit` as the directory holds
+    /// them, for a format that reads them otherwise than TIFF 6.0 does: XPS
+    /// takes a `ResolutionUnit` of 1 for inches (ECMA-388 9.1.5.3).
+    #[must_use]
+    pub fn resolution(&self) -> Option<TiffResolution> {
+        self.resolution
     }
 
     /// Typed leniency records (ruling 10), from the directory walk and, on the

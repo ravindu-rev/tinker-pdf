@@ -338,18 +338,6 @@ it.
 | FI-13.7 | build | The extended file format's features PDF can carry: further colour specifications, opacity, and compositing reduced as PDF's rule states. | `crates/tinker-pdf-filters/src/jpx/boxes.rs` | Unit tests: files carrying each feature decode as T.801 and PDF state. | FI-13.2 |
 | FI-13.8 | test | The published annex examples as a suite, and a Part 2 decode fingerprint. | `crates/tinker-pdf-filters/tests/jpx_part2.rs` (new), `crates/tinker-pdf/tests/determinism.rs`, `docs/features/filters.md` | Every published example passes; the fingerprint holds on every K-07 target. | FI-13.3, FI-13.4, FI-13.5, FI-13.6, FI-13.7, K-07 |
 
-## FI-14 — Image orientation and resolution
-
-**Image orientation and resolution**: EXIF and TIFF orientation applied to bare images and archive pages, JPEG XR's container orientation applied when converting, resolution reported
-
-**Exit criterion.** fixtures in all eight orientations draw upright; reported resolution equals the tags
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| FI-14.2 | build | Resolution reported from EXIF, TIFF, PNG and JFIF. | `crates/tinker-pdf/src/images.rs`, `crates/tinker-pdf/tests/image_orientation.rs` (new) | Reported resolution equals the tags for each source. | — |
-
 ## FI-16 — JBIG2 remainder
 
 **JBIG2 remainder**: colour palette segments, the T.88 amendment features, random-access organisation

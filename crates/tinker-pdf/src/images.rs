@@ -69,6 +69,7 @@ use tinker_pdf_content::{
     PathSegment,
 };
 use tinker_pdf_cos::{Dict, ObjRef};
+use tinker_pdf_filters::PictureShown;
 
 use crate::annots::{self, AppearanceDevice};
 use crate::resources::{Operation, PageResources};
@@ -201,6 +202,13 @@ pub struct PageImage {
     /// a sample's size on the paper. `None` for a placement whose axis is
     /// degenerate or whose numbers are not finite. Empty for a mask.
     pub resolutions: Vec<Option<(f64, f64)>>,
+    /// What the image's own coded file says of how it is shown, by
+    /// [`picture_shown`](crate::picture_shown): a JPEG's Exif and JFIF
+    /// segments, which a `/DCTDecode` stream keeps, and nothing for any other
+    /// codec. A page does not act on it: it draws the samples as they are
+    /// stored (8.9.5.2), as large as [`Self::placements`] has them, and
+    /// [`Self::resolutions`] is what comes of that.
+    pub stated: PictureShown,
     /// Why the samples could not be decoded, when they could not.
     pub refused: Option<String>,
     /// What the decoder tolerated to produce [`Self::samples`] — a fax row
@@ -2149,6 +2157,7 @@ mod tests {
                 artifacts: Vec::new(),
                 shown: Vec::new(),
                 resolutions: Vec::new(),
+                stated: PictureShown::default(),
                 refused: None,
                 warnings: Vec::new(),
             }

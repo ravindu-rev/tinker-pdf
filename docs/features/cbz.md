@@ -262,6 +262,12 @@ own tag. A picture that says it is upright, or says nothing, or says what is no
 orientation is placed by a matrix that only scales. `PageOrigin::orientation` is
 what the file said.
 
+**Its resolution is reported and not applied.** `PageOrigin::resolution` is how
+many samples the picture's file says there are to an inch, a centimetre or a
+metre, as its tags state it and each directory of a TIFF for itself, and the
+page goes on being a point to a pixel: a comic's pages are as large as each
+other because their pictures are, whatever their scanners wrote in them.
+
 One thing the TIFF pass-through gives up is written down rather than absorbed.
 A PNG carries a CRC-32 on every chunk, so the pass-through can check the bytes
 it copies; **a TIFF carries no checksum at all**, so `complete()` on the placed
@@ -366,7 +372,8 @@ let report = doc.archive().expect("a synthesised document carries a report");
 for origin in report.pages() {
     // origin.name is the archive entry's stored path;
     // origin.defect is None when the page is the entry's own picture;
-    // origin.orientation is which way up that picture's file says it is.
+    // origin.orientation is which way up that picture's file says it is,
+    // and origin.resolution how many samples it says there are to an inch.
 }
 let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
 ```

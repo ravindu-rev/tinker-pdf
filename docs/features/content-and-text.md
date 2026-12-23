@@ -407,6 +407,14 @@ placement: the save's resolution cap (`ImageRecoding::with_max_ppi`,
 [writing](writing.md)) takes its lengths there too, in inches of the page's
 `/UserUnit` as well.
 
+**What a JPEG says of itself.** `PageImage::stated` is what the image's own
+coded file says of how it is shown, by `picture_shown`
+([filters](filters.md)): the orientation and the resolution of a `/DCTDecode`
+stream's Exif and JFIF segments. It is reported beside the placements and is
+none of them, since a page draws an image's samples as they are stored
+(8.9.5.2) and as large as its matrix has them, whatever its file says. It is
+empty for every other codec, whose stream keeps nothing that says either.
+
 **Images as files** ([design/image-files.md](../design/image-files.md)).
 `Page::image_file(position)` hands the image at that place of `images()`'s
 list back as a file a reader opens, an `ImageFile` — its `ImageFileKind`, its
