@@ -28,6 +28,7 @@
 //! [`DocumentBuilder::set_outline`]: crate::DocumentBuilder::set_outline
 
 mod forms;
+mod headings;
 
 use std::collections::HashSet;
 
@@ -36,6 +37,7 @@ use tinker_pdf_cos::{limits, outline, Dict, Name, Object};
 use crate::{Destination, Document, OutlineEntry, OutlineItem, Target};
 
 pub use forms::{export, import, ImportDefect, ImportError, OutlineFormat, OUTLINE_FORMAT_VERSION};
+pub use headings::{generate, GenerateOptions, Generated, Heading, HeadingSource};
 
 /// A document's outline as what writes one takes it ([`of`]).
 #[derive(Clone, Debug, Default, PartialEq)]

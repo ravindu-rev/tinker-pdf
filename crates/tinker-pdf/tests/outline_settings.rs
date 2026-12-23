@@ -4,11 +4,13 @@
 mod render_support;
 mod written_support;
 
-use render_support::raw_pdf;
-use tinker_pdf::bookmarks::{self, OutlineFormat, Unwritten};
+use render_support::{raw_pdf, raw_stream};
+use tinker_pdf::bookmarks::{
+    self, GenerateOptions, Heading, HeadingSource, OutlineFormat, Unwritten,
+};
 use tinker_pdf::{
     DestKind, Destination, Document, DocumentBuilder, OutlineEntry, OutlineItem, OutlineStyle,
-    Target, WriteMode, WriteOptions,
+    StructElement, StructKid, Target, TextPage, WriteMode, WriteOptions,
 };
 
 /// A document this engine did not write, with an outline of its own.
@@ -333,4 +335,343 @@ fn what_an_outline_says_beside_its_entries_is_told() {
             ..
         }) if top == 50.0
     ));
+}
+
+/// Every committed book, by its name: the ones of `tests/epub` and `testdata/formats`.
+fn books() -> Vec<(String, Vec<u8>)> {
+    let here = env!("CARGO_MANIFEST_DIR");
+    let mut books = Vec::new();
+    for dir in ["tests/epub", "../../testdata/formats"] {
+        for file in std::fs::read_dir(format!("{here}/{dir}")).expect("the books") {
+            let path = file.expect("a file").path();
+            let is_book = path
+                .extension()
+                .is_some_and(|extension| extension == "epub" || extension == "fb2");
+            if is_book {
+                let name = path.file_name().expect("a name").to_string_lossy();
+                books.push((name.into_owned(), std::fs::read(&path).expect("the book")));
+            }
+        }
+    }
+    books.sort();
+    books
+}
+
+/// A heading that a structure tree tags.
+#[derive(Clone, Debug, PartialEq)]
+struct Tagged {
+    level: u8,
+    /// The characters that are drawn for it, but for white space.
+    says: String,
+    /// The page of the first of them and the upper left corner of its line there.
+    at: Option<(u32, f64, f64)>,
+}
+
+/// Adds the marked content under `element` to `content`: each its page and its number.
+fn content(element: &StructElement, content: &mut Vec<(u32, u32)>) {
+    for kid in &element.kids {
+        match kid {
+            StructKid::Element(element) => self::content(element, content),
+            StructKid::Content {
+                page: Some(page),
+                mcid,
+                stream: None,
+                ..
+            } => content.push((*page, *mcid)),
+            _ => {}
+        }
+    }
+}
+
+/// The headings of a document as its structure tree tags them, read from the tree and
+/// from the text of the pages and from nothing that makes an outline.
+fn tagged(document: &Document) -> Vec<Tagged> {
+    let tree = document.structure().expect("a converted book is tagged");
+    let page = |index| document.page(index).expect("the page").text();
+    let pages: Vec<TextPage> = (0..document.page_count()).map(page).collect();
+    let mut headings = Vec::new();
+    for element in tree.elements() {
+        let level = match element.standard_type.strip_prefix('H').map(str::parse) {
+            Some(Ok(level)) => level,
+            _ => continue,
+        };
+        let mut heading = Tagged {
+            level,
+            says: String::new(),
+            at: None,
+        };
+        let mut of = Vec::new();
+        content(element, &mut of);
+        for (page, mcid) in of {
+            for line in pages[page as usize].lines() {
+                let chars = line.chars.iter();
+                let chars: Vec<_> = chars.filter(|c| c.mcid == Some(mcid)).collect();
+                let text: String = chars.iter().map(|c| c.text.as_str()).collect();
+                heading
+                    .says
+                    .extend(text.chars().filter(|c| !c.is_whitespace()));
+                if heading.at.is_none() && !text.trim().is_empty() {
+                    let bounds = chars.iter().map(|c| c.quad.bounds());
+                    let corner = bounds.fold((f64::MAX, f64::MIN), |(left, top), (x, _, _, y)| {
+                        (left.min(x), top.max(y))
+                    });
+                    heading.at = Some((page, corner.0, corner.1));
+                }
+            }
+        }
+        if !heading.says.is_empty() {
+            headings.push(heading);
+        }
+    }
+    headings
+}
+
+/// `heading` as [`tagged`] has one.
+fn as_tagged(heading: &Heading) -> Tagged {
+    let at = heading.target.as_ref().map(|target| match target {
+        Target::Page {
+            index,
+            view:
+                DestKind::Xyz {
+                    left: Some(left),
+                    top: Some(top),
+                    zoom: None,
+                },
+        } => (*index, *left, *top),
+        other => panic!("a heading goes to a place on a page, not to {other:?}"),
+    });
+    Tagged {
+        level: heading.level,
+        says: heading
+            .title
+            .chars()
+            .filter(|c| !c.is_whitespace())
+            .collect(),
+        at,
+    }
+}
+
+/// The entries of an outline, each with the title of the one it is under and its own,
+/// in the order they are read.
+fn read_through(entries: &[OutlineEntry], under: &str, all: &mut Vec<(String, String)>) {
+    for entry in entries {
+        assert_eq!(entry.open, !entry.children.is_empty(), "{}", entry.title);
+        all.push((under.to_string(), entry.title.clone()));
+        read_through(&entry.children, &entry.title, all);
+    }
+}
+
+/// The outline generated for a book is its tagged headings: each in its place, going to
+/// where it is, under the nearest one before it that is of a level above its own, and
+/// said to be the document's own.
+#[test]
+fn a_generated_outline_matches_the_tagged_headings() {
+    let books = books();
+    assert!(books.len() > 9, "{}", books.len());
+    let mut most = 0;
+    for (name, bytes) in books {
+        let document = Document::open(bytes).expect(&name);
+        let expected = tagged(&document);
+        let made = bookmarks::generate(&document, &GenerateOptions::default());
+        let headings: Vec<Tagged> = made.headings.iter().map(as_tagged).collect();
+        assert_eq!(headings, expected, "{name}");
+        let is_stated = |heading: &Heading| heading.source == HeadingSource::Stated;
+        assert!(made.headings.iter().all(is_stated), "{name}");
+
+        // Under the nearest before it of a level above its own.
+        let levels: Vec<u8> = expected.iter().map(|heading| heading.level).collect();
+        let nested = levels.iter().enumerate().map(|(at, level)| {
+            let above = levels[..at].iter().rposition(|above| above < level);
+            let title = |at: usize| made.headings[at].title.clone();
+            (above.map(title).unwrap_or_default(), title(at))
+        });
+        let mut entries = Vec::new();
+        read_through(&made.entries, "", &mut entries);
+        assert_eq!(entries, nested.collect::<Vec<_>>(), "{name}");
+        most = most.max(entries.len());
+
+        // As deep as is asked for and no deeper.
+        let options = GenerateOptions {
+            levels: 1,
+            ..GenerateOptions::default()
+        };
+        let made = bookmarks::generate(&document, &options);
+        let first = expected.into_iter().filter(|heading| heading.level == 1);
+        let headings: Vec<Tagged> = made.headings.iter().map(as_tagged).collect();
+        assert_eq!(headings, first.collect::<Vec<_>>(), "{name}");
+
+        // And it is an outline of the document.
+        let mut editor = document.editor();
+        assert!(editor.set_outline(&made.entries), "{name}");
+        let input = document.cos().bytes().to_vec();
+        let bytes = editor.save(&WriteOptions::default());
+        let saved = written_support::rewritten("a generated outline", &input[..], &bytes);
+        same(&saved.outline(), &made.entries);
+    }
+    assert!(most > 5, "a book of more than a few headings: {most}");
+}
+
+/// The headings of a book read as one with no tags are inferred from how large its text
+/// is set, and said to be: the ones it tags, at their levels and in their places, and
+/// those of a story that tags none.
+#[test]
+fn headings_are_inferred_where_there_are_no_tags() {
+    let options = GenerateOptions {
+        hide_structure: true,
+        ..GenerateOptions::default()
+    };
+    let mut untagged = 0;
+    for (name, bytes) in books() {
+        let document = Document::open(bytes).expect(&name);
+        let made = bookmarks::generate(&document, &options);
+        let is_inferred = |heading: &Heading| heading.source == HeadingSource::Inferred;
+        assert!(made.headings.iter().all(is_inferred), "{name}");
+        if name == "story.fb2" {
+            let said = made.headings.iter();
+            let said: Vec<_> = said.map(|one| (one.level, &*one.title)).collect();
+            assert_eq!(tagged(&document), []);
+            let expected = [(1, "A Short Story"), (2, "The Beginning"), (1, "Notes")];
+            assert_eq!(said, expected);
+            untagged += 1;
+            continue;
+        }
+        let headings: Vec<Tagged> = made.headings.iter().map(as_tagged).collect();
+        assert_eq!(headings, tagged(&document), "{name}");
+    }
+    assert_eq!(untagged, 1);
+}
+
+/// A document of one page for each of `pages`, its content, in Helvetica and its bold.
+/// The ones that are `true` have what they show in the structure tree that `elements` are,
+/// numbered from 20, the first the root.
+fn drawn(pages: &[(bool, &str)], elements: &[&str]) -> Vec<u8> {
+    let kids: Vec<String> = (0..pages.len())
+        .map(|at| format!("{} 0 R", 5 + 2 * at))
+        .collect();
+    let mut objects = vec![
+        b"<< /Type /Catalog /Pages 2 0 R /StructTreeRoot 20 0 R /MarkInfo << /Marked true >> >>"
+            .to_vec(),
+        format!(
+            "<< /Type /Pages /Kids [{}] /Count {} >>",
+            kids.join(" "),
+            pages.len()
+        )
+        .into_bytes(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>".to_vec(),
+    ];
+    for (at, (is_tagged, content)) in pages.iter().enumerate() {
+        let parents = match is_tagged {
+            true => format!("/StructParents {at}"),
+            false => String::new(),
+        };
+        objects.push(
+            format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 300 400] {parents} \
+                 /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents {} 0 R >>",
+                6 + 2 * at
+            )
+            .into_bytes(),
+        );
+        objects.push(raw_stream("", content.as_bytes()));
+    }
+    objects.resize(19, b"null".to_vec());
+    objects.extend(elements.iter().map(|element| element.as_bytes().to_vec()));
+    raw_pdf(&objects)
+}
+
+/// A heading with no level of its own has the one of the sections it is in, and a page that
+/// no tag speaks of has its headings by how they are set, in the place of the page: larger
+/// than its text, each size a level, or in bold on a line over a text, and nothing that ends
+/// as a sentence does or has no letter in it.
+#[test]
+fn a_heading_is_stated_or_inferred_page_by_page() {
+    let line = |font: &str, size: u32, y: u32, text: &str| {
+        format!("BT /{font} {size} Tf 30 {y} Td ({text}) Tj ET\n")
+    };
+    let marked = |mcid: u32, kind: &str, line: String| {
+        format!("/{kind} << /MCID {mcid} >> BDC\n{line}EMC\n")
+    };
+    let first = [
+        marked(0, "H", line("F1", 10, 360, "Part")),
+        marked(1, "H", line("F1", 10, 320, "Chapter")),
+        marked(2, "P", line("F1", 24, 280, "No heading, however large")),
+        marked(3, "H5", line("F1", 10, 240, " ")),
+    ];
+    let body = |y: u32| {
+        line(
+            "F1",
+            10,
+            y,
+            "Text enough that its size is the one of the page.",
+        )
+    };
+    let loose = [
+        line("F1", 20, 370, "What comes of the tide?"),
+        body(340),
+        body(328),
+        line("F2", 10, 300, "In bold"),
+        body(280),
+        line("F1", 14, 250, "Smaller, and yet larger"),
+        body(230),
+        line("F1", 14, 200, "A large sentence."),
+        body(180),
+        line("F2", 10, 150, "Bold and a sentence."),
+        body(130),
+        line("F1", 14, 100, "1"),
+        body(80),
+    ];
+    let last = marked(0, "Title", line("F1", 10, 360, "Annex"));
+    let (first, loose) = (first.concat(), loose.concat());
+    let bytes = drawn(
+        &[(true, &first), (false, &loose), (true, &last)],
+        &[
+            "<< /Type /StructTreeRoot /K [21 0 R 27 0 R] /RoleMap << /Title /H2 >> \
+             /ParentTree << /Nums [0 [22 0 R 24 0 R 25 0 R 26 0 R] 2 [27 0 R]] >> >>",
+            "<< /S /Sect /P 20 0 R /K [22 0 R 23 0 R] >>",
+            "<< /S /H /P 21 0 R /Pg 5 0 R /K 0 >>",
+            "<< /S /Sect /P 21 0 R /K [24 0 R 25 0 R 26 0 R] >>",
+            "<< /S /H /P 23 0 R /Pg 5 0 R /K 1 >>",
+            "<< /S /P /P 23 0 R /Pg 5 0 R /K 2 >>",
+            "<< /S /H5 /P 23 0 R /Pg 5 0 R /K 3 >>",
+            "<< /S /Title /P 20 0 R /Pg 9 0 R /K 0 >>",
+        ],
+    );
+    let document = Document::open(bytes).expect("it opens");
+    let made = bookmarks::generate(&document, &GenerateOptions::default());
+    let said: Vec<_> = made
+        .headings
+        .iter()
+        .map(|one| {
+            let Some(Target::Page { index, .. }) = one.target else {
+                panic!("{one:?} is on a page");
+            };
+            (index, one.level, &*one.title, one.source)
+        })
+        .collect();
+    use HeadingSource::{Inferred, Stated};
+    let expected = [
+        (0, 2, "Part", Stated),
+        (0, 3, "Chapter", Stated),
+        (1, 1, "What comes of the tide?", Inferred),
+        (1, 3, "In bold", Inferred),
+        (1, 2, "Smaller, and yet larger", Inferred),
+        (2, 2, "Annex", Stated),
+    ];
+    assert_eq!(said, expected);
+    let mut entries = Vec::new();
+    read_through(&made.entries, "", &mut entries);
+    let entries: Vec<_> = entries
+        .iter()
+        .map(|(under, title)| (&**under, &**title))
+        .collect();
+    let expected = [
+        ("", "Part"),
+        ("Part", "Chapter"),
+        ("", "What comes of the tide?"),
+        ("What comes of the tide?", "In bold"),
+        ("What comes of the tide?", "Smaller, and yet larger"),
+        ("What comes of the tide?", "Annex"),
+    ];
+    assert_eq!(entries, expected);
 }

@@ -1379,6 +1379,30 @@ none of, or the structure element it is for (Table 153's `/SE`). `Bookmarks::lef
 tells each beside the entries, with the item's place in the outline and its title
 (`what_an_outline_says_beside_its_entries_is_told`).
 
+**An outline from the headings.** `bookmarks::generate(&document, &options)` makes the
+entries of an outline of a document's headings: each under the last one before it whose
+level is above its own, going to where the heading begins on its page. `Generated`
+holds them beside the headings, and `Heading::source` says of each who says that it is
+one:
+
+- `Stated`: the structure tree, for a page it says anything of. An `H1` to an `H6`, or a
+  type the document maps to one, has its level, and an `H` is a level below the sections
+  it is in (14.8.4.3). The generated outline of a tagged document is its tagged headings
+  (`a_generated_outline_matches_the_tagged_headings`).
+- `Inferred`: this engine, on a page the tree says nothing of, as every page of an
+  untagged document is, or on every page with `GenerateOptions::hide_structure`. A
+  heading there is a block of the body, of one to three lines, set at 1.15 times the
+  size of the text or more, or one line in bold at that size, by itself or over a line
+  that is not bold. It has a letter in it, and does not end in a full stop, a comma, a
+  colon or a semicolon. The size of the text is the one that most characters of these
+  pages are set in; the sizes of the headings are their levels, largest first, where two
+  within a twentieth of one another are one level, and bold at the size of the text is
+  the last (`a_heading_is_stated_or_inferred_page_by_page`,
+  `headings_are_inferred_where_there_are_no_tags`).
+
+Nothing is set before `set_outline` is handed the entries, which can be changed first,
+and `GenerateOptions::levels` leaves out the levels below the one it names.
+
 **A table of contents.** `tinker_pdf::toc::TableOfContents` sets the
 document's outline (12.3.3) on pages of its own, and `insert(&mut editor,
 index)` puts them before page `index`, or after the last page. An entry is a
@@ -3498,7 +3522,9 @@ set_boxes(&mut editor, &pages, PageBoundary::TrimBox, within)?;
 
 `bookmarks::{of, export, import}`, with `Bookmarks`, `LeftOut`, `Unwritten`,
 `OutlineFormat`, `OUTLINE_FORMAT_VERSION` and the errors `ImportError` and
-`ImportDefect`, take an outline out as text and put it back:
+`ImportDefect`, take an outline out as text and put it back, and
+`bookmarks::generate`, with `GenerateOptions`, `Generated`, `Heading` and
+`HeadingSource`, makes one of the headings:
 
 ```rust
 use tinker_pdf::bookmarks::{self, OutlineFormat};
@@ -3507,6 +3533,9 @@ let outline = bookmarks::of(&document);
 let text = bookmarks::export(&outline.entries, OutlineFormat::Text);
 // ... and once it has been edited:
 editor.set_outline(&bookmarks::import(&text, OutlineFormat::Text)?);
+
+let headings = bookmarks::generate(&document, &bookmarks::GenerateOptions::default());
+editor.set_outline(&headings.entries);
 ```
 
 `toc::TableOfContents` (`new`, `insert`) with its public fields,
@@ -3909,6 +3938,7 @@ password that opens it.
 | Merging what only one document can say of the whole: a second portfolio (`/Collection`), a hierarchy of document parts, an XFA form, a place to open at, preferences of how it is viewed | the document's stands, or it has none, and a source's that is not the same is a typed `MergeWarningKind`, `NotCarried` with its key (`what_one_document_says_for_all_is_told_of`, `what_a_form_leaves_behind_is_told_of`) | each is of its own document's pages, and of two a reader would take one | [design](../design/merge.md) |
 | Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
 | An outline's item whose action is of another kind than going to a place in the document or to a URI, or has more actions after it, as an entry that `bookmarks::of` reads | `Bookmarks::left_out` names it, with the item's place and title and the kind of each action (`what_an_outline_says_beside_its_entries_is_told`); the entry goes where the item does, or nowhere | an `OutlineEntry` has a `Target`, which no other action is; the item in the document stands as it did until another outline is set | 12.6 |
+| A heading of a page with no tags that is set as the text around it is, or that differs from it in anything but its size and its weight | not in the outline that `bookmarks::generate` makes, whose `Heading::source` says `Inferred` of those that are (`a_heading_is_stated_or_inferred_page_by_page`) | nothing the page draws says that it is one; a number, a colour or a line of capitals is in the text as often as over it. An entry it should have is one to add to `Generated::entries` | 14.8.4.3 |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
 | Text for the codes of an object that is no font a content stream selects, a composite font's descendant among them; of a composite font whose `/Encoding` is no CMap that reads; or of a font that would state more than 65 536 codes or 2²⁰ UTF-16 units | `ToUnicodeError::NotAFont`, `EncodingUnread`, `TooLarge`, nothing written | only a font that is selected has a `/ToUnicode` a reader looks in; a CMap over codes nobody knows says nothing; and what is written is bounded as what is read is | 9.5, 9.7.5, 9.10.3 |
 | A second attachment under a name already filed | `AttachError::NameTaken`, nothing written | two entries under one key is a tree a reader resolves by whichever it reaches first | 7.9.6 |
@@ -4150,7 +4180,11 @@ password that opens it.
   place, in colours and styles and with titles that are hard to write, and that of a
   file another producer wrote, are the same outline after they are written as text in
   each form, read from it and set in the document, in an update and in a rewrite; and
-  an outline whose items do what no entry says is read with each such thing told. In
+  an outline whose items do what no entry says is read with each such thing told. The
+  outline generated of each committed book is the headings its structure tree tags,
+  read from the tree and the text of the pages, in their places and nested by their
+  levels; read as if it had no tags, each has the same headings, inferred; and a
+  document with tagged pages and one that is not has those of each page, by either. In
   `bookmarks/forms.rs`, both forms are held to texts written out by hand, each defect
   of one to its line, and arbitrary entries to what comes back of them.
 - `crates/tinker-pdf/tests/toc.rs` — the contents of an outline of three

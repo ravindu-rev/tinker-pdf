@@ -119,7 +119,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-17.3 | build | Outlines generated from structure headings (`H`, `H1`…`H6`) or, on untagged pages, from a font-size heuristic, labelled as generated. | `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/src/structure.rs`, `crates/tinker-pdf/tests/outline_settings.rs` (new) | `a_generated_outline_matches_the_tagged_headings`: on the committed books the generated outline equals their tagged headings. | — |
 | ED-17.4 | build | Document settings on an existing document: `/Lang`, `/PageMode`, `/PageLayout` and `/MarkInfo` set through `DocumentEditor`. | `crates/tinker-pdf-cos/src/edit/docops.rs`, `crates/tinker-pdf-cos/src/edit/view.rs`, `crates/tinker-pdf/tests/outline_settings.rs` (new) | `settings_round_trip`: each key set on a fixture reads back as written and validates strictly. | — |
 | ED-17.5 | build | `tpdf bookmarks`, `tpdf labels` and `tpdf metadata`, each with get and set. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `docs/features/editing.md` | CLI tests get and set each over `testdata/` fixtures and read the result back through the facade. | ED-17.4 |
 
