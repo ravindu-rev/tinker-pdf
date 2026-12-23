@@ -4,6 +4,12 @@
 //! character. Both halves are needed: the name reaches the font program's
 //! outline, and the character is what text extraction reports.
 //!
+//! One of them names no letter at all: MacExpertEncoding (D.4) is the encoding of
+//! the expert set, a companion face's small capitals, old-style figures,
+//! fractions and superior letters, and the Adobe Glyph List gives most of its
+//! names a value in the private use area, which says nothing to whoever is handed
+//! the text. They read as the character the standard's own table shows them by.
+//!
 //! Two encodings belong to one font each: the built-in encodings of the
 //! symbolic standard fonts, Symbol and ZapfDingbats (D.5, D.6), which
 //! [`BuiltInEncoding`] holds with the Unicode value the published glyph lists
@@ -11,7 +17,7 @@
 
 use crate::agl;
 
-/// The four base encodings a simple font may name (9.6.5).
+/// The base encodings a simple font may name (9.6.5).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum BaseEncoding {
     /// `/StandardEncoding`: Adobe's original, and the implicit default for a
@@ -22,6 +28,9 @@ pub enum BaseEncoding {
     WinAnsi,
     /// `/MacRomanEncoding`.
     MacRoman,
+    /// `/MacExpertEncoding`: the expert set's (Annex D.4), which has none of
+    /// the letters the others share.
+    MacExpert,
     /// `/PDFDocEncoding`, which appears in text strings rather than content,
     /// but a font may still name it.
     PdfDoc,
@@ -400,6 +409,182 @@ const MAC_ROMAN_NAMES: [(u8, &str); 115] = [
     (0xFF, "caron"),
 ];
 
+/// MacExpertEncoding, Annex D.4's table, ascending by code: each glyph's name
+/// and the character the table shows it by, `a` for the small capital `Asmall`
+/// and `1` for `oneoldstyle`. The Adobe Glyph List has that character for the
+/// names it gives a public value.
+const MAC_EXPERT: [(u8, &str, char); 165] = [
+    (0o040, "space", ' '),
+    (0o041, "exclamsmall", '!'),
+    (0o042, "Hungarumlautsmall", '\u{02DD}'),
+    (0o043, "centoldstyle", '\u{00A2}'),
+    (0o044, "dollaroldstyle", '$'),
+    (0o045, "dollarsuperior", '$'),
+    (0o046, "ampersandsmall", '&'),
+    (0o047, "Acutesmall", '\u{00B4}'),
+    (0o050, "parenleftsuperior", '\u{207D}'),
+    (0o051, "parenrightsuperior", '\u{207E}'),
+    (0o052, "twodotenleader", '\u{2025}'),
+    (0o053, "onedotenleader", '\u{2024}'),
+    (0o054, "comma", ','),
+    (0o055, "hyphen", '-'),
+    (0o056, "period", '.'),
+    (0o057, "fraction", '\u{2044}'),
+    (0o060, "zerooldstyle", '0'),
+    (0o061, "oneoldstyle", '1'),
+    (0o062, "twooldstyle", '2'),
+    (0o063, "threeoldstyle", '3'),
+    (0o064, "fouroldstyle", '4'),
+    (0o065, "fiveoldstyle", '5'),
+    (0o066, "sixoldstyle", '6'),
+    (0o067, "sevenoldstyle", '7'),
+    (0o070, "eightoldstyle", '8'),
+    (0o071, "nineoldstyle", '9'),
+    (0o072, "colon", ':'),
+    (0o073, "semicolon", ';'),
+    (0o075, "threequartersemdash", '\u{2014}'),
+    (0o077, "questionsmall", '?'),
+    (0o104, "Ethsmall", '\u{00F0}'),
+    (0o107, "onequarter", '\u{00BC}'),
+    (0o110, "onehalf", '\u{00BD}'),
+    (0o111, "threequarters", '\u{00BE}'),
+    (0o112, "oneeighth", '\u{215B}'),
+    (0o113, "threeeighths", '\u{215C}'),
+    (0o114, "fiveeighths", '\u{215D}'),
+    (0o115, "seveneighths", '\u{215E}'),
+    (0o116, "onethird", '\u{2153}'),
+    (0o117, "twothirds", '\u{2154}'),
+    (0o126, "ff", '\u{FB00}'),
+    (0o127, "fi", '\u{FB01}'),
+    (0o130, "fl", '\u{FB02}'),
+    (0o131, "ffi", '\u{FB03}'),
+    (0o132, "ffl", '\u{FB04}'),
+    (0o133, "parenleftinferior", '\u{208D}'),
+    (0o135, "parenrightinferior", '\u{208E}'),
+    (0o136, "Circumflexsmall", '\u{02C6}'),
+    (0o137, "hypheninferior", '-'),
+    (0o140, "Gravesmall", '`'),
+    (0o141, "Asmall", 'a'),
+    (0o142, "Bsmall", 'b'),
+    (0o143, "Csmall", 'c'),
+    (0o144, "Dsmall", 'd'),
+    (0o145, "Esmall", 'e'),
+    (0o146, "Fsmall", 'f'),
+    (0o147, "Gsmall", 'g'),
+    (0o150, "Hsmall", 'h'),
+    (0o151, "Ismall", 'i'),
+    (0o152, "Jsmall", 'j'),
+    (0o153, "Ksmall", 'k'),
+    (0o154, "Lsmall", 'l'),
+    (0o155, "Msmall", 'm'),
+    (0o156, "Nsmall", 'n'),
+    (0o157, "Osmall", 'o'),
+    (0o160, "Psmall", 'p'),
+    (0o161, "Qsmall", 'q'),
+    (0o162, "Rsmall", 'r'),
+    (0o163, "Ssmall", 's'),
+    (0o164, "Tsmall", 't'),
+    (0o165, "Usmall", 'u'),
+    (0o166, "Vsmall", 'v'),
+    (0o167, "Wsmall", 'w'),
+    (0o170, "Xsmall", 'x'),
+    (0o171, "Ysmall", 'y'),
+    (0o172, "Zsmall", 'z'),
+    (0o173, "colonmonetary", '\u{20A1}'),
+    (0o174, "onefitted", '1'),
+    (0o175, "rupiah", RUPIAH),
+    (0o176, "Tildesmall", '\u{02DC}'),
+    (0o201, "asuperior", 'a'),
+    (0o202, "centsuperior", '\u{00A2}'),
+    (0o207, "Aacutesmall", '\u{00E1}'),
+    (0o210, "Agravesmall", '\u{00E0}'),
+    (0o211, "Acircumflexsmall", '\u{00E2}'),
+    (0o212, "Adieresissmall", '\u{00E4}'),
+    (0o213, "Atildesmall", '\u{00E3}'),
+    (0o214, "Aringsmall", '\u{00E5}'),
+    (0o215, "Ccedillasmall", '\u{00E7}'),
+    (0o216, "Eacutesmall", '\u{00E9}'),
+    (0o217, "Egravesmall", '\u{00E8}'),
+    (0o220, "Ecircumflexsmall", '\u{00EA}'),
+    (0o221, "Edieresissmall", '\u{00EB}'),
+    (0o222, "Iacutesmall", '\u{00ED}'),
+    (0o223, "Igravesmall", '\u{00EC}'),
+    (0o224, "Icircumflexsmall", '\u{00EE}'),
+    (0o225, "Idieresissmall", '\u{00EF}'),
+    (0o226, "Ntildesmall", '\u{00F1}'),
+    (0o227, "Oacutesmall", '\u{00F3}'),
+    (0o230, "Ogravesmall", '\u{00F2}'),
+    (0o231, "Ocircumflexsmall", '\u{00F4}'),
+    (0o232, "Odieresissmall", '\u{00F6}'),
+    (0o233, "Otildesmall", '\u{00F5}'),
+    (0o234, "Uacutesmall", '\u{00FA}'),
+    (0o235, "Ugravesmall", '\u{00F9}'),
+    (0o236, "Ucircumflexsmall", '\u{00FB}'),
+    (0o237, "Udieresissmall", '\u{00FC}'),
+    (0o241, "eightsuperior", '\u{2078}'),
+    (0o242, "fourinferior", '\u{2084}'),
+    (0o243, "threeinferior", '\u{2083}'),
+    (0o244, "sixinferior", '\u{2086}'),
+    (0o245, "eightinferior", '\u{2088}'),
+    (0o246, "seveninferior", '\u{2087}'),
+    (0o247, "Scaronsmall", '\u{0161}'),
+    (0o251, "centinferior", '\u{00A2}'),
+    (0o252, "twoinferior", '\u{2082}'),
+    (0o254, "Dieresissmall", '\u{00A8}'),
+    (0o256, "Caronsmall", '\u{02C7}'),
+    (0o257, "osuperior", 'o'),
+    (0o260, "fiveinferior", '\u{2085}'),
+    (0o262, "commainferior", ','),
+    (0o263, "periodinferior", '.'),
+    (0o264, "Yacutesmall", '\u{00FD}'),
+    (0o266, "dollarinferior", '$'),
+    (0o271, "Thornsmall", '\u{00FE}'),
+    (0o273, "nineinferior", '\u{2089}'),
+    (0o274, "zeroinferior", '\u{2080}'),
+    (0o275, "Zcaronsmall", '\u{017E}'),
+    (0o276, "AEsmall", '\u{00E6}'),
+    (0o277, "Oslashsmall", '\u{00F8}'),
+    (0o300, "questiondownsmall", '\u{00BF}'),
+    (0o301, "oneinferior", '\u{2081}'),
+    (0o302, "Lslashsmall", '\u{0142}'),
+    (0o311, "Cedillasmall", '\u{00B8}'),
+    (0o317, "OEsmall", '\u{0153}'),
+    (0o320, "figuredash", '\u{2012}'),
+    (0o321, "hyphensuperior", '-'),
+    (0o326, "exclamdownsmall", '\u{00A1}'),
+    (0o330, "Ydieresissmall", '\u{00FF}'),
+    (0o332, "onesuperior", '\u{00B9}'),
+    (0o333, "twosuperior", '\u{00B2}'),
+    (0o334, "threesuperior", '\u{00B3}'),
+    (0o335, "foursuperior", '\u{2074}'),
+    (0o336, "fivesuperior", '\u{2075}'),
+    (0o337, "sixsuperior", '\u{2076}'),
+    (0o340, "sevensuperior", '\u{2077}'),
+    (0o341, "ninesuperior", '\u{2079}'),
+    (0o342, "zerosuperior", '\u{2070}'),
+    (0o344, "esuperior", 'e'),
+    (0o345, "rsuperior", 'r'),
+    (0o346, "tsuperior", 't'),
+    (0o351, "isuperior", 'i'),
+    (0o352, "ssuperior", 's'),
+    (0o353, "dsuperior", 'd'),
+    (0o361, "lsuperior", 'l'),
+    (0o362, "Ogoneksmall", '\u{02DB}'),
+    (0o363, "Brevesmall", '\u{02D8}'),
+    (0o364, "Macronsmall", '\u{00AF}'),
+    (0o365, "bsuperior", 'b'),
+    (0o366, "nsuperior", '\u{207F}'),
+    (0o367, "msuperior", 'm'),
+    (0o370, "commasuperior", ','),
+    (0o371, "periodsuperior", '.'),
+    (0o372, "Dotaccentsmall", '\u{02D9}'),
+    (0o373, "Ringsmall", '\u{02DA}'),
+];
+
+/// The Adobe Glyph List's value for `rupiah`, which Annex D.4 shows by two
+/// letters: no character stands for it.
+const RUPIAH: char = '\u{F6DD}';
+
 /// PDFDocEncoding's printable ASCII names where they are not the ones
 /// [`ASCII_NAMES`] gives: D.2's PDF column at 0x27 and 0x60.
 const PDF_DOC_ASCII_NAMES: [(u8, &str); 2] = [(0x27, "quotesingle"), (0x60, "grave")];
@@ -430,6 +615,7 @@ pub fn base_char(encoding: BaseEncoding, code: u8) -> Option<char> {
                 .copied()
                 .filter(|c| *c != '\u{FFFD}'),
         },
+        BaseEncoding::MacExpert => expert(code).map(|(_, c)| c).filter(|c| *c != RUPIAH),
         BaseEncoding::PdfDoc => Some(char::from(code)),
         BaseEncoding::Standard => match code {
             // Standard differs from ASCII at the quote and grave.
@@ -461,9 +647,15 @@ pub fn mac_os_roman_char(code: u8) -> Option<char> {
         .or_else(|| base_char(BaseEncoding::MacRoman, code))
 }
 
+/// The glyph name and the character [`MAC_EXPERT`] gives a code.
+fn expert(code: u8) -> Option<(&'static str, char)> {
+    let at = MAC_EXPERT.binary_search_by_key(&code, |(c, ..)| *c).ok()?;
+    MAC_EXPERT.get(at).map(|(_, name, c)| (*name, *c))
+}
+
 /// The glyph name a code stands for in a base encoding, where one is defined:
 /// Annex D.2's column for the encoding, StandardEncoding's, MacRomanEncoding's
-/// or WinAnsiEncoding's. PDFDocEncoding, which is none of the encodings
+/// or WinAnsiEncoding's, or Annex D.4's table. PDFDocEncoding, which is none of the encodings
 /// Table 112 lets a font name as its base encoding, has its printable ASCII
 /// names alone, `quotesingle` and `grave` at 0x27 and 0x60 among them.
 #[must_use]
@@ -473,6 +665,7 @@ pub fn base_glyph_name(encoding: BaseEncoding, code: u8) -> Option<&'static str>
         BaseEncoding::WinAnsi => &WIN_ANSI_NAMES,
         BaseEncoding::MacRoman => &MAC_ROMAN_NAMES,
         BaseEncoding::PdfDoc => &PDF_DOC_ASCII_NAMES,
+        BaseEncoding::MacExpert => return expert(code).map(|(name, _)| name),
     };
     own.iter()
         .chain(&ASCII_NAMES)
@@ -609,6 +802,19 @@ fn symbol_reading(name: &str) -> Option<Option<char>> {
             .find(|(_, piece)| *piece == name)
             .map(|(c, _)| Some(*c)),
     }
+}
+
+/// What a glyph of the expert set reads as: the character Annex D.4 shows it by,
+/// or, for `rupiah`, none that is one. `None` for every other name, one of the
+/// marks and letters among them that the set shares with the other encodings.
+fn expert_reading(name: &str) -> Option<Option<char>> {
+    // Most names are none of them, and every one is asked.
+    let kinds = ["small", "oldstyle", "superior", "inferior"];
+    let is_expert = kinds.iter().any(|kind| name.ends_with(kind))
+        || matches!(name, "onefitted" | "threequartersemdash" | "rupiah");
+    let mut named = MAC_EXPERT.iter().filter(|(_, listed, _)| *listed == name);
+    let (.., c) = is_expert.then(|| named.next()).flatten()?;
+    Some(Some(*c).filter(|c| *c != RUPIAH))
 }
 
 /// The glyphs of Symbol that build tall brackets, integrals and arrows, by the
@@ -1303,13 +1509,14 @@ pub fn glyph_name_to_char(name: &str) -> Option<char> {
 }
 
 /// The character a glyph name reads as in a text: [`glyph_name_to_char`]'s,
-/// but for the glyphs of the Symbol font the list gives a private value, which
-/// says nothing to whoever is handed the text. They read as
-/// [`BuiltInEncoding::text_of`] has them, `parenlefttp` as U+239B.
+/// but for the glyphs of the Symbol font and of the expert set the list gives a
+/// private value, which says nothing to whoever is handed the text. They read as
+/// [`BuiltInEncoding::text_of`] has them, `parenlefttp` as U+239B, and as
+/// [`base_char`] does, `Asmall` as `a`.
 #[must_use]
 pub fn glyph_name_reading(name: &str) -> Option<char> {
     let base = name.split_once('.').map_or(name, |(base, _)| base);
-    match symbol_reading(base) {
+    match symbol_reading(base).or_else(|| expert_reading(base)) {
         Some(read) => read,
         None => glyph_name_to_char(name),
     }
@@ -1320,15 +1527,17 @@ pub fn glyph_name_reading(name: &str) -> Option<char> {
 /// underscore joins — `f_f_i` the three letters of a ligature — each the
 /// character or the characters the list gives it, `daletpatah` a letter and
 /// its point, or the sequence `uni` spells, four hexadecimal digits a
-/// character; and a glyph of the Symbol font as [`glyph_name_reading`] has it.
-/// `None` where a component stands for nothing, since the rest would read as
+/// character; and a glyph of the Symbol font or the expert set as
+/// [`glyph_name_reading`] has it, `rupiah` as the two letters it shows. `None` where a component stands for nothing, since the rest would read as
 /// the whole.
 #[must_use]
 pub fn glyph_name_text(name: &str) -> Option<String> {
     let base = name.split_once('.').map_or(name, |(base, _)| base);
     let mut text = String::new();
     for component in base.split('_') {
-        if let Some(read) = symbol_reading(component) {
+        if component == "rupiah" {
+            text.push_str("Rp");
+        } else if let Some(read) = symbol_reading(component).or_else(|| expert_reading(component)) {
             text.push(read?);
         } else if let Some(characters) = agl::characters(component) {
             text.extend(characters);
@@ -1460,6 +1669,125 @@ mod tests {
                     );
                     seen.push(name);
                 }
+            }
+        }
+    }
+
+    /// **MacExpertEncoding is Annex D.4's table**, whose names the Adobe Glyph
+    /// List has every one of. Where the list's value is a public one it is the
+    /// character the table shows the name by; most of its private ones are that
+    /// character's own value in a block apart, from U+F700 on; and the rest,
+    /// under no such rule, are read from the table a second time here.
+    #[test]
+    fn mac_expert_encoding_is_annex_d4s() {
+        let apart = [
+            ("Brevesmall", '\u{02D8}'),
+            ("Caronsmall", '\u{02C7}'),
+            ("Circumflexsmall", '\u{02C6}'),
+            ("Dotaccentsmall", '\u{02D9}'),
+            ("Hungarumlautsmall", '\u{02DD}'),
+            ("Lslashsmall", '\u{0142}'),
+            ("OEsmall", '\u{0153}'),
+            ("Ogoneksmall", '\u{02DB}'),
+            ("Ringsmall", '\u{02DA}'),
+            ("Scaronsmall", '\u{0161}'),
+            ("Tildesmall", '\u{02DC}'),
+            ("Zcaronsmall", '\u{017E}'),
+            ("asuperior", 'a'),
+            ("bsuperior", 'b'),
+            ("centinferior", '\u{00A2}'),
+            ("centsuperior", '\u{00A2}'),
+            ("commainferior", ','),
+            ("commasuperior", ','),
+            ("dollarinferior", '$'),
+            ("dollarsuperior", '$'),
+            ("dsuperior", 'd'),
+            ("esuperior", 'e'),
+            ("hypheninferior", '-'),
+            ("hyphensuperior", '-'),
+            ("isuperior", 'i'),
+            ("lsuperior", 'l'),
+            ("msuperior", 'm'),
+            ("onefitted", '1'),
+            ("osuperior", 'o'),
+            ("periodinferior", '.'),
+            ("periodsuperior", '.'),
+            ("rsuperior", 'r'),
+            ("ssuperior", 's'),
+            ("threequartersemdash", '\u{2014}'),
+            ("tsuperior", 't'),
+        ];
+        assert!(MAC_EXPERT.windows(2).all(|pair| pair[0].0 < pair[1].0));
+        let mut names: Vec<&str> = MAC_EXPERT.iter().map(|(_, name, _)| *name).collect();
+        names.sort_unstable();
+        names.dedup();
+        assert_eq!(names.len(), MAC_EXPERT.len());
+
+        let mut counted = (0, 0, 0);
+        for code in 0..=u8::MAX {
+            let Some(name) = base_glyph_name(BaseEncoding::MacExpert, code) else {
+                assert_eq!(base_char(BaseEncoding::MacExpert, code), None);
+                continue;
+            };
+            let read = base_char(BaseEncoding::MacExpert, code);
+            assert_eq!(glyph_name_reading(name), read, "{name}");
+            if name == "rupiah" {
+                assert_eq!((code, read), (0x7D, None));
+                assert_eq!(glyph_name_text(name).as_deref(), Some("Rp"));
+                continue;
+            }
+            let shown = read.expect(name);
+            assert_eq!(glyph_name_text(name), Some(shown.to_string()), "{name}");
+            let listed = agl::character(name).expect(name);
+            assert_eq!(glyph_name_to_char(name), Some(listed), "{name}");
+            match u32::from(listed) {
+                value @ 0xF700..=0xF7FF => {
+                    counted.0 += 1;
+                    assert_eq!(value - 0xF700, u32::from(shown), "{name}");
+                }
+                0xE000..=0xF8FF => {
+                    counted.1 += 1;
+                    assert!(apart.contains(&(name, shown)), "{name} {shown:?}");
+                }
+                _ => {
+                    counted.2 += 1;
+                    assert_eq!(listed, shown, "{name}");
+                }
+            }
+        }
+        assert_eq!(counted, (79, apart.len(), 50));
+
+        // The small capitals and the old-style figures are at the codes of the
+        // letters and figures they are used in place of.
+        for code in (b'a'..=b'z').chain(b'0'..=b'9') {
+            let read = base_char(BaseEncoding::MacExpert, code);
+            assert_eq!(read, Some(char::from(code)));
+        }
+        assert_eq!(base_glyph_name(BaseEncoding::MacExpert, b'A'), None);
+    }
+
+    /// A glyph of the expert set reads as Annex D.4 shows it whatever font
+    /// names it, a variant of one and one in a ligature's name with it. A name
+    /// the list gives a public value reads as that, and one that spells a
+    /// private character has said it.
+    #[test]
+    fn a_name_of_the_expert_set_reads_as_its_character() {
+        for (name, text) in [
+            ("Asmall", Some("a")),
+            ("Asmall.alt", Some("a")),
+            ("Rsmall_Psmall", Some("rp")),
+            ("onefitted", Some("1")),
+            ("threequartersemdash", Some("\u{2014}")),
+            ("rupiah", Some("Rp")),
+            ("asterisksmall", Some("\u{FE61}")),
+            ("nonesuchsmall", None),
+            ("uniF761", Some("\u{F761}")),
+        ] {
+            assert_eq!(glyph_name_text(name).as_deref(), text, "{name}");
+            let one = text.filter(|text| text.chars().count() == 1);
+            let one = one.and_then(|text| text.chars().next());
+            if !name.contains('_') {
+                assert_eq!(glyph_name_reading(name), one, "{name}");
             }
         }
     }

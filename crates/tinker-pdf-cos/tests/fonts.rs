@@ -1496,6 +1496,42 @@ fn a_name_of_the_symbol_set_reads_as_its_character() {
     }
 }
 
+/// **A font in MacExpertEncoding names and reads its codes by it** (Annex
+/// D.4), and not by StandardEncoding: a small capital reads as the letter it is
+/// used in place of, `rupiah` as the two it shows, and a code the encoding has
+/// nothing at, a capital's among them, as nothing. `/Differences` goes over it as
+/// over any other.
+#[test]
+fn a_font_in_mac_expert_encoding_names_and_reads_its_codes_by_it() {
+    let named = "/MacExpertEncoding";
+    let based = "<< /BaseEncoding /MacExpertEncoding /Differences [65 /zero /Asmall] >>";
+    for (encoding, capital) in [(named, None), (based, Some(("zero", "0")))] {
+        let doc = document(&[format!(
+            "<< /Type /Font /Subtype /Type1 /BaseFont /ABCDEF+Expert /Encoding {encoding} >>"
+        )
+        .into_bytes()]);
+        let font = font_at(&doc, 3);
+        let known = |code: u32| (font.glyph_name(code), font.text_of(code));
+        for (code, name, text) in [
+            (0x61, "Asmall", "a"),
+            (0x31, "oneoldstyle", "1"),
+            (0x2D, "hyphen", "-"),
+            (0x48, "onehalf", "\u{BD}"),
+            (0x81, "asuperior", "a"),
+            (0x7D, "rupiah", "Rp"),
+            (0xBE, "AEsmall", "\u{E6}"),
+        ] {
+            assert_eq!(known(code), (Some(name), text.to_string()), "{encoding}");
+            assert_eq!(font.stated_text(code).as_deref(), Some(text), "{encoding}");
+        }
+        let read = capital.map_or((None, String::new()), |(name, text): (&str, &str)| {
+            (Some(name), text.to_string())
+        });
+        assert_eq!(known(0x41), read, "{encoding}");
+        assert_eq!(known(0xFF), (None, String::new()), "{encoding}");
+    }
+}
+
 /// **A symbolic standard font's codes take their names' advances**
 /// (`docs/design/symbol-faces.md`, FT-03.4): with no `/Widths`, a code of a
 /// font named Symbol or ZapfDingbats is laid out with the advance Adobe's

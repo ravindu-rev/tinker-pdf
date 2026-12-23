@@ -466,9 +466,10 @@ one choice for drawing, `to_svg` and the subset walk (`type1_selection` in
 the dictionary names (`base_glyph_name`: StandardEncoding's,
 MacRomanEncoding's or WinAnsiEncoding's column, the last two `quotesingle`
 and `grave` at 0x27 and 0x60, with the second codes D.2's notes give `space`
-and `hyphen`) — where the program has that charstring; then the code's
-text, by its first character's
-Adobe Glyph List name; then the program's built-in encoding — its `dup`
+and `hyphen`, or Annex D.4's for MacExpertEncoding, whose names are an expert
+font's small capitals, old-style figures, fractions and superior letters) —
+where the program has that charstring; then the code's text, by its first
+character's Adobe Glyph List name; then the program's built-in encoding — its `dup`
 entries, or the Standard Encoding where the program says `/Encoding
 StandardEncoding` (chapter 10.3). So a `/Differences` name with no Unicode
 meaning, and a `/ToUnicode` naming another letter, draw the glyph the

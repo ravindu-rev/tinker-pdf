@@ -644,9 +644,15 @@ read as the characters Unicode has had for them since the list was written:
 `parenlefttp`, the upper hook of a tall parenthesis, as U+239B, and
 `registersans` as the mark `registered` is; `radicalex`, a radical's bar, is no
 character and reads as nothing
-(`a_name_of_the_symbol_set_reads_as_its_character`). Any other code reads as
+(`a_name_of_the_symbol_set_reads_as_its_character`). Those of the expert set,
+most of them private on the list too, read as the characters Annex D.4 shows
+them by: the small capital `Asmall` as the `a` it is used in place of,
+`oneoldstyle` as 1, and `rupiah` as the two letters Rp
+(`a_name_of_the_expert_set_reads_as_its_character`). Any other code reads as
 the character Annex D.2 gives it in the base encoding, MacRomanEncoding's
-`currency` at 0xDB and `space` at 0xCA among them; and a code MacRomanEncoding
+`currency` at 0xDB and `space` at 0xCA among them, or, in MacExpertEncoding,
+Annex D.4 (`a_font_in_mac_expert_encoding_names_and_reads_its_codes_by_it`); and
+a code MacRomanEncoding
 does not encode, one of the fifteen ISO 32000-2 Table 113 adds to it, reads as
 Mac OS Roman reads it, the mapping of its own choosing 9.6.5.4 leaves a reader.
 A composite font's codes select CIDs (9.7.5), which no encoding names: a code

@@ -654,6 +654,23 @@ impl Font {
         })
     }
 
+    /// All the text a code's encoding gives it: the whole of what its name in
+    /// `/Differences` stands for, which for a pointed Hebrew letter's or an
+    /// Arabic ligature's is more than one character, and otherwise the base
+    /// encoding's, where one name of MacExpertEncoding's, `rupiah`, is more too.
+    fn encoded_text(&self, code: u32) -> Option<String> {
+        let named = self.differences.get(&code).map(String::as_str);
+        let named = named.or_else(|| {
+            let expert = self.base_encoding == BaseEncoding::MacExpert;
+            let byte = u8::try_from(code).ok().filter(|_| expert)?;
+            base_glyph_name(self.base_encoding, byte)
+        });
+        match named {
+            Some(name) => glyph_name_text(name),
+            None => self.char_of(code).map(String::from),
+        }
+    }
+
     /// The character a simple font's code draws, for a writer choosing the
     /// byte to show a character with: the character its encoding (9.6.6)
     /// gives the code, when `/ToUnicode` — where it maps the code at all —
@@ -733,16 +750,10 @@ impl Font {
                 let own = (!spoken).then(|| self.collection_char(code)).flatten();
                 return own.map(String::from);
             }
-            // All a name stands for, as [`Font::text_of`] reads it.
-            if let Some(name) = self.differences.get(&code) {
-                return glyph_name_text(name);
-            }
-            let encoded =
-                self.base_encoding_named || !(self.symbolic || self.built_in_encoding().is_some());
-            encoded
-                .then(|| self.char_of(code))
-                .flatten()
-                .map(String::from)
+            let encoded = self.base_encoding_named
+                || self.differences.contains_key(&code)
+                || !(self.symbolic || self.built_in_encoding().is_some());
+            encoded.then(|| self.encoded_text(code)).flatten()
         })
     }
 
@@ -851,12 +862,7 @@ impl Font {
         if let Some(c) = self.collection_char(code) {
             return String::from(c);
         }
-        // The whole of what the name stands for, which for a pointed Hebrew
-        // letter's or an Arabic ligature's is more than one character.
-        if let Some(name) = self.differences.get(&code) {
-            return glyph_name_text(name).unwrap_or_default();
-        }
-        self.char_of(code).map(String::from).unwrap_or_default()
+        self.encoded_text(code).unwrap_or_default()
     }
 }
 
@@ -1059,9 +1065,11 @@ fn read_encoding<R: Resolve + ?Sized>(
             font.base_encoding = BaseEncoding::MacRoman;
             font.base_encoding_named = true;
         }
-        b"StandardEncoding" | b"MacExpertEncoding" => {
-            // MacExpert is a distinct set this engine does not carry; falling
-            // back to Standard keeps ASCII right, which is most of it.
+        b"MacExpertEncoding" => {
+            font.base_encoding = BaseEncoding::MacExpert;
+            font.base_encoding_named = true;
+        }
+        b"StandardEncoding" => {
             font.base_encoding = BaseEncoding::Standard;
             font.base_encoding_named = true;
         }

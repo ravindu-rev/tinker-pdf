@@ -570,6 +570,31 @@ fn differences_name_the_glyph_a_code_selects() {
     drew_box(&page, 450.0, "a /Differences name");
 }
 
+/// **An expert font draws by the names of MacExpertEncoding** (Annex D.4): the
+/// code of an `a` is the small capital's and the code of a figure the old-style
+/// one's. The program here has the plain `a` as well, which the encoding never
+/// names. What the page reads as is what the glyphs stand for.
+#[test]
+fn an_expert_font_draws_the_glyphs_its_encoding_names() {
+    let program = Program {
+        strings: vec![b"Asmall".to_vec(), b"oneoldstyle".to_vec(), b"a".to_vec()],
+        charset: vec![391, 392, 393],
+        charstrings: vec![vec![14], box_glyph(600), box_glyph(300), box_glyph(450)],
+        ..Program::default()
+    }
+    .build();
+    for (text, size) in [("a", 600.0), ("1", 300.0)] {
+        let encoding = Some("/MacExpertEncoding");
+        let bytes = simple_document(&program, "Type1C", encoding, text);
+        let doc = Document::open(bytes.clone()).expect("it opens");
+        let read = doc.page(0).expect("a page").text().plain_text();
+        assert_eq!(read.trim(), text);
+        let page = render(bytes);
+        drew_box(&page, size, text);
+        assert_eq!(page.warnings, [], "{text}");
+    }
+}
+
 /// Step 4 of the fallback order: nothing named the glyph, so `.notdef` is
 /// drawn and the page reports. Without the report this is indistinguishable
 /// from a space, which is what makes it worse than drawing the wrong glyph.
