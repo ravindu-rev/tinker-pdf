@@ -19,9 +19,9 @@
 //! computed again here from its numbers and the dictionary's entries.
 
 use tinker_pdf::{
-    Band, BandSink, BandedPage, Bitmap, BlendMode, CommandStream, Document, ImageData, Parallelism,
-    RenderOptions, RenderWarning, SeparationOptions, StampPlacement, SvgOptions, SvgWarning, Usage,
-    VectorOptions, VectorScope,
+    Band, BandSink, BandedPage, Bitmap, BlendMode, CommandStream, Document, ImageData, ItemKind,
+    Parallelism, RenderOptions, RenderWarning, SeparationOptions, StampPlacement, SvgOptions,
+    SvgWarning, Usage, VectorOptions, VectorScope,
 };
 use tinker_pdf_cos::{Dict, Name, Object, Rect};
 
@@ -32,7 +32,7 @@ use look_support::{
     between, bytes, edited, near, page_file, pdf_file, stream_object, unlooked, Look, FIRST_OBJECT,
     WHITE,
 };
-use render_support::{placed_page, PLACED_FIT, PLACED_RECT};
+use render_support::{placed_page, raw_pdf, raw_stream, same_picture, PLACED_FIT, PLACED_RECT};
 
 fn render(bytes: Vec<u8>) -> tinker_pdf::Bitmap {
     Document::open(bytes)
@@ -168,6 +168,123 @@ fn a_degenerate_bounding_box_does_not_corrupt_the_stream() {
         let bytes = document("0 0 20 20 re f", bbox, "0 0 20 20");
         let bitmap = render(bytes);
         assert_eq!(bitmap.data.len() % bitmap.stride, 0, "for /BBox [{bbox}]");
+    }
+}
+
+// ---- what a stream leaves set --------------------------------------------------
+
+/// A 40 x 40 page with two annotations: the first's appearance is `first` and has no box,
+/// and the second's is `second`, in a box of 20 by 20 that lands in the page's upper right.
+fn two_annotated(first: &str, second: &str) -> Document {
+    let font =
+        "/Resources << /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> >>";
+    let annotation = |rect: &str, form: u32| {
+        format!("<< /Type /Annot /Subtype /Stamp /Rect [{rect}] /AP << /N {form} 0 R >> >>")
+    };
+    let form = |entries: &str, content: &str| {
+        let entries = format!("/Type /XObject /Subtype /Form {entries} {font}");
+        raw_stream(&entries, content.as_bytes())
+    };
+    let bytes = raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] >>".to_vec(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 40 40] /Annots [{} {}] >>",
+            annotation("0 0 20 20", 4),
+            annotation("20 20 40 40", 5),
+        )
+        .into_bytes(),
+        form("", first),
+        form("/BBox [0 0 20 20]", second),
+    ]);
+    Document::open(bytes).expect("it opens")
+}
+
+/// The elements of an SVG, each clip one names written out in place of its id:
+/// a clip nothing is drawn under is defined where it was set and nowhere else.
+fn elements(markup: &str) -> Vec<String> {
+    let (defined, body) = markup.split_once("</defs>").unwrap_or(("", markup));
+    let clips: Vec<(&str, &str)> = defined
+        .lines()
+        .filter_map(|line| line.strip_prefix("<clipPath id=\"")?.split_once('"'))
+        .collect();
+    let written_out = |line: &str| {
+        let latest_first = clips.iter().rev();
+        latest_first.fold(line.to_string(), |line, (id, clip)| {
+            line.replace(&format!("#{id})"), clip)
+        })
+    };
+    body.lines().map(written_out).collect()
+}
+
+/// What each door makes of the page: a render, a replay of its display list and
+/// of its command stream, its SVG, its vector data and its marks.
+#[track_caller]
+fn drawn_alike(left: &Document, closed: &Document, what: &str) {
+    let options = RenderOptions::default();
+    let page = |document: &Document| document.page(0).expect("a page");
+    let (left, closed) = (page(left), page(closed));
+    let expected = closed.render(&options);
+    let red = |bitmap: &tinker_pdf::Bitmap| {
+        let pixels = bitmap.data.chunks_exact(bitmap.components());
+        pixels.filter(|pixel| pixel[..] == [255, 0, 0]).count()
+    };
+    assert!(red(&expected) > 300, "{what}: both annotations are drawn");
+
+    let list = left.display_list();
+    let stream = CommandStream::parse(&left.command_stream()).expect("it reads");
+    for (door, drawn) in [
+        ("rendered", left.render(&options)),
+        ("replayed", list.render(&options)),
+        ("replayed from its stream", stream.render(&options)),
+    ] {
+        same_picture(drawn, expected.clone(), &format!("{what}, {door}"));
+    }
+    assert_eq!(left.analysis(&options), closed.analysis(&options), "{what}");
+    let svg = |page: &tinker_pdf::Page| elements(&page.to_svg(&SvgOptions::default()).markup);
+    assert_eq!(svg(&left), svg(&closed), "{what}");
+    let clips = |page: &tinker_pdf::Page| {
+        let data = page.vector_data(&VectorOptions::default());
+        let items = data
+            .items
+            .into_iter()
+            .filter(|item| item.kind == ItemKind::Fill);
+        let items = items.map(|item| (item.clips.len(), item.soft_mask, item.glyph));
+        items.collect::<Vec<_>>()
+    };
+    assert_eq!(clips(&left), clips(&closed), "{what}");
+}
+
+/// 8.4.1 begins a page in a state of its own, and an appearance is painted over the page
+/// (12.5.5): what another appearance left clipped or open when it ended says nothing of
+/// it, as what the page's content left does not.
+#[test]
+fn what_an_appearance_leaves_set_does_not_reach_the_next() {
+    let red = "1 0 0 rg 0 0 20 20 re f";
+    let text = "BT /F 9 Tf 3 3 Td (abc) Tj ET 1 0 0 rg 4 0 16 20 re f";
+    for (left, close) in [
+        ("0 0 5 5 re W n", ""),
+        ("0 0 5 5 re W* n q", " Q"),
+        ("BT /F 20 Tf 7 Tr 1 1 Td (x) Tj", " ET"),
+        ("q BT /F 20 Tf 7 Tr 1 1 Td (x) Tj", " ET Q"),
+        ("BT /F 20 Tf 7 Tr 1 1 Td (x) Tj ET", ""),
+    ] {
+        let page = |content: &str| two_annotated(&format!("{red} {content}"), text);
+        let closed = page(&format!("q {left}{close} Q"));
+        drawn_alike(&page(left), &closed, &format!("an appearance's {left:?}"));
+    }
+}
+
+/// A `Q` with no `q` restores nothing (8.4.2), and 8.10.2's clip to the form's
+/// box is not the content's to take off.
+#[test]
+fn an_appearance_s_own_restores_leave_its_box_in_force() {
+    let fills = "1 0 0 rg -9 -9 60 60 re f";
+    let red = "1 0 0 rg 0 0 20 20 re f";
+    for stray in ["Q", "Q Q", "q Q Q"] {
+        let stray = two_annotated(red, &format!("0 g {stray} {fills}"));
+        let none = two_annotated(red, &format!("0 g {fills}"));
+        drawn_alike(&stray, &none, "a restore too many");
     }
 }
 

@@ -35,7 +35,7 @@
 use std::sync::Arc;
 
 use tinker_pdf_content::{
-    interpret_group, interpret_stream, replay, BlendMode, Composition, Device, Event, Matrix,
+    interpret_appearance, replay, AppearanceForm, BlendMode, Composition, Device, Event, Matrix,
 };
 use tinker_pdf_cos::appearance::AppearanceKind;
 use tinker_pdf_cos::{marks_a_view, pages as cos_pages, CosDocument, Dict, ObjRef, Object, Rect};
@@ -565,7 +565,7 @@ pub(crate) fn artwork_of(
         return known;
     }
     let normal = match prepared {
-        Ok(appearance) if appearance.bounded => Normal::Within,
+        Ok(appearance) if appearance.bbox.is_some() => Normal::Within,
         Ok(_) => Normal::Anywhere,
         Err(_) => Normal::Missing,
     };
@@ -598,7 +598,7 @@ pub(crate) fn markup_of(
             artwork_of(doc, index, annotation, op, &prepared, artworks)
         }
     };
-    let within = appearance.bounded.then_some(appearance.rect);
+    let within = appearance.bbox.map(|_| appearance.rect);
     made_for.on(artwork?, within.map(|rect| (rect, flags_of(doc, markup))))
 }
 
@@ -762,28 +762,30 @@ fn bounds_through(matrix: &Matrix, rect: Rect) -> (f64, f64, f64, f64) {
     )
 }
 
-/// An annotation's normal appearance, ready to draw: the content with its
-/// `/BBox` clip in front, where 12.5.5's fit puts it, the resources it resolves
-/// names in, the `/Rect` it was fitted onto, whether 12.5.3's `/NoZoom`
-/// and `/NoRotate` place it at render time ([`Placement`]), and how it is painted
-/// where it is not its elements painted one by one.
+/// An annotation's appearance, ready to draw: the content and its `/BBox`, where 12.5.5's
+/// fit puts it, the resources it resolves names in, the `/Rect` it was fitted onto, whether
+/// 12.5.3's `/NoZoom` and `/NoRotate` place it at render time ([`Placement`]), and how it
+/// is painted where it is not its elements painted one by one.
 ///
 /// Split out of `draw_one` so that the page and `Page::render_annotation`
 /// draw an annotation with one piece of code: the page ignores why a
 /// `prepare` failed, and a caller asking for one annotation is told.
 pub(crate) struct Appearance {
     rect: Rect,
-    content: Vec<u8>,
+    content: Arc<Vec<u8>>,
+    /// The form's box, which clips what its content draws (8.10.2): one that
+    /// paints outside it — which plenty do, because the box is often the
+    /// *intended* extent rather than the drawn one — would otherwise spill
+    /// across the page, over content that has nothing to do with the
+    /// annotation. Where there is one, nothing is drawn outside `rect`.
+    bbox: Option<[f64; 4]>,
     transform: Matrix,
     resources: Dict,
     no_zoom: bool,
     no_rotate: bool,
-    /// Whether it has a `/BBox`, so that nothing it draws is outside `rect`.
-    bounded: bool,
     /// How the group it is (12.5.5) is painted. `None` for one that is neither
     /// isolated nor a knockout group and is painted in `Normal`: its elements painted
-    /// one by one are the group, and the box that clips them is in front of the
-    /// content.
+    /// one by one are the group.
     composited: Option<Composited>,
     /// The appearance stream's own reference, packed `num << 16 | gen` as a
     /// form's identity is ([`tinker_pdf_content::Form::stream`]): the stream
@@ -795,8 +797,6 @@ pub(crate) struct Appearance {
 struct Composited {
     /// The annotation's `/BM`, `Normal` where it has none.
     blend: BlendMode,
-    /// The form's `/BBox`, which clips it (8.10.2).
-    bbox: Option<[f64; 4]>,
     /// The form's dictionary, whose `/Group` says what group it is.
     form: Dict,
 }
@@ -816,9 +816,9 @@ impl Appearance {
         self.no_zoom || self.no_rotate
     }
 
-    /// Runs the appearance through `device`, placed by `transform`, its names
-    /// resolved in `resources` and each sequence it opens in `stream`, or in none
-    /// where that is 0 (14.7.4.2).
+    /// Runs the appearance through `device`, placed by `transform` and clipped to its
+    /// form's box, its names resolved in `resources` and each sequence it opens in
+    /// `stream`, or in none where that is 0 (14.7.4.2).
     fn interpret<D: Device>(
         &self,
         transform: Matrix,
@@ -826,24 +826,20 @@ impl Appearance {
         resources: &PageResources,
         stream: u64,
     ) {
-        let Some(Composited { blend, bbox, form }) = &self.composited else {
-            return interpret_stream(&self.content, transform, device, resources, stream);
-        };
-        let composition = Composition {
+        let composition = self.composited.as_ref().map(|composited| Composition {
             // 12.5.5: a stream with no `/Group` is "a non-isolated, non-knockout
             // transparency group".
-            group: resources.transparency_group(form).unwrap_or_default(),
-            blend: *blend,
-            bbox: *bbox,
-        };
-        interpret_group(
-            &self.content,
-            transform,
-            device,
-            resources,
+            group: resources
+                .transparency_group(&composited.form)
+                .unwrap_or_default(),
+            blend: composited.blend,
+        });
+        let form = AppearanceForm {
+            bbox: self.bbox,
+            composition,
             stream,
-            &composition,
-        );
+        };
+        interpret_appearance(&self.content, transform, &form, device, resources);
     }
 
     /// The transform the appearance is drawn through under `placement`:
@@ -924,36 +920,7 @@ pub(crate) fn prepare(
         .and_then(Rect::from_array);
 
     let transform = fit(bbox, matrix, rect).ok_or(NotDrawn::Degenerate)?;
-
-    // 8.10.2: the bounding box is expressed in form space and clips whatever
-    // the form draws. An appearance stream that paints outside its box —
-    // which plenty do, because the box is often the *intended* extent rather
-    // than the drawn one — would otherwise spill across the page, over
-    // content that has nothing to do with the annotation.
-    //
-    // Written as a content prefix rather than a second clip implementation:
-    // `transform` already carries the form's own `/Matrix`, so a rectangle in
-    // form space lands exactly where the spec puts it, and `W n` here behaves
-    // the way `W n` behaves everywhere else by construction. One that is painted as
-    // a group is clipped as the group is.
-    let composited = composited(doc, annotation, form_dict, bbox);
-    let bounds = bbox.filter(|bbox| !bbox.is_empty() && bbox.is_finite());
-    let content = match bounds.filter(|_| composited.is_none()) {
-        Some(bbox) => {
-            let mut clipped = format!(
-                "q {} {} {} {} re W n\n",
-                bbox.x0,
-                bbox.y0,
-                bbox.x1 - bbox.x0,
-                bbox.y1 - bbox.y0
-            )
-            .into_bytes();
-            clipped.extend_from_slice(&content);
-            clipped.extend_from_slice(b"\nQ\n");
-            clipped
-        }
-        None => Arc::unwrap_or_clone(content),
-    };
+    let bbox = bbox.filter(|bbox| !bbox.is_empty() && bbox.is_finite());
 
     let resources = doc
         .resolve_key(form_dict, tinker_pdf_cos::Name::RESOURCES)
@@ -964,31 +931,25 @@ pub(crate) fn prepare(
     Ok(Appearance {
         rect,
         content,
+        bbox: bbox.map(|bbox| [bbox.x0, bbox.y0, bbox.x1, bbox.y1]),
         transform,
         resources,
         no_zoom: flags.no_zoom(),
         no_rotate: flags.no_rotate(),
-        bounded: bounds.is_some(),
-        composited,
+        composited: composited(doc, annotation, form_dict),
         stream: (u64::from(form.num) << 16) | u64::from(form.gen),
     })
 }
 
-/// How the appearance `form` of `annotation` is painted where it is as one group,
-/// inside `bbox`: where the annotation's `/BM` is a blend mode other than `Normal`,
-/// and where the form's `/Group` says it is isolated or a knockout group.
-fn composited(
-    doc: &CosDocument,
-    annotation: &Dict,
-    form: &Dict,
-    bbox: Option<Rect>,
-) -> Option<Composited> {
+/// How the appearance `form` of `annotation` is painted where it is as one group: where
+/// the annotation's `/BM` is a blend mode other than `Normal`, and where the form's
+/// `/Group` says it is isolated or a knockout group.
+fn composited(doc: &CosDocument, annotation: &Dict, form: &Dict) -> Option<Composited> {
     let blend = blend_of(doc, annotation);
     let apart = blend != BlendMode::Normal
         || GroupAttributes::of(doc, form).is_some_and(|group| group.isolated || group.knockout);
     apart.then(|| Composited {
         blend,
-        bbox: bbox.map(|bbox| [bbox.x0, bbox.y0, bbox.x1, bbox.y1]),
         form: form.clone(),
     })
 }
@@ -1115,11 +1076,11 @@ pub(crate) fn draw_prepared(
 }
 
 /// What [`draw_prepared`] draws, read by `device`, which resolves no image,
-/// shading or pattern and so is handed no scope: the same content, its
-/// `/BBox` clip before it, through the same transform under `placement`, its
-/// names resolved in the appearance's own resources and each sequence it
-/// opens in the appearance stream (14.7.4.2, [`interpret_stream`]). Returns
-/// the fonts those resources name and could not resolve.
+/// shading or pattern and so is handed no scope: the same content, clipped to
+/// the same `/BBox`, through the same transform under `placement`, its names
+/// resolved in the appearance's own resources and each sequence it opens in
+/// the appearance stream (14.7.4.2). Returns the fonts those resources name and
+/// could not resolve.
 pub(crate) fn read_prepared(
     doc: &Arc<CosDocument>,
     appearance: &Appearance,
@@ -1130,12 +1091,8 @@ pub(crate) fn read_prepared(
 ) -> Vec<String> {
     let resources =
         PageResources::from_dict_in(doc, appearance.resources.clone(), provider, op.clone());
-    appearance.interpret(
-        appearance.transform_at(placement),
-        device,
-        &resources,
-        appearance.stream,
-    );
+    let transform = appearance.transform_at(placement);
+    appearance.interpret(transform, device, &resources, appearance.stream);
     resources.missing_fonts()
 }
 

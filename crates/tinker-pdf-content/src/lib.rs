@@ -51,11 +51,11 @@ pub use device::{
 };
 pub use emit::{write_number, write_operation, write_token};
 pub use interpret::{
-    interpret, interpret_counted, interpret_from, interpret_group, interpret_stream, state_after,
-    Composition, DeviceDefaults, FontSource, Form, FormDrawn, FormInvocation, FormRecording, Group,
-    GroupSpace, Layer, MaskGroup, SoftMask, StateParameters, Type3Glyph, MAX_FORM_DEPTH,
-    MAX_GROUP_RUNS, MAX_OPERANDS, MAX_SAVED_STATES, NESTED_RUN_COST, NESTED_WORK_FLOOR,
-    NESTED_WORK_RATE,
+    interpret, interpret_appearance, interpret_counted, interpret_from, state_after,
+    AppearanceForm, Composition, DeviceDefaults, FontSource, Form, FormDrawn, FormInvocation,
+    FormRecording, Group, GroupSpace, Layer, MaskGroup, SoftMask, StateParameters, Type3Glyph,
+    MAX_FORM_DEPTH, MAX_GROUP_RUNS, MAX_OPERANDS, MAX_SAVED_STATES, NESTED_RUN_COST,
+    NESTED_WORK_FLOOR, NESTED_WORK_RATE,
 };
 pub use layout_text::{
     Grid, GridOptions, GridRow, GridSegment, MAX_LAYOUT_COLUMNS, MAX_LAYOUT_ROWS,

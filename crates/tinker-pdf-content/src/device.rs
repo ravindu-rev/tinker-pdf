@@ -260,7 +260,7 @@ pub struct GlyphQueries {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Operation<'a> {
     /// The stream it was written in: 0 for the one the interpretation was
-    /// started on, or the identity [`crate::interpret_stream`] was given for
+    /// started on, or the identity [`crate::interpret_appearance`] was given for
     /// it, and for a nested one its own packed reference — a form's or a soft
     /// mask's group's [`crate::Form::stream`], a Type 3 glyph procedure's
     /// [`crate::Type3Glyph::stream`].

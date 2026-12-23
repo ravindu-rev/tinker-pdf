@@ -2170,9 +2170,10 @@ before it (`annots.rs`'s `Appearance::interpret`). One that is neither and has n
 mode but `Normal` is its elements, painted one by one. Each starts in a graphics
 state of its own: what the page's content leaves in force at its end — a clip, a
 soft mask, a text object never ended — reaches no annotation, and what one leaves
-reaches no other (`Renderer::push_resources`). An appearance whose own
-stream selects `Multiply`, as a highlight's does, covers the text it marks where its
-`/Group` is isolated: inside that group there is no page to multiply with.
+reaches no other (`Renderer::push_resources`). Its form's `/BBox` clips it whatever
+its stream restores, a `Q` too many among it (`interpret_appearance`). An appearance
+whose own stream selects `Multiply`, as a highlight's does, covers the text it marks
+where its `/Group` is isolated: inside that group there is no page to multiply with.
 `Page::pixel_size` returns that size without rendering, because a caller who
 tiles has to compute a lattice against the same three rules the renderer
 applies — outward rounding, a non-finite or non-positive scale read as 1.0,
@@ -3991,7 +3992,9 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   writer refuses, vector data's scopes, the analysis and an annotation alone.
   `what_the_page_leaves_in_force_reaches_no_annotation` holds a page whose content
   ends with a clip, a soft mask or a text object open to the page that ends each
-  first, in pixels and in every reading.
+  first, in pixels and in every reading; `what_an_appearance_leaves_set_does_not_reach_the_next`
+  and `an_appearance_s_own_restores_leave_its_box_in_force` do the same for an
+  appearance's own stream.
 - 3D annotations: `three_d_pages.rs`'s `views_draw_into_the_page` holds a page's
   pixels in an annotation's rectangle to the scene drawn by itself;
   `a_page_with_artworks_is_the_same_however_it_is_drawn` holds tiles, bands, a

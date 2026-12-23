@@ -1499,50 +1499,50 @@ pub fn interpret<D: Device, F: FontSource>(
     device: &mut D,
     fonts: &F,
 ) {
-    interpret_steps(content, initial, device, fonts, 0, None);
+    interpret_steps(content, initial, &AppearanceForm::default(), device, fonts);
 }
 
-/// [`interpret`] for a stream reached by reference, with no name to run it
-/// by — an annotation's appearance (12.5.5) — whose own indirect reference,
-/// packed as [`Form::stream`] packs a form's, is `stream`: each marked-content
-/// sequence it opens carries it as [`MarkedProps::stream`] (14.7.4.2), and a
-/// form it runs that is this stream again is not run. `0` is [`interpret`].
-pub fn interpret_stream<D: Device, F: FontSource>(
-    content: &[u8],
-    initial: Matrix,
-    device: &mut D,
-    fonts: &F,
-    stream: u64,
-) {
-    interpret_steps(content, initial, device, fonts, stream, None);
-}
-
-/// How what a stream draws is painted as one object, a transparency group (11.6.6):
-/// an annotation's appearance, the group its form's `/Group` makes it, in the blend
-/// mode the annotation's dictionary gives (ISO 32000-2 12.5.5).
+/// How a form is painted as one object, a transparency group (11.6.6): an annotation's
+/// appearance, the group its `/Group` makes it, in the blend mode the annotation's
+/// dictionary gives (ISO 32000-2 12.5.5).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Composition {
-    /// The group the stream is.
+    /// The group it is.
     pub group: Group,
     /// The blend mode it is painted with, over what is on the page.
     pub blend: BlendMode,
-    /// The box that clips it, in the stream's own space.
-    pub bbox: Option<[f64; 4]>,
 }
 
-/// [`interpret_stream`] for a stream painted as `composition` says: its box is the
-/// clip, and inside it the device is handed one group, whose elements start from a
-/// blend mode of `Normal`. A device that declines the group is handed the elements
-/// alone, in the group's own mode, as it is a form's.
-pub fn interpret_group<D: Device, F: FontSource>(
+/// What a form that no name reaches says of itself: an annotation's appearance (12.5.5).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct AppearanceForm {
+    /// Its `/BBox`, which clips it (8.10.2) where it is a box. The clip is not the
+    /// content's own, so a `Q` too many in that takes nothing off.
+    pub bbox: Option<[f64; 4]>,
+    /// How it is painted, where it is painted as one object.
+    pub composition: Option<Composition>,
+    /// Its own indirect reference, packed as [`Form::stream`] packs a form's: each
+    /// marked-content sequence it opens carries it as [`MarkedProps::stream`] (14.7.4.2),
+    /// and a form it runs that is this stream again is not run. `0` where neither is
+    /// asked for.
+    pub stream: u64,
+}
+
+/// [`interpret`] for a form reached by reference, with no name to run it by — an
+/// annotation's appearance (12.5.5) — in the space `initial` places it in, as `form`
+/// says.
+///
+/// Where it is painted as one object, the device is handed one group inside its clip,
+/// whose elements start from a blend mode of `Normal`; one that declines the group is
+/// handed the elements alone, in the group's own mode, as it is a named form's.
+pub fn interpret_appearance<D: Device, F: FontSource>(
     content: &[u8],
     initial: Matrix,
+    form: &AppearanceForm,
     device: &mut D,
     fonts: &F,
-    stream: u64,
-    composition: &Composition,
 ) {
-    interpret_steps(content, initial, device, fonts, stream, Some(composition));
+    interpret_steps(content, initial, form, device, fonts);
 }
 
 /// [`interpret`], counting what the run read into `work`: every token the
@@ -1561,7 +1561,7 @@ pub fn interpret_counted<D: Device, F: FontSource>(
     fonts: &F,
     work: &Work,
 ) {
-    interpret_steps(content, initial, device, fonts, 0, None).count_into(work);
+    interpret_steps(content, initial, &AppearanceForm::default(), device, fonts).count_into(work);
 }
 
 /// [`interpret`] for operators that go on from others: begun in `state`, with
@@ -1629,24 +1629,27 @@ impl Steps {
 fn interpret_steps<F: FontSource>(
     content: &[u8],
     initial: Matrix,
+    form: &AppearanceForm,
     device: &mut dyn Device,
     fonts: &F,
-    stream: u64,
-    composition: Option<&Composition>,
 ) -> Steps {
     let mut interp = Interpreter::new(device, fonts, initial, content.len());
-    if stream != 0 {
-        interp.streams.push(stream);
-        interp.running = stream;
+    if form.stream != 0 {
+        interp.streams.push(form.stream);
+        interp.running = form.stream;
+    }
+    let (clip, composition) = (interp.bbox_quad(form.bbox), form.composition);
+    let framed = clip.is_some() || composition.is_some();
+    if framed {
+        interp.device.save_state();
+    }
+    if let Some(clip) = clip {
+        interp.device.clip_path(&clip, &interp.gs, false);
     }
     let mut grouped = false;
-    if let Some(Composition { group, blend, bbox }) = composition {
-        interp.device.save_state();
-        if let Some(quad) = interp.bbox_quad(*bbox) {
-            interp.device.clip_path(&quad, &interp.gs, false);
-        }
-        interp.gs.blend = *blend;
-        grouped = interp.device.begin_group(*group, &interp.gs);
+    if let Some(Composition { group, blend }) = composition {
+        interp.gs.blend = blend;
+        grouped = interp.device.begin_group(group, &interp.gs);
         if grouped {
             interp.gs.blend = BlendMode::Normal;
         }
@@ -1656,13 +1659,12 @@ fn interpret_steps<F: FontSource>(
     // inside one would treat everything after it as part of that layer.
     interp.close_open_marked_content();
     // 8.4.2: and with `q`s still open, and a device left inside one would
-    // clip and mask what it draws next — an annotation's appearance after the
-    // page's content — by this stream's state.
+    // clip and mask what it draws next by this stream's state.
     interp.close_open_saves();
     if grouped {
         interp.device.end_group();
     }
-    if composition.is_some() {
+    if framed {
         interp.device.restore_state();
     }
     interp.steps
@@ -5760,7 +5762,11 @@ mod tests {
                 space: None,
             },
             blend: BlendMode::Screen,
+        };
+        let form = AppearanceForm {
             bbox: Some([1.0, 2.0, 3.0, 5.0]),
+            composition: Some(composition),
+            stream: 7,
         };
         let doubled = Matrix {
             a: 2.0,
@@ -5772,13 +5778,12 @@ mod tests {
                 groups,
                 ..Answers::default()
             });
-            interpret_group(
+            interpret_appearance(
                 b"/L BMC q 0 0 5 5 re f",
                 doubled,
+                &form,
                 &mut device,
                 &Groups { group: None },
-                7,
-                &composition,
             );
             let kinds: Vec<EventKind> = device.events().iter().map(Event::kind).collect();
             let mut expected = vec![EventKind::SaveState, EventKind::ClipPath];
@@ -9167,12 +9172,16 @@ mod tests {
     }
 
     /// An inline image the stream ends inside is one operation to its end, and
-    /// the identity [`interpret_stream`] was given is the stream's.
+    /// the identity [`interpret_appearance`] was given is the stream's.
     #[test]
     fn an_unended_image_and_a_named_stream_are_reported_whole() {
         let content = b"q BI /W 1 ID abc";
         let mut read = ReadingOperations::new();
-        interpret_stream(content, Matrix::IDENTITY, &mut read, &Reported, 44);
+        let form = AppearanceForm {
+            stream: 44,
+            ..AppearanceForm::default()
+        };
+        interpret_appearance(content, Matrix::IDENTITY, &form, &mut read, &Reported);
         assert_eq!(read.operators(), ["44:q", "44:BI", "44:$"]);
         assert_eq!(read.reports[1].span, 1..content.len());
         assert_eq!(read.reports[2].span, content.len()..content.len());

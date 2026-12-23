@@ -1514,7 +1514,7 @@ for a magnification of 1 and the page's `/Rotate`, its names resolved in the
 appearance's own `/Resources`, into the text device. The `TextPage` is in
 page user space, its lines in logical order (ruling 14); a font the
 appearance names and cannot resolve is a `TextWarning::UnknownFont`. The
-appearance is run by `interpret_stream` with the appearance stream's own
+appearance is run by `interpret_appearance` with the appearance stream's own
 reference, packed `num << 16 | gen` as a form's is, so a sequence it opens
 is in that stream (`TextChar::stream`, 14.7.4.2) and a form it runs that is
 the appearance again is not run. The errors are the render's:
