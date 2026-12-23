@@ -167,6 +167,9 @@ pub struct DocumentEditor {
     /// A hint, which is looked at before it is believed, and so is no edit and is not
     /// restored by a rollback.
     whereabouts: HashMap<u32, ObjRef>,
+    /// The objects this editor wrote segments in that JBIG2 images share
+    /// ([`DocumentEditor::add_image`]). A hint of the same kind.
+    segments: Vec<u32>,
     /// The tally [`DocumentEditor::count_work`] started, which the editor's
     /// page walks and decodes and every pass over it count into until it is
     /// dropped.
@@ -278,6 +281,7 @@ impl DocumentEditor {
             grafted: HashMap::new(),
             drawings: looks::Drawings::default(),
             whereabouts: HashMap::new(),
+            segments: Vec::new(),
             work: None,
             revision: 0,
             left_out: None,

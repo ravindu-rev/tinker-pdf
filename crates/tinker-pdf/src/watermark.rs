@@ -782,6 +782,7 @@ fn pixels(image: &ImageData<'_>) -> Option<(f64, f64)> {
             (*width, *height)
         }
         ImageData::Compressed(image) => (image.width, image.height),
+        ImageData::Jbig2(image) => (image.width, image.height),
         _ => return None,
     };
     Some((f64::from(width), f64::from(height)))

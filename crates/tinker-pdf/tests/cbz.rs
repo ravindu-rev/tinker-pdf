@@ -1147,20 +1147,19 @@ fn a_tiff_entry_becomes_a_page_with_the_pixels_the_file_holds() {
 /// The exit criterion: **0 pixels different** between the two routes.
 ///
 /// One strip passes through as a `/CCITTFaxDecode` stream carrying the file's
-/// own bytes; two strips of the same picture cannot, so they are decoded to
-/// eight-bit samples and re-deflated. Those are two entirely different
-/// dictionaries, two different filters and two different bit depths reaching
-/// the rasterizer, and the picture has to be the same one — otherwise the
-/// pass-through is a second decoder wearing the first one's name.
+/// own bytes; two strips of the same picture cannot, so their rows are decoded
+/// and coded again as one fax. Those are two different streams reaching the
+/// rasterizer, one of them this build's own, and the picture has to be the same
+/// one.
 ///
 /// Both sides are also held to [`FAX_PATTERN`], because two identical blank
 /// pages compare equal.
 #[test]
-fn a_placed_tiff_renders_the_same_as_a_decoded_one() {
+fn a_placed_tiff_renders_the_same_as_a_recoded_one() {
     let archive = zip(
         &[
             ZipFile::stored("1-placed.tif", &G4_ONE_STRIP),
-            ZipFile::stored("2-decoded.tif", &G4_TWO_STRIPS),
+            ZipFile::stored("2-recoded.tif", &G4_TWO_STRIPS),
         ],
         Damage::None,
     );
@@ -1168,25 +1167,25 @@ fn a_placed_tiff_renders_the_same_as_a_decoded_one() {
     assert_eq!(document.page_count(), 2);
 
     let placed = render(&document, 0);
-    let decoded = render(&document, 1);
+    let recoded = render(&document, 1);
     assert_is_the_fax(&placed, "the placed route");
-    assert_is_the_fax(&decoded, "the decoded route");
+    assert_is_the_fax(&recoded, "the recoded route");
 
     assert_eq!(
         (placed.width, placed.height),
-        (decoded.width, decoded.height)
+        (recoded.width, recoded.height)
     );
     let differing = placed
         .data
         .iter()
-        .zip(decoded.data.iter())
+        .zip(recoded.data.iter())
         .filter(|(a, b)| a != b)
         .count();
     assert_eq!(differing, 0, "the two routes drew different pictures");
 }
 
 /// The two routes are really two, which is the claim the test above would
-/// satisfy just as well if both files decoded.
+/// satisfy just as well if both files were placed.
 #[test]
 fn the_two_tiff_fixtures_take_two_different_routes() {
     use tinker_pdf_cos::{tiff_image, TiffRoute};
@@ -1201,8 +1200,8 @@ fn the_two_tiff_fixtures_take_two_different_routes() {
         tiff_image(&G4_TWO_STRIPS, &limits)
             .expect("two strips")
             .route(),
-        TiffRoute::Decoded,
-        "two T.6 streams end to end are not one"
+        TiffRoute::Recoded,
+        "two T.6 streams end to end are not one, and their rows are"
     );
 }
 

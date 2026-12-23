@@ -334,6 +334,22 @@ pub enum JpegError {
     UnsupportedComponents,
 }
 
+impl core::fmt::Display for JpegError {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.write_str(match self {
+            JpegError::NotJpeg => "the bytes do not begin as a JPEG's do",
+            JpegError::Lossless => "it is coded by the lossless process",
+            JpegError::Differential => "it is coded by the hierarchical process",
+            JpegError::UnsupportedPrecision => "its samples are neither of 8 bits nor of 12",
+            JpegError::Truncated => "the file ends before its picture does",
+            JpegError::ExceedsOutputLimit => "its samples are more than the caller allows",
+            JpegError::UnsupportedComponents => "no colour model has as many components",
+        })
+    }
+}
+
+impl std::error::Error for JpegError {}
+
 #[derive(Clone, Default)]
 struct Component {
     id: u8,

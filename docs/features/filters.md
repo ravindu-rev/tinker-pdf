@@ -777,6 +777,21 @@ segment among the globals or an end-of-file segment before the stream's last
 (`Misplaced`), and numbers that leave none for the end segments
 (`Numbering`).
 
+**And back: the embedded streams of a stand-alone file.** `jbig2_pages` takes a
+JBIG2 file, in the sequential organisation or in the random-access one (D.1,
+D.2), apart into what ISO 32000-1 7.4.7 has a document hold: `Jbig2Embedded`, the
+segments of page 0, which its pages share, and for each page its own
+(`Jbig2FilePage`), numbered page 1, with its size and the resolution its page
+information states. No byte that is coded is changed, and the file's header and
+the segments that end a page and the file are in neither. What does not come
+apart is refused by name (`Jbig2PagesError`).
+
+**And a JPEG 2000 file from a codestream.** `jp2_file` puts a bare codestream of
+one component, or of three, into the four boxes a file has to have (T.800 I.2.2),
+as grey or as sRGB; one that no such file can say the colour of is `None`.
+`JpxHeader::plain` says of a file that it has one picture to show, where a JPX
+file (T.801 Annex M) may have more than a decode makes of it.
+
 **What adjudicates them is third-party data in both directions.** A round trip
 through this crate's own decoder proves the two halves of one misunderstanding
 agree, so it is never the claim:
@@ -1041,8 +1056,8 @@ four-component JPEG strip's samples among them, under Adobe's marker or none.
 same walk as the classic layout, with eight-byte counts and offsets and
 twenty-byte entries chosen once at the header. **`Compression` 34712** is a JPEG
 2000 codestream per strip or tile, decoded by `jpx` — and placed as
-`/JPXDecode` by `tiff_image` when it is one strip whose header agrees with the
-directory. **`tiff_scan_directory`** scans any directory on the chain and
+`/JPXDecode` by `tiff_image`, in the JP2 file that filter reads, when it is one
+strip whose header agrees with the directory. **`tiff_scan_directory`** scans any directory on the chain and
 carries its `NewSubfileType`, so a caller that pages can tell a page from a
 thumbnail or a mask. **`SampleFormat` 2 and 3 and `Predictor` 3** needed a
 mapping from a number to an intensity, and it is stated rather than inferred:
@@ -1083,7 +1098,9 @@ become `/CCITTFaxDecode` with Table 11 filled in from the directory's own
 `T4Options`, 5 becomes `/LZWDecode`, 7 becomes `/DCTDecode` with `JPEGTables`
 spliced in front, and 8 and 32946 become `/FlateDecode` — with `/Predictor 2`
 where the file used one. A single-strip file of any of those reaches the page
-as its own bytes and no raster is built. `TiffRoute` says which of the three
+as its own bytes and no raster is built. A fax of several strips is their bytes
+end to end where every row is coded by itself, and otherwise its rows coded
+again as one T.6 stream, no bit of them lost. `TiffRoute` says which of the
 routes a file took, because "the picture is right" and "the pass-through
 happened" are different claims and a build that quietly decoded everything
 would satisfy the first.

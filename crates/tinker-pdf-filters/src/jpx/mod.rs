@@ -95,8 +95,8 @@ pub(crate) mod tier2;
 pub(crate) mod wavelet;
 
 pub use encode::{
-    jpx_encode, JpxCoding, JpxContainer, JpxEncodeError, JpxGrid, JpxOptions, JpxProgression,
-    JpxSource, JpxStep, JpxSteps,
+    jp2_file, jpx_encode, JpxCoding, JpxContainer, JpxEncodeError, JpxGrid, JpxOptions,
+    JpxProgression, JpxSource, JpxStep, JpxSteps,
 };
 
 use crate::{Capability, FilterError, Limits, Warning};
@@ -802,6 +802,13 @@ pub struct JpxHeader {
     pub colour: JpxColour,
     /// Whether a `cdef` box typed a channel as opacity.
     pub opacity: bool,
+    /// Whether the picture a decode makes is all that the file has to show: a
+    /// bare codestream, or a JP2 file, which has one codestream, a colour
+    /// specification and boxes of Annex I's alone. A JPX file (T.801 Annex M)
+    /// may have more that this passes over — further codestreams, layers to be
+    /// composed, a colour that is transparent — and a reader of the whole of
+    /// JPX would show another picture.
+    pub plain: bool,
     /// Where the image area starts on the reference grid, `XOsiz` and
     /// `YOsiz` (T.800 A.5.1). A decode dropping `d` levels puts its first
     /// sample at `ceil(XOsiz / 2^d)` of the grid reduced by `2^d` (B.5),
@@ -868,6 +875,7 @@ pub fn jpx_header(input: &[u8], limits: &Limits) -> Result<JpxHeader, Refusal> {
         signed: plan.colour.iter().any(|channel| channel.signed),
         colour: header.map_or(JpxColour::Unstated, |h| h.colour),
         opacity: plan.opacity.is_some(),
+        plain: container.plain,
         origin: (stream.siz.xosiz, stream.siz.yosiz),
         // `decode_inner`'s clamp, read off the headers rather than the tiles.
         levels: if header.is_some_and(|h| h.palette.is_some()) {

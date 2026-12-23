@@ -220,6 +220,7 @@ const TAG_X_RESOLUTION: u16 = 282;
 const TAG_Y_RESOLUTION: u16 = 283;
 const TAG_PLANAR_CONFIGURATION: u16 = 284;
 const TAG_T4_OPTIONS: u16 = 292;
+const TAG_T6_OPTIONS: u16 = 293;
 const TAG_RESOLUTION_UNIT: u16 = 296;
 const TAG_PREDICTOR: u16 = 317;
 const TAG_COLOR_MAP: u16 = 320;
@@ -592,6 +593,10 @@ pub struct TiffCcitt {
     /// (§10), and for compression 3 when `T4Options` bit 2 is set, whose rows
     /// have an EOL before them that ends on it.
     pub byte_align: bool,
+    /// Whether T.4's or T.6's uncompressed mode may be in the data: bit 1 of
+    /// `T4Options` or of `T6Options`. [`crate::ccitt_decode`] does not read it,
+    /// and a row that has it is a damaged one.
+    pub uncompressed: bool,
 }
 
 /// The directory walk's result: everything but the pixels.
@@ -1149,6 +1154,7 @@ impl TiffScan<'_> {
                 let ccitt = self.ccitt.unwrap_or(TiffCcitt {
                     k: 0,
                     byte_align: false,
+                    uncompressed: false,
                 });
                 // A tile's rows are its own width, not the image's, and a
                 // strip's are the image's. `stored_width` is already that
@@ -2362,6 +2368,7 @@ fn ccitt_options(
         TiffCompression::ModifiedHuffman => Some(TiffCcitt {
             k: 0,
             byte_align: true,
+            uncompressed: false,
         }),
         TiffCompression::CcittG3 => {
             let options = first_integer(fields, file, TAG_T4_OPTIONS).unwrap_or(0);
@@ -2373,16 +2380,20 @@ fn ccitt_options(
                 // Bit 2: "fill bits have been added as necessary before EOL
                 // codes such that EOL always ends on a byte boundary".
                 byte_align: options & 4 != 0,
+                uncompressed: options & 2 != 0,
             })
         }
         // `T6Options` (293) has exactly one defined bit — T.6's uncompressed
-        // mode, which no encoder in circulation emits and which this decoder
-        // would have to implement rather than configure. There is nothing to
-        // read out of it, so it is not read.
-        TiffCompression::CcittG4 => Some(TiffCcitt {
-            k: -1,
-            byte_align: false,
-        }),
+        // mode, which this decoder would have to implement rather than
+        // configure, and which it hands on for whoever places the strip.
+        TiffCompression::CcittG4 => {
+            let options = first_integer(fields, file, TAG_T6_OPTIONS).unwrap_or(0);
+            Some(TiffCcitt {
+                k: -1,
+                byte_align: false,
+                uncompressed: options & 2 != 0,
+            })
+        }
         _ => None,
     }
 }

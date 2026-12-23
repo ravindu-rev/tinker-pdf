@@ -422,7 +422,7 @@ fn tiff_of(directories: usize) -> Vec<u8> {
 fn a_tiffs_directories_are_charged_before_the_next_is_built() {
     let data = tiff_of(5);
     assert_eq!(
-        tiff_scan_directory(&data, 0).map(|scan| scan.pages),
+        tinker_pdf_filters::tiff_scan_directory(&data, 0).map(|scan| scan.pages),
         Ok(5),
         "the fixture is five directories"
     );

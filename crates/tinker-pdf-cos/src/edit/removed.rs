@@ -198,6 +198,7 @@ impl DocumentEditor {
             grafted: self.grafted.clone(),
             drawings: self.drawings.clone(),
             whereabouts: HashMap::new(),
+            segments: Vec::new(),
             work: self.work.clone(),
             revision: self.revision,
             left_out: self.left_out,

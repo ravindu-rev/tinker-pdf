@@ -192,10 +192,9 @@ expressed that way, so they take the decoder and are split into samples and an
 multiple of its own size to open, not *w × h × 3* per page — about 3.6 GB for
 200 pages at 2000 × 3000, had every page been decoded.
 
-**A JPEG 2000 file is the argument at its simplest.** 7.4.9 takes a
-`/JPXDecode` stream as a whole JP2 file or as a bare codestream, which are the
-two shapes a `.jp2` or `.j2k` page arrives in, so the entry's bytes *are* the
-image stream and are placed untouched. Only the header is read at open —
+**A JPEG 2000 file is the argument at its simplest.** 7.4.9 has a `/JPXDecode`
+stream be a whole file, so the entry's bytes *are* the image stream and are
+placed untouched, as a bare codestream's are, which readers take too. Only the header is read at open —
 `tinker_pdf_filters::jpx_header`, which is every stage of the decoder before
 tier-2 — for the page's size and to refuse, as a named placeholder, a file
 whose declared structure the decoder would refuse anyway; damage inside the
@@ -216,19 +215,28 @@ Table 10 predictor PDF calls "TIFF horizontal differencing" because that is
 where it came from. A scanned comic is a G4 fax, and a G4 fax reaches the page
 as its own bytes.
 
+**A fax in several strips stays one.** Where every row is coded by itself
+(compression 2, and 3 without the two-dimensional rows that would name one of
+another strip) the strips' bytes end to end are one fax, which is read to be
+sure of it. A strip of compression 4 begins against an imaginary white row, so
+its rows and the others' are coded again as one T.6 stream; so are the rows of a
+fax that Table 11 has no word for: in `FillOrder` 2, with end-of-lines that end
+on a byte boundary (`T4Options` bit 2, where `/EncodedByteAlign` has a reader go
+to the boundary before it looks for one), or with the uncompressed mode allowed
+that bit 1 of `T4Options` or `T6Options` allows. A bit a sample is all there is
+to them, and none is lost.
+
 What sends a TIFF to the decoder is a shorter list than it looks:
 `PhotometricInterpretation` 0 outside the fax codings (it needs `/Decode [1 0]`,
 which the writer's compressed-image path does not carry), `PlanarConfiguration`
-2, `FillOrder` 2, `T4Options` bit 2 (its end-of-lines end on a byte boundary,
-where `/EncodedByteAlign` has a reader go to the boundary before it looks for
-one), `ExtraSamples` (PDF wants a separate `/SMask`), tiles (an
+2, `FillOrder` 2, `ExtraSamples` (PDF wants a separate `/SMask`), tiles (an
 edge tile is stored padded out to the tile size), 16-bit samples in an `II`
 file (8.9.5.2's are big-endian), PackBits (7.4.5 reads the byte 128 as
 end-of-data where TIFF 6.0 §9 reads it as a no-op, so a PackBits strip is not a
-`/RunLengthDecode` stream), LZW in the pre-1993 bit order, and **more than one
-strip**. That last one is decided per filter rather than waved at, and all four
-filters say no for four different reasons: a second CCITT strip would be coded
-against the first's last row, a second LZW strip is past an EndOfInformation
+`/RunLengthDecode` stream), LZW in the pre-1993 bit order, a JPEG strip that is
+arithmetic-coded, and **more than one strip** that is no fax. That last one is
+decided per filter rather than waved at, and the three say no for three different
+reasons: a second LZW strip is past an EndOfInformation
 code, a second zlib header would be read as compressed data, and two JPEG
 datastreams end to end are not a JPEG. It costs less than it sounds, because
 `RowsPerStrip` defaults to 2^32-1 (TIFF 6.0 p.39) and a writer that does not
@@ -237,9 +245,9 @@ set it has written exactly one strip.
 **Four more shapes of TIFF.** A CMYK file takes the same routes into
 `/DeviceCMYK` — a deflated or LZW strip placed, anything else decoded — since
 §16's samples are ink amounts and that is what a CMYK component is. A
-single-strip JPEG 2000 file (compression 34712) is placed as `/JPXDecode` over
-the strip's own codestream once its header agrees with the directory, and a
-tiled one is decoded. BigTIFF is recognised by its own magic and read. Signed
+single-strip JPEG 2000 file (compression 34712) is placed as `/JPXDecode`, the
+strip's own codestream in the JP2 file that 7.4.9 has the filter read, once its
+header agrees with the directory, and a tiled one is decoded. BigTIFF is recognised by its own magic and read. Signed
 and floating-point samples are decoded through `tiff.rs`'s stated mapping. A
 CIE L\*a\*b\* file (`PhotometricInterpretation` 8) is decoded and becomes a
 `/Lab` image whose `/Range` reads each sample as its own value —
@@ -492,12 +500,11 @@ let bitmap = doc.page(0).expect("a page").render(&RenderOptions::default());
   page-overhead charge against documents of 1 to 200 pages. Pictures are
   asserted against literal expected pixels, not only against another render.
   Of the TIFF route's tests the one worth naming is
-  `a_placed_tiff_renders_the_same_as_a_decoded_one`: the same picture as one
+  `a_placed_tiff_renders_the_same_as_a_recoded_one`: the same picture as one
   G4 strip and as two, which is one `/CCITTFaxDecode` stream carrying the
-  file's own bytes against one `/FlateDecode` stream of eight-bit samples —
-  two dictionaries, two filters, two bit depths, and **no pixel different**.
-  Both sides are held to the literal pattern as well, because two identical
-  blank pages compare equal.
+  file's own bytes against one of the rows of both, coded again, and **no pixel
+  different**. Both sides are held to the literal pattern as well, because two
+  identical blank pages compare equal.
 - `crates/tinker-pdf/tests/cbz_images.rs` — pages in the formats with no
   pass-through, held to the pictures `tinker-pdf-filters/tests/images/`'s
   generator authored: an indexed BMP is `/Indexed` over the indices Pillow was

@@ -1,11 +1,11 @@
 //! The JP2 file format (ITU-T T.800 Annex I) — the box structure around a
 //! codestream.
 //!
-//! PDF permits both shapes for a `/JPXDecode` stream (ISO 32000-1 7.4.9): a
-//! whole JP2 file, and a bare J2K codestream with no boxes at all. The two
-//! are told apart by their first bytes and nothing else — a JP2 opens with
-//! the twelve-byte `jP  ` signature box, a bare codestream opens with SOC
-//! immediately followed by SIZ.
+//! A `/JPXDecode` stream is a whole file (ISO 32000-1 7.4.9), and documents
+//! hold a bare J2K codestream with no boxes at all just the same, as a `.j2k`
+//! file does. The two are told apart by their first bytes and nothing else — a
+//! JP2 opens with the twelve-byte `jP  ` signature box, a bare codestream opens
+//! with SOC immediately followed by SIZ.
 //!
 //! # What a box is
 //!
@@ -49,6 +49,14 @@ mod ty {
     pub const CHANNEL_DEFINITION: u32 = 0x6364_6566; // "cdef"
     pub const RESOLUTION: u32 = 0x7265_7320; // "res "
     pub const CODESTREAM: u32 = 0x6A70_3263; // "jp2c"
+    pub const SIGNATURE: u32 = 0x6A50_2020; // "jP  "
+    pub const FILE_TYPE: u32 = 0x6674_7970; // "ftyp"
+    pub const PROPERTY: u32 = 0x6A70_3269; // "jp2i"
+    pub const XML: u32 = 0x786D_6C20; // "xml "
+    pub const UUID: u32 = 0x7575_6964; // "uuid"
+    pub const UUID_INFO: u32 = 0x7569_6E66; // "uinf"
+    /// T.801 M.11.1, what a file asks of its reader.
+    pub const READER_REQUIREMENTS: u32 = 0x7272_6571; // "rreq"
 }
 
 /// The twelve bytes a JP2 file opens with: length 12, type `jP  `, contents
@@ -89,6 +97,8 @@ pub(crate) struct Container<'a> {
     pub(crate) codestream: &'a [u8],
     /// `None` for a bare codestream, which carries no header boxes at all.
     pub(crate) header: Option<Jp2Header>,
+    /// [`super::JpxHeader::plain`].
+    pub(crate) plain: bool,
 }
 
 /// The `jp2h` superbox's contents, as far as this build reads them.
@@ -109,6 +119,8 @@ pub(crate) struct Jp2Header {
     pub(crate) component_map: Vec<ChannelMap>,
     /// `cdef` (I.5.3.6), whatever order the file wrote them in.
     pub(crate) channel_definition: Vec<ChannelDef>,
+    /// Whether every child was read, or is one that says nothing of the samples.
+    pub(crate) plain: bool,
 }
 
 /// `pclr` (I.5.3.4): a lookup table from one component's sample value to
@@ -159,11 +171,12 @@ const MAX_CHANNELS: usize = 256;
 /// JP2 header.
 pub(crate) fn parse(input: &[u8]) -> Result<Container<'_>, Refusal> {
     if input.starts_with(&SOC_SIZ) {
-        // A bare codestream. PDF permits it and OpenJPEG writes it for a
-        // `.j2k` output, so it is not a corner case.
+        // A bare codestream. OpenJPEG writes it for a `.j2k` output, so it is
+        // not a corner case.
         return Ok(Container {
             codestream: input,
             header: None,
+            plain: true,
         });
     }
     if !input.starts_with(&SIGNATURE) {
@@ -172,8 +185,9 @@ pub(crate) fn parse(input: &[u8]) -> Result<Container<'_>, Refusal> {
         ));
     }
 
-    let mut header = None;
+    let mut header: Option<Jp2Header> = None;
     let mut codestream = None;
+    let mut plain = true;
     let mut budget = MAX_BOXES;
     for (kind, body) in level(input, &mut budget)? {
         match kind {
@@ -182,7 +196,16 @@ pub(crate) fn parse(input: &[u8]) -> Result<Container<'_>, Refusal> {
             // be a guess.
             ty::HEADER if header.is_none() => header = Some(jp2_header(body, &mut budget)?),
             ty::CODESTREAM if codestream.is_none() => codestream = Some(body),
-            _ => {}
+            ty::SIGNATURE
+            | ty::FILE_TYPE
+            | ty::PROPERTY
+            | ty::XML
+            | ty::UUID
+            | ty::UUID_INFO
+            | ty::READER_REQUIREMENTS => {}
+            // A second of either, and the boxes that only a JPX file has: other
+            // codestreams, layers and what is composed of them.
+            _ => plain = false,
         }
     }
 
@@ -192,7 +215,12 @@ pub(crate) fn parse(input: &[u8]) -> Result<Container<'_>, Refusal> {
     if !codestream.starts_with(&SOC_SIZ) {
         return Err(Refusal::Structure("jp2c does not begin with SOC then SIZ"));
     }
-    Ok(Container { codestream, header })
+    let plain = plain && header.as_ref().is_some_and(|header| header.plain);
+    Ok(Container {
+        codestream,
+        header,
+        plain,
+    })
 }
 
 /// One level of boxes: each one's type and its *contents*.
@@ -248,6 +276,7 @@ fn jp2_header(body: &[u8], budget: &mut u32) -> Result<Jp2Header, Refusal> {
         ..Jp2Header::default()
     };
     let mut seen_ihdr = false;
+    let (mut seen_colr, mut foreign) = (false, false);
     for (kind, bytes) in children {
         match kind {
             ty::IMAGE_HEADER if !seen_ihdr => {
@@ -257,6 +286,7 @@ fn jp2_header(body: &[u8], budget: &mut u32) -> Result<Jp2Header, Refusal> {
             ty::BITS_PER_COMPONENT => {
                 header.bpcc = bytes.iter().map(|&b| decode_bpc(b)).collect();
             }
+            ty::COLOUR => seen_colr = true,
             // The first of each wins, for the reason `ihdr`'s does: a file
             // carrying two palettes is saying two different things about its
             // own pixels, and taking the later one would be a guess.
@@ -271,12 +301,13 @@ fn jp2_header(body: &[u8], budget: &mut u32) -> Result<Jp2Header, Refusal> {
             // samples, and PDF sizes an image from `/Width`, `/Height` and
             // the CTM rather than from this.
             ty::RESOLUTION => {}
-            _ => {}
+            _ => foreign = true,
         }
     }
     if !seen_ihdr {
         return Err(Refusal::Structure("jp2h with no ihdr image header box"));
     }
+    header.plain = seen_colr && !foreign;
     Ok(header)
 }
 

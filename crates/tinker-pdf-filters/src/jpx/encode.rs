@@ -1556,12 +1556,16 @@ const TILE_PART_HEADER: u64 = 14;
 
 // --- the JP2 file (Annex I) -----------------------------------------------
 
+/// Table I.10's `EnumCS` of sRGB, and of its grey.
+const SRGB: u32 = 16;
+const GREYSCALE: u32 = 17;
+
 /// Table I.10's `EnumCS` for the source's colour, or why a JP2 file cannot
 /// state it.
 fn colour_value(source: &JpxSource<'_>) -> Result<u32, JpxEncodeError> {
     let (value, components) = match source.colour {
-        JpxColour::Srgb => (16, 3),
-        JpxColour::Greyscale => (17, 1),
+        JpxColour::Srgb => (SRGB, 3),
+        JpxColour::Greyscale => (GREYSCALE, 1),
         other => return Err(JpxEncodeError::UnnamedColour(other)),
     };
     if source.components != components {
@@ -1574,6 +1578,29 @@ fn colour_value(source: &JpxSource<'_>) -> Result<u32, JpxEncodeError> {
         return Err(JpxEncodeError::SignedColour);
     }
     Ok(value)
+}
+
+/// The JP2 file (Annex I) that a bare codestream is, with not one of its bytes
+/// changed: grey where it has one component and sRGB where it has three, which
+/// is what a codestream of that many is read as where nothing says what they are.
+///
+/// `None` for one that does not read, or that a JP2 file could not say the
+/// colour of: one of another number of components, of signed samples, or whose
+/// components are not of one depth.
+#[must_use]
+pub fn jp2_file(codestream: &[u8]) -> Option<Vec<u8>> {
+    let siz = super::codestream::parse(codestream).ok()?.siz;
+    let first = siz.components.first()?;
+    let alike = |other: &Component| sample_depth(other) == sample_depth(first);
+    if first.signed || !siz.components.iter().all(alike) {
+        return None;
+    }
+    let colour = match siz.components.len() {
+        1 => GREYSCALE,
+        3 => SRGB,
+        _ => return None,
+    };
+    Some(jp2(&siz, colour, codestream))
 }
 
 /// The boxes of I.2.2 a file has to have, in their order, around `codestream`:

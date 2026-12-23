@@ -60,6 +60,9 @@ pub mod flight;
 pub mod font;
 pub mod form;
 pub mod gif_embed;
+pub mod jbig2_embed;
+pub mod jpeg_embed;
+pub mod jpx_embed;
 pub mod jxr_embed;
 pub mod lexer;
 pub mod limits;
@@ -69,6 +72,7 @@ pub mod object;
 pub mod outline;
 pub mod pages;
 pub mod parse;
+pub mod picture_file;
 pub mod png_embed;
 pub mod pubsec;
 pub mod raster_embed;
@@ -95,7 +99,6 @@ pub mod xref;
 mod build_text;
 mod compare;
 mod copy;
-mod image_file;
 mod kids;
 mod objstm;
 mod on_page;
@@ -116,12 +119,12 @@ pub use build::{
     ArchivalRefusal, BlendMode, CalculatorOp, CieSpace, CjkFont, CjkFontError, ColourGlyph,
     CompressedImage, DeviceNAttributes, DeviceSpace, DocumentBuilder, EmbeddedWhole, ExtGState,
     FileRelationship, Fill, FormXObject, Function, Glyph, GlyphReading, ImageColorSpace, ImageData,
-    ImageFilter, LayerId, LayoutWritingMode, LineCap, LineJoin, ListAttributes, ListNumbering,
-    MaskKind, NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry, PageBuilder, Path,
-    PathStyle, PieceText, PlacedGlyph, Shading, ShadingPattern, SoftMask, StateMask, StatedGlyphs,
-    Stroke, SubsetRefusal, TableAttributes, TableScope, Tag, Target, TextPiece, TilingPattern,
-    TilingType, TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE, PDF_2_0_NAMESPACE,
-    QUARTER_ARC, STANDARD_STRUCTURE_TYPES,
+    ImageFilter, Jbig2Image, LayerId, LayoutWritingMode, LineCap, LineJoin, ListAttributes,
+    ListNumbering, MaskKind, NamespaceId, NewAssociatedFile, NewOutputIntent, OutlineEntry,
+    PageBuilder, Path, PathStyle, PieceText, PlacedGlyph, Shading, ShadingPattern, SoftMask,
+    StateMask, StatedGlyphs, Stroke, SubsetRefusal, TableAttributes, TableScope, Tag, Target,
+    TextPiece, TilingPattern, TilingType, TransparencyGroup, MATHML_NAMESPACE, PDF_1_7_NAMESPACE,
+    PDF_2_0_NAMESPACE, QUARTER_ARC, STANDARD_STRUCTURE_TYPES,
 };
 pub use build_text::{ContentTextError, ContentTextProblem};
 // `calc::keystroke` and `calc::validate` are deliberately *not* re-exported
@@ -173,6 +176,9 @@ pub use form::{
     Field, FieldKind, FieldScripts, FieldValue, Script, ScriptBudget, ScriptSummary,
 };
 pub use gif_embed::gif_image;
+pub use jbig2_embed::{jbig2_image, Jbig2ImageData, Jbig2ImageError, Jbig2PageData};
+pub use jpeg_embed::{jpeg_image, JpegImageData, JpegRoute};
+pub use jpx_embed::{jpx_image, JpxImageData, JpxImageError, JpxRoute};
 pub use jxr_embed::{jxr_image, JxrImageData};
 pub use lexer::{Keyword, Lexer, Token, TokenKind};
 pub use name::{Name, NameTable, NAMES};
@@ -184,6 +190,7 @@ pub use outline::{
 };
 pub use pages::{Page, PageBoundary, Rect};
 pub use parse::{parse_indirect_at, parse_object_at, ParsedIndirect, ParsedObject};
+pub use picture_file::{Picture, PictureError, PictureFile, PictureFormat};
 pub use png_embed::{png_image, PngImageData, PngRoute};
 pub use pubsec::{PubSecError, PublicKeyEncryption, Recipient, SealError};
 pub use raster_embed::RasterImageData;
@@ -199,7 +206,7 @@ pub use sign::{
 };
 pub use source::{ByteSource, CountingSource, ShreddedSource, SliceSource, SourceMiss, CHUNK_SIZE};
 pub use text_string::{decode_text_string, encode_text_string, parse_date, Date};
-pub use tiff_embed::{tiff_image, tiff_image_directory, TiffImageData, TiffRoute};
+pub use tiff_embed::{tiff_image, tiff_image_directory, tiff_pages, TiffImageData, TiffRoute};
 /// The host's randomness, which a public-key encrypted save draws its seed,
 /// its content key and every recipient's padding from.
 pub use tinker_pdf_crypto::EntropySource;

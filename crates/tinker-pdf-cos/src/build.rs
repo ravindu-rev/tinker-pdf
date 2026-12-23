@@ -92,6 +92,10 @@ pub enum ImageData<'a> {
     /// `a_stream_that_already_declares_a_filter_is_handed_through_untouched`
     /// holds it there.
     Compressed(CompressedImage<'a>),
+    /// A page of a JBIG2 file, placed **as it is** too, with the segments it
+    /// shares with others beside it: an image of one bit a sample in
+    /// `/DeviceGray`, which the filter decodes to 0 for black (7.4.7).
+    Jbig2(Jbig2Image<'a>),
 }
 
 /// A device colour space, which is all an `/Indexed` base may be here.
@@ -459,6 +463,27 @@ pub enum ImageFilter {
     /// 8.9.6.4's ranges are raw sample values at a `/BitsPerComponent` this
     /// dictionary does not state.
     Jpx,
+}
+
+/// One page of a JBIG2 file as a document holds one (7.4.7): a bilevel image
+/// under `/JBIG2Decode`, its bytes the segments a JBIG2 file associates with
+/// the page, without the file's header and the segments that end pages and the
+/// file.
+///
+/// [`crate::jbig2_image`] takes a file apart into these.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Jbig2Image<'a> {
+    /// Width in pixels, as its page information segment has it.
+    pub width: u32,
+    /// Height in pixels.
+    pub height: u32,
+    /// The page's own segments, each associated with page 1.
+    pub data: &'a [u8],
+    /// The segments associated with no page, which the page's may refer to,
+    /// for the `/JBIG2Globals` of its `/DecodeParms`; empty where there are
+    /// none. Images added to one document with the same bytes here share one
+    /// object of them.
+    pub globals: &'a [u8],
 }
 
 /// Per-sample opacity, as the `/DeviceGray` sub-image 11.6.5.3 asks for.
@@ -5294,7 +5319,7 @@ impl PageBuilder {
 /// nothing, which is also why it is safe to call on every entry of an archive.
 #[must_use]
 pub fn jpeg_shape(data: &[u8]) -> Option<(u32, u32, u8)> {
-    let frame = jpeg_frame(data)?;
+    let (_, frame) = jpeg_frame(data)?;
     let h = frame.get(1..3)?;
     let w = frame.get(3..5)?;
     Some((
@@ -5308,11 +5333,22 @@ pub fn jpeg_shape(data: &[u8]) -> Option<(u32, u32, u8)> {
 /// B.2.2).
 #[must_use]
 pub fn jpeg_precision(data: &[u8]) -> Option<u8> {
-    jpeg_frame(data)?.first().copied()
+    jpeg_frame(data)?.1.first().copied()
 }
 
-/// What a JPEG has of its frame header on, past its length.
-fn jpeg_frame(data: &[u8]) -> Option<&[u8]> {
+/// Whether `/DCTDecode` reads a JPEG (7.4.8), by its frame header: one of the
+/// sequential process or of the progressive one, Huffman-coded, of 8 bits a
+/// sample. `None` where it has no frame header that reads.
+pub(crate) fn dct_decode_reads(data: &[u8]) -> Option<bool> {
+    let (marker, frame) = jpeg_frame(data)?;
+    // T.81 Table B.1: SOF0 is the baseline of the sequential process, SOF1 the
+    // rest of it, and SOF2 the progressive one.
+    Some(matches!(marker, 0xC0..=0xC2) && *frame.first()? == 8)
+}
+
+/// The marker of a JPEG's frame header, and what the file has from there on,
+/// past the header's length.
+fn jpeg_frame(data: &[u8]) -> Option<(u8, &[u8])> {
     if data.get(..2) != Some(&[0xFF, 0xD8]) {
         return None;
     }
@@ -5320,7 +5356,7 @@ fn jpeg_frame(data: &[u8]) -> Option<&[u8]> {
     while let Some((marker, segment, next)) = jpeg_segment(data, at) {
         // Any SOF marker; 0xC4, 0xC8 and 0xCC are tables, not frames.
         if (0xC0..=0xCF).contains(&marker) && !matches!(marker, 0xC4 | 0xC8 | 0xCC) {
-            return data.get(segment..);
+            return Some((marker, data.get(segment..)?));
         }
         at = next;
     }
@@ -6123,6 +6159,9 @@ pub struct DocumentBuilder {
     /// The documents pages are placed from
     /// ([`DocumentBuilder::add_placed_page`]).
     placed: Vec<placed::Placed>,
+    /// The object of each run of segments JBIG2 images share (7.4.7), by its
+    /// bytes.
+    jbig2_globals: BTreeMap<Vec<u8>, ObjRef>,
     /// Which font resources are composite, and the code each one's glyphs are
     /// drawn by.
     composite: BTreeMap<Vec<u8>, Composite>,
@@ -6244,6 +6283,7 @@ impl DocumentBuilder {
             resources: ResourceSet::default(),
             groups: BTreeSet::new(),
             placed: Vec::new(),
+            jbig2_globals: BTreeMap::new(),
             composite: BTreeMap::new(),
             embedded: Vec::new(),
             cid_fonts: Vec::new(),
@@ -9602,8 +9642,28 @@ impl DocumentBuilder {
             self.objects.insert_stream(reference.num, mask);
             dict.insert(self.names.intern(b"SMask"), Object::Ref(reference));
         }
+        if let Some(segments) = written.globals {
+            let globals = self.shared_segments(segments);
+            image::name_globals(&self.names, &mut dict, globals);
+        }
         self.objects.insert_stream(r.num, StreamData { dict, data });
         Some(r)
+    }
+
+    /// The object that holds `segments`, of which one document has one however
+    /// many of its images name it.
+    fn shared_segments(&mut self, segments: Vec<u8>) -> ObjRef {
+        if let Some(held) = self.jbig2_globals.get(&segments) {
+            return *held;
+        }
+        let reference = self.allocate();
+        let stream = StreamData {
+            dict: Dict::new(),
+            data: segments.clone(),
+        };
+        self.objects.insert_stream(reference.num, stream);
+        self.jbig2_globals.insert(segments, reference);
+        reference
     }
 
     /// The object of the colour space an image names by its resource name, when
@@ -11431,6 +11491,7 @@ fn image_device_space(image: &ImageData<'_>) -> Option<DeviceSpace> {
         // it before the call that owns it. It is left to the validator, and
         // `super::STAGED`'s neighbour in the writer is this comment.
         ImageData::Jpeg(_) => None,
+        ImageData::Jbig2(_) => Some(DeviceSpace::Gray),
         // A JPEG 2000 image's colour is its codestream's, exactly as a JPEG's
         // is its SOF marker's, and the dictionary names no space to judge.
         ImageData::Compressed(image) if image.filter == Some(ImageFilter::Jpx) => None,

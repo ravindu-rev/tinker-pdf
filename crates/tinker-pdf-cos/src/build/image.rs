@@ -17,6 +17,17 @@ pub(crate) struct ImageXObject {
     /// Its soft mask (11.6.5.3), an object of its own that the image's
     /// `/SMask` is to refer to once it has a number.
     pub(crate) mask: Option<StreamData>,
+    /// The segments a JBIG2 image shares with others (7.4.7), a stream of its
+    /// own that the image is to name once it has a number ([`name_globals`]).
+    pub(crate) globals: Option<Vec<u8>>,
+}
+
+/// Has a JBIG2 image's dictionary name `globals`, the stream of the segments it
+/// shares (7.4.7, Table 12).
+pub(crate) fn name_globals(names: &NameTable, dict: &mut Dict, globals: ObjRef) {
+    let mut parms = Dict::new();
+    parms.insert(names.intern(b"JBIG2Globals"), Object::Ref(globals));
+    dict.insert(Name::DECODE_PARMS, Object::Dict(parms));
 }
 
 /// The image XObject `image` describes, or `None` when what it holds is not an
@@ -99,10 +110,32 @@ pub(crate) fn image_xobject(
             compressed_image(names, &mut dict, image, registered)?;
             image.data.to_vec()
         }
+        ImageData::Jbig2(image) => {
+            if image.width == 0 || image.height == 0 || image.data.is_empty() {
+                return None;
+            }
+            dict.insert(names.intern(b"Width"), Object::Int(i64::from(image.width)));
+            dict.insert(
+                names.intern(b"Height"),
+                Object::Int(i64::from(image.height)),
+            );
+            dict.insert(names.intern(b"BitsPerComponent"), Object::Int(1));
+            dict.insert(
+                names.intern(b"ColorSpace"),
+                Object::Name(names.intern(b"DeviceGray")),
+            );
+            dict.insert(Name::FILTER, Object::Name(names.intern(b"JBIG2Decode")));
+            image.data.to_vec()
+        }
+    };
+    let globals = match image {
+        ImageData::Jbig2(image) if !image.globals.is_empty() => Some(image.globals.to_vec()),
+        _ => None,
     };
     Some(ImageXObject {
         image: StreamData { dict, data },
         mask: mask.map(|mask| soft_mask(names, mask)),
+        globals,
     })
 }
 

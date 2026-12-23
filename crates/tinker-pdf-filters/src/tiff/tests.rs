@@ -2087,6 +2087,7 @@ fn a_fax_wrapped_in_a_tiff_decodes_as_the_fax() {
                 Some(TiffCcitt {
                     k: expected_k,
                     byte_align,
+                    uncompressed: false,
                 }),
                 "{label}"
             );

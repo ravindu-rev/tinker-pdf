@@ -57,10 +57,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::mq::{MqContexts, MqDecoder, MqRun};
 use crate::{Capability, FilterError, Warning};
 
+mod embedded;
 mod encode;
 mod encode_symbols;
 mod file;
 
+pub use embedded::{embedded, Jbig2Embedded, Jbig2FilePage, Jbig2PagesError};
 pub use encode::{
     generic_encode, generic_region_segment, Jbig2EncodeError, Jbig2GenericSource, Jbig2Raster,
 };
@@ -9360,7 +9362,7 @@ mod tests {
 
     /// A segment header (T.88 7.2) in its short form: no referred-to
     /// segments, one-byte page association.
-    fn header(number: u32, kind: u8, page: u8, data: &[u8]) -> Vec<u8> {
+    pub(super) fn header(number: u32, kind: u8, page: u8, data: &[u8]) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(&number.to_be_bytes());
         out.push(kind & 0x3F);
@@ -9391,7 +9393,7 @@ mod tests {
     }
 
     /// A page information segment's nineteen bytes (T.88 7.4.8).
-    fn page_info(width: u32, height: u32, flags: u8) -> Vec<u8> {
+    pub(super) fn page_info(width: u32, height: u32, flags: u8) -> Vec<u8> {
         let mut out = Vec::new();
         out.extend_from_slice(&width.to_be_bytes());
         out.extend_from_slice(&height.to_be_bytes());
@@ -9435,16 +9437,16 @@ mod tests {
     }
 
     /// One segment's two parts as they stand in a stream, and its page.
-    struct Part {
-        page: u32,
-        header: Vec<u8>,
-        data: Vec<u8>,
+    pub(super) struct Part {
+        pub(super) page: u32,
+        pub(super) header: Vec<u8>,
+        pub(super) data: Vec<u8>,
     }
 
     /// The parts of a run of segments with each header beside its data, walked
     /// by clause 7.2 here rather than through [`read_header`]; `unknown` is how
     /// long the data of a segment that does not say is.
-    fn parts(run: &[u8], unknown: usize) -> Vec<Part> {
+    pub(super) fn parts(run: &[u8], unknown: usize) -> Vec<Part> {
         let be32 = |at: usize| u32::from_be_bytes(run[at..at + 4].try_into().expect("four bytes"));
         let mut out = Vec::new();
         let mut at = 0;
@@ -9490,7 +9492,7 @@ mod tests {
 
     /// D.4's file header: the identification string, the flags, and the page
     /// count where it is `known`.
-    fn file_header(random: bool, known: bool) -> Vec<u8> {
+    pub(super) fn file_header(random: bool, known: bool) -> Vec<u8> {
         let mut out = FILE_HEADER.to_vec();
         out.push(u8::from(!random) | u8::from(!known) << 1);
         if known {
@@ -9500,7 +9502,7 @@ mod tests {
     }
 
     /// D.1's sequential file of `parts`.
-    fn sequential(parts: &[Part], known: bool) -> Vec<u8> {
+    pub(super) fn sequential(parts: &[Part], known: bool) -> Vec<u8> {
         let mut out = file_header(false, known);
         for part in parts {
             out.extend_from_slice(&part.header);
@@ -9511,7 +9513,7 @@ mod tests {
 
     /// D.2's random-access file of `parts`, and how many bytes stand before
     /// the first segment's data.
-    fn random_access_file(parts: &[Part], known: bool) -> (Vec<u8>, usize) {
+    pub(super) fn random_access_file(parts: &[Part], known: bool) -> (Vec<u8>, usize) {
         let mut out = file_header(true, known);
         out.extend(parts.iter().flat_map(|part| part.header.iter().copied()));
         let headers = out.len();

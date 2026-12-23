@@ -276,11 +276,13 @@ which every reader draws at its default; a face whose outlines are only in
 `CFF2`, which 9.9 Table 126 gives no `/FontFile` stream for, is embedded as
 its default instance, a CFF under `/FontFile3 /Subtype /OpenType`.
 
-**Images.** `add_image(resource, &ImageData)` with four shapes: `Jpeg`
+**Images.** `add_image(resource, &ImageData)` with five shapes: `Jpeg`
 (bytes placed verbatim, never re-encoded — recompression is generational
 loss the caller cannot undo), `Rgb8` and `Gray8` (raw samples, deflated by
-the writer), and `Compressed(CompressedImage)` — bytes already in the
-encoding their dictionary declares. The last is what makes a 200-page comic
+the writer), `Compressed(CompressedImage)` — bytes already in the encoding their
+dictionary declares — and `Jbig2(Jbig2Image)`, a page's segments of a JBIG2 file
+and the segments it shares with others, which images that have the same ones
+name as one `/JBIG2Globals` stream. `Compressed` is what makes a 200-page comic
 cost a multiple of its own size rather than *w × h × 3* a page: a
 non-interlaced PNG's IDAT *is* a `/FlateDecode` stream with `/Predictor 15`,
 byte for byte (PDF's predictor is PNG 9.2's row filter adopted wholesale),
@@ -304,6 +306,41 @@ its rows would be the wrong width. The image's
 `/ColorSpace` is a reference to the space's own array, not the resource name:
 Table 89 makes it a colour space, and only a content stream's `cs` looks a
 name up in `/Resources` (8.6.3).
+
+**Picture files.** `PictureFile::read(bytes)` opens one, known by its first
+bytes: a JPEG, a JPEG 2000 file or bare codestream, a JBIG2 file, a PNG, a TIFF,
+a JPEG XR, a GIF, a WebP or a BMP (`PictureFormat`). It has `pictures()`, one for
+each directory of a TIFF that is a page and for each page of a JBIG2 file, and
+one of every other; `picture(n)` is a `Picture`, whose `image()` is what
+`add_image` takes, of the builder and of an editor, whose `size()` is its samples
+across and down, and whose `shown()` says what the file does of the way up and
+the resolution. Nothing of a picture is decoded before it is asked for, and it is
+decoded to `MAX_DECODED_STREAM` bytes at the most, or to what `within(most)` says.
+
+| A file | What a document holds |
+| --- | --- |
+| JPEG, Huffman-coded, sequential or progressive, of 8 bits a component | the file (7.4.8) |
+| JPEG, arithmetic-coded or of 12 bits, which `/DCTDecode` does not read | its samples, 12 bits in 16 as their own bits and then their high four again |
+| JPEG 2000 file (T.800 Annex I) | the file (7.4.9) |
+| JPEG 2000 codestream of one unsigned component, or three | the codestream in the smallest file there is, as grey or sRGB: 7.4.9 has the filter read a file |
+| JPEG 2000, any other codestream, and a JPX file with more in it than one picture | its samples |
+| JBIG2 file | each page's segments, as its page 1, and beside them what the pages share (7.4.7) |
+| PNG | its `IDAT` data; its samples where it is interlaced or has an alpha channel |
+| TIFF of one strip | the strip, for each of the codings a filter has ([cbz](cbz.md) says which and why) |
+| TIFF fax of several strips | the strips end to end, where their rows are each coded by itself; else its rows coded as one T.6 stream |
+| TIFF otherwise, JPEG XR, GIF, WebP, BMP | its samples |
+
+What is not the file's own coded bytes is written deflated, or as a fax, and
+loses nothing; `passed_through()` says which of the two a picture is. The opacity
+of a picture is a soft mask beside it, a JPEG 2000 file's too, since whoever
+draws the image passes over the one inside it (Table 89, `/SMaskInData`). A
+picture that is damaged is refused, a document that held it would say nothing of
+what is missing, and so is one no document holds: a lossless or a hierarchical
+JPEG, one of two components, JPEG 2000 whose colours are multiplied by its opacity
+or are stated in no space that a reader of `/JPXDecode` has to know (7.4.9), and a
+JBIG2 page with something in it that this engine does not draw (`PictureError`). An
+ICC profile that a file embeds is not carried: the image is in the device space of
+its components. A JPEG 2000 file keeps the colours it states.
 
 **CIE-based spaces.** `add_cie_color_space(resource, &CieSpace)` registers a
 `/CalGray`, `/CalRGB` or `/Lab` array (ISO 32000-1 8.6.5.2–8.6.5.4) as an
@@ -580,8 +617,7 @@ q 300 0 0 200 72 500 cm /Photo Do Q
   decide. A font is in any container `TextFont` reads, or a Type 1 program,
   which is embedded as the CFF it makes ([fonts](fonts.md)); one that varies is
   at its default, and the glyphs of a CID-keyed one go by their CIDs. A picture
-  is known by its first bytes: JPEG and JPEG 2000, which go in as they are, PNG,
-  GIF, WebP, BMP, TIFF or JPEG XR, and one with an opacity of its own keeps it.
+  is the first of a file that `PictureFile` reads, whatever its name.
   The document has each font and picture once, however many names a text gives
   it, and none that no page shows.
 - **The names.** A text's names are its own: each stands for what the text says
@@ -756,10 +792,11 @@ without it that variant could be neither built nor matched on. The doctest
 on the re-export names all five through the facade and nothing else, so
 deleting any one of them fails `cargo test --doc`.
 
-**`ImageFilter::Jpx` places a JPEG 2000 file as `/JPXDecode`**, bare
-codestream or JP2 alike (7.4.9), and it is the one filter whose image
-dictionary carries **no `/BitsPerComponent` and no `/ColorSpace`**: Table 89
-makes both optional for it alone, the codestream states both, and a
+**`ImageFilter::Jpx` places a JPEG 2000 file as `/JPXDecode`** — a whole file
+is what 7.4.9 has the filter read, so a caller with a bare codestream takes it
+through `PictureFile`, which puts it into one — and it is the one filter whose
+image dictionary carries **no `/BitsPerComponent` and no `/ColorSpace`**: Table 89
+makes both optional for it alone, the file states both, and a
 `/ColorSpace` would override a JP2's own `colr` box. The two
 `CompressedImage` fields are still filled in and checked — as a description
 of what a decode produces — and are not written; a colour-key mask with it is
@@ -821,7 +858,7 @@ outside any `/AF` sequence, and the call answers `false`
 
 | What | How it shows | Why | See |
 | --- | --- | --- | --- |
-| Any image encoder but deflate | `Rgb8`/`Gray8` are deflated; JPEG and PNG-IDAT pass through; nothing is encoded to JPEG, CCITT, JBIG2 or JPX | `tinker-pdf-filters` has CCITT G4, JBIG2 generic-region, baseline JPEG and JPEG 2000 encoders, and this builder calls none of them. What is missing is not a coder. It is the decision of *when* a raster is better off lossy, or as a fax coding, than as deflate — and, per codec, the framing: for JBIG2 D.3's embedded-stream assembly, which the filter crate deliberately does not write, for JPEG the `/DCTDecode` XObject's own colour and `/Decode` agreement, and for JPX 7.4.9's rule that the image's own colour stands unless the XObject names a space over it | [filters](filters.md), [ROADMAP](../ROADMAP.md) |
+| A raster coded as anything but deflate | `Rgb8` and `Gray8` are deflated, and so are the samples of a picture file that no filter reads; a fax's rows alone are coded as a fax | the builder is given samples and no word of whether they may lose any, or are black and white and would be smaller as JBIG2: `write::save`'s image policy is where a caller says so, over the document this one makes ([writing](writing.md)) | [filters](filters.md) |
 | A `Target::Uri` with nothing in it, or with a character no IRI has: a control character, a noncharacter, U+FFFD | `link` and `set_outline` return `false` | it stands for no URI (RFC 3987 2.2), and an unwritable target writes nothing rather than a plausible-and-wrong action | [document-model](document-model.md) |
 | Layout on the builder's own methods | none — positions are the caller's | a programmatic layout API is [ROADMAP](../ROADMAP.md) ED-44; [epub](epub.md)'s layout engine is a *consumer* of this API, and `FromHtml` is where a caller reaches it: a constructor in the facade, because ruling 8 keeps the layout engine out of `tinker-pdf-cos` | — |
 | A cascade or layout cap spent | `HtmlError::{StyleRefused, LayoutRefused}` | a book keeps the page as a placeholder; a creation call has no page count to keep, so it is refused by which half refused it | [epub](epub.md) |

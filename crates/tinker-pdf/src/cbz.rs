@@ -87,13 +87,13 @@ use std::cmp::Ordering;
 
 use tinker_pdf_archive::{rar, sevenz, tar};
 use tinker_pdf_cos::{
-    bmp_image, gif_image, png_image, tiff_image_directory, webp_image, CompressedImage,
+    bmp_image, gif_image, png_image, tiff_image_directory, tiff_pages, webp_image, CompressedImage,
     DocumentBuilder, ImageColorSpace, ImageData, ImageFilter, PngImageData, RasterImageData,
     TiffImageData,
 };
 use tinker_pdf_filters::{
-    picture_shown, tiff_scan_directory, ImageOrientation, ImageResolution, JpxHeader,
-    Limits as FilterLimits, PictureShown, TiffError,
+    picture_shown, ImageOrientation, ImageResolution, JpxHeader, Limits as FilterLimits,
+    PictureShown,
 };
 use tinker_pdf_zip::{Archive, ArchiveError};
 
@@ -2500,16 +2500,9 @@ fn plan_image<'a>(
     }
 }
 
-/// Every directory of a TIFF that is a page, in the order the `NextIFD` chain
-/// gives them.
-///
-/// TIFF 6.0's `NewSubfileType` says which directories are not pages: bit 0 is
-/// a reduced-resolution copy of another image — the thumbnail a scanner
-/// writes after the page — and bit 2 a transparency mask for one. Neither is
-/// drawn as a page of its own, and a directory refused as
-/// `PhotometricInterpretation` 4 is a mask whatever its subfile type said. The
-/// first directory is always a page: it is the picture a single-image reader
-/// shows, and an entry that became no page would renumber the book.
+/// Every directory of a TIFF that is a page ([`tiff_pages`]), in the order the
+/// `NextIFD` chain gives them. The first always is one: an entry that became no
+/// page would renumber the book.
 ///
 /// The chain is walked under `tiff.rs`'s cycle guard and its 64-directory
 /// bound, and each directory is built by `page` and handed to `admit` —
@@ -2532,14 +2525,8 @@ fn tiff_plans<'a>(
     mut page: impl FnMut(usize) -> Plan<'a>,
     admit: &mut Admit<'_, 'a>,
 ) -> Result<(), ArchiveRefusal> {
-    let directories = tiff_scan_directory(data, 0).map_or(1, |scan| scan.pages as usize);
-    admit(page(0))?;
-    for index in 1..directories {
-        match tiff_scan_directory(data, index) {
-            Ok(scan) if scan.subfile & 0b101 != 0 => continue,
-            Err(TiffError::UnsupportedPhotometric(4)) => continue,
-            _ => admit(page(index))?,
-        }
+    for index in tiff_pages(data) {
+        admit(page(index))?;
     }
     Ok(())
 }

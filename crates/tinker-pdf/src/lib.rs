@@ -840,6 +840,42 @@ pub use tinker_pdf_cos::{EntropySource, PubSecError, PublicKeyEncryption, Recipi
 /// [`Stroke`] and [`Fill`] of its [`PathStyle`]. A stroke's ends and corners
 /// are the [`LineCap`] and [`LineJoin`] a page's drawings are read back with.
 pub use tinker_pdf_cos::{Fill, Path, PathStyle, Stroke, QUARTER_ARC};
+/// Picture files as a document holds them: [`PictureFile`] reads one of any of
+/// the formats of [`PictureFormat`], and each [`Picture`] of it is an
+/// [`ImageData`] for [`DocumentBuilder::add_image`] or
+/// [`DocumentEditor::add_image`] — its own coded bytes where a PDF filter reads
+/// them, and its samples, deflated, where none does — with what the file says of
+/// how it is shown. [`Jbig2Image`] is what a page of a JBIG2 file goes in as.
+///
+/// ```
+/// use tinker_pdf::{DocumentBuilder, PictureFile};
+///
+/// # fn main() -> Result<(), Box<dyn std::error::Error>> {
+/// // A grey bitmap of two pixels by one.
+/// # let mut bitmap = b"BM".to_vec();
+/// # for number in [1086u32, 0, 1078, 40, 2, 1] {
+/// #     bitmap.extend_from_slice(&number.to_le_bytes());
+/// # }
+/// # bitmap.extend_from_slice(&[1, 0, 8, 0]);
+/// # bitmap.extend_from_slice(&[0; 24]);
+/// # bitmap.extend((0..=255u8).flat_map(|grey| [grey, grey, grey, 0]));
+/// # bitmap.extend_from_slice(&[40, 200, 0, 0]);
+/// let file = PictureFile::read(&bitmap)?;
+/// let mut builder = DocumentBuilder::new();
+/// for number in 0..file.pictures() {
+///     let picture = file.picture(number)?;
+///     let name = format!("Im{number}");
+///     assert!(builder.add_image(name.as_bytes(), &picture.image()));
+///     let (width, height) = picture.size();
+///     builder.add_page(width.into(), height.into(), |page| {
+///         page.image(name.as_bytes(), 0.0, 0.0, width.into(), height.into());
+///     });
+/// }
+/// # assert_eq!(tinker_pdf::Document::open(builder.finish())?.page_count(), 1);
+/// # Ok(())
+/// # }
+/// ```
+pub use tinker_pdf_cos::{Jbig2Image, Picture, PictureError, PictureFile, PictureFormat};
 /// A place in a document's object graph, `/Root/Pages/Kids/0`, which
 /// [`DocumentEditor::object_at`], [`DocumentEditor::entry_at`],
 /// [`DocumentEditor::set_entry`] and [`DocumentEditor::remove_entry`] take as

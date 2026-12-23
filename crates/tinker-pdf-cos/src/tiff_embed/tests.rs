@@ -13,7 +13,9 @@
 //! route is a fact about the directory, and a test that had to encode a real
 //! G4 page to find out which route it took would be testing the encoder.
 
-use tinker_pdf_filters::{flate_decode, zlib_compress, Limits};
+use tinker_pdf_filters::{
+    flate_decode, jpx_encode, zlib_compress, JpxColour, JpxContainer, JpxOptions, JpxSource, Limits,
+};
 
 use super::*;
 use crate::object::Object;
@@ -347,16 +349,232 @@ fn a_strip_whose_end_of_lines_end_on_a_byte_is_not_placed() {
     let mut tags = base(8, 5, 1, 1, 0, 3);
     tags.push(long(292, 4));
     let prepared = tiff_image(&build(tags, vec![strip]), &CAP).expect("decodes");
-    assert_ne!(prepared.route(), TiffRoute::Placed);
+    assert_eq!(prepared.route(), TiffRoute::Recoded);
+    let grey: Vec<u8> = rows.iter().map(|(_, _, row)| !row).collect();
+    assert_eq!(fax_rows(&prepared), grey);
+}
+
+/// The rows of a fax this module joined or coded again, a bit a sample as
+/// `/CCITTFaxDecode` hands them out, once its dictionary says what they are.
+fn fax_rows(prepared: &TiffImageData) -> Vec<u8> {
     assert!(prepared.complete());
-    let grey: Vec<u8> = rows
-        .iter()
-        .flat_map(|(_, _, row)| (0..8).map(move |at| if row << at & 0x80 == 0 { 255 } else { 0 }))
+    let ImageData::Compressed(image) = prepared.image() else {
+        panic!("this module builds nothing else");
+    };
+    let Some(ImageFilter::CcittFax(params)) = image.filter else {
+        panic!("a fax is one still");
+    };
+    assert_eq!((params.columns, params.rows), (image.width, image.height));
+    let (rows, warnings) = ccitt_decode(image.data, &params, 1 << 20);
+    assert!(warnings.is_empty(), "{warnings:?}");
+    let (dict, data) = image_stream(&write_one(prepared));
+    assert_eq!(data, image.data);
+    assert!(dict.contains("/BitsPerComponent 1"), "{dict}");
+    assert!(dict.contains(&format!("/K {}", params.k)), "{dict}");
+    rows
+}
+
+/// The tags of a fax of eight columns in strips of two rows.
+fn fax(compression: u16, height: u32, photometric: u16) -> Vec<Tag> {
+    let mut tags = base(8, height, 1, 1, photometric, compression);
+    tags.retain(|tag| tag.tag != TAG_ROWS_PER_STRIP);
+    tags.push(long(TAG_ROWS_PER_STRIP, 2));
+    tags
+}
+
+/// The bytes that so many bits are, the last filled up with zeros.
+fn packed(bits: &str) -> Vec<u8> {
+    let byte = |byte: &[u8]| {
+        let ones = byte.iter().enumerate().filter(|(_, bit)| **bit == b'1');
+        ones.map(|(at, _)| 0x80u8 >> at).sum()
+    };
+    bits.as_bytes().chunks(8).map(byte).collect()
+}
+
+/// **Strips whose every row is coded by itself are one fax as they follow each
+/// other**, and each of their bytes is in the stream: TIFF 6.0's Modified
+/// Huffman, whose rows begin on byte boundaries, and T.4's one-dimensional
+/// coding, each row behind its end-of-line.
+#[test]
+fn strips_of_rows_coded_by_themselves_are_joined() {
+    // T.4 Tables 2 and 3a: so many white of eight, and the rest black.
+    let codes = [
+        ("0111", "0010", 0b0011_1111u8),
+        ("1011", "011", 0b0000_1111),
+        ("1100", "10", 0b0000_0111),
+        ("00110101", "000101", 0b1111_1111),
+        ("1111", "010", 0b0000_0001),
+    ];
+    let black = |rows: Vec<u8>| rows.into_iter().map(|row| !row).collect::<Vec<u8>>();
+    let rows: Vec<u8> = codes.iter().map(|(_, _, row)| *row).collect();
+    let modified: Vec<Vec<u8>> = codes
+        .chunks(2)
+        .map(|strip| {
+            let rows = strip
+                .iter()
+                .map(|(white, black, _)| packed(&[*white, *black].concat()));
+            rows.collect::<Vec<_>>().concat()
+        })
         .collect();
+    let group_3: Vec<Vec<u8>> = codes
+        .chunks(2)
+        .map(|strip| {
+            let rows = strip
+                .iter()
+                .map(|(white, black, _)| ["000000000001", *white, *black].concat());
+            packed(&rows.collect::<String>())
+        })
+        .collect();
+    for (compression, strips) in [(2, modified), (3, group_3)] {
+        let whole = strips.concat();
+        let file = build(fax(compression, 5, 0), strips.clone());
+        let prepared = tiff_image(&file, &CAP).expect("it reads");
+        assert_eq!(prepared.route(), TiffRoute::Joined, "{compression}");
+        let (_, data) = image_stream(&write_one(&prepared));
+        assert_eq!(data, whole, "{compression}");
+        assert_eq!(black(fax_rows(&prepared)), rows, "{compression}");
+
+        // `BlackIsZero` is the same bytes and the other sense of them.
+        let file = build(fax(compression, 5, 1), strips.clone());
+        let prepared = tiff_image(&file, &CAP).expect("it reads");
+        assert_eq!(prepared.route(), TiffRoute::Joined, "{compression}");
+        assert_eq!(fax_rows(&prepared), rows, "{compression}");
+
+        // Past the ceiling none of it is read, which is no page of it.
+        assert!(tiff_image(&file, &Limits::new(4)).is_err());
+
+        // `FillOrder` 2: the same rows in bytes the other way about.
+        let mut tags = fax(compression, 5, 0);
+        tags.push(short(TAG_FILL_ORDER, 2));
+        let turned = strips
+            .iter()
+            .map(|strip| strip.iter().map(|byte| byte.reverse_bits()).collect());
+        let prepared = tiff_image(&build(tags, turned.collect()), &CAP).expect("it reads");
+        assert_eq!(prepared.route(), TiffRoute::Recoded, "{compression}");
+        assert_eq!(black(fax_rows(&prepared)), rows, "{compression}");
+
+        // A strip that is cut short is no whole fax, and what there is of its
+        // rows is decoded.
+        let mut cut = strips;
+        cut[1].truncate(1);
+        let prepared = tiff_image(&build(fax(compression, 5, 0), cut), &CAP);
+        let prepared = prepared.expect("some of it reads");
+        assert_eq!(prepared.route(), TiffRoute::Decoded, "{compression}");
+        assert!(!prepared.complete(), "{compression}");
+    }
+}
+
+/// **Strips of T.6 are coded again as one**: each begins against an imaginary
+/// white row, where the one stream of an image has the row before it.
+#[test]
+fn strips_of_group_4_are_coded_again_as_one_stream() {
+    let rows = [
+        0b0011_1111u8,
+        0b0000_1111,
+        0b0110_0111,
+        0b1111_1111,
+        0b0000_0001,
+    ];
+    let strips: Vec<Vec<u8>> = rows
+        .chunks(2)
+        .map(|strip| {
+            let source = CcittSource {
+                columns: 8,
+                rows: strip.len() as u32,
+                black_is_1: true,
+                stride: 1,
+                end_of_block: false,
+                data: strip,
+            };
+            ccitt_g4_encode(&source).expect("it encodes")
+        })
+        .collect();
+    let end_to_end = strips.concat();
+    let prepared = tiff_image(&build(fax(4, 5, 1), strips), &CAP).expect("it reads");
+    assert_eq!(prepared.route(), TiffRoute::Recoded);
+    assert_eq!(fax_rows(&prepared), rows);
     let (dict, data) = image_stream(&write_one(&prepared));
-    assert!(dict.contains("/BitsPerComponent 8"), "{dict}");
+    assert_ne!(data, end_to_end, "which would be another picture");
+    assert!(dict.contains("/EndOfBlock true"), "{dict}");
+}
+
+/// **A strip of JPEG 2000 is a file, whether the TIFF has it as one or not**
+/// (7.4.9): a bare codestream is put into one, every byte of it kept; a file is
+/// placed; and one with more in it than a picture, or that no file can say the
+/// colour of, is decoded.
+#[test]
+fn a_jpeg_2000_strip_goes_in_as_the_file_it_needs() {
+    let pixels: Vec<u8> = (0..20 * 9 * 3u32).map(|at| (at * 7) as u8).collect();
+    let coded = |components: u16, container| {
+        let source = JpxSource {
+            width: 20,
+            height: 9,
+            components,
+            precision: 8,
+            signed: false,
+            colour: match components {
+                1 => JpxColour::Greyscale,
+                _ => JpxColour::Srgb,
+            },
+            stride: 20 * usize::from(components),
+            data: &pixels[..20 * 9 * usize::from(components)],
+        };
+        let options = JpxOptions {
+            container,
+            ..JpxOptions::default()
+        };
+        jpx_encode(&source, &options).expect("it encodes")
+    };
+    for (components, photometric) in [(1u16, 1u16), (3, 2)] {
+        let tiff =
+            |strip: Vec<u8>| build(base(20, 9, 8, components, photometric, 34712), vec![strip]);
+        let codestream = coded(components, JpxContainer::Codestream);
+        let prepared = tiff_image(&tiff(codestream.clone()), &CAP).expect("it reads");
+        assert_eq!(prepared.route(), TiffRoute::Wrapped);
+        let (dict, data) = image_stream(&write_one(&prepared));
+        assert!(dict.contains("/JPXDecode"), "{dict}");
+        assert!(data.starts_with(b"\0\0\0\x0CjP  "), "a file");
+        assert!(data.ends_with(&codestream), "of its own codestream");
+
+        let file = coded(components, JpxContainer::Jp2);
+        let prepared = tiff_image(&tiff(file.clone()), &CAP).expect("it reads");
+        assert_eq!(prepared.route(), TiffRoute::Placed);
+        let (_, data) = image_stream(&write_one(&prepared));
+        assert_eq!(data, file);
+
+        // A `comp` box: layers to be composed (T.801 M.11.10).
+        let composed = [&file[..], b"\0\0\0\x0Ccomp\0\0\0\0"].concat();
+        let prepared = tiff_image(&tiff(composed), &CAP).expect("it reads");
+        assert_eq!(prepared.route(), TiffRoute::Decoded);
+    }
+}
+
+/// **A strip that `/DCTDecode` does not read is decoded**: an arithmetic-coded
+/// JPEG (T.81 Annex D).
+#[test]
+fn an_arithmetic_coded_strip_is_not_placed() {
+    let strip = include_bytes!("../../../../fuzz/corpus/jpeg/arithmetic-sequential.jpg");
+    let shape = crate::build::jpeg_shape(strip);
+    let (width, height, components) = shape.expect("its header reads");
+    assert_eq!(components, 1);
+    let file = build(base(width, height, 8, 1, 1, 7), vec![strip.to_vec()]);
+    let prepared = tiff_image(&file, &CAP).expect("it reads");
+    assert_eq!(prepared.route(), TiffRoute::Decoded);
+    let direct = tinker_pdf_filters::jpeg_decode(strip, 1 << 20).expect("it decodes");
+    let (_, data) = image_stream(&write_one(&prepared));
     let samples = flate_decode(&data, &CAP, None).expect("it inflates");
-    assert_eq!(samples.data, grey);
+    assert_eq!(samples.data, direct.data);
+}
+
+/// Which directories are pages is `NewSubfileType`'s and, for a mask, the
+/// photometric's to say; the first is one, and so is one that does not read.
+#[test]
+fn the_pages_of_a_tiff_are_the_directories_that_are_no_copy_and_no_mask() {
+    let file =
+        include_bytes!("../../../tinker-pdf-filters/tests/images/tiff/tifffile-multipage.tif");
+    assert_eq!(tiff_pages(file), [0, 1, 3]);
+    assert_eq!(tiff_pages(&g4_tiff()), [0]);
+    assert_eq!(tiff_pages(b"no TIFF"), [0]);
 }
 
 /// Compression 2 is §10's one-dimensional coding with every row byte-aligned,
@@ -457,11 +675,15 @@ fn lzw_and_deflate_strips_are_placed_under_their_own_filters() {
 /// says which of the two shapes the file used.
 #[test]
 fn a_jpeg_strip_is_spliced_or_placed_and_never_decoded() {
-    // Only the SOI and EOI matter to the splice; nothing here decodes them.
+    // The splice asks for the SOI and the EOI, and the route for a frame that
+    // `/DCTDecode` reads: eight by eight samples of eight bits. Nothing here
+    // decodes them.
     let tables: Vec<u8> = vec![
         0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x05, 0x00, 0x01, 0x02, 0xFF, 0xD9,
     ];
-    let strip: Vec<u8> = vec![0xFF, 0xD8, 0xFF, 0xC0, 0x11, 0x22, 0xFF, 0xD9];
+    let strip: Vec<u8> = vec![
+        0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x0B, 8, 0, 8, 0, 8, 1, 1, 0x11, 0, 0xFF, 0xD9,
+    ];
 
     let mut tags = base(8, 8, 8, 1, 1, 7);
     tags.push(Tag {

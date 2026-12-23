@@ -17,9 +17,9 @@ use std::thread;
 
 use bound::Bound;
 use tinker_pdf_filters::{
-    jpx_decode, jpx_decode_attributed, jpx_encode, jpx_header, JpxCoding, JpxColour, JpxContainer,
-    JpxEncodeError, JpxGrid, JpxImage, JpxOptions, JpxProgression, JpxRefusal, JpxSource, JpxStep,
-    JpxSteps, Limits,
+    jp2_file, jpx_decode, jpx_decode_attributed, jpx_encode, jpx_header, JpxCoding, JpxColour,
+    JpxContainer, JpxEncodeError, JpxGrid, JpxImage, JpxOptions, JpxProgression, JpxRefusal,
+    JpxSource, JpxStep, JpxSteps, Limits,
 };
 
 // --- images ---------------------------------------------------------------
@@ -1561,6 +1561,7 @@ fn a_jp2_file_carries_its_boxes_where_annex_i_puts_them() {
         assert_eq!(file[..want.len()], want, "{components} of {precision} bits");
         assert_eq!(want.len(), 85);
         assert!(file[85..] == codestream, "the bare codestream");
+        assert!(jp2_file(&codestream) == Some(file.clone()), "put in one");
 
         // `ihdr` against SIZ: Ysiz less YOsiz, Xsiz less XOsiz, Csiz, Ssiz.
         let siz = segment(&codestream, 0xFF51);
@@ -1580,6 +1581,32 @@ fn a_jp2_file_carries_its_boxes_where_annex_i_puts_them() {
         assert!(image.samples == alone.samples);
         assert_eq!(values_of(&image, precision, false), picture.values);
     }
+}
+
+/// A codestream that says less of itself than a JP2 file has to is put in none:
+/// one of a number of components that names no colour, one whose samples are
+/// signed or not all as deep, one cut short, and what is a JP2 file already.
+#[test]
+fn a_codestream_a_jp2_file_could_not_describe_is_put_in_none() {
+    let mut seed = 0x4E4F_545F_4A50_3200;
+    let mut coded = |components: u16, signed: bool| {
+        let picture = Picture::generated(&mut seed, (20, 9), components, 8, signed);
+        picture.encode(&JpxOptions::default()).expect("it encodes")
+    };
+    for components in [2, 4] {
+        assert_eq!(jp2_file(&coded(components, false)), None, "{components}");
+    }
+    assert_eq!(jp2_file(&coded(1, true)), None, "signed");
+    let whole = coded(3, false);
+    // `Ssiz` of the second component, after thirty-six bytes that every SIZ has
+    // from its length on and the three of the first (A.5.1).
+    let siz = whole.windows(2).position(|m| m == [0xFF, 0x51]);
+    let mut deeper = whole.clone();
+    deeper[siz.expect("a SIZ") + 2 + 38 + 3] = 11;
+    assert_eq!(jp2_file(&deeper), None, "of 8, 12 and 8 bits");
+    assert_eq!(jp2_file(&whole[..60]), None, "cut short");
+    let file = jp2_file(&whole).expect("a file");
+    assert_eq!(jp2_file(&file), None, "a file already");
 }
 
 // --- every configuration ---------------------------------------------------

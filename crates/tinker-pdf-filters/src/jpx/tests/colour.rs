@@ -403,9 +403,7 @@ fn header(f: impl FnOnce(&mut Jp2Header)) -> Jp2Header {
         bpc: Some((8, false)),
         bpcc: Vec::new(),
         colour: JpxColour::Srgb,
-        palette: None,
-        component_map: Vec::new(),
-        channel_definition: Vec::new(),
+        ..Jp2Header::default()
     };
     f(&mut h);
     h

@@ -15,7 +15,7 @@
 //! | 5 | `/LZWDecode` (7.4.4) | nothing: §13's LZW **is** 7.4.4's, `/EarlyChange 1` included |
 //! | 7 | `/DCTDecode` (7.4.8) | nothing; `JPEGTables` is spliced in front, which is still not a raster |
 //! | 8, 32946 | `/FlateDecode` (7.4.4) | `/Predictor 2` where the file used one, which Table 10 calls TIFF horizontal differencing |
-//! | 34712 | `/JPXDecode` (7.4.9) | nothing: the strip is a JPEG 2000 codestream, which 7.4.9 takes bare, and its header is checked against the directory first |
+//! | 34712 | `/JPXDecode` (7.4.9) | nothing in the dictionary: 7.4.9 has the filter read a whole JPX file and the strip is a codestream, so it is put into the smallest JP2 file there is, once its header is found to agree with the directory. A strip that is such a file already is placed |
 //!
 //! A CMYK file (`PhotometricInterpretation` 5, `InkSet` 1) takes the same
 //! routes into `/DeviceCMYK`: §16's samples are ink amounts with zero as none,
@@ -36,14 +36,16 @@
 //!
 //! | TIFF feature | Why | Route |
 //! | --- | --- | --- |
-//! | More than one strip or tile | see below — this is the interesting one | decode |
+//! | More than one strip or tile | see below — this is the interesting one | join or recode a fax, decode the rest |
 //! | `Compression` 1, none | there is nothing to pass *through*; the writer compresses the samples either way | decode |
 //! | `Compression` 32773, PackBits | 7.4.5 reads the byte 128 as end-of-data where §9 reads it as a no-op, so a PackBits strip is not a `/RunLengthDecode` stream and a strip that happens to contain no 128 only looks like one | decode |
 //! | LZW in the pre-1993 bit order | `/LZWDecode` is MSB-first with `/EarlyChange 1`; the other packing decodes to noise in every reader | decode (transcoded) |
 //! | `PhotometricInterpretation` 0 outside the fax codings | it needs `/Decode [1 0]`, which [`CompressedImage`] does not carry | decode (inverted) |
 //! | `PlanarConfiguration` 2 | PDF has no planar image; the samples have to be interleaved | decode |
-//! | `FillOrder` 2 | PDF has no equivalent, and the bytes would have to be reversed to mean anything | decode |
-//! | `T4Options` bit 2 | it has each end-of-line end on a byte boundary, and `/EncodedByteAlign` has a reader go on to the boundary after a row, which there is inside the end-of-line | decode |
+//! | `FillOrder` 2 | PDF has no equivalent, and the bytes would have to be reversed to mean anything | recode a fax, decode the rest |
+//! | `T4Options` bit 2 | it has each end-of-line end on a byte boundary, and `/EncodedByteAlign` has a reader go on to the boundary after a row, which there is inside the end-of-line | recode |
+//! | `T4Options` bit 1, `T6Options` bit 1 | the uncompressed mode they allow is no code of 7.4.6's | recode where no row has it, else decode |
+//! | A strip of `Compression` 7 that is arithmetic-coded, or of `Compression` 34712 that is a JPX file with more in it than one picture | neither filter has to read it | decode |
 //! | 16-bit samples in an `II` file | 8.9.5.2's samples are big-endian; a little-endian file's are not | decode (swapped) |
 //! | `SampleFormat` 2 or 3, or 32 bits | a signed or floating-point sample is a number, not an intensity, and Table 89 stops at 16 bits; `tiff.rs`'s `TiffSampleRange` maps it | decode |
 //! | `ExtraSamples` | PDF wants a separate `/SMask` image, so the samples have to be split | decode, split, `/SMask` |
@@ -53,13 +55,21 @@
 //! # The multi-strip caveat, decided per filter rather than waved at
 //!
 //! A PDF image is one stream. A TIFF is *n* strips. Concatenating them is only
-//! legal where the concatenation is still one stream of that filter, and the
-//! honest answer is that it never is:
+//! legal where the concatenation is still one stream of that filter, which is
+//! one filter of the four and one of the ways it is coded:
 //!
-//! - **`/CCITTFaxDecode`**: each strip is an independent T.4/T.6 stream whose
-//!   first row is coded against an imaginary all-white reference line. Joined,
-//!   strip 2's first row would be decoded against strip 1's last, which is a
-//!   different picture rather than a damaged one.
+//! - **`/CCITTFaxDecode`, one-dimensional or mixed** (`Compression` 2 and 3):
+//!   a row coded by itself follows any other, so the strips follow each other
+//!   ([`TiffRoute::Joined`]) — where nothing stands between their rows, such as
+//!   the six end-of-lines that end a page (T.4 4.1.4) at the end of each.
+//!   They are read each by itself and then as one, and joined where the rows
+//!   are the same.
+//! - **`/CCITTFaxDecode`, two-dimensional** (`Compression` 4): each strip is an
+//!   independent T.6 stream whose first row is coded against an imaginary
+//!   all-white reference line. Joined, strip 2's first row would be decoded
+//!   against strip 1's last, which is a different picture rather than a damaged
+//!   one. The rows are coded again as one stream ([`TiffRoute::Recoded`]), which
+//!   loses nothing and stays the size of a fax, where a raster would not.
 //! - **`/LZWDecode`**: each strip ends with code 257, EndOfInformation. A
 //!   decoder stops there, so the second strip and everything after it is
 //!   silently dropped.
@@ -67,10 +77,8 @@
 //!   and Adler-32. The second header would be read as compressed data.
 //! - **`/DCTDecode`**: two JPEG datastreams end to end are not a JPEG.
 //!
-//! Four filters, four different reasons, and all four say no — so
-//! [`TiffRoute::Placed`] means one strip and nothing else. That is not the
-//! limitation it sounds like for the case this exists for: a fax and a scanned
-//! page are routinely one strip, because `RowsPerStrip` defaults to 2^32-1
+//! So [`TiffRoute::Placed`] means one strip and nothing else. A fax and a
+//! scanned page are routinely one, because `RowsPerStrip` defaults to 2^32-1
 //! (p.39) and a writer that does not set it has written exactly one.
 //!
 //! # What the pass-through gives up, said plainly
@@ -87,17 +95,18 @@
 //! looking.
 
 use tinker_pdf_filters::{
-    jpx_header, tiff_scan, tiff_scan_directory, zlib_compress, CcittParams, ImageOrientation,
-    Limits, PictureShown, TiffColour, TiffCompression, TiffError, TiffImage, TiffLayout,
-    TiffPhotometric, TiffPlanar, TiffResolution, TiffSampleFormat, TiffScan,
-    Warning as FilterWarning,
+    ccitt_decode, ccitt_g4_encode, jp2_file, jpx_header, tiff_scan, tiff_scan_directory,
+    zlib_compress, CcittParams, CcittSource, ImageOrientation, Limits, PictureShown, TiffCcitt,
+    TiffColour, TiffCompression, TiffError, TiffImage, TiffLayout, TiffPhotometric, TiffPlanar,
+    TiffResolution, TiffSampleFormat, TiffScan, Warning as FilterWarning,
 };
 
 use crate::build::{
-    CompressedImage, DeviceSpace, ImageColorSpace, ImageData, ImageFilter, SoftMask,
+    dct_decode_reads, CompressedImage, DeviceSpace, ImageColorSpace, ImageData, ImageFilter,
+    SoftMask,
 };
 
-/// Which of the three routes a TIFF took.
+/// Which of the routes a TIFF took.
 ///
 /// Public because it is the claim worth testing. "The pass-through happened"
 /// and "the picture is right" are different assertions, and a build that
@@ -112,6 +121,14 @@ pub enum TiffRoute {
     /// Note 2's two halves of one JPEG datastream. Still no raster: the only
     /// work is a concatenation of two subslices.
     Spliced,
+    /// The strip's bytes, byte for byte, as the codestream of a JP2 file, which
+    /// is what `/JPXDecode` reads.
+    Wrapped,
+    /// The bytes of a fax's strips, one after another, which are one fax.
+    Joined,
+    /// A fax's rows coded again as one, no sample of them decoded further than
+    /// the one bit it is.
+    Recoded,
     /// The file was decoded to samples and re-encoded.
     Decoded,
 }
@@ -142,9 +159,9 @@ struct OwnedMask {
 
 /// A TIFF prepared for [`crate::DocumentBuilder::add_image`].
 ///
-/// It owns its buffers because two of the three routes produce them, and the
-/// third — [`TiffRoute::Placed`] — copies one subslice rather than borrowing
-/// it so that all three have one lifetime. [`TiffImageData::image`] borrows
+/// It owns its buffers because every route but one produces them, and that one
+/// — [`TiffRoute::Placed`] — copies one subslice rather than borrowing it so
+/// that all have one lifetime. [`TiffImageData::image`] borrows
 /// from this, so the value has to outlive the `add_image` call, which is also
 /// what keeps the peak at one page's worth rather than the document's.
 pub struct TiffImageData {
@@ -218,11 +235,12 @@ impl TiffImageData {
     /// Whether nothing was degraded.
     ///
     /// On the decoded route this is [`TiffImage::complete`] — a short strip, a
-    /// damaged coded stream, a segment that would not decode. On the placed
-    /// and spliced routes it means the strip the directory pointed at is
-    /// inside the file and is not empty, which is **the whole of what can be
-    /// known without decompressing**: see the module note on the checksum a
-    /// TIFF does not have.
+    /// damaged coded stream, a segment that would not decode — and a fax that
+    /// is joined or coded again has been read whole. On the placed, spliced and
+    /// wrapped routes it means the strip the directory pointed at is inside the
+    /// file and is not empty, which is **the whole of what can be known without
+    /// decompressing**: see the module note on the checksum a TIFF does not
+    /// have.
     #[must_use]
     pub const fn complete(&self) -> bool {
         self.complete
@@ -274,8 +292,8 @@ impl TiffImageData {
 
 /// Reads a TIFF and prepares it for embedding, taking whichever route it needs.
 ///
-/// `limits` bounds the *decoded* route only; the two pass-through routes build
-/// no raster and so have nothing for a ceiling to stop.
+/// `limits` bounds what is decoded; a strip that is placed, spliced or wrapped
+/// builds no raster and so has nothing for a ceiling to stop.
 ///
 /// # Errors
 /// Any [`TiffError`]: a bad header, a `Compression` or
@@ -301,11 +319,51 @@ pub fn tiff_image_directory(
     prepare(tiff_scan_directory(bytes, index)?, limits)
 }
 
+/// Which directories of a TIFF are pages, in the order of its `NextIFD` chain.
+///
+/// `NewSubfileType` (tag 254) says which are not: its bit 0 is a reduced copy of
+/// another image of the file — the thumbnail many a scanner writes after the page
+/// — and its bit 2 a transparency mask for one, as a directory whose
+/// `PhotometricInterpretation` is 4 is whatever its subfile type says. The first
+/// directory is a page whatever it is: it is the picture that a reader of one
+/// image shows.
+#[must_use]
+pub fn tiff_pages(bytes: &[u8]) -> Vec<usize> {
+    let directories = tiff_scan_directory(bytes, 0).map_or(1, |scan| scan.pages as usize);
+    let is_a_page = |index: &usize| match tiff_scan_directory(bytes, *index) {
+        _ if *index == 0 => true,
+        Ok(scan) => scan.subfile & 0b101 == 0,
+        Err(error) => error != TiffError::UnsupportedPhotometric(4),
+    };
+    (0..directories.max(1)).filter(is_a_page).collect()
+}
+
+/// Whether directory `index` decodes to a whole picture, which the routes that
+/// copy a strip do not find out. One past `limits` is not decoded, and nothing
+/// says of it that it is damaged.
+///
+/// # Errors
+/// Any [`TiffError`] of the decode.
+pub(crate) fn tiff_reads_whole(
+    bytes: &[u8],
+    index: usize,
+    limits: &Limits,
+) -> Result<bool, TiffError> {
+    match tiff_scan_directory(bytes, index)?.decode(limits) {
+        Ok(image) => Ok(image.complete),
+        Err(TiffError::ExceedsOutputLimit { .. }) => Ok(true),
+        Err(error) => Err(error),
+    }
+}
+
 /// Both doors: choose a route for one scanned directory and take it.
 fn prepare(scan: TiffScan<'_>, limits: &Limits) -> Result<TiffImageData, TiffError> {
-    let mut image = match choose(&scan) {
-        Some(placed) => place(&scan, placed),
-        None => decode(&scan, limits)?,
+    let mut image = if let Some(placed) = choose(&scan) {
+        place(&scan, placed)
+    } else if let Some(fax) = one_fax(&scan, limits) {
+        fax
+    } else {
+        decode(&scan, limits)?
     };
     // Set here rather than in either constructor, because they are the two
     // fields that are the same on both routes: each is read off the directory
@@ -320,9 +378,9 @@ struct Placed {
     filter: ImageFilter,
     bits_per_component: u8,
     space: PlacedSpace,
-    /// `Some` for `Compression` 7 with a `JPEGTables`: the tables without
-    /// their EOI, to be written in front of the strip without its SOI.
-    tables: Option<Vec<u8>>,
+    /// The stream and its route, where it is more than the strip: the strip
+    /// behind the tables of `Compression` 7, or in a JP2 file.
+    around: Option<(Vec<u8>, TiffRoute)>,
 }
 
 enum PlacedSpace {
@@ -334,12 +392,12 @@ enum PlacedSpace {
 
 /// Whether a file can reach the page as its own bytes, and as what.
 ///
-/// `None` sends it to the decoder. Every arm of this function is a row of the
-/// module note's second table; nothing is refused here without a sentence
+/// `None` sends it to the other routes. Every arm of this function is a row of
+/// the module note's second table; nothing is refused here without a sentence
 /// there saying why.
 fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
-    // One stream in, one stream out. The module note works through why each of
-    // the four filters refuses a concatenation, and they all do.
+    // One stream in, one stream out. The module note works through what each of
+    // the four filters makes of a concatenation.
     if scan.segments_needed() != 1 || scan.segments.first().copied().is_none_or(<[u8]>::is_empty) {
         return None;
     }
@@ -394,8 +452,7 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
                 return None;
             }
             let fax = scan.ccitt?;
-            // Table 11 has nothing to say `T4Options` bit 2 with.
-            if scan.compression == TiffCompression::CcittG3 && fax.byte_align {
+            if !table_11_says(scan, fax) {
                 return None;
             }
             let photometric = match scan.photometric {
@@ -423,7 +480,7 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
                 }),
                 bits_per_component: 1,
                 space: PlacedSpace::Gray,
-                tables: None,
+                around: None,
             })
         }
         TiffCompression::Jpeg => {
@@ -441,17 +498,28 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
             // Technical Note 2: `SOI tables EOI` and `SOI frame EOI` join into
             // one datastream as the first without its EOI and the second
             // without its SOI.
-            let tables = match scan.jpeg_tables {
-                Some(t) if t.len() > 4 && t.starts_with(&[0xFF, 0xD8]) => {
-                    Some(t.get(..t.len() - 2)?.to_vec())
+            let strip = scan.segments.first().copied()?;
+            let around = match scan.jpeg_tables {
+                Some(tables)
+                    if tables.len() > 4
+                        && [tables, strip]
+                            .iter()
+                            .all(|part| part.starts_with(&[0xFF, 0xD8])) =>
+                {
+                    let whole = [tables.get(..tables.len() - 2)?, strip.get(2..)?].concat();
+                    Some((whole, TiffRoute::Spliced))
                 }
                 _ => None,
             };
+            let stream = around.as_ref().map_or(strip, |(whole, _)| whole);
+            if dct_decode_reads(stream) == Some(false) {
+                return None;
+            }
             Some(Placed {
                 filter: ImageFilter::Dct,
                 bits_per_component: 8,
                 space,
-                tables,
+                around,
             })
         }
         TiffCompression::Lzw | TiffCompression::Deflate => {
@@ -474,16 +542,16 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
                 filter: predictor(colors, flate)?,
                 bits_per_component: scan.bits_per_sample as u8,
                 space,
-                tables: None,
+                around: None,
             })
         }
         TiffCompression::Jpeg2000 => {
-            // 7.4.9 takes a bare codestream, which is what a 34712 strip is. The
-            // header is read first and has to agree with the directory — the
+            // The header is read first and has to agree with the directory — the
             // size, and one or three colour channels over 8 or 16 bits with no
             // opacity — because a `/JPXDecode` image is drawn from its
             // codestream and a disagreement would draw something the
-            // directory did not describe. Anything else is decoded.
+            // directory did not describe. Anything else is decoded, and so is a
+            // codestream that no JP2 file can say the colour of.
             if scan.predictor != 1 {
                 return None;
             }
@@ -497,6 +565,7 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
             if header.width != scan.width
                 || header.height != scan.height
                 || header.opacity
+                || !header.plain
                 || u16::from(header.precision) != scan.bits_per_sample
             {
                 return None;
@@ -505,7 +574,10 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
                 filter: ImageFilter::Jpx,
                 bits_per_component: header.precision,
                 space,
-                tables: None,
+                around: match strip {
+                    [0xFF, 0x4F, ..] => Some((jp2_file(strip)?, TiffRoute::Wrapped)),
+                    _ => None,
+                },
             })
         }
         // Nothing to pass through, and the module note's second table says why
@@ -517,13 +589,9 @@ fn choose(scan: &TiffScan<'_>) -> Option<Placed> {
 /// The default route: the strip reaches the page as the bytes the file holds.
 fn place(scan: &TiffScan<'_>, placed: Placed) -> TiffImageData {
     let strip = scan.segments.first().copied().unwrap_or(&[]);
-    let (data, route) = match &placed.tables {
-        Some(tables) if strip.starts_with(&[0xFF, 0xD8]) => (
-            [tables.as_slice(), strip.get(2..).unwrap_or(strip)].concat(),
-            TiffRoute::Spliced,
-        ),
-        _ => (strip.to_vec(), TiffRoute::Placed),
-    };
+    let (data, route) = placed
+        .around
+        .unwrap_or_else(|| (strip.to_vec(), TiffRoute::Placed));
 
     TiffImageData {
         width: scan.width,
@@ -551,6 +619,116 @@ fn place(scan: &TiffScan<'_>, placed: Placed) -> TiffImageData {
                 .any(|w| matches!(w, FilterWarning::TiffDirectoryCycle)),
         warnings: scan.warnings.clone(),
     }
+}
+
+/// Whether 7.4.6's Table 11 can say how a fax is coded: it has nothing for
+/// end-of-lines that end on a byte boundary (`T4Options` bit 2), nor for the
+/// uncompressed mode that bit 1 of `T4Options` or of `T6Options` allows.
+fn table_11_says(scan: &TiffScan<'_>, fax: TiffCcitt) -> bool {
+    !fax.uncompressed && !(fax.byte_align && scan.compression == TiffCompression::CcittG3)
+}
+
+/// A fax in more strips than one, or with the bits of its bytes the other way
+/// about, as one stream of a bit a sample: the strips' own bytes where they are
+/// one fax as they follow each other, and otherwise their rows coded anew.
+///
+/// `None` for what is no fax, and for one with a strip that does not read whole
+/// or whose rows are past `limits`: [`decode`] makes what there is of the first
+/// and refuses the second.
+fn one_fax(scan: &TiffScan<'_>, limits: &Limits) -> Option<TiffImageData> {
+    let fax = scan.ccitt?;
+    let TiffLayout::Strips { rows_per_strip } = scan.layout else {
+        return None;
+    };
+    let black_is_1 = match scan.photometric {
+        TiffPhotometric::WhiteIsZero => false,
+        TiffPhotometric::BlackIsZero => true,
+        _ => return None,
+    };
+    if scan.bits_per_sample != 1 || scan.samples_per_pixel != 1 || scan.predictor != 1 {
+        return None;
+    }
+    let stride = usize::try_from(scan.width.div_ceil(8)).ok()?;
+    let size = |rows: u32| stride.checked_mul(usize::try_from(rows).ok()?);
+    let held = size(scan.height).filter(|held| *held <= limits.max_output)?;
+    let params = |rows: u32| CcittParams {
+        k: fax.k,
+        columns: scan.width,
+        rows,
+        black_is_1,
+        byte_align: fax.byte_align,
+        end_of_line: fax.byte_align && scan.compression == TiffCompression::CcittG3,
+        end_of_block: false,
+    };
+
+    let needed = usize::try_from(scan.segments_needed()).ok()?;
+    let mut rows = Vec::with_capacity(held);
+    let mut joined = Vec::new();
+    let mut left = scan.height;
+    for strip in scan.segments.iter().take(needed) {
+        let turned: Vec<u8>;
+        let strip = if scan.fill_order == 2 {
+            turned = strip.iter().map(|byte| byte.reverse_bits()).collect();
+            &turned
+        } else {
+            *strip
+        };
+        let high = rows_per_strip.min(left);
+        let (read, warnings) = ccitt_decode(strip, &params(high), held);
+        // An end-of-line that the first row lacks is no row that is missing.
+        let whole = |warning: &FilterWarning| *warning == FilterWarning::MissingEndOfLine;
+        if !warnings.iter().all(whole) || Some(read.len()) != size(high) {
+            return None;
+        }
+        rows.extend_from_slice(&read);
+        joined.extend_from_slice(strip);
+        left -= high;
+    }
+    if left != 0 || rows.is_empty() {
+        return None;
+    }
+
+    // A row coded two-dimensionally (`k` negative) is coded against the one
+    // before it, which for the first of a strip is none.
+    let one = params(scan.height);
+    let joins = scan.fill_order == 1
+        && fax.k >= 0
+        && table_11_says(scan, fax)
+        && ccitt_decode(&joined, &one, held) == (rows.clone(), Vec::new());
+    let (data, params, route) = if joins {
+        (joined, one, TiffRoute::Joined)
+    } else {
+        let source = CcittSource {
+            columns: scan.width,
+            rows: scan.height,
+            black_is_1,
+            stride,
+            end_of_block: true,
+            data: &rows,
+        };
+        let anew = CcittParams {
+            k: -1,
+            byte_align: false,
+            end_of_line: false,
+            end_of_block: true,
+            ..one
+        };
+        (ccitt_g4_encode(&source).ok()?, anew, TiffRoute::Recoded)
+    };
+    Some(TiffImageData {
+        width: scan.width,
+        height: scan.height,
+        bits_per_component: 1,
+        space: OwnedSpace::Gray,
+        filter: Some(ImageFilter::CcittFax(params)),
+        data,
+        soft_mask: None,
+        route,
+        orientation: None,
+        resolution: None,
+        complete: true,
+        warnings: scan.warnings.clone(),
+    })
 }
 
 /// The fallback: build the raster, split the alpha off, re-deflate both.

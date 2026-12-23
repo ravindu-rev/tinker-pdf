@@ -16,7 +16,7 @@ use tinker_pdf_filters::xxh64;
 
 use super::unstamp::SAVE;
 use super::DocumentEditor;
-use crate::build::image::image_xobject;
+use crate::build::image::{image_xobject, name_globals};
 use crate::build::{all_finite, is_box, FormXObject, ImageData};
 use crate::copy::{Copies, CopyInto};
 use crate::doc::CosDocument;
@@ -519,7 +519,8 @@ impl DocumentEditor {
     /// [`crate::png_image`], a JPEG's bytes — goes in as it is, its opacity
     /// with it. An image in a space the *builder* registers by a resource name
     /// ([`crate::ImageColorSpace::Icc`], `Tint` and `Cie`) is refused: an
-    /// editor registers none, so the name says nothing here.
+    /// editor registers none, so the name says nothing here. The segments that
+    /// JBIG2 images share are one object of all this editor adds.
     ///
     /// Returns `None`, changing nothing, for data that does not describe an
     /// image of the size it claims.
@@ -532,8 +533,31 @@ impl DocumentEditor {
             self.put_stream(soft_mask, mask);
             dict.insert(self.intern(b"SMask"), Object::Ref(soft_mask));
         }
+        if let Some(segments) = written.globals {
+            let globals = self.shared_segments(segments);
+            name_globals(self.doc.names_table(), &mut dict, globals);
+        }
         self.put_stream(reference, StreamData { dict, data });
         Some(reference)
+    }
+
+    /// The object that holds `segments`: the one an image added before names,
+    /// while it is as it was written, or a new one.
+    fn shared_segments(&mut self, segments: Vec<u8>) -> ObjRef {
+        let held = self.segments.iter().find(|number| {
+            matches!(self.overlay.get(number), Some(Written::Stream(held)) if held.dict.is_empty() && held.data == segments)
+        });
+        if let Some(number) = held {
+            return ObjRef::new(*number, 0);
+        }
+        let reference = self.allocate();
+        let stream = StreamData {
+            dict: Dict::new(),
+            data: segments,
+        };
+        self.put_stream(reference, stream);
+        self.segments.push(reference.num);
+        reference
     }
 
     /// Turns page `page` of another document into a form XObject in this one,

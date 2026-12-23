@@ -904,6 +904,54 @@ fn an_image_is_added_as_an_object_of_its_own() {
     assert_eq!(again.stream_decoded(mask).expect("its samples"), [255, 64]);
 }
 
+/// **What the images of one JBIG2 file share is one object** (7.4.7) however
+/// many of them are added, for as long as the editor has it as it was written:
+/// not once it is changed, nor where a rollback took it back.
+#[test]
+fn jbig2_images_of_one_file_share_their_segments() {
+    let file = crate::jbig2_image(&crate::jbig2_embed::tests::example()).expect("it reads");
+    let limits = tinker_pdf_filters::Limits::new(1 << 20);
+    let page = file.page(0, &limits).expect("it is drawn");
+    let mut editor = DocumentEditor::new(document(1));
+    let shared = |editor: &DocumentEditor, image: ObjRef| {
+        let Some(Object::Dict(dict)) = editor.get(image) else {
+            panic!("an image");
+        };
+        let parms = dict.get_dict(Name::DECODE_PARMS).expect("its own");
+        parms
+            .get_ref(editor.intern(b"JBIG2Globals"))
+            .expect("an object")
+    };
+    let first = editor.add_image(&page.image()).expect("an image");
+    let held = shared(&editor, first);
+    let next = editor.next;
+    let second = editor.add_image(&page.image()).expect("another");
+    assert_eq!((shared(&editor, second), editor.next), (held, next + 1));
+
+    let before = editor.checkpoint();
+    editor.put(held, Object::Null);
+    let third = editor.add_image(&page.image()).expect("a third");
+    let anew = shared(&editor, third);
+    assert_ne!(anew, held, "the object is none that has them now");
+    editor.restore(&before);
+    let fourth = editor.add_image(&page.image()).expect("a fourth");
+    assert_eq!(shared(&editor, fourth), held);
+
+    let mut other = DocumentEditor::new(document(1));
+    let empty = other.checkpoint();
+    let image = other.add_image(&page.image()).expect("an image");
+    let gone = shared(&other, image);
+    other.restore(&empty);
+    let image = other.add_image(&page.image()).expect("an image again");
+    let held = shared(&other, image);
+    // A stream that the editor wrote comes back as its dictionary, and this one's says
+    // nothing of what it is.
+    let Some(Object::Dict(dict)) = other.get(held) else {
+        panic!("the segments {gone:?} had were taken back");
+    };
+    assert!(dict.get(Name::SUBTYPE).is_none(), "{dict:?}");
+}
+
 /// A stamp that is an image is ISO 32000-2's `StampImage`, which has no
 /// `/Name`, keeps what else its dictionary says and is drawn from the image;
 /// without one, or with something else, nothing is added.

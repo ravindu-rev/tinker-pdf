@@ -23,8 +23,8 @@ use crate::build_text::{
     Section,
 };
 use crate::font::CharacterCollection;
-use crate::image_file::ImageFile;
 use crate::limits::MAX_DICT_ENTRIES;
+use crate::picture_file::{Picture, PictureFile};
 
 /// The caller's files, by the names a text has for them.
 type Files<'a> = dyn FnMut(&str) -> Result<Vec<u8>, String> + 'a;
@@ -337,12 +337,13 @@ fn program_of(bytes: Vec<u8>, face: u32, glyphs: bool) -> Result<FontRead, Strin
     }
 }
 
-/// Reads the image in `file`.
-fn image_of(file: &str, files: &mut Files<'_>) -> Result<ImageFile, ContentTextProblem> {
+/// Reads the image in `file`, which is the first picture of one that has more.
+fn image_of(file: &str, files: &mut Files<'_>) -> Result<Picture, ContentTextProblem> {
     let bytes = file_of(file, files)?;
-    ImageFile::read(bytes).map_err(|reason| ContentTextProblem::Image {
+    let picture = PictureFile::read(&bytes).and_then(|held| held.picture(0));
+    picture.map_err(|error| ContentTextProblem::Image {
         file: file.to_owned(),
-        reason,
+        reason: error.to_string(),
     })
 }
 
