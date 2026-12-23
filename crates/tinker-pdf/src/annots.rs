@@ -50,7 +50,9 @@ use tinker_pdf_content::{
     interpret_appearance, replay, AppearanceForm, BlendMode, Composition, Device, Event, Matrix,
 };
 use tinker_pdf_cos::appearance::{form_space, is_standard_annotation, AppearanceKind};
-use tinker_pdf_cos::{marks_a_view, pages as cos_pages, CosDocument, Dict, ObjRef, Object, Rect};
+use tinker_pdf_cos::{
+    marks_a_view, pages as cos_pages, CosDocument, Dict, ObjRef, Object, Rect, Resolve,
+};
 use tinker_pdf_render::{DisplayRecorder, PixelFrame, RenderWarning, Renderer};
 
 use crate::annotations::AnnotationFlags;
@@ -552,9 +554,8 @@ fn dictionaries<'a>(
     // appearance and not the rest of the page (ruling 2).
     entries.iter().enumerate().filter_map(|(index, entry)| {
         let annotation = match entry {
-            Object::Ref(r) => doc.get(*r).ok()?.as_dict()?.clone(),
-            Object::Dict(d) => d.clone(),
-            _ => return None,
+            Object::Dict(own) => own.clone(),
+            apart => doc.resolve(apart).as_dict()?.clone(),
         };
         Some((index, annotation))
     })
@@ -1172,40 +1173,30 @@ fn appearance_stream(doc: &CosDocument, annotation: &Dict, kind: AppearanceKind)
 /// The stream `value`, an entry of an appearance dictionary, is, or has for the state
 /// `annotation` is in.
 fn stream_or_state(doc: &CosDocument, annotation: &Dict, value: &Object) -> Option<ObjRef> {
-    match value {
-        Object::Ref(r) => {
-            // Either the stream itself or a dictionary of states, which is how
-            // a checkbox carries its on and off appearances.
-            //
-            // The two are told apart by *being a stream*, not by carrying a
-            // `/BBox`. 8.10.2 makes the box required, so using it as the test
-            // works on well-formed files — and on a file that omits it, the
-            // appearance was silently treated as a dictionary of states,
-            // found none, and drew nothing at all. Which is worse than
-            // drawing it unclipped, and invisible either way.
-            let object = doc.get(*r).ok()?;
-            if object.as_stream().is_some() {
-                return Some(*r);
-            }
-            state_of(doc, annotation, object.as_dict()?)
-        }
-        Object::Dict(states) => state_of(doc, annotation, states),
-        _ => None,
+    // Either the stream itself or a dictionary of states, which is how a
+    // checkbox carries its on and off appearances.
+    //
+    // The two are told apart by *being a stream*, not by carrying a `/BBox`:
+    // 8.10.2 makes the box required, but a file that omits it has the
+    // appearance drawn unclipped, not taken for states it does not have.
+    if let Some(form) = doc.stream_named(value) {
+        return Some(form);
     }
+    state_of(doc, annotation, doc.resolve(value).as_dict()?)
 }
 
 /// Picks the substate named by `/AS`, or the only one when there is no choice.
 fn state_of(doc: &CosDocument, annotation: &Dict, states: &Dict) -> Option<ObjRef> {
+    // One that refers to something else than a stream is an appearance that
+    // cannot be read, where one that is not there is none.
+    let form = |state: &Object| doc.stream_named(state).or(state.as_objref());
     if let Some(name) = doc.resolve_key(annotation, doc.intern(b"AS")).as_name() {
-        if let Some(chosen) = states.get_ref(name) {
-            return Some(chosen);
-        }
         // 12.5.5: an /AS naming a state that is not there means nothing is
         // drawn. Falling back to an arbitrary one would show a checkbox
         // ticked when the file says it is not.
-        return None;
+        return states.get(name).and_then(form);
     }
-    let mut found = states.entries().iter().filter_map(|(_, v)| v.as_objref());
+    let mut found = states.entries().iter().filter_map(|(_, state)| form(state));
     let only = found.next()?;
     found.next().is_none().then_some(only)
 }

@@ -13,7 +13,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use tinker_pdf_content::{
     interpret, BlendMode, Device, GraphicsState, Group, ImageRef, Matrix, PathSegment,
 };
-use tinker_pdf_cos::{pages as cos_pages, CosDocument, Dict, Name, ObjRef, Object, Rect};
+use tinker_pdf_cos::{pages as cos_pages, CosDocument, Dict, Name, ObjRef, Object, Rect, Resolve};
 use tinker_pdf_crypto::md5::md5;
 use tinker_pdf_math::{tan, to_radians};
 use tinker_pdf_pool::Executor;
@@ -101,8 +101,8 @@ impl<'a> Artworks<'a> {
             let dict = followed(doc, entry, &mut held).as_dict();
             if dict.is_some_and(|dict| is_3d(doc, dict)) {
                 count += 1;
-                if let Some(reference) = entry.as_objref() {
-                    places.entry(reference).or_insert(at);
+                if let Some(artwork) = doc.object_named(entry) {
+                    places.entry(artwork).or_insert(at);
                 }
             }
         }
@@ -193,7 +193,8 @@ impl<'a> Artworks<'a> {
         let annotation = match self.letters.text(doc, made_for, b"3DA") {
             Some(name) => self.names(doc).get(&name).copied(),
             None => {
-                let named = made_for.get_ref(doc.intern(b"3DA"));
+                let named = made_for.get(doc.intern(b"3DA"));
+                let named = named.and_then(|named| doc.object_named(named));
                 named.and_then(|named| self.places.get(&named).copied())
             }
         };

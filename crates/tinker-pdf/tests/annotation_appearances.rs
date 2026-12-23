@@ -1379,7 +1379,8 @@ fn an_annotation_is_drawn_where_both_of_its_layers_let_it() {
 
 /// A 60 by 40 page shown a quarter turned, with an annotation that has `flags` and is
 /// drawn red and, in a state it is not in, green. The entries `apart` names, those of the
-/// annotation and its form's `/BBox`, are objects of their own, or have a number that is.
+/// annotation and its form's `/BBox`, are objects of their own, or have a number that is;
+/// and what `/Annots`, `/N` or `/On` names is another reference first.
 fn described_page(flags: i64, apart: &[&str]) -> Vec<u8> {
     let flags = flags.to_string();
     let entry = |key: &str, own: &str, elsewhere: &str| {
@@ -1400,12 +1401,14 @@ fn described_page(flags: i64, apart: &[&str]) -> Vec<u8> {
             format!("{colour} rg -30 -30 99 99 re f 0 0 1 rg 0 0 3 4 re f").as_bytes(),
         )
     };
+    let states = format!("<< {} /Off 7 0 R >>", entry("/On", "6 0 R", "15 0 R"));
+    let normal = entry("/N", &states, "14 0 R");
+    let annots = entry("/Annots", "[5 0 R]", "[13 0 R]");
     ground_page(
-        "/Rotate 90 /Resources << >> /Annots [5 0 R]",
+        &format!("/Rotate 90 /Resources << >> {annots}"),
         "",
         &[
-            format!("<< /Type /Annot {annotation} /AP << /N << /On 6 0 R /Off 7 0 R >> >> >>")
-                .into_bytes(),
+            format!("<< /Type /Annot {annotation} /AP << {normal} >> >>").into_bytes(),
             form("1 0 0"),
             form("0 1 0"),
             b"/Square".to_vec(),
@@ -1413,17 +1416,24 @@ fn described_page(flags: i64, apart: &[&str]) -> Vec<u8> {
             b"/On".to_vec(),
             b"30".to_vec(),
             b"20".to_vec(),
+            b"5 0 R".to_vec(),
+            b"16 0 R".to_vec(),
+            b"6 0 R".to_vec(),
+            states.into_bytes(),
         ],
     )
 }
 
 /// **What says how an annotation is drawn may be an object of its own** (7.3.10): its
-/// `/Subtype`, `/F` and `/AS`, and the corners of its `/Rect` and of its form's `/BBox`.
-/// In every usage and every way of drawing its page it is drawn, or not, as the one whose
-/// entries are in place, which is what the listing says of it.
+/// `/Subtype`, `/F` and `/AS`, and the corners of its `/Rect` and of its form's `/BBox`;
+/// and what names it, its states or its form may name another reference to it. In every
+/// usage and every way of drawing its page it is drawn, or not, as the one whose
+/// entries are in place, which is what the listing says of it, and it is flattened alike.
 #[test]
 fn an_annotation_may_be_described_by_objects_of_their_own() {
-    let entries = ["/Subtype", "/F", "/AS", "/Rect", "/BBox"];
+    let entries = [
+        "/Subtype", "/F", "/AS", "/Rect", "/BBox", "/Annots", "/N", "/On",
+    ];
     let mut cases = entries.map(|key| vec![key]).to_vec();
     cases.push(entries.to_vec());
     let page = |file: &[u8]| {
@@ -1451,10 +1461,21 @@ fn an_annotation_may_be_described_by_objects_of_their_own() {
                 assert!(near([r, g, b], ground, 1), "{x}, {y}");
             }
         }
+        let flat = |file: &[u8], what: &str| {
+            let flat = edited(what, file.to_vec(), |editor| {
+                // What only paper or only a screen shows is painted in a layer for it.
+                let painted = Some(usize::from(flags != 2));
+                assert_eq!(editor.flatten_annotations(0), painted, "{what}");
+            });
+            let page = flat.page(0).expect("a page");
+            page.render(&RenderOptions::default()).data
+        };
+        let flattened = flat(&own, "entries in place");
         for apart in &cases {
             let file = described_page(flags, apart);
             let what = format!("/F {flags}, objects of their own: {apart:?}");
             assert!(drawn_every_way(&file, &what).data == want.data, "{what}");
+            assert!(flat(&file, &what) == flattened, "{what}, flattened");
             let read = page(&file);
             assert_eq!(read.annotations(), twin.annotations(), "{what}");
             for usage in USAGES {

@@ -81,6 +81,20 @@ pub trait Resolve {
         self.get(r).is_ok_and(|object| object.as_stream().is_some())
     }
 
+    /// The object `object` refers to, followed as [`Resolve::resolve`] follows it: the
+    /// one that is what is resolved, and no reference further. `None` where `object` is
+    /// no reference.
+    fn object_named(&self, object: &Object) -> Option<ObjRef> {
+        let mut at = object.as_objref()?;
+        for _ in 0..limits::MAX_RESOLVE_DEPTH {
+            match self.get(at).ok()?.as_objref() {
+                Some(further) => at = further,
+                None => return Some(at),
+            }
+        }
+        None
+    }
+
     /// The stream `object` refers to, followed as [`Resolve::resolve`] follows it,
     /// or `None` where that is anything else.
     fn stream_named(&self, object: &Object) -> Option<ObjRef> {

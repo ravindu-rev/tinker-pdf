@@ -435,12 +435,9 @@ impl Page {
             .get(index)
             .filter(|_| index < count)
             .ok_or(RenderPartError::NoSuchAnnotation { index, count })?;
-        match entry {
-            Object::Ref(r) => self.doc.get(*r).ok().and_then(|o| o.as_dict().cloned()),
-            Object::Dict(d) => Some(d.clone()),
-            _ => None,
-        }
-        .ok_or(RenderPartError::AnnotationNotDrawn {
+        let annotation = self.doc.resolve(entry);
+        let annotation = annotation.as_dict().cloned();
+        annotation.ok_or(RenderPartError::AnnotationNotDrawn {
             index,
             why: NotDrawn::NotADictionary,
         })

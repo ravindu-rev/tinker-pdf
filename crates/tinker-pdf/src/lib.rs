@@ -150,7 +150,7 @@ pub mod xps;
 use std::sync::{Arc, Mutex};
 
 use tinker_pdf_content::{interpret, Matrix, TextDevice};
-use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages};
+use tinker_pdf_cos::{outline as cos_outline, pages as cos_pages, Resolve};
 
 /// The read surface's own projections (ruling 11), and the argument for them.
 ///
@@ -5397,10 +5397,10 @@ impl Page {
             return out;
         }
         for (index, entry) in self.annots_entries().iter().enumerate() {
-            let tinker_pdf_cos::Object::Ref(reference) = entry else {
+            let Some(annotation) = self.doc.object_named(entry) else {
                 continue;
             };
-            let owner = structure::stream_id(*reference);
+            let owner = structure::stream_id(annotation);
             if !owners.contains(&owner) || out.iter().any(|(read, _)| *read == owner) {
                 continue;
             }

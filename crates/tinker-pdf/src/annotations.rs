@@ -745,7 +745,7 @@ pub(crate) fn of_entry(doc: &dyn Resolve, entry: &Object) -> Annotation {
 fn read_one(read: &mut Read<'_>, entry: &Object) -> Annotation {
     let doc = read.doc;
     read.cut = false;
-    let reference = entry.as_objref();
+    let reference = doc.object_named(entry);
     let resolved = doc.resolve(entry);
     let Some(dict) = resolved.as_dict() else {
         return Annotation {

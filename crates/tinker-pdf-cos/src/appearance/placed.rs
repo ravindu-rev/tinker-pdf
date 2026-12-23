@@ -274,6 +274,20 @@ pub(crate) fn normal_form(doc: &dyn Resolve, annotation: &Dict) -> Option<ObjRef
     doc.stream_named(only)
 }
 
+/// The streams that `value`, an entry of an appearance dictionary (12.5.5), has: the one it
+/// is, or that of each state it has one for, beside the state's name.
+#[must_use]
+pub fn streams_of(doc: &dyn Resolve, value: &Object) -> Vec<(Option<Name>, ObjRef)> {
+    if let Some(stream) = doc.stream_named(value) {
+        return vec![(None, stream)];
+    }
+    let states = doc.resolve(value);
+    let states = states.as_dict().into_iter().flat_map(Dict::iter);
+    states
+        .filter_map(|(state, value)| Some((Some(*state), doc.stream_named(value)?)))
+        .collect()
+}
+
 /// Whether `annotation` is in a state that it has no picture for, as a check box that is
 /// not ticked may be: it has one for some state, and its `/AS` names none that has. It is
 /// drawn as nothing, where one that has no picture for any state is not said to be.

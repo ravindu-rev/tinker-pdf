@@ -362,12 +362,8 @@ impl DocumentEditor {
             // Those that show something of their own, and the subordinates of a group.
             let mut alone = HashSet::new();
             for (entry, (id, ties)) in list.iter().zip(&plan.members) {
-                // An entry is a dictionary or a reference to one, as it is where one is drawn.
-                let annotation = match entry {
-                    Object::Ref(r) => self.get(*r),
-                    entry => Some(entry.clone()),
-                };
-                let Some(annotation) = annotation.as_ref().and_then(Object::as_dict) else {
+                let annotation = Resolve::resolve(self, entry);
+                let Some(annotation) = annotation.as_dict() else {
                     plan.fates.push(Fate::Stays(None));
                     continue;
                 };

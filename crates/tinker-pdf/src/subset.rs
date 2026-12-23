@@ -272,6 +272,7 @@ use std::sync::{Arc, Mutex};
 
 use tinker_pdf_content::record::{Capture, Event, RecordingDevice};
 use tinker_pdf_content::{interpret, FontSource, Matrix};
+use tinker_pdf_cos::appearance::streams_of;
 use tinker_pdf_cos::{
     font as cos_font, subset_tag, CosDocument, Dict, DocumentEditor, Name, ObjRef, Object,
     PdfString, Resolve, StreamData,
@@ -1546,7 +1547,7 @@ fn appearances_of(doc: &CosDocument, page: ObjRef) -> Vec<Appearance> {
             let Some(value) = ap.get(doc.intern(key)) else {
                 continue;
             };
-            for stream in appearance_streams(doc, value) {
+            for (_, stream) in streams_of(doc, value) {
                 let resources = doc
                     .get(stream)
                     .ok()
@@ -1561,23 +1562,6 @@ fn appearances_of(doc: &CosDocument, page: ObjRef) -> Vec<Appearance> {
         }
     }
     out
-}
-
-/// The streams one `/AP` entry can be: the stream itself, or every state of a
-/// dictionary of them.
-fn appearance_streams(doc: &CosDocument, value: &Object) -> Vec<ObjRef> {
-    match value {
-        Object::Ref(r) => match doc.get(*r) {
-            Ok(object) if object.as_stream().is_some() => vec![*r],
-            Ok(object) => object
-                .as_dict()
-                .map(|states| states.iter().filter_map(|(_, v)| v.as_objref()).collect())
-                .unwrap_or_default(),
-            Err(_) => Vec::new(),
-        },
-        Object::Dict(states) => states.iter().filter_map(|(_, v)| v.as_objref()).collect(),
-        _ => Vec::new(),
-    }
 }
 
 /// Every font the AcroForm `/DR` puts in scope for a `/DA` (12.7.3.3).
@@ -3751,14 +3735,24 @@ mod what_counts_as_used {
     /// real producer writes it — the states are shared between widgets, so they
     /// get an object.
     ///
-    /// A separate branch of [`appearance_streams`] reads it: the reference has
-    /// to be resolved and then asked whether what came back is a stream (one
-    /// appearance) or a dictionary (a state for each key). Without this the
-    /// branch that tells those apart was reached by no test at all, and a
-    /// version of it that kept only the stream case scored **zero** — every
-    /// fixture wrote its states inline.
+    /// The reference has to be resolved and then asked whether what came back
+    /// is a stream (one appearance) or a dictionary (a state for each key).
     #[test]
     fn a_glyph_in_an_appearance_state_reached_by_reference_is_kept() {
+        for further in [0, 1] {
+            a_state_that_references_reach_is_kept(further);
+        }
+    }
+
+    /// That one, with `further` references more to the states and to each of them.
+    fn a_state_that_references_reach_is_kept(further: usize) {
+        let named = |editor: &mut DocumentEditor, object: ObjRef| {
+            (0..further).fold(object, |object, _| {
+                let at = editor.allocate();
+                editor.put(at, Object::Ref(object));
+                at
+            })
+        };
         let built = whole_face_document(&[(40.0, "aaa")]);
         let doc = open(built);
         let font = only_font(&doc);
@@ -3767,12 +3761,14 @@ mod what_counts_as_used {
         let mut states = Dict::new();
         for (state, text) in [(b"Off".as_slice(), "aaa"), (b"On", "zzz")] {
             let stream = appearance_stream(&mut editor, font, text);
+            let stream = named(&mut editor, stream);
             states.insert(editor.intern(state), Object::Ref(stream));
         }
         // The one difference from the test above: the state dictionary is an
         // object, and `/AP /N` names it.
         let states_ref = editor.allocate();
         editor.put(states_ref, Object::Dict(states));
+        let states_ref = named(&mut editor, states_ref);
         let mut ap = Dict::new();
         ap.insert(editor.intern(b"N"), Object::Ref(states_ref));
         let mut annotation = widget(&mut editor, ap);

@@ -149,6 +149,7 @@ use tinker_pdf_content::{
     interpret, Device, FontSource, Form, Glyph, GraphicsState, ImageRef, MaskGroup, Matrix,
     PathSegment, StateParameters, Token, Tokenizer, Type3Glyph,
 };
+use tinker_pdf_cos::appearance::streams_of;
 use tinker_pdf_cos::{
     CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, Rect, StreamData, XrefEntry,
 };
@@ -1362,23 +1363,10 @@ fn appearances(
         let Some(ap) = ap.as_dict() else {
             continue;
         };
-        let normal = ap.get(view.intern(b"N")).cloned();
-        let mut streams = Vec::new();
-        match normal {
-            Some(Object::Ref(r)) => match view.get(r).ok().as_deref() {
-                // A stream is one appearance; a dictionary is one per state.
-                Some(Object::Stream(_)) => streams.push(r),
-                Some(Object::Dict(states)) => {
-                    streams.extend(states.iter().filter_map(|(_, v)| v.as_objref()));
-                }
-                _ => {}
-            },
-            Some(Object::Dict(states)) => {
-                streams.extend(states.iter().filter_map(|(_, v)| v.as_objref()));
-            }
-            _ => {}
-        }
-        for stream in streams {
+        let Some(normal) = ap.get(view.intern(b"N")) else {
+            continue;
+        };
+        for (_, stream) in streams_of(view, normal) {
             let Ok(object) = view.get(stream) else {
                 continue;
             };

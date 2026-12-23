@@ -316,32 +316,23 @@ impl DocumentEditor {
         let Some(Object::Dict(dict)) = self.get(reference) else {
             return None;
         };
-        let resolved = |object: Option<&Object>| -> Option<Object> {
-            match object? {
-                Object::Ref(r) => self.get(*r),
-                other => Some(other.clone()),
-            }
-        };
-        let Some(Object::Array(entries)) = resolved(dict.get(self.intern(b"Annots"))) else {
-            return Some(Vec::new());
-        };
         let (rect_key, quads_key) = (self.intern(b"Rect"), self.intern(b"QuadPoints"));
         let mut regions = Vec::new();
-        for entry in &entries {
-            let Some(Object::Dict(annot)) = resolved(Some(entry)) else {
+        for entry in &self.annotations_of(&dict) {
+            let annot = Resolve::resolve(self, entry);
+            let Some(annot) = annot.as_dict() else {
                 continue;
             };
-            if subtype_of(self, &annot).as_deref() != Some(b"Link") {
+            if subtype_of(self, annot).as_deref() != Some(b"Link") {
                 continue;
             }
-            let Some(rect) = Rect::read(self, &annot, rect_key) else {
+            let Some(rect) = Rect::read(self, annot, rect_key) else {
                 continue;
             };
             let inside =
                 |x: f64, y: f64| rect.x0 <= x && x <= rect.x1 && rect.y0 <= y && y <= rect.y1;
-            let points: Option<Vec<f64>> = resolved(annot.get(quads_key))
-                .as_ref()
-                .and_then(Object::as_array)
+            let points: Option<Vec<f64>> = Resolve::resolve_key(self, annot, quads_key)
+                .as_array()
                 .and_then(|values| {
                     let number = |value| Resolve::resolve(self, value).as_number();
                     values.iter().map(number).collect()

@@ -9,10 +9,10 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
+use tinker_pdf_cos::appearance::streams_of;
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve};
 
 use crate::drawers::Way;
-use crate::redact::appearance_streams;
 use crate::DocumentEditor;
 
 /// How far up the page tree an inherited entry is looked for (7.7.3.4): the
@@ -274,7 +274,7 @@ fn appearances(editor: &DocumentEditor, annotation: &Object, todo: &mut Vec<Met>
     };
     for key in [b"N", b"R", b"D"] {
         if let Some(appearance) = shown.get(editor.intern(key)) {
-            let streams = appearance_streams(editor, appearance).into_iter();
+            let streams = streams_of(editor, appearance).into_iter();
             todo.extend(streams.map(|(_, at)| Met {
                 role: Role::Content(Way::Appearance),
                 object: Object::Ref(at),

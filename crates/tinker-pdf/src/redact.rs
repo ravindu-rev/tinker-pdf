@@ -571,7 +571,7 @@ use tinker_pdf_content::filter::{self, Edits, Filter, Operations};
 use tinker_pdf_content::{
     write_number, write_operation, write_token, GraphicsState, Operation, Token, Tokenizer,
 };
-use tinker_pdf_cos::appearance::form_space;
+use tinker_pdf_cos::appearance::{form_space, streams_of};
 use tinker_pdf_cos::{
     first_numbers_at, font as cos_font, Dict, DocumentEditor, Font, Name, ObjRef, Object, Rect,
     Resolve, StreamData,
@@ -3667,13 +3667,13 @@ pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<Appea
     };
 
     for (index, entry) in entries.iter().enumerate() {
-        let (at, annotation) = match entry {
-            Object::Ref(r) => match editor.get(*r).and_then(|o| o.as_dict().cloned()) {
-                Some(dict) => (AnnotationAt::Object(*r), dict),
-                None => continue,
-            },
-            Object::Dict(dict) => (AnnotationAt::Inline(index), dict.clone()),
-            _ => continue,
+        let at = match editor.object_named(entry) {
+            Some(object) => AnnotationAt::Object(object),
+            None => AnnotationAt::Inline(index),
+        };
+        let annotation = Resolve::resolve(editor, entry);
+        let Some(annotation) = annotation.as_dict().cloned() else {
+            continue;
         };
         let rect = Rect::read(editor, &annotation, editor.intern(b"Rect"));
         let Some(rect) = rect.filter(|r| !r.is_empty()) else {
@@ -3690,7 +3690,7 @@ pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<Appea
             let Some(value) = ap.get(editor.intern(key)) else {
                 continue;
             };
-            for (state, stream) in appearance_streams(editor, value) {
+            for (state, stream) in streams_of(editor, value) {
                 let Some(dict) = editor.get(stream).and_then(|o| o.as_dict().cloned()) else {
                     continue;
                 };
@@ -3712,33 +3712,6 @@ pub(crate) fn appearances_on(editor: &DocumentEditor, page: ObjRef) -> Vec<Appea
         }
     }
     out
-}
-
-/// The streams one `/AP` entry can be: a stream, or a dictionary of states
-/// each naming one — told apart by being a stream, as the renderer tells
-/// them apart, rather than by carrying a `/BBox`.
-pub(crate) fn appearance_streams(
-    editor: &DocumentEditor,
-    value: &Object,
-) -> Vec<(Option<Name>, ObjRef)> {
-    let states = |dict: &Dict| -> Vec<(Option<Name>, ObjRef)> {
-        dict.iter()
-            .filter_map(|(name, v)| Some((Some(*name), v.as_objref()?)))
-            .collect()
-    };
-    match value {
-        Object::Ref(r) => {
-            if editor.stream_bytes(*r).is_some() {
-                return vec![(None, *r)];
-            }
-            editor
-                .get(*r)
-                .and_then(|o| o.as_dict().map(states))
-                .unwrap_or_default()
-        }
-        Object::Dict(dict) => states(dict),
-        _ => Vec::new(),
-    }
 }
 
 /// The `/Matrix` of the appearance `form`, and 12.5.5's matrix **A**, as
@@ -10055,18 +10028,62 @@ mod appearance_streams {
         let moved = saved(&editor);
 
         for (bytes, bottom) in [(shown, 40.0), (drawn, 45.0), (moved, 145.0)] {
-            let over = over_secret_at(bottom);
-            let before = render(bytes.clone());
-            assert!(ink_in(&before, 300.0, over) > 20, "SECRET starts inked");
-            let (after, report) = redact(open(bytes), &[band(over)]);
-            assert_eq!(report.glyphs, 6, "SECRET, and not PUBLIC");
-            assert!(report.warnings.is_empty(), "{:?}", report.warnings);
-            let rendered = render(after);
-            assert_eq!(ink_in(&rendered, 300.0, over), 0, "no ink under the band");
-            let around = area(55.0, bottom, 101.0, bottom + 20.0);
-            let differing = differing_outside(&before, &rendered, 300.0, around);
-            assert_eq!(differing, 0, "PUBLIC renders exactly as it did");
+            only_the_secret_is_cut(bytes, bottom);
         }
+    }
+
+    /// Redacts `SECRET` out of `bytes`, which draws it `bottom` up the page as
+    /// [`over_secret_at`] has it, and holds what is drawn beside it to what was.
+    fn only_the_secret_is_cut(bytes: Vec<u8>, bottom: f64) {
+        let over = over_secret_at(bottom);
+        let before = render(bytes.clone());
+        assert!(ink_in(&before, 300.0, over) > 20, "SECRET starts inked");
+        let (after, report) = redact(open(bytes), &[band(over)]);
+        assert_eq!(report.glyphs, 6, "SECRET, and not PUBLIC");
+        assert!(report.warnings.is_empty(), "{:?}", report.warnings);
+        let rendered = render(after);
+        assert_eq!(ink_in(&rendered, 300.0, over), 0, "no ink under the band");
+        let around = area(55.0, bottom, 101.0, bottom + 20.0);
+        let differing = differing_outside(&before, &rendered, 300.0, around);
+        assert_eq!(differing, 0, "PUBLIC renders exactly as it did");
+    }
+
+    /// A reference may lead to another one, to an annotation and to its appearance, and it
+    /// is cut where it is drawn: the object at the end, whatever else names that.
+    #[test]
+    fn an_appearance_is_cut_however_far_references_lead_to_it() {
+        let (doc, font) = page();
+        let mut editor = DocumentEditor::new(doc);
+        let stream = public_secret(&mut editor, font);
+        let further = |editor: &mut DocumentEditor, to: Object| {
+            let at = editor.allocate();
+            editor.put(at, to);
+            Object::Ref(at)
+        };
+        let form = further(&mut editor, Object::Ref(stream));
+        let ap = Dict::from_iter([(editor.intern(b"N"), form)]);
+        let note = annotation(&editor, b"FreeText", rect_at(40.0), Object::Dict(ap));
+        let own = object(&mut editor, note);
+        let entry = further(&mut editor, own.clone());
+        let other = annotation(
+            &editor,
+            b"FreeText",
+            rect_at(140.0),
+            normal(&editor, stream),
+        );
+        let other = object(&mut editor, other);
+        annots(&mut editor, vec![entry, other]);
+        only_the_secret_is_cut(saved(&editor), 40.0);
+
+        // The annotation itself is given a copy, not what refers to it.
+        apply(&mut editor, 0, &[band(over_secret_at(40.0))]).expect("the page exists");
+        let own = Resolve::resolve(&editor, &own);
+        let own = own.as_dict().expect("the annotation");
+        let ap = Resolve::resolve_key(&editor, own, editor.intern(b"AP"));
+        let shown = ap
+            .as_dict()
+            .and_then(|ap| editor.stream_named(ap.get(Name::N)?));
+        assert!(shown.is_some_and(|shown| shown != stream), "{shown:?}");
     }
 
     /// 12.5.5 maps the form's `/BBox` **through its `/Matrix`** before

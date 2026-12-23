@@ -130,7 +130,7 @@ mod widget;
 pub(crate) mod tests;
 
 pub use own::{StandIn, StandInAsked, StandIns};
-pub use placed::{form_space, AppearanceKind};
+pub use placed::{form_space, streams_of, AppearanceKind};
 pub use turned::{turned, Turned};
 pub(crate) use widget::{button, signature, ButtonStyle};
 

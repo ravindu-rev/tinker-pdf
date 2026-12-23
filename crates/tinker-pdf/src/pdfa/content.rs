@@ -29,6 +29,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use tinker_pdf_content::{Token, Tokenizer, MAX_OPERANDS};
 
+use tinker_pdf_cos::appearance::streams_of;
 use tinker_pdf_cos::{CosDocument, Dict, ObjRef, Object};
 
 /// How many pages the walk visits.
@@ -160,21 +161,8 @@ impl Walker<'_> {
         inherited: Option<&Dict>,
         visit: &mut impl FnMut(&Op<'_>),
     ) {
-        let resolved = self.doc.resolve(slot);
-        match resolved.as_ref() {
-            Object::Stream(_) => {
-                if let Some(reference) = slot.as_objref() {
-                    self.form(reference, inherited, 0, 0.0, visit);
-                }
-            }
-            Object::Dict(states) => {
-                for (_, state) in states.entries() {
-                    if let Some(reference) = state.as_objref() {
-                        self.form(reference, inherited, 0, 0.0, visit);
-                    }
-                }
-            }
-            _ => {}
+        for (_, stream) in streams_of(self.doc, slot) {
+            self.form(stream, inherited, 0, 0.0, visit);
         }
     }
 
