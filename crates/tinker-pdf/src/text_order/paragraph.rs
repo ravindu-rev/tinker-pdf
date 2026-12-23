@@ -310,7 +310,7 @@ fn continues(above: &Lie, below: &Lie, edges: (f64, f64)) -> bool {
 /// The text a line of a paragraph is read with: what the paragraph holds
 /// before it and after it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Round {
+pub(crate) struct Round {
     before: String,
     after: String,
 }
@@ -326,7 +326,7 @@ impl Round {
     /// over the whole paragraph and gives a pair the direction of what stands
     /// before it, so where the line holds a bracket, or the text up to the
     /// letter either side does, [`CONTEXT`] characters are.
-    pub(super) fn of<'a>(before: &str, own: &str, after: impl Iterator<Item = &'a str>) -> Round {
+    pub(crate) fn of<'a>(before: &str, own: &str, after: impl Iterator<Item = &'a str>) -> Round {
         let is_bracket = |c: char| bracket(c).is_some();
         let paired = own.chars().any(is_bracket);
         let mut round = Round::default();
@@ -374,7 +374,7 @@ impl Round {
     /// The order a line drawn as `visual` is read in with this round it, one
     /// line of a paragraph of `lines`, where that is not `alone`, the order it
     /// reads in by itself ([the module](self), "What it changes").
-    pub(super) fn order(
+    pub(crate) fn order(
         &self,
         visual: &[&str],
         alone: &[usize],
@@ -399,7 +399,7 @@ impl Round {
 
 /// What a line that reads as `text` says to the lines before it: its first
 /// [`CONTEXT`] characters that say anything ([`speaks`]).
-pub(super) fn said(text: &str) -> String {
+pub(crate) fn said(text: &str) -> String {
     text.chars().filter(|c| speaks(*c)).take(CONTEXT).collect()
 }
 
@@ -407,7 +407,7 @@ pub(super) fn said(text: &str) -> String {
 /// text of the lines before it that the lines after it are read with: the last
 /// [`CONTEXT`] characters, and where they hold no letter that says which way
 /// they read, the last one before them that does.
-pub(super) fn add_line(so_far: &mut String, line: &str) {
+pub(crate) fn add_line(so_far: &mut String, line: &str) {
     let parted = if so_far.is_empty() {
         ""
     } else {
@@ -459,7 +459,7 @@ fn is_strong(c: char) -> bool {
 }
 
 /// Whether `text` holds a letter that reads in `direction`.
-pub(super) fn holds_letter_of(text: &str, direction: BaseDirection) -> bool {
+pub(crate) fn holds_letter_of(text: &str, direction: BaseDirection) -> bool {
     text.chars().any(|c| match bidi_class(c) {
         BidiClass::L => direction == BaseDirection::LeftToRight,
         BidiClass::R | BidiClass::AL => direction == BaseDirection::RightToLeft,

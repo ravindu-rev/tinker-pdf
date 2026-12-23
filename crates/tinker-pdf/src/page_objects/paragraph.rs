@@ -14,14 +14,16 @@ use tinker_pdf_layout::uax14::{opportunities, Tailoring};
 use tinker_pdf_layout::unicode::{
     is_east_asian, is_extended_pictographic, line_break_class, Class,
 };
+use tinker_pdf_shape::bidi::BaseDirection;
 
 use super::blocks::{self, Free};
 use super::claims::{Claimed, Sequence, Shown};
 use super::edges::Frame;
 use super::read::scope_of;
+use super::readings::readings;
 use super::setting::SOFT_HYPHEN;
 use super::statements::Parts;
-use super::stretch::{boxes, standing, Reading, Stating, Stood, Stretch, Unit};
+use super::stretch::{boxes, standing, turns, Reading, Stating, Stood, Stretch, Unit};
 use super::{ObjectId, ObjectKind, PageObject, PageObjects, RunFont};
 use crate::resources::PageResources;
 use crate::{Alignment, Quad, WritingMode};
@@ -342,7 +344,8 @@ pub(super) fn paragraphs(page: &PageObjects) -> (Vec<Paragraph>, Vec<Found>) {
     };
     let shared = &page.source.shared;
     let claims = shared.claims();
-    let claimed = claims.on(page.index(), &shown.all());
+    let sequences = shown.all();
+    let claimed = claims.on(page.index(), &sequences);
 
     // What each holder has of each drawing, and the runs no paragraph has.
     let mut held: BTreeMap<(Whose<'_>, usize), Runs> = BTreeMap::new();
@@ -390,8 +393,20 @@ pub(super) fn paragraphs(page: &PageObjects) -> (Vec<Paragraph>, Vec<Found>) {
         let blocks = shared.blocks(&page.source.page);
         found.append(&mut blocks::paragraphs(&blocks, &drawings, &free, &stating));
     }
+    // Which way the document says its text goes, where any of it may go from the right.
+    let turned = runs().any(|(_, _, object)| match &object.kind {
+        ObjectKind::Text(run) => run.text.chars().any(turns),
+        _ => false,
+    });
+    let declared = turned.then(|| shared.directions(page.source.page.reference, &sequences));
+    let declared = declared.unwrap_or_default();
+    let goes = |object: &PageObject| declared.get(&of(object)?).copied();
     let found = found.into_iter().filter_map(|(holder, at, lines)| {
-        let (paragraph, found) = paragraph(lines, drawings.get(at)?, stating.get(at)?, &of)?;
+        let says = Says {
+            sequence: &of,
+            goes: &goes,
+        };
+        let (paragraph, found) = paragraph(lines, drawings.get(at)?, stating.get(at)?, &says)?;
         let element = claims
             .holder(holder)
             .and_then(|holder| holder.element.clone());
@@ -404,15 +419,29 @@ pub(super) fn paragraphs(page: &PageObjects) -> (Vec<Paragraph>, Vec<Found>) {
     found.unzip()
 }
 
+/// What the structure of the document says of a run.
+struct Says<'p> {
+    /// The marked content it is claimed by.
+    sequence: &'p dyn Fn(&PageObject) -> Option<Sequence>,
+    /// Which way the elements over it say it goes.
+    goes: &'p dyn Fn(&PageObject) -> Option<BaseDirection>,
+}
+
 /// The paragraph `lines` are, drawn by `drawing`; `None` where there are none.
 fn paragraph(
     lines: Vec<Stretch>,
     drawing: &Placed<'_>,
     stating: &Stating<'_>,
-    sequence: &dyn Fn(&PageObject) -> Option<Sequence>,
+    says: &Says<'_>,
 ) -> Option<(Paragraph, Found)> {
-    let readings = readings(&lines, stating, &drawing.names);
-    let frame = Frame::of(&lines, &readings)?;
+    let Says { sequence, goes } = says;
+    // Of runs that say it all alike, that way.
+    let shown = lines.iter().flat_map(|line| &line.glyphs);
+    let shown = crate::sort::set(shown.map(|glyph| glyph.run)).into_iter();
+    let mut declared = shown.map(|run| goes(drawing.objects.get(run)?));
+    let first = declared.next().flatten();
+    let declared = first.filter(|first| declared.all(|other| other == Some(*first)));
+    let (frame, readings) = readings(&lines, stating, &drawing.names, declared)?;
     let vertical = lines.first()?.baseline.vertical;
     let texts: Vec<String> = readings.iter().map(Reading::text).collect();
     let (text, of) = joined(&texts);
@@ -441,55 +470,6 @@ fn paragraph(
     };
     let found = Found::of(&drawing.path, frame, lines, &paragraph.text, of);
     Some((paragraph, found))
-}
-
-/// What each of `lines` reads as. The text a sequence states for glyphs on
-/// several of them, which say something else themselves, is read on the first.
-fn readings(lines: &[Stretch], stating: &Stating<'_>, names: &PageResources) -> Vec<Reading> {
-    let none = BTreeMap::new();
-    let readings = lines.iter().map(|line| line.line(stating, names, &none));
-    let mut readings: Vec<Reading> = readings.collect();
-    // On which lines each stands, how many glyphs it has there, and what they say.
-    let mut across: BTreeMap<usize, (BTreeSet<usize>, usize, String)> = BTreeMap::new();
-    for (line, reading) in readings.iter().enumerate() {
-        for unit in &reading.units {
-            let Some(scope) = unit.stated else {
-                continue;
-            };
-            let (on, glyphs, says) = across.entry(scope).or_default();
-            on.insert(line);
-            *glyphs += unit.glyphs.len();
-            says.push_str(&unit.text);
-        }
-    }
-    let mut given: BTreeMap<usize, BTreeMap<usize, &str>> = BTreeMap::new();
-    for (scope, (on, glyphs, says)) in across {
-        let stated = stating.holds(scope);
-        let stated = stated.filter(|(_, all, text)| *all == glyphs && !same_words(text, &says));
-        let (Some((_, _, text)), 2..) = (stated, on.len()) else {
-            continue;
-        };
-        for (place, line) in on.into_iter().enumerate() {
-            let text = if place == 0 { text } else { "" };
-            given.entry(line).or_default().insert(scope, text);
-        }
-    }
-    for (line, given) in given {
-        if let (Some(stretch), Some(reading)) = (lines.get(line), readings.get_mut(line)) {
-            *reading = stretch.line(stating, names, &given);
-        }
-    }
-    readings
-}
-
-/// Whether two texts are the same but for white space and the hyphens a word is
-/// parted by at the end of a line.
-fn same_words(a: &str, b: &str) -> bool {
-    fn words(text: &str) -> impl Iterator<Item = char> + '_ {
-        let parts = |c: &char| !c.is_whitespace() && !matches!(c, '-' | '\u{AD}' | '\u{2010}');
-        text.chars().filter(parts)
-    }
-    words(a).eq(words(b))
 }
 
 /// The runs that show `stretch`, of `drawing`, which reads as `reading`.

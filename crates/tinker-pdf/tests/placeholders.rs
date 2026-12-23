@@ -422,6 +422,22 @@ fn a_sequence_states_what_is_shown_in_it() {
     }
 }
 
+/// What a sequence states of glyphs that show it is what each of them shows: the words of
+/// a line set apart, with a space between them in the text it states alone, stay where they
+/// are when one of them is replaced.
+#[test]
+fn a_stated_text_is_of_the_glyphs_that_show_it() {
+    let bytes = page_of(&[
+        "/Span <</ActualText (to {{name}}, and now)>> BDC BT /F0 12 Tf 20 200 Td \
+         [(to) -300 ({{name}},) -300 (and) -300 (now)] TJ ET EMC",
+    ]);
+    let values = [("{{name}}", "Ada")];
+    let (is, made) = replaced("words apart", &bytes, &values);
+    assert_eq!(made.count(0), 1);
+    stands_in_place("words apart", &bytes, &is, &values);
+    assert_eq!(stated(&is).0, ["to Ada, and now"]);
+}
+
 /// A property list two sequences name (14.6.2) is copied for the one whose text
 /// is another now, and goes on saying what it said of the other.
 #[test]

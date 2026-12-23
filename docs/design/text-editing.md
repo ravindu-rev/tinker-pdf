@@ -131,15 +131,33 @@ layer hides: a page in two languages has the lines of one over those of the othe
 ### What it reads as
 
 A line reads as extraction reads it (ruling 14): its glyphs as they stand, marks with
-their letters, in the logical order the bidi algorithm gives the drawn line, with a
-space where the glyphs stand apart as far as extraction has a space from. A glyph that
-says nothing and is drawn over a letter is of that, as the dots of an Arabic letter are
-in a font that has them apart. One drawn between two letters is of a word with them, as
-the later parts of a syllable are where the first says all of it; but one that draws
-nothing either is a space, which a font may state no text for. Glyphs in a sequence that
-states a text (14.9.4) read one by one where they say as much themselves, and are one
-unit with that text where they do not. Those on several lines that do not are read on
-the first of them.
+their letters, with a space where the glyphs stand apart as far as extraction has a
+space from. A glyph that says nothing and is drawn over a letter is of that, as the dots
+of an Arabic letter are in a font that has them apart. One drawn between two letters is
+of a word with them, as the later parts of a syllable are where the first says all of
+it; but one that draws nothing either is a space, which a font may state no text for.
+
+**It is read as a line of its paragraph**: in the logical order that UAX #9 has drawn so
+there. A line by itself does not always say which that is. One that begins and ends in
+Latin words is drawn by a paragraph that goes from the left and, of the same runs the
+other way about, by one that goes from the right. A paragraph goes the way the structure
+says, where all of its text is in elements with one horizontal `/WritingMode`
+(14.8.5.4); else the way most of its lines do by themselves, one with no letter that
+goes that way saying nothing. Where as many go either way it is that of the side they
+are flush with, and else the way more of its letters go. One that holds nothing that is
+ever drawn from the right goes from the left. What the lines before a line hold and
+those after it, up to one that ended by itself, decides how a number and its sign, a
+bracket or a mark between two words stand in it, as extraction has it for the paragraphs
+it is sure of ([rtl-read-back](rtl-read-back.md)).
+
+**A text stated for glyphs** (14.9.4) is shared out among them where they are what shows
+it. A line of that text is drawn as UAX #9 has it, one way and the other, and where each
+letter of it stands at the glyph that shows it, each glyph reads as what it shows. White
+space that only the text has, or only the line, is no difference, and nor is the hyphen
+a line shows for a soft one or the bracket that is drawn from the right for the other. A
+text that only one of the two ways has drawn so says which way the line goes. Glyphs
+that show something else are one unit with that text, and those of one text that stand
+on several lines are read on the first of them.
 
 Lines are joined into the paragraph's text by what a break between them stood for:
 

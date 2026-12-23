@@ -170,16 +170,14 @@ pub(super) struct Frame {
 }
 
 impl Frame {
-    /// That of `lines`, each of which reads as the one of `readings` beside it;
-    /// `None` of none.
-    pub(super) fn of(stretches: &[Stretch], readings: &[Reading]) -> Option<Frame> {
+    /// That of `lines`, each of which reads as the one of `readings` beside it, from right
+    /// to left or not; `None` of none.
+    pub(super) fn of(stretches: &[Stretch], readings: &[Reading], rtl: bool) -> Option<Frame> {
         let edges = stretches
             .iter()
             .zip(readings)
             .map(|(line, reading)| Edges::of(line, reading));
         let lines: Vec<Edges> = edges.collect();
-        let turned = readings.iter().filter(|reading| reading.is_right_to_left());
-        let rtl = 2 * turned.count() > lines.len();
         let numbered = lines.iter().enumerate();
         let numbered = numbered.filter(|(_, line)| line.shows());
         let (numbers, shown): (Vec<usize>, Vec<&Edges>) = numbered.unzip();
@@ -230,6 +228,33 @@ impl Frame {
             rtl,
             lines,
         })
+    }
+
+    /// How much `line`, which is one of its or stands where one does, leaves free of the room
+    /// they have at the end it is not held to.
+    pub(super) fn left(&self, line: &Edges) -> f64 {
+        let (least, greatest) = match self.rtl {
+            true => (-self.to, -self.from),
+            false => (self.from, self.to),
+        };
+        let (from, to) = line.read(self.rtl);
+        match (self.alignment, self.rtl) {
+            (Alignment::Justify, _) | (Alignment::Left, false) | (Alignment::Right, true) => {
+                greatest - to
+            }
+            (Alignment::Center, _) => (greatest - to) + (from - least),
+            _ => from - least,
+        }
+    }
+
+    /// Of each of its `lines`, which read as `readings`, whether it ended though it had room
+    /// for the first word of the next.
+    pub(super) fn ended(&self, lines: &[Stretch], readings: &[Reading]) -> Vec<bool> {
+        let next = lines.iter().zip(readings).skip(1);
+        let had_room = self.lines.iter().zip(next);
+        had_room
+            .map(|(edges, (line, reading))| ended_early(edges, self.left(edges), line, reading))
+            .collect()
     }
 
     /// The box, from an em box over the first baseline to one under the last.

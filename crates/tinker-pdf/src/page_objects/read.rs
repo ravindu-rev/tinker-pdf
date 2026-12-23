@@ -3,7 +3,7 @@
 //! object taken to the facade's types with its names resolved in the scope
 //! that drew it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::sync::{Arc, OnceLock};
 
@@ -12,6 +12,7 @@ use tinker_pdf_content::objects::{
 };
 use tinker_pdf_content::{interpret, interpret_counted, GraphicsState, Matrix, Token};
 use tinker_pdf_cos::{pages as cos_pages, CosDocument, ObjRef};
+use tinker_pdf_shape::bidi::BaseDirection;
 
 use super::claims::{Claims, Sequence};
 use super::paragraph::Found;
@@ -79,6 +80,16 @@ impl Shared {
     /// of the text in them.
     pub(super) fn may_say(&self, page: ObjRef, sequences: &BTreeSet<Sequence>) -> bool {
         structure::may_say(&self.view, page, sequences)
+    }
+
+    /// Which way the elements that claim `sequences`, which `page` shows, say the text in
+    /// them goes, of those that say it goes across the page.
+    pub(super) fn directions(
+        &self,
+        page: ObjRef,
+        sequences: &BTreeSet<Sequence>,
+    ) -> BTreeMap<Sequence, BaseDirection> {
+        structure::declarations(&self.view, page, sequences, &BTreeSet::new()).directions
     }
 
     /// The text of `page` in the blocks the region segmentation has it in, each the

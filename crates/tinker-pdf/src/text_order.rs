@@ -137,7 +137,7 @@ use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
 use crate::Parallelism;
 
-mod paragraph;
+pub(crate) mod paragraph;
 
 use paragraph::{Paragraphs, Round};
 

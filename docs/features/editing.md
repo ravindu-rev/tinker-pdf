@@ -1278,9 +1278,10 @@ template does not have is seen to be missing
   operator that shows text and every state that moves a pen;
   `every_kind_of_font_takes_a_value`). A value wider than its placeholder is drawn
   over what stands beside it, on the side it is not held to.
-- **Text in a sequence that states one is looked for in what that states** (14.9.4), and
-  glyphs that say something else themselves are replaced all together. What it states
-  then has the value in it (`a_sequence_states_what_is_shown_in_it`), as below.
+- **Text in a sequence that states one is looked for in what that states** (14.9.4), each
+  glyph being what it shows of it (`a_stated_text_is_of_the_glyphs_that_show_it`); glyphs
+  that say something else themselves are replaced all together. What it states then has
+  the value in it (`a_sequence_states_what_is_shown_in_it`), as below.
 
 The whole list applies or none of it does, and what is written is what `apply` would
 write: the streams that changed, with a copy of a form that something else draws too,
@@ -1735,9 +1736,14 @@ which on an untagged page is all of it, as its lines show it
   joined to the next by what the break between them stood for: a space; nothing where
   either has one, after a dash, and in a script that sets none between words; and where a
   hyphen parts a word a soft hyphen, U+00AD, in its place
-  (`lines_join_as_their_break_says`, `a_break_stands_for_what_its_script_sets`). Glyphs in
-  a sequence that states a text (14.9.4) read as that where they say something else
-  themselves (`a_stated_text_is_read_in_place_of_the_glyphs`);
+  (`lines_join_as_their_break_says`, `a_break_stands_for_what_its_script_sets`). A line is
+  read the way its paragraph goes, one that begins and ends in words of the other
+  direction as well (`a_line_is_read_as_its_paragraph_goes`,
+  `untagged_lines_are_read_as_their_column_goes`): the way the structure says by a
+  `/WritingMode` (`a_paragraph_goes_the_way_its_element_says`), or else the way most of
+  its lines do. Glyphs in a sequence that states a text (14.9.4) read each as what it
+  shows of that (`a_stated_line_is_read_glyph_by_glyph`), or together as that where they
+  say something else themselves (`a_stated_text_is_read_in_place_of_the_glyphs`);
 - its **setting**: the box its lines stand in, the step from one baseline to the next,
   the space between two words of a line that nothing stretches, and its alignment, left,
   right, centred or justified (`box_and_alignment_are_read`). An indent is no edge, a

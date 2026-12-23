@@ -359,7 +359,6 @@ fn room(found: &Found, order: &Order, (line, at): (usize, usize)) -> Option<(f64
 /// The lines of `found`, which reads as `text` at the levels `was`.
 fn lines(found: &Found, text: &str, was: &Levels) -> Vec<Line> {
     let frame = &found.frame;
-    let (least, greatest) = read((frame.from, frame.to), frame.rtl);
     let characters = &found.characters;
     let at = |place: usize| {
         let (byte, of) = characters.get(place)?;
@@ -391,16 +390,10 @@ fn lines(found: &Found, text: &str, was: &Levels) -> Vec<Line> {
         let last = begin.and_then(|begin| at(begin.checked_sub(1)?));
         let last = last.filter(|(_, (on, _))| *on == line);
         let hyphen = last.and_then(|(c, (_, unit))| (c == SOFT_HYPHEN).then_some(unit));
-        let room = match (frame.alignment, frame.rtl) {
-            (Alignment::Justify, _) | (Alignment::Left, false) | (Alignment::Right, true) => {
-                greatest - to
-            }
-            (Alignment::Center, _) => (greatest - to) + (from - least),
-            _ => from - least,
-        };
         let next = found.lines.get(line + 1);
-        let had_room =
-            next.is_some_and(|(stretch, reading)| ended_early(edges, room, stretch, reading));
+        let had_room = next.is_some_and(|(stretch, reading)| {
+            ended_early(edges, frame.left(edges), stretch, reading)
+        });
         let is_ended = hyphen.is_none() && (had_room || last.is_some_and(|(c, _)| is_end(c)));
         let on = begins.get(&line).map(|begin| {
             let own = characters.iter().skip(*begin);
@@ -433,7 +426,7 @@ impl Silent {
         let mut rests: BTreeSet<(usize, usize)> = BTreeSet::new();
         for (line, (_, reading)) in found.lines.iter().enumerate() {
             for (at, unit) in reading.units.iter().enumerate() {
-                match unit.stated {
+                match unit.stated.filter(|_| unit.is_one) {
                     Some(scope) if !unit.text.is_empty() => {
                         said.insert(scope);
                     }

@@ -398,7 +398,7 @@ whatever runs show them.
 **A stretch reads as extraction reads a line** (ruling 14): its glyphs as they stand,
 each with its marks, in the order UAX #9 reads the drawn line in. Glyphs in a
 sequence that states a text (14.9.4), the outermost of those one inside another, read
-one by one where they say as much themselves. Where they do not, the text is all of
+one by one where they show that text between them. Where they do not, the text is all of
 theirs together, and they can be replaced only together. The space between two that
 stand side by side is what lies between them past where the pen was left, so letters
 spaced by `Tc` have none, and it is white space from the gap on that extraction puts a
@@ -768,9 +768,11 @@ holds what knows a document:
   sequence begins, and `elements.rs`, which finds the elements and writes theirs;
 - `paragraph.rs`, the text of a page as paragraphs ([text-editing](text-editing.md)),
   their lines gathered by `stretch.rs`, over `claims.rs`, what the structure tree claims
-  of each page, `blocks.rs`, what the lines of the rest say, and `edges.rs`, how a
-  paragraph is set; and `shaped.rs`, what a paragraph's fonts show another text by, over
-  `words.rs`, which words of the two are the same;
+  of each page, `blocks.rs`, what the lines of the rest say, `readings.rs`, which way a
+  paragraph goes and what its lines read as in it, `stands_for.rs`, which glyphs show
+  what of a text a sequence states, and `edges.rs`, how a paragraph is set; and
+  `shaped.rs`, what a paragraph's fonts show another text by, over `words.rs`, which
+  words of the two are the same;
 - `edits.rs`, what the texts paragraphs are to have ask of the runs that show them, over
   `reflow.rs`, where each part of such a text stands, `pieces.rs`, what those parts are,
   and `lines.rs`, how many of them a line holds;
@@ -786,6 +788,7 @@ the scan of what draws each form, which redaction asks as well. The tests are
 `crates/tinker-pdf/tests/placeholder_faces.rs`,
 `crates/tinker-pdf/tests/font_gains.rs`,
 `crates/tinker-pdf/tests/text_editing.rs`,
+`crates/tinker-pdf/tests/text_directions.rs`,
 `crates/tinker-pdf/tests/text_statements.rs`,
 `crates/tinker-pdf/tests/paragraph_edits.rs` and
 `crates/tinker-pdf/tests/paragraph_fonts.rs`, the unit tests beside each module, and

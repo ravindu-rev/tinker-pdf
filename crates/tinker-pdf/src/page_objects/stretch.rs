@@ -12,11 +12,13 @@ use tinker_pdf_content::objects::{Object, ObjectKind, StreamObjects, TextRun};
 use tinker_pdf_content::text::INSERTED_SPACE_GAP;
 use tinker_pdf_content::{FontSource, Matrix, TextState, Token};
 use tinker_pdf_cos::{Font, FontKind};
-use tinker_pdf_shape::bidi::{drawn_reading, BaseDirection};
+use tinker_pdf_shape::bidi::{drawn_reading, logical_order, BaseDirection};
 use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
 use super::carry::Stream;
+use super::stands_for::shared;
 use crate::resources::PageResources;
+use crate::text_order::paragraph::holds_letter_of;
 
 /// How far a glyph moves the pen that shows it, as the interpreter has it.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -655,6 +657,21 @@ impl<'s> Stating<'s> {
     }
 }
 
+/// Whether text that has `c` may be drawn from right to left.
+pub(super) fn turns(c: char) -> bool {
+    use BidiClass as B;
+    matches!(
+        bidi_class(c),
+        B::R | B::AL | B::AN | B::RLE | B::RLO | B::RLI
+    )
+}
+
+/// Whether `text` is read from right to left where it stands by itself.
+fn is_turned(text: &str) -> bool {
+    let is_letter = |c| matches!(bidi_class(c), BidiClass::R | BidiClass::AL);
+    text.chars().any(is_letter)
+}
+
 /// A character of a stretch, or as many as are drawn as one.
 #[derive(Clone, Debug)]
 pub(super) struct Unit {
@@ -666,9 +683,11 @@ pub(super) struct Unit {
     /// The space between it and what reads before it, in ems, past where the pen
     /// was left: none where the two do not stand side by side.
     pub(super) gap: f64,
-    /// The sequence whose replacement text says so, by its index in the stream's
-    /// scopes.
+    /// The sequence that states a text it is in, by its index in the stream's scopes.
     pub(super) stated: Option<usize>,
+    /// Whether that text is the unit's, of all that the sequence shows there: its glyphs
+    /// do not have it between them.
+    pub(super) is_one: bool,
 }
 
 impl Unit {
@@ -700,6 +719,107 @@ impl Reading {
     }
 }
 
+/// What a line is put in order by: a unit, or all those of a sequence that states a text,
+/// which is read whole.
+#[derive(Clone, Debug)]
+struct Group {
+    /// As they stand.
+    units: Vec<Unit>,
+    /// The place of each among them, in the order they read.
+    order: Vec<usize>,
+    /// What it stands there as.
+    stands_as: String,
+}
+
+impl Group {
+    fn one(unit: Unit) -> Group {
+        let stands_as = match unit.is_one {
+            true => Group::stated(&unit.text),
+            false => unit.text.clone(),
+        };
+        Group {
+            units: vec![unit],
+            order: vec![0],
+            stands_as,
+        }
+    }
+
+    /// What `text` stands in a line as where a sequence states it, as extraction has it: its
+    /// first letter, or U+FFFC, which goes neither way.
+    fn stated(text: &str) -> String {
+        if text.is_empty() {
+            return String::new();
+        }
+        let ways = [BidiClass::L, BidiClass::R, BidiClass::AL];
+        let letter = text.chars().find(|c| ways.contains(&bidi_class(*c)));
+        letter.unwrap_or('\u{FFFC}').to_string()
+    }
+
+    fn says(&self) -> bool {
+        self.units.iter().any(|unit| !unit.text.is_empty())
+    }
+}
+
+/// What a stretch shows, as it stands.
+#[derive(Clone, Debug)]
+pub(super) struct Visual {
+    groups: Vec<Group>,
+    vertical: bool,
+    /// Which way a paragraph goes that has the text stated for all of it drawn as it
+    /// stands, where one that goes the other way does not.
+    goes: Option<BaseDirection>,
+}
+
+impl Visual {
+    /// Whether any of it may be drawn from right to left.
+    pub(super) fn turns(&self) -> bool {
+        let units = self.groups.iter().flat_map(|group| &group.units);
+        !self.vertical && units.flat_map(|unit| unit.text.chars()).any(turns)
+    }
+
+    /// What it is put in order by, as it stands.
+    pub(super) fn texts(&self) -> Vec<&str> {
+        let groups = self.groups.iter();
+        groups.map(|group| &*group.stands_as).collect()
+    }
+
+    /// What it says in `order`.
+    pub(super) fn says(&self, order: &[usize]) -> String {
+        let groups = order.iter().filter_map(|at| self.groups.get(*at));
+        let units = groups.flat_map(|group| {
+            let order = group.order.iter();
+            order.filter_map(|at| group.units.get(*at))
+        });
+        units.map(|unit| &*unit.text).collect()
+    }
+
+    /// The order it reads in as a paragraph by itself, and which way that goes.
+    fn by_itself(&self) -> (Vec<usize>, BaseDirection) {
+        if !self.turns() {
+            let as_it_stands = (0..self.groups.len()).collect();
+            return (as_it_stands, BaseDirection::LeftToRight);
+        }
+        let reading = drawn_reading(&self.texts());
+        (reading.order, self.goes.unwrap_or(reading.direction))
+    }
+
+    /// The order it reads in as all of a paragraph that goes `direction`.
+    pub(super) fn order(&self, direction: BaseDirection) -> Vec<usize> {
+        if self.vertical || (direction == BaseDirection::LeftToRight && !self.turns()) {
+            return (0..self.groups.len()).collect();
+        }
+        logical_order(&self.texts(), direction)
+    }
+
+    /// Which way the paragraph it is a line of goes, as far as it says so itself, which
+    /// reads as `reading` alone: nothing where no letter of it goes that way.
+    pub(super) fn leans(&self, reading: &Reading) -> Option<BaseDirection> {
+        let has_letter = || holds_letter_of(&reading.text(), reading.direction);
+        let alone = || has_letter().then_some(reading.direction);
+        self.goes.or_else(alone).filter(|_| !self.vertical)
+    }
+}
+
 impl Stretch {
     /// The glyphs of `object`, a run at `index` of its stream whose names `names` has;
     /// `None` where they do not all stand along one baseline, or where that is not
@@ -715,7 +835,8 @@ impl Stretch {
     /// What the glyphs, of the stream `read`, read as by themselves, and which way their
     /// paragraph goes.
     pub(super) fn reads_as(&self, read: &StreamObjects) -> (String, BaseDirection) {
-        let reading = self.in_order(self.drawn(read, 0..self.glyphs.len(), None));
+        let units = self.units(read, 0..self.glyphs.len(), None).into_iter();
+        let reading = self.by_itself(&self.drawn(units.map(Group::one).collect(), None));
         (reading.text(), reading.direction)
     }
 
@@ -729,105 +850,73 @@ impl Stretch {
         Some((ems(from.reduce(f64::min)?), ems(to.reduce(f64::max)?)))
     }
 
-    /// What the stretch reads as, `stating` the sequences of its stream that
+    /// What the stretch reads as by itself, `stating` the sequences of its stream that
     /// state a text.
     pub(super) fn reading(&self, stating: &Stating<'_>) -> Reading {
-        self.in_order(self.units(stating, &BTreeMap::new()))
+        let (groups, goes) = self.groups(stating, &BTreeMap::new(), &|groups| groups);
+        self.by_itself(&self.drawn(groups, goes))
     }
 
-    /// What the stretch reads as as a line, as extraction reads one, `names` the names
-    /// of its stream: a space stands where two glyphs that say something do apart, what
-    /// is drawn between them that says nothing itself being of a word with them; and the
-    /// sequences in `given` read as they have it.
+    /// What the stretch shows as a line, as extraction reads one, `names` the names of its
+    /// stream: a space stands where two glyphs that say something do apart, what is drawn
+    /// between them that says nothing itself being of a word with them; and the sequences in
+    /// `given` read as they have it.
     pub(super) fn line(
         &self,
         stating: &Stating<'_>,
         names: &PageResources,
         given: &BTreeMap<usize, &str>,
-    ) -> Reading {
+    ) -> Visual {
         // What a sequence has said on a line before is said all the same.
         let went_before = |unit: &Unit| {
             let given = unit.stated.filter(|scope| given.contains_key(scope));
             let text = given.and_then(|scope| stating.text(scope));
             text.is_some_and(|text| !text.is_empty())
         };
-        let mut units: Vec<Unit> = Vec::new();
-        let mut said: Option<usize> = None;
-        for unit in self.units(stating, given) {
-            if unit.text.is_empty() && !went_before(&unit) {
-                units.push(unit);
-                continue;
-            }
-            let before = said.and_then(|before| units.get(before..)?.split_first());
-            let parted = before.is_some_and(|(before, silent)| {
-                let blank = before.text.ends_with(char::is_whitespace)
-                    || unit.text.starts_with(char::is_whitespace);
-                let seen = |unit: &&Unit| {
-                    let glyphs = self.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
-                    let mut glyphs = glyphs.iter();
-                    glyphs.any(|glyph| is_seen(glyph, stating.read, names))
-                };
-                !blank && self.is_parted(before, silent.iter().filter(seen), &unit)
+        let seen = |unit: &Unit| {
+            let glyphs = self.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
+            let mut glyphs = glyphs.iter();
+            glyphs.any(|glyph| is_seen(glyph, stating.read, names))
+        };
+        let spaced = |groups| self.spaced(groups, &went_before, &seen);
+        let (groups, goes) = self.groups(stating, given, &spaced);
+        self.drawn(spaced(groups), goes)
+    }
+
+    /// What it reads as as a paragraph by itself, which shows `drawn`.
+    pub(super) fn by_itself(&self, drawn: &Visual) -> Reading {
+        let (order, direction) = drawn.by_itself();
+        self.read(drawn, &order, direction)
+    }
+
+    /// What `drawn`, which the stretch shows, reads as in `order`, a line of a paragraph that
+    /// goes `direction`.
+    pub(super) fn read(
+        &self,
+        drawn: &Visual,
+        order: &[usize],
+        direction: BaseDirection,
+    ) -> Reading {
+        let groups = order.iter().filter_map(|at| drawn.groups.get(*at));
+        let units = groups.flat_map(|group| {
+            let order = group.order.iter();
+            order.filter_map(|at| group.units.get(*at))
+        });
+        let mut read: Vec<Unit> = Vec::new();
+        for unit in units {
+            let gap = read.last().map_or(0.0, |before| {
+                if before.glyphs.end == unit.glyphs.start {
+                    self.gap(before, unit)
+                } else if unit.glyphs.end == before.glyphs.start {
+                    self.gap(unit, before)
+                } else {
+                    0.0
+                }
             });
-            if parted {
-                units.push(Unit {
-                    glyphs: unit.glyphs.start..unit.glyphs.start,
-                    text: " ".to_owned(),
-                    gap: 0.0,
-                    stated: None,
-                });
-            }
-            said = Some(units.len());
-            units.push(unit);
-        }
-        self.in_order(units)
-    }
-
-    /// The characters of the stretch as they stand, what a sequence of `given`
-    /// shows one that reads as it says there.
-    fn units(&self, stating: &Stating<'_>, given: &BTreeMap<usize, &str>) -> Vec<Unit> {
-        let mut units: Vec<Unit> = Vec::new();
-        let mut at = 0;
-        while let Some(first) = self.glyphs.get(at) {
-            let stated = stating.around(first.run);
-            let other = |glyph: &Stood| stating.around(glyph.run) != stated;
-            let end = self.glyphs[at..].iter().position(other);
-            let end = end.map_or(self.glyphs.len(), |length| at + length);
-            let mut drawn = self.drawn(stating.read, at..end, stated);
-            let mut says = stated.and_then(|scope| given.get(&scope).copied());
-            if let Some((_, glyphs, text)) = stated.and_then(|scope| stating.holds(scope)) {
-                // One text for all its glyphs, unless theirs come to it.
-                let order = self.order(&drawn).0;
-                let own: String = order.iter().map(|at| &*drawn[*at].text).collect();
-                let differs = own != text && glyphs == end - at;
-                says = says.or(differs.then_some(text));
-            }
-            if let Some(text) = says {
-                drawn = vec![Unit {
-                    glyphs: at..end,
-                    text: text.to_owned(),
-                    gap: 0.0,
-                    stated,
-                }];
-            }
-            units.append(&mut drawn);
-            at = end;
-        }
-        units
-    }
-
-    /// `units`, as they stand, in the order they read.
-    fn in_order(&self, units: Vec<Unit>) -> Reading {
-        let (order, direction) = self.order(&units);
-        let mut before: Option<usize> = None;
-        let mut read: Vec<Unit> = Vec::with_capacity(units.len());
-        for place in order {
-            let mut unit = units[place].clone();
-            if let Some(before) = before.filter(|before| before.abs_diff(place) == 1) {
-                unit.gap = self.gap(&units[before.min(place)], &units[before.max(place)]);
-            }
-            read.push(unit);
-            before = Some(place);
+            read.push(Unit {
+                gap,
+                ..unit.clone()
+            });
         }
         Reading {
             units: read,
@@ -835,9 +924,166 @@ impl Stretch {
         }
     }
 
+    fn drawn(&self, groups: Vec<Group>, goes: Option<BaseDirection>) -> Visual {
+        Visual {
+            groups,
+            vertical: self.baseline.vertical,
+            goes,
+        }
+    }
+
+    /// What it is put in order by, as it stands: what a sequence of `given` shows reads as
+    /// that has it, and what another shows that states a text as that text, `spaced` putting
+    /// the spaces in between its glyphs. And which way the paragraph goes, where a text
+    /// stated for all of the line says so.
+    fn groups(
+        &self,
+        stating: &Stating<'_>,
+        given: &BTreeMap<usize, &str>,
+        spaced: &dyn Fn(Vec<Group>) -> Vec<Group>,
+    ) -> (Vec<Group>, Option<BaseDirection>) {
+        let mut groups: Vec<Group> = Vec::new();
+        let mut goes = None;
+        let mut at = 0;
+        while let Some(first) = self.glyphs.get(at) {
+            let stated = stating.around(first.run);
+            let other = |glyph: &Stood| stating.around(glyph.run) != stated;
+            let end = self.glyphs[at..].iter().position(other);
+            let end = end.map_or(self.glyphs.len(), |length| at + length);
+            let units = self.units(stating.read, at..end, stated).into_iter();
+            let mut own = spaced(units.map(Group::one).collect());
+            let of = stated.and_then(|scope| given.get(&scope).copied());
+            let one = |text: &str| Unit {
+                glyphs: at..end,
+                text: text.to_owned(),
+                gap: 0.0,
+                stated,
+                is_one: true,
+            };
+            let states = stated.and_then(|scope| stating.holds(scope));
+            match (of, states.filter(|(_, glyphs, _)| *glyphs == end - at)) {
+                (Some(text), _) => groups.push(Group::one(one(text))),
+                (None, Some((_, _, text))) => {
+                    // One text for all its glyphs, unless they have it between them.
+                    let at_edge = [at == 0, end == self.glyphs.len()];
+                    let (group, turned) = self.stated(own, text, at_edge);
+                    groups.push(group.unwrap_or_else(|| Group::one(one(text))));
+                    goes = goes.or(turned);
+                }
+                (None, None) => groups.append(&mut own),
+            }
+            at = end;
+        }
+        let saying = groups.iter().filter(|group| group.says()).count();
+        (groups, goes.filter(|_| saying == 1))
+    }
+
+    /// `own`, all that a sequence shows and as it stands, by what each glyph has of `text`,
+    /// which that states: as the paragraph draws it that goes one way or the other, or else
+    /// where it comes to the text in the order it reads. And which way it goes that alone
+    /// does. `at_edge` says of either end whether nothing stands beside it.
+    fn stated(
+        &self,
+        own: Vec<Group>,
+        text: &str,
+        at_edge: [bool; 2],
+    ) -> (Option<Group>, Option<BaseDirection>) {
+        use BaseDirection as Way;
+        let drawn = self.drawn(own, None);
+        let units = drawn.groups.iter().flat_map(|group| group.units.clone());
+        let units: Vec<Unit> = units.collect();
+        let turned = !drawn.vertical && (drawn.turns() || text.chars().any(turns));
+        let as_drawn = |way: Way| {
+            let way = (!drawn.vertical).then_some(way);
+            shared(&units, text, way, at_edge)
+        };
+        let left = as_drawn(Way::LeftToRight);
+        let right = turned.then(|| as_drawn(Way::RightToLeft)).flatten();
+        let misses = [&left, &right].map(|way| way.as_ref().map(|way| way.misses));
+        let (found, goes) = match misses {
+            [Some(a), Some(b)] if a == b => (left, None),
+            [Some(a), Some(b)] if a > b => (right, Some(Way::RightToLeft)),
+            [Some(_), None] | [Some(_), Some(_)] => (left, turned.then_some(Way::LeftToRight)),
+            [None, _] => (right, Some(Way::RightToLeft)),
+        };
+        let stands_as = Group::stated(text);
+        if let Some(found) = found {
+            let group = Group {
+                units: found.units,
+                order: found.order,
+                stands_as,
+            };
+            return (Some(group), goes);
+        }
+        let (order, _) = drawn.by_itself();
+        let own = order.iter().filter_map(|at| units.get(*at));
+        let is_same = own.map(|unit| &*unit.text).collect::<String>() == text;
+        let group = is_same.then_some(Group {
+            units,
+            order,
+            stands_as,
+        });
+        (group, None)
+    }
+
+    /// `groups`, as they stand, with a space where two that say something stand apart;
+    /// `went_before` says of what says nothing there whether it does all the same, and
+    /// `seen` whether anything is drawn by it.
+    fn spaced(
+        &self,
+        groups: Vec<Group>,
+        went_before: &dyn Fn(&Unit) -> bool,
+        seen: &dyn Fn(&Unit) -> bool,
+    ) -> Vec<Group> {
+        let says = |unit: &Unit| !unit.text.is_empty() || went_before(unit);
+        // Whether the text of `unit` has white space on its left side, or on its right.
+        let blank = |unit: &Unit, is_left: bool| match is_left == is_turned(&unit.text) {
+            true => unit.text.ends_with(char::is_whitespace),
+            false => unit.text.starts_with(char::is_whitespace),
+        };
+        // Before the first of each group that says something, where a space stands there.
+        let mut spaces: Vec<Option<usize>> = Vec::with_capacity(groups.len());
+        let mut said: Option<&Unit> = None;
+        let mut silent: Vec<&Unit> = Vec::new();
+        for group in &groups {
+            let mut space = None;
+            let mut is_first = true;
+            for unit in &group.units {
+                if !says(unit) {
+                    silent.push(unit);
+                    continue;
+                }
+                let before = said.replace(unit).filter(|_| is_first);
+                let parted = before.is_some_and(|before| {
+                    let blank = blank(before, false) || blank(unit, true);
+                    let between = silent.iter().copied().filter(|unit| seen(unit));
+                    !blank && self.is_parted(before, between, unit)
+                });
+                space = space.or(parted.then_some(unit.glyphs.start));
+                is_first = false;
+                silent.clear();
+            }
+            spaces.push(space);
+        }
+        let mut out: Vec<Group> = Vec::with_capacity(groups.len());
+        for (group, space) in groups.into_iter().zip(spaces) {
+            out.extend(space.map(|at| {
+                Group::one(Unit {
+                    glyphs: at..at,
+                    text: " ".to_owned(),
+                    gap: 0.0,
+                    stated: None,
+                    is_one: false,
+                })
+            }));
+            out.push(group);
+        }
+        out
+    }
+
     /// The glyphs at `places` as units in the sequence `stated`, in the order
     /// they stand: each by itself, and what is drawn over a letter with that.
-    fn drawn(
+    fn units(
         &self,
         read: &StreamObjects,
         places: Range<usize>,
@@ -863,29 +1109,11 @@ impl Stretch {
                     text: text.to_owned(),
                     gap: 0.0,
                     stated,
+                    is_one: false,
                 }),
             }
         }
         units
-    }
-
-    /// The order `units`, as they stand, read in, and the direction of the
-    /// paragraph they are read as.
-    fn order(&self, units: &[Unit]) -> (Vec<usize>, BaseDirection) {
-        let mut characters = units.iter().flat_map(|unit| unit.text.chars());
-        let turns = characters.any(|c| {
-            use BidiClass as B;
-            matches!(
-                bidi_class(c),
-                B::R | B::AL | B::AN | B::RLE | B::RLO | B::RLI
-            )
-        });
-        if !turns || self.baseline.vertical {
-            return ((0..units.len()).collect(), BaseDirection::LeftToRight);
-        }
-        let texts: Vec<&str> = units.iter().map(|unit| &*unit.text).collect();
-        let reading = drawn_reading(&texts);
-        (reading.order, reading.direction)
     }
 
     /// Its glyphs but for what is drawn over them, each by its place, in the order they
@@ -909,9 +1137,8 @@ impl Stretch {
     /// The glyphs of `unit` in the order they read: each letter before what is drawn over
     /// it, and what reads from the right from its end.
     pub(super) fn reads(&self, unit: &Unit) -> Vec<&Stood> {
-        let turned = |c| matches!(bidi_class(c), BidiClass::R | BidiClass::AL);
         let glyphs = self.glyphs.get(unit.glyphs.clone()).unwrap_or_default();
-        if self.baseline.vertical || !unit.text.chars().any(turned) {
+        if self.baseline.vertical || !is_turned(&unit.text) {
             return glyphs.iter().collect();
         }
         let rides = self.rides.get(unit.glyphs.clone()).unwrap_or_default();

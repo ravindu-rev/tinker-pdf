@@ -9,10 +9,12 @@ use std::collections::{BTreeMap, VecDeque};
 use tinker_pdf_content::objects::{ObjectKind as Drawn, StreamObjects};
 use tinker_pdf_content::text::FLUSH_EMS;
 use tinker_pdf_layout::uax14::{opportunities, Tailoring};
+use tinker_pdf_shape::bidi::BaseDirection;
 
 use super::edges::{alignment, both, by_itself, middle, Edges, KERNED_EMS};
 use super::paragraph::{ideographic, Placed, Whose};
-use super::stretch::{boxes, standing, Along, Reading, Stating, Stood, Stretch};
+use super::readings::goes;
+use super::stretch::{boxes, standing, Along, Reading, Stating, Stood, Stretch, Visual};
 use super::ObjectKind;
 use crate::resources::PageResources;
 use crate::{Alignment, Quad};
@@ -231,9 +233,10 @@ pub(super) fn paragraphs(
         for rows in boxes(group.glyphs) {
             let rows = cut(&rows, drawing.read).into_iter();
             let rows = rows.map(|row| row_of(row, stating, &drawing.names));
-            for column in columns(rows) {
+            for mut column in columns(rows) {
+                let rtl = turned(&mut column);
                 let mut column = VecDeque::from(column);
-                for lines in divided(column.make_contiguous()) {
+                for lines in divided(column.make_contiguous(), rtl) {
                     let lines = column.drain(..lines).map(|part| part.line);
                     let lines: Vec<Stretch> = lines.collect();
                     out.push((rank(at, &lines), (group.holder, at, lines)));
@@ -248,42 +251,63 @@ pub(super) fn paragraphs(
 /// What stands in one column of a line of a block.
 struct Part {
     line: Stretch,
+    drawn: Visual,
+    /// What it reads as: by itself, until it is known which way its column goes.
+    reading: Reading,
     edges: Edges,
-    /// How wide its first word is.
-    word: f64,
-    /// Whether it begins as an item of a list does.
+    /// Whether it begins as an item of a list does, itself or by what stands before it.
     item: bool,
-    /// Whether it reads from right to left.
-    rtl: bool,
+    labelled: bool,
 }
 
 /// The parts `row` of one line, as they stand.
 fn row_of(row: Vec<Stretch>, stating: &Stating<'_>, names: &PageResources) -> Vec<Part> {
     let read = row.into_iter().map(|line| {
-        let reading = line.line(stating, names, &BTreeMap::new());
+        let drawn = line.line(stating, names, &BTreeMap::new());
+        let reading = line.by_itself(&drawn);
         let text = reading.text();
         let item = is_item(&text);
         let label = item && text.split_whitespace().nth(1).is_none();
         let part = Part {
             edges: Edges::of(&line, &reading),
-            word: first_words(&line, &reading, 1),
             item,
-            rtl: reading.is_right_to_left(),
+            labelled: false,
             line,
+            drawn,
+            reading,
         };
         (part, label)
     });
     let (mut parts, labels): (Vec<Part>, Vec<bool>) = read.unzip();
     // What a label by itself stands before is the item it is of.
     for (at, part) in parts.iter_mut().enumerate() {
-        let before = if part.rtl {
+        let before = if part.reading.is_right_to_left() {
             Some(at + 1)
         } else {
             at.checked_sub(1)
         };
-        part.item |= before.is_some_and(|before| labels.get(before) == Some(&true));
+        part.labelled = before.is_some_and(|before| labels.get(before) == Some(&true));
+        part.item |= part.labelled;
     }
     parts
+}
+
+/// Has each line of `column` read the way they go together, and says whether that is from
+/// right to left.
+fn turned(column: &mut [Part]) -> bool {
+    let lines = column.iter();
+    let lines = lines.map(|part| (&part.drawn, &part.reading, part.edges));
+    let goes = goes(&lines.collect::<Vec<_>>());
+    for part in column {
+        if part.reading.direction == goes {
+            continue;
+        }
+        let order = part.drawn.order(goes);
+        part.reading = part.line.read(&part.drawn, &order, goes);
+        part.edges = Edges::of(&part.line, &part.reading);
+        part.item = part.labelled || is_item(&part.reading.text());
+    }
+    goes == BaseDirection::RightToLeft
 }
 
 impl Part {
@@ -560,11 +584,10 @@ fn at_two_places(edges: &[&Edges], read: &[(f64, f64)]) -> bool {
 }
 
 /// How many lines each paragraph of a column has, whose lines are `lines`, one under
-/// another. Another begins after a step wider than those beside it, after a line that
-/// had room for the word that begins the next, with the next item of a list, and where
-/// a line is indented as the first of a paragraph is.
-fn divided(lines: &[Part]) -> Vec<usize> {
-    let rtl = 2 * lines.iter().filter(|line| line.rtl).count() > lines.len();
+/// another and read from right to left or not. Another begins after a step wider than
+/// those beside it, after a line that had room for the word that begins the next, with the
+/// next item of a list, and where a line is indented as the first of a paragraph is.
+fn divided(lines: &[Part], rtl: bool) -> Vec<usize> {
     let edges: Vec<&Edges> = lines.iter().map(|line| &line.edges).collect();
     let set = alignment(&edges, &|_| false, rtl, by_itself(&edges, None));
     let read: Vec<(f64, f64)> = edges.iter().map(|edges| edges.read(rtl)).collect();
@@ -606,7 +629,8 @@ fn divided(lines: &[Part]) -> Vec<usize> {
             Alignment::Center => (greatest - to) + (from - least),
             _ => from - least,
         };
-        had_room(&above.edges, room, own.word, own.edges.baseline.tall)
+        let word = first_words(&own.line, &own.reading, 1);
+        had_room(&above.edges, room, word, own.edges.baseline.tall)
     };
     // Whether `line` begins a paragraph, wherever it begins, after one that begins with
     // the line `first`.

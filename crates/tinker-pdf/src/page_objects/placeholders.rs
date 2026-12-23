@@ -307,7 +307,8 @@ impl<'f> Finding<'f> {
                 if at > 0 && unit.gap > INSERTED_SPACE_GAP {
                     was.add(None, " ");
                 }
-                let first = stretch.glyphs.get(unit.glyphs.start);
+                let shown = stretch.glyphs.get(unit.glyphs.clone());
+                let first = shown.and_then(|glyphs| glyphs.first());
                 was.add(first.map(|glyph| glyph.run), &unit.text);
             }
             let mut is = Parts::default();
@@ -398,7 +399,9 @@ impl<'f> Finding<'f> {
     ) -> Option<Stood> {
         let units = reading.units.get(taken.units.clone())?;
         let places = crate::sort::set(units.iter().flat_map(|unit| unit.glyphs.clone()));
-        let first = units.first()?.glyphs.start;
+        // White space a sequence only states has none.
+        let first = units.iter().find(|unit| !unit.glyphs.is_empty());
+        let first = first?.glyphs.start;
         let home = *stretch.glyphs.get(first)?;
         // The room is that of the glyphs that stand together with the first.
         let held = |at: &usize| places.contains(at);
