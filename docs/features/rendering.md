@@ -574,6 +574,11 @@ point — or where their error bound is past 2^-24, the pixel takes the
 expression, so a shading paints the pixels the expression paints. A
 function-based shading, a radial family whose quadratic is linear, and an axis
 a pixel crosses more than eight thousand times are evaluated at every pixel.
+An axial or radial shading's function is read over the shading's `/Domain`, `[0 1]`
+where it states none
+(`an_axial_or_a_radial_shading_reads_its_function_over_its_domain`): the reader puts the
+function into a stitch of one piece that maps `0` to `1` onto it, so what follows, and
+what a command stream or an SVG gradient carries, is over `0` to `1`.
 A one-input function of types 0, 2 or 3, or an array of them
 (`Function::tabulable`), is read through a `ColorTable` wherever the shape's
 rectangle on the whole page holds more pixels than the table has entries:

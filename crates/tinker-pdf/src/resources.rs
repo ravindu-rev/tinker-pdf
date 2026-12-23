@@ -5145,17 +5145,30 @@ impl PageResources {
         let space = self
             .parse_space(&space, 0, name)
             .unwrap_or(ColorSpace::DeviceRgb);
-        let function = self.function(dict).unwrap_or(Function::Identity);
+        let numbers = |key: &[u8]| -> Vec<f64> {
+            let stated = self.doc.resolve_key(dict, self.name(key));
+            let stated = stated.as_array().unwrap_or_default().iter();
+            let read = stated.filter_map(|o| self.doc.resolve(o).as_number());
+            read.collect()
+        };
+        let coords = numbers(b"Coords");
+        let domain = numbers(b"Domain");
 
-        let coords = self.doc.resolve_key(dict, self.name(b"Coords"));
-        let coords: Vec<f64> = coords
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|o| self.doc.resolve(o).as_number())
-                    .collect()
-            })
-            .unwrap_or_default();
+        // 8.7.4.5.3 and 8.7.4.5.4: along an axis or through the circles `t` goes from
+        // the first number of `/Domain` to the second, and the renderer counts from
+        // nothing to one: a stitch of the one function maps the one to the other.
+        let function = self.function(dict).map(|function| match domain[..] {
+            [first, last, ..] if matches!(kind, 2 | 3) && (first, last) != (0.0, 1.0) => {
+                Function::Stitching {
+                    domain: (0.0, 1.0),
+                    functions: vec![function],
+                    bounds: Vec::new(),
+                    encode: vec![(first, last)],
+                }
+            }
+            _ => function,
+        });
+        let function = function.unwrap_or(Function::Identity);
 
         let extend = self.doc.resolve_key(dict, self.name(b"Extend"));
         let extend = extend
@@ -5170,15 +5183,6 @@ impl PageResources {
 
         match kind {
             1 => {
-                let domain = self.doc.resolve_key(dict, self.name(b"Domain"));
-                let domain: Vec<f64> = domain
-                    .as_array()
-                    .map(|a| {
-                        a.iter()
-                            .filter_map(|o| self.doc.resolve(o).as_number())
-                            .collect()
-                    })
-                    .unwrap_or_default();
                 let d = |i: usize, fallback: f64| domain.get(i).copied().unwrap_or(fallback);
                 // Table 79: `/Matrix` maps the domain's space into the
                 // shading's target space, the identity by default; read as a

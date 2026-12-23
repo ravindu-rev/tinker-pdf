@@ -183,6 +183,56 @@ fn a_function_based_shading_maps_its_domain_through_its_matrix() {
     );
 }
 
+/// **An axial or a radial shading's parameter runs over its `/Domain`** (8.7.4.5.3 and
+/// 8.7.4.5.4), `[0 1]` where it states none: a function of a quarter of its input is read
+/// over `[1 3]` from 0.25 at the start to 0.75 at the end, so at 0.375 a quarter of the way,
+/// and over `[3 1]` the other way round; and past the ends, where the shading extends, it
+/// is what it is at them. So is one that a program states and one of samples.
+#[test]
+fn an_axial_or_a_radial_shading_reads_its_function_over_its_domain() {
+    let shading = |geometry: &str, domain: &str| {
+        format!(
+            "<< {geometry} /ColorSpace /DeviceGray /Extend [true true] {domain} /Function 6 0 R >>"
+        )
+    };
+    let axial = "/ShadingType 2 /Coords [20 0 60 0]";
+    let radial = "/ShadingType 3 /Coords [0 50 20 0 50 60]";
+    let quarter = b"<< /FunctionType 2 /Domain [0 4] /C0 [0] /C1 [0.25] /N 1 >>".to_vec();
+    let program = stream(
+        "/FunctionType 4 /Domain [0 4] /Range [0 1]",
+        b"{ 0.25 mul }",
+    );
+    let samples = stream(
+        "/FunctionType 0 /Domain [0 4] /Range [0 1] /Size [2] /BitsPerSample 8",
+        &[0, 255],
+    );
+    for (what, function) in [
+        ("an exponential", quarter),
+        ("a program", program),
+        ("samples", samples),
+    ] {
+        for (geometry, where_it_is) in [(axial, "axial"), (radial, "radial")] {
+            for (domain, values) in [
+                ("", [0.0, 0.0625, 0.25]),
+                ("/Domain [0 1]", [0.0, 0.0625, 0.25]),
+                ("/Domain [1 3]", [0.25, 0.375, 0.75]),
+                ("/Domain [3 1]", [0.75, 0.625, 0.25]),
+                ("/Domain [2 2]", [0.5; 3]),
+            ] {
+                let drawn = pdf(&shading(geometry, domain), &function);
+                for (x, value) in [0.1, 0.3, 0.8].into_iter().zip(values) {
+                    let level = (value * 255.0f64).round() as u8;
+                    near(
+                        colour_at(drawn.clone(), x),
+                        [level; 3],
+                        &format!("{where_it_is}, {what}, {domain}, at {x}"),
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// 7.10.2's sampled function, two samples of eight-bit RGB — red, then blue —
 /// interpolated: a quarter of the way across is three quarters red and a
 /// quarter blue, `(191, 0, 64)`.
