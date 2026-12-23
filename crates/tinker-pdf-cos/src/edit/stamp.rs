@@ -314,7 +314,7 @@ impl DocumentEditor {
 
     /// The dictionary `category` names in `resources`, wherever it stands;
     /// empty where there is none.
-    fn resource_table(&self, resources: &Dict, category: Name) -> Dict {
+    pub(super) fn resource_table(&self, resources: &Dict, category: Name) -> Dict {
         match resources.get(category) {
             Some(value) => Resolve::resolve(self, value)
                 .as_dict()
@@ -624,7 +624,7 @@ impl DocumentEditor {
 
     /// The `/Resources` a page draws with: its own, or the nearest
     /// ancestor's (7.7.3.4), resolved. Empty when neither has one.
-    fn effective_resources(&self, page: &Dict) -> Dict {
+    pub(super) fn effective_resources(&self, page: &Dict) -> Dict {
         self.inherited(page, Name::RESOURCES, |value| value.as_dict().cloned())
             .unwrap_or_default()
     }

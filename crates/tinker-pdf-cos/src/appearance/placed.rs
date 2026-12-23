@@ -227,21 +227,24 @@ pub(crate) fn box_and_matrix(doc: &dyn Resolve, form: ObjRef) -> (Option<Rect>, 
         return (None, IDENTITY);
     };
     let bbox = doc.resolve_key(dict, doc.intern(b"BBox"));
-    let matrix = doc.resolve_key(dict, doc.intern(b"Matrix"));
-    let numbers: Vec<f64> = matrix
-        .as_array()
-        .filter(|items| items.len() <= MOST_ITEMS)
-        .unwrap_or_default()
-        .iter()
-        .filter_map(Object::as_number)
-        .collect();
-    let matrix = Matrix::try_from(numbers)
-        .ok()
-        .filter(|matrix| matrix.iter().all(|number| number.is_finite()));
     (
         bbox.as_array().and_then(Rect::from_array),
-        matrix.unwrap_or(IDENTITY),
+        matrix_of(doc, dict).unwrap_or(IDENTITY),
     )
+}
+
+/// The `/Matrix` of `dict`, where it has one that is six numbers.
+pub(crate) fn matrix_of(doc: &dyn Resolve, dict: &Dict) -> Option<Matrix> {
+    let matrix = doc.resolve_key(dict, doc.intern(b"Matrix"));
+    let items = matrix
+        .as_array()
+        .filter(|items| items.len() <= MOST_ITEMS)?;
+    let numbers: Vec<f64> = items.iter().filter_map(Object::as_number).collect();
+    let matrix = Matrix::try_from(numbers).ok()?;
+    matrix
+        .iter()
+        .all(|number| number.is_finite())
+        .then_some(matrix)
 }
 
 /// The form XObject that is an annotation's normal appearance (12.5.5): the `/N` of

@@ -1,9 +1,14 @@
 //! The production boundaries of a page (14.11.2): bleed, trim and art boxes,
-//! and any of the five by name.
+//! and any of the five by name; and what a page has of the page tree written
+//! on the page itself.
+
+use std::collections::BTreeMap;
 
 use super::DocumentEditor;
-use crate::object::Object;
-use crate::pages::PageBoundary;
+use crate::name::Name;
+use crate::object::{ObjRef, Object};
+use crate::pages::{self, PageBoundary};
+use crate::write::long_reals;
 
 impl DocumentEditor {
     /// Sets one of a page's five boundaries (14.11.2), in the page's own user
@@ -77,5 +82,150 @@ impl DocumentEditor {
     /// content. See [`DocumentEditor::set_page_boundary`].
     pub fn set_art_box(&mut self, index: u32, x0: f64, y0: f64, x1: f64, y1: f64) -> bool {
         self.set_page_boundary(index, PageBoundary::ArtBox, x0, y0, x1, y1)
+    }
+
+    /// Has pages, each given by its place, state what the page tree hands them
+    /// (7.7.3.4): the media box, the crop box, the rotation and the resources,
+    /// each as the nearest node above the page states it.
+    ///
+    /// The nodes keep what they state, for the other pages under them, and an
+    /// attribute that a page states itself, or that nothing above it does,
+    /// stays as it is. Resources that a node holds directly are written once
+    /// for all the pages given them.
+    ///
+    /// Returns those of `pages` that were given something. One that does not
+    /// exist is passed over.
+    ///
+    /// Plumbing, hidden as [`DocumentEditor::record_copy`] is: the facade's
+    /// page geometry is made of it.
+    #[doc(hidden)]
+    pub fn state_inherited(&mut self, pages: &[u32]) -> Vec<u32> {
+        let order = self.page_refs();
+        let above = pages::nodes_handing(self, self.work.as_deref());
+        let keys = pages::inheritable_keys(&self.doc);
+        // The objects made of resources that nodes hold directly, by the node.
+        let mut shared: BTreeMap<u32, ObjRef> = BTreeMap::new();
+        let mut given = Vec::new();
+        for index in pages {
+            let page = usize::try_from(*index).ok();
+            let page = page.and_then(|index| order.get(index)).copied();
+            let Some((page, Object::Dict(mut dict))) =
+                page.and_then(|page| Some((page, self.get(page)?)))
+            else {
+                continue;
+            };
+            // One that is new to the tree is handed nothing by it.
+            let Some(nodes) = above.get(&page.num) else {
+                continue;
+            };
+            let own = pages::stated(self, &dict);
+            let mut stated = Vec::new();
+            let mut any = false;
+            for ((key, node), own) in keys.into_iter().zip(nodes).zip(own) {
+                let (Some(node), None) = (*node, own) else {
+                    continue;
+                };
+                let known = shared.get(&node.num).filter(|_| key == Name::RESOURCES);
+                let value = match known {
+                    Some(resources) => Some(Object::Ref(*resources)),
+                    None => self.reading(node, |node| node.get(key).cloned()).flatten(),
+                };
+                let value = match value {
+                    Some(direct @ Object::Dict(_)) => {
+                        let resources = self.allocate();
+                        self.put_stated(resources, direct);
+                        shared.insert(node.num, resources);
+                        Object::Ref(resources)
+                    }
+                    Some(value) => value,
+                    None => continue,
+                };
+                long_reals(&value, &mut stated);
+                dict.insert(key, value);
+                any = true;
+            }
+            if any {
+                self.put_among(page, Object::Dict(dict), stated);
+                given.push(*index);
+            }
+        }
+        given
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::Arc;
+
+    use super::*;
+    use crate::doc::CosDocument;
+    use crate::write::write_object;
+
+    /// What a page has of the nodes above it, the nearest first, it has itself
+    /// afterwards, and the nodes have what they had.
+    #[test]
+    fn pages_state_what_the_tree_hands_them() {
+        let objects = [
+            "<< /Type /Catalog /Pages 2 0 R >>",
+            "<< /Type /Pages /Count 4 /Kids [4 0 R 3 0 R] /Rotate 90 \
+             /Resources << /Font << >> >> >>",
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 20 20] >>",
+            "<< /Type /Pages /Parent 2 0 R /Count 3 /Kids [5 0 R 6 0 R 7 0 R] \
+             /MediaBox [0 0 90 90.123456789] /CropBox [50 5 5 50] \
+             /Resources << /XObject << >> >> >>",
+            "<< /Type /Page /Parent 4 0 R >>",
+            "<< /Type /Page /Parent 4 0 R /MediaBox [0 0 10 10] /CropBox null /Rotate 0 >>",
+            "<< /Type /Page /Parent 4 0 R >>",
+            "<< /Type /Page /MediaBox [0 0 5 5] >>",
+        ];
+        let mut bytes = String::from("%PDF-1.7\n");
+        for (number, object) in (1..).zip(objects) {
+            bytes.push_str(&format!("{number} 0 obj\n{object}\nendobj\n"));
+        }
+        bytes.push_str("trailer\n<< /Size 9 /Root 1 0 R >>\n%%EOF\n");
+        let doc = CosDocument::open(bytes.into_bytes()).expect("it opens");
+        let mut editor = DocumentEditor::new(Arc::new(doc));
+        let written = |editor: &DocumentEditor, number: u32| {
+            let object = editor.get(ObjRef::new(number, 0)).expect("an object");
+            let mut out = Vec::new();
+            write_object(&mut out, &object, editor.document().names_table());
+            String::from_utf8(out).expect("it is text")
+        };
+
+        // The third is not asked for, and there is no tenth.
+        assert_eq!(editor.state_inherited(&[0, 1, 3, 9]), [0, 1, 3]);
+        assert_eq!(
+            written(&editor, 5),
+            "<</Type /Page/Parent 4 0 R/Resources 9 0 R\
+             /MediaBox [0 0 90 90.123456789]/CropBox [50 5 5 50]/Rotate 90>>"
+        );
+        assert_eq!(written(&editor, 9), "<</XObject <<>>>>");
+        // What is nothing a reader makes something of is not stated.
+        assert_eq!(
+            written(&editor, 6),
+            "<</Type /Page/Parent 4 0 R/MediaBox [0 0 10 10]/CropBox [50 5 5 50]/Rotate 0\
+             /Resources 9 0 R>>"
+        );
+        // Nothing hands it a crop box.
+        assert_eq!(
+            written(&editor, 3),
+            "<</Type /Page/Parent 2 0 R/MediaBox [0 0 20 20]/Resources 10 0 R/Rotate 90>>"
+        );
+        assert_eq!(written(&editor, 10), "<</Font <<>>>>");
+        for left in [2, 4, 7] {
+            assert!(!editor.overlay.contains_key(&left), "{left}");
+        }
+        // Once is enough.
+        assert_eq!(editor.state_inherited(&[0, 1, 3]), []);
+
+        // A page that is to hang from the root is handed what the root states,
+        // and one that is taken from under a node what it had there.
+        assert!(editor.move_page(2, 0));
+        assert_eq!(editor.state_inherited(&[0]), [0]);
+        assert_eq!(
+            written(&editor, 7),
+            "<</Type /Page/Parent 4 0 R/Resources 11 0 R\
+             /MediaBox [0 0 90 90.123456789]/CropBox [50 5 5 50]/Rotate 90>>"
+        );
     }
 }

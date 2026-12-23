@@ -234,6 +234,8 @@ impl Stamps {
             all &= match replaced {
                 Some(old) => {
                     gone.extend(old);
+                    // The page may draw a copy of it.
+                    gone.push(form);
                     true
                 }
                 None => {

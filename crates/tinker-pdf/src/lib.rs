@@ -73,6 +73,7 @@ pub mod fontlist;
 pub mod fonts;
 pub mod form_data;
 pub mod geo;
+pub mod geometry;
 mod glyph_match;
 pub mod html;
 mod icc_destination;

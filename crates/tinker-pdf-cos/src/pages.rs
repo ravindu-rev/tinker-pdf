@@ -328,7 +328,7 @@ pub(crate) fn from_inner_nodes<R: Resolve + ?Sized>(
         view,
         Stated::default(),
         work,
-        &|node, depth, above| match depth {
+        &|_, node, depth, above| match depth {
             // The root goes on standing over its pages.
             0 => Stated::default(),
             // The nearest that states an attribute is the one a page reads.
@@ -357,21 +357,57 @@ pub(crate) fn from_inner_nodes<R: Resolve + ?Sized>(
     out
 }
 
+/// The node of `view`'s tree that each page takes each attribute it inherits
+/// from, by the page's number and in the order of [`inheritable_keys`]: the
+/// nearest above the page that states the attribute, whether or not the page
+/// states its own.
+///
+/// Every page the tree reaches is here, as it stands at the first place it has.
+pub(crate) fn nodes_handing<R: Resolve + ?Sized>(
+    view: &R,
+    work: Option<&Work>,
+) -> HashMap<u32, [Option<ObjRef>; 4]> {
+    let mut out = HashMap::new();
+    walk_view(
+        view,
+        [None; 4],
+        work,
+        &|reference, node, _, above| {
+            let mut nearest = stated(view, node).map(|own| own.map(|_| reference));
+            for (own, above) in nearest.iter_mut().zip(above) {
+                *own = own.or(*above);
+            }
+            nearest
+        },
+        &mut |page, _, above| {
+            out.entry(page.num).or_insert(*above);
+        },
+    );
+    out
+}
+
 /// Every page `view`'s tree reaches, in document order: the references of
 /// what [`collect`] finds, for a view that is not a document.
 pub(crate) fn references_of<R: Resolve + ?Sized>(view: &R, work: Option<&Work>) -> Vec<ObjRef> {
     let mut out = Vec::new();
-    walk_view(view, (), work, &|_, _, ()| (), &mut |reference, _, ()| {
-        out.push(reference);
-    });
+    walk_view(
+        view,
+        (),
+        work,
+        &|_, _, _, ()| (),
+        &mut |reference, _, ()| {
+            out.push(reference);
+        },
+    );
     out
 }
 
 /// Walks `view`'s page tree as [`collect`] walks a document's, in its order,
 /// with its cycle guard and its caps, counted as one walk
-/// ([`Counter::PageWalks`]) of the nodes it reads: `below` says what a node at
-/// a depth hands its kids of what it was handed, `carried` at the root, and
-/// `leaf` is given each page with what the node above it hands down.
+/// ([`Counter::PageWalks`]) of the nodes it reads: `below` says what a node, its
+/// object and its depth given, hands its kids of what it was handed, `carried`
+/// at the root, and `leaf` is given each page with what the node above it hands
+/// down.
 ///
 /// It warns of nothing: the document's own walk has said what there is to say
 /// of a tree the view did not change.
@@ -379,13 +415,13 @@ fn walk_view<R: Resolve + ?Sized, T>(
     view: &R,
     carried: T,
     work: Option<&Work>,
-    below: &dyn Fn(&Dict, u32, &T) -> T,
+    below: &dyn Fn(ObjRef, &Dict, u32, &T) -> T,
     leaf: &mut dyn FnMut(ObjRef, &Dict, &T),
 ) {
     struct Walk<'w, R: Resolve + ?Sized, T> {
         view: &'w R,
         work: Option<&'w Work>,
-        below: &'w dyn Fn(&Dict, u32, &T) -> T,
+        below: &'w dyn Fn(ObjRef, &Dict, u32, &T) -> T,
         leaf: &'w mut dyn FnMut(ObjRef, &Dict, &T),
         trail: Trail,
         pages: usize,
@@ -407,7 +443,7 @@ fn walk_view<R: Resolve + ?Sized, T>(
                         if !self.trail.look_at(kids.len()) {
                             return;
                         }
-                        let carried = (self.below)(dict, depth, carried);
+                        let carried = (self.below)(node, dict, depth, carried);
                         for kid in kids.iter().filter_map(Object::as_objref) {
                             self.node(kid, depth + 1, &carried);
                         }

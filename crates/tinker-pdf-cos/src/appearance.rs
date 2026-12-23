@@ -136,7 +136,7 @@ pub(crate) use widget::{button, signature, ButtonStyle};
 pub(crate) use art::{Art, Frame};
 pub(crate) use entries::{blend_of, rect_of};
 pub(crate) use placed::{
-    box_and_matrix, corners, fit, normal_form, painted_by, unsaid, Matrix, PaintedBy,
+    box_and_matrix, corners, fit, matrix_of, normal_form, painted_by, unsaid, Matrix, PaintedBy,
 };
 pub(crate) use redrawn::{asked, is_described, is_own, look_of, Asked};
 

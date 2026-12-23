@@ -45,6 +45,7 @@ mod pictures;
 mod sanitise;
 mod save;
 mod signing;
+mod space;
 mod stamp;
 mod structure;
 #[cfg(test)]

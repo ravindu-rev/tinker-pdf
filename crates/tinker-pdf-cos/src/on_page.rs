@@ -16,7 +16,7 @@ use crate::write::write_name;
 /// place it there.
 const INVISIBLE: i64 = 1;
 const HIDDEN: i64 = 1 << 1;
-const NO_ROTATE: i64 = 1 << 4;
+pub(crate) const NO_ROTATE: i64 = 1 << 4;
 const NO_VIEW: i64 = 1 << 5;
 
 /// The annotation types ISO 32000 defines (12.5.6 Table 169, and the two

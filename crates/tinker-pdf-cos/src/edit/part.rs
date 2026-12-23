@@ -422,7 +422,7 @@ impl DocumentEditor {
 
     /// The page the content of a structure element is on, which one that says
     /// none has from the nearest above it that does.
-    fn page_of_element(&self, element: &Dict, on: Name) -> Option<ObjRef> {
+    pub(super) fn page_of_element(&self, element: &Dict, on: Name) -> Option<ObjRef> {
         let above = self.intern(b"P");
         let mut element = element.clone();
         for _ in 0..=limits::MAX_NEST_DEPTH {

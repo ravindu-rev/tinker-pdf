@@ -1060,6 +1060,8 @@ impl Laying<'_> {
                 if let Some(DrawnBy::Content(name)) = old.map(|old| old.by) {
                     if let Some(old) = editor.restamp(index, &name, form, marked) {
                         self.gone.extend(old);
+                        // The page may draw a copy of it.
+                        self.gone.push(form);
                         return true;
                     }
                 }

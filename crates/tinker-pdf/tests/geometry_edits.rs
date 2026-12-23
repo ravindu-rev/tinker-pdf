@@ -1,0 +1,884 @@
+//! The geometry of a document's pages changed (`docs/features/editing.md`,
+//! *Page geometry*).
+//!
+//! What a change leaves is held to a twin: the document as somebody would have
+//! written it whose pages were that way from the start, with other numbers in
+//! its content and nowhere a `cm` that makes up for them. One function writes
+//! the document and its twin, each number on the page through the [`Space`] it
+//! is given, so the two draw the same things or neither does, and they are
+//! compared in all that is read of a page: its pictures at two sizes byte for
+//! byte, its boxes, its text, its annotations, links and viewports, and what
+//! leads to it.
+
+mod epub_support;
+mod pagination_support;
+mod render_support;
+mod written_support;
+
+use std::collections::BTreeSet;
+
+use pagination_support::{band, style, DATE};
+use render_support::{ink, naming_again, raw_pdf, raw_stream, same_picture};
+use tinker_pdf::geometry::{
+    flatten_inherited, normalise_origins, set_boxes, BoxExtent, GeometryError, Insets,
+};
+use tinker_pdf::page_ranges::PageRanges;
+use tinker_pdf::pagination::{HeaderFooter, Tokens};
+use tinker_pdf::{
+    Bitmap, Dict, Document, DocumentEditor, ObjRef, Object, Page, PageBoundary, Quad,
+    RenderOptions, WriteOptions,
+};
+use tinker_pdf_cos::synthesize_appearance;
+use written_support::{rewritten, Handed};
+
+/// Where on its page a document writes what stands at a place of the page as
+/// it is drawn up, 200 by 160 from its lower left corner: that many times as
+/// far from there, which is at `x`, `y`.
+#[derive(Clone, Copy, Debug)]
+struct Space {
+    times: f64,
+    x: f64,
+    y: f64,
+}
+
+/// The page measured from its lower left corner, and a page that is not.
+const PLAIN: Space = Space {
+    times: 1.0,
+    x: 0.0,
+    y: 0.0,
+};
+const ASTRAY: Space = Space {
+    times: 1.0,
+    x: 30.0,
+    y: -20.5,
+};
+
+impl Space {
+    /// Places, across and up in turns.
+    fn at<const N: usize>(self, places: [f64; N]) -> String {
+        let mut from = [self.x, self.y].into_iter().cycle();
+        let placed = places.map(|place| place * self.times + from.next().unwrap_or_default());
+        placed.map(|place| place.to_string()).join(" ")
+    }
+
+    /// Lengths.
+    fn long<const N: usize>(self, lengths: [f64; N]) -> String {
+        let lengths = lengths.map(|length| (length * self.times).to_string());
+        lengths.join(" ")
+    }
+
+    /// The matrix that draws at `x`, `y` what is drawn up from a corner of its
+    /// own.
+    fn from(self, x: f64, y: f64) -> String {
+        let Space { times, .. } = self;
+        format!("{times} 0 0 {times} {}", self.at([x, y]))
+    }
+}
+
+/// A page that draws and states whatever stands somewhere on a page or is so
+/// large there, all of it in `space`, with `entries` as well, and a second one
+/// it has its resources from.
+///
+/// What a page's content draws may draw with the resources of the page
+/// (7.8.3): a form, a font of glyphs that are content, and a group that masks.
+/// `had` is the space of the document this one is the twin of, and there they
+/// state the ones that page has.
+fn document(space: Space, had: Option<Space>, entries: &str) -> Vec<u8> {
+    let at4 = |places: [f64; 4]| space.at(places);
+    let resources = |space: Space, tiles: u32| {
+        let shading = space.from(70.0, 10.0);
+        format!(
+            "<< /Pattern << /P {tiles} 0 R /S << /PatternType 2 /Shading 10 0 R \
+             /Matrix [{shading}] >> >> /Shading << /Sh 10 0 R >> \
+             /XObject << /Im 11 0 R /Own 12 0 R /Bare 13 0 R >> \
+             /Font << /H 14 0 R /T 15 0 R >> \
+             /ExtGState << /G << /SMask << /S /Luminosity /G 16 0 R >> >> >> >>"
+        )
+    };
+    let tiles = |matrix: &str| {
+        raw_stream(
+            &format!(
+                "/PatternType 1 /PaintType 1 /TilingType 1 /BBox [0 0 8 6] /XStep 8 /YStep 6 \
+                 /Resources << >> /Matrix [{matrix}]"
+            ),
+            b"1 0 0 rg 0 0 4 3 re f 0 0 1 rg 4 3 4 3 re f",
+        )
+    };
+    let form = |entries: &str, content: &str| {
+        let entries = format!("/Type /XObject /Subtype /Form {entries}");
+        raw_stream(&entries, content.as_bytes())
+    };
+    let tiled = "/Pattern cs /P scn 0 0 40 30 re f";
+    let (scope, second) = match had {
+        Some(_) => ("/Resources 8 0 R", 8),
+        None => ("", 7),
+    };
+    let had = had.unwrap_or(space);
+
+    let content = [
+        format!(
+            "q 0.8 0.9 1 rg {} {} re f Q\n",
+            space.at([0.0, 0.0]),
+            space.long([200.0, 160.0])
+        ),
+        format!(
+            "/Pattern cs /P scn {} {} re f /S scn {} {} re f\n",
+            space.at([10.0, 10.0]),
+            space.long([50.0, 40.0]),
+            space.at([70.0, 10.0]),
+            space.long([60.0, 40.0]),
+        ),
+        format!(
+            "q {} cm 0 0 50 40 re W n /Sh sh Q\n",
+            space.from(140.0, 10.0)
+        ),
+        format!(
+            "q {} 0 0 {} {} cm /Im Do Q\n",
+            space.long([30.0]),
+            space.long([20.0]),
+            space.at([10.0, 60.0])
+        ),
+        format!("q {} cm /Own Do Q\n", space.from(50.0, 60.0)),
+        format!("q {} cm /Bare Do Q\n", space.from(100.0, 60.0)),
+        format!(
+            "q {} cm /G gs 0 0.5 0 rg 0 0 40 30 re f Q\n",
+            space.from(150.0, 60.0)
+        ),
+        format!(
+            "BT /T {} Tf {} Td (aa) Tj ET\n",
+            space.long([10.0]),
+            space.at([10.0, 95.0])
+        ),
+        format!(
+            "/Figure <</MCID 0 /BBox [{}]>> BDC BT 0 g /H {} Tf {} Td (Words) Tj ET EMC\n",
+            at4([40.0, 95.0, 90.0, 105.0]),
+            space.long([9.0]),
+            space.at([40.0, 97.0]),
+        ),
+        format!(
+            "/Artifact <</Type /Layout /BBox [{}]>> BDC [{}] 1 d {} w {} m {} l S EMC [] 0 d\n",
+            at4([10.0, 113.0, 90.0, 117.0]),
+            space.long([4.0, 3.0]),
+            space.long([2.0]),
+            space.at([10.0, 115.0]),
+            space.at([90.0, 115.0]),
+        ),
+        // What follows goes by a space changed here and left so.
+        format!("q 1 0 0 1 {} cm\n", space.long([3.0, 4.0])),
+    ];
+    let left = format!(
+        "0 0.4 0.4 rg {} {} re f",
+        space.at([97.0, 91.0]),
+        space.long([20.0, 5.0])
+    );
+
+    let markup = |subtype: &str, rect: [f64; 4], more: &str| {
+        format!(
+            "<< /Type /Annot /Subtype /{subtype} /Rect [{}] /P 3 0 R /F 4 {more} >>",
+            at4(rect)
+        )
+    };
+    let quad = |[x0, y0, x1, y1]: [f64; 4]| space.at([x0, y1, x1, y1, x0, y0, x1, y0]);
+    let wide = |width: f64| format!("/BS << /W {} >>", space.long([width]));
+    let measured = format!(
+        "<< /Type /Measure /Subtype /RL /R (1 in to 1 ft) /O [{}] \
+         /X [<< /Type /NumberFormat /U (ft) /C {} >>] \
+         /D [<< /Type /NumberFormat /U (ft) /C 1 >>] \
+         /A [<< /Type /NumberFormat /U (sq ft) /C 1 >>] >>",
+        space.at([120.0, 100.0]),
+        0.015625 / space.times
+    );
+
+    let page = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [{}] /Contents [5 0 R 6 0 R] /Resources 7 0 R \
+         /Annots [20 0 R 21 0 R 22 0 R 23 0 R 24 0 R 25 0 R 26 0 R 27 0 R 28 0 R 29 0 R 30 0 R \
+         31 0 R 32 0 R] /B [36 0 R] /StructParents 0 \
+         /VP [<< /Type /Viewport /BBox [{}] /Name (plan) /Measure {measured} >>] {entries} >>",
+        at4([0.0, 0.0, 200.0, 160.0]),
+        at4([120.0, 100.0, 190.0, 150.0]),
+    );
+    let beside = format!(
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Contents 19 0 R \
+         /Resources {second} 0 R >>"
+    );
+
+    let objects: Vec<Vec<u8>> = vec![
+        // 1
+        format!(
+            "<< /Type /Catalog /Pages 2 0 R /OpenAction [3 0 R /XYZ {} 0] /Outlines 39 0 R \
+             /Names << /Dests << /Names [(here) [3 0 R /FitR {}]] >> >> /Threads [35 0 R] \
+             /StructTreeRoot 37 0 R /MarkInfo << /Marked true >> /Lang (en) \
+             /AcroForm << /Fields [32 0 R] /DA (/Helv {} Tf 0 g) \
+             /DR << /Font << /Helv 14 0 R >> >> >> >>",
+            space.at([20.0, 90.0]),
+            at4([20.0, 30.0, 90.0, 80.0]),
+            space.long([7.0]),
+        )
+        .into_bytes(),
+        b"<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>".to_vec(),
+        page.into_bytes(),
+        beside.into_bytes(),
+        // 5
+        raw_stream("", content.concat().as_bytes()),
+        raw_stream("", left.as_bytes()),
+        resources(space, 9).into_bytes(),
+        resources(had, 17).into_bytes(),
+        tiles(&space.from(0.0, 0.0)),
+        // 10
+        b"<< /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 50 40] /Extend [true true] \
+          /Function << /FunctionType 2 /Domain [0 1] /C0 [1 0.5 0] /C1 [0 0 1] /N 1 >> >>"
+            .to_vec(),
+        raw_stream(
+            "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB \
+             /BitsPerComponent 8",
+            &[0, 0, 0, 250, 40, 40, 40, 250, 40, 40, 40, 250],
+        ),
+        form(
+            "/BBox [0 0 40 30] /Resources << /Pattern << /P 18 0 R >> >>",
+            tiled,
+        ),
+        form(&format!("/BBox [0 0 40 30] {scope}"), tiled),
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>".to_vec(),
+        // 15
+        format!(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 20 20] \
+             /FontMatrix [0.05 0 0 0.05 0 0] /FirstChar 97 /LastChar 97 /Widths [24] \
+             /Encoding << /Differences [97 /a] >> /CharProcs << /a 33 0 R >> {scope} >>"
+        )
+        .into_bytes(),
+        form(
+            &format!("/BBox [0 0 40 30] /Group << /S /Transparency /CS /DeviceGray >> {scope}"),
+            "1 g 0 0 20 30 re f /Pattern cs /P scn 20 0 20 30 re f",
+        ),
+        tiles(&had.from(0.0, 0.0)),
+        tiles("1 0 0 1 1 2"),
+        raw_stream(
+            "",
+            b"/Pattern cs /P scn 10 10 80 60 re f /S scn 10 75 80 15 re f",
+        ),
+        // 20: a look that is moved and turned itself, and one for each kind
+        // that is drawn from what it states of itself.
+        markup("Square", [10.0, 125.0, 40.0, 145.0], "/AP << /N 34 0 R >>").into_bytes(),
+        markup(
+            "Square",
+            [45.0, 125.0, 75.0, 145.0],
+            &format!(
+                "/C [1 0 0] /IC [1 1 0] {} /RD [{}]",
+                wide(2.0),
+                space.long([1.0, 2.0, 3.0, 4.0])
+            ),
+        )
+        .into_bytes(),
+        markup(
+            "Line",
+            [80.0, 125.0, 115.0, 150.0],
+            &format!(
+                "/C [0 0.5 0] /L [{}] /LE [/OpenArrow /Circle] /LL {} /LLE {} {}",
+                at4([83.0, 128.0, 110.0, 140.0]),
+                space.long([5.0]),
+                space.long([2.0]),
+                wide(1.5),
+            ),
+        )
+        .into_bytes(),
+        markup(
+            "Polygon",
+            [120.0, 100.0, 150.0, 130.0],
+            &format!(
+                "/C [0 0 1] /IC [0.5 1 1] /Vertices [{}] {}",
+                space.at([122.0, 102.0, 148.0, 104.0, 135.0, 127.0]),
+                wide(2.0),
+            ),
+        )
+        .into_bytes(),
+        markup(
+            "Ink",
+            [155.0, 100.0, 195.0, 130.0],
+            &format!(
+                "/C [1 0 1] /InkList [[{}] [{}]] {}",
+                space.at([157.0, 102.0, 170.0, 125.0, 192.0, 110.0]),
+                space.at([160.0, 128.0, 190.0, 128.0]),
+                wide(3.0),
+            ),
+        )
+        .into_bytes(),
+        // 25
+        markup(
+            "FreeText",
+            [120.0, 134.0, 170.0, 156.0],
+            &format!(
+                "/C [1 1 0.8] /Contents (Note) /DA (0 0 1 rg /Helv {} Tf) /Border [0 0 {}]",
+                space.long([8.0]),
+                space.long([1.0]),
+            ),
+        )
+        .into_bytes(),
+        markup(
+            "Highlight",
+            [38.0, 94.0, 92.0, 106.0],
+            &format!(
+                "/C [1 1 0] /QuadPoints [{}]",
+                quad([40.0, 95.0, 90.0, 105.0])
+            ),
+        )
+        .into_bytes(),
+        // It stands upright and is one size however the page is turned and
+        // magnified, and hangs from its upper left corner (12.5.3).
+        format!(
+            "<< /Type /Annot /Subtype /Stamp /Rect [{}] /P 3 0 R /F 28 /Popup 28 0 R \
+             /Contents (Upright) /AP << /N 34 0 R >> >>",
+            at4([175.0, 134.0, 195.0, 154.0])
+        )
+        .into_bytes(),
+        format!(
+            "<< /Type /Annot /Subtype /Popup /Rect [{}] /P 3 0 R /Parent 27 0 R >>",
+            at4([100.0, 60.0, 180.0, 90.0])
+        )
+        .into_bytes(),
+        markup(
+            "Link",
+            [20.0, 20.0, 50.0, 40.0],
+            &format!(
+                "/Border [0 0 {}] /C [0 0 0] /QuadPoints [{}] /Dest [3 0 R /FitBV {}]",
+                space.long([2.0]),
+                quad([21.0, 21.0, 49.0, 39.0]),
+                space.at([70.0]),
+            ),
+        )
+        .into_bytes(),
+        // 30
+        markup(
+            "Link",
+            [80.0, 20.0, 110.0, 40.0],
+            "/BS << /W 0 >> /A << /S /GoTo /D (here) /Next << /S /GoTo \
+             /D [4 0 R /XYZ 5 6 0] >> >>",
+        )
+        .into_bytes(),
+        markup(
+            "PolyLine",
+            [5.0, 50.0, 60.0, 58.0],
+            &format!(
+                "/C [0.5 0 0] /Vertices [{}] /Measure {measured} {}",
+                space.at([8.0, 52.0, 30.0, 57.0, 58.0, 52.0]),
+                wide(1.0),
+            ),
+        )
+        .into_bytes(),
+        markup(
+            "Widget",
+            [70.0, 52.0, 130.0, 66.0],
+            &format!(
+                "/T (field) /FT /Tx /V (Filled) /MK << /BC [0] /BG [1 0.9 0.9] >> {} \
+                 /DA (/Helv {} Tf 0 g)",
+                wide(1.0),
+                space.long([7.0])
+            ),
+        )
+        .into_bytes(),
+        raw_stream("", b"24 0 d0 /Pattern cs /P scn 0 0 20 20 re f"),
+        form(
+            "/BBox [0 0 30 20] /Matrix [0 1 -1 0 3 4] /Resources << >>",
+            "0 0.6 0.9 rg 0 0 30 20 re f 1 1 1 rg 0 0 12 6 re f",
+        ),
+        // 35
+        b"<< /Type /Thread /F 36 0 R >>".to_vec(),
+        format!(
+            "<< /Type /Bead /T 35 0 R /N 36 0 R /V 36 0 R /P 3 0 R /R [{}] >>",
+            at4([40.0, 95.0, 90.0, 105.0])
+        )
+        .into_bytes(),
+        b"<< /Type /StructTreeRoot /K 38 0 R /ParentTree << /Nums [0 [38 0 R]] >> \
+          /ParentTreeNextKey 1 >>"
+            .to_vec(),
+        format!(
+            "<< /Type /StructElem /S /Figure /P 37 0 R /Pg 3 0 R /K 0 /Alt (Words) \
+             /A << /O /Layout /BBox [{}] /Width {} /Placement /Block >> >>",
+            at4([40.0, 95.0, 90.0, 105.0]),
+            space.long([50.0]),
+        )
+        .into_bytes(),
+        b"<< /Type /Outlines /First 40 0 R /Last 40 0 R /Count 1 >>".to_vec(),
+        // 40
+        format!(
+            "<< /Title (Here) /Parent 39 0 R /Dest [3 0 R /FitH {}] >>",
+            space.at([0.0, 88.0]).split(' ').nth(1).expect("how far up")
+        )
+        .into_bytes(),
+    ];
+    raw_pdf(&objects)
+}
+
+fn open(bytes: &[u8]) -> Document {
+    Document::open(bytes.to_vec()).expect("it opens")
+}
+
+/// `editor`'s document saved, and read again.
+#[track_caller]
+fn saved(label: &str, input: &[u8], editor: &DocumentEditor) -> Document {
+    let output = editor.save(&WriteOptions::default());
+    let output = Handed::from(output).with_copies(editor.copies());
+    rewritten(label, input, output)
+}
+
+/// The numbers at `keys`, one in another, in the object `number`.
+fn numbers(document: &Document, number: u32, keys: &[&str]) -> Vec<f64> {
+    let cos = document.cos();
+    let mut value = cos.get(ObjRef::new(number, 0)).expect("an object");
+    for key in keys {
+        let dict = value.as_dict().expect("a dictionary");
+        let held = dict.get(cos.intern(key.as_bytes())).expect("an entry");
+        value = cos.resolve(held);
+    }
+    let one = value.as_number().into_iter();
+    let listed = value.as_array().into_iter().flatten();
+    one.chain(listed.filter_map(Object::as_number)).collect()
+}
+
+/// `document` with a look for every annotation of its first page that has none,
+/// made from what the annotation states, and its field filled in anew.
+fn with_looks(document: &Document) -> Document {
+    let mut editor = document.editor();
+    let looks = editor.intern(b"AP");
+    let normal = editor.intern(b"N");
+    let mut made = 0;
+    for annotation in document.page(0).expect("a page").annotations() {
+        let annotation = annotation.reference.expect("an object of its own");
+        let Some(Object::Dict(mut dict)) = editor.get(annotation) else {
+            panic!("an annotation");
+        };
+        if dict.contains_key(looks) {
+            continue;
+        }
+        if let Some(look) = synthesize_appearance(document.cos(), &dict) {
+            let form = editor.add_drawn(look);
+            let mut states = Dict::default();
+            states.insert(normal, Object::Ref(form));
+            dict.insert(looks, Object::Dict(states));
+            editor.put(annotation, Object::Dict(dict));
+            made += 1;
+        }
+    }
+    assert_eq!(
+        made, 8,
+        "a square, three kinds of lines, ink, a note, a highlight and a pop-up"
+    );
+    assert!(editor.set_field_value("field", "Filled again"));
+    open(&editor.save(&WriteOptions::default()))
+}
+
+/// Holds two pages to one another in what they draw, at two sizes that make a
+/// point one pixel and two and a half: no place on a page here is rounded.
+#[track_caller]
+fn same_pictures(label: &str, one: &Page, other: &Page) {
+    for dpi in [72.0, 180.0] {
+        let options = RenderOptions::at_dpi(dpi);
+        let drawn = one.render(&options);
+        assert!(ink(&drawn) > 100, "{label}: a page that draws nothing");
+        same_picture(drawn, other.render(&options), &format!("{label} at {dpi}"));
+    }
+}
+
+/// How far apart the same text may be on two pages: where its characters stand
+/// is a sum of advances that are no binary fractions, which is rounded by where
+/// it begins.
+const PLACE: f64 = 1e-9;
+
+fn corners(quad: &Quad) -> [f64; 8] {
+    let Quad { ul, ur, ll, lr } = quad;
+    [ul.0, ul.1, ur.0, ur.1, ll.0, ll.1, lr.0, lr.1]
+}
+
+/// Holds two documents to one another in all that is read of their pages.
+#[track_caller]
+fn same(label: &str, changed: &Document, twin: &Document) {
+    assert_eq!(changed.page_count(), twin.page_count(), "{label}");
+    for index in 0..twin.page_count() {
+        let what = format!("{label}, page {index}");
+        let [one, other] = [changed, twin].map(|document| document.page(index).expect("a page"));
+        for boundary in PageBoundary::ALL {
+            let boxes = (one.boundary(boundary), other.boundary(boundary));
+            assert_eq!(boxes.0, boxes.1, "{what}: {boundary:?}");
+        }
+        assert_eq!(one.rotation(), other.rotation(), "{what}");
+        assert_eq!(one.size(), other.size(), "{what}");
+        assert_eq!(one.annotations(), other.annotations(), "{what}");
+        assert_eq!(one.links(), other.links(), "{what}");
+        assert_eq!(one.viewports(), other.viewports(), "{what}");
+        let (text, wanted) = (one.text(), other.text());
+        assert_eq!(text.plain_text(), wanted.plain_text(), "{what}");
+        for (line, wanted) in text.lines().iter().zip(wanted.lines()) {
+            let (quad, wanted) = (corners(&line.quad), corners(&wanted.quad));
+            for (at, wanted) in quad.iter().zip(wanted) {
+                assert!((at - wanted).abs() < PLACE, "{what}: {quad:?}");
+            }
+        }
+        same_pictures(&what, &one, &other);
+    }
+    // What an annotation without a look is drawn as is made from what it says
+    // of itself.
+    let [one, other] = [changed, twin].map(|document| {
+        let document = with_looks(document);
+        document.page(0).expect("a page")
+    });
+    same_pictures(&format!("{label}, with looks"), &one, &other);
+    let outline = |document: &Document| format!("{:?}", document.outline());
+    assert_eq!(outline(changed), outline(twin), "{label}");
+    for (number, keys) in [
+        (1, &["OpenAction"][..]),
+        (36, &["R"]),
+        (38, &["A", "BBox"]),
+        (38, &["A", "Width"]),
+    ] {
+        let said = [changed, twin].map(|document| numbers(document, number, keys));
+        assert_eq!(said[0], said[1], "{label}: {number} {keys:?}");
+    }
+}
+
+/// What `/Rotate` and a crop box add to the page of a [`document`]: the box
+/// within it, as far as its own sides say.
+fn cropped(space: Space, [left, bottom, right, top]: [f64; 4], turn: u16) -> String {
+    let bounds = space.at([left, bottom, 200.0 - right, 160.0 - top]);
+    format!("/CropBox [{bounds}] /Rotate {turn}")
+}
+
+/// Pages, each a dictionary that states `own` of what a page may inherit, and
+/// the nodes of the tree above them, which state the rest where `handed` says
+/// so: two of the pages under a node of their own.
+fn nested(handed: bool) -> Vec<u8> {
+    const LARGE: &str = "/MediaBox [0 0 120 90.123456789]";
+    const SMALL: &str = "/CropBox [10 10 100.5 80] /Rotate 90";
+    const RED: &str = "/Resources << /ExtGState << /G << /ca 0.5 >> >> >>";
+    const BLUE: &str = "/Resources << /ExtGState << /G << /ca 0.9 >> >> >>";
+    let or = |stated: &'static str| if handed { "" } else { stated };
+    let on = |handing: &'static str| if handed { handing } else { "" };
+    let page = |parent: u32, own: &str, content: u32| {
+        format!("<< /Type /Page /Parent {parent} 0 R /Contents {content} 0 R {own} >>")
+    };
+    let drawn = |color: &str| {
+        let content = format!("/G gs {color} rg 5 5 60 70 re f 0 0 0 rg 20 20 9 30 re f");
+        raw_stream("", content.as_bytes())
+    };
+    raw_pdf(&[
+        b"<< /Type /Catalog /Pages 2 0 R >>".to_vec(),
+        format!(
+            "<< /Type /Pages /Count 4 /Kids [3 0 R 7 0 R] {} {} >>",
+            on(LARGE),
+            on(RED)
+        )
+        .into_bytes(),
+        format!(
+            "<< /Type /Pages /Parent 2 0 R /Count 3 /Kids [4 0 R 5 0 R 6 0 R] {} >>",
+            on(SMALL)
+        )
+        .into_bytes(),
+        page(3, &[or(LARGE), or(SMALL), or(RED)].join(" "), 8).into_bytes(),
+        page(
+            3,
+            &format!("{} /CropBox [10 10 100.5 80] /Rotate 0 {BLUE}", or(LARGE)),
+            9,
+        )
+        .into_bytes(),
+        page(3, &[or(LARGE), or(SMALL), or(RED)].join(" "), 9).into_bytes(),
+        page(2, &["/MediaBox [0 0 90 90]", or(RED)].join(" "), 8).into_bytes(),
+        drawn("0.8 0 0"),
+        drawn("0 0 0.8"),
+    ])
+}
+
+/// Each operation on the pages of a document, held to the document that was
+/// written that way: boxes stated and moved within others, the lower left
+/// corner made the origin, and what the tree hands down written on the pages.
+#[test]
+fn boxes_origins_and_inheritance() {
+    // Boxes, at a place and within another box, and the pages that were named.
+    let input = document(ASTRAY, None, "/Rotate 270");
+    let mut editor = open(&input).editor();
+    let first = PageRanges::parse("1").expect("a list").pages(2);
+    let inside = BoxExtent::Inside {
+        boundary: PageBoundary::MediaBox,
+        // The left side of the page as it is shown is what is its top.
+        by: Insets {
+            left: 8.0,
+            bottom: 3.0,
+            right: 6.5,
+            top: 5.0,
+        },
+    };
+    let changed = set_boxes(&mut editor, &first, PageBoundary::CropBox, inside);
+    assert_eq!(changed.expect("a box"), [0]);
+    let bled = BoxExtent::Inside {
+        boundary: PageBoundary::CropBox,
+        by: Insets::all(-2.0),
+    };
+    let both = PageRanges::default().pages(2);
+    let changed = set_boxes(&mut editor, &both, PageBoundary::BleedBox, bled);
+    assert_eq!(changed.expect("a box"), [0, 1]);
+    let trimmed = BoxExtent::At([90.0, 40.5, 60.0, 9.0]);
+    let changed = set_boxes(&mut editor, &[0, 0], PageBoundary::TrimBox, trimmed);
+    assert_eq!(changed.expect("a box"), [0]);
+    let boxed = saved("boxes", &input, &editor);
+    let sides = [3.0, 6.5, 5.0, 8.0];
+    let twin = document(
+        ASTRAY,
+        None,
+        &format!(
+            "{} /BleedBox [{}] /TrimBox [60 9 90 40.5]",
+            cropped(ASTRAY, sides, 270),
+            ASTRAY.at([1.0, 4.5, 197.0, 154.0]),
+        ),
+    );
+    let mut twin = open(&twin).editor();
+    assert!(twin.set_bleed_box(1, -2.0, -2.0, 102.0, 102.0));
+    same("boxes", &boxed, &saved("their twin", &input, &twin));
+
+    // Origins, on pages turned every way and cut to a part of themselves.
+    for turn in [0, 90, 180, 270] {
+        let label = format!("an origin, turned by {turn}");
+        let entries = |space: Space| cropped(space, [20.0, 10.0, 0.0, 7.5], turn);
+        let input = document(ASTRAY, None, &entries(ASTRAY));
+        let before = open(&input);
+        let mut editor = before.editor();
+        assert_eq!(normalise_origins(&mut editor, &[0]).expect("a page"), [0]);
+        // It is there by now, and the second page was from the start.
+        assert_eq!(normalise_origins(&mut editor, &[1, 0]).expect("pages"), []);
+        let moved = saved(&label, &input, &editor);
+        let twin = open(&document(PLAIN, Some(ASTRAY), &entries(PLAIN)));
+        same(&label, &moved, &twin);
+        let [moved, before] = [&moved, &before].map(|of| of.page(0).expect("a page"));
+        same_pictures(&label, &moved, &before);
+    }
+
+    // What the nodes hand down, on every page and then on no node.
+    let input = nested(true);
+    let mut editor = open(&input).editor();
+    let all = PageRanges::default().pages(4);
+    let changed = flatten_inherited(&mut editor, &all);
+    assert_eq!(changed.expect("pages"), [0, 1, 2, 3]);
+    assert_eq!(flatten_inherited(&mut editor, &all).expect("pages"), []);
+    let stated = saved("inheritance", &input, &editor);
+    let twin = open(&nested(false));
+    same_pages("inheritance", &stated, &twin);
+    let cos = stated.cos();
+    let keys = ["MediaBox", "CropBox", "Rotate", "Resources"];
+    let dict = |of: ObjRef| {
+        let object = cos.get(of).expect("an object");
+        object.as_dict().cloned().expect("a dictionary")
+    };
+    let mut editor = stated.editor();
+    let mut nodes = BTreeSet::new();
+    for index in 0..4 {
+        let page = editor.page_ref(index).expect("a page");
+        let page = dict(page);
+        let mut above = page.get_ref(cos.intern(b"Parent"));
+        while let Some(node) = above {
+            nodes.insert(node.num);
+            let handing = dict(node);
+            for key in keys {
+                let key_of = cos.intern(key.as_bytes());
+                let inherits = handing.contains_key(key_of) && !page.contains_key(key_of);
+                assert!(!inherits, "page {index} inherits its /{key}");
+            }
+            above = handing.get_ref(cos.intern(b"Parent"));
+        }
+    }
+    assert_eq!(nodes.len(), 2);
+    for node in nodes {
+        let node = ObjRef::new(node, 0);
+        let mut bare = Dict::default();
+        for (key, value) in dict(node).iter() {
+            if !keys
+                .iter()
+                .any(|named| cos.intern(named.as_bytes()) == *key)
+            {
+                bare.insert(*key, value.clone());
+            }
+        }
+        editor.put(node, Object::Dict(bare));
+    }
+    let input = stated.cos().bytes().to_vec();
+    same_pages(
+        "with nodes that hand nothing down",
+        &saved("bare nodes", &input, &editor),
+        &twin,
+    );
+}
+
+/// The pages of two documents of which nothing else is read: what [`same`]
+/// says of a document and its twin.
+#[track_caller]
+fn same_pages(label: &str, one: &Document, other: &Document) {
+    assert_eq!(one.page_count(), other.page_count(), "{label}");
+    for index in 0..other.page_count() {
+        let what = format!("{label}, page {index}");
+        let [one, other] = [one, other].map(|document| document.page(index).expect("a page"));
+        for boundary in PageBoundary::ALL {
+            let boxes = (one.boundary(boundary), other.boundary(boundary));
+            assert_eq!(boxes.0, boxes.1, "{what}: {boundary:?}");
+        }
+        assert_eq!(one.rotation(), other.rotation(), "{what}");
+        same_pictures(&what, &one, &other);
+    }
+}
+
+/// How far within a page is as far within it as it is shown, however it is
+/// turned: what is left of the picture is the part of it that is so far from
+/// its sides.
+#[test]
+fn insets_are_those_of_the_page_as_it_is_shown() {
+    for turn in [0, 90, 180, 270] {
+        let input = document(PLAIN, None, &format!("/Rotate {turn}"));
+        let before = open(&input);
+        let mut editor = before.editor();
+        let by = Insets {
+            left: 3.0,
+            bottom: 14.0,
+            right: 15.0,
+            top: 9.0,
+        };
+        let boundary = PageBoundary::MediaBox;
+        let inside = BoxExtent::Inside { boundary, by };
+        let changed = set_boxes(&mut editor, &[0], PageBoundary::CropBox, inside);
+        assert_eq!(changed.expect("a box"), [0]);
+        let after = saved(&format!("insets, turned by {turn}"), &input, &editor);
+        let drawn = |document: &Document| {
+            let page = document.page(0).expect("a page");
+            page.render(&RenderOptions::default())
+        };
+        let (whole, part) = (drawn(&before), drawn(&after));
+        assert_eq!(
+            (part.width, part.height),
+            (whole.width - 18, whole.height - 23)
+        );
+        let row = |bitmap: &Bitmap, x: u32, y: u32| {
+            let from = y as usize * bitmap.stride + x as usize * bitmap.components();
+            bitmap.data[from..from + part.width as usize * bitmap.components()].to_vec()
+        };
+        for y in 0..part.height {
+            assert_eq!(row(&part, 0, y), row(&whole, 3, y + 9), "{turn}: row {y}");
+        }
+    }
+}
+
+/// A page that is at two places in a document is changed at the one that is
+/// named, and stays as it is at the other.
+#[test]
+fn a_page_at_two_places_is_changed_at_the_one() {
+    let input = naming_again(&open(&document(ASTRAY, None, "")), &[0, 1, 0]);
+    let mut editor = input.editor();
+    assert_eq!(normalise_origins(&mut editor, &[2]).expect("a page"), [2]);
+    let inside = BoxExtent::Inside {
+        boundary: PageBoundary::MediaBox,
+        by: Insets::all(5.0),
+    };
+    let changed = set_boxes(&mut editor, &[2], PageBoundary::CropBox, inside);
+    assert_eq!(changed.expect("a box"), [2]);
+    let input = input.cos().bytes().to_vec();
+    let after = saved("a page at two places", &input, &editor);
+    let boxes = [0, 2].map(|index| {
+        let page = after.page(index).expect("a page");
+        (page.media_box(), page.crop_box())
+    });
+    let whole = (30.0, -20.5, 230.0, 139.5);
+    assert_eq!(boxes[0], (whole, whole));
+    assert_eq!(
+        boxes[1],
+        ((0.0, 0.0, 200.0, 160.0), (5.0, 5.0, 195.0, 155.0))
+    );
+    // The first is the one its annotations and what leads to it are on.
+    let page = after.page(0).expect("a page");
+    assert_eq!(page.links(), open(&input).page(0).expect("a page").links());
+}
+
+/// Headers that were put on a page before it was measured from its corner are
+/// found, replaced and taken off afterwards, as they are where they were put
+/// there since.
+#[test]
+fn what_is_on_a_page_can_be_replaced_after_a_change() {
+    let input = document(ASTRAY, None, "/Rotate 90");
+    let header = |text: &str| {
+        let mut header = HeaderFooter::new(Tokens::new(DATE));
+        header.header = band(text, "", "{page}");
+        header
+    };
+    let style = style();
+    let normalised = |header_first: bool| {
+        let mut editor = open(&input).editor();
+        if header_first {
+            header("before").add(&mut editor, &style).expect("a header");
+        }
+        assert_eq!(normalise_origins(&mut editor, &[0]).expect("a page"), [0]);
+        let output = editor.save(&WriteOptions::default());
+        (editor, output)
+    };
+    // In the editor that changed the page, and in one of the file it wrote.
+    let (editor, output) = normalised(true);
+    for (label, input, editor) in [
+        ("at once", &input, editor),
+        ("later", &output, open(&output).editor()),
+    ] {
+        let mut replaced = editor;
+        let had = HeaderFooter::recorded(&replaced);
+        let [had] = <[_; 1]>::try_from(had).expect("one header");
+        let with = header("after");
+        had.replace(&mut replaced, &with, &style).expect("another");
+        let (mut added, _) = normalised(false);
+        with.add(&mut added, &style).expect("a header");
+        let added = saved(
+            "a header on a page that was changed",
+            &self::input(),
+            &added,
+        );
+        let after = saved(&format!("a header replaced {label}"), input, &replaced);
+        for index in 0..2 {
+            let [after, added] = [&after, &added].map(|of| of.page(index).expect("a page"));
+            same_pictures(&format!("{label}, page {index}"), &after, &added);
+        }
+
+        let had = HeaderFooter::recorded(&replaced);
+        let [had] = <[_; 1]>::try_from(had).expect("one header");
+        had.remove(&mut replaced);
+        let bare = saved(&format!("a header taken off {label}"), input, &replaced);
+        let twin = open(&document(PLAIN, Some(ASTRAY), "/Rotate 90"));
+        same(label, &bare, &twin);
+    }
+}
+
+fn input() -> Vec<u8> {
+    document(ASTRAY, None, "/Rotate 90")
+}
+
+#[test]
+fn what_cannot_be_done_changes_nothing() {
+    let input = open(&document(ASTRAY, None, ""));
+    let mut editor = input.editor();
+    let missing = normalise_origins(&mut editor, &[0, 2]);
+    assert!(matches!(
+        missing,
+        Err(GeometryError::NoPage { page: 2, count: 2 })
+    ));
+    let missing = flatten_inherited(&mut editor, &[7, 1]);
+    assert!(matches!(
+        missing,
+        Err(GeometryError::NoPage { page: 7, count: 2 })
+    ));
+    let boundary = PageBoundary::CropBox;
+    let inside = |by: f64| BoxExtent::Inside {
+        boundary: PageBoundary::MediaBox,
+        by: Insets::all(by),
+    };
+    // Half as wide as the second page is.
+    let none = set_boxes(&mut editor, &[0, 1], boundary, inside(50.0));
+    assert!(matches!(none, Err(GeometryError::NoRoom { page: 1 })));
+    for extent in [
+        inside(f64::NAN),
+        BoxExtent::At([0.0, 0.0, f64::INFINITY, 9.0]),
+    ] {
+        let error = set_boxes(&mut editor, &[0], boundary, extent).expect_err("no number");
+        assert!(matches!(error, GeometryError::Setting(_)));
+        assert_eq!(error.to_string(), "the extent is no number");
+    }
+    assert!(!editor.is_dirty());
+    // No page is none to change.
+    assert_eq!(normalise_origins(&mut editor, &[]).expect("nothing"), []);
+    assert!(!editor.is_dirty());
+}

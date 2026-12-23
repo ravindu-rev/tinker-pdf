@@ -553,6 +553,60 @@ that reads passes over what the document does not have, since it is given a
 directory of files as often as one. A command that writes refuses what `check`
 refuses, and a page the list names twice where it can be acted on only once.
 
+**Page geometry.** `tinker_pdf::geometry` changes how pages lie in their space.
+Each function takes the places of the pages, which is what `PageRanges::pages`
+gives, changes all of them or none, a page the document has at several places only
+at the ones named (`part_page`), and returns the places of those it changed;
+`GeometryError` says why nothing was.
+
+- `set_boxes(editor, pages, boundary, extent)` gives pages one of their five boxes:
+  `BoxExtent::At` a rectangle of default user space, or `BoxExtent::Inside`
+  another box of the page by `Insets`, which are measured from the sides of the
+  page as it is shown, whatever its `/Rotate`, and reach outside where they are
+  less than nothing. The box is stated as it comes out, uncut, as `set_crop_box`
+  states one, and one without room on a page is refused.
+- `normalise_origins(editor, pages)` has pages measured from the lower left corner
+  of their media boxes, which is at 0, 0 afterwards.
+- `flatten_inherited(editor, pages)` writes on pages what the nodes of the page
+  tree hand them (7.7.3.4), the media box, the crop box, the turn and the
+  resources, each as the nearest node states it, so that each is the page it was
+  wherever else it is put. The nodes keep what they state, for the other pages
+  under them, and resources a node holds directly are written once for all of them.
+
+**A page moved in its space takes along all that is said of it.** A `cm` in a
+stream before the page's own streams takes along what the content draws, one
+stream for all the pages it is the same for, and the page's streams stay the
+objects they are. The rest is said in numbers of the page's default user space, in
+the page and all over the document, and is said anew:
+
+- the page's boxes, its own and those it inherits;
+- the patterns its content paints with, whose `/Matrix` maps to the space the
+  content began in and not to what a `cm` makes of it (8.7.2). The page gets
+  resources of its own with them, one object for all the pages that had the same
+  and are changed alike; a form, a Type 3 font, a pattern's cell or a soft mask's
+  group that has no resources and so draws with the page's (7.8.3) gets the ones
+  the page had, whose patterns lie where they did in the space it is drawn in;
+- the annotations: their rectangles, quadrilaterals, lines, vertices, paths and
+  callouts, and pop-ups with what they belong to. One that has a look without a
+  `/BBox`, which is drawn where its own matrix puts it, gets that look moved;
+- the viewports, and where a measure starts (12.9), so that what is measured on
+  the page measures what it did;
+- the box a marked-content sequence says it has (14.8.2.2.2), in the content and in
+  the page's `/Properties`; a stream that says one is written anew;
+- wherever they are, the destinations that lead to the page (12.3.2.2), by its
+  object, by its place or by a structure element on it, but for those of an action
+  into another document; the beads of the articles that run over it (12.4.3); and
+  the `/BBox` in the layout attributes of its structure elements (14.8.5.4), written
+  on the element itself where it has it by a class that others are of too.
+
+What the document says of no place stays: a destination's magnification, the size
+of the type in an annotation's rich text (`/RC`, `/DS`), an XFA form's layout, what
+scripts work out, what a 3D view shows, the guides of `/BoxColorInfo`, and whatever
+a producer keeps in `/PieceInfo` (14.5). A stamp on a page that was moved since is
+found, changed and taken off like any other: `restamp` puts the form it is given
+where it would stand in the page's space as it is by then, by a copy whose
+`/Matrix` takes back what the content did before it.
+
 **Document operations.** Typed setters over the catalog and the trailer, each
 read back by the reader this crate already had, so a write followed by a read
 is an equality rather than a translation. Every one of them checks
@@ -738,7 +792,8 @@ longer. A producer may have joined the page's streams since, or parted them
 between any two tokens (7.8.2); the drawing is found all the same, and a stream
 it shares with something else is written anew without it. `restamp(page, name,
 form, marked)` has the same name draw another form at the same place in the
-content, over and under what the stamp was over and under. Both return the
+content, over and under what the stamp was over and under, standing in the page's
+default user space as `stamp` has it stand. Both return the
 objects the page names no longer, and `delete_unreached(&objects)` deletes
 those nothing in the document reaches any more, with what only they reached. It
 walks the whole document to know, so it is called once for all an edit cut
@@ -2712,6 +2767,23 @@ let read = DuplexScan::of(scan.page_count()).collated()?;
 scan_editor.keep_pages(&read);
 ```
 
+`geometry::{set_boxes, normalise_origins, flatten_inherited}`, with `BoxExtent`,
+`Insets` and `GeometryError`, change the geometry of pages:
+
+```rust
+use tinker_pdf::geometry::{normalise_origins, set_boxes, BoxExtent, Insets};
+use tinker_pdf::PageBoundary;
+
+let pages = PageRanges::parse("2-last")?.pages(document.page_count());
+normalise_origins(&mut editor, &pages)?;
+// Three millimetres within the media box, on every side.
+let within = BoxExtent::Inside {
+    boundary: PageBoundary::MediaBox,
+    by: Insets::all(3.0 * 72.0 / 25.4),
+};
+set_boxes(&mut editor, &pages, PageBoundary::TrimBox, within)?;
+```
+
 `toc::TableOfContents` (`new`, `insert`) with its public fields,
 `toc::InsertedContents` and `toc::TocError` make a table of contents:
 
@@ -3209,6 +3281,20 @@ password that opens it.
   `split` (`split_writes_a_file_for_every_form_of_an_item`), and `collate` puts
   scans of one file and of two together, their pictures with them
   (`collate_puts_the_sides_of_a_stack_together`).
+- `crates/tinker-pdf/tests/geometry_edits.rs` — one function writes a document
+  whose page draws and states something of every kind that lies somewhere on a
+  page, and its twin, written from the start as a change is to leave it, with no
+  `cm` that makes up for it: boxes stated and moved within others, origins made
+  the corner of pages turned every way and cropped, and what the page tree hands
+  down written on the pages come out as the twin, in their pictures byte for byte,
+  their boxes, text, annotations, links, viewports and whatever leads to them, and
+  no page takes anything of a node any more (`boxes_origins_and_inheritance`).
+  Insets leave the part of the picture that is so far from its sides at every
+  turn; a page at two places is changed at the one; a header put on before a
+  change is replaced and taken off after it; and what is refused changes nothing.
+  `crates/tinker-pdf-cos/src/edit/space.rs`'s tests hold everything that is said
+  anew to numbers worked out by hand, for a page that is moved, one that is made
+  larger and one that is turned, and `boxes.rs`'s what a tree of nodes hands down.
 - `crates/tinker-pdf/tests/drawn_pages.rs` — what `Stamps` draws on a page of
   any turn and crop box is, pixel for pixel, the same calls made on a new page
   as large as that one is shown

@@ -57,6 +57,13 @@ impl DocumentEditor {
     /// ([`DocumentEditor::stamp_marked`]): under the same name and at the same
     /// place in the page's content, over and under what it was over and under.
     ///
+    /// `form` stands in the page's default user space, as one that `stamp`
+    /// draws does. Where the content before the drawing has made another space
+    /// of that, which is what a change of the page's geometry since does, the
+    /// page draws a copy of `form` whose `/Matrix` takes it back, and `form`
+    /// itself is as it was, for the next page or for
+    /// [`DocumentEditor::delete_unreached`].
+    ///
     /// Returns the objects the page names no longer, as
     /// [`DocumentEditor::unstamp`] does; or `None`, having changed nothing,
     /// for a page that does not exist or draws no form XObject by that name,
@@ -77,6 +84,7 @@ impl DocumentEditor {
         if !self.redraw(reference, name, Some(&drawn(&opening, name)), &mut gone) {
             return None;
         }
+        let form = self.form_for_page(form, reference, name);
         self.rename(reference, name, Some(form));
         if old != form {
             gone.push(old);
@@ -286,8 +294,9 @@ impl Part {
 
 /// Takes the closers a stamp over the page put after its content, and the `q`
 /// it put before, out of `parts`, where nothing follows them any more: a last
-/// stream that is the closers of what is before it and nothing else. Returns
-/// whether it did.
+/// stream that is the closers of what is before it and nothing else. What is
+/// before the `q` may have changed the state, as a `cm` that changes the
+/// page's space does, but leaves nothing open. Returns whether it did.
 fn unbracket(parts: &mut Vec<Part>) -> bool {
     let Some((last, before)) = parts.split_last() else {
         return false;
@@ -303,7 +312,10 @@ fn unbracket(parts: &mut Vec<Part>) -> bool {
             open: true,
             close: close.clone(),
         };
-        if Part::bracket(under) == Bracket::default() && Part::bracket(own) == around {
+        // All there is to close of it is the save that its changes need.
+        let under = Part::bracket(under);
+        let closed = under.close.len() == usize::from(under.open);
+        if closed && Part::bracket(own) == around {
             parts.pop();
             parts.remove(at);
             return true;
@@ -635,6 +647,42 @@ mod tests {
         assert!(editor.restamp(0, b"Fm", OTHER, None).is_none());
         assert!(editor.restamp(1, &first, OTHER, None).is_none());
         assert_eq!((page(&editor), content(&editor)), had);
+    }
+
+    /// Where the space of the page has been changed since, a stamp drawn anew
+    /// stands in the one there is by now, and one taken off leaves the page
+    /// what it would be if it had never been there.
+    #[test]
+    fn a_stamp_is_changed_in_the_space_the_page_has_by_then() {
+        let mut editor = editor(&["2 0 0 2 0 0 cm"]);
+        let over = StampPlacement::Over;
+        let name = editor.stamp(0, FORM, over).expect("a form");
+        assert!(editor.change_spaces(&[(0, [1.0, 0.0, 0.0, 1.0, -3.0, -4.0])]));
+        let drawn = |editor: &DocumentEditor| editor.stamped(0, &name).expect("a form").1;
+        assert!(editor.restamp(0, &name, OTHER, None).is_some());
+        let copy = drawn(&editor);
+        assert_ne!(copy, OTHER);
+        let Some(Object::Dict(dict)) = editor.get(copy) else {
+            panic!("a form");
+        };
+        let matrix = dict.get_array(editor.intern(b"Matrix"));
+        let matrix: Vec<f64> = matrix
+            .expect("a matrix")
+            .iter()
+            .filter_map(Object::as_number)
+            .collect();
+        assert_eq!(matrix, [1.0, 0.0, 0.0, 1.0, 3.0, 4.0]);
+        // Asked for again, it is the copy there is.
+        assert!(editor.restamp(0, &name, OTHER, None).is_some());
+        assert_eq!(drawn(&editor), copy);
+        // One put there since is in no other space.
+        let since = editor.stamp(0, FORM, over).expect("a form");
+        assert!(editor.restamp(0, &since, OTHER, None).is_some());
+        assert_eq!(editor.stamped(0, &since).expect("a form").1, OTHER);
+
+        assert!(editor.unstamp(0, &since).is_some());
+        assert!(editor.unstamp(0, &name).is_some());
+        assert_eq!(content(&editor), ["1 0 0 1 -3 -4 cm\n", "2 0 0 2 0 0 cm"]);
     }
 
     /// A stream that would hold nothing but what is taken out next is never
