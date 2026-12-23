@@ -10584,15 +10584,18 @@ fn table_exports_are_stable_across_targets() {
 /// What `markdown_export_is_stable_across_targets` hashes: a book's Markdown and its
 /// chunks, by its tags and by what its pages draw, recorded from the first target it runs
 /// on, which prints the line to paste, and held on every other.
-const MARKDOWN_EXPORT: &str = "9964b7413f70af1e2a222fadc0a3cbd4364cc04f01c35e6bde4a99a0751a4426";
+const MARKDOWN_EXPORT: &str = "ab988a877d32a35f8dd39cc27c1d35aa2e7b724cace4a219a0ce3845ef070006";
 
 /// The book the export's fingerprint is of, built here so the `wasm32-wasip1` leg needs no
 /// file: a chapter over several pages, with headings, a paragraph that a page's end cuts,
 /// lists in lists with numbers of their own, a table whose cells span, emphasis in a word,
 /// a link of each kind, an image, a formula, accented letters, and text that Markdown
-/// would read as its own. Its links are not underlined: an underline that starts beside a
-/// cell's side is a rule of the table to the inference.
+/// would read as its own. The formula is set in a face of the book's own, so that every
+/// build draws it alike, its variables in letters that are not the ones they are. The
+/// links are not underlined: an underline that starts beside a cell's side is a rule of
+/// the table to the inference.
 fn exported_book() -> Document {
+    use mathml_support::face::MathFace;
     use tinker_pdf::OpenOptions;
 
     let container = concat!(
@@ -10610,6 +10613,7 @@ fn exported_book() -> Document {
         r#"</metadata><manifest>"#,
         r#"<item id="c1" href="chapter.xhtml" media-type="application/xhtml+xml" properties="mathml"/>"#,
         r#"<item id="i1" href="dot.png" media-type="image/png"/>"#,
+        r#"<item id="f1" href="face.ttf" media-type="font/ttf"/>"#,
         r#"</manifest><spine><itemref idref="c1"/></spine></package>"#
     );
     let long = "It goes on for some lines, and Mr. Grey saw no end of it. ".repeat(12);
@@ -10617,7 +10621,9 @@ fn exported_book() -> Document {
         concat!(
             r#"<?xml version="1.0" encoding="utf-8"?>"#,
             r#"<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head>"#,
-            r#"<title>A Chapter</title><style>td, th {{ border: 1px solid }} a {{ text-decoration: none }}</style></head><body>"#,
+            r#"<title>A Chapter</title><style>td, th {{ border: 1px solid }} a {{ text-decoration: none }}"#,
+            r#"@font-face {{ font-family: Face; src: url(face.ttf) }} math {{ font-family: Face }}"#,
+            r#"</style></head><body>"#,
             "<h1>Of caf\u{e9}s &amp; *stars*</h1>",
             r#"<p id="top">Un<i>believ</i>able, <b>bold</b>, and <b><i>both</i></b>: 1. of "#,
             r##"<a href="https://example.com/a_b?c=(d)">a link</a>, 2. of <a href="#end">the end</a>.</p>"##,
@@ -10641,6 +10647,7 @@ fn exported_book() -> Document {
         ("EPUB/content.opf", package.as_bytes().to_vec()),
         ("EPUB/chapter.xhtml", chapter.into_bytes()),
         ("EPUB/dot.png", rgba_png(24, 24)),
+        ("EPUB/face.ttf", MathFace::committed().sfnt),
     ]);
     let options = OpenOptions::at_page(300.0, 260.0);
     converted(
@@ -10675,17 +10682,16 @@ fn markdown_export_is_stable_across_targets() {
         ", 2. of [the end](#page-4).\n",
         " no end of it.\n\n<div id=\"page-2\"></div>\n\n<div id=\"page-3\"></div>\n",
         "- one\n\n  3. three\n  7. seven\n\n- two\n\n  and more of it\n",
+        "<mi>x</mi><mo>&#42;</mo><msup><mi>y</mi><mn>2</mn></msup></math> is a formula.\n",
         "<td>dots &lt; 5</td><td>1</td><td><p>two</p><p><a href=\"#page-1\">or so</a></p></td>",
         "\\# 1. - > \\`The\\` \\_last\\_ \\[words\\].\n",
     ];
     let stated = [
         "![A \\[dot\\]](p0003-000)\n",
-        "<mi>x</mi><mo>&#42;</mo><msup><mi>y</mi><mn>2</mn></msup></math> is a formula.\n",
         "<th rowspan=\"2\">Kind</th><th colspan=\"2\">How many</th>",
     ];
     let drawn = [
         "![](p0003-000)\n",
-        "Here *x* \\* *y*2 is a formula.\n",
         "<td rowspan=\"2\"><strong>Kind</strong></td><td colspan=\"2\"><strong>How many</strong></td>",
     ];
     let mut answers = Vec::new();

@@ -814,12 +814,14 @@ Markdown and the JSON of its chunks, for two budgets, to a committed value
 (`MARKDOWN_EXPORT`): headings, a paragraph that a page's end cuts, lists in a
 list with numbers of their own, a table whose cells span, emphasis in the middle
 of a word, a link of each kind, an image, a formula, accented letters and text
-that Markdown would read as its own. The book is set in the faces every build
-has, so one value holds a default build and a `bundled-fonts` one. What the
-pages draw is told apart by where it stands and how large it is, and a chunk's
-boxes are arithmetic on the page's quads written to three places. Before it
-hashes, it holds each export to say what the book does, so a book that stops
-saying it fails rather than becoming the pin.
+that Markdown would read as its own. The formula is set in a face of mathematics
+that the book brings, which draws its variables in letters that are not the ones
+they are, and the rest in the faces every build has, so one value holds a
+default build, a `bundled-fonts` one and a `fallback-fonts` one. What the pages
+draw is told apart by where it stands and how large it is, and a chunk's boxes
+are arithmetic on the page's quads written to three places. Before it hashes, it
+holds each export to say what the book does, so a book that stops saying it
+fails rather than becoming the pin.
 
 **Fonts corrected by their outlines are pinned as they are saved.**
 `a_corrected_to_unicode_is_stable_across_targets` reads a built page whose
