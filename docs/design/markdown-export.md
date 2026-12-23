@@ -494,33 +494,55 @@ the blocks are joined by a paragraph separator (SB4).
 
 - **The budget's unit** is Unicode scalar values of a chunk's `text`, as
   written: a count every reader computes alike and no model's tokenizer
-  defines; a caller with a token budget divides by its own ratio.
-- **Sections**: the document is cut before every heading; a chunk holds text of
-  one section and carries its **heading path**, the texts of the headings
-  above it from the outermost, its own heading first in the section's first
-  chunk.
+  defines; a caller with a token budget divides by its own ratio. What Markdown
+  has round a text, a list's marker or a table's tags, counts with it.
+- **Sections**: the document is cut before every heading, one in an item of a
+  list too, but not one in a cell of a table, which no cut goes through. A chunk
+  holds text of one section and carries its **heading path**: the texts of the
+  headings it is under from the outermost, each of a level above the next, the
+  one that opens its section last. An image in a heading is its words there and
+  a formula its LaTeX, and a text past its first 256 characters is cut with a
+  `…`: a title is shorter, and what is tagged as one and is not would be in
+  every chunk under it.
 - **Cutting**: a section's sentences are taken in order into a chunk while the
   next fits within the budget, and the chunk is cut at the sentence boundary
-  before the one that does not. Every cut is a sentence boundary. A table is
-  cut only between rows no span crosses, its header rows repeated in each piece.
-- **A sentence longer than the budget**, or a table row, is a chunk of its own,
+  before the one that does not. Every cut is a sentence boundary, and the white
+  space at it is in neither chunk. An image or a formula that stands alone goes
+  as a sentence does, and so does an item with nothing in it. A table is cut
+  only between rows no span crosses, the rows that head it never apart from the
+  first ones after them.
+- **A table's header rows**, those before the first with a cell that is no
+  header, are repeated in each piece where they take no more than half of the
+  budget: with a longer head the pieces would say that over and over and little
+  of what it heads, and what is written would grow with the head times the rows.
+- **What is longer than the budget by itself**, a sentence, an image or a
+  formula with its words, or rows that a span joins, is a chunk of its own,
   whole, flagged `oversize`; nothing is split inside a sentence.
 - **A chunk's text** is the Markdown of its blocks as `markdown()` writes them,
-  a mark open at a cut closed before it and opened again after it, so every
-  chunk's text is CommonMark on its own.
+  a mark open at a cut closed before it and opened again after it, and a list
+  the cut is in the middle of going on with the item's own number, so every
+  chunk's text is CommonMark on its own. It has no page markers: a chunk says
+  which pages it is on, and nothing in it leads to them.
+- **How many fit** is told by writing them: a chunk is tried with one sentence,
+  then two, four and so on while there is room, and the last step is halved
+  until it is found, so what is written to find a chunk is a few times what it
+  holds and what follows it, and never the rest of the section.
 - **The schema** is RFC 8259 JSON, escaped as `serialize.rs` escapes (§7,
   U+2028 and U+2029 included):
 
 ```json
 {"format":"tinker-pdf/chunks","version":1,"chunks":[
- {"index":0,"headings":["Introduction"],"text":"# Introduction\n\nThe …",
-  "oversize":false,"pages":[0],
-  "boxes":[{"page":0,"quad":[x,y,x,y,x,y,x,y]}]}]}
+{"index":0,"headings":["Introduction"],"text":"# Introduction\n\nThe …","oversize":false,"pages":[0],"boxes":[{"page":0,"quad":[x,y,x,y,x,y,x,y]}]}
+]}
 ```
 
 `pages` the pages its characters are on, in order, and `boxes` one quad for
-each line's covered characters (`TextLine::span_quad`), in default user space
-at three decimal places as the text writers write numbers.
+each line of each block that it has characters on, the smallest along the line
+that encloses those and none of another sentence's (`Provenance`), its corners
+the upper left, the upper right, the lower left and the lower right, in default
+user space at three decimal places as the text writers write numbers. `headings`
+is empty before the first heading. Its `version` changes when a key changes
+meaning or goes away.
 
 ### Determinism and cost
 

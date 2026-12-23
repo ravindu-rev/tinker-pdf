@@ -3801,6 +3801,30 @@ asterisks as that. Text that would be read as Markdown has a backslash before
 what would open something, and nothing else has: `1\. ` at a paragraph's start,
 `\*` anywhere, and `3.5 million` as it is.
 
+**`Export::chunks()` cuts it into pieces of a size**, for a reader that takes a
+text a piece at a time: each a run of whole sentences (UAX #29) of one section,
+as many as have no more than `ChunkOptions::budget` characters as Markdown.
+
+```rust
+use tinker_pdf::export::ChunkOptions;
+let chunks = export.chunks(&ChunkOptions { budget: 2_000 });
+std::fs::write("report.json", chunks.to_json())?;
+```
+
+Every heading starts a chunk, and each `Chunk` has the headings it is under
+(`headings`), its text (`text`), the pages it is drawn on (`pages`) and where on
+them (`boxes`), a quad for each line of each block. One after another the chunks
+say what the document does, with no sentence cut and none left out. Each is
+Markdown by itself: an emphasis that a cut is in the middle of is closed and
+opened again, and a list goes on with the item's own number. A table is cut
+between rows that no cell spans, with the rows that head it in each piece,
+unless those take more than half of the budget. A sentence, an image or rows
+that a cell joins with more characters than the budget has are a chunk of their
+own that says so (`oversize`). `Chunks::to_json()` writes them as RFC 8259 JSON:
+`{"format":"tinker-pdf/chunks","version":1,"chunks":[…]}`, a chunk a line, its
+`version` `CHUNK_FORMAT_VERSION`; the [design](../design/markdown-export.md) has
+the schema.
+
 ## Refused by name
 
 | What | Typed name | Why (one line) | See |
@@ -4456,13 +4480,33 @@ has: a paragraph's, a heading's, an item's and a cell's start, end and middle,
 in and beside each kind of emphasis, in a link and in an image's words
 (`what_opens_markdown_is_text_wherever_it_stands`). Exports built at random, of
 nested lists, tables, marks and links, read back as what they say
-(`any_export_reads_back_as_what_it_says`). Beside the code, `export/marks.rs`
-holds the nesting of marks and the angle at which a box leans,
-`export/classify.rs` and the modules under it hold the marks and the numbers of
-lists, the sizes of headings, the measure of a document's rows and the nesting
-of items, `export/text.rs` the cutting of a text wherever a sentence may end,
-and `math.rs`'s `a_page_is_read_again_where_a_formula_may_start` the formulas an
-export reads to `Page::math`'s.
+(`any_export_reads_back_as_what_it_says`).
+
+Chunks are held, for budgets from none to all there is, to the sentences that
+`sentence_boundaries` finds in the text under each heading: they say it one
+after another to the character, each cut between two of them, read back from
+their Markdown (`no_chunk_boundary_splits_a_sentence`); each has as many as
+there is room for, and only one alone has more and says so
+(`every_chunk_is_within_the_budget_but_a_lone_long_sentence`); a table is cut
+between rows, with its head (`a_table_is_cut_between_rows_that_no_cell_spans`);
+the characters of the document's pages whose middle is in a chunk's boxes are
+its text, on its pages, where another's are on the same line
+(`provenance_boxes_cover_exactly_the_chunk_s_characters`); a reader of JSON
+written in the test has every key and value of them back
+(`the_chunks_are_well_formed_json`); exports built at random are cut so for each
+of several budgets (`any_export_is_cut_between_its_sentences`); and what is
+written stays a few times what is cut, for a long head over many rows too
+(`chunks_have_no_more_than_the_export_a_few_times_over`). `hostile_input.rs`
+holds the first page of each damaged document to both, its Markdown read back
+and its chunks whole, by its structure tree and without it.
+
+Beside the code, `export/marks.rs` holds the nesting of marks and the angle at
+which a box leans, `export/classify.rs` and the modules under it hold the marks
+and the numbers of lists, the sizes of headings, the measure of a document's
+rows and the nesting of items, `export/text.rs` the cutting of a text wherever a
+sentence may end and the order of its boxes, and `math.rs`'s
+`a_page_is_read_again_where_a_formula_may_start` the formulas an export reads to
+`Page::math`'s.
 
 The `text` and `optional` determinism render fingerprints in
 `crates/tinker-pdf/tests/determinism.rs` exercise this path directly. The

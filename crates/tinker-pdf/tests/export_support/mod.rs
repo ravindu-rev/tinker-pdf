@@ -1,5 +1,6 @@
 //! What an export says, and what a reader has of the Markdown it is written as, in one
-//! form, so that a suite holds the one to the other whole ([`reads_back`]).
+//! form, so that a suite holds the one to the other whole ([`reads_back`]), and the
+//! chunks an export is cut into to what it says ([`cut_well`]).
 //!
 //! The Markdown is read as whoever is given it reads it, by
 //! [`tinker_pdf::markdown::to_html`] and the HTML of that by
@@ -7,8 +8,11 @@
 
 use std::collections::BTreeSet;
 
-use tinker_pdf::export::{ExportCell, ExportImage, Inline, LinkTarget};
-use tinker_pdf::{markdown, Export, ExportBlock};
+use tinker_pdf::export::{
+    Chunk, ChunkOptions, Chunks, ExportCell, ExportImage, Inline, LinkTarget, CHUNK_FORMAT_VERSION,
+};
+use tinker_pdf::{markdown, Export, ExportBlock, Quad};
+use tinker_pdf_content::sentence_boundaries;
 use tinker_pdf_xml::html::{self, Document, NodeData};
 use tinker_pdf_xml::Limits;
 
@@ -501,4 +505,398 @@ fn spelled(document: &Document, at: usize) -> String {
         }
         other => panic!("{other:?} is nothing a formula has"),
     }
+}
+
+/// What each paragraph and each heading of `blocks` says, one after another, with no
+/// marks and with U+FFFC for an image and for a formula, and the level of a heading, but
+/// of one in a table.
+fn texts(blocks: &[Block]) -> Vec<(Option<u8>, String)> {
+    let plain = |runs: &[Run]| -> String {
+        let runs = runs.iter().map(|run| match &run.says {
+            Says::Text(text) => text.as_str(),
+            Says::Image(..) | Says::Formula(_) => "\u{FFFC}",
+        });
+        runs.collect()
+    };
+    let mut out = Vec::new();
+    for block in blocks {
+        match block {
+            Block::Page(_) => {}
+            Block::Heading(level, runs) => out.push((Some(*level), plain(runs))),
+            Block::Paragraph(runs) => out.push((None, plain(runs))),
+            Block::List(_, items) => out.extend(items.iter().flat_map(|item| texts(item))),
+            Block::Table(cells) => {
+                let held = cells.iter().flat_map(|cell| texts(&cell.holds));
+                out.extend(held.map(|(_, text)| (None, text)));
+            }
+        }
+    }
+    out
+}
+
+/// What `blocks` say but white space, a character, an image or a formula a run, in their
+/// order. White space has no marks here, and an image and a formula no emphasis: theirs is
+/// that of the text round them, which a cut may part them from.
+fn parts(blocks: &[Block]) -> Vec<Run> {
+    let part = |run: &Run| -> Vec<Run> {
+        let character = |c: char| Run {
+            says: Says::Text(c.into()),
+            marks: if c.is_whitespace() {
+                Marks::default()
+            } else {
+                run.marks.clone()
+            },
+        };
+        match &run.says {
+            Says::Text(text) => {
+                let shown = text.chars().filter(|c| *c != ' ');
+                shown.map(character).collect()
+            }
+            object => vec![Run {
+                says: object.clone(),
+                marks: Marks {
+                    link: run.marks.link.clone(),
+                    ..Marks::default()
+                },
+            }],
+        }
+    };
+    let held = |block: &Block| -> Vec<Run> {
+        match block {
+            Block::Page(_) => Vec::new(),
+            Block::Heading(_, runs) | Block::Paragraph(runs) => {
+                runs.iter().flat_map(part).collect()
+            }
+            Block::List(_, items) => items.iter().flat_map(|item| parts(item)).collect(),
+            Block::Table(cells) => cells.iter().flat_map(|cell| parts(&cell.holds)).collect(),
+        }
+    };
+    blocks.iter().flat_map(held).collect()
+}
+
+/// The cells of the table that `blocks` begin with, in whatever items of lists it is.
+fn first_table(blocks: &mut [Block]) -> Option<&mut Vec<Cell>> {
+    match blocks.first_mut()? {
+        Block::Table(cells) => Some(cells),
+        Block::List(_, items) => first_table(items.first_mut()?),
+        _ => None,
+    }
+}
+
+/// Whether `blocks` are one table, in whatever items of lists it is.
+fn is_a_table(blocks: &[Block]) -> bool {
+    match blocks {
+        [Block::Table(_)] => true,
+        [Block::List(_, items)] => matches!(&items[..], [item] if is_a_table(item)),
+        _ => false,
+    }
+}
+
+/// `texts` as one text, each a paragraph of it.
+fn joined<'t>(texts: impl IntoIterator<Item = &'t str>) -> String {
+    texts.into_iter().collect::<Vec<_>>().join("\u{2029}")
+}
+
+/// What `export` says under each of its headings, that heading first, and before the
+/// first of them, with the headings that each is under, its own the last.
+fn sections(export: &Export) -> Vec<(Vec<String>, String)> {
+    let mut path: Vec<(u8, String)> = Vec::new();
+    let mut out: Vec<(Vec<String>, Vec<String>)> = Vec::new();
+    for (level, text) in texts(&of_export(export)) {
+        if let Some(level) = level {
+            path.retain(|(above, _)| *above < level);
+            path.push((level, text.clone()));
+        }
+        if level.is_some() || out.is_empty() {
+            let path = path.iter().map(|(_, text)| text.clone());
+            out.push((path.collect(), Vec::new()));
+        }
+        let (_, said) = out.last_mut().expect("a section");
+        said.push(text);
+    }
+    let whole = |said: Vec<String>| joined(said.iter().map(String::as_str));
+    out.into_iter()
+        .map(|(path, said)| (path, whole(said)))
+        .collect()
+}
+
+/// Holds the chunks that `export` is cut into for `budget` to how they are cut, and hands
+/// them back.
+///
+/// They say one after another what the export does under each of its headings, to the
+/// character and its marks, but for the white space where they are cut, which is between
+/// two sentences of it, and the head of a table that one goes on with, said again; each
+/// has the headings it is under; each has no more characters than there is room for, or is
+/// one sentence or one table and says that it has more; and as JSON they are the same.
+#[track_caller]
+pub fn cut_well(export: &Export, budget: usize) -> Chunks {
+    let chunks = export.chunks(&ChunkOptions { budget });
+    let mut got: Vec<Run> = Vec::new();
+    // An item with nothing in it may be a chunk, and says nothing.
+    let says_some = |chunk: &&Chunk| !texts(&of_markdown(&chunk.text)).is_empty();
+    let mut left = chunks.chunks.iter().filter(says_some);
+    for (path, said) in sections(export) {
+        let ends = sentence_boundaries(&said);
+        let mut at = 0;
+        while at < said.len() || said.is_empty() {
+            let chunk = left
+                .next()
+                .unwrap_or_else(|| panic!("no chunk has {:?}", &said[at..]));
+            for (named, text) in chunk.headings.iter().zip(&path) {
+                let whole = !text.contains('\u{FFFC}') && text.chars().count() <= 256;
+                assert!(!whole || **named == **text, "{named:?} is {text:?}");
+            }
+            assert_eq!(chunk.headings.len(), path.len(), "{chunk:#?}");
+
+            let mut blocks = of_markdown(&chunk.text);
+            let says =
+                |blocks: &[Block]| joined(texts(blocks).iter().map(|(_, text)| text.as_str()));
+            let mut own = says(&blocks);
+            if !said[at..].starts_with(&own) {
+                // The head of the table that it goes on with: the rows before the first
+                // with a cell that is no header.
+                let Some(cells) = first_table(&mut blocks) else {
+                    panic!("{own:?} is not what comes next in {:?}", &said[at..]);
+                };
+                let rest = cells.iter().filter(|cell| !cell.heads);
+                let first = rest.map(|cell| cell.place[0]).min().unwrap_or(0);
+                let heads = cells.partition_point(|cell| cell.place[0] < first);
+                let head: Vec<Cell> = cells.drain(..heads).collect();
+                let head = says(&[Block::Table(head)]);
+                assert!(said[..at].contains(&head), "{head:?} is no head of it");
+                own = says(&blocks);
+            }
+            assert!(
+                said[at..].starts_with(&own),
+                "{own:?} is not what comes next in {:?}",
+                &said[at..]
+            );
+            got.extend(parts(&blocks));
+            let rest = said[at + own.len()..].trim_start_matches(is_white);
+            at = said.len() - rest.len();
+            let cut = ends.binary_search(&at).is_ok() || said.is_empty();
+            assert!(cut, "{own:?} is cut in a sentence");
+
+            let count = chunk.text.chars().count();
+            assert_eq!(
+                chunk.oversize,
+                count > budget,
+                "{count} of {budget}: {chunk:#?}"
+            );
+            let one = sentence_boundaries(&own).len() <= 2;
+            let table = is_a_table(&blocks);
+            assert!(
+                !chunk.oversize || one || table,
+                "{own:?} has several sentences"
+            );
+            if said.is_empty() {
+                break;
+            }
+        }
+    }
+    assert_eq!(left.next(), None, "there is nothing more to say");
+    let whole = parts(&of_export(export));
+    let at = (0..whole.len().max(got.len())).find(|at| whole.get(*at) != got.get(*at));
+    if let Some(at) = at {
+        let from = at.saturating_sub(9);
+        let around = |runs: &[Run]| runs[from.min(runs.len())..runs.len().min(at + 9)].to_vec();
+        panic!("{:#?}\nis cut as\n{:#?}", around(&whole), around(&got));
+    }
+    assert_eq!(Json::of(&chunks.to_json()), as_json(&chunks));
+    chunks
+}
+
+/// What [`Chunks::to_json`] writes for `chunks`.
+fn as_json(chunks: &Chunks) -> Json {
+    let number = |value: f64| Json::Number(format!("{value:.3}").parse().expect("a number"));
+    let chunk = |(index, chunk): (usize, &Chunk)| {
+        let headings = chunk
+            .headings
+            .iter()
+            .map(|text| Json::Text(text.to_string()));
+        let pages = chunk
+            .pages
+            .iter()
+            .map(|page| Json::Number(f64::from(*page)));
+        let boxes = chunk.boxes.iter().map(|at| {
+            let Quad { ul, ur, ll, lr } = at.quad;
+            let corners = [ul, ur, ll, lr].into_iter();
+            let quad = corners.flat_map(|(x, y)| [number(x), number(y)]);
+            Json::object([
+                ("page", Json::Number(f64::from(at.page))),
+                ("quad", Json::List(quad.collect())),
+            ])
+        });
+        Json::object([
+            ("index", Json::Number(index as f64)),
+            ("headings", Json::List(headings.collect())),
+            ("text", Json::Text(chunk.text.clone())),
+            ("oversize", Json::Bool(chunk.oversize)),
+            ("pages", Json::List(pages.collect())),
+            ("boxes", Json::List(boxes.collect())),
+        ])
+    };
+    Json::object([
+        ("format", Json::Text("tinker-pdf/chunks".into())),
+        ("version", Json::Number(f64::from(CHUNK_FORMAT_VERSION))),
+        (
+            "chunks",
+            Json::List(chunks.chunks.iter().enumerate().map(chunk).collect()),
+        ),
+    ])
+}
+
+/// A value of a JSON text (RFC 8259).
+#[derive(Clone, Debug, PartialEq)]
+pub enum Json {
+    Null,
+    Bool(bool),
+    Number(f64),
+    Text(String),
+    List(Vec<Json>),
+    /// The members, in the order they stand in.
+    Object(Vec<(String, Json)>),
+}
+
+impl Json {
+    fn object<const N: usize>(members: [(&str, Json); N]) -> Json {
+        let members = members.into_iter();
+        Json::Object(
+            members
+                .map(|(name, value)| (name.to_string(), value))
+                .collect(),
+        )
+    }
+
+    /// The value that `text` is, and nothing else.
+    #[track_caller]
+    pub fn of(text: &str) -> Json {
+        let mut rest = text;
+        let value = Json::read(&mut rest);
+        assert!(blank(rest).is_empty(), "{rest:?} comes after it");
+        value
+    }
+
+    fn read(rest: &mut &str) -> Json {
+        *rest = blank(rest);
+        let words = [
+            ("null", Json::Null),
+            ("true", Json::Bool(true)),
+            ("false", Json::Bool(false)),
+        ];
+        for (word, value) in words {
+            if let Some(after) = rest.strip_prefix(word) {
+                *rest = after;
+                return value;
+            }
+        }
+        if rest.starts_with('"') {
+            return Json::Text(Json::string(rest));
+        }
+        for (open, close) in [('[', ']'), ('{', '}')] {
+            let Some(after) = rest.strip_prefix(open) else {
+                continue;
+            };
+            *rest = blank(after);
+            let (mut list, mut members) = (Vec::new(), Vec::new());
+            while !rest.starts_with(close) {
+                if !(list.is_empty() && members.is_empty()) {
+                    *rest = rest.strip_prefix(',').expect("a comma between two");
+                }
+                if open == '{' {
+                    *rest = blank(rest);
+                    let name = Json::string(rest);
+                    *rest = blank(rest).strip_prefix(':').expect("a colon");
+                    members.push((name, Json::read(rest)));
+                } else {
+                    list.push(Json::read(rest));
+                }
+                *rest = blank(rest);
+            }
+            *rest = &rest[1..];
+            return if open == '{' {
+                Json::Object(members)
+            } else {
+                Json::List(list)
+            };
+        }
+        // `-`, an integer with no zero before it, a fraction and an exponent (section 6).
+        let bytes = rest.as_bytes();
+        let digits = |from: usize| {
+            let digits = bytes[from..].iter().take_while(|b| b.is_ascii_digit());
+            from + digits.count()
+        };
+        let start = usize::from(bytes.first() == Some(&b'-'));
+        let mut end = digits(start);
+        assert!(end > start, "{rest:?} is no value");
+        assert!(
+            end == start + 1 || bytes[start] != b'0',
+            "{rest:?} opens with a zero"
+        );
+        if bytes.get(end) == Some(&b'.') {
+            assert!(
+                digits(end + 1) > end + 1,
+                "{rest:?} has no digit after its point"
+            );
+            end = digits(end + 1);
+        }
+        assert!(
+            !matches!(bytes.get(end), Some(b'e' | b'E')),
+            "none is written so"
+        );
+        let (number, after) = rest.split_at(end);
+        *rest = after;
+        Json::Number(number.parse().expect("a number"))
+    }
+
+    fn string(rest: &mut &str) -> String {
+        let mut chars = rest.strip_prefix('"').expect("a string").chars();
+        let mut out = String::new();
+        let mut high: Option<u32> = None;
+        loop {
+            let c = chars.next().expect("it ends");
+            let unit = match c {
+                '"' => break,
+                '\\' => match chars.next().expect("an escape") {
+                    c @ ('"' | '\\' | '/') => c,
+                    'b' => '\u{8}',
+                    'f' => '\u{C}',
+                    'n' => '\n',
+                    'r' => '\r',
+                    't' => '\t',
+                    'u' => {
+                        let digits: String = chars.by_ref().take(4).collect();
+                        assert_eq!(digits.len(), 4, "four digits");
+                        let unit = u32::from_str_radix(&digits, 16).expect("four digits");
+                        match (high.take(), unit) {
+                            (None, 0xD800..=0xDBFF) => {
+                                high = Some(unit);
+                                continue;
+                            }
+                            (Some(high), 0xDC00..=0xDFFF) => {
+                                let c = 0x1_0000 + ((high - 0xD800) << 10) + (unit - 0xDC00);
+                                char::from_u32(c).expect("a character")
+                            }
+                            (None, unit) => char::from_u32(unit).expect("a character"),
+                            (Some(_), _) => panic!("half a character"),
+                        }
+                    }
+                    other => panic!("{other:?} is no escape"),
+                },
+                c => {
+                    assert!(c >= ' ', "{c:?} is to be escaped");
+                    c
+                }
+            };
+            assert_eq!(high, None, "half a character");
+            out.push(unit);
+        }
+        *rest = chars.as_str();
+        out
+    }
+}
+
+/// `text` from its first character on that is no white space of JSON's.
+fn blank(text: &str) -> &str {
+    text.trim_start_matches([' ', '\t', '\n', '\r'])
 }

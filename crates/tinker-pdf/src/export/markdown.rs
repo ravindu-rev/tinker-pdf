@@ -8,6 +8,9 @@
 //! run of asterisks may stand — it asks this engine's own ([`crate::markdown`]), so
 //! that what is written is read back as what it was.
 
+use tinker_pdf_content::serialize::html_char;
+
+use super::text::collapses;
 use super::{Export, ExportBlock, ExportItem, Inline};
 
 mod html;
@@ -58,7 +61,7 @@ impl Export {
 }
 
 /// `blocks` as Markdown, but for the end of the last line.
-fn write(blocks: &[ExportBlock]) -> String {
+pub(super) fn write(blocks: &[ExportBlock]) -> String {
     let mut writer = Writer::default();
     writer.blocks(blocks, false);
     writer.out
@@ -76,7 +79,7 @@ fn page_start(page: u32) -> String {
 
 /// Those of `blocks` that anything is written for: a paragraph that says nothing and a
 /// list of no item are not.
-fn written(blocks: &[ExportBlock]) -> impl Iterator<Item = &ExportBlock> {
+pub(super) fn written(blocks: &[ExportBlock]) -> impl Iterator<Item = &ExportBlock> {
     blocks.iter().filter(|block| match block {
         ExportBlock::Paragraph { content, .. } => content.iter().any(says),
         ExportBlock::Formula { formula, .. } => formula.zone.tree.is_some(),
@@ -88,11 +91,25 @@ fn written(blocks: &[ExportBlock]) -> impl Iterator<Item = &ExportBlock> {
 /// Whether `part` says anything but white space.
 fn says(part: &Inline) -> bool {
     match part {
-        Inline::Text(text) => !text.chars().all(super::text::collapses),
+        Inline::Text(text) => !text.chars().all(collapses),
         Inline::Emphasis { content, .. } | Inline::Link { content, .. } => content.iter().any(says),
         Inline::Formula(formula) => formula.zone.tree.is_some(),
         Inline::Image(_) => true,
     }
+}
+
+/// `text` with one space for each run of white space, a line's end among it, and U+FFFD
+/// for what HTML has no place for.
+pub(super) fn one_line(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for c in text.chars() {
+        if !collapses(c) {
+            out.push(if html_char(c) { c } else { '\u{FFFD}' });
+        } else if !out.ends_with(' ') {
+            out.push(' ');
+        }
+    }
+    out
 }
 
 /// Whether `block` is written as a paragraph.
@@ -105,7 +122,7 @@ fn is_paragraph(block: &ExportBlock) -> bool {
 
 /// The number of each of `items`, the first of which is `start`'s where it has none of
 /// its own.
-fn numbers(start: i32, items: &[ExportItem]) -> impl Iterator<Item = i32> + '_ {
+pub(super) fn numbers(start: i32, items: &[ExportItem]) -> impl Iterator<Item = i32> + '_ {
     items.iter().scan(start, |next, item| {
         let own = item.value.unwrap_or(*next);
         *next = own.saturating_add(1);

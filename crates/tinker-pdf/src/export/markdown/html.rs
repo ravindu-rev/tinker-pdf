@@ -8,10 +8,9 @@ use std::fmt::Write as _;
 
 use tinker_pdf_content::serialize::html_escape;
 
-use super::super::text::collapses;
 use super::super::{ExportBlock, ExportCell, ExportFormula, ExportImage, ExportItem, Inline};
 use super::inline::{names, reference, tag};
-use super::{is_paragraph, numbers, page_start, written};
+use super::{is_paragraph, numbers, one_line, page_start, written};
 use crate::tables::export::{html_cells, HtmlCell};
 use crate::tables::sparse_grid;
 
@@ -159,17 +158,4 @@ fn element(out: &mut String, formula: &ExportFormula) {
     if let Some(markup) = formula.zone.mathml() {
         out.push_str(&one_line(&markup));
     }
-}
-
-/// `text` with one space for each run of white space, a line's end among it.
-fn one_line(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    for c in text.chars() {
-        if !collapses(c) {
-            out.push(c);
-        } else if !out.ends_with(' ') {
-            out.push(' ');
-        }
-    }
-    out
 }

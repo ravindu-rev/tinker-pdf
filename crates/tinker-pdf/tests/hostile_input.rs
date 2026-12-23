@@ -25,6 +25,7 @@ use tinker_pdf::{Document, RenderOptions, RenderWarning, ShreddedSource, SliceSo
 /// The run `fuzz/fuzz_targets/content_text.rs` makes of an input.
 #[path = "../../../fuzz/src/content_text.rs"]
 mod content_text;
+mod export_support;
 mod written_support;
 use written_support::{authored, synthesised};
 
@@ -215,6 +216,20 @@ fn hold_formulas(page: &tinker_pdf::Page) -> usize {
     read
 }
 
+/// The document's first page exported, as its structure tree states it and as what it
+/// draws has it: whatever the file nests, names and spells, the Markdown is read back as
+/// what the export says, and the chunks say that whole.
+fn hold_exports(doc: &Document) {
+    for hide_structure in [false, true] {
+        let export = doc.export(&tinker_pdf::ExportOptions {
+            pages: Some(0..1),
+            inference: tinker_pdf::InferenceOptions { hide_structure },
+        });
+        export_support::reads_back(&export);
+        export_support::cut_well(&export, 60);
+    }
+}
+
 /// Everything a caller can reach, run over one input.
 ///
 /// A document that opens and then panics on use is no better than one that
@@ -307,6 +322,7 @@ fn exercise(bytes: Vec<u8>) {
     let _ = doc.authenticate("");
     let _ = doc.authenticate("open-sesame");
     let _ = doc.authenticate("\u{0}\u{FFFD}");
+    hold_exports(&doc);
 
     for index in 0..doc.page_count().min(4) {
         let Some(page) = doc.page(index) else {

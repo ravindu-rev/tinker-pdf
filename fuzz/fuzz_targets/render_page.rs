@@ -67,6 +67,18 @@ fuzz_target!(|data: &[u8]| {
             let _ = (zone.mathml(), zone.latex());
         }
     }
+    // The page exported, by the structure tree and then by what it draws: blocks
+    // nested as the input nests them, their text written as Markdown that is to
+    // say no more than it does, and cut into chunks.
+    for hide_structure in [false, true] {
+        let export = doc.export(&tinker_pdf::ExportOptions {
+            pages: Some(0..1),
+            inference: tinker_pdf::InferenceOptions { hide_structure },
+        });
+        let _ = export.markdown();
+        let options = tinker_pdf::export::ChunkOptions { budget: 200 };
+        let _ = export.chunks(&options).to_json();
+    }
     // ISO 32000-2's listings on the catalog and the page: arrays the input
     // sizes, each entry copying strings within its listing's budget.
     let _ = doc.associated_files();

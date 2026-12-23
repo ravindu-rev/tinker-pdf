@@ -17,7 +17,8 @@
 //! and a word a line's end cuts at a hyphen in one piece, with its emphasis and its
 //! links round the parts of it that have some ([`marks`], [`links`]).
 //!
-//! [`Export::markdown`] writes the blocks as CommonMark ([`markdown`]).
+//! [`Export::markdown`] writes the blocks as CommonMark ([`markdown`]), and
+//! [`Export::chunks`] cuts them into pieces of a size, each written so ([`chunks`]).
 
 use std::collections::BTreeSet;
 use std::ops::Range;
@@ -32,6 +33,7 @@ use crate::structure;
 use crate::tables::{StatedIndex, TableWarning};
 use crate::Document;
 
+mod chunks;
 pub(crate) mod classify;
 mod inferred;
 mod links;
@@ -39,6 +41,8 @@ mod markdown;
 mod marks;
 mod tagged;
 mod text;
+
+pub use chunks::{Chunk, ChunkOptions, Chunks, CHUNK_FORMAT_VERSION};
 
 /// How [`Document::export`] reads a document.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

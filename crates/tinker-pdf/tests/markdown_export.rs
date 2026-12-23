@@ -7,26 +7,30 @@
 //! pages written here whose tags are written with them. Each is compared as an
 //! outline of the whole export ([`outline`]), so a block too many or in the
 //! wrong place fails as one that is missing does, and each is written as
-//! Markdown and read back ([`reads_back`]).
+//! Markdown and read back ([`reads_back`]). What is cut into chunks is held to
+//! the sentences of the export ([`cut_well`]).
 
 mod cbz_support;
 mod epub_support;
 mod export_support;
 mod written_support;
 
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 
 use epub_support::{ocf_zip, OcfEntry};
-use export_support::reads_back;
+use export_support::{cut_well, reads_back, Json};
 use tinker_pdf::export::{
-    ExportCell, ExportFormula, ExportImage, ExportItem, ExportWarning, ImagePlacement, Inline,
-    LinkTarget, Provenance,
+    Chunk, ChunkOptions, ExportCell, ExportFormula, ExportImage, ExportItem, ExportWarning,
+    ImagePlacement, Inline, LinkTarget, Provenance,
 };
 use tinker_pdf::{
     DeclineReason, Document, Export, ExportBlock, ExportOptions, InferenceOptions, OpenOptions,
     TableWarning,
 };
+use tinker_pdf_content::sentence_boundaries;
 use tinker_pdf_cos::build::{DocumentBuilder, ImageData};
+use tinker_pdf_xml::html::NodeData;
 use written_support::{authored, synthesised};
 
 /// `blocks`, one a line, what each holds under it: a heading `h1`, a paragraph
@@ -3882,10 +3886,8 @@ impl Dice {
     }
 }
 
-/// Whatever a document may say, however its marks, its lists and its tables are nested,
-/// its Markdown is read back as that.
-#[test]
-fn any_export_reads_back_as_what_it_says() {
+/// A formula in a line and one by itself, as a document's are read.
+fn some_formulas() -> Vec<ExportFormula> {
     let formulas = "<math><mi>x</mi><mo>*</mo><mi>y</mi><mo>[</mo><mn>1</mn><mo>]</mo></math>\n\n\
                     <math display=\"block\"><mi>a</mi><mo>&lt;</mo><mfrac><mi>b</mi><mi>c</mi></mfrac></math>";
     let doc = markdown(formulas, &OpenOptions::default());
@@ -3902,8 +3904,413 @@ fn any_export_reads_back_as_what_it_says() {
         })
         .collect();
     assert_eq!(formulas.len(), 2, "{read:?}");
+    formulas
+}
+
+/// Whatever a document may say, however its marks, its lists and its tables are nested,
+/// its Markdown is read back as that.
+#[test]
+fn any_export_reads_back_as_what_it_says() {
+    let formulas = some_formulas();
     let mut dice = Dice(0);
     for _ in 0..2_000 {
         reads_back(&of(dice.blocks(3, &formulas)));
+    }
+}
+
+/// A document of several sections, whose sentences end in the ways that one does and in
+/// the middle of whatever a text may be in.
+const REPORT: &str = "Before any heading. There are two sentences.
+
+# Introduction
+
+The first sentence is plain. The second has *an emphasis. It goes on here, and ends* in the third. \
+Dr. No said \u{201C}Stop!\u{201D} He did not, of course? No, [he did. And](https://example.com/so) so on.
+
+## What is in it
+
+- One sentence. Another of the same item.
+- Nested:
+  1. an inner item. It has two.
+  2. and the second
+- The last of them.
+
+### Formulae
+
+A formula <math><mi>x</mi><mo>=</mo><mn>1</mn></math> stands here. And one by itself:
+
+<math display=\"block\"><mi>y</mi><mo>=</mo><mn>2</mn></math>
+
+## What is not
+
+It is short.
+
+# The end
+
+A sentence that goes on for so long that no chunk of the small budgets has any room for it, \
+however it is cut, because it is never cut at all. A short one.
+";
+
+/// What each of `chunks` is under, whether it has more than its budget, and what it says.
+fn cut(chunks: &[Chunk]) -> String {
+    let chunks = chunks.iter().map(|chunk| {
+        let over = if chunk.oversize { " over" } else { "" };
+        format!("[{}]{over}\n{}\n", chunk.headings.join(" / "), chunk.text)
+    });
+    chunks.collect()
+}
+
+/// Every cut is between two sentences, and the chunks say what the document does, in
+/// its order: no sentence is cut, and none is left out ([`cut_well`]).
+#[test]
+fn no_chunk_boundary_splits_a_sentence() {
+    let options = OpenOptions::default();
+    let documents = [
+        markdown(REPORT, &options),
+        markdown(NOTES, &options),
+        book("", CHAPTER, &options),
+    ];
+    for doc in documents {
+        for read in [ExportOptions::default(), hidden()] {
+            let export = doc.export(&read);
+            for budget in [0, 1, 20, 40, 80, 120, 300, 1_000, usize::MAX] {
+                cut_well(&export, budget);
+            }
+        }
+    }
+
+    let doc = markdown(REPORT, &options);
+    let chunks = doc
+        .export(&ExportOptions::default())
+        .chunks(&ChunkOptions { budget: 80 });
+    let formula = |name: &str, number: u32, block: &str| {
+        format!(
+            r#"<math xmlns="http://www.w3.org/1998/Math/MathML"{block}><mi>{name}</mi><mo>=</mo><mn>{number}</mn></math>"#
+        )
+    };
+    let wanted = format!(
+        "[]
+Before any heading. There are two sentences.
+[Introduction]
+# Introduction
+
+The first sentence is plain. The second has *an emphasis.*
+[Introduction]
+*It goes on here, and ends* in the third. Dr. No said \u{201C}Stop!\u{201D}
+[Introduction]
+He did not, of course? No, [he did. And](<https://example.com/so>) so on.
+[Introduction / What is in it]
+## What is in it
+
+- One sentence. Another of the same item.
+- Nested:
+[Introduction / What is in it]
+- 1. an inner item. It has two.
+  2. and the second
+
+- The last of them.
+[Introduction / What is in it / Formulae]
+### Formulae
+[Introduction / What is in it / Formulae] over
+A formula {x} stands here.
+[Introduction / What is in it / Formulae]
+And one by itself:
+[Introduction / What is in it / Formulae] over
+{y}
+[Introduction / What is not]
+## What is not
+
+It is short.
+[The end]
+# The end
+[The end] over
+A sentence that goes on for so long that no chunk of the small budgets has any room for it, \
+however it is cut, because it is never cut at all.
+[The end]
+A short one.
+",
+        x = formula("x", 1, ""),
+        y = formula("y", 2, r#" display="block""#),
+    );
+    assert_eq!(cut(&chunks.chunks), wanted);
+}
+
+/// A chunk has as many sentences as there is room for, whatever the budget, and one that
+/// has more characters than that is one sentence and says so.
+#[test]
+fn every_chunk_is_within_the_budget_but_a_lone_long_sentence() {
+    let said = "It rained. It rained on the town, on the river and on the hills behind them. Why? \
+                Nobody knew. The rain itself did not stop to say! So it went on, as rain does.";
+    let export = of(vec![paragraph(vec![plain(said)])]);
+    let ends = sentence_boundaries(said);
+    let sentences: Vec<&str> = ends
+        .windows(2)
+        .map(|at| said[at[0]..at[1]].trim())
+        .collect();
+    assert_eq!(sentences.len(), 6);
+    for budget in 0..=said.len() + 1 {
+        let mut wanted: Vec<String> = Vec::new();
+        for sentence in &sentences {
+            match wanted.last_mut() {
+                Some(last) if last.len() + 1 + sentence.len() <= budget => {
+                    last.push(' ');
+                    last.push_str(sentence);
+                }
+                _ => wanted.push((*sentence).to_string()),
+            }
+        }
+        let chunks = cut_well(&export, budget).chunks;
+        let got: Vec<(&str, bool)> = chunks
+            .iter()
+            .map(|chunk| (chunk.text.as_str(), chunk.oversize))
+            .collect();
+        let wanted: Vec<(&str, bool)> = wanted
+            .iter()
+            .map(|text| (text.as_str(), text.len() > budget))
+            .collect();
+        assert_eq!(got, wanted, "{budget}");
+    }
+
+    // What Markdown has round a text counts, and the characters are counted, not their
+    // bytes: "- **\u{C9}t\u{E9}.**" is ten of them.
+    let strong = stressed(1, vec![plain("\u{C9}t\u{E9}. \u{C9}t\u{E9}.")]);
+    let item = of(vec![list(false, 1, vec![vec![paragraph(vec![strong])]])]);
+    let texts = |budget| -> Vec<String> {
+        let chunks = cut_well(&item, budget).chunks;
+        chunks.into_iter().map(|chunk| chunk.text).collect()
+    };
+    let one = "- **\u{C9}t\u{E9}.**";
+    assert_eq!(one.chars().count(), 10);
+    assert_eq!(texts(10), [one, one]);
+    assert_eq!(texts(14), [one, one]);
+    assert_eq!(texts(15), ["- **\u{C9}t\u{E9}. \u{C9}t\u{E9}.**"]);
+
+    // No heading shares a chunk with what is before it, however much room there is, and
+    // one with nothing under it is a chunk.
+    let headed = of(vec![
+        paragraph(vec![plain("a")]),
+        heading(2, vec![plain("b")]),
+        heading(1, vec![plain("c")]),
+        paragraph(vec![plain("d")]),
+        list(
+            true,
+            3,
+            vec![
+                Vec::new(),
+                vec![heading(2, vec![plain("e")]), paragraph(vec![plain("f")])],
+            ],
+        ),
+        heading(2, vec![Inline::Image(picture_of("g", &[0])), plain(" h")]),
+        heading(3, vec![plain(&"long ".repeat(60))]),
+    ]);
+    let long = "long ".repeat(51) + "l\u{2026}";
+    assert_eq!(
+        cut(&cut_well(&headed, usize::MAX).chunks),
+        format!(
+            "[]\na\n[b]\n## b\n[c]\n# c\n\nd\n\n3.\n[c / e]\n4. ## e\n\n   f\n\
+             [c / g h]\n## ![g](p0001-000) h\n[c / g h / {long}]\n### {}\n",
+            "long ".repeat(60).trim_end()
+        )
+    );
+}
+
+/// A table is cut between rows that no cell spans, each part of it a table with the rows
+/// that head it, unless those are most of what there is room for.
+#[test]
+fn a_table_is_cut_between_rows_that_no_cell_spans() {
+    let style = "table { border-collapse: collapse } th, td { border: 1px solid black } \
+                 th { background: #ccc }";
+    let body = concat!(
+        r#"<table><tr><th rowspan="2">Kind</th><th colspan="2">Sizes</th></tr>"#,
+        "<tr><th>small</th><th>large</th></tr>",
+        r#"<tr><td rowspan="2">dots</td><td>1. Or 2.</td><td>3</td></tr><tr><td>4</td><td>5</td></tr>"#,
+        "<tr><td>rules</td><td>6</td><td>7</td></tr>",
+        "<tr><td>boxes</td><td>8</td><td>9</td></tr></table>",
+        "<p>After it.</p>",
+    );
+    let doc = book(style, body, &OpenOptions::default());
+    let head = r#"<table>
+<tr><th rowspan="2">Kind</th><th colspan="2">Sizes</th></tr>
+<tr><th>small</th><th>large</th></tr>
+"#;
+    let dots = r#"<tr><td rowspan="2">dots</td><td>1. Or 2.</td><td>3</td></tr>
+<tr><td>4</td><td>5</td></tr>
+"#;
+    let rest = "<tr><td>rules</td><td>6</td><td>7</td></tr>
+<tr><td>boxes</td><td>8</td><td>9</td></tr>
+</table>
+
+After it.";
+    let end = "</table>";
+    let alone = (head.len() + end.len(), head.len() + dots.len() + end.len());
+    assert_eq!(alone, (115, 207));
+    for read in [ExportOptions::default(), hidden()] {
+        let export = doc.export(&read);
+        let cut = |budget| cut(&cut_well(&export, budget).chunks);
+        assert_eq!(cut(306), format!("[]\n{head}{dots}{rest}\n"));
+        for budget in [250, 230] {
+            let wanted = format!("[]\n{head}{dots}{end}\n[]\n{head}{rest}\n");
+            assert_eq!(cut(budget), wanted, "{budget}");
+        }
+        // With less room than twice the head, that is in the first part alone, which it is
+        // never apart from.
+        for (budget, over) in [(229, ""), (207, ""), (206, " over")] {
+            let wanted = format!("[]{over}\n{head}{dots}{end}\n[]\n<table>\n{rest}\n");
+            assert_eq!(cut(budget), wanted, "{budget}");
+        }
+    }
+}
+
+/// The characters of what `written` says, a formula's among them, but white space.
+fn characters(written: &str) -> String {
+    let html = tinker_pdf::markdown::to_html(written);
+    let document = tinker_pdf_xml::html::parse(&html, &tinker_pdf_xml::Limits::DEFAULT);
+    let texts = document.nodes().iter().filter_map(|node| match &node.data {
+        NodeData::Text(text) => Some(text.chars().filter(|c| !c.is_whitespace())),
+        _ => None,
+    });
+    texts.flatten().collect()
+}
+
+/// Where a chunk is drawn: its boxes, one after another, hold each of its characters once,
+/// a formula's too, and no character of any other, though they stand on one line, and its
+/// pages are theirs.
+#[test]
+fn provenance_boxes_cover_exactly_the_chunk_s_characters() {
+    let content = [
+        marked(0, 20, 200, "(One is here. Two is)"),
+        marked(1, 20, 186, "(on two lines. Three.)"),
+        marked(2, 160, 200, "(Beside it. And under)"),
+        marked(3, 160, 186, "(that.)"),
+    ];
+    let over = marked(0, 20, 200, "(it goes on. Four.)");
+    let tree = format!(
+        "[{} {}]",
+        element("P", 0, "0 1 << /Type /MCR /Pg 11 0 R /MCID 0 >>", ""),
+        element("P", 0, "2 3", "")
+    );
+    let written = tagged(&[&content.concat(), &over], &tree, &[]);
+    let options = OpenOptions::default();
+    let documents = [
+        written,
+        markdown(REPORT, &options),
+        book("", CHAPTER, &options),
+    ];
+    for doc in documents {
+        let pages: Vec<_> = doc.pages().into_iter().map(|page| page.text()).collect();
+        let export = doc.export(&ExportOptions::default());
+        for budget in [1, 40, 200, usize::MAX] {
+            for chunk in cut_well(&export, budget).chunks {
+                let mut held = String::new();
+                for at in &chunk.boxes {
+                    let (left, foot, right, top) = at.quad.bounds();
+                    for c in pages[at.page as usize]
+                        .lines()
+                        .iter()
+                        .flat_map(|line| &line.chars)
+                    {
+                        let (x0, y0, x1, y1) = c.quad.bounds();
+                        let (x, y) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+                        if !c.artifact && left <= x && x <= right && foot <= y && y <= top {
+                            held.push_str(c.text.trim());
+                        }
+                    }
+                }
+                assert_eq!(characters(&chunk.text), held, "{chunk:#?}");
+                let on: BTreeSet<u32> = chunk.boxes.iter().map(|at| at.page).collect();
+                assert_eq!(chunk.pages, Vec::from_iter(on));
+            }
+        }
+    }
+}
+
+/// The JSON of a document's chunks as it is written, and that of texts with every
+/// character that JSON has escaped or could not have, which a reader of it has back
+/// ([`cut_well`]).
+#[test]
+fn the_chunks_are_well_formed_json() {
+    let content = marked(0, 20, 200, "(A \\(short\\) title)") + &marked(1, 20, 180, "(One. Two.)");
+    let tree = format!(
+        "[{} {}]",
+        element("H1", 0, "0", ""),
+        element("P", 0, "1", "")
+    );
+    let doc = tagged(&[&content], &tree, &[]);
+    let export = doc.export(&ExportOptions::default());
+    let wanted = r##"{"format":"tinker-pdf/chunks","version":1,"chunks":[
+{"index":0,"headings":["A (short) title"],"text":"# A (short) title","oversize":false,"pages":[0],"boxes":[{"page":0,"quad":[20,209.6,88.016,209.6,20,197.6,88.016,197.6]}]},
+{"index":1,"headings":["A (short) title"],"text":"One. Two.","oversize":false,"pages":[0],"boxes":[{"page":0,"quad":[20,189.6,75.356,189.6,20,177.6,75.356,177.6]}]}
+]}
+"##;
+    assert_eq!(cut_well(&export, 22).to_json(), wanted);
+    let nothing = "{\"format\":\"tinker-pdf/chunks\",\"version\":1,\"chunks\":[\n]}\n";
+    assert_eq!(cut_well(&of(Vec::new()), 9).to_json(), nothing);
+
+    let odd: String = ('\0'..='\u{A0}')
+        .chain("\u{2028}\u{2029}\u{D7FF}\u{E000}\u{FFFE}\u{1F600}".chars())
+        .collect();
+    let export = of(vec![
+        heading(1, vec![plain(&odd)]),
+        paragraph(vec![plain(&odd), leads(&odd, vec![plain("a")])]),
+    ]);
+    for budget in [1, 400, usize::MAX] {
+        cut_well(&export, budget);
+    }
+    assert_eq!(
+        Json::of(" [ 1 , -0.5, {\"a\" :null} ] "),
+        Json::List(vec![
+            Json::Number(1.0),
+            Json::Number(-0.5),
+            Json::Object(vec![("a".into(), Json::Null)]),
+        ])
+    );
+}
+
+/// Whatever a document may say, however its marks, its lists and its tables are nested, its
+/// chunks say it whole, whatever room they have ([`cut_well`]).
+#[test]
+fn any_export_is_cut_between_its_sentences() {
+    let formulas = some_formulas();
+    let mut dice = Dice(1);
+    for _ in 0..500 {
+        let export = of(dice.blocks(3, &formulas));
+        for budget in [0, 12, 60, 400] {
+            cut_well(&export, budget);
+        }
+    }
+}
+
+/// A cut costs what is cut: a table whose head is long is not said again for each of its
+/// rows, a title no reader would take for one is not in the path of all that is under it,
+/// and a chunk is found in few tries of its own length.
+#[test]
+fn chunks_have_no_more_than_the_export_a_few_times_over() {
+    let row = |row: usize, text: &str| ExportCell {
+        row,
+        column: 0,
+        row_span: 1,
+        col_span: 1,
+        header: row == 0,
+        blocks: vec![paragraph(vec![plain(text)])],
+    };
+    let rows = 2_000;
+    let cells = (1..rows).map(|at| row(at, "a"));
+    let table = ExportBlock::Table {
+        cells: std::iter::once(row(0, &"head ".repeat(400)))
+            .chain(cells)
+            .collect(),
+        rows,
+        columns: 1,
+        inferred: false,
+    };
+    let lines = (0..rows).map(|_| paragraph(vec![plain("One. Two.")]));
+    let title = heading(1, vec![plain(&"title ".repeat(4_000))]);
+    let blocks: Vec<ExportBlock> = [title, table].into_iter().chain(lines).collect();
+    let export = of(blocks);
+    let whole = export.markdown().len();
+    for budget in [1, 100, 2_100, 5_000] {
+        let chunks = cut_well(&export, budget);
+        let said: usize = chunks.chunks.iter().map(|chunk| chunk.text.len()).sum();
+        assert!(said < 6 * whole, "{said} of {whole} at {budget}");
     }
 }
