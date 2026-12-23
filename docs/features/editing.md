@@ -285,6 +285,21 @@ of one source share is copied once, and documents whose pages share nothing are
 written as `import_page` writes them, to the byte
 (`pages_merge_to_what_importing_them_gives`).
 
+A document of another format goes in the same way. An EPUB, an XPS document, a
+comic archive, an SVG, an HTML page, a Markdown document, an FB2 book and a
+picture are each laid out into a PDF as they are opened
+([opening](opening.md)), and `Merge` takes that PDF: a page draws and says in the
+joined document what it does in the opened one, and its links and the headings of
+its outline lead to the pages beside it that they led to
+(`inserted_pages_render_as_the_opened_document`,
+`documents_of_every_format_go_into_one`). A book, an HTML page or a Markdown
+document has no page size of its own and takes the one it is opened at, so one
+opened with `OpenOptions::at_page` at the size of the pages it is to stand between
+has pages like them. Text set in one of the standard faces embeds none, before
+the merge and after it, and is drawn with what the reader has; a save asked for
+the face with `SaveOptions::embed` writes it, where its widths are those the text
+was set by (`inserted_pages_draw_with_the_face_a_save_embeds`).
+
 What a source's catalog names comes with its pages (7.7.4): its destinations,
 those of the name tree and those of the catalog's own `/Dests`, the files
 embedded in it, the scripts it opens with, its renditions, alternate
@@ -2209,6 +2224,11 @@ password that opens it.
   says alone, in both modes. Outlines that hang together wrongly, one way each: the
   joined one is what a reader meets of them, and the validator finds nothing wrong
   with it.
+- `crates/tinker-pdf/tests/insert_converted.rs` — a document of each format that
+  opens, one at a time at the front of a PDF, inside it and after it, and all of
+  them between two of its pages: each page put in is held, pixel for pixel, word
+  for word and link for link, to the page of the opened document it came from, and
+  each page around them to what it was, in an update and in a rewrite.
 - `crates/tinker-pdf/tests/incremental_reopen.rs` — an edit appended through
   `write::append` reads, page for page, as a fresh open of the file and its
   update ([writing](writing.md) gives the cases); `edit/tests.rs`'s

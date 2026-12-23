@@ -69,6 +69,13 @@ pub use report::{MergeWarning, MergeWarningKind, Merged};
 /// What only one document can say of the whole, how it is to be viewed among it, the
 /// document they are put into says.
 ///
+/// **A source is any document that is open**, whatever it was read from. An EPUB,
+/// an XPS document, a comic archive, an SVG, an HTML page, a Markdown document, an
+/// FB2 book or a picture is laid out into a PDF as it is opened, and that is what
+/// is put in: its pages draw what they draw in the opened document, and its links
+/// lead to its own pages. [`crate::OpenOptions::page`] is how large the pages of
+/// one that states no size are, to be those they are to stand between.
+///
 /// **Nothing is changed until [`Merge::finish`]**: one that is dropped before it
 /// leaves the editor as it was.
 ///

@@ -614,8 +614,7 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-42.1 | build | Any opened document's pages inserted into an existing PDF: the PDF each format is synthesised into on open, merged at an index through `Merge`, its links retargeted. | `crates/tinker-pdf/src/merge`, `crates/tinker-pdf/src/lib.rs`, `crates/tinker-pdf/tests/insert_converted.rs` (new), `docs/features/editing.md` | `insert_converted.rs` (new) `inserted_pages_render_as_the_opened_document`: for EPUB, XPS, CBZ, SVG, HTML, Markdown, FB2 and an image, the inserted pages render as the opened document's pages and its internal links land on the inserted pages. | — |
-| ED-42.2 | build | `tpdf convert --insert` and a fingerprint of one document with inserted pages. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf convert --insert` runs over `testdata/` fixtures of each format to the facade's output; the fingerprint holds on every K-07 target. | ED-42.1, K-07 |
+| ED-42.2 | build | `tpdf convert --insert` and a fingerprint of one document with inserted pages. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs`, `crates/tinker-pdf/tests/determinism.rs` | `tpdf convert --insert` runs over `testdata/` fixtures of each format to the facade's output; the fingerprint holds on every K-07 target. | K-07 |
 
 ## ED-43 — HTML into a rectangle of an existing page
 

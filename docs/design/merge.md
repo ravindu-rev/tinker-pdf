@@ -421,7 +421,8 @@ so is an outline deeper or longer than `Document::outline` reads.
 
 ### What the rows that wait on this one take from it
 
-- **ED-42** takes `insert`, with the document any format opened as.
+- **ED-42** takes `insert` for `tpdf convert --insert`, with the document any
+  format opened as.
 - **AN-21** takes `append` of one form's copies and the field policy.
 - **ED-34** takes the inverse of each table: what names a page.
 - **ED-21** and **SD-14** take the two entries reported here and not carried.
