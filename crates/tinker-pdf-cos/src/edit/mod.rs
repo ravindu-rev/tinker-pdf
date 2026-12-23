@@ -46,6 +46,7 @@ mod painting;
 mod part;
 mod paths;
 mod pictures;
+mod removed;
 mod sanitise;
 mod save;
 mod signing;

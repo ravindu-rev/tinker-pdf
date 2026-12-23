@@ -122,6 +122,7 @@ pub mod shaping;
 pub mod signature;
 mod soft_proof;
 mod sort;
+pub mod split;
 mod stamps;
 mod stand_ins;
 pub mod standalone;

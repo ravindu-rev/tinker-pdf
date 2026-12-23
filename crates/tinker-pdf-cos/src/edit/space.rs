@@ -564,7 +564,7 @@ impl DocumentEditor {
     }
 
     /// The dictionary at `r`, which may be a stream's.
-    fn dict_of(&self, r: ObjRef) -> Option<Dict> {
+    pub(super) fn dict_of(&self, r: ObjRef) -> Option<Dict> {
         Resolve::get(self, r).ok()?.as_dict().cloned()
     }
 
@@ -1764,7 +1764,7 @@ impl DocumentEditor {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use std::sync::Arc;
 
     use super::*;
@@ -1782,13 +1782,15 @@ mod tests {
 
     /// A document of `objects`, the first of them its catalog, whose next
     /// object is 40.
-    fn editor(objects: &[(u32, &str)]) -> DocumentEditor {
+    pub(in crate::edit) fn editor(objects: &[(u32, &str)]) -> DocumentEditor {
         let mut bytes = String::from("%PDF-1.7\n");
         for (number, object) in objects {
             bytes.push_str(&format!("{number} 0 obj\n{object}\nendobj\n"));
         }
+        // What says something of the document is named, since the file has no
+        // table of its objects: one with a title would be taken for that.
         bytes.push_str("39 0 obj\nnull\nendobj\n");
-        bytes.push_str("trailer\n<< /Size 40 /Root 1 0 R >>\n%%EOF\n");
+        bytes.push_str("trailer\n<< /Size 40 /Root 1 0 R /Info 39 0 R >>\n%%EOF\n");
         let doc = CosDocument::open(bytes.into_bytes()).expect("it opens");
         DocumentEditor::new(Arc::new(doc))
     }
@@ -1811,7 +1813,7 @@ mod tests {
         editor(&objects)
     }
 
-    fn at(number: u32) -> ObjRef {
+    pub(in crate::edit) fn at(number: u32) -> ObjRef {
         ObjRef::new(number, 0)
     }
 
@@ -1847,7 +1849,7 @@ mod tests {
 
     /// Holds the object `number` of `editor`'s document to `expected`.
     #[track_caller]
-    fn holds(editor: &DocumentEditor, number: u32, expected: &str) {
+    pub(in crate::edit) fn holds(editor: &DocumentEditor, number: u32, expected: &str) {
         let object = editor.get(at(number)).expect("an object");
         let other = document("", "", &[(9, expected)]);
         let expected = other.get(at(9)).expect("an object");

@@ -412,7 +412,7 @@ impl DocumentEditor {
 
     /// Hangs the number tree at `root` from the catalog as the document's page
     /// labels, or none, and deletes the nodes of the tree it had.
-    fn put_page_labels(&mut self, root: Option<ObjRef>) {
+    pub(super) fn put_page_labels(&mut self, root: Option<ObjRef>) {
         let key = self.intern(b"PageLabels");
         let old = self.catalog().and_then(|catalog| catalog.get(key).cloned());
         self.update_catalog(|catalog| match root {

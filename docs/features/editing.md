@@ -1620,6 +1620,49 @@ were of pages it does not have. The pages of an encrypted document are the new
 one's in the clear, and a save asks for that as it does of any document that was
 encrypted (`SaveRefusal::WouldDecrypt`).
 
+**Splitting a document.** `tinker_pdf::split` parts a document into pieces. Each
+way of doing it answers with a `Split`: the pieces, each a `Piece` of the places
+of its pages and a name for its file, and a `SplitWarning` for what came out
+otherwise than was asked. Nothing is changed or written by that:
+`Piece::editor(&document)` is the document a piece makes, and
+`Piece::save(&document, &options)` writes it.
+
+- **By a count of pages**, `by_count`: so many pages to a piece, the last of what
+  is left, each named by the numbers of its first page and its last, `0001-0010`.
+- **By the outline**, `by_outline`: a piece for each item at the top of it, from
+  the page the item goes to up to the page before the next item's, and one of the
+  pages before the first item's. A page belongs to the item that begins on it, and
+  to each of them where several do; a heading that goes nowhere itself begins with
+  the first item under it that does; and an item that goes to no page begins no
+  piece (`SplitWarning::ItemWithoutPage`). A piece is named by the title of its
+  item, made safe as the name of a file on Windows, macOS and Linux: what one of
+  them gives a meaning is `_`, what is not seen is left out, a name kept for a
+  device has a `_` before it, and it is cut between letters after 120 bytes. A
+  name that comes again has a number behind it, `Notes (2)`, and so has one that a
+  file system would take for another, which may pass over capitals and accents. An
+  item without a title is named by its number.
+
+**A piece has what belongs to its pages and names no other.** What the document
+says of pages the piece does not have is taken out of it, each kind so that what
+is left is whole:
+
+| What | What stays of it |
+| --- | --- |
+| Items of the outline | those that go to a page of the piece, or to none; what is under an item that goes takes its place, and a heading goes with the last item under it |
+| Named destinations | those on a page of the piece, in either table |
+| Links, and the actions of a document, a page, an annotation and an item | a link that would have nowhere to go is not there; an action that would is not either, and what follows it in its chain takes its place |
+| Form fields | the widgets on a page of the piece; a field with none is gone, and the form with its last field. An XFA form, which says every field over again, goes as soon as one does |
+| Articles | the beads on a page of the piece, one after another; an article goes with its last |
+| Structure elements | those with content on a page of the piece, with that content, and those that never had any; the rest are out of the tree and of the parent and ID trees |
+| Document parts | those with a page of the piece, from its first to its last of them |
+| Page labels | each page's own |
+
+The title and the metadata, the files, the layers and the viewer preferences are
+the document's, and in every piece. So no page of the document but a piece's own
+is reached in it, and `Piece::save`, which always writes the whole document anew
+without what is not reached, whatever `WriteOptions` say of either, writes none.
+A piece can be made of any pages, in any order, by a `Piece` of a caller's own.
+
 **Cleaning.** `clean::apply(&mut editor, &CleanOptions::default())` cleans the content
 of a document, and `clean::page` that of one page. Nothing is drawn or read otherwise
 after it: every determinism fixture renders the same bytes and gives the same text
@@ -3247,6 +3290,19 @@ let sheets = Grid::n_up(6, PaperSize::A4).sheets(&document, &pages)?;
 let handout = impose(&document, &sheets)?;
 ```
 
+`split::{by_count, by_outline}` answer with a `Split` of `Piece`s (`editor`,
+`save`) and `SplitWarning`s, or a `SplitError`:
+
+```rust
+use tinker_pdf::split::by_outline;
+use tinker_pdf::write::SaveOptions;
+
+for piece in by_outline(&document)?.pieces {
+    let saved = piece.save(&document, &SaveOptions::default())?;
+    std::fs::write(format!("{}.pdf", piece.name), saved.bytes)?;
+}
+```
+
 `Merge` is on the facade — `new(&mut editor, MergeOptions)`,
 `append(&document, name)`, `insert(&document, name, index)`, `editor()`, for
 asking `check_save` of what has been put in so far, and `finish()` — with
@@ -3513,7 +3569,7 @@ password that opens it.
 | Subsetting a font written **directly** into a resource dictionary rather than by reference | whole face, `NotAnObject` (`a_font_written_directly_into_the_resources_is_left_whole_and_reported`) | there is no object to key glyph usage by; the refusal also protects a program such a font *shares* with one that does have an object, which would otherwise be cut to the other font's glyphs | — |
 | Subsetting a program a `/FontDescriptor` embeds that **no font dictionary names** | whole face, `NoFontNamesIt` (`a_program_no_font_dictionary_names_is_left_whole_and_reported`) | there is no font, so no encoding and no glyph usage — nothing to subset it against. It is *reported* because a `Rewrite` keeps unreferenced objects unless `garbage_collect` asks otherwise, so every outline is still in the output | 9.8.1 |
 | Running the subsetter automatically from `DocumentEditor::save` | it cannot: `save` takes `&self` and the pass rewrites the editor, and `WriteOptions` is a crate below the interpreter that drives the walk. That door writes every program through as it arrived and does not offer to do otherwise | a flag the crate carrying it cannot act on would read as done and do nothing, on the one path where that is a disclosure. The switch is `tinker_pdf::write::SaveOptions::fonts`, which **defaults to subsetting** | [writing](writing.md) |
-| Dropping every reference to a page `keep_pages` or `delete_page` removed | the page leaves the page tree and nothing else: an outline item, a named destination, a link, the structure tree or `/OpenAction` that names it still does, so a rewrite keeps the page and its content outside the tree, and `garbage_collect` keeps them too, because they are reached — page 6 of `outline-3level.pdf` kept alone still carries the four pages its outline names (`tools/tpdf/src/writing.rs`'s `a_page_the_outline_names_stays_in_a_piece_that_dropped_it`) | which references to null and which entries to drop — an outline item, a link annotation, a structure element — is a sweep over every object the editor has with a decision per kind, and none is made. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-34. A document cut down with `keep_pages` is not a redaction | 7.7.3, 12.3 |
+| Dropping every reference to a page `keep_pages` or `delete_page` removed | the page leaves the page tree and nothing else: an outline item, a named destination, a link, the structure tree or `/OpenAction` that names it still does, so a rewrite keeps the page and its content outside the tree, and `garbage_collect` keeps them too, because they are reached — page 6 of `outline-3level.pdf` kept alone still carries the four pages its outline names (`tools/tpdf/src/writing.rs`'s `a_page_the_outline_names_stays_in_a_piece_that_dropped_it`) | which references to null and which entries to drop is decided kind by kind for the pieces of a split document (`split::Piece`, *Splitting a document*), and no save or `keep_pages` does it by itself. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-34. A document cut down with `keep_pages` is not a redaction | 7.7.3, 12.3 |
 | Merging what only one document can say of the whole: a second portfolio (`/Collection`), a hierarchy of document parts, an XFA form, a place to open at, preferences of how it is viewed | the document's stands, or it has none, and a source's that is not the same is a typed `MergeWarningKind`, `NotCarried` with its key (`what_one_document_says_for_all_is_told_of`, `what_a_form_leaves_behind_is_told_of`) | each is of its own document's pages, and of two a reader would take one | [design](../design/merge.md) |
 | Keeping `/Info` and the XMP packet in step | each `/Info` setter and `set_xmp_metadata` returns `MetadataSync::OtherHalfUnchanged` when the other half exists and was left as it was (`a_caller_supplied_packet_is_written_verbatim_and_uncompressed`) | `tinker-pdf-cos` neither parses nor rewrites XML, and deriving `/Info` from a caller's packet would be a second XMP reader; the caller who is told is the one who can make them agree | [document model](document-model.md) |
 | Page labels with no range at page 0, past the last page, numbering from 0, or two at one page | `PageLabelError`, nothing written (`page_label_refusals_write_nothing`) | 12.4.2 requires page 0's entry and Table 159 a `/St` of at least 1; which of two ranges at one page the caller meant is theirs to say | 12.4.2 |
@@ -3808,6 +3864,15 @@ password that opens it.
   (`posters_overlap_and_mark`). `tpdf impose` writes the file the facade does for
   every layout (`impose_does_what_the_facade_does`), and the determinism suite
   holds the bytes and the pixels of a sheet ([determinism](determinism.md)).
+- `crates/tinker-pdf/tests/split.rs` — the pieces of a generated document by
+  counts of pages and by its outline are the pages and the names they are to be,
+  and each is a sound document with the text, the outline and the labels of its
+  pages and with no other page object (`count_and_outline_splits`); items out of
+  the order of the pages, several on one page and none that goes to a page are
+  told apart, and a piece is made of any pages. `crates/tinker-pdf/src/split.rs`'s
+  tests hold the names, and `crates/tinker-pdf-cos/src/edit/removed.rs`'s what is
+  taken out of a document with a page, kind by kind, with nothing left that leads
+  to one.
 - `crates/tinker-pdf/tests/page_maps.rs` — maps of every kind over documents of
   several lengths put the page expected on each page and on no other, over what
   it draws and under it, by the forms it has and by the picture

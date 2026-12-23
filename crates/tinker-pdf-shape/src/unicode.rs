@@ -1039,7 +1039,7 @@ fn compared() {
 /// TCount` is not 0, `TBase` plus it. The standard's worked example takes
 /// U+D4DB to U+1111 U+1171 U+11B6.
 #[must_use]
-pub(crate) fn hangul_decomposition(c: char) -> Option<(char, char, Option<char>)> {
+pub fn hangul_decomposition(c: char) -> Option<(char, char, Option<char>)> {
     const S_BASE: u32 = 0xAC00;
     const L_BASE: u32 = 0x1100;
     const V_BASE: u32 = 0x1161;
