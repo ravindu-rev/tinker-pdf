@@ -3562,7 +3562,8 @@ impl Document {
     /// Those of [`Document::at_revision`]. A streamed document is fetched
     /// whole, since the bytes are what a save writes.
     pub fn roll_back(&self, number: u32) -> Result<DocumentEditor, RevisionError> {
-        self.inner.roll_back(number)
+        let editor = self.inner.roll_back(number)?;
+        Ok(stand_ins::with_build_faces(editor))
     }
 
     /// What changed from revision `from` to revision `to`, by value: every
@@ -4217,9 +4218,7 @@ impl Document {
     /// with the appearance; [`DocumentEditor::set_stand_ins`] gives it others.
     #[must_use]
     pub fn editor(&self) -> DocumentEditor {
-        let mut editor = DocumentEditor::new(self.inner.clone());
-        editor.set_stand_ins(Arc::new(stand_ins::BuildFaces));
-        editor
+        stand_ins::with_build_faces(DocumentEditor::new(self.inner.clone()))
     }
 
     /// A map for copying this document's objects and pages into another's

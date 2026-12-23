@@ -19,10 +19,17 @@ use tinker_pdf_layout::grapheme::Units;
 use tinker_pdf_shape::unicode::{canonical_composite, default_ignorable};
 
 use crate::fallback::{asked as carries_any, carried, fallback_face, Asked, FaceTable};
+use crate::DocumentEditor;
 
 /// The faces this build carries.
 #[derive(Debug)]
 pub(crate) struct BuildFaces;
+
+/// `editor`, with these to set text in: every editor this crate hands out has them.
+pub(crate) fn with_build_faces(mut editor: DocumentEditor) -> DocumentEditor {
+    editor.set_stand_ins(Arc::new(BuildFaces));
+    editor
+}
 
 impl StandIns for BuildFaces {
     fn stand_in(&self, asked: &StandInAsked<'_>) -> Option<StandIn> {
@@ -107,7 +114,10 @@ impl FaceTable for Drawing<'_> {
 
 #[cfg(test)]
 mod tests {
+    use tinker_pdf_cos::Resolve;
+
     use super::*;
+    use crate::Document;
 
     fn asked(drawn: &str) -> StandInAsked<'_> {
         StandInAsked {
@@ -134,6 +144,24 @@ mod tests {
         assert!(!draws("e\u{301}", has("e")));
         assert!(draws("a\u{200D}b", has("ab")));
         assert!(!draws("ab", has("a")));
+    }
+
+    /// An editor of a document has the build's faces, and so has one of what a revision of
+    /// it was.
+    #[test]
+    fn every_editor_of_a_document_has_them() {
+        let bytes: &[u8] = include_bytes!("../../../testdata/simple-text.pdf");
+        let document = Document::open(bytes.to_vec()).expect("it opens");
+        let back = document.roll_back(1).expect("it has one revision");
+        for editor in [document.editor(), back] {
+            let faces = editor.stand_ins().expect("faces");
+            let name = |face: Option<StandIn>| face.map(|face| face.base_font);
+            let word = asked("\u{416}");
+            assert_eq!(
+                name(faces.stand_in(&word)),
+                name(BuildFaces.stand_in(&word))
+            );
+        }
     }
 
     /// The faces the build carries, and no other: the nearest text face draws a Cyrillic
