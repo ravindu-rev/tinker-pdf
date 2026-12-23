@@ -2106,7 +2106,8 @@ struct Interpreter<'d, F: FontSource> {
     operations: bool,
     stack: Vec<Token>,
     gs: GraphicsState,
-    saved: Vec<GraphicsState>,
+    /// What each `q` open saved, and the text objects open then.
+    saved: Vec<(GraphicsState, u32)>,
     text_matrix: Matrix,
     line_matrix: Matrix,
     path: Vec<PathSegment>,
@@ -2166,9 +2167,10 @@ struct Interpreter<'d, F: FontSource> {
     /// reported as Type 3 glyphs: what tells a Type 3 procedure that showed
     /// text of its own from one that did not ([`Device::show_type3_glyph`]).
     texts_handed: u64,
-    /// Whether a text object of the stream running is open, between its `BT`
-    /// and its `ET`, where a `gs` sets no text knockout (9.3.8).
-    in_text_object: bool,
+    /// The text objects of the stream running that are open: from its `BT` to
+    /// its `ET`, or to the `Q` of a save made before it. A `gs` in one sets no
+    /// text knockout (9.3.8).
+    text_objects: u32,
     /// How many text-showing operators — `Tj`, `TJ`, `'` and `"` — this
     /// interpretation has run, in every stream it ran them in: the next
     /// one's place ([`Glyph::show`]).
@@ -2218,7 +2220,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             steps: Steps::default(),
             runs: Vec::new(),
             texts_handed: 0,
-            in_text_object: false,
+            text_objects: 0,
             shows: 0,
         }
     }
@@ -2227,14 +2229,14 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         // A stream is its own: a text object open where it is invoked — a
         // Type 3 glyph's, shown inside one — is not one of its own, and one
         // it leaves open ends with it.
-        let outer = std::mem::replace(&mut self.in_text_object, false);
+        let outer = std::mem::take(&mut self.text_objects);
         // Nor are the operands of the operator that ran it — a `Do`'s name, a
         // string shown — which that operator has read by now: 7.8.2 has an
         // operator take the operands immediately before it, and a nested
         // stream's first has only its own.
         self.stack.clear();
         self.run_stream(content);
-        self.in_text_object = outer;
+        self.text_objects = outer;
     }
 
     /// [`Interpreter::run`]'s tokens, operator by operator, each operation
@@ -2461,7 +2463,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
         // 9.3.8: a text knockout a `gs` installs between `BT` and `ET` is
         // ignored, so every glyph of a text object carries the value in force
         // at its `BT`.
-        let in_text_object = self.in_text_object;
+        let in_text_object = self.text_objects > 0;
         self.gs.set_stored(|s| {
             if let Some(intent) = set.rendering_intent {
                 s.rendering_intent = intent;
@@ -2534,13 +2536,14 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
             // 8.4.4 graphics state
             b"q" => {
                 if self.saved.len() < MAX_SAVED_STATES {
-                    self.saved.push(self.gs.clone());
+                    self.saved.push((self.gs.clone(), self.text_objects));
                     self.device.save_state();
                 }
             }
             b"Q" => {
-                if let Some(prev) = self.saved.pop() {
+                if let Some((prev, open)) = self.saved.pop() {
                     self.gs = prev;
+                    self.text_objects = self.text_objects.min(open);
                     self.device.restore_state();
                 }
             }
@@ -2560,12 +2563,16 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
                 self.text_matrix = Matrix::IDENTITY;
                 self.line_matrix = Matrix::IDENTITY;
                 self.set_text(true);
-                self.in_text_object = true;
+                self.text_objects = self.text_objects.saturating_add(1);
                 self.device.begin_text();
             }
             b"ET" => {
-                self.in_text_object = false;
-                self.device.end_text();
+                // One with none of its stream's to end ends none of what draws
+                // that either, which the device would take it to.
+                if self.text_objects > 0 || self.depth == 0 {
+                    self.device.end_text();
+                }
+                self.text_objects = self.text_objects.saturating_sub(1);
             }
 
             // 9.3 text state
@@ -5149,6 +5156,35 @@ mod tests {
             device.count(EventKind::RestoreState),
             "and the device's saves balance"
         );
+    }
+
+    /// An `ET` that a stream has no `BT` for ends no text object of what draws
+    /// the stream, a form, the group of a soft mask or a glyph's procedure, and
+    /// neither does one whose `BT` a `Q` has closed; the page's own `ET`s are
+    /// all told.
+    #[test]
+    fn a_stream_cannot_end_the_text_object_of_what_draws_it() {
+        let mut fonts = Named::forms(&[("F", 7, "ET q BT Q ET BT BT ET ET ET")]);
+        fonts.mask = Some((8, b"ET BT ET".to_vec()));
+        fonts.glyphs = vec![(u32::from(b'a'), b"ET 0 0 1 1 re f".to_vec())];
+        let heard = |content: &[u8]| {
+            let mut device = RecordingDevice::new().answering(Answers {
+                soft_masks: true,
+                ..Answers::default()
+            });
+            interpret(content, Matrix::IDENTITY, &mut device, &fonts);
+            let events = device.events().iter().map(|event| event.kind());
+            let ends = events.filter_map(|kind| match kind {
+                EventKind::BeginText => Some(1),
+                EventKind::EndText => Some(-1),
+                _ => None,
+            });
+            ends.collect::<Vec<i32>>()
+        };
+        assert_eq!(heard(b"BT /F Do ET"), [1, 1, 1, 1, -1, -1, -1]);
+        assert_eq!(heard(b"BT /M gs ET"), [1, 1, -1, -1]);
+        assert_eq!(heard(b"BT /T3 10 Tf (a) Tj ET"), [1, -1]);
+        assert_eq!(heard(b"ET BT ET ET"), [-1, 1, -1, -1]);
     }
 
     /// A group that draws itself twice, with no identity to be refused as a

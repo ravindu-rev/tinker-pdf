@@ -132,7 +132,10 @@ and `Q`; the mask itself is the device's. A `/TK` a `gs` sets between `BT`
 and `ET` is ignored (9.3.8), so every glyph of a text object carries the text
 knockout in force at its `BT`; each nested stream, a form's or a Type 3
 glyph's, opens and closes text objects of its own
-(`a_text_knockout_set_inside_a_text_object_is_ignored`).
+(`a_text_knockout_set_inside_a_text_object_is_ignored`), and an `ET` it has no
+`BT` for is not reported, where it would end one of what draws the stream
+(`a_stream_cannot_end_the_text_object_of_what_draws_it`,
+`a_stray_end_of_text_ends_no_text_object_of_the_page`).
 
 **A colour carries sixteen bits beside its bytes**
 (`docs/design/sixteen-bit.md`, ruling 23). The state keeps `fill_wide` and

@@ -2839,6 +2839,49 @@ fn text_knockout_composites_a_text_object_as_one_element() {
     }
 }
 
+/// **A stream ends no text object but its own** (9.4.1): an `ET` with no `BT`
+/// before it in a form, in the group of a soft mask or in a glyph's procedure
+/// leaves the translucent text object that it is drawn in one element, whose
+/// second glyph knocks out the first.
+#[test]
+fn a_stray_end_of_text_ends_no_text_object_of_the_page() {
+    let doc = |stray: &str, between: &str| {
+        let glyph = stream("", &format!("8 0 0 0 8 8 d1 {stray} 0 0 8 8 re f"));
+        let font = "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 8 8] /FontMatrix [1 0 0 1 0 0] \
+             /CharProcs << /a 7 0 R >> /Encoding << /Type /Encoding /Differences [97 /a] >> \
+             /FirstChar 97 /LastChar 97 /Widths [8] >>";
+        let form = |extra: &str, content: &str| {
+            let entries = format!("/Type /XObject /Subtype /Form /BBox [0 0 20 16] {extra}");
+            stream(&entries, &format!("{stray} {content}"))
+        };
+        let group = "/Group << /S /Transparency /CS /DeviceGray >>";
+        page(
+            20,
+            16,
+            "<< /ExtGState << /S << /ca 0.5 >> /M << /SMask << /S /Luminosity /G 9 0 R >> >> >> \
+             /Font << /T3 6 0 R >> /XObject << /F 8 0 R >> >>",
+            &format!(
+                "/S gs BT /T3 1 Tf 4 4 Td 1 0 0 rg (a) Tj {between} 4 0 Td 0 0 1 rg (a) Tj ET"
+            ),
+            &[
+                font.to_string(),
+                glyph,
+                form("", ""),
+                form(group, "1 g 0 0 20 16 re f"),
+            ],
+        )
+    };
+    let rgb = options(PixelFormat::Rgb8);
+    let whole = render(doc("", ""), &rgb);
+    for between in ["", "/F Do", "/M gs"] {
+        let shown = render(doc("ET", between), &rgb);
+        assert_eq!(
+            shown.data, whole.data,
+            "with {between:?} between the glyphs"
+        );
+    }
+}
+
 // ---- fingerprints (RC-08.11) ----------------------------------------------------
 
 /// The SHA-256 of `width`, `height` (big-endian) and `data`, as
