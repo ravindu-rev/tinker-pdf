@@ -1,24 +1,26 @@
-//! Where a walk of one of a document's trees has been: the page tree (7.7.3.2) and the
-//! fields of a form (12.7.3.1).
+//! Where a walk of one of a document's trees has been: the page tree (7.7.3.2), the name
+//! and the number trees (7.9.6, 7.9.7) and the fields of a form (12.7.3.1).
 
 use std::collections::HashSet;
 
 use crate::limits;
 use crate::object::ObjRef;
 
-/// How many kids one walk looks at: more than the longest of these structures has
-/// ([`limits::MAX_PAGES`] pages, each a kid of one node, under as many nodes as there are
-/// pages).
+/// How many entries of its nodes' arrays one walk looks at: more than the longest of these
+/// structures has ([`limits::MAX_PAGES`] pages, each a kid of one node, under as many
+/// nodes as there are pages).
 const MOST: usize = 2 * limits::MAX_PAGES;
 
-/// The nodes a walk does not go into now, and how many kids it may still look at.
+/// The nodes a walk does not go into now, and how much it may still look at.
 ///
-/// The standard makes either structure a tree, and a file need not: a node can
+/// The standard makes each of these structures a tree, and a file need not: a node can
 /// have itself under it, or more than one parent. A walk never goes into a node from
 /// inside it. One with two parents it goes into for each of them — a page that is listed
 /// twice is two pages — unless it found nothing there: there is nothing there the second
 /// time, and nodes that share their kids, level after level, would be walked for every way
-/// down to them, of which each level has twice as many as the one above.
+/// down to them, of which each level has twice as many as the one above. A name or a
+/// number tree has its entries once, so a walk of one never comes out of a node to go into
+/// it again.
 pub(crate) struct Trail {
     closed: HashSet<u32>,
     left: usize,
@@ -44,11 +46,11 @@ impl Trail {
         }
     }
 
-    /// Looks at the `kids` of the node the walk is in. False once a walk has looked at
-    /// more than any tree has: a node is gone into as often as it is listed, and may list
-    /// many that have nothing in them.
-    pub(crate) fn look_at(&mut self, kids: usize) -> bool {
-        let left = self.left.checked_sub(kids);
+    /// Looks at the `entries` of an array of the node the walk is in. False once a walk
+    /// has looked at more than any tree has: a node is gone into as often as it is listed,
+    /// any number of nodes may have one array, and there may be little in either.
+    pub(crate) fn look_at(&mut self, entries: usize) -> bool {
+        let left = self.left.checked_sub(entries);
         self.left = left.unwrap_or(0);
         left.is_some()
     }
@@ -152,5 +154,24 @@ mod tests {
         assert!(warned(&doc, &WarningKind::PageTreeTruncated));
         assert_eq!(crate::pages::references_of(&doc, None).len(), most - 1);
         assert_eq!(crate::form::fields(&doc).len(), most - 1);
+
+        // An array that a thousand leaves of a tree have, by one reference.
+        let leaves: String = (4..4 + (1 << 10)).map(|at| format!("{at} 0 R ")).collect();
+        let leaf = "<< /Names 3 0 R /Nums 3 0 R >>".to_string();
+        let doc = document(
+            [
+                "<< /Type /Catalog >>".to_string(),
+                format!("<< /Kids [{leaves}] >>"),
+                format!("[(a) 1 1 1 {long}]"),
+            ]
+            .into_iter()
+            .chain(std::iter::repeat_n(leaf, 1 << 10)),
+        );
+        let root = ObjRef::new(2, 0);
+        assert_eq!(crate::trees::name_tree(&doc, root).len(), most - 1);
+        assert_eq!(crate::trees::number_tree(&doc, root).len(), most - 1);
+        assert!(warned(&doc, &WarningKind::TreeTruncated));
+        assert_eq!(crate::trees::name_tree_lookup(&doc, root, b"b"), None);
+        assert_eq!(crate::trees::number_tree_lookup(&doc, root, 2), None);
     }
 }

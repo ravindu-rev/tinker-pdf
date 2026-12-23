@@ -167,6 +167,10 @@ fn a_table_written_in_place_is_read() {
         for name in [&b"in the tree"[..], b"in the dictionary"] {
             assert!(resolver.resolve_named(name).is_some(), "own: {own}");
         }
+        assert!(
+            resolver.resolve_named(b"in neither").is_none(),
+            "own: {own}"
+        );
         let files: Vec<String> = attachments(&doc).into_iter().map(|a| a.name).collect();
         assert_eq!(files, ["a"], "own: {own}");
         let scripts = form::document_scripts(&doc);

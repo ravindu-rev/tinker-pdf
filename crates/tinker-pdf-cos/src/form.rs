@@ -758,12 +758,12 @@ pub(crate) fn document_scripts_in<R: Resolve + ?Sized>(
     let Some(names) = names.as_dict() else {
         return Vec::new();
     };
-    let Some(root) = names.get(doc.intern(b"JavaScript")) else {
+    let Some(tree) = names.get(doc.intern(b"JavaScript")) else {
         return Vec::new();
     };
 
     let mut out = Vec::new();
-    for (name, value) in crate::trees::name_tree_of(doc, root) {
+    for (name, value) in crate::trees::name_tree_of(doc, tree) {
         let resolved = doc.resolve(&value);
         let Some(action) = resolved.as_dict() else {
             continue;

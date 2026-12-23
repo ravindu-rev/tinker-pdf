@@ -263,11 +263,8 @@ impl<'d> Resolver<'d> {
     pub fn resolve_named(&self, name: &[u8]) -> Option<Destination> {
         let catalog = self.doc.catalog()?;
 
-        // The name tree first: it is where PDF 1.2 and later put them. 7.7.2
-        // lets `/Names` be a direct dictionary as well as a reference, and
-        // only the reference used to be followed — so a tree under a direct
-        // `/Names`, which is how this crate's own builder writes one, resolved
-        // no name at all.
+        // The name tree first: it is where PDF 1.2 and later put them. Neither
+        // `/Names` nor the tree's root needs to be an object of its own.
         let names = self.doc.resolve_key(&catalog, self.names);
         if let Some(tree) = names.as_dict().and_then(|d| d.get(self.dests)) {
             if let Some(found) = crate::trees::lookup_name(self.doc, tree, name) {
@@ -276,9 +273,9 @@ impl<'d> Resolver<'d> {
         }
 
         // Then the legacy dictionary, whose keys are names rather than strings.
-        let dict = self.doc.resolve_key(&catalog, self.dests);
+        let legacy = self.doc.resolve_key(&catalog, self.dests);
         let key = self.doc.intern(name);
-        let entry = dict.as_dict()?.get(key)?.clone();
+        let entry = legacy.as_dict()?.get(key)?.clone();
         self.dest_from_entry(&entry)
     }
 

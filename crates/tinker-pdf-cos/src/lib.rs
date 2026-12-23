@@ -196,8 +196,8 @@ pub use tinker_pdf_crypto::EntropySource;
 pub use tinker_pdf_filters::BrotliLevel;
 pub use tinker_pdf_pool::Parallelism;
 pub use trees::{
-    name_tree, name_tree_lookup, number_tree, number_tree_lookup, write_name_tree,
-    write_number_tree, TreeWriteError,
+    name_tree, name_tree_lookup, name_tree_of, number_tree, number_tree_lookup,
+    number_tree_lookup_of, number_tree_of, write_name_tree, write_number_tree, TreeWriteError,
 };
 pub use validate::{kind_counts, tier_counts, validate, Defect, DefectKind, Tier};
 pub use viewer::{

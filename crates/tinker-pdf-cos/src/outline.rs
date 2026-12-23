@@ -617,12 +617,12 @@ pub fn attachments(doc: &CosDocument) -> Vec<Attachment> {
     let Some(names) = names.as_dict() else {
         return Vec::new();
     };
-    let Some(root) = names.get(doc.intern(b"EmbeddedFiles")) else {
+    let Some(tree) = names.get(doc.intern(b"EmbeddedFiles")) else {
         return Vec::new();
     };
 
     let mut out = Vec::new();
-    for (name, value) in crate::trees::name_tree_of(doc, root) {
+    for (name, value) in trees::name_tree_of(doc, tree) {
         let resolved = doc.resolve(&value);
         let Some(spec) = resolved.as_dict() else {
             continue;

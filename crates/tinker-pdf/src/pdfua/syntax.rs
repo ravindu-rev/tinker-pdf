@@ -183,11 +183,11 @@ fn embedded_file_descriptions(doc: &CosDocument, catalog: &Dict, out: &mut Vec<U
     let Some(names) = names.as_dict() else {
         return;
     };
-    let Some(root) = names.get(doc.intern(b"EmbeddedFiles")) else {
+    let Some(tree) = names.get(doc.intern(b"EmbeddedFiles")) else {
         return;
     };
     let mut reported = 0usize;
-    for (_, value) in tinker_pdf_cos::trees::name_tree_of(doc, root) {
+    for (_, value) in tinker_pdf_cos::trees::name_tree_of(doc, tree) {
         if reported >= MAX_FINDINGS_PER_RULE {
             break;
         }

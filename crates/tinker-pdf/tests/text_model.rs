@@ -433,13 +433,18 @@ fn an_overprinted_copy_flags_synthetic_bold() {
     }
 }
 
+/// The parent tree of [`languages_page`].
+const LANGUAGES_PARENTS: &str = "<< /Nums [0 [9 0 R 10 0 R 11 0 R]] >>";
+
 /// The page [`each_span_carries_its_language`] reads: a catalog saying `en`,
 /// a structure tree whose `/Span` for `/MCID 0` says `fr`, whose `/Span` for
 /// `/MCID 1` says nothing under a `/P` saying `it`, and whose `/Span` for
 /// `/MCID 2` says nothing up to the root; a line in each, a `BDC` with
 /// `/Lang (de)` and no `/MCID`, one with `/Lang ()`, an untagged line, and a
 /// line in one font and size whose second word is in a `/Lang (de)` scope.
-fn languages_page() -> Vec<u8> {
+/// The tree's root has its `/ParentTree` as `parent_tree` says, `7 0 R` for
+/// an object of its own.
+fn languages_page(parent_tree: &str) -> Vec<u8> {
     let content = "BT /F0 12 Tf\n\
         1 0 0 1 20 180 Tm /Span << /Lang (de) >> BDC (Deutsch) Tj EMC\n\
         1 0 0 1 20 160 Tm /Span << /MCID 0 >> BDC (francais) Tj EMC\n\
@@ -462,8 +467,8 @@ fn languages_page() -> Vec<u8> {
             content.len()
         ),
         helvetica(),
-        "<< /Type /StructTreeRoot /K [8 0 R] /ParentTree 7 0 R >>".to_string(),
-        "<< /Nums [0 [9 0 R 10 0 R 11 0 R]] >>".to_string(),
+        format!("<< /Type /StructTreeRoot /K [8 0 R] /ParentTree {parent_tree} >>"),
+        LANGUAGES_PARENTS.to_string(),
         "<< /Type /StructElem /S /Document /P 6 0 R /K [9 0 R 12 0 R 11 0 R] >>".to_string(),
         "<< /Type /StructElem /S /Span /P 8 0 R /Lang (fr) /Pg 3 0 R /K 0 >>".to_string(),
         "<< /Type /StructElem /S /Span /P 12 0 R /Pg 3 0 R /K 1 >>".to_string(),
@@ -491,9 +496,17 @@ fn languages_page() -> Vec<u8> {
 /// the empty tag rather than taking the catalog's. A language does not cut a
 /// span: the line in one font and size whose second word is in another
 /// language is one span, as the writers cut it.
+///
+/// The parent tree that leads from a sequence to its element is read where the
+/// tree's root has it in place too (7.3.10).
 #[test]
 fn each_span_carries_its_language() {
-    let document = Document::open(languages_page()).expect("it opens");
+    spans_carry_their_languages("7 0 R");
+    spans_carry_their_languages(LANGUAGES_PARENTS);
+}
+
+fn spans_carry_their_languages(parent_tree: &str) {
+    let document = Document::open(languages_page(parent_tree)).expect("it opens");
     let page = document.page(0).expect("a page");
     let text = page.text();
     let lines = text.lines();
