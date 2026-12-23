@@ -97,6 +97,7 @@ fn entry(title: &str) -> OutlineEntry {
         target: None,
         open: false,
         children: Vec::new(),
+        ..OutlineEntry::default()
     }
 }
 

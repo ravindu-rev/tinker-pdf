@@ -4417,6 +4417,7 @@ pub unsafe extern "C" fn tpdf_outline_entry_new(
             target: None,
             open: false,
             children: Vec::new(),
+            ..OutlineEntry::default()
         }),
     });
     unsafe { *out = Box::into_raw(handle) };
@@ -6997,6 +6998,7 @@ endobj
                     }),
                     open: false,
                     children: Vec::new(),
+                    ..OutlineEntry::default()
                 })
                 .collect()
         ));

@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use super::{without, DocumentEditor};
 use crate::build::{outline_is_writable, OutlineEntry};
+use crate::dest::DestKind;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
@@ -20,6 +21,16 @@ use crate::resolve::Resolve;
 use crate::text_string::{encode_text_string, Date};
 use crate::trees::{self, TreeWriteError};
 use crate::viewer::{self, ViewerPreferences};
+
+/// What every level of an outline is written with.
+struct OutlineWriter {
+    /// The pages, for a target by its place.
+    pages: Vec<ObjRef>,
+    /// The names a target can have, each with where it goes.
+    live: BTreeMap<Vec<u8>, (u32, DestKind)>,
+    /// The version the titles are encoded for.
+    version: (u8, u8),
+}
 
 /// One run of page labels (12.4.2, Table 159): the pages from `first_page` up
 /// to the next range's first page are labelled `prefix` followed by a number
@@ -436,8 +447,8 @@ impl DocumentEditor {
     /// later (ruling 6) — and a URI is a `/URI` action. `index` counts pages
     /// in this editor's current order; one past the end writes no
     /// destination, as the builder does. Titles are text strings encoded for
-    /// the document's version; `/Count` carries 12.3.3's sign for each
-    /// entry's `open`.
+    /// the document's version, `/C` and `/F` what each entry's `style` states;
+    /// `/Count` carries 12.3.3's sign for each entry's `open`.
     ///
     /// The outline the document had is deleted, item by item — its own items,
     /// which a damaged file's `/Next` into the page tree or to a number this
@@ -447,8 +458,8 @@ impl DocumentEditor {
     ///
     /// Returns false, writing nothing, for a tree this repository's reader
     /// could not read back — deeper than [`limits::MAX_NEST_DEPTH`], a level
-    /// longer than [`limits::MAX_TREE_ENTRIES`], or a target that cannot be
-    /// written — or a document with no catalog.
+    /// longer than [`limits::MAX_TREE_ENTRIES`], or a target or a style that
+    /// cannot be written — or a document with no catalog.
     pub fn set_outline(&mut self, entries: &[OutlineEntry]) -> bool {
         if !outline_is_writable(entries) {
             return false;
@@ -462,10 +473,13 @@ impl DocumentEditor {
         let root = if entries.is_empty() {
             None
         } else {
-            let pages = self.page_refs();
-            let version = self.text_version();
+            let with = OutlineWriter {
+                pages: self.page_refs(),
+                live: self.live_destination_names(),
+                version: self.text_version(),
+            };
             let root = self.allocate();
-            let children = self.write_outline_level(entries, &pages, root, version);
+            let children = self.write_outline_level(entries, &with, root);
             let mut dict = Dict::new();
             dict.insert(Name::TYPE, self.name_object(b"Outlines"));
             if let Some((first, last, visible)) = children {
@@ -500,33 +514,33 @@ impl DocumentEditor {
     fn write_outline_level(
         &mut self,
         entries: &[OutlineEntry],
-        pages: &[ObjRef],
+        with: &OutlineWriter,
         parent: ObjRef,
-        version: (u8, u8),
     ) -> Option<(ObjRef, ObjRef, i64)> {
         if entries.is_empty() {
             return None;
         }
         let refs: Vec<ObjRef> = entries.iter().map(|_| self.allocate()).collect();
         let mut visible: i64 = 0;
-        let names = std::sync::Arc::clone(&self.doc);
-        let live = self.live_destination_names();
+        let doc = std::sync::Arc::clone(&self.doc);
+        let names = doc.names_table();
 
         for (index, entry) in entries.iter().enumerate() {
             let Some(&reference) = refs.get(index) else {
                 continue;
             };
-            let children = self.write_outline_level(&entry.children, pages, reference, version);
+            let children = self.write_outline_level(&entry.children, with, reference);
 
             let mut dict = Dict::new();
             dict.insert(
                 self.intern(b"Title"),
-                Object::String(encode_text_string(&entry.title, version)),
+                Object::String(encode_text_string(&entry.title, with.version)),
             );
             dict.insert(Name::PARENT, Object::Ref(parent));
             if let Some(target) = &entry.target {
-                target.write(names.names_table(), pages, &live, &mut dict);
+                target.write(names, &with.pages, &with.live, &mut dict);
             }
+            entry.style.write(names, &mut dict);
             if let Some(&previous) = index.checked_sub(1).and_then(|i| refs.get(i)) {
                 dict.insert(self.intern(b"Prev"), Object::Ref(previous));
             }

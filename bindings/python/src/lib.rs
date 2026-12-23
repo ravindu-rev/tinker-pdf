@@ -1356,6 +1356,7 @@ impl PyOutlineEntry {
                 .iter()
                 .map(PyOutlineEntry::to_facade)
                 .collect::<PyResult<Vec<_>>>()?,
+            ..tinker_pdf::OutlineEntry::default()
         })
     }
 }

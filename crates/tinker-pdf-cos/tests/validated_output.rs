@@ -458,7 +458,9 @@ fn navigation() -> Vec<u8> {
                 }),
                 open: true,
                 children: Vec::new(),
+                ..OutlineEntry::default()
             }],
+            ..OutlineEntry::default()
         },
         OutlineEntry {
             title: "Closed".to_string(),
@@ -472,7 +474,9 @@ fn navigation() -> Vec<u8> {
                 }),
                 open: true,
                 children: Vec::new(),
+                ..OutlineEntry::default()
             }],
+            ..OutlineEntry::default()
         },
     ]));
     built("navigation", builder)

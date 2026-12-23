@@ -4,7 +4,7 @@ use crate::dest::{Destination, Resolver};
 use crate::doc::CosDocument;
 use crate::embedded;
 use crate::limits;
-use crate::name::Name;
+use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object};
 use crate::resolve::Resolve;
 use crate::text_string::{decode_text_string, parse_date, Date};
@@ -13,13 +13,82 @@ use crate::warn::WarningKind;
 use crate::work::Work;
 use std::collections::HashSet;
 
+/// The bit of an entry's `/F` for a title in italics, and the one for a title in
+/// bold (12.3.3, Table 154).
+const ITALIC: i64 = 1;
+const BOLD: i64 = 1 << 1;
+
+/// How the title of an outline entry is shown (12.3.3, Table 153).
+///
+/// The default is an entry that says nothing of it: upright, and in black.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct OutlineStyle {
+    /// `/C`: the colour, in DeviceRGB, each component from 0 to 1. `None` for an
+    /// entry that states none, which is shown as one that states black.
+    pub color: Option<[f64; 3]>,
+    /// In italics, the first bit of `/F`.
+    pub italic: bool,
+    /// In bold, the second bit of `/F`.
+    pub bold: bool,
+}
+
+impl OutlineStyle {
+    /// Whether it can be written: every component of a colour from 0 to 1.
+    #[must_use]
+    pub fn is_writable(&self) -> bool {
+        let mut color = self.color.iter().flatten();
+        color.all(|component| (0.0..=1.0).contains(component))
+    }
+
+    /// What `entry`, the dictionary of an outline entry, says of its title.
+    ///
+    /// A component of the colour that is less than 0 or more than 1 is read as
+    /// the nearer of the two, as a colour operator's is; a `/C` that is not
+    /// three numbers is no colour.
+    fn read(doc: &CosDocument, entry: &Dict) -> OutlineStyle {
+        let stated = doc.resolve_key(entry, doc.intern(b"C"));
+        let color = stated.as_array().and_then(|components| {
+            let [red, green, blue] = components else {
+                return None;
+            };
+            let component = |value: &Object| {
+                let value = doc.resolve(value).as_number()?;
+                Some(value.clamp(0.0, 1.0))
+            };
+            Some([component(red)?, component(green)?, component(blue)?])
+        });
+        let flags = doc.resolve_key(entry, doc.intern(b"F"));
+        let flags = flags.as_int().unwrap_or(0);
+        OutlineStyle {
+            color,
+            italic: flags & ITALIC != 0,
+            bold: flags & BOLD != 0,
+        }
+    }
+
+    /// Has `entry` say it, where there is anything to say.
+    pub(crate) fn write(&self, names: &NameTable, entry: &mut Dict) {
+        if let Some(color) = self.color {
+            let color = color.map(Object::Real).to_vec();
+            entry.insert(names.intern(b"C"), Object::Array(color));
+        }
+        let italic = if self.italic { ITALIC } else { 0 };
+        let bold = if self.bold { BOLD } else { 0 };
+        if italic | bold != 0 {
+            entry.insert(names.intern(b"F"), Object::Int(italic | bold));
+        }
+    }
+}
+
 /// One entry in the outline tree.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct OutlineItem {
     /// The entry's visible text, already decoded.
     pub title: String,
     /// Where it goes, if anywhere. An entry that is only a heading has none.
     pub destination: Option<Destination>,
+    /// How its title is shown.
+    pub style: OutlineStyle,
     /// Whether the entry was saved expanded (`/Count` positive).
     pub open: bool,
     /// Nested entries.
@@ -124,6 +193,7 @@ fn siblings(
         out.push(OutlineItem {
             title,
             destination: resolver.entry_target(dict),
+            style: OutlineStyle::read(doc, dict),
             // 12.3.3: a positive /Count means the entry was open when saved.
             open: dict.get_int(count).is_some_and(|c| c > 0),
             children,
@@ -750,6 +820,68 @@ trailer\n<< /Size 10 /Root 1 0 R >>\n%%EOF\n"
         );
         let numbers: Vec<u32> = references.iter().map(|entry| entry.num).collect();
         assert_eq!(numbers, [9, 8, 5, 7, 6]);
+    }
+
+    /// What a file says of a title's colour and style is read however it is
+    /// written, and what it cannot mean is nothing.
+    #[test]
+    fn a_titles_style_is_read_as_far_as_it_is_one() {
+        let upright = OutlineStyle::default();
+        let italic = OutlineStyle {
+            italic: true,
+            ..upright
+        };
+        let bold = OutlineStyle {
+            bold: true,
+            ..upright
+        };
+        let both = OutlineStyle {
+            italic: true,
+            bold: true,
+            ..upright
+        };
+        let shown = |red, green, blue| OutlineStyle {
+            color: Some([red, green, blue]),
+            ..upright
+        };
+        for (says, expected) in [
+            ("", upright),
+            ("/C [1 0 0.5]", shown(1.0, 0.0, 0.5)),
+            ("/C 4 0 R", shown(0.25, 0.5, 0.75)),
+            ("/C [5 0 R 0 5 0 R]", shown(0.125, 0.0, 0.125)),
+            ("/C [255 -1 0.5]", shown(1.0, 0.0, 0.5)),
+            ("/C [1 0]", upright),
+            ("/C [1 0 0 1]", upright),
+            ("/C [1 /Red 0]", upright),
+            ("/C (red)", upright),
+            ("/C 9 0 R", upright),
+            ("/F 0", upright),
+            ("/F 1", italic),
+            ("/F 2", bold),
+            ("/F 3", both),
+            ("/F 6 0 R", bold),
+            // The bits beside the two are nobody's.
+            ("/F 4", upright),
+            ("/F -4", upright),
+            ("/F -1", both),
+            ("/F /Bold", upright),
+        ] {
+            let bytes = format!(
+                "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Outlines << /First 3 0 R >> >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+3 0 obj\n<< /Title (One) {says} >>\nendobj\n\
+4 0 obj\n[0.25 0.5 0.75]\nendobj\n\
+5 0 obj\n0.125\nendobj\n\
+6 0 obj\n2\nendobj\n\
+trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n"
+            );
+            let doc = CosDocument::open(bytes.into_bytes()).expect("it opens");
+            let items = outline(&doc);
+            assert_eq!(items.len(), 1, "{says}");
+            assert_eq!(items[0].style, expected, "{says}");
+            assert!(items[0].style.is_writable(), "{says}");
+        }
     }
 
     /// 7.9.7 does not say a number tree's root is an object of its own, and

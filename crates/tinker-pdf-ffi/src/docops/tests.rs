@@ -302,6 +302,7 @@ fn operate_through_the_facade(bytes: &[u8]) -> Vec<u8> {
         }),
         open: false,
         children: Vec::new(),
+        ..OutlineEntry::default()
     }]));
     let saved = editor.save(&WriteOptions::default());
     rewritten(

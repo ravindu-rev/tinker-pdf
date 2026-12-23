@@ -715,9 +715,10 @@ it was.
 - `set_outline(&[OutlineEntry])` adds an outline or replaces one, in the
   builder's own vocabulary: a `Target::Page` is an **explicit** destination
   naming the page by reference (ruling 6), so it is never collapsed into a name
-  and a page moved afterwards takes its destination with it. The builder's
-  writability rule is the editor's — a tree the reader would truncate is
-  refused whole.
+  and a page moved afterwards takes its destination with it. Each entry's
+  `OutlineStyle` is its title's `/C` and `/F` (`colour_and_style_round_trip`). The
+  builder's writability rule is the editor's — a tree the reader would truncate, or
+  a colour that is none, is refused whole (`a_colour_outside_the_range_is_refused`).
 - Replacing labels, attachments or an outline **deletes the old structure's
   nodes, and only those**. The old structure's links are the producer's, so
   they are not trusted to stay inside it: below the root, a node is a

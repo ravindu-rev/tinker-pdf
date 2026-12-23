@@ -12644,6 +12644,7 @@ fn a_table_of_contents_is_the_same_on_every_target() {
         }),
         open: false,
         children,
+        ..OutlineEntry::default()
     };
     let parts = (0..6u32).map(|part| {
         let sections = (1..4u32).map(|section| {
@@ -13126,6 +13127,7 @@ fn to_merge(width: u32, standard: &[u8], shown: bool) -> Vec<u8> {
         target: Some(notes()),
         open: false,
         children: Vec::new(),
+        ..OutlineEntry::default()
     }]));
     let input = built("a document to merge", builder);
 

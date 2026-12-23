@@ -520,7 +520,11 @@ outline entry becomes a heading — and `dangling_destinations()` names each
 one before the document is finished. An
 `OutlineEntry` with `target: None` is a real shape — a part title above
 three chapters — and `open` is written as the sign of `/Count` exactly as
-12.3.3 spells it, only for entries that have children.
+12.3.3 spells it, only for entries that have children. Its `style` is how a
+reader shows the title: a colour, written as `/C`, and italics and bold, the two
+bits of `/F` (Tables 153 and 154), of which the default writes neither. An outline
+that has a colour with a component outside 0 to 1 is refused whole, as one deeper
+than a reader follows is.
 
 **Metadata.** `set_info(key, value)` writes the `/Info` dictionary (14.3.3).
 Its values and the outline's titles are text strings, written by

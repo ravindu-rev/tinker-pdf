@@ -687,6 +687,7 @@ fn a_page_of_the_editors_own_goes_too() {
         target: Some(to(index)),
         open: false,
         children: Vec::new(),
+        ..OutlineEntry::default()
     };
     assert!(editor.set_outline(&[entry("new", 2), entry("last", 4)]));
     assert!(editor.add_named_destination(b"new", 2, DestKind::Fit));

@@ -1870,6 +1870,7 @@ pub(crate) mod tests {
             target: Some(Target::Named(b"notes".to_vec())),
             open: false,
             children: Vec::new(),
+            ..OutlineEntry::default()
         }]));
         let bytes = builder.finish();
         authored("two pages with an outline", &bytes);

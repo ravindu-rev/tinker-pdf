@@ -899,6 +899,7 @@ impl PdfOutlineEntry {
                 target: None,
                 open: false,
                 children: Vec::new(),
+                ..tinker_pdf::OutlineEntry::default()
             }),
         }
     }

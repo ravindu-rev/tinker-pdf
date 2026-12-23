@@ -46,6 +46,7 @@ fn entry(title: &str, target: Option<Target>, children: Vec<OutlineEntry>) -> Ou
         target,
         open: false,
         children,
+        ..OutlineEntry::default()
     }
 }
 

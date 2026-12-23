@@ -1217,6 +1217,7 @@ mod tests {
             }),
             open: false,
             children: Vec::new(),
+            ..OutlineEntry::default()
         };
         let items = vec![item("Part: one", 0), item("Notes", 3), item("Notes", 7)];
         builder.set_outline(items);

@@ -580,6 +580,7 @@ pub unsafe extern "C" fn tpdf_document_outline(
             let entry = OutlineItem {
                 title: item.title.clone(),
                 destination: item.destination.clone(),
+                style: item.style,
                 open: item.open,
                 children: Vec::new(),
             };

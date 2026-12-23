@@ -18,6 +18,7 @@ use crate::edit::byte_file_name;
 use crate::extensions::DeveloperExtension;
 use crate::name::{Name, NameTable};
 use crate::object::{Dict, ObjRef, Object, PdfString};
+use crate::outline::OutlineStyle;
 use crate::text_string::encode_text_string;
 use crate::write::{rewrite, ObjectSet, StreamData, WriteOptions};
 
@@ -5522,6 +5523,7 @@ struct LinkAnnotation {
 }
 
 /// One outline entry to write (12.3.3).
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct OutlineEntry {
     /// The visible text.
     pub title: String,
@@ -5532,6 +5534,9 @@ pub struct OutlineEntry {
     /// shape rather than a degraded one: a part title above three chapters
     /// often points nowhere itself.
     pub target: Option<Target>,
+    /// How the title is shown: its colour, and in italics or bold. The default
+    /// writes nothing of it.
+    pub style: OutlineStyle,
     /// Whether the entry is shown expanded when the document is opened.
     ///
     /// 12.3.3 spells this as the **sign** of `/Count` rather than as a flag,
@@ -5572,10 +5577,9 @@ pub(crate) fn outline_is_writable(entries: &[OutlineEntry]) -> bool {
             return false;
         }
         for entry in level {
-            if let Some(target) = &entry.target {
-                if !target.is_writable() {
-                    return false;
-                }
+            let target = entry.target.as_ref();
+            if target.is_some_and(|target| !target.is_writable()) || !entry.style.is_writable() {
+                return false;
             }
             if !entry.children.is_empty() {
                 stack.push((&entry.children, depth + 1));
@@ -9857,8 +9861,8 @@ impl DocumentBuilder {
     /// for a tree this repository's own reader could not read back: one nested
     /// deeper than [`crate::limits::MAX_NEST_DEPTH`], one with a level of more
     /// than [`crate::limits::MAX_TREE_ENTRIES`] siblings, or one carrying a
-    /// target that cannot be written. See [`outline_is_writable`] for why
-    /// those are the two limits and why neither is new.
+    /// target or a style that cannot be written. See [`outline_is_writable`]
+    /// for why those are the two limits and why neither is new.
     ///
     /// An empty vector is accepted and clears the outline: a document with no
     /// outline is written with no `/Outlines` at all, which is not the same
@@ -11231,6 +11235,7 @@ impl DocumentBuilder {
             if let Some(target) = &entry.target {
                 target.write(&self.names, pages, live, &mut dict);
             }
+            entry.style.write(&self.names, &mut dict);
 
             if let Some(&previous) = index.checked_sub(1).and_then(|i| refs.get(i)) {
                 dict.insert(self.names.intern(b"Prev"), Object::Ref(previous));
@@ -12314,14 +12319,18 @@ mod tests {
                         target: Some(page_target(2)),
                         open: true,
                         children: Vec::new(),
+                        ..OutlineEntry::default()
                     }],
+                    ..OutlineEntry::default()
                 }],
+                ..OutlineEntry::default()
             },
             OutlineEntry {
                 title: "Part Two".to_string(),
                 target: Some(page_target(4)),
                 open: true,
                 children: Vec::new(),
+                ..OutlineEntry::default()
             },
         ]));
         let bytes = builder.finish();

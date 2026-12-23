@@ -351,13 +351,16 @@ fn outline() -> Vec<OutlineEntry> {
                 }),
                 open: false,
                 children: Vec::new(),
+                ..OutlineEntry::default()
             }],
+            ..OutlineEntry::default()
         },
         OutlineEntry {
             title: "Elsewhere".to_string(),
             target: Some(Target::Uri("https://example.org/".to_string())),
             open: false,
             children: Vec::new(),
+            ..OutlineEntry::default()
         },
     ]
 }
@@ -422,6 +425,7 @@ fn an_outline_replaces_the_old_one_and_follows_a_moved_page() {
         target: None,
         open: false,
         children: Vec::new(),
+        ..OutlineEntry::default()
     }]));
     let doc = authored(
         "an outline replaces the old one and follows a moved page",
@@ -461,6 +465,7 @@ fn an_unwritable_outline_is_refused_whole() {
         target: Some(Target::Uri(String::new())),
         open: false,
         children: Vec::new(),
+        ..OutlineEntry::default()
     }];
     assert!(!editor.set_outline(&bad));
     assert!(!editor.is_dirty());

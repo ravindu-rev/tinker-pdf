@@ -2738,6 +2738,7 @@ fn convert(
             .iter()
             .map(|child| convert(child, base, chapters, limits, total_pages))
             .collect(),
+        ..OutlineEntry::default()
     }
 }
 

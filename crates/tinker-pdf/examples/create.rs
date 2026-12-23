@@ -69,6 +69,7 @@ fn main() {
                 }),
                 open: false,
                 children: Vec::new(),
+                ..OutlineEntry::default()
             })
             .collect(),
     );

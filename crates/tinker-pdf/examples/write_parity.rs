@@ -336,6 +336,7 @@ fn build_a_document() -> Vec<u8> {
                 }),
                 open: false,
                 children: Vec::new(),
+                ..OutlineEntry::default()
             })
             .collect()
     ));
@@ -393,13 +394,16 @@ fn linked_document() -> Vec<u8> {
                 }),
                 open: false,
                 children: Vec::new(),
+                ..OutlineEntry::default()
             }],
+            ..OutlineEntry::default()
         },
         OutlineEntry {
             title: "Elsewhere".to_string(),
             target: Some(Target::Uri("https://example.org/".to_string())),
             open: false,
             children: Vec::new(),
+            ..OutlineEntry::default()
         },
     ]));
     builder.finish()
@@ -1258,6 +1262,7 @@ fn document_ops(outline_fixture: &[u8]) -> Vec<u8> {
         }),
         open: false,
         children: Vec::new(),
+        ..OutlineEntry::default()
     }]));
     editor.save(&WriteOptions::default())
 }

@@ -303,6 +303,7 @@ fn an_outline_splits_whatever_its_order() {
             }),
             open: false,
             children: Vec::new(),
+            ..OutlineEntry::default()
         };
         assert!(builder.set_outline(items.iter().map(entry).collect()));
         written_support::authored("an outline over six pages", builder.finish())

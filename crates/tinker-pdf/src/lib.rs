@@ -366,7 +366,8 @@ pub use tinker_pdf_cos::{kind_counts, tier_counts, Defect, DefectKind, Tier};
 pub use tinker_pdf_cos::{
     Action, Attachment, AuthError, AuthLevel, CalculatorToken, Date, DestKind, Destination,
     DocumentScript, Field, FieldKind, FieldScripts, FieldValue, LadderLevel, Link, Metadata,
-    MultipleMasterInstance, OutlineItem, Script, ScriptSummary, Trapped, Warning, WarningKind,
+    MultipleMasterInstance, OutlineItem, OutlineStyle, Script, ScriptSummary, Trapped, Warning,
+    WarningKind,
 };
 pub use tinker_pdf_cos::{
     BlendMode, CieSpace, CjkFont, CjkFontError, ColourGlyph, DeviceSpace, ExtGState, FormXObject,

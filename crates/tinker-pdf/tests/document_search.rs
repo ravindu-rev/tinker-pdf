@@ -1002,6 +1002,7 @@ fn the_sources_are_read_in_order_and_backwards_in_reverse() {
         target: None,
         open: false,
         children: Vec::new(),
+        ..tinker_pdf::OutlineEntry::default()
     }]));
     editor
         .attach_file(&EmbeddedFile {

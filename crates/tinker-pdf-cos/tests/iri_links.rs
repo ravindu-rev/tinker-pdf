@@ -79,6 +79,7 @@ fn entries(targets: &[(&str, &str)]) -> Vec<OutlineEntry> {
         target: Some(Target::Uri((*iri).to_string())),
         open: false,
         children: Vec::new(),
+        ..OutlineEntry::default()
     };
     targets.iter().map(entry).collect()
 }

@@ -274,6 +274,7 @@ fn an_outline_round_trips_with_its_shape_and_its_destinations() {
                         }),
                         open: true,
                         children: Vec::new(),
+                        ..OutlineEntry::default()
                     },
                     OutlineEntry {
                         title: "Chapter II".to_string(),
@@ -283,8 +284,10 @@ fn an_outline_round_trips_with_its_shape_and_its_destinations() {
                         }),
                         open: true,
                         children: Vec::new(),
+                        ..OutlineEntry::default()
                     },
                 ],
+                ..OutlineEntry::default()
             },
             OutlineEntry {
                 title: "Part Two".to_string(),
@@ -294,6 +297,7 @@ fn an_outline_round_trips_with_its_shape_and_its_destinations() {
                 }),
                 open: true,
                 children: Vec::new(),
+                ..OutlineEntry::default()
             },
         ]);
     });
@@ -334,6 +338,7 @@ fn the_outlines_open_flag_is_the_sign_of_its_count_in_both_directions() {
         }),
         open: true,
         children: Vec::new(),
+        ..OutlineEntry::default()
     };
     let document = round_trip(|builder| {
         three_pages(builder);
@@ -343,12 +348,14 @@ fn the_outlines_open_flag_is_the_sign_of_its_count_in_both_directions() {
                 target: None,
                 open: true,
                 children: vec![child("A", 0), child("B", 1)],
+                ..OutlineEntry::default()
             },
             OutlineEntry {
                 title: "Closed".to_string(),
                 target: None,
                 open: false,
                 children: vec![child("C", 2)],
+                ..OutlineEntry::default()
             },
         ]);
     });
@@ -406,6 +413,7 @@ fn an_empty_outline_clears_one_that_was_already_set() {
             }),
             open: true,
             children: Vec::new(),
+            ..OutlineEntry::default()
         }]));
         assert!(
             builder.set_outline(Vec::new()),
@@ -452,8 +460,11 @@ fn a_three_level_outline_keeps_every_level() {
                     }),
                     open: true,
                     children: Vec::new(),
+                    ..OutlineEntry::default()
                 }],
+                ..OutlineEntry::default()
             }],
+            ..OutlineEntry::default()
         }]);
     });
 
@@ -486,6 +497,7 @@ fn an_unwritable_outline_leaves_the_previous_one_standing() {
             }),
             open: true,
             children: Vec::new(),
+            ..OutlineEntry::default()
         }]));
 
         // A tree carrying a target that cannot be written: no IRI holds U+FFFD
@@ -496,6 +508,7 @@ fn an_unwritable_outline_leaves_the_previous_one_standing() {
                 target: Some(Target::Uri("https://exa\u{fffd}ple".to_string())),
                 open: true,
                 children: Vec::new(),
+                ..OutlineEntry::default()
             }]),
             "the new tree is refused"
         );
@@ -550,6 +563,7 @@ fn a_named_link_and_outline_entry_read_back_as_names_that_resolve() {
             target: Some(Target::Named(b"the end".to_vec())),
             open: true,
             children: Vec::new(),
+            ..OutlineEntry::default()
         }]));
         assert!(builder.dangling_destinations().is_empty());
     });
@@ -618,6 +632,7 @@ fn a_dangling_name_is_refused_at_write_time_by_name() {
         target: Some(Target::Named(b"late".to_vec())),
         open: true,
         children: Vec::new(),
+        ..OutlineEntry::default()
     }]));
 
     assert_eq!(

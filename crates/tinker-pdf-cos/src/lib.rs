@@ -179,7 +179,7 @@ pub use object::{Dict, ObjRef, Object, PdfString, StreamObj};
 pub use on_page::marks_a_view;
 pub use outline::{
     attachments, metadata, outline, page_labels, xmp_metadata, xmp_metadata_counted, Attachment,
-    LabelStyle, Metadata, OutlineItem, Trapped,
+    LabelStyle, Metadata, OutlineItem, OutlineStyle, Trapped,
 };
 pub use pages::{Page, PageBoundary, Rect};
 pub use parse::{parse_indirect_at, parse_object_at, ParsedIndirect, ParsedObject};

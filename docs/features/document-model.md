@@ -200,7 +200,10 @@ document, rewriting the tree with every old entry plus the new one.
 **Outline.** The `/First`/`/Next` walk of 12.3.3, cycle-guarded on both
 axes, titles decoded as text strings, the open state from the sign of
 `/Count`, and each entry's target taken from `/Dest` or its `/A` action
-with `/Dest` winning where both exist. An absent `/Outlines` is an empty
+with `/Dest` winning where both exist. How a title is shown is an entry's
+`OutlineStyle`: the colour of its `/C`, each component held to 0 to 1 and none
+where `/C` is not three numbers, and the two bits of `/F` for italics and bold
+(`a_titles_style_is_read_as_far_as_it_is_one`). An absent `/Outlines` is an empty
 outline, which is an ordinary answer and not an error.
 
 **Actions and links.** `/GoTo`, `/GoToR`, `/URI`, `/Named` and `/Launch`
@@ -369,8 +372,8 @@ Everything is on the facade `Document` and `Page`: `metadata()`,
 `trim_box()`, `art_box()`, `boundary(PageBoundary)`, `rotation()`, `size()`,
 `links()`, `annotations()`, `output_intents()`, `associated_files()`, and
 `viewports()` with the measures it hands back ([editing](editing.md)). The
-types they hand back — `Metadata`, `Trapped`, `OutlineItem`, `Destination`,
-`DestKind`, `Action`, `Link`, `Attachment`, `EmbeddedFileInfo`,
+types they hand back — `Metadata`, `Trapped`, `OutlineItem`, `OutlineStyle`,
+`Destination`, `DestKind`, `Action`, `Link`, `Attachment`, `EmbeddedFileInfo`,
 `EmbeddedFileData`, `FileChecksum`, `LabelStyle`,
 `ViewerPreferences`, `NonFullScreenPageMode`, `ReadingDirection`,
 `PrintScaling`, `Duplex`, `EnforcedPreference`, `PageBoundary`,

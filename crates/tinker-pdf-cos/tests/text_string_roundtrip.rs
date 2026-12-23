@@ -43,6 +43,7 @@ fn entry(title: &str, children: Vec<OutlineEntry>) -> OutlineEntry {
         target: None,
         open: true,
         children,
+        ..OutlineEntry::default()
     }
 }
 
