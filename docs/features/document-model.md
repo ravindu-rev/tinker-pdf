@@ -373,13 +373,15 @@ numerals capped so a hostile `/St` cannot emit a page of M's. A page before the
 first range has an empty label, and so has one past the end of what the labels
 of a document may come to, `limits::MAX_LABEL_BYTES`: a range has one prefix and
 each of its pages a copy of it (`a_page_is_labelled_by_the_range_it_is_in`,
-`labels_are_read_up_to_a_bound`).
+`labels_are_read_up_to_a_bound`). `page_label_ranges()` hands back the ranges
+themselves, as the writing side takes them, with one of no style and no prefix for the
+pages before the document's first (`the_ranges_are_the_ones_the_labels_are_of`).
 
 ## API
 
 Everything is on the facade `Document` and `Page`: `metadata()`,
-`pdf_version()`, `outline()`, `page_labels()`, `attachments()`,
-`embedded_file_info()`, `embedded_file_data()`,
+`pdf_version()`, `outline()`, `page_labels()`, `page_label_ranges()`,
+`attachments()`, `embedded_file_info()`, `embedded_file_data()`,
 `xmp_metadata()`, `viewer_preferences()`, `language()`, `page_mode()`,
 `page_layout()`, `mark_info()`, `output_intents()`,
 `associated_files()`, `extensions()`, `page_count()`, `pages()`, `page(index)`, `layers()`,

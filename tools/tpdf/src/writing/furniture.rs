@@ -771,7 +771,7 @@ fn file_name(path: &str) -> String {
 }
 
 /// `raw`, which `flag` was given, as `reads` reads it.
-pub(super) fn read<T>(
+pub(crate) fn read<T>(
     flag: &str,
     raw: &str,
     what: &str,
@@ -834,7 +834,7 @@ fn color(raw: &str) -> Option<[f64; 3]> {
 }
 
 /// `YYYY-MM-DD`, and after a `T` the time, `hh:mm` or `hh:mm:ss`.
-fn date(raw: &str) -> Option<Date> {
+pub(crate) fn date(raw: &str) -> Option<Date> {
     let (day, time) = raw.split_once('T').unwrap_or((raw, "00:00"));
     let digits = |text: &str, count: usize| {
         text.len() == count && text.bytes().all(|digit| digit.is_ascii_digit())

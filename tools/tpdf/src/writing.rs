@@ -112,7 +112,7 @@ use crate::{open, prepared, read_file, Options, Reads};
 mod assembly;
 mod furniture;
 pub(crate) use assembly::{collate, impose, overlay, Assembly};
-pub(crate) use furniture::{bates, header_footer, watermark, Furniture};
+pub(crate) use furniture::{bates, date, header_footer, read, watermark, Furniture};
 
 /// Where `encrypt` reads its 48 bytes of randomness when `--entropy` names
 /// no file: the operating system's own source.

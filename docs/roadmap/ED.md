@@ -107,18 +107,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-12.4 | build | Split by barcode separator pages: pages whose decoded barcode (ED-50) matches a value start a piece. | `crates/tinker-pdf/src/split.rs`, `crates/tinker-pdf/tests/split.rs` | `barcode_separators_split`: generated documents with barcode separator pages split into the expected pieces. | ED-12.1, ED-50 |
 | ED-12.5b | build | `tpdf split --by barcode`, with the value a separator page's barcode has, beside `count`, `outline`, `size` and `blank`. | `tools/tpdf/src/writing/assembly.rs`, `tools/tpdf/src/main.rs` | A CLI test runs it over a generated document to the facade's pieces. | ED-12.4 |
 
-## ED-17 — Outline styling and document settings
-
-**Outline styling and document settings**: outline item colour and style (`/C`, `/F`) read and written; outline import and export as JSON and text; outlines generated from structure headings or font-size heuristics; `/Lang`, `/PageMode`, `/PageLayout` and `/MarkInfo` set on an existing document
-
-**Exit criterion.** fixtures for each key read and written; a generated outline matches the tagged headings of the committed books; `tpdf bookmarks`, `tpdf labels` and `tpdf metadata`, get and set runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-17.5 | build | `tpdf bookmarks`, `tpdf labels` and `tpdf metadata`, each with get and set. | `tools/tpdf/src/writing.rs`, `tools/tpdf/src/main.rs`, `docs/features/editing.md` | CLI tests get and set each over `testdata/` fixtures and read the result back through the facade. | — |
-
 ## ED-19 — Article threads and page transitions
 
 **Article threads and page transitions**: `/Threads` and beads read, followed and written; `/Trans` and `/Dur` read and written, and transition frames generated for a presenting host

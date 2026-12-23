@@ -3798,6 +3798,17 @@ impl Document {
         cos_outline::page_labels(&self.inner, self.page_count())
     }
 
+    /// The ranges the document labels its pages by (12.4.2), in the order of the
+    /// pages, as [`DocumentEditor::set_page_labels`] takes them; empty when it
+    /// defines no labels.
+    ///
+    /// Otherwise every page is in one: pages before the document's first range
+    /// have no label, and are in one of no style and no prefix.
+    #[must_use]
+    pub fn page_label_ranges(&self) -> Vec<PageLabelRange> {
+        cos_outline::page_label_ranges(self.inner.as_ref(), self.page_count())
+    }
+
     /// Every file attached to the document (7.11.4).
     ///
     /// Attachments are how a PDF carries a spreadsheet next to the report made

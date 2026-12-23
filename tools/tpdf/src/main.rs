@@ -31,6 +31,7 @@ mod images;
 mod revisions;
 #[cfg(test)]
 mod scratch;
+mod settings;
 mod source;
 mod writing;
 
@@ -85,6 +86,11 @@ usage:
   tpdf images  <file.pdf> [--out DIR [--files]] [--page N | --pages LIST]
                           [--password P]
   tpdf outline <file.pdf> [--password P]
+  tpdf bookmarks get <file.pdf> [--json] [--headings [--levels N]]
+                          [--password P]
+  tpdf labels get <file.pdf>... [--password P]
+  tpdf metadata get <file.pdf>... [--password P]
+  tpdf metadata get <file.pdf> --xmp [--password P]
   tpdf annots list <file.pdf>... [--page N | --pages LIST]
                           [--number LIST] [--subtype LIST] [--password P]
   tpdf attachments list <file.pdf>... [--name NAME | --page N | --pages LIST]
@@ -182,6 +188,16 @@ takes the image flags too):
   tpdf attachments add <file.pdf> --attach FILE --out FILE [--name NAME]
                            [--mime TYPE] [--description TEXT] [--replace]
   tpdf attachments remove <file.pdf> --out FILE [--name NAME] [--all]
+  tpdf bookmarks set <file.pdf> --out FILE
+                           --bookmarks FILE | --headings [--levels N] | --remove
+  tpdf labels set <file.pdf> --out FILE --label PAGE=LABEL... | --remove
+  tpdf metadata set <file.pdf> --out FILE [--title TEXT] [--author TEXT]
+                           [--subject TEXT] [--keywords TEXT] [--creator TEXT]
+                           [--producer TEXT] [--created DATE] [--modified DATE]
+                           [--trapped true|false|unknown] [--language TAG]
+                           [--page-mode MODE] [--page-layout LAYOUT]
+                           [--marked true|false] [--user-properties true|false]
+                           [--suspects true|false] [--xmp FILE] [--clear LIST]
 
 making (a page the size of one symbol, from the symbology's data):
   tpdf barcode <symbology> <data>... --out FILE [--scale S] [--text SIZE]
@@ -267,7 +283,12 @@ options:
                levels only, and the clauses it did not read
   --json       with text, the structured text as JSON: pages, blocks, lines,
                spans with their font and size, and characters with their boxes;
-               with compare, the report as JSON, each change with its quads
+               with compare, the report as JSON, each change with its quads;
+               with bookmarks get, the outline as JSON
+  --headings   with bookmarks, not the outline the file has but the one its
+               headings make: those its tags state, or on pages without any the
+               ones inferred from how large and bold their text is, which is said
+  --levels N   with --headings, how many levels of them there are (default 6)
   --xml        the same model as XML
   --html       the same model as an HTML page that shows each line where the
                page puts it
@@ -520,7 +541,42 @@ writing options:
                pages given, what is on none but those
   --remove     with header-footer, bates and watermark, take off what that
                command has put on the file; with pages given, what is on none
-               but those
+               but those; with bookmarks set and labels set, the file's outline
+               and the labels of its pages
+  --bookmarks FILE
+               with bookmarks set, the outline as bookmarks get prints one, as
+               text or as JSON. In the text an entry is a line, as far in as it
+               is under another; after its title and a tab each stand where it
+               goes, `page N`, with a view such as `XYZ 72 640 null` after it, or
+               `name NAME` or `uri URI`; `color R G B`, `italic` and `bold`; and
+               `open`, where what is under it is shown
+  --label PAGE=LABEL
+               with labels set, what the pages from PAGE on are called, given once
+               for each range of them: a text, and at its end the page's number
+               as {1}, {i}, {I}, {a} or {A}, which counts from 1, or from N in
+               {i:N}. `--label 1={i} --label 9={1} --label 80=A-{1}` is i, ii, iii,
+               then 1, 2, 3, then A-1, A-2; {{ and }} are a brace
+  --title, --author, --subject, --keywords, --creator, --producer TEXT,
+  --created DATE, --modified DATE, --trapped true|false|unknown
+               with metadata set, the entries of the file's information
+               dictionary: a date is YYYY-MM-DD, or with a time after a T,
+               hh:mm:ss, and that with its zone, Z or +hh:mm
+  --language TAG
+               with metadata set, the language the file is in, `en` or `pt-BR`; an
+               empty one says that it is not known
+  --page-mode MODE, --page-layout LAYOUT
+               with metadata set, how the file opens: UseNone, UseOutlines,
+               UseThumbs, FullScreen, UseOC or UseAttachments; and SinglePage,
+               OneColumn, TwoColumnLeft, TwoColumnRight, TwoPageLeft or
+               TwoPageRight
+  --marked, --user-properties, --suspects true|false
+               with metadata set, what the file says of its tags: that it is a
+               tagged PDF, that they have properties of the user's own, and that
+               some may be wrong. It gives the file no tags
+  --xmp FILE   with metadata set, the packet of XMP the file has, as it is; with
+               metadata get, --xmp alone prints the one there is
+  --clear LIST with metadata set, what is taken out, by the names of the flags,
+               `title,author,xmp`
   --normalise, --balance, --colours, --isolate
                with clean, only what is named of the four it does by default:
                every operator on a line of its own in its shortest form; every
@@ -813,6 +869,13 @@ one per part of the document. A piece keeps of the outline, the named
 destinations, the links, the fields and the structure what is about its own
 pages, so that it names no other and none stays in the file.
 
+`bookmarks`, `labels` and `metadata` are what a file says of the whole of it: `get`
+prints it, and `set` writes a file that says it as it is given. What `bookmarks get`
+prints is a file for `--bookmarks`, to be changed by hand between the two, and what
+the outline says beside it, such as a script that an entry runs, is named on standard
+error. The title, the author and the rest are in a file twice where it has a packet of
+XMP, and `metadata set` changes the one it is given and says that the other may differ.
+
 `clean` changes nothing that is drawn or read: it writes the content of every
 page, and of every stream the pages name, plainly, with every `q` given its
 `Q`, without the colours nothing is painted in, and with what a page's content
@@ -919,6 +982,9 @@ fn main() -> ExitCode {
         "annots list" => run(&options, annots::list),
         "attachments list" => run(&options, attachments::list),
         "attachments extract" => writing::print(&options, attachments::extract(&options)),
+        "bookmarks get" => settings::bookmarks(&options),
+        "labels get" => run(&options, settings::labels),
+        "metadata get" => settings::metadata(&options),
         "objects" => run_whole(&options, objects),
         "revisions" => revisions::revisions(&options),
         "check" => check(&options),
@@ -948,6 +1014,9 @@ fn main() -> ExitCode {
         "bake" => writing::print(&options, flatten::bake(&options)),
         "attachments add" => writing::print(&options, attachments::add(&options)),
         "attachments remove" => writing::print(&options, attachments::remove(&options)),
+        "bookmarks set" => writing::print(&options, settings::set_bookmarks(&options)),
+        "labels set" => writing::print(&options, settings::set_labels(&options)),
+        "metadata set" => writing::print(&options, settings::set_metadata(&options)),
         other => Err(format!("unknown command `{other}`; try --help")),
     };
 
@@ -961,10 +1030,13 @@ fn main() -> ExitCode {
 }
 
 /// The commands whose second word says what is done, each with those words.
-const FAMILIES: [(&str, &[&str]); 3] = [
+const FAMILIES: [(&str, &[&str]); 6] = [
     ("annots", &["list", "remove", "flatten"]),
     ("attachments", &["list", "add", "remove", "extract"]),
+    ("bookmarks", &["get", "set"]),
     ("forms", &["flatten"]),
+    ("labels", &["get", "set"]),
+    ("metadata", &["get", "set"]),
 ];
 
 /// The command `args` begin with — its first word, or, for one of [`FAMILIES`],
@@ -1187,6 +1259,9 @@ struct Options {
     furniture: writing::Furniture,
     /// The flags of `collate`: how a document is put together of pages.
     assembly: writing::Assembly,
+    /// The flags of `bookmarks`, `labels` and `metadata`: what a document says of
+    /// the whole of it.
+    settings: settings::Settings,
     /// `--files`, with `images --out`: each image written as the file the
     /// facade hands back (`Page::image_files`) rather than its samples;
     /// `--out` alone writes the samples.
@@ -1391,6 +1466,7 @@ impl Options {
             jpeg_optimised: false,
             furniture: writing::Furniture::default(),
             assembly: writing::Assembly::default(),
+            settings: settings::Settings::default(),
             as_files: false,
             given: Vec::new(),
             extract: None,
@@ -1876,7 +1952,8 @@ impl Options {
                 }
                 _ if arg.starts_with("--") => {
                     let known = options.furniture.take(arg, &mut value)?
-                        || options.assembly.take(arg, &mut value)?;
+                        || options.assembly.take(arg, &mut value)?
+                        || options.settings.take(command, arg, &mut value)?;
                     if !known {
                         return Err(format!("unknown option `{arg}`"));
                     }

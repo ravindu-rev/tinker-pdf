@@ -2,6 +2,7 @@
 
 use crate::dest::{Destination, Resolver};
 use crate::doc::CosDocument;
+use crate::edit::PageLabelRange;
 use crate::embedded;
 use crate::limits;
 use crate::name::{Name, NameTable};
@@ -536,6 +537,51 @@ pub fn label_runs<R: Resolve + ?Sized>(view: &R, pages: u32) -> Vec<LabelRun> {
     runs
 }
 
+/// The ranges a document of `pages` pages labels them by, in the order of the
+/// pages, as [`crate::DocumentEditor::set_page_labels`] takes them.
+///
+/// Empty where the document defines no labels, and otherwise every page is in one:
+/// pages before the first range the document has, which have no label, are in one of
+/// no style and no prefix.
+#[must_use]
+pub fn page_label_ranges<R: Resolve + ?Sized>(view: &R, pages: u32) -> Vec<PageLabelRange> {
+    let runs = label_runs(view, pages).into_iter();
+    runs.map(|run| {
+        let label = view.resolve(&run.label);
+        let empty = Dict::new();
+        let label = label.as_dict().unwrap_or(&empty);
+        let start = run.start(view, label);
+        PageLabelRange {
+            first_page: run.first,
+            style: label_style(view, label),
+            prefix: label_prefix(view, label),
+            start: u32::try_from(start).unwrap_or(u32::MAX),
+        }
+    })
+    .collect()
+}
+
+/// `/S` of a page label dictionary (Table 159).
+fn label_style<R: Resolve + ?Sized>(view: &R, label: &Dict) -> LabelStyle {
+    let style = view.resolve_key(label, view.intern(b"S")).as_name();
+    match style.and_then(|name| view.name_bytes(name)).as_deref() {
+        Some(b"D") => LabelStyle::Decimal,
+        Some(b"R") => LabelStyle::RomanUpper,
+        Some(b"r") => LabelStyle::RomanLower,
+        Some(b"A") => LabelStyle::LettersUpper,
+        Some(b"a") => LabelStyle::LettersLower,
+        _ => LabelStyle::None,
+    }
+}
+
+/// `/P` of a page label dictionary (Table 159).
+fn label_prefix<R: Resolve + ?Sized>(view: &R, label: &Dict) -> Option<String> {
+    let prefix = view.resolve_key(label, view.intern(b"P"));
+    prefix
+        .as_string()
+        .map(|text| decode_text_string(&text.bytes))
+}
+
 /// Page labels for every page, in order.
 ///
 /// Empty when the document defines none, which is the common case. A page past
@@ -547,9 +593,6 @@ pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
         return Vec::new();
     }
 
-    let s_key = doc.intern(b"S");
-    let p_key = doc.intern(b"P");
-
     let mut out = Vec::with_capacity(page_count as usize);
     let mut room = limits::MAX_LABEL_BYTES;
     let ends = runs.iter().skip(1).map(|run| run.first).chain([page_count]);
@@ -560,22 +603,8 @@ pub fn page_labels(doc: &CosDocument, page_count: u32) -> Vec<String> {
             continue;
         };
 
-        let style = doc.resolve_key(dict, s_key).as_name();
-        let style = match style.and_then(|name| doc.name_bytes(name)).as_deref() {
-            Some(b"D") => LabelStyle::Decimal,
-            Some(b"R") => LabelStyle::RomanUpper,
-            Some(b"r") => LabelStyle::RomanLower,
-            Some(b"A") => LabelStyle::LettersUpper,
-            Some(b"a") => LabelStyle::LettersLower,
-            _ => LabelStyle::None,
-        };
-
-        let prefix = doc
-            .resolve_key(dict, p_key)
-            .as_string()
-            .map(|s| decode_text_string(&s.bytes))
-            .unwrap_or_default();
-
+        let style = label_style(doc, dict);
+        let prefix = label_prefix(doc, dict).unwrap_or_default();
         let start = run.start(doc, dict);
         for index in run.first..end {
             // A range has one prefix and any number of pages, which each
@@ -929,6 +958,59 @@ trailer\n<< /Size 4 /Root 1 0 R >>\n%%EOF\n"
             let doc = CosDocument::open(bytes.into_bytes()).expect("it opens");
             let expected = expected.map(|number| number.to_string());
             assert_eq!(page_labels(&doc, 2), expected, "{first}, {start}");
+        }
+    }
+
+    /// The ranges a document labels its pages by are read as the setter takes them, and the
+    /// labels they come to are the ones that each page has.
+    #[test]
+    fn the_ranges_are_the_ones_the_labels_are_of() {
+        let range = |first_page, style, prefix: Option<&str>, start| PageLabelRange {
+            first_page,
+            style,
+            prefix: prefix.map(str::to_owned),
+            start,
+        };
+        let unlabelled = range(0, LabelStyle::None, None, 1);
+        for (labels, expected) in [
+            ("", Vec::new()),
+            ("/PageLabels << /Nums [] >>", Vec::new()),
+            (
+                "/PageLabels << /Nums [0 << /S /R >> 3 << /S /a /St 4 >> 8 << /S /D >>] >>",
+                vec![
+                    range(0, LabelStyle::RomanUpper, None, 1),
+                    range(3, LabelStyle::LettersLower, None, 4),
+                ],
+            ),
+            (
+                "/PageLabels << /Nums [2 << /S /r >> 4 << /S /D /P (A-) /St 7 >> \
+                 5 << /S /Q /P () >> 7 << /S /A /P <FEFF00E4> /St 0 >>] >>",
+                vec![
+                    unlabelled,
+                    range(2, LabelStyle::RomanLower, None, 1),
+                    range(4, LabelStyle::Decimal, Some("A-"), 7),
+                    range(5, LabelStyle::None, Some(""), 1),
+                    range(7, LabelStyle::LettersUpper, Some("\u{e4}"), 1),
+                ],
+            ),
+        ] {
+            let bytes = format!(
+                "%PDF-1.7\n\
+1 0 obj\n<< /Type /Catalog /Pages 2 0 R {labels} >>\nendobj\n\
+2 0 obj\n<< /Type /Pages /Count 0 /Kids [] >>\nendobj\n\
+trailer\n<< /Size 3 /Root 1 0 R >>\n%%EOF\n"
+            );
+            let doc = CosDocument::open(bytes.into_bytes()).expect("it opens");
+            let ranges = page_label_ranges(&doc, 8);
+            assert_eq!(ranges, expected, "{labels}");
+            let label = |page: u32| {
+                let range = ranges.iter().rfind(|range| range.first_page <= page)?;
+                let number = i64::from(range.start) + i64::from(page - range.first_page);
+                let prefix = range.prefix.as_deref().unwrap_or_default();
+                Some(prefix.to_owned() + &format_number(range.style, number))
+            };
+            let labelled: Vec<String> = (0..8).filter_map(label).collect();
+            assert_eq!(page_labels(&doc, 8), labelled, "{labels}");
         }
     }
 

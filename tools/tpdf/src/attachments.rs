@@ -150,7 +150,7 @@ fn described(doc: &Document, file: &Held) -> String {
 }
 
 /// A date as ISO 8601 writes one, with its zone where it has one.
-fn dated(date: &Date) -> String {
+pub(crate) fn dated(date: &Date) -> String {
     let Date {
         year,
         month,

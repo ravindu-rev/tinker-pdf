@@ -672,7 +672,8 @@ it was.
 
 - `set_page_labels(&[PageLabelRange])` writes `/PageLabels` as a 12.4.2 number
   tree through `add_number_tree`, one `/Type /PageLabel` dictionary per range
-  with Table 159's `/S`, `/P` and `/St`, and `page_labels()` reads it. A list
+  with Table 159's `/S`, `/P` and `/St`; `page_labels()` reads what each page is
+  called by it, and `page_label_ranges()` the ranges. A list
   with no range at page 0 (12.4.2 requires one), a range past the last page,
   one numbering from 0 and two at one page are each a `PageLabelError`. An
   empty list removes the labels. `shift_page_labels(index, count)` is for
@@ -3933,6 +3934,26 @@ its path, with what stood there and what does — and `--extract N` and
 document rolled back to it. Neither is a rewrite: what they write is the file's
 own bytes, so they take no policy, and an encrypted input needs no more than the
 password that opens it.
+
+`tpdf bookmarks`, `tpdf labels` and `tpdf metadata` (`tools/tpdf/src/settings.rs`)
+are what a file says of the whole of it. `get` prints it as `set` takes it.
+
+- `bookmarks get` prints the outline as `bookmarks::export` writes it, as text or with
+  `--json` as JSON, and on standard error what that leaves out. `bookmarks set
+  --bookmarks FILE` sets the outline a file of either form is, and with `--headings`
+  both are of the one `bookmarks::generate` makes, and say how many of its headings
+  are inferred. An entry that goes to a page the file does not have is refused, where
+  `set_outline` would have it go nowhere (`bookmarks_are_printed_and_set`,
+  `bookmarks_that_cannot_be_set_are_refused`, `an_outline_is_made_of_the_headings`).
+- `labels get` prints a line for each range, the page it begins at and what the pages
+  are called from there: `1={i}`, `9={1}`, `80=A-{1:5}`. `labels set --label` takes the
+  same, once for each range (`labels_are_set_and_printed`,
+  `a_range_of_labels_is_read_as_it_is_written`).
+- `metadata get` prints the entries of `/Info`, the language, how the file opens and what
+  it says of its tags, each by the name of the flag of `metadata set` that writes it,
+  and the packet of XMP with `--xmp`. `--clear` takes out what it names. Where `/Info`
+  is changed beside a packet, or a packet beside `/Info`, it says that the other is as
+  it was (`metadata_is_set_printed_and_cleared`, `metadata_that_is_none_is_refused`).
 
 ## Refused by name
 
