@@ -31,6 +31,7 @@ mod basis;
 mod boxes;
 mod dests;
 mod docops;
+mod fields;
 mod files;
 mod flatten;
 mod forms;
@@ -41,6 +42,7 @@ mod looks;
 mod metadata;
 mod overlay;
 mod page_ops;
+mod painting;
 mod part;
 mod paths;
 mod pictures;
@@ -66,6 +68,7 @@ pub use forms::{
 
 pub use docops::{byte_file_name, pdf_date, PageLabelError, PageLabelRange};
 pub use files::{AttachError, Detached, EmbeddedFile};
+pub use flatten::{FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, WhyKept};
 pub use graft::GraftMap;
 pub use layers::{LayerUsage, PageElement, PrintElement};
 pub use metadata::MetadataSync;

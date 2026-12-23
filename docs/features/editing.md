@@ -2315,27 +2315,71 @@ works with dictionaries, `tinker_pdf_cos::annot` makes the common shapes':
 `/Rect` holds the quads whichever way the text under them runs
 (`a_highlights_rectangle_holds_text_that_is_turned`), `square(doc, rect, color, width)`,
 `text_note(doc, rect, contents, open)` and `link(doc, rect, page)`.
-`flatten_annotations(page)` paints every annotation's normal
-appearance into the page content and removes the annotation, returning how
-many it flattened. What it paints is what the page shows when it is viewed
-(12.5.3, 12.5.5): the state `/AS` names or the only one there is, fitted to the
-annotation's rectangle, upright on a turned page where `NoRotate` asks for it,
-and in the layer the annotation's `/OC` names (8.11.3.3); one that is hidden,
-not viewed or a pop-up draws nothing. A 3D annotation is its normal appearance
-there, so a markup made for a view of its artwork (13.6.6) draws nothing either.
-The appearances are drawn as a stamp over the page is: under names the page's
-resources, its own or inherited, do not have; from a stream of their own after
-the page's; and outside whatever those leave changed or open. One whose annotation
-has a `/BM` (ISO 32000-2) is still painted in that blend mode, which a graphics state
-of the page's selects, as one transparency group: its form where that says it is one,
-and else a copy of the form that does. An appearance is flattened as it is drawn: the
-one state there is where no `/AS` chooses, a `/Matrix` that is not six numbers as
-none, and one that nothing is seen of not at all. What a page's content draws has to
-say that it is a form and have a `/BBox`, which an appearance is drawn without, so one
-that does not is painted by a copy that does
-(`an_appearance_is_flattened_as_it_is_drawn`). One whose form names a layer (Table 95's
-`/OC`) is painted by a form that names it still, and is seen where it was
-(`an_appearance_in_a_layer_is_flattened_in_it`).
+
+**Flattening.** `DocumentEditor::flatten(&pages, policy)` paints annotations into what
+their pages draw and takes them off (12.5.5). A `FlattenPolicy` says which: by `usage`
+those that are seen anywhere, those a print has or those a screen shows, which their
+`/F` says (Table 165: `Hidden`, `NoView`, `Print`, and `Invisible` of a subtype the
+standard does not have); and by `widgets` and `others` the widgets of form fields,
+everything else, or both. The default is all of them, and `flatten_annotations(page)` is
+that for one page. A signature field's widget stays whatever the policy is, signed or
+not, and so does a link.
+
+A page draws the same before and after, on a screen, in a print and for an export,
+whatever is asked of its layers (`each_policy_keeps_its_survivors`):
+
+- The appearances are painted by one form of the page's resources, which is drawn as a
+  stamp over the page is: under a name those, its own or inherited, do not have; from a
+  stream of its own after the page's; and outside whatever those leave changed or open.
+- One whose annotation has a `/BM` (ISO 32000-2) is still painted in that blend mode,
+  which a graphics state selects, as one transparency group: its form where that says it
+  is one, and else a copy of the form that does. One whose annotation has `NoRotate` is
+  painted upright on a page that is shown turned, and one that has `NoZoom` as large as
+  it is at the page's own size.
+- An appearance is flattened as it is drawn: the one state there is where no `/AS`
+  chooses, a `/Matrix` that is not six numbers as none. What content draws has to say that
+  it is a form, have a `/BBox` and name its own resources, all of which an appearance is
+  drawn without, so one that does not is painted by a copy that does
+  (`an_appearance_is_flattened_as_it_is_drawn`).
+- One that is in a layer, by its annotation's `/OC` or its form's (Table 95), is painted
+  in that layer still (`an_appearance_in_a_layer_is_flattened_in_it`).
+- A 3D annotation is painted by its normal appearance, whatever a render shows of its
+  artwork ([3d](../design/3d.md)).
+- One that a screen shows and a print does not have, or the other way round, is painted
+  in a layer that the document is given for it, `Screen only` or `Print only`. Every
+  configuration has the layer on or off as it is on a screen, in its `/Locked`, so that no
+  reader's user turns it, and in an `/AS` entry (8.11.4.4) that has a print turn it to what
+  the group's `/Usage` says; none has it in its `/Order`
+  (`a_layer_says_where_what_is_flattened_is_seen`). A profile that allows no `/AS`, as
+  PDF/UA-1 7.10 does not, allows no such layer: what goes into one there has to stay an
+  annotation.
+- One that lies over an annotation that stays, where both are seen, stays too, because an
+  annotation is drawn over all of its page's content. `FlattenPolicy::covering` has it
+  flattened all the same, and it is under that one then
+  (`what_lies_over_a_survivor_goes_when_it_is_asked_to`). One that has an edge in common
+  with it does not lie over it: only the pixels that this edge cuts are blended in another
+  order.
+
+`Flattened` says how many annotations were `painted`, how many went with them (`taken`),
+and which of those the policy asks for stay (`kept`), each with its page, its place in
+that page's `/Annots` and the reason: `Signature`, `Link`, `Covers`, `Unseen`, which is
+one that its `/F` hides, whose rectangle or box encloses nothing, or that is made for a
+view of a 3D annotation (13.6.6), and `NoAppearance`, which nothing says the look of;
+`redraw_annotation` gives it one. One in a state that has no picture, as a box that is not
+ticked can be, is flattened to nothing. Where nothing is painted nothing is changed.
+
+With an annotation goes what is there only for it
+(`what_is_only_there_for_an_annotation_goes_with_it`): its window; what is made for a view
+of it, where it is a 3D annotation, since its page has no view of it any more
+(`what_is_made_for_a_view_goes_with_the_picture`); and what answers it and is not seen,
+with its windows. An answer that is seen, and a subordinate of its group, is painted for
+itself or stays, answering nothing. A widget leaves the form: its
+field goes when it has no widget left, and so does a field above that has nothing under
+it any more; none of them stays in the `/CO`; an `/XFA`, which describes the whole form
+anew (12.7.8), goes with the first; and a form without a field goes, but for the fonts a
+free text annotation is set in (`edit/fields.rs`). What an annotation had beside its look,
+as the file it attached, the sound it played or what was written in it, is no longer
+reached by anything, and a save that collects garbage leaves it out.
 
 **Making an annotation.** `annotate::add(&mut editor, page, &annotation)` writes an
 `Annotation`, the type `Page::annotations()` answers with
@@ -2989,7 +3033,7 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 `import_page_as_form()`, `import_pages_as_forms()`, `stamp()`,
 `stamp_marked()`, `page_forms()`, `restamp()`, `unstamp()`,
 `delete_unreached()`, `page_contents()`, `page_resources()`,
-`name_resource()`, `page_box()`, `flatten_annotations()`,
+`name_resource()`, `page_box()`, `flatten()`, `flatten_annotations()`,
 `add_annotation()`, `add_annotation_stated()`, `update_annotation()`,
 `refresh_annotations()`, `redraw_annotation()`, `set_annotation_appearance()`,
 `set_annotation_drawing()`, `remove_annotation_appearance()`,
@@ -3012,7 +3056,8 @@ let bytes = editor.save(&tinker_pdf::WriteOptions::default());
 facade beside it: `PageLabelRange`, `PageLabelError`, `LabelStyle`,
 `EmbeddedFile`, `AttachError`, `Detached`, `MetadataSync`, `ViewerPreferences` and its
 enums, `PageBoundary`, `LayerUsage` with `PageElement` and `PrintElement`,
-`TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`,
+`TreeWriteError`, `ToUnicodeAdded`, `ToUnicodeError`, for flattening
+`FlattenPolicy`, `FlattenUsage`, `Flattened`, `KeptAnnotation` and `WhyKept`,
 for sanitising `Sanitise`, `SanitiseReport`, `RemovedEntry`,
 `DeletedObject`, `EntryHolder`, `PathStep` and `Removal`, for paths
 `ObjectPath`, of the same holder and steps, and `ObjectPathError`, and for
@@ -3768,8 +3813,12 @@ password that opens it.
   it inherits and its content ends with the state changed, a save open and a
   hidden layer's sequence open; where its annotations have blend modes, over
   forms of every kind of group and of none; where an appearance is a stream that
-  does not say it is a form, has no box, or has a matrix that is none; and where the
-  appearances are in layers, in each choice of those and for each usage.
+  does not say it is a form, has no box or no resources, or has a matrix that is none;
+  and where the appearances are in layers, in each choice of those and for each usage.
+  `each_policy_keeps_its_survivors` flattens a page of twenty-one annotations by every
+  policy, and holds what stays, the reasons, the form's fields and the page's pixels in
+  each use, choice of layers and configuration to what the test works out from the flags.
+  `crates/tinker-pdf-cos/src/edit/fields.rs` has the tests of what a form is left with.
 - `crates/tinker-pdf-cos/tests/form_transactions.rs` — `transaction`
   restores the first four fields (the fifth, the trailer entries, is
   `trailer_overlay.rs`'s).

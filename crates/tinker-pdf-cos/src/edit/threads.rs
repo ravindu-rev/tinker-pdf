@@ -4,40 +4,25 @@
 //! A markup annotation is answered by others, whose `/IRT` names it: replies, or, where
 //! their `/RT` is `Group`, the subordinates of the group it is the primary of (Table 170).
 //! It is read in a pop-up window, which its `/Popup` names and whose `/Parent` names it
-//! back (12.5.6.14). All of them are on its page.
+//! back (12.5.6.14). A markup can be made for a view of a 3D annotation, which its
+//! `/ExData` names, and is seen in that alone (13.6.6). All of them are on its page.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{without, DocumentEditor};
+use crate::appearance::MARKUP;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
+use crate::on_page;
 use crate::resolve::Resolve;
+use crate::text_string::decode_text_string;
 
-/// The subtypes that are markup annotations (Table 169, and ISO 32000-2 12.5.6.24).
-const MARKUP: [&[u8]; 18] = [
-    b"Text",
-    b"FreeText",
-    b"Line",
-    b"Square",
-    b"Circle",
-    b"Polygon",
-    b"PolyLine",
-    b"Highlight",
-    b"Underline",
-    b"Squiggly",
-    b"StrikeOut",
-    b"Stamp",
-    b"Caret",
-    b"Ink",
-    b"FileAttachment",
-    b"Sound",
-    b"Redact",
-    b"Projection",
-];
+/// The longest name of a 3D annotation that a markup made for a view of it is found by.
+const LONGEST_NAME: usize = 1 << 12;
 
 /// What an annotation is to the others on its page.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Kind {
+pub(super) enum Kind {
     /// One that answers others and has a window.
     Markup,
     /// A pop-up window.
@@ -51,26 +36,38 @@ enum Kind {
 /// What an annotation says of the others on its page. What refers to nothing says
 /// nothing (7.3.10).
 #[derive(Clone, Debug, Default)]
-struct Ties {
+pub(super) struct Ties {
     /// The object it is.
-    own: Option<ObjRef>,
-    kind: Kind,
+    pub(super) own: Option<ObjRef>,
+    pub(super) kind: Kind,
     /// The number of the annotation that a markup annotation answers.
     answers: Option<u32>,
     /// Whether it does as a subordinate of a group.
-    in_group: bool,
+    pub(super) in_group: bool,
     /// A markup annotation's window.
     window: Option<ObjRef>,
     /// Whose window a window is.
     parent: Option<ObjRef>,
+    /// What a markup annotation is made for a view of.
+    view_of: Option<Artwork>,
+    /// A 3D annotation's name (`/NM`).
+    name: Option<String>,
     /// Its key in the structure tree's parent tree.
-    key: Option<i64>,
+    pub(super) key: Option<i64>,
+}
+
+/// The 3D annotation of the page that a markup is made for a view of.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Artwork {
+    Object(u32),
+    /// The first that has this name.
+    Named(String),
 }
 
 /// What tells one annotation of a page from another: the number of the object it is, or,
 /// of one the page holds in place, which nothing can refer to, where in the list it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-enum Id {
+pub(super) enum Id {
     Object(u32),
     Entry(usize),
 }
@@ -91,6 +88,8 @@ struct Keys {
     parent: Name,
     struct_parent: Name,
     widget: Name,
+    artwork: Name,
+    name: Name,
     markup: [Name; 18],
 }
 
@@ -105,17 +104,33 @@ struct Removed {
     tagged: Vec<(ObjRef, i64)>,
 }
 
-/// Which of `members` go when `asked` do: they, what answers them, what answers that, and
-/// the windows that are then nobody's.
-fn threads(members: &[(Id, Ties)], asked: &[Id]) -> HashSet<Id> {
+/// Which of `members` go when `asked` do: they, what answers them, what is made for a view
+/// of them, what answers that, as far as it goes `along`, and the windows that are then
+/// nobody's.
+pub(super) fn threads(
+    members: &[(Id, Ties)],
+    asked: &[Id],
+    along: impl Fn(Id) -> bool,
+) -> HashSet<Id> {
     // An annotation the page lists twice is one.
     let known: HashMap<Id, &Ties> = members.iter().map(|(id, ties)| (*id, ties)).collect();
-    let mut answers: HashMap<u32, Vec<Id>> = HashMap::new();
+    let mut named: HashMap<&str, Id> = HashMap::new();
+    for (id, ties) in members {
+        if let Some(name) = &ties.name {
+            named.entry(name).or_insert(*id);
+        }
+    }
+    let mut answers: HashMap<Id, Vec<Id>> = HashMap::new();
     // The windows of each, and how many each window is of.
     let mut windows: HashMap<Id, Vec<Id>> = HashMap::new();
     let mut owners: HashMap<Id, usize> = HashMap::new();
     for (id, ties) in &known {
-        if let Some(to) = ties.answers {
+        let view_of = match &ties.view_of {
+            Some(Artwork::Object(num)) => Some(Id::Object(*num)),
+            Some(Artwork::Named(name)) => named.get(name.as_str()).copied(),
+            None => None,
+        };
+        for to in ties.answers.map(Id::Object).into_iter().chain(view_of) {
             answers.entry(to).or_default().push(*id);
         }
         // Its `/Parent` says whose a window is, and where it has none, whoever names it.
@@ -139,9 +154,8 @@ fn threads(members: &[(Id, Ties)], asked: &[Id]) -> HashSet<Id> {
         if !gone.insert(id) {
             continue;
         }
-        if let Id::Object(num) = id {
-            going.extend(answers.get(&num).into_iter().flatten());
-        }
+        let answers = answers.get(&id).into_iter().flatten().copied();
+        going.extend(answers.filter(|answer| along(*answer)));
         for window in windows.get(&id).into_iter().flatten() {
             let left = owners.entry(*window).or_default();
             *left = left.saturating_sub(1);
@@ -156,7 +170,8 @@ fn threads(members: &[(Id, Ties)], asked: &[Id]) -> HashSet<Id> {
 impl DocumentEditor {
     /// Removes the annotation `r` from its page and from the document, with what is there
     /// only for it: what answers it — its replies, and, where it is the primary of a group,
-    /// the subordinates — and what answers that, and the pop-up window of each (12.5.6.2,
+    /// the subordinates — what is made for a view of it, where it is a 3D annotation
+    /// (13.6.6), and what answers that, and the pop-up window of each (12.5.6.2,
     /// 12.5.6.14). Returns the objects those were, `r` the first; one that its page held in
     /// place goes with them, and was none.
     ///
@@ -251,7 +266,7 @@ impl DocumentEditor {
         page: ObjRef,
         asked: impl FnOnce(usize, &[(Id, Ties)]) -> Option<Vec<Id>>,
     ) -> Option<Removed> {
-        let (page, mut dict) = self.dictionary_at(page)?;
+        let (page, dict) = self.dictionary_at(page)?;
         let list = self.annotations_of(&dict);
         let members = self.members(&list);
         let asked = asked(list.len(), &members)?;
@@ -260,40 +275,20 @@ impl DocumentEditor {
             return Some(removed);
         }
 
-        let gone = threads(&members, &asked);
-        let popup = self.intern(b"Popup");
-        let mut left = Vec::with_capacity(list.len());
-        for (at, (mut entry, (id, ties))) in list.into_iter().zip(&members).enumerate() {
+        let gone = threads(&members, &asked, |_| true);
+        for (at, (entry, (id, ties))) in list.iter().zip(&members).enumerate() {
             if gone.contains(id) {
                 removed.places.push(at);
-                let held = Resolve::resolve(self, &entry);
+                let held = Resolve::resolve(self, entry);
                 if let Some(annotation) = held.as_dict() {
                     let holder = ties.own.unwrap_or(page);
                     let files = self.files_of(annotation, holder, |_| false);
                     removed.files.extend(files);
                 }
-                continue;
             }
-            // A window that is taken away by itself.
-            if ties
-                .window
-                .is_some_and(|window| gone.contains(&window.into()))
-            {
-                match (ties.own, &mut entry) {
-                    (Some(r), _) => self.drop_entry(r, popup),
-                    (None, Object::Dict(held)) => *held = without(held, popup),
-                    (None, _) => {}
-                }
-            }
-            left.push(entry);
         }
-        let annots = self.intern(b"Annots");
-        if left.is_empty() {
-            dict = without(&dict, annots);
-        } else {
-            dict.insert(annots, Object::Array(left));
-        }
-        self.put_stated(page, Object::Dict(dict));
+        let leaves = |at: usize| members.get(at).is_some_and(|(id, _)| gone.contains(id));
+        self.take_off(page, &members, &gone, leaves);
 
         let mut going: HashMap<Id, &Ties> = members
             .iter()
@@ -313,6 +308,50 @@ impl DocumentEditor {
             removed.objects.push(r);
         }
         Some(removed)
+    }
+
+    /// Writes the list of the page `page`, whose annotations are `members`, without the
+    /// entries at the places that `leaves` has. Those that stay say nothing any more of
+    /// `gone`, which are on the page no longer: one whose window that is has none, and one
+    /// that answers one of them answers nothing.
+    pub(super) fn take_off(
+        &mut self,
+        page: ObjRef,
+        members: &[(Id, Ties)],
+        gone: &HashSet<Id>,
+        leaves: impl Fn(usize) -> bool,
+    ) {
+        let Some((page, mut dict)) = self.dictionary_at(page) else {
+            return;
+        };
+        let keys = self.keys();
+        let list = self.annotations_of(&dict);
+        let mut left = Vec::with_capacity(list.len());
+        for (at, (mut entry, (_, ties))) in list.into_iter().zip(members).enumerate() {
+            if leaves(at) {
+                continue;
+            }
+            let window = ties.window.map(Id::from);
+            let window = window.filter(|window| gone.contains(window));
+            let answered = ties.answers.map(Id::Object);
+            let answered = answered.filter(|answered| gone.contains(answered));
+            let said = window.map(|_| keys.popup).into_iter();
+            for key in said.chain(answered.into_iter().flat_map(|_| [keys.irt, keys.rt])) {
+                match (ties.own, &mut entry) {
+                    (Some(r), _) => self.drop_entry(r, key),
+                    (None, Object::Dict(held)) => *held = without(held, key),
+                    (None, _) => {}
+                }
+            }
+            left.push(entry);
+        }
+        let annots = self.intern(b"Annots");
+        if left.is_empty() {
+            dict = without(&dict, annots);
+        } else {
+            dict.insert(annots, Object::Array(left));
+        }
+        self.put_stated(page, Object::Dict(dict));
     }
 
     /// Which entry of `annotation`, a dictionary to be added to page `page`, says something
@@ -480,6 +519,8 @@ impl DocumentEditor {
             parent: self.intern(b"Parent"),
             struct_parent: self.intern(b"StructParent"),
             widget: self.intern(b"Widget"),
+            artwork: self.intern(b"3D"),
+            name: self.intern(b"NM"),
             markup: MARKUP.map(|name| self.intern(name)),
         }
     }
@@ -499,6 +540,19 @@ impl DocumentEditor {
         };
         let markup = kind == Kind::Markup;
         let answers = referred(keys.irt).filter(|_| markup).map(|r| r.num);
+        let text = |value: &Object| {
+            let text = value.as_string()?;
+            (text.bytes.len() <= LONGEST_NAME).then(|| decode_text_string(&text.bytes))
+        };
+        let is_artwork = name(keys.subtype) == Some(keys.artwork);
+        let view_of = on_page::marked_artwork(self, annotation).and_then(|artwork| {
+            let behind = artwork.as_objref().and_then(|r| self.object_behind(r));
+            match behind {
+                Some((r, object)) if object.as_dict().is_some() => Some(Artwork::Object(r.num)),
+                Some((_, object)) => text(&object).map(Artwork::Named),
+                None => text(&artwork).map(Artwork::Named),
+            }
+        });
         Ties {
             own,
             kind,
@@ -506,13 +560,17 @@ impl DocumentEditor {
             in_group: answers.is_some() && name(keys.rt) == Some(keys.group),
             window: referred(keys.popup).filter(|_| markup),
             parent: referred(keys.parent).filter(|_| kind == Kind::Window),
+            view_of,
+            name: is_artwork
+                .then(|| text(&Resolve::resolve_key(self, annotation, keys.name)))
+                .flatten(),
             key: Resolve::resolve_key(self, annotation, keys.struct_parent).as_int(),
         }
     }
 
     /// The annotations that are `list`, a page's, each in its place, and after them the
     /// windows of theirs that it does not have.
-    fn members(&self, list: &[Object]) -> Vec<(Id, Ties)> {
+    pub(super) fn members(&self, list: &[Object]) -> Vec<(Id, Ties)> {
         let keys = self.keys();
         // What is no dictionary is no annotation, whatever object it is.
         let read = |own: Option<ObjRef>, object: &Object| {
@@ -710,6 +768,83 @@ mod tests {
                 }
             }
             assert!(editor.remove_annotation(r(removed)).is_none());
+        }
+    }
+
+    /// Some annotations leave a page while what is tied to them stays, and what stays says
+    /// nothing of them: it has no window that is not there, and is no answer to one.
+    #[test]
+    fn what_stays_is_tied_to_nothing_that_is_gone() {
+        let held = "<< /Subtype /Text /IRT 5 0 R /RT /R /Popup 6 0 R /NM (held) >>";
+        let list = format!("5 0 R 6 0 R 7 0 R 8 0 R 9 0 R {held} 10 0 R 11 0 R 12 0 R 13 0 R");
+        let mut editor = editor([&list, ""], &THREAD);
+        let (_, page) = editor.dictionary_at(FIRST).expect("the page");
+        let members = editor.members(&editor.annotations_of(&page));
+        let (asked, along) = ([Id::Object(5), Id::Object(9)], |id| id != Id::Object(7));
+        let gone = threads(&members, &asked, |id| along(id) && id != Id::Entry(5));
+        let expected = [5, 6, 9, 10].map(Id::Object);
+        assert_eq!(
+            gone,
+            HashSet::from(expected),
+            "7 stays, and what is asked for goes"
+        );
+
+        let leaves = |at: usize| members.get(at).is_some_and(|(id, _)| gone.contains(id));
+        editor.take_off(FIRST, &members, &gone, leaves);
+        assert_eq!(listed(&editor, FIRST), [7, 8, 0, 11, 12, 13]);
+        let (_, page) = editor.dictionary_at(FIRST).expect("the page");
+        let held = editor.annotations_of(&page)[2].clone();
+        let held = held.as_dict().expect("it is held in place");
+        let says = |of: &Dict| {
+            let keys = [&b"IRT"[..], b"RT", b"Popup"].map(|key| editor.intern(key));
+            keys.map(|key| of.contains_key(key))
+        };
+        assert_eq!(says(held), [false; 3]);
+        assert!(held.contains_key(editor.intern(b"NM")));
+        for (num, expected) in [
+            (7, [false, false, true]),
+            (11, [false, false, true]),
+            (13, [true, false, false]),
+        ] {
+            let (_, dict) = editor.dictionary_at(r(num)).expect("it stays");
+            assert_eq!(says(&dict), expected, "{num}");
+        }
+        // They are off the page, and are objects of the document still.
+        assert!(editor.dictionary_at(r(5)).is_some());
+    }
+
+    /// With a 3D annotation goes what is made for a view of it, by whichever of the two
+    /// ways that says which one it is, and what answers that.
+    #[test]
+    fn what_is_made_for_a_view_goes_with_its_artwork() {
+        let objects = [
+            // 5 to 15.
+            "<< /Subtype /3D /NM (part) >>",
+            "<< /Subtype /3D /NM (part) >>",
+            "<< /Subtype /Text /ExData << /Subtype /Markup3D /3DA 5 0 R /3DV << >> >> >>",
+            "<< /Subtype /Text /IRT 7 0 R >>",
+            "<< /Subtype /Square /ExData << /Subtype /Markup3D /3DA 12 0 R /3DV 13 0 R >> >>",
+            "<< /Subtype /Circle /ExData << /Subtype /Markup3D /3DA (other) /3DV << >> >> >>",
+            // One that names an artwork and no view of it is seen without either.
+            "<< /Subtype /Text /ExData << /Subtype /Markup3D /3DA 5 0 R >> >>",
+            "<FEFF0070006100720074>",
+            "<< /Type /3DView >>",
+            "<< /Subtype /3D /NM (alone) >>",
+            "<< /Subtype /Text /ExData << /Subtype /Markup3D /3DA (alone) /3DV << >> >> >>",
+        ];
+        let list = "5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R 11 0 R 14 0 R 15 0 R";
+        for (removed, gone) in [
+            // The first of the two with the name is the one it is of.
+            (5, &[5, 7, 8, 9][..]),
+            (6, &[6]),
+            (7, &[7, 8]),
+            (14, &[14, 15]),
+        ] {
+            let mut editor = editor([list, ""], &objects);
+            let went = editor.remove_annotation(r(removed)).expect("it is there");
+            let mut went: Vec<u32> = went.iter().map(|r| r.num).collect();
+            went.sort_unstable();
+            assert_eq!(went, gone, "{removed}");
         }
     }
 

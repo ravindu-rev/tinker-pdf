@@ -1,204 +1,529 @@
-//! Flattening annotations into the content of their page, and what painting
-//! appearances in content takes (12.5.5).
+//! Flattening annotations into the content of their pages (12.5.5).
+//!
+//! What an annotation looks like becomes content that is seen where and when the annotation
+//! was, so a page draws the same for whoever looks at it, and what is on the page of the
+//! annotation beside that goes: its place in the page's `/Annots`, its window, what answers
+//! it that nobody sees, its field in the document's form.
 
-use std::collections::BTreeMap;
+use std::collections::HashSet;
 
-use super::{without, DocumentEditor, StampPlacement};
-use crate::appearance::{painted_by, unsaid, Matrix, PaintedBy};
-use crate::build::BlendMode;
-use crate::name::Name;
-use crate::object::{ObjRef, Object};
-use crate::on_page::{self, Appearance};
-use crate::pages::{self, Rect};
-use crate::resolve::Resolve;
-use crate::write::StreamData;
+use super::fields::Fields;
+use super::layers::OwnLayer;
+use super::painting::{paints, Painting, FORMS};
+use super::threads::{threads, Id, Kind, Ties};
+use super::{DocumentEditor, StampPlacement};
+use crate::appearance::{box_and_matrix, covering, is_blank, normal_form, subtype_of, then};
+use crate::object::{Dict, ObjRef, Object};
+use crate::on_page::{self, Appearance, Seen};
+use crate::pages::{normalize_rotation, Rect};
+use crate::write::write_name;
 
-/// What the names begin with that content paints appearances by, selects the graphics
-/// states of their blend modes by, and draws in their layers by.
-pub(super) const FORMS: &[u8] = b"TpdfFlat";
-pub(super) const STATES: &[u8] = b"TpdfBlend";
-const LAYERS: &[u8] = b"TpdfLayer";
-
-/// Appearances for content to paint, one over another.
-#[derive(Default)]
-pub(super) struct Painting {
-    /// Each, its form the one it is painted by.
-    shown: Vec<Appearance>,
-    /// The blend modes they are painted in that are not `Normal`.
-    modes: Vec<BlendMode>,
-    /// What each form is painted by.
-    painted: BTreeMap<PaintedBy, ObjRef>,
+/// The uses of a page whose annotations a flattening is for, by what their `/F` says of
+/// them (12.5.3 Table 165).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum FlattenUsage {
+    /// Whatever is seen on a screen or in a print.
+    #[default]
+    All,
+    /// What a print of the page has.
+    Print,
+    /// What a screen shows.
+    Screen,
 }
 
-impl Painting {
-    pub(super) fn is_empty(&self) -> bool {
-        self.shown.is_empty()
-    }
+/// Which annotations [`DocumentEditor::flatten`] is for. The default is all of them.
+///
+/// The widgets of signature fields stay whatever it says, and so do links, which are there
+/// to be followed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FlattenPolicy {
+    /// Those that are seen in these uses of a page.
+    pub usage: FlattenUsage,
+    /// The widgets of form fields, which leave the form with them.
+    pub widgets: bool,
+    /// Those that are no widgets.
+    pub others: bool,
+    /// One that is drawn over another that stays too, which is then drawn over it. It stays
+    /// otherwise, for the page not to change.
+    pub covering: bool,
+}
 
-    /// Adds `shown`, painted by what `paint` makes of its form, as a transparency group or
-    /// not (ISO 32000-2 12.5.5): asked once for all the appearances that are painted `by`
-    /// the same ([`paints`]). Where that is nothing, nothing is seen of the appearance and
-    /// nothing is added.
-    pub(super) fn add(
-        &mut self,
-        by: PaintedBy,
-        mut shown: Appearance,
-        paint: impl FnOnce(&Appearance, bool) -> Option<ObjRef>,
-    ) {
-        let (_, group, _) = by;
-        let painted = match self.painted.get(&by) {
-            Some(form) => Some(*form),
-            None => paint(&shown, group),
-        };
-        let Some(form) = painted else {
-            return;
-        };
-        self.painted.insert(by, form);
-        shown.form = form;
-        if group && !self.modes.contains(&shown.mode) {
-            self.modes.push(shown.mode);
+impl Default for FlattenPolicy {
+    fn default() -> FlattenPolicy {
+        FlattenPolicy {
+            usage: FlattenUsage::All,
+            widgets: true,
+            others: true,
+            covering: false,
         }
-        self.shown.push(shown);
-    }
-
-    /// The form each is painted by.
-    pub(super) fn forms(&self) -> Vec<Object> {
-        let forms = self.shown.iter().map(|shown| Object::Ref(shown.form));
-        forms.collect()
-    }
-
-    /// A graphics state for each blend mode, which selects it (8.4.5).
-    pub(super) fn states(&self, intern: impl Fn(&[u8]) -> Name) -> Vec<Object> {
-        let state = |mode: &BlendMode| on_page::blend_state(*mode, &intern);
-        self.modes.iter().map(state).collect()
-    }
-
-    /// The layer of each that is in one (8.11.3.3).
-    fn layers(&self) -> Vec<Object> {
-        let layers = self.shown.iter().filter_map(|shown| shown.layer.clone());
-        layers.collect()
-    }
-
-    /// The content that paints them, each by its own of `forms`' names, in its own of
-    /// `states`' and of `layers`': the resources that [`Painting::forms`],
-    /// [`Painting::states`] and [`Painting::layers`] are.
-    pub(super) fn content(
-        &self,
-        forms: &[Vec<u8>],
-        states: &[Vec<u8>],
-        layers: &[Vec<u8>],
-    ) -> Vec<u8> {
-        let mut layers = layers.iter().map(Vec::as_slice);
-        let mut content = Vec::new();
-        for (shown, name) in self.shown.iter().zip(forms) {
-            let state = self.modes.iter().position(|mode| *mode == shown.mode);
-            let state = state.and_then(|state| states.get(state));
-            let state = state.map(Vec::as_slice);
-            let layer = shown.layer.as_ref().and_then(|_| layers.next());
-            on_page::draw(&mut content, &shown.matrix, name, state, layer);
-        }
-        content
     }
 }
 
-/// What `shown` is to be painted by, its form one of `doc`: a group where it is painted in
-/// another blend mode than `Normal`.
-pub(super) fn paints(doc: &dyn Resolve, shown: &Appearance) -> PaintedBy {
-    let blends = shown.mode != BlendMode::Normal;
-    painted_by(doc, shown.form, shown.matrix, blends)
+/// What [`DocumentEditor::flatten`] did with the annotations it was for.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Flattened {
+    /// How many are content now.
+    pub painted: usize,
+    /// How many went with those: their windows, what was made for a view of them, and what
+    /// answered them and is not seen.
+    pub taken: usize,
+    /// Those that stay.
+    pub kept: Vec<KeptAnnotation>,
+}
+
+/// An annotation that a flattening was for and that stays.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct KeptAnnotation {
+    /// The page it is on, counted from zero.
+    pub page: u32,
+    /// Where it is in the page's `/Annots` now.
+    pub index: usize,
+    /// Why it stays.
+    pub why: WhyKept,
+}
+
+/// Why a flattening leaves an annotation as it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum WhyKept {
+    /// It is the widget of a signature field, signed or not.
+    Signature,
+    /// It is a link.
+    Link,
+    /// Nobody sees it on its page: its `/F` hides it on a screen and in a print, its `/Rect`
+    /// or its form's box encloses nothing, or it is made for a view of a 3D annotation,
+    /// which stays too.
+    Unseen,
+    /// It has no normal appearance, or a number of them and no `/AS` that chooses one
+    /// (Table 164), so nothing says what it looks like.
+    NoAppearance,
+    /// It is drawn over an annotation that stays, which would be drawn over it.
+    Covers,
+}
+
+/// How many pairs of annotations one flattening compares, for one that is drawn over one
+/// that stays: past them any that comes after another is taken to be.
+const MOST_COMPARED: usize = 1 << 24;
+
+impl Seen {
+    fn anywhere(self) -> bool {
+        self.printed || self.shown
+    }
+
+    fn is_in(self, usage: FlattenUsage) -> bool {
+        match usage {
+            FlattenUsage::All => self.anywhere(),
+            FlattenUsage::Print => self.printed,
+            FlattenUsage::Screen => self.shown,
+        }
+    }
+
+    /// The layer that has it seen there and nowhere else, where that is not everywhere.
+    fn layer(self) -> Option<OwnLayer> {
+        match (self.printed, self.shown) {
+            (true, false) => Some(OwnLayer::Print),
+            (false, true) => Some(OwnLayer::Screen),
+            _ => None,
+        }
+    }
+}
+
+/// An annotation that stays on its page and is drawn there.
+struct Standing {
+    seen: Seen,
+    /// The rectangle nothing of it is outside of, where there is one.
+    within: Option<Rect>,
+}
+
+impl Standing {
+    /// Whether some use of the page has something of both in one place.
+    fn meets(&self, seen: Seen, within: Option<Rect>) -> bool {
+        let together = self.seen.printed && seen.printed || self.seen.shown && seen.shown;
+        together
+            && match (self.within, within) {
+                (Some(one), Some(other)) => {
+                    let width = one.x1.min(other.x1) - one.x0.max(other.x0);
+                    let height = one.y1.min(other.y1) - one.y0.max(other.y0);
+                    // Two that share an edge do not, for all that a turn rounds.
+                    width.min(height) > 1e-6
+                }
+                _ => true,
+            }
+    }
+}
+
+/// What an annotation that is flattened is painted as.
+struct Look {
+    appearance: Appearance,
+    seen: Seen,
+}
+
+/// What becomes of an entry of a page's list.
+enum Fate {
+    /// It stays, for a reason where the flattening was for it.
+    Stays(Option<WhyKept>),
+    /// It is painted as this, or as nothing where it is in a state that has no picture.
+    Painted(Option<Look>),
+}
+
+/// What becomes of the annotations of a page.
+struct Plan {
+    page: ObjRef,
+    /// Which of the document's it is.
+    index: u32,
+    /// Its media box.
+    region: Rect,
+    members: Vec<(Id, Ties)>,
+    fates: Vec<Fate>,
+    /// Those that are on the page no more.
+    gone: HashSet<Id>,
+}
+
+impl Plan {
+    /// Whether the entry at `at` leaves the list.
+    fn leaves(&self, at: usize) -> bool {
+        matches!(self.fates.get(at), Some(Fate::Painted(_)))
+            || matches!(self.members.get(at), Some((id, _)) if self.gone.contains(id))
+    }
+
+    fn looks(&self) -> impl Iterator<Item = &Look> {
+        self.fates.iter().filter_map(|fate| match fate {
+            Fate::Painted(look) => look.as_ref(),
+            Fate::Stays(_) => None,
+        })
+    }
 }
 
 impl DocumentEditor {
-    /// Draws a page's annotations into its content and removes them (12.5.5).
+    /// Flattens all the annotations of a page that can be, and returns how many that were:
+    /// [`DocumentEditor::flatten`] of that page by the default [`FlattenPolicy`]. For a
+    /// number of pages that is the call, which reads the document's form once.
     ///
-    /// Flattening is what makes an annotation permanent: a filled form or a
-    /// highlight stops being a separate object a viewer may choose not to
-    /// draw, or a user may delete. What is drawn is what the page shows of
-    /// each when it is viewed — its normal appearance, where 12.5.5 puts it
-    /// and, with `NoRotate` set, upright on a page that is turned, in the
-    /// layer the annotation is in (8.11.3.3). One that is hidden, a pop-up or
-    /// without an appearance draws nothing: inventing something for it is the
-    /// appearance synthesizer's job, not this.
-    ///
-    /// They are drawn over the page as a stamp is ([`DocumentEditor::stamp`]): the
-    /// page's own content streams stay the objects they were, what they leave open or
-    /// changed reaches no appearance, and the page's resources, its own or those it
-    /// inherits, are kept beside the appearances under names none of them has. One
-    /// whose annotation has a `/BM` is painted in that blend mode, as the transparency
-    /// group it is (ISO 32000-2 12.5.5): a graphics state of the page's selects the
-    /// mode, and a form that does not say it is a group is copied into one that does.
-    ///
-    /// Returns how many were flattened.
+    /// `None`, changing nothing, for a page there is not.
     pub fn flatten_annotations(&mut self, page: u32) -> Option<usize> {
-        let (reference, dict) = self.page_dict(page)?;
-        let annots_key = self.intern(b"Annots");
-        let list = self.annotations_of(&dict);
-        let media = self.page_box(page)?;
-        let rotate = self.intern(b"Rotate");
-        let turn = self.inherited(&dict, rotate, Object::as_int).unwrap_or(0);
-        let turn = pages::normalize_rotation(turn);
+        let done = self.flatten(&[page], FlattenPolicy::default())?;
+        Some(done.painted)
+    }
 
+    /// Draws the annotations of `pages` that `policy` is for into the content of their page
+    /// and removes them (12.5.5).
+    ///
+    /// Flattening is what makes an annotation permanent: a filled form or a highlight stops
+    /// being an object of its own that a reader may choose not to draw, or a user may move
+    /// or delete. A page draws the same before and after, on a screen and in a print,
+    /// whatever its layers are:
+    ///
+    /// - An annotation is painted by its normal appearance, in its blend mode (ISO 32000-2
+    ///   12.5.5), upright on a page that is shown turned where its `/F` has `NoRotate`, and
+    ///   as large as `NoZoom` has it at its own size.
+    /// - One that a screen shows and a print does not have, or the other way round, is put
+    ///   in a layer of the document's that is seen where it was, which no configuration
+    ///   lets a reader's user turn (8.11.4.3); one that is in a layer of its own, by its
+    ///   `/OC` or its form's, stays in that.
+    /// - One that is drawn over an annotation that stays, stays too, since an annotation is
+    ///   drawn over all of its page's content, unless [`FlattenPolicy::covering`] says
+    ///   otherwise.
+    ///
+    /// One with no normal appearance has nothing to draw and stays, until
+    /// [`DocumentEditor::redraw_annotation`] gives it one, and so does one that is hidden.
+    /// A widget of a signature field stays, signed or not, and a link does.
+    /// [`Flattened::kept`] says which stayed and why.
+    ///
+    /// With a flattened annotation goes what is there only for it: its window, what is made
+    /// for a view of it, where it is a 3D annotation and its page has no view of it any
+    /// more (13.6.6), and what answers it and is not seen itself; an answer that is seen
+    /// stays, and answers nothing any more. A widget leaves the form: its field goes where it has no other,
+    /// with the fields above that have none, out of the `/CO` too, and an `/XFA` goes, which
+    /// describes the form anew (12.7.2). A form that is left without a field goes, but for
+    /// the fonts that a free text annotation is set in. What it had beside what it looks
+    /// like — the file it attached, the sound it played, what was said in it — is no longer
+    /// reached by anything, and a save that collects garbage leaves it out
+    /// ([`crate::WriteOptions::garbage_collect`]).
+    ///
+    /// What a page paints them by is one form of its resources, drawn over the page as a
+    /// stamp is ([`DocumentEditor::stamp`]): the page's own content streams stay the objects
+    /// they were, and what they leave open or changed reaches no appearance.
+    ///
+    /// `None`, changing nothing, for a page there is not, and in a document that has no
+    /// catalog.
+    pub fn flatten(&mut self, pages: &[u32], policy: FlattenPolicy) -> Option<Flattened> {
+        self.catalog()?;
+        let mut asked: Vec<(ObjRef, u32)> = Vec::with_capacity(pages.len());
+        let mut known = HashSet::new();
+        for index in pages {
+            let (page, _) = self.page_dict(*index)?;
+            // A page that the document has twice is one.
+            if known.insert(page) {
+                asked.push((page, *index));
+            }
+        }
+        let (plans, fields) = self.plan(&asked, policy)?;
+        let mut done = Flattened::default();
+        for plan in &plans {
+            let mut left = 0;
+            for (at, fate) in plan.fates.iter().enumerate() {
+                match fate {
+                    Fate::Painted(_) => done.painted += 1,
+                    Fate::Stays(_) if plan.leaves(at) => done.taken += 1,
+                    Fate::Stays(why) => {
+                        done.kept.extend(why.map(|why| KeptAnnotation {
+                            page: plan.index,
+                            index: left,
+                            why,
+                        }));
+                        left += 1;
+                    }
+                }
+            }
+        }
+        if done.painted == 0 {
+            return Some(done);
+        }
+
+        let looks = || plans.iter().flat_map(Plan::looks);
+        let mut layers = Vec::new();
+        for layer in [OwnLayer::Print, OwnLayer::Screen] {
+            if looks().any(|look| look.seen.layer() == Some(layer)) {
+                let group = self.own_layer(layer);
+                self.make_own_layer(layer, group);
+                layers.push((layer, group));
+            }
+        }
+        for plan in &plans {
+            self.draw(plan, &layers)?;
+        }
+        for plan in &plans {
+            self.take_off(plan.page, &plan.members, &plan.gone, |at| plan.leaves(at));
+        }
+        self.leave_document(&plans, &fields);
+        Some(done)
+    }
+
+    /// What becomes of the annotations of each of `pages`, by `policy`, and the fields of
+    /// the form where that has widgets leave it.
+    fn plan(&self, pages: &[(ObjRef, u32)], policy: FlattenPolicy) -> Option<(Vec<Plan>, Fields)> {
+        let mut plans = Vec::with_capacity(pages.len());
+        let mut lists = Vec::with_capacity(pages.len());
+        for (page, index) in pages {
+            let (_, dict) = self.dictionary_at(*page)?;
+            let list = self.annotations_of(&dict);
+            plans.push(Plan {
+                page: *page,
+                index: *index,
+                region: self.page_box(*index)?,
+                members: self.members(&list),
+                fates: Vec::with_capacity(list.len()),
+                gone: HashSet::new(),
+            });
+            let rotation = self.inherited(&dict, self.intern(b"Rotate"), Object::as_int);
+            lists.push((list, rotation.map_or(0, normalize_rotation)));
+        }
+        let is_widget = |(_, ties): &(Id, Ties)| ties.kind == Kind::Widget;
+        let widgets = policy.widgets && plans.iter().any(|plan| plan.members.iter().any(is_widget));
+        let mut fields = match widgets {
+            true => self.fields_of_the_form(),
+            false => Fields::default(),
+        };
+
+        let mut compared = MOST_COMPARED;
+        for (plan, (list, rotation)) in plans.iter_mut().zip(lists) {
+            let mut standing: Vec<Standing> = Vec::new();
+            // Those that show something of their own, and the subordinates of a group.
+            let mut alone = HashSet::new();
+            for (entry, (id, ties)) in list.iter().zip(&plan.members) {
+                // An entry is a dictionary or a reference to one, as it is where one is drawn.
+                let annotation = match entry {
+                    Object::Ref(r) => self.get(*r),
+                    entry => Some(entry.clone()),
+                };
+                let Some(annotation) = annotation.as_ref().and_then(Object::as_dict) else {
+                    plan.fates.push(Fate::Stays(None));
+                    continue;
+                };
+                if ties.kind == Kind::Window {
+                    plan.fates.push(Fate::Stays(None));
+                    continue;
+                }
+                let seen = on_page::seen(self, annotation);
+                let appearance = self.appearance_on(annotation, (plan.region, rotation));
+                if seen.anywhere() && (appearance.is_some() || ties.in_group) {
+                    alone.insert(*id);
+                }
+                let within = appearance.as_ref().map(|appearance| appearance.within);
+                let mut covers = |within: Option<Rect>| {
+                    let left = compared.checked_sub(standing.len());
+                    compared = left.unwrap_or(0);
+                    left.is_none() || standing.iter().any(|under| under.meets(seen, within))
+                };
+                let is_asked = match ties.kind {
+                    Kind::Widget => policy.widgets,
+                    _ => policy.others,
+                };
+                let fate = if !is_asked {
+                    Fate::Stays(None)
+                } else if !seen.is_in(policy.usage) {
+                    let unseen = policy.usage == FlattenUsage::All;
+                    Fate::Stays(unseen.then_some(WhyKept::Unseen))
+                } else if ties.kind == Kind::Widget
+                    && self.is_of_a_signature(&mut fields, ties.own, annotation)
+                {
+                    Fate::Stays(Some(WhyKept::Signature))
+                } else if subtype_of(self, annotation).as_deref() == Some(b"Link") {
+                    Fate::Stays(Some(WhyKept::Link))
+                } else if is_blank(self, annotation) {
+                    Fate::Painted(None)
+                } else if let Some(appearance) = appearance {
+                    if !policy.covering && covers(appearance.within) {
+                        Fate::Stays(Some(WhyKept::Covers))
+                    } else {
+                        Fate::Painted(Some(Look { appearance, seen }))
+                    }
+                } else if normal_form(self, annotation).is_some() {
+                    Fate::Stays(Some(WhyKept::Unseen))
+                } else {
+                    Fate::Stays(Some(WhyKept::NoAppearance))
+                };
+                if let (Fate::Stays(_), Some(within), true) = (&fate, within, seen.anywhere()) {
+                    standing.push(Standing { seen, within });
+                }
+                plan.fates.push(fate);
+            }
+            // One that the page lists twice is on it for as long as one of the two is.
+            let (mut stay, mut go) = (HashSet::new(), Vec::new());
+            for ((id, _), fate) in plan.members.iter().zip(&plan.fates) {
+                match fate {
+                    Fate::Stays(_) => {
+                        stay.insert(*id);
+                    }
+                    Fate::Painted(_) => go.push(*id),
+                }
+            }
+            go.retain(|id| !stay.contains(id));
+            plan.gone = threads(&plan.members, &go, |id| !alone.contains(&id));
+        }
+        Some((plans, fields))
+    }
+
+    /// The normal appearance of `annotation` as its page has it, which is `region` and is
+    /// shown turned by `rotation`. `None` where nothing is seen of it, whatever its `/F`
+    /// says.
+    fn appearance_on(
+        &self,
+        annotation: &Dict,
+        (region, rotation): (Rect, u16),
+    ) -> Option<Appearance> {
+        let shown = on_page::shown(self, annotation, rotation)?;
+        if shown.within.is_none() {
+            // It can be anywhere on the page, but for one that its matrix puts on a line.
+            let (_, matrix) = box_and_matrix(self, shown.form);
+            covering(then(matrix, shown.matrix), region)?;
+        }
+        Some(shown)
+    }
+
+    /// Draws the looks of `plan` over what its page draws, those that are not seen
+    /// everywhere in one of `layers`.
+    fn draw(&mut self, plan: &Plan, layers: &[(OwnLayer, ObjRef)]) -> Option<()> {
         let mut painting = Painting::default();
-        for entry in &list {
-            let annotation = Resolve::resolve(self, entry);
-            let shown = annotation
-                .as_dict()
-                .and_then(|annotation| on_page::appearance(self, annotation, turn));
-            let Some(shown) = shown else {
-                continue;
-            };
-            painting.add(paints(self, &shown), shown, |shown, group| {
-                self.painted(shown.form, shown.matrix, media, group)
+        for look in plan.looks() {
+            let seen = look.seen.layer();
+            let usage = layers.iter().find(|(layer, _)| Some(*layer) == seen);
+            let usage = usage.map(|(_, group)| Object::Ref(*group));
+            let shown = &look.appearance;
+            let within = usage.into_iter().chain(shown.layer.clone());
+            painting.within = within.map(|layer| painting.layer(layer)).collect();
+            painting.add(paints(self, shown), shown, |shown, group| {
+                self.painted(shown.form, shown.matrix, plan.region, group)
             });
         }
         if painting.is_empty() {
-            return Some(0);
+            return Some(());
         }
-
-        // The appearances become ordinary XObject resources of the page, beside
-        // whatever the page draws with already, what each is painted in beside
-        // `Normal` a graphics state of it, and the layers they are in properties of
-        // it.
-        let names = self.add_resources(page, b"XObject", FORMS, painting.forms())?;
-        let states = painting.states(|name| self.intern(name));
-        let states = self.add_resources(page, b"ExtGState", STATES, states)?;
-        let layers = self.add_resources(page, b"Properties", LAYERS, painting.layers())?;
-        let content = painting.content(&names, &states, &layers);
-        self.run_beside(reference, &content, StampPlacement::Over)?;
-
-        // The annotations go: a flattened one that stayed would be drawn
-        // twice, once as content and once as itself.
-        if let Some(Object::Dict(dict)) = self.get(reference) {
-            self.put(reference, Object::Dict(without(&dict, annots_key)));
-        }
-        Some(names.len())
+        let form = self.painting_form(&painting, plan.region);
+        let name = self.add_resource(plan.index, b"XObject", FORMS, Object::Ref(form))?;
+        let mut content = Vec::new();
+        write_name(&mut content, &name);
+        content.extend_from_slice(b" Do\n");
+        self.run_beside(plan.page, &content, StampPlacement::Over)
     }
 
-    /// The form that paints in `region`, `placed` there, what the appearance `form` does
-    /// where the content of a page or of a form draws it, as a `group` or not: `form`
-    /// where it says all of itself that takes ([`unsaid`]), and else a copy that does. The
-    /// form itself stays as it is, for whatever else draws it.
-    ///
-    /// `None` for one that nothing is seen of, or that cannot be read.
-    pub(super) fn painted(
-        &mut self,
-        form: ObjRef,
-        placed: Matrix,
-        region: Rect,
-        group: bool,
-    ) -> Option<ObjRef> {
-        let unsaid = unsaid(self, form, placed, region, group)?;
-        if unsaid.is_empty() {
-            return Some(form);
+    /// Has the document say nothing more of the annotations that `plans` took off their
+    /// pages: its structure tree, and its form, whose fields are `fields`.
+    fn leave_document(&mut self, plans: &[Plan], fields: &Fields) {
+        // One that two places list is there for as long as one of the two does.
+        let mut stay = HashSet::new();
+        for plan in plans {
+            let places = plan.members.iter().take(plan.fates.len()).enumerate();
+            let stays = places.filter(|(at, _)| !plan.leaves(*at));
+            stay.extend(stays.filter_map(|(_, (_, ties))| ties.own));
         }
-        let mut dict = self.get(form)?.as_dict()?.clone();
-        for (key, value) in unsaid {
-            dict.insert(key, value);
+        let (mut gone, mut tagged) = (HashSet::new(), Vec::new());
+        let (mut widgets, mut any_widget) = (HashSet::new(), false);
+        for plan in plans {
+            for (at, (_, ties)) in plan.members.iter().enumerate() {
+                if !plan.leaves(at) {
+                    continue;
+                }
+                any_widget |= ties.kind == Kind::Widget;
+                let is_gone = |r: &ObjRef| !stay.contains(r) && gone.insert(*r);
+                let Some(r) = ties.own.filter(is_gone) else {
+                    continue;
+                };
+                tagged.extend(ties.key.map(|key| (r, key)));
+                if ties.kind == Kind::Widget {
+                    widgets.insert(r.num);
+                }
+            }
         }
-        let data = self.stored_data(form).ok()??;
-        let copy = self.allocate();
-        self.put_stream_stated(copy, StreamData { dict, data });
-        self.record_copy(copy, form);
-        Some(copy)
+        self.leave_structure(&tagged);
+        if any_widget {
+            self.leave_form(fields, &widgets);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An annotation covers another where some use of the page has something of both in one
+    /// place, and one that nothing cuts off is anywhere.
+    #[test]
+    fn two_annotations_meet_where_they_are_seen_together() {
+        let rect = |[x0, y0, x1, y1]: [f64; 4]| Some(Rect { x0, y0, x1, y1 });
+        let [both, print, screen] = [(true, true), (true, false), (false, true)]
+            .map(|(printed, shown)| Seen { printed, shown });
+        let under = rect([10.0, 10.0, 20.0, 20.0]);
+        for (seen, within, over, meets) in [
+            (both, rect([15.0, 15.0, 30.0, 30.0]), both, true),
+            (both, rect([12.0, 12.0, 13.0, 13.0]), print, true),
+            (print, rect([15.0, 15.0, 30.0, 30.0]), both, true),
+            (print, rect([15.0, 15.0, 30.0, 30.0]), screen, false),
+            (both, rect([20.0, 10.0, 30.0, 20.0]), both, false),
+            (both, rect([10.0, 20.0, 20.0, 30.0]), both, false),
+            (both, rect([19.999, 10.0, 30.0, 20.0]), both, true),
+            (both, rect([40.0, 40.0, 50.0, 50.0]), both, false),
+            (both, None, screen, true),
+            (print, None, screen, false),
+        ] {
+            let one = Standing {
+                seen,
+                within: under,
+            };
+            assert_eq!(one.meets(over, within), meets, "{within:?}");
+            let other = Standing { seen: over, within };
+            assert_eq!(other.meets(seen, under), meets, "{within:?}");
+        }
+    }
+
+    /// What is seen in one use alone needs a layer for that, and nothing else does.
+    #[test]
+    fn a_layer_is_for_what_one_use_has() {
+        let layer = |printed, shown| Seen { printed, shown }.layer();
+        assert_eq!(layer(true, true), None);
+        assert_eq!(layer(true, false), Some(OwnLayer::Print));
+        assert_eq!(layer(false, true), Some(OwnLayer::Screen));
+        assert_eq!(layer(false, false), None);
     }
 }

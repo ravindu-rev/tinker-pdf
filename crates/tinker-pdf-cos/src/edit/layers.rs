@@ -1,9 +1,8 @@
-//! Optional content (8.11) on an existing document: which layers it has, and
-//! which the default configuration shows.
+//! Optional content (8.11) on an existing document: which layers it has, which
+//! the default configuration shows, and the layers this editor makes for what it
+//! draws.
 
-use std::collections::HashMap;
-
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use super::{without, DocumentEditor};
 use crate::name::Name;
@@ -69,6 +68,43 @@ struct OptionalContent {
     properties: Dict,
     configuration_ref: Option<ObjRef>,
     configuration: Dict,
+}
+
+/// A layer of this editor's own: what is in it is seen as it says in every configuration
+/// of the document, whatever a reader's user does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum OwnLayer {
+    /// Seen nowhere.
+    Hidden,
+    /// Seen where the page is printed, and nowhere else.
+    Print,
+    /// Seen everywhere but there.
+    Screen,
+}
+
+impl OwnLayer {
+    /// What a reader calls it.
+    fn name(self) -> &'static [u8] {
+        match self {
+            OwnLayer::Hidden => b"Hidden",
+            OwnLayer::Print => b"Print only",
+            OwnLayer::Screen => b"Screen only",
+        }
+    }
+
+    /// Whether it is on as a document is opened.
+    fn is_on(self) -> bool {
+        self == OwnLayer::Screen
+    }
+
+    /// The state a print has it in, where that is another.
+    fn printed(self) -> Option<&'static [u8]> {
+        match self {
+            OwnLayer::Hidden => None,
+            OwnLayer::Print => Some(b"ON"),
+            OwnLayer::Screen => Some(b"OFF"),
+        }
+    }
 }
 
 impl DocumentEditor {
@@ -515,42 +551,62 @@ impl DocumentEditor {
         }
     }
 
-    /// A group whose content nobody is shown, for content that is hidden for good: the
-    /// one this editor made for that, where it is still so, or a number for another,
-    /// which [`DocumentEditor::make_hiding_layer`] makes one.
-    pub(super) fn hiding_layer(&mut self) -> ObjRef {
-        let made = self.drawings.hiding.filter(|group| self.hides(*group));
-        made.unwrap_or_else(|| {
-            self.drawings.hiding = None;
-            self.allocate()
-        })
+    /// A group that is `layer`: the one this editor made for that, where it is still so,
+    /// or a number for another, which [`DocumentEditor::make_own_layer`] makes one.
+    pub(super) fn own_layer(&mut self, layer: OwnLayer) -> ObjRef {
+        let made = self.drawings.layers.get(&layer).copied();
+        made.filter(|group| self.is_as_made(layer, *group))
+            .unwrap_or_else(|| {
+                self.drawings.layers.remove(&layer);
+                self.allocate()
+            })
     }
 
-    /// Whether the document's default configuration hides `group`, which it lists.
-    fn hides(&self, group: ObjRef) -> bool {
+    /// Whether the document's default configuration has `group`, which it lists, as
+    /// `layer` is.
+    fn is_as_made(&self, layer: OwnLayer, group: ObjRef) -> bool {
         let catalog = self.catalog().unwrap_or_default();
         let properties = Resolve::resolve_key(self, &catalog, self.intern(b"OCProperties"));
         let Some(properties) = properties.as_dict() else {
             return false;
         };
         let configuration = Resolve::resolve_key(self, properties, self.intern(b"D"));
+        let Some(configuration) = configuration.as_dict() else {
+            return false;
+        };
         let named = |dict: &Dict, key: &[u8]| {
             let named = self.refs_in(dict.get(self.intern(key)));
             named.contains(&group)
         };
-        let off = |configuration: &Dict| named(configuration, b"OFF");
-        named(properties, b"OCGs") && configuration.as_dict().is_some_and(off)
+        let is_on = (self.is_base_on(configuration) || named(configuration, b"ON"))
+            && !named(configuration, b"OFF");
+        let told = Resolve::resolve_key(self, configuration, self.intern(b"AS"));
+        let is_told = told.as_array().unwrap_or_default().iter().any(|entry| {
+            let entry = Resolve::resolve(self, entry);
+            entry.as_dict().is_some_and(|entry| named(entry, b"OCGs"))
+        });
+        named(properties, b"OCGs") && is_on == layer.is_on() && is_told == layer.printed().is_some()
     }
 
-    /// Makes `group`, which [`DocumentEditor::hiding_layer`] gave, a group that every
-    /// configuration of the document has off, and locked, so that a reader's user cannot
-    /// have it shown (8.11.4.3). None of them has it in its `/Order`, which is what a
-    /// reader lists its layers by, and it has the intents of all of them, since a group
-    /// counts in a configuration only where they have one in common (8.11.2.3).
+    /// Whether `configuration` has a group on that neither of its lists names
+    /// (Table 101).
+    fn is_base_on(&self, configuration: &Dict) -> bool {
+        let base = Resolve::resolve_key(self, configuration, self.intern(b"BaseState"));
+        let base = base.as_name().and_then(|base| self.doc.name_bytes(base));
+        base.is_none_or(|base| base.as_ref() == b"ON")
+    }
+
+    /// Makes `group`, which [`DocumentEditor::own_layer`] gave, a group that every
+    /// configuration of the document has as `layer` is: on or off, locked, so that a
+    /// reader's user cannot turn it (8.11.4.3), and where a print has it otherwise turned
+    /// for that by an `/AS` entry (8.11.4.4), as the group's `/Usage` says. None of them
+    /// has it in its `/Order`, which is what a reader lists its layers by, and it has the
+    /// intents of all of them, since a group counts in a configuration only where they
+    /// have one in common (8.11.2.3).
     ///
     /// Returns false, changing nothing, where the document has no catalog.
-    pub(super) fn make_hiding_layer(&mut self, group: ObjRef) -> bool {
-        if self.drawings.hiding == Some(group) {
+    pub(super) fn make_own_layer(&mut self, layer: OwnLayer, group: ObjRef) -> bool {
+        if self.drawings.layers.get(&layer) == Some(&group) {
             return true;
         }
         let Some(catalog) = self.catalog() else {
@@ -567,14 +623,15 @@ impl DocumentEditor {
         listed.push(Object::Ref(group));
         properties.insert(all, Object::Array(listed));
 
-        let mut hidden = Hidden {
+        let mut making = Making {
+            layer,
             group,
             done: BTreeSet::new(),
             intents: BTreeSet::from([b"View".to_vec()]),
         };
         let key_of_default = self.intern(b"D");
         let default = properties.get(key_of_default).cloned();
-        if let Some(default) = self.hide_in(default.as_ref(), &mut hidden) {
+        if let Some(default) = self.settle_layer(default.as_ref(), &mut making) {
             properties.insert(key_of_default, default);
         }
         let key_of_others = self.intern(b"Configs");
@@ -583,7 +640,7 @@ impl DocumentEditor {
             let mut others = others.to_vec();
             for other in &mut others {
                 if self.dict_at(Some(other)).is_some() {
-                    if let Some(now) = self.hide_in(Some(other), &mut hidden) {
+                    if let Some(now) = self.settle_layer(Some(other), &mut making) {
                         *other = now;
                     }
                 }
@@ -595,11 +652,17 @@ impl DocumentEditor {
             (Name::TYPE, Object::Name(self.intern(b"OCG"))),
             (
                 self.intern(b"Name"),
-                Object::String(PdfString::literal(b"Hidden".to_vec())),
+                Object::String(PdfString::literal(layer.name().to_vec())),
             ),
         ]);
-        if hidden.intents.len() > 1 {
-            let intents = hidden.intents.iter();
+        if let Some(state) = layer.printed() {
+            let state = Object::Name(self.intern(state));
+            let print = Dict::from_iter([(self.intern(b"PrintState"), state)]);
+            let usage = Dict::from_iter([(self.intern(b"Print"), Object::Dict(print))]);
+            dict.insert(self.intern(b"Usage"), Object::Dict(usage));
+        }
+        if making.intents.len() > 1 {
+            let intents = making.intents.iter();
             let intents = intents.map(|intent| Object::Name(self.intern(intent)));
             dict.insert(self.intern(b"Intent"), Object::Array(intents.collect()));
         }
@@ -612,16 +675,16 @@ impl DocumentEditor {
                 });
             }
         }
-        self.drawings.hiding = Some(group);
+        self.drawings.layers.insert(layer, group);
         true
     }
 
-    /// Has the configuration `value` hide what is `hidden`, and lock it so. One that is an
-    /// object of its own is changed where it is, and so is a list of it that is; the one
-    /// that takes the place of any other is returned.
-    fn hide_in(&mut self, value: Option<&Object>, hidden: &mut Hidden) -> Option<Object> {
+    /// Has the configuration `value` have the group of `making` as its layer is. One that
+    /// is an object of its own is changed where it is, and so is a list of it that is; the
+    /// one that takes the place of any other is returned.
+    fn settle_layer(&mut self, value: Option<&Object>, making: &mut Making) -> Option<Object> {
         let (at, mut configuration) = self.dict_at(value).unwrap_or_default();
-        if at.is_some_and(|at| !hidden.done.insert(at)) {
+        if at.is_some_and(|at| !making.done.insert(at)) {
             return None;
         }
         let intents = Resolve::resolve_key(self, &configuration, self.intern(b"Intent"));
@@ -632,8 +695,24 @@ impl DocumentEditor {
         let intents = intents
             .into_iter()
             .filter_map(|name| self.doc.name_bytes(name));
-        hidden.intents.extend(intents.map(|intent| intent.to_vec()));
-        for key in [b"OFF".as_slice(), b"Locked"] {
+        making.intents.extend(intents.map(|intent| intent.to_vec()));
+        let group = Object::Ref(making.group);
+        let state = match making.layer.is_on() {
+            true => (!self.is_base_on(&configuration)).then_some(&b"ON"[..]),
+            false => Some(&b"OFF"[..]),
+        };
+        let mut lists: Vec<(&[u8], Object)> = Vec::from_iter(state.map(|key| (key, group.clone())));
+        lists.push((b"Locked", group.clone()));
+        if making.layer.printed().is_some() {
+            let print = Object::Name(self.intern(b"Print"));
+            let told = Dict::from_iter([
+                (self.intern(b"Event"), print.clone()),
+                (self.intern(b"Category"), Object::Array(vec![print])),
+                (self.intern(b"OCGs"), Object::Array(vec![group])),
+            ]);
+            lists.push((b"AS", Object::Dict(told)));
+        }
+        for (key, entry) in lists {
             let key = self.intern(key);
             let list = configuration.get(key);
             let own = list
@@ -645,9 +724,9 @@ impl DocumentEditor {
                 None => list.and_then(Object::as_array),
             };
             let mut list = list.map(<[Object]>::to_vec).unwrap_or_default();
-            list.push(Object::Ref(hidden.group));
+            list.push(entry);
             match own {
-                Some((own, _)) if !hidden.done.insert(own) => {}
+                Some((own, _)) if !making.done.insert(own) => {}
                 Some((own, _)) => self.put(own, Object::Array(list)),
                 None => {
                     configuration.insert(key, Object::Array(list));
@@ -709,8 +788,9 @@ fn list(groups: Vec<ObjRef>) -> Object {
     Object::Array(groups.into_iter().map(Object::Ref).collect())
 }
 
-/// A group that is being hidden in every configuration of a document.
-struct Hidden {
+/// A group that is being made a layer in every configuration of a document.
+struct Making {
+    layer: OwnLayer,
     group: ObjRef,
     /// The configurations, and the lists of them, that have it.
     done: BTreeSet<ObjRef>,
@@ -784,6 +864,87 @@ trailer\n<< /Size 30 /Root 1 0 R >>\n%%EOF\n"
         // catalog was not touched.
         assert!(editor.overlay.contains_key(&12));
         assert!(!editor.overlay.contains_key(&1));
+    }
+
+    /// A layer of this editor's own is seen as it says in each configuration there is,
+    /// whatever that has groups it does not name, and nobody can turn it; where it is not
+    /// so any longer, another is made.
+    #[test]
+    fn a_layer_of_the_editor_s_own_is_so_in_every_configuration() {
+        for (layer, name, usage) in [
+            (OwnLayer::Hidden, "Hidden", None),
+            (OwnLayer::Print, "Print only", Some("ON")),
+            (OwnLayer::Screen, "Screen only", Some("OFF")),
+        ] {
+            let mut editor = editor(
+                "/OCProperties << /OCGs [10 0 R 11 0 R] /D << /Order [10 0 R] /AS 13 0 R >> \
+                 /Configs [<< /BaseState /OFF /ON [10 0 R] >> << /BaseState /Unchanged >> \
+                 12 0 R] >>",
+                "12 0 obj\n<< /Intent /Design /Locked [10 0 R] >>\nendobj\n\
+                 13 0 obj\n[<< /Event /View /Category [/View] /OCGs [10 0 R] >>]\nendobj\n",
+            );
+            let group = editor.own_layer(layer);
+            assert!(editor.make_own_layer(layer, group));
+            assert_eq!(editor.own_layer(layer), group, "it is the one that is made");
+            assert!(editor.make_own_layer(layer, group));
+
+            let text = |editor: &DocumentEditor, value: Option<&Object>| {
+                let value = value.map(|value| Resolve::resolve(editor, value));
+                let mut text = Vec::new();
+                if let Some(value) = value {
+                    crate::write::write_object(&mut text, &value, editor.doc.names_table());
+                }
+                String::from_utf8(text).expect("text")
+            };
+            let (_, made) = editor.dictionary_at(group).expect("the group");
+            assert_eq!(text(&editor, made.get(Name::TYPE)), "/OCG");
+            assert_eq!(
+                text(&editor, made.get(editor.intern(b"Name"))),
+                format!("({name})")
+            );
+            let says = usage.map(|state| format!("<</Print <</PrintState /{state}>>>>"));
+            let told = text(&editor, made.get(editor.intern(b"Usage")));
+            assert_eq!(told, says.unwrap_or_default());
+
+            let catalog = editor.catalog().expect("a catalog");
+            let properties = editor.intern(b"OCProperties");
+            let properties = Resolve::resolve_key(&editor, &catalog, properties);
+            let properties = properties.as_dict().expect("the properties");
+            let configs = Resolve::resolve_key(&editor, properties, editor.intern(b"Configs"));
+            let default = properties.get(editor.intern(b"D")).cloned();
+            let all = default.into_iter();
+            let all = all.chain(configs.as_array().expect("a list").iter().cloned());
+            for (at, configuration) in all.enumerate() {
+                let configuration = Resolve::resolve(&editor, &configuration);
+                let configuration = configuration.as_dict().expect("a configuration");
+                let named = |key: &[u8]| {
+                    let named = editor.refs_in(configuration.get(editor.intern(key)));
+                    named.contains(&group)
+                };
+                let is_on = layer == OwnLayer::Screen;
+                // The second and the third have what they do not name off, or as it was.
+                assert_eq!(
+                    named(b"ON"),
+                    is_on && matches!(at, 1 | 2),
+                    "{layer:?}, {at}"
+                );
+                assert_eq!(named(b"OFF"), !is_on, "{layer:?}, {at}");
+                assert!(named(b"Locked") && !named(b"Order"), "{layer:?}, {at}");
+                let told = Resolve::resolve_key(&editor, configuration, editor.intern(b"AS"));
+                let told = told.as_array().unwrap_or_default();
+                let own = told.last().filter(|_| usage.is_some());
+                let expected = own.map(|_| {
+                    let num = group.num;
+                    format!("<</Event /Print/Category [/Print]/OCGs [{num} 0 R]>>")
+                });
+                assert_eq!(text(&editor, own), expected.unwrap_or_default());
+                let others = usize::from(at == 0);
+                assert_eq!(told.len(), others + usize::from(usage.is_some()));
+            }
+
+            assert!(editor.set_layer_visible(group, layer != OwnLayer::Screen));
+            assert_ne!(editor.own_layer(layer), group, "it is no such layer now");
+        }
     }
 
     #[test]

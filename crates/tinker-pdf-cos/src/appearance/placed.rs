@@ -50,7 +50,7 @@ pub(crate) type Matrix = [f64; 6];
 pub(crate) const IDENTITY: Matrix = [1.0, 0.0, 0.0, 1.0, 0.0, 0.0];
 
 /// What `first` does, and then `second`.
-pub(super) fn then(first: Matrix, second: Matrix) -> Matrix {
+pub(crate) fn then(first: Matrix, second: Matrix) -> Matrix {
     let [a, b, c, d, e, f] = first;
     let [g, h, i, j, k, l] = second;
     [
@@ -109,6 +109,12 @@ pub(crate) fn fit(bbox: Option<Rect>, matrix: Matrix, rect: Rect) -> Option<Matr
     ])
 }
 
+/// The upright rectangle round what `turn` makes of `rect`; `None` where that is not one
+/// of finite numbers.
+pub(crate) fn stands_in(rect: Rect, turn: Matrix) -> Option<Rect> {
+    around(rect, |corner| apply(turn, corner))
+}
+
 /// The upright rectangle round what `carry` makes of the corners of `rect`; `None` where
 /// one of them is then not finite.
 fn around(rect: Rect, carry: impl Fn(Point) -> Point) -> Option<Rect> {
@@ -135,10 +141,12 @@ fn around(rect: Rect, carry: impl Fn(Point) -> Point) -> Option<Rect> {
 /// What `form`, which is drawn as an appearance whether or not it says it, has to say
 /// for content to draw the same by `Do`: that it is a form (8.8), a `/BBox` (Table 95)
 /// where it has none, which cuts off nothing in `region`, `placed` being what puts it
-/// there after its own `/Matrix`, and the matrix it is read by where what is there is
-/// not six numbers. Where it is to be a `group`, a transparency group (11.6.6), and its
-/// `/Group` does not say it is, that it is one, neither isolated nor knockout, which is
-/// what 12.5.5 takes an appearance without one for.
+/// there after its own `/Matrix`, the matrix it is read by where what is there is not six
+/// numbers, and that it has no resources where it does not say which it has, since
+/// content would have it look its names up in its own (7.8.3). Where it is to be a
+/// `group`, a transparency group (11.6.6), and its `/Group` does not say it is, that it
+/// is one, neither isolated nor knockout, which is what 12.5.5 takes an appearance
+/// without one for.
 ///
 /// `None` for one without a box that is not seen, its matrix putting it on a line.
 pub(crate) fn unsaid(
@@ -166,6 +174,9 @@ pub(crate) fn unsaid(
     let six = |items: &[Object]| items.len() == 6 && items.iter().all(finite);
     if !stated.as_array().map_or(stated.is_null(), six) {
         unsaid.push((key, reals(matrix)));
+    }
+    if doc.resolve_key(dict, Name::RESOURCES).as_dict().is_none() {
+        unsaid.push((Name::RESOURCES, Object::Dict(Dict::new())));
     }
     let (key, kind) = (doc.intern(b"Group"), doc.intern(b"S"));
     let transparency = Object::Name(doc.intern(b"Transparency"));
@@ -196,7 +207,7 @@ pub(crate) fn painted_by(
 /// A box of whole units that `matrix` carries over all of `rect`. `None` for a matrix
 /// that puts everything on a line, or so near one that no box says how much
 /// ([`drawable`]).
-fn covering(matrix: Matrix, rect: Rect) -> Option<Rect> {
+pub(crate) fn covering(matrix: Matrix, rect: Rect) -> Option<Rect> {
     let [a, b, c, d, e, f] = matrix;
     let scale = a * d - b * c;
     if scale == 0.0 {
@@ -277,6 +288,25 @@ pub(crate) fn normal_form(doc: &dyn Resolve, annotation: &Dict) -> Option<ObjRef
         return None;
     }
     doc.stream_named(only)
+}
+
+/// Whether `annotation` is in a state that it has no picture for, as a check box that is
+/// not ticked may be: it has one for some state, and its `/AS` names none that has. It is
+/// drawn as nothing, where one that has no picture for any state is not said to be.
+pub(crate) fn is_blank(doc: &dyn Resolve, annotation: &Dict) -> bool {
+    let appearances = doc.resolve_key(annotation, doc.intern(b"AP"));
+    let normal = appearances
+        .as_dict()
+        .and_then(|appearances| appearances.get(doc.intern(b"N")))
+        .filter(|normal| doc.stream_named(normal).is_none());
+    let states = normal.map(|normal| doc.resolve(normal));
+    let Some(states) = states.as_deref().and_then(Object::as_dict) else {
+        return false;
+    };
+    let is_picture = |state: &Object| doc.stream_named(state).is_some();
+    let shown = doc.resolve_key(annotation, doc.intern(b"AS")).as_name();
+    states.iter().any(|(_, state)| is_picture(state))
+        && shown.is_some_and(|shown| !states.get(shown).is_some_and(is_picture))
 }
 
 #[cfg(test)]
@@ -425,6 +455,54 @@ pub(super) mod tests {
         assert_eq!(covering([1e-300, 0.0, 0.0, 1e-9, 0.0, 0.0], page), None);
     }
 
+    /// A rectangle that is turned stands in the upright one round it.
+    #[test]
+    fn a_rectangle_that_is_turned_stands_in_one_that_is_not() {
+        let rect = |[x0, y0, x1, y1]: [f64; 4]| Rect { x0, y0, x1, y1 };
+        let tall = rect([10.0, 20.0, 30.0, 60.0]);
+        assert_eq!(stands_in(tall, IDENTITY), Some(tall));
+        let quarter = [0.0, 1.0, -1.0, 0.0, 70.0, 50.0];
+        assert_eq!(
+            stands_in(tall, quarter),
+            Some(rect([10.0, 60.0, 50.0, 80.0]))
+        );
+        // One that is turned by another angle is in a larger one.
+        let turned = [0.6, 0.8, -0.8, 0.6, 0.0, 0.0];
+        let round = stands_in(tall, turned).expect("it is finite");
+        let round = [round.x0, round.y0, round.x1, round.y1].map(f64::round);
+        assert_eq!(round, [-42.0, 20.0, 2.0, 60.0]);
+        assert_eq!(stands_in(tall, [f64::MAX, 0.0, 0.0, 1.0, 0.0, 0.0]), None);
+    }
+
+    /// A state that has no picture is told from an annotation that has none at all.
+    #[test]
+    fn an_annotation_in_a_state_without_a_picture_is_blank() {
+        let doc = form_doc("", &[&form("", "0 g"), "/Off", "<< /On 4 0 R >>"]);
+        let blank = |entries: &str| {
+            let of = parsed(&doc, &format!("<< /Subtype /Widget {entries} >>"));
+            let blank = is_blank(&doc, &of);
+            assert!(!blank || normal_form(&doc, &of).is_none(), "{entries}");
+            blank
+        };
+        assert!(blank("/AP << /N << /On 4 0 R >> >> /AS /Off"));
+        assert!(blank("/AP << /N << /On 4 0 R >> >> /AS 5 0 R"));
+        assert!(blank("/AP << /N 6 0 R >> /AS /Off"));
+        assert!(blank("/AP << /N << /On 4 0 R /Off null >> >> /AS /Off"));
+        assert!(blank("/AP << /N << /On 4 0 R /Off 9 0 R >> >> /AS /Off"));
+        for entries in [
+            "/AS /Off",
+            "/AP << /N << /On 4 0 R >> >> /AS /On",
+            "/AP << /N << /On 4 0 R >> >>",
+            "/AP << /N << /On 4 0 R /Off 4 0 R >> >>",
+            "/AP << /N 4 0 R >> /AS /Off",
+            "/AP << /N << /On 9 0 R >> >> /AS /Off",
+            "/AP << /N << >> >> /AS /Off",
+            "/AP << /R << /On 4 0 R >> >> /AS /Off",
+        ] {
+            assert!(!blank(entries), "{entries}");
+        }
+    }
+
     /// What a form says of itself is left as it says it, and what it does not is what it
     /// is drawn by without.
     #[test]
@@ -436,9 +514,12 @@ pub(super) mod tests {
             y1: 10.0,
         };
         let turned = [0.0, 1.0, -1.0, 0.0, 0.0, 0.0];
-        let own = "/BBox [0 0 9 9]";
+        let own = "/BBox [0 0 9 9] /Resources << >>";
         for (entries, says) in [
             (own.to_string(), ""),
+            (own.replace("<< >>", "6 0 R"), ""),
+            (own.replace("<< >>", "7 0 R"), "/Resources << >>"),
+            ("/BBox [0 0 9 9]".into(), "/Resources << >>"),
             (format!("{own} /Matrix [2 0 0 2 0 0]"), ""),
             (format!("{own} /Matrix null"), ""),
             (
@@ -449,24 +530,23 @@ pub(super) mod tests {
                 format!("{own} /Matrix [2 0 null 0 2 0 0]"),
                 "/Matrix [2 0 0 2 0 0]",
             ),
-            (String::new(), "/BBox [-1 -11 11 1]"),
-            ("/Matrix [2 0 0 2 0 0]".into(), "/BBox [-1 -6 6 1]"),
+            (String::new(), "/BBox [-1 -11 11 1] /Resources << >>"),
+            (
+                "/Matrix [2 0 0 2 0 0] /Resources << >>".into(),
+                "/BBox [-1 -6 6 1]",
+            ),
         ] {
             let entries = entries.as_str();
             let bare = form(entries, "").replace("/Subtype /Form", "/Subtype /Image");
-            let doc = form_doc("", &[&form(entries, ""), &bare]);
+            let doc = form_doc("", &[&form(entries, ""), &bare, "<< /Font << >> >>"]);
             let mut says: Vec<_> = parsed(&doc, &format!("<< {says} >>"))
                 .iter()
                 .cloned()
                 .collect();
             for (_, value) in &mut says {
-                *value = reals(
-                    value
-                        .as_array()
-                        .expect("numbers")
-                        .iter()
-                        .filter_map(Object::as_number),
-                );
+                if let Object::Array(numbers) = value {
+                    *value = reals(numbers.iter().filter_map(Object::as_number));
+                }
             }
             let unsaid = |num| unsaid(&doc, ObjRef::new(num, 0), turned, region, false);
             assert_eq!(unsaid(4), Some(says.clone()), "{entries}");
@@ -489,7 +569,8 @@ pub(super) mod tests {
             ("/Group << /S /Transparency /K true >>", false),
             ("/Group << /S /Transparency >>", false),
         ] {
-            let doc = form_doc("", &[&form(&format!("/BBox [0 0 9 9] {group}"), "")]);
+            let own = format!("/BBox [0 0 9 9] /Resources << >> {group}");
+            let doc = form_doc("", &[&form(&own, "")]);
             let unsaid = |group| unsaid(&doc, ObjRef::new(4, 0), IDENTITY, region, group);
             assert_eq!(unsaid(false), Some(Vec::new()), "{group}");
             let plain = parsed(&doc, "<< /Group << /S /Transparency >> >>");

@@ -2,8 +2,9 @@
 //! for each state it can be in (Table 168), made by whoever gives it or of what a page
 //! draws.
 
-use super::flatten::{paints, Painting, FORMS, STATES};
+use super::layers::OwnLayer;
 use super::looks::{Look, Numbers};
+use super::painting::{paints, Painting};
 use super::save::refs_in;
 use super::stamp::{form_dict, page_form};
 use super::{without, DocumentEditor};
@@ -139,7 +140,8 @@ impl DocumentEditor {
         } = taking;
         let picture = form.and_then(|form| {
             let frame = bearer.frame(self, form)?;
-            let hidden = hiding.is_none_or(|group| self.make_hiding_layer(group));
+            let hide = |group| self.make_own_layer(OwnLayer::Hidden, group);
+            let hidden = hiding.is_none_or(hide);
             hidden.then_some((form, frame))
         });
         let Some(picture) = picture else {
@@ -382,7 +384,7 @@ impl CopyInto for Taking<'_, '_> {
         }
         let hiding = match self.hiding {
             Some(group) => group,
-            None => self.editor.hiding_layer(),
+            None => self.editor.own_layer(OwnLayer::Hidden),
         };
         self.hiding = Some(hiding);
         Some(Object::Ref(hiding))
@@ -420,32 +422,13 @@ impl Taking<'_, '_> {
             return Some(content);
         }
 
-        let names = |stem: &[u8], count: usize| -> Vec<Vec<u8>> {
-            let name = |index: usize| [stem, index.to_string().as_bytes()].concat();
-            (0..count).map(name).collect()
-        };
         let mut data = Vec::new();
         if let Some([a, b, c, d]) = turn {
             data.extend_from_slice(format!("{a} {b} {c} {d} 0 0 cm\n").as_bytes());
         }
         data.extend_from_slice(format!("/{PAGE} Do\n").as_bytes());
-        let states = painting.states(|name| self.symbol(name));
-        let mut forms = painting.forms();
-        let mut form_names = names(FORMS, forms.len());
-        let state_names = names(STATES, states.len());
-        data.extend_from_slice(&painting.content(&form_names, &state_names, &[]));
-
-        form_names.insert(0, PAGE.as_bytes().to_vec());
-        forms.insert(0, Object::Ref(content));
-        let named = |names: &[Vec<u8>], values: Vec<Object>| {
-            let names = names.iter().map(|name| self.symbol(name));
-            Object::Dict(names.zip(values).collect())
-        };
-        let mut resources = Dict::new();
-        resources.insert(self.symbol(b"XObject"), named(&form_names, forms));
-        if !states.is_empty() {
-            resources.insert(self.symbol(b"ExtGState"), named(&state_names, states));
-        }
+        data.extend_from_slice(&painting.content());
+        let resources = painting.resources(self.editor, Some((PAGE, content)));
         let dict = form_dict(self, &bbox.map(|value| value + 0.0), None, resources);
         Some(self.put(StreamData { dict, data }))
     }
@@ -469,12 +452,8 @@ impl Taking<'_, '_> {
             let Some(shown) = shown else {
                 continue;
             };
-            // Whatever layer it is in is shown.
-            let shown = on_page::Appearance {
-                layer: None,
-                ..shown
-            };
-            painting.add(paints(source, &shown), shown, |shown, group| {
+            // Whatever layer it is in is shown, so it is painted in none.
+            painting.add(paints(source, &shown), &shown, |shown, group| {
                 let unsaid = unsaid(source, shown.form, shown.matrix, page.crop_box, group)?;
                 let copy = if unsaid.is_empty() {
                     copies.value(self, source, &Object::Ref(shown.form), 0)
@@ -864,10 +843,10 @@ mod tests {
             "0 -1 1 0 0 0 cm\n/TpdfPage Do\n\
              q 0.2 0 0 0.2 20 30 cm /TpdfFlat0 Do Q\n\
              q 0.2 0 0 0.2 20 30 cm /TpdfBlend0 gs /TpdfFlat1 Do Q\n\
-             q 0 0.2 -0.2 0 30 40 cm /TpdfFlat2 Do Q\n\
-             q 0.2 0 0 0.2 20 30 cm /TpdfBlend0 gs /TpdfFlat3 Do Q\n"
+             q 0 0.2 -0.2 0 30 40 cm /TpdfFlat0 Do Q\n\
+             q 0.2 0 0 0.2 20 30 cm /TpdfBlend0 gs /TpdfFlat1 Do Q\n"
         );
-        // One form for those in `Normal`, and one copy of it that is a group.
+        // One form for those in `Normal`, and one copy of it that is a group; and the page.
         let object = Resolve::get(&editor, form).expect("a form");
         let resources = object.as_dict().expect("a form").get_dict(Name::RESOURCES);
         let resources = resources.expect("resources").clone();
@@ -875,8 +854,7 @@ mod tests {
             .get_dict(editor.intern(b"XObject"))
             .expect("forms");
         let form_at = |name: &str| forms.get_ref(editor.intern(name.as_bytes())).expect(name);
-        assert_eq!(form_at("TpdfFlat0"), form_at("TpdfFlat2"));
-        assert_eq!(form_at("TpdfFlat1"), form_at("TpdfFlat3"));
+        assert_eq!(forms.len(), 3);
         assert_ne!(form_at("TpdfFlat0"), form_at("TpdfFlat1"));
         // The page and the stamp, the picture, the page's form and those two.
         assert_eq!(editor.changed_numbers().len(), before.len() + 6);
@@ -1034,7 +1012,7 @@ mod tests {
         assert!(editor.set_annotation_drawing(stamp, Normal, None, &drawing));
         let catalog = editor.catalog().expect("a catalog");
         let properties = catalog.get_dict(editor.intern(b"OCProperties"));
-        let group = editor.drawings.hiding.expect("a layer");
+        let group = editor.drawings.layers[&OwnLayer::Hidden];
         let hides = format!(
             "<< /OCGs [{0} 0 R] /D << /OFF [{0} 0 R] /Locked [{0} 0 R] >> >>",
             group.num

@@ -9270,7 +9270,7 @@ mod look_support;
 /// and the page that file draws. Each is recorded from the first target it runs on, which
 /// prints the lines to paste, and held on every other.
 const EDITED_ANNOTATIONS: [&str; 2] = [
-    "e9091fc9b98046dd540d599e97f77c9a27ef5fd57ea3a42d8d8c6d668206c6c2",
+    "b9b8683e6b153f0ec9419ed0c3082f2df2ff1ab25336bb636116e6a62379b079",
     "c7bdbd9123b69ed8cb875359942ff821bf00c6ba219b699237baeadebd39e14c",
 ];
 
@@ -13817,7 +13817,7 @@ fn a_comparison_is_the_same_bytes_on_every_target() {
 /// What `an_overlaid_document_is_the_same_on_every_target` hashes: the saved
 /// document and the pixels of its pages, recorded from the first target it runs
 /// on, which prints the line to paste, and held on every other.
-const OVERLAID_DOCUMENT: &str = "87f36ebe1ee1df560eefe926d795e22b332da331b951280a9fc3215bebf04a2a";
+const OVERLAID_DOCUMENT: &str = "50b80153ff984df308c73006281e59e3ea286f7bad687399919a01fd2c162972";
 
 /// **Pages laid on the pages of a document are the same bytes and the same
 /// pixels on every target** (ED-10.3): two pages, one of them cropped, turned,

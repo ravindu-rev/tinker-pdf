@@ -11,6 +11,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use super::basis::{Bases, Basis};
+use super::layers::OwnLayer;
 use super::save::refs_in;
 use super::{without, DocumentEditor};
 use crate::appearance::{
@@ -40,9 +41,8 @@ pub(super) struct Drawings {
     drawn: HashSet<u32>,
     /// The numbers of looks that are gone, which the next one drawn is given.
     spare: Vec<u32>,
-    /// The layer that hides what a picture was made of and does not show
-    /// ([`DocumentEditor::hiding_layer`]).
-    pub(super) hiding: Option<ObjRef>,
+    /// The layers this editor made for what it draws ([`DocumentEditor::own_layer`]).
+    pub(super) layers: BTreeMap<OwnLayer, ObjRef>,
     /// What each look is a look of, whoever drew it.
     pub(super) bases: Bases,
 }
@@ -767,8 +767,8 @@ pub(super) mod tests {
 
     /// A form a hundred by fifty that somebody else drew.
     pub(crate) const THEIRS: &str =
-        "<< /Type /XObject /Subtype /Form /BBox [0 0 100 50] /Length 15 >>\n\
-                          stream\n0 0 100 50 re f\nendstream";
+        "<< /Type /XObject /Subtype /Form /BBox [0 0 100 50] /Resources << >> /Length 15 >>\n\
+         stream\n0 0 100 50 re f\nendstream";
 
     pub(crate) fn dictionary(editor: &DocumentEditor, r: ObjRef) -> Dict {
         editor.dictionary_at(r).expect("a dictionary").1
@@ -1137,12 +1137,18 @@ pub(super) mod tests {
         assert_eq!(editor.changed_numbers(), numbers);
     }
 
-    /// A picture whose stream does not say that it is a form is shown by a copy that does,
-    /// one for all the states it is, and that is what is turned from then on.
+    /// A picture whose stream does not say that it is a form, or that it needs nothing of
+    /// what draws it, is shown by a copy that does, one for all the states it is, and that
+    /// is what is turned from then on.
     #[test]
     fn a_picture_that_is_no_form_is_shown_by_one_that_is() {
-        let bare = THEIRS.replace("/Subtype /Form ", "");
-        let (_, mut editor) = editor(&[&bare]);
+        for unsaid in ["/Subtype /Form ", "/Resources << >> "] {
+            shown_by_a_copy(&THEIRS.replace(unsaid, ""));
+        }
+    }
+
+    fn shown_by_a_copy(bare: &str) {
+        let (_, mut editor) = editor(&[bare]);
         let stamp = add(
             &mut editor,
             "<< /Type /Annot /Subtype /Stamp /Rect [10 10 110 60] \
@@ -1166,10 +1172,10 @@ pub(super) mod tests {
         assert_ne!(copy.num, 4);
         assert_eq!(content(&editor, copy), content(&editor, ObjRef::new(4, 0)));
         let object = editor.get(copy).expect("the copy");
-        let kind = object
-            .as_dict()
-            .and_then(|dict| dict.get_name(Name::SUBTYPE));
+        let object = object.as_dict().expect("a form");
+        let kind = object.get_name(Name::SUBTYPE);
         assert_eq!(kind, Some(editor.intern(b"Form")));
+        assert_eq!(object.get_dict(Name::RESOURCES), Some(&Dict::new()));
 
         let numbers = editor.changed_numbers();
         let further = Turned {

@@ -1,10 +1,13 @@
-//! An annotation as the page it is on shows it (12.5.3, 12.5.5): which of its
-//! appearances is drawn, and where.
+//! An annotation as the page it is on shows it (12.5.3, 12.5.5): where it is
+//! seen, which of its appearances is drawn, and where.
 //!
 //! What flattening draws into a page, and what a page placed on another shows
 //! of its annotations. The renderer decides the same of a page it draws.
 
-use crate::appearance::{blend_of, box_and_matrix, fit, normal_form, Matrix};
+use crate::appearance::{
+    blend_of, box_and_matrix, fit, is_standard_annotation, normal_form, stands_in, subtype_of,
+    Matrix, IDENTITY, MARKUP,
+};
 use crate::build::BlendMode;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
@@ -12,92 +15,71 @@ use crate::pages::Rect;
 use crate::resolve::Resolve;
 use crate::write::write_name;
 
-/// Bits of `/F` (12.5.3 Table 165) that keep an annotation off its page or
-/// place it there.
+/// Bits of `/F` (12.5.3 Table 165) that say where an annotation is seen, or how it
+/// stands there.
 const INVISIBLE: i64 = 1;
 const HIDDEN: i64 = 1 << 1;
+const PRINT: i64 = 1 << 2;
 pub(crate) const NO_ROTATE: i64 = 1 << 4;
 const NO_VIEW: i64 = 1 << 5;
 
-/// The annotation types ISO 32000 defines (12.5.6 Table 169, and the two
-/// ISO 32000-2 adds), whose appearance `Invisible` does not hide.
-const STANDARD: [&[u8]; 28] = [
-    b"Text",
-    b"Link",
-    b"FreeText",
-    b"Line",
-    b"Square",
-    b"Circle",
-    b"Polygon",
-    b"PolyLine",
-    b"Highlight",
-    b"Underline",
-    b"Squiggly",
-    b"StrikeOut",
-    b"Caret",
-    b"Stamp",
-    b"Ink",
-    b"Popup",
-    b"FileAttachment",
-    b"Sound",
-    b"Movie",
-    b"Screen",
-    b"Widget",
-    b"PrinterMark",
-    b"TrapNet",
-    b"Watermark",
-    b"Redact",
-    b"3D",
-    b"Projection",
-    b"RichMedia",
-];
+/// Where an annotation is seen (12.5.3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Seen {
+    /// In a print of its page.
+    pub(crate) printed: bool,
+    /// On a screen.
+    pub(crate) shown: bool,
+}
 
-/// The types of those that are markup annotations (12.5.6.2), and so may be made
-/// for something outside themselves (Table 170, `/ExData`).
-const MARKUP: [&[u8]; 18] = [
-    b"Text",
-    b"FreeText",
-    b"Line",
-    b"Square",
-    b"Circle",
-    b"Polygon",
-    b"PolyLine",
-    b"Highlight",
-    b"Underline",
-    b"Squiggly",
-    b"StrikeOut",
-    b"Caret",
-    b"Stamp",
-    b"Ink",
-    b"FileAttachment",
-    b"Sound",
-    b"Redact",
-    b"Projection",
-];
+/// Where `annotation` is seen, by its `/F` and, where that has `Invisible`, by whether
+/// its subtype is one the standard has (Table 165). One made for a view of a 3D
+/// annotation is seen nowhere: what a page has of that one is its normal appearance, and
+/// not the view ([`marks_a_view`]).
+pub(crate) fn seen(on: &impl Resolve, annotation: &Dict) -> Seen {
+    let flags = flags_of(on, annotation);
+    let known = || {
+        let subtype = subtype_of(on, annotation);
+        subtype.is_some_and(|subtype| is_standard_annotation(&subtype))
+    };
+    let hidden =
+        flags & HIDDEN != 0 || flags & INVISIBLE != 0 && !known() || marks_a_view(on, annotation);
+    Seen {
+        printed: !hidden && flags & PRINT != 0,
+        shown: !hidden && flags & NO_VIEW == 0,
+    }
+}
 
 /// Whether `annotation` is a markup made for a view of a 3D annotation (13.6.6,
 /// Table 313): its page shows it only while it shows that artwork from that very
 /// view. One that does not name both, an annotation and a view, is made for none,
 /// and is shown as any other is.
 pub fn marks_a_view(on: &(impl Resolve + ?Sized), annotation: &Dict) -> bool {
+    marked_artwork(on, annotation).is_some()
+}
+
+/// What the markup `annotation`, where it is made for a view of a 3D annotation
+/// ([`marks_a_view`]), says that is: a reference to it, or its name (`/NM`).
+pub(crate) fn marked_artwork(on: &(impl Resolve + ?Sized), annotation: &Dict) -> Option<Object> {
     let is_one_of = |dict: &Dict, types: &[&[u8]]| {
         let subtype = on.resolve_key(dict, on.intern(b"Subtype"));
         let subtype = subtype.as_name().and_then(|name| on.name_bytes(name));
         subtype.is_some_and(|name| types.contains(&&*name))
     };
     if !annotation.contains_key(on.intern(b"ExData")) || !is_one_of(annotation, &MARKUP) {
-        return false;
+        return None;
     }
     let made_for = on.resolve_key(annotation, on.intern(b"ExData"));
     let made_for = made_for.as_dict();
-    let Some(made_for) = made_for.filter(|made_for| is_one_of(made_for, &[b"Markup3D"])) else {
-        return false;
-    };
-    let view = on.resolve_key(made_for, on.intern(b"3DV"));
-    // The 3D annotation, or its name (`/NM`).
-    let shows = on.resolve_key(made_for, on.intern(b"3DA"));
-    let is_one = shows.as_dict().map(|shows| is_one_of(shows, &[b"3D"]));
-    view.as_dict().is_some() && is_one.unwrap_or(shows.as_string().is_some())
+    let made_for = made_for.filter(|made_for| is_one_of(made_for, &[b"Markup3D"]))?;
+    on.resolve_key(made_for, on.intern(b"3DV")).as_dict()?;
+    let stated = made_for.get(on.intern(b"3DA"))?;
+    let artwork = on.resolve(stated);
+    let is_one = artwork
+        .as_dict()
+        .map(|artwork| is_one_of(artwork, &[b"3D"]));
+    let is_one = is_one.unwrap_or(artwork.as_string().is_some());
+    is_one.then(|| stated.clone())
 }
 
 /// An annotation's normal appearance, and what takes its space, its own
@@ -113,23 +95,17 @@ pub(crate) struct Appearance {
     /// The layer it is shown and hidden with, the annotation's `/OC`
     /// (8.11.3.3): what is drawn in its place is content of that layer.
     pub(crate) layer: Option<Object>,
+    /// The rectangle nothing of it is outside of; `None` for a form that has no box
+    /// to cut it off.
+    pub(crate) within: Option<Rect>,
 }
 
 /// What `annotation` shows on a page turned clockwise by `turn` degrees when
-/// the page is viewed, or `None` where it shows nothing: it is hidden or not
-/// viewed, a pop-up, or has no appearance a rectangle has room for; or it is made
-/// for a view of a 3D annotation, whose normal appearance is what is shown here and
-/// not that view.
+/// the page is viewed, or `None` where it shows nothing: it is not seen on a
+/// screen ([`seen`]), a pop-up, or has no appearance a rectangle has room for.
 pub(crate) fn appearance(on: &impl Resolve, annotation: &Dict, turn: u16) -> Option<Appearance> {
-    let flags = flags_of(on, annotation);
-    let subtype = on.resolve_key(annotation, on.intern(b"Subtype"));
-    let subtype = subtype.as_name().and_then(|name| on.name_bytes(name));
-    let subtype = subtype.as_deref().unwrap_or_default();
-    if flags & (HIDDEN | NO_VIEW) != 0
-        || flags & INVISIBLE != 0 && !STANDARD.contains(&subtype)
-        || subtype == b"Popup"
-        || marks_a_view(on, annotation)
-    {
+    let is_window = subtype_of(on, annotation).as_deref() == Some(b"Popup");
+    if is_window || !seen(on, annotation).shown {
         return None;
     }
     shown(on, annotation, turn)
@@ -149,11 +125,15 @@ pub(crate) fn shown(on: &impl Resolve, annotation: &Dict, turn: u16) -> Option<A
     let fitted = fit(bbox, matrix, rect)?;
     let stays = flags_of(on, annotation) & NO_ROTATE != 0;
     let turned = if stays { turn } else { 0 };
+    // An `/OC` that is no dictionary is no layer, and hides nothing.
+    let layer = annotation.get(on.intern(b"OC"));
+    let layer = layer.filter(|layer| on.resolve(layer).as_dict().is_some());
     Some(Appearance {
         form,
         matrix: upright(fitted, rect, turned),
         mode: blend_of(on, annotation),
-        layer: annotation.get(on.intern(b"OC")).cloned(),
+        layer: layer.cloned(),
+        within: bbox.and_then(|_| stands_in(rect, upright(IDENTITY, rect, turned))),
     })
 }
 
@@ -222,9 +202,10 @@ mod tests {
     use super::*;
     use crate::doc::CosDocument;
 
-    /// What an annotation with `entries` shows on a page turned by `turn`:
-    /// the form drawn and where its unit square lands.
-    fn shown(entries: &str, turn: u16) -> Option<(u32, [f64; 6])> {
+    /// A document whose object 3 is an annotation with `entries`, and those from 4 on
+    /// forms: of a unit square, of one that is turned, without a box, and of a box that
+    /// encloses nothing.
+    fn annotated(entries: &str) -> (CosDocument, Dict) {
         let form =
             |more: &str| format!("<< /Subtype /Form {more} /Length 1 >>\nstream\nf\nendstream");
         let objects = [
@@ -243,8 +224,80 @@ mod tests {
         bytes.extend_from_slice(b"trailer\n<< /Size 8 /Root 1 0 R >>\n%%EOF\n");
         let doc = CosDocument::open(bytes).expect("it opens");
         let annotation = doc.get(ObjRef::new(3, 0)).expect("the annotation");
-        let shown = appearance(&doc, annotation.as_dict()?, turn)?;
+        let annotation = annotation.as_dict().expect("a dictionary").clone();
+        (doc, annotation)
+    }
+
+    /// What an annotation with `entries` shows on a page turned by `turn`:
+    /// the form drawn and where its unit square lands.
+    fn shown(entries: &str, turn: u16) -> Option<(u32, [f64; 6])> {
+        let (doc, annotation) = annotated(entries);
+        let shown = appearance(&doc, &annotation, turn)?;
         Some((shown.form.num, shown.matrix))
+    }
+
+    /// Table 165: where the flags have an annotation seen, whatever it looks like.
+    #[test]
+    fn the_flags_say_where_an_annotation_is_seen() {
+        for (subtype, flags, printed, shown) in [
+            ("Square", 0, false, true),
+            ("Square", 4, true, true),
+            ("Square", 32, false, false),
+            ("Square", 36, true, false),
+            ("Square", 2 | 4, false, false),
+            // `Invisible` says something of a subtype that the standard does not have.
+            ("Square", 1 | 4, true, true),
+            ("Sparkle", 1 | 4, false, false),
+            ("Sparkle", 4, true, true),
+        ] {
+            let (doc, of) = annotated(&format!("/Subtype /{subtype} /F {flags}"));
+            assert_eq!(
+                seen(&doc, &of),
+                Seen { printed, shown },
+                "{subtype} {flags}"
+            );
+        }
+        let view = "/ExData << /Subtype /Markup3D /3DA (the part) /3DV << >> >>";
+        let (doc, of) = annotated(&format!("/Subtype /Text /F 4 {view}"));
+        let nowhere = Seen {
+            printed: false,
+            shown: false,
+        };
+        assert_eq!(seen(&doc, &of), nowhere);
+    }
+
+    /// What an annotation shows is inside its rectangle, which turns with it where it
+    /// stands upright on a page that is turned; a form without a box may be anywhere. It
+    /// is in a layer where its `/OC` is one.
+    #[test]
+    fn what_an_annotation_shows_is_in_its_rectangle_and_its_layer() {
+        let of = |entries: &str, turn: u16| {
+            let (doc, of) = annotated(&format!("/Subtype /Square /Rect [10 20 40 30] {entries}"));
+            let shown = appearance(&doc, &of, turn).expect("it is seen");
+            let within = shown.within;
+            let within = within.map(|within| [within.x0, within.y0, within.x1, within.y1]);
+            (within, shown.layer.is_some())
+        };
+        let upright = "/F 16 /AP << /N 4 0 R >>";
+        let own = Some([10.0, 20.0, 40.0, 30.0]);
+        assert_eq!(of("/AP << /N 4 0 R >>", 90), (own, false));
+        for (turn, within) in [
+            (0, [10.0, 20.0, 40.0, 30.0]),
+            (90, [10.0, 30.0, 20.0, 60.0]),
+            (180, [-20.0, 30.0, 10.0, 40.0]),
+            (270, [0.0, 0.0, 10.0, 30.0]),
+        ] {
+            assert_eq!(of(upright, turn), (Some(within), false), "{turn}");
+        }
+        assert_eq!(of("/AP << /N 6 0 R >>", 0), (None, false));
+        for (layer, is_one) in [
+            ("<< /Type /OCMD >>", true),
+            ("9 0 R", false),
+            ("null", false),
+        ] {
+            let entries = format!("/AP << /N 4 0 R >> /OC {layer}");
+            assert_eq!(of(&entries, 0), (own, is_one), "{layer}");
+        }
     }
 
     #[test]

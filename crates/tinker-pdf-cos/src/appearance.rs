@@ -136,7 +136,8 @@ pub(crate) use widget::{button, signature, ButtonStyle};
 pub(crate) use art::{Art, Frame};
 pub(crate) use entries::{blend_of, rect_of};
 pub(crate) use placed::{
-    box_and_matrix, corners, fit, matrix_of, normal_form, painted_by, unsaid, Matrix, PaintedBy,
+    box_and_matrix, corners, covering, fit, is_blank, matrix_of, normal_form, painted_by,
+    stands_in, then, unsaid, Matrix, PaintedBy, IDENTITY,
 };
 pub(crate) use redrawn::{asked, is_described, is_own, look_of, Asked};
 
@@ -312,6 +313,47 @@ pub(crate) fn appearance_of(doc: &dyn Resolve, annotation: &Dict) -> Option<Appe
 #[must_use]
 pub fn synthesize(doc: &CosDocument, annotation: &Dict) -> Option<Drawn> {
     synthesize_in(doc, annotation)
+}
+
+/// The subtypes that are markup annotations (Table 169, and ISO 32000-2 12.5.6.24).
+pub(crate) const MARKUP: [&[u8]; 18] = [
+    b"Text",
+    b"FreeText",
+    b"Line",
+    b"Square",
+    b"Circle",
+    b"Polygon",
+    b"PolyLine",
+    b"Highlight",
+    b"Underline",
+    b"Squiggly",
+    b"StrikeOut",
+    b"Stamp",
+    b"Caret",
+    b"Ink",
+    b"FileAttachment",
+    b"Sound",
+    b"Redact",
+    b"Projection",
+];
+
+/// Whether `name` is the subtype of a kind of annotation the standard has (ISO 32000-2
+/// Table 171). One of any other is not seen where its `/F` has `Invisible` (12.5.3).
+#[must_use]
+pub fn is_standard_annotation(name: &[u8]) -> bool {
+    const OTHERS: [&[u8]; 10] = [
+        b"Link",
+        b"Popup",
+        b"Movie",
+        b"Screen",
+        b"Widget",
+        b"PrinterMark",
+        b"TrapNet",
+        b"Watermark",
+        b"3D",
+        b"RichMedia",
+    ];
+    MARKUP.contains(&name) || OTHERS.contains(&name)
 }
 
 /// The name that is an annotation's `/Subtype`.

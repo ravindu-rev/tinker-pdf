@@ -639,8 +639,8 @@ pub use tinker_pdf_cos::{
     AddFieldError, NewField, NewFieldKind, RadioButton, Rect, SignatureAppearance, SignatureImage,
 };
 /// Document operations on [`DocumentEditor`]: page labels, embedded files,
-/// `/Info` and XMP, viewer preferences, the production page boundaries, and
-/// sanitising.
+/// `/Info` and XMP, viewer preferences, the production page boundaries,
+/// flattening, and sanitising.
 ///
 /// Each is the argument or the answer of an editor method, so each is here for
 /// the reason `ExtGState` is above (ruling 11): a method whose argument cannot
@@ -655,12 +655,15 @@ pub use tinker_pdf_cos::{
 /// fields cannot be named cannot be read. [`SaveRefusal`] is what
 /// [`DocumentEditor::check_save`] and [`DocumentEditor::check_decrypt`]
 /// answer with: whether a save would undo an encryption. [`Detached`] is what
-/// [`DocumentEditor::detach_file`] answers with.
+/// [`DocumentEditor::detach_file`] answers with. [`FlattenPolicy`] says which
+/// annotations [`DocumentEditor::flatten`] is for, and [`Flattened`] what became
+/// of them.
 pub use tinker_pdf_cos::{
     AttachError, DeletedObject, Detached, Duplex, EmbeddedFile, EnforcedPreference, EntryHolder,
-    LabelStyle, MetadataSync, NonFullScreenPageMode, PageBoundary, PageLabelError, PageLabelRange,
-    PathStep, PrintScaling, ReadingDirection, Removal, RemovedEntry, Sanitise, SanitiseReport,
-    SaveRefusal, TreeWriteError, ViewerPreferences,
+    FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, LabelStyle, MetadataSync,
+    NonFullScreenPageMode, PageBoundary, PageLabelError, PageLabelRange, PathStep, PrintScaling,
+    ReadingDirection, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal, TreeWriteError,
+    ViewerPreferences, WhyKept,
 };
 /// Form calculations: running the `/AA` calculate actions a form carries.
 ///

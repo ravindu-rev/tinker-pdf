@@ -144,10 +144,12 @@ pub use edit::{
     LayerUsage, PageElement, PageForm, PageLayout, PrintElement, StampPlacement, NEUTRAL_OPERATORS,
 };
 // Document operations on the editor: page labels, embedded files and
-// metadata, each read back by the readers in `outline` and `embedded`.
+// metadata, each read back by the readers in `outline` and `embedded`; flattening and
+// sanitising.
 pub use edit::{
-    AttachError, DeletedObject, Detached, EmbeddedFile, EntryHolder, MetadataSync, PageLabelError,
-    PageLabelRange, PathStep, Removal, RemovedEntry, Sanitise, SanitiseReport, SaveRefusal,
+    AttachError, DeletedObject, Detached, EmbeddedFile, EntryHolder, FlattenPolicy, FlattenUsage,
+    Flattened, KeptAnnotation, MetadataSync, PageLabelError, PageLabelRange, PathStep, Removal,
+    RemovedEntry, Sanitise, SanitiseReport, SaveRefusal, WhyKept,
 };
 // The object graph on the editor: by path, compared, and copied from one
 // document to another.

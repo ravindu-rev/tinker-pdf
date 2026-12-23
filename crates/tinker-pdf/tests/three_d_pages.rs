@@ -6,8 +6,8 @@ use tinker_pdf::three_d::{ArtworkRendering, LightingScheme, RenderMode, RenderSt
 use tinker_pdf::write::{append, AppendOptions};
 use tinker_pdf::{
     Band, BandSink, BandedPage, Bitmap, CacheLimits, Cull, Dict, Document, DocumentEditor,
-    NotDrawn, ObjRef, Object, Parallelism, PixelFormat, PixelRegion, RenderOptions,
-    RenderPartError, RenderWarning, SvgOptions, VectorOptions,
+    FlattenPolicy, NotDrawn, ObjRef, Object, Parallelism, PixelFormat, PixelRegion, RenderOptions,
+    RenderPartError, RenderWarning, SvgOptions, VectorOptions, WhyKept,
 };
 use tinker_pdf_cos::{Name, StreamData};
 
@@ -1994,6 +1994,42 @@ fn a_markup_of_a_view_is_no_part_of_a_poster() {
         let boxes = [([100, 40, 180, 80], GREEN), ([15, 85, 25, 95], BLACK)];
         let drawn = self::page(&saved.document, &plain());
         assert_boxes(&drawn, [200, 100], &boxes, "flattened");
+    }
+}
+
+/// What is made for a view of a 3D annotation is there only for that: it goes when that
+/// is drawn into its page, by its normal appearance, and stays where that does, seen by
+/// nobody.
+#[test]
+fn what_is_made_for_a_view_goes_with_the_picture() {
+    let markups = [
+        made_for("5 0 R", "8 0 R"),
+        made_for("(the part)", "9 0 R"),
+        "/Subtype /Square".to_owned(),
+    ];
+    let square = ([25, 85, 35, 95], BLACK);
+    let poster = ([100, 40, 180, 80], GREEN);
+    let unseen = [0, 1, 2].map(|at| (at, WhyKept::Unseen));
+    for (flags, boxes, counts, kept) in [
+        ("", &[poster, square][..], (2, 2), &[][..]),
+        ("/F 2", &[square], (1, 0), &unseen),
+    ] {
+        let annotated = format!("/NM (the part) /3DV 8 0 R {AT_ONCE} {flags}");
+        let file = marked(&annotated, false, &markups);
+        let doc = Document::open(file.clone()).expect("opens");
+        let mut editor = doc.editor();
+        let done = editor.flatten(&[0], FlattenPolicy::default());
+        let done = done.expect("there is a page");
+        assert_eq!((done.painted, done.taken), counts, "{flags}");
+        let stay = done.kept.iter().map(|kept| (kept.index, kept.why));
+        assert!(stay.eq(kept.iter().copied()), "{flags}: {:?}", done.kept);
+        let saved = append(&doc, &editor, &AppendOptions::default()).expect("saved");
+        let whole = [&file, &saved.update[..]].concat();
+        written_support::rewritten("flattened", file, whole);
+        let left = saved.document.page(0).expect("a page").annotations();
+        assert_eq!(left.len(), kept.len(), "{flags}");
+        let drawn = page(&saved.document, &plain());
+        assert_boxes(&drawn, [200, 100], boxes, flags);
     }
 }
 

@@ -49,11 +49,11 @@ use std::sync::Arc;
 use tinker_pdf_content::{
     interpret_appearance, replay, AppearanceForm, BlendMode, Composition, Device, Event, Matrix,
 };
-use tinker_pdf_cos::appearance::{form_space, AppearanceKind};
+use tinker_pdf_cos::appearance::{form_space, is_standard_annotation, AppearanceKind};
 use tinker_pdf_cos::{marks_a_view, pages as cos_pages, CosDocument, Dict, ObjRef, Object, Rect};
 use tinker_pdf_render::{DisplayRecorder, PixelFrame, RenderWarning, Renderer};
 
-use crate::annotations::{AnnotationFlags, AnnotationKind};
+use crate::annotations::AnnotationFlags;
 use crate::copies::followed;
 use crate::fonts::Faces;
 use crate::render_part::NotDrawn;
@@ -638,7 +638,7 @@ fn flag_refusal(doc: &CosDocument, annotation: &Dict, usage: Option<Usage>) -> O
         return Some(NotDrawn::Hidden);
     }
     if flags.invisible()
-        && !subtype(doc, annotation).is_some_and(|name| AnnotationKind::is_standard(&name))
+        && !subtype(doc, annotation).is_some_and(|name| is_standard_annotation(&name))
     {
         return Some(NotDrawn::Invisible);
     }
@@ -1256,6 +1256,7 @@ fn fit(bbox: Option<Rect>, matrix: Matrix, rect: Rect) -> Option<Matrix> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::annotations::AnnotationKind;
 
     /// 12.5.3 Table 167's flags, as `/F` bits.
     const INVISIBLE: i64 = 1;
@@ -1331,7 +1332,8 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
             flag_refusal(&doc, &plain, Some(Usage::Print)),
             Some(NotDrawn::NotPrinted)
         );
-        // Every subtype ISO 32000 defines is known to the Invisible rule.
+        // Every subtype ISO 32000 defines is known to the Invisible rule, and they are
+        // those a listing tells apart.
         for known in [
             "Text",
             "Link",
@@ -1362,13 +1364,14 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
             "Projection",
             "RichMedia",
         ] {
-            assert!(AnnotationKind::is_standard(known.as_bytes()), "{known}");
+            assert!(is_standard_annotation(known.as_bytes()), "{known}");
+            let kind = AnnotationKind::from_name(known.as_bytes());
+            assert!(!matches!(kind, AnnotationKind::Other(_)), "{known}");
         }
         for unknown in ["widget", "", "Gizmo", "3d"] {
-            assert!(
-                !AnnotationKind::is_standard(unknown.as_bytes()),
-                "{unknown}"
-            );
+            assert!(!is_standard_annotation(unknown.as_bytes()), "{unknown}");
+            let kind = AnnotationKind::from_name(unknown.as_bytes());
+            assert_eq!(kind, AnnotationKind::Other(unknown.into()));
         }
     }
 

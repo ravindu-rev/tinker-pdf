@@ -7,8 +7,11 @@ mod written_support;
 use std::collections::BTreeSet;
 
 use look_support::{edited, pdf_file, stream_object};
-use tinker_pdf::{Document, LayerOptions, RenderOptions, Usage};
-use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object};
+use tinker_pdf::{
+    Document, FlattenPolicy, FlattenUsage, Flattened, KeptAnnotation, LayerOptions, RenderOptions,
+    RenderWarning, Usage, WhyKept,
+};
+use tinker_pdf_cos::{Dict, DocumentEditor, Name, ObjRef, Object, WriteMode, WriteOptions};
 
 /// The pixels of a page with its annotations drawn, at scales that put edges on the
 /// lines between pixels and across them.
@@ -16,6 +19,57 @@ fn pixels(document: &Document) -> Vec<Vec<u8>> {
     let page = document.page(0).expect("the page");
     let at = |scale: f64| page.render(&RenderOptions::at_dpi(72.0 * scale)).data;
     [1.0, 1.5, 4.0].map(at).to_vec()
+}
+
+/// The resources of the one form that the content of a flattened page is given, which
+/// paints its annotations.
+fn painted_with(flattened: &Document) -> Dict {
+    let cos = flattened.cos();
+    let table = |resources: &Dict| {
+        let table = cos.resolve_key(resources, cos.intern(b"XObject"));
+        table.as_dict().cloned().unwrap_or_default()
+    };
+    let page = &tinker_pdf_cos::pages::collect(cos)[0];
+    let forms = table(page.resources.as_ref().expect("the page's resources"));
+    let mut forms = forms.iter().filter_map(|(_, form)| form.as_objref());
+    let form = cos.get(forms.next().expect("a form")).expect("it reads");
+    assert_eq!(forms.next(), None, "the page draws one form");
+    let form = form.as_dict().expect("a form");
+    let resources = cos.resolve_key(form, Name::RESOURCES);
+    resources.as_dict().expect("its resources").clone()
+}
+
+/// The options of a render for each use of a page, with its layers as the file has them,
+/// with `layer` turned one way and the other, and as the first of the document's other
+/// configurations has them.
+fn uses(layer: ObjRef) -> Vec<RenderOptions> {
+    let usages = [
+        None,
+        Some(Usage::View),
+        Some(Usage::Print),
+        Some(Usage::Export),
+    ];
+    let turned = |on| LayerOptions {
+        overrides: vec![(layer, on)],
+        ..LayerOptions::default()
+    };
+    let layers = [
+        LayerOptions::default(),
+        turned(false),
+        turned(true),
+        LayerOptions {
+            configuration: Some(0),
+            ..LayerOptions::default()
+        },
+    ];
+    let each = usages.into_iter().flat_map(|usage| {
+        layers.iter().map(move |layers| RenderOptions {
+            usage,
+            layers: layers.clone(),
+            ..RenderOptions::at_dpi(108.0)
+        })
+    });
+    each.collect()
 }
 
 /// An array of a rectangle's corners.
@@ -162,10 +216,9 @@ fn a_flattened_annotation_keeps_its_blend_mode() {
                 assert!(differ.max() <= Some(levels), "{what}: the pixels");
             }
 
-            // One graphics state a mode, and one copy at most of the form.
-            let cos = flattened.cos();
-            let page = &tinker_pdf_cos::pages::collect(cos)[0];
-            let resources = page.resources.clone().expect("the page's resources");
+            // One graphics state a mode, and one name for what paints several, which is
+            // one copy at most of the form.
+            let (cos, resources) = (flattened.cos(), painted_with(&flattened));
             let table = |category: &[u8]| {
                 let table = cos.resolve_key(&resources, cos.intern(category));
                 table.as_dict().cloned().expect("its table")
@@ -173,26 +226,27 @@ fn a_flattened_annotation_keeps_its_blend_mode() {
             assert_eq!(table(b"ExtGState").len(), 2, "{what}");
             let table = table(b"XObject");
             let drawn: BTreeSet<_> = table.iter().filter_map(|(_, r)| r.as_objref()).collect();
-            assert_eq!((table.len(), drawn.len()), (count, forms), "{what}");
+            assert_eq!((table.len(), drawn.len()), (forms, forms), "{what}");
         }
     }
 }
 
 /// **What is flattened is what is drawn**, of an appearance a file says less of than the
-/// tables ask, or more: a stream that does not say it is a form, a form without a box,
-/// the one state there is where no `/AS` chooses, a matrix that is no matrix; and what
-/// nothing is drawn of is not painted. What the page then draws with says all a form is
-/// asked to.
+/// tables ask, or more: a stream that does not say it is a form, a form without a box or
+/// without resources, the one state there is where no `/AS` chooses, a matrix that is no
+/// matrix; and what nothing is drawn of is not painted. What the page then draws with says
+/// all a form is asked to.
 #[test]
 fn an_appearance_is_flattened_as_it_is_drawn() {
     let one = "<< /N 5 0 R >>";
-    let boxed = "/Subtype /Form /BBox [0 0 40 20]";
+    let boxed = "/Subtype /Form /Resources << >> /BBox [0 0 40 20]";
     // What each is painted by: its own object, a copy that says the rest, or nothing.
     let (own, copy) = (Some(true), Some(false));
     for (appearance, form, painted) in [
         (one, "/Subtype /Form", copy),
         (one, "/Subtype /Form /Matrix [1.5 1 -1 1.5 30.5 -20]", copy),
-        (one, "/BBox [0 0 40 20]", copy),
+        (one, "/BBox [0 0 40 20] /Resources << >>", copy),
+        (one, "/Subtype /Form /BBox [0 0 40 20]", copy),
         (one, "/Subtype /Image /Matrix [1 0 0 1 20 30]", copy),
         ("<< /N << /On 5 0 R >> >>", boxed, own),
         ("<< /N << /On 5 0 R /Off 5 0 R >> >>", boxed, None),
@@ -230,14 +284,473 @@ fn an_appearance_is_flattened_as_it_is_drawn() {
         assert!(kept == pixels(&flattened), "{what}: the pixels differ");
         let bare = kept[0].chunks_exact(3).all(|pixel| pixel[0] == pixel[2]);
         assert_eq!(bare, painted.is_none(), "{what}: what is drawn");
-        let cos = flattened.cos();
-        let page = &tinker_pdf_cos::pages::collect(cos)[0];
-        let resources = page.resources.clone().expect("the page's resources");
-        let drawn = cos.resolve_key(&resources, cos.intern(b"XObject"));
-        let mut drawn = drawn.as_dict().into_iter().flat_map(Dict::iter);
-        let form = drawn.next().and_then(|(_, form)| form.as_objref());
-        assert_eq!(form.map(|form| form.num == 5), painted, "{what}");
+        if let Some(own) = painted {
+            let (cos, resources) = (flattened.cos(), painted_with(&flattened));
+            let drawn = cos.resolve_key(&resources, cos.intern(b"XObject"));
+            let mut drawn = drawn.as_dict().expect("its forms").iter();
+            let form = drawn.next().and_then(|(_, form)| form.as_objref());
+            assert_eq!(form.map(|form| form.num == 5), Some(own), "{what}");
+        }
     }
+}
+
+/// An annotation of [`every_kind`]: its `/NM`, `/Subtype` and `/F`, what else its
+/// dictionary has, where it is, and whether it has a picture of its colour.
+type Kind = (
+    &'static str,
+    &'static str,
+    u32,
+    &'static str,
+    [u32; 4],
+    bool,
+);
+
+/// One annotation, or one and another that lies over it, for whatever a flattening asks
+/// of one.
+const KINDS: &[Kind] = &[
+    ("both", "Square", 4, "", [5, 100, 20, 115], true),
+    ("screen", "Square", 0, "", [30, 100, 50, 115], true),
+    ("print", "Square", 36, "", [56, 100, 70, 115], true),
+    ("hidden", "Square", 6, "", [80, 100, 95, 115], true),
+    ("nowhere", "Square", 32, "", [100, 100, 115, 115], true),
+    // `Invisible` says something of a subtype that the standard does not have.
+    ("strange", "Sparkle", 5, "", [5, 80, 20, 95], true),
+    ("known", "Square", 5, "", [30, 80, 45, 96], true),
+    ("sparkle", "Sparkle", 4, "", [55, 80, 70, 95], true),
+    // It stands upright about its upper left corner on a page that is turned.
+    ("upright", "Square", 20, "", [80, 85, 110, 95], true),
+    ("layer", "Square", 0, "/OC 6 0 R", [5, 60, 20, 75], true),
+    ("link", "Link", 4, "", [30, 60, 45, 75], true),
+    ("bare", "Square", 4, "", [55, 60, 70, 75], false),
+    ("under", "Square", 4, "", [80, 40, 100, 60], true),
+    (
+        "text",
+        "Widget",
+        4,
+        "/T (text) /FT /Tx",
+        [5, 40, 20, 55],
+        true,
+    ),
+    (
+        "shown",
+        "Widget",
+        0,
+        "/T (shown) /FT /Tx",
+        [30, 40, 45, 55],
+        true,
+    ),
+    (
+        "box",
+        "Widget",
+        4,
+        "/T (box) /FT /Btn /AS /Off /AP << /N << /On 5 0 R >> >>",
+        [55, 40, 70, 55],
+        false,
+    ),
+    (
+        "signed",
+        "Widget",
+        4,
+        "/T (signed) /FT /Sig",
+        [76, 35, 96, 55],
+        true,
+    ),
+    ("over", "Stamp", 4, "", [85, 30, 105, 50], true),
+    // One that shares an edge with it; one that only a print has over one that only a
+    // screen shows; and one over that, beside others. A shared edge is an even number of
+    // points, where one of the pixels' is too: those of an edge that cuts them are
+    // blended in the order that the two are drawn in.
+    ("beside", "Stamp", 4, "", [60, 25, 76, 45], true),
+    ("apart", "Square", 36, "", [35, 104, 45, 110], true),
+    ("above", "Square", 4, "", [40, 96, 56, 104], true),
+];
+
+/// A page of [`KINDS`], which is shown turned, as `entries` have it.
+fn every_kind(entries: &str) -> Vec<u8> {
+    let numbers = |numbers: Vec<usize>| {
+        let numbers = numbers.iter().map(|num| format!("{num} 0 R"));
+        numbers.collect::<Vec<_>>().join(" ")
+    };
+    // An annotation, and its picture after it.
+    let all = |of: fn(&Kind) -> bool| {
+        let each = KINDS.iter().enumerate().filter(|(_, kind)| of(kind));
+        numbers(each.map(|(at, _)| 7 + 2 * at).collect())
+    };
+    let mut objects = vec![
+        format!(
+            "<< /Type /Catalog /Pages 2 0 R /AcroForm << /Fields [{}] /SigFlags 1 >> \
+             /OCProperties << /OCGs [6 0 R] /D << /Order [6 0 R] >> \
+             /Configs [<< /Name (Other) /BaseState /OFF >>] >> >>",
+            all(|(_, subtype, ..)| *subtype == "Widget")
+        )
+        .into_bytes(),
+        b"<< /Type /Pages /Count 1 /Kids [3 0 R] /Rotate 90 >>".to_vec(),
+        format!(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 120 120] /Resources << >> \
+             /Contents 4 0 R /Annots [{}] {entries} >>",
+            all(|_| true)
+        )
+        .into_bytes(),
+        stream_object("", b"0.8 0.9 0.7 rg 0 0 120 65 re f"),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 9 9]",
+            b"0 0 9 9 re f",
+        ),
+        b"<< /Type /OCG /Name (Layer) >>".to_vec(),
+    ];
+    for (at, (name, subtype, flags, more, rect, drawn)) in KINDS.iter().enumerate() {
+        let [x0, y0, x1, y1] = rect;
+        let look = if *drawn {
+            format!("/AP << /N {} 0 R >>", 8 + 2 * at)
+        } else {
+            String::new()
+        };
+        objects.push(
+            format!(
+                "<< /Type /Annot /Subtype /{subtype} /NM ({name}) /F {flags} \
+                 /Rect [{x0} {y0} {x1} {y1}] {more} {look} >>"
+            )
+            .into_bytes(),
+        );
+        let (red, blue) = (at % 5, at / 5);
+        objects.push(stream_object(
+            &format!(
+                "/Type /XObject /Subtype /Form /BBox [0 0 {} {}] \
+                 /Resources << /ExtGState << /Half << /ca 0.5 >> >> >>",
+                x1 - x0,
+                y1 - y0
+            ),
+            format!(
+                "{} 0.1 {} rg 0 0 90 90 re f /Half gs 1 1 0 rg 2 2 5 90 re f",
+                red as f64 / 5.0,
+                blue as f64 / 5.0
+            )
+            .as_bytes(),
+        ));
+    }
+    pdf_file(&objects)
+}
+
+/// What a flattening by `policy` leaves of [`KINDS`], by what its flags and what is said
+/// of it there make of each (12.5.3 Table 165): which stay, and why where it was asked for.
+fn left_by(policy: FlattenPolicy) -> Vec<(&'static str, Option<WhyKept>)> {
+    let mut left = Vec::new();
+    let mut standing: Vec<([u32; 4], [bool; 2])> = Vec::new();
+    for (name, subtype, flags, _, rect, drawn) in KINDS {
+        let hidden = flags & 2 != 0 || flags & 1 != 0 && *subtype == "Sparkle";
+        // On a screen, and in a print.
+        let seen = [!hidden && flags & 32 == 0, !hidden && flags & 4 != 0];
+        let is_asked = match *subtype {
+            "Widget" => policy.widgets,
+            _ => policy.others,
+        };
+        let is_used = match policy.usage {
+            FlattenUsage::All => seen != [false; 2],
+            FlattenUsage::Screen => seen[0],
+            FlattenUsage::Print => seen[1],
+        };
+        let is_over = standing.iter().any(|(under, by)| {
+            let [x0, y0, x1, y1] = rect;
+            let apart = under[2] <= *x0 || *x1 <= under[0] || under[3] <= *y0 || *y1 <= under[1];
+            !apart && (seen[0] && by[0] || seen[1] && by[1])
+        });
+        let stays = if !is_asked {
+            Some(None)
+        } else if !is_used {
+            let unseen = policy.usage == FlattenUsage::All;
+            Some(unseen.then_some(WhyKept::Unseen))
+        } else {
+            let why = match *name {
+                "signed" => Some(WhyKept::Signature),
+                "link" => Some(WhyKept::Link),
+                "bare" => Some(WhyKept::NoAppearance),
+                "box" => None,
+                _ => (is_over && !policy.covering).then_some(WhyKept::Covers),
+            };
+            why.map(Some)
+        };
+        if let Some(why) = stays {
+            left.push((*name, why));
+            if *drawn && seen != [false; 2] {
+                standing.push((*rect, seen));
+            }
+        }
+    }
+    left
+}
+
+/// **What a flattening leaves is what its policy and the flags leave, and the page draws
+/// what it drew**: on a screen, in a print and for an export, with its layer on and off and
+/// in a configuration that has every group off, in the colour space of its own group too.
+/// The annotations of one use go and the others
+/// stay, the widgets and the rest go apart from each other, a signature stays signed and a
+/// link is there to be followed whatever is asked; and so does one that lies over one that
+/// stays where both are seen.
+#[test]
+fn each_policy_keeps_its_survivors() {
+    let layer = ObjRef { num: 6, gen: 0 };
+    let blends = "/Group << /S /Transparency /CS /DeviceCMYK >>";
+    let mut seen = BTreeSet::new();
+    for entries in ["", blends] {
+        let file = every_kind(entries);
+        let kept = Document::open(file.clone()).expect("it opens");
+        let draw = |document: &Document, options: &RenderOptions| {
+            document.page(0).expect("the page").render(options).data
+        };
+        let uses = uses(layer);
+        let before: Vec<_> = uses.iter().map(|options| draw(&kept, options)).collect();
+        seen.extend(before.iter().cloned());
+        for usage in [FlattenUsage::All, FlattenUsage::Print, FlattenUsage::Screen] {
+            for (widgets, others) in [(true, true), (true, false), (false, true), (false, false)] {
+                let policy = FlattenPolicy {
+                    usage,
+                    widgets,
+                    others,
+                    ..FlattenPolicy::default()
+                };
+                let what = format!("{entries} {policy:?}");
+                let mut done = Flattened::default();
+                let flattened = edited(&what, file.clone(), |editor| {
+                    done = editor.flatten(&[0], policy).expect("there is a page");
+                });
+                let left = left_by(policy);
+                let page = flattened.page(0).expect("the page");
+                let stay = page.annotations();
+                let stay = stay.iter().map(|stays| stays.unique_name.as_deref());
+                let names = left.iter().map(|(name, _)| Some(*name));
+                assert!(stay.eq(names), "{what}: {left:?}");
+                let kept_for = left.iter().enumerate().filter_map(|(index, (_, why))| {
+                    let why = (*why)?;
+                    Some(KeptAnnotation {
+                        page: 0,
+                        index,
+                        why,
+                    })
+                });
+                assert_eq!(done.kept, kept_for.collect::<Vec<_>>(), "{what}");
+                assert_eq!(done.painted, KINDS.len() - left.len(), "{what}");
+                assert_eq!(done.taken, 0, "{what}");
+
+                let fields = flattened.form_fields();
+                let fields = fields.iter().map(|field| field.name.as_str());
+                let widgets = left.iter().filter_map(|(name, _)| {
+                    let mut kinds = KINDS.iter();
+                    let is_one = kinds.any(|kind| kind.0 == *name && kind.1 == "Widget");
+                    is_one.then_some(*name)
+                });
+                assert!(fields.eq(widgets), "{what}: the fields");
+
+                for (options, before) in uses.iter().zip(&before) {
+                    let (usage, layers) = (options.usage, &options.layers);
+                    assert!(
+                        draw(&flattened, options) == *before,
+                        "{what}: {usage:?}, {layers:?}"
+                    );
+                }
+            }
+        }
+    }
+    // A screen and a print, each with the layer and without it, in either space.
+    assert_eq!(seen.len(), 6, "a print has nothing in the layer");
+}
+
+/// **One that lies over one that stays is flattened where that is asked for**, and is
+/// under it then. What is left is what else there is to leave.
+#[test]
+fn what_lies_over_a_survivor_goes_when_it_is_asked_to() {
+    let policy = FlattenPolicy {
+        covering: true,
+        ..FlattenPolicy::default()
+    };
+    let file = every_kind("");
+    let kept = Document::open(file.clone()).expect("it opens");
+    let mut done = Flattened::default();
+    let flattened = edited("covering", file, |editor| {
+        done = editor.flatten(&[0], policy).expect("there is a page");
+    });
+    assert_eq!(done.painted, KINDS.len() - left_by(policy).len());
+    assert!(done.kept.iter().all(|kept| kept.why != WhyKept::Covers));
+    // Two points of the stamp, the second of the field under it too, on a page that is
+    // turned a quarter to the right.
+    let pixels = |document: &Document| {
+        let page = document.page(0).expect("the page");
+        let drawn = page.render(&RenderOptions::at_dpi(72.0));
+        [32, 48].map(|x| {
+            let at = 92 * drawn.stride + x * drawn.components();
+            drawn.data[at..at + 3].to_vec()
+        })
+    };
+    let (before, after) = (pixels(&kept), pixels(&flattened));
+    assert_eq!(before[0], after[0], "beside the field");
+    assert_ne!(before[1], after[1], "the field is over the stamp now");
+}
+
+/// **With an annotation goes what is there only for it**: its window, and what answers it
+/// and nobody sees, with its window. An answer that is seen is painted for itself, or
+/// stays where the flattening is not for it, and then answers nothing. A save that collects
+/// garbage has nothing of what went.
+#[test]
+fn what_is_only_there_for_an_annotation_goes_with_it() {
+    let object = |text: &str| text.as_bytes().to_vec();
+    let file = pdf_file(&[
+        object("<< /Type /Catalog /Pages 2 0 R >>"),
+        object("<< /Type /Pages /Count 1 /Kids [3 0 R] >>"),
+        object(
+            "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 100] /Resources << >>              /Annots [5 0 R 6 0 R 7 0 R 8 0 R 9 0 R 10 0 R] >>",
+        ),
+        stream_object(
+            "/Type /XObject /Subtype /Form /BBox [0 0 20 20] /Resources << >>",
+            b"1 0.5 0 rg 0 0 20 20 re f",
+        ),
+        object(
+            "<< /Type /Annot /Subtype /Text /NM (note) /Contents (A question) /F 4              /Rect [10 10 30 30] /Popup 6 0 R /AP << /N 4 0 R >> >>",
+        ),
+        object("<< /Type /Annot /Subtype /Popup /NM (window) /Rect [40 10 90 50] /Parent 5 0 R >>"),
+        object(
+            "<< /Type /Annot /Subtype /Text /NM (answer) /Contents (Not seen) /F 30              /Rect [10 10 30 30] /IRT 5 0 R /Popup 8 0 R /AP << /N 4 0 R >> >>",
+        ),
+        object("<< /Type /Annot /Subtype /Popup /NM (its) /Rect [40 50 90 90] /Parent 7 0 R >>"),
+        object(
+            "<< /Type /Annot /Subtype /Text /NM (seen) /Contents (Seen) /F 0              /Rect [10 60 30 80] /IRT 7 0 R /RT /R /AP << /N 4 0 R >> >>",
+        ),
+        object(
+            "<< /Type /Annot /Subtype /Square /NM (grouped) /F 0 /Rect [60 60 80 80]              /IRT 5 0 R /RT /Group >>",
+        ),
+    ]);
+    // The square of the group is part of it and is seen, though nothing says how.
+    for (usage, painted, taken, left) in [
+        (FlattenUsage::All, 2, 3, &["grouped"][..]),
+        (FlattenUsage::Print, 1, 3, &["seen", "grouped"]),
+        (FlattenUsage::Screen, 2, 3, &["grouped"]),
+    ] {
+        let policy = FlattenPolicy {
+            usage,
+            ..FlattenPolicy::default()
+        };
+        let what = format!("{usage:?}");
+        let document = Document::open(file.clone()).expect("it opens");
+        let mut editor = document.editor();
+        let done = editor.flatten(&[0], policy).expect("there is a page");
+        assert_eq!((done.painted, done.taken), (painted, taken), "{what}");
+        for mode in [WriteMode::Rewrite, WriteMode::Incremental] {
+            let saved = editor.save(&WriteOptions {
+                mode,
+                garbage_collect: mode == WriteMode::Rewrite,
+                ..WriteOptions::default()
+            });
+            let flattened = written_support::rewritten(&what, &file[..], &saved);
+            let page = flattened.page(0).expect("the page");
+            let stay = page.annotations();
+            let names = stay.iter().map(|stays| stays.unique_name.as_deref());
+            assert!(names.eq(left.iter().map(|name| Some(*name))), "{what}");
+            for stays in &stay {
+                let ties = (stays.in_reply_to, stays.popup);
+                assert_eq!(ties, (None, None), "{what}: {:?}", stays.unique_name);
+            }
+            if mode == WriteMode::Rewrite {
+                let says = |text: &[u8]| {
+                    let cos = flattened.cos();
+                    let mut objects = 0..=cos.max_object_number();
+                    objects.any(|num| {
+                        let object = cos.get(ObjRef { num, gen: 0 }).ok();
+                        let dict = object.as_deref().and_then(Object::as_dict);
+                        let said = dict.and_then(|dict| dict.get_string(cos.intern(b"Contents")));
+                        said.is_some_and(|said| said.bytes == text)
+                    })
+                };
+                assert!(!says(b"A question") && !says(b"Not seen"), "{what}");
+                assert_eq!(says(b"Seen"), usage == FlattenUsage::Print, "{what}");
+            }
+            let draw = |document: &Document| {
+                let page = document.page(0).expect("the page");
+                let options = |usage| RenderOptions {
+                    usage,
+                    ..RenderOptions::at_dpi(108.0)
+                };
+                [None, Some(Usage::Print)].map(|usage| page.render(&options(usage)).data)
+            };
+            assert!(draw(&document) == draw(&flattened), "{what}: the pixels");
+        }
+    }
+}
+
+/// **What only a screen shows, or only a print has, is in a layer that says so**, which is
+/// made once for the document: every configuration has it as it is, no reader's user is
+/// shown it, and a render that is told to turn it says that it is locked.
+#[test]
+fn a_layer_says_where_what_is_flattened_is_seen() {
+    let policy = |usage| FlattenPolicy {
+        usage,
+        ..FlattenPolicy::default()
+    };
+    let flattened = edited("a use at a time", every_kind(""), |editor| {
+        for usage in [FlattenUsage::Print, FlattenUsage::Screen, FlattenUsage::All] {
+            editor
+                .flatten(&[0], policy(usage))
+                .expect("there is a page");
+        }
+    });
+    let layers = flattened.layers();
+    let names: Vec<_> = layers
+        .iter()
+        .map(|layer| (layer.name.as_str(), layer.visible))
+        .collect();
+    let expected = [
+        ("Layer", true),
+        ("Print only", false),
+        ("Screen only", true),
+    ];
+    assert_eq!(names, expected);
+    for configuration in [None, Some(0)] {
+        let tree = format!("{:?}", flattened.layer_tree(configuration));
+        assert!(!tree.contains("only"), "{tree}");
+    }
+    let page = flattened.page(0).expect("the page");
+    let draw = |overrides: Vec<_>| {
+        page.render(&RenderOptions {
+            layers: LayerOptions {
+                overrides,
+                ..LayerOptions::default()
+            },
+            ..RenderOptions::at_dpi(72.0)
+        })
+    };
+    let as_it_is = draw(Vec::new());
+    for layer in &layers[1..] {
+        let turned = draw(vec![(layer.reference, !layer.visible)]);
+        assert!(turned.data == as_it_is.data, "{}", layer.name);
+        let locked = |warning: &RenderWarning| matches!(warning, RenderWarning::LockedLayer { .. });
+        assert!(turned.warnings.iter().any(locked), "{:?}", turned.warnings);
+    }
+}
+
+/// **A flattening of nothing changes nothing**: one of a page there is not, one that is
+/// for no annotation of its page, and one that leaves all of them.
+#[test]
+fn a_flattening_that_paints_nothing_leaves_the_document_as_it_is() {
+    let document = Document::open(every_kind("")).expect("it opens");
+    let mut editor = document.editor();
+    let none = FlattenPolicy {
+        widgets: false,
+        others: false,
+        ..FlattenPolicy::default()
+    };
+    assert_eq!(editor.flatten(&[0, 1], FlattenPolicy::default()), None);
+    assert_eq!(
+        editor.flatten(&[], FlattenPolicy::default()),
+        Some(Flattened::default())
+    );
+    assert_eq!(editor.flatten(&[0], none), Some(Flattened::default()));
+    assert!(!editor.is_dirty());
+    editor
+        .flatten(&[0, 0], FlattenPolicy::default())
+        .expect("there is a page");
+    let once = editor.changed_numbers();
+    let again = editor
+        .flatten(&[0], FlattenPolicy::default())
+        .expect("there is a page");
+    assert_eq!((again.painted, again.taken), (0, 0));
+    assert_eq!(editor.changed_numbers(), once);
 }
 
 /// **What says how an annotation is drawn may be an object of its own** (7.3.10), and it

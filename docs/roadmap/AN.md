@@ -116,7 +116,7 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-13.1 | build | Flattening policies: all, print-visible or screen-visible annotations by their flags and RC-13's usage, widgets separately, and signatures kept. | `crates/tinker-pdf-cos/src/edit/annotations.rs`, `crates/tinker-pdf/tests/flatten_policies.rs` (new), `docs/features/editing.md` | `flatten_policies.rs` (new) `each_policy_keeps_its_survivors`: each policy's survivors match the flags, and the render under each usage is unchanged. | RC-13 |
+| AN-13.1b | build | What a flattened annotation looks like stands in the structure tree where the annotation did (14.7.4.2): its form field's value under a `Form` element with the PrintField attributes of a form that is not filled in any more (14.8.5.6), a drawing as a `Figure` that says what the annotation did. | `crates/tinker-pdf-cos/src/edit/structure.rs`, `crates/tinker-pdf-cos/src/edit/flatten.rs`, `crates/tinker-pdf/tests/flatten_policies.rs`, `docs/features/editing.md` | `flatten_policies.rs` `a_tagged_page_is_flattened_into_its_structure`: the elements and what is read of them are what they were, and a tagged form that the PDF/UA-1 rules have nothing against has nothing against it flattened. | RC-13 |
 | AN-13.2 | build | `tpdf annots flatten`, `tpdf forms flatten` and `tpdf bake`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | Each command runs over `testdata/` fixtures to the facade's output. | AN-13.1 |
 
 ## AN-14 — Every field type created
