@@ -1555,10 +1555,10 @@ impl<'a> Telling<'a> {
         let [target, kind, ..] = items else {
             return None;
         };
-        let kind = kind.as_name()?;
+        let kind = self.on.resolve(kind).as_name()?;
         let kind = self.kinds.iter().position(|known| *known == kind)?;
         let (change, shown) = self.target(target)?;
-        let number = |at: usize| items.get(at).and_then(Object::as_number);
+        let number = |at: usize| self.on.resolve(items.get(at)?).as_number();
         let level = change.quarters % 2 == 0;
         let told = match kind {
             0 => change.partly([number(2), number(3)]).to_vec(),
@@ -1570,7 +1570,8 @@ impl<'a> Telling<'a> {
             3 | 4 if level => vec![change.partly([number(2), None])[0]],
             3 | 4 => vec![number(2).map(|_| shown.x0)],
             _ => {
-                let rect = change.rect(Rect::from_array(items.get(2..)?)?);
+                let corners = [number(2)?, number(3)?, number(4)?, number(5)?];
+                let rect = change.rect(Rect::between(corners)?);
                 [rect.x0, rect.y0, rect.x1, rect.y1].map(Some).to_vec()
             }
         };
@@ -2629,6 +2630,28 @@ pub(super) mod tests {
             holds(&editor, 8, &names(in_names));
             holds(&editor, 9, &link(rect, away));
             holds(&editor, 10, &link(rect, &near(xyz)));
+        }
+    }
+
+    /// 7.3.10: what a destination says of the view may be objects of their own,
+    /// which stay as they are for what else has them.
+    #[test]
+    fn a_destination_said_by_objects_of_their_own_goes_along() {
+        let catalog = |kind: &str, view: &str| format!("/OpenAction [3 0 R {kind} {view}]");
+        for (kind, had, has) in [
+            ("8 0 R", "10 0 R 11 0 R 1.5", "10 30 1.5"),
+            ("9 0 R", "10 0 R 30 60 11 0 R", "10 10 50 30"),
+        ] {
+            let objects = [(8, "/XYZ"), (9, "/FitR"), (10, "20"), (11, "50")];
+            let mut editor = document(&catalog(kind, had), "", &objects);
+            assert!(editor.change_spaces(&[(0, MOVED)]));
+            let has = catalog(kind, has);
+            holds(
+                &editor,
+                1,
+                &format!("<< /Type /Catalog /Pages 2 0 R {has} >>"),
+            );
+            holds(&editor, 10, "20");
         }
     }
 

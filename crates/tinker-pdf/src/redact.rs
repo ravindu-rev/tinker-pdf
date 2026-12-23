@@ -573,7 +573,8 @@ use tinker_pdf_content::{
 };
 use tinker_pdf_cos::appearance::form_space;
 use tinker_pdf_cos::{
-    font as cos_font, Dict, DocumentEditor, Font, Name, ObjRef, Object, Rect, Resolve, StreamData,
+    first_numbers_at, font as cos_font, Dict, DocumentEditor, Font, Name, ObjRef, Object, Rect,
+    Resolve, StreamData,
 };
 
 use crate::annotations::AnnotationFlags;
@@ -1470,14 +1471,7 @@ impl GlyphSpace {
     /// and a font without them is advanced by `w0 / 1000` like any other — so
     /// reading it that way measures the run where it is drawn.
     fn read<R: Resolve + ?Sized>(doc: &R, font: &Dict) -> GlyphSpace {
-        let first = |key: &[u8], count: usize| -> Option<Vec<f64>> {
-            let value = doc.resolve_key(font, doc.intern(key));
-            let array = value.as_array()?;
-            (0..count)
-                .map(|i| array.get(i).and_then(Object::as_number))
-                .collect()
-        };
-        let matrix = first(b"FontMatrix", 6)
+        let matrix = first_numbers_at::<6, R>(doc, font, doc.intern(b"FontMatrix"))
             .and_then(|v| Matrix::from_operands(&v))
             .unwrap_or(GlyphSpace::DEFAULT_MATRIX);
 
@@ -1489,11 +1483,10 @@ impl GlyphSpace {
         };
         // Table 112: four zeros mean "no assumptions are made based on the
         // font bounding box", which is the same as having none.
-        let across = first(b"FontBBox", 4)
-            .filter(|v| v.iter().all(|x| x.is_finite()) && v.iter().any(|x| *x != 0.0))
-            .and_then(|v| Some((*v.get(1)?, *v.get(3)?)));
+        let across = first_numbers_at::<4, R>(doc, font, doc.intern(b"FontBBox"))
+            .filter(|v| v.iter().any(|x| *x != 0.0));
         let (low, high) = match across {
-            Some((y0, y1)) => (y0.min(y1).min(0.0), y0.max(y1).max(em)),
+            Some([_, y0, _, y1]) => (y0.min(y1).min(0.0), y0.max(y1).max(em)),
             None => (0.0, em),
         };
         GlyphSpace { matrix, low, high }
@@ -2153,30 +2146,19 @@ fn cut_cells(
         let named = RedactionWarning::PatternOrMask {
             resource: cell.name.clone(),
         };
-        let numbers = |key: &[u8], count: usize| -> Option<Vec<f64>> {
-            let value = Resolve::resolve_key(&*editor, &cell.dict, editor.intern(key));
-            let items = value.as_array()?;
-            let out: Vec<f64> = items
-                .iter()
-                .take(count)
-                .filter_map(Object::as_number)
-                .collect();
-            (out.len() == count && out.iter().all(|v| v.is_finite())).then_some(out)
-        };
         let number = |key: &[u8]| {
             Resolve::resolve_key(&*editor, &cell.dict, editor.intern(key))
                 .as_number()
                 .filter(|v| v.is_finite() && *v != 0.0)
         };
-        let matrix =
-            match Resolve::resolve_key(&*editor, &cell.dict, editor.intern(b"Matrix")).is_null() {
-                true => Some(Matrix::IDENTITY),
-                false => numbers(b"Matrix", 6).and_then(|v| Matrix::from_operands(&v)),
-            };
-        let bbox = numbers(b"BBox", 4).and_then(|v| match v.as_slice() {
-            [a, b, c, d] => Some([a.min(*c), b.min(*d), a.max(*c), b.max(*d)]),
-            _ => None,
-        });
+        let key = editor.intern(b"Matrix");
+        let matrix = match Resolve::resolve_key(&*editor, &cell.dict, key).is_null() {
+            true => Some(Matrix::IDENTITY),
+            false => first_numbers_at::<6, _>(&*editor, &cell.dict, key)
+                .and_then(|v| Matrix::from_operands(&v)),
+        };
+        let bbox = Rect::read(&*editor, &cell.dict, editor.intern(b"BBox"))
+            .map(|Rect { x0, y0, x1, y1 }| [x0, y0, x1, y1]);
         let (Some(matrix), Some(bbox), Some(xstep), Some(ystep)) =
             (matrix, bbox, number(b"XStep"), number(b"YStep"))
         else {
@@ -3085,13 +3067,7 @@ fn union(
 /// before the transform in force at the `Do` (8.10.2), as the renderer reads it: the
 /// first six items of the array, and the identity where one of them is no number.
 fn form_matrix(editor: &DocumentEditor, dict: &Dict) -> Matrix {
-    let matrix = Resolve::resolve_key(editor, dict, editor.intern(b"Matrix"));
-    let numbers: Option<Vec<f64>> = matrix
-        .as_array()
-        .and_then(|items| items.get(..6))
-        .and_then(|items| items.iter().map(Object::as_number).collect());
-    numbers
-        .filter(|numbers| numbers.iter().all(|number| number.is_finite()))
+    first_numbers_at::<6, _>(editor, dict, editor.intern(b"Matrix"))
         .and_then(|numbers| Matrix::from_operands(&numbers))
         .unwrap_or(Matrix::IDENTITY)
 }
@@ -9794,7 +9770,6 @@ mod appearance_streams {
         editor: &mut DocumentEditor,
         font: ObjRef,
         bbox: [f64; 4],
-        matrix: Option<[f64; 6]>,
         content: &str,
     ) -> ObjRef {
         let mut fonts = Dict::new();
@@ -9811,9 +9786,6 @@ mod appearance_streams {
             Object::Name(editor.intern(b"Form")),
         );
         dict.insert(editor.intern(b"BBox"), numbers(&bbox));
-        if let Some(matrix) = matrix {
-            dict.insert(editor.intern(b"Matrix"), numbers(&matrix));
-        }
         dict.insert(Name::RESOURCES, Object::Dict(resources));
         let stream = editor.allocate();
         editor.put_stream(
@@ -9833,7 +9805,6 @@ mod appearance_streams {
             editor,
             font,
             [0.0, 0.0, 400.0, 40.0],
-            None,
             "BT /F0 24 Tf 0 10 Td (PUBLIC SECRET) Tj ET",
         )
     }
@@ -10048,11 +10019,16 @@ mod appearance_streams {
     /// and a page's form, whose first six items are read, where one of them is no number.
     #[test]
     fn a_form_is_cut_by_the_matrix_it_is_drawn_by() {
-        let turned = [0.0, 1.0, -1.0, 0.0, 0.0, 0.0, 9.0];
+        let with_a_word = |editor: &DocumentEditor, numbers: [i64; 7]| {
+            let mut items = numbers.map(Object::Int);
+            items[1] = Object::Name(editor.intern(b"No"));
+            Object::Array(items.to_vec())
+        };
         let (doc, font) = page();
         let mut editor = DocumentEditor::new(doc);
         let stream = public_secret(&mut editor, font);
-        with_entry(&mut editor, stream, b"Matrix", numbers(&turned));
+        let turned = with_a_word(&editor, [0, 1, -1, 0, 0, 0, 9]);
+        with_entry(&mut editor, stream, b"Matrix", turned);
         let ap = normal(&editor, stream);
         let note = annotation(&editor, b"FreeText", rect_at(40.0), ap);
         let entry = object(&mut editor, note);
@@ -10067,14 +10043,18 @@ mod appearance_streams {
         let forms = Resolve::resolve_key(&editor, resources, editor.intern(b"XObject"));
         let forms = forms.as_dict().expect("a dictionary");
         let form = forms.get_ref(editor.intern(b"Fm0")).expect("the form");
-        let word = Object::Name(editor.intern(b"No"));
-        let two = || Object::Int(2);
-        let none = || Object::Int(0);
-        let items = vec![two(), word, none(), none(), two(), none(), none()];
-        with_entry(&mut editor, form, b"Matrix", Object::Array(items));
+        let doubled = with_a_word(&editor, [2, 0, 0, 0, 2, 0, 0]);
+        with_entry(&mut editor, form, b"Matrix", doubled);
         let drawn = saved(&editor);
+        // How far up it is moved is an object of its own (7.3.10).
+        let up = editor.allocate();
+        editor.put(up, Object::Int(100));
+        let mut items = [1, 0, 0, 1, 0, 0].map(Object::Int);
+        items[5] = Object::Ref(up);
+        with_entry(&mut editor, form, b"Matrix", Object::Array(items.to_vec()));
+        let moved = saved(&editor);
 
-        for (bytes, bottom) in [(shown, 40.0), (drawn, 45.0)] {
+        for (bytes, bottom) in [(shown, 40.0), (drawn, 45.0), (moved, 145.0)] {
             let over = over_secret_at(bottom);
             let before = render(bytes.clone());
             assert!(ink_in(&before, 300.0, over) > 20, "SECRET starts inked");
@@ -10098,18 +10078,27 @@ mod appearance_streams {
     /// (320 − y/2, 10 + x/2). `PUBLIC` runs up from y 10 to 52.67 and
     /// `SECRET` from 55.67 to 100.35, both between x 303 and 315. A fit that
     /// ignored the matrix squeezes the 400-wide box into 20 points across and
-    /// stretches it five times up, and cuts something else entirely.
+    /// stretches it five times up, and cuts something else entirely. A seventh
+    /// number in the array is none of the matrix's.
     #[test]
     fn a_turned_appearance_is_cut_where_its_matrix_turns_it() {
+        let turned = [0.0, 1.0, -1.0, 0.0, 0.0, 0.0, 9.0];
+        for matrix in [&turned[..6], &turned[..]] {
+            a_turned_one_is_cut(numbers(matrix));
+        }
+    }
+
+    /// That one, turned by `matrix`.
+    fn a_turned_one_is_cut(matrix: Object) {
         let (doc, font) = page();
         let mut editor = DocumentEditor::new(doc);
         let stream = appearance(
             &mut editor,
             font,
             [0.0, 0.0, 400.0, 40.0],
-            Some([0.0, 1.0, -1.0, 0.0, 0.0, 0.0]),
             "BT /F0 24 Tf 0 10 Td (PUBLIC SECRET) Tj ET",
         );
+        with_entry(&mut editor, stream, b"Matrix", matrix);
         let ap = normal(&editor, stream);
         let stamp = annotation(&editor, b"Stamp", [300.0, 10.0, 320.0, 210.0], ap);
         let entry = object(&mut editor, stamp);
@@ -10502,7 +10491,7 @@ mod appearance_streams {
             let (doc, font) = page();
             let mut editor = DocumentEditor::new(doc);
             assert!(editor.rotate_page(0, 90));
-            let stream = appearance(&mut editor, font, bbox, None, content);
+            let stream = appearance(&mut editor, font, bbox, content);
             let kind = if what == "cell" { "Pattern" } else { "XObject" };
             let drawn = match what {
                 "itself" => stream,
@@ -10522,7 +10511,7 @@ mod appearance_streams {
                     editor.put_stream(image, StreamData { dict, data });
                     image
                 }
-                _ => appearance(&mut editor, font, bbox, None, TEXT),
+                _ => appearance(&mut editor, font, bbox, TEXT),
             };
             if what == "cell" {
                 for (key, value) in [

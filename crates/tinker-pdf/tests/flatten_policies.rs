@@ -233,9 +233,9 @@ fn a_flattened_annotation_keeps_its_blend_mode() {
 
 /// **What is flattened is what is drawn**, of an appearance a file says less of than the
 /// tables ask, or more: a stream that does not say it is a form, a form without a box or
-/// without resources, the one state there is where no `/AS` chooses, a matrix that is no
-/// matrix; and what nothing is drawn of is not painted. What the page then draws with says
-/// all a form is asked to.
+/// without resources, the one state there is where no `/AS` chooses, a matrix with a
+/// number too many; and what nothing is drawn of is not painted. What the page then draws
+/// with says all a form is asked to.
 #[test]
 fn an_appearance_is_flattened_as_it_is_drawn() {
     let one = "<< /N 5 0 R >>";

@@ -2638,8 +2638,8 @@ scope whichever render asks:
   `String`s; and the reading `subset.rs`'s `names_of` and `redact.rs`'s
   `carrying_procedures` mirror is the interpreter's, which does not change, so
   they keep agreeing.
-- **`/CharProcs`**, resolved, and **`/FontMatrix`**'s six numbers as
-  `type3_glyph` reads them — each a direct number, or no matrix.
+- **`/CharProcs`**, resolved, and **`/FontMatrix`**'s first six numbers,
+  wherever they are, or no matrix.
 
 A glyph then costs one probe of the codes and one lookup in `/CharProcs`, and
 its procedure is decoded as before. An `/Encoding` that is no dictionary, a

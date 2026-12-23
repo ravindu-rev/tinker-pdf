@@ -123,6 +123,24 @@ fn the_font_matrix_scales_the_glyph() {
     );
 }
 
+/// 7.3.10: the numbers of a `/FontMatrix` may be objects of their own.
+#[test]
+fn a_font_matrix_is_read_wherever_its_numbers_are() {
+    let glyph = |matrix: &str| {
+        let bytes = document(
+            "1000 0 d0 0 0 1000 1000 re f",
+            matrix,
+            "BT /F0 50 Tf 10 20 Td (a) Tj ET",
+        );
+        let bytes = String::from_utf8(bytes).expect("it is text");
+        let apart = "6 0 obj\n0.001\nendobj\ntrailer";
+        render(bytes.replace("trailer", apart).into_bytes())
+    };
+    let expected = glyph("[0.001 0 0 0.001 0 0]");
+    assert!(inked(&expected) > 500);
+    assert!(glyph("[6 0 R 0 0 6 0 R 0 0]").data == expected.data);
+}
+
 /// The glyph lands where the text is, not at the page origin.
 #[test]
 fn a_glyph_lands_at_the_text_position() {

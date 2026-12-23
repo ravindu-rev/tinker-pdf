@@ -15,9 +15,9 @@ use tinker_pdf_content::{
     OutlineMatch, PathSegment, RenderingIntent, Rgb, Rgb16,
 };
 use tinker_pdf_cos::{
-    decode_text_string, font as cos_font, limits, pages as cos_pages, Cached, CosDocument,
-    CosError, Counting, DecodedStreams, Dict, Filled, Flights, MultipleMasterInstance, Name,
-    ObjRef, Object, ProgramKey, WarningKind,
+    decode_text_string, first_numbers_at, font as cos_font, limits, pages as cos_pages, Cached,
+    CosDocument, CosError, Counting, DecodedStreams, Dict, Filled, Flights, MultipleMasterInstance,
+    Name, ObjRef, Object, ProgramKey, Rect, WarningKind,
 };
 use tinker_pdf_filters::{
     ccitt_decode, jbig2_decode, jpeg_decode_as, jpeg_decode_strips_sized, jpeg_decode_wide,
@@ -1285,6 +1285,13 @@ struct Stated {
     weight: Option<u16>,
 }
 
+/// The matrix that `dict` has under `key` (8.3.4): the first six numbers of the array there,
+/// wherever that is and wherever they are ([`first_numbers_at`]).
+pub(crate) fn matrix_at(doc: &CosDocument, dict: &Dict, key: Name) -> Option<Matrix> {
+    let [a, b, c, d, e, f] = first_numbers_at(doc, dict, key)?;
+    Some(Matrix { a, b, c, d, e, f })
+}
+
 /// What a Type 3 font's glyphs are drawn from (9.6.5), read once a scope on
 /// its first glyph (`docs/design/performance.md`, P-02, "The Type 3 record").
 struct Type3Procedures {
@@ -1293,8 +1300,8 @@ struct Type3Procedures {
     /// `/CharProcs`, resolved; a glyph's procedure is the stream its name
     /// names there.
     procs: Arc<Object>,
-    /// `/FontMatrix`'s six numbers, each a number where it lies; `None` when
-    /// they are not six, which draws no glyph.
+    /// `/FontMatrix`'s six numbers; `None` when they are not six, which draws no
+    /// glyph.
     matrix: Option<Matrix>,
 }
 
@@ -4312,25 +4319,7 @@ impl PageResources {
     /// which maps its domain's space into its target space (Table 79): six
     /// finite numbers, or the identity.
     fn pattern_matrix(&self, dict: &Dict) -> Matrix {
-        self.doc
-            .resolve_key(dict, self.name(b"Matrix"))
-            .as_array()
-            .map(|a| {
-                a.iter()
-                    .filter_map(|o| self.doc.resolve(o).as_number())
-                    .collect::<Vec<f64>>()
-            })
-            .and_then(|v| {
-                (v.len() >= 6 && v.iter().all(|x| x.is_finite())).then(|| Matrix {
-                    a: v[0],
-                    b: v[1],
-                    c: v[2],
-                    d: v[3],
-                    e: v[4],
-                    f: v[5],
-                })
-            })
-            .unwrap_or(Matrix::IDENTITY)
+        matrix_at(&self.doc, dict, self.name(b"Matrix")).unwrap_or(Matrix::IDENTITY)
     }
 
     /// A tiling pattern's geometry (8.7.3.2, Table 75).
@@ -5104,12 +5093,7 @@ impl PageResources {
                 let range = params
                     .as_ref()
                     .and_then(|p| p.as_dict())
-                    .map(|d| self.doc.resolve_key(d, self.name(b"Range")))
-                    .and_then(|r| {
-                        let values: Vec<f64> =
-                            r.as_array()?.iter().filter_map(Object::as_number).collect();
-                        (values.len() >= 4).then(|| [values[0], values[1], values[2], values[3]])
-                    })
+                    .and_then(|d| first_numbers_at(&*self.doc, d, self.name(b"Range")))
                     .unwrap_or([-100.0, 100.0, -100.0, 100.0]);
                 // Table 65: `[amin amax bmin bmax]`. A pair written backwards
                 // is read as the span it covers — `tinker_pdf_color`'s
@@ -8351,35 +8335,12 @@ impl PageResources {
     ) -> Option<tinker_pdf_content::Form> {
         let content = self.decoded(reference).ok()?;
         // 8.10.2: /Matrix maps the form's space into the one that invoked it.
-        let matrix = self
-            .doc
-            .resolve_key(dict, self.name(b"Matrix"))
-            .as_array()
-            .and_then(|values| {
-                let n = |i: usize| values.get(i).and_then(Object::as_number);
-                Some(Matrix {
-                    a: n(0)?,
-                    b: n(1)?,
-                    c: n(2)?,
-                    d: n(3)?,
-                    e: n(4)?,
-                    f: n(5)?,
-                })
-            })
-            .unwrap_or(Matrix::IDENTITY);
+        let matrix = matrix_at(&self.doc, dict, self.name(b"Matrix")).unwrap_or(Matrix::IDENTITY);
 
         // 8.10.2 requires it; a file that omits it gets an unclipped form
         // rather than no form.
-        let bbox = self
-            .doc
-            .resolve_key(dict, self.name(b"BBox"))
-            .as_array()
-            .and_then(|values| {
-                let n = |i: usize| values.get(i).and_then(|v| self.doc.resolve(v).as_number());
-                // The corners may be given in either order (7.9.5).
-                let (x0, y0, x1, y1) = (n(0)?, n(1)?, n(2)?, n(3)?);
-                Some([x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)])
-            });
+        let bbox = Rect::read(&*self.doc, dict, self.name(b"BBox"));
+        let bbox = bbox.map(|Rect { x0, y0, x1, y1 }| [x0, y0, x1, y1]);
 
         let group = self.group_of(dict, name, contents);
 
@@ -8938,21 +8899,7 @@ impl PageResources {
         // 9.6.5: /FontMatrix maps glyph space to text space. Unlike every
         // other font it is not 1/1000 by convention — a Type 3 font chooses
         // its own units, and the matrix is required for that reason.
-        let matrix = self
-            .doc
-            .resolve_key(font, Name::FONT_MATRIX)
-            .as_array()
-            .and_then(|values| {
-                let n = |i: usize| values.get(i).and_then(Object::as_number);
-                Some(Matrix {
-                    a: n(0)?,
-                    b: n(1)?,
-                    c: n(2)?,
-                    d: n(3)?,
-                    e: n(4)?,
-                    f: n(5)?,
-                })
-            });
+        let matrix = matrix_at(&self.doc, font, Name::FONT_MATRIX);
         Type3Procedures {
             names,
             procs: self.doc.resolve_key(font, Name::CHAR_PROCS),

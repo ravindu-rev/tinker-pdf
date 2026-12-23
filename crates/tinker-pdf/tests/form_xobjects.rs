@@ -110,6 +110,32 @@ fn the_box_moves_with_the_forms_matrix() {
     );
 }
 
+/// 7.3.10: the numbers of a form's box and of its matrix may be objects of their own,
+/// as either array may, and it is the first of them that count.
+#[test]
+fn a_form_is_placed_by_its_numbers_wherever_they_are() {
+    const FILL: &str = "1 0 0 rg 0 0 40 40 re f";
+    let placed = |bbox: &str, matrix: &str| {
+        let bytes = String::from_utf8(document(bbox, matrix, FILL)).expect("it is text");
+        let apart = "6 0 obj\n20\nendobj\n\
+                     7 0 obj\n[1 0 0 1 6 0 R 6 0 R]\nendobj\n\
+                     trailer\n<< /Size 8";
+        let bytes = bytes.replace("trailer\n<< /Size 6", apart);
+        assert!(bytes.contains("/Size 8"), "the two objects are there");
+        render(bytes.into_bytes()).data
+    };
+    let expected = placed("/BBox [0 0 20 20]", "/Matrix [1 0 0 1 20 20]");
+    assert_ne!(expected, placed("/BBox [0 0 20 20]", ""));
+    for (bbox, matrix) in [
+        ("/BBox [0 0 6 0 R 6 0 R]", "/Matrix [1 0 0 1 20 20]"),
+        ("/BBox [0 0 20 20]", "/Matrix [1 0 0 1 6 0 R 6 0 R]"),
+        ("/BBox [0 0 20 20]", "/Matrix 7 0 R"),
+        ("/BBox [0 0 20 20 /No]", "/Matrix [1 0 0 1 20 20 /No]"),
+    ] {
+        assert!(placed(bbox, matrix) == expected, "{bbox} {matrix}");
+    }
+}
+
 /// The clip must not survive the form. A form clipping to its own box and
 /// then leaking that clip would erase whatever the page drew afterwards.
 #[test]

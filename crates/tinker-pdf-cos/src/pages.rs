@@ -13,7 +13,7 @@ use crate::kids::Walked;
 use crate::limits;
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
-use crate::resolve::{array_at, integer_at, Resolve};
+use crate::resolve::{array_at, first_numbers, integer_at, Resolve};
 use crate::store::MutexExt;
 use crate::warn::WarningKind;
 use crate::work::{Counter, Work};
@@ -60,28 +60,15 @@ impl Rect {
     }
 
     /// The rectangle `value` is (7.9.5), wherever that is: the array may be an object of
-    /// its own, and so may each of its numbers (7.3.10). It is the first four that make it,
-    /// and no more of an array is read, nor any of it copied, since one can be as long as its
-    /// file and the entry of any number of dictionaries. `None` where one of the four is not
-    /// there, or is no finite number.
+    /// its own, and so may each of its numbers (7.3.10). It is the [`first_numbers`] of it
+    /// that make it, four, and there is none where one of them is not there.
     #[must_use]
     pub fn of<R: Resolve + ?Sized>(doc: &R, value: &Object) -> Option<Rect> {
-        let number = |item: &Object| match item {
-            Object::Ref(_) => doc.resolve(item).as_number(),
-            own => own.as_number(),
-        };
-        let corners = |value: &Object| match value.as_array()?.get(..4)? {
-            [a, b, c, d] => Rect::between([number(a)?, number(b)?, number(c)?, number(d)?]),
-            _ => None,
-        };
-        match value {
-            Object::Ref(_) => corners(&doc.resolve(value)),
-            own => corners(own),
-        }
+        Rect::between(first_numbers(doc, value)?)
     }
 
     /// The rectangle with these for two opposite corners, where they are finite.
-    fn between([a, b, c, d]: [f64; 4]) -> Option<Rect> {
+    pub(crate) fn between([a, b, c, d]: [f64; 4]) -> Option<Rect> {
         if ![a, b, c, d].iter().all(|v| v.is_finite()) {
             return None;
         }

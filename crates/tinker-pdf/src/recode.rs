@@ -150,13 +150,13 @@ use tinker_pdf_content::{
     PathSegment, StateParameters, Token, Tokenizer, Type3Glyph,
 };
 use tinker_pdf_cos::{
-    CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, StreamData, XrefEntry,
+    CosDocument, Dict, DocumentEditor, Name, ObjRef, Object, Rect, StreamData, XrefEntry,
 };
 pub use tinker_pdf_filters::{JpegHuffman, JpegPreset, JpegProcess};
 
 use crate::images::{ImageOpacity, ImageSpace, SampleCodec};
 use crate::resample::{self, Filter, Raster};
-use crate::resources::{CellWalk, Operation, PageResources};
+use crate::resources::{matrix_at, CellWalk, Operation, PageResources};
 use crate::samples::{ImageSamples, SampleRefusal};
 use crate::Parallelism;
 
@@ -1325,30 +1325,10 @@ impl FontSource for Scope {
     }
 }
 
-/// A six-number matrix under `key`.
-fn matrix_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Option<Matrix> {
-    let value = doc.resolve_key(dict, doc.intern(key));
-    let values = value.as_array()?;
-    let n = |i: usize| values.get(i).and_then(|v| doc.resolve(v).as_number());
-    let m = Matrix {
-        a: n(0)?,
-        b: n(1)?,
-        c: n(2)?,
-        d: n(3)?,
-        e: n(4)?,
-        f: n(5)?,
-    };
-    m.is_finite().then_some(m)
-}
-
 /// A four-number rectangle under `key`, normalised.
 fn rect_of(doc: &CosDocument, dict: &Dict, key: &[u8]) -> Option<[f64; 4]> {
-    let value = doc.resolve_key(dict, doc.intern(key));
-    let values = value.as_array()?;
-    let n = |i: usize| values.get(i).and_then(|v| doc.resolve(v).as_number());
-    let (x0, y0, x1, y1) = (n(0)?, n(1)?, n(2)?, n(3)?);
-    let rect = [x0.min(x1), y0.min(y1), x0.max(x1), y0.max(y1)];
-    rect.iter().all(|v| v.is_finite()).then_some(rect)
+    let Rect { x0, y0, x1, y1 } = Rect::read(doc, dict, doc.intern(key))?;
+    Some([x0, y0, x1, y1])
 }
 
 /// Every appearance stream of every annotation on a page — each state of
@@ -1408,7 +1388,7 @@ fn appearances(
             let Ok(content) = crate::stats::decoded(view, stream, work) else {
                 continue;
             };
-            let matrix = matrix_of(view, dict, b"Matrix").unwrap_or(Matrix::IDENTITY);
+            let matrix = matrix_at(view, dict, view.intern(b"Matrix")).unwrap_or(Matrix::IDENTITY);
             let Some(bbox) = rect_of(view, dict, b"BBox") else {
                 continue;
             };

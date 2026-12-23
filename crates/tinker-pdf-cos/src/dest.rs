@@ -182,26 +182,24 @@ impl<'d> Resolver<'d> {
     }
 
     fn kind_of(&self, name: Name, values: &[Object]) -> Option<DestKind> {
-        let at = |i: usize| values.get(i).and_then(Object::as_number);
-        let opt = |i: usize| match values.get(i) {
-            Some(Object::Null) | None => None,
-            other => other.and_then(Object::as_number),
-        };
+        // One that is null, or not there, is none; a number may be an object of its
+        // own (7.3.10).
+        let at = |i: usize| self.doc.resolve(values.get(i)?).as_number();
 
         if name == self.xyz {
             // 12.3.2.2: a zoom of 0 means "unchanged", exactly as null does.
-            let zoom = opt(4).filter(|z| *z != 0.0);
+            let zoom = at(4).filter(|z| *z != 0.0);
             Some(DestKind::Xyz {
-                left: opt(2),
-                top: opt(3),
+                left: at(2),
+                top: at(3),
                 zoom,
             })
         } else if name == self.fit {
             Some(DestKind::Fit)
         } else if name == self.fit_h {
-            Some(DestKind::FitH { top: opt(2) })
+            Some(DestKind::FitH { top: at(2) })
         } else if name == self.fit_v {
-            Some(DestKind::FitV { left: opt(2) })
+            Some(DestKind::FitV { left: at(2) })
         } else if name == self.fit_r {
             Some(DestKind::FitR {
                 left: at(2)?,
@@ -212,9 +210,9 @@ impl<'d> Resolver<'d> {
         } else if name == self.fit_b {
             Some(DestKind::FitB)
         } else if name == self.fit_bh {
-            Some(DestKind::FitBH { top: opt(2) })
+            Some(DestKind::FitBH { top: at(2) })
         } else if name == self.fit_bv {
-            Some(DestKind::FitBV { left: opt(2) })
+            Some(DestKind::FitBV { left: at(2) })
         } else {
             // An unknown kind still names a page, and fitting it is a better
             // answer than refusing to navigate.
@@ -234,10 +232,10 @@ impl<'d> Resolver<'d> {
                     Object::Int(n) if *n >= 0 => (None, u32::try_from(*n).ok()),
                     _ => (None, None),
                 };
-                let kind_name = match values.get(1) {
-                    Some(Object::Name(n)) => *n,
-                    _ => self.fit,
-                };
+                let kind_name = values
+                    .get(1)
+                    .and_then(|kind| self.doc.resolve(kind).as_name())
+                    .unwrap_or(self.fit);
                 Some(Destination::Explicit {
                     page_index,
                     page_ref,
@@ -657,6 +655,45 @@ mod tests {
 #[cfg(test)]
 mod link_tests {
     use super::*;
+    use crate::appearance::tests::{form_doc, parsed};
+
+    /// 7.3.10: what a destination says of the view may be objects of their own.
+    #[test]
+    fn a_destination_is_read_wherever_its_view_is_said() {
+        let doc = form_doc("", &["/FitR", "140"]);
+        let resolver = Resolver::new(&doc);
+        for (view, expected) in [
+            (
+                "4 0 R 0 5 0 R 90 200",
+                DestKind::FitR {
+                    left: 0.0,
+                    bottom: 140.0,
+                    right: 90.0,
+                    top: 200.0,
+                },
+            ),
+            (
+                "/XYZ 5 0 R null 9 0 R",
+                DestKind::Xyz {
+                    left: Some(140.0),
+                    top: None,
+                    zoom: None,
+                },
+            ),
+            ("/FitBV 5 0 R", DestKind::FitBV { left: Some(140.0) }),
+            ("9 0 R", DestKind::Fit),
+        ] {
+            let dict = parsed(&doc, &format!("<< /D [3 0 R {view}] >>"));
+            let value = dict.get(doc.intern(b"D")).expect("a destination");
+            let page = ObjRef::new(3, 0);
+            let read = Destination::Explicit {
+                page_index: Some(0),
+                page_ref: Some(page),
+                kind: expected,
+            };
+            assert_eq!(resolver.destination(value), Some(read), "{view}");
+        }
+    }
 
     fn document() -> CosDocument {
         let bytes: &[u8] = b"%PDF-1.7\n\

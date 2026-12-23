@@ -192,6 +192,44 @@ pub(crate) fn array_at<'a, R: Resolve + ?Sized>(
     None
 }
 
+/// The first `N` numbers that `dict` has under `key`: [`first_numbers`] of what is there.
+#[must_use]
+pub fn first_numbers_at<const N: usize, R: Resolve + ?Sized>(
+    doc: &R,
+    dict: &Dict,
+    key: Name,
+) -> Option<[f64; N]> {
+    first_numbers(doc, dict.get(key)?)
+}
+
+/// The first `N` items of the array `value` is, as numbers, wherever that is: the array may
+/// be an object of its own, and so may each of its items (7.3.10). No more of an array is
+/// read, nor any of it copied, since one can be as long as its file and the entry of any
+/// number of dictionaries. `None` where one of those items is not there, or is no finite
+/// number.
+#[must_use]
+pub fn first_numbers<const N: usize, R: Resolve + ?Sized>(
+    doc: &R,
+    value: &Object,
+) -> Option<[f64; N]> {
+    let number = |item: &Object| match item {
+        Object::Ref(_) => doc.resolve(item).as_number(),
+        own => own.as_number(),
+    };
+    let first = |value: &Object| {
+        let mut numbers = [0.0; N];
+        let items = value.as_array()?.get(..N)?;
+        for (place, item) in numbers.iter_mut().zip(items) {
+            *place = number(item).filter(|number| number.is_finite())?;
+        }
+        Some(numbers)
+    };
+    match value {
+        Object::Ref(_) => first(&doc.resolve(value)),
+        own => first(own),
+    }
+}
+
 /// The integer `dict` has under `key`, direct or behind a reference.
 pub(crate) fn integer_at<R: Resolve + ?Sized>(doc: &R, dict: &Dict, key: Name) -> Option<i64> {
     integer(doc, dict.get(key)?)
@@ -457,6 +495,43 @@ impl<R: Resolve + ?Sized> Resolve for Cached<'_, R> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::appearance::tests::{form_doc, parsed};
+
+    /// An array and each of its items may be an object of its own (7.3.10), and nothing
+    /// past the numbers asked for has a say.
+    #[test]
+    fn the_first_numbers_of_an_array_are_read_wherever_they_are() {
+        let doc = form_doc("", &["2.5", "[1 4 0 R 3]"]);
+        let read = |entry: &str| {
+            let dict = parsed(&doc, &format!("<< /K {entry} >>"));
+            first_numbers_at::<3, _>(&doc, &dict, doc.intern(b"K"))
+        };
+        for entry in [
+            "[1 2.5 3]",
+            "[1 4 0 R 3]",
+            "5 0 R",
+            "[1 2.5 3 /No]",
+            "[1 4 0 R 3 9 0 R]",
+        ] {
+            assert_eq!(read(entry), Some([1.0, 2.5, 3.0]), "{entry}");
+        }
+        for entry in [
+            "null",
+            "9 0 R",
+            "4 0 R",
+            "[]",
+            "[1 2.5]",
+            "[1 /No 2.5 3]",
+            "[1 9 0 R 3]",
+            "[1 5 0 R 3]",
+        ] {
+            assert_eq!(read(entry), None, "{entry}");
+        }
+        assert_eq!(
+            first_numbers_at::<3, _>(&doc, &Dict::new(), Name::TYPE),
+            None
+        );
+    }
 
     /// 1 the catalog, 2 a flate stream of `PLAIN`, 3 the same stream under
     /// `/DecodeParms` that describe no stream — a predictor row of no

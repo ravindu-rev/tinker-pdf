@@ -7,7 +7,7 @@
 use crate::name::Name;
 use crate::object::{Dict, ObjRef, Object};
 use crate::pages::Rect;
-use crate::resolve::Resolve;
+use crate::resolve::{first_numbers_at, Resolve};
 
 use super::entries::drawable;
 use super::paint::Point;
@@ -170,7 +170,7 @@ pub(crate) fn unsaid(
     }
     let key = doc.intern(b"Matrix");
     let stated = doc.resolve_key(dict, key);
-    let finite = |item: &Object| item.as_number().is_some_and(f64::is_finite);
+    let finite = |item: &Object| doc.resolve(item).as_number().is_some_and(f64::is_finite);
     let six = |items: &[Object]| items.len() == 6 && items.iter().all(finite);
     if !stated.as_array().map_or(stated.is_null(), six) {
         unsaid.push((key, reals(matrix)));
@@ -226,13 +226,9 @@ pub(crate) fn covering(matrix: Matrix, rect: Rect) -> Option<Rect> {
     })
 }
 
-/// The most items of a `/Matrix` that are read, which has six: how each annotation of a
-/// list stands is read, and one array can be the matrix of all of them.
-const MOST_ITEMS: usize = 64;
-
 /// The `/BBox` of the form `form`, where it has one, and its `/Matrix`, as an appearance
-/// is drawn by them (12.5.5): the matrix is the identity where that is absent or is not
-/// six numbers (8.10.2).
+/// is drawn by them (12.5.5): the matrix is the identity where that is absent or has no six
+/// numbers (8.10.2).
 #[must_use]
 pub fn form_space(doc: &dyn Resolve, form: &Dict) -> (Option<Rect>, [f64; 6]) {
     (
@@ -241,22 +237,10 @@ pub fn form_space(doc: &dyn Resolve, form: &Dict) -> (Option<Rect>, [f64; 6]) {
     )
 }
 
-/// The `/Matrix` of `dict`, where it has one that is six numbers.
+/// The `/Matrix` of `dict`, where it has one: the first six numbers of it, as whatever paints
+/// a form reads them.
 pub(crate) fn matrix_of(doc: &dyn Resolve, dict: &Dict) -> Option<Matrix> {
-    let six = |value: &Object| {
-        let items = value.as_array().filter(|items| items.len() <= MOST_ITEMS)?;
-        let numbers: Vec<f64> = items.iter().filter_map(Object::as_number).collect();
-        let matrix = Matrix::try_from(numbers).ok()?;
-        matrix
-            .iter()
-            .all(|number| number.is_finite())
-            .then_some(matrix)
-    };
-    // One in place is not copied, since any number of annotations can have the form.
-    match dict.get(doc.intern(b"Matrix"))? {
-        apart @ Object::Ref(_) => six(&doc.resolve(apart)),
-        own => six(own),
-    }
+    first_numbers_at(doc, dict, doc.intern(b"Matrix"))
 }
 
 /// [`form_space`] of the object `form`.
@@ -366,10 +350,11 @@ pub(super) mod tests {
         }
     }
 
-    /// A form's matrix is six numbers, wherever the array is, or it has none.
+    /// A form's matrix is the first six numbers of its array, wherever that is and wherever
+    /// they are, as a form is painted by (`Do` reads no further), or it has none.
     #[test]
     fn a_form_s_matrix_is_six_numbers_or_the_identity() {
-        let doc = form_doc("", &["[2 0 0 2 1 0]"]);
+        let doc = form_doc("", &["[2 0 0 2 1 0]", "2"]);
         let matrix_of = |entries: &str| {
             let (bbox, matrix) = form_space(&doc, &parsed(&doc, &format!("<< {entries} >>")));
             assert_eq!(bbox, None);
@@ -378,14 +363,15 @@ pub(super) mod tests {
         let twice = [2.0, 0.0, 0.0, 2.0, 1.0, 0.0];
         assert_eq!(matrix_of("/Matrix [2 0 0 2 1 0]"), twice);
         assert_eq!(matrix_of("/Matrix 4 0 R"), twice);
-        let long = format!("/Matrix [2 0 0 2 1 0 {}]", "/No ".repeat(MOST_ITEMS));
+        assert_eq!(matrix_of("/Matrix [5 0 R 0 0 5 0 R 1 0]"), twice);
+        assert_eq!(matrix_of("/Matrix [2 0 0 2 1 0 0 /No]"), twice);
         for entries in [
             "",
             "/Matrix [2 0 0 2 1]",
-            "/Matrix [2 0 0 2 1 0 0]",
+            "/Matrix [2 0 0 /No 2 1 0]",
+            "/Matrix [2 0 0 2 1 9 0 R]",
             "/Matrix 9 0 R",
             "/Matrix 2",
-            &long,
         ] {
             assert_eq!(matrix_of(entries), IDENTITY, "{entries}");
         }
@@ -528,8 +514,13 @@ pub(super) mod tests {
             ),
             (
                 format!("{own} /Matrix [2 0 null 0 2 0 0]"),
+                "/Matrix [1 0 0 1 0 0]",
+            ),
+            (
+                format!("{own} /Matrix [2 0 0 2 0 0 /No]"),
                 "/Matrix [2 0 0 2 0 0]",
             ),
+            (format!("{own} /Matrix [8 0 R 0 0 8 0 R 0 0]"), ""),
             (String::new(), "/BBox [-1 -11 11 1] /Resources << >>"),
             (
                 "/Matrix [2 0 0 2 0 0] /Resources << >>".into(),
@@ -538,7 +529,10 @@ pub(super) mod tests {
         ] {
             let entries = entries.as_str();
             let bare = form(entries, "").replace("/Subtype /Form", "/Subtype /Image");
-            let doc = form_doc("", &[&form(entries, ""), &bare, "<< /Font << >> >>"]);
+            let doc = form_doc(
+                "",
+                &[&form(entries, ""), &bare, "<< /Font << >> >>", "null", "2"],
+            );
             let mut says: Vec<_> = parsed(&doc, &format!("<< {says} >>"))
                 .iter()
                 .cloned()

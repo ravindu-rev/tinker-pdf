@@ -367,11 +367,11 @@ mod tests {
             ("10 10 110 60", "/Matrix [0 1 -1 0 0 0]"),
             ("10 10 110 60", "/BBox [0 0 0 50] /Matrix [0 1 -1 0 0 0]"),
             ("10 10 10 60", "/BBox [0 0 100 50] /Matrix [0 1 -1 0 0 0]"),
-            // No six numbers, which is no matrix.
+            // No six numbers first, which is no matrix.
             ("10 10 60 110", "/BBox [0 0 100 50] /Matrix [0 1 -1 0 0]"),
             (
                 "10 10 60 110",
-                "/BBox [0 0 100 50] /Matrix [0 1 -1 0 0 0 0]",
+                "/BBox [0 0 100 50] /Matrix [0 1 -1 0 0 /No 0]",
             ),
         ] {
             assert_eq!(stood(rect, entries), None, "{rect}: {entries}");
