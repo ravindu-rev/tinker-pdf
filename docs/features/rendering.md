@@ -669,7 +669,10 @@ stencil (8.9.6.3) or a colour key (8.9.6.4), which an `/SMask` overrides,
 has more samples either way, the image's are brought to them as it is
 decoded, unless that came to more than the two have between them, each the
 one it lies in or, under `/Interpolate`, between those around it
-(`an_image_is_drawn_as_finely_as_its_mask`). `/Interpolate` (Table 89)
+(`an_image_is_drawn_as_finely_as_its_mask`). The colour that a `/Matte` says
+an image is blended with already is taken out of it, in the components of its
+space and by how much the mask has of each sample (11.6.5.3,
+`a_matte_is_taken_out_of_its_image`). `/Interpolate` (Table 89)
 selects bilinear sampling on
 magnification; minification averages every sample a pixel covers, through a
 box pyramid that bounds the footprint ([rasterizer](rasterizer.md)). A codec this build

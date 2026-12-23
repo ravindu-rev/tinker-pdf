@@ -1565,3 +1565,140 @@ fn a_soft_mask_overrides_a_mask() {
         shows(mask, &images, &|_, _| (77, 77, 77));
     }
 }
+
+/// 11.6.5.3: a soft mask's `/Matte` is the colour its image is blended with already, by how
+/// much the mask has of each sample, and the image is drawn as it was before: in the
+/// components of its own space, whatever codec it is under and however deep it is. One of
+/// another number of components is no colour of the image, and takes nothing out.
+#[test]
+fn a_matte_is_taken_out_of_its_image() {
+    use tinker_pdf_filters::{jpx_encode, JpxColour, JpxOptions, JpxSource};
+    use tinker_pdf_filters::{JpegOptions, JpegSource, JpegSourceColour};
+
+    // How much is seen of each of the page's columns, in 255ths.
+    let seen = [0u32, 51, 85, 102, 153, 170, 204, 255];
+    let opacity: Vec<u8> = (0..64).map(|at| seen[at % 8] as u8).collect();
+    let soft = |matte: &str| {
+        format!("/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 {matte}")
+    };
+    // What `own` is once it is blended with `matte` where `part` of it is seen.
+    let blended = |own: u32, matte: u32, part: u32| (own * part + matte * (255 - part) + 127) / 255;
+    let near = |got: (u8, u8, u8), wanted: [u32; 3], what: &str| {
+        for (got, wanted) in [got.0, got.1, got.2].into_iter().zip(wanted) {
+            assert!(
+                u32::from(got).abs_diff(wanted) <= 1,
+                "{what}: {got} and not {wanted}"
+            );
+        }
+    };
+    let on_paper = |own: [u32; 3], part: u32| own.map(|own| blended(own, 255, part));
+    let holds = |what: &str, image: &str, data: &[u8], mask: &str, own: [u32; 3]| {
+        let bitmap = render(masked_page(&[(image, data), (mask, &opacity)]));
+        assert!(bitmap.warnings.is_empty(), "{what}: {:?}", bitmap.warnings);
+        for (x, part) in (0..8).zip(seen) {
+            near(
+                pixel(&bitmap, x, 4),
+                on_paper(own, part),
+                &format!("{what}, {part} of it"),
+            );
+        }
+    };
+
+    let of = |space: &str, bits: u32| {
+        format!("/Width 8 /Height 8 /ColorSpace {space} /BitsPerComponent {bits} /SMask 6 0 R")
+    };
+    let row = |own: &[u32], matte: &[u32]| -> Vec<u32> {
+        let sample = |part: u32| {
+            own.iter()
+                .zip(matte)
+                .map(move |(o, m)| blended(*o, *m, part))
+        };
+        seen.iter().flat_map(|part| sample(*part)).collect()
+    };
+    let bytes = |row: &[u32]| -> Vec<u8> { row.repeat(8).iter().map(|v| *v as u8).collect() };
+
+    // Black, white and a colour behind three components, and one.
+    let own = [200, 90, 30];
+    for (matte, stated) in [
+        ([0, 0, 0], "/Matte [0 0 0]"),
+        ([255, 255, 255], "/Matte [1 1 1]"),
+        ([51, 153, 255], "/Matte [.2 .6 1]"),
+    ] {
+        let data = bytes(&row(&own, &matte));
+        holds(stated, &of("/DeviceRGB", 8), &data, &soft(stated), own);
+        let deep: Vec<u8> = row(&own, &matte)
+            .repeat(8)
+            .iter()
+            .flat_map(|v| ((v * 257) as u16).to_be_bytes())
+            .collect();
+        holds(
+            "sixteen bits",
+            &of("/DeviceRGB", 16),
+            &deep,
+            &soft(stated),
+            own,
+        );
+    }
+    let data = bytes(&row(&[60], &[255]));
+    holds(
+        "grey",
+        &of("/DeviceGray", 8),
+        &data,
+        &soft("/Matte [1]"),
+        [60; 3],
+    );
+
+    // Ink is blended as ink: no black in the colour, and all of it in the matte.
+    let data = bytes(&row(&[0, 102, 204, 0], &[0, 0, 0, 255]));
+    let inked = soft("/Matte [0 0 0 1]");
+    holds("ink", &of("/DeviceCMYK", 8), &data, &inked, [255, 153, 51]);
+
+    // A matte that is no colour of the image, which is what it stores then.
+    let data = [120u8; 64];
+    let other = soft("/Matte [0 0 0]");
+    holds(
+        "no colour of it",
+        &of("/DeviceGray", 8),
+        &data,
+        &other,
+        [120; 3],
+    );
+
+    // A codestream, which keeps them all.
+    let data = bytes(&row(&own, &[51, 153, 255]));
+    let codestream = jpx_encode(
+        &JpxSource {
+            width: 8,
+            height: 8,
+            components: 3,
+            precision: 8,
+            signed: false,
+            colour: JpxColour::Unstated,
+            stride: 24,
+            data: &data,
+        },
+        &JpxOptions::default(),
+    )
+    .expect("a codestream");
+    let coded = format!("{} /Filter /JPXDecode", of("/DeviceRGB", 8));
+    let mask = soft("/Matte [.2 .6 1]");
+    holds("a codestream", &coded, &codestream, &mask, own);
+
+    // One that is seen as much everywhere, so that a JPEG has it as it is: grey 90 under a
+    // black that leaves two fifths of it.
+    let jpeg = tinker_pdf_filters::jpeg_encode(
+        &JpegSource {
+            width: 8,
+            height: 8,
+            colour: JpegSourceColour::Gray,
+            stride: 8,
+            data: &[36; 64],
+        },
+        &JpegOptions::default(),
+    )
+    .expect("the raster encodes");
+    let coded = format!("{} /Filter /DCTDecode", of("/DeviceGray", 8));
+    let mask = soft("/Matte [0]");
+    let bitmap = render(masked_page(&[(&coded, &jpeg), (&mask, &[102; 64])]));
+    near(pixel(&bitmap, 4, 4), on_paper([90; 3], 102), "a JPEG");
+}
