@@ -10395,6 +10395,142 @@ fn table_exports_are_stable_across_targets() {
     );
 }
 
+// ---- a document as Markdown and in chunks (FT-25.10) -----------------------------
+
+/// What `markdown_export_is_stable_across_targets` hashes: a book's Markdown and its
+/// chunks, by its tags and by what its pages draw, recorded from the first target it runs
+/// on, which prints the line to paste, and held on every other.
+const MARKDOWN_EXPORT: &str = "9964b7413f70af1e2a222fadc0a3cbd4364cc04f01c35e6bde4a99a0751a4426";
+
+/// The book the export's fingerprint is of, built here so the `wasm32-wasip1` leg needs no
+/// file: a chapter over several pages, with headings, a paragraph that a page's end cuts,
+/// lists in lists with numbers of their own, a table whose cells span, emphasis in a word,
+/// a link of each kind, an image, a formula, accented letters, and text that Markdown
+/// would read as its own. Its links are not underlined: an underline that starts beside a
+/// cell's side is a rule of the table to the inference.
+fn exported_book() -> Document {
+    use tinker_pdf::OpenOptions;
+
+    let container = concat!(
+        r#"<?xml version="1.0" encoding="UTF-8"?>"#,
+        r#"<container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container">"#,
+        r#"<rootfiles><rootfile full-path="EPUB/content.opf" "#,
+        r#"media-type="application/oebps-package+xml"/></rootfiles></container>"#
+    );
+    let package = concat!(
+        r#"<?xml version="1.0" encoding="utf-8"?>"#,
+        r#"<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="pub-id">"#,
+        r#"<metadata xmlns:dc="http://purl.org/dc/elements/1.1/">"#,
+        r#"<dc:identifier id="pub-id">urn:uuid:1f0c2c1e-0000-4000-8000-0000000000d2</dc:identifier>"#,
+        r#"<dc:title>An Exported Book</dc:title><dc:language>en</dc:language>"#,
+        r#"</metadata><manifest>"#,
+        r#"<item id="c1" href="chapter.xhtml" media-type="application/xhtml+xml" properties="mathml"/>"#,
+        r#"<item id="i1" href="dot.png" media-type="image/png"/>"#,
+        r#"</manifest><spine><itemref idref="c1"/></spine></package>"#
+    );
+    let long = "It goes on for some lines, and Mr. Grey saw no end of it. ".repeat(12);
+    let chapter = format!(
+        concat!(
+            r#"<?xml version="1.0" encoding="utf-8"?>"#,
+            r#"<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head>"#,
+            r#"<title>A Chapter</title><style>td, th {{ border: 1px solid }} a {{ text-decoration: none }}</style></head><body>"#,
+            "<h1>Of caf\u{e9}s &amp; *stars*</h1>",
+            r#"<p id="top">Un<i>believ</i>able, <b>bold</b>, and <b><i>both</i></b>: 1. of "#,
+            r##"<a href="https://example.com/a_b?c=(d)">a link</a>, 2. of <a href="#end">the end</a>.</p>"##,
+            "<p>{long}</p><h2>Lists</h2>",
+            "<ul><li>one<ol start=\"3\"><li>three</li><li value=\"7\">seven</li></ol></li>",
+            "<li><p>two</p><p>and more of it</p></li></ul>",
+            r#"<p><img src="dot.png" alt="A [dot]"/></p>"#,
+            r#"<p>Here <math xmlns="http://www.w3.org/1998/Math/MathML"><mi>x</mi><mo>*</mo>"#,
+            r#"<msup><mi>y</mi><mn>2</mn></msup></math> is a formula.</p>"#,
+            r#"<h2 id="end">The end</h2>"#,
+            r#"<table><tr><th rowspan="2">Kind</th><th colspan="2">How many</th></tr>"#,
+            "<tr><th>now</th><th>then</th></tr>",
+            r##"<tr><td>dots &lt; 5</td><td>1</td><td><p>two</p><p><a href="#top">or so</a></p></td></tr>"##,
+            "</table><p># 1. - &gt; `The` _last_ [words].</p></body></html>"
+        ),
+        long = long
+    );
+    let book = zip_archive(&[
+        ("mimetype", b"application/epub+zip".to_vec()),
+        ("META-INF/container.xml", container.as_bytes().to_vec()),
+        ("EPUB/content.opf", package.as_bytes().to_vec()),
+        ("EPUB/chapter.xhtml", chapter.into_bytes()),
+        ("EPUB/dot.png", rgba_png(24, 24)),
+    ]);
+    let options = OpenOptions::at_page(300.0, 260.0);
+    converted(
+        "an exported book",
+        Document::open_with(book, &options).expect("it opens"),
+    )
+}
+
+/// **A document's Markdown and its chunks are the same bytes on every target** (FT-25,
+/// `docs/design/markdown-export.md`): [`exported_book`] exported by its tags and with
+/// them hidden, each export's Markdown and the JSON of its chunks, of two budgets, hashed
+/// together. A chunk's boxes are arithmetic on the page's quads, and what the pages draw
+/// is told apart by where and how large it is, so a last-place difference between targets
+/// is another hash wherever it reaches one of those. Before it hashes, it holds the export
+/// to have each thing the book does, so a book that stops saying one fails rather than
+/// becomes the pin.
+#[test]
+fn markdown_export_is_stable_across_targets() {
+    use tinker_pdf::export::{ChunkOptions, ExportOptions};
+    use tinker_pdf::InferenceOptions;
+
+    let document = exported_book();
+    let hidden = ExportOptions {
+        inference: InferenceOptions {
+            hide_structure: true,
+        },
+        ..ExportOptions::default()
+    };
+    let both = [
+        "# Of caf\u{e9}s & \\*stars\\*\n",
+        "Un*believ*able, **bold**, and ***both***: 1. of [a link](<https://example.com/a_b?c=(d)>)",
+        ", 2. of [the end](#page-4).\n",
+        " no end of it.\n\n<div id=\"page-2\"></div>\n\n<div id=\"page-3\"></div>\n",
+        "- one\n\n  3. three\n  7. seven\n\n- two\n\n  and more of it\n",
+        "<td>dots &lt; 5</td><td>1</td><td><p>two</p><p><a href=\"#page-1\">or so</a></p></td>",
+        "\\# 1. - > \\`The\\` \\_last\\_ \\[words\\].\n",
+    ];
+    let stated = [
+        "![A \\[dot\\]](p0003-000)\n",
+        "<mi>x</mi><mo>&#42;</mo><msup><mi>y</mi><mn>2</mn></msup></math> is a formula.\n",
+        "<th rowspan=\"2\">Kind</th><th colspan=\"2\">How many</th>",
+    ];
+    let drawn = [
+        "![](p0003-000)\n",
+        "Here *x* \\* *y*2 is a formula.\n",
+        "<td rowspan=\"2\"><strong>Kind</strong></td><td colspan=\"2\"><strong>How many</strong></td>",
+    ];
+    let mut answers = Vec::new();
+    for (options, own) in [(ExportOptions::default(), stated), (hidden, drawn)] {
+        let export = document.export(&options);
+        let written = export.markdown();
+        for part in both.iter().chain(&own) {
+            assert!(written.contains(part), "there is no {part:?} in\n{written}");
+        }
+        let texts = [80, 400].map(|budget| export.chunks(&ChunkOptions { budget }).to_json());
+        assert!(
+            texts.iter().all(|json| json.contains("\"quad\":[")),
+            "{texts:?}"
+        );
+        for text in [written].iter().chain(&texts) {
+            answers.extend_from_slice(&(text.len() as u64).to_be_bytes());
+            answers.extend_from_slice(text.as_bytes());
+        }
+    }
+    let hash = sha(&answers);
+    assert_eq!(
+        hash, MARKDOWN_EXPORT,
+        "the exported book is not the one it was. If two targets disagree, this is a \
+         determinism bug; if the export or the inference changed on purpose, read what it \
+         writes first, then paste:\n\n\
+         const MARKDOWN_EXPORT: &str = \"{hash}\";\n"
+    );
+}
+
 // ---- a document's fonts corrected by their outlines (FT-35.5) ------------------
 
 /// What `a_corrected_to_unicode_is_stable_across_targets` hashes: a document

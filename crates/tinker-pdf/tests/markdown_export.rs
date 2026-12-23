@@ -8,7 +8,8 @@
 //! outline of the whole export ([`outline`]), so a block too many or in the
 //! wrong place fails as one that is missing does, and each is written as
 //! Markdown and read back ([`reads_back`]). What is cut into chunks is held to
-//! the sentences of the export ([`cut_well`]).
+//! the sentences of the export ([`cut_well`]). Every committed document and
+//! book is held to both.
 
 mod cbz_support;
 mod epub_support;
@@ -17,6 +18,7 @@ mod written_support;
 
 use std::collections::BTreeSet;
 use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
 
 use epub_support::{ocf_zip, OcfEntry};
 use export_support::{cut_well, reads_back, Json};
@@ -4313,4 +4315,69 @@ fn chunks_have_no_more_than_the_export_a_few_times_over() {
         let said: usize = chunks.chunks.iter().map(|chunk| chunk.text.len()).sum();
         assert!(said < 6 * whole, "{said} of {whole} at {budget}");
     }
+}
+
+/// Every document that is committed here and says anything is exported as something, by
+/// its tags and by what its pages draw, its Markdown is read back as that, and its chunks
+/// are whole sentences of it, whatever room they have ([`cut_well`]): the PDFs of
+/// `testdata/`, the encrypted ones with the passwords its README gives, the documents of
+/// every other format beside them, and the books of `tests/epub/`.
+#[test]
+fn every_committed_fixture_and_book_round_trips() {
+    let tests = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests");
+    let testdata = tests.join("../../../testdata");
+    let options = OpenOptions::default();
+    let mut read = 0;
+    for folder in [
+        testdata.clone(),
+        testdata.join("formats"),
+        tests.join("epub"),
+    ] {
+        let files = std::fs::read_dir(&folder).expect("a folder of documents");
+        let files = files.map(|file| file.expect("a file").path());
+        let mut files: Vec<PathBuf> = files.filter(|path| path.is_file()).collect();
+        files.sort();
+        for path in files {
+            let name = path.file_name().expect("a name").to_string_lossy();
+            let kind = path.extension().unwrap_or_default().to_string_lossy();
+            let bytes = std::fs::read(&path).expect("it is read");
+            let doc = match &*kind {
+                "pdf" => Document::open(bytes),
+                // The README beside the PDFs, and one under the books.
+                "md" if folder.ends_with("formats") => Document::open_markdown(bytes, &options),
+                "epub" | "cbz" | "xps" | "svg" | "html" | "fb2" | "png" => {
+                    Document::open_with(bytes, &options)
+                }
+                _ => continue,
+            };
+            let doc = doc.unwrap_or_else(|why| panic!("{name}: {why}"));
+            let password = match &*name {
+                "encrypted-aes256.pdf" => Some("open-sesame"),
+                "permissions-noprint.pdf" => Some("user"),
+                _ => None,
+            };
+            if let Some(password) = password {
+                doc.authenticate(password).expect("the README's password");
+            }
+            let doc = match &*kind {
+                "pdf" => doc,
+                _ => synthesised(&name, doc),
+            };
+            read += 1;
+            for options in [ExportOptions::default(), hidden()] {
+                let export = doc.export(&options);
+                let starts = |block: &&ExportBlock| matches!(block, ExportBlock::PageStart { .. });
+                let blocks = export.blocks.len() - export.blocks.iter().filter(starts).count();
+                // Shapes are nothing an export has, nor is a picture that fills one, and the
+                // pages of this one are no more.
+                let shapes = name == "pages.xps";
+                assert_eq!(blocks == 0, shapes, "{name} by {options:?}: {blocks}");
+                reads_back(&export);
+                for budget in [1, 200, 2_000] {
+                    cut_well(&export, budget);
+                }
+            }
+        }
+    }
+    assert!(read >= 22, "{read} documents are fewer than there are");
 }

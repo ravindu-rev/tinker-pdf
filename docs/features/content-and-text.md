@@ -4498,7 +4498,12 @@ of several budgets (`any_export_is_cut_between_its_sentences`); and what is
 written stays a few times what is cut, for a long head over many rows too
 (`chunks_have_no_more_than_the_export_a_few_times_over`). `hostile_input.rs`
 holds the first page of each damaged document to both, its Markdown read back
-and its chunks whole, by its structure tree and without it.
+and its chunks whole, by its structure tree and without it. So is every document
+committed under `testdata/` and every book of `tests/epub/`, all of it, and none
+that says anything is exported as nothing
+(`every_committed_fixture_and_book_round_trips`); and a built book's Markdown
+and chunks are the same bytes on every target ([determinism](determinism.md),
+`markdown_export_is_stable_across_targets`).
 
 Beside the code, `export/marks.rs` holds the nesting of marks and the angle at
 which a box leans, `export/classify.rs` and the modules under it hold the marks

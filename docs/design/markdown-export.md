@@ -549,8 +549,9 @@ meaning or goes away.
 Everything is read from `Page::text`, the structure view, FT-30's order and
 FT-31's tables, each the same on every target, with no hashing. The rows of the
 document are measured once, for its body size and how its paragraphs and lists are
-set, and read once by that, each in the time a sort of them takes. FT-25.10
-fingerprints a built book's Markdown and chunks.
+set, and read once by that, each in the time a sort of them takes. A built
+book's Markdown and chunks, by its tags and by what its pages draw, are a
+fingerprint (`determinism.rs` `markdown_export_is_stable_across_targets`).
 
 ## Milestones
 

@@ -776,6 +776,21 @@ box is arithmetic on the page's quads written to three places. Before it
 hashes, it holds each format to hold what it writes of each of them, so a page
 that stops reading fails rather than becoming the pin.
 
+**A document's Markdown and its chunks are pinned as they are written.**
+`markdown_export_is_stable_across_targets` exports a book built in the test
+([design/markdown-export.md](../design/markdown-export.md)), once by the tags
+its conversion writes and once with them hidden, and hashes each export's
+Markdown and the JSON of its chunks, for two budgets, to a committed value
+(`MARKDOWN_EXPORT`): headings, a paragraph that a page's end cuts, lists in a
+list with numbers of their own, a table whose cells span, emphasis in the middle
+of a word, a link of each kind, an image, a formula, accented letters and text
+that Markdown would read as its own. The book is set in the faces every build
+has, so one value holds a default build and a `bundled-fonts` one. What the
+pages draw is told apart by where it stands and how large it is, and a chunk's
+boxes are arithmetic on the page's quads written to three places. Before it
+hashes, it holds each export to say what the book does, so a book that stops
+saying it fails rather than becoming the pin.
+
 **Fonts corrected by their outlines are pinned as they are saved.**
 `a_corrected_to_unicode_is_stable_across_targets` reads a built page whose
 fonts say nothing of their codes — a composite font under a `/CIDToGIDMap` and
@@ -1102,10 +1117,10 @@ a sheet with pages and marks on it and its pixels,
 a page whose 3D annotations show their artwork,
 every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
-formats, a page's vector data with its drawings and a template's values, a
-page's image listing and its images' files, a page's formulas read off its
-glyphs and from its structure, the output of the JPEG 2000, JPEG
-and Brotli encoders, its
+formats, a document's Markdown and its chunks, a page's vector data with its
+drawings and a template's values, a page's image listing and its images' files,
+a page's formulas read off its glyphs and from its structure, the output of the
+JPEG 2000, JPEG and Brotli encoders, its
 display list's replay of every fingerprinted page, the same pages drawn
 progressively and paused every k events, and the same pages drawn
 through a warm and a starved document cache, and under a warm and a starved

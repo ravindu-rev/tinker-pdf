@@ -238,6 +238,12 @@ pub const ROSTER: &[Fingerprint] = &[
         file: "crates/tinker-pdf/tests/determinism.rs",
         test: "table_exports_are_stable_across_targets",
     },
+    // A book exported as Markdown and in chunks, by its tags and by what its
+    // pages draw (FT-25.10).
+    Fingerprint {
+        file: "crates/tinker-pdf/tests/determinism.rs",
+        test: "markdown_export_is_stable_across_targets",
+    },
     // A document saved with what its glyphs' outlines were read as written
     // into its fonts (FT-35.5).
     Fingerprint {
