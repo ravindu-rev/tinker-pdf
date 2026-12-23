@@ -320,10 +320,11 @@ impl Plan {
         // name trees. A reader needs all of it before the first page means
         // anything.
         let tree: BTreeSet<u32> = page_tree_nodes(objects, pages_ref.num);
+        let leaves = crate::sort::set(pages.iter().copied());
         let mut document: BTreeSet<u32> = BTreeSet::new();
         for (_, value) in trailer.iter() {
             for r in refs_of(value) {
-                document.extend(reachable_avoiding(objects, r.num, &tree, &pages));
+                document.extend(reachable_avoiding(objects, r.num, &tree, &leaves));
             }
         }
         document.extend(tree.iter().copied());
@@ -408,19 +409,19 @@ impl Plan {
         }
         runs.push(first_run);
 
-        // Part 7: the remaining pages, a run each.
-        for (index, page) in pages.iter().enumerate().skip(1) {
+        // Part 7: the remaining pages, a run each, of what the page reaches in the
+        // order of its numbers. A number that names no object has no place.
+        for (page, reached) in pages.iter().zip(&per_page).skip(1) {
             let mut run = Vec::new();
             if push(*page, Section::Rest, &mut order) {
                 run.push(*page);
             }
-            let reached = per_page.get(index);
-            for num in objects.numbers() {
-                if section.get(&num) == Some(&Section::Rest)
-                    && reached.is_some_and(|set| set.contains(&num))
-                    && push(num, Section::Rest, &mut order)
+            for num in reached {
+                if section.get(num) == Some(&Section::Rest)
+                    && objects.get(*num).is_some()
+                    && push(*num, Section::Rest, &mut order)
                 {
-                    run.push(num);
+                    run.push(*num);
                 }
             }
             runs.push(run);
@@ -636,14 +637,11 @@ impl Plan {
         // Which of those entries each page needs. Page one's list stays empty:
         // its objects *are* the first entries, so a reader that has page one
         // has them already.
+        let entry_of: BTreeMap<u32, u32> = crate::sort::map(shared_old.iter().copied().zip(0..));
         let mut page_shared: Vec<Vec<u32>> = vec![Vec::new(); pages.len()];
-        for (index, reached) in per_page.iter().enumerate().skip(1) {
-            page_shared[index] = shared_old
-                .iter()
-                .enumerate()
-                .filter(|(_, old)| reached.contains(old))
-                .map(|(at, _)| at as u32)
-                .collect();
+        for (shared, reached) in page_shared.iter_mut().zip(&per_page).skip(1) {
+            shared.extend(reached.iter().filter_map(|old| entry_of.get(old)));
+            crate::sort::ascending(shared);
         }
 
         let mut trailer = renumber_dict(trailer, &mapping);
@@ -1403,7 +1401,7 @@ fn reachable_avoiding(
     objects: &ObjectSet,
     start: u32,
     tree: &BTreeSet<u32>,
-    pages: &[u32],
+    pages: &BTreeSet<u32>,
 ) -> BTreeSet<u32> {
     let mut live = BTreeSet::new();
     let mut queue = vec![start];
@@ -1766,6 +1764,28 @@ mod tests {
         objects.insert(90, kids);
         assert_eq!(collect_pages(&objects, 2), pages);
         assert_eq!(page_tree_nodes(&objects, 2), BTreeSet::from([2, 90]));
+    }
+
+    /// 7.3.10: a reference to an object there is none of is one to null, so it is no
+    /// object of the page that makes it.
+    #[test]
+    fn a_reference_to_nothing_takes_no_place_in_a_pages_run() {
+        let (mut objects, trailer, names) = a_document(3, true);
+        let laid = |objects: &ObjectSet| {
+            let plan = Plan::build(objects, &trailer, &names, None).expect("it linearizes");
+            let count = plan.ordered.len();
+            (plan.page_object_counts, plan.page_shared, count)
+        };
+        let before = laid(&objects);
+        for page in [5, 7, 9] {
+            let mut dict = dict_of(&objects, page).expect("a page");
+            // One that is the page's own, and one that every page names.
+            for (key, num) in [(&b"Thumb"[..], 900 + page), (b"PieceInfo", 999)] {
+                dict.insert(names.intern(key), Object::Ref(ObjRef::new(num, 0)));
+            }
+            objects.insert(page, Object::Dict(dict));
+        }
+        assert_eq!(laid(&objects), before);
     }
 
     fn a_built_plan(page_count: usize, second_font: bool) -> Plan {
