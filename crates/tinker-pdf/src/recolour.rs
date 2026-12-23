@@ -102,10 +102,9 @@ pub enum WhyLeft {
     /// may: [`tinker_pdf_content::splice::MAX_REPLACED_BYTES`] more in one stream, or
     /// [`crate::content_filter::MAX_DRAWN_BYTES`] in all.
     TooLarge,
-    /// It is an image with a mask that no other could have: a colour key (8.9.6.4) over what a
-    /// JPEG or a JPEG 2000 codestream holds, which is drawn without it, or beside an
-    /// `/SMask` what the samples of a codestream say of its opacity, of which an image has one
-    /// or the other (Table 89).
+    /// It is an image with a mask that no other could have: what the samples of a JPEG 2000
+    /// codestream say of its opacity beside an `/SMask`, of which an image has one or the
+    /// other (Table 89), or of an inline image, which has neither (8.9.7).
     Masked,
 }
 

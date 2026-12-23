@@ -113,8 +113,8 @@
 //!   (8.6.5.6), which remaps a space an image names and not one it leaves out;
 //!   a JPEG of twelve bits, and a JPEG 2000 image of sixteen in DeviceGray or
 //!   DeviceRGB, whose bytes on a page are not the ones a stream's would be;
-//!   and a colour-key `/Mask` on either, which a page passes over there and
-//!   honours on a stream.
+//!   and a JPEG 2000 image under a colour-key `/Mask`, whose ranges are of the
+//!   depth its codestream was coded in, which its samples are scaled from.
 //! - **A colour-key `/Mask`** (8.9.6.4) under a lossy coding or a resample:
 //!   which pixels are masked is decided by exact sample equality, and neither
 //!   preserves it. A lossless coding does, and is allowed.
@@ -413,9 +413,9 @@ pub enum UntouchedImageReason {
     /// multiplied by that opacity, it names an `/SMask` as well, or it is
     /// itself another image's mask.
     Opacity,
-    /// A colour-key `/Mask` (8.9.6.4), which a lossy coding or a resample
-    /// would change the masked pixels of, and any coding of a JPEG or a
-    /// JPEG 2000 image, which a page draws with no regard to one.
+    /// A colour-key `/Mask` (8.9.6.4): a lossy coding or a resample would
+    /// change which samples it masks, and any coding of a JPEG 2000 image the
+    /// depth it is of, which is the one the codestream was coded in.
     ColourKeyMask,
     /// A soft mask carrying `/Matte`, or the image it masks (11.6.5.3): the
     /// two must keep the same dimensions.
@@ -1690,9 +1690,9 @@ fn held_by_its_codec(
         None | Some(ImageSpace::DeviceGray | ImageSpace::DeviceRgb)
     );
     match image.codec {
-        // A page passes over a colour key on an image of a codec's own frame,
-        // and honours it on a stream.
-        SampleCodec::Dct | SampleCodec::Jpx if layout.colour_key => {
+        // A colour key is of the depth a codestream was coded in, which its
+        // samples are scaled from, and on a stream of the depth they have.
+        SampleCodec::Jpx if layout.colour_key => {
             return Err(UntouchedImageReason::ColourKeyMask);
         }
         // 8.9.5.1 has no depth of twelve bits.

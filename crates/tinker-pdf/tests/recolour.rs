@@ -1428,10 +1428,33 @@ fn what_masks_an_image_masks_what_it_comes_to() {
     let indexed = "[/Indexed /DeviceRGB 3 <204060 A0C0E0 FF8001 0A0B0C>]";
     let keyed = "/Mask [0 99 20 255 0 255]";
     // By the image and what masks it, what each entry is once it is another.
-    let cases: [(&str, Vec<Vec<u8>>, &str, &str); 9] = [
+    let photo = jpeg(JpegSourceColour::Rgb, &light);
+    let cases: [(&str, Vec<Vec<u8>>, &str, &str); 12] = [
         (
             "a colour key",
             vec![image(&of("/DeviceRGB", keyed), &light)],
+            "a stencil",
+            "none",
+        ),
+        (
+            "a colour key over a JPEG",
+            vec![image(
+                &of("/DeviceRGB", &format!("/Filter /DCTDecode {keyed}")),
+                &photo,
+            )],
+            "a stencil",
+            "none",
+        ),
+        (
+            "a colour key over a codestream of four bits",
+            vec![image(
+                "/Filter /JPXDecode /ColorSpace /DeviceRGB /Mask [0 5 1 15 0 15]",
+                &codestream(
+                    3,
+                    4,
+                    &light.iter().map(|value| value >> 4).collect::<Vec<_>>(),
+                ),
+            )],
             "a stencil",
             "none",
         ),
@@ -1480,6 +1503,12 @@ fn what_masks_an_image_masks_what_it_comes_to() {
         (
             "its own opacity",
             vec![image(&coded(1), &own[0])],
+            "none",
+            "a mask",
+        ),
+        (
+            "its own opacity over a key",
+            vec![image(&format!("{} {keyed}", coded(1)), &own[0])],
             "none",
             "a mask",
         ),
@@ -1739,15 +1768,13 @@ fn inline_images_are_converted_where_they_are() {
 #[test]
 fn an_image_that_stays_is_said_to() {
     let of = |entries: &str| format!("/ColorSpace /DeviceRGB /BitsPerComponent 8 {entries}");
-    let photo = jpeg(JpegSourceColour::Rgb, &scattered(384));
     let coded = "/Filter /DCTDecode";
     let huge = format!("/Subtype /Image /Width 60000 /Height 60000 {}", of(""));
     let own = translucent(false, &codestream(4, 8, &scattered(512)));
     let images = [
         // What the page draws first, and is converted.
         image(&of(""), &scattered(384)),
-        image(&of(&format!("{coded} /Mask [0 9 0 9 0 9]")), &photo),
-        image("/Filter /JPXDecode /SMaskInData 1 /SMask 11 0 R", &own),
+        image("/Filter /JPXDecode /SMaskInData 1 /SMask 10 0 R", &own),
         image(&of(coded), b"no JPEG"),
         image(
             "/ColorSpace /DeviceRGB /BitsPerComponent 5",
@@ -1759,23 +1786,22 @@ fn an_image_that_stays_is_said_to() {
             &scattered(128),
         ),
     ];
-    let input = showing("", 6, &images);
+    let input = showing("", 5, &images);
     let before = Document::open(input.clone()).expect("it opens");
     for to in [DeviceSpace::Gray, DeviceSpace::Cmyk] {
         let (after, report) = recoloured("images that stay", &input, to);
         let left = [
             (6, WhyLeft::Masked),
-            (7, WhyLeft::Masked),
+            (7, WhyLeft::Unread),
             (8, WhyLeft::Unread),
-            (9, WhyLeft::Unread),
-            (10, WhyLeft::TooLarge),
+            (9, WhyLeft::TooLarge),
         ];
         let left = left.map(|(num, why)| ColourLeft {
             within: at(num),
             why,
         });
         assert_eq!((report.images, report.left), (1, left.to_vec()), "{to:?}");
-        for num in 6..=11 {
+        for num in 6..=10 {
             let of = |document: &Document| {
                 let object = document.editor().get(at(num)).expect("it is there");
                 let dict = object.as_dict().expect("a dictionary").clone();

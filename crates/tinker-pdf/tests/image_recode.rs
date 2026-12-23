@@ -2439,6 +2439,15 @@ fn codec_images_recode() {
             padded(size, "DCTDecode", &photo),
             &photo_read,
         ),
+        case(
+            "a grey JPEG under a colour key",
+            padded(
+                &format!("{size} /ColorSpace /DeviceGray /Mask [0 90]"),
+                "DCTDecode",
+                &shades,
+            ),
+            &shades_read,
+        ),
         Case {
             size: (8, 8),
             ..case(
@@ -3029,16 +3038,7 @@ fn what_a_stream_cannot_say_of_a_codecs_image_is_left_whole() {
     };
     let cases = [
         (
-            "a JPEG under a colour key, which a page passes over there",
-            padded(
-                &format!("{size} /ColorSpace /DeviceGray /Mask [0 90]"),
-                "DCTDecode",
-                &shades,
-            ),
-            UntouchedImageReason::ColourKeyMask,
-        ),
-        (
-            "a codestream under one",
+            "a codestream under a colour key, which is of the depth it is coded in",
             padded(
                 &format!("{size} /ColorSpace /DeviceRGB /Mask [0 90 0 90 0 90]"),
                 "JPXDecode",

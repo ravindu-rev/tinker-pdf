@@ -8,8 +8,14 @@
 //! mask's sample: the image's colour where the mask shows it and the page's
 //! white where it does not.
 
-use tinker_pdf::{Bitmap, Document, PixelRegion, RenderOptions, RenderWarning};
-use tinker_pdf_filters::{jpx_encode, JpxColour, JpxOptions, JpxSource};
+use tinker_pdf::{Bitmap, Document, ImageMask, PixelRegion, RenderOptions, RenderWarning};
+use tinker_pdf_filters::{
+    jpeg_decode, jpeg_encode, jpx_encode, JpegOptions, JpegSource, JpegSourceColour, JpxColour,
+    JpxOptions, JpxSource,
+};
+
+mod render_support;
+use render_support::twelve_bit_jpeg;
 
 /// One image XObject: its dictionary's keys and its samples.
 type Image<'a> = (&'a str, &'a [u8]);
@@ -234,6 +240,340 @@ fn a_codestream_s_own_opacity_overrides_the_mask() {
             assert_eq!(pixel(&bitmap, 1, y), left, "used {used}, row {y}");
             assert_eq!(pixel(&bitmap, 6, y), WHITE, "used {used}, row {y}");
         }
+    }
+}
+
+/// `count` values of `bits` bits, spread over all that so many hold.
+fn spread(count: usize, bits: u32) -> Vec<u32> {
+    let value = |at: usize| (at as u32 * 40_503) >> 3 & ((1 << bits) - 1);
+    (0..count).map(value).collect()
+}
+
+/// `values` of `components` a pixel and of `bits` bits each, sixteen pixels a
+/// row, as a lossless codestream.
+fn codestream(values: &[u32], components: u16, bits: u8) -> Vec<u8> {
+    let wide = bits > 8;
+    let bytes = |value: &u32| match wide {
+        true => (*value as u16).to_be_bytes().to_vec(),
+        false => vec![*value as u8],
+    };
+    let data: Vec<u8> = values.iter().flat_map(bytes).collect();
+    let source = JpxSource {
+        width: 16,
+        height: 16,
+        components,
+        precision: bits,
+        signed: false,
+        colour: JpxColour::Unstated,
+        stride: 16 * usize::from(components) * if wide { 2 } else { 1 },
+        data: &data,
+    };
+    jpx_encode(&source, &JpxOptions::default()).expect("a codestream")
+}
+
+/// `values` of a component or three a pixel, sixteen pixels a row, as a JPEG;
+/// and what its filter delivers of them.
+fn jpeg(values: &[u32], colour: JpegSourceColour) -> (Vec<u8>, Vec<u32>) {
+    let data: Vec<u8> = values.iter().map(|value| *value as u8).collect();
+    let source = JpegSource {
+        width: 16,
+        height: 16,
+        colour,
+        stride: 16 * usize::from(colour.components()),
+        data: &data,
+    };
+    let coded = jpeg_encode(&source, &JpegOptions::default()).expect("a JPEG");
+    let read = jpeg_decode(&coded, 1 << 20).expect("it decodes");
+    (coded, read.data.into_iter().map(u32::from).collect())
+}
+
+/// **A colour key masks what a codec holds** (8.9.6.4): a pixel each of whose
+/// samples is in the range of its component shows the page, and every other is
+/// drawn as without a key. A sample is what a JPEG's filter delivers, of eight
+/// bits whatever its frame has (Table 89), and what a codestream was coded
+/// with, at its own depth; and it is that before `/Decode`, and an index where
+/// it chooses a colour. The listing gives the ranges over the samples it lists.
+#[test]
+fn a_colour_key_masks_what_a_codec_holds() {
+    let grey = spread(256, 8);
+    let (tones, tones_read) = jpeg(&grey, JpegSourceColour::Gray);
+    let (photo, photo_read) = jpeg(&spread(768, 8), JpegSourceColour::Rgb);
+    let of_depth = |components: u16, bits: u8| {
+        let values = spread(256 * usize::from(components), u32::from(bits));
+        (codestream(&values, components, bits), values)
+    };
+    let (rgb, rgb_read) = of_depth(3, 8);
+    let (four, four_read) = of_depth(1, 4);
+    let (six, six_read) = of_depth(3, 6);
+    let (twelve, twelve_read) = of_depth(3, 12);
+    let (sixteen, sixteen_read) = of_depth(1, 16);
+    let (inks, inks_read) = of_depth(4, 8);
+    let palette = |entries: u32| {
+        let colour = |at: u32| format!("{:06X}", (at * 0x0F_35_71) & 0xFF_FF_FF);
+        let colours: String = (0..entries).map(colour).collect();
+        format!("[/Indexed /DeviceRGB {} <{colours}>]", entries - 1)
+    };
+    let (many, few) = (palette(256), palette(16));
+    let lab = "[/Lab << /WhitePoint [0.9505 1 1.089] /Range [-90 90 -90 90] >>]";
+    let (dct, jpx) = ("/DCTDecode", "/JPXDecode");
+    type Case<'a> = (
+        &'a str,
+        &'a str,
+        String,
+        &'a [u8],
+        &'a [u32],
+        &'a [(u32, u32)],
+    );
+    let space = |name: &str| format!("/ColorSpace {name}");
+    let cases: [Case<'_>; 12] = [
+        (
+            "a grey JPEG",
+            dct,
+            space("/DeviceGray"),
+            &tones,
+            &tones_read,
+            &[(60, 170)],
+        ),
+        (
+            "a grey JPEG turned over",
+            dct,
+            space("/DeviceGray /Decode [1 0]"),
+            &tones,
+            &tones_read,
+            &[(0, 90)],
+        ),
+        (
+            "a JPEG of indices",
+            dct,
+            space(&many),
+            &tones,
+            &tones_read,
+            &[(100, 255)],
+        ),
+        (
+            "a colour JPEG",
+            dct,
+            space("/DeviceRGB"),
+            &photo,
+            &photo_read,
+            &[(30, 200), (0, 255), (90, 255)],
+        ),
+        (
+            "a codestream",
+            jpx,
+            space("/DeviceRGB"),
+            &rgb,
+            &rgb_read,
+            &[(30, 200), (0, 255), (90, 255)],
+        ),
+        (
+            "a codestream that names no space",
+            jpx,
+            String::new(),
+            &rgb,
+            &rgb_read,
+            &[(0, 128), (0, 128), (0, 255)],
+        ),
+        (
+            "a codestream of four bits",
+            jpx,
+            space("/DeviceGray"),
+            &four,
+            &four_read,
+            &[(3, 9)],
+        ),
+        (
+            "a codestream of four-bit indices",
+            jpx,
+            space(&few),
+            &four,
+            &four_read,
+            &[(5, 15)],
+        ),
+        (
+            "a codestream of six bits",
+            jpx,
+            space("/DeviceRGB"),
+            &six,
+            &six_read,
+            &[(7, 50), (0, 40), (11, 63)],
+        ),
+        (
+            "a codestream of twelve bits",
+            jpx,
+            space(lab),
+            &twelve,
+            &twelve_read,
+            &[(300, 3_000), (0, 4_095), (1, 4_000)],
+        ),
+        (
+            "a codestream of sixteen bits",
+            jpx,
+            space("/DeviceGray"),
+            &sixteen,
+            &sixteen_read,
+            &[(257, 40_000)],
+        ),
+        (
+            "a codestream of inks",
+            jpx,
+            space("/DeviceCMYK"),
+            &inks,
+            &inks_read,
+            &[(0, 200), (30, 255), (0, 255), (20, 220)],
+        ),
+    ];
+    for (what, filter, entries, data, samples, ranges) in cases {
+        let keys = format!("/Width 16 /Height 16 /BitsPerComponent 8 /Filter {filter} {entries}");
+        let stated: Vec<String> = ranges
+            .iter()
+            .map(|at| format!("{} {}", at.0, at.1))
+            .collect();
+        let keyed = format!("{keys} /Mask [{}]", stated.join(" "));
+        let bare = render(&whole(16, &[(&keys, data)]));
+        let is_masked: Vec<bool> = samples
+            .chunks(ranges.len())
+            .map(|pixel| {
+                let mut values = pixel.iter().zip(ranges);
+                values.all(|(value, (first, last))| first <= value && value <= last)
+            })
+            .collect();
+        let count = is_masked.iter().filter(|is_masked| **is_masked).count();
+        assert!((40..216).contains(&count), "{what}: {count} of 256");
+        let bytes = whole(16, &[(&keyed, data)]);
+        let bitmap = render(&bytes);
+        assert_eq!(bitmap.warnings, [], "{what}");
+        for (at, is_masked) in (0u32..).zip(&is_masked) {
+            let (x, y) = (at % 16, at / 16);
+            let want = if *is_masked {
+                WHITE
+            } else {
+                pixel(&bare, x, y)
+            };
+            assert_eq!(pixel(&bitmap, x, y), want, "{what}: ({x}, {y})");
+        }
+
+        let document = Document::open(bytes).expect("it opens");
+        let listed = document.page(0).expect("a page").images();
+        let image = listed.first().expect("an image");
+        let Some(ImageMask::ColorKey(listed)) = &image.mask else {
+            panic!("{what}: {:?}", image.mask);
+        };
+        let bytes = usize::from(image.bits_per_component / 8);
+        let of_listing = image.samples.chunks(bytes * ranges.len()).map(|pixel| {
+            let mut values = pixel.chunks(bytes).zip(listed);
+            values.all(|(value, (first, last))| {
+                let value = value
+                    .iter()
+                    .fold(0, |sum, byte| sum << 8 | u32::from(*byte));
+                (*first..=*last).contains(&value)
+            })
+        });
+        assert_eq!(
+            of_listing.collect::<Vec<_>>(),
+            is_masked,
+            "{what}: as listed"
+        );
+    }
+
+    // The byte that a frame of twelve bits comes to is 128 at every sample.
+    let deep = twelve_bit_jpeg();
+    for (key, want) in [
+        ("128 128", WHITE),
+        ("129 255", [128; 3]),
+        ("0 127", [128; 3]),
+    ] {
+        let keys = format!(
+            "/Width 8 /Height 8 /ColorSpace /DeviceGray /BitsPerComponent 8 /Filter /DCTDecode \
+             /Mask [{key}]"
+        );
+        let bitmap = render(&whole(8, &[(&keys, &deep)]));
+        assert_eq!(pixel(&bitmap, 3, 3), want, "{key}");
+    }
+}
+
+/// **A colour key that is not the image's masks nothing** (8.9.6.4), whatever
+/// coded it: of another number of components, of values that its depth has not,
+/// or run backwards; nor does one that another mask overrides (11.6.4.3), be it
+/// a soft mask or the opacity that a codestream brings.
+#[test]
+fn a_colour_key_that_does_not_apply_masks_nothing() {
+    let red: Vec<u32> = [255, 0, 0].repeat(256);
+    let (photo, _) = jpeg(&red, JpegSourceColour::Rgb);
+    let whole_range = "/Mask [0 255 0 255 0 255]";
+    let of_four = codestream(&[15, 0, 0].repeat(256), 3, 4);
+    let own = translucent(16, &[255, 0, 0, 255].repeat(256));
+    let shows = "/Width 1 /Height 1 /ColorSpace /DeviceGray /BitsPerComponent 8";
+    let sides = "/Width 16 /Height 16 /ColorSpace /DeviceRGB /BitsPerComponent 8";
+    let (dct, jpx) = ("/Filter /DCTDecode", "/Filter /JPXDecode");
+    for (what, entries, data, is_masked) in [
+        ("a JPEG", format!("{dct} {whole_range}"), &photo, true),
+        (
+            "one component's",
+            format!("{dct} /Mask [0 255]"),
+            &photo,
+            false,
+        ),
+        (
+            "past a JPEG's eight bits",
+            format!("{dct} /Mask [0 256 0 255 0 255]"),
+            &photo,
+            false,
+        ),
+        (
+            "run backwards",
+            format!("{dct} /Mask [255 0 0 255 0 255]"),
+            &photo,
+            false,
+        ),
+        (
+            "under a soft mask",
+            format!("{dct} {whole_range} /SMask 6 0 R"),
+            &photo,
+            false,
+        ),
+        (
+            "of four bits",
+            format!("{jpx} /Mask [0 15 0 15 0 15]"),
+            &of_four,
+            true,
+        ),
+        (
+            "past the four bits a codestream has",
+            format!("{jpx} {whole_range}"),
+            &of_four,
+            false,
+        ),
+        (
+            "a codestream's under a soft mask",
+            format!("{jpx} /Mask [0 15 0 15 0 15] /SMask 6 0 R"),
+            &of_four,
+            false,
+        ),
+        (
+            "under an opacity of its own",
+            format!("{jpx} /SMaskInData 1 {whole_range}"),
+            &own,
+            false,
+        ),
+        (
+            "beside one that is not used",
+            format!("{jpx} {whole_range}"),
+            &own,
+            true,
+        ),
+    ] {
+        let keys = format!("{sides} {entries}");
+        let bitmap = render(&whole(16, &[(&keys, data), (shows, &[255])]));
+        assert_eq!(bitmap.warnings, [], "{what}");
+        let [red, green, blue] = pixel(&bitmap, 7, 9);
+        let is_red = red >= 253 && green <= 2 && blue <= 2;
+        let want = if is_masked {
+            WHITE == [red, green, blue]
+        } else {
+            is_red
+        };
+        assert!(want, "{what}: {:?}", [red, green, blue]);
     }
 }
 

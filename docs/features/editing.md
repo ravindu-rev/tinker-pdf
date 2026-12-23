@@ -1847,7 +1847,8 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   light it mixed before.
 - **What masks an image** masks what it comes to
   (`what_masks_an_image_masks_what_it_comes_to`): a colour key over samples that are written
-  anew becomes a stencil, what a JPEG 2000 codestream says of its opacity a soft mask, and a
+  anew, a codec's among them, becomes a stencil, what a JPEG 2000 codestream says of its
+  opacity a soft mask, and a
   soft mask with a `/Matte` a copy without it, since no sample is blended with that any more
   (11.6.5.3).
 - **What is reached** is everything a page draws. A form and the group of a soft mask take
@@ -1886,9 +1887,8 @@ operator short of its operands, which sets none, goes (`what_states_no_colour_le
   page, a stream or an image that does not decode (`Unread`,
   `what_is_not_read_is_said_to_stay`), one that would come out longer than it may be or
   holds more than 2²⁸ samples (`TooLarge`), and an image with a mask that no other could have
-  (`Masked`, `an_image_that_stays_is_said_to`): a colour key over the samples of a JPEG or
-  a JPEG 2000 codestream, or beside an `/SMask` an opacity that such a codestream says is
-  its own.
+  (`Masked`, `an_image_that_stays_is_said_to`): an opacity that a JPEG 2000 codestream says
+  is its own, beside an `/SMask` or of an inline image.
 
 **Paragraphs** ([design](../design/text-editing.md)). `PageObjects::paragraphs()` has
 the text of a page as paragraphs, each of what one stream draws. First come those of the

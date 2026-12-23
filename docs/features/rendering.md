@@ -672,7 +672,12 @@ stencil (8.9.6.3) or a colour key (8.9.6.4), which an `/SMask` overrides,
 (`an_explicit_mask_paints_where_its_stencil_does`,
 `a_soft_mask_overrides_a_mask`); so does the opacity a JPEG 2000 codestream
 carries under `/SMaskInData` (11.6.4.3,
-`a_codestream_s_own_opacity_overrides_the_mask`). An image and its mask need
+`a_codestream_s_own_opacity_overrides_the_mask`). A colour key is of an image's
+samples before `/Decode`, those of a codec too
+(`a_colour_key_masks_what_a_codec_holds`): the eight bits a JPEG's filter
+delivers whatever its frame's precision is, and a JPEG 2000 codestream's own
+depth, whatever `/BitsPerComponent` says. One that is not of the image's
+components and depth masks nothing. An image and its mask need
 not have one size: the image is carried to the finer of the two along each
 side as it is decoded, each sample over its own part of it or, under
 `/Interpolate`, between those around it, so that a scan's stencil keeps every

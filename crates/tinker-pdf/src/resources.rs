@@ -502,19 +502,87 @@ struct DecodeAsk<'a> {
     /// are drawn without; `None` for every image but one whose soft mask
     /// states a `/Matte`.
     matte: Option<&'a Matte<'a>>,
-    /// Whether a soft mask stands over the image, which overrides the colour
-    /// key it may state (11.6.4.3).
-    under_soft_mask: bool,
+    /// The colours the image is masked at, where a `/Mask` states some and no
+    /// soft mask overrides it (11.6.4.3).
+    key: Option<&'a ColourKey>,
+}
+
+/// The colours an image is masked at (8.9.6.4), as a `/Mask` that is an array
+/// states them: for each component the first and the last of the values that
+/// are masked out, which are its samples as they are before `/Decode`.
+struct ColourKey(Vec<(u32, u32)>);
+
+impl ColourKey {
+    /// The range of each component, for samples of `components` values of
+    /// `bits` bits; `None` where the array is not of such, which leaves the
+    /// image opaque.
+    ///
+    /// "Each integer shall be in the range 0 to 2^BitsPerComponent - 1." To
+    /// mask more than the file asks for erases what is in it, and there is no
+    /// way to tell from the result that anything went wrong.
+    fn over(&self, components: usize, bits: u32) -> Option<&[(u32, u32)]> {
+        let ceiling = (1u32 << bits.min(16)) - 1;
+        let is_of_such = self.0.len() == components && self.0.iter().all(|at| at.1 <= ceiling);
+        is_of_such.then_some(&self.0[..])
+    }
+
+    /// The ranges over the samples of `image`: of the depth it was coded in,
+    /// whatever `/BitsPerComponent` says, and on the scale its decoder filled
+    /// the bits it holds a sample in with, where they are no index
+    /// ([`jpx_indices`]).
+    fn over_jpx(
+        &self,
+        image: &tinker_pdf_filters::JpxImage,
+        is_indexed: bool,
+    ) -> Option<Vec<(u32, u32)>> {
+        let depth = u32::from(image.depth);
+        let ranges = self.over(usize::from(image.components), depth)?;
+        let held = if image.precision > 8 { 16 } else { 8 };
+        let (coded, full) = ((1u32 << depth.min(16)) - 1, (1u32 << held) - 1);
+        let scaled = |value: u32| match is_indexed || coded >= full {
+            true => value,
+            false => (value * full + coded / 2) / coded.max(1),
+        };
+        let ranges = ranges.iter();
+        Some(ranges.map(|at| (scaled(at.0), scaled(at.1))).collect())
+    }
+}
+
+/// How opaque `ranges` leave each of `pixels` samples of a codec's `data`,
+/// whose values take a byte each or, where they are `wide`, two: one with
+/// every value in its component's range is masked out (8.9.6.4).
+fn keyed_alpha(ranges: &[(u32, u32)], data: &[u8], wide: bool, pixels: usize) -> Vec<u8> {
+    let bytes = if wide { 2 } else { 1 };
+    let size = (ranges.len() * bytes).max(1);
+    let opacity = |sample: &[u8]| {
+        let mut values = sample.chunks_exact(bytes).zip(ranges);
+        let is_masked = values.all(|(value, (first, last))| {
+            let value = value
+                .iter()
+                .fold(0, |value, &byte| (value << 8) | u32::from(byte));
+            (*first..=*last).contains(&value)
+        });
+        if is_masked {
+            0
+        } else {
+            255
+        }
+    };
+    let mut alpha: Vec<u8> = data.chunks_exact(size).take(pixels).map(opacity).collect();
+    alpha.resize(pixels, 255);
+    alpha
 }
 
 /// An image's samples, all of them, as a stream has them (8.9.3), the space they are
-/// in, and what a JPEG 2000 codestream has beside of how opaque each is.
+/// in, what a JPEG 2000 codestream has beside of how opaque each is, and how opaque the
+/// colours that a codec's image is masked at leave each, where there are such.
 struct Whole {
     data: Vec<u8>,
     bits: u32,
     size: (u32, u32),
     space: ColorSpace,
     opacity: Option<tinker_pdf_filters::JpxOpacity>,
+    keyed: Vec<u8>,
 }
 
 /// The colour that an image's samples were blended with by its soft mask before
@@ -3242,6 +3310,10 @@ struct JpegInto<'r, 'd> {
     nothing: bool,
     /// The tints, `tints`' channels a sample.
     plate_tints: Vec<u8>,
+    /// The colours the image is masked at, and how opaque that leaves each
+    /// sample: none where it is masked at none.
+    key: Option<&'d ColourKey>,
+    alpha: Vec<u8>,
 }
 
 impl JpegInto<'_, '_> {
@@ -3260,6 +3332,9 @@ impl JpegSink for JpegInto<'_, '_> {
         let pixels = self.width.saturating_mul(layout.height as usize);
         self.rgb = Vec::with_capacity(pixels.saturating_mul(3));
         let components = usize::from(jpeg_components(layout.color));
+        // The filter delivers samples of eight bits, whatever the frame has
+        // (Table 89), and a key is of those.
+        self.key = self.key.filter(|key| key.over(components, 8).is_some());
         // The codec's own colour is the device space of its components, read
         // as the loop reads one. A grey or RGB sample there is its own light,
         // so it is copied, and turned negative where `/Decode` reverses it:
@@ -3298,6 +3373,9 @@ impl JpegSink for JpegInto<'_, '_> {
         // The strip's light starts where the image's so far ends.
         let first = self.rgb.len() / 3;
         self.convert_strip(data, pixels);
+        if let Some(ColourKey(ranges)) = self.key {
+            self.alpha.extend(keyed_alpha(ranges, data, false, pixels));
+        }
         if let Some((tints, space)) = self.tints.as_mut() {
             let components = usize::from(jpeg_components(self.color));
             let mut values = Vec::with_capacity(components);
@@ -10018,6 +10096,9 @@ impl PageResources {
             Some(_) => None,
             None => self.explicit_mask(&dict),
         };
+        // A stencil has no colours to be masked at (Table 89).
+        let key = self.color_key(&dict);
+        let key = key.filter(|_| soft.is_none() && !self.is_stencil(&dict));
         // An image a mask is laid over is held as RGB, because the mask is
         // composed into its alpha a sample at a time; any other one-bit image
         // of one component is held as its two colours. And so is one decoded
@@ -10037,7 +10118,7 @@ impl PageResources {
                 plates,
                 proof: self.op.proof().map(SoftProof::proof),
                 matte: matte.as_ref(),
-                under_soft_mask: soft.is_some(),
+                key: key.as_ref(),
             }
         } else {
             DecodeAsk {
@@ -10048,7 +10129,7 @@ impl PageResources {
                 plates,
                 proof: self.op.proof().map(SoftProof::proof),
                 matte: matte.as_ref(),
-                under_soft_mask: soft.is_some(),
+                key: key.as_ref(),
             }
         };
         let decoded = self
@@ -10398,7 +10479,7 @@ impl PageResources {
             proof,
             sixteen,
             matte: _,
-            under_soft_mask: _,
+            key,
         } = ask;
         let indexed = matches!(named, Some(ColorSpace::Indexed { .. }));
         let (request, room) = if indexed {
@@ -10422,6 +10503,8 @@ impl PageResources {
             tints: None,
             nothing: false,
             plate_tints: Vec::new(),
+            key,
+            alpha: Vec::new(),
         };
         // The scale is the frame's own size against the drawn size and what
         // the budget leaves its samples, asked when the decode reads the
@@ -10448,6 +10531,10 @@ impl PageResources {
         let family = tinker_pdf_render::color_family(&drawn);
         let mut rgb = into.rgb;
         rgb.resize(pixels * 3, 255);
+        let mut alpha = into.alpha;
+        if into.key.is_some() {
+            alpha.resize(pixels, 255);
+        }
         // A strip the decode stopped short of is no ink, as its light is
         // paper.
         let plates = match (into.nothing, into.tints) {
@@ -10497,7 +10584,7 @@ impl PageResources {
             width: layout.width,
             height: layout.height,
             rgb,
-            alpha: Vec::new(),
+            alpha,
             stencil: false,
             family,
             soft_masked: false,
@@ -10518,11 +10605,15 @@ impl PageResources {
         &self,
         (raw, transform): (&[u8], JpegTransform),
         named: Option<ColorSpace>,
+        key: Option<&ColourKey>,
         name: &[u8],
     ) -> Result<Whole, String> {
         let frame = jpeg_samples(raw, transform)?;
         self.report_damaged_jpeg(name, &frame.warnings);
         let own = jpeg_space(frame.color);
+        let pixels = (frame.width as usize).saturating_mul(frame.height as usize);
+        let ranges = key.and_then(|key| key.over(own.components(), 8));
+        let keyed = ranges.map(|ranges| keyed_alpha(ranges, &frame.data, false, pixels));
         let space = self.codec_space(named, own.components(), name);
         let is_narrowed = frame
             .warnings
@@ -10546,6 +10637,7 @@ impl PageResources {
             size: (frame.width, frame.height),
             space: space.unwrap_or(own),
             opacity: None,
+            keyed: keyed.unwrap_or_default(),
         })
     }
 
@@ -10555,6 +10647,7 @@ impl PageResources {
         &self,
         raw: &[u8],
         named: Option<ColorSpace>,
+        key: Option<&ColourKey>,
         name: &[u8],
     ) -> Result<Whole, String> {
         let mut warnings = Vec::new();
@@ -10568,16 +10661,22 @@ impl PageResources {
         let space = self.codec_space(named, usize::from(count), name);
         let space = space.or_else(|| device_space(count));
         let space = space.ok_or_else(|| format!("JPXDecode with {count} components"))?;
-        let data = match &space {
-            ColorSpace::Indexed { .. } => jpx_indices(&image).into_owned(),
-            _ => image.samples,
+        let is_indexed = matches!(space, ColorSpace::Indexed { .. });
+        let ranges = key.and_then(|key| key.over_jpx(&image, is_indexed));
+        let data = match is_indexed {
+            true => jpx_indices(&image).into_owned(),
+            false => image.samples,
         };
+        let is_wide = image.precision > 8;
+        let pixels = (image.width as usize).saturating_mul(image.height as usize);
+        let keyed = ranges.map(|ranges| keyed_alpha(&ranges, &data, is_wide, pixels));
         Ok(Whole {
             data,
-            bits: if image.precision > 8 { 16 } else { 8 },
+            bits: if is_wide { 16 } else { 8 },
             size: (image.width, image.height),
             space,
             opacity: image.opacity,
+            keyed: keyed.unwrap_or_default(),
         })
     }
 
@@ -10680,11 +10779,10 @@ impl PageResources {
             proof,
             sixteen,
             matte: _,
-            under_soft_mask: _,
+            key,
         } = ask;
-        let smask_in_data = dict.get_int(self.name(b"SMaskInData")).unwrap_or(0);
-        let image_mask = dict.get_bool(self.name(b"ImageMask")).unwrap_or(false);
-        if image_mask {
+        let smask_in_data = self.smask_in_data(dict).unwrap_or(0);
+        if self.is_stencil(dict) {
             // 8.9.6.2 makes a stencil one bit per sample with no colour space;
             // 8.9.5.4 forbids the combination outright. Refusing by name beats
             // painting the fill colour through whatever the codestream held.
@@ -10804,7 +10902,7 @@ impl PageResources {
         // premultiplied. The filters crate separates the channel out and records
         // which; un-premultiplying is deliberately left here, because it is the
         // dictionary that says whether to.
-        let alpha = match (smask_in_data, image.opacity.as_ref()) {
+        let mut alpha = match (smask_in_data, image.opacity.as_ref()) {
             (0, _) | (_, None) => Vec::new(),
             (_, Some(opacity)) => {
                 let alpha = jpx_alpha(opacity, image.precision > 8, count);
@@ -10919,8 +11017,19 @@ impl PageResources {
                 light16(&space, &image.samples, count, per, &[], conversion, &rgb)
             },
         });
-        // `/SMaskInData`'s opacity is the only alpha a codestream brings.
+        // `/SMaskInData`'s opacity is the only alpha a codestream brings, and
+        // overrides the colours it is masked at (11.6.4.3).
         let soft_masked = !alpha.is_empty();
+        let is_indexed = matches!(space, ColorSpace::Indexed { .. });
+        let key = key.filter(|_| !soft_masked);
+        if let Some(ranges) = key.and_then(|key| key.over_jpx(&image, is_indexed)) {
+            let samples = if is_indexed {
+                &samples
+            } else {
+                &image.samples[..]
+            };
+            alpha = keyed_alpha(&ranges, samples, image.precision > 8, count);
+        }
         let decoded = DecodedImage {
             wide,
             width: whole.0,
@@ -11127,7 +11236,7 @@ impl PageResources {
             if ask.matte.is_none() {
                 return self.jpeg_image(coded, &decode, interpolate, named, name, ask);
             }
-            whole = Some(self.jpeg_whole(coded, named, name)?);
+            whole = Some(self.jpeg_whole(coded, named, None, name)?);
         }
         if matches!(last_filter.as_deref(), Some(b"JPXDecode")) {
             // Like a JPEG and unlike a fax, a JPX codestream carries its own
@@ -11141,7 +11250,7 @@ impl PageResources {
             if ask.matte.is_none() {
                 return self.jpx_image(&raw, &dict, interpolate, named, name, ask);
             }
-            whole = Some(self.jpx_whole(&raw, named, name)?);
+            whole = Some(self.jpx_whole(&raw, named, None, name)?);
             decode = Vec::new();
         }
 
@@ -11158,6 +11267,7 @@ impl PageResources {
                     size: (width, height),
                     space: space.unwrap_or(ColorSpace::DeviceGray),
                     opacity: None,
+                    keyed: Vec::new(),
                 }
             }
         };
@@ -11167,6 +11277,7 @@ impl PageResources {
             size: (width, height),
             space,
             opacity: _,
+            keyed: _,
         } = whole;
         let n = space.components();
 
@@ -11181,8 +11292,7 @@ impl PageResources {
         // 8.9.6.4: colour-key masking. Read before the loop because it is a
         // property of the image and not of a pixel, and applied inside it
         // because it is a test on the *raw* samples.
-        let color_key = self.color_key(&dict, n, bpc);
-        let color_key = color_key.filter(|_| !ask.under_soft_mask);
+        let color_key = ask.key.and_then(|key| key.over(n, bpc));
 
         let layout = SampleLayout {
             width,
@@ -11192,7 +11302,7 @@ impl PageResources {
             space: &space,
             decode: &decode,
             mask: is_mask,
-            color_key: color_key.as_deref(),
+            color_key,
             conversion,
             work: self.op.work.as_deref(),
             proof: ask.proof,
@@ -11233,40 +11343,27 @@ impl PageResources {
         Ok((image, None))
     }
 
-    /// 8.9.6.4's colour-key mask: one inclusive range of **raw** sample values
-    /// per colour component, before `/Decode`.
+    /// The colours `/Mask` has image `dict` masked at, where it is an array of
+    /// ranges and not an image, which [`Self::explicit_mask`] reads: `None`
+    /// for one that is no pairs of integers, each from 0 on and the first of
+    /// a pair no greater than the second.
     ///
-    /// `/Mask` has a second form, a stencil-mask image, which
-    /// [`Self::explicit_mask`] reads. This returns `None` for it, and for any
-    /// array that is not exactly `2 x n` integers inside the depth's range,
-    /// because a mask that cannot be read has to leave the image opaque:
-    /// masking *more* than the file asked for erases pixels that were in it,
-    /// and there is no way to tell from the result that anything went wrong.
-    ///
-    /// Gap 29 is what this was built for. A PNG `tRNS` naming one fully
-    /// transparent colour or one run of palette indices maps onto exactly this
-    /// array, which is what lets such a file reach a page as its own compressed
-    /// bytes instead of being decoded into an `/SMask`.
-    fn color_key(&self, dict: &Dict, n: usize, bpc: u32) -> Option<Vec<(u32, u32)>> {
+    /// A PNG `tRNS` naming one fully transparent colour or one run of palette
+    /// indices is exactly this array, so that such a file reaches a page as
+    /// its own compressed bytes instead of being decoded into an `/SMask`.
+    fn color_key(&self, dict: &Dict) -> Option<ColourKey> {
         let value = self.doc.resolve_key(dict, self.name(b"Mask"));
         let items = value.as_array()?;
-        if n == 0 || items.len() != n * 2 {
-            return None;
-        }
-
-        // "Each integer shall be in the range 0 to 2^BitsPerComponent - 1."
-        let ceiling = i64::from((1u32 << bpc.min(16)) - 1);
-        let mut ranges = Vec::with_capacity(n);
-        for pair in items.chunks_exact(2) {
-            let lo = self.doc.resolve(&pair[0]).as_int()?;
-            let hi = self.doc.resolve(&pair[1]).as_int()?;
-            if lo < 0 || hi < lo || hi > ceiling {
-                return None;
-            }
-            // Both are within `0 ..= ceiling`, which is at most `u32::MAX`.
-            ranges.push((lo as u32, hi as u32));
-        }
-        Some(ranges)
+        let whole = items.len() % 2 == 0 && !items.is_empty();
+        let value = |item| u32::try_from(self.doc.resolve(item).as_int()?).ok();
+        let pairs = items.chunks_exact(2).filter(|_| whole);
+        let ranges: Option<Vec<(u32, u32)>> = pairs
+            .map(|pair| {
+                let (first, last) = (value(pair.first()?)?, value(pair.last()?)?);
+                (first <= last).then_some((first, last))
+            })
+            .collect();
+        ranges.filter(|ranges| !ranges.is_empty()).map(ColourKey)
     }
 
     /// An inline image's samples as its filter chain leaves them (8.9.7), or
@@ -11504,7 +11601,7 @@ impl PageResources {
                         plates,
                         proof,
                         matte: None,
-                        under_soft_mask: false,
+                        key: None,
                     },
                 );
             }
@@ -11532,7 +11629,7 @@ impl PageResources {
                         plates,
                         proof,
                         matte: None,
-                        under_soft_mask: false,
+                        key: None,
                     },
                 );
             }
@@ -11695,7 +11792,7 @@ impl PageResources {
             plates: None,
             proof: None,
             matte: None,
-            under_soft_mask: false,
+            key: None,
         };
         let decoded = self.decode_image_at(mask, reference, key, form, ask);
         let read = decoded.ok().map(|(image, _)| image);
@@ -11899,20 +11996,14 @@ impl PageResources {
     }
 
     /// Whether `picture` is masked by more than its light says ([`PageResources::light`]) and
-    /// an `/SMask` or a stencil beside it: by a colour key over what a lossy codec coded,
-    /// which is passed over, or by its own opacity where it has an `/SMask` too, which Table
-    /// 89 has it not.
+    /// an `/SMask` or a stencil beside it: by its own opacity where it has an `/SMask` too,
+    /// which Table 89 has it not, or where it is inline and can have none.
     pub(crate) fn is_masked_otherwise(&self, picture: Picture<'_>, stored: &Stored) -> bool {
-        use crate::SampleCodec;
-        let Picture::Object(dict, _) = picture else {
-            return stored.is_translucent;
+        let has_no_place = match picture {
+            Picture::Object(dict, _) => dict.get_ref(self.name(b"SMask")).is_some(),
+            Picture::Inline(..) => true,
         };
-        let is_lossy = matches!(stored.codec, SampleCodec::Dct | SampleCodec::Jpx);
-        let mask = self.doc.resolve_key(dict, self.name(b"Mask"));
-        match dict.get_ref(self.name(b"SMask")) {
-            Some(_) => stored.is_translucent,
-            None => is_lossy && mask.as_array().is_some(),
-        }
+        stored.is_translucent && has_no_place
     }
 
     /// What `picture` is drawn in, its colours converted by `conversion`: each sample of it,
@@ -11936,13 +12027,21 @@ impl PageResources {
             size: stored.size,
             space: stored.space.clone(),
             opacity: None,
+            keyed: Vec::new(),
         };
+        let key = match picture {
+            Picture::Object(..) if dict.get_ref(self.name(b"SMask")).is_none() => {
+                self.color_key(dict)
+            }
+            _ => None,
+        };
+        let key = key.as_ref();
         let whole = match (stored.codec, picture) {
             (SampleCodec::Dct, _) => {
                 let coded = (stored.input.as_slice(), self.jpeg_transform(dict));
-                self.jpeg_whole(coded, named, b"").ok()?
+                self.jpeg_whole(coded, named, key, b"").ok()?
             }
-            (SampleCodec::Jpx, _) => self.jpx_whole(&stored.input, named, b"").ok()?,
+            (SampleCodec::Jpx, _) => self.jpx_whole(&stored.input, named, key, b"").ok()?,
             (_, Picture::Object(_, reference)) => {
                 let geometry = (width, height, stored.bits);
                 let filter = self.last_filter(dict);
@@ -11962,13 +12061,13 @@ impl PageResources {
             size: (width, height),
             space,
             opacity,
+            keyed,
         } = whole;
         let n = space.components();
-        let is_keyed = match picture {
-            Picture::Object(..) => dict.get_ref(self.name(b"SMask")).is_none(),
-            Picture::Inline(..) => false,
-        };
-        let key = self.color_key(dict, n, bits).filter(|_| is_keyed);
+        // A codec's samples were held to it as they were read.
+        let is_coded = matches!(stored.codec, SampleCodec::Dct | SampleCodec::Jpx);
+        let key = key.filter(|_| !is_coded);
+        let color_key = key.and_then(|key| key.over(n, bits));
         let layout = SampleLayout {
             width,
             height,
@@ -11977,7 +12076,7 @@ impl PageResources {
             space: &space,
             decode: &stored.decode,
             mask: false,
-            color_key: key.as_deref(),
+            color_key,
             conversion,
             work: self.op.work.as_deref(),
             proof: None,
@@ -11991,10 +12090,12 @@ impl PageResources {
             ..layout
         };
         let is_wide = bits > 8;
-        let (bytes, mut alpha) = match is_wide && key.is_none() {
+        let (bytes, shape) = match is_wide && color_key.is_none() {
             true => (Vec::new(), Vec::new()),
             false => image_pixels(&data, &layout),
         };
+        let mut alpha = if is_coded { keyed } else { shape };
+        let mut is_shape = !alpha.is_empty();
         let pixels = (width as usize).saturating_mul(height as usize);
         let mut rgb = match is_wide {
             true => Channels::Sixteen({
@@ -12015,6 +12116,7 @@ impl PageResources {
         };
         if let Some(opacity) = opacity.filter(|_| stored.is_translucent) {
             alpha = jpx_alpha(&opacity, is_wide, pixels);
+            is_shape = false;
             if opacity.premultiplied || self.smask_in_data(dict) == Some(2) {
                 rgb.unmultiply(&alpha);
             }
@@ -12022,7 +12124,7 @@ impl PageResources {
         Some(Light {
             size: (width, height),
             rgb,
-            is_shape: key.is_some(),
+            is_shape,
             alpha,
         })
     }
@@ -12144,6 +12246,8 @@ impl PageResources {
             return image;
         }
 
+        let key = self.color_key(dict);
+        let mut ranges = None;
         let last = self.last_filter(dict);
         let ((), warnings) = self.capturing(|| match last.as_deref() {
             Some(b"DCTDecode" | b"DCT") => {
@@ -12179,7 +12283,13 @@ impl PageResources {
                     self.report_damaged_image(name, *warning);
                 }
                 match decoded {
-                    Ok(jpx) => take_jpx(&mut image, jpx, self.smask_in_data(dict)),
+                    Ok(jpx) => {
+                        let is_indexed =
+                            matches!(image.color_space, Some(crate::ImageSpace::Indexed { .. }));
+                        let key = key.as_ref();
+                        ranges = key.and_then(|key| key.over_jpx(&jpx, is_indexed));
+                        take_jpx(&mut image, jpx, self.smask_in_data(dict));
+                    }
                     Err(why) => image.refused = Some(why),
                 }
             }
@@ -12204,9 +12314,7 @@ impl PageResources {
             // colour-key *array*, and a reference can name either — so what
             // decides is the object the reference reaches, not that it is one.
             // `color_key` resolves the entry, as the renderer's decode does,
-            // so an indirect `[0 0]` is a colour key here as it is there. It
-            // used to be taken for a stencil mask that would not open, and
-            // dropped, while the render of the same image honoured it.
+            // so an indirect `[0 0]` is a colour key here as it is there.
             let stencil = match dict.get(mask_key) {
                 Some(Object::Ref(r)) => self
                     .doc
@@ -12225,10 +12333,14 @@ impl PageResources {
                         depth + 1,
                     ))));
                 }
-            } else if dict.get(mask_key).is_some() {
-                image.mask = self
-                    .color_key(dict, usize::from(image.components), bpc)
-                    .map(crate::ImageMask::ColorKey);
+            } else {
+                let (count, bits) = (image.components, image.bits_per_component);
+                if image.codec != crate::SampleCodec::Jpx || image.refused.is_some() {
+                    let key = key.as_ref();
+                    let own = key.and_then(|key| key.over(usize::from(count), u32::from(bits)));
+                    ranges = own.map(<[_]>::to_vec);
+                }
+                image.mask = ranges.map(crate::ImageMask::ColorKey);
             }
             if let Some(r) = dict.get_ref(self.name(b"SMask")) {
                 let mask = self.doc.get(r).ok();
@@ -12330,11 +12442,10 @@ impl PageResources {
         name_refusals(&mut image, refusals);
         // 8.9.7: an inline image's `/Mask` can only be the colour-key array,
         // since there is nothing inline a reference could name.
-        if dict.get(self.name(b"Mask")).is_some() {
-            image.mask = self
-                .color_key(dict, usize::from(image.components), bpc)
-                .map(crate::ImageMask::ColorKey);
-        }
+        let key = self.color_key(dict);
+        let ranges = key.as_ref();
+        let ranges = ranges.and_then(|key| key.over(usize::from(image.components), bpc));
+        image.mask = ranges.map(|ranges| crate::ImageMask::ColorKey(ranges.to_vec()));
         Some(image)
     }
 
@@ -12649,7 +12760,8 @@ impl PageResources {
     /// `/SMaskInData` as `dict` writes it (Table 89), read as the renderer's
     /// JPEG 2000 decode reads it.
     fn smask_in_data(&self, dict: &Dict) -> Option<i64> {
-        dict.get_int(self.name(b"SMaskInData"))
+        let code = self.doc.resolve_key(dict, self.name(b"SMaskInData"));
+        code.as_int()
     }
 
     /// `/Width`, `/Height`, `/ImageMask` and the depth, read as the renderer's
@@ -15340,6 +15452,8 @@ mod tests {
                 tints: None,
                 nothing: false,
                 plate_tints: Vec::new(),
+                key: None,
+                alpha: Vec::new(),
             };
             into.begin(JpegLayout {
                 width,
