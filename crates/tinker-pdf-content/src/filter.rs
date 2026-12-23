@@ -261,8 +261,8 @@ pub struct Edits {
     written: Vec<u8>,
     /// What stands before the first operation.
     first: Vec<u8>,
-    /// By where the operation begins, which is another place for each.
-    taken_back: BTreeMap<usize, Place>,
+    /// By where the operation begins, and where in `written` what goes of it does.
+    taken_back: BTreeMap<(usize, usize), Place>,
     /// Whether as much may be written as is asked.
     unbounded: bool,
     /// Whether more was asked than may be written.
@@ -322,6 +322,16 @@ impl Place {
     pub fn written(mut self) -> Place {
         self.stands = false;
         self
+    }
+
+    /// What was written for the operation since `earlier` was asked, alone.
+    #[must_use]
+    pub fn since(self, earlier: &Place) -> Place {
+        let from = earlier.written.end.min(self.written.end);
+        Place {
+            written: from..self.written.end,
+            ..self.written()
+        }
     }
 }
 
@@ -498,8 +508,10 @@ impl Edits {
 
     /// Takes out what stood for an operation when [`Edits::place`] was asked: a
     /// filter often knows only from what follows that an operation does nothing.
+    /// Several places of one operation go each.
     pub fn take_back(&mut self, place: Place) {
-        self.taken_back.insert(place.span.start, place);
+        let at = (place.span.start, place.written.start);
+        self.taken_back.insert(at, place);
     }
 
     /// Has what was written up to `place` end in white space, so that whatever
@@ -1008,7 +1020,7 @@ mod tests {
     }
 
     /// An operation that was to stand is written as another where it stood: after
-    /// what was written before it, and with what was written before it taken out
+    /// what was written before it, and with what was written around it taken out
     /// alone.
     #[test]
     fn an_operation_is_withdrawn_from_where_it_was_to_stand() {
@@ -1017,6 +1029,8 @@ mod tests {
             (0, true, "f\n/C gs\n/B gs f"),
             (1, true, "f\n1 w\n/C gs\n/B gs f"),
             (2, true, "f\n/C gs\n/B gs f"),
+            (3, true, "f\n/C gs\n/B gs f"),
+            (4, true, "f\n/C gs\n2 w\n/B gs f"),
             (0, false, "f/B gs f"),
             (1, false, "f\n1 w\n/B gs f"),
         ] {
@@ -1031,7 +1045,14 @@ mod tests {
                     if is_named {
                         edits.write(&[Token::Name(b"C".to_vec())], b"gs");
                     }
-                    if before == 2 {
+                    let named = edits.place();
+                    if before > 2 {
+                        edits.write(&number(2.0), b"w");
+                    }
+                    if before == 3 {
+                        edits.take_back(edits.place().since(&named));
+                    }
+                    if before > 1 {
                         edits.take_back(place);
                     }
                 }

@@ -1542,6 +1542,11 @@ pub(crate) fn matrix_operand(operands: &[Token]) -> Option<Matrix> {
 /// content opens none there.
 pub const MAX_SAVED_STATES: usize = 64;
 
+/// How many segments a path under construction holds: past them it goes on without
+/// what is added to it, so that no stream exhausts memory with one. A writer of
+/// content makes none longer.
+pub const MAX_PATH_SEGMENTS: usize = 1 << 20;
+
 /// How many operands an operator is handed at least, its latest, an array's
 /// brackets and elements and a dictionary's entries each counted (7.8.2).
 ///
@@ -3765,9 +3770,7 @@ impl<'d, F: FontSource> Interpreter<'d, F> {
     }
 
     fn push_segment(&mut self, segment: PathSegment) {
-        // A page can describe an unbounded path; cap it so one hostile stream
-        // cannot exhaust memory.
-        if self.path.len() < 1 << 20 {
+        if self.path.len() < MAX_PATH_SEGMENTS {
             self.path.push(segment);
         }
     }

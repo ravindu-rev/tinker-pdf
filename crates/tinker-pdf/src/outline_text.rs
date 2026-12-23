@@ -34,8 +34,8 @@ use std::sync::Arc;
 
 use tinker_pdf_content::filter::{Edits, Place};
 use tinker_pdf_content::{
-    write_number, write_operation, BlendMode, Glyph, GraphicsState, Matrix, Operation,
-    TextRenderMode, Token, MAX_SAVED_STATES,
+    write_number, write_operation, BlendMode, FontSource, Glyph, GraphicsState, Matrix, Operation,
+    TextObjects, TextRenderMode, Token, MAX_PATH_SEGMENTS, MAX_SAVED_STATES,
 };
 use tinker_pdf_cos::{Dict, Name, ObjRef, Object, Resolve};
 use tinker_pdf_font::{Outline, Segment};
@@ -102,7 +102,9 @@ pub enum WhyLeft {
     /// A glyph of it has no outline: its font has no program and no face stands in
     /// for it, or the program draws the glyph with something else.
     NoOutline,
-    /// Its rendering mode adds it to the clipping path.
+    /// Its rendering mode adds it to the clipping path in a way that no path written
+    /// at the `ET` repeats: it is shown at another flatness than is in force there, or
+    /// that is under a transformation matrix without an inverse.
     Clips,
     /// It lets through what is under it, and its glyphs overlap in a way no paths
     /// of their own repeat, or something else is painted among them: a text object is
@@ -119,7 +121,9 @@ pub enum WhyLeft {
     Unread,
     /// The page or the stream, with what it draws, would come out larger than it
     /// may: [`tinker_pdf_content::splice::MAX_REPLACED_BYTES`] more in one stream,
-    /// or [`crate::content_filter::MAX_DRAWN_BYTES`] in all.
+    /// or [`crate::content_filter::MAX_DRAWN_BYTES`] in all. Or a text object asks
+    /// for a path of more than [`tinker_pdf_content::MAX_PATH_SEGMENTS`], or shows
+    /// more glyphs at once than are held of one, which is a million.
     TooLarge,
 }
 
@@ -224,8 +228,9 @@ fn fontless(editor: &DocumentEditor, resources: &Dict) -> Option<Dict> {
 /// PDF/A with it, let 28 be.
 const MAX_OPEN_SAVES: usize = 27;
 
-/// How many glyphs of a text object are told apart where it is painted as one
-/// (9.3.8), and how many pairs of them are compared for it.
+/// How many glyphs of a text object are held: of one operator, of those that clip
+/// together at its `ET` (9.3.6), and of those told apart where it is painted as one
+/// (9.3.8); and how many pairs of these are compared.
 const MAX_BOXES: usize = 1 << 20;
 const MAX_COMPARED: usize = 1 << 24;
 
@@ -402,6 +407,11 @@ struct Paint {
 }
 
 impl Paint {
+    /// Whether it paints anything: the mode that only clips does not.
+    fn paints(self) -> bool {
+        self.fills || self.strokes
+    }
+
     /// The operator that paints a path so.
     fn operator(self) -> &'static [u8] {
         match (self.fills, self.strokes) {
@@ -412,13 +422,20 @@ impl Paint {
     }
 }
 
-/// A glyph to be painted: its outline, and where the text puts its em square.
+/// A glyph to be drawn: its outline, and where the text puts its em square.
+#[derive(Clone)]
 struct Placed {
     shape: Rc<Shape>,
     to_user: Matrix,
 }
 
 impl Placed {
+    /// Whether every point of it is somewhere.
+    fn is_there(&self) -> bool {
+        let points = corners(self.shape.bounds).map(|(x, y)| self.to_user.apply(x, y));
+        points.iter().all(|(x, y)| x.is_finite() && y.is_finite())
+    }
+
     /// Writes its path in the space of the stream.
     fn write(&self, out: &mut Vec<u8>) {
         self.shape.write(out, |x, y| self.to_user.apply(x, y));
@@ -451,6 +468,25 @@ impl Placed {
             }
         }
     }
+}
+
+/// Whether one path holds the outlines of `glyphs`: a longer one is not read whole.
+fn is_one_path<'g>(glyphs: impl Iterator<Item = &'g Placed>) -> bool {
+    let segments: u64 = glyphs.map(|glyph| glyph.shape.segments.len() as u64).sum();
+    segments <= MAX_PATH_SEGMENTS as u64
+}
+
+/// What the glyphs a text object shows in the clipping modes clip by at its `ET`, all
+/// of them together (9.3.6).
+#[derive(Default)]
+struct Clipping {
+    /// Whether there was any, whether or not it had an outline: where none had,
+    /// everything is clipped away.
+    is_asked: bool,
+    /// Those with one, each with the transformation matrix it was shown under.
+    glyphs: Vec<(Placed, Matrix)>,
+    /// The flatness they were shown at (10.7.2).
+    flatness: Option<f64>,
 }
 
 /// A box in the space a text object is compared in, and the path it is a part of.
@@ -537,6 +573,11 @@ impl TextObject {
 struct Shown {
     glyphs: Vec<Placed>,
     paint: Paint,
+    /// Whether they clip too, and the transformation matrix and the flatness they
+    /// are shown under.
+    clips: bool,
+    ctm: Matrix,
+    flatness: Option<f64>,
     /// How far from a path the pen reaches that strokes it.
     pen: f64,
     /// Whether what is under it shows through, and its object is painted as one.
@@ -581,8 +622,10 @@ struct Mark {
     own: Place,
     /// The same with what was written beside it that outlives its object.
     gone: Place,
-    /// What was written there for the object, without the operator.
+    /// What was written there for the object, without the operator: before it, and
+    /// after it once it had run.
     written: Place,
+    after: Option<Place>,
 }
 
 /// What a conversion came to, of one stream and those it draws.
@@ -625,13 +668,18 @@ struct Held {
     /// last subpath begins is.
     has_moved: bool,
     begins_moved: bool,
+    /// What each text object open clips by.
+    clips: TextObjects<Clipping>,
     /// The text object at hand, and what came of each before it.
     object: TextObject,
     objects: Vec<TextObject>,
     marks: Vec<Mark>,
-    /// The operator at hand.
+    /// The operator at hand, what it ends, and whether it is one that does nothing
+    /// inside a text object, and is written in one of its own to do nothing where its
+    /// object goes.
     now: Option<Mark>,
     ends: Option<Ends>,
+    is_enclosed: bool,
     shown: Option<Shown>,
     /// Glyphs of a text object that is painted as one, until something else is
     /// said than text, and how they are painted.
@@ -667,11 +715,28 @@ impl Outlines {
 /// Whether the glyphs of a text object are painted as one in `state` in a way that
 /// shows (9.3.8): where `/TK` has them and the paint lets through what is under it.
 fn knocks_out(state: &GraphicsState, paint: Paint) -> bool {
+    if !paint.paints() {
+        return false;
+    }
     let lets_through = state.soft_masked
         || state.blend != BlendMode::Normal
         || paint.fills && state.fill_alpha < 1.0
         || paint.strokes && state.stroke_alpha < 1.0;
     lets_through && state.stored_parameters().text_knockout
+}
+
+/// Whether `operation` names a graphics state that says another way of painting a text
+/// object than the one in force. Inside a text object that does nothing (9.3.8).
+fn sets_knockout(
+    operation: &Operation<'_>,
+    state: &GraphicsState,
+    names: &impl FontSource,
+) -> bool {
+    let (b"gs", Some(Token::Name(name))) = (operation.operator, operation.operands.last()) else {
+        return false;
+    };
+    let set = names.ext_g_state(name).and_then(|set| set.text_knockout);
+    set.is_some_and(|set| set != state.stored_parameters().text_knockout)
 }
 
 /// What `operation` paints that is no text; `None` where it paints nothing itself.
@@ -707,26 +772,26 @@ fn is_space(glyph: &Glyph) -> bool {
 impl Held {
     /// Paints the glyphs that wait, where the operator at hand stands: each by
     /// itself where they are apart, and where they are not as one path of those
-    /// that go round alike, which covers what they cover.
-    fn flush(&mut self, edits: &mut Edits) {
+    /// that go round alike, which covers what they cover. Whether any is painted.
+    fn flush(&mut self, edits: &mut Edits) -> bool {
         let (waiting, paint) = (std::mem::take(&mut self.waiting), self.paint);
         let object = &mut self.object;
         if waiting.is_empty() || object.whole.is_some() {
-            return;
+            return false;
         }
         (self.has_moved, self.begins_moved) = (true, true);
         // The last boxes taken are theirs.
         let from = object.boxes.len().saturating_sub(waiting.len());
         let own = object.boxes.get_mut(from..).unwrap_or_default();
-        if object.is_crowded {
-            object.whole = Some(WhyLeft::Overlaps);
-            return;
-        }
         let saves = self.begun + self.saved.len();
         if !overlap(&mut own.to_vec()) {
             let each = |out: &mut Vec<u8>| waiting.iter().for_each(|g| g.paint(out, paint, saves));
             edits.write_with(each);
-            return;
+            return true;
+        }
+        if !is_one_path(waiting.iter()) {
+            object.whole = Some(WhyLeft::TooLarge);
+            return false;
         }
         for way in [Some(true), Some(false), None] {
             // Strokes cover what they cover whichever way round they run.
@@ -753,6 +818,74 @@ impl Held {
                 }
             });
         }
+        true
+    }
+
+    /// Has the `ET` at hand, which runs in `state`, clip by what its text object
+    /// showed in the clipping modes: by one path of all those glyphs (8.5.4). Whether
+    /// it does.
+    fn clip(&mut self, state: &GraphicsState, edits: &mut Edits) -> bool {
+        let Clipping {
+            is_asked,
+            mut glyphs,
+            flatness,
+        } = self.clips.end();
+        let object = &mut self.object;
+        if !is_asked || object.whole.is_some() {
+            return false;
+        }
+        if self.is_path || self.is_clip {
+            object.whole = Some(WhyLeft::InPath);
+            return false;
+        }
+        let back = inverse(&state.ctm);
+        let mut is_told = flatness == state.stored_parameters().flatness;
+        for (glyph, ctm) in glyphs.iter_mut().filter(|(_, ctm)| *ctm != state.ctm) {
+            match back {
+                Some(back) => glyph.to_user = glyph.to_user.then(ctm).then(&back),
+                None => is_told = false,
+            }
+            is_told &= glyph.is_there();
+        }
+        if !is_told {
+            object.whole = Some(WhyLeft::Clips);
+            return false;
+        }
+        if !is_one_path(glyphs.iter().map(|(glyph, _)| glyph)) {
+            object.whole = Some(WhyLeft::TooLarge);
+            return false;
+        }
+        (self.has_moved, self.begins_moved) = (true, true);
+        edits.write_with(|out| {
+            for (glyph, _) in &glyphs {
+                glyph.write(out);
+            }
+            if glyphs.is_empty() {
+                // A path with no area clips everything away, as they do.
+                out.extend_from_slice(b"0 0 m\n");
+            }
+            out.extend_from_slice(b"W\nn\n");
+        });
+        true
+    }
+
+    /// `shown` was shown in a clipping mode.
+    fn clips_by(&mut self, shown: &Shown) {
+        let clipping = self.clips.gathered();
+        let is_other = clipping.is_asked && clipping.flatness != shown.flatness;
+        clipping.is_asked = true;
+        clipping.flatness = shown.flatness;
+        if self.texts == 0 || is_other {
+            self.object.whole.get_or_insert(WhyLeft::Clips);
+        }
+        if clipping.glyphs.len() + shown.glyphs.len() > MAX_BOXES {
+            self.object.whole.get_or_insert(WhyLeft::TooLarge);
+        }
+        if self.object.whole.is_none() {
+            let glyphs = shown.glyphs.iter().cloned();
+            let glyphs = glyphs.map(|glyph| (glyph, shown.ctm));
+            clipping.glyphs.extend(glyphs);
+        }
     }
 
     /// What was shown has run: it is painted, or waits to be, or stays text.
@@ -760,7 +893,7 @@ impl Held {
         if self.is_path || self.is_clip {
             self.object.whole.get_or_insert(WhyLeft::InPath);
         }
-        if self.paint != shown.paint {
+        if shown.paint.paints() && self.paint != shown.paint {
             self.flush(edits);
             self.paint = shown.paint;
         }
@@ -775,6 +908,10 @@ impl Held {
         };
         if let Some(why) = left {
             object.left.get_or_insert(why);
+            if shown.clips {
+                // It clips together with what else its object shows so.
+                object.whole.get_or_insert(why);
+            }
             if object.whole.is_none() && !object.knocks_out {
                 let m = shown.matrix;
                 let matrix = [m.a, m.b, m.c, m.d, m.e, m.f].map(Token::Number);
@@ -787,13 +924,24 @@ impl Held {
             }
             return;
         }
-        object.converts |= shown.dropped > 0 || !shown.glyphs.is_empty();
+        let clips = shown.clips && shown.is_drawn;
+        object.converts |= clips || shown.dropped > 0 || !shown.glyphs.is_empty();
         object.dropped += shown.dropped;
         object.outlined += shown.glyphs.len();
+        if clips {
+            self.clips_by(&shown);
+        }
+        let object = &mut self.object;
+        if !shown.paint.paints() || shown.glyphs.is_empty() {
+            return;
+        }
         for glyph in &shown.glyphs {
             object.take(glyph, shown.pen);
         }
-        if object.whole.is_some() || shown.glyphs.is_empty() {
+        if object.knocks_out && object.is_crowded {
+            object.whole.get_or_insert(WhyLeft::Overlaps);
+        }
+        if object.whole.is_some() {
             return;
         }
         if object.knocks_out {
@@ -883,7 +1031,13 @@ impl Held {
             match (mark.kind, is_whole, is_left) {
                 (Kind::Text, false, true) => edits.take_back(mark.own),
                 (Kind::Text | Kind::State, false, false) => edits.take_back(mark.gone),
-                (Kind::Text | Kind::Other, true, _) => edits.take_back(mark.written),
+                (Kind::Text | Kind::Other, true, _) => {
+                    let places = [Some(mark.written), mark.after];
+                    places
+                        .into_iter()
+                        .flatten()
+                        .for_each(|p| edits.take_back(p));
+                }
                 (Kind::State, _, _) | (Kind::Other, false, _) => {}
             }
         }
@@ -935,6 +1089,9 @@ fn shows(operation: &Operation<'_>, state: &GraphicsState) -> Option<Shown> {
             fills: text.render_mode.fills(),
             strokes: text.render_mode.strokes(),
         },
+        clips: text.render_mode.clips(),
+        ctm: state.ctm,
+        flatness: state.stored_parameters().flatness,
         // A join reaches the miter limit's share of the pen (8.4.3.5).
         pen: match text.render_mode.strokes() {
             true => state.line_width.abs() * state.miter_limit.max(1.0) / 2.0,
@@ -983,9 +1140,15 @@ impl DrawnFilter for Outlines {
             b"Tc" | b"Tw" | b"Tz" | b"TL" | b"Tf" | b"Tr" | b"Ts" => Kind::State,
             _ => Kind::Other,
         };
-        let ends = kind == Kind::Other || operation.operator == b"ET";
-        if ends && !held.waiting.is_empty() {
-            held.flush(edits);
+        let is_end = operation.operator == b"ET";
+        let mut is_written = (is_end || kind == Kind::Other) && held.flush(edits);
+        is_written |= is_end && held.clip(state, edits);
+        held.is_enclosed = held.texts > 0 && sets_knockout(operation, state, &*at.names);
+        if held.is_enclosed {
+            edits.write_bytes(b"BT\n");
+            is_written = true;
+        }
+        if is_written {
             written = edits.place().written();
             edits.keep();
         }
@@ -998,6 +1161,7 @@ impl DrawnFilter for Outlines {
                 if texts == 0 {
                     held.close();
                 }
+                held.clips.begin();
                 held.object.is_mixed |= texts > 0;
                 held.object.is_open = true;
                 held.texts += 1;
@@ -1005,9 +1169,13 @@ impl DrawnFilter for Outlines {
             b"ET" => held.texts = texts.saturating_sub(1),
             b"q" if held.saved.len() < MAX_SAVED_STATES => {
                 held.saved.push(texts);
+                held.clips.save();
                 held.object.is_mixed |= texts > 0;
             }
-            b"Q" => held.texts = held.saved.pop().map_or(texts, |at| texts.min(at)),
+            b"Q" => {
+                held.texts = held.saved.pop().map_or(texts, |at| texts.min(at));
+                held.clips.restore();
+            }
             // What its glyphs' boxes stand in is another from here on.
             b"cm" => held.object.is_mixed |= texts > 0,
             b"m" | b"l" | b"c" | b"v" | b"y" | b"h" | b"re" => held.goes_on(operation),
@@ -1039,6 +1207,7 @@ impl DrawnFilter for Outlines {
             own,
             gone,
             written,
+            after: None,
         });
     }
 
@@ -1049,16 +1218,16 @@ impl DrawnFilter for Outlines {
         };
         shown.is_drawn = true;
         let Drawn::Glyph(glyph, to_user, state) = drawn else {
-            shown.left = Some(WhyLeft::NoOutline);
+            // No rendering mode has an effect on it (9.3.6).
+            (shown.left, shown.clips) = (Some(WhyLeft::NoOutline), false);
             return;
         };
-        let mode = state.text.render_mode;
-        if mode == TextRenderMode::Invisible {
+        if state.text.render_mode == TextRenderMode::Invisible {
             shown.dropped += 1;
             return;
         }
-        if mode.clips() {
-            held.object.whole.get_or_insert(WhyLeft::Clips);
+        if shown.glyphs.len() >= MAX_BOXES {
+            held.object.whole.get_or_insert(WhyLeft::TooLarge);
         }
         if held.object.whole.is_some() {
             return;
@@ -1076,16 +1245,10 @@ impl DrawnFilter for Outlines {
                 None
             }
         };
-        let is_there = |shape: &Rc<Shape>| {
-            let mut corners = corners(shape.bounds).into_iter();
-            corners.all(|(x, y)| {
-                let (x, y) = to_user.apply(x, y);
-                x.is_finite() && y.is_finite()
-            })
-        };
-        if let Some(shape) = shape.filter(is_there) {
+        let placed = shape.map(|shape| Placed { shape, to_user });
+        if let Some(placed) = placed.filter(Placed::is_there) {
             shown.knocks_out |= knocks_out(state, shown.paint);
-            shown.glyphs.push(Placed { shape, to_user });
+            shown.glyphs.push(placed);
         }
     }
 
@@ -1100,6 +1263,11 @@ impl DrawnFilter for Outlines {
             let nothing = mark.own.clone().written();
             if mark.kind == Kind::Text {
                 mark.written = edits.place().written();
+            }
+            if held.is_enclosed {
+                let before = edits.place();
+                edits.write_bytes(b"ET\n");
+                mark.after = Some(edits.place().since(&before));
             }
             if mark.kind != Kind::Other || mark.written != nothing {
                 held.marks.push(mark);

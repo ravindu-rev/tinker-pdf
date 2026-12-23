@@ -234,6 +234,149 @@ fn converted_pages_render_alike_and_hold_no_text() {
     }
 }
 
+/// ED-05.2's exit test: a page of the same fonts whose glyphs clip what follows them,
+/// painted first in the three ways or not at all, draws the same after its conversion
+/// and its text is gone: each text object clips by one path of its glyphs.
+#[test]
+fn clipping_text_becomes_a_clip_path() {
+    let faces = [
+        ("TrueType", curvy_font_objects(), "!\"#$"),
+        ("CFF", cff_font(), "ABBA"),
+        ("Type 1", type_1_font(), "BABA"),
+    ];
+    let page = |mode: u32, shown: &str| {
+        let through = "0 .6 .2 rg 0 0 200 50 re f";
+        let objects = [
+            "BT /F0 45.5 Tf 8.3 9.7 Td (four) Tj ET",
+            "BT /F0 60 Tf 50 Tz 12 Ts 6 3 Td (fo) Tj 100 Tz 0 Ts [(u) -300 (r)] TJ ET",
+            "BT /F0 4 Tf 9 3 -3 9 20 5 Tm (four) Tj ET",
+        ];
+        let rows = (0..).zip(objects).map(|(row, object)| {
+            let up = 5 + 65 * row;
+            format!("q 1 0 0 1 0 {up} cm {object} {through} Q ")
+        });
+        let rows = rows.collect::<String>().replace("fo", &shown[..2]);
+        let rows = rows
+            .replace("(u)", &format!("({})", &shown[2..3]))
+            .replace("(r)", &format!("({})", &shown[3..]))
+            .replace("ur)", &format!("{})", &shown[2..]));
+        format!("2 w .1 .3 .7 rg .8 .2 .1 RG {mode} Tr {rows} .5 g 190 190 10 10 re f")
+    };
+    for (name, font, shown) in faces {
+        for mode in 4..=7 {
+            let what = format!("{name}, {mode} Tr");
+            let input = document(&font, FONT, &page(mode, shown), &[]);
+            let before = Document::open(input.clone()).expect("it opens");
+            assert!(text(&before).contains(shown), "{what}: {}", text(&before));
+            let (after, outlined) = converts(&what, &input);
+            assert_eq!(outlined, 3 * 4, "{what}");
+            assert!(!names_font(&after), "{what}");
+            let content = content(&after, 4);
+            assert_eq!((count(&content, "W"), count(&content, "n")), (3, 3));
+        }
+    }
+}
+
+/// **What clips is each text object's own glyphs, from its `ET` on** (9.3.6): glyphs
+/// with nothing to them clip everything away, those of a text object that no `ET` ends
+/// nothing, and those shown in another space where they stood in that.
+#[test]
+fn a_text_object_clips_from_its_end_on() {
+    let names = "/Resources << /Font << /F0 5 0 R /T3 8 0 R >> /ExtGState << \
+        /Mask << /SMask << /S /Luminosity /G 10 0 R >> >> >> >>";
+    let group = "/Group << /S /Transparency /CS /DeviceGray >>";
+    let more = [
+        format!(
+            "<< /Type /Font /Subtype /Type3 /FontBBox [0 0 9 9] /FontMatrix [1 0 0 1 0 0] {FONT} \
+             /CharProcs << /a 9 0 R >> /Encoding << /Differences [97 /a] >> /FirstChar 97 \
+             /LastChar 97 /Widths [0] >>"
+        )
+        .into_bytes(),
+        raw_stream("", b"0 0 d0 BT /F0 16 Tf 40 0 Td (B) Tj ET 0 0 80 8 re f"),
+        form(
+            &format!("{FONT} {group}"),
+            "1 g 0 0 200 200 re f BT /F0 32 Tf 1 0 0 1 0 0 Tm (B) Tj ET",
+        ),
+    ];
+    let page = |content: &str| {
+        let whole = format!("0 .6 .2 rg {content} 0 0 180 180 re f Q 180 180 20 20 re f");
+        document(&boxes(), names, &whole, &more)
+    };
+    let painted = |document: &Document| {
+        let picture = renders(document).remove(0);
+        let green = |p: &&[u8]| p[0] == 0;
+        picture.data.chunks_exact(3).filter(green).count() - 400
+    };
+    let object = |shown: &str| format!("BT /F0 32 Tf 7 Tr 20 20 Td {shown} ET");
+    let (box_of, whole) = (32 * 32, 180 * 180);
+    for (content, clips, area) in [
+        // One after another they clip what is in both.
+        (
+            format!("q {} {}", object("(A) Tj"), object("(B) Tj")),
+            2,
+            box_of / 2,
+        ),
+        (
+            format!("q {}", object("(A) Tj 48 40 Td (E) Tj")),
+            1,
+            box_of + box_of * 3 / 4,
+        ),
+        (format!("q {}", object("( ) Tj")), 1, 0),
+        (format!("q {}", object("")), 0, whole),
+        (
+            "q q BT /F0 32 Tf 7 Tr 20 20 Td (A) Tj Q ET".into(),
+            0,
+            whole,
+        ),
+        (
+            "q BT /F0 32 Tf 7 Tr 20 20 Td (A) Tj q ET Q".into(),
+            1,
+            whole,
+        ),
+        // Two spaces, both of them others than the one the clip is made in.
+        (
+            format!(
+                "q {}",
+                object("(A) Tj 2 0 0 2 8 9 cm (A) Tj .5 0 0 .5 3 4 cm")
+            ),
+            1,
+            box_of * 5,
+        ),
+        // The group of a mask clips what it paints itself, and so does a form.
+        (format!("q {}", object("(A) Tj /Mask gs")), 1, box_of),
+    ] {
+        let input = page(&content);
+        let before = Document::open(input.clone()).expect("it opens");
+        assert_eq!(painted(&before), area, "{content}");
+        let (after, _) = converts(&content, &input);
+        assert_eq!(count(&self::content(&after, 4), "W"), clips, "{content}");
+    }
+    // The group of the mask, which none of these sets, is converted by itself.
+    let of_the_mask = 1;
+    let outside = "/F0 32 Tf 7 Tr 1 0 0 1 20 20 cm (A) Tj ET";
+    for (content, why) in [
+        (object("(AC) Tj"), WhyLeft::NoOutline),
+        (object("(A) Tj 9 i"), WhyLeft::Clips),
+        (object("(A) Tj 9 i (A) Tj"), WhyLeft::Clips),
+        (object("(A) Tj 60 60 m") + " 90 90 l", WhyLeft::InPath),
+        (outside.to_string(), WhyLeft::Follows),
+    ] {
+        let input = page(&format!("q {content}"));
+        let (_, report) = leaves(&content, &input, &[(3, why)]);
+        assert_eq!(report.outlined, of_the_mask, "{content}");
+    }
+    // What stays and does not clip stays by itself.
+    for content in [
+        "BT /F0 32 Tf 20 20 Td (C) Tj 7 Tr (A) Tj ET".to_string(),
+        object("/T3 1 Tf (a) Tj /F0 32 Tf (A) Tj"),
+    ] {
+        let input = page(&format!("q {content}"));
+        let (after, report) = leaves(&content, &input, &[(3, WhyLeft::NoOutline)]);
+        assert_eq!(report.outlined, 1 + of_the_mask, "{content}");
+        assert_eq!(count(&self::content(&after, 4), "W"), 1, "{content}");
+    }
+}
+
 /// Each character of the first page but its spaces, and where it stands, in
 /// hundredths of a point.
 fn placed(document: &Document) -> Vec<(String, i64, i64)> {
@@ -357,6 +500,7 @@ fn operator() -> impl Strategy<Value = String> {
         2 => one_of(&["/F1 16 Tf", "/F0 32 Tf", "/Nope 16 Tf", "/F0 -16 Tf", "/Font gs"])
             .prop_map(String::from),
         3 => one_of(&["0 Tr", "1 Tr", "2 Tr", "3 Tr"]).prop_map(String::from),
+        2 => one_of(&["4 Tr", "5 Tr", "6 Tr", "7 Tr", "7 Tr"]).prop_map(String::from),
         2 => one_of(&["2 Tc", "4 Tw", "50 Tz", "100 Tz", "20 TL", "4 Ts", "0 Ts", "T*"])
             .prop_map(String::from),
         6 => at().prop_map(|(x, y)| format!("{x} {y} Td")),
@@ -372,7 +516,7 @@ fn operator() -> impl Strategy<Value = String> {
         4 => one_of(&["q", "q", "Q", "Q", "/Span BMC", "EMC"]).prop_map(String::from),
         3 => one_of(&["1 0 0 rg", "0 0 1 rg", "0 .5 0 RG", "2 w", "4 w", "/Pattern cs /Cell scn"])
             .prop_map(String::from),
-        3 => one_of(&["/Half gs", "/Whole gs", "/Mul gs", "/Each gs", "/Mask gs", "/Half gs"])
+        4 => one_of(&["/Half gs", "/Half gs", "/Whole gs", "/Mul gs", "/Each gs", "/Mask gs", "/Both gs"])
             .prop_map(String::from),
         3 => at().prop_map(|(x, y)| format!("{x} {y} 20 30 re f")),
         1 => at().prop_map(|(x, y)| format!("{x} {y} 40 30 re W n")),
@@ -404,7 +548,8 @@ proptest! {
             /Pattern << /Cell 12 0 R >> /ExtGState << /Half << /ca .5 /CA .5 >> \
             /Whole << /ca 1 /CA 1 /BM /Normal /SMask /None /TK true >> /Each << /TK false >> \
             /Mul << /BM /Multiply >> /Font << /Font [5 0 R 16] >> \
-            /Mask << /SMask << /S /Luminosity /G 11 0 R >> >> >>";
+            /Mask << /SMask << /S /Luminosity /G 11 0 R >> >> \
+            /Both << /TK false /SMask << /S /Luminosity /G 11 0 R >> >> >>";
         let page = format!("2 w {}", streams[0]);
         let own = format!("/Resources << {names} >>");
         let group = "/Group << /S /Transparency /CS /DeviceGray >>";
@@ -544,7 +689,10 @@ fn everything_a_page_draws_is_converted() {
 #[test]
 fn a_text_object_is_painted_as_one() {
     let names = "/Resources << /Font << /F0 5 0 R >> /ExtGState << /Half << /ca .5 /CA .5 >> \
-        /Each << /TK false >> >> >>";
+        /Each << /TK false >> /Both << /TK false /SMask << /S /Luminosity /G 8 0 R >> >> >> >>";
+    let group = "/Group << /S /Transparency /CS /DeviceGray >>";
+    let mask = "1 g 0 0 200 200 re f 0 g BT /F0 16 Tf 9 9 Td (B) Tj ET";
+    let more = [form(&format!("{FONT} {group}"), mask)];
     let page = |object: &str| {
         let each = if object.starts_with("/Each") {
             "/Each gs"
@@ -557,10 +705,11 @@ fn a_text_object_is_painted_as_one() {
              BT /F0 32 Tf 5 5 Td {shown} ET"
         )
     };
-    let page = |object: &str| document(&boxes(), names, &page(object), &[]);
+    let page = |object: &str| document(&boxes(), names, &page(object), &more);
     let paths = |object: &str, outlined: usize| {
         let (after, made) = converts(object, &page(object));
-        assert_eq!(made, outlined, "{object}");
+        // The glyph of the mask is one more.
+        assert_eq!(made, outlined + 1, "{object}");
         let content = content(&after, 4);
         ["f", "S", "B"].map(|operator| count(&content, operator))
     };
@@ -581,6 +730,17 @@ fn a_text_object_is_painted_as_one() {
         "(A) Tj 10 10 50 20 re f",
     ] {
         leaves(object, &page(object), &[(3, WhyLeft::Overlaps)]);
+    }
+    // That another way is set inside a text object does nothing to the text after it,
+    // whichever of the two goes, and whatever is set with it.
+    for state in ["/Each", "/Both"] {
+        for object in [
+            format!("(B) Tj {state} gs ET BT /F0 32 Tf 25 5 Td (A) Tj 10 10 50 20 re f"),
+            format!("(A) Tj {state} gs 10 10 50 20 re f ET BT /F0 32 Tf 45 25 Td (B) Tj"),
+        ] {
+            let (_, report) = leaves(&object, &page(&object), &[(3, WhyLeft::Overlaps)]);
+            assert_eq!(report.outlined, 1 + 1, "{object}");
+        }
     }
 }
 

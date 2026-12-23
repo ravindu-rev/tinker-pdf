@@ -85,7 +85,6 @@ API and by layout, each held to the strict validator (K-03).
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| ED-05.2 | build | Clipping modes (4 to 7) converted to the clip path their glyphs accumulate until `ET`. | `crates/tinker-pdf/src/outline_text.rs`, `crates/tinker-pdf/tests/text_to_outlines.rs` | `clipping_text_becomes_a_clip_path`: each clipping mode's fixture renders identically after conversion and extracts no text. | ED-05.1 |
 | ED-05.3 | build | Type 3 glyphs flattened: each glyph's procedure inlined in its font and text matrices, `d0` and `d1` honoured. | `crates/tinker-pdf/src/outline_text.rs`, `crates/tinker-pdf/tests/text_to_outlines.rs`, `crates/tinker-pdf/tests/determinism.rs` | `type_3_glyphs_flatten`: Type 3 fixtures, coloured and uncoloured, render identically after conversion and extract no text; a converted page is fingerprinted on every K-07 target; in the default and `bundled-fonts` builds. | ED-05.1, K-07 |
 
 ## ED-06a — Recolour a document to gray, RGB or CMYK

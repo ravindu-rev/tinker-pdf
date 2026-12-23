@@ -1309,7 +1309,9 @@ streams that stay as they were because they would be more than 64 MiB longer
 draws the text of a document as the outlines of its glyphs, and `outline_text::page`
 that of one page. Each glyph is painted as the path of its outline where the text has
 it (9.4.4), filled, stroked or both as its rendering mode says (9.3.6) in the state in
-force there, and invisible text goes. What is left holds no text and names no font
+force there, and invisible text goes. The glyphs of the clipping modes are one path
+besides, which clips what comes after their text object where its `ET` stood
+(`clipping_text_becomes_a_clip_path`). What is left holds no text and names no font
 (`converted_pages_render_alike_and_hold_no_text`): the resource dictionaries of what
 was converted name none any more, nor does a graphics state in one, so a save under
 `garbage_collect` writes none. The form fields' own `/DR` keeps its fonts, for a viewer
@@ -1342,28 +1344,32 @@ that makes an appearance anew writes text (`a_form_keeps_the_fonts_of_its_fields
   why. A run with a glyph that has no outline (`NoOutline`), because no face is found
   for its font, the face draws the glyph as a bitmap or the font is a Type 3 font, whose
   glyphs are procedures, stays by itself where it was, the rest of its text object
-  converted (`text_without_an_outline_stays_where_it_was`). Text in a clipping mode
-  stays with its object (`Clips`). So does an object that is painted as one and cannot
-  be as paths (`Overlaps`): translucent, blended or masked glyphs do not show one
-  another through (9.3.8), so those that overlap are written as one path, which covers
-  what they cover where they go round alike, and where they do not, or a stroke or
-  something else than text is painted among them, the object stays
+  converted (`text_without_an_outline_stays_where_it_was`); where the run clips, its
+  whole text object stays, for its glyphs clip together. So does one whose clipping
+  glyphs are shown at another flatness (10.7.2) than its `ET` finds in force (`Clips`,
+  `a_text_object_clips_from_its_end_on`), and one that is painted as one and cannot be
+  as paths (`Overlaps`): translucent, blended or masked glyphs do not show one another
+  through (9.3.8), so those that overlap are written as one path, which covers what
+  they cover where they go round alike, and where they do not, or a stroke or something
+  else than text is painted among them, the object stays
   (`a_text_object_is_painted_as_one`). Text shown inside a path under construction
   stays (`InPath`), and a page of which something that stays goes on from where text
   ended, a path begun at the current point or text shown outside every text object,
   stays whole (`Follows`, `text_that_something_goes_on_from_stays`). A page or a stream
   that would come out longer than it may be stays as it was with what it draws
   (`TooLarge`), 64 MiB longer for one stream and `content_filter::MAX_DRAWN_BYTES` for
-  all of them; and what does not decode is said not to have been read (`Unread`).
+  all of them, and so does a text object that would need a path of more segments than
+  the interpreter reads of one or shows more than a million glyphs together; and what
+  does not decode is said not to have been read (`Unread`).
 
 **A conversion renders the same** as far as text and a path do. What is stroked, or
-filled with a pattern, is drawn as a path either way. A glyph filled in one colour is
-drawn from a mask that stands on sixteenths of a pixel, of an em square on steps of a
-256th ([rendering](rendering.md)), where a path stands where it is: the two are the
-same bytes where the text falls on those steps, and less than a twentieth of a pixel
-apart elsewhere. The thinnest stroke drawn is 0.6 pixels wide on text and 0.8 on a
-path; and hinting, stem darkening, stripes and the render options that treat text apart
-reach text alone.
+filled with a pattern, and what clips is drawn as a path either way. A glyph filled in
+one colour is drawn from a mask that stands on sixteenths of a pixel, of an em square
+on steps of a 256th ([rendering](rendering.md)), where a path stands where it is: the
+two are the same bytes where the text falls on those steps, and less than a twentieth
+of a pixel apart elsewhere. The thinnest stroke drawn is 0.6 pixels wide on text and
+0.8 on a path; and hinting, stem darkening, stripes and the render options that treat
+text apart reach text alone.
 
 **Transactions.** `transaction(|tx| ...)` snapshots every field an edit
 changes — the objects written and deleted, the object-number counter, the
@@ -2804,14 +2810,15 @@ password that opens it.
   The write benches time a hundred pages cleaned and saved.
 - `crates/tinker-pdf/tests/text_to_outlines.rs` — a page of a TrueType, a CFF and a
   Type 1 font, filled, stroked and both, upright, scaled, raised and turned, is the
-  same picture to the byte after its conversion and holds no text and no font; a
-  document converted, saved and opened again over each kind of stream a page draws, a
-  form drawn in several states, a form that draws itself, pages that share their
-  content and one page apart from the others; each reason text stays for, with what
-  it says and the picture unchanged; and over arbitrary pages of text state, text
-  objects opened and closed anywhere, translucent paints, masks, paths, forms that
-  draw one another and tiling cells, that a page draws what it drew and holds no text
-  but what is said to stay.
+  same picture to the byte after its conversion and holds no text and no font, and so
+  is one that clips by its glyphs in each of the four modes; what a text object clips
+  by, with others around it, inside it and after it; a document converted, saved and
+  opened again over each kind of stream a page draws, a form drawn in several states,
+  a form that draws itself, pages that share their content and one page apart from the
+  others; each reason text stays for, with what it says and the picture unchanged; and
+  over arbitrary pages of text state, text objects opened and closed anywhere,
+  translucent paints, masks, paths, forms that draw one another and tiling cells, that
+  a page draws what it drew and holds no text but what is said to stay.
 - `crates/tinker-pdf/tests/editor_stamp.rs` — a stamp over paints on top and
   one under beneath; the page's own content streams are the same objects,
   unredefined by the update, with the same bytes; two pages sharing one
