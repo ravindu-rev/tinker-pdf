@@ -890,6 +890,9 @@ The streamed branch of the rule is then the buffered open's, value for value.
 | `text`, `render`, `fields`, `fonts`, `images`, `outline` | on demand, by the rule | they print values only (`tools/tpdf/src/main.rs`, `tools/tpdf/src/images.rs`) |
 | `check --strict`, `--pdfa`, `--pdfua`, `--pdfx` | whole | the strict and PDF/A passes read the file's bytes whole through `CosDocument::bytes()` (`crates/tinker-pdf-cos/src/validate.rs`, `crates/tinker-pdf/src/pdfa/syntax.rs`); the strict pass reports the ladder as it stands and counts every warning kind but two as a defect; and `check` opens a file once for every flag |
 | `objects` | whole | it prints the table's offsets and generations, which a buffered open's validation rewrites from each object's own header and a streamed open never rewrites |
+| `revisions` | on demand, by the rule | it prints how long the file is at each revision, which the sections say (`tools/tpdf/src/revisions.rs`) |
+| `revisions --diff`, `--extract`, `--roll-back` | whole | a revision is opened over the bytes the file began with, and written as they stand |
+| `grep`, `compare` | whole | they read the text of every page, and `compare --mark` writes the file's bytes with an update after them (`tools/tpdf/src/grep.rs`, `tools/tpdf/src/compare.rs`) |
 | `probe` | whole | its record is the corpus ratchet's input |
 | `create` | nothing | it makes a document, of texts and the files they name, each read whole |
 | `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`, `stamp`, `sanitise`, `clean`, `outline-text`, `header-footer`, `bates`, `watermark` | whole | every write is a rewrite (`tools/tpdf/src/writing.rs`) that reads every object it keeps, which on demand is the whole file in pieces |

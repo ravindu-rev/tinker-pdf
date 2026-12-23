@@ -219,18 +219,6 @@ API and by layout, each held to the strict validator (K-03).
 | ED-21.2 | build | Portfolios created and edited: schema fields, item metadata, folders and files added, moved and removed. | `crates/tinker-pdf-cos/src/collection.rs` (new), `crates/tinker-pdf-cos/src/edit/docops.rs`, `crates/tinker-pdf/tests/portfolio.rs` (new) | `a_built_portfolio_re_reads_byte_for_byte`: a portfolio built, saved and re-read yields its schema, folders and files byte for byte, and validates strictly. | ED-21.1 |
 | ED-21.3 | build | Extraction of a portfolio's files with their folder paths, from the facade and the CLI. | `crates/tinker-pdf/src/lib.rs`, `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/portfolio.rs` (new), `docs/features/editing.md` | `files_extract_under_their_folders`: every file extracts byte for byte under its folder path. | ED-21.2 |
 
-## ED-22 — Document comparison, text
-
-**Document comparison, text**: a word-level diff across documents or revisions with insert, delete, replace, format and move classes, as a report and as annotations
-
-**Exit criterion.** generated document pairs with known edits yield exactly those edits; `tpdf compare --text` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** —
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| ED-22.4 | build | `tpdf compare --text` and a fingerprint of one report. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/content-and-text.md` | `tpdf compare --text` runs over `testdata/` fixture pairs to the facade's report; the fingerprint holds on every K-07 target. | K-07 |
-
 ## ED-23 — Document comparison, visual
 
 **Document comparison, visual**: pixel and vector overlay diff with colour coding, thresholds, shifted-page alignment and ignored regions
@@ -245,7 +233,7 @@ API and by layout, each held to the strict validator (K-03).
 | ED-23.2 | build | Ignored regions and the colour-coded overlay: rectangles left out of the comparison, and an overlay image marking what only one side draws in its own colour. | `crates/tinker-pdf/src/compare.rs`, `crates/tinker-pdf/tests/compare_visual.rs` (new) | `ignored_regions_and_the_overlay`: a change inside an ignored region is never reported; the overlay's pixels equal those the test computes from the two renders. | ED-23.1 |
 | ED-23.3 | build | Shifted-page alignment: a translation between the two pages estimated from their renders and applied before the diff. | `crates/tinker-pdf/src/compare.rs`, `crates/tinker-pdf/tests/compare_visual.rs` (new) | `shifted_pages_align`: a page shifted by known offsets reports no difference; a shifted page with one real change reports only that change. | ED-23.1 |
 | ED-23.4 | build | A vector overlay diff: the two pages' objects (ED-01) matched by kind and geometry, and added, removed and moved objects reported as regions. | `crates/tinker-pdf/src/compare.rs`, `crates/tinker-pdf/tests/compare_visual.rs` (new) | `vector_changes_are_found`: generated pairs with known added, removed and moved paths, images and text runs report exactly those objects' regions. | ED-23.1, ED-01.7, ED-01.17, ED-01.18 |
-| ED-23.5 | build | `tpdf compare --visual` and a fingerprint of one overlay. | `tools/tpdf/src/main.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/rendering.md` | `tpdf compare --visual` runs over `testdata/` fixture pairs to the facade's report; the fingerprint holds on every K-07 target. | ED-23.2, ED-23.3, ED-23.4, K-07 |
+| ED-23.5 | build | `tpdf compare --visual` and a fingerprint of one overlay. | `tools/tpdf/src/compare.rs`, `crates/tinker-pdf/tests/determinism.rs`, `docs/features/rendering.md` | `tpdf compare --visual` runs over `testdata/` fixture pairs to the facade's report; the fingerprint holds on every K-07 target. | ED-23.2, ED-23.3, ED-23.4, K-07 |
 
 ## ED-24 — Optimisation presets and font unification
 

@@ -9,7 +9,7 @@ use tinker_pdf_content::serialize::{json_quad, json_string};
 
 use super::{
     ChangeClass, ChangeFormat, ChangeRegion, ChangeSide, CompareWarning, ComparedDocument,
-    Comparison, ComparisonChange, MAX_COMPARED_WORDS,
+    Comparison, ComparisonChange,
 };
 
 /// The version of the JSON object a comparison is written as. It changes when
@@ -115,21 +115,7 @@ impl Comparison {
             });
         }
         for warning in &self.warnings {
-            let _ = match warning {
-                CompareWarning::NotTheFewest { cuts } => writeln!(
-                    out,
-                    "warning: there may be fewer changes: the texts are too far apart to look \
-                     for the fewest, and were cut in {cuts} place{}",
-                    if *cuts == 1 { "" } else { "s" }
-                ),
-                CompareWarning::TooManyWords { document, page } => writeln!(
-                    out,
-                    "warning: the {} document has more than {MAX_COMPARED_WORDS} words, and was \
-                     not read from page {} on",
-                    which(*document),
-                    u64::from(*page) + 1
-                ),
-            };
+            let _ = writeln!(out, "warning: {warning}");
         }
     }
 }
@@ -144,7 +130,8 @@ fn name(class: ChangeClass) -> &'static str {
     }
 }
 
-fn which(document: ComparedDocument) -> &'static str {
+/// Which of the two a document is, in a word.
+pub(super) fn which(document: ComparedDocument) -> &'static str {
     match document {
         ComparedDocument::Old => "old",
         ComparedDocument::New => "new",

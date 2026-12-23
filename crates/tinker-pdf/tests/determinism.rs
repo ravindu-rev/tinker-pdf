@@ -13752,3 +13752,62 @@ fn an_outlined_page_is_the_same_bytes_on_every_target() {
          const OUTLINED_DOCUMENT: &str = \"{hash}\";\n"
     );
 }
+
+// ---- two documents' text compared (ED-22.4) --------------------------------------
+
+/// What `a_comparison_is_the_same_bytes_on_every_target` hashes: the report as
+/// JSON, then as text. Recorded from the first target it runs on, which prints what
+/// to paste, and held on every other.
+const COMPARISON: &str = "c8f3b7be7d922c00621fae44385f414b41be22915f39e5d707d6be64eb1491fb";
+
+/// **What two versions of a document differ in is the same bytes on every target**
+/// (ED-22.4, `docs/features/content-and-text.md`, "Comparing two documents"): the
+/// two versions of a lease in `testdata/versions/`, which differ by an edit of each
+/// class, compared, and the comparison written out in both its forms. The JSON has
+/// each change's quads and how its words are set, so where the words stand and how
+/// they are read is hashed with what became of them. The standard faces' widths are
+/// in every build, so each build writes the same.
+///
+/// Before it hashes, it holds the changes to be the edits, by their class and by the
+/// words the new version has for them, so a comparison that misses one fails rather
+/// than becomes the pin.
+#[test]
+fn a_comparison_is_the_same_bytes_on_every_target() {
+    use tinker_pdf::ChangeClass::{Delete, Format, Insert, Move, Replace};
+    use tinker_pdf::ComparisonFormat;
+
+    let [old, new] = [
+        &include_bytes!("../../../testdata/versions/lease-1.pdf")[..],
+        &include_bytes!("../../../testdata/versions/lease-2.pdf")[..],
+    ]
+    .map(|bytes| Document::open(bytes).expect("it opens"));
+    let comparison = old.compare_text(&new).expect("they are compared");
+    assert_eq!(comparison.warnings, []);
+    let changes = comparison.changes.iter();
+    let found: Vec<_> = changes.map(|c| (c.class, c.new.text.as_str())).collect();
+    let notice = "Either of them may end this lease by three months' notice in writing.";
+    let roof = "The landlord keeps the roof, the gutters and all walls in good repair.";
+    let garden = "The garden is for both houses, and each of them cuts half of the grass.";
+    let edits = [
+        (Replace, "two years"),
+        (Replace, "1,200"),
+        (Insert, "in advance,"),
+        (Delete, ""),
+        (Format, notice),
+        (Move, roof),
+        (Replace, "all"),
+        (Insert, garden),
+    ];
+    assert_eq!(found, edits);
+
+    let mut report = comparison.serialize(ComparisonFormat::Json);
+    report += &comparison.serialize(ComparisonFormat::Text);
+    let hash = sha(report.as_bytes());
+    assert!(
+        hash == COMPARISON,
+        "the comparison is not the bytes it was. If two targets disagree, this is a \
+         determinism bug; if what is compared or how it is written changed on purpose, \
+         read the report first, then paste:\n\n\
+         const COMPARISON: &str = \"{hash}\";\n"
+    );
+}

@@ -221,7 +221,7 @@ fn counted(count: u32) -> String {
 }
 
 /// Why revision `number` of `path` was not to be had.
-fn refused(error: &RevisionError, path: &str, number: u32, doc: &Document) -> String {
+pub(crate) fn refused(error: &RevisionError, path: &str, number: u32, doc: &Document) -> String {
     match error {
         RevisionError::NoSuchRevision => format!(
             "{path} has {}, so there is no revision {number}",

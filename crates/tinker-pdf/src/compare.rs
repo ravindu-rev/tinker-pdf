@@ -165,6 +165,27 @@ pub enum CompareWarning {
     },
 }
 
+impl std::fmt::Display for CompareWarning {
+    /// What [`ComparisonFormat::Text`] says of it, its page counted from 1.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            CompareWarning::NotTheFewest { cuts } => write!(
+                f,
+                "there may be fewer changes: the texts are too far apart to look for the \
+                 fewest, and were cut in {cuts} place{}",
+                if *cuts == 1 { "" } else { "s" }
+            ),
+            CompareWarning::TooManyWords { document, page } => write!(
+                f,
+                "the {} document has more than {MAX_COMPARED_WORDS} words, and was not read \
+                 from page {} on",
+                report::which(*document),
+                u64::from(*page) + 1
+            ),
+        }
+    }
+}
+
 /// Why two documents were not compared.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
@@ -182,10 +203,7 @@ pub enum CompareError {
 impl std::fmt::Display for CompareError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let CompareError::Unreadable { document, error } = self;
-        let which = match document {
-            ComparedDocument::Old => "old",
-            ComparedDocument::New => "new",
-        };
+        let which = report::which(*document);
         write!(f, "the {which} document cannot be read: {error}")
     }
 }

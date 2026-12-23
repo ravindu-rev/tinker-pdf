@@ -84,3 +84,13 @@ aid that adjudicates nothing: the parts of each package are spelled out in it, a
 works out offsets and checksums. Regenerate with
 `python testdata/formats.py testdata/formats`; nothing in them is compressed and
 every date is fixed, so the bytes are the same wherever it is run.
+
+`versions/` holds two versions of one document, `lease-1.pdf` and `lease-2.pdf`: a
+lease of two pages with a running head and page numbers, and the same lease with an
+edit of each class a comparison tells apart, words replaced, inserted, deleted, moved
+and set in bold, so that its lines and its pages break in other places. `versions.py`
+writes both, lists the edits, and is a layout aid as the other two are; what the two
+differ in is held by the tests that compare them. `tools/tpdf/src/compare.rs` runs
+`tpdf compare` over them, and `crates/tinker-pdf/tests/determinism.rs` holds the
+bytes of the report, so a change to one moves that fingerprint. Regenerate with
+`python testdata/versions.py testdata/versions`.

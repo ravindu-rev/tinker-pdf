@@ -21,6 +21,7 @@
 mod annots;
 mod attachments;
 mod barcode;
+mod compare;
 #[cfg(test)]
 mod doubled_peak;
 mod grep;
@@ -47,12 +48,12 @@ macro_rules! say {
 use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::page_ranges::{PageNumber, PageRangeProblem, PageRanges};
 use tinker_pdf::{
-    BilevelCodec, Bitmap, CosDocument, Dict, Document, FontPolicy, FontProvider, HeaderEvidence,
-    InferenceOptions, InferredOrder, InferredTable, JpegPreset, LadderLevel, NetpbmKind, ObjRef,
-    Object, OrderedText, Page, PageTables, Parallelism, PixelFormat, ReadingOrder, Renaming,
-    RenderOptions, Resampling, Sanitise, Screening, SearchSources, SimpleFontProvider, StreamObj,
-    StructureTree, TableEvidence, TableFormat, TableOptions, TableSource, TableWriter, TextFormat,
-    TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
+    BilevelCodec, Bitmap, ComparedDocument, CosDocument, Dict, Document, FontPolicy, FontProvider,
+    HeaderEvidence, InferenceOptions, InferredOrder, InferredTable, JpegPreset, LadderLevel,
+    NetpbmKind, ObjRef, Object, OrderedText, Page, PageTables, Parallelism, PixelFormat,
+    ReadingOrder, Renaming, RenderOptions, Resampling, Sanitise, Screening, SearchSources,
+    SimpleFontProvider, StreamObj, StructureTree, TableEvidence, TableFormat, TableOptions,
+    TableSource, TableWriter, TextFormat, TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
 };
 use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
 use tinker_pdf::{MathOptions, MathSource};
@@ -89,6 +90,8 @@ usage:
   tpdf revisions <file.pdf>... [--diff M,N] [--password P]
   tpdf revisions <file.pdf> --extract N | --roll-back N --out FILE
                           [--password P]
+  tpdf compare --text <old.pdf> <new.pdf> | <file.pdf> --revision N
+                          [--json | --mark old|new --out FILE] [--password P]
   tpdf check   <file.pdf>... [--strict] [--pdfa] [--pdfua] [--pdfx]
   tpdf grep    <needle> <file.pdf>... [--case-sensitive] [--whole-word]
                           [--ignore-diacritics] [--keep-lines] [--keep-paragraphs]
@@ -172,6 +175,14 @@ options:
   --roll-back N
                with revisions, write the file with every revision after N
                undone to --out
+  --text       with compare, the words of the two in reading order: those
+               inserted, deleted, replaced, moved, and set in another font,
+               size or colour, each with the pages it is on
+  --revision N with compare and one file, revision N of it as the old one and
+               the file as the new one
+  --mark old|new
+               with compare, write that one of the two to --out with the
+               changes marked on its pages, rather than print the report
   --raw        with --stream, before the filters rather than after; with
                --layout, each line's text in the content stream's order
   --dpi D      resolution for render (default 150)
@@ -223,7 +234,8 @@ options:
   --pdfx       with check, also validate against ISO 15930 (PDF/X): the 2003
                levels only, and the clauses it did not read
   --json       with text, the structured text as JSON: pages, blocks, lines,
-               spans with their font and size, and characters with their boxes
+               spans with their font and size, and characters with their boxes;
+               with compare, the report as JSON, each change with its quads
   --xml        the same model as XML
   --html       the same model as an HTML page that shows each line where the
                page puts it
@@ -588,6 +600,21 @@ where they do not. Neither makes a new document, as the writing commands do:
 a signature over all of that revision is again one over all of the file, and
 an encrypted file stays as encrypted as it was.
 
+`compare --text` says what changed in the text from one file to the other, or
+with `--revision N` from revision N of one file to the file as it is. A change
+is a line that says where it is and what, `page 2, now page 3: replaced`, then
+the words the old one has after `- ` and those the new one has after `+ `, or
+once, indented, where both have the same. Words that only went to another line
+or another page have not changed. `--mark` writes one of the two with the
+changes on its pages: a highlight over the words that one has, green for
+inserted, red for deleted, orange for replaced, blue for moved and violet for
+set another way, or a caret where only the other has any, and in each one's
+note what the change is. The file is the one it was with the marks appended to
+it, so a signature over it covers what it covered and an encrypted one stays
+encrypted. `--password` opens whichever of the two is encrypted. It exits 0
+when nothing differs, 1 when something does, and 2 when the two were not
+compared or the marked file was not written; `--quiet` leaves only that.
+
 `images` lists every image each page draws — once however often it is drawn,
 with how many times — and its geometry, depth, component count, the codec
 that produced its samples and the colour space they are in. Where any of its
@@ -723,7 +750,7 @@ fn main() -> ExitCode {
     }
 
     let parsed = command(&args).and_then(|(command, rest)| {
-        let options = Options::parse(rest)?;
+        let options = Options::of(&command, rest)?;
         Ok((command, options))
     });
     let (command, options) = match parsed {
@@ -734,13 +761,13 @@ fn main() -> ExitCode {
         }
     };
 
-    if command == "grep" {
-        let status = grep::run(
-            &options,
-            &mut std::io::stdout().lock(),
-            &mut std::io::stderr().lock(),
-        );
-        return ExitCode::from(status);
+    // The two whose status says more than whether they failed.
+    if command == "grep" || command == "compare" {
+        let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
+        return ExitCode::from(match command.as_str() {
+            "grep" => grep::run(&options, &mut out, &mut err),
+            _ => compare::run(&options, &mut out, &mut err),
+        });
     }
 
     let result = match command.as_str() {
@@ -1036,6 +1063,14 @@ struct Options {
     /// `--font-size S`, for `convert`: the size its text has where it says none,
     /// in points. The facade's unless given.
     font_size: Option<f64>,
+    /// `--text`, for `compare`: the words of the two documents.
+    words: bool,
+    /// `--revision N`, for `compare`: the one of its one file that is the old
+    /// document, from 1.
+    revision: Option<u32>,
+    /// `--mark`, for `compare`: which of the two is written with the changes on
+    /// its pages.
+    mark: Option<ComparedDocument>,
 }
 
 /// `--pages LIST`, read as the facade reads a list of pages.
@@ -1111,7 +1146,15 @@ impl Options {
         }
     }
 
+    /// The options of a command that no name in `args` means another thing to.
+    #[cfg(test)]
     fn parse(args: &[String]) -> Result<Options, String> {
+        Options::of("", args)
+    }
+
+    /// The options `args` say, as `command` reads them: `--text` is what `compare`
+    /// compares, and the text a watermark shows.
+    fn of(command: &str, args: &[String]) -> Result<Options, String> {
         let mut options = Options {
             files: Vec::new(),
             page: None,
@@ -1199,6 +1242,9 @@ impl Options {
             before: None,
             page_size: None,
             font_size: None,
+            words: false,
+            revision: None,
+            mark: None,
         };
 
         let mut index = 0;
@@ -1547,6 +1593,16 @@ impl Options {
                             names.join(", ")
                         )
                     })?);
+                }
+                "--text" if command == "compare" => options.words = true,
+                "--revision" => options.revision = Some(revision(arg, &value()?)?),
+                "--mark" => {
+                    let raw = value()?;
+                    options.mark = Some(match raw.as_str() {
+                        "old" => ComparedDocument::Old,
+                        "new" => ComparedDocument::New,
+                        _ => return Err(format!("`--mark {raw}`: the two are `old` and `new`")),
+                    });
                 }
                 "--extract" => options.extract = Some(revision(arg, &value()?)?),
                 "--roll-back" => options.roll_back = Some(revision(arg, &value()?)?),

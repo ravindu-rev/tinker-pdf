@@ -686,6 +686,16 @@ stroked, clipped by, and as one path where they overlap and let through what is 
 them; and a Type 3 font's procedures, written out and as a form. A point is the products
 and sums of its matrices, with nothing of the platform's in them.
 
+**A comparison is pinned by its report.**
+`a_comparison_is_the_same_bytes_on_every_target` compares the two versions of a
+lease in `testdata/versions/` ([content and text](content-and-text.md)) and holds the
+SHA-256 of the report, as JSON and then as text, to a committed value
+(`COMPARISON`): what each change is, its words, their quads and how they are set. The
+text is in Helvetica, whose widths every build compiles in, so a default build and a
+`bundled-fonts` one write the same bytes. Before it hashes, it holds the changes to
+be the edits the second version was made with, one of each class at least, so a
+comparison that misses one fails rather than becoming the pin.
+
 **An annotation's text is pinned by its JSON.**
 `annotation_text_is_stable_across_targets` reads every annotation of the
 subtype fixture page `annotation_text.rs` reads — one of each subtype but

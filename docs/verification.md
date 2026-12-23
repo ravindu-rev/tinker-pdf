@@ -1218,10 +1218,12 @@ so the caps are properties of inputs, not of machines.
 
 - **`tpdf`** (`tools/tpdf`): the CLI over the facade. Its read commands are
   `info`, `text`, `grep`, `render`, `fields`, `fonts`, `images`, `outline`,
-  `objects`, `check` and `probe`, and its write commands `create`, `merge`,
-  `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`,
-  `stamp`, `sanitise`, `clean`, `outline-text`, `header-footer`, `bates` and
-  `watermark`. `check --strict` runs the validator and exits by its verdict; `probe` is what the
+  `annots list`, `attachments list` and `attachments extract`, `objects`,
+  `revisions`, `compare`, `check` and `probe`, and its write commands `create`,
+  `merge`, `convert`, `split`, `collate`, `rotate`, `encrypt`, `decrypt`, `attach`,
+  `stamp`, `sanitise`, `clean`, `outline-text`, `header-footer`, `bates`,
+  `watermark`, `annots remove`, `attachments add` and `attachments remove`.
+  `check --strict` runs the validator and exits by its verdict; `probe` is what the
   corpus runner spawns, and its record carries the strict pass.
   `render` writes `<stem>-NNNN.png` through `Bitmap::to_png` — PNG always,
   with no flag for anything else, because a debug tool with two output paths

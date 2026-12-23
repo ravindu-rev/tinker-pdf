@@ -2269,6 +2269,25 @@ comparison.annotate(&mut editor, ComparedDocument::New);
 std::fs::write("marked.pdf", editor.save(&WriteOptions::default()))?;
 ```
 
+`tpdf compare --text <old.pdf> <new.pdf>` compares two files from the command
+line, a wrapper over these calls (ruling 11). It prints the `Text` report, or
+the `Json` one with `--json`. `--password` opens whichever of the two is
+encrypted, and with one file, `--revision N` compares revision `N` of it with the
+file as it is (`a_file_is_compared_with_a_revision_of_it`). `--mark old` or
+`--mark new`, with `--out FILE`, writes that one of the two with the changes
+marked and prints no report, only what was written, what the comparison warns of
+and how many changes have no place in that file (`what_is_not_marked_is_said`).
+The file is saved as an update, so it begins with the bytes it had: a signature
+over them covers what it covered, and an encrypted file stays encrypted
+(`either_file_is_written_with_the_changes_marked`). The status is 0 when nothing
+differs, 1 when something does, and 2 when the two were not compared or the file
+was not written, for a reason given on standard error; `--quiet` leaves only the
+status. The report is the facade's over pairs of the committed fixtures, in
+either order and either form (`the_report_is_the_facades_over_the_fixtures`), and
+over the two versions of a lease in `testdata/versions/` it is the edits the
+second was made with, word for word (`two_versions_of_a_lease_are_compared`), as
+`tools/tpdf/src/compare.rs`'s tests hold.
+
 ### Link detection
 
 `Page::detected_links()` finds the links a page's text writes and reports
