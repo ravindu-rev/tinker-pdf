@@ -193,7 +193,9 @@ impl CommandStream {
     /// inventory of the page's spots nor where their colours are defined, so
     /// it draws as a render with the switch off. Nor is `options.proof`: a
     /// stream holds the page's colours as the screen shows them, so it draws
-    /// as a render with no proof.
+    /// as a render with no proof. Nor is `options.artwork`: a stream holds the
+    /// normal appearance of a 3D annotation and not what it shows, so it draws
+    /// as a render with [`ArtworkRendering::Never`](crate::three_d::ArtworkRendering::Never).
     #[must_use]
     pub fn render(&self, options: &RenderOptions) -> Bitmap {
         let source =

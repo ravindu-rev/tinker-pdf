@@ -19,7 +19,8 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use tinker_pdf::three_d::scene::Budget;
-use tinker_pdf::{Document, RenderOptions, ShreddedSource, SliceSource};
+use tinker_pdf::three_d::ArtworkRendering;
+use tinker_pdf::{Document, RenderOptions, RenderWarning, ShreddedSource, SliceSource};
 
 /// The run `fuzz/fuzz_targets/content_text.rs` makes of an input.
 #[path = "../../../fuzz/src/content_text.rs"]
@@ -427,9 +428,11 @@ fn exercise(bytes: Vec<u8>) {
         // Deliberately coarse: a mutated file may claim a vast page box, and
         // the interesting failures are in the operators rather than in how
         // many pixels they cover. Rasterizing a full page of every mutation
-        // costs minutes and finds nothing the operators do not.
+        // costs minutes and finds nothing the operators do not. Every 3D
+        // annotation shows its artwork, whether or not it is to be active.
         let _ = page.render(&RenderOptions {
             scale: 0.05,
+            artwork: ArtworkRendering::Always,
             ..RenderOptions::default()
         });
     }
@@ -584,6 +587,48 @@ fn mutated_formulas_never_panic() {
         read > cases,
         "{read} formulas read over {cases} pages, each of three read twice"
     );
+}
+
+/// The `render_page` seed of 13.6, whose views state everything a view can,
+/// mutated: read by every reader, and drawn large enough for its artworks to have
+/// pixels, each in place of its normal appearance and each as it is drawn by
+/// default.
+#[test]
+fn mutated_artworks_never_panic() {
+    let seed = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../fuzz/corpus/render_page/artworks.pdf"
+    );
+    let original = std::fs::read(seed).expect("the seed is committed");
+    let mut rng = Rng(0x5DEE_CE66_D1CE_4001);
+    let mut drawn = 0;
+    for case in 0..sweep(400) {
+        let mutated = mutate(&original, &mut rng);
+        let label = format!("artworks case {case}");
+        let _guard = Guard(&label);
+        if let Some(page) = Document::open(mutated.clone())
+            .ok()
+            .and_then(|doc| doc.page(0))
+        {
+            // A box as large as a mutation can make it is drawn no larger than
+            // the page's own is here.
+            let scale = 120.0 / page.size().0.max(page.size().1).max(120.0);
+            for artwork in [ArtworkRendering::Always, ArtworkRendering::Activated] {
+                let bitmap = page.render(&RenderOptions {
+                    scale,
+                    artwork,
+                    ..RenderOptions::default()
+                });
+                let undrawn = |warning: &RenderWarning| {
+                    matches!(warning, RenderWarning::UndrawnArtwork { annotation: 0, .. })
+                };
+                let is_drawn = !bitmap.warnings.iter().any(undrawn);
+                drawn += usize::from(is_drawn && !page.artworks().is_empty());
+            }
+        }
+        exercise(mutated);
+    }
+    assert!(drawn > 0, "no mutation left an artwork to draw");
 }
 
 /// The same document, over a source that answers one byte at a time.

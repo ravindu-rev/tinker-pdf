@@ -995,7 +995,7 @@ the links written from a page's detected links, a filled text box's document,
 a table of contents' document and its pages' pixels,
 a paginated document and one page's pixels, two numbered documents and a
 page's pixels of each, a watermarked page's document and its pixels for paper
-and for a screen,
+and for a screen, a page whose 3D annotations show their artwork,
 every annotation's text, the
 inferred reading order with its regions, a document's tables in their four
 formats, a page's vector data with its drawings and a template's values, a

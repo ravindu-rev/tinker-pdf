@@ -43,12 +43,14 @@
 //! recorded, and interpreted at each replay where the render's magnification
 //! and the page's `/Rotate` put it, as a direct render interprets it; a page
 //! drawing one is drawn whole rather than in bands, since its calls are only
-//! the render's to make. The content's calls and each annotation's, beside
-//! whether it is a widget, are kept apart, so a replay draws only the parts
-//! its render asks for (`RenderOptions::content`, `widgets`,
-//! `other_annotations`); the one state a part hands on to the next is the
-//! group budget, and a render leaving out a part recorded before one it draws
-//! on a page whose recording spent it draws the direct way.
+//! the render's to make. So is one drawing the artwork of a 3D annotation,
+//! which is kept beside the calls of its normal appearance and made ready for the
+//! pixels of the render that draws it (`three_d::on_page`). The content's calls
+//! and each annotation's, beside whether it is a widget, are kept apart, so a
+//! replay draws only the parts its render asks for (`RenderOptions::content`,
+//! `widgets`, `other_annotations`, `artwork`); the one state a part hands on to
+//! the next is the group budget, and a render leaving out a part recorded before
+//! one it draws on a page whose recording spent it draws the direct way.
 //!
 //! # A list draws its own usage
 //!
@@ -122,12 +124,13 @@ use tinker_pdf_content::{
 use tinker_pdf_cos::pages as cos_pages;
 use tinker_pdf_pool::{on_worker, Executor, MAX_THREADS};
 use tinker_pdf_raster::image::{image_bounds_in, Transform};
-use tinker_pdf_render::{DisplayRecorder, Renderer};
+use tinker_pdf_render::{DisplayRecorder, PixelFrame, Renderer};
 
 use crate::annots::{self, AppearanceDevice, Kept, Kinds, Placement, Recorded};
 use crate::optional::OptionalContent;
 use crate::resources::PageResources;
 use crate::stats::Counter;
+use crate::three_d::on_page::{Scenes, Sitting};
 use crate::vector::{VectorDevice, VectorOptions, VectorPage};
 use crate::{
     handed_back, Bitmap, LayerOptions, Met, Page, Parallelism, PixelRegion, RenderOptions,
@@ -688,7 +691,7 @@ impl DisplayList {
     fn replay_onto(
         &self,
         options: &RenderOptions,
-        target: &mut (impl Target + AppearanceDevice),
+        target: &mut impl Target,
         resources: &PageResources,
     ) {
         // The content's calls and what their interpretation met, where the
@@ -704,28 +707,18 @@ impl DisplayList {
         }
         target.settle();
         let kinds = Kinds::of(options);
-        let placement = self.placement(options.magnification);
+        let mut sitting = Sitting {
+            doc: &self.page.doc,
+            provider: self.page.fonts.as_ref(),
+            op: resources.operation(),
+            placement: self.placement(options.magnification),
+            asked: kinds.artwork,
+            scenes: &mut Scenes::default(),
+        };
         through_controls!(options.cull, options.black, target, |device| {
             for annotation in self.annotations.iter() {
-                if !kinds.draws(annotation.widget) {
-                    continue;
-                }
-                match &annotation.kept {
-                    Kept::Calls { scope, events } => {
-                        device.push(resources.bind(scope));
-                        replay(events, device);
-                        device.pop();
-                    }
-                    // 12.5.3: placed for this render's magnification and the
-                    // page's turn, as the direct render places it.
-                    Kept::Placed(appearance) => annots::draw_prepared(
-                        &self.page.doc,
-                        appearance,
-                        self.page.fonts.as_ref(),
-                        device,
-                        resources.operation(),
-                        placement,
-                    ),
+                if kinds.draws(annotation.widget) {
+                    annotation.draw(&mut sitting, resources, device);
                 }
             }
         });
@@ -737,13 +730,13 @@ impl DisplayList {
         Placement::new(magnification, self.page.inner.rotation)
     }
 
-    /// Whether the list keeps an annotation of the `kinds` drawn that
-    /// `/NoZoom` or `/NoRotate` places at render time, whose calls only a
-    /// render makes.
+    /// Whether the list keeps an annotation of the `kinds` drawn whose calls
+    /// only a render makes: one that `/NoZoom` or `/NoRotate` places at render
+    /// time, or a 3D annotation whose artwork is drawn.
     fn places_an_annotation(&self, kinds: Kinds) -> bool {
-        self.annotations.iter().any(|annotation| {
-            kinds.draws(annotation.widget) && matches!(annotation.kept, Kept::Placed(_))
-        })
+        self.annotations
+            .iter()
+            .any(|annotation| kinds.draws(annotation.widget) && annotation.is_placed(kinds))
     }
 
     /// Whether a render at `options`' magnification may bind other states
@@ -765,8 +758,9 @@ impl DisplayList {
     /// content, then each annotation in `/Annots` order — and the one state a
     /// part hands on to the next is the group budget, so the answers hold
     /// unless the recording spent the budget and a part left out was recorded
-    /// before a part drawn. A list where they do not hold draws the direct
-    /// way.
+    /// before a part drawn. Of a 3D annotation one part always is: its normal
+    /// appearance is recorded, and so is the form over its artwork. A list where
+    /// they do not hold draws the direct way.
     pub(crate) fn parts_replay_alike(&self, options: &RenderOptions) -> bool {
         if !self.budget_spent {
             return true;
@@ -775,10 +769,11 @@ impl DisplayList {
         let mut left_out = !options.content;
         for annotation in self.annotations.iter() {
             let drawn = kinds.draws(annotation.widget);
-            if drawn && left_out {
+            let either = annotation.artwork.is_some();
+            if drawn && (left_out || either) {
                 return false;
             }
-            left_out |= !drawn;
+            left_out |= !drawn || either;
         }
         true
     }
@@ -788,7 +783,7 @@ impl DisplayList {
     /// one page"), or `None` where it is drawn whole: asked for no threads, or
     /// for one, a view of fewer than two rows, a page whose runs of images
     /// leave no row to cut at, or one drawing an annotation `/NoZoom` or
-    /// `/NoRotate` places at render time.
+    /// `/NoRotate` places at render time or the artwork of a 3D one.
     ///
     /// Each band is the view's own rows drawn as a region of the page in its
     /// one frame (ruling 5), so it is byte-equal to those rows of the page
@@ -814,7 +809,8 @@ impl DisplayList {
         };
         // An annotation placed at render time has no calls a cut could be
         // planned around — its image runs are the render's to make — so the
-        // page is drawn whole: the same bitmap, on the caller.
+        // page is drawn whole: the same bitmap, on the caller. The threads
+        // draw the picture an artwork is, which costs more than all else.
         if self.places_an_annotation(Kinds::of(options)) {
             return None;
         }
@@ -1386,38 +1382,13 @@ fn keep_least<T: PartialEq>(kept: &mut Vec<(Stamp, T)>, stamp: Stamp, value: T) 
 
 /// Where a list's calls are replayed: the renderer, or the renderer behind a
 /// [`Stamping`].
-trait Target: Device {
-    /// [`Renderer::push_resources`].
-    fn push(&mut self, scope: Arc<PageResources>);
-    /// [`Renderer::pop_resources`].
-    fn pop(&mut self);
+trait Target: AppearanceDevice {
     /// Marks the end of the content's calls, after what the recording's
     /// interpretation met is noted.
     fn settle(&mut self) {}
 }
 
-impl Target for Renderer<'_> {
-    fn push(&mut self, scope: Arc<PageResources>) {
-        self.push_resources(scope);
-    }
-
-    fn pop(&mut self) {
-        self.pop_resources();
-    }
-}
-
-/// A replay through the render controls' filter
-/// (`docs/design/render-controls.md`): a scope is no class of content, and
-/// reaches the target behind it as it comes.
-impl<D: Target> Target for tinker_pdf_content::Culled<'_, D> {
-    fn push(&mut self, scope: Arc<PageResources>) {
-        self.inner_mut().push(scope);
-    }
-
-    fn pop(&mut self) {
-        self.inner_mut().pop();
-    }
-}
+impl Target for Renderer<'_> {}
 
 /// A renderer handed each recorded call in turn, stamping what each call made
 /// the render meet — the renderer's warnings and the resources' damaged
@@ -1445,14 +1416,6 @@ impl Stamping<'_, '_> {
 }
 
 impl Target for Stamping<'_, '_> {
-    fn push(&mut self, scope: Arc<PageResources>) {
-        self.renderer.push_resources(scope);
-    }
-
-    fn pop(&mut self) {
-        self.renderer.pop_resources();
-    }
-
     fn settle(&mut self) {
         self.after();
     }
@@ -1467,6 +1430,16 @@ impl AppearanceDevice for Stamping<'_, '_> {
 
     fn pop_scope(&mut self) {
         self.renderer.pop_resources();
+    }
+
+    fn pixels(&mut self) -> Option<PixelFrame> {
+        self.renderer.pixels()
+    }
+
+    fn report(&mut self, warning: RenderWarning) {
+        self.renderer.report(warning);
+        let met = self.renderer.met().len();
+        stamp(&mut self.stamps.met, met, self.ordinal);
     }
 }
 
@@ -1709,6 +1682,8 @@ struct Stepping {
     interpreted_repairs: Vec<(String, String)>,
     placement: Placement,
     kinds: Kinds,
+    /// What the artworks of the page's 3D annotations are read from.
+    scenes: Scenes,
     part: Part,
     cursor: tinker_pdf_content::Cursor,
     /// The render controls' filter where it stands in the stream walked.
@@ -1923,8 +1898,8 @@ impl Stepping {
             .iter()
             .filter(|annotation| kinds.draws(annotation.widget))
             .map(|annotation| match &annotation.kept {
-                Kept::Calls { events, .. } => events.len(),
-                Kept::Placed(_) => 1,
+                Kept::Calls { events, .. } if !annotation.is_placed(kinds) => events.len(),
+                _ => 1,
             })
             .sum();
         let placement = list.placement(options.magnification);
@@ -1946,6 +1921,7 @@ impl Stepping {
             interpreted_repairs: list.interpreted_repairs.clone(),
             placement,
             kinds,
+            scenes: Scenes::default(),
             part: if options.content {
                 Part::Content
             } else {
@@ -1984,17 +1960,19 @@ impl Stepping {
             };
             let events: &[Event] = match annotation {
                 None => &self.content,
-                Some(index) => match &self.annotations[index].kept {
-                    Kept::Calls { scope, events } => {
+                Some(index) => match &self.annotations[index] {
+                    Recorded {
+                        kept: Kept::Calls { scope, events },
+                        ..
+                    } if !self.annotations[index].is_placed(self.kinds) => {
                         if !self.pushed {
                             self.renderer.push_resources(self.resources.bind(scope));
                             self.pushed = true;
                         }
                         events
                     }
-                    Kept::Placed(appearance) => {
-                        // 12.5.3: placed for this render's magnification and
-                        // the page's turn, as the direct render places it.
+                    placed => {
+                        // One event: its calls are this render's to make.
                         let (cull, black) = (self.options.cull, self.options.black);
                         let mut filter = tinker_pdf_content::Culled::resume(
                             &mut self.renderer,
@@ -2002,14 +1980,15 @@ impl Stepping {
                             black,
                             std::mem::take(&mut self.filter),
                         );
-                        annots::draw_prepared(
-                            &self.page.doc,
-                            appearance,
-                            self.page.fonts.as_ref(),
-                            &mut filter,
-                            self.resources.operation(),
-                            self.placement,
-                        );
+                        let mut sitting = Sitting {
+                            doc: &self.page.doc,
+                            provider: self.page.fonts.as_ref(),
+                            op: self.resources.operation(),
+                            placement: self.placement,
+                            asked: self.kinds.artwork,
+                            scenes: &mut self.scenes,
+                        };
+                        placed.draw(&mut sitting, &self.resources, &mut filter);
                         self.filter = filter.pause();
                         self.done += 1;
                         left -= 1;

@@ -158,7 +158,7 @@ rows. Form JavaScript has its own tier, next.
 
 | Step | Kind | What | Where | Exit | Depends on |
 | --- | --- | --- | --- | --- | --- |
-| AN-11b.6b | build | A 3D annotation's view drawn into its rectangle when the page renders, and a determinism fingerprint of one. | `crates/tinker-pdf/src/three_d.rs`, `crates/tinker-pdf/tests/three_d.rs`, `crates/tinker-pdf/tests/determinism.rs` | `views_draw_into_the_page`: the page's pixels in the rectangle equal the scene's render; the fingerprint holds on every K-07 target. | AN-11a.5a, AN-11b.4, AN-11b.5, AN-11b.6a, K-07 |
+| AN-11b.7 | build | A markup annotation made for a view of a 3D annotation (`/ExData`, 13.6.6) drawn where its page shows the artwork from that very view and nowhere else, and a warning where the artwork's stream is not the one it was made for (`/MD5`). | `crates/tinker-pdf/src/annots.rs`, `crates/tinker-pdf/src/three_d/on_page.rs`, `crates/tinker-pdf-render/src/lib.rs`, `crates/tinker-pdf/tests/three_d_pages.rs`, `docs/design/3d.md` | `a_markup_is_seen_with_its_view`: a page with two views and a markup on each draws the one of the view it opens with, a view equal to that but another object draws none, and neither is drawn over the normal appearance; a stream whose digest is another is said. | AN-11b.6b |
 
 ## AN-11c — The 3D scripting API
 

@@ -47,11 +47,12 @@ use tinker_pdf_raster::fill::FillScratch;
 use tinker_pdf_raster::geom::Path;
 use tinker_pdf_raster::image::Transform;
 use tinker_pdf_raster::stroke::{stroke_mapped_with, stroke_with, LineCap, LineJoin, StrokeStyle};
-use tinker_pdf_render::{user_space_pen, Admission, GlyphSource};
+use tinker_pdf_render::{user_space_pen, Admission, CancelToken, GlyphSource, PixelFrame};
 
-use crate::annots::{self, AppearanceDevice, Kept};
+use crate::annots::{self, AppearanceDevice};
 use crate::pdfa::colour::{is_transparency_group, ALPHA_TOLERANCE};
 use crate::resources::PageResources;
+use crate::three_d::on_page::{Scenes, Sitting};
 use crate::{Bitmap, DisplayList, Page, PixelRegion, RenderOptions};
 
 /// How finely a stroke's outline is flattened before its box is read, in
@@ -130,10 +131,10 @@ impl Page {
     /// this records and drops: a caller who also renders the page asks the
     /// list it renders from instead, and pays for one interpretation.
     ///
-    /// Eight of `options` are read, because a render reads them: `usage` and
+    /// Nine of `options` are read, because a render reads them: `usage` and
     /// `layers`, whose optional-content states decide what is hidden;
-    /// `content`, `annotations`, `widgets` and `other_annotations`, which
-    /// parts of the page are part of what it draws; `magnification`, where an
+    /// `content`, `annotations`, `widgets`, `other_annotations` and `artwork`,
+    /// which parts of the page are part of what it draws; `magnification`, where an
     /// annotation `/NoZoom` keeps its size draws and what a `/Zoom` auto-state
     /// reads; and `scale`, with the clamp [`Page::pixel_size`] applies, for
     /// the box in pixels. The region, the format and the rest change no
@@ -178,6 +179,16 @@ pub(crate) fn analyse(list: &DisplayList, options: &RenderOptions) -> PageAnalys
     let page = list.page();
     let resources = list.resources();
     let mut analyser = Analyser::new(resources, page.crop_box());
+    // The page's own pixels, for what is an image with a sample on each.
+    let view = page.view(options, None);
+    let whole = (view.full_width, view.full_height);
+    analyser.frame = Some(PixelFrame {
+        to_pixels: page.base_at(view.applied),
+        page: whole,
+        drawn: (0, 0, whole.0, whole.1),
+        decodes_images: true,
+        cancel: CancelToken::new(),
+    });
     let placement = list.placement(options.magnification);
     let kinds = annots::Kinds::of(options);
     // A list whose parts' answers depend on a part these options leave out
@@ -186,24 +197,17 @@ pub(crate) fn analyse(list: &DisplayList, options: &RenderOptions) -> PageAnalys
         if options.content {
             replay(list.content(), &mut analyser);
         }
+        let mut sitting = Sitting {
+            doc: &page.doc,
+            provider: page.fonts.as_ref(),
+            op: resources.operation(),
+            placement,
+            asked: kinds.artwork,
+            scenes: &mut Scenes::default(),
+        };
         for annotation in list.annotation_layers() {
-            if !kinds.draws(annotation.widget) {
-                continue;
-            }
-            match &annotation.kept {
-                Kept::Calls { scope, events } => {
-                    analyser.push_scope(resources.bind(scope));
-                    replay(events, &mut analyser);
-                    analyser.pop_scope();
-                }
-                Kept::Placed(appearance) => annots::draw_prepared(
-                    &page.doc,
-                    appearance,
-                    page.fonts.as_ref(),
-                    &mut analyser,
-                    resources.operation(),
-                    placement,
-                ),
+            if kinds.draws(annotation.widget) {
+                annotation.draw(&mut sitting, resources, &mut analyser);
             }
         }
     } else {
@@ -743,6 +747,8 @@ pub(crate) struct Analyser<'r> {
     admission: Admission,
     /// The crop box: what a render's canvas shows.
     page: Rect,
+    /// The pixels a render has there, for what is made to fit them.
+    frame: Option<PixelFrame>,
     clip: Area,
     /// The soft mask in force: `None` for none, `Some(Everywhere)` for one
     /// that reads more than zero outside its group's box.
@@ -777,6 +783,7 @@ impl<'r> Analyser<'r> {
                 x1: x0.max(x1),
                 y1: y0.max(y1),
             },
+            frame: None,
             clip: Area::Everywhere,
             soft: None,
             saved: Vec::new(),
@@ -1408,6 +1415,10 @@ impl AppearanceDevice for Analyser<'_> {
         if let Some(outer) = self.pushed.pop() {
             self.scope = outer;
         }
+    }
+
+    fn pixels(&mut self) -> Option<PixelFrame> {
+        self.frame.clone()
     }
 }
 

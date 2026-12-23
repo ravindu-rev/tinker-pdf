@@ -6,8 +6,8 @@
 //!
 //! # What this target checks, and what it does not
 //!
-//! **Only that the code did not panic, hang, or exhaust memory.** Seven calls,
-//! every one discarded. A page that rendered blank, upside down, in the wrong
+//! **Only that the code did not panic, hang, or exhaust memory.** Every answer
+//! is discarded. A page that rendered blank, upside down, in the wrong
 //! colours, or with the wrong glyphs passes. So a run that returned the
 //! *wrong* answer passes this target exactly as a correct one does, and a
 //! green `cargo fuzz` here is evidence about ruling 1 and about nothing else.
@@ -82,7 +82,8 @@ fuzz_target!(|data: &[u8]| {
     // 13.6's 3D annotations: the views of their artwork, copied within a budget
     // of the listing's, and the artwork itself, which the `u3d` target has for
     // its own.
-    for artwork in page.artworks() {
+    let artworks = page.artworks();
+    for artwork in &artworks {
         if let Ok(scene) = artwork.scene(&doc) {
             let _ = scene.placed(&mut tinker_pdf::three_d::scene::Budget::of(
                 1 << 20,
@@ -114,6 +115,15 @@ fuzz_target!(|data: &[u8]| {
     // boxes, and the interesting failures are in the operators rather than in
     // how many pixels they cover.
     let _ = page.render(&RenderOptions::at_dpi(12.0));
+    // Where the page has 3D annotations, their artwork in the place of each,
+    // whether or not it is to be active: the camera, the projection, the overlay,
+    // the sections and the nodes of the view it is shown from.
+    if !artworks.is_empty() {
+        let _ = page.render(&RenderOptions {
+            artwork: tinker_pdf::three_d::ArtworkRendering::Always,
+            ..RenderOptions::at_dpi(12.0)
+        });
+    }
     // The page's separations: a plate for every spot the inventory names,
     // every colour asked what it paints by colorant, every group, cell and
     // mask on plates, under the byte bound the input's page box sizes.

@@ -1022,6 +1022,8 @@ file states (`views_read_and_meshes_export`). `NodeName::find` finds the node a
 view names among the scene's
 (`a_view_finds_a_node_by_its_name_in_either_encoding`).
 
+A page draws the artwork where its annotation is, from the view it opens with, by
+`RenderOptions::artwork` ([rendering](rendering.md)).
 `Scene::draw(&shot, &mut Budget::new())` draws what a camera sees of a scene into a
 `Picture` of as many pixels as are asked for. The `Shot` says from where, in
 perspective or not, between which planes, over which colour, in which of the
@@ -1681,7 +1683,7 @@ GeoError}`, with `Viewport::georeference()`.
 NodeName, NodeState, Projection, Lens, ConeWidth, BoxSide, Clipping, Background,
 RenderMode, RenderStyle, LightingScheme, CrossSection, Activation, ActivatedBy,
 DeactivatedBy, ArtworkState, Window, WindowSize, WindowPlace, AnimationStyle,
-Playing, Units, Unit, MAX_ARTWORK_BYTES}` are on the facade, with
+Playing, Units, Unit, ArtworkRendering, MAX_ARTWORK_BYTES}` are on the facade, with
 `Page::artworks()` and `Document::artwork()`, and what an artwork holds is
 `three_d::scene`.
 
@@ -1838,7 +1840,6 @@ whether the save doors refuse is [ROADMAP](../ROADMAP.md) H-10.
 | Scaling or turning a **stroked** run that cannot leave its text object: one in marked content opened inside the object, or in an object that clips by its outlines | `EditError::SplitsSequence` and `ClippingText`, and nothing written (`a_run_that_cannot_be_set_apart_is_placed_or_refused`) | a text matrix scales no stroke (9.3.6 has its width in user space), and the CTM cannot be changed inside `BT`; ending the object there would cut the sequence in two, or clip what follows by less. Permanent | 8.2, 9.3.6, 14.6.1 |
 | Giving a run a character its font cannot show: one no code of it stands for, or one its own program has no glyph for, left out of a subset or never in the face | `EditError::NoCode` and `NoGlyph`, each naming the character and the font, and nothing written (`a_character_the_font_cannot_draw_is_refused_by_name`) | the run would draw `.notdef`, or a glyph that says something else. **Not permanent**: [ROADMAP](../ROADMAP.md) ED-02 extends the subset, or shows the character in another face | 9.10.2, 9.6.6.4 |
 | The scene of 3D artwork in another format than U3D | `ArtworkError::Format`, naming it (`an_artwork_that_is_not_read_says_why`); the annotation and its views are read all the same | PRC is read by its standard, ISO 14739-1, and the `/STEP` of ISO/TS 24064 by that one. **Not permanent** for PRC: [ROADMAP](../ROADMAP.md) AN-11a | 13.6.3 |
-| A 3D annotation's view drawn on its page | the annotation draws its normal appearance, and nothing where it has none | the scene and the view are handed out, and `Scene::draw` draws the scene in every render mode, cut open by planes and with its nodes as a view has them, but nothing lays that picture on a page yet. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-11b | 13.6.2 |
 | The square of a cross-section as wide as the artwork gets while its motions play | it is as wide as the diagonal of the box round the artwork at rest (`a_square_is_as_wide_as_all_there_is`) | a scene's motions are read, and nothing lays them on its nodes yet. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-11c | 13.6.4.6 |
 | Showing a run in another font where a glyph of it has no text, or in another font or size where it is written with more operands than are read | `EditError::NoText` and `PartlyRead`, and nothing written | what the run says is not known whole, so what would be shown again is not what it shows. Either may be given text instead | 9.10.2 |
 | Keeping a structure element's claim on what a form draws where an edit copies the form | the copy keeps the form's marked content, its `/MCID`s with it, and an `/MCR` whose `/Stm` names the form goes on naming it, so what the copy draws is claimed by no element (`a_copy_of_a_form_is_claimed_by_no_element`) | `page_objects::apply` writes no structure tree, and claiming the copy's sequences is an edit to it. **Not permanent**: [ROADMAP](../ROADMAP.md) SD-08 | 14.7.4.2 |

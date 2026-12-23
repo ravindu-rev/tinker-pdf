@@ -19,8 +19,9 @@
 //! everything its drawing
 //! reads; a glyph's mask under P-06's key and the anti-aliasing a render
 //! rasterises it with; a tiling pattern's cell under everything its drawing
-//! reads. So **a hit is the bytes a miss computes**, and a page draws the same
-//! pixels whatever was drawn before it.
+//! reads; the artwork of a 3D annotation, made ready to be drawn in the pixels a
+//! render has there. So **a hit is the bytes a miss computes**, and a page draws
+//! the same pixels whatever was drawn before it.
 //!
 //! A refusal is kept as firmly as a success, in the words the decode used, and
 //! every entry carries what its computation reported, which every request
@@ -73,6 +74,7 @@ use tinker_pdf_render::GlyphMask;
 
 use crate::resources::{Asked, CachedImage, Frame};
 use crate::stats;
+use crate::three_d::on_page::{ArtworkKey, Ready};
 
 /// A document's cache budget: the most bytes what it keeps across its renders
 /// holds at once (`docs/design/performance.md`, P-16).
@@ -82,9 +84,9 @@ use crate::stats;
 /// keeps nothing past the render that made it**, as it always has: a render's
 /// own resources hold what they decode and go with it. With one stated, the
 /// document keeps what its renders compute — decoded images, compiled ICC
-/// transforms, forms' recorded drawings, glyph masks and tiling patterns'
-/// cells — across renders, pages and clones of it, while the bytes fit,
-/// evicting the least recently requested first. **A budget stated at open
+/// transforms, forms' recorded drawings, glyph masks, tiling patterns' cells
+/// and 3D artworks made ready to be drawn — across renders, pages and clones of
+/// it, while the bytes fit, evicting the least recently requested first. **A budget stated at open
 /// charges the document's parsed objects to it too**, in the same order:
 /// past the budget an object no caller holds is dropped and parsed again, to
 /// an equal value, when it is next read. A budget stated on an open document
@@ -171,6 +173,9 @@ pub(crate) struct Table {
     masks: HashMap<MaskKey, Slot<Arc<GlyphMask>>>,
     /// Tiling patterns' cells, and the patterns whose cell would not draw.
     cells: HashMap<CellKey, Slot<Option<Arc<KeptCell>>>>,
+    /// The artworks of 3D annotations, each ready to be drawn in the pixels one
+    /// render had for it, and those that cannot be drawn there, by why.
+    artworks: HashMap<ArtworkKey, Slot<Ready>>,
     /// Soft proofs compiled from output intents' profiles, and the profiles
     /// that make none, by why.
     proofs: HashMap<ProofKey, Slot<Result<Arc<Proof>, ProofError>>>,
@@ -193,6 +198,7 @@ impl Entries for Table {
             Key::Form(key) => remove_ready(&mut self.forms, &**key),
             Key::Mask(key) => remove_ready(&mut self.masks, key),
             Key::Cell(key) => remove_ready(&mut self.cells, &**key),
+            Key::Artwork(key) => remove_ready(&mut self.artworks, &**key),
             Key::Proof(key) => remove_ready(&mut self.proofs, key),
             #[cfg(test)]
             Key::Test(key) => remove_ready(&mut self.tests, key),
@@ -236,6 +242,7 @@ pub(crate) enum Key {
     Form(Box<FormKey>),
     Mask(MaskKey),
     Cell(Box<CellKey>),
+    Artwork(Box<ArtworkKey>),
     Proof(ProofKey),
     #[cfg(test)]
     Test(u32),
@@ -343,6 +350,18 @@ impl Kind for CellKey {
 
     fn key(&self) -> Key {
         Key::Cell(Box::new(self.clone()))
+    }
+}
+
+impl Kind for ArtworkKey {
+    type Value = Ready;
+
+    fn slots(table: &mut Table) -> &mut HashMap<Self, Slot<Self::Value>> {
+        &mut table.artworks
+    }
+
+    fn key(&self) -> Key {
+        Key::Artwork(Box::new(*self))
     }
 }
 
@@ -490,6 +509,19 @@ impl DocumentCache {
         work: Option<&Work>,
         fill: impl FnOnce() -> Fill<Option<Arc<KeptCell>>>,
     ) -> (Option<Arc<KeptCell>>, bool) {
+        self.read(key, work, fill)
+    }
+
+    /// The artwork of a 3D annotation made ready to be drawn where `key` has it —
+    /// or why it cannot be — and whether the request found it kept, filled as
+    /// [`DocumentCache::image`] fills an image: single-flight, so that the tiles
+    /// of a page drawn on several threads make it ready once.
+    pub(crate) fn artwork(
+        &self,
+        key: ArtworkKey,
+        work: Option<&Work>,
+        fill: impl FnOnce() -> Fill<Ready>,
+    ) -> (Ready, bool) {
         self.read(key, work, fill)
     }
 

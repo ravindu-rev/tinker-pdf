@@ -264,6 +264,12 @@ own for the annotations that are not widgets. A widget draws the normal
 appearance its `/AS` state names in every usage, as it does today; there is no
 highlight to leave out in print usage (*Non-goals*).
 
+A 3D annotation draws its artwork or its normal appearance as
+`RenderOptions::artwork` has it, the same in every usage
+([3d](3d.md), "On a page"): what the standard says of printing such a page, that
+an annotation to be active when its page is opened or seen is active there too
+(Table 299, NOTE 2), is what the default does on a screen.
+
 ### What a display list records
 
 - **Its usage.** `Page::display_list` records under no usage, as today, and

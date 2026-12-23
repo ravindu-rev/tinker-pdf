@@ -694,7 +694,9 @@ impl Page {
     /// form's own resources, and so are those a tiling pattern's cell or a
     /// soft mask's group draws, and after the content, those the normal
     /// appearance of each annotation draws where [`Page::render`] draws it
-    /// with the default options, each placement's [`ImagePath`] saying which.
+    /// with the default options, each placement's [`ImagePath`] saying which. A
+    /// 3D annotation's normal appearance is read whether or not a render has the
+    /// artwork in its place, which is no image of the document's.
     /// An image the content and an appearance both draw is one entry with
     /// both placements. See [`PageImage`] for what the samples are and are
     /// not.

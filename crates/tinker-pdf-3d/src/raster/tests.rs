@@ -2295,6 +2295,83 @@ fn a_picture_of_nothing_is_its_background() {
     }
 }
 
+/// Eight faces whose six corners are two from their middle, each along an axis: a
+/// ball round them has that radius, and round their box the root of three times
+/// as much.
+#[test]
+fn a_scene_is_seen_whole_where_its_view_is_to_fit_it() {
+    let middle = [3.0, 40.0, -5.0];
+    let tips = [0, 1, 2].map(|axis| {
+        [-2.0, 2.0].map(|by| {
+            let mut at = middle;
+            at[axis] += by;
+            at.map(|part| part as f32)
+        })
+    });
+    let above = [[0, 2, 4], [2, 1, 4], [1, 3, 4], [3, 0, 4]];
+    let below = above.map(|[a, b, _]| [b, a, 5]);
+    let mut blocks = vec![model_from("shape", &[("", HERE)], "shape", 3)];
+    blocks.extend(shaped(tips.concat(), &[above, below].concat()).blocks());
+    blocks.extend(Paint::new("paint", [1.0; 3]).blocks());
+    // Something far away that nothing is shown of.
+    blocks.push(model("far", &[("", moved([500.0, 0.0, 0.0]))], "shape"));
+    let scene = parsed(&blocks);
+    let mut far = NodeOverride::new(scene.nodes.place("far").expect("a node"));
+    far.visible = Some(false);
+
+    let size = [81, 61];
+    for (style, radius) in [
+        (RenderStyle::Solid, 2.0),
+        (RenderStyle::BoundingBox, 12f64.sqrt()),
+    ] {
+        for (perspective, scale) in [(true, 100.0), (true, 20.0), (false, 7.0)] {
+            let half = 18.0;
+            let mut shot = Shot::new(size, Viewpoint::fitting(half));
+            (shot.perspective, shot.scale) = (perspective, scale);
+            (shot.mode, shot.background) = (RenderMode::new(style), [1.0, 0.0, 1.0]);
+            shot.nodes = vec![far];
+            let picture = drawn(&scene, &shot);
+
+            // The line from the eye that touches the ball meets the plane of the
+            // picture, `scale` from the eye, so far from its middle.
+            let away = if perspective {
+                radius / f64::atan2(half, scale).sin()
+            } else {
+                2.0 * radius
+            };
+            let place = plus(middle, [0.0, 1.0, 0.0], -away);
+            let up = [0.0, 0.0, 1.0];
+            shot.viewpoint = Viewpoint::new([1.0, 0.0, 0.0], up, [0.0, 1.0, 0.0], place);
+            let at = format!("{style:?} {perspective} {scale}");
+            assert_eq!(picture, drawn(&scene, &shot), "{at}");
+
+            // What reaches farthest to the side is a corner beside the middle, or
+            // one of the near corners of the box.
+            let [out, away] = match style {
+                RenderStyle::Solid => [radius, away],
+                _ => [8f64.sqrt(), away - 2.0],
+            };
+            let out = out * scale / if perspective { away } else { 1.0 };
+            assert!(!perspective || out <= half, "{at}: {out}");
+            let shown = picture.pixels.iter().enumerate();
+            let shown = shown.filter(|(_, colour)| **colour != [65535, 0, 65535]);
+            let found = shown.map(|(at, _)| {
+                let [x, y] = [at % 81, at / 81].map(|at| at as f64);
+                (x - 40.0).hypot(y - 30.0)
+            });
+            let found = found.fold(0.0, f64::max);
+            assert!((found - out).abs() < 1.5, "{at}: {found} and not {out}");
+        }
+    }
+
+    // Where nothing is drawn there is nothing to go by, and nothing to see.
+    let mut shot = Shot::new([3, 2], Viewpoint::fitting(1.0));
+    let mut near = NodeOverride::new(scene.nodes.place("shape").expect("a node"));
+    near.visible = Some(false);
+    shot.nodes = vec![far, near];
+    assert_eq!(drawn(&scene, &shot).pixels, vec![[65535; 3]; 6]);
+}
+
 #[test]
 fn a_picture_stops_at_its_ceilings() {
     let scene = scene(&BLOCKS, 3);

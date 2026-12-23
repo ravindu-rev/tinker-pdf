@@ -8,7 +8,9 @@
 //! stream of artwork into an [`Artwork`]. [`Artwork::scene`] reads the stream
 //! itself into a [`scene::Scene`], whose
 //! [`placed`](scene::Scene::placed) gives every model where it stands in the
-//! world, its mesh decoded.
+//! world, its mesh decoded. A render draws an artwork on its page, in place of
+//! the annotation's normal appearance, where
+//! [`RenderOptions::artwork`](crate::RenderOptions::artwork) says so.
 //!
 //! An entry is what the file states or its table's default. One that states
 //! something its table does not list is passed over: a render mode or a lighting
@@ -19,6 +21,7 @@
 //! as its object model has it, and where 2.0's text was corrected the correction
 //! holds.
 
+pub(crate) mod on_page;
 mod texture;
 
 use std::mem::size_of;
@@ -30,6 +33,7 @@ use crate::copies::{followed, value, Copies};
 use crate::measure::{name_of, number, numbers, one_of};
 use crate::{Document, Page};
 
+pub use on_page::ArtworkRendering;
 pub use tinker_pdf_3d::{LightingScheme, RenderMode, RenderStyle};
 
 /// What a stream of artwork holds, and what of it can be decoded and drawn.
@@ -365,6 +369,17 @@ pub struct Projection {
     pub clipping: Clipping,
 }
 
+impl Projection {
+    /// What a view has that states none (Table 304's `/P`).
+    pub(crate) const DEFAULT: Projection = Projection {
+        lens: Lens::Perspective {
+            field_of_view: FIELD_OF_VIEW,
+            width: ConeWidth::Side(BoxSide::Width),
+        },
+        clipping: Clipping::Automatic,
+    };
+}
+
 /// How a view brings an artwork onto its picture (Table 305's `/Subtype`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 #[non_exhaustive]
@@ -380,8 +395,8 @@ pub enum Lens {
     Orthographic {
         /// `/OS`: how much of the page a unit of the world takes.
         scale: f64,
-        /// `/OB`: the side of the box that is multiplied by, or `None` for
-        /// `/Absolute`.
+        /// `/OB`: the side of the annotation's rectangle that is multiplied by,
+        /// or `None` for `/Absolute`.
         fitted: Option<BoxSide>,
     },
 }
@@ -396,7 +411,7 @@ pub enum ConeWidth {
     Side(BoxSide),
 }
 
-/// A side of the 3D view box.
+/// A side of the 3D view box, or of an annotation's rectangle.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum BoxSide {
@@ -578,16 +593,25 @@ impl Artwork {
     /// As [`ArtworkError`] says. A stream that does not name its format, as it
     /// has to, is read as U3D if it is.
     pub fn scene(&self, document: &Document) -> Result<scene::Scene<'static>, ArtworkError> {
-        match &self.format {
-            None | Some(ArtworkFormat::U3d) => {}
-            Some(other) => return Err(ArtworkError::Format(other.clone())),
-        }
-        let stream = self.stream.ok_or(ArtworkError::NoStream)?;
-        let bytes = document.inner.stream_decoded(stream);
-        let bytes = bytes.map_err(|_| ArtworkError::Unreadable)?;
-        let scene = scene::Scene::parse(bytes).map_err(ArtworkError::Scene)?;
-        Ok(scene.with_decoder(texture::decoded))
+        let decoded = |stream| document.inner.stream_decoded(stream).ok();
+        scene_of(self.format.as_ref(), self.stream, decoded)
     }
+}
+
+/// The scene in a stream of a format, whose data `decoded` gives.
+fn scene_of(
+    format: Option<&ArtworkFormat>,
+    stream: Option<ObjRef>,
+    decoded: impl FnOnce(ObjRef) -> Option<Vec<u8>>,
+) -> Result<scene::Scene<'static>, ArtworkError> {
+    match format {
+        None | Some(ArtworkFormat::U3d) => {}
+        Some(other) => return Err(ArtworkError::Format(other.clone())),
+    }
+    let bytes = decoded(stream.ok_or(ArtworkError::NoStream)?);
+    let bytes = bytes.ok_or(ArtworkError::Unreadable)?;
+    let scene = scene::Scene::parse(bytes).map_err(ArtworkError::Scene)?;
+    Ok(scene.with_decoder(texture::decoded))
 }
 
 impl Page {
@@ -859,13 +883,7 @@ impl Reader<'_> {
     fn projection(&self, stated: Option<&Dict>) -> Projection {
         let doc = self.doc;
         let Some(dict) = stated else {
-            return Projection {
-                lens: Lens::Perspective {
-                    field_of_view: FIELD_OF_VIEW,
-                    width: ConeWidth::Side(BoxSide::Width),
-                },
-                clipping: Clipping::Automatic,
-            };
+            return Projection::DEFAULT;
         };
         let orthographic = name_of(doc, dict, b"Subtype").as_deref() == Some(b"O");
         let lens = if orthographic {

@@ -12653,3 +12653,62 @@ fn a_watermarked_page_is_the_same_on_every_target() {
          const WATERMARKED_PAGE: &str = \"{hash}\";\n"
     );
 }
+
+// ---- a page of 3D annotations (AN-11b.6) ------------------------------------------
+
+/// What `a_page_of_artworks_is_the_same_on_every_target` hashes: the page's pixels
+/// each way it is drawn, recorded from the first target it runs on, which prints
+/// the line to paste, and held on every other.
+const PAGE_OF_ARTWORKS: &str = "ff25b06c5a9ba5ef49b51dada7d20b34f4dff01d2976dffc0c08e4b14b3c2096";
+
+/// **A page of 3D annotations is the same pixels on every target** (AN-11b.6): the
+/// `render_page` seed of 13.6, whose views have between them everything a view can
+/// say, `three_d_pages.rs`'s `everything`, which holds each to be seen. It is drawn
+/// as by default and with the artwork of every annotation, at one pixel to a point
+/// and at one and a half, at eight bits a colour and at sixteen. What it holds is
+/// the arithmetic between a view and a pixel: a projection's tangent, a section's
+/// turns, a scheme's lights, a texture's samples, and the edges of a face. Before
+/// it hashes, it holds every artwork whose format is read to be drawn.
+#[test]
+fn a_page_of_artworks_is_the_same_on_every_target() {
+    use tinker_pdf::three_d::ArtworkRendering;
+    use tinker_pdf::PixelFormat;
+
+    let seed = include_bytes!("../../../fuzz/corpus/render_page/artworks.pdf");
+    let document = Document::open(seed.to_vec()).expect("it opens");
+    let page = document.page(0).expect("a page");
+    let mut hashed = Vec::new();
+    for artwork in [ArtworkRendering::Activated, ArtworkRendering::Always] {
+        for (scale, format) in [(1.0, PixelFormat::Rgb8), (1.5, PixelFormat::Rgb8.wide())] {
+            let options = RenderOptions {
+                artwork,
+                scale,
+                format,
+                ..RenderOptions::default()
+            };
+            let bitmap = page.render(&options);
+            let prc = RenderWarning::UndrawnArtwork {
+                annotation: 3,
+                reason: "Prc".to_string(),
+            };
+            assert_eq!(bitmap.warnings, [prc]);
+            let without = page.render(&RenderOptions {
+                artwork: ArtworkRendering::Never,
+                ..options
+            });
+            assert!(bitmap.data != without.data, "the artworks are drawn");
+            hashed.extend_from_slice(&bitmap.width.to_be_bytes());
+            hashed.extend_from_slice(&bitmap.height.to_be_bytes());
+            hashed.extend(bitmap.data);
+        }
+    }
+
+    let hash = sha(&hashed);
+    assert_eq!(
+        hash, PAGE_OF_ARTWORKS,
+        "the artworks of a page are not what they were. If two targets disagree, \
+         this is a determinism bug; if how they are drawn changed on purpose, look \
+         at the page first, then paste:\n\n\
+         const PAGE_OF_ARTWORKS: &str = \"{hash}\";\n"
+    );
+}

@@ -955,6 +955,18 @@ pub struct RenderOptions {
     /// annotations, links, stamps and watermarks alike — where
     /// [`RenderOptions::annotations`] is on. On by default.
     pub other_annotations: bool,
+    /// What is drawn of a 3D annotation, where it is drawn: the artwork it
+    /// shows, from the view it opens with, or the normal appearance that is a
+    /// picture of that (13.6.2, `docs/design/3d.md`). By default the artwork of
+    /// those that are to be active as soon as their page is open, and the
+    /// normal appearance of the others.
+    ///
+    /// Either stands where the other cannot, and an artwork that was to be
+    /// drawn and cannot be is reported as [`RenderWarning::UndrawnArtwork`].
+    /// The artwork is an image on the page, with a sample on each pixel: the
+    /// options that say how images are drawn, or whether they are, are said of
+    /// it too.
+    pub artwork: three_d::ArtworkRendering,
     /// Which part of the page to render, or `None` for all of it.
     ///
     /// A rectangle of the **rendered bitmap's own pixels**, counting down from
@@ -1591,6 +1603,7 @@ impl Default for RenderOptions {
             content: true,
             widgets: true,
             other_annotations: true,
+            artwork: three_d::ArtworkRendering::default(),
             region: None,
             allow_cmyk: false,
             simulate_overprint: false,

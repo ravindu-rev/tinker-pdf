@@ -45,6 +45,8 @@ use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage, Te
 use tinker_pdf_cos::{Dict, Object};
 
 use crate::annotations::MAX_ANNOTS;
+use crate::three_d::on_page::{is_3d, Artworks, Scenes, Sitting};
+use crate::three_d::ArtworkRendering;
 use crate::{annots, resources, Bitmap, Page, RenderOptions};
 
 /// Why [`Page::render_form`] or [`Page::render_annotation`] drew nothing.
@@ -124,6 +126,10 @@ pub enum NotDrawn {
     /// A `/BBox` and `/Matrix` that collapse to nothing, so there is no box to
     /// fit onto `/Rect` (12.5.5).
     Degenerate,
+    /// A 3D annotation whose artwork was to be drawn, by the render's options or
+    /// because there is no normal appearance to draw, and cannot be: what a page
+    /// reports as [`crate::RenderWarning::UndrawnArtwork`].
+    UndrawnArtwork,
 }
 
 impl core::fmt::Display for NotDrawn {
@@ -140,6 +146,9 @@ impl core::fmt::Display for NotDrawn {
             NotDrawn::NoAppearance => "it has no normal appearance",
             NotDrawn::UnreadableAppearance => "its appearance stream cannot be read",
             NotDrawn::Degenerate => "its appearance box collapses to nothing",
+            NotDrawn::UndrawnArtwork => {
+                "its 3D artwork cannot be drawn and no normal appearance stands for it"
+            }
         })
     }
 }
@@ -250,8 +259,10 @@ impl Page {
     /// every annotation with — its flags and `/OC` read for `options.usage`
     /// (12.5.3), 12.5.5's fit of the normal appearance onto `/Rect`, the
     /// `/BBox` clip, the appearance's own resources, and `/NoZoom` and
-    /// `/NoRotate` placed for `options.magnification` and the page's `/Rotate`
-    /// — and the bitmap is `/Rect`, placed as the appearance is, in the
+    /// `/NoRotate` placed for `options.magnification` and the page's `/Rotate`,
+    /// and a 3D annotation's artwork in place of its appearance where
+    /// `options.artwork` has it so — and the bitmap is `/Rect`, placed as the
+    /// appearance is, in the
     /// page's pixels, rounded outward and trimmed to the page, unless
     /// `options.region` names a rectangle. `options.annotations`, `widgets`,
     /// `other_annotations` and `content` are not consulted: asking for one
@@ -276,24 +287,53 @@ impl Page {
         // The operation is made before the appearance is decoded, so the
         // decode counts too.
         let op = self.render_operation(options, options.usage);
-        let appearance = annots::prepare(&self.doc, &dict, &op).map_err(not_drawn)?;
+        let doc = &self.doc;
+        let prepared = annots::prepare(doc, &dict, &op);
+        let artwork = options.artwork != ArtworkRendering::Never && is_3d(doc, &dict);
+        let artwork = artwork.then(|| {
+            let mut artworks = Artworks::of(doc, &self.inner, &self.annots_entries());
+            annots::artwork_of(doc, index, &dict, &op, &prepared, &mut artworks)
+        });
+        let artwork = artwork.flatten();
         // 12.5.3's `/NoZoom` and `/NoRotate` move the box with the appearance.
         let placement = annots::Placement::new(options.magnification, self.inner.rotation);
-        let rect = appearance.placed_rect(placement);
-        Ok(
-            self.render_layer(options, Some(rect), op, |renderer, resources| {
-                through_controls!(options.cull, options.black, renderer, |device| {
-                    annots::draw_prepared(
-                        &self.doc,
-                        &appearance,
-                        self.fonts.as_ref(),
+        let rect = match (&prepared, &artwork) {
+            (Ok(appearance), _) => appearance.placed_rect(placement),
+            (Err(_), Some(artwork)) => artwork.placed_rect(placement),
+            (Err(why), None) => return Err(not_drawn(*why)),
+        };
+        let mut is_drawn = true;
+        let bitmap = self.render_layer(options, Some(rect), op, |renderer, resources| {
+            let mut sitting = Sitting {
+                doc,
+                provider: self.fonts.as_ref(),
+                op: resources.operation(),
+                placement,
+                asked: options.artwork,
+                scenes: &mut Scenes::default(),
+            };
+            through_controls!(options.cull, options.black, renderer, |device| {
+                let artwork = artwork.as_ref();
+                let artwork = artwork.is_some_and(|artwork| artwork.draw(&mut sitting, device));
+                match &prepared {
+                    _ if artwork => {}
+                    Ok(appearance) => annots::draw_prepared(
+                        doc,
+                        appearance,
+                        sitting.provider,
                         device,
-                        resources.operation(),
+                        sitting.op,
                         placement,
-                    );
-                });
-            }),
-        )
+                    ),
+                    Err(_) => is_drawn = false,
+                }
+            });
+        });
+        if is_drawn {
+            Ok(bitmap)
+        } else {
+            Err(not_drawn(NotDrawn::UndrawnArtwork))
+        }
     }
 
     /// The text one of the page's annotations draws, read as
@@ -301,7 +341,8 @@ impl Page {
     ///
     /// `index` is its position in `/Annots`, as for
     /// [`Page::render_annotation`], and what is read is exactly what that
-    /// draws with the default [`RenderOptions`]: its flags and `/OC` read for
+    /// draws with the default [`RenderOptions`], but that of a 3D annotation it
+    /// is always the normal appearance: its flags and `/OC` read for
     /// a render with no usage (12.5.3), the normal appearance in its `/AS`
     /// state, 12.5.5's fit onto `/Rect`, its `/BBox` clip, its names resolved
     /// in its own `/Resources`, and `/NoZoom` and `/NoRotate` placed for a

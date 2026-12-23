@@ -20,6 +20,7 @@ use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Rect};
 use tinker_pdf_render::{PixelRegion, RunReach};
 
 use crate::annots::{self, Drawn};
+use crate::three_d::{on_page::is_3d, ArtworkRendering};
 use crate::{frame_region, handed_back, Bitmap, Document, Page, RenderOptions, Stats};
 
 /// Why [`crate::write::Appended::patch`] rendered the page whole rather than
@@ -303,7 +304,10 @@ fn entries(doc: &CosDocument, page: ObjRef) -> (Vec<Entry>, Option<ObjRef>) {
 /// its dictionary or an object its `/AP` reaches; one written into the array
 /// changed when the update could have rewritten the array — the page or the
 /// array's own object — or wrote an object its `/AP` reaches. One the array
-/// names on one side only was added or removed.
+/// names on one side only was added or removed. Where the render may draw the
+/// artwork of a 3D annotation, what that is reached by is looked at too, and
+/// each of them changed when there are more or fewer on the page, since they
+/// share the work a page's may take.
 fn changed_annotations(
     before: &Page,
     after: &Page,
@@ -311,7 +315,6 @@ fn changed_annotations(
     options: &RenderOptions,
     drawn: &mut Vec<Rect>,
 ) -> Result<(), PatchFallback> {
-    let usage = options.usage;
     // The turn is the same on both sides: a page whose `/Rotate` changed is
     // `ContentChanged`.
     let placement = annots::Placement::new(options.magnification, after.inner.rotation);
@@ -324,10 +327,24 @@ fn changed_annotations(
             .into_iter()
             .flatten()
             .any(|list| changed.contains(&list.num));
-    let appearance_changed = |doc: &CosDocument, dict: &Option<Dict>| {
-        dict.as_ref()
-            .and_then(|dict| dict.get(doc.intern(b"AP")))
-            .is_some_and(|ap| reaches(doc, &[ap], changed, page))
+    let artworks = |doc: &CosDocument, entries: &[Entry]| {
+        let dicts = entries.iter().filter_map(|entry| entry.dict.as_ref());
+        dicts.filter(|dict| is_3d(doc, dict)).count()
+    };
+    let recounted = artworks(old_doc, &old) != artworks(new_doc, &new);
+    let drawing_changed = |doc: &CosDocument, dict: &Option<Dict>| {
+        let Some(dict) = dict else {
+            return false;
+        };
+        let artwork = options.artwork != ArtworkRendering::Never && is_3d(doc, dict);
+        let keys: &[&[u8]] = if artwork {
+            &[b"AP", b"3DD", b"3DV", b"3DA", b"3DB"]
+        } else {
+            &[b"AP"]
+        };
+        let stated = keys.iter().filter_map(|key| dict.get(doc.intern(key)));
+        let stated: Vec<&Object> = stated.collect();
+        (artwork && recounted) || reaches(doc, &stated, changed, page)
     };
     let old_refs: BTreeSet<ObjRef> =
         crate::sort::set(old.iter().filter_map(|entry| entry.reference));
@@ -338,7 +355,7 @@ fn changed_annotations(
             .filter_map(|entry| entry.reference.map(|r| (r, entry)))
             .filter(|(r, entry)| {
                 old_refs.contains(r)
-                    && (changed.contains(&r.num) || appearance_changed(new_doc, &entry.dict))
+                    && (changed.contains(&r.num) || drawing_changed(new_doc, &entry.dict))
             })
             .map(|(r, _)| r),
     );
@@ -362,7 +379,7 @@ fn changed_annotations(
         for entry in entries {
             let differs = match entry.reference {
                 Some(r) => !other.contains(&r) || altered.contains(&r),
-                None => relisted || appearance_changed(doc, &entry.dict),
+                None => relisted || drawing_changed(doc, &entry.dict),
             };
             if !differs {
                 continue;
@@ -370,7 +387,7 @@ fn changed_annotations(
             match entry
                 .dict
                 .as_ref()
-                .map(|dict| annots::drawn(doc, dict, usage, placement))
+                .map(|dict| annots::drawn(doc, dict, options, placement))
             {
                 Some(Drawn::Within(rect)) => drawn.push(rect),
                 Some(Drawn::Unbounded) => return Err(PatchFallback::Unbounded),

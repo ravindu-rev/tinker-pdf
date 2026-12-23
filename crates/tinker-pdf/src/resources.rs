@@ -47,6 +47,7 @@ use crate::glyph_match::{Answers, FaceOutlines, Lookups, OutlineMatching, Steps}
 use crate::matching::{self, GlyphMatch};
 use crate::optional::OptionalContent;
 use crate::stats::{self, Counter, Work};
+use crate::three_d::on_page::Picture;
 use crate::{LayerOptions, SoftProof, Usage};
 use tinker_pdf_shape::unicode::LetterCase;
 
@@ -1857,6 +1858,9 @@ pub struct PageResources {
     /// the cache outlives the operation, and is handed to each asker bound to
     /// the asker's ([`PageResources::bind`]).
     op: Operation,
+    /// What every image name stands for in a scope of a picture's own
+    /// ([`PageResources::showing`]).
+    picture: Option<Arc<Picture>>,
 }
 
 /// What a `/Decode` array does to the `n` components of a sample whose
@@ -3573,6 +3577,7 @@ impl PageResources {
             recording: Mutex::new(Vec::new()),
             provider: self.provider.clone(),
             op,
+            picture: self.picture.clone(),
         }
     }
 
@@ -3747,6 +3752,7 @@ impl PageResources {
             recording: Mutex::new(Vec::new()),
             provider: provider.cloned(),
             op,
+            picture: None,
         }
     }
 
@@ -7102,6 +7108,9 @@ impl GlyphSource for PageResources {
         intent: RenderingIntent,
         plan: &Arc<PlatePlan>,
     ) -> Result<Option<DecodedImage>, String> {
+        if let Some(picture) = &self.picture {
+            return Ok(Some(self.pictured(picture, request, intent, Some(plan))));
+        }
         // A decode for plates is the draw's own: the scope's and the
         // document's caches keep light, and a decode's tints are those of one
         // render's plan. It decodes at the size the draw asks, as a render
@@ -7117,6 +7126,9 @@ impl GlyphSource for PageResources {
         request: &ImageRequest,
         intent: RenderingIntent,
     ) -> Result<Option<DecodedImage>, String> {
+        if let Some(picture) = &self.picture {
+            return Ok(Some(self.pictured(picture, request, intent, None)));
+        }
         // A decode drawn through a soft proof is the draw's own, as a decode
         // for plates is: the scope's and the document's caches keep the
         // page's own colours, and a proof's are one render's.
@@ -7436,6 +7448,91 @@ impl PageResources {
 }
 
 impl PageResources {
+    /// This scope with every image name in it standing for `picture`, which no
+    /// object of the document is: the artwork of a 3D annotation.
+    #[must_use]
+    pub(crate) fn showing(mut self, picture: Arc<Picture>) -> PageResources {
+        self.picture = Some(picture);
+        self
+    }
+
+    /// The part of `picture` a draw shows, as the image of a document's would be
+    /// that has its samples: in DeviceRGB, or in what this scope has in its place
+    /// (8.6.5.6), and at sixteen bits where the draw asks for them. Nothing of it
+    /// is kept, and it is no image the document has decoded.
+    fn pictured(
+        &self,
+        picture: &Picture,
+        request: &ImageRequest,
+        intent: RenderingIntent,
+        plan: Option<&PlatePlan>,
+    ) -> DecodedImage {
+        let [width, height] = picture.size();
+        // A picture's window is worked out as that of a codestream without
+        // levels is.
+        let frame = JpxFrame {
+            width,
+            height,
+            origin: (0, 0),
+            levels: 0,
+            opaque: true,
+            interpolate: false,
+        };
+        let window = frame.window(0, request);
+        let held = window.unwrap_or(SourceWindow {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        });
+        let data = picture.samples(held, request.sixteen, &self.op.parallelism);
+
+        let named = Object::Name(self.name(b"DeviceRGB"));
+        let space = self.parse_space(&named, 0, b"DeviceRGB");
+        let space = space.filter(|space| space.components() == 3);
+        let space = space.unwrap_or(ColorSpace::DeviceRgb);
+        let conversion = intent.conversion();
+        let proof = self.op.proof().map(SoftProof::proof);
+        let layout = SampleLayout {
+            width: held.width,
+            height: held.height,
+            bpc: if request.sixteen { 16 } else { 8 },
+            n: 3,
+            space: &space,
+            decode: &[],
+            mask: false,
+            color_key: None,
+            conversion,
+            work: self.op.work.as_deref(),
+            proof,
+        };
+        let (rgb, alpha, two_colour) = decoded_pixels(&data, &layout, SampleForm::Rgb);
+        let plates = plan.and_then(|plan| plate_samples(&data, &layout, &rgb, plan));
+        let pixels = (held.width as usize).saturating_mul(held.height as usize);
+        let wide = request.sixteen.then(|| DecodedWide {
+            rgb: if proof.is_none() {
+                light16(&space, &data, pixels, 3, &[], conversion, &rgb)
+            } else {
+                Vec::new()
+            },
+        });
+        DecodedImage {
+            width,
+            height,
+            rgb,
+            alpha,
+            two_colour,
+            stencil: false,
+            interpolate: false,
+            reduced: None,
+            family: tinker_pdf_render::color_family(&space),
+            soft_masked: false,
+            window,
+            plates,
+            wide,
+        }
+    }
+
     /// The image XObject `name` selects, through the document's cache, for a
     /// draw that asks as `request` does in `intent`, the rendering intent in
     /// force at it: its decode kept under the object, what it is asked for,

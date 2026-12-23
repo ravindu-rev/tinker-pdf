@@ -166,7 +166,9 @@ pub struct SvgOptions {
     /// the screen (12.5.3): not `/Hidden`, not `/NoView`, not `/Invisible` on a
     /// subtype ISO 32000 does not define, and not one whose `/OC` the
     /// default configuration's initial states turn off, which is named as
-    /// `SvgWarning::Render` of `RenderWarning::HiddenOptionalContent`.
+    /// `SvgWarning::Render` of `RenderWarning::HiddenOptionalContent`. A 3D
+    /// annotation is written as its normal appearance
+    /// ([`ArtworkRendering::Never`](crate::three_d::ArtworkRendering::Never)).
     pub annotations: bool,
     /// Pixels per point for what is rasterised — a shading no gradient can
     /// state exactly, a tiling pattern. 2 by default, which is 144 dpi;

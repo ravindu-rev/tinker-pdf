@@ -5709,6 +5709,20 @@ fn fuzz_paths() -> Vec<FuzzPath> {
                     "a tiling pattern's cell at MAX_TILE_AREA, for each of the four levels \
                      MAX_PATTERN_DEPTH lets patterns nest",
                 ),
+                buffer(
+                    Row("MAX_DECODED_BYTES"),
+                    1,
+                    1,
+                    "the page's 3D annotations: their artworks decoded, and their pictures \
+                     ready to be drawn, which one budget holds together",
+                ),
+                buffer(
+                    Row("MAX_PAGE_PIXELS"),
+                    3,
+                    2,
+                    "the part of such a picture a draw shows, as it is drawn and as the image \
+                     the page has",
+                ),
                 buffer(Row("MAX_SVG_BYTES"), 1, 1, "the SVG markup"),
                 buffer(
                     Row("MAX_PLATE_BYTES"),

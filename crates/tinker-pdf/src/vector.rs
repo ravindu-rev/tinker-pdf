@@ -150,8 +150,9 @@ const SCOPE_BYTES: usize = 64;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VectorOptions {
     /// Whether the page's annotations are read, after its content, as a render
-    /// with the default [`crate::RenderOptions`] draws them (12.5.3): each
-    /// annotation's items under a [`VectorScope::Annotation`] naming it.
+    /// with the default [`crate::RenderOptions`] draws them (12.5.3), a 3D
+    /// annotation always as its normal appearance: each annotation's items under
+    /// a [`VectorScope::Annotation`] naming it.
     /// Off by default: an annotation is the annotation model's
     /// ([`crate::Page::annotation_list`]), and its appearance a drawing of
     /// its own.

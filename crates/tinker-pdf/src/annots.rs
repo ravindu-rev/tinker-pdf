@@ -13,15 +13,17 @@
 
 use std::sync::Arc;
 
-use tinker_pdf_content::{interpret, interpret_stream, Device, Event, Matrix};
+use tinker_pdf_content::{interpret, interpret_stream, replay, Device, Event, Matrix};
 use tinker_pdf_cos::{pages as cos_pages, CosDocument, Dict, Object, Rect};
-use tinker_pdf_render::{DisplayRecorder, Renderer};
+use tinker_pdf_render::{DisplayRecorder, PixelFrame, RenderWarning, Renderer};
 
 use crate::annotations::{AnnotationFlags, AnnotationKind};
 use crate::fonts::Faces;
 use crate::render_part::NotDrawn;
 use crate::resources::{Operation, PageResources};
-use crate::Usage;
+use crate::three_d::on_page::{is_3d, Artworks, Normal, OnPage, Scenes, Sitting};
+use crate::three_d::ArtworkRendering;
+use crate::{RenderOptions, Usage};
 
 /// A device an appearance can be drawn through: one that resolves images,
 /// shadings and patterns by name in a scope it is handed, because an
@@ -46,6 +48,16 @@ pub(crate) trait AppearanceDevice: Device {
     /// placement an appearance makes by. Every other device draws what it is
     /// handed, and is told nothing.
     fn annotation(&mut self, _index: usize, _widget: bool) {}
+
+    /// The pixels it draws, for the artwork of a 3D annotation to be drawn in
+    /// (`crate::three_d::on_page`). A device that has none is handed the normal
+    /// appearance of every annotation.
+    fn pixels(&mut self) -> Option<PixelFrame> {
+        None
+    }
+
+    /// Told what drawing an artwork met, for the render to report.
+    fn report(&mut self, _warning: RenderWarning) {}
 }
 
 impl AppearanceDevice for Renderer<'_> {
@@ -55,6 +67,14 @@ impl AppearanceDevice for Renderer<'_> {
 
     fn pop_scope(&mut self) {
         self.pop_resources();
+    }
+
+    fn pixels(&mut self) -> Option<PixelFrame> {
+        Some(self.pixel_frame())
+    }
+
+    fn report(&mut self, warning: RenderWarning) {
+        self.warn(warning);
     }
 }
 
@@ -74,34 +94,47 @@ impl<D: AppearanceDevice> AppearanceDevice for tinker_pdf_content::Culled<'_, D>
     fn annotation(&mut self, index: usize, widget: bool) {
         self.inner_mut().annotation(index, widget);
     }
+
+    fn pixels(&mut self) -> Option<PixelFrame> {
+        self.inner_mut().pixels()
+    }
+
+    fn report(&mut self, warning: RenderWarning) {
+        self.inner_mut().report(warning);
+    }
 }
 
 /// Which annotations a render draws by their kind: widget annotations
 /// (12.5.6.19), and every other kind beside them
 /// (`crate::RenderOptions::widgets` and `other_annotations`,
-/// `docs/design/render-usage.md`).
+/// `docs/design/render-usage.md`); and which it draws of a 3D annotation, its
+/// artwork or its normal appearance (`crate::RenderOptions::artwork`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Kinds {
     /// Whether widgets are drawn.
     pub(crate) widgets: bool,
     /// Whether every annotation that is not a widget is drawn.
     pub(crate) others: bool,
+    /// Whether the artwork of a 3D annotation is.
+    pub(crate) artwork: ArtworkRendering,
 }
 
 impl Kinds {
-    /// Every kind: a page's annotations as a render with the defaults draws
-    /// them, and as a display list records them.
+    /// Every kind, by its normal appearance: a page's annotations as whatever
+    /// has no pixels draws them.
     pub(crate) const ALL: Kinds = Kinds {
         widgets: true,
         others: true,
+        artwork: ArtworkRendering::Never,
     };
 
     /// The kinds `options` draws: none where `annotations` is off, which
     /// still means no annotation of any kind.
-    pub(crate) fn of(options: &crate::RenderOptions) -> Kinds {
+    pub(crate) fn of(options: &RenderOptions) -> Kinds {
         Kinds {
             widgets: options.annotations && options.widgets,
             others: options.annotations && options.other_annotations,
+            artwork: options.artwork,
         }
     }
 
@@ -122,7 +155,8 @@ impl Kinds {
 /// appearance two annotations share and a font two appearances draw are
 /// decoded once, and count into its tally when the render is counting. One
 /// whose `/OC` hides it is reported as content in that layer is
-/// ([`note_hidden`]).
+/// ([`note_hidden`]). A 3D annotation's artwork is drawn in place of its
+/// appearance where the `kinds` ask for it and `device` has pixels.
 pub(crate) fn draw(
     doc: &Arc<CosDocument>,
     page: &cos_pages::Page,
@@ -132,13 +166,26 @@ pub(crate) fn draw(
     placement: Placement,
     kinds: Kinds,
 ) {
+    let mut sitting = Sitting {
+        doc,
+        provider,
+        op,
+        placement,
+        asked: kinds.artwork,
+        scenes: &mut Scenes::default(),
+    };
     each_appearance(doc, page, op, kinds, |index, widget, entry| {
         device.annotation(index, widget);
-        match entry {
-            Entry::Draws(appearance) => {
-                draw_prepared(doc, &appearance, provider, device, op, placement);
-            }
-            Entry::Hidden(layer) => note_hidden(device, layer),
+        let shown = match entry {
+            Ok(shown) => shown,
+            Err(layer) => return note_hidden(device, layer),
+        };
+        let artwork = shown.artwork;
+        if artwork.is_some_and(|artwork| artwork.draw(&mut sitting, device)) {
+            return;
+        }
+        if let Some(appearance) = shown.appearance {
+            draw_prepared(doc, &appearance, provider, device, op, placement);
         }
     });
 }
@@ -161,8 +208,55 @@ pub(crate) struct Recorded {
     pub(crate) index: usize,
     /// Whether it is a widget annotation (12.5.6.19).
     pub(crate) widget: bool,
-    /// What it draws.
+    /// What it draws, but where [`Self::artwork`] is drawn in its place: no calls
+    /// for an annotation that has nothing else.
     pub(crate) kept: Kept,
+    /// What a 3D annotation shows, drawn at each replay that asks for it, in the
+    /// pixels that has.
+    pub(crate) artwork: Option<OnPage>,
+}
+
+impl Recorded {
+    /// Whether what a render of these kinds draws of it is the render's to make,
+    /// and not to be had from its calls: where `/NoZoom` or `/NoRotate` places it
+    /// and where its artwork is wanted.
+    pub(crate) fn is_placed(&self, kinds: Kinds) -> bool {
+        let artwork = self.artwork.as_ref();
+        matches!(self.kept, Kept::Placed(_))
+            || artwork.is_some_and(|artwork| artwork.is_wanted(kinds.artwork))
+    }
+
+    /// Draws it whole on `device`, as a direct render does: a 3D annotation's
+    /// artwork, where that is asked for and can be drawn, and otherwise what was
+    /// recorded, its scope bound to the operation `resources` serve.
+    pub(crate) fn draw(
+        &self,
+        sitting: &mut Sitting<'_>,
+        resources: &PageResources,
+        device: &mut impl AppearanceDevice,
+    ) {
+        let artwork = self.artwork.as_ref();
+        if artwork.is_some_and(|artwork| artwork.draw(sitting, device)) {
+            return;
+        }
+        match &self.kept {
+            Kept::Calls { scope, events } => {
+                device.push_scope(resources.bind(scope));
+                replay(events, device);
+                device.pop_scope();
+            }
+            // 12.5.3: placed for this render's magnification and the page's
+            // turn, as the direct render places it.
+            Kept::Placed(appearance) => draw_prepared(
+                sitting.doc,
+                appearance,
+                sitting.provider,
+                device,
+                sitting.op,
+                sitting.placement,
+            ),
+        }
+    }
 }
 
 /// What a retained page keeps of one annotation's appearance.
@@ -196,7 +290,10 @@ pub(crate) enum Kept {
 /// say. It is interpreted into the recorder all the same and its calls
 /// dropped, so the answers the recorder gives the annotations after it are
 /// the ones a renderer gives them once it has drawn it — the answers depend on
-/// the content and not on where it is placed.
+/// the content and not on where it is placed. What a 3D annotation shows is kept
+/// beside its normal appearance ([`Recorded::artwork`]), since which of them is
+/// drawn is each render's to say; what it has on top of that is run here too, and
+/// its calls dropped, for the same answers.
 pub(crate) fn record(
     doc: &Arc<CosDocument>,
     page: &cos_pages::Page,
@@ -205,26 +302,45 @@ pub(crate) fn record(
     op: &Operation,
 ) -> Vec<Recorded> {
     let mut out = Vec::new();
-    each_appearance(doc, page, op, Kinds::ALL, |index, widget, entry| {
-        let appearance = match entry {
-            Entry::Draws(appearance) => appearance,
-            Entry::Hidden(layer) => {
+    // The calls of what draws nothing of its own, or nothing but what it has.
+    let bare = |events| Kept::Calls {
+        scope: Arc::new(PageResources::from_dict_in(
+            doc,
+            Dict::new(),
+            provider,
+            Operation::none(),
+        )),
+        events,
+    };
+    let kinds = Kinds {
+        artwork: ArtworkRendering::Always,
+        ..Kinds::ALL
+    };
+    each_appearance(doc, page, op, kinds, |index, widget, entry| {
+        let mut push = |kept, artwork| {
+            out.push(Recorded {
+                index,
+                widget,
+                kept,
+                artwork,
+            });
+        };
+        let Shown {
+            appearance,
+            artwork,
+        } = match entry {
+            Ok(shown) => shown,
+            Err(layer) => {
                 note_hidden(recorder, layer);
-                out.push(Recorded {
-                    index,
-                    widget,
-                    kept: Kept::Calls {
-                        scope: Arc::new(PageResources::from_dict_in(
-                            doc,
-                            Dict::new(),
-                            provider,
-                            Operation::none(),
-                        )),
-                        events: recorder.take(),
-                    },
-                });
-                return;
+                return push(bare(recorder.take()), None);
             }
+        };
+        if let Some(artwork) = &artwork {
+            artwork.rehearse(doc, provider, op, recorder);
+            drop(recorder.take());
+        }
+        let Some(appearance) = appearance else {
+            return push(bare(Vec::new()), artwork);
         };
         if appearance.is_placed() {
             let resources = PageResources::from_dict_in(
@@ -240,12 +356,7 @@ pub(crate) fn record(
                 &resources,
             );
             drop(recorder.take());
-            out.push(Recorded {
-                index,
-                widget,
-                kept: Kept::Placed(appearance),
-            });
-            return;
+            return push(Kept::Placed(appearance), artwork);
         }
         // Two resource objects over one dictionary, as `draw_prepared` makes
         // them: the interpreter's, used up here in the recording, and the
@@ -265,39 +376,33 @@ pub(crate) fn record(
             recorder,
             &resources,
         );
-        out.push(Recorded {
-            index,
-            widget,
-            kept: Kept::Calls {
-                scope,
-                events: recorder.take(),
-            },
-        });
+        let events = recorder.take();
+        push(Kept::Calls { scope, events }, artwork);
     });
     out
 }
 
-/// One annotation of a page, as [`each_appearance`] hands it on.
-enum Entry<'a> {
-    /// It draws: its appearance, prepared.
-    Draws(Appearance),
-    /// Its `/OC` hides it under the operation's states: the layer's label,
-    /// reported as content in the layer is ([`note_hidden`]).
-    Hidden(&'a str),
+/// What an annotation that draws shows, as [`each_appearance`] hands it on.
+struct Shown {
+    /// Its normal appearance, prepared, which only a 3D annotation may lack.
+    appearance: Option<Appearance>,
+    /// What it shows where it is a 3D annotation and the kinds ask for that.
+    artwork: Option<OnPage>,
 }
 
 /// Every annotation of a page of the `kinds` asked for that `op` draws,
 /// prepared, in `/Annots` order, beside its position there and whether it is
-/// a widget, each
-/// appearance decoded once `op`, the render's operation — and every one its
-/// `/OC` hides, by its layer's label. An annotation of a kind not asked for is
-/// passed over before anything of it is read.
+/// a widget, each appearance decoded once `op`, the render's operation — and
+/// every one its `/OC` hides under the operation's states, as the label of its
+/// layer, to be reported as content in the layer is ([`note_hidden`]). An
+/// annotation of a kind not asked for is passed over before anything of it is
+/// read.
 fn each_appearance(
     doc: &Arc<CosDocument>,
     page: &cos_pages::Page,
     op: &Operation,
     kinds: Kinds,
-    mut each: impl FnMut(usize, bool, Entry<'_>),
+    mut each: impl FnMut(usize, bool, Result<Shown, &str>),
 ) {
     let Ok(object) = doc.get(page.reference) else {
         return;
@@ -310,6 +415,8 @@ fn each_appearance(
     let Some(entries) = list.as_array() else {
         return;
     };
+    // What the page's artworks are read with, once there is one.
+    let mut artworks = None;
 
     for (index, entry) in entries.iter().enumerate() {
         // Resolved individually so one broken annotation costs its own
@@ -326,22 +433,58 @@ fn each_appearance(
         if !kinds.draws(widget) {
             continue;
         }
-        match prepare(doc, &annotation, op) {
-            Ok(appearance) => each(index, widget, Entry::Draws(appearance)),
+        let prepared = prepare(doc, &annotation, op);
+        let artwork = Some(&annotation).filter(|annotation| {
+            kinds.artwork != ArtworkRendering::Never && is_3d(doc, annotation)
+        });
+        let artwork = artwork.and_then(|annotation| {
+            let artworks = artworks.get_or_insert_with(|| Artworks::of(doc, page, entries));
+            artwork_of(doc, index, annotation, op, &prepared, artworks)
+        });
+        let appearance = match prepared {
+            Ok(appearance) => Some(appearance),
+            Err(_) if artwork.is_some() => None,
             // Content in a layer that is off is reported, and so is an
             // annotation its layer hides (ruling 10).
             Err(NotDrawn::OptionalContentOff) => {
                 if let Some(layer) = hidden_by(doc, &annotation, op) {
-                    each(index, widget, Entry::Hidden(&layer));
+                    each(index, widget, Err(&layer));
                 }
+                continue;
             }
             // Every other reason `prepare` gives for drawing nothing is a
             // reason a page draws nothing there and says nothing: ruling 2, a
             // page renders what it can. `Page::render_annotation` is the
             // caller that names them.
-            Err(_) => {}
-        }
+            Err(_) => continue,
+        };
+        let shown = Shown {
+            appearance,
+            artwork,
+        };
+        each(index, widget, Ok(shown));
     }
+}
+
+/// The artwork of a 3D annotation, where the annotation draws at all: whatever
+/// keeps its normal appearance off the page by the flags, its `/OC` or its
+/// `/Rect` keeps the artwork off it too, and whatever is wrong with the
+/// appearance alone does not.
+pub(crate) fn artwork_of(
+    doc: &Arc<CosDocument>,
+    index: usize,
+    annotation: &Dict,
+    op: &Operation,
+    prepared: &Result<Appearance, NotDrawn>,
+    artworks: &mut Artworks,
+) -> Option<OnPage> {
+    let normal = match prepared {
+        Ok(appearance) if appearance.bounded => Normal::Within,
+        Ok(_) => Normal::Anywhere,
+        Err(_) => Normal::Missing,
+    };
+    let place = place_of(doc, annotation, op).ok()?;
+    artworks.read(doc, index, annotation, place, normal)
 }
 
 /// Why the flags keep `annotation` off a render naming `usage`, read from
@@ -447,7 +590,7 @@ impl Placement {
     /// stands as on an unturned page. A quarter turn's cosine and sine are
     /// exact, and so is the reciprocal of the magnification: nothing here is
     /// a transcendental (ruling 4).
-    fn matrix(self, rect: Rect, no_zoom: bool, no_rotate: bool) -> Option<Matrix> {
+    pub(crate) fn matrix(self, rect: Rect, no_zoom: bool, no_rotate: bool) -> Option<Matrix> {
         let zooms = no_zoom && self.magnification != 1.0;
         let turns = no_rotate && self.rotation != 0;
         if !zooms && !turns {
@@ -471,6 +614,16 @@ impl Placement {
             e: px - (a * px + c * py),
             f: py - (b * px + d * py),
         })
+    }
+
+    /// The box, as `(x0, y0, x1, y1)` in default user space, that `rect` is
+    /// within once [`Placement::matrix`] has moved it: `rect` itself where
+    /// nothing does.
+    pub(crate) fn placed(self, rect: Rect, no_zoom: bool, no_rotate: bool) -> (f64, f64, f64, f64) {
+        match self.matrix(rect, no_zoom, no_rotate) {
+            Some(moved) => bounds_through(&moved, rect),
+            None => (rect.x0, rect.y0, rect.x1, rect.y1),
+        }
     }
 }
 
@@ -509,6 +662,8 @@ pub(crate) struct Appearance {
     resources: Dict,
     no_zoom: bool,
     no_rotate: bool,
+    /// Whether it has a `/BBox`, so that nothing it draws is outside `rect`.
+    bounded: bool,
     /// The appearance stream's own reference, packed `num << 16 | gen` as a
     /// form's identity is ([`tinker_pdf_content::Form::stream`]): the stream
     /// a sequence it opens is in (14.7.4.2).
@@ -516,20 +671,11 @@ pub(crate) struct Appearance {
 }
 
 impl Appearance {
-    /// `/Rect` in default user space, as `(x0, y0, x1, y1)` with the corners
-    /// in order: the rectangle the appearance is fitted onto and drawn within.
-    pub(crate) fn rect(&self) -> (f64, f64, f64, f64) {
-        (self.rect.x0, self.rect.y0, self.rect.x1, self.rect.y1)
-    }
-
     /// The rectangle the appearance is drawn within under `placement`:
     /// `/Rect` as [`Placement`] moves it, its axis-aligned box in default user
     /// space, which is `/Rect` itself where nothing moves it.
     pub(crate) fn placed_rect(&self, placement: Placement) -> (f64, f64, f64, f64) {
-        match placement.matrix(self.rect, self.no_zoom, self.no_rotate) {
-            Some(moved) => bounds_through(&moved, self.rect),
-            None => self.rect(),
-        }
+        placement.placed(self.rect, self.no_zoom, self.no_rotate)
     }
 
     /// Whether `/NoZoom` or `/NoRotate` places it at render time, so that a
@@ -549,18 +695,14 @@ impl Appearance {
     }
 }
 
-/// Everything `draw_one` decided before drawing, with each reason it had for
-/// drawing nothing named: one decision for a direct render, a display list's
-/// recording and `Page::render_annotation`. The flags are read for `op`'s
-/// usage ([`flag_refusal`]) and an `/OC` under `op`'s states
-/// ([`hidden_by`]) before anything is decoded; the appearance is decoded once
-/// `op`, the render's operation, and counted into its tally when the render
-/// is counting.
-pub(crate) fn prepare(
+/// Where an annotation is on its page and what its flags say, or why it draws
+/// nothing whatever it has to draw: the flags are read for `op`'s usage
+/// ([`flag_refusal`]) and an `/OC` under `op`'s states ([`hidden_by`]).
+pub(crate) fn place_of(
     doc: &Arc<CosDocument>,
     annotation: &Dict,
     op: &Operation,
-) -> Result<Appearance, NotDrawn> {
+) -> Result<(Rect, AnnotationFlags), NotDrawn> {
     if let Some(why) = flag_refusal(doc, annotation, op.usage()) {
         return Err(why);
     }
@@ -584,7 +726,21 @@ pub(crate) fn prepare(
         .and_then(Rect::from_array)
         .filter(|rect| !rect.is_empty())
         .ok_or(NotDrawn::NoRect)?;
+    Ok((rect, flags_of(doc, annotation)))
+}
 
+/// Everything `draw_one` decided before drawing, with each reason it had for
+/// drawing nothing named: one decision for a direct render, a display list's
+/// recording and `Page::render_annotation`. Whether and where the annotation
+/// draws at all is read before anything is decoded ([`place_of`]); the
+/// appearance is decoded once `op`, the render's operation, and counted into
+/// its tally when the render is counting.
+pub(crate) fn prepare(
+    doc: &Arc<CosDocument>,
+    annotation: &Dict,
+    op: &Operation,
+) -> Result<Appearance, NotDrawn> {
+    let (rect, flags) = place_of(doc, annotation, op)?;
     let form = normal_appearance(doc, annotation).ok_or(NotDrawn::NoAppearance)?;
     let content = op
         .decoded(doc, form)
@@ -610,8 +766,9 @@ pub(crate) fn prepare(
     // `transform` already carries the form's own `/Matrix`, so a rectangle in
     // form space lands exactly where the spec puts it, and `W n` here behaves
     // the way `W n` behaves everywhere else by construction.
-    let content = match bbox {
-        Some(bbox) if !bbox.is_empty() && bbox.is_finite() => {
+    let bounds = bbox.filter(|bbox| !bbox.is_empty() && bbox.is_finite());
+    let content = match bounds {
+        Some(bbox) => {
             let mut clipped = format!(
                 "q {} {} {} {} re W n\n",
                 bbox.x0,
@@ -624,7 +781,7 @@ pub(crate) fn prepare(
             clipped.extend_from_slice(b"\nQ\n");
             clipped
         }
-        _ => Arc::unwrap_or_clone(content),
+        None => Arc::unwrap_or_clone(content),
     };
 
     let resources = doc
@@ -633,7 +790,6 @@ pub(crate) fn prepare(
         .cloned()
         .unwrap_or_default();
 
-    let flags = flags_of(doc, annotation);
     Ok(Appearance {
         rect,
         content,
@@ -641,6 +797,7 @@ pub(crate) fn prepare(
         resources,
         no_zoom: flags.no_zoom(),
         no_rotate: flags.no_rotate(),
+        bounded: bounds.is_some(),
         stream: (u64::from(form.num) << 16) | u64::from(form.gen),
     })
 }
@@ -669,7 +826,7 @@ pub(crate) enum Drawn {
     Unbounded,
 }
 
-/// [`Drawn`] for `annotation` in a render naming `usage` and placed as
+/// [`Drawn`] for `annotation` in a render of `options` and placed as
 /// `placement` says: the decisions [`prepare`] takes, but for the decode,
 /// which a bounded appearance does not need — one whose content does not
 /// decode draws nothing, inside its rectangle as well — and for an `/OC`,
@@ -680,10 +837,10 @@ pub(crate) enum Drawn {
 pub(crate) fn drawn(
     doc: &CosDocument,
     annotation: &Dict,
-    usage: Option<Usage>,
+    options: &RenderOptions,
     placement: Placement,
 ) -> Drawn {
-    if flag_refusal(doc, annotation, usage).is_some() {
+    if flag_refusal(doc, annotation, options.usage).is_some() {
         return Drawn::Nothing;
     }
     if subtype(doc, annotation).is_some_and(|name| name.as_ref() == b"Popup") {
@@ -697,14 +854,22 @@ pub(crate) fn drawn(
     else {
         return Drawn::Nothing;
     };
+    let flags = flags_of(doc, annotation);
+    let (x0, y0, x1, y1) = placement.placed(rect, flags.no_zoom(), flags.no_rotate());
+    let within = Drawn::Within(Rect { x0, y0, x1, y1 });
+    // The artwork of a 3D annotation is inside its rectangle, and may be there
+    // whatever becomes of the appearance.
+    let artwork = options.artwork != ArtworkRendering::Never && is_3d(doc, annotation);
+    let otherwise = if artwork { within } else { Drawn::Nothing };
+
     let Some(form) = normal_appearance(doc, annotation) else {
-        return Drawn::Nothing;
+        return otherwise;
     };
     let Ok(object) = doc.get(form) else {
-        return Drawn::Nothing;
+        return otherwise;
     };
     let Some(form_dict) = object.as_dict() else {
-        return Drawn::Nothing;
+        return otherwise;
     };
     let matrix = matrix_of(doc, form_dict);
     let bbox = doc
@@ -715,19 +880,8 @@ pub(crate) fn drawn(
         None => Drawn::Unbounded,
         // `fit` places a box it can scale onto the rectangle, and then the box
         // is non-empty and finite, which is when `prepare` clips to it.
-        Some(bbox) => match fit(Some(bbox), matrix, rect) {
-            Some(_) => {
-                let flags = flags_of(doc, annotation);
-                match placement.matrix(rect, flags.no_zoom(), flags.no_rotate()) {
-                    Some(moved) => {
-                        let (x0, y0, x1, y1) = bounds_through(&moved, rect);
-                        Drawn::Within(Rect { x0, y0, x1, y1 })
-                    }
-                    None => Drawn::Within(rect),
-                }
-            }
-            None => Drawn::Nothing,
-        },
+        Some(bbox) if fit(Some(bbox), matrix, rect).is_some() => within,
+        Some(_) => otherwise,
     }
 }
 
@@ -933,6 +1087,15 @@ mod tests {
         Rect { x0, y0, x1, y1 }
     }
 
+    /// What `drawn` says for a usage, at the page's own size.
+    fn drawn_for(doc: &CosDocument, dict: &Dict, usage: Option<Usage>) -> Drawn {
+        let options = RenderOptions {
+            usage,
+            ..RenderOptions::default()
+        };
+        drawn(doc, dict, &options, Placement::new(1.0, 0))
+    }
+
     /// **The flags, by usage** (12.5.3 as `docs/design/render-usage.md` reads
     /// it): every combination of the four flags that decide, on a known
     /// subtype, an unknown one and none, under no usage and each of the
@@ -975,11 +1138,7 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
                     let what = format!("{subtype:?}, /F {f}, {usage:?}");
                     assert_eq!(flag_refusal(&doc, &dict, usage), want, "{what}");
                     if want.is_some() {
-                        assert_eq!(
-                            drawn(&doc, &dict, usage, Placement::new(1.0, 0)),
-                            Drawn::Nothing,
-                            "{what}"
-                        );
+                        assert_eq!(drawn_for(&doc, &dict, usage), Drawn::Nothing, "{what}");
                     }
                 }
             }
@@ -1281,85 +1440,46 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
             dict
         };
         let within = Drawn::Within(rect(20.0, 30.0, 60.0, 50.0));
+        assert_eq!(drawn_for(&doc, &annotation(Some(5), &|_| {}), None), within);
         assert_eq!(
-            drawn(
-                &doc,
-                &annotation(Some(5), &|_| {}),
-                None,
-                Placement::new(1.0, 0)
-            ),
-            within
-        );
-        assert_eq!(
-            drawn(
-                &doc,
-                &annotation(Some(6), &|_| {}),
-                None,
-                Placement::new(1.0, 0)
-            ),
+            drawn_for(&doc, &annotation(Some(6), &|_| {}), None),
             Drawn::Unbounded,
             "no /BBox, so nothing clips it"
         );
         assert_eq!(
-            drawn(
-                &doc,
-                &annotation(Some(7), &|_| {}),
-                None,
-                Placement::new(1.0, 0)
-            ),
+            drawn_for(&doc, &annotation(Some(7), &|_| {}), None),
             Drawn::Nothing,
             "a box with no area is never placed"
         );
         assert_eq!(
-            drawn(
-                &doc,
-                &annotation(None, &|_| {}),
-                None,
-                Placement::new(1.0, 0)
-            ),
+            drawn_for(&doc, &annotation(None, &|_| {}), None),
             Drawn::Nothing
         );
         for (what, flags) in [("hidden", HIDDEN), ("NoView", NO_VIEW)] {
             let hidden = annotation(Some(5), &|dict| {
                 dict.insert(doc.intern(b"F"), Object::Int(flags | 4));
             });
-            assert_eq!(
-                drawn(&doc, &hidden, None, Placement::new(1.0, 0)),
-                Drawn::Nothing,
-                "{what}"
-            );
+            assert_eq!(drawn_for(&doc, &hidden, None), Drawn::Nothing, "{what}");
         }
         // In print, NoView with Print set draws; Print clear does not.
         let printed = annotation(Some(5), &|dict| {
             dict.insert(doc.intern(b"F"), Object::Int(NO_VIEW | PRINT));
         });
+        assert_eq!(drawn_for(&doc, &printed, Some(Usage::Print)), within);
         assert_eq!(
-            drawn(&doc, &printed, Some(Usage::Print), Placement::new(1.0, 0)),
-            within
-        );
-        assert_eq!(
-            drawn(
-                &doc,
-                &annotation(Some(5), &|_| {}),
-                Some(Usage::Print),
-                Placement::new(1.0, 0)
-            ),
+            drawn_for(&doc, &annotation(Some(5), &|_| {}), Some(Usage::Print)),
             Drawn::Nothing,
             "no Print flag"
         );
         let popup = annotation(Some(5), &|dict| {
             dict.insert(Name::SUBTYPE, Object::Name(doc.intern(b"Popup")));
         });
-        assert_eq!(
-            drawn(&doc, &popup, None, Placement::new(1.0, 0)),
-            Drawn::Nothing,
-            "a pop-up"
-        );
+        assert_eq!(drawn_for(&doc, &popup, None), Drawn::Nothing, "a pop-up");
         let flat = annotation(Some(5), &|dict| {
             dict.insert(doc.intern(b"Rect"), Object::Array(vec![Object::Int(5); 4]));
         });
         assert_eq!(
-            drawn(&doc, &flat, None, Placement::new(1.0, 0)),
+            drawn_for(&doc, &flat, None),
             Drawn::Nothing,
             "a rectangle of no area"
         );
@@ -1367,7 +1487,7 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
             dict.insert(doc.intern(b"Rect"), Object::Null);
         });
         assert_eq!(
-            drawn(&doc, &unplaced, None, Placement::new(1.0, 0)),
+            drawn_for(&doc, &unplaced, None),
             Drawn::Nothing,
             "no rectangle"
         );
@@ -1380,7 +1500,7 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
             dict.insert(doc.intern(b"AS"), Object::Name(doc.intern(b"Off")));
         });
         assert_eq!(
-            drawn(&doc, &stateless, None, Placement::new(1.0, 0)),
+            drawn_for(&doc, &stateless, None),
             Drawn::Nothing,
             "/AS names no state"
         );
@@ -1389,7 +1509,8 @@ trailer\n<< /Root 1 0 R >>\n%%EOF\n";
         // each annotation drawn nowhere is one `prepare` declines.
         let prepared = prepare(&doc, &annotation(Some(5), &|_| {}), &Operation::none())
             .expect("a bounded appearance is prepared");
-        assert_eq!(prepared.rect(), (20.0, 30.0, 60.0, 50.0));
+        let placed = prepared.placed_rect(Placement::new(1.0, 0));
+        assert_eq!(placed, (20.0, 30.0, 60.0, 50.0));
         for nowhere in [
             annotation(Some(7), &|_| {}),
             annotation(None, &|_| {}),

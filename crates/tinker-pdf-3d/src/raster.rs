@@ -155,6 +155,9 @@ pub struct Viewpoint {
     pub(crate) up: [f64; 3],
     pub(crate) forward: [f64; 3],
     pub(crate) place: [f64; 3],
+    /// How wide what is drawn is to be, half across, on the plane of the
+    /// picture, where the place is not known before that is.
+    fit: Option<f64>,
 }
 
 impl Viewpoint {
@@ -176,6 +179,22 @@ impl Viewpoint {
             up,
             forward,
             place,
+            fit: None,
+        }
+    }
+
+    /// Along the second axis of the world with the third up, the way a scene is
+    /// best laid (ECMA-363 8.3.3), with the middle of the ball round all that is
+    /// drawn of it in the middle of the picture. In a perspective it is from as
+    /// far as makes the ball so wide on the picture's plane, from its middle to its
+    /// edge; where how far something is does not say how large it is drawn, from
+    /// twice the ball's radius.
+    #[must_use]
+    pub fn fitting(radius: f64) -> Viewpoint {
+        let [side, up, forward] = [[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]];
+        Viewpoint {
+            fit: Some(radius),
+            ..Viewpoint::new(side, up, forward, [0.0; 3])
         }
     }
 
@@ -185,6 +204,51 @@ impl Viewpoint {
     pub fn of_node(to_world: &[f64; 16]) -> Viewpoint {
         let [x, y, z, place] = columns(to_world);
         Viewpoint::new(x, y, z.map(|part| -part), place)
+    }
+
+    /// Itself, or, where it is to fit what is drawn, at the place for that.
+    fn settled(
+        &self,
+        found: &[Found<'_>],
+        shot: &Shot,
+        budget: &mut Budget,
+    ) -> Result<Viewpoint, Refused> {
+        let Some(across) = self.fit else {
+            return Ok(*self);
+        };
+        // The ball has its middle in that of the box round all of it, and goes to
+        // what is farthest from there.
+        let places = || found.iter().flat_map(Found::places);
+        let counts = found.iter().map(|found| found.mesh.positions.len() as u64);
+        budget.sample(2 * (counts.sum::<u64>() + 8 * found.len() as u64))?;
+        let middle = around(places()).map(|[least, most]| -> [f64; 3] {
+            std::array::from_fn(|axis| least[axis] / 2.0 + most[axis] / 2.0)
+        });
+        let middle = middle.unwrap_or_default();
+        let from_middle = places().map(|at| from_to(&middle, &at));
+        let radius = from_middle.map(|way| dot(&way, &way).sqrt());
+        let radius = radius.filter(|radius| radius.is_finite());
+        let radius = radius.fold(0.0, f64::max);
+        // A ball seen from so far from its middle has an edge that is `radius` out
+        // where it touches the lines from the eye, and those are as long as the
+        // square of that distance less the square of the radius has for a root.
+        let far = if shot.perspective {
+            let scale = shot.scale / across;
+            radius * (1.0 + scale * scale).sqrt()
+        } else {
+            2.0 * radius
+        };
+        let far = if far > 0.0 && far.is_finite() {
+            far
+        } else {
+            1.0
+        };
+        let place = std::array::from_fn(|axis| middle[axis] - far * self.forward[axis]);
+        Ok(Viewpoint {
+            place,
+            fit: None,
+            ..*self
+        })
     }
 
     /// Takes a place in the world to one before the camera, x to the right, y up
@@ -607,9 +671,9 @@ impl Scene<'_> {
         picture: &mut Staged,
         budget: &mut Budget,
     ) -> Result<Option<Contents>, Refused> {
-        let Some(from_world) = shot.viewpoint.world_to_camera() else {
+        if shot.viewpoint.world_to_camera().is_none() {
             return Ok(None);
-        };
+        }
         let instances = self.posed(&shot.nodes);
         picture.cut = instances.cut;
         let places = &instances.places;
@@ -626,7 +690,6 @@ impl Scene<'_> {
         let models = self.models_at(places, |at| !squares.is_empty() || drawn(at), budget);
         let plan = Plan::new(&shot.mode, shot.background);
         let (mut found, mut boxes) = (Vec::new(), Vec::new());
-        let mut far_end = 0.0f64;
         for (at, placed) in models {
             let mesh = &placed.mesh;
             let why = mesh
@@ -654,10 +717,6 @@ impl Scene<'_> {
             let Some(bounds) = mesh.bounds() else {
                 continue;
             };
-            let to_camera = product(&from_world, &placed.to_world);
-            let corners = corners(&bounds.map(|corner| corner.map(f64::from)));
-            let ends = corners.map(|corner| moved(&to_camera, &corner)[2]);
-            far_end = ends.into_iter().fold(far_end, f64::max);
             found.push(Found {
                 mesh: mesh.clone(),
                 placed,
@@ -668,9 +727,19 @@ impl Scene<'_> {
                 opacity: stance.opacity(),
                 passes: of(at),
                 bounds,
-                to_camera,
             });
         }
+        let mut shot = shot.clone();
+        shot.viewpoint = shot.viewpoint.settled(&found, &shot, budget)?;
+        let shot = &shot;
+        let Some(from_world) = shot.viewpoint.world_to_camera() else {
+            return Ok(None);
+        };
+        let ends = found.iter().flat_map(|found| {
+            let to_camera = product(&from_world, &found.placed.to_world);
+            found.corners().map(|corner| moved(&to_camera, &corner)[2])
+        });
+        let mut far_end = ends.fold(0.0, f64::max);
         let ends = || boxes.iter().flatten().copied();
         let (wide, reach) = (wide(ends()), wide(ends().chain([[0.0; 3]])));
         squares.retain(|_| wide > 0.0);
@@ -693,6 +762,7 @@ impl Scene<'_> {
         let mut maker = Maker {
             scene: self,
             shot,
+            from_world,
             stage,
             setting: Setting::new(self, there.map(|(_, place)| place), shot, budget)?,
             paints: Paints::default(),
@@ -810,13 +880,34 @@ struct Found<'s> {
     passes: Option<u32>,
     /// The box round it.
     bounds: [[f32; 3]; 2],
-    to_camera: [f64; 16],
+}
+
+impl Found<'_> {
+    /// The corners of the box round it, along its own axes.
+    fn corners(&self) -> [[f64; 3]; 8] {
+        corners(&self.bounds.map(|corner| corner.map(f64::from)))
+    }
+
+    /// Where in the world what is drawn of it is: its positions, or the corners of
+    /// its box where that is drawn in its place.
+    fn places(&self) -> impl Iterator<Item = [f64; 3]> + '_ {
+        let cuboid = self.plan.boxes.then(|| self.corners());
+        let positions = match cuboid {
+            Some(_) => &[],
+            None => &self.mesh.positions[..],
+        };
+        let positions = positions.iter().map(|at| at.map(f64::from));
+        let places = cuboid.into_iter().flatten().chain(positions);
+        places.map(|at| moved(&self.placed.to_world, &at))
+    }
 }
 
 /// What makes a model ready to be drawn.
 struct Maker<'a, 's> {
     scene: &'s Scene<'s>,
     shot: &'a Shot,
+    /// Takes a place in the world to one before the camera.
+    from_world: [f64; 16],
     stage: Stage,
     setting: Setting,
     paints: Paints,
@@ -859,9 +950,10 @@ impl<'s> Maker<'_, 's> {
         let positions = &item.mesh.positions;
         budget.sample(positions.len() as u64 * self.stage.cost())?;
         budget.hold((positions.len() * size_of::<Seen>()) as u64)?;
+        let to_camera = product(&self.from_world, to_world);
         let places = positions
             .iter()
-            .map(|position| moved(&found.to_camera, &position.map(f64::from)));
+            .map(|position| moved(&to_camera, &position.map(f64::from)));
         item.seen = places.map(|at| self.stage.seen(at, item.planes)).collect();
         if !item.inks.is_empty() {
             self.mark(&mut item, plan, budget)?;

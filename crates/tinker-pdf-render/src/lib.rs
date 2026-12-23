@@ -482,6 +482,39 @@ pub enum RenderWarning {
         /// The script, by its ISO 15924 code.
         script: String,
     },
+    /// A 3D annotation's artwork was to be drawn and cannot be, so the
+    /// annotation has its normal appearance, or nothing where it has none
+    /// (`docs/design/3d.md`, "On a page"; rulings 2 and 10).
+    ///
+    /// `reason` is a stable identifier: `NoStream`, the annotation names no
+    /// stream of artwork; `UnreadableStream`, its data cannot be read; `Prc` and
+    /// `UnknownFormat`, it is in a format that is not read here; `NotAScene`,
+    /// its data are not what its format says; `TooLarge` and `TooLong`, the
+    /// picture has more pixels a side, or takes more memory or more work, than a
+    /// picture is allowed. Reported once a render for each annotation.
+    UndrawnArtwork {
+        /// The annotation, by its place in the page's `/Annots`.
+        annotation: usize,
+        /// Why it is not drawn.
+        reason: String,
+    },
+    /// A 3D annotation's artwork is drawn without something it has
+    /// (`docs/design/3d.md`, "On a page"; ruling 10).
+    ///
+    /// `reason` is a stable identifier: `LostModel`, a model whose data are
+    /// broken is not in it, or not all of it; `BareTexture`, a surface is without
+    /// a texture; `TooManyPlaces`, its nodes stand in more places than are
+    /// followed; `CrowdedPixel`, a pixel has more see-through faces, one behind
+    /// another, than there is room for; `PerspectiveOverlay`, the form its view
+    /// has on top of it lies in the plane of the camera, where a perspective has
+    /// no place for it; `UnreadView`, the page's 3D annotations say more than is
+    /// read of them. Reported once a render for each annotation and reason.
+    IncompleteArtwork {
+        /// The annotation, by its place in the page's `/Annots`.
+        annotation: usize,
+        /// What it is without.
+        reason: String,
+    },
 }
 
 /// Why a page to be proofed through its own output intent was drawn
@@ -2000,6 +2033,85 @@ pub struct RunReach {
     /// frame this canvas does not hold whole, whether or not it met one. A
     /// canvas that holds them all holds every place an image meets a run.
     pub cut: Option<(i32, i32, u32, u32)>,
+}
+
+/// The pixels a render draws, for a caller that makes a picture of its own in
+/// them and hands it over as an image: one pixel of it on each, whichever part
+/// of the page the render has ([`Renderer::pixel_frame`]).
+#[derive(Clone, Debug)]
+pub struct PixelFrame {
+    /// Takes a place in default user space to the page's pixels, right and down
+    /// from the page's upper left corner.
+    pub to_pixels: Matrix,
+    /// How many pixels wide and high the page is.
+    pub page: (u32, u32),
+    /// The part of the page that is drawn, as its left and upper edges and its
+    /// width and height: all of it, a region or a band.
+    pub drawn: (i32, i32, u32, u32),
+    /// Whether images are decoded, and not a placeholder drawn for each
+    /// ([`Renderer::with_layout_only`]).
+    pub decodes_images: bool,
+    /// Tells that the render is to stop, which a picture that takes long is to
+    /// heed as the renderer does.
+    pub cancel: CancelToken,
+}
+
+impl PixelFrame {
+    /// The pixels of the page a rectangle of them is within, by their left and
+    /// upper edges and their right and lower ones, or `None` where it is within
+    /// none: `corners` are its corners, or those of whatever else it is, in
+    /// default user space.
+    #[must_use]
+    pub fn pixels_round(&self, corners: &[(f64, f64)]) -> Option<[u32; 4]> {
+        let placed = corners.iter().map(|(x, y)| self.to_pixels.apply(*x, *y));
+        let (mut least, mut most) = ([f64::INFINITY; 2], [f64::NEG_INFINITY; 2]);
+        for (x, y) in placed {
+            for (axis, part) in [x, y].into_iter().enumerate() {
+                if !part.is_finite() {
+                    return None;
+                }
+                least[axis] = least[axis].min(part);
+                most[axis] = most[axis].max(part);
+            }
+        }
+        let page = [self.page.0, self.page.1].map(f64::from);
+        let ends = |axis: usize| {
+            let [first, last] = [least[axis].floor(), most[axis].ceil()];
+            [first, last].map(|end| end.clamp(0.0, page[axis]) as u32)
+        };
+        let ([left, right], [upper, lower]) = (ends(0), ends(1));
+        (left < right && upper < lower).then_some([left, upper, right, lower])
+    }
+
+    /// Whether any of these pixels of the page, as
+    /// [`pixels_round`](Self::pixels_round) has them, is drawn.
+    #[must_use]
+    pub fn draws(&self, [left, upper, right, lower]: [u32; 4]) -> bool {
+        let (x, y, width, height) = self.drawn;
+        let meets = |first: u32, last: u32, start: i32, length: u32| {
+            let start = i64::from(start);
+            i64::from(first) < start + i64::from(length) && start < i64::from(last)
+        };
+        meets(left, right, x, width) && meets(upper, lower, y, height)
+    }
+
+    /// What an image's transform is, in default user space, that is laid on
+    /// these pixels: one so many samples wide and high as they are has one on
+    /// each. `None` for a page no place of which is on a pixel.
+    #[must_use]
+    pub fn image_on(&self, [left, upper, right, lower]: [u32; 4]) -> Option<Matrix> {
+        let [left, upper, right, lower] = [left, upper, right, lower].map(f64::from);
+        // The unit square's upper edge is the first row's (8.9.5.2).
+        let on_pixels = Matrix {
+            a: right - left,
+            b: 0.0,
+            c: 0.0,
+            d: upper - lower,
+            e: left,
+            f: lower,
+        };
+        Some(on_pixels.then(&invert(&self.to_pixels)?))
+    }
 }
 
 /// The device's own flattening tolerance, in device pixels: what a curve is
@@ -3982,6 +4094,27 @@ impl<'g> Renderer<'g> {
         if let Some((outer, serial)) = self.pushed_scopes.pop() {
             self.glyphs = outer;
             self.scope = serial;
+        }
+    }
+
+    /// Where the page's pixels are, and which of them this render has.
+    #[must_use]
+    pub fn pixel_frame(&self) -> PixelFrame {
+        let (_, _, width, height) = self.frame.rect();
+        PixelFrame {
+            to_pixels: self.base,
+            page: (width, height),
+            drawn: self.region.rect(),
+            decodes_images: !self.layout_only,
+            cancel: self.cancel.clone(),
+        }
+    }
+
+    /// Reports something the caller met while it made what it draws here, once
+    /// however often it is told.
+    pub fn warn(&mut self, warning: RenderWarning) {
+        if !self.warnings.contains(&warning) {
+            self.warnings.push(warning);
         }
     }
 
@@ -16698,5 +16831,198 @@ mod layout_tests {
             }
             assert!(grey > 20, "{shown}: the placeholder paints its grey");
         }
+    }
+}
+
+/// [`PixelFrame`]: a picture made of the pixels it is to be on is on them, sample
+/// for pixel, whichever way the page is turned, however large it is drawn and
+/// whichever part of it is.
+#[cfg(test)]
+mod pixel_frame_tests {
+    use super::*;
+    use tinker_pdf_content::{Device, ImageRef};
+
+    /// An image whose samples are all of different colours.
+    struct Picture {
+        width: u32,
+        height: u32,
+    }
+
+    impl Picture {
+        /// The sample so many columns and rows from its upper left one.
+        fn sample(&self, column: u32, row: u32) -> [u8; 3] {
+            let at = row * self.width + column;
+            [(at % 251) as u8, (at / 251) as u8, 7]
+        }
+    }
+
+    impl GlyphSource for Picture {
+        fn outline(&self, _font_id: u64, _code: u32) -> Option<Outline> {
+            None
+        }
+        fn image(
+            &self,
+            _name: &[u8],
+            _request: &ImageRequest,
+            _intent: RenderingIntent,
+        ) -> Result<Option<DecodedImage>, String> {
+            let rows = 0..self.height;
+            let samples = rows.flat_map(|row| (0..self.width).map(move |column| (column, row)));
+            Ok(Some(DecodedImage {
+                wide: None,
+                stencil: false,
+                family: ColorFamily::Rgb,
+                soft_masked: false,
+                interpolate: false,
+                width: self.width,
+                height: self.height,
+                rgb: samples
+                    .flat_map(|(column, row)| self.sample(column, row))
+                    .collect(),
+                alpha: Vec::new(),
+                two_colour: None,
+                reduced: None,
+                window: None,
+                plates: None,
+            }))
+        }
+    }
+
+    /// A page of 61 by 47 points, turned a quarter so many times and drawn this
+    /// many pixels to a point: its base, and its pixels.
+    fn sheet(turns: u32, scale: f64) -> (Matrix, (u32, u32)) {
+        let (width, height) = (61.0, 47.0);
+        let [a, b, c, d, e, f] = match turns {
+            0 => [1.0, 0.0, 0.0, -1.0, 0.0, height],
+            1 => [0.0, 1.0, 1.0, 0.0, 0.0, 0.0],
+            2 => [-1.0, 0.0, 0.0, 1.0, width, 0.0],
+            _ => [0.0, -1.0, -1.0, 0.0, height, width],
+        };
+        let base = [a, b, c, d, e, f].map(|part| part * scale);
+        let [a, b, c, d, e, f] = base;
+        let sides = if turns % 2 == 0 {
+            [width, height]
+        } else {
+            [height, width]
+        };
+        let [across, down] = sides.map(|side: f64| (side * scale).ceil() as u32);
+        (Matrix { a, b, c, d, e, f }, (across, down))
+    }
+
+    #[test]
+    fn a_picture_made_for_its_pixels_is_on_them() {
+        for turns in 0..4 {
+            for scale in [0.37, 1.0, 1.3, 2.75, 11.0 / 3.0] {
+                let (base, page) = sheet(turns, scale);
+                let place = [(9.3, 7.1), (50.2, 7.1), (50.2, 33.9), (9.3, 33.9)];
+                let glyphs = |[left, upper, right, lower]: [u32; 4]| Picture {
+                    width: right - left,
+                    height: lower - upper,
+                };
+                let whole = Canvas::new(page.0, page.1, PixelFormat::Rgb8, Color::WHITE);
+                let frame = Renderer::new(whole, base, &NoGlyphs).pixel_frame();
+                assert_eq!((frame.page, frame.drawn), (page, (0, 0, page.0, page.1)));
+                assert!(frame.decodes_images);
+                let on = frame.pixels_round(&place).expect("on the page");
+                let [left, upper, right, lower] = on;
+                let picture = glyphs(on);
+
+                // All of the page, and a part of it that cuts the picture.
+                let (x, y) = (left + (right - left) / 3, upper + (lower - upper) / 3);
+                let part = (x as i32, y as i32, page.0 - x, (lower - y).div_ceil(2));
+                for (from_left, from_top, width, height) in [(0, 0, page.0, page.1), part] {
+                    let canvas = Canvas::new(width, height, PixelFormat::Rgb8, Color::WHITE)
+                        .at_origin(from_left, from_top);
+                    let mut renderer =
+                        Renderer::new(canvas, base, &picture).with_page_size(page.0, page.1);
+                    let frame = renderer.pixel_frame();
+                    assert_eq!(frame.page, page);
+                    assert_eq!(frame.drawn, (from_left, from_top, width, height));
+                    assert_eq!(frame.pixels_round(&place), Some(on));
+                    assert!(frame.draws(on));
+                    let mut state = GraphicsState::new(Matrix::IDENTITY);
+                    state.ctm = frame.image_on(on).expect("a page of some size");
+                    let image = ImageRef {
+                        name: b"Picture".to_vec(),
+                        inline: false,
+                        inline_dict: Vec::new(),
+                        inline_data: Vec::new(),
+                    };
+                    renderer.draw_image(&image, &state);
+                    let (canvas, warnings) = renderer.finish();
+                    assert_eq!(warnings, []);
+                    let samples = canvas.data.chunks_exact(3).enumerate();
+                    for (at, drawn) in samples {
+                        let column = at as u32 % width + from_left as u32;
+                        let row = at as u32 / width + from_top as u32;
+                        let is_on =
+                            (left..right).contains(&column) && (upper..lower).contains(&row);
+                        let wanted = match is_on {
+                            true => picture.sample(column - left, row - upper),
+                            false => [255; 3],
+                        };
+                        assert_eq!(drawn, wanted, "{turns} {scale}: {column} {row}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_frame_says_which_pixels_there_are() {
+        let (base, page) = sheet(0, 2.0);
+        let canvas = Canvas::new(20, 10, PixelFormat::Rgb8, Color::WHITE).at_origin(30, 40);
+        let renderer = Renderer::new(canvas, base, &NoGlyphs)
+            .with_page_size(page.0, page.1)
+            .with_layout_only(true);
+        let frame = renderer.pixel_frame();
+        assert!(!frame.decodes_images);
+        let round = |corners: &[(f64, f64)]| frame.pixels_round(corners);
+        // Rounded outwards, and cut off where the page ends.
+        assert_eq!(round(&[(1.2, 1.2), (2.4, 2.4)]), Some([2, 89, 5, 92]));
+        assert_eq!(round(&[(-9.0, -9.0), (2.0, 2.0)]), Some([0, 90, 4, 94]));
+        assert_eq!(round(&[(60.0, 46.0), (99.0, 99.0)]), Some([120, 0, 122, 2]));
+        for nowhere in [
+            &[][..],
+            &[(-9.0, 1.0), (-1.0, 2.0)],
+            &[(3.0, 3.0), (3.0, 9.0)],
+            &[(f64::NAN, 1.0), (2.0, 2.0)],
+            &[(f64::INFINITY, 1.0), (2.0, 2.0)],
+        ] {
+            assert_eq!(round(nowhere), None, "{nowhere:?}");
+        }
+        // It draws the columns from the thirtieth and the rows from the fortieth.
+        for (pixels, drawn) in [
+            ([0, 0, 30, 90], false),
+            ([0, 0, 31, 90], true),
+            ([49, 49, 60, 60], true),
+            ([50, 40, 60, 60], false),
+            ([30, 0, 50, 40], false),
+            ([30, 50, 50, 60], false),
+        ] {
+            assert_eq!(frame.draws(pixels), drawn, "{pixels:?}");
+        }
+        let flat = PixelFrame {
+            to_pixels: Matrix {
+                a: 0.0,
+                ..Matrix::IDENTITY
+            },
+            ..frame
+        };
+        assert_eq!(flat.image_on([0, 0, 1, 1]), None);
+    }
+
+    #[test]
+    fn a_warning_is_told_once() {
+        let canvas = Canvas::new(1, 1, PixelFormat::Rgb8, Color::WHITE);
+        let mut renderer = Renderer::new(canvas, Matrix::IDENTITY, &NoGlyphs);
+        let of = |annotation| RenderWarning::UndrawnArtwork {
+            annotation,
+            reason: "Prc".to_owned(),
+        };
+        for annotation in [0, 1, 0, 1] {
+            renderer.warn(of(annotation));
+        }
+        assert_eq!(renderer.finish().1, [of(0), of(1)]);
     }
 }
