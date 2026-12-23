@@ -13,7 +13,7 @@ use crate::object::{Dict, ObjRef, Object, PdfString};
 use crate::pages::{Page, PageIndex, Rect};
 use crate::resolve::Resolve;
 use std::collections::BTreeMap;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// How a destination positions the page it names (12.3.2.2, Table 151).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -142,6 +142,7 @@ pub struct Resolver<'d> {
     launch: Name,
     names: Name,
     dests: Name,
+    entries: OnceLock<BTreeMap<Vec<u8>, Object>>,
 }
 
 impl<'d> Resolver<'d> {
@@ -173,6 +174,7 @@ impl<'d> Resolver<'d> {
             launch: i(b"Launch"),
             names: i(b"Names"),
             dests: i(b"Dests"),
+            entries: OnceLock::new(),
             doc,
         }
     }
@@ -258,7 +260,10 @@ impl<'d> Resolver<'d> {
     /// Follows a named destination to the explicit one it stands for.
     ///
     /// Both spellings are consulted: the `/Names /Dests` name tree of 12.3.2.3
-    /// and the older `/Dests` dictionary in the catalog.
+    /// and the older `/Dests` dictionary in the catalog. The tree is searched by its
+    /// nodes' `/Limits`, and where those lead to nothing it is read whole, once for
+    /// all the names a resolver is asked: a producer that wrote limits its own entries
+    /// are not within still wrote the entry.
     #[must_use]
     pub fn resolve_named(&self, name: &[u8]) -> Option<Destination> {
         let catalog = self.doc.catalog()?;
@@ -267,8 +272,10 @@ impl<'d> Resolver<'d> {
         // `/Names` nor the tree's root needs to be an object of its own.
         let names = self.doc.resolve_key(&catalog, self.names);
         if let Some(tree) = names.as_dict().and_then(|d| d.get(self.dests)) {
-            if let Some(found) = crate::trees::lookup_name(self.doc, tree, name) {
-                return self.entry(&found);
+            let found = crate::trees::name_tree_lookup_of(self.doc, tree, name);
+            let found = found.as_ref().or_else(|| self.entries(tree).get(name));
+            if let Some(found) = found {
+                return self.entry(found);
             }
         }
 
@@ -279,22 +286,31 @@ impl<'d> Resolver<'d> {
         self.entry(&entry)
     }
 
-    /// The entry of every named destination, by its name: the one
-    /// [`Resolver::resolve_named`] follows for it, which reads the tables whole
-    /// for each name it is asked, where this reads them once for all.
-    /// [`Resolver::entry`] says where an entry goes.
-    #[must_use]
-    pub fn named(&self) -> BTreeMap<Vec<u8>, Object> {
-        let mut out = BTreeMap::new();
-        let Some(catalog) = self.doc.catalog() else {
-            return out;
-        };
-        let names = self.doc.resolve_key(&catalog, self.names);
-        if let Some(tree) = names.as_dict().and_then(|dict| dict.get(self.dests)) {
+    /// The entries of `tree`, the name tree of the destinations, by their names: of two
+    /// under one name the first, which is the one a search finds.
+    fn entries(&self, tree: &Object) -> &BTreeMap<Vec<u8>, Object> {
+        self.entries.get_or_init(|| {
+            let mut out = BTreeMap::new();
             for (name, entry) in crate::trees::name_tree_of(self.doc, tree) {
                 out.entry(name).or_insert(entry);
             }
-        }
+            out
+        })
+    }
+
+    /// The entry of every named destination, by its name: the one
+    /// [`Resolver::resolve_named`] follows for it. [`Resolver::entry`] says where an
+    /// entry goes.
+    #[must_use]
+    pub fn named(&self) -> BTreeMap<Vec<u8>, Object> {
+        let Some(catalog) = self.doc.catalog() else {
+            return BTreeMap::new();
+        };
+        let names = self.doc.resolve_key(&catalog, self.names);
+        let tree = names.as_dict().and_then(|dict| dict.get(self.dests));
+        let mut out = tree
+            .map(|tree| self.entries(tree).clone())
+            .unwrap_or_default();
         let legacy = self.doc.resolve_key(&catalog, self.dests);
         for (key, entry) in legacy.as_dict().into_iter().flat_map(Dict::iter) {
             if let Some(name) = self.doc.name_bytes(*key) {
@@ -885,19 +901,21 @@ trailer\n<< /Size 13 /Root 1 0 R >>\n%%EOF\n";
 
     /// The entry of every named destination is the one its name alone is looked up
     /// to: the name tree's before the catalog's own `/Dests`, the first of two of one
-    /// name, and an entry in either of its forms (12.3.2.3).
+    /// name, one outside the limits of its node, and an entry in either of its forms
+    /// (12.3.2.3).
     #[test]
     fn the_entries_of_all_names_are_those_each_name_has() {
         let bytes: &[u8] = b"%PDF-1.7\n\
 1 0 obj\n<< /Type /Catalog /Pages 2 0 R /Names << /Dests 5 0 R >>\n\
-   /Dests << /one [4 0 R /Fit] /old << /D [4 0 R /Fit] >> /none 7 0 R >> >>\nendobj\n\
+   /Dests << /one [4 0 R /Fit] /old << /D [4 0 R /Fit] >> /none 8 0 R >> >>\nendobj\n\
 2 0 obj\n<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] >>\nendobj\n\
 3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj\n\
 4 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 200 200] >>\nendobj\n\
-5 0 obj\n<< /Kids [6 0 R] >>\nendobj\n\
+5 0 obj\n<< /Kids [6 0 R 7 0 R] >>\nendobj\n\
 6 0 obj\n<< /Limits [(one) (two)]\n\
    /Names [(one) [3 0 R /Fit] (one) [4 0 R /Fit] (two) << /D [4 0 R /XYZ 1 2 3] >>] >>\nendobj\n\
-trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
+7 0 obj\n<< /Limits [(x) (y)] /Names [(apart) [3 0 R /Fit] (beside) [4 0 R /Fit]] >>\nendobj\n\
+trailer\n<< /Size 8 /Root 1 0 R >>\n%%EOF\n";
         let doc = CosDocument::open(bytes).expect("it opens");
         let resolver = Resolver::new(&doc);
         let named = resolver.named();
@@ -911,8 +929,9 @@ trailer\n<< /Size 7 /Root 1 0 R >>\n%%EOF\n";
                 _ => None,
             }
         };
-        let pages = ["one", "two", "old", "none", "missing"].map(page);
-        assert_eq!(pages, [Some(0), Some(1), Some(1), None, None]);
+        let pages = ["one", "two", "old", "apart", "beside"].map(page);
+        assert_eq!(pages, [Some(0), Some(1), Some(1), Some(0), Some(1)]);
+        assert_eq!(["none", "missing"].map(page), [None, None]);
     }
 
     /// A link is live over its quadrilaterals where a reader can use all of them, and
