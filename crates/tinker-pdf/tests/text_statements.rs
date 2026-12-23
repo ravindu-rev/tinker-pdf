@@ -13,7 +13,7 @@ mod embed_support;
 mod render_support;
 mod text_edit_support;
 mod written_support;
-use text_edit_support::{builder, content, open, read, saved, text};
+use text_edit_support::{builder, content, longer, open, read, saved, text, BELOW};
 use written_support::authored;
 
 /// The object `num`.
@@ -107,7 +107,8 @@ fn paragraph(
     text: &'static str,
 ) -> impl FnOnce(&mut DocumentEditor, &PageObjects) -> Applied {
     move |editor, page| {
-        let edits = [ParagraphEdit::new(index, text)];
+        let area = longer(&page.paragraphs()[index], BELOW);
+        let edits = [ParagraphEdit::new(index, text).in_area(area)];
         let edited = edit_paragraphs(editor, page, &edits, &[]);
         edited.expect("the paragraph is edited").applied
     }

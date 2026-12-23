@@ -22,6 +22,7 @@
 mod blocks;
 mod carry;
 mod claims;
+mod clipped;
 mod clusters;
 mod codes;
 mod compared;
@@ -35,6 +36,7 @@ mod gains;
 mod hosts;
 mod insert;
 mod lines;
+mod outlines;
 mod own;
 mod paragraph;
 mod parameters;
@@ -47,6 +49,7 @@ mod readings;
 mod reflow;
 mod remove;
 mod rewrite;
+mod room;
 pub(crate) mod scope;
 mod sequence;
 mod setting;
@@ -630,6 +633,15 @@ pub enum EditError {
         /// The place among [`PageObjects::paragraphs`] there is none at.
         paragraph: usize,
     },
+    /// There is no room for the text in the paragraph's own box, nor in the area given
+    /// for more of it ([`ParagraphEdit::area`]).
+    Overflow {
+        /// The paragraph, by its place among [`PageObjects::paragraphs`].
+        paragraph: usize,
+        /// What each line says that would stand outside of both, or go on out of them, from
+        /// the first on.
+        lines: Vec<String>,
+    },
     /// An edit names an object an edit before it in the list removed, or one
     /// drawn by a form that was.
     Removed {
@@ -747,6 +759,12 @@ pub enum EditError {
         /// The place, by the object after it.
         before: ObjectId,
     },
+    /// What the run shows of a paragraph is to stand where a clip the run is drawn
+    /// under would cut it, and no operator draws outside of one (8.5.4).
+    CutByClip {
+        /// The run.
+        object: ObjectId,
+    },
     /// The place is inside a hidden layer (8.11) that what is to be drawn there
     /// is not in, and would never show.
     Hidden {
@@ -815,6 +833,13 @@ impl fmt::Display for EditError {
             EditError::NoSuchParagraph { paragraph } => {
                 write!(f, "the page has no paragraph {paragraph}")
             }
+            EditError::Overflow { paragraph, lines } => {
+                let count = lines.len();
+                write!(
+                    f,
+                    "paragraph {paragraph} has no room for {count} lines of its text"
+                )
+            }
             EditError::Removed { object } => {
                 write!(f, "object {object} is removed earlier in the list")
             }
@@ -882,6 +907,9 @@ impl fmt::Display for EditError {
                     f,
                     "a clip before object {before} would cut what is drawn there"
                 )
+            }
+            EditError::CutByClip { object } => {
+                write!(f, "a clip would cut what object {object} is to show")
             }
             EditError::Hidden { before } => {
                 write!(

@@ -8,7 +8,7 @@ use std::ops::Range;
 use tinker_pdf_shape::bidi::{self, BaseDirection, Level};
 use tinker_pdf_shape::unicode::{bidi_class, BidiClass};
 
-use super::blocks::ended_early;
+use super::blocks::{ended_early, space_after};
 use super::edges::{both, Frame};
 use super::paragraph::Found;
 use super::setting::SOFT_HYPHEN;
@@ -35,6 +35,8 @@ pub(super) struct Line {
     pub(super) begins: Option<usize>,
     /// Whether it ended though it had room for the first word of the next.
     pub(super) is_ended: bool,
+    /// How far from its end that word would stand on it.
+    pub(super) apart: f64,
     /// Whether all of it stands at one level.
     pub(super) is_even: bool,
 }
@@ -197,10 +199,11 @@ fn room(found: &Found, rtl: bool, order: &Order, (line, at): (usize, usize)) -> 
 fn lines(found: &Found, text: &str, rtl: bool) -> Vec<Line> {
     let frame = &found.frame;
     let characters = &found.characters;
-    let at = |place: usize| {
-        let (byte, of) = characters.get(place)?;
-        Some((text.get(*byte..)?.chars().next()?, (*of)?))
+    let says = |place: usize| {
+        let (byte, _) = characters.get(place)?;
+        text.get(*byte..)?.chars().next()
     };
+    let at = |place: usize| Some((says(place)?, characters.get(place)?.1?));
     // Where the first character of each line is.
     let mut begins: BTreeMap<usize, usize> = BTreeMap::new();
     for (place, (_, of)) in characters.iter().enumerate() {
@@ -224,7 +227,8 @@ fn lines(found: &Found, text: &str, rtl: bool) -> Vec<Line> {
 
         // What it ended in, and whether it had to end.
         let begin = begins.get(&(line + 1)).copied();
-        let last = begin.and_then(|begin| at(begin.checked_sub(1)?));
+        let before = begin.and_then(|begin| begin.checked_sub(1));
+        let last = before.and_then(at);
         let last = last.filter(|(_, (on, _))| *on == line);
         let hyphen = last.and_then(|(c, (_, unit))| (c == SOFT_HYPHEN).then_some(unit));
         let next = found.lines.get(line + 1);
@@ -232,6 +236,8 @@ fn lines(found: &Found, text: &str, rtl: bool) -> Vec<Line> {
             ended_early(edges, frame.left(edges), stretch, reading)
         });
         let is_ended = hyphen.is_none() && (had_room || last.is_some_and(|(c, _)| is_end(c)));
+        let parted = before.and_then(says).is_some_and(char::is_whitespace);
+        let apart = next.filter(|_| parted);
         Line {
             from,
             to,
@@ -241,6 +247,7 @@ fn lines(found: &Found, text: &str, rtl: bool) -> Vec<Line> {
             hyphen,
             begins: begins.get(&line).copied(),
             is_ended: is_ended && next.is_some(),
+            apart: apart.map_or(0.0, |(next, _)| space_after(edges, next.baseline.tall)),
             is_even: true,
         }
     });

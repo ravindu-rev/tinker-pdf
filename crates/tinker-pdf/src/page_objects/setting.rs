@@ -178,7 +178,7 @@ impl Set {
     }
 
     /// Its glyphs but for the gaps, which nothing shows.
-    fn shown(&self) -> impl Iterator<Item = &SetGlyph> {
+    pub(super) fn shown(&self) -> impl Iterator<Item = &SetGlyph> {
         self.glyphs.iter().filter(|glyph| !glyph.is_gap())
     }
 

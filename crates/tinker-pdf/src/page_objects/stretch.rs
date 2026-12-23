@@ -194,6 +194,11 @@ impl Baseline {
         self.along.0 * x + self.along.1 * y
     }
 
+    /// Where it stands across it, as [`Baseline::across`] has it.
+    pub(super) fn off(&self, (x, y): (f64, f64)) -> f64 {
+        self.up * (self.along.0 * y - self.along.1 * x)
+    }
+
     /// The point that stands at `along` along it and is at `across` as
     /// [`Baseline::across`] has it.
     pub(super) fn point(&self, (along, across): (f64, f64)) -> (f64, f64) {

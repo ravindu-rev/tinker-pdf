@@ -16,7 +16,9 @@ mod render_support;
 mod text_edit_support;
 mod written_support;
 use embed_support::{sfnt, Face};
-use text_edit_support::{down, draws_as, fonts, over_boxes, read, saved, shown, text, Shown};
+use text_edit_support::{
+    down, draws_as, fonts, longer, over_boxes, read, saved, shown, text, Shown, BELOW,
+};
 use written_support::authored;
 
 /// A text of kana and ideographs, with the marks that go between them.
@@ -224,7 +226,8 @@ fn given(
 ) -> (Document, Edited) {
     let mut editor = document.editor();
     let page = read(&editor, 0);
-    let edits = [ParagraphEdit::new(index, text)];
+    let area = longer(&page.paragraphs()[index], BELOW);
+    let edits = [ParagraphEdit::new(index, text).in_area(area)];
     let edited = edit_paragraphs(&mut editor, &page, &edits, faces);
     let edited = edited.unwrap_or_else(|refused| panic!("{label}: {refused}"));
     (saved(label, &editor), edited)
@@ -630,9 +633,12 @@ fn any_change_of_a_column_reads_back() {
             continue;
         }
         let label = format!("{seed}: {old} -> {new}");
+        let lines = broken(&new, longest);
+        if lines.iter().any(|line| line.chars().count() > longest) {
+            continue;
+        }
         let (is, edited) = given(&label, &was, (0, &new), &whole());
         assert_eq!(edited.warnings, [], "{label}");
-        let lines = broken(&new, longest);
         // A reader takes what two text objects show for one column up to half an em apart.
         assert_eq!(extracted(&is).concat(), new, "{label}");
         let page = read(&is.editor(), 0);

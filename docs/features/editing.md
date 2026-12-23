@@ -2212,7 +2212,24 @@ it is to say. The text is laid out where the old one stood
   (`a_word_stays_in_the_element_it_is_of`,
   `a_state_no_operator_sets_stays_with_its_run`).
 
-A text longer than the box has room for goes on below it.
+**A text there is no room for is refused**, and nothing is written
+(`overflow_is_refused_and_changes_nothing`). The room is the box of the paragraph, and
+with `ParagraphEdit::in_area` an area of the page as well, below the box or beside it
+(`a_text_goes_on_in_the_area_it_is_given`,
+`an_area_is_beside_the_lines_whichever_way_they_go`). A line is as wide there as the
+paragraph's own lines let it be: the words they begin with did not fit the lines before
+them (`lines_go_as_far_as_the_words_on_them_let_them`). `EditError::Overflow` names the
+paragraph and has the text of each line that would stand outside. A justified text is
+set as tight as the paragraph's tightest line before that
+(`a_justified_text_is_set_tight_before_it_is_refused`). What is drawn beside the
+paragraph is not looked at: whose an area is the caller knows.
+
+**No clip cuts what it did not.** A word that goes where the clip its run is drawn under
+would cut it is shown by another run of the paragraph whose clip has room for it
+(`a_word_is_shown_where_a_clip_leaves_it_room`), and where there is none the edit is
+refused as `EditError::CutByClip`, naming the run (`what_a_clip_would_cut_is_refused`).
+A clip that is tighter than the letters' boxes, or cut some of the paragraph already, is
+no reason to refuse what it cuts no more of (`a_clip_cuts_as_much_as_it_did`).
 
 A paragraph that is to say nothing is taken off, what it says already is no change, and
 one the page has not is refused as `EditError::NoSuchParagraph`
@@ -4036,6 +4053,8 @@ are what a file says of the whole of it. `get` prints it as `set` takes it.
 | The square of a cross-section as wide as the artwork gets while its motions play | it is as wide as the diagonal of the box round the artwork at rest (`a_square_is_as_wide_as_all_there_is`) | a scene's motions are read, and nothing lays them on its nodes yet. **Not permanent**: [ROADMAP](../ROADMAP.md) AN-11c | 13.6.4.6 |
 | A text down a column, a run's or a placeholder's value, with a character neither the run's font nor any face at hand shows | `EditError::NoCode` and `NoGlyph`, and nothing written (`a_value_nothing_shows_changes_nothing`) | along a line it would go in a standard font under its name, and a simple font writes down no column. A face that has it, handed over, shows it | 9.7.4.3 |
 | Embedding a face for a value from a program that is no `sfnt`, a bare CFF or a Type 1, or one whose licence keeps it out of a document | the face is passed over for the next at hand, and `FaceWarning` names the one that was used | the shaper reads an `sfnt`'s tables; what the licence of a face forbids is not this engine's to do | 9.9.1 |
+| A text a paragraph's box has no room for, nor an area given with it | `EditError::Overflow`, with the text of each line that would stand outside, and nothing written (`overflow_is_refused_and_changes_nothing`) | what is beside a paragraph on its page is not the paragraph's, and nothing in the file says which of it is free. The caller who knows gives the area. Permanent | — |
+| A paragraph's text where every clip its runs are drawn under would cut some of it | `EditError::CutByClip`, naming the run, and nothing written (`what_a_clip_would_cut_is_refused`) | no operator draws outside a clip, and a run is not taken out of the graphics state it is drawn in. Permanent | 8.5.4 |
 | Finding a placeholder over the end of a line, or one part of which a page draws and a form it draws the rest | it is not found: its `count` is 0 | its value has one line to stand on, and nothing on a page says that the text of one line goes on in another. Permanent | — |
 | Showing a run in another font where a glyph of it has no text, or in another font or size where it is written with more operands than are read | `EditError::NoText` and `PartlyRead`, and nothing written | what the run says is not known whole, so what would be shown again is not what it shows. Either may be given text instead | 9.10.2 |
 | Keeping a structure element's claim on what a form draws where an edit copies the form | the copy keeps the form's marked content, its `/MCID`s with it, and an `/MCR` whose `/Stm` names the form goes on naming it, so what the copy draws is claimed by no element (`a_copy_of_a_form_is_claimed_by_no_element`) | `page_objects` writes what the elements of the structure tree say of a text it changes and nothing else of it, and claiming the copy's sequences is an edit to what they hold. **Not permanent**: [ROADMAP](../ROADMAP.md) SD-08 | 14.7.4.2 |

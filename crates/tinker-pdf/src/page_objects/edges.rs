@@ -124,7 +124,7 @@ impl Edges {
 
     /// From where to where across it an em box goes, as extraction has one: of a
     /// column, half an em either side of it.
-    fn across(&self) -> (f64, f64) {
+    pub(super) fn across(&self) -> (f64, f64) {
         let Baseline { across, tall, .. } = self.baseline;
         match self.baseline.vertical {
             true => (across - 0.5 * tall, across + 0.5 * tall),

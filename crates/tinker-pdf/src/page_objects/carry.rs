@@ -614,6 +614,21 @@ impl Drawn<'_, '_> {
         all
     }
 
+    /// Whether `is` holds of each of its clips, the innermost first, by the
+    /// outline and the rule of that as [`Drawn::outline`] has them.
+    pub(super) fn is_under(
+        &self,
+        mut is: impl FnMut(Option<(&[PathSegment], bool)>) -> bool,
+    ) -> bool {
+        self.streams.iter().enumerate().rev().all(|(at, stream)| {
+            let around = |clip: &usize| stream.read.clips.get(*clip)?.around;
+            let own = std::iter::successors(self.state_in(at).clip, around);
+            let has_box = stream.read.bbox.is_some();
+            let mut clips = own.map(Some).chain(has_box.then_some(None));
+            clips.all(|clip| is(self.outline(Clipping { stream: at, clip })))
+        })
+    }
+
     /// The outline of one of its clips and its rule; `None` for one of text, or
     /// one that was not kept.
     pub(super) fn outline(&self, clipping: Clipping) -> Option<(&[PathSegment], bool)> {

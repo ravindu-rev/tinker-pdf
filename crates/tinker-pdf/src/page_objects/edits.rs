@@ -12,17 +12,17 @@ use super::cuts::{Item, Items, Puts};
 use super::hosts::{at_home, Hosts, Standing};
 use super::paragraph::Found;
 use super::plan::{Plans, Wanted};
-use super::reflow::laid;
+use super::reflow::{laid, Asked};
 use super::setting::warnings;
 use super::shaped::Styles;
 use super::statements::{Changed, Parts};
 use super::stretch::turns;
 use super::write::{applied, Planned};
 use super::{EditError, Edited, ObjectId, ObjectKind, PageObjects, Paragraph};
-use crate::{DocumentEditor, FontMetrics, WritingMode};
+use crate::{Alignment, DocumentEditor, FontMetrics, Quad, WritingMode};
 
 /// The text a paragraph is to have ([`edit_paragraphs`]).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 #[non_exhaustive]
 pub struct ParagraphEdit {
     /// Which paragraph of the page.
@@ -30,6 +30,11 @@ pub struct ParagraphEdit {
     /// All that it is to say, as it reads. A line feed in it ends a line; every other line
     /// ends where the room it has does.
     pub text: String,
+    /// More of the page its lines may take up than the paragraph's own box
+    /// ([`Paragraph::area`]), in the page's default user space: what is inside of all four
+    /// sides that go from corner to corner, turned or not. `None` for no more than that
+    /// box.
+    pub area: Option<Quad>,
 }
 
 impl ParagraphEdit {
@@ -38,6 +43,16 @@ impl ParagraphEdit {
         ParagraphEdit {
             paragraph: WhichParagraph::At(index),
             text: text.into(),
+            area: None,
+        }
+    }
+
+    /// The same with `area` for its lines as well.
+    #[must_use]
+    pub fn in_area(self, area: Quad) -> ParagraphEdit {
+        ParagraphEdit {
+            area: Some(area),
+            ..self
         }
     }
 }
@@ -63,6 +78,11 @@ pub enum WhichParagraph {
 /// content of what it stands for, so the element that claims the paragraph claims the new
 /// text, and what stated the old one states that, as [`apply`](super::apply) has it.
 ///
+/// **What there is no room for is refused.** The lines have the paragraph's own box, and
+/// the area an edit gives beside it ([`ParagraphEdit::area`]); a text that takes more than
+/// the two hold is refused with the lines that would stand outside, and so is one a clip of
+/// the page would cut.
+///
 /// The characters a font lacks are found for it as
 /// [`apply_with_faces`](super::apply_with_faces) finds them, `faces` at hand, and
 /// [`Edited::warnings`] says what is shown in another font.
@@ -73,7 +93,7 @@ pub enum WhichParagraph {
 ///
 /// ```
 /// use tinker_pdf::page_objects::{self, ParagraphEdit};
-/// use tinker_pdf::{Document, DocumentBuilder, WriteOptions};
+/// use tinker_pdf::{Document, DocumentBuilder, Quad, WriteOptions};
 ///
 /// let mut builder = DocumentBuilder::new();
 /// builder.add_base_font(b"F1", b"Helvetica");
@@ -86,7 +106,10 @@ pub enum WhichParagraph {
 /// let page = page_objects::read(&editor, 0)?;
 /// assert_eq!(page.paragraphs()[0].text, "A paragraph drawn on two lines of the page.");
 /// let edit = ParagraphEdit::new(0, "A paragraph that was drawn on two lines of the page.");
-/// page_objects::edit_paragraphs(&mut editor, &page, &[edit], &[])?;
+/// // Its own box has no room for a third line.
+/// let own = page.paragraphs()[0].area;
+/// let area = Quad { ll: (own.ll.0, 20.0), lr: (own.lr.0, 20.0), ..own };
+/// page_objects::edit_paragraphs(&mut editor, &page, &[edit.in_area(area)], &[])?;
 ///
 /// let saved = Document::open(editor.save(&WriteOptions::default()))?;
 /// let page = page_objects::read(&saved.editor(), 0)?;
@@ -98,8 +121,9 @@ pub enum WhichParagraph {
 ///
 /// # Errors
 ///
-/// [`EditError`], naming what is refused: [`EditError::NoSuchParagraph`], and what
-/// [`apply_with_faces`](super::apply_with_faces) refuses.
+/// [`EditError`], naming what is refused: [`EditError::NoSuchParagraph`],
+/// [`EditError::Overflow`] and [`EditError::CutByClip`] where the page has no room for the
+/// text, and what [`apply_with_faces`](super::apply_with_faces) refuses.
 pub fn edit_paragraphs(
     editor: &mut DocumentEditor,
     page: &PageObjects,
@@ -119,13 +143,13 @@ fn planned<'e>(
     editor: &DocumentEditor,
 ) -> Result<Planned<'e, ()>, EditError> {
     let (paragraphs, found) = page.found();
-    let mut wanted: BTreeMap<usize, &str> = BTreeMap::new();
+    let mut wanted: BTreeMap<usize, &ParagraphEdit> = BTreeMap::new();
     for edit in edits {
         let WhichParagraph::At(paragraph) = edit.paragraph;
         if paragraph >= paragraphs.len() {
             return Err(EditError::NoSuchParagraph { paragraph });
         }
-        wanted.insert(paragraph, &edit.text);
+        wanted.insert(paragraph, edit);
     }
     let around = Around {
         page,
@@ -136,11 +160,11 @@ fn planned<'e>(
     // By the forms each run is drawn inside, and its place in the last.
     let mut runs: BTreeMap<(&[usize], usize), Vec<OfRun>> = BTreeMap::new();
     let (mut texts, mut goes, mut plans) = (Vec::new(), BTreeMap::new(), Plans::new());
-    for (at, text) in wanted {
+    for (at, edit) in wanted {
         let (Some(paragraph), Some(found)) = (paragraphs.get(at), found.get(at)) else {
             continue;
         };
-        let Some(anew) = around.set_anew(paragraph, found, text)? else {
+        let Some(anew) = around.set_anew(at, paragraph, found, edit)? else {
             continue;
         };
         texts.push(Changed {
@@ -220,15 +244,16 @@ struct OfRun {
 }
 
 impl Around<'_> {
-    /// `text` in the place of `paragraph`, which was read from `found`, by the runs that
-    /// show it; `None` where it is what the paragraph says.
+    /// The text of `edit` in the place of `paragraph`, the one at `at`, which was read from
+    /// `found`, by the runs that show it; `None` where it is what the paragraph says.
     fn set_anew(
         &self,
+        at: usize,
         paragraph: &Paragraph,
         found: &Found,
-        text: &str,
+        edit: &ParagraphEdit,
     ) -> Result<Option<SetAnew>, EditError> {
-        let (page, known) = (self.page, self.known);
+        let (page, known, text) = (self.page, self.known, &*edit.text);
         let Some(first) = found.glyphs().next() else {
             return Ok(None);
         };
@@ -237,10 +262,29 @@ impl Around<'_> {
         let Some((streams, _)) = Stream::drawing(&page.source, names, &first, known) else {
             return Err(EditError::NoSuchObject { object: first });
         };
-        let styles = Styles::of(page, paragraph, found, &streams, known).editing(self.editor);
-        let Some(mut laid) = laid(page, paragraph, found, styles, text)? else {
+        let lay = |is_tight| {
+            let styles = Styles::of(page, paragraph, found, &streams, known).editing(self.editor);
+            let area = edit.area.as_ref();
+            let asked = Asked {
+                text,
+                area,
+                is_tight,
+            };
+            laid(page, paragraph, found, styles, &asked)
+        };
+        let Some(mut laid) = lay(false)? else {
             return Ok(None);
         };
+        // It may take a line less with the spaces of the tightest there is.
+        if !laid.outside.is_empty() && paragraph.alignment == Alignment::Justify {
+            laid = lay(true)?.unwrap_or(laid);
+        }
+        if !laid.outside.is_empty() {
+            return Err(EditError::Overflow {
+                paragraph: at,
+                lines: laid.outside,
+            });
+        }
         for (run, shares) in std::mem::take(&mut laid.shares) {
             let object = ObjectId::within(&found.path, run);
             for warning in warnings(text, shares, &object) {
@@ -250,7 +294,7 @@ impl Around<'_> {
 
         let standing = || Standing::on(page, self.editor);
         let standing = self.standing.get_or_init(standing);
-        let others = standing.others(found);
+        let others = standing.others(found, &streams);
         let (mut way, mut element) = (at_home(found, &laid, &others), None);
         way.covered = others.covered(found, &laid);
         // Text that goes from the left is drawn as it reads.
@@ -258,7 +302,7 @@ impl Around<'_> {
         let is_across = paragraph.wmode == WritingMode::Horizontal;
         let mends = is_across && (is_turned(text) || is_turned(&paragraph.text));
         if (mends || !way.covered.is_empty()) && !known.is_at_home {
-            let hosts = Hosts::of((standing, others), known, &streams, found, &laid);
+            let hosts = Hosts::of((standing, &others), known, &streams, found, &laid);
             if let Some(hosts) = hosts {
                 element = standing.element(found, laid.rtl).filter(|_| mends);
                 let goes = match laid.rtl {
@@ -267,6 +311,11 @@ impl Around<'_> {
                 };
                 way = hosts.best(way, mends, element.map(|_| goes));
             }
+        }
+
+        if let Some(run) = others.cut(&laid, &way) {
+            let object = ObjectId::within(&found.path, run);
+            return Err(EditError::CutByClip { object });
         }
 
         let mut runs: BTreeMap<usize, OfRun> = BTreeMap::new();

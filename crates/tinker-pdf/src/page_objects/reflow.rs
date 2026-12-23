@@ -13,12 +13,13 @@ use super::edges::{middle, KERNED_EMS, TRACKED_EMS};
 use super::lines::{Atom, Breaker};
 use super::paragraph::Found;
 use super::pieces::{stood_beside, Apart, Beside, Body, Filling, Kept, Kind, Piece, Pieces};
+use super::room::{Room, GIVE_EMS};
 use super::setting::{Set, Share};
 use super::shaped::Styles;
 use super::statements::Parts;
 use super::stretch::Stood;
 use super::{EditError, PageObjects, Paragraph};
-use crate::Alignment;
+use crate::{Alignment, Quad};
 
 /// How far something is moved that is not to be seen to be, in ems: what working out
 /// where it stands leaves.
@@ -37,9 +38,11 @@ pub(super) struct Laid {
     /// What is set anew, and what glyphs that stay are to be stated with.
     pub(super) puts: Vec<Put>,
     pub(super) beside: Beside,
-    /// What it reads as then, and the lines of it that are set anew.
+    /// What it reads as then, the lines of it that are set anew, and what those say that
+    /// stand outside of the room there is.
     pub(super) says: Parts,
     pub(super) lines: Vec<Line>,
+    pub(super) outside: Vec<String>,
     /// Whether it goes from the right.
     pub(super) rtl: bool,
     /// What of it other fonts than the run's own show, by the run, and the size each run
@@ -203,8 +206,9 @@ struct Reflow<'s, 't> {
     found: &'s Found,
     breaker: Breaker,
     side: Side,
-    /// From where to where its box goes along the lines, as they read.
-    room: (f64, f64),
+    room: Room,
+    /// From where to where a line may go: the last one there was room for.
+    reach: (f64, f64),
     /// Where a line begins, where one ends, that is filled or held to its end, and where the
     /// middle of one is, unless it has a place of its own.
     start: f64,
@@ -215,18 +219,30 @@ struct Reflow<'s, 't> {
     apart: Option<usize>,
     /// An em of it.
     em: f64,
+    /// Whether each line is to hold what it does set as tight as any of the paragraph.
+    is_tight: bool,
     laid: Laid,
 }
 
-/// `text` laid out in the place of `paragraph` of `page`, which was read from `found` and
-/// whose runs `styles` has; `None` where it is what the paragraph says already.
+/// What a paragraph is to say, and what more room there is for that than the box it has.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Asked<'t> {
+    pub(super) text: &'t str,
+    pub(super) area: Option<&'t Quad>,
+    /// Whether its lines are to be as few as there may be.
+    pub(super) is_tight: bool,
+}
+
+/// What is `asked` laid out in the place of `paragraph` of `page`, which was read from `found`
+/// and whose runs `styles` has; `None` where it is what the paragraph says already.
 pub(super) fn laid<'s>(
     page: &PageObjects,
     paragraph: &'s Paragraph,
     found: &'s Found,
     styles: Styles<'s>,
-    text: &str,
+    asked: &Asked<'_>,
 ) -> Result<Option<Laid>, EditError> {
+    let text = asked.text;
     let compared = Compared::of(page, paragraph, found, text);
     let words = compared.words.len();
     // As far as it is the same from the beginning, and from where on to the end.
@@ -254,7 +270,7 @@ pub(super) fn laid<'s>(
     if let Some(turned) = (tail..words).rev().find(|at| pieces.is_turned(*at)) {
         tail = turned + 1;
     }
-    let mut reflow = Reflow::of(pieces, paragraph, found);
+    let mut reflow = Reflow::of(pieces, found, asked);
     reflow.lay(said, tail)?;
     let Reflow { pieces, laid, .. } = &mut reflow;
     laid.shares = std::mem::take(&mut pieces.shares);
@@ -269,7 +285,7 @@ pub(super) fn laid<'s>(
 }
 
 impl<'s, 't> Reflow<'s, 't> {
-    fn of(pieces: Pieces<'s, 't>, paragraph: &Paragraph, found: &'s Found) -> Reflow<'s, 't> {
+    fn of(pieces: Pieces<'s, 't>, found: &'s Found, asked: &Asked<'_>) -> Reflow<'s, 't> {
         let frame = &pieces.compared.frame;
         let side = match frame.alignment {
             _ if pieces.is_from_start() => Side::Start,
@@ -297,10 +313,7 @@ impl<'s, 't> Reflow<'s, 't> {
         let end = middle(filled.map(|(_, line)| line.to).collect())
             .or_else(|| middle(shown().map(|line| line.to).collect()));
         let halfway = middle(shown().map(|line| (line.from + line.to) / 2.0).collect());
-        let room = match frame.rtl {
-            true => (-frame.to, -frame.from),
-            false => (frame.from, frame.to),
-        };
+        let room = Room::of(found, frame, lines, asked.area);
         let glyphs = found
             .lines
             .iter()
@@ -308,20 +321,23 @@ impl<'s, 't> Reflow<'s, 't> {
         let tall = frame.lines.first().map_or(0.0, |line| line.baseline.tall);
         let mut out = Reflow {
             found,
-            breaker: Breaker::of(paragraph.text.len()),
+            breaker: Breaker::of(pieces.compared.paragraph.text.len()),
             side,
+            start: start.unwrap_or(room.own.0),
+            end: end.unwrap_or(room.own.1),
+            middle: halfway.unwrap_or((room.own.0 + room.own.1) / 2.0),
+            reach: room.own,
             room,
-            start: start.unwrap_or(room.0),
-            end: end.unwrap_or(room.1),
-            middle: halfway.unwrap_or((room.0 + room.1) / 2.0),
             apart: None,
             em: if tall > 0.0 { tall } else { 1.0 },
+            is_tight: asked.is_tight,
             laid: Laid {
                 glyphs: glyphs.collect(),
                 puts: Vec::new(),
                 beside: Beside::new(),
                 says: Parts::default(),
                 lines: Vec::new(),
+                outside: Vec::new(),
                 rtl: frame.rtl,
                 shares: BTreeMap::new(),
                 sizes: BTreeMap::new(),
@@ -357,13 +373,21 @@ impl<'s, 't> Reflow<'s, 't> {
             if let Some(line) = self.stays(&piece, number, tail) {
                 for (on, line) in (number..).zip(line..self.pieces.compared.lines.len()) {
                     self.move_line(line, on, 0.0);
+                    let own = self.pieces.compared.lines.get(line);
+                    let own = own.filter(|own| own.shows.is_some());
+                    if own.is_some_and(|own| self.is_outside(on, (own.from, own.to))) {
+                        let says = self.pieces.compared.paragraph.lines.get(line);
+                        let says = says.map_or("", |line| line.text.trim_end());
+                        self.laid.outside.push(says.to_owned());
+                    }
                 }
                 self.laid.says.append(self.pieces.after(at));
                 break;
             }
+            self.reach = self.reached(number).unwrap_or(self.reach);
             let start = own.take().unwrap_or_else(|| self.begins(at, number));
             let (end, hyphen) = self.holds(at, number, start, tail)?;
-            self.place(number, at..end, hyphen, start)?;
+            let stands = self.place(number, at..end, hyphen, start)?;
             let mut line = Line {
                 number,
                 shows: String::new(),
@@ -382,6 +406,9 @@ impl<'s, 't> Reflow<'s, 't> {
                 self.laid.says.append(self.pieces.says(on, ends));
             }
             line.says.truncate(seen);
+            if stands.is_some_and(|stands| self.is_outside(number, stands)) {
+                self.laid.outside.push(line.says.trim_end().to_owned());
+            }
             self.laid.lines.push(line);
             let ended = end.checked_sub(1).and_then(|last| self.pieces.made(last));
             let ended = ended.and_then(|last| last.ended);
@@ -426,10 +453,53 @@ impl<'s, 't> Reflow<'s, 't> {
         own.map_or(self.start, |line| line.ink)
     }
 
+    /// From where to where across the lines the em box of the line `number` goes.
+    fn strip(&self, number: usize) -> (f64, f64) {
+        let lines = &self.pieces.compared.frame.lines;
+        let on = lines.get(number).or(lines.last());
+        on.map_or((0.0, 0.0), |on| {
+            let below = self.across(number) - on.baseline.across;
+            let (under, over) = on.across();
+            (under + below, over + below)
+        })
+    }
+
+    /// Whether what goes from `from` to `to` on the line `number` has no room there.
+    fn is_outside(&self, number: usize, (from, to): (f64, f64)) -> bool {
+        let give = GIVE_EMS * self.em;
+        let room = self.room.of_line(number, self.strip(number));
+        !room.is_some_and(|room| from >= room.0 - give && to <= room.1 + give)
+    }
+
+    /// From where to where the line `number` may go: as far as there is room for it, and no
+    /// further than the paragraph's own lines could have for the words on them to be those;
+    /// `None` where there is none for a line that stands where they do.
+    fn reached(&self, number: usize) -> Option<(f64, f64)> {
+        let (own, spare) = (self.room.own, &self.room.spare);
+        let stands = match self.side {
+            Side::Start => self.start,
+            Side::End => self.end,
+            Side::Middle => self.middle,
+        };
+        let give = GIVE_EMS * self.em;
+        let has = |room: &(f64, f64)| stands >= room.0 - give && stands <= room.1 + give;
+        let room = self.room.of_line(number, self.strip(number));
+        let (from, to) = room.filter(has)?;
+        Some(match self.side {
+            Side::Start => (from, to.min(own.1.max(spare.ends))),
+            Side::End => (from.max(own.0.min(spare.begins)), to),
+            Side::Middle => {
+                let half = |(from, to): (f64, f64)| (self.middle - from).min(to - self.middle);
+                let half = half((from, to)).min(half(own).max(spare.wide / 2.0));
+                (self.middle - half, self.middle + half)
+            }
+        })
+    }
+
     /// How wide the line `number` may be, which begins at `start` where that is what is
     /// known of it.
     fn measure(&self, number: usize, start: f64) -> f64 {
-        let (from, to) = self.room;
+        let (from, to) = self.reach;
         let own = self.pieces.compared.lines.get(number);
         match self.side {
             // A line of the paragraph may end a little further on, in a mark or a kern.
@@ -440,10 +510,7 @@ impl<'s, 't> Reflow<'s, 't> {
             }
             Side::Start => to - start,
             Side::End => own.map_or(self.end, |own| own.to.max(self.end)) - from,
-            Side::Middle => {
-                let both = 2.0 * (self.middle - from).min(to - self.middle);
-                own.map_or(both, |own| both.max(own.to - own.from))
-            }
+            Side::Middle => own.map_or(to - from, |own| (to - from).max(own.to - own.from)),
         }
     }
 
@@ -464,8 +531,8 @@ impl<'s, 't> Reflow<'s, 't> {
         tail: usize,
     ) -> Result<(usize, bool), EditError> {
         let measure = self.measure(number, start);
-        let usual = self.fits(at, start, measure, false)?;
-        if self.pieces.fills.is_none() {
+        let usual = self.fits(at, start, measure, self.is_tight)?;
+        if self.pieces.fills.is_none() || self.is_tight {
             return Ok(usual);
         }
         let tight = self.fits(at, start, measure, true)?;
@@ -685,14 +752,15 @@ impl<'s, 't> Reflow<'s, 't> {
     }
 
     /// Has the pieces `shown` stand on the line `number`, which begins at `start` where that
-    /// is what is known of it and ends in the hyphen they end in or shows none.
+    /// is what is known of it and ends in the hyphen they end in or shows none: from where to
+    /// where what there is to see of it goes.
     fn place(
         &mut self,
         number: usize,
         shown: Range<usize>,
         hyphen: bool,
         start: f64,
-    ) -> Result<(), EditError> {
+    ) -> Result<Option<(f64, f64)>, EditError> {
         let end = shown.end;
         let Shown { on, after } = self.shown(shown.clone(), hyphen);
         for at in &on {
@@ -717,6 +785,8 @@ impl<'s, 't> Reflow<'s, 't> {
         if let Some(line) = self.as_it_was(&on, end).filter(as_filled) {
             let off = if still { 0.0 } else { off };
             self.move_line(line, number, off);
+            let own = self.pieces.compared.lines.get(line);
+            let stands = own.map(|own| (own.from + off, own.to + off));
             let last = order.last().map(|at| (*at, Place::On(off)));
             let hangs = self.hang(last, start, &after);
             let is_new = |(at, _): &(usize, Place)| {
@@ -725,18 +795,22 @@ impl<'s, 't> Reflow<'s, 't> {
             };
             let hangs = hangs.into_iter().filter(is_new).collect();
             self.set_down(hangs, number);
-            return Ok(());
+            return Ok(stands);
         }
         let stands = self.stand(&order, start, None);
         let last = on.last().copied();
         // Inside the box, where that has the room for it.
         let wide = stands.to - start;
-        let inside = |begins: f64| begins.min(self.room.1 - wide).max(self.room.0);
+        let (from, to) = match self.side {
+            Side::Middle => self.room.own,
+            Side::Start | Side::End => self.reach,
+        };
+        let inside = |begins: f64| begins.min(to - wide).max(from);
         let begins = match self.side {
             Side::Start => start,
-            Side::End if wide > self.room.1 - self.room.0 => self.end - wide,
+            Side::End if wide > to - from => self.end - wide,
             Side::End => inside(self.ends(last, number) - wide),
-            Side::Middle if wide > self.room.1 - self.room.0 => self.middle - wide / 2.0,
+            Side::Middle if wide > to - from => self.middle - wide / 2.0,
             Side::Middle => inside(self.middle - wide / 2.0),
         };
         let stands = match (self.side, self.added(&stands, is_filled)) {
@@ -744,11 +818,12 @@ impl<'s, 't> Reflow<'s, 't> {
             (Side::Start, added) => self.stand(&order, begins, added),
             _ => self.stand(&order, begins, None),
         };
+        let stood = (!on.is_empty()).then_some((begins, stands.to));
         let mut stands = stands.pieces;
         let hangs = self.hang(stands.last().copied(), begins, &after);
         stands.extend(hangs);
         self.set_down(stands, number);
-        Ok(())
+        Ok(stood)
     }
 
     /// Where the line `number` ends, with the piece at `last`.

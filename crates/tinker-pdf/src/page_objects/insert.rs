@@ -803,7 +803,7 @@ fn stretch(m: &Matrix) -> f64 {
 
 /// The corners of the shape `segments` outline, in order round it; `None` for
 /// any but one of three or four straight sides.
-fn corners(segments: &[PathSegment]) -> Option<Vec<(f64, f64)>> {
+pub(super) fn corners(segments: &[PathSegment]) -> Option<Vec<(f64, f64)>> {
     let mut corners: Vec<(f64, f64)> = Vec::new();
     for (at, segment) in segments.iter().enumerate() {
         match *segment {

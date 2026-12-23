@@ -394,11 +394,23 @@ or as many more as fit it with those of the tightest of the paragraph's lines, w
 is nearer to what a space is by itself: one is stretched by half as much again as it is
 drawn in and is as far from that. No line is drawn in where none of the paragraph's is.
 
-**What fits.** The box is the paragraph's own, so a text that needs another line does not
-fit unless its last line has room. A caller that knows of more room gives an area, and
-the lines may go as far as that. A text that does not fit is refused, by
-`EditError::Overflow`, which has the text of each line that stands outside, and a word
-wider than the box is such a line. Nothing is written then (ED-02.13).
+**What fits.** The box is the paragraph's own, so a text that needs another line does
+not fit unless its last line has room. A caller that knows of more room gives an area,
+and the lines may go as far as that: below the box, and beside it where the area is
+wider and is there over the whole height of a line, turned as it may be. An area that
+has no room beyond the box takes none of the box away.
+
+**How wide a line may be in an area** the paragraph's own lines say. Each word that
+begins one of them did not fit the line before it, so no line was wider than the least
+width that would have held one. A paragraph whose lines say nothing of it, one of a
+single line or one every line of which ended by itself, may use all of the area. One
+held by its end has that room before its lines, and one about a middle on both sides of
+it. A justified one stays as wide as it is, since its lines are drawn to say so.
+
+**A text that does not fit is refused**, by `EditError::Overflow`, which has the text of
+each line that stands outside: below the last line there is room for, or wider than its
+room, as a word is that nothing breaks. A justified text is set once more before that,
+every line as tight as the tightest of the paragraph's. Nothing is written then.
 
 ### Writing it back
 
@@ -427,8 +439,16 @@ or one through it, covers as good as nothing of it, and asks for nothing.
   put back, by ED-01's rule.
 - A run with nothing left to show is taken off. The sequence it stood in stays, empty,
   as ED-01 has it.
-- A place that the clip in force at a run would cut the text at is refused, since no
-  operator enlarges a clip (8.5.4).
+- **No clip cuts what it did not.** No operator enlarges a clip (8.5.4), so a word that
+  goes where the one its run is drawn under would cut it is shown by another run, as
+  where a box would cover it ("What a reader has of the lines" says which may), and
+  where none has room for it the text is refused, by `EditError::CutByClip`. A clip of
+  three or four straight sides cuts a word no further than it did where it is no further
+  over any of them than the paragraph's text was, since fonts draw past their em boxes
+  and a clip may be tighter than those; any other shape, of however many parts and
+  however often it goes round one place (8.5.3.3), has to hold all of the word's em
+  boxes, or the word has to stand where one of the paragraph's lines did, and no further
+  along. A clip whose shape is not known, of a text's outlines, is of the second kind.
 - A form is written as ED-01 has an edit inside a form: in place where nothing else
   draws it, and in a copy otherwise.
 
@@ -589,12 +609,14 @@ A paragraph costs what its glyphs and its texts are long: glyphs are put on line
 sorting, the words are compared by sorting, and the layout crate's own `Limits` bound
 what it breaks. One with text from the right is read back for each of the few ways its
 runs may show it, and no more of what is painted between them is looked at than a
-bounded number of things. Nothing here has a cap of its own beside ED-01's; a paragraph
-past the layout crate's limits is refused as `TooLarge`. What is read of the elements
-that state a text is bounded as `Document::structure` bounds it, by
-`MAX_STRUCTURE_BYTES`; one past that is read as stating nothing. Reading paragraphs and
-editing them count into the reader's tally. The arithmetic is IEEE 754's four operations
-and its square root (ruling 4), so an edited paragraph is the same bytes on every target.
+bounded number of things. A clip is looked at side by side as often as some millions of
+times for a paragraph, and is taken to cut what is left then. Nothing here has a cap of
+its own beside ED-01's; a paragraph past the layout crate's limits is refused as
+`TooLarge`. What is read of the elements that state a text is bounded as
+`Document::structure` bounds it, by `MAX_STRUCTURE_BYTES`; one past that is read as
+stating nothing. Reading paragraphs and editing them count into the reader's tally. The
+arithmetic is IEEE 754's four operations and its square root (ruling 4), so an edited
+paragraph is the same bytes on every target.
 
 ## Milestones
 

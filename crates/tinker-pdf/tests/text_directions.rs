@@ -24,7 +24,7 @@ mod render_support;
 mod text_edit_support;
 mod written_support;
 use embed_support::Face;
-use text_edit_support::{over_boxes, reworded, saved, seen, text, SANS};
+use text_edit_support::{over_boxes, reworded, reworded_if_it_fits, saved, seen, text, SANS};
 use written_support::authored;
 
 /// A face with a glyph for every letter shown here, each of them half an em wide.
@@ -1642,6 +1642,7 @@ impl Chance {
 /// text that goes the way it does, and is drawn inside its box.
 #[test]
 fn any_change_of_words_of_both_directions_reads_back() {
+    let (mut made, mut refused) = (0, 0);
     for seed in 0..96 {
         let mut chance = Chance(seed * 0x9E37_79B9);
         let way = [RightToLeft, LeftToRight][chance.below(2)];
@@ -1664,7 +1665,12 @@ fn any_change_of_words_of_both_directions_reads_back() {
         let page = read(&document.editor(), 0).expect("the page reads");
         let (x0, _, x1, _) = page.paragraphs()[0].area.bounds();
         assert_eq!(page.paragraphs()[0].text, was, "{label}");
-        let edited = reworded(&format!("{label} given {text:?}"), &document, &[(0, &text)]);
+        let label = format!("{label} given {text:?}");
+        let Some(edited) = reworded_if_it_fits(&label, &document, &[(0, &text)]) else {
+            refused += 1;
+            continue;
+        };
+        made += 1;
         let page = read(&edited.editor(), 0).expect("the page reads");
         let [paragraph] = page.paragraphs() else {
             panic!("{label}: one paragraph");
@@ -1674,11 +1680,14 @@ fn any_change_of_words_of_both_directions_reads_back() {
         assert_eq!(plain(&paragraph.text), plain(&text), "{label}");
         for line in &paragraph.lines {
             let (from, _, to, _) = line.area.bounds();
-            let inside = from > x0 - 1e-3 && to < x1 + 1e-3;
+            // A word alone may go out of it by as much as nobody sees.
             let is_word = !line.text.trim().contains(' ');
-            assert!(inside || is_word, "{label}: {line:?}");
+            let give = if is_word { 0.101 } else { 1e-3 };
+            let inside = from > x0 - give && to < x1 + give;
+            assert!(inside, "{label}: {line:?}");
         }
     }
+    assert!(made > 4 * refused, "{made} made and {refused} refused");
 }
 
 /// **However the lines of a paragraph that has words from right to left are drawn, it is
@@ -1714,7 +1723,10 @@ fn any_change_is_extracted_as_it_reads() {
         if !is_read || !(is_turned(&was) || is_turned(&text)) {
             continue;
         }
-        let edited = reworded(&format!("{label} given {text:?}"), &document, &[(0, &text)]);
+        let label = format!("{label} given {text:?}");
+        let Some(edited) = reworded_if_it_fits(&label, &document, &[(0, &text)]) else {
+            continue;
+        };
         let lines = extracted(&edited);
         let lines = lines.iter().map(|line| &**line);
         assert_eq!(joined(lines), text.replace('\u{AD}', ""), "{label}");

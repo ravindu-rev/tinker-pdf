@@ -410,7 +410,13 @@ pub(super) fn first_words(line: &Stretch, reading: &Reading, words: usize) -> f6
 /// Whether a line at `above` had room for what begins the next one, `wide` and an em of it
 /// `em`, after a space as wide as its own: `room` is what it left of the lines' box.
 pub(super) fn had_room(above: &Edges, room: f64, wide: f64, em: f64) -> bool {
-    room > above.space.unwrap_or(WORD_SPACE * em) + wide + TO_SPARE * em
+    room > space_after(above, em) + wide + TO_SPARE * em
+}
+
+/// How wide the space would be between a line at `above` and what begins the next one, an em
+/// of which is `em`.
+pub(super) fn space_after(above: &Edges, em: f64) -> f64 {
+    above.space.unwrap_or(WORD_SPACE * em)
 }
 
 /// Whether a line at `above`, which left `room` of the lines' box, ended though it need not

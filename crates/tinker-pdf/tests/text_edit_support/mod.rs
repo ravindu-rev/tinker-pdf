@@ -11,11 +11,11 @@
 use std::sync::LazyLock;
 
 use tinker_pdf::page_objects::{
-    self, ObjectId, ObjectKind, PageObject, PageObjects, ParagraphEdit,
+    self, EditError, ObjectId, ObjectKind, PageObject, PageObjects, Paragraph, ParagraphEdit,
 };
 use tinker_pdf::{
     Bitmap, Dict, Document, DocumentBuilder, DocumentEditor, Glyph, ObjRef, Object, Quad,
-    RenderOptions, WriteMode, WriteOptions,
+    RenderOptions, WriteMode, WriteOptions, WritingMode,
 };
 
 use tinker_pdf_cos::font::{self, Font};
@@ -320,19 +320,77 @@ pub fn over_boxes(document: &Document) -> Vec<(usize, String, bool)> {
     out
 }
 
+/// How many more lines than its own a paragraph is given room for where a test asks for
+/// none.
+pub const BELOW: f64 = 40.0;
+
+/// The box of `paragraph` with room for `lines` more past its last: below, or to the left
+/// of columns.
+pub fn longer(paragraph: &Paragraph, lines: f64) -> Quad {
+    let own = paragraph.area;
+    let is_down = paragraph.wmode == WritingMode::Vertical;
+    let (from, to) = match is_down {
+        true => (own.ur, own.ul),
+        false => (own.ul, own.ll),
+    };
+    let across = (to.0 - from.0, to.1 - from.1);
+    let by = lines * paragraph.leading / across.0.hypot(across.1);
+    let moved = |(x, y): (f64, f64)| (x + by * across.0, y + by * across.1);
+    match is_down {
+        true => Quad {
+            ul: moved(own.ul),
+            ll: moved(own.ll),
+            ..own
+        },
+        false => Quad {
+            ll: moved(own.ll),
+            lr: moved(own.lr),
+            ..own
+        },
+    }
+}
+
 /// `document` with each paragraph of its first page `edits` names saying the text it has
-/// for it, saved both ways; `faces` at hand. Nothing is told of it.
+/// for it, where there is room for [`BELOW`] lines more than it has, saved both ways; or
+/// why it is refused. Nothing is told of it.
 #[track_caller]
-pub fn reworded(label: &str, document: &Document, edits: &[(usize, &str)]) -> Document {
+fn tried(label: &str, document: &Document, edits: &[(usize, &str)]) -> Result<Document, EditError> {
     let mut editor = document.editor();
     let page = read(&editor, 0);
     let edits = edits.iter();
-    let edits = edits.map(|(index, text)| ParagraphEdit::new(*index, *text));
+    let edits = edits.map(|(index, text)| {
+        let area = longer(&page.paragraphs()[*index], BELOW);
+        ParagraphEdit::new(*index, *text).in_area(area)
+    });
     let edits: Vec<ParagraphEdit> = edits.collect();
-    let edited = page_objects::edit_paragraphs(&mut editor, &page, &edits, &[]);
-    let edited = edited.unwrap_or_else(|refused| panic!("{label}: {refused}"));
+    let edited = page_objects::edit_paragraphs(&mut editor, &page, &edits, &[])?;
     assert_eq!(edited.warnings, [], "{label}");
-    saved(label, &editor)
+    Ok(saved(label, &editor))
+}
+
+/// That document.
+#[track_caller]
+pub fn reworded(label: &str, document: &Document, edits: &[(usize, &str)]) -> Document {
+    let edited = tried(label, document, edits);
+    edited.unwrap_or_else(|refused| panic!("{label}: {refused}"))
+}
+
+/// That document, unless a word is wider by itself than the paragraph it is for.
+#[track_caller]
+pub fn reworded_if_it_fits(
+    label: &str,
+    document: &Document,
+    edits: &[(usize, &str)],
+) -> Option<Document> {
+    match tried(label, document, edits) {
+        Ok(edited) => Some(edited),
+        Err(EditError::Overflow { lines, .. }) => {
+            let is_word = |line: &String| !line.trim().contains(' ');
+            assert!(lines.iter().all(is_word), "{label}: {lines:?}");
+            None
+        }
+        Err(refused) => panic!("{label}: {refused}"),
+    }
 }
 
 /// What page `index` of `document` reads as, line for line.

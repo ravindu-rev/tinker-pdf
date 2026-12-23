@@ -1,34 +1,36 @@
 //! Which run shows what of a paragraph that is set anew.
 //!
 //! Each word is shown where its run is in the stream. There it may be drawn before a box it
-//! is moved onto, which then hides it; and a reader has a page's text in the order it is
-//! drawn in, so that a line whose words are drawn here and there it may have in pieces.
-//! Where either would be, the runs of the paragraph share out what stands on its lines
-//! anew, for each line to be drawn after the one before it and the words of each one after
-//! another (`docs/design/text-editing.md`, "Writing it back" and "What a reader has of the
-//! lines").
+//! is moved onto, which then hides it, or under a clip that leaves nothing of the line it is
+//! moved to; and a reader has a page's text in the order it is drawn in, so that a line whose
+//! words are drawn here and there it may have in pieces. Where any of that would be, the runs
+//! of the paragraph share out what stands on its lines anew, for each line to be drawn after
+//! the one before it and the words of each one after another (`docs/design/text-editing.md`,
+//! "Writing it back" and "What a reader has of the lines").
 
 use std::cell::{OnceCell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 use std::rc::Rc;
 
-use tinker_pdf_content::objects::{ClipSource, ObjectKind, StreamObjects, TextRun};
-use tinker_pdf_content::PathSegment;
+use tinker_pdf_content::objects::{ObjectKind, StreamObjects, TextRun};
 use tinker_pdf_shape::bidi::BaseDirection;
 
 use super::carry::{Drawn, Known, Stream};
 use super::claims::{Claimed, Sequence};
+use super::clipped::{alike, Clips};
 use super::cuts::{Item, Puts};
 use super::elements::Elements;
+use super::outlines::Point;
 use super::paragraph::Found;
 use super::plan::drawn_by;
 use super::read::Area;
 use super::read_back::{Claim, ReadBack};
 use super::reflow::{Laid, Line, Moved, Put};
+use super::setting::Set;
 use super::stretch::{written, Stating, Stood};
 use super::{PageObject, PageObjects, ShownGlyph};
-use crate::DocumentEditor;
+use crate::{DocumentEditor, Quad};
 
 /// How many of the other things drawn between two runs of a paragraph are looked at by
 /// themselves, for what they cover of it. All past them are taken to cover everything.
@@ -77,13 +79,20 @@ pub(super) struct Way {
     /// element claims.
     pub(super) is_alike: bool,
     /// The lines with something on them that is drawn under what else is painted there and
-    /// not over it, or over that and not under it, whichever the text there was.
+    /// not over it, or over that and not under it, whichever the text there was; or under a
+    /// clip that cuts it.
     pub(super) covered: BTreeSet<usize>,
 }
 
 /// `glyph` `by` as far on as it stood, stated with the white space beside it that `laid` has
 /// no glyph show, unless it `is_stated` with that already: one of the text of `others`.
-fn kept(others: &Others<'_>, laid: &Laid, glyph: &Stood, by: (f64, f64), is_stated: bool) -> Item {
+fn kept(
+    others: &Others<'_, '_>,
+    laid: &Laid,
+    glyph: &Stood,
+    by: (f64, f64),
+    is_stated: bool,
+) -> Item {
     let own = Item::kept(glyph.run, glyph.glyph..glyph.glyph + 1, by);
     let beside = laid.beside.get(&(glyph.run, glyph.glyph));
     let Some([before, after]) = beside.filter(|_| !is_stated) else {
@@ -127,7 +136,7 @@ fn glyphs<'l>(
 /// What each run of `found`, the text of `others`, shows of that as it is `laid` out, where
 /// each shows what it did and what is set as that: a line after another, and each along it
 /// the way the run draws.
-pub(super) fn at_home(found: &Found, laid: &Laid, others: &Others<'_>) -> Way {
+pub(super) fn at_home(found: &Found, laid: &Laid, others: &Others<'_, '_>) -> Way {
     // The runs that a sequence states.
     let mut stated: BTreeSet<usize> = BTreeSet::new();
     if !laid.beside.is_empty() {
@@ -187,9 +196,10 @@ pub(super) struct Standing<'p> {
     page: &'p PageObjects,
     editor: &'p DocumentEditor,
     tree: OnceCell<Tree<'p>>,
-    /// By the forms a stream is drawn in: which things it draws that are not text, and its
-    /// kinds of runs.
+    /// By the forms a stream is drawn in: which things it draws that are not text, which of
+    /// its clips are the same, and its kinds of runs.
     others: RefCell<BTreeMap<Vec<usize>, Rc<[usize]>>>,
+    clips: RefCell<BTreeMap<Vec<usize>, Rc<[usize]>>>,
     kinds: RefCell<BTreeMap<Vec<usize>, Rc<Kinds<'p>>>>,
 }
 
@@ -211,6 +221,7 @@ impl<'p> Standing<'p> {
             editor,
             tree: OnceCell::new(),
             others: RefCell::default(),
+            clips: RefCell::default(),
             kinds: RefCell::default(),
         }
     }
@@ -243,8 +254,9 @@ impl<'p> Standing<'p> {
         Rc::clone(known.entry(path.to_vec()).or_insert(own))
     }
 
-    /// What else is painted between the runs of `found`.
-    pub(super) fn others(&self, found: &Found) -> Others<'p> {
+    /// What else is painted between the runs of `found`, which the last of `streams` draws,
+    /// and the clips they are drawn under.
+    pub(super) fn others<'h>(&self, found: &Found, streams: &'h [Stream<'p>]) -> Others<'h, 'p> {
         let objects = drawn_by(self.page, &found.path).unwrap_or_default();
         let all = self.others.borrow().get(&found.path).map(Rc::clone);
         let all = all.unwrap_or_else(|| {
@@ -264,7 +276,19 @@ impl<'p> Standing<'p> {
             true => Vec::new(),
             false => found.glyphs().collect(),
         };
-        Others::of(objects, between, &text)
+        let mut others = Others::of(objects, between, &text);
+        let same = || {
+            let known = self.clips.borrow().get(&found.path).map(Rc::clone);
+            known.unwrap_or_else(|| {
+                let same = streams.last().map(|stream| alike(stream.read));
+                let same = same.unwrap_or_default();
+                let mut known = self.clips.borrow_mut();
+                Rc::clone(known.entry(found.path.clone()).or_insert(same))
+            })
+        };
+        let stands = |glyph: &Stood| corners(objects, glyph, (0.0, 0.0));
+        others.clips = Clips::of(found, streams, same, stands);
+        others
     }
 
     /// The element all of `found` is of, by its place in the structure tree, where that is
@@ -300,8 +324,6 @@ impl<'p> Standing<'p> {
 pub(super) struct Kinds<'s> {
     read: &'s StreamObjects,
     pub(super) stating: Stating<'s>,
-    /// The first clip of the stream that clips as each does.
-    clips: Vec<usize>,
     /// The first sequence that says of what stands in it what each does.
     alike: Vec<usize>,
     /// How many objects stand in each sequence, and how many of those in none inside it.
@@ -312,7 +334,6 @@ pub(super) struct Kinds<'s> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 struct Kind {
     scope: Option<usize>,
-    clip: Option<usize>,
     /// The operator whose group masks it.
     mask: Option<(usize, usize)>,
     /// Whether it is filled and stroked with a black no operator chooses.
@@ -339,50 +360,11 @@ enum Scope<'a> {
     ),
 }
 
-/// The outline `segments` make, to be told from others.
-fn outline(segments: &[PathSegment]) -> Vec<u64> {
-    let mut out = Vec::with_capacity(3 * segments.len());
-    for segment in segments {
-        let (kind, points): (u64, &[f64]) = match segment {
-            PathSegment::MoveTo { x, y } => (0, &[*x, *y]),
-            PathSegment::LineTo { x, y } => (1, &[*x, *y]),
-            PathSegment::CurveTo {
-                x1,
-                y1,
-                x2,
-                y2,
-                x3,
-                y3,
-            } => (2, &[*x1, *y1, *x2, *y2, *x3, *y3]),
-            PathSegment::Close => (3, &[]),
-        };
-        out.push(kind);
-        out.extend(points.iter().map(|point| point.to_bits()));
-    }
-    out
-}
-
 impl<'s> Kinds<'s> {
     /// Those of what `stream` draws, whose marked content is `claimed`.
     fn of(stream: &Stream<'s>, claimed: &BTreeMap<Sequence, Claimed>) -> Kinds<'s> {
         let read = stream.read;
-        // A clip is made inside the one around it, and a sequence begun there, which is
-        // before it.
-        let mut clips: Vec<usize> = Vec::with_capacity(read.clips.len());
-        let mut known = BTreeMap::new();
-        for (at, clip) in read.clips.iter().enumerate() {
-            let around = clip.around.and_then(|around| clips.get(around).copied());
-            let same = match &clip.made_by {
-                ClipSource::Path {
-                    segments, even_odd, ..
-                } => {
-                    let own = (around, *even_odd, outline(segments));
-                    *known.entry(own).or_insert(at)
-                }
-                ClipSource::Text(_) | ClipSource::Unkept => at,
-            };
-            clips.push(same);
-        }
+        // A sequence is begun inside the one around it, which is before it.
         let mut alike: Vec<usize> = Vec::with_capacity(read.scopes.len());
         let mut known = BTreeMap::new();
         for (at, scope) in read.scopes.iter().enumerate() {
@@ -423,7 +405,6 @@ impl<'s> Kinds<'s> {
         Kinds {
             read,
             stating: Stating::of(read),
-            clips,
             alike,
             holds,
         }
@@ -509,19 +490,21 @@ impl Other {
     }
 }
 
-/// All of those, among the objects of the stream that draws it.
-pub(super) struct Others<'p> {
+/// All of those, among the objects of the stream that draws it, and the clips it is under.
+pub(super) struct Others<'h, 'p> {
     objects: &'p [PageObject],
     painted: Vec<Other>,
     /// The first that was not looked at.
     rest: usize,
     /// The least em of the text.
     em: f64,
+    clips: Option<Clips<'h, 'p>>,
 }
 
-impl<'p> Others<'p> {
-    /// Those at `places` of `objects`, between the runs that show the glyphs of `text`.
-    fn of(objects: &'p [PageObject], places: &[usize], text: &[&Stood]) -> Others<'p> {
+impl<'p> Others<'_, 'p> {
+    /// Those at `places` of `objects`, between the runs that show the glyphs of `text`, which
+    /// is under no clip.
+    fn of(objects: &'p [PageObject], places: &[usize], text: &[&Stood]) -> Self {
         let mut left = OTHERS;
         let ems = text.iter().map(|glyph| glyph.on.tall);
         let mut out = Others {
@@ -529,8 +512,12 @@ impl<'p> Others<'p> {
             painted: Vec::new(),
             rest: usize::MAX,
             em: ems.fold(f64::INFINITY, f64::min),
+            clips: None,
         };
-        let stands = |glyph: &&Stood| (glyph.run, area(objects, glyph, (0.0, 0.0)));
+        let stands = |glyph: &&Stood| {
+            let stands = corners(objects, glyph, (0.0, 0.0));
+            (glyph.run, stands.map_or(NOWHERE, bounds))
+        };
         let text: Vec<(usize, Area)> = text.iter().map(stands).collect();
         for at in places {
             if left == 0 {
@@ -553,15 +540,25 @@ impl<'p> Others<'p> {
         out
     }
 
-    /// From where to where in the stream what stands in `area` now, and the run at `home`
-    /// showed, may be drawn for it to be over and under them as what stood there was.
-    fn free(&self, home: usize, area: &Area) -> Range<usize> {
+    /// Whether whatever shows something is over and under all of them as what stood there was,
+    /// and under the same clip.
+    fn is_none(&self) -> bool {
+        self.painted.is_empty() && self.clips.as_ref().is_none_or(Clips::is_one)
+    }
+
+    /// From where to where in the stream what stands between `corners` on the line `line` now,
+    /// and the run at `home` showed, may be drawn for it to be over and under them as what
+    /// stood there was, and under no clip that cuts it.
+    fn free(&self, home: usize, line: usize, corners: [Point; 4]) -> Range<usize> {
         let as_it_is = home..home + 1;
         if home >= self.rest {
             return as_it_is;
         }
-        let mut free = 0..self.rest;
-        let on = |other: &&Other| other.holds(area, self.em);
+        let clips = self.clips.as_ref();
+        let free = clips.map_or(0..usize::MAX, |clips| clips.free(home, line, corners));
+        let mut free = within(free, 0..self.rest);
+        let area = bounds(corners);
+        let on = |other: &&Other| other.holds(&area, self.em);
         for other in self.painted.iter().filter(on) {
             match other.is_under.unwrap_or(home > other.at) {
                 true => free.start = free.start.max(other.at + 1),
@@ -575,32 +572,28 @@ impl<'p> Others<'p> {
         }
     }
 
-    /// The same of all `items`, which stand in `area`.
-    fn free_all(&self, items: &[Item], area: &Area) -> Range<usize> {
-        let free = items.iter().map(|item| self.free(item.run, area));
-        free.fold(0..usize::MAX, within)
-    }
-
-    /// The same of what `put` shows, each glyph of which stands in an area of its own.
+    /// The same of what `put` shows, each glyph of which stands between corners of its own.
     fn free_put(&self, put: &Put) -> Range<usize> {
-        if self.painted.is_empty() {
-            return self.free(put.beside.run, &NOWHERE);
+        if self.is_none() {
+            return 0..self.rest;
         }
-        let areas = put.spans.iter();
-        let areas = areas.map(|span| strip(self.objects, &put.beside, *span, put.to.by));
-        let free = areas.map(|area| self.free(put.beside.run, &area));
+        let stands = put.spans.iter();
+        let stands = stands.filter_map(|span| corners_of(self.objects, put, *span));
+        let free = stands.map(|corners| self.free(put.beside.run, put.to.line, corners));
         free.fold(0..usize::MAX, within)
     }
 
     /// The lines `found` has as it is `laid` out with something on them that is not over and
-    /// under these as what stood there was, where each run shows what it did.
+    /// under these as what stood there was, or is under a clip that cuts it, where each run
+    /// shows what it did.
     pub(super) fn covered(&self, found: &Found, laid: &Laid) -> BTreeSet<usize> {
-        if self.painted.is_empty() {
+        if self.is_none() {
             return BTreeSet::new();
         }
         let kept = glyphs(found, laid).filter_map(|(_, glyph, to)| {
             let to = to?;
-            let free = self.free(glyph.run, &area(self.objects, glyph, to.by));
+            let stands = corners(self.objects, glyph, to.by)?;
+            let free = self.free(glyph.run, to.line, stands);
             Some((to.line, glyph.run, free))
         });
         let puts = laid.puts.iter();
@@ -610,46 +603,89 @@ impl<'p> Others<'p> {
             .filter(|(_, run, free)| !free.contains(run));
         crate::sort::set(covered.map(|(line, _, _)| line))
     }
+
+    /// The first of the runs that by `way` are to show the paragraph as it is `laid` out that
+    /// is under a clip which cuts something there is to see of what it shows.
+    pub(super) fn cut(&self, laid: &Laid, way: &Way) -> Option<usize> {
+        let clips = self.clips.as_ref()?;
+        let of = |set: &Rc<Set>, (x, y): (f64, f64)| (Rc::as_ptr(set), x.to_bits(), y.to_bits());
+        let puts = laid.puts.iter();
+        let puts = puts.map(|put| (of(&put.set, put.to.by), put));
+        let puts: BTreeMap<_, &Put> = crate::sort::map(puts);
+        let is_seen = |text: &str| text.is_empty() || !text.trim().is_empty();
+        let stands = |item: &Item| -> Vec<[Point; 4]> {
+            match &item.puts {
+                Puts::Kept(places) => {
+                    let run = shown_by(self.objects, item.run);
+                    let glyphs = run.and_then(|glyphs| glyphs.get(places.clone()));
+                    let glyphs = glyphs.unwrap_or_default().iter();
+                    let seen = glyphs.filter(|glyph| is_seen(&glyph.text));
+                    seen.map(|glyph| moved(glyph.quad, item.by)).collect()
+                }
+                Puts::Set(set) => {
+                    let put = puts.get(&of(set, item.by));
+                    let glyphs = put.into_iter().flat_map(|put| {
+                        let glyphs = put.spans.iter().zip(set.shown());
+                        let seen = glyphs.filter(|(_, glyph)| is_seen(&glyph.text));
+                        seen.filter_map(|(span, _)| corners_of(self.objects, put, *span))
+                    });
+                    glyphs.collect()
+                }
+            }
+        };
+        let is_cut = |items: &Vec<(usize, Item)>, run: usize| {
+            let items = items.iter();
+            let stands = items
+                .flat_map(|(line, item)| stands(item).into_iter().map(|corners| (*line, corners)));
+            clips.cuts(run, stands)
+        };
+        let mut hosted = way.hosted.iter();
+        hosted.find_map(|(run, items)| is_cut(items, *run).then_some(*run))
+    }
 }
 
-/// `glyph` as the page has it, a glyph of a run of `objects`.
-fn shown<'p>(objects: &'p [PageObject], glyph: &Stood) -> Option<&'p ShownGlyph> {
-    match &objects.get(glyph.run)?.kind {
-        super::ObjectKind::Text(run) => run.glyphs.get(glyph.glyph),
+/// The glyphs of the run at `run` among `objects`.
+fn shown_by(objects: &[PageObject], run: usize) -> Option<&[ShownGlyph]> {
+    match &objects.get(run)?.kind {
+        super::ObjectKind::Text(run) => Some(&run.glyphs),
         _ => None,
     }
 }
 
-/// The bounds it has there, `by` as far on.
-fn area(objects: &[PageObject], glyph: &Stood, (x, y): (f64, f64)) -> Area {
-    let own = shown(objects, glyph);
-    let (x0, y0, x1, y1) = own.map_or(NOWHERE, |own| own.quad.bounds());
-    (x0 + x, y0 + y, x1 + x, y1 + y)
+/// `glyph` as the page has it, a glyph of a run of `objects`.
+fn shown<'p>(objects: &'p [PageObject], glyph: &Stood) -> Option<&'p ShownGlyph> {
+    shown_by(objects, glyph.run)?.get(glyph.glyph)
 }
 
-/// The bounds of what stands from `from` to `to` along the line from where `glyph` begins,
-/// as tall as that is, `by` as far on.
-fn strip(
-    objects: &[PageObject],
-    glyph: &Stood,
-    (from, to): (f64, f64),
-    (x, y): (f64, f64),
-) -> Area {
-    let Some(own) = shown(objects, glyph).map(|own| own.quad) else {
-        return NOWHERE;
+/// The corners of `quad`, in order round it, `by` as far on.
+fn moved(quad: Quad, (x, y): (f64, f64)) -> [Point; 4] {
+    [quad.ll, quad.lr, quad.ur, quad.ul].map(|corner| (corner.0 + x, corner.1 + y))
+}
+
+/// Those `glyph` has on the page, a glyph of a run of `objects`, `by` as far on.
+fn corners(objects: &[PageObject], glyph: &Stood, by: (f64, f64)) -> Option<[Point; 4]> {
+    Some(moved(shown(objects, glyph)?.quad, by))
+}
+
+/// Those of what `put` has stand from `from` to `to` along its line, from where it begins.
+fn corners_of(objects: &[PageObject], put: &Put, (from, to): (f64, f64)) -> Option<[Point; 4]> {
+    let (own, on) = (shown(objects, &put.beside)?.quad, &put.beside.on);
+    // As tall as the glyph is that it is placed by.
+    let (first, second) = match on.vertical {
+        true => (own.ul, own.ur),
+        false => (own.ll, own.ul),
     };
-    let begins = match glyph.on.vertical {
-        true => [own.ul, own.ur],
-        false => [own.ll, own.ul],
-    };
-    let corners = begins.into_iter().flat_map(|(left, low)| {
-        [from, to].map(|along| {
-            let (on_x, on_y) = glyph.on.point((along, 0.0));
-            let (x, y) = (left + on_x + x, low + on_y + y);
-            (x, y, x, y)
-        })
-    });
-    corners.fold(NOWHERE, both)
+    let corners = [(first, from), (first, to), (second, to), (second, from)];
+    Some(corners.map(|(begins, along)| {
+        let (x, y) = on.point((along, 0.0));
+        (begins.0 + x + put.to.by.0, begins.1 + y + put.to.by.1)
+    }))
+}
+
+/// The least box that holds `corners`.
+fn bounds(corners: [Point; 4]) -> Area {
+    let corners = corners.into_iter();
+    corners.fold(NOWHERE, |area, (x, y)| both(area, (x, y, x, y)))
 }
 
 /// What is both in `a` and in `b`.
@@ -687,7 +723,7 @@ pub(super) struct Hosts<'h, 'p> {
     /// Its runs, in the order they are drawn: with which of its glyphs word spacing goes,
     /// and `None` for one no glyph of is known to be written where.
     runs: BTreeMap<usize, Option<Vec<bool>>>,
-    others: Others<'p>,
+    others: &'h Others<'h, 'p>,
     /// Its lines, by their numbers.
     lines: BTreeMap<usize, Line>,
     /// Those that are one it had, all of that and nothing else moved as one, and are to be
@@ -885,7 +921,7 @@ impl<'h, 'p> Hosts<'h, 'p> {
     /// For `found` as it is `laid` out, which the last of `streams` draws, and `others`
     /// between its runs.
     pub(super) fn of(
-        (standing, others): (&'h Standing<'p>, Others<'p>),
+        (standing, others): (&'h Standing<'p>, &'h Others<'h, 'p>),
         known: &'h Known,
         streams: &'h [Stream<'p>],
         found: &'h Found,
@@ -1015,24 +1051,25 @@ impl<'h, 'p> Hosts<'h, 'p> {
             to: first.at,
             group: Group {
                 items: Vec::new(),
-                free: 0..0,
+                free: 0..self.others.rest,
             },
         };
-        let mut on = NOWHERE;
         for (glyph, to) in glyphs.zip(to) {
             let Some(to) = to else {
                 continue;
             };
             thing.to = thing.to.max(to.at + glyph.to - glyph.from);
-            on = both(on, area(self.others.objects, glyph, to.by));
-            let items = &mut thing.group.items;
-            let own = kept(&self.others, self.laid, glyph, to.by, is_stated);
+            let Group { items, free } = &mut thing.group;
+            if let Some(corners) = corners(self.others.objects, glyph, to.by) {
+                let own = self.others.free(glyph.run, to.line, corners);
+                *free = within(free.clone(), own);
+            }
+            let own = kept(self.others, self.laid, glyph, to.by, is_stated);
             match items.last_mut().filter(|last| last.goes_on(&own)) {
                 Some(last) => last.extend(&own),
                 None => items.push(own),
             }
         }
-        thing.group.free = self.others.free_all(&thing.group.items, &on);
         Some(thing)
     }
 
@@ -1142,10 +1179,6 @@ impl<'h, 'p> Hosts<'h, 'p> {
         let turned = [matrix.a, matrix.b, matrix.c, matrix.d];
         Some(Kind {
             scope,
-            clip: object
-                .state
-                .clip
-                .and_then(|clip| self.kinds.clips.get(clip).copied()),
             mask: drawn.mask(self.known),
             black: drawn.begins_black(),
             // Of two noughts either is one.
@@ -1621,16 +1654,19 @@ mod tests {
                 other(8, 40.0, None),
             ],
             rest: 12,
+            clips: None,
         };
-        let on = |x: f64| (x + 1.0, 1.0, x + 5.0, 9.0);
-        assert_eq!(others.free(1, &on(0.0)), 3..12);
-        assert_eq!(others.free(9, &on(20.0)), 0..5);
+        let round = |(x0, y0, x1, y1): Area| [(x0, y0), (x1, y0), (x1, y1), (x0, y1)];
+        let on = |x: f64| round((x + 1.0, 1.0, x + 5.0, 9.0));
+        let free = |others: &Others<'_, '_>, run, stands| others.free(run, 0, stands);
+        assert_eq!(free(&others, 1, on(0.0)), 3..12);
+        assert_eq!(free(&others, 9, on(20.0)), 0..5);
         // Some of what stood there was over it and some was not.
-        assert_eq!(others.free(9, &on(40.0)), 9..12);
-        assert_eq!(others.free(1, &on(40.0)), 0..8);
+        assert_eq!(free(&others, 9, on(40.0)), 9..12);
+        assert_eq!(free(&others, 1, on(40.0)), 0..8);
         // Of nothing, everywhere; and of what nothing is known of, where it is.
-        assert_eq!(others.free(1, &on(60.0)), 0..12);
-        assert_eq!(others.free(14, &on(0.0)), 14..15);
+        assert_eq!(free(&others, 1, on(60.0)), 0..12);
+        assert_eq!(free(&others, 14, on(0.0)), 14..15);
         // A line under it is not what it stands on, however narrow it is; a box as narrow
         // as that is.
         let one = |area| Others {
@@ -1642,11 +1678,12 @@ mod tests {
                 is_under: Some(true),
             }],
             rest: 12,
+            clips: None,
         };
         let line = one((0.0, 0.0, 100.0, 0.6));
         let narrow = (1.0, 0.0, 3.2, 10.0);
-        assert_eq!(line.free(1, &on(0.0)), 0..12);
-        assert_eq!(line.free(1, &narrow), 0..12);
-        assert_eq!(one(narrow).free(1, &narrow), 3..12);
+        assert_eq!(free(&line, 1, on(0.0)), 0..12);
+        assert_eq!(free(&line, 1, round(narrow)), 0..12);
+        assert_eq!(free(&one(narrow), 1, round(narrow)), 3..12);
     }
 }

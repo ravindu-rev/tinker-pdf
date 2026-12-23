@@ -11,7 +11,8 @@ mod text_edit_support;
 mod written_support;
 use embed_support::Face;
 use text_edit_support::{
-    content, over_boxes, read, reworded, saved, seen, text, width, BOLD, SANS,
+    content, longer, over_boxes, read, reworded, reworded_if_it_fits, saved, seen, text, width,
+    BELOW, BOLD, SANS,
 };
 use written_support::authored;
 
@@ -510,7 +511,8 @@ fn ideographs_are_spread_to_fill_a_line() {
     for (text, places) in [(&new, 11.0), (&latin, 9.0)] {
         let mut editor = was.editor();
         let page = read(&editor, 0);
-        let edited = edit_paragraphs(&mut editor, &page, &[ParagraphEdit::new(0, text)], &[]);
+        let edit = ParagraphEdit::new(0, text).in_area(longer(&page.paragraphs()[0], BELOW));
+        let edited = edit_paragraphs(&mut editor, &page, &[edit], &[]);
         edited.expect("the font has them, or gains them");
         let is = saved("lines of ideographs", &editor);
         assert_eq!(read(&is.editor(), 0).paragraphs()[0].text, *text);
@@ -1139,6 +1141,7 @@ fn broken(words: &[&str], measure: f64) -> Vec<String> {
 /// before them, in one sequence or in one for each.
 #[test]
 fn any_change_is_seen_over_what_is_painted() {
+    let (mut made, mut refused) = (0, 0);
     for seed in 0..64 {
         let mut chance = Chance(seed * 0x9E37_79B9);
         let count = 3 + chance.below(30);
@@ -1179,12 +1182,17 @@ fn any_change_is_seen_over_what_is_painted() {
         let page = read(&was.editor(), 0);
         let new = chance.changed(&page.paragraphs()[0].text);
         let label = format!("{label}, given {new:?}");
-        let edited = reworded(&label, &was, &[(0, &new)]);
+        let Some(edited) = reworded_if_it_fits(&label, &was, &[(0, &new)]) else {
+            refused += 1;
+            continue;
+        };
+        made += 1;
         is_seen(&label, &edited);
         // Lines, and the parts of a word a line ends in, without what parts them.
         let plain = |text: &str| text.replace([' ', '\n', '-', '\u{AD}'], "");
         assert_eq!(plain(&text(&edited, 0)), plain(&new), "{label}");
     }
+    assert!(made > 4 * refused, "{made} made and {refused} refused");
 }
 
 /// **Whatever a paragraph says and however it is shown, what is changed of it reads back**,
@@ -1193,6 +1201,7 @@ fn any_change_is_seen_over_what_is_painted() {
 /// change.
 #[test]
 fn any_change_reads_back() {
+    let (mut made, mut refused) = (0, 0);
     for seed in 0..64 {
         let mut chance = Chance(seed * 0x9E37_79B9);
         let count = 3 + chance.below(40);
@@ -1210,15 +1219,16 @@ fn any_change_reads_back() {
             shown += &format!("BT /F0 10 Tf 0 Tw {x} {y} Td {line} ET\n");
         }
         let was = tagged("words by chance", &shown);
-        let mut editor = was.editor();
-        let page = read(&editor, 0);
+        let page = read(&was.editor(), 0);
         let [paragraph] = page.paragraphs() else {
             panic!("{seed}: one paragraph");
         };
         let new = chance.changed(&paragraph.text);
-        let edited = edit_paragraphs(&mut editor, &page, &[ParagraphEdit::new(0, &*new)], &[]);
-        edited.unwrap_or_else(|refused| panic!("{seed}: {refused}"));
-        let is = saved("words by chance", &editor);
+        let Some(is) = reworded_if_it_fits(&format!("{seed}"), &was, &[(0, &new)]) else {
+            refused += 1;
+            continue;
+        };
+        made += 1;
 
         let is = read(&is.editor(), 0);
         let [edited] = is.paragraphs() else {
@@ -1230,12 +1240,11 @@ fn any_change_reads_back() {
         let (x0, _, x1, _) = paragraph.area.bounds();
         for line in &edited.lines {
             let (from, _, to, _) = line.area.bounds();
-            let inside = from > x0 - 1e-3 && to < x1 + 1e-3;
+            // A word alone may go out of it by as much as nobody sees.
             let is_word = !line.text.trim().contains(' ');
-            assert!(
-                inside || is_word,
-                "{seed}: {line:?}, outside of {x0} to {x1}"
-            );
+            let give = if is_word { 0.101 } else { 1e-3 };
+            let inside = from > x0 - give && to < x1 + give;
+            assert!(inside, "{seed}: {line:?}, outside of {x0} to {x1}");
         }
         // By chance others may look as if they were.
         let justified = align.is_none() && paragraph.alignment == Alignment::Justify;
@@ -1246,4 +1255,5 @@ fn any_change_reads_back() {
             assert!(is_full, "{seed}: {line:?}, not from {x0} to {x1}");
         }
     }
+    assert!(made > 4 * refused, "{made} made and {refused} refused");
 }
