@@ -11,8 +11,9 @@
 //! wrapper over the facade (ruling 11), with the two refusals of its own that
 //! `writing`'s documentation names and the facade does not make yet — `annots`
 //! is how they see what a document is marked up with and take it out,
-//! `attachments` how they do so with the files it carries, and `barcode` is
-//! how one makes a symbol.
+//! `attachments` how they do so with the files it carries, `flatten` how they
+//! make what it is marked up or filled in with a part of its pages, and
+//! `barcode` is how one makes a symbol.
 //!
 //! Argument parsing is hand-rolled along with everything else. It is a
 //! sub-command, of two words for one of [`FAMILIES`], plus flags, which needs
@@ -24,6 +25,7 @@ mod barcode;
 mod compare;
 #[cfg(test)]
 mod doubled_peak;
+mod flatten;
 mod grep;
 mod images;
 mod revisions;
@@ -50,12 +52,13 @@ macro_rules! say {
 use tinker_pdf::clean::CleanOptions;
 use tinker_pdf::page_ranges::{PageNumber, PageRangeProblem, PageRanges};
 use tinker_pdf::{
-    BilevelCodec, Bitmap, ComparedDocument, CosDocument, Dict, Document, FontPolicy, FontProvider,
-    HeaderEvidence, InferenceOptions, InferredOrder, InferredTable, JpegPreset, LadderLevel,
-    NetpbmKind, ObjRef, Object, OrderedText, Page, PageTables, Parallelism, PixelFormat,
-    ReadingOrder, Renaming, RenderOptions, Resampling, Sanitise, Screening, SearchSources,
-    SimpleFontProvider, StreamObj, StructureTree, TableEvidence, TableFormat, TableOptions,
-    TableSource, TableWriter, TextFormat, TextWriter, Tier, WriteMode, WriteOptions, XrefEntry,
+    BilevelCodec, Bitmap, ComparedDocument, CosDocument, Dict, Document, FlattenUsage, FontPolicy,
+    FontProvider, HeaderEvidence, InferenceOptions, InferredOrder, InferredTable, JpegPreset,
+    LadderLevel, NetpbmKind, ObjRef, Object, OrderedText, Page, PageTables, Parallelism,
+    PixelFormat, ReadingOrder, Renaming, RenderOptions, Resampling, Sanitise, Screening,
+    SearchSources, SimpleFontProvider, StreamObj, StructureTree, TableEvidence, TableFormat,
+    TableOptions, TableSource, TableWriter, TextFormat, TextWriter, Tier, WriteMode, WriteOptions,
+    XrefEntry,
 };
 use tinker_pdf::{LayoutMode, LayoutOptions, LayoutText, LineEnding, PageBreak, TextEncoding};
 use tinker_pdf::{MathOptions, MathSource};
@@ -167,6 +170,12 @@ takes the image flags too):
                            [--metric-matching on|off]
   tpdf annots remove <file.pdf> --out FILE [--page N | --pages LIST]
                            [--number LIST] [--subtype LIST] [--all]
+  tpdf annots flatten <file.pdf> --out FILE [--page N | --pages LIST]
+                           [--usage USAGE] [--covering]
+  tpdf forms flatten <file.pdf> --out FILE [--page N | --pages LIST]
+                           [--usage USAGE] [--covering]
+  tpdf bake     <file.pdf> --out FILE [--page N | --pages LIST]
+                           [--usage USAGE] [--covering]
   tpdf attachments add <file.pdf> --attach FILE --out FILE [--name NAME]
                            [--mime TYPE] [--description TEXT] [--replace]
   tpdf attachments remove <file.pdf> --out FILE [--name NAME] [--all]
@@ -438,6 +447,12 @@ writing options:
                page, as `annots list` counts them, `1-3,5`; and only those of
                those subtypes, spelled as it prints them, `Highlight,Text`;
                with attachments, --number is whose files they are of
+  --usage all|print|screen
+               with annots flatten, forms flatten and bake, the annotations
+               that are seen on a screen or in a print (the default), only
+               those that a print has, or only those that a screen shows
+  --covering   with the same, the ones that lie over an annotation that stays
+               too, which then lies over them
   --header-left, --header-center, --header-right TEXT,
   --footer-left, --footer-center, --footer-right TEXT
                with header-footer and bates, what stands at the top and at the
@@ -606,6 +621,15 @@ comment, the subordinates of a group's first and each one's pop-up window.
 What only they referred to is not written either. A form's widget is its
 field's and stays: asked for by its number or its subtype it is refused, and
 otherwise left and counted.
+
+`annots flatten` writes the file with its annotations made a part of what its
+pages draw, so that nobody can move one, hide one or open one any more; `forms
+flatten` does so with the widgets of its form, whose fields are then gone, and
+`bake` with both. The pages look as they did, on a screen and in a print. What
+cannot be made a part of them so stays, and is named with why, by the number
+it has in the file that is written: a link, the widget of a signature, an
+annotation that nobody sees, one that has no appearance, and one that lies
+over an annotation that stays.
 
 `--strict` adds the validator of ruling 13: the file is read again with the
 leniency ladder off and held to the structures a tolerant read never consults
@@ -906,6 +930,9 @@ fn main() -> ExitCode {
         "clean" => writing::print(&options, writing::clean(&options)),
         "outline-text" => writing::print(&options, writing::outline_text(&options)),
         "annots remove" => writing::print(&options, annots::remove(&options)),
+        "annots flatten" => writing::print(&options, flatten::annotations(&options)),
+        "forms flatten" => writing::print(&options, flatten::forms(&options)),
+        "bake" => writing::print(&options, flatten::bake(&options)),
         "attachments add" => writing::print(&options, attachments::add(&options)),
         "attachments remove" => writing::print(&options, attachments::remove(&options)),
         other => Err(format!("unknown command `{other}`; try --help")),
@@ -921,9 +948,10 @@ fn main() -> ExitCode {
 }
 
 /// The commands whose second word says what is done, each with those words.
-const FAMILIES: [(&str, &[&str]); 2] = [
-    ("annots", &["list", "remove"]),
+const FAMILIES: [(&str, &[&str]); 3] = [
+    ("annots", &["list", "remove", "flatten"]),
     ("attachments", &["list", "add", "remove", "extract"]),
+    ("forms", &["flatten"]),
 ];
 
 /// The command `args` begin with — its first word, or, for one of [`FAMILIES`],
@@ -1080,6 +1108,11 @@ struct Options {
     annotations_asked: Option<Vec<(u32, u32)>>,
     /// `--subtype LIST`, for `annots`: the subtypes, as a file spells them.
     subtypes: Option<Vec<String>>,
+    /// `--usage`, for `annots flatten`, `forms flatten` and `bake`: where the
+    /// annotations are seen that they are for, a screen or a print unless asked.
+    usage: FlattenUsage,
+    /// `--covering`, for the same: those that lie over one that stays too.
+    covering: bool,
     /// `--attach FILE`, for `attach`.
     attach: Option<String>,
     /// `--name NAME`, for `attach` and `attachments`: the key a file is filed
@@ -1315,6 +1348,8 @@ impl Options {
             entropy: None,
             annotations_asked: None,
             subtypes: None,
+            usage: FlattenUsage::default(),
+            covering: false,
             attach: None,
             name: None,
             replace: false,
@@ -1453,6 +1488,22 @@ impl Options {
                     }
                     options.subtypes = Some(names);
                 }
+                // The three that `FlattenUsage` has, and refused otherwise: one
+                // that fell back to the default would flatten more than was asked.
+                "--usage" => {
+                    let raw = value()?;
+                    options.usage = match raw.as_str() {
+                        "all" => FlattenUsage::All,
+                        "print" => FlattenUsage::Print,
+                        "screen" => FlattenUsage::Screen,
+                        _ => {
+                            return Err(format!(
+                                "`--usage {raw}`: the usages are `all`, `print` and `screen`"
+                            ))
+                        }
+                    };
+                }
+                "--covering" => options.covering = true,
                 // The members `Raster` and `TableFormat` name, and refused
                 // otherwise: a typo that fell back to PNG would write files
                 // under the wrong name. The last one given is the one asked
@@ -7334,12 +7385,14 @@ mod tests {
             (&["info", "list"][..], "info", &["list"][..]),
             (&["annots", "list", "a.pdf"], "annots list", &["a.pdf"]),
             (&["annots", "remove", "list"], "annots remove", &["list"]),
+            (&["forms", "flatten", "bake"], "forms flatten", &["bake"]),
+            (&["bake", "a.pdf"], "bake", &["a.pdf"]),
             (&["list", "annots"], "list", &["annots"]),
         ] {
             let given = args(given);
             assert_eq!(command(&given), Ok((name.to_string(), &args(rest)[..])));
         }
-        let how = "annots is followed by what it does: list or remove";
+        let how = "annots is followed by what it does: list or remove or flatten";
         for given in [&["annots"][..], &["annots", "a.pdf"], &["annots", "--all"]] {
             assert_eq!(command(&args(given)), Err(how.to_string()), "{given:?}");
         }

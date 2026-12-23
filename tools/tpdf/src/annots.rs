@@ -49,7 +49,11 @@ pub(crate) fn list(options: &Options, path: &str, doc: &Document) -> Result<(), 
 }
 
 /// What `annots list` prints, built rather than printed so it can be asserted on.
-fn list_lines(options: &Options, path: &str, doc: &Document) -> Result<Vec<String>, String> {
+pub(crate) fn list_lines(
+    options: &Options,
+    path: &str,
+    doc: &Document,
+) -> Result<Vec<String>, String> {
     let mut lines = Vec::new();
     for index in options.pages(doc) {
         let Some(page) = doc.page(index) else {
@@ -118,7 +122,7 @@ pub(crate) fn place(page: u32, at: usize) -> String {
 }
 
 /// `annotation 3 on page 1: Text (12 0 R)`, what a line says one is.
-fn named(page: u32, at: usize, annotation: &Annotation) -> String {
+pub(crate) fn named(page: u32, at: usize, annotation: &Annotation) -> String {
     let kind = match &annotation.kind {
         AnnotationKind::Unnamed => "of no subtype".to_string(),
         AnnotationKind::Unreadable => "no dictionary".to_string(),

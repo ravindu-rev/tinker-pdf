@@ -106,18 +106,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-12.3 | build | Movie annotations and 2.0 RichMedia assets, configurations and instances extracted. | `crates/tinker-pdf/src/media.rs` (new), `crates/tinker-pdf/tests/media.rs` (new) | `movies_and_rich_media_extract`: every asset extracts byte-equal; configurations read as written. | AN-12.1 |
 | AN-12.4 | build | `tpdf media list` and `extract`. | `tools/tpdf/src/main.rs` | CLI tests list and extract every media fixture's assets byte-equal. | AN-12.2, AN-12.3 |
 
-## AN-13 — Flattening policies
-
-**Flattening policies**: all, print-visible or screen-visible annotations; widgets separately; signatures kept
-
-**Exit criterion.** each policy's survivors match the flags; the render under each usage is unchanged; `tpdf annots flatten`, `tpdf forms flatten` and `tpdf bake` runs it on `testdata/` fixtures
-
-**Doc:** — · **Depends on:** RC-13
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-13.2 | build | `tpdf annots flatten`, `tpdf forms flatten` and `tpdf bake`. | `tools/tpdf/src/main.rs`, `tools/tpdf/src/writing.rs` | Each command runs over `testdata/` fixtures to the facade's output. | AN-13.1 |
-
 ## AN-14 — Every field type created
 
 **Every field type created**: push buttons with captions, icons and layout; list boxes; empty signature fields; file-select, password, rich-text and comb fields; appearance characteristics (`/MK`) colours; unique names generated from a prefix

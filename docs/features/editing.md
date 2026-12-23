@@ -3508,7 +3508,13 @@ with no flag that says which, for a number the page does not have or one without
 its page where there are several, for a subtype that neither ISO 32000 nor the
 file has, and for a form's widget that is asked for by its number or its subtype,
 which it otherwise leaves and counts (`remove_refuses_what_it_cannot_tell`,
-`the_widgets_of_a_form_are_left`). `attachments add` is `attach`, and with
+`the_widgets_of_a_form_are_left`). `annots flatten`, `forms flatten` and `bake`
+(`tools/tpdf/src/flatten.rs`) are `flatten` of the pages asked for: of every
+annotation but a form's widgets, of those, and of both. `--usage
+all|print|screen` is the policy's `usage` and `--covering` its `covering`, and
+each annotation that stays is named with why, by the number `annots list` has
+for it in the file that is written (`each_command_writes_what_the_facade_does`,
+`what_stays_is_said_with_why`). `attachments add` is `attach`, and with
 `--replace` it is `replace_attached_file`, the type and the description left as
 they were where no flag gives another. `attachments remove` is `detach_files`,
 of the file that `--name` names or of `--all`, and says which of them something
@@ -3519,17 +3525,17 @@ are [document-model](document-model.md)'s.)
 rewrite and takes `--font-policy subset|keep`, defaulting to the facade's
 subset and printing the report above, a program left whole named with its
 reason; the image policy is there too, off unless asked
-([writing](writing.md)). `split`, `outline-text`, `annots remove` and
-`attachments remove` set `garbage_collect`, the option `keep_pages`',
-`outline_text`'s and `remove_annotation`'s own documentation pair with them, and
-`merge`, `convert --insert` and `collate` of two files `deduplicate_streams`,
-which writes once what two files both hold
+([writing](writing.md)). `split`, `outline-text`, `annots remove`,
+`attachments remove` and the three that flatten set `garbage_collect`, the
+option `keep_pages`', `outline_text`'s, `remove_annotation`'s and `flatten`'s own
+documentation pair with them, and `merge`, `convert --insert` and `collate` of two
+files `deduplicate_streams`, which writes once what two files both hold
 (`a_merge_writes_a_resource_its_pages_share_once`). The size `split --by size`
 keeps within is that of the files it writes, whatever flags it is given. Each of
-these asks the editor before it writes whether the save would undo an encryption, and maps the
-answer into its own words: every one but `encrypt` and `decrypt` refuses an
-encrypted input, or a page or stamp copied in from one, which a rewrite asking
-for no encryption writes decrypted (`DocumentEditor::check_save`,
+these asks the editor before it writes whether the save would undo an encryption,
+and maps the answer into its own words: every one but `encrypt` and `decrypt`
+refuses an encrypted input, or a page or stamp copied in from one, which a rewrite
+asking for no encryption writes decrypted (`DocumentEditor::check_save`,
 `SaveRefusal::WouldDecrypt`), and those two refuse to lift an owner's
 restrictions with only the user's authority
 (`SaveRefusal::OwnerAuthorityNeeded`, `check_decrypt`;
