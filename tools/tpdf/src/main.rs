@@ -1064,8 +1064,8 @@ struct Options {
     /// embedded font programs on the way out. The facade's default, subset.
     font_policy: FontPolicy,
     /// `--by DEGREES`, for `rotate`: a quarter-turn multiple, clockwise; and
-    /// `--by count|outline|size|blank`, for `split`. Which it is to be is the
-    /// command's to say.
+    /// `--by count|outline|size|blank`, for `split`. It is a number or one of
+    /// those words, and which it is to be is the command's to say.
     by: Option<String>,
     /// `--user-password`, for `encrypt`: what a reader needs to open the file.
     user_password: Option<String>,
@@ -1597,7 +1597,17 @@ impl Options {
                         }
                     };
                 }
-                "--by" => options.by = Some(value()?),
+                "--by" => {
+                    let raw = value()?;
+                    let word = matches!(raw.as_str(), "count" | "outline" | "size" | "blank");
+                    if !word && raw.parse::<i64>().is_err() {
+                        return Err(format!(
+                            "`--by {raw}` is not a number, nor `count`, `outline`, `size` or \
+                             `blank`"
+                        ));
+                    }
+                    options.by = Some(raw);
+                }
                 "--user-password" => options.user_password = Some(value()?),
                 "--owner-password" => options.owner_password = Some(value()?),
                 "--permissions" => {

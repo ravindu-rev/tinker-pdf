@@ -1353,12 +1353,7 @@ mod tests {
         for (path, args, says) in [
             (
                 &source,
-                &["--by", "pages"][..],
-                "`--by pages`: a file is split by `count`",
-            ),
-            (
-                &source,
-                &["--by", "90"],
+                &["--by", "90"][..],
                 "`--by 90`: a file is split by `count`",
             ),
             (
@@ -1407,6 +1402,12 @@ mod tests {
         let args = [&args[..], &["--out", &out]].concat();
         let error = super::super::split(&parse(&args)).expect_err("it would be written open");
         assert!(error.contains(&locked), "{error}");
+        let args = [&source, "--by", "pages", "--out", &out].map(str::to_string);
+        let error = Options::parse(&args).err().expect("no way to split");
+        assert!(
+            error.starts_with("`--by pages` is not a number, nor `count`"),
+            "{error}"
+        );
         assert!(!std::path::Path::new(&out).exists());
     }
 

@@ -2661,12 +2661,19 @@ pub(crate) mod tests {
             )
         );
         assert_eq!(
-            rotate(&parse(&[&source, "--by", "right", "--out", &refused]))
+            rotate(&parse(&[&source, "--by", "count", "--out", &refused]))
                 .err()
                 .as_deref(),
-            Some("`--by right` is not a number")
+            Some("`--by count` is not a number")
         );
         assert!(!Path::new(&refused).exists());
+        // What no command reads is refused before one runs.
+        for by in ["right", "9o", "", "Count", "90.0"] {
+            let args = [&source, "--by", by, "--out", &refused].map(str::to_string);
+            let why =
+                format!("`--by {by}` is not a number, nor `count`, `outline`, `size` or `blank`");
+            assert_eq!(Options::parse(&args).err(), Some(why));
+        }
         assert_eq!(
             rotate(&parse(&[&source, "--out", &twice])).err().as_deref(),
             Some("rotate needs --by DEGREES")
