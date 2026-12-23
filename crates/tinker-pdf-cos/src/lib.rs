@@ -158,6 +158,7 @@ pub use jxr_embed::{jxr_image, JxrImageData};
 pub use lexer::{Keyword, Lexer, Token, TokenKind};
 pub use name::{Name, NameTable, NAMES};
 pub use object::{Dict, ObjRef, Object, PdfString, StreamObj};
+pub use on_page::marks_a_view;
 pub use outline::{
     attachments, metadata, outline, page_labels, xmp_metadata, xmp_metadata_counted, Attachment,
     LabelStyle, Metadata, OutlineItem, Trapped,

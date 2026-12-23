@@ -16,7 +16,7 @@
 use std::collections::BTreeSet;
 
 use tinker_pdf_cos::write::write_object;
-use tinker_pdf_cos::{CosDocument, Dict, Name, ObjRef, Object, Rect};
+use tinker_pdf_cos::{marks_a_view, CosDocument, Dict, Name, ObjRef, Object, Rect};
 use tinker_pdf_render::{PixelRegion, RunReach};
 
 use crate::annots::{self, Drawn};
@@ -307,7 +307,8 @@ fn entries(doc: &CosDocument, page: ObjRef) -> (Vec<Entry>, Option<ObjRef>) {
 /// names on one side only was added or removed. Where the render may draw the
 /// artwork of a 3D annotation, what that is reached by is looked at too, and
 /// each of them changed when there are more or fewer on the page, since they
-/// share the work a page's may take.
+/// share the work a page's may take. A markup made for a view of one
+/// ([`marks_a_view`]) changed with any of them.
 fn changed_annotations(
     before: &Page,
     after: &Page,
@@ -332,19 +333,35 @@ fn changed_annotations(
         dicts.filter(|dict| is_3d(doc, dict)).count()
     };
     let recounted = artworks(old_doc, &old) != artworks(new_doc, &new);
-    let drawing_changed = |doc: &CosDocument, dict: &Option<Dict>| {
-        let Some(dict) = dict else {
-            return false;
-        };
-        let artwork = options.artwork != ArtworkRendering::Never && is_3d(doc, dict);
+    let any_artwork = options.artwork != ArtworkRendering::Never;
+    let redrawn = |doc: &CosDocument, dict: &Dict| {
+        let artwork = any_artwork && is_3d(doc, dict);
         let keys: &[&[u8]] = if artwork {
             &[b"AP", b"3DD", b"3DV", b"3DA", b"3DB"]
         } else {
-            &[b"AP"]
+            &[b"AP", b"ExData"]
         };
         let stated = keys.iter().filter_map(|key| dict.get(doc.intern(key)));
         let stated: Vec<&Object> = stated.collect();
         (artwork && recounted) || reaches(doc, &stated, changed, page)
+    };
+    // A markup made for a view is drawn or not by what a 3D annotation shows.
+    let any_redrawn = |doc: &CosDocument, entries: &[Entry]| {
+        entries.iter().any(|entry| {
+            let artwork = entry.dict.as_ref().filter(|dict| is_3d(doc, dict));
+            artwork.is_some_and(|dict| {
+                let restated = entry
+                    .reference
+                    .map_or(relisted, |r| changed.contains(&r.num));
+                restated || redrawn(doc, dict)
+            })
+        })
+    };
+    let shows_another =
+        any_artwork && (recounted || any_redrawn(old_doc, &old) || any_redrawn(new_doc, &new));
+    let drawing_changed = |doc: &CosDocument, dict: &Option<Dict>| {
+        let dict = dict.as_ref();
+        dict.is_some_and(|dict| redrawn(doc, dict) || shows_another && marks_a_view(doc, dict))
     };
     let old_refs: BTreeSet<ObjRef> =
         crate::sort::set(old.iter().filter_map(|entry| entry.reference));

@@ -14,14 +14,15 @@
 use std::sync::Arc;
 
 use tinker_pdf_content::{interpret, interpret_stream, replay, Device, Event, Matrix};
-use tinker_pdf_cos::{pages as cos_pages, CosDocument, Dict, Object, Rect};
+use tinker_pdf_cos::{marks_a_view, pages as cos_pages, CosDocument, Dict, Object, Rect};
 use tinker_pdf_render::{DisplayRecorder, PixelFrame, RenderWarning, Renderer};
 
 use crate::annotations::{AnnotationFlags, AnnotationKind};
+use crate::copies::followed;
 use crate::fonts::Faces;
 use crate::render_part::NotDrawn;
 use crate::resources::{Operation, PageResources};
-use crate::three_d::on_page::{is_3d, Artworks, Normal, OnPage, Scenes, Sitting};
+use crate::three_d::on_page::{is_3d, Artworks, Markup, Normal, OnPage, Scenes, Sitting};
 use crate::three_d::ArtworkRendering;
 use crate::{RenderOptions, Usage};
 
@@ -180,6 +181,10 @@ pub(crate) fn draw(
             Ok(shown) => shown,
             Err(layer) => return note_hidden(device, layer),
         };
+        let markup = shown.markup;
+        if markup.is_some_and(|markup| !markup.is_seen(index, &mut sitting, device)) {
+            return;
+        }
         let artwork = shown.artwork;
         if artwork.is_some_and(|artwork| artwork.draw(&mut sitting, device)) {
             return;
@@ -213,17 +218,34 @@ pub(crate) struct Recorded {
     pub(crate) kept: Kept,
     /// What a 3D annotation shows, drawn at each replay that asks for it, in the
     /// pixels that has.
-    pub(crate) artwork: Option<OnPage>,
+    pub(crate) artwork: Option<Arc<OnPage>>,
+    /// What a markup made for a view of a 3D annotation is drawn with, or not at
+    /// all: each replay finds out which (13.6.6).
+    pub(crate) markup: Option<Markup>,
 }
 
 impl Recorded {
+    /// Whether a render of these kinds draws it, but where it is made for an
+    /// artwork that cannot be drawn.
+    pub(crate) fn is_drawn(&self, kinds: Kinds) -> bool {
+        let markup = self.markup.as_ref();
+        kinds.draws(self.widget) && markup.is_none_or(|on| on.is_wanted(kinds.artwork))
+    }
+
+    /// What a replay draws that has no pixels, and so no artworks and nothing that
+    /// is made for a view of one: what the annotation is without.
+    pub(crate) fn plain(&self) -> Option<&Kept> {
+        self.markup.is_none().then_some(&self.kept)
+    }
+
     /// Whether what a render of these kinds draws of it is the render's to make,
-    /// and not to be had from its calls: where `/NoZoom` or `/NoRotate` places it
-    /// and where its artwork is wanted.
+    /// and not to be had from its calls: where `/NoZoom` or `/NoRotate` places it,
+    /// where its artwork is wanted, and where it is made for a view of another's.
     pub(crate) fn is_placed(&self, kinds: Kinds) -> bool {
         let artwork = self.artwork.as_ref();
         matches!(self.kept, Kept::Placed(_))
             || artwork.is_some_and(|artwork| artwork.is_wanted(kinds.artwork))
+            || self.markup.is_some()
     }
 
     /// Draws it whole on `device`, as a direct render does: a 3D annotation's
@@ -235,6 +257,10 @@ impl Recorded {
         resources: &PageResources,
         device: &mut impl AppearanceDevice,
     ) {
+        let markup = self.markup.as_ref();
+        if markup.is_some_and(|markup| !markup.is_seen(self.index, sitting, device)) {
+            return;
+        }
         let artwork = self.artwork.as_ref();
         if artwork.is_some_and(|artwork| artwork.draw(sitting, device)) {
             return;
@@ -317,22 +343,24 @@ pub(crate) fn record(
         ..Kinds::ALL
     };
     each_appearance(doc, page, op, kinds, |index, widget, entry| {
-        let mut push = |kept, artwork| {
+        let mut push = |kept, artwork, markup| {
             out.push(Recorded {
                 index,
                 widget,
                 kept,
                 artwork,
+                markup,
             });
         };
         let Shown {
             appearance,
             artwork,
+            markup,
         } = match entry {
             Ok(shown) => shown,
             Err(layer) => {
                 note_hidden(recorder, layer);
-                return push(bare(recorder.take()), None);
+                return push(bare(recorder.take()), None, None);
             }
         };
         if let Some(artwork) = &artwork {
@@ -340,7 +368,7 @@ pub(crate) fn record(
             drop(recorder.take());
         }
         let Some(appearance) = appearance else {
-            return push(bare(Vec::new()), artwork);
+            return push(bare(Vec::new()), artwork, markup);
         };
         if appearance.is_placed() {
             let resources = PageResources::from_dict_in(
@@ -356,7 +384,7 @@ pub(crate) fn record(
                 &resources,
             );
             drop(recorder.take());
-            return push(Kept::Placed(appearance), artwork);
+            return push(Kept::Placed(appearance), artwork, markup);
         }
         // Two resource objects over one dictionary, as `draw_prepared` makes
         // them: the interpreter's, used up here in the recording, and the
@@ -377,7 +405,7 @@ pub(crate) fn record(
             &resources,
         );
         let events = recorder.take();
-        push(Kept::Calls { scope, events }, artwork);
+        push(Kept::Calls { scope, events }, artwork, markup);
     });
     out
 }
@@ -387,7 +415,9 @@ struct Shown {
     /// Its normal appearance, prepared, which only a 3D annotation may lack.
     appearance: Option<Appearance>,
     /// What it shows where it is a 3D annotation and the kinds ask for that.
-    artwork: Option<OnPage>,
+    artwork: Option<Arc<OnPage>>,
+    /// What has to be seen for it to be drawn, where it is made for a view.
+    markup: Option<Markup>,
 }
 
 /// Every annotation of a page of the `kinds` asked for that `op` draws,
@@ -396,7 +426,8 @@ struct Shown {
 /// every one its `/OC` hides under the operation's states, as the label of its
 /// layer, to be reported as content in the layer is ([`note_hidden`]). An
 /// annotation of a kind not asked for is passed over before anything of it is
-/// read.
+/// read, and one made for a view of a 3D annotation where that shows no such view
+/// (13.6.6).
 fn each_appearance(
     doc: &Arc<CosDocument>,
     page: &cos_pages::Page,
@@ -434,13 +465,25 @@ fn each_appearance(
             continue;
         }
         let prepared = prepare(doc, &annotation, op);
-        let artwork = Some(&annotation).filter(|annotation| {
-            kinds.artwork != ArtworkRendering::Never && is_3d(doc, annotation)
+        let read = || Artworks::of(doc, page, entries);
+        let artwork = kinds.artwork != ArtworkRendering::Never && is_3d(doc, &annotation);
+        let artwork = artwork.then(|| {
+            let artworks = artworks.get_or_insert_with(read);
+            artwork_of(doc, index, &annotation, op, &prepared, artworks)
         });
-        let artwork = artwork.and_then(|annotation| {
-            let artworks = artworks.get_or_insert_with(|| Artworks::of(doc, page, entries));
-            artwork_of(doc, index, annotation, op, &prepared, artworks)
+        let artwork = artwork.flatten();
+        let markup = prepared.as_ref().ok().and_then(|appearance| {
+            if !marks_a_view(&**doc, &annotation) {
+                return None;
+            }
+            let artworks = artworks.get_or_insert_with(read);
+            let markup = markup_of(doc, &annotation, appearance, op, kinds.artwork, artworks);
+            Some(markup)
         });
+        let markup = match markup {
+            Some(None) => continue,
+            markup => markup.flatten(),
+        };
         let appearance = match prepared {
             Ok(appearance) => Some(appearance),
             Err(_) if artwork.is_some() => None,
@@ -461,6 +504,7 @@ fn each_appearance(
         let shown = Shown {
             appearance,
             artwork,
+            markup,
         };
         each(index, widget, Ok(shown));
     }
@@ -476,8 +520,11 @@ pub(crate) fn artwork_of(
     annotation: &Dict,
     op: &Operation,
     prepared: &Result<Appearance, NotDrawn>,
-    artworks: &mut Artworks,
-) -> Option<OnPage> {
+    artworks: &mut Artworks<'_>,
+) -> Option<Arc<OnPage>> {
+    if let Some(known) = artworks.known(index) {
+        return known;
+    }
     let normal = match prepared {
         Ok(appearance) if appearance.bounded => Normal::Within,
         Ok(_) => Normal::Anywhere,
@@ -485,6 +532,35 @@ pub(crate) fn artwork_of(
     };
     let place = place_of(doc, annotation, op).ok()?;
     artworks.read(doc, index, annotation, place, normal)
+}
+
+/// A markup made for a view of a 3D annotation ([`marks_a_view`]) as a render that
+/// asks for this of artworks draws it, or `None` where none does: that annotation
+/// opens with another view, or is not drawn on this page.
+pub(crate) fn markup_of(
+    doc: &Arc<CosDocument>,
+    markup: &Dict,
+    appearance: &Appearance,
+    op: &Operation,
+    asked: ArtworkRendering,
+    artworks: &mut Artworks<'_>,
+) -> Option<Markup> {
+    if asked == ArtworkRendering::Never {
+        return None;
+    }
+    let made_for = artworks.made_for(doc, markup)?;
+    let index = made_for.annotation?;
+    let artwork = match artworks.known(index) {
+        Some(known) => known,
+        None => {
+            let mut held = None;
+            let annotation = followed(&**doc, artworks.entries.get(index)?, &mut held).as_dict()?;
+            let prepared = prepare(doc, annotation, op);
+            artwork_of(doc, index, annotation, op, &prepared, artworks)
+        }
+    };
+    let within = appearance.bounded.then_some(appearance.rect);
+    made_for.on(artwork?, within.map(|rect| (rect, flags_of(doc, markup))))
 }
 
 /// Why the flags keep `annotation` off a render naming `usage`, read from

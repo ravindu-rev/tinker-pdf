@@ -42,7 +42,7 @@
 //! collapsed box — is a named [`NotDrawn`] here.
 
 use tinker_pdf_content::{interpret, FontSource, Matrix, TextDevice, TextPage, TextWarning};
-use tinker_pdf_cos::{Dict, Object};
+use tinker_pdf_cos::{marks_a_view, Dict, Object};
 
 use crate::annotations::MAX_ANNOTS;
 use crate::three_d::on_page::{is_3d, Artworks, Scenes, Sitting};
@@ -130,6 +130,10 @@ pub enum NotDrawn {
     /// because there is no normal appearance to draw, and cannot be: what a page
     /// reports as [`crate::RenderWarning::UndrawnArtwork`].
     UndrawnArtwork,
+    /// A markup annotation made for a view of a 3D annotation (13.6.6, `/ExData`)
+    /// that is not what the page shows there: that annotation opens with another
+    /// view, or shows its normal appearance, or is not on the page.
+    ViewNotShown,
 }
 
 impl core::fmt::Display for NotDrawn {
@@ -149,6 +153,7 @@ impl core::fmt::Display for NotDrawn {
             NotDrawn::UndrawnArtwork => {
                 "its 3D artwork cannot be drawn and no normal appearance stands for it"
             }
+            NotDrawn::ViewNotShown => "it is made for a view of a 3D annotation that is not shown",
         })
     }
 }
@@ -289,12 +294,19 @@ impl Page {
         let op = self.render_operation(options, options.usage);
         let doc = &self.doc;
         let prepared = annots::prepare(doc, &dict, &op);
-        let artwork = options.artwork != ArtworkRendering::Never && is_3d(doc, &dict);
-        let artwork = artwork.then(|| {
-            let mut artworks = Artworks::of(doc, &self.inner, &self.annots_entries());
-            annots::artwork_of(doc, index, &dict, &op, &prepared, &mut artworks)
-        });
-        let artwork = artwork.flatten();
+        let (mut artwork, mut markup) = (None, None);
+        if is_3d(doc, &dict) && options.artwork != ArtworkRendering::Never {
+            let entries = self.annots_entries();
+            let mut artworks = Artworks::of(doc, &self.inner, &entries);
+            artwork = annots::artwork_of(doc, index, &dict, &op, &prepared, &mut artworks);
+        } else if let (Ok(appearance), true) = (&prepared, marks_a_view(&**doc, &dict)) {
+            let (entries, asked) = (self.annots_entries(), options.artwork);
+            let mut artworks = Artworks::of(doc, &self.inner, &entries);
+            markup = annots::markup_of(doc, &dict, appearance, &op, asked, &mut artworks);
+            if markup.is_none() {
+                return Err(not_drawn(NotDrawn::ViewNotShown));
+            }
+        }
         // 12.5.3's `/NoZoom` and `/NoRotate` move the box with the appearance.
         let placement = annots::Placement::new(options.magnification, self.inner.rotation);
         let rect = match (&prepared, &artwork) {
@@ -302,7 +314,7 @@ impl Page {
             (Err(_), Some(artwork)) => artwork.placed_rect(placement),
             (Err(why), None) => return Err(not_drawn(*why)),
         };
-        let mut is_drawn = true;
+        let mut undrawn = None;
         let bitmap = self.render_layer(options, Some(rect), op, |renderer, resources| {
             let mut sitting = Sitting {
                 doc,
@@ -313,6 +325,11 @@ impl Page {
                 scenes: &mut Scenes::default(),
             };
             through_controls!(options.cull, options.black, renderer, |device| {
+                let markup = markup.as_ref();
+                if markup.is_some_and(|markup| !markup.is_seen(index, &mut sitting, device)) {
+                    undrawn = Some(NotDrawn::ViewNotShown);
+                    return;
+                }
                 let artwork = artwork.as_ref();
                 let artwork = artwork.is_some_and(|artwork| artwork.draw(&mut sitting, device));
                 match &prepared {
@@ -325,14 +342,13 @@ impl Page {
                         sitting.op,
                         placement,
                     ),
-                    Err(_) => is_drawn = false,
+                    Err(_) => undrawn = Some(NotDrawn::UndrawnArtwork),
                 }
             });
         });
-        if is_drawn {
-            Ok(bitmap)
-        } else {
-            Err(not_drawn(NotDrawn::UndrawnArtwork))
+        match undrawn {
+            Some(why) => Err(not_drawn(why)),
+            None => Ok(bitmap),
         }
     }
 
@@ -342,7 +358,8 @@ impl Page {
     /// `index` is its position in `/Annots`, as for
     /// [`Page::render_annotation`], and what is read is exactly what that
     /// draws with the default [`RenderOptions`], but that of a 3D annotation it
-    /// is always the normal appearance: its flags and `/OC` read for
+    /// is always the normal appearance, and that a markup made for a view of one is
+    /// read whether or not that view is shown: its flags and `/OC` read for
     /// a render with no usage (12.5.3), the normal appearance in its `/AS`
     /// state, 12.5.5's fit onto `/Rect`, its `/BBox` clip, its names resolved
     /// in its own `/Resources`, and `/NoZoom` and `/NoRotate` placed for a

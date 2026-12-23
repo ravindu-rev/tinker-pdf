@@ -148,18 +148,6 @@ rows. Form JavaScript has its own tier, next.
 | AN-11a.4 | build | PRC: the file structure, compressed sections through the in-tree inflate, and tessellated entities into meshes. | `crates/tinker-pdf-3d/src/prc.rs` (new) | Unit tests: ISO 14739-1's sample structures parse; their meshes' vertex and face counts equal the stated ones. | AN-11a.2, H-102 |
 | AN-11a.5b | build | A PRC stream's models exported as meshes, its nodes named as a view's node dictionaries name them. | `crates/tinker-pdf/src/three_d.rs`, `crates/tinker-pdf/tests/three_d.rs`, `docs/features/editing.md` | `a_prc_stream_hands_out_its_meshes`: vertex and face counts equal the ones the stream states, and a view's node dictionary finds its node by its identifier. | AN-11a.4, AN-11a.5a |
 
-## AN-11b — 3D views drawn into the page
-
-**3D views drawn into the page** by a software rasteriser (camera, render mode, lighting, cross-sections, node visibility)
-
-**Exit criterion.** analytic scenes (a cube under a stated camera) render to the projections computed in the test; determinism on four targets
-
-**Doc:** [design/3d.md](../design/3d.md) · **Depends on:** AN-11a.5a
-
-| Step | Kind | What | Where | Exit | Depends on |
-| --- | --- | --- | --- | --- | --- |
-| AN-11b.7 | build | A markup annotation made for a view of a 3D annotation (`/ExData`, 13.6.6) drawn where its page shows the artwork from that very view and nowhere else, and a warning where the artwork's stream is not the one it was made for (`/MD5`). | `crates/tinker-pdf/src/annots.rs`, `crates/tinker-pdf/src/three_d/on_page.rs`, `crates/tinker-pdf-render/src/lib.rs`, `crates/tinker-pdf/tests/three_d_pages.rs`, `docs/design/3d.md` | `a_markup_is_seen_with_its_view`: a page with two views and a markup on each draws the one of the view it opens with, a view equal to that but another object draws none, and neither is drawn over the normal appearance; a stream whose digest is another is said. | AN-11b.6b |
-
 ## AN-11c — The 3D scripting API
 
 **The 3D scripting API**

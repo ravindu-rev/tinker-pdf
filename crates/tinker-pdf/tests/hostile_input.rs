@@ -589,21 +589,19 @@ fn mutated_formulas_never_panic() {
     );
 }
 
-/// The `render_page` seed of 13.6, whose views state everything a view can,
-/// mutated: read by every reader, and drawn large enough for its artworks to have
-/// pixels, each in place of its normal appearance and each as it is drawn by
-/// default.
+/// The `render_page` seeds of 13.6, the one whose views state everything a view can
+/// and the one with markups made for a view, mutated: read by every reader, and
+/// drawn large enough for its artworks to have pixels, each in place of its normal
+/// appearance and each as it is drawn by default.
 #[test]
 fn mutated_artworks_never_panic() {
-    let seed = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../fuzz/corpus/render_page/artworks.pdf"
-    );
-    let original = std::fs::read(seed).expect("the seed is committed");
+    let seeds = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/render_page");
+    let originals = ["artworks.pdf", "artwork-markups.pdf"]
+        .map(|name| std::fs::read(seeds.join(name)).expect("the seed is committed"));
     let mut rng = Rng(0x5DEE_CE66_D1CE_4001);
     let mut drawn = 0;
     for case in 0..sweep(400) {
-        let mutated = mutate(&original, &mut rng);
+        let mutated = mutate(&originals[case % 2], &mut rng);
         let label = format!("artworks case {case}");
         let _guard = Guard(&label);
         if let Some(page) = Document::open(mutated.clone())

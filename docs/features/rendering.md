@@ -2142,6 +2142,15 @@ option as a page does, and `NotDrawn::UndrawnArtwork` is an annotation with noth
 to show for it; `to_svg`, a command stream, `Page::images`, `vector_data` and the text
 keep to the normal appearance.
 
+**A markup made for a view of a 3D annotation is drawn with that view** (13.6.6), by a
+render that has the annotation's artwork seen from it, and by no other: `/ExData` says
+which annotation and which view, and the view is the one the annotation opens with only
+where it is the same object. Elsewhere it is left out in silence, as an annotation that
+is hidden is, and `Page::render_annotation` says `NotDrawn::ViewNotShown` of it. A page
+written out as anything but pixels has no artwork and so none of these. One whose
+checksum (`/MD5`) is not that of the artwork there is drawn and said
+(`ChangedArtwork`).
+
 **Page geometry.** `page_view_transform` applies `/Rotate` (7.7.3.3,
 normalised to quarter turns) and the `/CropBox` origin, so the bitmap is the
 page's displayed size. Pixel dimensions round *outward* — a page never loses
@@ -2225,7 +2234,8 @@ part of the page raises (`PreviousWarned`). An update that changed no pixel of
 the page leaves `previous` as it was. What the artwork of a 3D annotation is
 reached by counts as its appearance does where the render may draw it, and a page
 with more or fewer of them has all of them drawn again, since they share what a
-page may take. The rectangle comes from the
+page may take. A markup made for a view of one counts as changed with any of them. The
+rectangle comes from the
 annotations' geometry, never from pixels: the bitmap is written into and never
 read for what changed.
 
@@ -3708,9 +3718,10 @@ walk as it stops a replay, and a host may stop stepping and drop the render
 | A `RenderOptions::region` reaching past the page edge | `RenderWarning::RegionClamped` | The part on the page is rendered rather than refused (ruling 2), and a bitmap smaller than the rectangle asked for is named rather than left to arithmetic (ruling 10). A region that misses the page entirely trims to no pixels | [rulings](../rulings.md) |
 | A PNG read back whose raster stops short of its declared height | `PngReadError::Incomplete`, carrying the decoder's own identifiers | The decoder degrades for a comic page; a file read back to be *compared* would have its missing rows scored as a rendering difference. Every refusal the decoder makes is `PngReadError::Refused` with its own reason | [filters](filters.md) |
 | A form render naming an XObject the page does not have, one that is not a form, or one whose stream cannot be read | `RenderPartError::NoSuchXObject`, `NotAForm { subtype }`, `UnreadableForm` | The page renders what it can; a caller who asked for one form asked about that form, and a blank bitmap is a wrong answer that looks right | — |
-| An annotation render at an index past `/Annots`, or of an entry that draws nothing in the render's usage | `RenderPartError::NoSuchAnnotation { count }`, `AnnotationNotDrawn { why }` with `NotDrawn::{NotADictionary, Hidden, Invisible, NoView, NotPrinted, OptionalContentOff, Popup, NoRect, NoAppearance, UnreadableAppearance, Degenerate, UndrawnArtwork}` | Every reason `Page::render` skips an annotation silently, named where a caller asked for that one | [document model](document-model.md) |
+| An annotation render at an index past `/Annots`, or of an entry that draws nothing in the render's usage | `RenderPartError::NoSuchAnnotation { count }`, `AnnotationNotDrawn { why }` with `NotDrawn::{NotADictionary, Hidden, Invisible, NoView, NotPrinted, OptionalContentOff, Popup, NoRect, NoAppearance, UnreadableAppearance, Degenerate, UndrawnArtwork, ViewNotShown}` | Every reason `Page::render` skips an annotation silently, named where a caller asked for that one | [document model](document-model.md) |
 | A 3D annotation whose artwork was to be drawn and is not: no stream, one that cannot be read, a format that is not read, no scene in the stream, or a picture with more pixels a side, more memory or more work than one is allowed | `RenderWarning::UndrawnArtwork { annotation, reason }`, once a render for each annotation, `reason` `NoStream`, `UnreadableStream`, `Prc`, `UnknownFormat`, `NotAScene`, `TooLarge` or `TooLong` | The normal appearance is drawn in its place, and nothing where there is none: a poster picture looks like the artwork, so the caller is told it is not (ruling 10) (`an_artwork_says_what_became_of_it`) | [design/3d.md](../design/3d.md) |
 | A 3D annotation's artwork drawn without something it has: a model whose data are broken, a texture that cannot be had, nodes in more places than are followed, a pixel with more see-through faces than there is room for, a form over a perspective view, a view not read whole | `RenderWarning::IncompleteArtwork { annotation, reason }`, once a render for each annotation and reason, `reason` `LostModel`, `BareTexture`, `TooManyPlaces`, `CrowdedPixel`, `PerspectiveOverlay` or `UnreadView` | What can be drawn is drawn (ruling 2) and what is missing is said (ruling 10). The form over a perspective view is permanent: it lies in the plane the camera stands in, which has no place on such a picture (`a_view_has_its_form_over_it`) | [design/3d.md](../design/3d.md) |
+| A markup annotation made for a view of a 3D annotation whose artwork is no longer the one the markup was made for, by the checksum it has of that (13.6.6, `/MD5`) | `RenderWarning::ChangedArtwork { annotation }`, once a render for each annotation | The markup is drawn, and what it points at may be gone: Table 313 has a reader warn of it (`a_markup_knows_the_artwork_it_was_made_for`) | [design/3d.md](../design/3d.md) |
 | A soft mask, a blend mode other than `Normal`, or a knockout group, on a page written as SVG | `SvgWarning::SoftMaskRefused { group }`, `BlendModeRefused { mode }`, `KnockoutRefused { form }` | SVG 1.1 says the first two only with `<mask>` and `<filter>`'s `feBlend`, and the third not at all; the writer emits neither element — `tinker-pdf-svg` refuses `<filter>` — so what was masked is drawn unmasked, the blend as `Normal`, the group as an ordinary one | [design/svg.md](../design/svg.md) |
 | A shading no SVG gradient states exactly, a tiling pattern or a patterned stroke, on a page written as SVG | `SvgWarning::Rasterised { what, name }` | Drawn through the renderer at `SvgOptions::raster_scale` and embedded as pixels: a fallback rather than a refusal, named because the file is not vectors there. A `<pattern>` would be exact for a tiling pattern; the writer does not emit one | — |
 | A page whose recording would hold more than `MAX_DISPLAY_LIST_BYTES` (64 MiB) | `DisplayList::is_retained()` is false | Not a warning, because nothing is drawn differently: the list keeps no calls and every render and SVG is a direct one, the same output at a direct render's cost. A fan of forms makes a short file record without bound, which a direct render's one canvas never does | `bounds_ledger.rs` |
@@ -3950,7 +3961,10 @@ walk as it stops a replay, and a host may stop stepping and drop the render
   where things are to numbers worked out in the test;
   `everything_a_view_says_is_seen` changes each entry of a page's views and holds
   the picture to change with it; `an_edited_artwork_is_patched_into_its_page` holds
-  a patched page to the page drawn anew.
+  a patched page to the page drawn anew. `a_markup_is_seen_with_its_view`,
+  `a_markup_without_its_artwork_is_not_seen` and
+  `an_edited_view_is_patched_with_its_markups` hold the markups made for a view to the
+  look their page has.
 - Parts drawn apart: `render_parts.rs`'s
   `content_annotations_and_widgets_render_separately` holds a page of
   content, a markup annotation and two widgets under each combination of the

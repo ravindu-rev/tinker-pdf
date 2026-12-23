@@ -1516,14 +1516,38 @@ fn everything() -> Vec<u8> {
 /// The seed `fuzz/corpus/render_page/` carries for 13.6, which
 /// `determinism.rs` holds the pixels of and `hostile_input.rs` mutates.
 ///
-/// Run with `--ignored` when [`everything`] changes; the corpus is committed, and
-/// a run that rewrites it is a diff to look at rather than apply blindly.
+/// Run with `--ignored` when [`everything`] or [`remarks`] changes; the corpus is
+/// committed, and a run that rewrites it is a diff to look at rather than apply
+/// blindly.
 #[test]
 #[ignore = "writes into fuzz/corpus/render_page, which is committed"]
-fn write_the_fuzz_seed() {
+fn write_the_fuzz_seeds() {
     let base =
         std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../fuzz/corpus/render_page");
-    std::fs::write(base.join("artworks.pdf"), everything()).expect("the corpus directory is there");
+    for (name, seed) in [
+        ("artworks.pdf", everything()),
+        ("artwork-markups.pdf", remarks()),
+    ] {
+        std::fs::write(base.join(name), seed).expect("the corpus directory is there");
+    }
+}
+
+/// A page with a markup for each way to name a view and its 3D annotation, one of
+/// them with the checksum of another artwork.
+fn remarks() -> Vec<u8> {
+    let sum = "/Type /ExData /MD5 <000102030405060708090A0B0C0D0E0F>";
+    let markups = [
+        made_for("5 0 R", "8 0 R").replace("/Type /ExData", sum),
+        made_for("(the part)", "8 0 R"),
+        made_for("5 0 R", "9 0 R"),
+        made_for("5 0 R", "<< >>"),
+        "/Subtype /Square".to_owned(),
+    ];
+    marked(
+        &format!("/NM (the part) /3DV 8 0 R {AT_ONCE}"),
+        true,
+        &markups,
+    )
 }
 
 /// Everything a view says is something a picture of it differs by, so what holds
@@ -1595,5 +1619,356 @@ fn everything_a_view_says_is_seen() {
         } else {
             assert!(drawn(&other, 1.0) != own, "{instead} for {stated}");
         }
+    }
+}
+
+/// A page with a 3D annotation of two views, of which it opens with the first, that
+/// have the same look: a blue ground. The poster of it is green. On its page are
+/// also markups of ten by ten points, the first of them 5 from the left, each to the
+/// right of the one before, with these entries: every one is black, and stands
+/// before the 3D annotation in the page's list where `first` says so.
+///
+/// The 3D annotation is object 5, the views are 8 and 9, the markups' look is 10,
+/// and the markups are from 11 on.
+fn marked(annotated: &str, first: bool, markups: &[String]) -> Vec<u8> {
+    let artwork = artwork(TWO_VIEWS, &nothing());
+    marked_over(artwork, annotated, first, markups)
+}
+
+/// The two views of the 3D annotation of [`marked`], as entries of its artwork.
+const TWO_VIEWS: &str = "/VA [8 0 R 9 0 R]";
+
+/// [`marked`], with this as the stream of the artwork.
+fn marked_over(artwork: Vec<u8>, annotated: &str, first: bool, markups: &[String]) -> Vec<u8> {
+    let view = |name: &str| {
+        let look = "/BG << /C [0 0 1] >> /LS << /Subtype /None >>";
+        format!("<< /XN ({name}) {look} >>").into_bytes()
+    };
+    let poster = "/Subtype /Form /BBox [0 0 80 40]";
+    let mut objects = vec![
+        annotation(&format!("{annotated} /AP << /N 7 0 R >>")),
+        artwork,
+        stream(poster, b"0 1 0 rg 0 0 80 40 re f"),
+        view("a view"),
+        view("a view"),
+        stream(
+            "/Subtype /Form /BBox [0 0 10 10]",
+            b"0 0 0 rg -5 -5 90 90 re f",
+        ),
+    ];
+    let mut listed = Vec::new();
+    for (at, entries) in markups.iter().enumerate() {
+        let left = 5 + 10 * at;
+        let place = format!("/Rect [{left} 5 {} 15] /AP << /N 10 0 R >>", left + 10);
+        listed.push(format!("{} 0 R", objects.len() + 5));
+        objects.push(format!("<< {place} {entries} >>").into_bytes());
+    }
+    listed.insert(if first { listed.len() } else { 0 }, "5 0 R".to_owned());
+    file(&format!("/Annots [{}]", listed.join(" ")), "", &objects)
+}
+
+/// A square made for a view of the 3D annotation, by what names the two.
+fn made_for(annotation: &str, view: &str) -> String {
+    format!("/Subtype /Square /ExData << /Type /ExData /Subtype /Markup3D /3DA {annotation} /3DV {view} >>")
+}
+
+/// 13.6.6 and Table 313: a markup that is made for a view of a 3D annotation is
+/// drawn while its page shows the artwork from that very view, and by no other look
+/// of the page.
+#[test]
+fn a_markup_is_seen_with_its_view() {
+    let whole = "/Subtype /Markup3D /3DA 5 0 R /3DV 8 0 R";
+    let rows = [
+        // Its own view, by the annotation and by its name.
+        (made_for("5 0 R", "8 0 R"), true),
+        (made_for("(the part)", "8 0 R"), true),
+        (
+            made_for("<FEFF00740068006500200070006100720074>", "8 0 R"),
+            true,
+        ),
+        // The other view, and the same one again that is another object.
+        (made_for("5 0 R", "9 0 R"), false),
+        (made_for("5 0 R", "<< /XN (a view) >>"), false),
+        // An annotation nobody has: by that name, on this page.
+        (made_for("(a part)", "8 0 R"), false),
+        (made_for("<< /Subtype /3D >>", "8 0 R"), false),
+        // Any other kind of annotation: by what it is, and by what it lacks.
+        (format!("/Subtype /Link /ExData << {whole} >>"), true),
+        (
+            "/Subtype /Square /ExData << /Subtype /Markup3D /3DA 5 0 R >>".to_owned(),
+            true,
+        ),
+        ("/Subtype /Square".to_owned(), true),
+    ];
+    // Those that are made for no view are drawn whatever the page shows.
+    let others = 7..rows.len();
+    let entries = rows.each_ref().map(|(entries, _)| entries.clone());
+    let black = |at: usize| {
+        let left = 5 + 10 * at as u32;
+        ([left, 85, left + 10, 95], BLACK)
+    };
+    for first in [false, true] {
+        for (activated, asked, shows) in [
+            ("/3DA << /A /PO >>", ArtworkRendering::Activated, true),
+            ("", ArtworkRendering::Activated, false),
+            ("", ArtworkRendering::Always, true),
+            ("/3DA << /A /PO >>", ArtworkRendering::Never, false),
+        ] {
+            let annotated = format!("/NM (the part) /3DV 8 0 R {activated}");
+            let doc = Document::open(marked(&annotated, first, &entries)).expect("opens");
+            let options = RenderOptions {
+                artwork: asked,
+                ..plain()
+            };
+            let what = format!("{activated} {asked:?} {first}");
+            let ground = if shows { BLUE } else { GREEN };
+            let mut boxes = vec![([100, 40, 180, 80], ground)];
+            let seen = |at: &usize| rows[*at].1 && (shows || others.contains(at));
+            boxes.extend((0..rows.len()).filter(seen).map(black));
+            let drawn = page(&doc, &options);
+            assert_eq!(drawn.warnings, [], "{what}");
+            assert_boxes(&drawn, [200, 100], &boxes, &what);
+            assert_same_every_way(&doc, &options, &what);
+
+            // One of them alone, or why there is none.
+            let page = doc.page(0).expect("a page");
+            for at in 0..rows.len() {
+                let index = at + usize::from(!first);
+                let alone = page.render_annotation(index, &options);
+                let hidden = RenderPartError::AnnotationNotDrawn {
+                    index,
+                    why: NotDrawn::ViewNotShown,
+                };
+                assert_eq!(alone.map(|_| ()), seen(&at).then_some(()).ok_or(hidden));
+            }
+            // What marks the page is what is drawn of it.
+            let bounds = page.analysis(&options).marks.expect("marks").points;
+            assert_eq!(bounds, (f64::from(boxes[1].0[0]), 5.0, 180.0, 60.0));
+        }
+    }
+}
+
+/// A markup goes by the artwork that is there: none, one that cannot be drawn, one
+/// on another page, and one that is hidden show no view.
+#[test]
+fn a_markup_without_its_artwork_is_not_seen() {
+    let markup = [made_for("5 0 R", "8 0 R")];
+    let options = plain();
+    let black = ([5, 85, 15, 95], BLACK);
+    let of = |annotated: &str| {
+        let annotated = format!("/3DV 8 0 R {AT_ONCE} {annotated}");
+        marked(&annotated, false, &markup)
+    };
+    let drawn = |file: Vec<u8>| {
+        let drawn = page(&Document::open(file).expect("opens"), &options);
+        (pixel(&drawn, 10, 90) == BLACK, drawn.warnings)
+    };
+    let shown = Document::open(of("")).expect("opens");
+    let blue = ([100, 40, 180, 80], BLUE);
+    assert_boxes(&page(&shown, &options), [200, 100], &[blue, black], "seen");
+    assert_eq!(drawn(of("/F 2")), (false, vec![]));
+
+    let replaced = |file: Vec<u8>, from: &str, to: &str| {
+        assert_eq!(from.len(), to.len());
+        let at = file
+            .windows(from.len())
+            .position(|part| part == from.as_bytes());
+        let at = at.expect("it is there");
+        [&file[..at], to.as_bytes(), &file[at + from.len()..]].concat()
+    };
+    let unread = replaced(of(""), "/Subtype /U3D", "/Subtype /PRC");
+    assert_eq!(drawn(unread), (false, vec![undrawn("Prc")]));
+    let gone = replaced(of(""), "/Annots [5 0 R", "/Annots [6 0 R");
+    assert_eq!(drawn(gone), (false, vec![]));
+    let other = replaced(of(""), "/3DD 6 0 R /3DV 8 0 R", "/3DD 6 0 R /3DV 9 0 R");
+    assert_eq!(drawn(other), (false, vec![]));
+}
+
+/// Table 313, `/MD5`: a markup that was made for other data than its artwork has is
+/// drawn and says so, once.
+#[test]
+fn a_markup_knows_the_artwork_it_was_made_for() {
+    let data = artwork_support::file(&nothing());
+    let digest = |data: &[u8]| {
+        let sum = tinker_pdf_crypto::md5::md5(data);
+        let digits: String = sum.iter().map(|byte| format!("{byte:02x}")).collect();
+        format!("/MD5 <{digits}>")
+    };
+    let packed = tinker_pdf_filters::zlib_compress(&data);
+    assert_ne!(packed, data);
+    let changed = |annotation: usize| RenderWarning::ChangedArtwork { annotation };
+    let square = |digest: &str| {
+        made_for("5 0 R", "8 0 R").replace("/Type /ExData", &format!("/Type /ExData {digest}"))
+    };
+    let markups = [
+        square(""),
+        square(&digest(&data)),
+        square(&digest(b"other data")),
+        // No checksum at all: it has fifteen bytes.
+        square("/MD5 <000000000000000000000000000000>"),
+        square(&digest(&packed)),
+    ];
+    let entries = format!("/Subtype /U3D {TWO_VIEWS} /Filter /FlateDecode");
+    for (artwork, wanted) in [
+        (artwork(TWO_VIEWS, &nothing()), vec![changed(3), changed(5)]),
+        // Packed, it is the checksum of the one or of the other.
+        (stream(&entries, &packed), vec![changed(3)]),
+    ] {
+        let annotated = format!("/3DV 8 0 R {AT_ONCE}");
+        let file = marked_over(artwork, &annotated, false, &markups);
+        let doc = Document::open(file).expect("opens");
+        let options = plain();
+        let drawn = page(&doc, &options);
+        assert_eq!(drawn.warnings, wanted);
+        for at in 0..markups.len() as u32 {
+            assert_eq!(pixel(&drawn, 10 + 10 * at, 90), BLACK, "{at}");
+        }
+        assert_same_every_way(&doc, &options, "with a checksum");
+        // A part of the page that none of them is on says nothing of them.
+        let part = RenderOptions {
+            region: Some(PixelRegion::new(90, 30, 60, 40)),
+            ..plain()
+        };
+        assert_eq!(page(&doc, &part).warnings, []);
+        assert_eq!(
+            doc.page(0)
+                .expect("a page")
+                .display_list()
+                .render(&part)
+                .warnings,
+            []
+        );
+        let first = doc.page(0).expect("a page");
+        let one = first.render_annotation(3, &options).expect("drawn");
+        assert_eq!(one.warnings, [changed(3)]);
+        let one = first.render_annotation(2, &options).expect("drawn");
+        assert_eq!(one.warnings, []);
+    }
+}
+
+/// What a page is given out as besides its pixels has the poster of its artwork, and
+/// so nothing that is made for a view of that; and the text of the one that is asked
+/// for is read all the same.
+#[test]
+fn a_markup_of_a_view_is_no_part_of_a_poster() {
+    // One made for the view, one that is hidden in the place of it, and another.
+    let made = made_for("5 0 R", "8 0 R");
+    let files = [made.as_str(), "/Subtype /Square /F 2"].map(|first| {
+        let markups = [first.to_owned(), "/Subtype /Square".to_owned()];
+        marked(&format!("/3DV 8 0 R {AT_ONCE}"), false, &markups)
+    });
+    let docs = files.each_ref().map(|file| Document::open(file.clone()));
+    let docs = docs.map(|doc| doc.expect("opens"));
+    let [page, other] = docs.each_ref().map(|doc| doc.page(0).expect("a page"));
+
+    let svg = page.to_svg(&SvgOptions::default()).markup;
+    assert_eq!(svg, other.to_svg(&SvgOptions::default()).markup);
+    assert_eq!(page.command_stream(), other.command_stream());
+    let vectors = VectorOptions {
+        annotations: true,
+        ..VectorOptions::default()
+    };
+    let items = page.vector_data(&vectors).items;
+    assert_eq!(items, other.vector_data(&vectors).items);
+    assert_eq!(items.len(), 4, "two boxes, each in a clip of its own");
+    assert!(page.annotation_text(1).is_ok());
+    assert!(other.annotation_text(1).is_err());
+
+    // Drawn into the page, both are what a page shows that has no artwork.
+    for (file, doc) in files.iter().zip(&docs) {
+        let mut editor = doc.editor();
+        assert_eq!(editor.flatten_annotations(0), Some(2));
+        let saved = append(doc, &editor, &AppendOptions::default()).expect("saved");
+        let whole = [file, &saved.update[..]].concat();
+        written_support::rewritten("flattened", file.clone(), whole);
+        let boxes = [([100, 40, 180, 80], GREEN), ([15, 85, 25, 95], BLACK)];
+        let drawn = self::page(&saved.document, &plain());
+        assert_boxes(&drawn, [200, 100], &boxes, "flattened");
+    }
+}
+
+/// `Appended::patch`: a markup is drawn again, or no longer, where an edit changes
+/// what its 3D annotation shows.
+#[test]
+fn an_edited_view_is_patched_with_its_markups() {
+    let markups = [
+        made_for("5 0 R", "8 0 R"),
+        made_for("(the part)", "9 0 R"),
+        "/Subtype /Square".to_owned(),
+    ];
+    let original = marked(
+        &format!("/NM (the part) /3DV 8 0 R {AT_ONCE}"),
+        false,
+        &markups,
+    );
+    type Edit = fn(&mut DocumentEditor);
+    fn set(editor: &mut DocumentEditor, number: u32, key: &[u8], value: Object) {
+        let at = ObjRef::new(number, 0);
+        let Some(Object::Dict(mut dict)) = editor.get(at) else {
+            panic!("{number} is a dictionary");
+        };
+        dict.insert(editor.intern(key), value);
+        editor.put(at, Object::Dict(dict));
+    }
+    let edits: [(&str, Edit, [bool; 2]); 5] = [
+        (
+            "the other view",
+            |editor| set(editor, 5, b"3DV", Object::Ref(ObjRef::new(9, 0))),
+            [false, true],
+        ),
+        (
+            "not active",
+            |editor| {
+                let name = (editor.intern(b"A"), Object::Name(editor.intern(b"XA")));
+                let activation = Object::Dict([name].into_iter().collect());
+                set(editor, 5, b"3DA", activation);
+            },
+            [false, false],
+        ),
+        (
+            "no artwork",
+            |editor| {
+                let entries = [(Name::SUBTYPE, Object::Name(editor.intern(b"PRC")))];
+                let stream = StreamData {
+                    dict: entries.into_iter().collect::<Dict>(),
+                    data: Vec::new(),
+                };
+                editor.put_stream(ObjRef::new(6, 0), stream);
+            },
+            [false, false],
+        ),
+        (
+            "for no view",
+            |editor| {
+                set(editor, 11, b"ExData", Object::Null);
+                set(editor, 12, b"ExData", Object::Null);
+            },
+            [true, true],
+        ),
+        (
+            "without the artwork",
+            |editor| {
+                let rest = [11, 12, 13].map(|number| Object::Ref(ObjRef::new(number, 0)));
+                set(editor, 3, b"Annots", Object::Array(rest.into()));
+            },
+            [false, false],
+        ),
+    ];
+    let doc = Document::open(original.clone()).expect("opens");
+    let drawn_of = |drawn: &Bitmap| [10, 20, 30].map(|x| pixel(drawn, x, 90) == BLACK);
+    for (what, edit, seen) in edits {
+        let mut editor = doc.editor();
+        edit(&mut editor);
+        let appended = append(&doc, &editor, &AppendOptions::default()).expect("appended");
+        let whole = [&original, &appended.update[..]].concat();
+        written_support::rewritten(what, original.clone(), whole);
+        let options = plain();
+        let mut drawn = page(&doc, &options);
+        assert_eq!(drawn_of(&drawn), [true, false, true], "{what}");
+        let patch = appended.patch(0, &mut drawn, &options).expect("a page");
+        let after = page(&appended.document, &options);
+        assert_eq!(patch.fallback, None, "{what}");
+        assert_eq!(drawn_of(&after), [seen[0], seen[1], true], "{what}");
+        assert!(drawn.data == after.data, "{what}");
     }
 }

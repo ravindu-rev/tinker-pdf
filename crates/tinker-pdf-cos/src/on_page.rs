@@ -50,6 +50,54 @@ const STANDARD: [&[u8]; 28] = [
     b"RichMedia",
 ];
 
+/// The types of those that are markup annotations (12.5.6.2), and so may be made
+/// for something outside themselves (Table 170, `/ExData`).
+const MARKUP: [&[u8]; 18] = [
+    b"Text",
+    b"FreeText",
+    b"Line",
+    b"Square",
+    b"Circle",
+    b"Polygon",
+    b"PolyLine",
+    b"Highlight",
+    b"Underline",
+    b"Squiggly",
+    b"StrikeOut",
+    b"Caret",
+    b"Stamp",
+    b"Ink",
+    b"FileAttachment",
+    b"Sound",
+    b"Redact",
+    b"Projection",
+];
+
+/// Whether `annotation` is a markup made for a view of a 3D annotation (13.6.6,
+/// Table 313): its page shows it only while it shows that artwork from that very
+/// view. One that does not name both, an annotation and a view, is made for none,
+/// and is shown as any other is.
+pub fn marks_a_view(on: &(impl Resolve + ?Sized), annotation: &Dict) -> bool {
+    let is_one_of = |dict: &Dict, types: &[&[u8]]| {
+        let subtype = on.resolve_key(dict, on.intern(b"Subtype"));
+        let subtype = subtype.as_name().and_then(|name| on.name_bytes(name));
+        subtype.is_some_and(|name| types.contains(&&*name))
+    };
+    if !annotation.contains_key(on.intern(b"ExData")) || !is_one_of(annotation, &MARKUP) {
+        return false;
+    }
+    let made_for = on.resolve_key(annotation, on.intern(b"ExData"));
+    let made_for = made_for.as_dict();
+    let Some(made_for) = made_for.filter(|made_for| is_one_of(made_for, &[b"Markup3D"])) else {
+        return false;
+    };
+    let view = on.resolve_key(made_for, on.intern(b"3DV"));
+    // The 3D annotation, or its name (`/NM`).
+    let shows = on.resolve_key(made_for, on.intern(b"3DA"));
+    let is_one = shows.as_dict().map(|shows| is_one_of(shows, &[b"3D"]));
+    view.as_dict().is_some() && is_one.unwrap_or(shows.as_string().is_some())
+}
+
 /// An annotation's normal appearance, and what takes its space, its own
 /// `/Matrix` already applied, to the page's.
 pub(crate) struct Appearance {
@@ -64,7 +112,9 @@ pub(crate) struct Appearance {
 
 /// What `annotation` shows on a page turned clockwise by `turn` degrees when
 /// the page is viewed, or `None` where it shows nothing: it is hidden or not
-/// viewed, a pop-up, or has no appearance a rectangle has room for.
+/// viewed, a pop-up, or has no appearance a rectangle has room for; or it is made
+/// for a view of a 3D annotation, whose normal appearance is what is shown here and
+/// not that view.
 pub(crate) fn appearance(on: &impl Resolve, annotation: &Dict, turn: u16) -> Option<Appearance> {
     let flags = on.resolve_key(annotation, on.intern(b"F"));
     let flags = flags.as_int().unwrap_or(0);
@@ -74,6 +124,7 @@ pub(crate) fn appearance(on: &impl Resolve, annotation: &Dict, turn: u16) -> Opt
     if flags & (HIDDEN | NO_VIEW) != 0
         || flags & INVISIBLE != 0 && !STANDARD.contains(&subtype)
         || subtype == b"Popup"
+        || marks_a_view(on, annotation)
     {
         return None;
     }
@@ -293,6 +344,40 @@ mod tests {
         assert!(shown("/Subtype /Square /AP << /N 4 0 R >>", 0).is_none());
         let empty = "/Subtype /Square /Rect [10 20 10 30] /AP << /N 4 0 R >>";
         assert!(shown(empty, 0).is_none());
+    }
+
+    /// 13.6.6: it is hidden unless the view is the one shown, and what is shown of
+    /// a 3D annotation here is its normal appearance.
+    #[test]
+    fn an_annotation_made_for_a_view_shows_nothing() {
+        let shows = |subtype: &str, made_for: &str| {
+            let entries = "/Rect [10 20 40 30] /AP << /N 4 0 R >>";
+            shown(
+                &format!("/Subtype /{subtype} {entries} /ExData {made_for}"),
+                0,
+            )
+            .is_some()
+        };
+        let artwork = "/3DA << /Subtype /3D >>";
+        let whole = format!("<< /Subtype /Markup3D {artwork} /3DV << >> >>");
+        assert!(!shows("Square", &whole));
+        assert!(!shows("Text", &whole));
+        let by_name = "<< /Subtype /Markup3D /3DA (the part) /3DV << >> >>";
+        assert!(!shows("Square", by_name));
+        // What is no markup annotation has no such entry (Table 170).
+        assert!(shows("Link", &whole));
+        for made_for in [
+            format!("<< /Subtype /MarkupGeo {artwork} /3DV << >> >>"),
+            format!("<< {artwork} /3DV << >> >>"),
+            format!("<< /Subtype /Markup3D {artwork} >>"),
+            "<< /Subtype /Markup3D /3DV << >> >>".to_owned(),
+            "<< /Subtype /Markup3D /3DA << /Subtype /Square >> /3DV << >> >>".to_owned(),
+            "<< /Subtype /Markup3D /3DA 9 0 R /3DV << >> >>".to_owned(),
+            format!("<< /Subtype /Markup3D {artwork} /3DV (a view) >>"),
+            "(a view)".to_owned(),
+        ] {
+            assert!(shows("Square", &made_for), "{made_for}");
+        }
     }
 
     /// 12.5.3: about its upper left corner, against the page's turn.

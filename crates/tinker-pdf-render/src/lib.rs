@@ -515,6 +515,14 @@ pub enum RenderWarning {
         /// What it is without.
         reason: String,
     },
+    /// A markup annotation made for a view of a 3D annotation is drawn with that
+    /// view, and the artwork there is not the one it was made for: the checksum it
+    /// has of that (13.6.6, `/MD5`) is of other data. What it points at may no
+    /// longer be there. Reported once a render for each annotation.
+    ChangedArtwork {
+        /// The markup annotation, by its place in the page's `/Annots`.
+        annotation: usize,
+    },
 }
 
 /// Why a page to be proofed through its own output intent was drawn

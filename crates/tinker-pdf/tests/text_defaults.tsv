@@ -107,6 +107,7 @@ bundled-fonts	fuzz/corpus/cos_document/shading.pdf	0	8042121d081524f0ae1e3d10976
 bundled-fonts	fuzz/corpus/cos_document/simple-text.pdf	0	9391e5168a7713dc0efcfdda8ea91c131a3085d65bf2988c090c7603740641e0
 bundled-fonts	fuzz/corpus/cos_document/simple-text.pdf	1	a139f402cd392fb7129365a7c2475fca5e12b3115dc5a4b4a221bf197904755a
 bundled-fonts	fuzz/corpus/cos_document/simple-text.pdf	2	13b5a3274f3a9fc6e2e32cdbd0551741aa6afca00783ce0570e0254754c9bd4b
+bundled-fonts	fuzz/corpus/render_page/artwork-markups.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 bundled-fonts	fuzz/corpus/render_page/artworks.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 bundled-fonts	fuzz/corpus/render_page/blend.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 bundled-fonts	fuzz/corpus/render_page/composite-font.pdf	0	baffb685dd7e94be9d0768c9b5e6583d6bbc35827f03bbf6a15a5d6f3d4b6b49
@@ -236,6 +237,7 @@ bundled-fonts+fallback-fonts	fuzz/corpus/cos_document/shading.pdf	0	8042121d0815
 bundled-fonts+fallback-fonts	fuzz/corpus/cos_document/simple-text.pdf	0	9391e5168a7713dc0efcfdda8ea91c131a3085d65bf2988c090c7603740641e0
 bundled-fonts+fallback-fonts	fuzz/corpus/cos_document/simple-text.pdf	1	a139f402cd392fb7129365a7c2475fca5e12b3115dc5a4b4a221bf197904755a
 bundled-fonts+fallback-fonts	fuzz/corpus/cos_document/simple-text.pdf	2	13b5a3274f3a9fc6e2e32cdbd0551741aa6afca00783ce0570e0254754c9bd4b
+bundled-fonts+fallback-fonts	fuzz/corpus/render_page/artwork-markups.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 bundled-fonts+fallback-fonts	fuzz/corpus/render_page/artworks.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 bundled-fonts+fallback-fonts	fuzz/corpus/render_page/blend.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 bundled-fonts+fallback-fonts	fuzz/corpus/render_page/composite-font.pdf	0	baffb685dd7e94be9d0768c9b5e6583d6bbc35827f03bbf6a15a5d6f3d4b6b49
@@ -365,6 +367,7 @@ default	fuzz/corpus/cos_document/shading.pdf	0	8042121d081524f0ae1e3d10976da0ea8
 default	fuzz/corpus/cos_document/simple-text.pdf	0	9391e5168a7713dc0efcfdda8ea91c131a3085d65bf2988c090c7603740641e0
 default	fuzz/corpus/cos_document/simple-text.pdf	1	a139f402cd392fb7129365a7c2475fca5e12b3115dc5a4b4a221bf197904755a
 default	fuzz/corpus/cos_document/simple-text.pdf	2	13b5a3274f3a9fc6e2e32cdbd0551741aa6afca00783ce0570e0254754c9bd4b
+default	fuzz/corpus/render_page/artwork-markups.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 default	fuzz/corpus/render_page/artworks.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 default	fuzz/corpus/render_page/blend.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 default	fuzz/corpus/render_page/composite-font.pdf	0	baffb685dd7e94be9d0768c9b5e6583d6bbc35827f03bbf6a15a5d6f3d4b6b49
@@ -494,6 +497,7 @@ fallback-fonts	fuzz/corpus/cos_document/shading.pdf	0	8042121d081524f0ae1e3d1097
 fallback-fonts	fuzz/corpus/cos_document/simple-text.pdf	0	9391e5168a7713dc0efcfdda8ea91c131a3085d65bf2988c090c7603740641e0
 fallback-fonts	fuzz/corpus/cos_document/simple-text.pdf	1	a139f402cd392fb7129365a7c2475fca5e12b3115dc5a4b4a221bf197904755a
 fallback-fonts	fuzz/corpus/cos_document/simple-text.pdf	2	13b5a3274f3a9fc6e2e32cdbd0551741aa6afca00783ce0570e0254754c9bd4b
+fallback-fonts	fuzz/corpus/render_page/artwork-markups.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 fallback-fonts	fuzz/corpus/render_page/artworks.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 fallback-fonts	fuzz/corpus/render_page/blend.pdf	0	8042121d081524f0ae1e3d10976da0ea8dbb7606d6d2be0b81f9578f1a5b6e3a
 fallback-fonts	fuzz/corpus/render_page/composite-font.pdf	0	baffb685dd7e94be9d0768c9b5e6583d6bbc35827f03bbf6a15a5d6f3d4b6b49

@@ -460,8 +460,11 @@ impl DisplayList {
                 // them.
                 let resources = self.resources.for_one_render();
                 for annotation in self.annotations.iter() {
+                    let Some(kept) = annotation.plain() else {
+                        continue;
+                    };
                     device.annotation(annotation.index, annotation.widget);
-                    match &annotation.kept {
+                    match kept {
                         Kept::Calls { events, .. } => {
                             replay(events, &mut device);
                         }
@@ -717,7 +720,7 @@ impl DisplayList {
         };
         through_controls!(options.cull, options.black, target, |device| {
             for annotation in self.annotations.iter() {
-                if kinds.draws(annotation.widget) {
+                if annotation.is_drawn(kinds) {
                     annotation.draw(&mut sitting, resources, device);
                 }
             }
@@ -732,11 +735,12 @@ impl DisplayList {
 
     /// Whether the list keeps an annotation of the `kinds` drawn whose calls
     /// only a render makes: one that `/NoZoom` or `/NoRotate` places at render
-    /// time, or a 3D annotation whose artwork is drawn.
+    /// time, a 3D annotation whose artwork is drawn, or a markup made for a view of
+    /// that.
     fn places_an_annotation(&self, kinds: Kinds) -> bool {
         self.annotations
             .iter()
-            .any(|annotation| kinds.draws(annotation.widget) && annotation.is_placed(kinds))
+            .any(|annotation| annotation.is_drawn(kinds) && annotation.is_placed(kinds))
     }
 
     /// Whether a render at `options`' magnification may bind other states
@@ -759,8 +763,9 @@ impl DisplayList {
     /// part hands on to the next is the group budget, so the answers hold
     /// unless the recording spent the budget and a part left out was recorded
     /// before a part drawn. Of a 3D annotation one part always is: its normal
-    /// appearance is recorded, and so is the form over its artwork. A list where
-    /// they do not hold draws the direct way.
+    /// appearance is recorded, and so is the form over its artwork. A markup made
+    /// for a view of one is, where the artwork cannot be drawn. A list where they do
+    /// not hold draws the direct way.
     pub(crate) fn parts_replay_alike(&self, options: &RenderOptions) -> bool {
         if !self.budget_spent {
             return true;
@@ -768,8 +773,8 @@ impl DisplayList {
         let kinds = Kinds::of(options);
         let mut left_out = !options.content;
         for annotation in self.annotations.iter() {
-            let drawn = kinds.draws(annotation.widget);
-            let either = annotation.artwork.is_some();
+            let drawn = annotation.is_drawn(kinds);
+            let either = annotation.artwork.is_some() || annotation.markup.is_some();
             if drawn && (left_out || either) {
                 return false;
             }
@@ -985,7 +990,7 @@ impl DisplayList {
         let annotations = self
             .annotations
             .iter()
-            .filter(|annotation| kinds.draws(annotation.widget))
+            .filter(|annotation| annotation.is_drawn(kinds))
             .flat_map(|annotation| match &annotation.kept {
                 Kept::Calls { events, .. } => events.as_slice(),
                 // Refused bands by `render_in_bands`, so never reached there.
@@ -1896,7 +1901,7 @@ impl Stepping {
         let annotations: usize = list
             .annotations
             .iter()
-            .filter(|annotation| kinds.draws(annotation.widget))
+            .filter(|annotation| annotation.is_drawn(kinds))
             .map(|annotation| match &annotation.kept {
                 Kept::Calls { events, .. } if !annotation.is_placed(kinds) => events.len(),
                 _ => 1,
@@ -1951,7 +1956,7 @@ impl Stepping {
                         self.part = Part::Done;
                         break;
                     }
-                    Some(annotation) if !self.kinds.draws(annotation.widget) => {
+                    Some(annotation) if !annotation.is_drawn(self.kinds) => {
                         self.part = Part::Annotation(index + 1);
                         continue;
                     }

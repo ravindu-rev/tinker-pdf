@@ -568,7 +568,10 @@ pub(crate) fn write_list(list: &DisplayList) -> (Vec<u8>, Tables) {
             shown.operation(None, list.usage(), list.layers(), list.magnification()),
         );
         for annotation in list.annotation_layers() {
-            match &annotation.kept {
+            let Some(kept) = annotation.plain() else {
+                continue;
+            };
+            match kept {
                 Kept::Calls { scope, events } => {
                     writer.begin_annotation(Held::Owned(Arc::clone(scope)), annotation.widget);
                     for event in events {

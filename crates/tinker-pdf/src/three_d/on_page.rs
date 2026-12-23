@@ -8,10 +8,11 @@
 
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 
 use tinker_pdf_content::{interpret, Device, GraphicsState, ImageRef, Matrix, PathSegment};
 use tinker_pdf_cos::{pages as cos_pages, CosDocument, Dict, Name, ObjRef, Object, Rect};
+use tinker_pdf_crypto::md5::md5;
 use tinker_pdf_math::{tan, to_radians};
 use tinker_pdf_pool::Executor;
 use tinker_pdf_raster::image::SourceWindow;
@@ -23,10 +24,10 @@ use super::{
     ConeWidth, InitialView, Lens, LightingScheme, NodeName, RenderMode, RenderStyle, View,
     MAX_ARTWORK_BYTES,
 };
-use crate::annotations::AnnotationFlags;
+use crate::annotations::{AnnotationFlags, MAX_ANNOTATION_BYTES};
 use crate::annots::{AppearanceDevice, Placement};
 use crate::cache::Fill;
-use crate::copies::{followed, Copies};
+use crate::copies::{followed, value, Copies};
 use crate::fonts::Faces;
 use crate::measure::name_of;
 use crate::resources::{Operation, PageResources};
@@ -64,43 +65,88 @@ pub(crate) enum Normal {
 }
 
 /// Reads the artworks of a page's annotations.
-pub(crate) struct Artworks {
+pub(crate) struct Artworks<'a> {
     page: ObjRef,
+    /// The page's `/Annots`.
+    pub(crate) entries: &'a [Object],
     copies: Copies,
     /// How many of the page's annotations are 3D annotations.
     count: u64,
+    /// The first place there of each of those that is an object of its own.
+    places: BTreeMap<ObjRef, usize>,
     /// The page's colour spaces, as resources: what an image of its own is in
     /// goes by them.
     spaces: Arc<Dict>,
+    /// What has been read, by its place.
+    read: BTreeMap<usize, Option<Arc<OnPage>>>,
+    /// The first of the 3D annotations with each name (`/NM`), once a markup says
+    /// one.
+    names: Option<BTreeMap<String, usize>>,
+    /// What reading names may still take.
+    letters: Copies,
 }
 
-impl Artworks {
+impl<'a> Artworks<'a> {
     /// A reader for the page whose `/Annots` has these entries.
-    pub(crate) fn of(doc: &CosDocument, page: &cos_pages::Page, entries: &[Object]) -> Artworks {
-        let is_artwork = |entry: &&Object| {
+    pub(crate) fn of(
+        doc: &CosDocument,
+        page: &cos_pages::Page,
+        entries: &'a [Object],
+    ) -> Artworks<'a> {
+        let (mut count, mut places) = (0, BTreeMap::new());
+        for (at, entry) in entries.iter().enumerate() {
             let mut held = None;
             let dict = followed(doc, entry, &mut held).as_dict();
-            dict.is_some_and(|dict| is_3d(doc, dict))
-        };
+            if dict.is_some_and(|dict| is_3d(doc, dict)) {
+                count += 1;
+                if let Some(reference) = entry.as_objref() {
+                    places.entry(reference).or_insert(at);
+                }
+            }
+        }
         let key = doc.intern(b"ColorSpace");
         let resources = page.resources.as_ref();
         let stated = resources.and_then(|resources| resources.get(key));
         Artworks {
             page: page.reference,
+            entries,
             copies: Copies::new(MAX_ARTWORK_BYTES),
-            count: entries.iter().filter(is_artwork).count() as u64,
+            count,
+            places,
             spaces: Arc::new(
                 stated
                     .map(|spaces| (key, spaces.clone()))
                     .into_iter()
                     .collect(),
             ),
+            read: BTreeMap::new(),
+            names: None,
+            letters: Copies::new(MAX_ANNOTATION_BYTES),
         }
+    }
+
+    /// What [`Self::read`] had of the annotation at a place, where it was asked.
+    pub(crate) fn known(&self, index: usize) -> Option<Option<Arc<OnPage>>> {
+        self.read.get(&index).cloned()
     }
 
     /// The artwork of the annotation at a place in `/Annots`, or `None` where that
     /// is no 3D annotation.
     pub(crate) fn read(
+        &mut self,
+        doc: &CosDocument,
+        index: usize,
+        dict: &Dict,
+        place: (Rect, AnnotationFlags),
+        normal: Normal,
+    ) -> Option<Arc<OnPage>> {
+        let read = self.read_anew(doc, index, dict, place, normal);
+        let read = read.map(Arc::new);
+        self.read.insert(index, read.clone());
+        read
+    }
+
+    fn read_anew(
         &mut self,
         doc: &CosDocument,
         index: usize,
@@ -131,10 +177,131 @@ impl Artworks {
             normal,
             count: self.count.max(1),
             spaces: Arc::clone(&self.spaces),
+            digests: OnceLock::new(),
             kept: Mutex::new(None),
         })
     }
+
+    /// What a markup annotation is made for, which is a view of a 3D annotation
+    /// ([`tinker_pdf_cos::marks_a_view`]).
+    pub(crate) fn made_for(&mut self, doc: &CosDocument, markup: &Dict) -> Option<MadeFor> {
+        let mut held = None;
+        let made_for = value(doc, markup, b"ExData", &mut held)?.as_dict()?;
+        let annotation = match self.letters.text(doc, made_for, b"3DA") {
+            Some(name) => self.names(doc).get(&name).copied(),
+            None => {
+                let named = made_for.get_ref(doc.intern(b"3DA"));
+                named.and_then(|named| self.places.get(&named).copied())
+            }
+        };
+        let mut held = None;
+        let digest = value(doc, made_for, b"MD5", &mut held).and_then(Object::as_string);
+        Some(MadeFor {
+            annotation,
+            view: made_for.get_ref(doc.intern(b"3DV")),
+            digest: digest.and_then(|digest| digest.bytes.as_slice().try_into().ok()),
+        })
+    }
+
+    /// The first of the page's 3D annotations with each name.
+    fn names(&mut self, doc: &CosDocument) -> &BTreeMap<String, usize> {
+        let (entries, letters) = (self.entries, &mut self.letters);
+        self.names.get_or_insert_with(|| {
+            let mut names = BTreeMap::new();
+            for (at, entry) in entries.iter().enumerate() {
+                let mut held = None;
+                let dict = followed(doc, entry, &mut held).as_dict();
+                let dict = dict.filter(|dict| is_3d(doc, dict));
+                if let Some(name) = dict.and_then(|dict| letters.text(doc, dict, b"NM")) {
+                    names.entry(name).or_insert(at);
+                }
+            }
+            names
+        })
+    }
 }
+
+/// What a markup annotation says it is made for: a view of a 3D annotation (13.6.6,
+/// Table 313).
+pub(crate) struct MadeFor {
+    /// The place of the 3D annotation in `/Annots`, or `None` where the page has
+    /// no such annotation.
+    pub(crate) annotation: Option<usize>,
+    /// The view, or `None` where it is no object of its own, and so nobody else's.
+    view: Option<ObjRef>,
+    /// The checksum of the artwork it is made for, where it says that (`/MD5`).
+    digest: Option<Digest>,
+}
+
+impl MadeFor {
+    /// The markup as it is drawn with its 3D annotation, or `None` where that opens
+    /// with another view: one that says the same is another all the same (13.6.6,
+    /// NOTE). All that it draws is `within` a rectangle, which its flags may move
+    /// ([`Placement`]), or may be anywhere.
+    pub(crate) fn on(
+        self,
+        artwork: Arc<OnPage>,
+        within: Option<(Rect, AnnotationFlags)>,
+    ) -> Option<Markup> {
+        let opens_with = artwork.view.as_ref().and_then(|view| view.reference);
+        let is_it = opens_with.is_some() && opens_with == self.view;
+        is_it.then_some(Markup {
+            on: artwork,
+            digest: self.digest,
+            within,
+        })
+    }
+}
+
+/// A markup annotation made for the view that its 3D annotation opens with.
+pub(crate) struct Markup {
+    on: Arc<OnPage>,
+    digest: Option<Digest>,
+    within: Option<(Rect, AnnotationFlags)>,
+}
+
+impl Markup {
+    /// Whether a render that asks for this has the artwork drawn, if it can be, and
+    /// with it the markup.
+    pub(crate) fn is_wanted(&self, asked: ArtworkRendering) -> bool {
+        self.on.is_wanted(asked)
+    }
+
+    /// Whether a render draws the markup, which is at this place in `/Annots`: only
+    /// if it draws the artwork too, on whatever part of the page. It is told where
+    /// that artwork is not the one the markup is made for.
+    pub(crate) fn is_seen(
+        &self,
+        index: usize,
+        sitting: &mut Sitting<'_>,
+        device: &mut impl AppearanceDevice,
+    ) -> bool {
+        let Some(frame) = device.pixels() else {
+            return false;
+        };
+        let is_apart = self.within.is_some_and(|(rect, flags)| {
+            let placement = sitting.placement;
+            let (x0, y0, x1, y1) = placement.placed(rect, flags.no_zoom(), flags.no_rotate());
+            let round = frame.pixels_round(&[(x0, y0), (x1, y1)]);
+            !round.is_some_and(|pixels| frame.draws(pixels))
+        });
+        // Then nothing comes of drawing it, and there is nothing to find out.
+        if is_apart || frame.cancel.is_cancelled() {
+            return true;
+        }
+        if !self.on.is_shown(&frame, sitting) {
+            return false;
+        }
+        let digests = self.digest.map(|_| self.on.digests(sitting));
+        if digests.is_some_and(|digests| !digests.contains(&self.digest)) {
+            device.report(RenderWarning::ChangedArtwork { annotation: index });
+        }
+        true
+    }
+}
+
+/// A checksum of a 3D stream's data (Table 313, `/MD5`).
+type Digest = [u8; 16];
 
 /// Whether an annotation's dictionary is a 3D annotation's.
 pub(crate) fn is_3d(doc: &CosDocument, annotation: &Dict) -> bool {
@@ -168,10 +335,15 @@ pub(crate) struct ArtworkKey {
 /// [`RenderWarning::UndrawnArtwork`] gives.
 pub(crate) type Ready = Result<Arc<Staged>, &'static str>;
 
-/// The scenes one render has read, by the streams they are in.
+/// What one render has read and found out of the artworks of its page.
 #[derive(Default)]
 pub(crate) struct Scenes {
+    /// The scenes, by the streams they are in.
     read: BTreeMap<ObjRef, Result<Arc<Scene<'static>>, &'static str>>,
+    /// The checksums of those streams' data ([`OnPage::digests`]).
+    digests: BTreeMap<ObjRef, [Option<Digest>; 2]>,
+    /// Whether an annotation's artwork can be drawn, by its place in `/Annots`.
+    shown: BTreeMap<usize, bool>,
 }
 
 /// What a render draws the artworks of a page with.
@@ -205,6 +377,8 @@ pub(crate) struct OnPage {
     /// How many 3D annotations its page has.
     count: u64,
     spaces: Arc<Dict>,
+    /// The checksums of the stream's data, once a markup says one.
+    digests: OnceLock<[Option<Digest>; 2]>,
     /// The last picture made ready of it, where there is no cache of the
     /// document's to have it: for the next tile of a page that is retained.
     kept: Mutex<Option<(ArtworkKey, Ready)>>,
@@ -262,6 +436,7 @@ impl OnPage {
         }
         let pixels = frame.pixels_round(&places.shown);
         let ready = self.ready(&frame, &places, pixels, sitting);
+        sitting.scenes.shown.insert(self.index, ready.is_ok());
         let ready = match ready {
             Ok(ready) => ready,
             Err(reason) => {
@@ -310,6 +485,39 @@ impl OnPage {
             });
         }
         true
+    }
+
+    /// Whether [`Self::draw`] draws the artwork in a render of any part of the page
+    /// that has it on it.
+    fn is_shown(&self, frame: &PixelFrame, sitting: &mut Sitting<'_>) -> bool {
+        if !self.is_wanted(sitting.asked) {
+            return false;
+        }
+        if let Some(shown) = sitting.scenes.shown.get(&self.index) {
+            return *shown;
+        }
+        let places = self.places(sitting.placement);
+        let pixels = frame.pixels_round(&places.shown);
+        let shown = self.ready(frame, &places, pixels, sitting).is_ok();
+        sitting.scenes.shown.insert(self.index, shown);
+        shown
+    }
+
+    /// The checksums of the stream's data as they are in the file, and decoded:
+    /// 13.6.6 does not say which of the two is meant.
+    fn digests(&self, sitting: &mut Sitting<'_>) -> &[Option<Digest>; 2] {
+        self.digests.get_or_init(|| {
+            let Some(stream) = self.stream else {
+                return [None; 2];
+            };
+            let (doc, work) = (sitting.doc, sitting.op.work().map(|work| &**work));
+            let of = |data: Vec<u8>| md5(&data);
+            *sitting.scenes.digests.entry(stream).or_insert_with(|| {
+                let stored = doc.stream_raw(stream).ok().map(of);
+                let decoded = doc.stream_decoded_counted(stream, work).ok();
+                [stored, decoded.map(of)]
+            })
+        })
     }
 
     /// The rectangle the annotation is drawn within, as an axis-aligned box in

@@ -1210,7 +1210,8 @@ many it flattened. What it paints is what the page shows when it is viewed
 (12.5.3, 12.5.5): the state `/AS` names or the only one there is, fitted to the
 annotation's rectangle, upright on a turned page where `NoRotate` asks for it,
 and in the layer the annotation's `/OC` names (8.11.3.3); one that is hidden,
-not viewed or a pop-up draws nothing.
+not viewed or a pop-up draws nothing. A 3D annotation is its normal appearance
+there, so a markup made for a view of its artwork (13.6.6) draws nothing either.
 
 **Redaction.** The whole point is that the content is *gone*, not covered —
 a black rectangle over text leaves the text in the stream for any extractor

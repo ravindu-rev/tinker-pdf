@@ -206,7 +206,7 @@ pub(crate) fn analyse(list: &DisplayList, options: &RenderOptions) -> PageAnalys
             scenes: &mut Scenes::default(),
         };
         for annotation in list.annotation_layers() {
-            if kinds.draws(annotation.widget) {
+            if annotation.is_drawn(kinds) {
                 annotation.draw(&mut sitting, resources, &mut analyser);
             }
         }

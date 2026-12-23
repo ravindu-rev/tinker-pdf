@@ -392,8 +392,9 @@ impl DisplayList {
         let mut writer = Writer::new(&resources, base, page, options);
         replay(self.content(), &mut writer);
         if options.annotations {
-            for annotation in self.annotation_layers() {
-                match &annotation.kept {
+            let annotations = self.annotation_layers().iter();
+            for kept in annotations.filter_map(annots::Recorded::plain) {
+                match kept {
                     Kept::Calls { scope, events } => {
                         writer.push_resources(resources.bind(scope));
                         replay(events, &mut writer);
